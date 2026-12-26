@@ -2,7 +2,7 @@
 """`civ6_map_script_golden.py` throws the crate's dice, builds the crate's
 fractal, and has written a fixture for every world it says it writes.
 
-The fixtures are what `src/mapgen/shipped/tests.rs` holds the Rust port to, so
+The fixtures are what `crates/civvis-mapgen/src/mapgen/shipped/tests.rs` holds the Rust port to, so
 the two sides have to start from the same numbers. The values pinned here are
 pinned again in that file (`the_fixture_tool_and_the_port_share_their_dice_and
 _their_fractal`); changing either implementation alone turns one of them red.

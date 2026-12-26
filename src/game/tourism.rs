@@ -658,6 +658,14 @@ thread_local! {
         const { RefCell::new([const { HousedGwBoardSet::empty() }; 32]) };
 }
 
+/// What a building draws at 10 citizens and, on top of that, at 20: the
+/// Stadium's rows and the Prasat's are two modifiers each, and both apply in a
+/// city of 20.
+fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
+    let ten = if citizens >= 10 { ten } else { 0.0 };
+    ten + if citizens >= 20 { twenty } else { 0.0 }
+}
+
 impl Game {
     pub(super) fn starting_major_count(&self) -> usize {
         self.players
@@ -2224,11 +2232,15 @@ impl Game {
                                 industrial
                             } else if venue != 0
                                 && ((fam == crate::name!("entertainment_complex")
-                                    && city.buildings.contains(&crate::name!("stadium")))
+                                    && self.city_has_active_building_family(
+                                        city,
+                                        crate::name!("stadium"),
+                                    ))
                                     || (fam == crate::name!("water_park")
-                                        && city
-                                            .buildings
-                                            .contains(&crate::name!("aquatics_center"))))
+                                        && self.city_has_active_building_family(
+                                            city,
+                                            crate::name!("aquatics_center"),
+                                        )))
                             {
                                 venue
                             } else {
@@ -2383,21 +2395,13 @@ impl Game {
                                         }
                                     }
                                 }
-                                building_tourism += if city.pop >= 20 {
-                                    brow.pop20_after_flight
-                                } else if city.pop >= 10 {
-                                    brow.pop10_after_flight
-                                } else {
-                                    0.0
-                                };
+                                building_tourism += at_population(
+                                    city.pop,
+                                    brow.pop10_after_flight,
+                                    brow.pop20_after_flight,
+                                );
                             }
-                            building_tourism += if city.pop >= 20 {
-                                brow.pop20
-                            } else if city.pop >= 10 {
-                                brow.pop10
-                            } else {
-                                0.0
-                            };
+                            building_tourism += at_population(city.pop, brow.pop10, brow.pop20);
                             let coastal_wonder_tourism = brow.coastal_wonder;
                             if coastal_wonder_tourism != 0.0 && !city.wonders.is_empty() {
                                 building_tourism += coastal_wonder_tourism
@@ -2417,21 +2421,13 @@ impl Game {
                                         .count() as f64;
                             }
                             let geothermal = brow.geothermal;
-                            if geothermal != 0.0 {
-                                for &position in &city.owned_tiles {
-                                    let tile = match self.map.tiles.index_of(position) {
-                                        Some(idx) => &tiles_slice[idx],
-                                        None => &self.map.tiles[&position],
-                                    };
-                                    if tile.feature == Some(names.geothermal_fissure) {
-                                        Self::add_tourism_source(
-                                            &mut tourism,
-                                            &mut by_tile,
-                                            position,
-                                            geothermal,
-                                        );
-                                    }
-                                }
+                            // Once, however many fissures there are.
+                            if geothermal != 0.0
+                                && self.held_plots_about(city, |tile| {
+                                    tile.feature == Some(names.geothermal_fissure)
+                                }) > 0
+                            {
+                                building_tourism += geothermal;
                             }
                             if is_golden_or_heroic && brow.golden_age_faith_pct != 0.0 {
                                 building_tourism *= 1.0 + brow.golden_age_faith_pct / 100.0;

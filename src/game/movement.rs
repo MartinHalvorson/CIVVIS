@@ -767,6 +767,13 @@ impl MovementTables {
         total
     }
 
+    /// Water that land units cross on foot: the Golden Gate Bridge, and sunk
+    /// land that has not changed hands.
+    #[inline]
+    fn is_walked_water(&self, tile: &Tile) -> bool {
+        tile.still_walked || tile.wonder == Some(self.golden_gate_bridge)
+    }
+
     #[inline]
     fn is_embarked_on(&self, unit: &Unit, tile: &Tile) -> bool {
         if let Some((observed_at, embarked)) = unit.host_embarked {
@@ -776,7 +783,7 @@ impl MovementTables {
         }
         (self.unit_flags(unit.kind) & MOV_U_EMBARKS) != 0
             && self.is_water(tile)
-            && tile.wonder != Some(self.golden_gate_bridge)
+            && !self.is_walked_water(tile)
     }
 
     #[inline]
@@ -875,7 +882,7 @@ impl MovementTables {
                         .unwrap_or(false)
                 })
         } else {
-            !water || class.embark || tile.wonder == Some(self.golden_gate_bridge)
+            !water || class.embark || self.is_walked_water(tile)
         }
     }
 
@@ -906,7 +913,7 @@ impl MovementTables {
                 return tile.assumed_traversable;
             }
             if (tf & MOV_T_WATER) != 0 {
-                if !class.embark && tile.wonder != Some(self.golden_gate_bridge) {
+                if !class.embark && !self.is_walked_water(tile) {
                     return false;
                 }
                 if (tf & MOV_T_OCEAN) != 0 && !class.ocean {
@@ -999,10 +1006,9 @@ impl MovementTables {
             const LAND_UNKNOWN: u8 = 1;
             const LAND_PASSABLE: u8 = 2;
             const LAND_IMPASSABLE: u8 = 3;
-            const LAND_WATER_GGB: u8 = 4;
+            const LAND_WALKED_WATER: u8 = 4;
 
             let can_embark = class.embark;
-            let ggb = Some(self.golden_gate_bridge);
             let mut mode_stack = [LAND_IMPASSABLE; 64];
             let mut mode_heap = Vec::new();
             let modes: &mut [u8] = if terrain_flags.len() <= mode_stack.len() {
@@ -1018,7 +1024,7 @@ impl MovementTables {
                     if (tf & MOV_T_OCEAN) != 0 && !can_ocean {
                         LAND_NEVER
                     } else if !can_embark {
-                        LAND_WATER_GGB
+                        LAND_WALKED_WATER
                     } else if (tf & MOV_T_PASSABLE) != 0 {
                         LAND_PASSABLE
                     } else {
@@ -1048,8 +1054,8 @@ impl MovementTables {
                         });
                         passable
                     }
-                    LAND_WATER_GGB => {
-                        if tile.wonder != ggb {
+                    LAND_WALKED_WATER => {
+                        if !self.is_walked_water(tile) {
                             false
                         } else {
                             let tf = terrain_flags
@@ -2106,12 +2112,10 @@ impl Game {
                 if observed_at == tile.pos {
                     flag
                 } else {
-                    embarks
-                        && tables.is_water(tile)
-                        && tile.wonder != Some(tables.golden_gate_bridge)
+                    embarks && tables.is_water(tile) && !tables.is_walked_water(tile)
                 }
             } else {
-                embarks && tables.is_water(tile) && tile.wonder != Some(tables.golden_gate_bridge)
+                embarks && tables.is_water(tile) && !tables.is_walked_water(tile)
             };
             StepPosition { tile, embarked }
         }
@@ -2863,7 +2867,7 @@ impl Game {
     /// movement field is a remaining-movement observation, not a fresh-turn
     /// allowance.
     #[inline]
-    pub(crate) fn unit_max_moves(&self, uid: u32) -> f64 {
+    pub fn unit_max_moves(&self, uid: u32) -> f64 {
         // `Unit:GetMaxMoves()` (`UnitPanel.lua:2242`) when the host exported
         // it: the allowance with every road, promotion, Great General, policy
         // and embarkation effect the host applies, in place of the board's

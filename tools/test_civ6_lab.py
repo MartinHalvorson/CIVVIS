@@ -134,6 +134,32 @@ class Home(Scratch):
                 self.assertIn("99", lab.seat_taken())
             self.assertEqual(self.lock.exists(), kept)
 
+    def test_a_person_can_open_the_game_while_the_lab_waits_for_processors(self) -> None:
+        game = lab.job(1, "+d1 -")
+        self.assertIsNone(lab.seat_taken())
+        seen = []
+
+        def wait(_seconds):
+            seen.append(self.lock.exists())
+
+        with mock.patch.object(game, "prepare"), mock.patch.object(game, "say"), \
+                mock.patch.object(lab, "idle_percent", side_effect=[0, 90, 90]), \
+                mock.patch.object(lab, "open_games", side_effect=[{}, {99: None}, {}]), \
+                mock.patch.object(lab.BROKEN_OFF, "wait", wait), \
+                mock.patch.object(game, "_play", return_value="done") as play:
+            self.assertEqual(game.play(), "done")
+        self.assertEqual(seen, [True, False], "give back the lock while the person plays")
+        self.assertTrue(self.lock.exists(), "reacquire it before starting")
+        play.assert_called_once()
+
+    def test_a_halt_during_the_idle_sample_cancels_the_start(self) -> None:
+        game = lab.job(1, "+d1 -")
+        with mock.patch.object(game, "prepare"), mock.patch.object(lab, "idle_percent", return_value=90), \
+                mock.patch.object(lab.gamelock, "operator_halt_description", return_value="halted"), \
+                mock.patch.object(game, "_play") as play:
+            self.assertEqual(game.play(), "broken off")
+        play.assert_not_called()
+
     def test_a_home_belongs_to_one_run_and_only_its_own_leftover_is_ended(self) -> None:
         with mock.patch.object(lab, "open_games", lambda: {41: 1, 42: 2, 99: None}), mock.patch.object(lab.os, "kill") as kill:
             with lab.claim_home(1):

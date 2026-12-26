@@ -6,8 +6,8 @@ use super::*;
 fn quiet_game() -> Game {
     let mut game = Game::new_full(2, 60, 40, 4243, 500, 0, false);
     // No random disaster of any class, so each test sees only the fire it
-    // lit. Fires already burning still advance at intensity zero.
-    game.disaster_intensity = 0;
+    // lit. Fires already burning still advance.
+    game.set_disaster_frequency(0.0);
     game
 }
 
@@ -64,6 +64,7 @@ fn clearing(game: &mut Game, feature: Name, taken: &mut Vec<Pos>, spacing: i32) 
 #[test]
 fn fires_break_out_at_the_shipped_counts_per_intensity() {
     let mut game = quiet_game();
+    game.set_disaster_frequency(1.0);
     for class in ["forest_fire", "jungle_fire"] {
         let counts: Vec<f64> = (0..=4)
             .map(|setting| {
@@ -71,12 +72,12 @@ fn fires_break_out_at_the_shipped_counts_per_intensity() {
                 game.disaster_rate(class)
             })
             .collect();
-        // `RandomEvent_Frequencies`: Light 4, Moderate 6, Heavy 10,
-        // Hyperreal 15; CIVVIS's 0 is its own "no disasters". They are for a
-        // Standard map's tiles, and this board has fewer. A slice is a whole
-        // number of the wheel's marks, ten to a fire.
+        // `RandomEvent_Frequencies`: Minimal 3, Light 4, Moderate 6, Heavy
+        // 10, Hyperreal 15. They are for a Standard map's tiles, and this
+        // board has fewer. A slice is a whole number of the wheel's marks,
+        // ten to a fire.
         let share = game.map.tiles.len() as f64 / 4536.0;
-        for (count, shipped) in counts.iter().zip([0.0, 4.0, 6.0, 10.0, 15.0]) {
+        for (count, shipped) in counts.iter().zip([3.0, 4.0, 6.0, 10.0, 15.0]) {
             let marks = (10.0 * shipped * share).floor();
             assert!((count - marks / 10.0).abs() < 1e-9, "{class}: {counts:?}");
         }

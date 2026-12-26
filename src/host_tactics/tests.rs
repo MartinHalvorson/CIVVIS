@@ -129,7 +129,11 @@ fn a_unit_refused_again_and_again_is_spent_so_a_retry_loop_ends() {
     }
     assert_eq!(g.units[&held].moves_left, 0.0);
     assert_eq!(g.units[&held].attacks_left, 0);
-    let spent = g.host_gate.as_deref().unwrap();
+    let spent = g
+        .host_gate
+        .as_deref()
+        .and_then(|gate| gate.as_any().downcast_ref::<Gate>())
+        .unwrap();
     assert_eq!((spent.refusals, spent.valves), (VALVE, 1));
 }
 
@@ -222,7 +226,11 @@ fn a_governed_turn_strikes_or_holds_by_the_draw_and_sets_the_gate() {
         let mut share = ReachShare::default();
         govern(&mut world, 1, &host, &mut counts, &mut share);
         assert_eq!(counts.units, 1);
-        let set = world.host_gate.as_deref().expect("a gate for the turn");
+        let set = world
+            .host_gate
+            .as_deref()
+            .and_then(|gate| gate.as_any().downcast_ref::<Gate>())
+            .expect("a gate for the turn");
         assert!(set.no_unit_strike.contains(&theirs) && set.hold.contains(&theirs));
         if counts.strikes_drawn == 1 {
             assert_eq!(counts.strikes_landed + counts.strikes_failed, 1);

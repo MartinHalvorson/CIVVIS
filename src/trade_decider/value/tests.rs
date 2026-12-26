@@ -1,4 +1,5 @@
 use super::*;
+use crate::mirror::{StateCityPower, StateDistrict};
 use crate::trade_decider::fixtures::{board, CANADA_T32, OTTOMAN_T32};
 
 fn ottoman() -> Position {
@@ -292,6 +293,62 @@ fn a_domination_seat_needs_its_eras_army_resources() {
     );
 }
 
+/// The science seat of filmed game 5, turn 140: seven Labs, three Coal plants,
+/// 3 Coal a turn and none banked.
+#[test]
+fn the_coal_our_plants_burn_is_a_need() {
+    let city = |x: i32, required: f64, free: f64, plant: bool| StateCity {
+        x,
+        y: 10,
+        power: Some(StateCityPower {
+            required: Some(required),
+            free: Some(free),
+            ..StateCityPower::default()
+        }),
+        buildings: if plant {
+            vec!["BUILDING_COAL_POWER_PLANT".to_string()]
+        } else {
+            Vec::new()
+        },
+        districts: vec![StateDistrict {
+            kind: "DISTRICT_INDUSTRIAL_ZONE".to_string(),
+            x: x + 1,
+            y: 10,
+            complete: true,
+            ..StateDistrict::default()
+        }],
+        ..StateCity::default()
+    };
+    let mut state = board(OTTOMAN_T32);
+    let coal = "RESOURCE_COAL".to_string();
+    let lot = Item::Strategic(coal.clone(), 10);
+    state.strategic_resources = Some([(coal.clone(), 0.0)].into());
+    state.strategic_resource_income = Some([(coal.clone(), 3.0)].into());
+    // Five Power is two Coal, three is one, wind for two leaves one more, and
+    // the last city is out of the plant's reach.
+    state.cities = vec![
+        city(10, 5.0, 0.0, true),
+        city(14, 3.0, 0.0, false),
+        city(6, 3.0, 2.0, false),
+        city(17, 2.0, 2.0, false),
+        city(40, 5.0, 0.0, false),
+    ];
+    assert_eq!(plant_fuel_burn(&state.cities), [(coal.clone(), 4.0)].into());
+    let science = Position::from_board(&state, Some(VictoryTarget::Science));
+    assert_eq!(
+        science.value_of_getting(&lot, None),
+        10.0 * STRATEGIC_NEEDED_GOLD
+    );
+    // With no plant to burn it, Coal is stock like any other.
+    state.cities[0].buildings.clear();
+    assert!(plant_fuel_burn(&state.cities).is_empty());
+    let idle = Position::from_board(&state, Some(VictoryTarget::Science));
+    assert_eq!(
+        idle.value_of_getting(&lot, None),
+        10.0 * STRATEGIC_IDLE_GOLD
+    );
+}
+
 #[test]
 fn a_great_work_needs_a_slot_and_is_worth_most_to_a_culture_seat() {
     let state = board(OTTOMAN_T32);
@@ -352,6 +409,13 @@ fn favor_is_a_diplomacy_seats_votes() {
         diplomat.value_of_getting(&favor, None),
         10.0 * FAVOR_GOLD_PER_POINT * DIPLOMACY_FAVOR_PREMIUM
     );
+    let idle = |position: Position| Position {
+        idle_favor_gold: Some(1.5),
+        ..position
+    };
+    assert_eq!(idle(general).value_of_getting(&favor, None), 15.0);
+    let votes = diplomat.favor_point_gold();
+    assert_eq!(idle(diplomat).favor_point_gold(), votes);
 }
 
 #[test]

@@ -1322,10 +1322,10 @@ class SelfPlaySets(unittest.TestCase):
             for width in (1280, 390, 320):
                 opened(dev, f"{page.as_uri()}?{width}", width)
                 for name, count, key in (
-                    ("All games", "10,700 games sampled · Dec 22–26 · med t230", None),
-                    ("Every victory", "600 games sampled · Dec 23–26 · med t182", "Diplomatic100%"),
-                    ("Diplomatic off", "500 games sampled · Dec 23–26 · med t207", "Science80%, Religious20%"),
-                    ("Diplomatic and Religious off", "600 games sampled · Dec 23–26 · med t195", "Science33%, Culture67%"),
+                    ("All games", "10,700 games sampled · Dec 22–26 · median turn 230", None),
+                    ("Every victory", "600 games sampled · Dec 23–26 · median turn 182", "Diplomatic100%"),
+                    ("Diplomatic off", "500 games sampled · Dec 23–26 · median turn 207", "Science80%, Religious20%"),
+                    ("Diplomatic and Religious off", "600 games sampled · Dec 23–26 · median turn 195", "Science33%, Culture67%"),
                 ):
                     with self.subTest(width=width, set=name):
                         told, pressed, legend = dev.evaluate(pick % json.dumps(name))
@@ -1335,11 +1335,11 @@ class SelfPlaySets(unittest.TestCase):
                 self.assertEqual(dev.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
                 # Each says its median beside its name, whichever is picked.
                 medians = """[...document.querySelectorAll("#res-allowed-self_play small")].map((b) => b.textContent)"""
-                self.assertEqual(dev.evaluate(medians), ["med t230", "med t182", "med t207", "med t195"])
+                self.assertEqual(dev.evaluate(medians), ["median turn 230", "median turn 182", "median turn 207", "median turn 195"])
             # A shorter window counts the set picked in it.
             dev.evaluate("""document.querySelector('#res-window-self_play [data-window="1"]').click()""")
             self.assertTrue(dev.evaluate(pick % json.dumps("Every victory"))[0].startswith("200 games sampled · 24 hours to Dec 26, 17:00 UTC"))
-            self.assertEqual(dev.evaluate(medians)[1:], ["med t162", "med t190", "med t210"])
+            self.assertEqual(dev.evaluate(medians)[1:], ["median turn 162", "median turn 190", "median turn 210"])
             # With no hour that says, no choice is offered.
             page.write_text(research_page.fill(PAGE, {**record, "self_play": games}), encoding="utf-8")
             opened(dev, f"{page.as_uri()}?none", 1280)
@@ -2854,25 +2854,29 @@ class Page(unittest.TestCase):
         # "lets move tournaments under charts/. please reorder: general, elo
         # rankings, tournaments, win analytics, civ analytics, civvis ai
         # interpretability, civvis performance, project chronology, less
-        # refined gen ai charts"). Since 2026-12-22 Charts/ stands after Civ
-        # 6 (operator: "lets reorder to: home, civvis, ai debugger, battle
-        # civvis..., civ 6, charts/, thought exercises/").
+        # refined gen ai charts"). Since 2026-12-25 Charts/ is named
+        # Other and ends the row, with the thought exercises at its foot
+        # (operator: "lets change charts/ to Other and lets move thought
+        # exercises to the bottom of other", "first lets have battle
+        # civvis... then civvis, then ai debugger, then home, then other").
         self.assertIn(
             '<nav class="site-nav" aria-label="CIVVIS sites">\n'
-            '      <a class="site-link" href="../../home/">Home</a>\n'
+            '      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" '
+            'title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">'
+            'Battle CIVVIS AI in Civ 6 ⚔️</a>\n'
             '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n',
             PAGE,
         )
         self.assertIn(
-            'title="Buy Civilization VI on Steam">Civ 6</a>\n'
+            '      <a class="site-link" href="../../home/">Home</a>\n'
             '      <div class="site-folder">\n'
             '        <a class="site-link" href="../general/" '
-            'title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>\n'
+            'title="Charts read off the CIVVIS AI agents&#8217; games, and the thought exercises played on the simulator.">Other</a>\n'
             '        <div class="site-menu">\n'
             '          <a class="site-link sub-link" href="../general/" '
             'title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>\n'
             '          <a class="site-link sub-link" href="../elo-rankings/" '
-            'title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>\n'
+            'title="Compare AI ratings by game setup and track changes over time.">ELO Rankings</a>\n'
             '          <a class="site-link sub-link" href="../tournaments/" '
             'title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>\n'
             '          <a class="site-link sub-link" href="./" aria-current="page">Win Analytics</a>\n'
@@ -2886,23 +2890,18 @@ class Page(unittest.TestCase):
             'title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>\n'
             '          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" '
             'title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>\n'
-            '        </div>\n'
-            '      </div>\n'
-            '      <div class="site-folder game-folder">\n',
+            '          <span class="site-group">Thought exercises</span>\n',
             PAGE,
         )
-        # The three games are in a folder that ends the list, right after
-        # Charts/ (operator, 2026-11-28: "move our minigames
-        # into a new folder: minigames/ that can sit below civ 6 in the
-        # list. the order in the minigames should be edge ..., doc....,
-        # moneyball...").
-        self.assertRegex(PAGE, r'>AI Debugger</a>\s*<a class="site-link" [^>]*>Battle CIVVIS AI in Civ 6 ⚔️</a>\s*'
-                               r'<a class="site-link" [^>]*>Civ 6</a>\s*<div class="site-folder">')
-        self.assertRegex(PAGE, r'<div class="site-folder game-folder">\s*'
-                               r'<a class="site-link" href="\.\./\.\./edge-of-tomorrow"[^>]*>Thought exercises/</a>\s*<div class="site-menu">\s*'
+        # The three games end the folder, and so the list, in the order asked
+        # on 2026-11-28 ("the order in the minigames should be edge ...,
+        # doc...., moneyball...").
+        self.assertRegex(PAGE, r'>AI Debugger</a>\s*<a class="site-link" [^>]*>Home</a>\s*<div class="site-folder">')
+        self.assertRegex(PAGE, r'<span class="site-group">Thought exercises</span>\s*'
                                r'<a class="site-link sub-link" href="\.\./\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>\s*'
                                r'<a class="site-link sub-link" href="\.\./\.\./doctor-strange"[^>]*>Doctor Strange\'s CIVVIS</a>\s*'
                                r'<a class="site-link sub-link" href="\.\./\.\./moneyball"[^>]*>CIVVIS: Moneyball</a>\s*</div>\s*</div>\s*</nav>')
+        self.assertNotIn(">Civ 6</a>", PAGE)
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
         self.assertEqual(nav.count('aria-current="page"'), 1)
         self.assertIn("  .site-folder:hover > .site-menu,\n  .site-folder:focus-within > .site-menu,\n  .site-folder.is-open > .site-menu { display: grid; }\n", PAGE)
@@ -2921,9 +2920,9 @@ class Page(unittest.TestCase):
         # their names make.
         for page, name, address in ((ELO, "ELO Rankings", "elo-rankings"), (CIVS, "Civ Analytics", "civ-analytics")):
             nav = page[page.index('<nav class="site-nav"'):page.index("</nav>")]
-            # What Charts/ drops down: the list up to the games' folder,
-            # which ends it.
-            charts = nav[:nav.index('<div class="site-folder game-folder">')]
+            # The charts Other drops down: its list up to the games, which
+            # end it.
+            charts = nav[:nav.index('<span class="site-group">')]
             self.assertEqual(
                 re.findall(r'<a class="site-link sub-link" href="([^"]+)"[^>]*>([^<]+)</a>', charts),
                 [(("./" if listed == name else f"../{at}/"), listed) for at, listed in (
@@ -2944,14 +2943,13 @@ class Page(unittest.TestCase):
             self.assertNotIn(">Musings</a>", page)
             self.assertNotIn(">Charts</a>", page)
         for page, pattern in (
-            # Charts/ after Civ 6 since 2026-12-22 (second, after Home, from
-            # 2026-12-20).
-            (LANDING, r'>Civ 6</a>'
-                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/general/"[^>]*>Charts/</a>'),
-            (TOURNAMENTS, r'>Civ 6</a>'
-                          r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./general/"[^>]*>Charts/</a>'),
-            (VIEWER, r'id="civ6link" [^>]*>Civ 6</a>\s*'
-                     r'<a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>'),
+            # Other after Home, last, since 2026-12-25.
+            (LANDING, r'>Home</a>'
+                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/general/"[^>]*>Other</a>'),
+            (TOURNAMENTS, r'>Home</a>'
+                          r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./general/"[^>]*>Other</a>'),
+            (VIEWER, r'id="homelink" [^>]*>Home</a>\s*<div class="home-folder" id="otherfolder">\s*'
+                     r'<a class="home-link" id="otherlink" href="/charts/general" target="_top"[^>]*>Other</a>'),
         ):
             self.assertRegex(page, pattern)
 

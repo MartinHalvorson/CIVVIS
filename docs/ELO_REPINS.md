@@ -3840,3 +3840,73 @@ The engine before this change measures **16,637 decisions /
 `0xce3f_7e65_109b_cded`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v136 (2026-12-25) — a Barbarian camp acts on what its Scout reports
+
+A Scout reports land that a full civilization's city works, and its camp raids that
+city with the party the shipped table names, brings it home, and assaults the city
+once it is bold enough. The engine raided whatever the Scout had seen first, with
+every soldier the camp had, and never assaulted. The rules are in `FIDELITY.md`,
+"What a Barbarian camp does with a report".
+
+The engine before this change measures **16,910 decisions /
+`0xce3f_7e65_109b_cded`**. The corrected engine measures **16,604 decisions /
+`0xa1c7_a862_9f9b_01ba`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v137 (2026-12-25) — a Barbarian camp stands where the game puts it
+
+The game scores every plot that may hold a camp by how far it stands from the other
+camps and from the cities, and takes the best. A third of the camps come in the
+Barbarians' first turn. The engine drew any allowed plot, and seated the first camps
+during setup. The rules are in `FIDELITY.md`, "Where a Barbarian camp stands". Setup
+no longer rolls for camps, so every later roll of the shared stream moves too.
+
+The engine before this change measures **16,604 decisions /
+`0xa1c7_a862_9f9b_01ba`**. The corrected engine measures **15,951 decisions /
+`0xf942_4e18_e30e_8f77`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v138 (2026-12-25) — land becomes continents as the game splits it
+
+The game shares the continents out among the large stretches of land by size, splits a
+stretch that gets several from its middles outward, and gives every island to the
+nearest. The engine grew them from random seeds. Mountains, Volcanoes and Hills follow
+the seams between continents, and resources are dealt out by continent, so a rolled
+world has other ground. The rules are in `FIDELITY.md`, "How land becomes continents".
+
+The engine before this change measures **15,951 decisions /
+`0xf942_4e18_e30e_8f77`**. The corrected engine measures **16,191 decisions /
+`0xb20a_cbdc_15df_e146`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v139 (2026-12-25) — a Barbarian Scout has to find the cities
+
+A Barbarian Scout went straight to the nearest city of a full civilization. The
+game's does not know where cities are: it moves by the exploring every computer
+player's units share, towards what no Barbarian has seen, and keeps off owned land and
+out of reach of units. Raids start later and elsewhere. The rules are in
+`FIDELITY.md`, "How a Barbarian Scout looks for cities".
+
+The engine before this change measures **16,191 decisions /
+`0xb20a_cbdc_15df_e146`**. The corrected engine measures **16,068 decisions /
+`0xda48_41ea_acc7_cd8b`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v140 (2026-12-25) — a lost Capital's Palace goes to the largest city
+
+The Palace went to the oldest city left and came back with the first Capital. The
+game gives it to the most populous city that is not occupied, and leaves it there. So
+the yields, Loyalty and combat rules that ask for "the Capital" ask another city once a
+Capital has fallen, and the home continent no longer follows it. The rules are in
+`FIDELITY.md`, "Where the Palace goes when a Capital falls".
+
+The engine before this change measures **16,068 decisions /
+`0xda48_41ea_acc7_cd8b`**. The corrected engine measures **15,838 decisions /
+`0x5c9a_7baa_63e6_8ceb`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

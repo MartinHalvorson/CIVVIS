@@ -485,11 +485,6 @@ impl AdvancedAi {
             || !self.religion_target_war_allowed(g, pid, city.owner, faith)
             || g.civ_follows_religion(city.owner, faith)
             || g.city_religion(city) == Some(faith)
-            || g.governor_effect(
-                city.owner,
-                cid,
-                crate::name!("ignore_foreign_religious_pressure"),
-            ) > 0.0
         {
             return None;
         }

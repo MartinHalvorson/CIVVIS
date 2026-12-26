@@ -109,15 +109,24 @@ impl Game {
     }
 
     /// A civilization declared war on `pid`: as its target, or for an ally that
-    /// `pid` attacked.
+    /// `pid` attacked. A ruleset that pays Curtin nothing for it starts no
+    /// turns, so the ones that run are always worth the amount below.
     pub(super) fn leader_war_received(&mut self, pid: usize) {
-        if self.war_leader(pid) == Some(WarLeader::Curtin) {
+        if self.war_leader(pid) == Some(WarLeader::Curtin)
+            && self
+                .rules
+                .abilities
+                .trait_citadelcivilization_defensive_production
+                > 0.0
+        {
             self.start_leader_war_turns(pid);
         }
     }
 
     pub(super) fn leader_freed_a_city(&mut self, pid: usize) {
-        self.leader_war_received(pid);
+        if self.war_leader(pid) == Some(WarLeader::Curtin) {
+            self.start_leader_war_turns(pid);
+        }
     }
 
     /// Another ten turns do not add to the ones that run, they only end later.
@@ -159,15 +168,17 @@ impl Game {
     }
 
     pub(super) fn leader_war_production_pct(&self, pid: usize) -> f64 {
-        if self.leader_war_turns(pid).is_some()
-            && matches!(
-                self.war_leader(pid),
-                Some(WarLeader::Robert | WarLeader::Curtin)
-            )
-        {
-            PRODUCTION_PCT
-        } else {
-            0.0
+        if self.leader_war_turns(pid).is_none() {
+            return 0.0;
+        }
+        match self.war_leader(pid) {
+            Some(WarLeader::Robert) => PRODUCTION_PCT,
+            Some(WarLeader::Curtin) => {
+                self.rules
+                    .abilities
+                    .trait_citadelcivilization_liberation_production_xp2
+            }
+            _ => 0.0,
         }
     }
 

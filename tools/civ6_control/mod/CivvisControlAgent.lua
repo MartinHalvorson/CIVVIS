@@ -118,41 +118,55 @@ end
 function CivvisHarness.dormant()
 	return cfg.RequireHarness == true and not CivvisHarness.hotseat();
 end
--- UI contexts share the connection. Check its actual file once before an
--- ATTACH. SQLite reports an absolute path with native separators on Windows.
--- A stale alias cannot prove a new session is ready.
+-- UI contexts share the connection. SQLite resolves CiVVis as civvis,
+-- even though the list preserves the spelling used by the first opener.
+-- A result of nil, true means the list is readable and the name is free.
 function CivvisHarness.channel(path)
-	if CivvisHarness.attached then return true; end
 	local ok, rows = pcall(function() return DB.Query("PRAGMA database_list"); end);
+	local listed = false;
 	if ok and type(rows) == "table" then
 		for _, row in ipairs(rows) do
-			if row.name == "civvis" then
+			if type(row) ~= "table" then return false; end
+			if string.lower(tostring(row.name)) == "civvis" then
 				local file = string.gsub(tostring(row.file or ""), "\\", "/");
+				if path:match("^%a:/") then return file:lower() == path:lower(); end
 				return file == path;
 			end
+			if row.name == "main" then listed = true; end
 		end
 	end
-	return nil;
+	if not listed and CivvisHarness.unlisted == path then return true; end
+	return nil, listed;
+end
+-- Return permission to probe the table, whether a seat is sharing the
+-- connection, and whether a host without a list needs a successful read
+-- to remember this attachment.
+function CivvisHarness.open(path, attempt, share)
+	local existing, listed = CivvisHarness.channel(path);
+	if existing ~= nil then return existing, existing; end
+	local ok = attempt(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis"); end);
+	-- ATTACH can fail quietly. Check who actually has the name before
+	-- reading any rows, even when another seat opened it in the meantime.
+	if listed then return CivvisHarness.channel(path) == true, false; end
+	-- Hosts without a list still have to supply a real row below.
+	return ok or share, not ok and share, true;
 end
 function CivvisHarness.read()
 	if not CivvisHarness.hotseat() then return false; end
 	local path = string.gsub(tostring(cfg.OrdersDb or ""), "['\\]", "");
 	local run = string.gsub(tostring(cfg.HarnessRun or ""), "['\\]", "");
 	if path == "" or run == "" then return false; end
-	local attached = CivvisHarness.channel(path);
-	if attached == false then return false; end
-	if not attached then
-		pcall(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis"); end);
-	end
+	local attached, _, unlisted = CivvisHarness.open(path, pcall, true);
+	if not attached then return false; end
 	local fresh = tonumber(cfg.HarnessFreshSeconds) or 20;
 	local live = false;
 	local rows = DB.Query("SELECT CAST(strftime('%s','now') AS INTEGER) - beat AS age"
 			.. " FROM civvis.harness WHERE run = '" .. run .. "'");
 	-- Try again on the next reading if the database did not answer.
 	if type(rows) ~= "table" then return false; end
-	CivvisHarness.attached = true;
 	for _, row in ipairs(rows) do
 		local age = tonumber(row.age);
+		if age ~= nil and unlisted then CivvisHarness.unlisted = path; end
 		if age ~= nil and age >= -5 and age <= fresh then live = true; end
 	end
 	return live;
@@ -172,7 +186,7 @@ function CivvisHarness.live()
 	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
 		local cache = nil;
 		pcall(function() cache = ExposedMembers.CivvisHarnessCache; end);
-		if type(cache) == "table" and cache.run == run and type(cache.at) == "number"
+		if type(cache) == "table" and cache.run == run and cache.path == cfg.OrdersDb and type(cache.at) == "number"
 				and now >= cache.at and now - cache.at < 3 then
 			h.ok, h.at = cache.ok == true, cache.at;
 			return h.ok;
@@ -182,7 +196,7 @@ function CivvisHarness.live()
 	local ok, live = pcall(h.read);
 	h.ok, h.checking = ok and live == true, false;
 	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
-		pcall(function() ExposedMembers.CivvisHarnessCache = { run = run, at = now, ok = h.ok }; end);
+		pcall(function() ExposedMembers.CivvisHarnessCache = { run = run, path = cfg.OrdersDb, at = now, ok = h.ok }; end);
 	end
 	return h.ok;
 end
@@ -945,6 +959,20 @@ local function try(fn, fallback)
 	if ok then return result; end
 	CivvisK.noteError(result, "try");
 	return fallback;
+end
+
+-- Standard Rules has no ages. Leave unavailable readings unknown and
+-- still report a failure inside an installed expansion's accessor.
+function CivvisK.readEra(fn, fallback)
+	if not (Game and Game.GetEras) then return fallback; end
+	return try(fn, fallback);
+end
+
+function CivvisK.diplomaticPoints(player)
+	return try(function()
+		local stats = player.GetStats and player:GetStats();
+		if stats and stats.GetDiplomaticVictoryPoints then return stats:GetDiplomaticVictoryPoints(); end
+	end, nil);
 end
 
 -- BEGIN single rival research walk
@@ -2149,11 +2177,13 @@ end
 -- An Apostle's too: the host draws three of its nine promotions at birth and
 -- it takes one, once. 27 of 38 live Apostles on 2026-11-09 never took theirs,
 -- 26 of them refused a promotion the host was not offering.
-function CivvisRockBandPromotionChoices(unit, name)
-    if name ~= "UNIT_ROCK_BAND" and name ~= "UNIT_SPY" and name ~= "UNIT_APOSTLE" then
-        return nil;
-    end
+-- A defender can be refused while the command is temporarily unavailable.
+-- Ask again at the XP threshold, while it still has movement to spend.
+function CivvisPromotionChoices(unit, name, xp, moves)
+    local earned = name ~= "UNIT_ROCK_BAND" and name ~= "UNIT_SPY" and name ~= "UNIT_APOSTLE";
+    if earned and ((xp or 0) <= 0 or (moves or 0) <= 0) then return nil; end
     return try(function()
+        if earned and xp < unit:GetExperience():GetExperienceForNextLevel() then return nil; end
         local command = GameInfo.UnitCommands["UNITCOMMAND_PROMOTE"];
         if command == nil then return nil; end
         local can, results = UnitManager.CanStartCommand(unit, command.Hash, true, true);
@@ -2516,7 +2546,7 @@ end;
 -- accessors remain unknown, including on rulesets without the power system.
 -- Bare global: the main chunk is already at its local-variable ceiling.
 CivvisCityPower = function(city)
-	local power = try(function() return city:GetPower(); end, nil);
+	local power = try(function() return city.GetPower and city:GetPower(); end, nil);
 	if power == nil then return nil; end
 	local function number(read)
 		local value = try(read, nil);
@@ -2762,7 +2792,7 @@ end
 -- three nil when the ruleset has no loyalty at all: Rise & Fall introduced it, so a
 -- Vanilla ruleset has no `GetCulturalIdentity` and must not throw.
 local function cityLoyalty(city)
-	local identity = try(function() return city:GetCulturalIdentity(); end);
+	local identity = try(function() return city.GetCulturalIdentity and city:GetCulturalIdentity(); end);
 	if identity == nil then return nil, nil, nil; end
 	local loyalty = try(function() return identity:GetLoyalty(); end);
 	local perTurn = try(function() return identity:GetLoyaltyPerTurn(); end);
@@ -5959,7 +5989,7 @@ local function chooseDedication(player, pid)
 	local param = try(function() return PlayerOperations.PARAM_COMMEMORATION_TYPE; end);
 	local operation = try(function() return PlayerOperations.COMMEMORATE; end);
 	if param == nil or operation == nil then return nil; end
-	local eras = try(function() return Game.GetEras(); end);
+	local eras = CivvisK.readEra(function() return Game.GetEras(); end);
 	if eras == nil then return nil; end
 	local allowed = try(function()
 		return eras:GetPlayerNumAllowedCommemorations(pid);
@@ -5989,7 +6019,7 @@ local function chooseDedication(player, pid)
 	-- 1–4 specialty districts, took INFRASTRUCTURE every time, and fell into 15
 	-- Dark Ages, ten of them by five points or fewer. In a Golden Age the
 	-- expansion grants are real and the order above stands.
-	local golden = try(function()
+	local golden = CivvisK.readEra(function()
 		return Game.GetEras():HasGoldenAge(pid) or Game.GetEras():HasHeroicGoldenAge(pid);
 	end, false);
 	local order = CivvisK.DEDICATION_ORDER;
@@ -6139,7 +6169,7 @@ local function chooseGovernor(player, pid)
 	local assignOp = try(function() return PlayerOperations.ASSIGN_GOVERNOR; end);
 	if govParam == nil or appointOp == nil then return nil; end
 
-	local governors = try(function() return player:GetGovernors(); end);
+	local governors = try(function() return player.GetGovernors and player:GetGovernors(); end);
 	if governors == nil then return nil; end
 
 	-- 1. Spend a title if one is going spare.
@@ -7550,7 +7580,7 @@ function CivvisWritingEvacuation.attempt(player, pid, row, turn)
         if source == nil or dest == nil or source == dest then return false, "writing_evacuation_not_ours"; end
         local _, sourceDamage = cityDefence(source:GetX(), source:GetY());
         local _, destDamage = cityDefence(dest:GetX(), dest:GetY());
-        local loyalty = dest:GetCulturalIdentity():GetLoyalty();
+        local loyalty = dest.GetCulturalIdentity and dest:GetCulturalIdentity():GetLoyalty();
         if type(sourceDamage) ~= "number" or not (sourceDamage > 0 and sourceDamage < math.huge)
             or destDamage ~= 0 or type(loyalty) ~= "number" or not (loyalty >= 75) then
             return false, "writing_evacuation_danger_changed";
@@ -8110,7 +8140,7 @@ end;
 -- ToolTipLoader_Expansion2.lua:109 uses the city's queue and formation tier
 -- for the actual strategic-resource price, after the host's modifiers.
 CivvisMenus.resource_cost = function(queue, index, formation)
-	local amount = try(function() return queue:GetUnitResourceCost(index, formation); end);
+	local amount = try(function() return queue.GetUnitResourceCost and queue:GetUnitResourceCost(index, formation); end);
 	if type(amount) == "number" and amount >= 0 and amount < math.huge then
 		return amount;
 	end
@@ -8120,6 +8150,7 @@ end;
 -- UnitPanel_Expansion2.lua:94 reads both returns: resource Index and bill.
 CivvisMenus.upgrade_resource_cost = function(unit)
 	return try(function()
+		if not unit.GetUpgradeResourceCost then return nil; end
 		local resource, cost = unit:GetUpgradeResourceCost();
 		if type(cost) ~= "number" or not (cost >= 0 and cost < math.huge) then return nil; end
 		if resource == -1 and cost == 0 then return { cost = 0 }; end
@@ -9481,7 +9512,7 @@ CivvisSettlementLoyalty = function(pid, turn, frame, units)
 	if try(function() return Game.GetLocalPlayer(); end, -1) ~= pid then
 		result.reason = "not_local_player"; return result;
 	end
-	local values = try(function() return Map.GetContinentPlotsLoyalty(); end, nil);
+	local values = try(function() return Map.GetContinentPlotsLoyalty and Map.GetContinentPlotsLoyalty(); end, nil);
 	if type(values) ~= "table" then
 		result.reason = "api_unavailable"; return result;
 	end
@@ -10946,7 +10977,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			spy_city = CivvisSpyCity(unit, name, pid),
 			great_person = greatPerson,
 			concert_plots = CivvisRockBandConcertPlots(unit, name),
-			offered_promotions = CivvisRockBandPromotionChoices(unit, name),
+			offered_promotions = CivvisPromotionChoices(unit, name, progress.xp, unitMoves),
 			rock_band_name = name == "UNIT_ROCK_BAND" and try(function() return unit:GetName(); end, nil) or nil,
 		};
 	end);
@@ -11116,13 +11147,13 @@ local function exportState(player, pid, turn, frame, eventKind)
 					local row = GameInfo.Governments[index];
 					return row ~= nil and row.GovernmentType or nil;
 				end, nil),
-				dark_age = try(function()
+				dark_age = CivvisK.readEra(function()
 					return Game.GetEras():HasDarkAge(otherId);
 				end, nil),
-				golden_age = try(function()
+				golden_age = CivvisK.readEra(function()
 					return Game.GetEras():HasGoldenAge(otherId);
 				end, nil),
-				heroic_golden_age = try(function()
+				heroic_golden_age = CivvisK.readEra(function()
 					return Game.GetEras():HasHeroicGoldenAge(otherId);
 				end, nil),
 				at_war = try(function() return diplomacy:IsAtWarWith(otherId); end, false),
@@ -11212,34 +11243,40 @@ local function exportState(player, pid, turn, frame, eventKind)
 					return row ~= nil and row.StateType or nil;
 				end, nil),
 				our_grievances_against_them = try(function()
+					if not diplomacy.GetGrievancesAgainst then return nil; end
 					local balance = diplomacy:GetGrievancesAgainst(otherId);
 					return balance > 0 and balance or 0;
 				end, nil),
 				grievances_against_us = try(function()
 					local theirs = try(function()
-						return other:GetDiplomacy():GetGrievancesAgainst(pid);
+						local diplo = other:GetDiplomacy();
+						return diplo.GetGrievancesAgainst and diplo:GetGrievancesAgainst(pid);
 					end, nil);
 					if type(theirs) == "number" then
 						return theirs > 0 and theirs or 0;
 					end
+					if not diplomacy.GetGrievancesAgainst then return nil; end
 					local balance = diplomacy:GetGrievancesAgainst(otherId);
 					return balance < 0 and -balance or 0;
 				end, nil),
 				grievance_change_per_turn = try(function()
-					return Game.GetGameDiplomacy():GetGrievanceChangePerTurn(otherId, pid);
+					local manager = Game.GetGameDiplomacy and Game.GetGameDiplomacy();
+					if manager and manager.GetGrievanceChangePerTurn then
+						return manager:GetGrievanceChangePerTurn(otherId, pid);
+					end
 				end, nil),
 				alliance_type = try(function()
-					local kind = diplomacy:GetAllianceType(otherId);
+					local kind = diplomacy.GetAllianceType and diplomacy:GetAllianceType(otherId);
 					if type(kind) ~= "number" or kind < 0 then return nil; end
 					local row = GameInfo.Alliances[kind];
 					return row ~= nil and row.AllianceType or nil;
 				end, nil),
 				alliance_level = try(function()
-					if diplomacy:GetAllianceType(otherId) < 0 then return nil; end
+					if not diplomacy.GetAllianceType or diplomacy:GetAllianceType(otherId) < 0 then return nil; end
 					return diplomacy:GetAllianceLevel(otherId);
 				end, nil),
 				alliance_turns_left = try(function()
-					if diplomacy:GetAllianceType(otherId) < 0 then return nil; end
+					if not diplomacy.GetAllianceType or diplomacy:GetAllianceType(otherId) < 0 then return nil; end
 					return diplomacy:GetAllianceTurnsUntilExpiration(otherId);
 				end, nil),
 				our_denounce_turn = try(function()
@@ -11306,7 +11343,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 				score = try(function() return other:GetScore(); end, -1),
 				-- Diplomatic-victory points, so the denial logic can see the one
 				-- victory that ended three of the last thirteen games early.
-				dvp = try(function() return other:GetStats():GetDiplomaticVictoryPoints(); end, nil),
+				dvp = CivvisK.diplomaticPoints(other),
 				-- ★★★★★ THE NUMBER THE WAR DECISION ACTUALLY NEEDS, and it was never
 				-- exported. The old veto compared SCORE ratios, and on Settler the
 				-- shipped AI always outscores this seat — so "their score is 2.59x ours"
@@ -11396,7 +11433,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- The rival's Era Score, from the same `GetPlayerCurrentScore` the
 				-- top-level `era_score` reads for us: the age flags above say
 				-- which age it is in, this says how close the next one is.
-				era_score = try(function()
+				era_score = CivvisK.readEra(function()
 					return Game.GetEras():GetPlayerCurrentScore(otherId);
 				end, nil),
 				-- The rival's outgoing trade routes, by endpoint. The same
@@ -11540,17 +11577,17 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- whether a terrestrial station is powered this turn.
 				science_victory_points = try(function()
 					local stats = other:GetStats();
-					if stats == nil then return -1; end
+					if stats == nil or not stats.GetScienceVictoryPoints then return -1; end
 					return stats:GetScienceVictoryPoints();
 				end, -1) or -1,
 				science_victory_points_per_turn = try(function()
 					local stats = other:GetStats();
-					if stats == nil then return -1; end
+					if stats == nil or not stats.GetScienceVictoryPointsPerTurn then return -1; end
 					return stats:GetScienceVictoryPointsPerTurn();
 				end, -1) or -1,
 				science_victory_points_needed = try(function()
 					local stats = player:GetStats();
-					if stats == nil then return -1; end
+					if stats == nil or not stats.GetScienceVictoryPointsTotalNeeded then return -1; end
 					return stats:GetScienceVictoryPointsTotalNeeded();
 				end, -1) or -1,
 				-- The culture victory's own two numbers: tourists visiting THEM,
@@ -11923,15 +11960,15 @@ local function exportState(player, pid, turn, frame, eventKind)
 	-- They are the host's real progress, target, and present rate, so laser
 	-- stations never have to be guessed from their repeatable completion counts.
 	local scienceVictoryPoints = try(function()
-		if playerStats == nil then return -1; end
+		if playerStats == nil or not playerStats.GetScienceVictoryPoints then return -1; end
 		return playerStats:GetScienceVictoryPoints();
 	end, -1) or -1;
 	local scienceVictoryPointsPerTurn = try(function()
-		if playerStats == nil then return -1; end
+		if playerStats == nil or not playerStats.GetScienceVictoryPointsPerTurn then return -1; end
 		return playerStats:GetScienceVictoryPointsPerTurn();
 	end, -1) or -1;
 	local scienceVictoryPointsNeeded = try(function()
-		if playerStats == nil then return -1; end
+		if playerStats == nil or not playerStats.GetScienceVictoryPointsTotalNeeded then return -1; end
 		return playerStats:GetScienceVictoryPointsTotalNeeded();
 	end, -1) or -1;
 
@@ -12292,7 +12329,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	-- titles, a title may be unspent, and appointments are player choices. Omitting
 	-- this roster made CIVVIS appoint Victor and Magnus again on every replayed frame.
 	local governor_points, governor_points_spent, governor_roster = nil, nil, nil;
-	local governors = try(function() return player:GetGovernors(); end);
+	local governors = try(function() return player.GetGovernors and player:GetGovernors(); end);
 	if governors ~= nil then
 		governor_points = try(function() return governors:GetGovernorPoints(); end);
 		governor_points_spent = try(function() return governors:GetGovernorPointsSpent(); end);
@@ -12530,13 +12567,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 		score = try(function() return player:GetScore(); end, -1),
 		-- Diplomatic-victory points and the Favor that buys congress votes; see
 		-- `voteWorldCongress`.
-		dvp = try(function() return player:GetStats():GetDiplomaticVictoryPoints(); end, nil),
-		favor = try(function() return player:GetFavor(); end, nil),
+		dvp = CivvisK.diplomaticPoints(player),
+		favor = try(function() return player.GetFavor and player:GetFavor(); end, nil),
 		-- The shipped Expansion2 TopPanel reads both accessors. A balance alone
 		-- cannot distinguish recurring losses from Congress spending or deals.
 		-- Keep each answer independent and unknown where its API is absent.
-		favor_per_turn = try(function() return player:GetFavorPerTurn(); end, nil),
+		favor_per_turn = try(function() return player.GetFavorPerTurn and player:GetFavorPerTurn(); end, nil),
 		favor_sources = try(function()
+			if not player.GetFavorPerTurnToolTip then return nil; end
 			local text = player:GetFavorPerTurnToolTip();
 			if text == nil then return nil; end
 			text = tostring(text):gsub("%[ICON_[%w_]+%]", "");
@@ -12617,23 +12655,23 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- an age is Normal rather than Dark, which is precisely Civ 6's *Dark Age
 		-- threshold* -- the two names describe the same boundary from opposite
 		-- sides.
-		era_score = try(function()
+		era_score = CivvisK.readEra(function()
 			return Game.GetEras():GetPlayerCurrentScore(pid);
 		end, -1),
-		era_score_baseline = try(function()
+		era_score_baseline = CivvisK.readEra(function()
 			return Game.GetEras():GetPlayerThresholdBaseline(pid);
 		end, -1),
 		-- What that Era Score was earned by: our own historic moments so far,
 		-- by type, as `{count, Era Score}`. See `CivvisLedger.momentCensus`.
 		-- nil until the first moment (never an empty table).
 		historic_moments = CivvisLedger.momentCensus(pid),
-		normal_age_threshold = try(function()
+		normal_age_threshold = CivvisK.readEra(function()
 			return Game.GetEras():GetPlayerDarkAgeThreshold(pid);
 		end, -1),
-		golden_age_threshold = try(function()
+		golden_age_threshold = CivvisK.readEra(function()
 			return Game.GetEras():GetPlayerGoldenAgeThreshold(pid);
 		end, -1),
-		world_era = try(function() return Game.GetEras():GetCurrentEra(); end, -1),
+		world_era = CivvisK.readEra(function() return Game.GetEras():GetCurrentEra(); end, -1),
 		-- See `CivvisK.attitudeRules`; nil when the tables cannot be read.
 		attitude_rules = try(CivvisK.attitudeRules, nil),
 		-- The world era's countdown, as the shipped EraProgressPanel reads it:
@@ -12643,10 +12681,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- `age-closer-2` (buy the Great Person that closes a Dark Age in the
 		-- era's last turns) could never see a deadline live. One scalar read
 		-- per export; nil when the host cannot answer.
-		era_countdown = try(function() return Game.GetEras():GetNextEraCountdown(); end, nil),
-		dark_age = try(function() return Game.GetEras():HasDarkAge(pid); end, nil),
-		golden_age = try(function() return Game.GetEras():HasGoldenAge(pid); end, nil),
-		heroic_golden_age = try(function()
+		era_countdown = CivvisK.readEra(function() return Game.GetEras():GetNextEraCountdown(); end, nil),
+		dark_age = CivvisK.readEra(function() return Game.GetEras():HasDarkAge(pid); end, nil),
+		golden_age = CivvisK.readEra(function() return Game.GetEras():HasGoldenAge(pid); end, nil),
+		heroic_golden_age = CivvisK.readEra(function()
 			return Game.GetEras():HasHeroicGoldenAge(pid);
 		end, nil),
 		-- ★★★★ WHICH DEDICATIONS ARE ACTIVE. The age flags above say whether a
@@ -12657,7 +12695,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- own production ledger, run civvis-20260816T132247Z) is the whole
 		-- production gap of that game's Golden Age. Type names, so the mirror
 		-- maps them onto its own dedication ids without guessing an index.
-		dedications = try(function()
+		dedications = CivvisK.readEra(function()
 			local names = {};
 			for _, active in ipairs(Game.GetEras():GetPlayerActiveCommemorations(pid) or {}) do
 				local row = GameInfo.CommemorationTypes[active];
@@ -12669,7 +12707,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- distinct "this host could not answer" value. Without this count the
 		-- mirror leaves `Player::dedication_choices` at its default zero, so the
 		-- CIVVIS dedication order is never emitted and an owned prompt stands.
-		dedication_choices = try(function()
+		dedication_choices = CivvisK.readEra(function()
 			return Game.GetEras():GetPlayerNumAllowedCommemorations(pid);
 		end, -1),
 		-- ★★★★ THE WORLD CONGRESS RESOLUTIONS IN EFFECT, every turn. The
@@ -12689,7 +12727,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- for PLAYER-targeted resolutions, a type name otherwise).
 		resolutions = try(function()
 			local out = {};
-			local wc = Game.GetWorldCongress();
+			local wc = Game.GetWorldCongress and Game.GetWorldCongress();
 			if wc == nil then return out; end
 			for i, r in pairs(wc:GetResolutions(pid) or {}) do
 				if type(i) == "number" and type(r) == "table" and r.Type ~= nil
@@ -12713,7 +12751,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- above stay binding (`GetMeetingStatus().TurnsLeft`, the number the
 		-- shipped congress button counts down).
 		congress_turns_left = try(function()
-			local status = Game.GetWorldCongress():GetMeetingStatus();
+			local wc = Game.GetWorldCongress and Game.GetWorldCongress();
+			local status = wc and wc:GetMeetingStatus();
 			return status and tonumber(status.TurnsLeft) or nil;
 		end, nil),
 		-- ★★★★ THE CLIMATE, WHICH THE BOARD HAS NEVER CARRIED. `cl` (the
@@ -12850,7 +12889,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- and bonuses. Unit/power demand is separate, not subtracted here.
 		strategic_resource_income = try(function()
 			local resources = player:GetResources();
-			if resources == nil then return nil; end
+			if not (resources and resources.GetResourceAccumulationPerTurn
+					and resources.GetResourceImportPerTurn and resources.GetBonusResourcePerTurn) then return nil; end
 			local out = {};
 			local any = false;
 			for row in GameInfo.Resources() do
@@ -13156,7 +13196,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- agent's or CIVVIS's decision, made elsewhere.
 		emergencies = try(function()
 			local out = {};
-			local crises = Game.GetEmergencyManager():GetEmergencyInfoTable(pid);
+			local manager = Game.GetEmergencyManager and Game.GetEmergencyManager();
+			if not manager then return nil; end
+			local crises = manager:GetEmergencyInfoTable(pid);
 			for _, crisis in ipairs(crises or {}) do
 				local members, scores = {}, {};
 				local ourScore, ourTier, member = nil, nil, false;
@@ -13450,6 +13492,7 @@ end;
 -- the global climate phase would otherwise flood its band.
 function CivvisTiles.floodState(plot, accessor)
     return try(function()
+        if not (TerrainManager and TerrainManager[accessor]) then return nil; end
         local value = TerrainManager[accessor](plot);
         if type(value) == "boolean" then return value; end
         return nil;
@@ -13991,6 +14034,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						-- decides what sea-level rise floods. `TerrainManager`, not a
 						-- plot method — the plot has no accessor for it.
 						cl = try(function()
+							if not (TerrainManager and TerrainManager.GetCoastalLowlandType) then return -1; end
 							return TerrainManager.GetCoastalLowlandType(plot);
 						end, -1),
 						flooded = shared.flooded,
@@ -14474,36 +14518,39 @@ local function sqlSafe(s)
 	return tostring(s or ""):gsub("'", ""):gsub("\\", "");
 end
 
--- ATTACH once per game. A second ATTACH under the same name errors, and that
--- error is not a failure worth reporting every turn.
+-- Pin a proven channel for the game. A missing table during startup gets
+-- another chance without making every ready poll an ATTACH attempt.
 local function attachOrders()
-	if ordersAttached ~= nil then return ordersAttached; end
+	if ordersAttached then return true; end
 	local path = cfg.OrdersDb;
-	if path == nil or path == "" then
-		ordersAttached = false;
-		return false;
+	if path == nil or path == "" then return false; end
+	local now, last = CivvisClock.now(), CivvisHarness.ordersTried;
+	if ordersAttached == false then
+		if now and last and now >= last and now - last < 3 then return false; end
+		if not now then
+			CivvisHarness.misses = (CivvisHarness.misses or 0) + 1;
+			if CivvisHarness.misses % 200 ~= 0 then return false; end
+		end
 	end
+	CivvisHarness.ordersTried = now;
 	path = sqlSafe(path);
-	local shared = CivvisHarness.channel(path);
-	local ok = shared;
-	if shared == nil then
-		ok = CivvisK.attempt(function()
-			DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis");
-		end);
-		-- A build without the database list can still share an alias
-		-- first opened by another seat. Verify it with a real read.
-		shared = not ok and CivvisSeat.seat ~= nil;
-	end
+	local ok, shared = CivvisHarness.open(path, CivvisK.attempt, CivvisSeat.seat ~= nil);
 	local reads = false;
-	if ok or shared then
+	if ok then
 		local queried, rows = pcall(function()
 			return DB.Query("SELECT count(*) AS n FROM civvis.ready");
 		end);
-		reads = queried and type(rows) == "table";
+		-- An empty ready table returns a count of zero, never zero rows.
+		if queried and type(rows) == "table" and type(rows[1]) == "table" then
+			local count = tonumber(rows[1].n);
+			reads = count ~= nil and count >= 0 and count % 1 == 0;
+		end
 	end
-	ordersAttached = (ok or shared) and reads;
-	emit("orders_channel", { attached = ordersAttached, path = tostring(path),
-		shared = shared or nil });
+	if ordersAttached ~= reads then
+		ordersAttached = reads;
+		emit("orders_channel", { attached = ordersAttached, path = tostring(path),
+			shared = shared or nil });
+	end
 	return ordersAttached;
 end
 
@@ -18887,7 +18934,7 @@ end;
 -- ⚠ Returns nil, never an empty table: `{}` encodes as `[]`.
 CivvisLedger.momentCensus = function(pid)
 	return try(function()
-		local history = Game.GetHistoryManager();
+		local history = Game.GetHistoryManager and Game.GetHistoryManager();
 		if history == nil then return nil; end
 		local all = history:GetAllMomentsData(pid, 1);
 		if type(all) ~= "table" then return nil; end
@@ -20385,9 +20432,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	end
 
 	if kind == "governor_appoint" or kind == "governor_assign" then
+		if not GameInfo.Governors then return false, "no_governors"; end
 		local governor, resolved = resolveType(GameInfo.Governors, verb);
 		if governor == nil then return false, "unknown_" .. verb; end
-		local governors = try(function() return player:GetGovernors(); end);
+		local governors = try(function() return player.GetGovernors and player:GetGovernors(); end);
 		if governors == nil then return false, "no_governors"; end
 		local cityOwner = x ~= nil and x or pid;
 		if try(function() return CityManager.GetCity(cityOwner, subject); end) == nil then
@@ -20454,6 +20502,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	end
 
 	if kind == "governor_promote" then
+		if not (GameInfo.Governors and GameInfo.GovernorPromotions) then return false, "no_governors"; end
 		local comma = string.find(verb, ",", 1, true);
 		if comma == nil then return false, "governor_promotion_malformed"; end
 		local governorType = string.sub(verb, 1, comma - 1);
@@ -20463,7 +20512,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			GameInfo.GovernorPromotions, promotionType);
 		if governor == nil then return false, "unknown_" .. governorType; end
 		if promotion == nil then return false, "unknown_" .. promotionType; end
-		local governors = try(function() return player:GetGovernors(); end);
+		local governors = try(function() return player.GetGovernors and player:GetGovernors(); end);
 		if governors == nil then return false, "no_governors"; end
 		if not try(function()
 			return governors:CanEarnPromotion(governor.Hash, promotion.Hash);
@@ -22355,7 +22404,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if param == nil or operation == nil then
 			return false, "dedication_api_unavailable";
 		end
-		local eras = try(function() return Game.GetEras(); end);
+		local eras = CivvisK.readEra(function() return Game.GetEras(); end);
 		if eras == nil then return false, "dedication_no_eras"; end
 		local allowed = tonumber(try(function()
 			return eras:GetPlayerNumAllowedCommemorations(pid);
@@ -23868,7 +23917,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- 36-43 sends their target/name with BUILD_IMPROVEMENT_ADJACENT.
 			-- BUILD_IMPROVEMENT refuses the mountain from the Builder's land tile.
 			local adjacent = row2 ~= nil and try(function()
-				local extra = GameInfo.Improvements_XP2[wanted];
+				local extra = GameInfo.Improvements_XP2 and GameInfo.Improvements_XP2[wanted];
 				return extra ~= nil and (extra.BuildOnAdjacentPlot == true
 					or extra.BuildOnAdjacentPlot == 1);
 			end, false);
@@ -31212,6 +31261,66 @@ CivvisBoard.guardOutlasts = function(raiders, guard, x, y)
 	return worst <= health * 0.75, worst, health, strikes;
 end;
 
+-- A two-move raider needs both steps. The distance fallback held a Builder
+-- at t20 and t21 of civvis-t12-20261220T183325Z for a Warrior whose only
+-- first step was a hill. Never overrule a positive path. Keep both ends
+-- off roads so a longer route cannot use a fast road to arrive in two moves.
+-- PlotToolTip.lua:347-360,651-665 reads terrain cost and routes separately.
+-- UnitPanel.lua:2242,2264-2267 reads the full allowance, level and abilities.
+CivvisBoard.roughFirstStep = function(turn, civilian, visible, threat, x, y)
+	local stopped = try(function()
+		if Map.GetPlotDistance(threat.x, threat.y, x, y) ~= 2 then return false; end
+		local unit = threat.unit;
+		local spec = GameInfo.Units[unit:GetUnitType()];
+		if not spec or spec.Domain ~= "DOMAIN_LAND" or spec.BaseMoves ~= 2
+				or (spec.PromotionClass ~= "PROMOTION_CLASS_MELEE"
+					and spec.PromotionClass ~= "PROMOTION_CLASS_ANTI_CAVALRY"
+					and spec.PromotionClass ~= "PROMOTION_CLASS_RANGED")
+				or unit:GetMaxMoves() ~= 2 or unit:IsEmbarked() ~= false then return false; end
+		-- Only the class combat modifiers (UnitAbilities.xml:109,126,428).
+		-- A promotion or extra ability might waive terrain costs.
+		local xp, ability = unit:GetExperience(), unit:GetAbility();
+		if not xp or xp:GetLevel() ~= 1 or not ability then return false; end
+		local active = ability:GetAbilities();
+		if type(active) ~= "table" then return false; end
+		for _, index in pairs(active) do
+			local row = GameInfo.UnitAbilities[index];
+			if not row or (row.UnitAbilityType ~= "ABILITY_ANTI_SPEAR"
+					and row.UnitAbilityType ~= "ABILITY_ANTI_CAVALRY"
+					and row.UnitAbilityType ~= "ABILITY_RANGED_ATTACK_DISTRICT_DEBUFF") then return false; end
+		end
+		local function ground(px, py)
+			if not visible(px, py) then return nil; end
+			local plot = Map.GetPlot(px, py);
+			if plot and plot:IsWater() == false and plot:IsImpassable() == false
+					and plot.GetRouteType and plot:GetRouteType() == -1 then return plot; end
+		end
+		if not ground(x, y) or not ground(threat.x, threat.y) then return false; end
+		local steps = CivvisBoard.adjacentPlots(threat.x, threat.y);
+		if #steps ~= 6 then return false; end
+		local ways = 0;
+		for _, step in ipairs(steps) do
+			local distance = Map.GetPlotDistance(step.x, step.y, x, y);
+			if type(distance) ~= "number" or distance < 1 then return false; end
+			if distance == 1 then
+				local plot = ground(step.x, step.y);
+				local cost = plot and plot.GetMovementCost and plot:GetMovementCost();
+				if type(cost) ~= "number" or not (cost >= 2) then return false; end
+				ways = ways + 1;
+			end
+		end
+		return ways == 1 or ways == 2;
+	end, false);
+	if stopped then
+		-- This rules out one raider. A second one can still hold the walk.
+		emit("civilian_rough_approach", {
+			turn = turn, unit = civilian, sent = { x, y },
+			hostile = threat.id, hostile_type = threat.name, hostile_pos = { threat.x, threat.y },
+		});
+	end
+	return stopped;
+end;
+
 -- A live host observed the new Rome settler leave its city for a tile beside a
 -- visible barbarian scout, then disappear before the next state export
 -- (civvis-20260826T153014Z, turn 10).  Do not turn that one observation into a
@@ -31589,7 +31698,8 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 							and not CivvisBoard.ownCityShelters(pid, sentX, sentY) then
 						for _, threat in ipairs(threats) do
 							local reaches, reachKind = threatReaches(threat, sentX, sentY);
-							if reaches then
+							if reaches and not (reachKind == "base_moves"
+									and CivvisBoard.roughFirstStep(turn, settlerId, visible, threat, sentX, sentY)) then
 								if not guardCarries(settlerId, fromX, fromY, sentX, sentY, threat) then
 									held[settlerId] = {
 										settler = settlerId, fromX = fromX, fromY = fromY,
@@ -32060,7 +32170,8 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 							and not guardedLeg(builderId, fromX, fromY, sentX, sentY) then
 						for _, threat in ipairs(threats) do
 							local reaches, reachKind = threatReaches(threat, sentX, sentY);
-							if reaches then
+							if reaches and not (reachKind == "base_moves" and builderReachKind == "path"
+									and CivvisBoard.roughFirstStep(turn, builderId, visible, threat, sentX, sentY)) then
 								held[builderId] = {
 									builder = builderId, fromX = fromX, fromY = fromY,
 									wantX = wantX, wantY = wantY,
@@ -33972,7 +34083,7 @@ local function beginTurn(player, pid, turn)
 	-- 200-register main-chunk ceiling). DVP per alive major is read the way the
 	-- voter already reads it. Read-only; nothing here votes.
 	CivvisK.guard(function()
-		local wc = Game.GetWorldCongress();
+		local wc = Game.GetWorldCongress and Game.GetWorldCongress();
 		if wc == nil then return; end
 		local review = wc:GetReview(pid);
 		if type(review) ~= "table" then return; end
@@ -36090,7 +36201,7 @@ local function tick()
 		-- claim about winning a resolution: the point is that a session the
 		-- seat sat out is now one it takes part in, cheaply, every time.
 		local function voteWorldCongress(pid, ballotTurn)
-			local wc = Game.GetWorldCongress();
+			local wc = Game.GetWorldCongress and Game.GetWorldCongress();
 			if wc == nil then return 0, 0, "no_congress"; end
 			local resolutions = wc:GetResolutions(pid);
 			local costs = wc:GetVotesandFavorCost(pid);
@@ -38110,7 +38221,7 @@ end
 -- nothing. The signature hangs off `envoyTally` for the reason `wc_outcome`'s
 -- does.
 CivvisCongressAvailable = function(pid, turn)
-	local wc = Game.GetWorldCongress();
+	local wc = Game.GetWorldCongress and Game.GetWorldCongress();
 	if wc == nil then return; end
 	local open = wc:GetEmergencies(pid);
 	local categories = type(open) == "table" and open.Proposals or nil;

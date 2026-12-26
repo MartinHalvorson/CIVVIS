@@ -932,6 +932,9 @@ impl<'a> Menu<'a> {
         {
             return false;
         }
+        if flags & P_MOVES_THE_PALACE != 0 && !game.may_move_the_palace_to(pid, self.city) {
+            return false;
+        }
         if flags & P_IS_LASER != 0
             && game.tree_effect(pid, self.names.laser_station_projects) <= 0.0
         {
@@ -1057,10 +1060,11 @@ impl<'a> Menu<'a> {
 
     /// Whether the player builds this district anywhere.
     fn may_have(&self, district: &BuildableDistrictMeta) -> bool {
-        self.unlocked(district.tech_bit, district.civic_bit, || {
+        (self.unlocked(district.tech_bit, district.civic_bit, || {
             let spec = &self.game.rules.districts[district.name];
             (spec.tech, spec.civic)
-        }) && !self.district_is_replaced(district.name)
+        }) || self.game.digs_early(self.pid, district.name))
+            && !self.district_is_replaced(district.name)
             && self.is_ours(district.unique_to)
     }
 

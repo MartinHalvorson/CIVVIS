@@ -119,6 +119,15 @@ class Ledger(unittest.TestCase):
         self.assertNotIn("billion", json.dumps(LEDGER["goals"]))
         self.assertNotIn('data-goal="billion"', PAGE)
 
+    def test_a_hover_is_not_the_records_own_account(self):
+        # A reading's `from` keeps how it was measured, commands, seeds and the
+        # owner's messages as typed. Every hover of the line showed it whole
+        # until 2026-12-25; it belongs under "How each figure was measured".
+        hovers = re.findall(r"entry\.title = [^\n]*", PAGE)
+        self.assertEqual(len(hovers), 4)
+        for hover in hovers:
+            self.assertNotIn(".from", hover)
+
     def test_the_first_stop_carries_the_operator_s_note_on_his_own_play(self):
         # Operator 2026-11-24: "By "Human Player" change it to "Human Player
         # (me)" with subtitle note: Some are faster, some are slower. I'm a
@@ -706,7 +715,7 @@ class Ledger(unittest.TestCase):
         browser = stops["self_play"]["seconds"] * ratio
         self.assertEqual(stops["self_play"]["where"], f"native · {speedup_timeline.clock(browser)} in the browser")
         self.assertEqual(stops["self_play"]["browser_seconds"], round(browser, 3))
-        self.assertIn("WebAssembly", stops["self_play"]["where_from"])
+        self.assertIn("civvis.wasm", ledger["self_play"]["browser"]["from"])
         # Each measured stop has the line for it on the page, under its
         # figures and over its goal, and the page writes it in.
         blocks = dict(re.findall(r'<li class="speed-stop[^"]*" data-stop="(\w+)">(.*?)</li>', PAGE, re.S))

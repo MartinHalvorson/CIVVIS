@@ -229,7 +229,7 @@ impl Game {
                 }
             }
         }
-        if self.city_has_district_family(city, crate::name!("spaceport")) {
+        if self.city_has_active_district_family(city, crate::name!("spaceport")) {
             renewable += self.policy_effect(city.owner, crate::name!("spaceport_power"));
         }
         if self.city_has_active_building_family(city, crate::name!("hydroelectric_dam")) {

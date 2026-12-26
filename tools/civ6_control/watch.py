@@ -360,6 +360,10 @@ class HotseatLogDemux:
         self.delivered: str | None = None
         self.targets: dict[str, Path] = {}
         self._handles: dict[str, object] = {}
+        #: Read and not yet written, and who is told once it is (`_deliver`).
+        self._unsent: dict[str, bytes] = {}
+        self._wakes: set[str] = set()
+        self._news: list[tuple[str, dict]] = []
         self._already_written: dict[str, Counter[str]] = {}
         self._unmatched: dict[str, int] = {}
         for tag, run_dir in targets.items():
@@ -398,7 +402,8 @@ class HotseatLogDemux:
     def _writer(self, tag: str):
         handle = self._handles.get(tag)
         if handle is None or getattr(handle, "closed", False):
-            handle = self.targets[tag].open("a", encoding="utf-8", newline="\n", buffering=1)
+            # Unbuffered: a refused write leaves no doubt about what is in the file.
+            handle = self.targets[tag].open("ab", buffering=0)
             self._handles[tag] = handle
         return handle
 
@@ -438,8 +443,44 @@ class HotseatLogDemux:
             self.on_move(before, moved)
 
     def pump(self) -> int:
+        """Copy what the game wrote since the last pump. Windows can refuse any
+        call while memory is short (WinError 1450, 2026-12-25), so a pump that
+        raises loses nothing: the next one first writes what this one could not,
+        or reads again what this one had not finished reading."""
+        self._deliver()
         if self.follower is not None:
             self._follow()
+        before = self.offset, self.partial, self.delivered, self._decoder.getstate()
+        try:
+            copied = self._read()
+        except BaseException:
+            self.offset, self.partial, self.delivered = before[:3]
+            self._decoder.setstate(before[3])
+            raise
+        self._deliver()
+        return copied
+
+    def _deliver(self) -> None:
+        """Write what was read, and only then tell who waits for it."""
+        for tag in list(self._unsent):
+            writer = self._writer(tag)
+            while self._unsent[tag]:
+                self._unsent[tag] = self._unsent[tag][writer.write(self._unsent[tag]):]
+            del self._unsent[tag]
+        wakes, self._wakes = self._wakes, set()
+        news, self._news = self._news, []
+        for tag in wakes:
+            try:
+                self.on_wake(tag)
+            except Exception:
+                pass
+        for tag, event in news:
+            try:
+                self.on_event(tag, event)
+            except Exception:
+                pass
+
+    def _read(self) -> int:
         try:
             status = self.path.stat()
         except OSError:
@@ -539,23 +580,11 @@ class HotseatLogDemux:
                     decoded_stamped = dict(decoded)
                     decoded_stamped[RELAY_STAMP] = stamp
                     dispatched.append((tag, decoded_stamped))
-        copied = 0
-        for tag, out_lines in per_tag.items():
-            writer = self._writer(tag)
-            writer.write("\n".join(out_lines) + "\n")
-            writer.flush()
-            copied += len(out_lines)
-        for tag in wake_tags:
-            try:
-                self.on_wake(tag)
-            except Exception:
-                pass
-        for tag, event in dispatched:
-            try:
-                self.on_event(tag, event)
-            except Exception:
-                pass
-        return copied
+        # All of the batch or, if this is refused, none of it.
+        self._unsent, self._wakes, self._news = {
+            tag: ("\n".join(out_lines) + "\n").encode("utf-8", "replace")
+            for tag, out_lines in per_tag.items()}, wake_tags, dispatched
+        return sum(map(len, per_tag.values()))
 
 
 def relay_for(bridges, seconds: float, read_s: float = RELAY_READ_S, *,

@@ -536,12 +536,17 @@ impl Game {
                 }
             }
         }
-        for declarer in &declared_principals {
+        let answerable: Vec<usize> = declared_principals
+            .iter()
+            .copied()
+            .filter(|declarer| !self.joins_an_allys_war(*declarer, other))
+            .collect();
+        for declarer in &answerable {
             let charged = self.war_profile_of(*declarer, profile);
             self.add_grievances(other, *declarer, charged.declaration_grievances());
         }
         if self.players[other].is_minor {
-            self.city_state_declaration_grievances(other, &declared_principals);
+            self.city_state_declaration_grievances(other, &answerable);
         }
         // Eureka bookkeeping: Defensive Tactics wants a war declared on you,
         // Nationalism a war declared with a named justification.
@@ -1432,6 +1437,11 @@ impl Game {
                     0.0
                 }
             };
+            // Prosperity Pact, a card of the league's rules. The game keeps
+            // quarters of a point, and the card's row says 20.
+            let pact = |member: usize| {
+                self.policy_effect(member, crate::name!("alliance_points_per_turn"))
+            };
             let khass_oda_bashi = |member: usize, host: usize| {
                 self.vizier_effect_on(member, host, crate::name!("host_alliance_points"))
             };
@@ -1451,6 +1461,8 @@ impl Game {
                 + trade * self.alliance_trade_multiplier(pid, partner)
                 + partnership_bonus(pid)
                 + partnership_bonus(partner)
+                + pact(pid)
+                + pact(partner)
                 + khass_oda_bashi(pid, partner)
                 + khass_oda_bashi(partner, pid)
                 + if same_society { 0.5 } else { 0.0 }
@@ -1476,7 +1488,7 @@ impl Game {
             {
                 self.share_research_alliance_boosts(pid, partner);
             }
-            if alliance.kind == "military" && alliance.level >= 2 {
+            if self.alliance_shares_sight(pid, partner, &alliance) {
                 self.share_visibility_memories(&[pid, partner]);
             }
         }

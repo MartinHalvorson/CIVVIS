@@ -43,6 +43,12 @@
            Its script draws it from the `elo-data` record (`scoreboard`);
            until it does it stays hidden. -->
       <div class="fair-elo" hidden>
+        <details class="fair-elo-guide">
+          <summary>How to read the ratings</summary>
+          <p><b>Higher Elo means stronger play.</b> Select a column heading to rank players for that setup. “6P” means six players. “No Diplo” turns off Diplomatic victory. A larger ± means more uncertainty.</p>
+          <p><b>Firaxis play</b> uses games in <cite>Civilization VI</cite> against its built-in AI (Firaxis) and mods. Results at one difficulty also inform ratings at other levels. In <b>CIVVIS self-play</b>, strategies play in the simulator, with CIVVIS standing in for the built-in AI.</p>
+          <p><b>Cheating</b> refers to extra AI bonuses. Stars count bonus levels above Prince, where the built-in AI already gets some advantages. In a <b>centaur game</b>, a person starts and CIVVIS finishes.</p>
+        </details>
         <div class="fair-elo-bar">
           <div class="fair-elo-play" role="group" aria-label="The games that rate the players">
             <button type="button" data-fair-play="firaxis" aria-pressed="true" title="Official games in Civilization VI against the Firaxis AI and AI mods, single player and hot seat">Firaxis play</button>
@@ -51,10 +57,10 @@
           <fieldset class="fair-elo-checks">
             <label><input type="checkbox" data-fair-check="fair" checked> Non-cheating</label>
             <label><input type="checkbox" data-fair-check="cheat"> Cheating</label>
-            <label title="Games a person began and a CIVVIS AI strategy finished. dev-54-holyroller is dev&#8217;s game to turn 54, counted at Online speed, played out from there by HolyRoller"><input type="checkbox" data-fair-check="centaur"> Include centaur games</label>
+            <label title="Games a person began and a CIVVIS AI strategy finished. dev-54-holyroller is a game the developer played to turn 54, counted at Online speed, and HolyRoller finished"><input type="checkbox" data-fair-check="centaur"> Include centaur games</label>
           </fieldset>
         </div>
-        <p class="fair-elo-sub" data-fair-sub>Lv 4 (Prince) is 1000 in every column.</p>
+        <p class="fair-elo-sub" data-fair-sub>The Firaxis AI at Lv 4 (Prince) is set at 1000.</p>
         <div class="res-section fair-elo-card">
           <div class="fair-elo-scroll">
             <table class="fair-elo-table">
@@ -62,8 +68,8 @@
                 <tr class="fair-elo-kinds" aria-hidden="true"><td colspan="2"></td><th colspan="3"><span>6P Continents</span></th><td></td></tr>
                 <tr>
                   <th class="is-n" scope="col"><span aria-label="Place">#</span></th>
-                  <th class="is-ident" scope="col" title="The level whose AI bonuses the player gets, Lv 4 (Prince) for none; who made it; and which AI it is. A CIVVIS version is a date: the newest games or self-play run its ratings count.">Level-Player-Version</th>
-                  <th class="is-cheat" scope="col" data-fair-cheat title="Scale of Cheating: a star for each step of AI bonuses, from none at Lv 4 (Prince) to &#9733;&#9733;&#9733;&#9733; at Lv 8 (Deity), and up to &#9733;&#9733;&#9733;&#9733;&#9733; there for AI mods that add bonuses of their own">Scale of Cheating</th>
+                  <th class="is-ident" scope="col" title="The level whose AI bonuses the player gets; who made it; and which AI it is. A player given none stands at Lv 4 (Prince). A CIVVIS version is a date: the newest games or self-play run its ratings count.">Level-Player-Version</th>
+                  <th class="is-cheat" scope="col" data-fair-cheat title="Scale of Cheating: a star for each step of AI bonuses over Lv 4 (Prince): &#9733;&#9733;&#9733;&#9733; at Lv 8 (Deity), and up to &#9733;&#9733;&#9733;&#9733;&#9733; there for AI mods that add bonuses of their own. At Prince itself the game gives its own AI a little: +8% Science, Culture and Faith, +20% Production and Gold">Scale of Cheating</th>
                   <th scope="col" data-fair-col="continents6"><button type="button"><b data-phone="All victories"><i>6P Continents</i></b><small>All victories · often Diplomatic</small></button></th>
                   <th scope="col" data-fair-col="continents6_no_diplo"><button type="button"><b><i>6P Continents · </i>No Diplo</b><small>often Religious</small></button></th>
                   <th scope="col" data-fair-col="continents6_no_diplo_religion"><button type="button"><b><i>6P Continents · </i>No Diplo or Religion</b><small>often Science or Culture</small></button></th>

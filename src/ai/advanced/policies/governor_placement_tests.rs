@@ -1,0 +1,187 @@
+use super::*;
+use crate::game::GovernorState;
+
+fn two_major_board() -> Game {
+    let mut g = Game::new_full(2, 32, 20, 99_993, 250, 2, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.barb_camps.clear();
+    g.barb_naval_camps.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    g.found_city_for(0, crate::hex::offset_to_axial(5, 10), None);
+    g.found_city_for(1, crate::hex::offset_to_axial(26, 10), None);
+    g.turn = 80;
+    g
+}
+
+#[test]
+fn amani_targets_contested_suzerain_flip_over_locked_lead_and_legacy_stays_unchanged() {
+    let mut g = two_major_board();
+    let mut minors = Vec::new();
+    for idx in 0..g.players.len() {
+        if g.players[idx].is_city_state() {
+            g.players[idx].civ = "Geneva".into();
+            g.players[idx].alive = true;
+            minors.push(g.players[idx].id);
+        }
+    }
+    assert!(minors.len() >= 2, "fixture requires two city-states");
+    let locked = minors[0];
+    let flip = minors[1];
+    let locked_city = g.found_city_for(locked, crate::hex::offset_to_axial(10, 5), None);
+    let flip_city = g.found_city_for(flip, crate::hex::offset_to_axial(16, 5), None);
+    for minor in [locked, flip] {
+        g.players[0].met.insert(minor);
+        g.players[minor].met.insert(0);
+        g.players[1].met.insert(minor);
+        g.players[minor].met.insert(1);
+    }
+    for cid in [locked_city, flip_city] {
+        let pos = g.cities[&cid].pos;
+        g.players[0].explored.insert(pos);
+    }
+    // Locked CS: we already hold 7 envoys vs rival 0 (Amani adds zero value).
+    // Contested CS: we hold 2 envoys vs rival 3 (Amani's +2 flips Suzerainty 4 > 3).
+    g.players[0].envoys.push((locked, 7));
+    g.players[0].envoys.push((flip, 2));
+    g.players[1].envoys.push((flip, 3));
+
+    let modern = AdvancedAi::targeting(VictoryTarget::Science);
+    let legacy = AdvancedAi::legacy();
+    let modern_locked =
+        modern.amani_city_state_placement_score(&g, 0, locked, false, GrandStrategy::Science);
+    let modern_flip =
+        modern.amani_city_state_placement_score(&g, 0, flip, false, GrandStrategy::Science);
+    let legacy_locked =
+        legacy.amani_city_state_placement_score(&g, 0, locked, false, GrandStrategy::Science);
+    let legacy_flip =
+        legacy.amani_city_state_placement_score(&g, 0, flip, false, GrandStrategy::Science);
+    assert!(
+        modern_flip > modern_locked,
+        "modern AI must prefer Suzerain flip ({modern_flip}) over locked lead ({modern_locked})"
+    );
+    assert!(
+        legacy_locked > legacy_flip,
+        "legacy AI must preserve original envoys*55 ranking"
+    );
+
+    // Relocation: established Amani on locked CS moves to flip CS.
+    g.players[0].governor_roster.insert(
+        "amani".into(),
+        GovernorState {
+            city: Some(locked_city),
+            assigned_turn: 40,
+            disabled_until: 0,
+            promotions: BTreeSet::new(),
+        },
+    );
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        desired_cities: 4,
+        target_player: None,
+        threatened_city: None,
+        target_city: None,
+        assessed_turn: 80,
+    };
+    modern.relocate_governors_for_payoff(&mut g, 0, &plan);
+    assert_eq!(
+        g.players[0].governor_roster["amani"].city,
+        Some(flip_city),
+        "Amani should relocate from locked CS to Suzerain flip CS"
+    );
+}
+
+#[test]
+fn vertical_integration_magnus_relocates_to_spaceport_with_overlapping_izs() {
+    let mut g = two_major_board();
+    let cap = g.player_city_ids(0)[0];
+    let sp_city = g.found_city_for(0, crate::hex::offset_to_axial(15, 10), None);
+    let iz_helper = g.found_city_for(0, crate::hex::offset_to_axial(18, 10), None);
+
+    // Place unpillaged Industrial Zones + Factories within 6 hexes of sp_city (and >6 from cap).
+    for cid in [sp_city, iz_helper] {
+        let site = g.cities[&cid].owned_tiles[1];
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .districts
+            .insert(crate::name!("industrial_zone"), site);
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("factory"));
+    }
+    let sp_site = g.cities[&sp_city].owned_tiles[2];
+    g.cities
+        .get_mut(&sp_city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("spaceport"), sp_site);
+
+    g.players[0].governor_roster.insert(
+        "magnus".into(),
+        GovernorState {
+            city: Some(cap),
+            assigned_turn: 40,
+            disabled_until: 0,
+            promotions: BTreeSet::from(["vertical_integration".to_string()]),
+        },
+    );
+    g.players[0].governors = vec![cap];
+
+    let modern = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(AdvancedAi::regional_iz_sources_in_range(&g, 0, sp_city), 2);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        desired_cities: 4,
+        target_player: None,
+        threatened_city: None,
+        target_city: None,
+        assessed_turn: 80,
+    };
+    modern.relocate_governors_for_payoff(&mut g, 0, &plan);
+    assert_eq!(
+        g.players[0].governor_roster["magnus"].city,
+        Some(sp_city),
+        "Vertical Integration Magnus should relocate to the Spaceport city with 2 overlapping IZs"
+    );
+}
+
+#[test]
+fn curator_pingala_scores_great_work_hub_above_empty_city() {
+    let mut g = two_major_board();
+    let city_a = g.player_city_ids(0)[0];
+    let city_b = g.found_city_for(0, crate::hex::offset_to_axial(14, 10), None);
+    let mut works: HousedGreatWorks = HousedGreatWorks::new();
+    works.insert(
+        city_b,
+        BTreeMap::from([("art".to_string(), 3), ("writing".to_string(), 2)]),
+    );
+
+    let modern = AdvancedAi::targeting(VictoryTarget::Culture);
+    let a_bonus = modern.pingala_curator_placement_bonus(
+        &g,
+        Some(&works),
+        city_a,
+        true,
+        GrandStrategy::Culture,
+    );
+    let b_bonus = modern.pingala_curator_placement_bonus(
+        &g,
+        Some(&works),
+        city_b,
+        true,
+        GrandStrategy::Culture,
+    );
+    assert_eq!(a_bonus, 0.0);
+    assert!(
+        b_bonus >= 1000.0,
+        "Curator Pingala must heavily value 5 housed Great Works: {b_bonus}"
+    );
+}

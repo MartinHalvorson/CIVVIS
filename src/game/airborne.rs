@@ -63,19 +63,6 @@ impl Game {
                     }))
     }
 
-    /// Whether `pos` is land of `pid`, of a city-state it is Suzerain of, or of
-    /// an ally.
-    fn is_friendly_ground(&self, pid: usize, pos: Pos) -> bool {
-        self.territory_owner_at(pos).is_some_and(|owner| {
-            owner == pid
-                || self.suzerain_of(owner) == Some(pid)
-                || self.players[pid]
-                    .alliances
-                    .get(&owner)
-                    .is_some_and(|alliance| alliance.ends > self.turn)
-        })
-    }
-
     /// Whether `unit` may come down on `pos` out of the air: ground it may
     /// enter, with nobody else's unit, city or Encampment on it and its own
     /// place in the stack free.

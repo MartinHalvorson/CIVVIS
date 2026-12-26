@@ -78,9 +78,12 @@ impl AdvancedAi {
         // wonder when a route from there is worth more. The live bridge asks
         // `native_wonder_trade_origin` instead. `None` with the gene off. See
         // `advanced/statue_city_starts_the_routes.rs`.
-        if let Some(city) =
-            origin.and_then(|from| self.trader_transfers_to_the_wonder(g, pid, uid, from, strategy))
-        {
+        if let Some(city) = origin.and_then(|from| {
+            self.trader_transfers_to_the_wonder(g, pid, uid, from, strategy)
+                .or_else(|| {
+                    self.trader_transfers_to_spaceport_or_wonder(g, pid, uid, from, strategy)
+                })
+        }) {
             if g.apply(pid, &Action::TransferTrader { unit: uid, city })
                 .is_ok()
             {
@@ -1571,6 +1574,38 @@ impl AdvancedAi {
         // take, before the planner's positions plan. Nothing with the version
         // off. See `advanced/defend_force_holds_the_city.rs`.
         self.preview_hold_members(g, pid);
+        // Last turn's approach earned a real capture. Check the new frame
+        // before the kill plan or a rotation spends the finishing blow.
+        let (early_taker, volley_taker) =
+            if self.breach_assault && self.breach_assault_closes_in && self.battle_planner_on() {
+                let taken = self.owned_pass(g, OrderStep::SiegeDoctrine, |ai, g| {
+                    ai.close_breach_window(g, pid, plan, None)
+                });
+                let waiting = if taken.is_none() {
+                    self.volley_taker(g, pid, plan)
+                } else {
+                    None
+                };
+                let waiting = waiting.and_then(|uid| {
+                    let u = g.units.get_mut(&uid)?;
+                    let readiness = (uid, u.moves_left, u.attacks_left);
+                    u.moves_left = 0.0;
+                    u.attacks_left = 0;
+                    Some(readiness)
+                });
+                (taken, waiting)
+            } else {
+                (None, None)
+            };
+        if let Some(uid) = early_taker {
+            if let Some(unit) = g.units.get_mut(&uid) {
+                held_readiness.push((uid, unit.moves_left, unit.attacks_left));
+                unit.moves_left = 0.0;
+                unit.attacks_left = 0;
+            }
+            self.rebuild_force_groups(g, pid, plan);
+            self.force_groups_dirty = false;
+        }
         if self.battle_planner_on() {
             if self.owned_pass(g, OrderStep::Positions, |ai, g| {
                 ai.plan_battle(g, pid, plan)
@@ -1606,9 +1641,18 @@ impl AdvancedAi {
         } else {
             self.credit_orders(g, OrderStep::GunsOutOfReach);
         }
+        // Recheck both the volley and the capture after the field
+        // battle. When the opportunity is gone, the unit is free.
+        if let Some((uid, moves, attacks)) = volley_taker {
+            if let Some(u) = g.units.get_mut(&uid) {
+                u.moves_left = moves;
+                u.attacks_left = attacks;
+            }
+        }
         let mut air_assault_units = self.owned_pass(g, OrderStep::Air, |ai, g| {
             ai.plan_air_city_assault(g, pid, plan)
         });
+        air_assault_units.extend(early_taker);
         air_assault_units.extend(manning.iter().copied());
         air_assault_units.extend(frontier_post);
         // The early pass zeros readiness only until it is restored below.
@@ -1652,6 +1696,14 @@ impl AdvancedAi {
             BTreeSet::new()
         };
         air_assault_units.extend(falling_takers);
+        // The volley can open the objective before the rest of the train
+        // forms up. Give one free melee unit the walk that earns a capture.
+        if self.breach_assault && self.breach_assault_closes_in {
+            let taker = self.owned_pass(g, OrderStep::SiegeDoctrine, |ai, g| {
+                ai.close_breach_window(g, pid, plan, Some(&air_assault_units))
+            });
+            air_assault_units.extend(taker);
+        }
         // `air-surge-2` raiders: spare surge cavalry pillage behind the wing.
         // Nothing is read outside a Domination surge at war. See
         // `advanced/air_surge/raids.rs`.

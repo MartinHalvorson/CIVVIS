@@ -95,7 +95,6 @@ impl Game {
     /// will stand.
     pub fn builder_charges(&self, owner: usize) -> i32 {
         let mut charges = self.rules.units["builder"].charges;
-        charges += self.empire_building_sum(owner, |b| b.builder_charges as f64) as i32;
         charges += self.empire_wonder_effect(owner, crate::name!("builder_charges")) as i32;
         // PUBLICWORKS_BUILDERCHARGES succeeds SERFDOM_BUILDERCHARGES.
         // A deck in transition may still list the retired card. Read the
@@ -118,7 +117,7 @@ impl Game {
 
     /// `pub(crate)` for `oracle.rs`, which places units directly the same way
     /// `relocate` was widened for it. Nothing outside the crate can reach it.
-    pub(crate) fn spawn_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> u32 {
+    pub fn spawn_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> u32 {
         let spec = &self.rules.units[kind];
         self.players[owner].arm_cities(spec, 0.0);
         let mut charges = if kind == "builder" {

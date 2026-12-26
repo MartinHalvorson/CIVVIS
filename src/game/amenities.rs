@@ -132,7 +132,6 @@ struct WonderEntry {
     regional_faith_range: i32,
 }
 
-const FEAT_AMENITY_GEOTHERMAL: u8 = 1;
 const FEAT_AMENITY_LOCAL: u8 = 2;
 const FEAT_AMENITY_ENT_ADJ: u8 = 4;
 
@@ -182,8 +181,8 @@ pub(crate) struct AmenityRuleTables {
     policy_amenity_mask: u64,
     /// Dense non-zero policy housing rows:
     /// `[city_housing, housing_at_2_districts, housing_at_3_districts,
-    ///   housing_at_1_district, governor_housing]`.
-    policy_housing_cards: Box<[(Name, [f64; 5])]>,
+    ///   housing_at_1_district, governor_housing, housing_per_specialty_district]`.
+    policy_housing_cards: Box<[(Name, [f64; 6])]>,
     policy_housing_mask: u64,
     /// Beliefs granting `amenity_two_specialty` (e.g. Zen Meditation).
     belief_amenity_two_specialty_cards: Box<[Name]>,
@@ -207,6 +206,7 @@ impl AmenityRuleTables {
         let housing_at_3_districts = crate::name!("housing_at_3_districts");
         let housing_at_1_district = crate::name!("housing_at_1_district");
         let governor_housing = crate::name!("governor_housing");
+        let housing_per_specialty = crate::name!("housing_per_specialty_district");
 
         let mut max_feat = names.geothermal_fissure.id() as usize;
         for (name, _) in &rules.features {
@@ -214,15 +214,6 @@ impl AmenityRuleTables {
         }
         let mut feature_slot = vec![u16::MAX; max_feat + 1];
         let mut feature_entries: Vec<FeatureAmenityEntry> = Vec::new();
-        {
-            let geo_id = names.geothermal_fissure.id() as usize;
-            feature_slot[geo_id] = 0;
-            feature_entries.push(FeatureAmenityEntry {
-                flags: FEAT_AMENITY_GEOTHERMAL,
-                city_amenity: 0.0,
-                ent_adj_amenity: 0.0,
-            });
-        }
         for (name, spec) in &rules.features {
             if spec.effects.is_empty() {
                 continue;
@@ -471,7 +462,7 @@ impl AmenityRuleTables {
             };
 
             let any_housing = spec.housing != 0.0 || h_coastal != 0.0 || h_governor != 0.0;
-            let is_wall = spec.outer_defense > 0;
+            let is_wall = spec.is_wall();
             let is_shrine_family = name == shrine || spec.replaces == Some(shrine);
             let is_temple_family = name == temple || spec.replaces == Some(temple);
             let mut meta_flags = 0u8;
@@ -740,6 +731,7 @@ impl AmenityRuleTables {
                 spec.effects.get_name(housing_at_3_districts).unwrap_or(0.0),
                 spec.effects.get_name(housing_at_1_district).unwrap_or(0.0),
                 spec.effects.get_name(governor_housing).unwrap_or(0.0),
+                spec.effects.get_name(housing_per_specialty).unwrap_or(0.0),
             ];
             if hrow.iter().any(|&v| v != 0.0) {
                 policy_housing_cards.push((name, hrow));
@@ -891,7 +883,7 @@ impl AmenityRuleTables {
     }
 
     #[inline]
-    fn sum_policy_amenities(&self, policies: &BTreeSet<Name>) -> [f64; 8] {
+    fn sum_policy_amenities(&self, policies: &NameSet) -> [f64; 8] {
         let mut sums = [0.0f64; 8];
         if self.policy_amenity_cards.is_empty() {
             return sums;
@@ -925,8 +917,8 @@ impl AmenityRuleTables {
     }
 
     #[inline]
-    pub(super) fn sum_policy_housing(&self, policies: &BTreeSet<Name>) -> [f64; 5] {
-        let mut sums = [0.0f64; 5];
+    pub(super) fn sum_policy_housing(&self, policies: &NameSet) -> [f64; 6] {
+        let mut sums = [0.0f64; 6];
         if self.policy_housing_cards.is_empty() {
             return sums;
         }
@@ -1533,7 +1525,6 @@ impl Game {
         unpowered: Yields,
         mut powered: Yields,
     ) -> Yields {
-        const ENGLAND_POWERED_YIELD: f64 = 4.0;
         if self.players[owner].civ == "England" {
             for (paid, before) in [
                 (&mut powered.food, unpowered.food),
@@ -1543,7 +1534,7 @@ impl Game {
                 (&mut powered.culture, unpowered.culture),
             ] {
                 if *paid > before {
-                    *paid += ENGLAND_POWERED_YIELD;
+                    *paid += self.rules.abilities.trait_powered_buildings_more_production;
                 }
             }
         }
@@ -2810,7 +2801,6 @@ impl Game {
         tables: &AmenityRuleTables,
         ent_complex: Name,
         feature_supply: &mut f64,
-        has_geothermal: &mut bool,
         improvement_supply: &mut f64,
         mound_count: &mut usize,
         saw_national_park: &mut bool,
@@ -2821,9 +2811,6 @@ impl Game {
         if let Some(feature) = tile.feature {
             if let Some(fe) = tables.feature_entry(feature) {
                 let ff = fe.flags;
-                if ff & FEAT_AMENITY_GEOTHERMAL != 0 {
-                    *has_geothermal = true;
-                }
                 if ff & FEAT_AMENITY_LOCAL != 0 {
                     *feature_supply += fe.city_amenity;
                 }
@@ -2867,10 +2854,9 @@ impl Game {
         tables: &AmenityRuleTables,
         ent_complex: Name,
         saw_national_park: &mut bool,
-    ) -> (f64, bool, f64, usize) {
+    ) -> (f64, f64, usize) {
         let tiles = self.map.tiles.values().as_slice();
         let mut feature_supply = 0.0_f64;
-        let mut has_geothermal = false;
         let mut improvement_supply = 0.0_f64;
         let mut mound_count = 0_usize;
         for &position in &city.owned_tiles {
@@ -2883,18 +2869,12 @@ impl Game {
                 tables,
                 ent_complex,
                 &mut feature_supply,
-                &mut has_geothermal,
                 &mut improvement_supply,
                 &mut mound_count,
                 saw_national_park,
             );
         }
-        (
-            feature_supply,
-            has_geothermal,
-            improvement_supply,
-            mound_count,
-        )
+        (feature_supply, improvement_supply, mound_count)
     }
 
     #[cold]
@@ -3327,13 +3307,12 @@ impl Game {
         if governor_titles >= 1 && gov_building_amenity != 0.0 {
             supply += gov_building_amenity;
         }
-        // Scan owned tiles once, accumulating feature, geothermal, improvement,
+        // Scan owned tiles once, accumulating feature, improvement,
         // and mound contributions separately so floating-point addition order
         // stays identical to the separate passes.
         let ent_complex = names.entertainment_complex;
-        let (feature_supply, has_geothermal, improvement_supply, mound_count) = if dense_cyl {
+        let (feature_supply, improvement_supply, mound_count) = if dense_cyl {
             let mut feature_supply = 0.0_f64;
-            let mut has_geothermal = false;
             let mut improvement_supply = 0.0_f64;
             let mut mound_count = 0_usize;
             for &position in &city.owned_tiles {
@@ -3359,23 +3338,21 @@ impl Game {
                     tables,
                     ent_complex,
                     &mut feature_supply,
-                    &mut has_geothermal,
                     &mut improvement_supply,
                     &mut mound_count,
                     saw_national_park,
                 );
             }
-            (
-                feature_supply,
-                has_geothermal,
-                improvement_supply,
-                mound_count,
-            )
+            (feature_supply, improvement_supply, mound_count)
         } else {
             self.scan_owned_tiles_local_amenities_slow(city, tables, ent_complex, saw_national_park)
         };
         supply += feature_supply;
-        if has_geothermal && geo_building_amenity != 0.0 {
+        // The Thermal Bath's own: `CITY_HAS_X_FEATURE_TYPE`.
+        if geo_building_amenity != 0.0
+            && self.held_plots_about(city, |tile| tile.feature == Some(names.geothermal_fissure))
+                > 0
+        {
             supply += geo_building_amenity;
         }
         if per_luxury != 0.0 {
@@ -3428,18 +3405,9 @@ impl Game {
             _ if !tracing_policies && self.players[pid].policies.is_empty() => Some(0.0),
             _ => None,
         };
-        if garrison_bonus != Some(0.0) {
-            let garrison = self.unit_ids_at(city.pos).iter().any(|id| {
-                let o = &self.units[id];
-                o.owner == pid
-                    && tables
-                        .unit_is_military(o.kind)
-                        .unwrap_or_else(|| self.rules.units[o.kind].class == "military")
-            });
-            if garrison {
-                supply += garrison_bonus
-                    .unwrap_or_else(|| self.policy_effect(pid, names.garrison_amenity));
-            }
+        if garrison_bonus != Some(0.0) && self.garrison_formation(city).is_some() {
+            supply +=
+                garrison_bonus.unwrap_or_else(|| self.policy_effect(pid, names.garrison_amenity));
         }
         if specialty_districts >= 2 {
             supply += match ctx {
@@ -3721,7 +3689,7 @@ impl Game {
                     | (c.pos.1 as u32 as u64)
                     | (u64::from(c.encampment_pillaged) << 63)))
                 .key_mix();
-            oc = (oc ^ (c.original_owner as u64)).key_mix();
+            oc = (oc ^ (c.original_owner as u64) ^ (c.palace_key() << 32)).key_mix();
             let proj_id = match c.queue.first() {
                 Some(Item::Project { project }) => project.id(),
                 _ => u32::MAX,
@@ -3788,13 +3756,7 @@ impl Game {
         let garrison_sig = if has_garrison_policy {
             let mut gsig = 1u64;
             for &c in cities {
-                let garrison = self.unit_ids_at(c.pos).iter().any(|id| {
-                    let o = &self.units[id];
-                    o.owner == pid
-                        && tables
-                            .unit_is_military(o.kind)
-                            .unwrap_or_else(|| self.rules.units[o.kind].class == "military")
-                });
+                let garrison = self.garrison_formation(c).is_some();
                 gsig = (gsig ^ ((u64::from(c.id) << 1) | u64::from(garrison))).key_mix();
             }
             gsig
@@ -4341,7 +4303,8 @@ impl Game {
         if is_capital && existing_palace.is_some() {
             return None;
         }
-        let is_palace = is_capital || existing_palace.is_none();
+        let is_palace =
+            is_capital || (existing_palace.is_none() && !self.palace_passes_by_a_new_city(pid));
         let leader_amenities = self.leader_amenities_once_founded(pid, site, is_palace)?;
         let site_idx = self.map.tiles.index_of(site)?;
         let tiles = self.map.tiles.values().as_slice();

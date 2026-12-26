@@ -5,7 +5,7 @@ use super::*;
 /// slot, and no Antiquity Site on the map yet.
 fn fixture(gene: bool) -> (AdvancedAi, Game, Vec<u32>) {
     let (mut g, cities) =
-        crate::ai::industrial_zones::tests::producer_empire("DIGSEVERYSITE", 436_000, 2);
+        crate::ai::industrial_zones::tests::producer_empire("DIGSEVERYSITE", 436_001, 2);
     g.players[0].techs = g.rules.techs.keys().copied().collect();
     g.players[0].civics = g.rules.civics.keys().copied().collect();
     for cid in &cities {

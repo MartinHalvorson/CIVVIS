@@ -18,8 +18,7 @@
 //! controller buys it: to them a closed window is closed.
 
 use crate::game::{Game, HostPolicyWindow};
-use crate::name::Name;
-use std::collections::BTreeSet;
+use crate::name_set::NameSet;
 
 /// What a seat needs to tell a civic finished "this turn" from an older one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -55,7 +54,7 @@ impl PolicyWindow {
     /// that ends the frame as it began confirmed nothing, and a card the rules
     /// retired by themselves (Revelation, once a Prophet is claimed) leaves an
     /// empty slot, which holds the deck open.
-    pub(super) fn note(&mut self, game: &Game, pid: usize, before: &BTreeSet<Name>) {
+    pub(super) fn note(&mut self, game: &Game, pid: usize, before: &NameSet) {
         if !game.players[pid].policies.is_subset(before) {
             self.changed = Some(game.turn);
         }

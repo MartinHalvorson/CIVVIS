@@ -72,17 +72,8 @@ const PEACE_HUB_ATTACK_MEMORY: u32 = 4;
 /// Builder is left alone (the same test the worked-backlog Builder gene uses).
 const PEACE_HUB_BUILDER_BACKLOG: i64 = 2;
 
-/// Buildings that keep their queue: housing and the faith defence's.
-const PEACE_HUB_KEPT_BUILDINGS: [&str; 8] = [
-    "walls",
-    "medieval_walls",
-    "renaissance_walls",
-    "granary",
-    "water_mill",
-    "sewer",
-    "shrine",
-    "temple",
-];
+/// Buildings that keep their queue, as walls do: housing and the faith defence's.
+const PEACE_HUB_KEPT_BUILDINGS: [&str; 5] = ["granary", "water_mill", "sewer", "shrine", "temple"];
 
 impl AdvancedAi {
     /// Whether the queue head `head` of `cid` may wait for the Market or the
@@ -116,7 +107,7 @@ impl AdvancedAi {
                 let campus = crate::name!("campus");
                 !PEACE_HUB_KEPT_BUILDINGS.contains(&building.as_str())
                     && g.rules.buildings.get(building).is_some_and(|spec| {
-                        !spec.wonder
+                        !spec.is_wall()
                             && spec.yields.science <= 0.0
                             && spec.district.map(|d| g.district_family(d)) != Some(campus)
                     })

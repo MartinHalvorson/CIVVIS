@@ -236,6 +236,7 @@ fn a_seen_or_remembered_capital_is_not_hunted() {
         pop: 8,
         hp: 200,
         is_capital: true,
+        palace: None,
         original_owner: 1,
         captured_from: None,
         occupied_from: None,
@@ -397,7 +398,7 @@ fn under_the_unseen_capital_gene_a_slow_body_takes_the_hunt() {
 
 fn competing_scout_goals() -> (Game, AdvancedAi, u32, StrategicPlan, Pos) {
     let (mut g, _) = board();
-    g.disaster_intensity = 0;
+    g.set_disaster_frequency(0.0);
     g.storms.clear();
     g.at_war.insert((0, 1));
     let scout = g.spawn_test_unit("scout", 0, at(10, 11));
