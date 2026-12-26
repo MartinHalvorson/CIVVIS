@@ -175,3 +175,195 @@ fn the_log_is_read_from_where_it_stopped_and_a_new_run_starts_over() {
     );
     let _ = std::fs::remove_dir_all(path.parent().expect("scratch dir"));
 }
+
+const SHIP_STOP: &str = r#"{"kind":"order_refused","turn":82,"unit":1966080,"verb":"MOVE_TO","why":"would_declare_war:5","issued_frame":0,"frame":0,"at":[7,5],"issued_want":[10,5]}"#;
+
+fn coast(name: &str) -> (Ledger, Snapshot, StateSnapshot, LiveMirror) {
+    let path = log(name, &[SHIP_STOP]);
+    let mut ledger = Ledger::default();
+    ledger.refresh(&path);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    let (mut map, mut state) = board(82);
+    let game = LiveMirror::new(&map, &state, 4, 1, 250, 2);
+    map.merge_sweep(&TilesChunk {
+        turn: 82,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: (7..=9)
+            .map(|x| {
+                serde_json::from_value(serde_json::json!({
+                    "x":x,"y":5,"t":"TERRAIN_COAST","vis":true,"w":true,"o":-1
+                }))
+                .unwrap()
+            })
+            .collect(),
+    });
+    state.frame = 1;
+    map.merge_sweep(&TilesChunk {
+        turn: 82,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![serde_json::from_value(serde_json::json!({
+            "x":10,"y":6,"o":5,"t":"TERRAIN_GRASS"
+        }))
+        .unwrap()],
+    });
+    state.rivals.push(civvis::mirror::StateRival {
+        player: 5,
+        open_borders: Some(false),
+        ..Default::default()
+    });
+    state.units.push(civvis::mirror::StateUnit {
+        id: 1966080,
+        kind: "UNIT_PHOENICIA_BIREME".into(),
+        class: Some("PROMOTION_CLASS_NAVAL_MELEE".into()),
+        x: 7,
+        y: 5,
+        hp: 90.0,
+        moves: 5.0,
+        formation_count: 1,
+        ..Default::default()
+    });
+    (ledger, map, state, game)
+}
+
+fn sail() -> Vec<super::super::Order> {
+    (8..=11)
+        .map(|x| super::super::Order {
+            kind: "unit",
+            subject: Some(1966080),
+            verb: Some("MOVE_TO".into()),
+            pos: Some((x, 5)),
+        })
+        .collect()
+}
+
+#[test]
+fn a_second_blind_sailing_order_stops_at_the_last_charted_step() {
+    let (ledger, map, state, mirror) = coast("ship_walking");
+    let mut walk = sail();
+    assert_eq!(ledger.closed_on(82), 0);
+    assert_eq!(
+        ledger.charted_approaches(&mut walk, &state, &map, &mirror.game),
+        1
+    );
+    assert_eq!(walk.len(), 2);
+    assert!(super::super::first_unknown_coalesced_steps(&walk, &map).is_empty());
+    let (sent, _, _) = super::super::coalesce_unit_paths(walk, true);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].pos, Some((9, 5)));
+}
+
+#[test]
+fn a_border_report_does_not_reach_back_in_time_or_follow_a_different_ship() {
+    let (ledger, map, mut state, mirror) = coast("ship_frame");
+    let same = |state: &StateSnapshot| {
+        let mut walk = sail();
+        assert_eq!(
+            ledger.charted_approaches(&mut walk, state, &map, &mirror.game),
+            0
+        );
+        assert_eq!(walk.len(), 4);
+    };
+    state.frame = 0;
+    same(&state);
+    state.frame = 1;
+    state.turn = 83;
+    same(&state);
+    state.turn = 82;
+    state.rivals[0].open_borders = Some(true);
+    same(&state);
+    state.rivals[0].open_borders = Some(false);
+    state.rivals[0].at_war = true;
+    same(&state);
+    state.rivals[0].at_war = false;
+    state.rivals[0].player = 4;
+    same(&state);
+    state.rivals[0].player = 5;
+    state.units[0].x = 6;
+    same(&state);
+    state.units[0].x = 7;
+    state.units[0].formation_count = 2;
+    same(&state);
+    state.units[0].formation_count = 1;
+    state.units[0].class = Some("PROMOTION_CLASS_RECON".into());
+    same(&state);
+    state.units[0].class = Some("PROMOTION_CLASS_NAVAL_RANGED".into());
+    state.units[0].id += 1;
+    same(&state);
+    assert!(approach::stop(SHIP_STOP.replace("MOVE_TO", "ATTACK").as_bytes()).is_none());
+    assert!(approach::stop(
+        SHIP_STOP
+            .replace("would_declare_war:5", "move_unit_spent")
+            .as_bytes()
+    )
+    .is_none());
+    assert!(approach::stop(SHIP_STOP.replace("issued_frame", "legacy").as_bytes()).is_none());
+}
+
+#[test]
+fn an_open_sea_retry_keeps_its_full_walk() {
+    let (ledger, mut map, state, mirror) = coast("ship_open");
+    // A fresh sweep shows neutral ground beside the new goal. The earlier
+    // refusal could have been at the other end of the ship's movement range.
+    map.merge_sweep(&TilesChunk {
+        turn: 82,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![serde_json::from_value(serde_json::json!({
+            "x":10,"y":6,"o":-1,"t":"TERRAIN_GRASS"
+        }))
+        .unwrap()],
+    });
+    let mut walk = sail();
+    assert_eq!(
+        ledger.charted_approaches(&mut walk, &state, &map, &mirror.game),
+        0
+    );
+    let (sent, _, _) = super::super::coalesce_unit_paths(walk, true);
+    assert_eq!(sent[0].pos, Some((11, 5)));
+}
+
+#[test]
+fn preserve_shots_and_do_not_stop_on_occupied_water_or_in_reach_of_a_raider() {
+    let (ledger, map, mut state, mirror) = coast("ship_danger");
+    let same = |state: &StateSnapshot, mut orders: Vec<super::super::Order>| {
+        let n = orders.len();
+        assert_eq!(
+            ledger.charted_approaches(&mut orders, state, &map, &mirror.game),
+            0
+        );
+        assert_eq!(orders.len(), n);
+    };
+    let mut orders = sail();
+    orders[3].verb = Some("RANGE_ATTACK".into());
+    same(&state, orders);
+    let mut crossing = sail();
+    crossing[1].subject = Some(13);
+    same(&state, crossing);
+    let mut visible = sail();
+    visible.truncate(2);
+    same(&state, visible);
+    let mut blind = sail();
+    blind.drain(..2);
+    same(&state, blind);
+    state.units.push(civvis::mirror::StateUnit {
+        id: 42,
+        x: 9,
+        y: 5,
+        ..Default::default()
+    });
+    same(&state, sail());
+    state.units.pop();
+    state.hostiles.push(civvis::mirror::StateUnit {
+        id: 43,
+        x: 10,
+        y: 6,
+        combat: 35.0,
+        ..Default::default()
+    });
+    same(&state, sail());
+}

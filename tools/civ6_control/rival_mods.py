@@ -451,7 +451,7 @@ def installed_folder(name: str) -> str:
 
 
 def own_subscribed(workshop_dirs: "list[Path] | None" = None) -> Path | None:
-    """The copy of our own mod that Steam keeps on this host, or None."""
+    """Steam can cache a download even when it won't give it to the game."""
     if workshop_dirs is None:
         from civ6_control import player_mods
 
@@ -459,6 +459,11 @@ def own_subscribed(workshop_dirs: "list[Path] | None" = None) -> Path | None:
     for base in workshop_dirs:
         folder = Path(base) / str(OWN_WORKSHOP_ITEM)
         if (folder / "CivvisRivals.modinfo").is_file():
+            from civ6_control import steam_workshop
+
+            # Only a definite cached-only answer permits a second copy.
+            if steam_workshop.subscribed(OWN_WORKSHOP_ITEM) is False:
+                return None
             return folder
     return None
 

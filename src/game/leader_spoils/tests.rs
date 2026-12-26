@@ -98,11 +98,13 @@ fn caesar_fights_barbarians_better_and_keeps_learning_from_them() {
     let (g, ..) = caesar();
     let (trajan, ..) = three_continents("Rome", None);
     let barbarians = g.barb_pid.expect("the board seats Barbarians");
-    assert_eq!(
-        g.vs_bonus(0, barbarians) - trajan.vs_bonus(0, barbarians),
-        5.0
-    );
-    assert_eq!(g.vs_bonus(0, 1), trajan.vs_bonus(0, 1));
+    let against = |g: &Game, foe: usize| {
+        let mut g = g.clone();
+        let uid = g.spawn_unit("warrior", 0, (10, 12));
+        g.vs_bonus(&g.units[&uid], foe)
+    };
+    assert_eq!(against(&g, barbarians) - against(&trajan, barbarians), 5.0);
+    assert_eq!(against(&g, 1), against(&trajan, 1));
 
     let learnt = |mut g: Game| {
         let barbarians = g.barb_pid.unwrap();

@@ -17,12 +17,24 @@
 
 use super::*;
 use crate::game::combat_ledger::EdgeBlow;
+use crate::game::strength_reach::Reach;
 use crate::shared_sort::SharedSort;
+
+/// `ERA_INFORMATION`, counted from the Ancient Era.
+const INFORMATION_ERA: usize = 7;
 
 /// `CLASS_ANTI_AIR`. The Giant Death Robot shoots at aircraft too, but its one
 /// tag is its own.
 fn is_anti_air(spec: &crate::rules::UnitSpec) -> bool {
     spec.anti_air_strength > 0.0 && spec.promotion_class != "giant_death_robot"
+}
+
+/// What an aircraft strikes with. It pays for its wounds twice: for those it
+/// took off with, and for those it has once anti-air guns and fighters have
+/// fired at it, which are the same wounds again when nobody did
+/// (`docs/FIDELITY.md`, "A wounded aircraft pays for its wounds twice").
+fn air_strike_strength(base: f64, took_off_with: i32, hp: i32) -> f64 {
+    effective_strength(base - wounded_penalty(took_off_with), hp)
 }
 
 impl Game {
@@ -58,23 +70,24 @@ impl Game {
             + self.matchup_bonus(uid, defender, true)
             + self.flanking_bonus(uid, target)
             + self.ground_strength(attacker, target)
-            + self.vs_bonus(attacker.owner, defender.owner);
+            + self.vs_bonus(attacker, defender.owner);
         if self.is_embarked(attacker) && unamphibious {
             att_base -= 10.0;
+        }
+        let attack = effective_strength(att_base, attacker.hp);
+        if let Some(afloat) = self.struck_afloat(defender) {
+            return Some((attack, afloat));
         }
         let mut def_base = self.unit_strength(defender, true)
             + self.matchup_bonus(did, attacker, false)
             + self.tile_defense_bonus(target)
             + self.support_bonus(defender)
             + self.ability_struck_in_melee(defender)
-            + self.vs_bonus(defender.owner, attacker.owner);
+            + self.vs_bonus(defender, attacker.owner);
         if self.crosses_river(attacker.pos, target) && unamphibious {
             def_base += 5.0;
         }
-        Some((
-            effective_strength(att_base, attacker.hp),
-            effective_strength(def_base, defender.hp),
-        ))
+        Some((attack, effective_strength(def_base, defender.hp)))
     }
 
     /// The two strengths `do_ranged` resolves a shot with, `(shooter,
@@ -95,6 +108,9 @@ impl Game {
         let shooter = self.units.get(&uid)?;
         let defender = self.units.get(&did)?;
         let spec = &self.rules.units[shooter.kind];
+        if spec.domain.as_deref() == Some("air") {
+            return Some(self.air_strike_strengths(shooter, defender, target, shooter.hp));
+        }
         let defender_spec = &self.rules.units[defender.kind];
         let defender_is_sea = defender_spec.domain.as_deref() == Some("sea");
         let mut att_base = self.unit_ranged_attack_strength(shooter)
@@ -111,7 +127,7 @@ impl Game {
                     + self.promotion_effect(shooter, crate::name!("siege_vs_land"))
             }
             + self.ground_strength(shooter, target)
-            + self.vs_bonus(shooter.owner, defender.owner);
+            + self.vs_bonus(shooter, defender.owner);
         if (spec.bombard_strength > 0.0 && !defender_is_sea)
             || (spec.ranged_strength > 0.0
                 && spec.domain.as_deref() != Some("sea")
@@ -123,6 +139,67 @@ impl Game {
             effective_strength(att_base, shooter.hp),
             self.ranged_defender_strength(defender, target, shooter),
         ))
+    }
+
+    /// [`Game::ranged_strike_strengths`] for an aircraft over a unit. Both have
+    /// all they bring to any other fight; what differs is here.
+    ///
+    /// A unit with Anti-Air Strength defends with that, and has nothing from
+    /// its ground or its works (0 of 253 logged strikes). Promotions against
+    /// `COMBAT_RANGED` (Tortoise, Barding, Reinforced Hull) are not for this.
+    /// `took_off_with` is the aircraft's hit points before anyone fired at it.
+    fn air_strike_strengths(
+        &self,
+        aircraft: &Unit,
+        defender: &Unit,
+        target: Pos,
+        took_off_with: i32,
+    ) -> (f64, f64) {
+        let attack = self.air_strike_unit_strength(aircraft, defender)
+            + self.matchup_bonus(aircraft.id, defender, true)
+            + self.ground_strength(aircraft, target)
+            + self.vs_bonus(aircraft, defender.owner);
+        let attack = air_strike_strength(attack, took_off_with, aircraft.hp);
+        if let Some(afloat) = self.struck_afloat(defender) {
+            return (attack, afloat);
+        }
+        let spec = &self.rules.units[defender.kind];
+        let own = self.unit_strength(defender, true)
+            + if spec.anti_air_strength > 0.0 {
+                self.anti_air_guns(defender)
+                    - spec.strength.max(1.0)
+                    - self.unit_formation_bonus(defender)
+                    - self.rules.parameters.fortification(defender.fortify_turns)
+                    - self.gdr_armor_bonus(defender)
+            } else {
+                self.tile_defense_bonus(target)
+            };
+        let defense = own
+            + self.matchup_bonus(defender.id, aircraft, false)
+            + self.vs_bonus(defender, aircraft.owner)
+            + self.promotion_effect(defender, crate::name!("defend_air"));
+        (attack, effective_strength(defense, defender.hp))
+    }
+
+    /// What `shooter` fires with, from `base`, as wounded as it is now.
+    pub(crate) fn shot_strength(&self, shooter: &Unit, base: f64) -> f64 {
+        if self.rules.units[shooter.kind].domain.as_deref() == Some("air") {
+            air_strike_strength(base, shooter.hp, shooter.hp)
+        } else {
+            effective_strength(base, shooter.hp)
+        }
+    }
+
+    /// `GDR_ARMOR_DEFENSES`: for a robot under attack, by anything but aircraft.
+    pub(in crate::game) fn gdr_armor_bonus(&self, unit: &Unit) -> f64 {
+        if unit.kind == "giant_death_robot"
+            && self.unit_modifier_grants_promotion(unit, "gdr_armor_upgrade")
+        {
+            self.tree_effect(unit.owner, crate::name!("gdr_armor"))
+                .max(10.0)
+        } else {
+            0.0
+        }
     }
 
     /// Advanced Power Cells fits the Giant Death Robot with the Particle Beam
@@ -140,14 +217,14 @@ impl Game {
     }
 
     /// What a shot at a city or an Encampment has beside its promotions: the
-    /// robot's cannon, the Ottomans' `GREAT_TURKISH_BOMBARD_STRENGTH`, +5 for
-    /// Siege units, and the shooter's own ability, less an enemy's beside it.
+    /// robot's cannon, the Ottomans' `GREAT_TURKISH_BOMBARD_STRENGTH` for Siege
+    /// units, and the shooter's own ability, less an enemy's beside it.
     pub(in crate::game) fn siege_trait_bonus(&self, unit: &Unit) -> f64 {
         self.gdr_siege_bonus(unit)
             + if self.rules.units[unit.kind].promotion_class == "siege"
                 && self.owns_civ_unique(unit.owner, "Ottomans")
             {
-                5.0
+                self.rules.abilities.great_turkish_bombard_strength
             } else {
                 0.0
             }
@@ -205,11 +282,6 @@ impl Game {
         bonus += self.betrayal_strength_against(owner, opponent);
         bonus += self.visibility_combat_bonus(owner, opponent);
         bonus += self.wars_of_religion_strength(owner, opponent);
-        // Cyber Warfare: CYBER_WARFARE_INFO_FUTURE_BUFF, +10 against a
-        // civilization in the Information Era or later.
-        if self.player_era(opponent) >= 7 {
-            bonus += self.policy_effect(owner, crate::name!("combat_vs_information_era"));
-        }
         bonus
     }
 
@@ -217,7 +289,17 @@ impl Game {
         let u = &self.units[&uid];
         let spec = &self.rules.units[u.kind];
         let other = &self.rules.units[opponent.kind];
-        let mut bonus = self.gaesatae_unit_bonus(u, opponent.kind)
+        // `CYBER_WARFARE_INFO_FUTURE_BUFF` asks the era of the unit it meets, not
+        // of its owner, and a city or an Encampment has none.
+        let cyber = if self.unit_era(opponent.kind.as_str()) >= INFORMATION_ERA
+            && self.reaches(Reach::SurfaceCard, u)
+        {
+            self.policy_effect(u.owner, crate::name!("combat_vs_information_era"))
+        } else {
+            0.0
+        };
+        let mut bonus = cyber
+            + self.gaesatae_unit_bonus(u, opponent.kind)
             + self.matchup_bonus_against_player(u.owner, opponent.owner)
             + self.emergency_strength_against_units(u.owner, opponent.owner);
         // `ANTI_CAVALRY_OPPONENT_REQUIREMENTS`: light, heavy and ranged cavalry.
@@ -231,7 +313,7 @@ impl Game {
             bonus += 10.0;
         }
         if spec.promotion_class == "melee" && other.promotion_class == "anti_cavalry" {
-            bonus += 5.0;
+            bonus += self.rules.abilities.anti_spear;
         }
         if u.kind == "nihang" && other.promotion_class == "anti_cavalry" {
             bonus += 5.0;
@@ -240,17 +322,17 @@ impl Game {
             && self.nbrs(u.pos).into_iter().any(|p| {
                 self.unit_ids_at(p).iter().any(|id| {
                     *id != uid
-                        && self.units[id].owner == u.owner
                         && self.units[id].kind == "hoplite"
+                        && self.is_friendly_player(u.owner, self.units[id].owner)
                 })
             })
         {
-            bonus += 10.0;
+            bonus += self.rules.abilities.hoplite_neighbor_combat_modifier;
         }
-        bonus += self.leader_strength_against_unit(u.owner, opponent, attacking)
+        bonus += self.leader_strength_against_unit(u, opponent, attacking)
             + self.ability_matchup(u, opponent, attacking);
         if attacking {
-            bonus += self.attack_card_strength(u);
+            bonus += self.attack_card_strength(u) + self.cyrus_attack_strength(u.owner);
         }
         bonus -= self.enemy_beside_penalty(u);
         // These promotions name an opponent and no side
@@ -310,8 +392,7 @@ impl Game {
                 if opponent.hp < 100 {
                     bonus += self.promotion_effect(u, crate::name!("vs_damaged"));
                 }
-                let tile = &self.map.tiles[&opponent.pos];
-                if self.city_at(opponent.pos).is_some() || tile.district.is_some() {
+                if self.is_urban_ground(opponent.pos) {
                     bonus += self.promotion_effect(u, crate::name!("vs_unit_in_district"));
                     bonus += self.promotion_effect(u, crate::name!("district_melee"));
                 }
@@ -327,8 +408,7 @@ impl Game {
                 }
                 // Urban Warfare is for melee, and a unit that can shoot only shoots.
                 let shot = other.ranged_strength > 0.0 || other.bombard_strength > 0.0;
-                let tile = &self.map.tiles[&u.pos];
-                if !shot && (self.city_at(u.pos).is_some() || tile.district.is_some()) {
+                if !shot && self.is_urban_ground(u.pos) {
                     bonus += self.promotion_effect(u, crate::name!("district_melee"));
                 }
             }
@@ -435,7 +515,7 @@ impl Game {
                 .into_iter()
                 .any(|position| {
                     self.map.get(position).is_some_and(|tile| {
-                        tile.district.is_some_and(|district| {
+                        tile.working_district().is_some_and(|district| {
                             self.district_is_family(district, crate::name!("holy_site"))
                         })
                     })
@@ -549,13 +629,8 @@ impl Game {
                     && !self.is_embarked(u)
             })
             .count();
-        let tegh = if additional > 0 {
-            self.promotion_effect(&self.units[&uid], crate::name!("flanking_combat_strength"))
-        } else {
-            0.0
-        };
         if !self.flanking_support_unlocked(owner) {
-            return tegh;
+            return 0.0;
         }
         let multiplier =
             self.percent_multiplier(&self.units[&uid], crate::name!("flanking_multiplier"));
@@ -566,7 +641,7 @@ impl Game {
             _ => self.great_person_bonus(owner, "great_person:land_flanking_bonus_pct"),
         };
         let person_multiplier = 1.0 + taught / 100.0;
-        2.0 * additional as f64 * multiplier * person_multiplier + tegh
+        2.0 * additional as f64 * multiplier * person_multiplier
     }
 
     pub(in crate::game) fn support_bonus(&self, defender: &Unit) -> f64 {
@@ -738,7 +813,6 @@ impl Game {
 
     pub(in crate::game) fn do_encampment_ranged(
         &mut self,
-        pid: usize,
         uid: u32,
         cid: u32,
         target: Pos,
@@ -755,8 +829,8 @@ impl Game {
         let spec = self.rules.units[attacker.kind].clone();
         let attack_base = self.unit_ranged_attack_strength(&attacker)
             + self.ground_strength(&attacker, target)
-            + self.vs_bonus(pid, defender)
-            + self.matchup_bonus_against_player(pid, defender)
+            + self.vs_bonus(&attacker, defender)
+            + self.matchup_bonus_against_player(attacker.owner, defender)
             + self.promotion_effect(&attacker, crate::name!("ranged_vs_district"))
             + self.siege_trait_bonus(&attacker)
             - self.ranged_district_penalty(&attacker);
@@ -1140,7 +1214,7 @@ impl Game {
         if let Some(cid) = self.defending_district_at(target) {
             let owner = self.cities[&cid].owner;
             if owner != pid && self.is_at_war(pid, owner) {
-                return self.do_encampment_ranged(pid, uid, cid, target);
+                return self.do_encampment_ranged(uid, cid, target);
             }
         }
         let mut enemy_ids: Vec<u32> = self
@@ -1388,14 +1462,12 @@ impl Game {
         } else if defender_spec.domain.as_deref() != Some("air") {
             bonus += self.promotion_effect(attacker, crate::name!("air_vs_land"));
         }
+        // Tank Buster, for the rest, is in `matchup_bonus`.
         if attacker_spec.promotion_class == "air_fighter"
-            && matches!(
+            && !matches!(
                 defender_spec.promotion_class.as_str(),
                 "light_cavalry" | "heavy_cavalry"
             )
-        {
-            bonus += self.promotion_effect(attacker, crate::name!("vs_cavalry"));
-        } else if attacker_spec.promotion_class == "air_fighter"
             && defender_spec.domain.as_deref() != Some("air")
         {
             bonus += self.promotion_effect(attacker, crate::name!("vs_non_cavalry"));
@@ -1420,6 +1492,11 @@ impl Game {
             } else {
                 0.0
             }
+    }
+
+    /// What an aircraft brings to a fight in the air over `target`.
+    pub(in crate::game) fn air_fight_strength(&self, aircraft: &Unit, target: Pos) -> f64 {
+        self.unit_unembarked_strength(aircraft) + self.home_ground_cards(aircraft, target)
     }
 
     /// Resolve the strongest non-air interceptor and the strongest patrolling
@@ -1461,7 +1538,7 @@ impl Game {
                     .count() as f64
                     * 5.0;
                 fighters.push((
-                    self.unit_unembarked_strength(unit)
+                    self.air_fight_strength(unit, target)
                         + self.air_matchup_bonus(unit, &attacker)
                         + support,
                     unit.id,
@@ -1506,7 +1583,7 @@ impl Game {
             let interceptor = self.units[&interceptor_id].clone();
             self.record_war_unit_participation(&current_attacker, interceptor.owner);
             self.record_war_unit_participation(&interceptor, current_attacker.owner);
-            let mut defense = self.unit_unembarked_strength(&current_attacker);
+            let mut defense = self.air_fight_strength(&current_attacker, target);
             if air_interceptor {
                 defense += self
                     .promotion_effect(&current_attacker, crate::name!("defend_air_fighter"))
@@ -1530,9 +1607,9 @@ impl Game {
                 && self.rules.units[current_attacker.kind].promotion_class == "air_fighter"
             {
                 fighter_engaged = true;
-                let counter_strength = self.unit_unembarked_strength(&current_attacker)
+                let counter_strength = self.air_fight_strength(&current_attacker, target)
                     + self.air_matchup_bonus(&current_attacker, &interceptor);
-                let interceptor_defense = self.unit_unembarked_strength(&interceptor)
+                let interceptor_defense = self.air_fight_strength(&interceptor, target)
                     + self.air_matchup_bonus(&interceptor, &current_attacker);
                 let counter = damage(
                     effective_strength(counter_strength, current_attacker.hp),
@@ -1599,15 +1676,19 @@ impl Game {
             .or_else(|| self.defending_district_at(target))
             .and_then(|cid| self.cities.owner_of(cid))
             .map_or(0.0, |owner| {
-                self.vs_bonus(pid, owner) + self.matchup_bonus_against_player(pid, owner)
+                let aircraft = &self.units[&uid];
+                self.vs_bonus(aircraft, owner)
+                    + self.matchup_bonus_against_player(aircraft.owner, owner)
+                    + self.ground_strength(aircraft, target)
             });
-        let district_attack = effective_strength(
+        let district_attack = air_strike_strength(
             self.unit_ranged_attack_strength(&self.units[&uid]) + against_owner
                 - if spec.ranged_strength > 0.0 {
                     17.0
                 } else {
                     0.0
                 },
+            attacker.hp,
             self.units[&uid].hp,
         );
         if let Some(cid) = self.city_at(target) {
@@ -1653,24 +1734,9 @@ impl Game {
             let defender = self.units[&defender_id].clone();
             self.record_war_unit_participation(&attacker, defender.owner);
             self.record_war_unit_participation(&defender, attacker.owner);
-            let anti_air = self.promotion_effect(&defender, crate::name!("defend_air"));
-            let defender_spec = &self.rules.units[defender.kind];
-            let defense_base = if defender_spec.anti_air_strength > 0.0 {
-                self.unit_anti_air_strength(&defender)
-            } else {
-                self.unit_strength(&defender, true)
-            } + anti_air;
-            let specialized_attack = effective_strength(
-                self.air_strike_unit_strength(&self.units[&uid], &defender),
-                self.units[&uid].hp,
-            );
-            let defense = effective_strength(defense_base, defender.hp);
-            let dealt = damage(
-                specialized_attack,
-                defense,
-                &self.rules.parameters,
-                &mut self.rng,
-            );
+            let (attack, defense) =
+                self.air_strike_strengths(&self.units[&uid], &defender, target, attacker.hp);
+            let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
             self.apply_unit_damage(uid, defender_id, dealt);
             let killed = self.units[&defender_id].hp <= 0;
             self.record_emergency_combat(pid, defender.owner, killed);
@@ -2201,11 +2267,13 @@ impl Game {
     pub(crate) fn city_unit_strike_strengths(&self, cid: u32, uid: u32) -> Option<(f64, f64)> {
         let city = self.cities.get(&cid)?;
         let d = self.units.get(&uid)?;
-        let def = effective_strength(
-            self.unit_strength(d, true) + self.ranged_defense_bonus(d, true)
-                - self.enemy_beside_penalty(d),
-            d.hp,
-        ) + self.tile_defense_bonus(d.pos);
+        let def = self.struck_afloat(d).unwrap_or_else(|| {
+            effective_strength(
+                self.unit_strength(d, true) + self.ranged_defense_bonus(d, true)
+                    - self.enemy_beside_penalty(d),
+                d.hp,
+            ) + self.tile_defense_bonus(d.pos)
+        });
         let emergency_bonus = self.players[city.owner]
             .counters
             .get(&format!("emergency_city_strike_vs:{}", d.owner))
@@ -2333,13 +2401,10 @@ impl Game {
             + self.promotion_effect(shooter, crate::name!("ranged_vs_district"))
             + self.siege_trait_bonus(shooter)
             + self.ground_strength(shooter, city.pos)
-            + self.vs_bonus(shooter.owner, city.owner)
+            + self.vs_bonus(shooter, city.owner)
             + self.matchup_bonus_against_player(shooter.owner, city.owner)
             - self.ranged_district_penalty(shooter);
-        Some((
-            effective_strength(attack, shooter.hp),
-            self.city_strength(cid),
-        ))
+        Some((self.shot_strength(shooter, attack), self.city_strength(cid)))
     }
 
     /// City melee strengths shared by the resolver and capture estimates.
@@ -2446,5 +2511,15 @@ mod closed_border_and_stack_combat_tests {
             game.melee_order_is_legal(0, ironclad, rival_coast),
             "at war with plot owner, melee attack onto the plot is legal"
         );
+    }
+
+    /// The wounds it took off with and those it has over the target: 156 of 170
+    /// logged strikes with anti-air fire on the way.
+    #[test]
+    fn anti_air_fire_counts_once_and_older_wounds_twice() {
+        assert_eq!(air_strike_strength(100.0, 100, 100), 100.0);
+        assert_eq!(air_strike_strength(100.0, 100, 70), 97.0);
+        assert_eq!(air_strike_strength(100.0, 90, 50), 94.0);
+        assert_eq!(air_strike_strength(100.0, 80, 80), 96.0);
     }
 }

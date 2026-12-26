@@ -40,6 +40,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import secrets
 import shlex
 import subprocess
@@ -70,6 +71,20 @@ MOST_INPUT = 60_000
 #: others for about three, so three batches seldom play at the same moment.
 MOST_RUNNERS = 10
 BATCHES = 3
+#: The most runners all batches under way may *need* between them, however
+#: long the gate's queue is. Three batches held 24 of the forty (2026-12-26
+#: 02:22Z): in those two hours the gate's jobs waited .9 minutes (the middle
+#: one) while games held four to nine runners, 2.0 while they held 10 to 15,
+#: and 6.3 beyond that. That evening replayed with ten for the games: 327 s in
+#: the middle, with five 122 s, with three 55 s (#10288).
+MOST_NEEDED = 5
+#: What a batch needs, at the end of its name, where the next one reads it.
+NEEDS = re.compile(r"-needs(\d+)$")
+#: After that a batch waits for a free place only: small ones started on other
+#: computers could go before a large one for good.
+LONGEST_WAIT = 7200
+#: And this long in the workflow, where the wait holds a runner itself.
+LONGEST_WAIT_THERE = 2400
 #: How many jobs run at a time for the whole account, and how many of them stay
 #: free for the gate: a pull request with Rust in it asks for about ten at once.
 ALL_RUNNERS = 40
@@ -82,12 +97,14 @@ SECONDS_A_GAME = 3.5
 #: turn 150 took 3.9 to 4.9 seconds, and to turn 250 6.4 to 7.5 (2,200 games).
 TURNS_OF_A_GAME = 120
 CLOCK_SECONDS_A_GAME = 6.0
-#: What a runner is asked to play for, and the most it can before its job ends
-#: after an hour. Some runners are half again as slow as others: of five with 600
-#: games to turn 150 each, three were done after 40 to 50 minutes and two were
-#: stopped at 60 (2026-12-25).
+#: What a runner is asked to play for, and the most when the gate needs the
+#: others. Some runners are half again as slow as others: of five with 600 games
+#: to turn 150 each, three were done after 40 to 50 minutes and two were stopped
+#: at 60 (2026-12-25). So the job ends after three hours.
 SECONDS_A_RUNNER = 180
-MOST_SECONDS_A_RUNNER = 35 * 60
+MOST_SECONDS_A_RUNNER = 100 * 60
+#: The most play in one batch, over all its runners: ten for 35 minutes.
+MOST_SECONDS_A_BATCH = MOST_RUNNERS * 35 * 60
 
 
 @dataclass(frozen=True)
@@ -208,8 +225,8 @@ def runners_for(games: int, seconds_a_game: float = SECONDS_A_GAME) -> tuple[int
     be done before its jobs run out of time."""
     seconds = games * seconds_a_game
     needed = math.ceil(seconds / MOST_SECONDS_A_RUNNER)
-    if needed > MOST_RUNNERS:
-        most = int(MOST_RUNNERS * MOST_SECONDS_A_RUNNER / seconds_a_game)
+    if seconds > MOST_SECONDS_A_BATCH:
+        most = int(MOST_SECONDS_A_BATCH / seconds_a_game)
         raise Refused(f"{games:,} games are too many for one batch: at most {most:,}")
     return max(needed, min(math.ceil(seconds / SECONDS_A_RUNNER), MOST_RUNNERS)), needed
 
@@ -399,22 +416,51 @@ def one_start_at_a_time():
         yield
 
 
-def my_turn() -> None:
-    """Wait until fewer than `BATCHES` batches play."""
-    told = False
+def needed_by(run: dict[str, Any]) -> int:
+    """The runners a batch under way said it needs. An older copy of the tool
+    says up to ten, and is given `MOST_NEEDED`."""
+    said = NEEDS.search(run.get("display_title") or "")
+    return min(int(said[1]), MOST_NEEDED) if said else 1
+
+
+def my_turn(least: int) -> None:
+    """Wait until fewer than `BATCHES` batches play, and those leave the
+    `least` runners this one needs within `MOST_NEEDED`."""
+    told, began = False, time.monotonic()
     while True:
-        runs = api(f"actions/workflows/{WORKFLOW}/runs?per_page=30")["workflow_runs"]
-        if sum(run["status"] != "completed" for run in runs) < BATCHES:
+        runs = [run for run in api(f"actions/workflows/{WORKFLOW}/runs?per_page=30")["workflow_runs"]
+                if run["status"] != "completed"]
+        needed = sum(map(needed_by, runs))
+        if len(runs) < BATCHES and (needed + least <= MOST_NEEDED
+                                    or time.monotonic() - began > LONGEST_WAIT):
             return
         if not told:
-            say(f"{BATCHES} batches are playing: this one waits for its turn")
+            say(f"{len(runs)} batches are playing on at least {needed} runners, and this one needs "
+                f"{least}: it waits for its turn")
             told = True
         time.sleep(30)
 
 
+def wait_behind(run: int, least: int) -> None:
+    """The same turn once more, in the workflow: wait until the batches that
+    came before this one leave it `least` runners within `MOST_NEEDED`.
+
+    `my_turn` is only as new as the working copy that starts the batch: of the
+    first five after it was merged, four came from older copies, and two of
+    those held 17 runners while 112 gate jobs waited (2026-12-26 04:31Z)."""
+    began = time.monotonic()
+    while time.monotonic() - began < LONGEST_WAIT_THERE:
+        before = sum(needed_by(other) for other in api(f"actions/workflows/{WORKFLOW}/runs?per_page=30")["workflow_runs"]
+                     if other["status"] != "completed" and other["id"] < run)
+        if before + least <= MOST_NEEDED:
+            return
+        say(f"the batches before this one need {before} runners, and this one {least}: it waits")
+        time.sleep(60)
+
+
 def start(plan: str, commit: str, runners: int, least: int, program: str) -> int:
     """Start the workflow and say which run it is."""
-    batch = f"{commit[:10]}-{secrets.token_hex(4)}"
+    batch = f"{commit[:10]}-{secrets.token_hex(4)}-needs{least}"
     inputs = {"batch": batch, "commit": commit, "program": program, "least": str(least),
               "runners": json.dumps(list(range(runners))), "plan": plan}
     api(f"actions/workflows/{WORKFLOW}/dispatches", "--method", "POST", "--input", "-",
@@ -466,10 +512,11 @@ def play_all(runs: Sequence[Sequence[str]], commit: str | None = None,
         count = max(1, min(runners, MOST_RUNNERS))
     # Each runner then has a game of the longest run, so none sends nothing.
     count = min(count, max(games_of(args) for args in runs))
+    least = min(least, count)
     began = time.monotonic()
     with one_start_at_a_time():
-        my_turn()
-        run = start(plan, commit, count, min(least, count), program)
+        my_turn(least)
+        run = start(plan, commit, count, least, program)
     state = {"run": run, "runs": [{"out": str(Path(value_of(args, "--out") or "").resolve()),
                                    "games": games_of(args),
                                    "first_seed": first_seed_of(args, program)} for args in runs]}
@@ -502,13 +549,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     share_ = sub.add_parser("share", help="on a runner: the runners this batch gets now")
     share_.add_argument("--asked", required=True, help="a JSON list, one number for each runner")
     share_.add_argument("--least", type=int, required=True)
+    share_.add_argument("--run", type=int, help="wait first for the batches that came before this run")
     args = parser.parse_args(argv)
     try:
         if args.command == "slice":
             play_slice(unpacked(os.environ["PLAN"]), args.index, args.of, args.binary, args.out)
         elif args.command == "share":
-            asked = len(json.loads(args.asked))
+            asked, args.least = len(json.loads(args.asked)), min(args.least, MOST_NEEDED)
             try:
+                if args.run:
+                    wait_behind(args.run, args.least)
                 busy = busy_runners(dt.datetime.now(dt.timezone.utc))
             except Refused as error:
                 # Most likely in a busy hour, so it is taken for one.

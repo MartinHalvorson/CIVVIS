@@ -112,7 +112,7 @@ local reasons = {
     STAGE = "Build a cultural core before investing in tourism.",
     TOUR = "Theaters are in place. Museums and tourism technologies take priority.",
     CAMPUS = "Invest in Campuses and libraries before funding industry.",
-    INDUSTRY = "A research base is ready. Production is the next bottleneck.",
+    INDUSTRY = "Build Industrial Zones, Workshops and Factories to raise production.",
     PORT = "Rocketry is ready. Build or restore a working Spaceport.",
     RESEARCH = "The next step in the space race needs a technology. Increase science output.",
     LAUNCH = "A Spaceport is ready. Prioritize launch projects over new wonders.",
@@ -142,7 +142,8 @@ local labels = {holy="Religion", tourist="Culture", moonshot="Science", swing="D
 
 -- Loading a report or restoring old history does not prove that the active
 -- player AI is evaluating our lists. Only a true strategy callback counts.
-local lineups = {mixed="Mixed AI Strategies", split="CIVVIS + Firaxis", strong="Strongest", jack="JackOfAllTrades"}
+local lineups = {mixed="Mixed AI Strategies", split="CIVVIS + Firaxis", strong="Strongest",
+    jack="JackOfAllTrades", forward="ForwardSettle", foundry="ProdMaxxer"}
 for i, key in ipairs(lanes) do lineups[key] = books[i][1] end
 -- Only the opponents CIVVIS plays count here. A person can also be
 -- playing with AI bonuses, and a split opponent can be on another level.
@@ -299,6 +300,8 @@ local function drawClock()
     Controls.Caption:SetText("Middle 50% of wins    /    Gold marks turn " .. turn .. " at your speed")
 end
 
+local elo = {} -- PlayerElo.lua, in the interface only
+
 local function collect()
     pages = {}
     local open = GameConfiguration.GetValue("CIVVIS_OPEN_BOOK")
@@ -334,6 +337,10 @@ local function collect()
             end
         end
     end
+    if elo.page then
+        local page = elo.page(id)
+        if page then pages[#pages+1] = page end
+    end
     pages[#pages+1] = {"Victory pace", clock=true}
     for _, book in ipairs(books) do pages[#pages+1] = book end
 end
@@ -343,14 +350,16 @@ local function display(direction)
     index = 1 + ((index - 1 + direction) % #pages)
     local page = pages[index]
     Controls.Title:SetText(page[1])
-    Controls.Title:SetToolTipString(page[1])
+    Controls.Title:SetToolTipString(page.tip or page[1])
     Controls.Page:SetText(index .. "  /  " .. #pages)
-    Controls.Guide:SetHide(page.clock == true)
+    Controls.Guide:SetHide(page.clock == true or page.elo == true)
+    Controls.EloTable:SetHide(not page.elo)
     Controls.Summary:SetHide(page.clock == true)
     Controls.ClockRows:SetHide(not page.clock)
     if page.clock then drawClock() return end
     Controls.Status:SetText(page[2])
     Controls.Summary:SetText(page[3])
+    if page.elo then elo.draw(page) return end
     Controls.HistoryLabel:SetText(page[5] and "RECENT DECISIONS" or "COUNTERPLAY")
     Controls.History:SetText(page[4])
     Controls.Caption:SetText(page[5] and "Priorities can change before an order is carried out."

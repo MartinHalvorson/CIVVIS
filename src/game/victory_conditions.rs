@@ -1,3 +1,4 @@
+use super::tourism::CityTourism;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -90,6 +91,7 @@ fn require_n_turn_limit_crowns_the_most_banked_types() {
 fn mercy_rule_ends_the_game_the_moment_the_bar_is_met() {
     let mut game = game_with_capitals(2, 91_503, 50);
     game.mercy_rule = Some(0.0);
+    game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
     play_to_the_end(&mut game);
     assert_eq!(game.victory_type.as_deref(), Some("mercy"));
     assert!(game.winner.is_some());
@@ -217,6 +219,7 @@ fn the_leading_lanes_are_the_open_races_tied_at_the_front() {
 fn a_mercy_ending_is_denoted_by_the_lane_it_ended_on() {
     let mut game = game_with_capitals(2, 91_507, 50);
     game.mercy_rule = Some(0.0);
+    game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
     play_to_the_end(&mut game);
 
     // The recorded type is unchanged — the engine still answers "mercy",
@@ -287,6 +290,7 @@ fn played_out_mercy_endings_are_all_well_formed_notations() {
     for seed in 0..12u64 {
         let mut game = game_with_capitals(3, 91_600 + seed, 120);
         game.mercy_rule = Some(0.3);
+        game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
         play_to_the_end(&mut game);
         if game.victory_type.as_deref() != Some(MERCY_VICTORY) {
             continue;
@@ -2677,7 +2681,8 @@ fn cristo_only_cancels_enlightenments_religious_tourism_reduction() {
         .unwrap()
         .wonders
         .insert(crate::name!("st_basils_cathedral"), wonder_position);
-    assert_eq!(g.religious_tourism_per_turn(0), 24.0);
+    // The Cathedral doubles the Holy City's 8 as it does the Relic's.
+    assert_eq!(g.religious_tourism_per_turn(0), 32.0);
 
     g.players[0].tourism_lifetime = 4_000.0;
     g.players[0].religious_tourism_lifetime = 4_000.0;
@@ -2720,6 +2725,12 @@ fn international_tourism_modifiers_accumulate_per_rival_without_retroactivity() 
     g.players[0].religion = Some("source_faith".to_string());
     g.players[1].religion = Some("rival_faith".to_string());
     g.players[2].religion = Some("source_faith".to_string());
+    for (pid, religion) in [(1, "rival_faith"), (2, "source_faith")] {
+        let city = g.player_city_ids(pid)[0];
+        let city = g.cities.get_mut(&city).unwrap();
+        city.pressure = [(religion.to_string(), 1_000.0)].into_iter().collect();
+        city.atheist_pressure = 0.0;
+    }
     g.players[1]
         .civics
         .insert(crate::name!("the_enlightenment"));
@@ -2744,22 +2755,28 @@ fn international_tourism_modifiers_accumulate_per_rival_without_retroactivity() 
         .policies
         .insert(crate::name!("online_communities"));
     assert_eq!(g.international_tourism_multiplier(0, 1, false), 1.6);
-    assert!((g.international_tourism_multiplier(0, 1, true) - 0.6).abs() < 1e-9);
+    // Two halves of the religious part, taken of it before the rest.
+    assert!((g.international_tourism_multiplier(0, 1, true) - 0.4).abs() < 1e-9);
 
-    g.add_passive_tourism(0, 100.0, 40.0, 0.0, 0.0);
-    assert!((g.players[0].tourism_pressure[&1] - 120.0).abs() < 1e-9);
+    let cities = [CityTourism {
+        secular: 60.0,
+        religious: 40.0,
+        modern_pct: 0.0,
+    }];
+    g.add_passive_tourism(0, &cities, 0.0);
+    assert!((g.players[0].tourism_pressure[&1] - 112.0).abs() < 1e-9);
     assert!((g.players[0].tourism_pressure[&2] - 80.0).abs() < 1e-9);
 
     // Expiring favorable modifiers affects only new pressure. It cannot
-    // rewrite the 120 points already accumulated against player 1.
+    // rewrite the 112 points already accumulated against player 1.
     g.players[0]
         .policies
         .remove(&Name::new("online_communities"));
     g.players[1].open_borders_until.clear();
     g.routes.clear();
     g.players[1].government = Some("democracy".to_string());
-    g.add_passive_tourism(0, 100.0, 40.0, 0.0, 0.0);
-    assert!((g.players[0].tourism_pressure[&1] - 180.0).abs() < 1e-9);
+    g.add_passive_tourism(0, &cities, 0.0);
+    assert!((g.players[0].tourism_pressure[&1] - 182.0).abs() < 1e-9);
 
     let restored: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
     assert_eq!(
@@ -2786,20 +2803,13 @@ fn film_studio_bonus_applies_only_against_each_modern_era_rival() {
     g.players[0].holy_city = Some(city);
     g.players[1].techs.insert(crate::name!("radio"));
 
-    let (tourism, film_studio_tourism) = g.tourism_components_per_turn(0);
-    let (religious, film_studio_religious) = g.religious_tourism_components_per_turn(0);
-    assert!(film_studio_tourism > 0.0);
-    assert!(film_studio_religious > 0.0);
-    g.add_passive_tourism(
-        0,
-        tourism,
-        religious,
-        film_studio_tourism,
-        film_studio_religious,
-    );
+    let tourism = g.tourism_per_turn(0);
+    assert!(g.religious_tourism_per_turn(0) > 0.0);
+    let cities = g.city_tourism(0);
+    g.add_passive_tourism(0, &cities, 0.0);
 
-    assert!((g.players[0].tourism_pressure[&1] - tourism - film_studio_tourism).abs() < 1e-9);
-    assert!((g.players[0].tourism_pressure[&2] - tourism).abs() < 1e-9);
+    assert_eq!(g.players[0].tourism_pressure[&1], 2.0 * tourism);
+    assert_eq!(g.players[0].tourism_pressure[&2], tourism);
     assert_eq!(g.players[0].tourism_lifetime, tourism);
 }
 
@@ -2819,12 +2829,15 @@ fn tourism_is_served_from_the_memo_only_while_its_scope_is_open() {
         .insert("great_work:writing".to_string(), 1);
     g.players[0].holy_city = Some(city);
     g.players[1].techs.insert(crate::name!("radio"));
-    let uncached = g.tourism_components_per_turn(0);
-    assert!(uncached.1 > 0.0, "the reading must not be trivially zero");
+    let uncached = g.city_tourism(0);
+    assert!(
+        uncached[0].modern_pct > 0.0 && uncached[0].total() > 0.0,
+        "the reading must not be trivially zero"
+    );
     assert!(g.query_memo.tourism.borrow().is_none());
 
     let memo = g.query_memo();
-    assert_eq!(g.tourism_components_per_turn(0), uncached);
+    assert_eq!(g.city_tourism(0), uncached);
     assert!(
         g.query_memo
             .tourism
@@ -2834,11 +2847,7 @@ fn tourism_is_served_from_the_memo_only_while_its_scope_is_open() {
             .contains_key(&0),
         "the first read inside a scope must be remembered"
     );
-    assert_eq!(
-        g.tourism_components_per_turn(0),
-        uncached,
-        "on the memoized read"
-    );
+    assert_eq!(g.city_tourism(0), uncached, "on the memoized read");
     drop(memo);
 
     // The scope really closed, so a later board cannot read this answer.
@@ -4934,10 +4943,10 @@ fn a_positive_tie_pays_both_leaders_and_still_spends_the_lockout() {
     for player in &game.players {
         let winner = player.id < 2;
         assert_eq!(player.dvp, dvp[player.id] + i64::from(winner));
-        assert_eq!(
-            player.diplomatic_favor,
-            favor[player.id] + if winner { 50.0 } else { 0.0 }
-        );
+        // The second of two leaders is in the bottom band, whose prize at the
+        // World's Fair has no Favor.
+        let paid = if player.id == 0 { 50.0 } else { 0.0 };
+        assert_eq!(player.diplomatic_favor, favor[player.id] + paid);
     }
     assert!(
         game.competition_lockout_until["EMERGENCY_WORLDS_FAIR"] > game.turn,
@@ -4996,8 +5005,8 @@ fn competition_tiers_count_only_positive_scores_and_split_lower_ties_by_player_i
             [0, 0, 0, 0, 0, 2],
             [50, 100, 50, 0, 0, 100],
         ),
-        // More tied leaders than places in either lower tier.
-        ([6, 6, 6, 6, 6, 6], [2; 6], [100; 6]),
+        // Every leader has first place. Their Favor goes by place.
+        ([6, 6, 6, 6, 6, 6], [2; 6], [100, 100, 50, 50, 0, 0]),
         (
             [4, 7, 6, 5, 0, 0],
             [0, 2, 0, 0, 0, 0],

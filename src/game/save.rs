@@ -39,6 +39,8 @@ pub(super) struct GameSer {
     seat_cheat_levels: BTreeMap<usize, usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_yield_rung: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    host_prince_bonuses: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_space_project_cost_pct: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -149,6 +151,8 @@ pub(super) struct GameSer {
     observed_trade_capacity: BTreeMap<usize, i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     observed_spy_capacity: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    observed_spies_travelling: Option<i64>,
     #[serde(default)]
     observed_leader_types: BTreeMap<usize, String>,
     #[serde(default)]
@@ -405,6 +409,7 @@ impl From<GameSer> for Game {
             decided: s.decided,
             victory_conditions: s.victory_conditions,
             mercy_rule: s.mercy_rule,
+            mercy_evaluator: None,
             mercy_lanes: s.mercy_lanes,
             required_victory_types: s.required_victory_types,
             tactics: s.tactics,
@@ -479,6 +484,7 @@ impl From<GameSer> for Game {
             pending_emergencies: s.pending_emergencies,
             active_emergencies: s.active_emergencies,
             host: Arc::new(HostMirror {
+                host_prince_bonuses: s.host_prince_bonuses,
                 observed_military_power: Arc::new(s.observed_military_power),
                 host_unit_facts: Arc::new(s.host_unit_facts),
                 host_inbound_spy_posts: Arc::new(s.host_inbound_spy_posts),
@@ -496,6 +502,7 @@ impl From<GameSer> for Game {
                 ),
                 observed_trade_capacity: Arc::new(s.observed_trade_capacity),
                 observed_spy_capacity: s.observed_spy_capacity,
+                observed_spies_travelling: s.observed_spies_travelling,
                 observed_leader_types: Arc::new(s.observed_leader_types),
                 observed_yield_adjustments: Arc::new(s.observed_yield_adjustments),
                 observed_public_empire_stats: Arc::new(s.observed_public_empire_stats),
@@ -707,6 +714,7 @@ impl From<Game> for GameSer {
             handicap_exempt: g.handicap_exempt,
             seat_cheat_levels: g.seat_cheat_levels,
             ai_yield_rung: g.ai_yield_rung,
+            host_prince_bonuses: host.host_prince_bonuses,
             ai_space_project_cost_pct: g.ai_space_project_cost_pct,
             ai_late_science_pct: g.ai_late_science_pct,
             ai_yield_curve: g.ai_yield_curve,
@@ -764,6 +772,7 @@ impl From<Game> for GameSer {
             ),
             observed_trade_capacity: Arc::unwrap_or_clone(host.observed_trade_capacity),
             observed_spy_capacity: host.observed_spy_capacity,
+            observed_spies_travelling: host.observed_spies_travelling,
             observed_leader_types: Arc::unwrap_or_clone(host.observed_leader_types),
             observed_yield_adjustments: Arc::unwrap_or_clone(host.observed_yield_adjustments),
             observed_public_empire_stats: Arc::unwrap_or_clone(host.observed_public_empire_stats),

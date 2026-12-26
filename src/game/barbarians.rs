@@ -16,6 +16,7 @@ mod camp_places;
 mod camp_recruits;
 mod raids;
 mod scout_reports;
+mod scouting;
 use raids::RAID_SPAWN_RATE;
 pub use raids::{BarbCampPlans, BarbRaidStage};
 
@@ -290,8 +291,11 @@ impl Game {
         // Later-raised Scouts are ordinary raiders, while a naval camp's
         // Galley occupies this same role on water.
         let scouts: Vec<u32> = self.barb_scout_homes.keys().copied().collect();
+        let mut taken = Vec::new();
         for unit in scouts {
             let position = self.units[&unit].pos;
+            let moves = self.unit_max_moves(unit);
+            self.units.get_mut(&unit).unwrap().moves_left = moves;
             let Some(home) = self.barb_scout_homes.get(&unit).copied().or_else(|| {
                 self.barb_camps
                     .keys()
@@ -302,7 +306,7 @@ impl Game {
             };
             self.barb_scout_homes.insert(unit, home);
             if let Some(prize) = self.barbarian_scout_prize(unit) {
-                self.relocate(unit, prize);
+                self.barbarian_scout_steps(unit, prize);
                 self.resolve_entered_units(unit, prize);
                 continue;
             }
@@ -319,29 +323,22 @@ impl Game {
                 continue;
             }
 
-            // An unalerted Scout actively searches toward the nearest major
-            // settlement until it reaches sight range, then reports home.
-            let sight = self.unit_sight(unit);
-            let nearest = self
-                .cities
-                .values()
-                .filter(|city| {
-                    let owner = &self.players[city.owner];
-                    owner.alive && !owner.is_minor && !owner.is_barbarian
-                })
-                .min_by_key(|city| (self.wdist(position, city.pos), city.id))
-                .map(|city| city.pos);
-            if let Some(target) = nearest {
-                self.barbarian_scout_walks(unit, target, sight);
-            }
+            self.barbarian_scout_explores(unit, &mut taken);
         }
+    }
+
+    /// One tile of a Scout's own errand. A naval camp's Galley may have a
+    /// captured Settler in its charge, whom it leaves where it was.
+    fn barbarian_scout_steps(&mut self, scout: u32, to: Pos) {
+        self.unlink(scout);
+        self.relocate(scout, to);
     }
 
     /// A Scout walks toward `to` for its whole turn, not one tile of it: live
     /// Scouts cover two or three tiles on 39% of the turns they are watched.
     fn barbarian_scout_walks(&mut self, scout: u32, to: Pos, stop_range: i32) {
-        let mut left = self.unit_max_moves(scout);
-        let mut first = true;
+        let mut left = self.units[&scout].moves_left;
+        let mut first = left >= self.unit_max_moves(scout);
         while let Some(step) = self.route_step(scout, to, stop_range) {
             let cost = self.unit_step_cost(scout, self.units[&scout].pos, step);
             // The first step is always allowed, as for any unit with its full
@@ -349,7 +346,7 @@ impl Game {
             if !first && (cost > left || cost <= 0.0) {
                 return;
             }
-            self.relocate(scout, step);
+            self.barbarian_scout_steps(scout, step);
             // It takes a Builder or Settler it walks onto, and stops there.
             let owner = self.units[&scout].owner;
             let here = self.unit_ids_at(step).iter();
@@ -357,7 +354,8 @@ impl Game {
                 self.resolve_entered_units(scout, step);
                 return;
             }
-            left -= cost;
+            left = (left - cost).max(0.0);
+            self.units.get_mut(&scout).unwrap().moves_left = left;
             first = false;
         }
     }

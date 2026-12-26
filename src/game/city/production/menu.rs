@@ -896,6 +896,11 @@ impl<'a> Menu<'a> {
         if project.main_district_fam.is_none() && !has_center {
             return false;
         }
+        // The district is looked for by family, and Brazil's Street Carnival is
+        // an Entertainment Complex to everything but its own project.
+        if !self.is_ours(project.unique_to) {
+            return false;
+        }
         if let Some(district) = project.main_district_fam {
             let works = |family: Name| {
                 if family == self.names.city_center {
@@ -930,6 +935,9 @@ impl<'a> Menu<'a> {
                 .host_competition_kinds()
                 .any(|kind| game.host_competition(pid, kind).is_some())
         {
+            return false;
+        }
+        if flags & P_MOVES_THE_PALACE != 0 && !game.may_move_the_palace_to(pid, self.city) {
             return false;
         }
         if flags & P_IS_LASER != 0

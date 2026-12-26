@@ -26,15 +26,27 @@ impl Game {
         player.civ == "India" && player.is_major()
     }
 
-    /// The religions with at least one follower in `city`.
+    /// The religions with at least one follower in `city`. A board rebuilt
+    /// from a live game keeps the pressure of the majority alone, so there the
+    /// rows of the city's banner say who else is followed.
     pub(super) fn religions_followed_in<'a>(
         &'a self,
         city: &'a City,
     ) -> impl Iterator<Item = &'a str> + 'a {
-        city.pressure
+        let banner = self.observed_city_faiths.get(&city.id);
+        let shown = banner
+            .into_iter()
+            .flatten()
+            .filter(|row| row.followers >= 1)
+            .filter_map(|row| row.religion.as_deref());
+        let counted = city
+            .pressure
             .keys()
             .map(String::as_str)
-            .filter(move |religion| self.religious_followers_in_city(city, religion) >= 1.0)
+            .filter(move |religion| {
+                banner.is_none() && self.religious_followers_in_city(city, religion) >= 1.0
+            });
+        shown.chain(counted)
     }
 
     /// What the religions that are not `city`'s majority add to `effect`. Zero

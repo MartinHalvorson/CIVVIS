@@ -19,6 +19,7 @@ on:
     branches: [main]
     paths:
       - "src/**"
+      - "crates/**"
       - "data/**"
       - "deploy/live-force-on.txt"
       - "deploy/lane-force-on/**"
@@ -53,7 +54,25 @@ jobs:
       CARGO_PROFILE_CI_CODEGEN_UNITS: "16"
       GH_TOKEN: ${{ github.token }}
     steps:
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
+        with:
+          # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       - uses: ./.github/actions/rust-gate-toolchain
       - name: Build the live decider
         run: cargo build --profile ci --bin civvis_orders --locked

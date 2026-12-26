@@ -87,9 +87,10 @@ impl BasicAi {
                 continue;
             }
             let science = g.district_yields(district, pos).science;
-            // Never give up the +4 adjacency threshold for Rationalism.
+            // Never give up the adjacency threshold for Rationalism, 4 as shipped.
             // Trading one point also has to leave productive ground free.
-            if science + 1.0 < top || (science < 4.0 && top >= 4.0) {
+            let high = g.rules.abilities.requires_campus_has_high_adjacency;
+            if science + 1.0 < top || (science < high && top >= high) {
                 continue;
             }
             let ground = better_ground(pos);

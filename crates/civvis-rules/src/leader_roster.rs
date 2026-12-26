@@ -253,6 +253,13 @@ pub fn uses_civ6_mechanics(civ: &str) -> bool {
     entry(civ).is_some_and(|entry| entry.pool == LeaderPool::Civ6)
 }
 
+/// The roster's record of a civilization that is not in Civilization VI: it
+/// plays under its name and its leader's alone ([`install_neutral_identities`]),
+/// whatever a ruleset's own row for it says.
+pub fn outside_civ6(civ: &str) -> Option<&'static LeaderRosterEntry> {
+    entry(civ).filter(|entry| entry.pool != LeaderPool::Civ6)
+}
+
 /// Where a named leader/civilization belongs on True Start Earth.
 pub fn true_start(civ: &str) -> Option<TrueStartPoint> {
     entry(civ).map(|entry| entry.true_start)
@@ -292,10 +299,11 @@ pub fn install_neutral_identities(rules: &mut Rules, identities: &[String]) {
                 contextual_modifiers: Vec::new(),
                 unique_unit: None,
                 note: format!(
-                    "{} of {} is a neutral roster identity without Civilization VI-specific mechanics.",
-                    record.leader, record.civ
+                    "{} is not in Civilization VI. {} leads it here, with no special abilities or units.",
+                    record.civ, record.leader
                 ),
                 start_bias: None,
+                starts_at_sea: false,
             },
         );
     }

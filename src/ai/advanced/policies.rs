@@ -106,7 +106,7 @@ impl PolicyRulesTable {
     }
 
     #[inline]
-    fn is_obsolete(&self, card: Name, civics: &BTreeSet<Name>) -> bool {
+    fn is_obsolete(&self, card: Name, civics: &NameSet) -> bool {
         self.replaced_by
             .get(card.id() as usize)
             .is_some_and(|succs| {
@@ -155,6 +155,7 @@ impl PolicyRulesTable {
 mod bastions;
 mod deck;
 mod governor_placement;
+mod measured;
 #[path = "native_duel_limes.rs"]
 mod native_duel_limes;
 mod seats;
@@ -300,7 +301,7 @@ impl AdvancedAi {
     /// 2026-10-03T040354Z t206: Levée left the deck at 33 Gold and +2.9 a
     /// turn, the bill rose from 206 to 272, and the treasury hit zero.
     pub(super) fn maintenance_relief_held(&self, g: &Game, pid: usize) -> bool {
-        let relief = |deck: &BTreeSet<Name>| {
+        let relief = |deck: &NameSet| {
             deck.iter()
                 .any(|card| matches!(card.as_str(), "conscription" | "levee_en_masse"))
         };

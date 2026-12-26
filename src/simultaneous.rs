@@ -100,6 +100,24 @@ impl SimultaneousCensus {
         *self.dropped_by_kind.entry(kind_name(action)).or_insert(0) += 1;
     }
 
+    fn commit_order(&mut self, g: &mut Game, seat: usize, action: &Action) {
+        // A priority order names a tile. Between planning and resolution
+        // another player can replace the Medic there with a Mobile SAM.
+        // Check the actual support unit without exposing it to the planner.
+        if let Action::PriorityTarget { unit, target } = action {
+            if g.priority_support_target_at(seat, *target)
+                .is_some_and(|defender| g.league_air_priority_blocked(seat, *unit, defender))
+            {
+                self.note_drop(action);
+                return;
+            }
+        }
+        match g.apply(seat, action) {
+            Ok(()) => self.applied += 1,
+            Err(_) => self.note_drop(action),
+        }
+    }
+
     /// One line for a run report.
     pub fn summary(&self) -> String {
         let survival = if self.planned == 0 {
@@ -820,10 +838,7 @@ fn step_cycle_pipelined(
                     if g.winner.is_some() {
                         break;
                     }
-                    match g.apply(seat, action) {
-                        Ok(()) => census.applied += 1,
-                        Err(_) => census.note_drop(action),
-                    }
+                    census.commit_order(g, seat, action);
                 }
             }
             None => census.unplanned_seats += 1,
@@ -945,10 +960,7 @@ where
                     if g.winner.is_some() {
                         break;
                     }
-                    match g.apply(seat, action) {
-                        Ok(()) => census.applied += 1,
-                        Err(_) => census.note_drop(action),
-                    }
+                    census.commit_order(g, seat, action);
                 }
             }
             // The cursor reached a seat the planning pass never saw —
@@ -985,6 +997,42 @@ mod tests {
     use crate::game::GameOptions;
     use std::collections::HashSet;
     use std::sync::{Arc, Barrier, Mutex};
+
+    #[test]
+    fn an_anti_air_replacement_invalidates_a_planned_priority_target() {
+        let mut g = Game::new_with(GameOptions {
+            teams: vec![Some(0), Some(0), Some(1), Some(1)],
+            turn_structure: TurnStructure::Simultaneous,
+            base_ruleset: crate::setup::BaseRuleset::Bbg,
+            barbarians: false,
+            ..GameOptions::new(4, 44, 28, 736_400, 250, 0)
+        });
+        g.at_war.insert((0, 2));
+        let base = g.units[&g.player_unit_ids(0)[0]].pos;
+        let target = g
+            .nbrs(base)
+            .into_iter()
+            .find(|p| g.units_at(*p).is_empty())
+            .unwrap();
+        g.found_city_for(0, base, None);
+        let jet = g.spawn_test_unit("jet_fighter", 0, base);
+        g.spawn_test_unit("modern_armor", 2, target);
+        let medic = g.spawn_test_unit("medic", 2, target);
+        let order = Action::PriorityTarget { unit: jet, target };
+        let mut snapshot = g.player_decision_view(0);
+        snapshot.set_planning_role(PlanningRole::Seat);
+        snapshot.apply(0, &order).unwrap();
+
+        g.remove_unit(medic);
+        let replacement = g.spawn_test_unit("mobile_sam", 2, target);
+        let mut census = SimultaneousCensus::default();
+        let log = g.log.len();
+        census.commit_order(&mut g, 0, &order);
+        assert_eq!((census.applied, census.dropped), (0, 1));
+        assert_eq!(g.log.len(), log);
+        assert_eq!(g.units[&replacement].hp, 100);
+        g.apply(0, &order).unwrap();
+    }
 
     /// A deliberately inert AI that blocks one planning request per worker.
     /// It turns a scheduler assertion into a deterministic test: if one

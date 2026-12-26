@@ -392,13 +392,21 @@ impl Game {
     /// `EFFECT_GRANT_YIELD_PER_UNIT_COST`: a share of what a unit that is not a
     /// civilian cost. The Basilikoi Paides pays 25% as Science in its city, and
     /// Ambiorix (`TRAIT_GRANT_CULTURE_UNIT_TRAINED`) 20% as Culture in all of
-    /// his. The cost is this game speed's, which is what the city paid.
+    /// his, in the league with Bronze Working. The cost is this game speed's, which is what the city paid.
     fn pay_for_a_trained_unit(&mut self, pid: usize, cid: u32, item: &Item) {
         let science_pct = self.city_building_effect(
             &self.cities[&cid],
             crate::name!("science_per_unit_cost_pct"),
         );
-        let culture_pct = if self.has_ability(pid, "hallstatt_culture") {
+        let waits = self
+            .rules
+            .abilities
+            .trait_grant_culture_unit_trained_bronze_working
+            > 0.0
+            && !self.players[pid]
+                .techs
+                .contains(&crate::name!("bronze_working"));
+        let culture_pct = if self.has_ability(pid, "hallstatt_culture") && !waits {
             20.0
         } else {
             0.0

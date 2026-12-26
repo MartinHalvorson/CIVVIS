@@ -206,3 +206,104 @@ fn bonus_points_stack_after_the_base_and_the_future_price_comes_from_the_host() 
     g.grant_eureka(0, systems);
     assert_eq!(g.host_research_progress(0, systems), Some(462.5));
 }
+
+/// A capital on open ground, its first two rings its own and bare.
+fn homestead() -> (Game, Vec<Pos>) {
+    let mut game = board();
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| game.units[id].kind == "settler")
+        .unwrap();
+    let center = game.units[&settler].pos;
+    let city = game.found_city_for(0, center, None);
+    game.remove_unit(settler);
+    let land: Vec<Pos> = game
+        .wdisk(center, 2)
+        .into_iter()
+        .filter(|pos| *pos != center && game.map.tiles.contains_key(pos))
+        .collect();
+    for pos in &land {
+        let tile = game.map.tiles.get_mut(pos).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.hills = true;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.district = None;
+        tile.wonder = None;
+        tile.owner_city = Some(city);
+    }
+    game.cities.get_mut(&city).unwrap().owned_tiles = std::iter::once(center)
+        .chain(land.iter().copied())
+        .collect();
+    game.players[0].techs.insert(crate::name!("mining"));
+    (game, land)
+}
+
+fn build(game: &mut Game, improvement: &str, at: Pos) {
+    let builder = game.spawn_test_unit("builder", 0, at);
+    game.do_improve(0, builder, improvement).unwrap();
+    game.remove_unit(builder);
+    game.check_boosts(0);
+}
+
+/// `civvis-t12-20261222T133547Z`: a Mine from turn 17, Iron found under it on
+/// turn 31 and the Wheel learned on turn 43 with no Eureka. In
+/// `civvis-t12-20261220T193440Z` another Mine on bare ground did not bring it.
+#[test]
+fn the_wheel_asks_for_a_mine_built_on_a_resource_in_sight() {
+    let (mut game, land) = homestead();
+    let (wheel, iron_working) = (crate::name!("wheel"), crate::name!("iron_working"));
+    let boosted = |game: &Game, tech| game.players[0].boosted_techs.contains(&tech);
+    let iron = Some(crate::name!("iron"));
+    game.map.tiles.get_mut(&land[0]).unwrap().resource = iron;
+    build(&mut game, "mine", land[0]);
+    assert!(!boosted(&game, wheel) && !boosted(&game, iron_working));
+
+    // Iron Working's Eureka is the other kind, and comes with the find.
+    game.players[0].techs.insert(crate::name!("bronze_working"));
+    game.check_boosts(0);
+    assert!(boosted(&game, iron_working) && !boosted(&game, wheel));
+
+    build(&mut game, "mine", land[1]);
+    assert!(!boosted(&game, wheel), "bare ground");
+
+    // A live game's board says the same: a Mine on Iron, and no Eureka for it.
+    let mut live = game.clone();
+    live.recall_resource_builds(0);
+    live.check_boosts(0);
+    assert!(!boosted(&live, wheel));
+
+    for mut game in [game, live] {
+        game.map.tiles.get_mut(&land[2]).unwrap().resource = iron;
+        build(&mut game, "mine", land[2]);
+        assert!(boosted(&game, wheel));
+        let saved = crate::protocol::save_value(&game).unwrap();
+        let next = crate::protocol::game_from_save(saved).unwrap();
+        assert_eq!(
+            next.players[0].resource_builds,
+            game.players[0].resource_builds
+        );
+    }
+}
+
+/// Celestial Navigation asks for two, and a rebuilt board remembers the first.
+#[test]
+fn two_fishing_boats_on_resources_bring_celestial_navigation() {
+    let (mut game, land) = homestead();
+    let navigation = crate::name!("celestial_navigation");
+    game.players[0].techs.insert(crate::name!("sailing"));
+    for pos in &land[..2] {
+        let tile = game.map.tiles.get_mut(pos).unwrap();
+        tile.terrain = crate::name!("coast");
+        tile.hills = false;
+        tile.resource = Some(crate::name!("fish"));
+    }
+    build(&mut game, "fishing_boats", land[0]);
+    game.recall_resource_builds(0);
+    let boost = game.rules.techs[navigation].boost.clone().unwrap();
+    assert_eq!(game.boost_progress(0, &boost), (1, 2));
+    build(&mut game, "fishing_boats", land[1]);
+    assert!(game.players[0].boosted_techs.contains(&navigation));
+}

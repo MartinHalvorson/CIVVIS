@@ -21,10 +21,14 @@ and its address went into the folder with it; `/tournaments` forwards there.
 
 The rule, for every page the site list names: the address is the name as the
 list shows it, in lower case with a hyphen for anything that is not a letter
-or a digit, and a page listed under a folder (Charts/) sits in that folder.
+or a digit, and a page listed under a folder sits in that folder's directory.
+The folder of the charts is named Other since 2026-12-25 (operator: "lets
+change charts/ to Other and lets move thought exercises to the bottom of
+other"). The charts are still what is at /charts/, so its pages kept their
+addresses, and the links people have to them (`FOLDERS`).
 
     Home                       /home/
-    Charts/
+    Other
       General                  /charts/general/
       ELO Rankings             /charts/elo-rankings/
       Tournaments              /charts/tournaments/
@@ -34,13 +38,11 @@ or a digit, and a page listed under a folder (Charts/) sits in that folder.
       CIVVIS Performance       /charts/civvis-performance/
 
 The simulator's own pages are the exception, at the short addresses the
-operator gave them (below, `SIMULATOR`), and they kept those when the three
-games among them went into a folder of the list on 2026-11-28 (operator:
-"move our minigames into a new folder: minigames/ that can sit below civ 6
-in the list"): Thought exercises/ is a folder of the list, not of the site, and its
-own link opens its first game where that game always was.
+operator gave them (below, `SIMULATOR`), and the three games among them kept
+those when they went into a folder of the list on 2026-11-28, and to the foot
+of Other, under the caption Thought exercises, on 2026-12-25.
 
-    Thought exercises/
+    Other, under Thought exercises
       CIVVIS: Edge of Tomorrow   /edge-of-tomorrow
       Doctor Strange's CIVVIS    /doctor-strange
       CIVVIS: Moneyball          /moneyball
@@ -105,6 +107,11 @@ SIMULATOR = {
     # Operator 2026-12-03: "add a minigame - CIVVIS: At World's End".
     "CIVVIS: At World's End": "at-worlds-end",
 }
+#: The folder of the site list, by the name the list shows, and the directory
+#: its pages sit in. The folder was named Charts/ until 2026-12-25.
+FOLDERS = {"Other": "charts"}
+#: The three thought exercises at the foot of that folder, in their order.
+GAMES = ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball"]
 #: The games the list no longer names.
 UNLISTED = ("CIVVIS: Three Fronts", "CIVVIS: At World's End")
 
@@ -192,8 +199,8 @@ class Addresses(unittest.TestCase):
             if "sub-link" in classes:
                 # Under the folder that stands over it in the list.
                 over = [link for link in links[:here[0]] if "sub-link" not in link[0]][-1]
-                self.assertTrue(over[3].endswith("/"), f"{source} stands under {over[3]!r}")
-                expected = f"{slug(over[3])}/{slug(name)}"
+                self.assertIn(over[3], FOLDERS, f"{source} stands under {over[3]!r}")
+                expected = f"{FOLDERS[over[3]]}/{slug(name)}"
             else:
                 expected = slug(name)
             self.assertEqual(ADDRESS[source], expected, f"{source} is {name!r} in the site list")
@@ -225,20 +232,17 @@ class Addresses(unittest.TestCase):
             links = site_list(read(source))
             for index, (classes, href, current, name) in enumerate(links):
                 if re.match(r"[a-z][a-z0-9+.-]*:", href):
-                    continue  # Civ 6, on Steam
+                    self.fail(f"{source}: {name} leaves the site: {href}")
                 where = lands(ADDRESS[source], href)
                 if name in by_name:
                     self.assertEqual(where, by_name[name], f"{source}: {name} -> {href}")
-                elif name.endswith("/"):
-                    # The folder opens the first page listed under it:
-                    # a page of the site (Charts/), or one of the
-                    # simulator's own (Thought exercises/).
+                elif name in FOLDERS:
+                    # The folder opens the first page listed under it.
                     under = [link[3] for link in links[index + 1:] if "sub-link" in link[0]]
-                    opens = (by_name.get(under[0]) or SIMULATOR[under[0]]) if under else sorted(firsts[slug(name)])[0]
                     if under:
-                        self.assertEqual(where, opens, f"{source}: {name} -> {href}")
+                        self.assertEqual(where, by_name[under[0]], f"{source}: {name} -> {href}")
                     else:
-                        self.assertIn(where, firsts[slug(name)], f"{source}: {name} -> {href}")
+                        self.assertIn(where, firsts[FOLDERS[name]], f"{source}: {name} -> {href}")
                 elif name in SIMULATOR:
                     # The simulator's own pages, at addresses of their own.
                     self.assertEqual(where, SIMULATOR[name], f"{source}: {name} -> {href}")
@@ -259,38 +263,27 @@ class Addresses(unittest.TestCase):
         opens = {}
         for source in SOURCES:
             for classes, href, _, name in site_list(read(source)):
-                if name.endswith("/"):
+                if name in FOLDERS:
                     opens.setdefault(name, set()).add(lands(ADDRESS[source], href))
-        # Civ AI Interpretability, Charts/'s first page again since AI
-        # Insights left the list on 2026-12-04 (operator: "move ai inishgt
-        # chart into unreviewed gen ai charts. scra the title and notes"), and
-        # Edge of Tomorrow, the first of Thought exercises/ (operator, 2026-11-28:
-        # "the order in the minigames should be edge ..., doc....,
-        # moneyball...").
-        # Since 2026-12-10 Civ AI Interpretability stands under ELO Rankings
-        # (operator: "lets move civ ai interpreability under elo rankings in the
-        # list"), and Charts/ opened Civ Analytics, the first then. Since
-        # 2026-12-20 General is the first (operator: "please reorder:
-        # general, elo rankings, tournaments, ..."), and Charts/ opens it.
-        self.assertEqual(opens, {"Charts/": {"charts/general"}, "Thought exercises/": {"edge-of-tomorrow"}})
-        self.assertIn('href="/charts/general" target="_top">Charts/</a>', VIEWER)
-        self.assertRegex(VIEWER, r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Thought exercises/</a>')
+        # General since 2026-12-20 (operator: "please reorder: general, elo
+        # rankings, tournaments, ..."), in the viewer as on every page.
+        self.assertEqual(opens, {"Other": {"charts/general"}})
+        self.assertRegex(VIEWER, r'<a class="home-link" id="otherlink" href="/charts/general" target="_top"[^>]*>Other</a>')
 
     def test_the_games_under_thought_exercises_keep_their_addresses(self):
-        # A page listed under Charts/ sits in charts/. The games under
-        # Thought exercises/ are the viewer at the addresses the operator gave them,
-        # which the router serves; no page of the site sits in a minigames/.
+        # The charts under Other sit in charts/. The games at its foot are
+        # the viewer at the addresses the operator gave them, which the
+        # router serves; no page of the site sits in a minigames/.
         for source in SOURCES:
             links = site_list(read(source))
             if not links:
                 continue
             names = [name for _, _, _, name in links]
-            self.assertEqual(names[names.index("Thought exercises/") + 1:],
-                             ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball"], source)
+            self.assertEqual(names[-len(GAMES):], GAMES, source)
             for name in UNLISTED:
                 self.assertNotIn(name, names, source)
                 self.assertNotIn(SIMULATOR[name], read(source), f"{source} still links {name}")
-            for classes, href, current, name in links[names.index("Thought exercises/") + 1:]:
+            for classes, href, current, name in links[-len(GAMES):]:
                 self.assertEqual(classes, "site-link sub-link", source)
                 self.assertFalse(current, source)
                 self.assertEqual(lands(ADDRESS[source], href), SIMULATOR[name], f"{source}: {name} -> {href}")

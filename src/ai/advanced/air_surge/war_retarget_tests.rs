@@ -387,3 +387,74 @@ fn off_the_live_clock_the_handover_ends_the_surge() {
     ai.maintain_air_surge(&g, 0);
     assert!(ai.air_surge_plan.is_none());
 }
+
+#[test]
+fn a_surge_left_by_a_conquest_keeps_dominations_rules_until_it_ends() {
+    let (mut g, mut ai) = conquest_at_the_handover();
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(ai.active_victory_target(&g), Some(VictoryTarget::Science));
+    assert!(ai.surge_plays_domination(&g));
+    ai.air_surge_plan.as_mut().unwrap().opened_at_war = true;
+    g.players[1].alive = false;
+    ai.maintain_air_surge(&g, 0);
+    assert!(ai.air_surge_plan.is_none());
+    assert!(!ai.surge_plays_domination(&g), "nothing is left to finish");
+}
+
+#[test]
+fn a_surge_left_by_a_conquest_outlives_a_peace() {
+    for live_clock in [true, false] {
+        let (mut g, mut ai) = conquest_at_the_handover();
+        ai.keeps_its_assignment = live_clock;
+        ai.hand_over_a_stalled_conquest(&g, 0);
+        // Their war on us has just ended in a treaty.
+        ai.air_surge_plan.as_mut().unwrap().opened_at_war = true;
+        g.peace_treaties.insert((0, 1), g.turn + 10);
+        ai.maintain_air_surge(&g, 0);
+        let surge = ai.air_surge_plan.as_ref();
+        if live_clock {
+            let surge = surge.expect("the wing is kept for the next war");
+            assert_eq!(surge.appointed_turn, 115, "its clocks are carried over");
+            assert!(!surge.opened_at_war);
+        } else {
+            assert!(surge.is_none(), "peace closed the war");
+        }
+    }
+}
+
+/// A Domination seat with a plan, its home threatened at every review.
+#[test]
+fn a_threatened_home_cancels_no_plan_on_the_live_clock() {
+    for live_clock in [true, false] {
+        let (mut g, mut ai) = fixture();
+        ai.keeps_its_assignment = live_clock;
+        let barbarian = g.players.iter().find(|p| p.is_barbarian).unwrap().id;
+        g.at_war.insert((0, barbarian));
+        for _ in 0..5 {
+            g.spawn_test_unit("modern_armor", barbarian, (11, 12));
+        }
+        assert!(ai.threatened_city(&g, 0).is_some());
+        let review = g.standard_duration(AIR_SURGE_REVIEW_CADENCE);
+        for _ in 0..=AIR_SURGE_RECOVERY_LIMIT {
+            g.turn += review;
+            ai.maintain_air_surge(&g, 0);
+        }
+        assert_eq!(ai.air_surge_plan.is_some(), live_clock);
+        assert_eq!(ai.air_surge_census.aborts.is_empty(), live_clock);
+    }
+}
+
+#[test]
+fn the_wait_after_a_peace_stops_no_plan_on_the_live_clock() {
+    for live_clock in [true, false] {
+        let (mut g, mut ai) = fixture();
+        g.found_city_for(0, (6, 12), None);
+        // Two new towns: leave them the turns to research and build a wing.
+        g.max_turns = 50_000;
+        ai.air_surge_plan = None;
+        assert!(ai.air_surge_open(&g, 0));
+        ai.keeps_its_assignment = live_clock;
+        ai.peace_until = g.turn + 30;
+        assert_eq!(ai.air_surge_open(&g, 0), live_clock);
+    }
+}

@@ -2343,7 +2343,7 @@ impl AdvancedAi {
     /// `campus_adjacency_threshold_2`: credit each of the best
     /// `CAMPUS_THRESHOLD_SETTLE_CANDIDATES` sites `CAMPUS_THRESHOLD_SETTLE_SHARE` of
     /// its own value when a plot in its first three rings could host a Campus
-    /// at raw Science adjacency of `CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD` —
+    /// at raw Science adjacency of `requires_campus_has_high_adjacency` —
     /// the plot the district pricing later finds or does not find. Never
     /// lowers a site.
     fn campus_threshold_boost_sorted(g: &Game, sites: &mut [(Pos, f64)]) -> bool {
@@ -2410,7 +2410,7 @@ impl AdvancedAi {
                 }
                 sum
             };
-            raw >= CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD
+            raw >= g.rules.abilities.requires_campus_has_high_adjacency
         })
     }
 
