@@ -1414,6 +1414,7 @@ impl Game {
         effective_strength(
             self.theological_strength_against(defender, attacker, ground)
                 + holy_ground
+                + self.rules.parameters.fortification(defender.fortify_turns)
                 + self.religious_company(defender, ground),
             defender.hp,
         )

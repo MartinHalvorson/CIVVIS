@@ -121,16 +121,23 @@ impl Game {
         (cid, !is_minor && self.settle_for_pax_britannica(pid, pos))
     }
 
-    fn next_city_name(&self, pid: usize) -> String {
+    pub(in crate::game) fn next_city_name(&self, pid: usize) -> String {
         let civ = &self.players[pid].civ;
         let founded = self
             .cities
             .values()
             .filter(|city| city.original_owner == pid)
             .count();
-        match city_names(civ).get(founded) {
-            Some(name) => name.to_string(),
-            None => format!("{civ} {}", founded + 1),
+        let names = city_names(civ);
+        // Past the last of them a town is named for an older one, as in New York.
+        let again = founded.checked_sub(names.len()).and_then(|past| {
+            let mut old = names.iter().filter(|name| !name.starts_with("New"));
+            old.nth(past)
+        });
+        match (names.get(founded), again) {
+            (Some(name), _) => name.to_string(),
+            (None, Some(name)) => format!("New {name}"),
+            (None, None) => format!("{civ} {}", founded + 1),
         }
     }
 

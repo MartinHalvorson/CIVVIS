@@ -16863,6 +16863,19 @@ impl Game {
         }
         if let Some(kind) = weapon {
             self.tally_kill_with(pid, kind);
+            // `GARDE_GREAT_GENERAL_POINTS` and `HETAIROI_GREAT_GENERAL_POINTS`:
+            // for any kill, Barbarians too, and the same at every game speed.
+            let points = self.rules.units.get(kind).and_then(|spec| {
+                spec.effects
+                    .get_name(crate::name!("kill_general_points"))
+                    .filter(|&points| points > 0.0)
+            });
+            if let Some(points) = points {
+                *self.players[pid]
+                    .gpp
+                    .entry("general".to_string())
+                    .or_insert(0.0) += points;
+            }
         }
         if self.players[victim.owner].is_barbarian {
             let need_barbs = !self.visibility_suppressed || {
@@ -17032,6 +17045,9 @@ mod host_resource_price_tests;
 
 #[cfg(test)]
 mod host_upgrade_resource_tests;
+
+#[cfg(test)]
+mod unit_ability_gifts_tests;
 
 #[cfg(test)]
 mod regional_building_tests;

@@ -1437,6 +1437,24 @@ impl Game {
         Ok(())
     }
 
+    /// The Movement `unit` pays to pillage, before what it has at most is asked.
+    /// Firaxis GlobalParameters.xml: PILLAGE_MOVEMENT_COST (3) and
+    /// PILLAGE_ADVANCED_MOVEMENT_COST (1), the second with Depredation or as a
+    /// Malón Raider.
+    pub(crate) fn pillage_price(&self, unit: &Unit) -> f64 {
+        let cheaply = crate::name!("pillage_cost");
+        let of_its_kind = self.rules.units[unit.kind].effects.get_name(cheaply);
+        if of_its_kind.unwrap_or(0.0) > 0.0 || self.promotion_effect(unit, cheaply) > 0.0 {
+            1.0
+        } else {
+            3.0
+        }
+    }
+
+    /// What a pillage takes from `unit` now. The game asks for the full price
+    /// before the action: "3 Movement Points, or all your movement (if you have
+    /// Movement Points of less than 3)" (Civilopedia_Concepts_Text.xml). So a
+    /// Warrior pillages at 2 of 2, and Rocket Artillery at 2.5 of 3 is refused.
     fn ground_pillage_cost(&self, unit: &Unit) -> Option<f64> {
         let spec = &self.rules.units[unit.kind];
         if spec.class != "military"
@@ -1446,18 +1464,7 @@ impl Game {
         {
             return None;
         }
-        // Firaxis GlobalParameters.xml: PILLAGE_MOVEMENT_COST (3) and
-        // PILLAGE_ADVANCED_MOVEMENT_COST (1, with Depredation). The game
-        // requires the full cost before the action: "3 Movement Points,
-        // or all your movement (if you have Movement Points of less than 3)"
-        // (Civilopedia_Concepts_Text.xml). So a Warrior pillages at 2 of 2,
-        // and Rocket Artillery at 2.5 of 3 is refused.
-        let cost: f64 = if self.promotion_effect(unit, crate::name!("pillage_cost")) > 0.0 {
-            1.0
-        } else {
-            3.0
-        };
-        let due = cost.min(self.unit_max_moves(unit.id));
+        let due = self.pillage_price(unit).min(self.unit_max_moves(unit.id));
         if unit.moves_left + 1e-9 >= due {
             return Some(due.min(unit.moves_left));
         }
