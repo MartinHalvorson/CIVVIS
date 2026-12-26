@@ -371,10 +371,9 @@ class SetupPage(unittest.TestCase):
     def test_the_readme_points_here_for_setup(self):
         if untouched(*README_INPUTS):
             raise unittest.SkipTest(README_IS_MAINS)
-        # The next heading can change when the simulator is renamed.
+        # The anchors and setup links are stable. The owner chooses the headings.
         start = README.index('<a id="play-against-civvis-in-your-own-civ-6">')
         title = README.index("\n## ", start) + 1
-        self.assertTrue(README.startswith("## Battle CIVVIS AI in Civ 6\n", title))
         section = README[start:README.index("\n## ", title)]
         # A link to the page, or to one of its two tabs: the page opens on
         # the system a link names (`#windows`, `#mac`; the script at the
@@ -436,6 +435,11 @@ class TheReadmeSectionHoldsWhoeverChangedTheReadme(unittest.TestCase):
             with self.subTest(changed=changed):
                 self.assertEqual(self.outcome(self.GOOD, changed), "passed")
                 self.assertEqual(self.outcome(self.CUT, changed), "failed")
+
+    def test_the_owner_can_retitle_the_section_but_the_setup_link_must_work(self):
+        renamed = self.GOOD.replace("Battle CIVVIS AI in Civ 6", "Play against the AI")
+        self.assertEqual(self.outcome(renamed, None), "passed")
+        self.assertEqual(self.outcome(renamed.replace(URL, URL + "#missing"), None), "failed")
 
     def test_a_pull_request_that_changes_neither_is_not(self):
         for changed in (["src/game.rs"], ["docs/README.md", "beta/battle.html"], []):
