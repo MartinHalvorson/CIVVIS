@@ -45,10 +45,12 @@ Builds, saves, logs and results are in `~/civvis-civ6-lab` (`CIVVIS_CIV6_LAB`).
 
 To test a change to the Rust player on a Mac, keep this checkout and its
 deployment files fixed and give the lab two builds of `civvis_orders`.
+Run `cargo build --release --bin civvis_orders` in each checkout first.
+The example uses a baseline checkout in `../base`.
 
 ```sh
 python3 tools/civ6_lab_seat.py d1 --bin ../base/target/release/civvis_orders --label base
-python3 tools/civ6_lab_seat.py d1 --bin target/release/civvis_orders --label change
+python3 tools/civ6_lab_seat.py d1 --bin ./target/release/civvis_orders --label change
 ```
 
 The name of the start sets both seeds. Each game starts on turn one with

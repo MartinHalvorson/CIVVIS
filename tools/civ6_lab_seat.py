@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Play a pinned CIVVIS seat against five original Deity AIs in the Mac lab.
 
-    python3 tools/civ6_lab_seat.py d1 --bin target/release/civvis_orders --label base
-    python3 tools/civ6_lab_seat.py d1 --bin /tmp/other/civvis_orders --label change
+    python3 tools/civ6_lab_seat.py d1 --bin ../base/target/release/civvis_orders --label base
+    python3 tools/civ6_lab_seat.py d1 --bin ./target/release/civvis_orders --label change
 
 Both games start on turn one. See docs/CIV6_LAB.md. These are private experiments.
 """
