@@ -35,7 +35,7 @@ CivvisControlConfig = { TradeRetryTurns = 3, TradeResponseTurns = 2, DealSession
 local events = {}
 local realPrint = print
 print = function(line)
-	if type(line) == "string" and line:find('"kind":"deal_', 1, true) then
+	if type(line) == "string" and (line:find('"kind":"deal_', 1, true) or line:find('"kind":"orders"', 1, true)) then
 		events[#events + 1] = line
 	end
 end
@@ -1988,6 +1988,15 @@ end)()
 	begin("friendship")
 	luxuryOrder(7, 3, player, turn, 200)
 	check("direct sales and purchases need no screen", state.sends and #state.sends, 1)
+
+	setup()
+	local reported = CivvisApplyOrders(player, 7, turn, {
+		{kind = "friendship", subject = "3", verb = "DECLARE_FRIEND"},
+		{kind = "buy", subject = "3", verb = "LUXURY_ANY", x = 200, y = 0},
+	})
+	check("the visit alone was applied", reported, 1)
+	check("the trade stays out of the applied rate", eventField(lastEvent("orders"), "seen"), "1")
+	check("the trade counts as deferred", eventField(lastEvent("orders"), "deferred"), "1")
 end)()
 
 if failures > 0 then

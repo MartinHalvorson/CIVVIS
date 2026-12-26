@@ -33668,9 +33668,13 @@ local function applyOrders(player, pid, turn, rows)
 		if ok then
 			if shadow then
 				CivvisBoard.stats.escort_shadow_applied = CivvisBoard.stats.escort_shadow_applied + 1;
-			elseif kind == "produce_next" or why == "trade_after_visit" then
-				-- A lease or a trade waiting behind a visit hasn't changed
-				-- the host yet. Count it separately until build or deal_offer.
+			elseif why == "trade_after_visit" then
+				-- The visit owns the screen. Only a later tick can start the trade.
+				deferred = deferred + 1;
+			elseif kind == "produce_next" then
+				-- A lease is accepted by the control channel but has not yet
+				-- mutated the host. Keep it out of the host applied-rate numerator
+				-- and denominator; the later `build` event is the actuation proof.
 				deferred = deferred + 1;
 			elseif CivvisVerify.isVerdict(kind) then
 				-- A verdict on an earlier turn is the ledger's, not the host's:
