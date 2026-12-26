@@ -1645,7 +1645,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     assert_eq!(rules.wonders.len(), 53);
     assert_eq!(rules.improvements.len(), 76);
     assert_eq!(rules.resources.len(), 52);
-    assert_eq!(rules.projects.len(), 33);
+    assert_eq!(rules.projects.len(), 37);
     let aid = rules
         .projects
         .get(&crate::name!("send_aid"))
