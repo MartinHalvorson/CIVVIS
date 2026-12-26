@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `racer-spies-steal-while-they-wait` | off (unmeasured) | A Spy waiting in a space racer's city steals from it at good odds. | 1 \| 1 |
 | `republican-legacy-claims-its-seat` | off (unmeasured) | Republican Legacy takes the seat of any card worth less to the empire. | 1 \| 1 |
 | `settler-founds-close-to-home` | off (unmeasured) | A Settler three Online turns out goes straight to the best known site near our cities. | 1 \| 1 |
 
