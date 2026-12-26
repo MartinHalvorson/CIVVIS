@@ -1211,7 +1211,8 @@ impl Game {
     }
 
     /// Number of prior copies counted by `COST_PROGRESSION_PREVIOUS_COPIES`
-    /// for `unit`. Spies use `previous_spies` (covering the Intelligence
+    /// for `unit`: those a city trained or sold, and those given to a city by a
+    /// village, a wonder, a building or a belief. Spies use `previous_spies` (covering the Intelligence
     /// Agency grant and older saves); Naturalists and Rock Bands also check
     /// their legacy `purchased:*` counters for save/test compatibility.
     pub(in crate::game) fn previous_unit_copies(&self, pid: usize, unit: &str) -> i64 {
@@ -1241,7 +1242,9 @@ impl Game {
                 .copied()
                 .unwrap_or(0),
         };
-        copies.max(0)
+        // The game counts a unit given to a city with those trained and bought.
+        let given = counters.get(&format!("given:{unit}")).copied().unwrap_or(0);
+        copies.max(0) + given
     }
 
     pub fn item_cost_for(&self, pid: usize, item: &Item) -> f64 {
