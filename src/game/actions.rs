@@ -4026,12 +4026,7 @@ impl Game {
                 }
                 Action::Pillage { unit } => {
                     if let Some(u) = self.units.get(unit) {
-                        let pillage_cost =
-                            if self.promotion_effect(u, crate::name!("pillage_cost")) > 0.0 {
-                                1.0
-                            } else {
-                                3.0
-                            };
+                        let pillage_cost = self.pillage_price(u);
                         let rem = (*sim_moves.entry(*unit).or_insert(u.moves_left) - pillage_cost)
                             .max(0.0);
                         sim_moves.insert(*unit, rem);

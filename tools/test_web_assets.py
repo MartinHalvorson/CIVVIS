@@ -2889,6 +2889,11 @@ class ThePlayScreenSaysWhatIsSo(unittest.TestCase):
     Espionage for a few spies, and Animal Husbandry unlocked Scythia's Kurgan
     for everybody."""
 
+    def test_the_worth_of_the_policy_cards_wraps_inside_its_box(self):
+        """Nine numbers in a row that could not shrink: the last three were cut off."""
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        self.assertIn("#livetracker .lt-net .lt-worth { flex: 1 1 auto; min-width: 0; }", page)
+
     def test_the_words(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         moments = (ASSETS / "app_moments.js").read_text(encoding="utf-8")

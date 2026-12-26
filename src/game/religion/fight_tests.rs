@@ -63,6 +63,24 @@ fn only_the_defender_stands_on_holy_ground() {
     assert_eq!(strengths(&game, ours, rival), (110.0, 110.0));
 }
 
+/// `Improvements.GrantFortification` 2, a Fort's and a Great Wall's, is for
+/// whoever stands there. No religious unit can fortify by itself.
+#[test]
+fn a_fort_shelters_a_religious_defender_and_rest_does_not() {
+    let (mut game, at, ring) = field();
+    for improvement in [None, Some("fort"), Some("great_wall")] {
+        game.map.tiles.get_mut(&at).unwrap().improvement = improvement.map(Name::new);
+        let ours = unit(&mut game, "apostle", 0, "A", ring[0]);
+        let rival = unit(&mut game, "apostle", 1, "B", ring[1]);
+        game.relocate(rival, at);
+        let shelter = if improvement.is_some() { 6.0 } else { 0.0 };
+        assert_eq!(strengths(&game, ours, rival), (110.0, 110.0 + shelter));
+        assert!(game.apply(1, &Action::Fortify { unit: rival }).is_err());
+        game.remove_unit(ours);
+        game.remove_unit(rival);
+    }
+}
+
 #[test]
 fn flanking_and_support_are_the_religious_units_beside_the_target() {
     let (mut game, at, ring) = field();

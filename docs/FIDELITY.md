@@ -2283,7 +2283,7 @@ an `effects` key in `data/units.json`.
 | Toa | an enemy beside it has 5 less, as beside a Varu | `TOA_NEGATIVE_COMBAT_MODIFIER` |
 | Samurai | its wounds take nothing from its strength | `SAMURAI_NO_REDUCTION_DAMAGE` |
 | Impi | twice the Flanking bonus, +25% experience | `IMPI_INCREASED_FLANKING_BONUS`, `IMPI_FASTER_COMBAT_XP` |
-| Okihtcitaw, Nau, Janissary | a free promotion | `OKIHTCITAW_FREE_PROMOTION`, `NAU_FREE_PROMOTION`, `CORBACI_FREE_PROMOTION` |
+| Okihtcitaw, Nau, Janissary | a free promotion, trained or upgraded into | `OKIHTCITAW_FREE_PROMOTION`, `NAU_FREE_PROMOTION`, `CORBACI_FREE_PROMOTION` |
 | Voi Chiến | moves after attacking | `VOI_CHIEN_MOVE_AND_ATTACK` |
 | Mamluk | heals every turn, whatever it did | `MAMLUK_HEAL_EVERY_MOVE` |
 | Mandekalu Cavalry | a kill pays the loser's strength in Gold | `MANDEKALU_POST_COMBAT_GOLD` |
@@ -2323,12 +2323,32 @@ How each is read:
 - **The Hetairoi's +5 needs a general on the map**, and only a live board has
   one. A simulated game keeps generals as `data/great_people.json` charges.
 
-Still without: the Redcoat's free disembarking, the Berserker's +2 Movement in
-enemy territory, the Garde's and the Hetairoi's Great General points for a kill,
-the Malón Raider's cheaper pillaging, the Jong's shared Movement, the
-Conquistador's conversion of a captured city, the Impi's cheaper Corps and
-Armies, the Mandekalu Cavalry's guard over Traders, and a free promotion for a
-unit upgraded into one of the four.
+The Conquistador's conversion of a captured city came later: "Which religion is a
+player's" below. So did four abilities that are not strength (2026-12-26):
+
+| Unit | What it is given | Shipped modifier |
+|---|---|---|
+| Garde Impériale, Hetairoi | 10 and 5 Great General points for each kill, a Barbarian's too, and the same at every game speed | `GARDE_GREAT_GENERAL_POINTS`, `HETAIROI_GREAT_GENERAL_POINTS` |
+| Malón Raider | pillages for 1 Movement, not 3 | `MALON_RAIDER_LESS_MOVEMENT_PILLAGE` |
+| Jong | what sails with it goes as far as it does, a soldier at sea too | `ESCORT_MOBILITY_SHARED_MOVEMENT` |
+| Okihtcitaw, Nau, Hetairoi, Janissary | the free promotion also for a unit upgraded into one | the four `_FREE_PROMOTION` rows |
+
+- **The points for a kill** are in the log on the turn of the kill: 10 in 21 of 21
+  for the Garde and 5 in 46 of 48 for the Hetairoi, 30 of those from Barbarians.
+  All of these games were on Online. The game adds the row's number as it stands
+  (`GameCore_XP2.dll` 0x36bdf8), so other speeds have the same. 🟡 A kill made while
+  defending goes through the same code; no log shows one.
+- **A formation's Movement** is that of its slowest member, or of the member that
+  shares its own if that is more (0x5518f8). 🟡 Two that share, a Jong with a
+  Keshig at sea, would have the better of the two; here each keeps its own.
+- **All 18 logged Naus that had been a Galley** had 15 experience and no promotion on
+  the turn they appeared. What the unit had learned before counts toward it: the row
+  asks for what is missing to the next level.
+
+This page also called three abilities missing that CIVVIS had: the Redcoat's free
+landing, the Berserker's 2 Movement in enemy land and the Mandekalu Cavalry's guard
+over Traders. And it gave the Impi cheaper Corps and Armies, which no row does: that
+discount is the Ikanda's.
 
 ## Whose tile a combat row asks about (2026-12-25)
 
@@ -4565,6 +4585,69 @@ before and the turn after our seat gained or lost the city-state.
 - 🟡 A Great Person has no place on the map in a simulated game, so the largest city
   stands in for where Vatican City's pressure starts.
 - 🟡 Fez is read from its row and text alone.
+
+## Which religion is a player's (2026-12-26)
+
+The game has two: the one a player founded, and the one more than half its cities
+follow. A rule's text rarely says which it means, so all 34 places where the
+installed library asks for the second were read, and all 15 that put Pressure on a
+city. CIVVIS had asked for the first in most of them, so a civilization that never
+founded a religion went without.
+
+| Rule | The game asks for | CIVVIS had |
+|---|---|---|
+| Religious Colonization | the one of most of the founder's cities, whoever founded it (`0xbcbf70`). It adds the Pressure of an outright conversion twice over, 202 in a city of one Citizen | the one the player founded, 1,000 |
+| Conquistador | the one of most of the new owner's cities (`0x3210a4`), the same Pressure twice over. Asked at every hand-over, of the six tiles around the city, and not whose Conquistador it is | nothing |
+| Taxis, a kill's Pressure | founded, else most (`0x36bc80`) | founded |
+| Taxis, Strength for Holy Cities | founded only (`0x6cea20`) | the same |
+| Basil's cavalry at a wall | founded only, set beside the city's (`0xad4ed4`): none and none are the same, so before Basil has a religion a city without one takes all the damage | founded, and never without one |
+| A new religious unit, a Warrior Monk | the city's, else founded, else most (`0x31fa60`) | the city's, else founded |
+| Kotoku-in | may be built without any; the Monks need one of the three above | not on the menu without the city's or a founded one |
+| Religious Rock, religious Tourism | founded (`0xaf26b4`, `0x8e8694`) | the same |
+| Jadwiga's Culture Bomb | most (`0xae0088`) | the same |
+| Wars of Religion, Philip II | founded, else most, of both sides (`0xcefc1c`) | the same |
+
+Logged: Kotoku-in was on the menu in 3,879 readings of a city where neither it, its
+owner nor most of the empire had a religion. Of 31 blows by Basil's cavalry at a
+standing wall, the 18 at a city of the religion Basil founded did all their damage
+to it and the 13 at a city of another did 15%.
+
+- 🟡 The rest is read from the library alone. No logged game has Spain take a city
+  with a Conquistador beside it, a colony of a player with Religious Colonization,
+  or Basil without a religion at the wall of a city without one.
+
+## Every Envoy takes the same way (2026-12-26)
+
+An Envoy sent by hand, one a quest, a first meeting, a levy or Religious Unity
+brings: one function of the game puts each of them in place (`0x9a7b48`), and
+Diplomatic League, Containment and Tamar's trait are inside it. CIVVIS asked for
+them only when an Envoy was sent by hand.
+
+Logged, of the quests that brought our seat its first Envoy at a city-state: all 4
+done with Diplomatic League in brought two, and all 885 without it one. The 36
+quests done with the card in where we had an Envoy already brought one each.
+
+**Papal Primacy** adds its 200 Pressure each time the number of a founder's Envoys
+changes (`0x9a9774`), and each extra Envoy of a card is a change of its own. In the
+logs, turns on which the number of a founder's Envoys at a city-state changed:
+
+| Envoys | Pressure | Turns |
+|---|---|---|
+| +1 | 200 | 63 of 72 |
+| +2 | 400 | 76 of 112; 0 in 24, which is Amani arriving |
+| +3 | 600 | 35 of 38 |
+| +4 | 800 | 19 of 19 |
+| +5, +6 | 1,000 and 1,200 | 7 of 7 |
+| +9, +13 | none, and no round number | once each |
+| lost, by any number but 2 | 200 | 5 of 5 |
+
+CIVVIS added 200 for each send, so nothing for a doubled Envoy's second, for a
+quest's or for Envoys lost. When 2 are lost at once it is mostly Amani leaving, which
+changes no count: 0 in 19 of 25.
+
+- A deliberate send alone still makes the city-state's borders grow.
+- 🟡 Which way the Envoys of a liberated city-state take is not read. CIVVIS lets
+  each owner's count change once.
 
 ## Resolved: a city-state weighed nothing for itself
 
@@ -9638,7 +9721,13 @@ reading of 13 stands alone.
 - **Inquisitors are not `CLASS_RELIGIOUS`**, the class both army beliefs and Wars of
   Religion leave out, so those reach them and no other religious unit.
 
-Not modelled: +6 for a religious unit that has rested and fortified (12 defenders).
+**+6 on a fortified tile (2026-12-26).** A religious unit has no Strength, so it can
+never fortify by itself (`GameCore_XP2.dll` 0xba8ac0): 1,248 logged defenders had stood
+still for one to five turns and had nothing. But a Fort, a Roman Fort, a Great Wall, a
+Pā, an Alcázar, the Alhambra and Mont St. Michel fortify whoever walks in
+(`GrantFortification` 2, for 3 each). Of the 60 logged defenders with +6, 59 stood on
+one of these, 52 of them since that same turn; the log does not have the other's tile.
+A pillaged Fort gave nothing in 3 of 3. This page had called it rest.
 `theology-fights-count-the-host-edge` gave the AI's own reading some of this, and
 has nothing left to add.
 

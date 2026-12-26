@@ -359,6 +359,27 @@ fn every_civilization_has_a_deep_unique_city_name_pool() {
     }
 }
 
+/// The seventeenth city of Brazil was called "Brazil 17".
+#[test]
+fn a_city_past_the_last_name_is_named_for_an_older_one() {
+    let mut game = Game::new(2, 24, 16, 1, 200, 0);
+    let named = |game: &mut Game, founded: usize| {
+        game.cities.clear();
+        for id in 0..founded as u32 {
+            game.cities.insert(id, City::new(id, 0, (0, 0)));
+        }
+        game.next_city_name(0)
+    };
+    game.players[0].civ = "Brazil".into();
+    assert_eq!(named(&mut game, 0), "Rio de Janeiro");
+    let brazil = city_names("Brazil");
+    assert_eq!(named(&mut game, 16), brazil[16]);
+    assert!(brazil.len() > 30, "Civilization VI names more than thirty");
+    game.players[0].civ = "Argentina".into();
+    assert_eq!(named(&mut game, 16), "New Buenos Aires");
+    assert_eq!(named(&mut game, 32), "Argentina 33");
+}
+
 /// A refusal that names its improvement condemns that improvement, not the
 /// ground: see `blocked_improvements`. Live King 20261001T042554Z lost its
 /// only Aluminum Mine to one refused Alcázar on the same Farm.

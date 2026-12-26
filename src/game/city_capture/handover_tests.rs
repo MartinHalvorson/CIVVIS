@@ -68,7 +68,7 @@ fn the_log_says_how_a_city_changed_hands() {
     game.transfer_city(city, 1, true);
     assert_eq!(
         last(&game, 1),
-        format!("{rival} captured {name} from Free Cities")
+        format!("{rival} captured {name} from the Free Cities")
     );
 
     game.transfer_city(city, 0, false);
