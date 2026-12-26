@@ -966,7 +966,7 @@ local function testFrontier()
     local queue={GetUnitCost=function(_,i) assert(i==2) return cost end}
     for i=1,10 do row:addCity().GetBuildQueue=constant(queue) end
     row.p.districts={{GetType=constant(1)},{GetType=constant(1)}}
-    assert(row:active(1,"EXPAND"),"settlement can pay beyond the opening and city target")
+    assert(row:active(1,"EXPAND") and row:active(1,"SETTLE"),"a profitable eleventh city needs both the unit and its operation")
     cost=2000
     row:next()
     assert(not row:active(1,"EXPAND"),"use production cost")
@@ -998,7 +998,7 @@ for lane,suffix in pairs(solo) do
 end
 assert(h.reference(false,{tourist=true,moonshot=true})=="continents6_no_diplo_religion")
 for mask=0,31 do
-    for _, mode in ipairs({"mixed","firaxis","split","strong","jack","holy","tourist","moonshot","swing","siege"}) do
+    for _, mode in ipairs({"mixed","firaxis","split","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}) do
         local row=world(mode)
         for i,key in ipairs(keys) do row.off[key] = math.floor(mask / 2^(i-1)) % 2 == 0 end
         for seat=1,5 do
@@ -1010,10 +1010,39 @@ for mask=0,31 do
                 end
             end
             local plays=mode~="firaxis" and (mode~="split" or seat%2==1)
-            assert(total==(plays and mask~=0 and 1 or 0))
-            assert(row:active(seat,"SCORE")== (plays and mask==0))
+            assert(total==(plays and mode~="foundry" and mask~=0 and 1 or 0))
+            assert(row:active(seat,"SCORE")== (plays and mode~="foundry" and mask==0))
+            assert(row:active(seat,"INDUSTRY")== (mode=="foundry"))
+            if mode=="forward" then
+                row:start(seat)
+                assert(row.players[seat].properties.CivvisRivalsMemory1:match("^jack|"), "ForwardSettle shares Jack's plan")
+            end
         end
     end
+end
+
+-- A save loaded at the end of the industrial opening chooses the first
+-- available late race. The start turn and speed both count.
+do
+    for _, speed in ipairs({50, 100, 150}) do
+        for _, cap in ipairs({200, 500, 600}) do
+            local row = world("foundry")
+            row.info.GameSpeeds[1].CostMultiplier = speed
+            row.env.GameConfiguration.GetMaxTurns = constant(cap * speed / 100)
+            row.turn = math.min(cap,500) * speed * 48 / 10000
+            row:start(1)
+            assert(row:active(1,"INDUSTRY"))
+            row:load()
+            row:next()
+            assert(row:active(1,"CAMPUS") and row.p.properties.CivvisRivalsMemory1:match("^foundry|moonshot|"))
+        end
+    end
+    local s = {mode="foundry",age=240,turnLimit=500,enabled={tourist=true,swing=true}}
+    assert(h.choose(s,{}) == "tourist")
+    s.enabled.tourist = false
+    assert(h.choose(s,{}) == "swing")
+    s.enabled.swing = false
+    assert(h.choose(s,{}) == "score")
 end
 
 -- Strongest: science for four of five seats and culture for the fifth. A
@@ -1261,6 +1290,10 @@ local function checkRocketry()
         s.enabled.moonshot=true
         s.mode=lane
         assert(h.choose(s,old)==lane,"a player who asked for this kind of opponent gets it: "..lane)
+        local before = s.age
+        s.age, s.spaceports, s.campuses = 300, 2, 6
+        assert(h.choose(s,old)==lane,"keep playing the selected specialist after the cooldown: "..lane)
+        s.age, s.spaceports, s.campuses = before, 0, 1
         for _,mode in ipairs({"split","strong","jack"}) do
             s.mode=mode
             assert(h.choose(s,old)=="moonshot",mode..": "..lane)
@@ -1875,4 +1908,4 @@ local function playerElo()
     assert(c.FinalElo.hidden and view()==1000)
 end
 playerElo()
-print("CIVVIS AI fix: verified the subscriber scripts, 8 difficulties, 32 victory masks, 10 AI choices and local report.")
+print("CIVVIS AI fix: verified the subscriber scripts, 8 difficulties, 32 victory masks, 12 AI choices and local report.")
