@@ -2150,6 +2150,7 @@ impl Game {
                 shared_h.u64(u64::from(c.id));
                 shared_h.pos(c.pos);
                 shared_h.bool(c.is_capital);
+                shared_h.u64(c.palace_key());
                 shared_h.usize(c.original_owner);
                 let mut any_reg = false;
                 let mut any_reg_power = false;
@@ -2202,6 +2203,7 @@ impl Game {
                 ch.u64(c.occupied_from.map_or(u64::MAX, |o| o as u64));
                 ch.u64(c.captured_from.map_or(u64::MAX, |o| o as u64));
                 ch.bool(c.is_capital);
+                ch.u64(c.palace_key());
                 ch.usize(c.original_owner);
                 ch.usize(c.owned_tiles.len());
                 ch.bool(c.encampment_pillaged);
@@ -3235,6 +3237,7 @@ impl Game {
             h.pos(city.pos);
             h.u64(city.pop as i64 as u64);
             h.bool(city.is_capital);
+            h.u64(city.palace_key());
             h.usize(city.original_owner);
             let proj_id = match city.queue.first() {
                 Some(Item::Project { project }) => project.id(),
@@ -3284,6 +3287,7 @@ impl Game {
             h.pos(source.pos);
             h.u64(source.pop as i64 as u64);
             h.bool(source.is_capital);
+            h.u64(source.palace_key());
             h.usize(source.original_owner);
             let proj_id = match source.queue.first() {
                 Some(Item::Project { project }) => project.id(),
@@ -4840,6 +4844,7 @@ impl Game {
         h.pos(c.pos);
         h.u64(c.pop as i64 as u64);
         h.bool(c.is_capital);
+        h.u64(c.palace_key());
         h.usize(c.original_owner);
         h.u64(c.occupied_from.map_or(u64::MAX, |o| o as u64));
         h.bool(c.encampment_pillaged);
@@ -6590,6 +6595,7 @@ fn public_city(c: &RememberedCity) -> City {
         queue: Vec::new(),
         original_owner: c.original_owner,
         is_capital: c.is_capital,
+        palace: c.palace,
         struck: false,
         extra_strikes_used: 0,
         wall_hp: c.wall_hp,
