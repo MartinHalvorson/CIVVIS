@@ -1486,7 +1486,7 @@ fn a_seat_sees_its_spys_whole_menu_in_a_city_it_cannot_look_into() {
     game.spies.insert(2, second);
     let view = game.player_decision_view(0);
     let hub = crate::name!("commercial_hub");
-    assert!(!view.cities[&target].districts.contains_key(&hub), "hidden");
+    assert!(!view.cities[&target].districts.contains_key(hub), "hidden");
     let offered = view.legal_spy_actions(0, 1);
     assert_eq!(offered, game.legal_spy_actions(0, 1));
     let siphon = offered
