@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 from itertools import pairwise
 import re
+from string import ascii_letters
 import subprocess
 from pathlib import Path
 
@@ -27,16 +28,23 @@ local floor=math.floor
 _HELPERS = """N.bxor N.bor N.band N.f64 M.step M.copy M.load64 N.bits64 N.mul64
 M.load32 M.store64 N.mul N.shr_s M.store32 N.shr_u64 M.indirect N.ctz64 N.clz
 N.shl64 M.fill N.f32 M.tick N.i64_trunc_sat_f64_s N.i32_trunc_sat_f64_s M.trap""".split()
-_ALIASES = "ABCEGHIKQRSTUVXYZabcdefgh"
+# Keep one letter on the four most common helpers. A register like v7 is
+# used many more times than most helper calls in the complete engine.
+_ALIASES = "A B hC hE G hH hI hK hQ hR hS hT hU hV hX hY hZ ha hb hc hd he hf hg h".split()
 _CALLS = {key + "(": alias + "(" for key, alias in zip(_HELPERS, _ALIASES, strict=True)}
 # Give the registers that take up most of the text the remaining single
 # letters. Do this after lowering and spilling so the compiler can still
 # reason about register numbers. These are function locals, never upvalues.
-_REGISTERS = dict(zip("v2 v1 v3 s0 v4 q0 v0 v10 v5 v6 s1 q2".split(), "loqstuvw_ijk", strict=True))
+_FREQUENT = """v2 v1 v3 s0 v4 q0 v0 v10 v5 v6 s1 q2 v7 q1 t1 v8 q3 q4 v9
+v11 q6 q5 v12 v13 v14 t0 q7 s2 v15 v16 q8 v17 v18""".split()
+# A letter suffix cannot collide with the emitter's decimal numbers.
+_REGISTERS = {prefix + str(n): prefix + suffix
+              for prefix in "qstvw" for n, suffix in enumerate(ascii_letters, 10)}
+_REGISTERS.update(zip(_FREQUENT, "loqstuvw_ijkCEHIKQRSTUVXYZabcdefg", strict=True))
 # Lua 5.1 folds these two powers exactly when it compiles the page. Leave
 # decimal fractions and the base of any other exponentiation alone.
 _SHORT = _CALLS | _REGISTERS | {"2147483648": "2^31", "4294967296": "2^32"}
-_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qsv]\d+\b|(?<!\.)(?:2147483648|4294967296)\b(?!\.|\s*\^))")
+_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qstvw]\d+\b|(?<!\.)(?:2147483648|4294967296)\b(?!\.|\s*\^))")
 _ASSIGN = re.compile(r"""(?m)^([a-zA-Z_][\w.\[\]+*/%-]*=)(\([^\n"']+\))$""")
 BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
 
