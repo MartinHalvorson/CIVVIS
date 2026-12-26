@@ -210,15 +210,70 @@ mod tests {
         game.units.get_mut(&band).unwrap().promotions.clear();
         assert!(game.map.tiles[&far].wonder.is_some());
         let offered = [name!("reggae_rock"), name!("album_cover_art")];
-        let mut ai = AdvancedAi::new();
+        let mut legacy = AdvancedAi::legacy();
         assert_eq!(
-            ai.band_stage_promotion(&game, 0, band, &offered),
+            legacy.band_stage_promotion(&game, 0, band, &offered),
             Some(name!("reggae_rock"))
         );
-        ai.base.band_plays_what_it_can_reach = true;
+        legacy.base.band_plays_what_it_can_reach = true;
+        assert_eq!(
+            legacy.band_stage_promotion(&game, 0, band, &offered),
+            Some(name!("album_cover_art"))
+        );
+
+        let ai = AdvancedAi::new();
         assert_eq!(
             ai.band_stage_promotion(&game, 0, band, &offered),
             Some(name!("album_cover_art"))
         );
+    }
+
+    #[test]
+    fn victory_planning_band_routes_around_refused_host_while_legacy_stays_stock() {
+        let (mut game, band, near, far) = wall();
+        let start = game.units[&band].pos;
+        let ai = AdvancedAi::new();
+        new_turn(&mut game, band);
+        assert!(ai.base.rock_band_step_with_reachable(
+            &mut game,
+            0,
+            band,
+            ai.base.band_plays_what_it_can_reach || ai.victory_planning,
+        ));
+        assert_eq!(ai.base.band_trips.borrow()[&i64::from(band)].2, near);
+        game.relocate(band, start);
+        new_turn(&mut game, band);
+        assert!(ai.base.rock_band_step_with_reachable(
+            &mut game,
+            0,
+            band,
+            ai.base.band_plays_what_it_can_reach || ai.victory_planning,
+        ));
+        assert!(ai
+            .base
+            .band_refused_hosts
+            .borrow()
+            .contains_key(&game.players[1].civ));
+        assert_eq!(ai.base.band_trips.borrow()[&i64::from(band)].2, far);
+
+        let (mut game, band, near, _) = wall();
+        let legacy = AdvancedAi::legacy();
+        new_turn(&mut game, band);
+        assert!(legacy.base.rock_band_step_with_reachable(
+            &mut game,
+            0,
+            band,
+            legacy.base.band_plays_what_it_can_reach || legacy.victory_planning,
+        ));
+        game.relocate(band, start);
+        new_turn(&mut game, band);
+        let before = game.wdist(start, near);
+        assert!(legacy.base.rock_band_step_with_reachable(
+            &mut game,
+            0,
+            band,
+            legacy.base.band_plays_what_it_can_reach || legacy.victory_planning,
+        ));
+        assert!(game.wdist(game.units[&band].pos, near) < before);
     }
 }
