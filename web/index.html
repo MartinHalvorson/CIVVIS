@@ -4362,8 +4362,10 @@
   #pedia.open { display: flex; animation: rise .18s ease-out; }
   #pediahead { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
   #pediahead b { font-size: 15px; letter-spacing: .04em; }
+  #pediahead button { flex: none; }
+  /* An input keeps a width of its own and would push Close off a phone. */
   #pediaq {
-    flex: 1; padding: 6px 10px; border: 1px solid #3d5850; border-radius: 8px;
+    flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid #3d5850; border-radius: 8px;
     background: #0b1a16; color: inherit; font: inherit;
   }
   #pediabody { display: grid; flex: 1; grid-template-columns: minmax(180px, 1fr) 2fr; gap: 14px; min-height: 0; }
