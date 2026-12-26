@@ -39,7 +39,7 @@ fn missing_or_unrelated_pantheons_do_not_request_appeal() {
         game.players[0].pantheon = pantheon.map(str::to_owned);
         let _scope = game.query_memo();
         game.player_tile_yields(0, pos, &game.map.tiles[&pos]);
-        assert!(game.query_memo.appeal.borrow().as_ref().unwrap().is_empty());
+        assert!(game.memo.appeal.entries().unwrap().is_empty());
     }
 }
 
@@ -77,13 +77,7 @@ fn a_pantheon_that_pays_nothing_for_appeal_does_not_ask_for_it() {
         set_earth_goddess(&mut game, amount);
         let _scope = game.query_memo();
         game.player_tile_yields(0, pos, &game.map.tiles[&pos]);
-        let queried = game
-            .query_memo
-            .appeal
-            .borrow()
-            .as_ref()
-            .unwrap()
-            .contains_key(&pos);
+        let queried = game.memo.appeal.entries().unwrap().contains_key(&pos);
         assert_eq!(queried, amount != 0.0);
     }
 }
@@ -97,13 +91,7 @@ fn ordinary_improvements_skip_appeal_but_appeal_bonuses_still_query_it() {
             game.players[0].pantheon = pantheon.map(str::to_owned);
             let _scope = game.query_memo();
             game.player_tile_yields(0, pos, &game.map.tiles[&pos]);
-            let queried = game
-                .query_memo
-                .appeal
-                .borrow()
-                .as_ref()
-                .unwrap()
-                .contains_key(&pos);
+            let queried = game.memo.appeal.entries().unwrap().contains_key(&pos);
             assert_eq!(queried, improvement == "alcazar");
         }
     }

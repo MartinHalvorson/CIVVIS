@@ -123,6 +123,81 @@ fn a_siege_out_of_view_is_never_held_back() {
 }
 
 #[test]
+fn a_guru_can_heal_before_the_apostles_attack_is_checked() {
+    let mut attack = shot();
+    attack.verb = Some("ATTACK".into());
+    let mut before = board(6, 100.0);
+    before.frame = 1;
+    before.units[0].kind = "UNIT_APOSTLE".into();
+    before.units[0].attacks_remaining = Some(1);
+    let mut guru = before.hostiles.pop().unwrap();
+    guru.kind = "UNIT_GURU".into();
+    // The rival, not each of its units, carries the owner in the export.
+    guru.player = -1;
+    before.rivals.push(civvis::mirror::StateRival {
+        player: 2,
+        units: vec![guru],
+        ..Default::default()
+    });
+    let mut during = before.clone();
+    during.frame = 2;
+    during.units[0].hp = 80.0;
+    during.units[0].attacks_remaining = Some(0);
+    during.rivals[0].units[0].hp = 68.0;
+    let mut after = before.clone();
+    after.turn = 7;
+    after.frame = 0;
+    let mut strike = sent();
+    strike["verb"] = json!("ATTACK");
+    let mut unseen = own_move(6, false);
+    unseen["unit_kind"] = json!("UNIT_APOSTLE");
+    let evidence = [unseen, strike];
+    let check = |frames: &[StateSnapshot], events: &[serde_json::Value]| {
+        verify_order_later(
+            &attack,
+            6,
+            &before,
+            &after,
+            &Snapshot::from_chunks(&[]),
+            events,
+            Later {
+                states: frames,
+                ..Default::default()
+            },
+        )
+    };
+    let states = std::slice::from_ref(&during);
+    assert_eq!(check(states, &evidence), Verdict::Unverifiable);
+    let miss = failed("target_unharmed");
+    assert_eq!(check(&[], &evidence), miss);
+    assert_eq!(check(states, &evidence[..1]), miss);
+    assert_eq!(check(states, &evidence[1..]), miss);
+    let mut refused = evidence.to_vec();
+    refused.push(json!({"kind":"war_refused","turn":6,"unit":589_824,"x":20,"y":9}));
+    assert_eq!(check(states, &refused), failed("would_declare_war"));
+
+    // Neither an unrelated fight nor a board from another frame will do.
+    let unrelated = |change: fn(&mut StateSnapshot)| {
+        let mut other = during.clone();
+        change(&mut other);
+        assert_eq!(check(&[other], &evidence), miss);
+    };
+    unrelated(|s| s.turn += 1);
+    unrelated(|s| s.frame -= 1);
+    unrelated(|s| s.frame += 1);
+    unrelated(|s| s.seat.local_player += 1);
+    unrelated(|s| s.units[0].attacks_remaining = None);
+    unrelated(|s| s.units[0].attacks_remaining = Some(1));
+    unrelated(|s| s.units[0].hp = 100.0);
+    unrelated(|s| s.units[0].id += 1);
+    unrelated(|s| s.rivals[0].player += 1);
+    unrelated(|s| s.rivals[0].units[0].hp = 100.0);
+    unrelated(|s| s.rivals[0].units[0].id += 1);
+    unrelated(|s| s.rivals[0].units[0].x += 1);
+    unrelated(|s| s.rivals[0].units.clear());
+}
+
+#[test]
 fn the_log_reader_keeps_one_sign_a_turn() {
     let file =
         std::env::temp_dir().join(format!("civvis-unseen-fights-{}.jsonl", std::process::id()));

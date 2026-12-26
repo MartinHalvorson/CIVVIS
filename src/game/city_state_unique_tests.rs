@@ -521,9 +521,9 @@ fn a_query_can_rule_out_absent_city_states_but_a_name_bit_never_grants_a_bonus()
         let _memo = game.query_memo();
         assert!(!game.grants_city_state_unique_bonus(0, "Geneva"));
         assert!(!game.grants_city_state_unique_bonus(0, "Kabul"));
-        assert!(game.query_memo.city_state_names.get().is_some());
+        assert!(game.memo.city_state_names.get().is_some());
     }
-    assert_eq!(game.query_memo.city_state_names.get(), None);
+    assert_eq!(game.memo.city_state_names.get(), None);
     let kabul = add_city_state(&mut game, "Kabul");
     make_suzerain(&mut game, 1, kabul);
     install_alliance(&mut game, 0, 1, "economic", 3);
@@ -543,7 +543,7 @@ fn a_query_can_rule_out_absent_city_states_but_a_name_bit_never_grants_a_bonus()
     };
     let unguarded = read();
     assert!(unguarded.contains(&true));
-    assert_eq!(game.query_memo.city_state_names.get(), None);
+    assert_eq!(game.memo.city_state_names.get(), None);
     {
         let _memo = game.query_memo();
         assert!(game.grants_city_state_unique_bonus(0, "Kabul"));
@@ -551,8 +551,8 @@ fn a_query_can_rule_out_absent_city_states_but_a_name_bit_never_grants_a_bonus()
             let _nested = game.query_memo();
             assert_eq!(read(), unguarded);
         }
-        assert!(game.query_memo.city_state_names.get().is_some());
-        assert_eq!(game.clone().query_memo.city_state_names.get(), None);
+        assert!(game.memo.city_state_names.get().is_some());
+        assert_eq!(game.clone().memo.city_state_names.get(), None);
     }
     game.players[kabul].alive = false;
     let _memo = game.query_memo();
@@ -955,6 +955,7 @@ fn suzerains_improve_repair_and_accumulate_city_state_resources() {
     )
     .unwrap();
     assert_close(game.strategic_resource_rate(0, "iron"), 2.0);
+    assert_eq!(game.players[0].improved_abroad, vec![resource]);
 
     game.map.tiles.get_mut(&resource).unwrap().pillaged = true;
     game.units.get_mut(&builder).unwrap().moves_left = 2.0;

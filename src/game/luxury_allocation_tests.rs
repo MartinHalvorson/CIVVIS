@@ -20,7 +20,7 @@ fn ranked_allocations(game: &Game, pid: usize) -> BTreeMap<u32, i64> {
     // How many Amenities each has to give, and whether it goes round again.
     let mut helpings: Vec<(usize, bool)> = Vec::new();
     let aztec = game.has_ability(pid, "gifts_for_the_tlatoani");
-    for luxury in game.amenity_kinds(pid) {
+    for &luxury in game.amenity_kinds(pid).iter() {
         if game.congress_effect_active("luxury_policy", "B", &luxury) {
             continue;
         }
@@ -98,16 +98,16 @@ fn assert_allocation(game: &Game) {
     let expected = ranked_allocations(game, 0);
     // With no scope open the split opens its own over the empire's cities,
     // and leaves none open behind it.
-    assert!(game.query_memo.yields.borrow().is_none());
+    assert!(!game.memo.yields.is_open());
     assert_eq!(game.luxury_amenity_allocations_uncached(0), expected);
-    assert!(game.query_memo.yields.borrow().is_none());
-    assert!(game.query_memo.amenities.borrow().is_none());
-    assert!(game.query_memo.regional_slots.borrow().is_none());
+    assert!(!game.memo.yields.is_open());
+    assert!(!game.memo.amenities.is_open());
+    assert!(!game.memo.regional_slots.is_open());
     let parks = game.established_national_parks_uncached(0);
     let memo = game.query_memo();
     // Inside a caller's scope it uses that one, and closes nothing.
     assert_eq!(game.luxury_amenity_allocations_uncached(0), expected);
-    assert!(game.query_memo.yields.borrow().is_some());
+    assert!(game.memo.yields.is_open());
     for _ in 0..2 {
         for city in game.cities.values() {
             assert_eq!(game.city_luxury_amenities(city), expected[&city.id]);
@@ -119,9 +119,9 @@ fn assert_allocation(game: &Game) {
         assert_eq!(game.established_national_parks(0), parks);
     }
     drop(memo);
-    assert!(game.query_memo.lux_alloc.borrow().is_none());
-    assert!(game.query_memo.powered.borrow().is_none());
-    assert!(game.query_memo.national_parks.borrow().is_none());
+    assert!(!game.memo.lux_alloc.is_open());
+    assert!(!game.memo.powered.is_open());
+    assert!(!game.memo.national_parks.is_open());
 }
 
 #[test]
@@ -222,13 +222,7 @@ fn universal_luxuries_skip_city_valuations_and_memo_expires_before_mutation() {
             let _memo = game.query_memo();
             let city = game.cities.values().next().unwrap();
             assert_eq!(game.city_luxury_amenities(city), 0);
-            assert!(game
-                .query_memo
-                .amenities
-                .borrow()
-                .as_ref()
-                .unwrap()
-                .is_empty());
+            assert!(game.memo.amenities.entries().unwrap().is_empty());
         }
         give_luxuries(&mut game);
         {
@@ -243,21 +237,12 @@ fn universal_luxuries_skip_city_valuations_and_memo_expires_before_mutation() {
                 "new scope must see newly connected luxuries"
             );
             if count <= 4 {
-                assert!(game
-                    .query_memo
-                    .amenities
-                    .borrow()
-                    .as_ref()
-                    .unwrap()
-                    .is_empty());
+                assert!(game.memo.amenities.entries().unwrap().is_empty());
                 assert!(values
                     .iter()
                     .all(|value| *value == game.empire_luxury_names(0).len() as i64));
             } else {
-                assert_eq!(
-                    game.query_memo.amenities.borrow().as_ref().unwrap().len(),
-                    count
-                );
+                assert_eq!(game.memo.amenities.entries().unwrap().len(), count);
             }
         }
     }

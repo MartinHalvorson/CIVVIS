@@ -109,11 +109,48 @@ class TheNotesInWords(unittest.TestCase):
             'frame-steps-past-a-refusal: first Trade { player: 1, offer: DealItems { gold: 0.0, resources: {} }, request: DealItems { gold: 25.0 } }; 1 unit(s) of ours on the board',
         ]), [
             "Score Player Keeps Friends | Cree: already a friend",
-            "Decisive Window | No package",
-            "Pingala Earns The Launch | Target Culture; posture Culture; governors Liang, Pingala",
-            "Frame Steps Past A Refusal | First Move (unit #250, to (24, 32)); 19 units of ours on the board",
-            "Frame Steps Past A Refusal | First a deal with Cree; 1 unit of ours on the board",
+            "Decisive Window | No attack to prepare",
+            "Pingala Earns The Launch | Told to aim for Culture; plan now: Culture; Governors: Liang, Pingala",
+            "Frame Steps Past A Refusal | The first order refused: Move (unit #250, to (24, 32))",
+            "Frame Steps Past A Refusal | The first order refused: a deal with Cree",
         ])
+
+    def test_the_engine_s_shorthand_is_spelled_out(self):
+        self.assertEqual(self.said([
+            "no settler: the walker would take no free seat from Rome",
+            "holdable-land-keeps-settling: 4 cities and 1 walking against 10; cities passed over: 2 its queue keeps its item, "
+            "1 no holdable seat; Rome: 0 sites, 0 acceptable, 0 holdable; no site the walker would accept lies within reach",
+            "pingala-earns-the-launch review: posture Science; age 31/14; safe old true; old Spaceport false; disabled false; promotion true",
+            "Assault forecast for Rome: 38% by turn +11, 5.1 units lost, short of: taker",
+            "ring 2/6 sealed, walls 0/0, city 200/200, 0 of 9 units staged, 470 strength (-0 near) against a bill of 88; "
+            "damage ready false with inf turns / 0.0 endurance",
+            "the new site is 1 tiles from the old and 11 tiles from ours, worth 2.1 turns",
+            "1.9 turns; held by queue type or invested progress is not deferrable; queue dam",
+        ]), [
+            "No Settler: no good site is within reach of Rome",
+            "Holdable Land Keeps Settling | 4 cities and 1 Settler on the way, 10 wanted; cities passed over: 2 busy with another build, "
+            "1 with no site it could hold; Rome: sites in reach: 0, good enough: 0, could be held: 0; no good site lies within reach",
+            "Pingala Earns The Launch | Plan now: Science; turns in this city: 31 (at least 14 before moving); city safe: yes; "
+            "Spaceport here: no; Space Initiative earned: yes",
+            "Chance to take Rome within 11 turns: 38%, losing 5.1 units; still needed: a unit that can enter the city",
+            "Ring 2/6 sealed, walls 0/0, city 200/200, 0 of 9 units staged, strength 470 (0 near) of the 88 it needs; cannot keep up the damage yet",
+            "The new site is 1 tile from the old and 11 tiles from ours, worth 2.1 turns",
+            "1.9 turns; not yet: what the city builds now cannot wait; building now: Dam",
+        ])
+
+    def test_a_gene_s_hover_text_is_what_it_does(self):
+        script = cut(APP, "function geneBlurb(", "\n}\n") + """
+console.log(JSON.stringify(["Opt-in gene `raids-cut-tourism`; see `Self::raids_cut_tourism`.", "Turn on `culture-seat-theater-first-2`.",
+  "`losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`.",
+  "Opt-in gene `free-shot-is-taken`: a shooter the ladder would hold takes it first; see `advanced/free_shot.rs`.",
+  "An Archer for every city, the frontier city first.", "Version two of the family, so version one is turned off.",
+  "Version two's voyage holds one heading.", "Version two of rapid city expansion: aim at five cities.",
+  "Ask the native market for Coal at the engine's price."].map(geneBlurb)));"""
+        done = subprocess.run(["node", "-"], input=script, text=True, capture_output=True)
+        self.assertEqual(json.loads(done.stdout), ["", "", "", "A shooter the ladder would hold takes it first",
+                                                   "An Archer for every city, the frontier city first", "",
+                                                   "The voyage holds one heading", "Aim at five cities",
+                                                   "Ask the market for Coal at the game's price"])
 
     def test_an_assigned_victory_claims_no_progress(self):
         # 100 says there only that the victory was chosen for the agent: every

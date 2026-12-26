@@ -38,6 +38,9 @@ pub(super) struct FeatureAmenities {
 pub(super) struct ImprovementAmenities {
     pub(super) national_park: bool,
     pub(super) mound: bool,
+    /// Paid to `COLLECTION_OWNER_CITY`, not to whoever has the plot
+    /// (`Game::amenity_works_abroad`).
+    pub(super) to_owners_city: bool,
     /// A Camp, a Pasture or a Plantation: an Amenity near the Temple of Artemis.
     pub(super) near_artemis: bool,
     pub(super) own: f64,
@@ -115,8 +118,6 @@ pub(in crate::game) struct DistrictEntry {
     pub(in crate::game) family: Name,
     pub(in crate::game) specialty: bool,
     pub(in crate::game) has_appeal_housing: bool,
-    pub(super) base_amenity: f64,
-    pub(super) geo_amenity: f64,
     pub(in crate::game) base_housing: f64,
 }
 
@@ -137,7 +138,8 @@ pub(in crate::game) struct WonderEntry {
 
 pub(in crate::game) struct AmenityRuleTables {
     /// How far the Temple of Artemis reaches, in tiles.
-    pub(super) artemis_range: i32,
+    pub(in crate::game) artemis_range: i32,
+    pub(super) ski_resort_amenity: f64,
     /// What every city has for nothing.
     pub(super) free_amenities: f64,
     pub(super) palace_amenity: f64,
@@ -214,6 +216,8 @@ impl AmenityRuleTables {
         };
         Self {
             artemis_range,
+            ski_resort_amenity: (rules.improvements.get_interned(names.ski_resort))
+                .map_or(0.0, |spec| worth_of(&spec.effects, "amenity")),
             free_amenities: rules.parameters.city_amenities_for_free,
             palace_amenity: palace.map_or(0.0, |spec| spec.amenity),
             palace_housing: palace.map_or(0.0, |spec| spec.housing),
@@ -266,6 +270,7 @@ fn improvements(rules: &Rules, artemis_pays: bool) -> SpecMap<ImprovementAmeniti
             let row = ImprovementAmenities {
                 national_park: improvement == names.national_park,
                 mound: improvement == names.mound,
+                to_owners_city: [names.mound, names.ski_resort].contains(&improvement),
                 near_artemis: artemis_pays
                     && [names.camp, names.pasture, names.plantation].contains(&improvement),
                 own: worth_of(&spec.effects, "amenity"),
@@ -430,8 +435,6 @@ fn districts(rules: &Rules) -> SpecMap<DistrictEntry> {
             family: rules.district_family_of(district),
             specialty: spec.specialty,
             has_appeal_housing: spec.effects.contains_key("appeal_housing_max"),
-            base_amenity: spec.amenity,
-            geo_amenity: worth_of(&spec.effects, "geothermal_amenity"),
             base_housing: spec.housing,
         };
         (district, row)

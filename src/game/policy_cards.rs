@@ -248,7 +248,7 @@ impl Game {
             }
         }
         let names = PolicyCardNames::get();
-        if self.query_memo.wonder_effects.borrow().is_some() {
+        if self.memo.wonder_effects.is_open() {
             slots.military += self.empire_wonder_effect(pid, names.military_policy_slots) as i64;
             slots.economic += self.empire_wonder_effect(pid, names.economic_policy_slots) as i64;
             slots.diplomatic +=
