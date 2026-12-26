@@ -3339,7 +3339,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "faith", "faith_per_turn",
         "faith_sources", "science",
         "culture", "public_stats", "score", "dvp", "favor", "congress_dvp",
-        "spy_capacity",
+        "spy_capacity", "spies_travelling", "spies_captured",
         // Consumed since the stockpile import (`seat.strategic_resources`) and
         // absent here until 2026-08-26, so every live state record filed a
         // `schema:state.strategic_resources` gap that was not one.
@@ -5341,8 +5341,15 @@ fn blocked_production_from(
 
 /// Keep the production block and the AI's count of remaining Spy slots in
 /// agreement, including for leaders who earn a slot outside the civic tree.
-fn block_live_spy_production(game: &mut crate::game::Game, capacity: Option<i64>) {
+///
+/// The host takes a Spy off the map while it travels and while a rival holds it, and
+/// either keeps its slot (`docs/FIDELITY.md`, "Spies the unit list leaves out"). One on
+/// its way is still ours to post; a captured one is a slot less.
+fn block_live_spy_production(game: &mut crate::game::Game, state: &StateSnapshot) {
     use crate::game::MIRRORED_SEAT;
+    let captured = state.spies_captured.unwrap_or(0).max(0);
+    let travelling = state.spies_travelling.filter(|&count| count > 0);
+    let capacity = state.spy_capacity.filter(|&limit| limit >= 0);
     // Each rebuild and sync replaces blocked_production with the host's
     // current refusals before seating the Spies. Only add a capacity block.
     // Removing a block here would undo an actual refusal in that city.
@@ -5350,8 +5357,10 @@ fn block_live_spy_production(game: &mut crate::game::Game, capacity: Option<i64>
         .spies
         .values()
         .filter(|spy| spy.owner == MIRRORED_SEAT && spy.captured_by.is_none())
-        .count() as i64;
-    game.observed_spy_capacity = capacity.filter(|&limit| limit >= 0);
+        .count() as i64
+        + travelling.unwrap_or(0);
+    game.observed_spies_travelling = travelling;
+    game.observed_spy_capacity = capacity.map(|limit| (limit - captured).max(0));
     if game.observed_spy_capacity.is_some_and(|limit| held < limit) {
         return;
     }
@@ -9092,7 +9101,7 @@ pub fn rebuild_from_state(
     game.host_plot_purchases = std::sync::Arc::new(menus.plot_purchases);
     game.replace_host_menus(menus.buildable, menus.purchasable, menus.district_plots);
     seat_live_spies(&mut game, state);
-    block_live_spy_production(&mut game, state.spy_capacity);
+    block_live_spy_production(&mut game, state);
     let blocked_purchases =
         blocked_production_from(&state.refused_purchases, &city_ids, &game.rules);
     if std::env::var("CIVVIS_DEBUG_PURCHASE_BLOCK").is_ok() {
@@ -10347,7 +10356,7 @@ impl LiveMirror {
         // no plan of ours worth preserving.
         if skip_rivals {
             seat_live_spies(&mut self.game, state);
-            block_live_spy_production(&mut self.game, state.spy_capacity);
+            block_live_spy_production(&mut self.game, state);
             apply_governor_state(&mut self.game, state, &mut self.unmapped);
             apply_great_person_points(&mut self.game, state, &mut self.unmapped);
             apply_strategic_stockpiles(&mut self.game, state, &mut self.unmapped);
@@ -10741,7 +10750,7 @@ impl LiveMirror {
         // The posting can name a newly observed foreign city. Resolve it
         // after the same whole-board reconstruction as the district itself.
         seat_live_spies(&mut self.game, state);
-        block_live_spy_production(&mut self.game, state.spy_capacity);
+        block_live_spy_production(&mut self.game, state);
     }
 }
 

@@ -780,6 +780,70 @@ fn levy_control_changes_unlink_escort_formations() {
     assert_eq!(game.units[&suzerain_ram].linked_to, None);
 }
 
+fn levied_warrior(seed: u64) -> (Game, usize, u32, Pos, Pos) {
+    let (mut game, city, _) = one_city(seed);
+    let center = game.cities[&city].pos;
+    for unit in game.units_at(center) {
+        game.remove_unit(unit);
+    }
+    let minor = game.players.len();
+    game.players.push(Player::new(minor, "Geneva", true));
+    // The suzerain already met the city-state. Moving the unit out of
+    // the city must not award a first-contact envoy in this fixture.
+    game.players[0].met.insert(minor);
+    game.players[minor].met.insert(0);
+    game.players[0].envoys.push((minor, 3));
+    game.players[0].gold = 1_000.0;
+    let position = game
+        .wdisk(center, 5)
+        .into_iter()
+        .find(|p| game.wdist(*p, center) == 4 && game.territory_owner_at(*p).is_none())
+        .unwrap();
+    let mut tile = crate::world::Tile::new(position);
+    tile.terrain = crate::name!("plains");
+    *game.map.tiles.get_mut(&position).unwrap() = tile;
+    let soldier = game.spawn_unit("warrior", minor, position);
+    game.do_levy_military(0, minor).unwrap();
+    (game, minor, soldier, center, position)
+}
+
+#[test]
+fn a_returning_levy_clears_the_former_suzerains_garrison_before_a_new_levy() {
+    let (mut game, minor, soldier, center, _) = levied_warrior(549524);
+    game.relocate(soldier, center);
+
+    let rival = game.players.len();
+    game.players.push(Player::new(rival, "Rome", false));
+    game.players[rival].met.insert(minor);
+    game.players[minor].met.insert(rival);
+    // The initial levy may itself have granted the first suzerain envoys.
+    let lead = game.envoys_at(0, minor) + 1;
+    game.players[rival].envoys.push((minor, lead));
+    game.players[rival].gold = 1_000.0;
+    assert_eq!(game.suzerain_of(minor), Some(rival));
+    game.process_levies(0);
+    let returned = &game.units[&soldier];
+    assert_eq!(returned.owner, minor);
+    assert_ne!(returned.pos, center);
+    assert!(game.may_stay_put(soldier));
+    assert!(returned.acted);
+    assert_eq!(returned.moves_left, 0.0);
+    assert_eq!(returned.levied_from, None);
+    assert_eq!(game.suzerain_of(minor), Some(rival));
+    game.do_levy_military(rival, minor).unwrap();
+    assert_eq!(game.units[&soldier].owner, rival);
+    assert!(game.unit_ids_at(center).is_empty());
+}
+
+#[test]
+fn a_levy_returning_to_a_legal_plot_stays_put() {
+    let (mut game, minor, unit, _, position) = levied_warrior(549525);
+    game.turn += STANDARD_DEAL_TURNS;
+    game.process_levies(0);
+    assert_eq!(game.units[&unit].owner, minor);
+    assert_eq!(game.units[&unit].pos, position);
+}
+
 #[test]
 fn a_returning_levy_never_shares_a_tile_with_its_own_class() {
     let (mut game, _city, _position) = one_city(774_407);

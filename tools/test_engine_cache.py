@@ -365,7 +365,7 @@ class ThePublishScriptCallsIt(Fixture):
 
     def lines(self) -> str:
         text = PUBLISH.read_text(encoding="utf-8")
-        named = text.index("engine_build=(cargo rustc --lib\n")
+        named = text.index("engine_build=(cargo rustc --lib ")
         start = text.index('raw_wasm="${CARGO_TARGET_DIR:-$engine_tree/target}', named)
         end = text.index('[ -f "$raw_wasm" ] || { echo "the wasm build produced nothing at $raw_wasm" >&2; exit 1; }\n', start)
         return text[named:text.index("\n\n", named) + 1] + text[start:end]
@@ -375,6 +375,7 @@ class ThePublishScriptCallsIt(Fixture):
 [ "$1" = "-V" ] && {{ echo "cargo 1.99.1"; exit 0; }}
 echo run >> "{self.count}"
 printf '%s\\n' "$@" > "{self.scratch}/words"
+printf '%s' "$CARGO_ENCODED_RUSTFLAGS" > "{self.scratch}/flags"
 mkdir -p "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release"
 {{ printf '\\000asm'; cat src/genes.rs; printf '%s|%s|%s' "$CIVVIS_COMMIT" "$CIVVIS_COMMIT_TIME" "${{CIVVIS_BUILT_AT-unset}}"; }} \\
   > "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/civvis.wasm"
@@ -395,14 +396,18 @@ echo "USE $raw_wasm"
         return subprocess.run(["bash", "-c", script], capture_output=True, text=True, cwd=self.scratch, timeout=PATIENCE,
                               env={**self.env, "CARGO_TARGET_DIR": str(self.scratch / "target")})
 
+    def told(self) -> tuple[list[str], list[str]]:
+        """What the stand-in was told: its words, and the flags for every crate."""
+        return ((self.scratch / "words").read_text().splitlines(), (self.scratch / "flags").read_text().split("\x1f"))
+
     def test_a_pinned_revision_is_built_once_and_the_same_words_reach_cargo(self):
         first = self.publish(cache=True)
         self.assertEqual(first.returncode, 0, first.stderr)
         raw = self.scratch / "target" / "wasm32-unknown-unknown" / "release" / "civvis.wasm"
         self.assertEqual(first.stdout, f"USE {raw}\n")
-        words = (self.scratch / "words").read_text().splitlines()
-        self.assertEqual(words, ["rustc", "--lib", "--target", "wasm32-unknown-unknown", "--release", "--crate-type", "cdylib",
-                                 "--", "-C", "llvm-args=-inline-threshold=3000", "-C", "llvm-args=-inline-instr-cost=60"])
+        told = self.told()
+        self.assertEqual(told, (["rustc", "--lib", "--target", "wasm32-unknown-unknown", "--release", "--crate-type", "cdylib"],
+                                ["-C", "llvm-args=-inline-threshold=3000", "-C", "llvm-args=-inline-instr-cost=60"]))
         made = raw.read_bytes()
         self.assertEqual(made, b"\0asmpub const ON: bool = true;\n" + f"{self.commit}|2026-12-14T04:20:24Z|".encode())
 
@@ -417,7 +422,7 @@ echo "USE $raw_wasm"
         (self.scratch / "words").unlink()
         self.assertEqual(self.publish(cache=False).stdout, f"USE {raw}\n")
         self.assertEqual(self.builds(), 2)
-        self.assertEqual((self.scratch / "words").read_text().splitlines(), words)
+        self.assertEqual(self.told(), told)
         self.assertEqual(raw.read_bytes(), made)
         self.assertEqual(self.publish(cache=True, pinned=False).stdout, f"USE {raw}\n")
         self.assertEqual(self.builds(), 3)
@@ -428,8 +433,9 @@ echo "USE $raw_wasm"
         guide = '"-Cprofile-use=/a place/engine.profdata" "-Cllvm-args=-inline-savings-multiplier=1"'
         added = ["-Cprofile-use=/a place/engine.profdata", "-Cllvm-args=-inline-savings-multiplier=1"]
         self.assertEqual(self.publish(cache=True, guide=guide).returncode, 0)
-        words = (self.scratch / "words").read_text().splitlines()
-        self.assertEqual(words[-3:], ["llvm-args=-inline-instr-cost=60", *added])
+        told = self.told()
+        self.assertEqual(told[0][-2:], ["--crate-type", "cdylib"])
+        self.assertEqual(told[1][-3:], ["llvm-args=-inline-instr-cost=60", *added])
         for other in ("", guide.replace("a place", "another place")):
             taken = self.publish(cache=True, guide=other)
             self.assertEqual(taken.returncode, 0, taken.stderr)
@@ -437,7 +443,7 @@ echo "USE $raw_wasm"
         self.assertEqual(self.builds(), 1)
         self.assertEqual(self.publish(cache=False, guide=guide).returncode, 0)
         self.assertEqual(self.builds(), 2)
-        self.assertEqual((self.scratch / "words").read_text().splitlines(), words)
+        self.assertEqual(self.told(), told)
 
     def test_the_pruned_tree_is_what_is_kept_under_its_own_name(self):
         self.assertEqual(self.publish(cache=True).returncode, 0)
@@ -449,8 +455,7 @@ echo "USE $raw_wasm"
         # No inline scale is another command, so another build.
         self.assertEqual(self.publish(cache=True, inline=False).returncode, 0)
         self.assertEqual(self.builds(), 3)
-        self.assertEqual((self.scratch / "words").read_text().splitlines(),
-                         ["rustc", "--lib", "--target", "wasm32-unknown-unknown", "--release", "--crate-type", "cdylib"])
+        self.assertEqual(self.told()[1], [""])
         self.assertEqual(self.publish(cache=True, inline=False).returncode, 0)
         self.assertEqual(self.builds(), 3)
 

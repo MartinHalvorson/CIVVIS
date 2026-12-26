@@ -1713,6 +1713,32 @@ the split, 12 pairs of whole games on GitHub's Macs, all the same games: the sec
 processor time (the middle one; they read from 41% less to 19% more). Records are now kept under the
 compiler and `Cargo.lock`, so a publish that finds none for its crates makes one.
 
+### The record covers every crate (2026-12-25)
+
+`cargo rustc -- <flags>` hands its flags to the last crate only. The four crates split off the
+engine by then had no counters in the build that counts, and neither the record nor the inline
+limits in the one that is published; nor had `serde_json`. They now go to every crate, through
+`CARGO_ENCODED_RUSTFLAGS`: 15,932 functions of a record ran, where 13,545 did. With it,
+`wasm-opt --low-memory-unused`.
+
+One revision, each engine with a record of its own, the same games in both, instructions counted:
+
+| | turns 1 to 100, 3 worlds | whole games, 2 worlds |
+|---|---|---|
+| flags to every crate, the engine once compiled | -1.2, -0.3, 0.0% | |
+| and `--low-memory-unused` | -0.2, 0.0% more | -1.0, -1.1% |
+| a first game, the browser's compiling included | -4.2 to -5.7% | -4.0, -4.1% |
+
+The module goes from 15.4 to 14.8 MB, and from 4.84 to 4.68 MB under brotli.
+
+Link-time optimisation of all the crates as one (`lto = "fat"`) did 0.2 to 1.5% more work with the
+flags on the last crate, and 0.0 to 0.8% more with them on every crate.
+
+A module's work can be counted to within 0.2% on a computer that is busy with other things, where
+its time cannot be told to within 20%: `node --wasm-sync-tier-up` under `/usr/bin/time -l`
+(macOS), one process playing a game three times less one playing it once, halved. The first game of
+a process has the compiling in it.
+
 A record need not be fresh. One made of a revision 118 engine commits newer
 than the engine compiled from it (three days, 13,000 lines) still gave -5.3% of
 the engine's time and -2.4% of all cycles, in the same six pairs.

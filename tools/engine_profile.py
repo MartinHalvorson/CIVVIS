@@ -39,6 +39,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -46,16 +47,20 @@ import sys
 import tempfile
 import zlib
 from pathlib import Path
+from typing import Iterable
 
 PLAYER = Path(__file__).with_name("engine_profile_play.mjs")
+
+#: Where Cargo reads the compiler's flags, one from the next by a 0x1f.
+FLAGS = "CARGO_ENCODED_RUSTFLAGS"
 
 #: The games a profile is made of. None of them is one the measurements in
 #: docs/VIEWER_SMOOTHNESS.md were taken on.
 SEEDS = (7701, 7702)
 TURNS = 165
 
-#: Added to the build that counts. The sizes of copies are not recorded: that
-#: needs the runtime that is left out.
+#: Added to the build that counts, for every crate. The sizes of copies are not
+#: recorded: that needs the runtime that is left out.
 COUNTING = ("-Cprofile-generate", "-Zno-profiler-runtime", "-Cllvm-args=-disable-vp=true")
 
 #: Added to the build that is published, after `-Cprofile-use`. With a
@@ -195,17 +200,33 @@ def as_text(games: list[dict[tuple[str, int], tuple[int, ...]]]) -> str:
     return "\n".join(out) + "\n"
 
 
+def crates(tree: Path) -> list[str]:
+    """Every crate an engine may be made of, as the compiler names it."""
+    lock = (tree / "Cargo.lock").read_text(encoding="utf-8")
+    return sorted({name.replace("-", "_") for name in re.findall(r'^name = "([^"]+)"$', lock, re.MULTILINE)})
+
+
+def with_flags(env: dict, words: Iterable[str]) -> dict:
+    """The environment with these words for the compiler added: Cargo gives
+    them to every crate of the engine, and to nothing that runs while it is
+    built. Words after a command's `--` reach only the last crate."""
+    before = env.get(FLAGS)
+    return {**env, FLAGS: "\x1f".join([*(before.split("\x1f") if before else []), *words])}
+
+
 def count(tree: Path, command: list[str], target: Path) -> Path:
     """Compile the engine that counts, from the tree with the hook in it."""
     source = tree / "src" / "wasm.rs"
     before = source.read_bytes()
-    # The one crate is let use the unstable option, and no other: a
-    # dependency that saw a nightly compiler would compile other code.
-    env = {**os.environ, "RUSTC_BOOTSTRAP": "civvis", "CARGO_TARGET_DIR": str(target)}
+    # The engine's crates are let use the unstable option by name (and `___`,
+    # as which Cargo asks the compiler about itself). A bare 1 would also tell
+    # the build scripts that try the compiler that it is a nightly one, and
+    # they would compile other code.
+    env = with_flags({**os.environ, "RUSTC_BOOTSTRAP": ",".join(["___", *crates(tree)]), "CARGO_TARGET_DIR": str(target)},
+                     COUNTING)
     try:
         source.write_bytes(before + HOOK.encode())
-        subprocess.run([*command, *([] if "--" in command else ["--"]), *COUNTING], cwd=tree, env=env,
-                       stdout=sys.stderr, check=True)
+        subprocess.run(command, cwd=tree, env=env, stdout=sys.stderr, check=True)
     finally:
         source.write_bytes(before)
     return target / "wasm32-unknown-unknown" / "release" / "civvis.wasm"
