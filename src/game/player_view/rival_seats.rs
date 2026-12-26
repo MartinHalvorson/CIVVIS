@@ -251,6 +251,7 @@ impl<'a> RivalReader<'a> {
         shown.gold_per_turn = source.gold_per_turn;
         copy_if_changed(&mut shown.age, &source.age);
         copy_if_changed(&mut shown.pantheon, &source.pantheon);
+        copy_if_changed(&mut shown.borrowed_beliefs, &source.borrowed_beliefs);
         // The city-state panel exposes effective delegations (shipped
         // CityStates.lua:1458, GetTokensReceived), including Amani.
         // Rival governors stay private; copying raw placements would
