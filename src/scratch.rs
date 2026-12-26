@@ -343,6 +343,14 @@ fn deny_rules() -> &'static [(String, u32, u32)] {
 
 /// Writes the seat's blocked builds and purchases for this turn.
 pub fn deny(g: &mut crate::game::Game, pid: usize) {
+    if g.turn <= 2 && std::env::var_os("CIVVIS_UNITS").is_some() {
+        for u in g.units.values() {
+            eprintln!(
+                "UNITS t{} seen by {pid}: owner {} {} at {:?} hp {} moves {}",
+                g.turn, u.owner, u.kind, u.pos, u.hp, u.moves_left
+            );
+        }
+    }
     if deny_rules().is_empty() || !g.handicap_exempt.contains(&pid) {
         return;
     }
@@ -378,4 +386,18 @@ pub fn deny(g: &mut crate::game::Game, pid: usize) {
         };
     g.replace_blocked_purchases(blocked.clone());
     g.replace_blocked_production(blocked);
+}
+
+/// `CIVVIS_AMEN=more:from:to`: that many Amenities for nothing in every city of our seat in those turns.
+pub fn amen() -> Option<(i64, u32, u32)> {
+    static ON: std::sync::OnceLock<Option<(i64, u32, u32)>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let set = std::env::var("CIVVIS_AMEN").ok()?;
+        let mut bits = set.split(':');
+        Some((
+            bits.next()?.parse().ok()?,
+            bits.next()?.parse().ok()?,
+            bits.next()?.parse().ok()?,
+        ))
+    })
 }

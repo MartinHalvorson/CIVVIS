@@ -957,6 +957,20 @@ impl Game {
     /// SCRATCH: +3 Housing and +2 Amenities in every city, and one worked tile
     /// a city and turn improved for nothing from turn 15.
     fn scratch_growth_gifts(&mut self, pid: usize) {
+        if let Some((more, from, to)) = crate::scratch::amen() {
+            if self.planning_role == PlanningRole::Off && self.handicap_exempt.contains(&pid) {
+                let on = (from..=to).contains(&self.turn);
+                for cid in self.player_city_ids(pid) {
+                    let held = Arc::make_mut(&mut self.observed_city_amenity_adjustments);
+                    if on {
+                        held.insert(cid, more);
+                    } else {
+                        held.remove(&cid);
+                    }
+                    self.cities.get_mut(&cid);
+                }
+            }
+        }
         let gifts = self.scratch_gifts_of(pid);
         if !(gifts[0] || gifts[1] || gifts[2]) {
             return;
