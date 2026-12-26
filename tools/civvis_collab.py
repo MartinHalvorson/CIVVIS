@@ -3429,6 +3429,53 @@ def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[s
     )
 
 
+def shared_rust_type(repo: Path, rollup: Sequence[Dict[str, Any]]) -> Optional[str]:
+    """Look for separate changes to a Rust definition and a use of that type.
+
+    #10743 added a Tile field while #10740 added an exhaustive pattern for
+    Tile in the same file. Git merged them cleanly and main stopped building.
+    Look for that combination in either order, once the gate has finished.
+    This is a hint to retest, limited to named types in diff hunk headings
+    and explicit uses on changed lines. The compiler decides the result.
+    """
+    def paths(span: str) -> Set[str]:
+        return set(git(repo, "diff", "--no-renames", "--name-only", "--diff-filter=M",
+                       span, "--", "*.rs").splitlines())
+
+    ours = paths("origin/main...HEAD")
+    if not ours:
+        return None
+    shared = ours & paths("HEAD...origin/main")
+    if not shared:
+        return None
+
+    def edits(span: str, path: str) -> Tuple[Set[str], Set[str]]:
+        patch = git(repo, "diff", "--no-renames", "--no-color", "--no-ext-diff",
+                    "--no-textconv", "-U0", span, "--", f":(literal){path}")
+        types = set(re.findall(
+            r"^@@ .* @@ (?:pub(?:\([^)]+\))? )?(?:struct|enum)\s+(\w+)", patch, re.M))
+        lines = "\n".join(line[1:] for line in patch.splitlines()
+                          if line.startswith(("+", "-")) and not line[1:].lstrip().startswith("//"))
+        return types, set(re.findall(r"\b([A-Z]\w*)\s*(?:\{|::)", lines))
+
+    # Only ask GitHub for the tested revision when both touched the same
+    # source. Without a notice use the branch point as a conservative bound.
+    runs = [row for row in rollup if row.get("name") == GATE_RUN_CHECK]
+    newest = max(runs, key=lambda r: str(r.get("startedAt") or r.get("started_at") or ""),
+                 default=None)
+    tested = gate_tested_main(rollup, newest) if newest else None
+    span = "HEAD...origin/main"
+    if tested and ref_contains(repo, tested, "origin/main"):
+        span = f"{tested}..origin/main"
+    for path in sorted(shared):
+        definitions, uses = edits("origin/main...HEAD", path)
+        main_definitions, main_uses = edits(span, path)
+        overlap = (definitions & main_uses) | (main_definitions & uses)
+        if overlap:
+            return f"{min(overlap)} in {path}"
+    return None
+
+
 def failed_on_older_main(repo: Path, pr: Dict[str, Any]) -> bool:
     """Whether a required check failed on this head and `main` has moved since.
 
@@ -3929,8 +3976,8 @@ class Shipment:
         # this successful terminal state.
         self.look()
         self.local_head = git(self.root, "rev-parse", "HEAD")
-        # The exception for a head worth keeping is made once: real conflicts
-        # and excessive staleness still return from `watch` to be merged here.
+        # Keep a head once. A conflict, a very old base or an untested
+        # Rust type change brings us back here to take in main.
         if not (first and not self.merge_main and self.keeps_head()):
             merged_main = merge_current_main(self.root)
             if merged_main and git(self.root, "status", "--porcelain"):
@@ -4010,7 +4057,7 @@ class Shipment:
                 # `strict: false` (see `base_staleness`), armed auto-merge
                 # lands a green run even when the head trails the trunk, and
                 # the gate on `main` tests the actual squash result. Only two
-                # cases still need a fresh head:
+                # cases need a fresh head while checks are still running:
                 if str(self.pr.get("mergeStateStatus") or "").upper() == "DIRTY":
                     # A textual conflict. GitHub can neither auto-merge nor
                     # update-branch this; only a real merge in the worktree
@@ -4025,7 +4072,8 @@ class Shipment:
                         return
                     time.sleep(self.poll_seconds)
                     continue
-            self.act_on_checks(registry_blocker)
+            if self.act_on_checks(registry_blocker):
+                return
 
     def stop_watching(self) -> None:
         """Say what the checks have come to now that the time is up.
@@ -4100,8 +4148,8 @@ class Shipment:
 
     # --- What the checks have come to ---------------------------------------
 
-    def act_on_checks(self, registry_blocker: Optional[int]) -> None:
-        """Merge, run a check again, stop, or wait, as the checks stand."""
+    def act_on_checks(self, registry_blocker: Optional[int]) -> Optional[str]:
+        """Merge, wait or stop. Return a reason if a new head is needed."""
         rollup = self.pr.get("statusCheckRollup") or []
         state, names = self.check_state()
         if state == "failed":
@@ -4116,6 +4164,17 @@ class Shipment:
             self.rest(names)
             return
         self.retryable_since.clear()
+        if (state == "success" and not registry_blocker
+                and not self.auto_merge_armed and not self.pr.get("autoMergeRequest")):
+            overlap = shared_rust_type(self.root, rollup)
+            if overlap:
+                if checks_at_work(rollup):
+                    self.deadline = min(self.last_deadline, time.monotonic() + self.budget)
+                    self.rest(["checks before retesting " + overlap])
+                    return None
+                print(f"untested change to the definition and use of {overlap},"
+                      " merging main to test them together")
+                return overlap
         if state == "success":
             if registry_blocker:
                 print(f"waiting for older ready registry PR #{registry_blocker}")
