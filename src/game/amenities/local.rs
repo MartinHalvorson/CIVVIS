@@ -2,7 +2,7 @@
 //! luxuries its empire shares out, less what war weariness takes.
 
 use super::*;
-use crate::game::city::placed_districts::{PlacedDistrict, PlacedDistricts};
+use crate::game::city::placed_districts::PlacedDistricts;
 use std::cell::OnceCell;
 
 /// What the cities of one empire read alike while their Amenities are counted.
@@ -98,8 +98,7 @@ impl<'g> EmpireAmenities<'g> {
         // `REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS` counts those that work,
         // for Classical Republic, Liberalism, Zen Meditation and New Deal. A
         // pillaged one still takes up its place among the city's districts.
-        let specialty = |it: &&PlacedDistrict| self.tables.districts[it.name].specialty;
-        let specialties = districts.working().filter(specialty).count();
+        let specialties = game.working_specialty_districts(city);
         let sources = [
             self.tables.free_amenities,
             self.paid_by_palace(city),
@@ -143,7 +142,7 @@ impl<'g> EmpireAmenities<'g> {
     fn paid_by_districts(&self, city: &City, districts: &PlacedDistricts) -> f64 {
         let (game, names) = (self.game, self.names);
         let paid = districts.working().map(|it| {
-            let mut paid = game.district_amenity_for_family(it.name, it.family, it.pos);
+            let mut paid = game.district_amenity(it.name, it.pos);
             if it.family == names.canal || it.family == names.dam {
                 paid += game.governor_effect(self.pid, city.id, names.canal_dam_amenity);
             }

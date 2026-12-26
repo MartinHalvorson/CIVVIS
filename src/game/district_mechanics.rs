@@ -591,20 +591,35 @@ fn adjacency_rounding_policies_wonders_and_unique_families_are_runtime_correct()
 fn neighborhood_and_preserve_housing_follow_tile_appeal() {
     let (mut game, _, position, ring) = controlled_game();
     assert_eq!(game.tile_appeal(position), 0);
-    assert_eq!(game.district_housing("neighborhood", position), 4.0);
-    assert_eq!(game.district_housing("preserve", position), 1.0);
-    assert_eq!(game.district_housing("mbanza", position), 5.0);
+    assert_eq!(
+        game.district_housing(crate::name!("neighborhood"), position),
+        4.0
+    );
+    assert_eq!(
+        game.district_housing(crate::name!("preserve"), position),
+        1.0
+    );
+    assert_eq!(game.district_housing(crate::name!("mbanza"), position), 5.0);
 
     for neighbor in ring.iter().take(4) {
         game.map.tiles.get_mut(neighbor).unwrap().feature = Some(crate::name!("forest"));
     }
     assert_eq!(game.tile_appeal(position), 4);
-    assert_eq!(game.district_housing("neighborhood", position), 6.0);
-    assert_eq!(game.district_housing("preserve", position), 3.0);
+    assert_eq!(
+        game.district_housing(crate::name!("neighborhood"), position),
+        6.0
+    );
+    assert_eq!(
+        game.district_housing(crate::name!("preserve"), position),
+        3.0
+    );
 
     game.map.tiles.get_mut(&ring[0]).unwrap().pillaged = true;
     assert_eq!(game.tile_appeal(position), 3);
-    assert_eq!(game.district_housing("neighborhood", position), 5.0);
+    assert_eq!(
+        game.district_housing(crate::name!("neighborhood"), position),
+        5.0
+    );
 
     // Each step down, from Average (to -1) and Uninviting (to -3).
     for neighbor in &ring {
@@ -624,8 +639,12 @@ fn neighborhood_and_preserve_housing_follow_tile_appeal() {
             2 | 3 => (3.0, 0.0),
             _ => (2.0, 0.0),
         };
-        assert_eq!(housing("neighborhood"), homes, "{mines} mines");
-        assert_eq!(housing("preserve"), preserve, "{mines} mines");
+        assert_eq!(
+            housing(crate::name!("neighborhood")),
+            homes,
+            "{mines} mines"
+        );
+        assert_eq!(housing(crate::name!("preserve")), preserve, "{mines} mines");
     }
 }
 
@@ -1657,7 +1676,7 @@ fn repeatable_districts_preserve_every_position_and_stack_local_effects() {
     );
     let neighborhood_housing: f64 = neighborhood_positions
         .iter()
-        .map(|position| game.district_housing("neighborhood", *position))
+        .map(|position| game.district_housing(crate::name!("neighborhood"), *position))
         .sum();
     assert_eq!(
         game.city_housing(&game.cities[&city]) - housing_before,
