@@ -10672,6 +10672,10 @@ Rome's Commercial Hub Investment paid 7.5 Gold on its first turn and 4.5 on the
 second, on 15.3 Production both times. First turns paid 7,426 in all, where the
 share of Production alone comes to 5,517.
 
+Most of these games had RHAI in them, a mod that rewrites some rules for every
+player (`docs/CHEAT_SCALE.md`). The 24 without it say the same: of the first turns
+that fit one reading alone, 51 fit the work and 3 the city's Production.
+
 **No more than the cost.** Of 53 projects begun and finished in one turn, 38 paid
 the share of exactly their cost, 11 of less and 4 of up to 2 Production more. In
 22 of the 38 the city made more than that on its own.

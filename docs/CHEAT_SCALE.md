@@ -289,6 +289,10 @@ ask for an AI player, add to a yield only the AI reads, or set a marker for the
 mod's scripts. Farms on Hills and a few more placements move from a table to a
 modifier, which human players still have.
 
+RHAI v3.2.8 doubles Ibn Khaldun too. Happy and ecstatic cities that had his bonus
+read 14% and 28% in the six logged games with it, and 12% and 24% in the five
+without RHAI.
+
 Two of these were checked against the logs. The Trade Policy payment: in games
 without `rhai-5` the receiving city's Gold shows 4 a route and the sender's does
 not move; in games with it the receiver shows nothing and the sender's route
