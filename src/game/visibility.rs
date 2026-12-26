@@ -3446,6 +3446,15 @@ impl Game {
         self.refresh_visibility_snapshot_span(pid, &visible, span, memory_world);
     }
 
+    /// Whether what a seat saw of each tile is written down for later. The
+    /// throwaway boards of a search leave it out, and so does the planner that
+    /// runs inside Civilization VI: the host keeps the fog there, and nothing
+    /// that plans asks what a tile looked like when it was last in sight.
+    pub(crate) fn keeps_tile_memory(&self) -> bool {
+        self.planning_role != PlanningRole::Seat
+            && !cfg!(all(target_arch = "wasm32", feature = "embedded-orders"))
+    }
+
     /// Whether a player's memory of one tile already matches what is there.
     /// Only `seen_turn` differs on a tile nobody has touched, and refreshing
     /// that in place saves cloning the tile — the common case by far, since
@@ -4140,7 +4149,7 @@ impl Game {
             self.remembered_under
                 .resize_with(self.players.len(), || Arc::new(MemoryUnder::default()));
         }
-        let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
+        let tracks_tile_memory = self.keeps_tile_memory();
         let tile_stamp = self.tile_memory_stamp(pid);
         let cur_chain = self.map.tiles.write_chain();
         let mut same_world_turn = false;
@@ -4750,7 +4759,7 @@ impl Game {
         // Most seats in a game are minor, so keeping their memory was most of
         // the memory kept.
         let observed_seat = self.players[pid].is_major();
-        let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
+        let tracks_tile_memory = self.keeps_tile_memory();
         let mut mutated = false;
         let mut seen_city_owners: Option<u64> = None;
         let mut remembered_a_new_city = false;

@@ -209,6 +209,75 @@ fn speculative_clone_can_clear_observations_without_changing_the_observed_board(
     );
 }
 
+/// One technology more than [`observed`] shows.
+fn observed_later() -> StateSnapshot {
+    state(serde_json::json!([
+        {"t":"TECH_SMART_MATERIALS","requires":["TECH_NANOTECHNOLOGY","TECH_NUCLEAR_FUSION"],"can_research":false},
+        {"t":"TECH_CYBERNETICS","requires":["TECH_LASERS"],"can_research":true}
+    ]))
+}
+
+#[test]
+fn boards_that_show_the_same_tree_share_its_rules_and_a_new_one_gets_its_own() {
+    let mut template = game();
+    install_advanced_ai_branch(&mut template);
+    let smart = crate::name!("smart_materials");
+    let laid_on = |own: &Game, state: &StateSnapshot| {
+        let mut g = own.clone();
+        let mut gaps = Vec::new();
+        apply(&mut g, state, &mut gaps);
+        assert!(gaps.is_empty(), "{gaps:?}");
+        let own_rules = g.host_research_base_rules.as_ref();
+        assert!(Arc::ptr_eq(own_rules.unwrap(), &own.rules));
+        g
+    };
+    let first = laid_on(&template, &observed());
+    let mut offered = observed();
+    offered.research_tree.as_mut().unwrap()[0].can_research = Some(true);
+    let second = laid_on(&template, &offered);
+    assert!(Arc::ptr_eq(&first.rules, &second.rules));
+    assert_eq!(first.host_revealed_research, second.host_revealed_research);
+    assert_eq!(first.host_can_research(0, smart), Some(false));
+    assert_eq!(second.host_can_research(0, smart), Some(true));
+
+    // Rules laid anew say the same as those a run arrives at board by board.
+    let later = laid_on(&template, &observed_later());
+    assert!(!Arc::ptr_eq(&later.rules, &second.rules));
+    SHOWN.set(None);
+    let alone = laid_on(&template, &observed_later());
+    assert!(!Arc::ptr_eq(&later.rules, &alone.rules));
+    assert_eq!(later.host_revealed_research, alone.host_revealed_research);
+    assert_eq!(later.rules.tech_ancestors, alone.rules.tech_ancestors);
+    for (tech, spec) in &alone.rules.techs {
+        assert_eq!(later.rules.techs[tech].requires, spec.requires, "{tech}");
+    }
+
+    // The same tree over the rules of another game is that game's.
+    let mut other = template.clone();
+    other.edit_rules();
+    let elsewhere = laid_on(&other, &observed_later());
+    assert!(!Arc::ptr_eq(&elsewhere.rules, &alone.rules));
+}
+
+/// From the first Future technology on, a run's memory grew by a whole ruleset
+/// and its tables on every board, up to the room of the stores that held them.
+#[test]
+fn what_a_plan_keeps_for_the_next_board_holds_no_rules() {
+    let mut template = Game::new_full(2, 20, 14, 1, 250, 0, false);
+    install_advanced_ai_branch(&mut template);
+    let plan_on = |state: &StateSnapshot| {
+        let mut g = template.clone();
+        apply(&mut g, state, &mut Vec::new());
+        let mut ai = crate::ai::AdvancedAi::targeting(crate::ai::VictoryTarget::Science);
+        crate::ai::player::plan_frame(&mut ai, &mut g, 0, &BTreeMap::new());
+        Arc::downgrade(&g.rules)
+    };
+    let first = plan_on(&observed());
+    assert!(first.upgrade().is_some(), "for a board that shows the same");
+    plan_on(&observed_later());
+    assert_eq!(first.strong_count(), 0, "something still holds old rules");
+}
+
 /// Install an explicit generated Future technology tree: each column node's
 /// column (0 or 1) and prerequisites. In this layout Offworld Mission
 /// requires every technology of the second column.
