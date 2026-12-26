@@ -350,26 +350,26 @@ class PlayersNameTest(unittest.TestCase):
         return app.folder_civ_can_open(Path(home), environ or {}, windows=windows, shared=self.shared)
 
     def test_only_an_apostrophe_moves_the_games(self):
-        for home in ("/Users/anna", "/Users/Jürgen Müller", "/Users/李雷", "/Users/a & b (2)"):
+        for home in ("/Players/anna", "/Players/Jürgen Müller", "/Players/李雷", "/Players/a & b (2)"):
             with self.subTest(home=home):
                 self.assertIsNone(self.chosen(home))
         self.assertEqual(list(self.shared.iterdir()), [])
         for windows in (False, True):
-            folder = self.chosen("/Users/Seán O'Neil", windows=windows)
+            folder = self.chosen("/Players/Seán O'Neil", windows=windows)
             self.assertEqual(folder, self.shared / "CIVVIS-SenONeil")
             self.assertTrue(folder.is_dir())
             self.assertIsNone(hotseat.orders_db_path_error(folder / "runs" / "orders.sqlite", windows=False))
-        self.assertEqual(self.chosen("/Users/李'雷").name, "CIVVIS-player")
+        self.assertEqual(self.chosen("/Players/李'雷").name, "CIVVIS-player")
 
     def test_a_folder_the_player_named_stays(self):
-        self.assertIsNone(self.chosen("/Users/O'Neil", {"CIVVIS_HOTSEAT_RUNS": "/somewhere"}))
+        self.assertIsNone(self.chosen("/Players/O'Neil", {"CIVVIS_HOTSEAT_RUNS": "/somewhere"}))
 
     @unittest.skipIf(os.name == "nt", "owners are asked about on a Mac")
     def test_a_folder_somebody_else_made_is_not_used(self):
         (self.shared / "CIVVIS-ONeil").mkdir()
         with mock.patch.object(app.os, "getuid", return_value=os.getuid() + 1):
-            self.assertIsNone(self.chosen("/Users/O'Neil"))
-        self.assertIsNone(app.folder_civ_can_open(Path("/Users/O'Neil"), {}, windows=False,
+            self.assertIsNone(self.chosen("/Players/O'Neil"))
+        self.assertIsNone(app.folder_civ_can_open(Path("/Players/O'Neil"), {}, windows=False,
                                                   shared=self.shared / "none"))
 
     def test_the_whole_program_keeps_its_games_there(self):
