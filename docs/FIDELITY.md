@@ -9011,6 +9011,9 @@ too high, so a Neighborhood at -1 or at -3 housed 1 too few, and a Preserve at -
 | -3 | 3 (CIVVIS 2) | 0 | 3 on 192 |
 | -4 and less | 2 | 0 | 2 on 85 |
 
+Every other reading but a dozen is a city with Liang's Water Works, 2 more for the
+Neighborhood and 2 for an Aqueduct, or with a Dam, 3 more.
+
 
 ## What a lake counts for (2026-12-25)
 
