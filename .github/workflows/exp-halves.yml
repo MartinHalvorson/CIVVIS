@@ -1,7 +1,7 @@
 name: exp-halves
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): the engine in two parts that go together again
+# runner"): the engine in two parts that go together again (2)
 
 on:
   pull_request:
@@ -36,7 +36,7 @@ jobs:
           tarfile.open(fileobj=io.BytesIO(base64.b64decode(BLOB)), mode="r:xz").extractall(".", filter="data")
           def get(u): return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "identity"}), timeout=120).read()
           page = get(SITE).decode(); shim = get(SITE + re.search(r"shim\.js\?v=\w+", page).group(0)).decode(); engine = get(SITE + re.search(r"civvis\.wasm\?v=\w+", shim).group(0))
-          at = re.search(r"OPENING_BANK\s*=\s*", shim).end(); bank, _ = json.JSONDecoder().raw_decode(shim[at:]); print("engine", len(engine), "bank", len(bank["seeds"]), "worlds,", list(bank.get("modes", {})), flush=True)
+          at = re.search(r"OPENING_BANK\s*=\s*", shim).end(); pathlib.Path("bank.js").write_text(shim[at:]); bank = json.loads(subprocess.run(["node", "-e", """const s = require('fs').readFileSync('bank.js', 'utf8'); let d = 0, q = '', i = 0; for (; i < s.length; i++) { const c = s[i]; if (q) { if (c === '\\\\') i++; else if (c === q) q = ''; } else if ('"\\'`'.includes(c)) q = c; else if (c === '{') d++; else if (c === '}' && --d === 0) break; } console.log(JSON.stringify(eval('(' + s.slice(0, i + 1) + ')')));"""], capture_output=True, text=True).stdout); print("engine", len(engine), "bank", len(bank["seeds"]), "worlds,", list(bank.get("modes", {})), flush=True)
           def lane(name):
               d = pathlib.Path(name); shutil.rmtree(d, ignore_errors=True); d.mkdir(); (d / "civvis.wasm").write_bytes(engine); shutil.copy("beta/worker.js", d); (d / "shim.js").write_text("  const OPENING_BANK = " + json.dumps(bank) + ";\n  const ENGINE_HALVES = null;\n"); return d
           def pack(f): subprocess.run(["brotli", "-q", "11", "--lgwin=24", "-f", "-o", str(f) + ".br", str(f)], check=True); return os.path.getsize(str(f) + ".br")
