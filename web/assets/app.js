@@ -30749,15 +30749,18 @@ function empireGovernment() {
   const tried = new Set(me.past_governments || []);
   const current = anarchy
     ? `Anarchy — ${titleCase(me.pending_government || "")} takes power in ${anarchy} turn${anarchy === 1 ? "" : "s"}`
-    : titleCase(me.government || "Unformed");
+    : [titleCase(me.government || "Unformed"), ((RULES.governments || {})[me.government] || {}).note]
+      .filter(Boolean).join(" · ");
   const govs = legalFor("government").map(a => {
     const spec = (RULES.governments || {})[a.government] || {};
     const slots = spec.slots
-      ? Object.entries(spec.slots).map(([k, n]) => `${n}× ${titleCase(k)}`).join(" · ") : "";
+      ? "Card slots: " + Object.entries(spec.slots).filter(([, n]) => n > 0)
+        .map(([k, n]) => `${n} ${titleCase(k)}`).join(", ") : "";
     return empireCard({
       title: titleCase(a.government), kind: "Form of government",
-      note: [spec.note, slots].filter(Boolean).join("<br>") ||
-        (tried.has(a.government) ? "Already held once — two turns of Anarchy." : "A new form: adopted freely."),
+      note: [spec.note, slots, tried.has(a.government)
+        ? "You have held it before, so taking it up again brings 2 turns of Anarchy."
+        : "New to you: no Anarchy."].filter(Boolean).join("<br>"),
       actions: [empireAct(a, tried.has(a.government) ? "Adopt ⚠ Anarchy" : "Adopt",
         tried.has(a.government) ? "" : "primary")],
     });
@@ -30815,13 +30818,21 @@ function empireGovernment() {
     });
   });
 
-  return empireGroup("Government", current, empireGrid(govs, "No other government is unlocked yet.")) +
+  const over = gameFinished() ? "The game is over, so nothing here can be changed." : "";
+  const known = new Set(me.civics || []);
+  const others = Object.entries(RULES.governments || {})
+    .filter(([id, spec]) => id !== me.government && spec.civic && known.has(spec.civic)).length;
+  const inHand = (me.available_policies || []).filter(id => !(me.policies || []).includes(id)).length;
+  return empireGroup("Government", current, empireGrid(govs, over ||
+      (others ? "The government cannot be changed right now." : "No other government is unlocked yet."))) +
     empireGroup("Policy slots", `${emptyPolicySlots()} empty of ${frames.length}` +
         (ledger && (me.policies || []).length
           ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "nothing measurable"}` : "") + deckNote,
       empireGrid(frameCards, "This government provides no policy slots.")) +
-    empireGroup("Cards in hand", `${slottable.length} available`,
-      empireGrid(slottable, "Every unlocked card is already slotted."));
+    empireGroup("Cards in hand", `${inHand} unlocked`,
+      empireGrid(slottable, over || (inHand
+        ? "Every slot that could take one is full. Remove a card to choose another."
+        : "Every unlocked card is already slotted.")));
 }
 
 function empireReligion() {
@@ -30872,6 +30883,8 @@ function empireReligion() {
   return out;
 }
 
+// What a Great Person does, a line for each thing (src/great_person_words.rs).
+const greatPersonWords = id => (RULES.great_people_words || {})[id] || [];
 function empireGreatPeople() {
   const me = state.me, specs = RULES.great_people || {};
   const recruit = new Map(legalFor("recruit_great_person").map(a => [a.kind, a]));
@@ -30901,8 +30914,8 @@ function empireGreatPeople() {
       note: `<div class="empire-meter"><b>${points}</b>` +
         (offer ? ` of <b>${Math.round(offer.points)}</b> points` : " points") +
         ` · <b>${claimed}</b> recruited so far</div>` +
-        (offer && offer.effects && offer.effects.length
-          ? offer.effects.map(effect => titleCase(effect)).join(" · ")
+        (offer && greatPersonWords(offer.id).length
+          ? greatPersonWords(offer.id).map(escapeAttr).join("<br>")
           : recruit.has(kind) ? "The next of this kind is yours to claim."
           : "Districts, buildings and wonders pay these points every turn.") +
         // Enough points and still no Recruit button reads as a bug unless the
@@ -30916,8 +30929,7 @@ function empireGreatPeople() {
   });
   const earned = (me.great_people || []).map(person => empireCard({
     title: (specs[person] || {}).name || titleCase(person), kind: "In your service",
-    cls: "filled", note: Object.keys((specs[person] || {}).effects || {})
-      .map(effect => titleCase(effect)).join(" · "),
+    cls: "filled", note: greatPersonWords(person).map(escapeAttr).join("<br>"),
   }));
   return empireGroup("Recruitment", "points accrue from districts and buildings",
     empireGrid(cards, "No Great Person points yet.")) +
@@ -31025,7 +31037,8 @@ function empireGovernors() {
       cls: mine ? "filled" : "",
       note: postingNote +
         (posting && posting.promotions && posting.promotions.length
-          ? `${posting.promotions.length} promotion${posting.promotions.length === 1 ? "" : "s"}.<br>` : "") +
+          ? posting.promotions.map(taken => `<b>${titleCase(taken)}</b>: ` +
+              governorEffects(((spec.promotions || {})[taken] || {}).effects).join(" · ")).join("<br>") + "<br>" : "") +
         governorEffects(spec.effects).join(" · "),
       actions: appointHere.concat(moveHere, promotions),
     });
@@ -31045,6 +31058,7 @@ function empireCityStates() {
   const envoys = new Map((me.envoys || []).map(([player, count]) => [player, count]));
   const envoyOffers = new Map(legalFor("send_envoy").map(a => [a.player, a]));
   const levy = new Map(legalFor("levy_military").map(a => [a.player, a]));
+  const quests = new Map((me.city_state_quests || []).map(quest => [quest.city_state, quest.description]));
   const cards = state.players
     .filter(player => player.is_minor && !player.is_barbarian && player.alive
       && metPlayer(player))
@@ -31059,7 +31073,8 @@ function empireCityStates() {
       return empireCard({
         title: player.civ, kind: titleCase(player.cs_type || "city-state"),
         cls: player.suzerain === 0 ? "filled" : "",
-        note: `<div class="empire-meter"><b>${mine}</b> envoy${mine === 1 ? "" : "s"} · ${suzerain}</div>`,
+        note: `<div class="empire-meter"><b>${mine}</b> envoy${mine === 1 ? "" : "s"} · ${suzerain}</div>` +
+          (quests.has(player.id) ? `Quest, for an Envoy: ${escapeAttr(quests.get(player.id))}` : ""),
         actions,
       });
     });
@@ -31203,7 +31218,7 @@ function empireClimate() {
   const fuel = Math.round(Number(me.power_fuel_consumed) || 0);
   const overview = [
     empireCard({title: `Phase ${phase}`, kind: "Climate change",
-      note: `${points} climate points banked · disaster intensity ${intensity}`}),
+      note: `${points} climate point${points === 1 ? "" : "s"} so far; more of them bring the next phase · disaster intensity ${intensity}`}),
     empireCard({title: `${compactStat(world)} CO₂`, kind: "Lifetime emissions, every civilization",
       note: `${compactStat(mine)} of it yours (${share}%) · ${fuel} fuel burned for power`}),
   ];
@@ -31241,7 +31256,8 @@ function empireHistory() {
   const cards = [...byTurn.entries()].slice(0, 60).map(([turn, list]) => {
     const placed = list.find(event => Array.isArray(event.pos));
     return empireCard({title: `Turn ${turn}`,
-      kind: list.length === 1 ? escapeAttr(list[0].category || "Moment") : `${list.length} moments`,
+      kind: list.length === 1 ? escapeAttr(({CityState: "City-states"})[list[0].category] || list[0].category || "Moment")
+        : `${list.length} moments`,
       note: list.map(event =>
         `${event.icon || NOTICE_ICONS[event.category] || "◆"} ${escapeAttr(event.text)}`).join("<br>"),
       actions: placed
@@ -31333,6 +31349,7 @@ function drawEmpire() {
 function diplomacyOpen() {
   return document.getElementById("diplomacy").classList.contains("open");
 }
+const VISIBILITY_LEVELS = ["None", "Limited", "Open", "Secret", "Top Secret"];
 function openDiplomacy() {
   if (SPEC) return;
   document.getElementById("diplomacy").classList.add("open");
@@ -31511,7 +31528,7 @@ function drawDiplomacy() {
           meter("Their mission", missionName(player.mission_to_me || player.delegation_to_me)) +
           meter("Allies who would fight you", answered.length ? answered.join(", ") : "none",
             answered.length ? "bad" : "") +
-          meter("Visibility", Math.round(player.diplomatic_visibility || 0)) +
+          meter("Diplomatic visibility", VISIBILITY_LEVELS[Math.round(player.diplomatic_visibility || 0)] || "Top Secret") +
           meter("Borders", (player.open_borders_to_me ? "open to you" : "closed to you") +
             (player.my_open_borders_to_them ? " · open to them" : "")) +
           meter("Cities", player.cities) +
@@ -31527,7 +31544,7 @@ function drawDiplomacy() {
           `${player.agenda.description}</div>` : "") +
         `<div class="leader-meters">${meters}</div>` +
         (actions.length ? `<div class="leader-actions">${actions.join("")}</div>`
-          : `<div class="empty-state">Nothing can be offered or declared this turn.</div>`) +
+          : `<div class="empty-state">${gameFinished() ? "The game is over." : "Nothing can be offered or declared this turn."}</div>`) +
         `</div>`;
     });
 
@@ -32347,7 +32364,7 @@ function drawCityScreen() {
   if (!listed) {
     build += `<div class="empty-state">${purchasing
       ? `Nothing here can be bought with ${titleCase(cityBuildTab)} this turn.`
-      : "Nothing can be started this turn."}</div>`;
+      : gameFinished() ? "The game is over." : "Nothing can be started this turn."}</div>`;
   }
   // Land last, and folded. Civilization VI does not open a city on its tile
   // market: the panel opens on what the city can build, and buying a plot is

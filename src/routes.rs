@@ -73,6 +73,10 @@ pub fn rules(session: &Session, include_civ6: bool) -> Value {
         // The names whose ids do not read as them (`titleCase` on the page).
         "names": crate::shown_names::SHOWN_NAMES.iter().copied()
             .collect::<std::collections::BTreeMap<_, _>>(),
+        // What each Great Person does, a line for each thing.
+        "great_people_words": r.great_people.iter()
+            .map(|(id, person)| (id.as_str(), crate::great_person_words::great_person_words(person)))
+            .collect::<std::collections::BTreeMap<_, _>>(),
         "map_sizes": CIV6_MAP_SIZES,
         "difficulties": r.difficulties, "speeds": r.speeds,
         "base_rulesets": BASE_RULESETS,
