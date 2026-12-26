@@ -528,6 +528,31 @@ the expansions replaced; no such action is in the table.
 `research_agreements` is gone from `data/tree_effects.json`, and with it the wait
 for Scientific Theory in `research-alliance-first`.
 
+## What a Research Alliance pays (2026-12-25)
+
+The rows hold a 30 for the second level and a 10 for the third. What the numbers do is
+in the installed `GameCore_XP2.dll`.
+
+| Rule | Shipped | CIVVIS before |
+|---|---|---|
+| When the second level shares a Eureka | 30 turns (20 on Online) after the alliance was signed or renewed (`58f6c8`). It runs that long, so the Eureka comes once, on its last turn, if level 2 is reached by then | on turns 20, 40, 60 of the game |
+| Which technology | of those the ally knows or has a Eureka for, and we have neither of: the last in the order of the `Technologies` rows, those marked `Critical` before all others, and never Future Tech (`a3d0e8`) | the oldest and cheapest |
+| What the Eureka is worth | what any Eureka is, so the whole technology for Babylon (`a3b250`) | it was marked, and paid nothing |
+| The third level's 10% | of one's own Science, added to the percentages of city-states and Great People (`a391dc`, "+10% Science") | a tenth of the ally's cities' Science |
+| The Cultural Alliance's 10% | a tenth of the ally's cities' Culture, turned into a percentage of our finished total and added to the other percentages (`8ddeb4`), so with 30% from Antananarivo it is worth 1/1.3 of itself | the tenth, whole |
+
+Refining and Buttress are rows of Gathering Storm, behind all of the older game's, so
+they are shared before anything that is not `Critical`. `Critical` are Rocketry, Nuclear
+Fission, Lasers, Stealth Technology, Nuclear Fusion and the Future era's seven.
+
+In the newest 330 games six Research Alliances of level 2 were seen on their last turn.
+Two gave us a Eureka on it, Rocketry and Nanotechnology; on the other 81 turns at level 2
+three came. The other four gave nothing, and the logs do not say what those allies knew.
+No alliance in them reached the third level, so its percentage rests on the library alone.
+
+The Tourism share of a Cultural Alliance (`925a28`, 20% of the ally's cities' Tourism) is
+as we had it.
+
 ## Online Space Race production
 
 The installed Gathering Storm database sets `GameSpeeds.CostMultiplier` to
@@ -8698,12 +8723,10 @@ order given.
 `DIPLO_STATE_DECLARED_FRIEND` alone): all 78 of ours were signed by one, 3 of them on the
 turn of the friendship itself. One offer may still ask for both.
 
-**The third level of a Research Alliance** pays a tenth of the ally's Science "when you
+**The third level of a Research Alliance** pays "when you
 or your ally are researching a tech that the other has completed, or are researching the
-same tech" (`LOC_ALLIANCE_LV3_RESEARCH_EFFECT_1`); we paid it always. 🟡 From the
-text alone: the row holds only the 10, the logs do not carry an Alliance's level, and
-whose Science the tenth is taken from is read off the modifier's name
-(`SCIENCE_FROM_ALLY`).
+same tech" (`LOC_ALLIANCE_LV3_RESEARCH_EFFECT_1`); we paid it always. What it pays is
+under "What a Research Alliance pays" below.
 
 The controllers do not yet count the allies who would answer when they choose a war.
 
