@@ -263,10 +263,10 @@ class WholeGames(unittest.TestCase):
                     g.guest, g.connected = False, False
                     g.settings = lua.table_from({"WORLD_BUILDER": False, "GAME_START_ERA": numbers[era], "RULESET": rules})
                     params = g.create()
-                    self.assertEqual(g.settings.CIVVIS_LINEUP, "mixed" if local else "firaxis")
+                    self.assertEqual(g.settings.CIVVIS_LINEUP, "site" if local else "firaxis")
                     self.assertEqual(bool(params.CivvisBonuses), local and era in verify.START_ERAS)
                     g.connected = not local
-                    for choice in ("mixed", "split"):
+                    for choice in ("site", "mixed", "split"):
                         params = g.choose(which, choice)
                         self.assertEqual(g.settings.CIVVIS_LINEUP, choice)
                         expected = {which, "CivvisOpenBook"} if local else {which}

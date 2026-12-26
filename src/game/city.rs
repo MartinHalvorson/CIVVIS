@@ -5844,9 +5844,10 @@ impl Game {
         if iys != Yields::default() {
             ys.add(self.with_arrival_percents(city.owner, iys));
         }
-        if incoming_foreign_routes > 0.0 {
-            if let Some(gov) = est_gov {
-                ys.gold += incoming_foreign_routes * gov.incoming_foreign_trade_gold;
+        if let Some(gov) = est_gov {
+            if gov.incoming_foreign_trade_gold != 0.0 {
+                let passing = incoming_foreign_routes + self.foreign_routes_through(city);
+                ys.gold += passing * gov.incoming_foreign_trade_gold;
             }
         }
         if !player.is_minor {

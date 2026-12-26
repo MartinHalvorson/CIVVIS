@@ -114,6 +114,7 @@ local function each(list) return function() local i = 0 return function() i = i 
 local function turn(now, has, options)
     options = options or {}
     local h = world(options.mode or "moonshot")
+    if options.deal then h.properties.CivvisRivalsSite1 = options.deal end
     if options.harbor then
         h.info.Districts[4] = {DistrictType = "DISTRICT_HARBOR"}
         h.p.districts = {{GetType = constant(4)}}
@@ -243,6 +244,9 @@ do
     seeks(ready, "MYSTICISM", {mode = "split", seat = 1, turns = 2})
     takes(nil, ready, "MYSTICISM", {mode = "mixed", faith = true})
     seeks(ready, "MYSTICISM", {mode = "holy"})
+    -- The site drew HolyRoller for this seat. Follow the same civic
+    -- route as an explicit HolyRoller game, even without a known threat.
+    seeks(ready, "MYSTICISM", {mode = "site", deal = "1=holy", unmet = 3})
     seeks(ready, "MYSTICISM", nil, "MYSTICISM")
     seeks(known("FEUDALISM", "MYSTICISM"), "DRAMA_POETRY")
     seeks(known("FEUDALISM", "DRAMA_POETRY", "MYSTICISM"), "THEOLOGY")
