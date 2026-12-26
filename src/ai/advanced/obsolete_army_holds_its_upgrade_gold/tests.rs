@@ -83,8 +83,12 @@ fn holds_city_lift_upgrade_gold_within_four_turns() {
 fn holds_standing_army_upgrade_with_pass_floor_after_city_lift() {
     let Fixture { mut g, ai, .. } = fixture(true);
     let price = crossbow_price(&g);
-    // City ranged basis already matches Crossbowman (40), so this is a
-    // second-tier standing army upgrade needing `price + PEACETIME_UPGRADE_FLOOR`.
+    // City combat bases already match Crossbowman (melee 30, ranged 40), so
+    // this is a second-tier standing army upgrade needing
+    // `price + PEACETIME_UPGRADE_FLOOR`.
+    g.players[0]
+        .counters
+        .insert("strongest_unit_built".to_string(), 40);
     g.players[0]
         .counters
         .insert("strongest_ranged_built".to_string(), 40);
