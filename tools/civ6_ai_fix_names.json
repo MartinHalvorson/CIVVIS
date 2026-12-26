@@ -159,6 +159,7 @@
 "IsProtected": "g",
 "IsRevealed": "brg",
 "IsTechRevealed": "brg",
+"IsTurnActive": "brg",
 "IsUnderSiege": "brg",
 "IsUnitVisible": "brg",
 "IsVictoryEnabled": "brg",
