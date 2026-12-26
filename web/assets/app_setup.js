@@ -7369,6 +7369,38 @@ function noteParts(text) {
   return tag ? {rule: geneTitle(tag[1]), words: noteWords(tag[2])} : {rule: "", words: noteWords(text)};
 }
 
+// The Government panel's lines for a running emergency and a running World
+// Congress competition, as the civilization `seat` stands in each. A player
+// reads "your"; a spectator reads the name of the civilization being watched.
+function seatOwn(seat) { return SPEC ? `${state.players[seat]?.civ || "This civilization"}'s` : "your"; }
+function turnsLeftWords(ends) {
+  const turns = Math.max(0, ends - state.turn);
+  return `${turns} turn${turns === 1 ? "" : "s"} left`;
+}
+function emergencyRow(emergency, seat) {
+  const target = state.players[emergency.target]?.civ || `player ${emergency.target}`;
+  const progress = (emergency.kind === "religious"
+    ? ` · held off ${emergency.turns_held || 0} of ${Math.floor((emergency.ends - emergency.started) / 2)} turns` : "") +
+    (emergency.members?.includes(seat)
+      ? ` · ${seatOwn(seat)} score ${compactStat(emergency.contributions?.[seat] ?? 0)}` : "");
+  return `<div class="row"><span class="muted">${titleCase(emergency.kind)}</span>` +
+    `<b>${target} · ${turnsLeftWords(emergency.ends)}${progress}</b></div>`;
+}
+function competitionRow(running, seat) {
+  const scores = running.scores || {};
+  const [leader, best] = Object.entries(scores).sort((a, b) => b[1] - a[1])[0] || [];
+  const ours = running.target === seat ? `${seatOwn(seat)} request`
+    : running.members?.length && !running.members.includes(seat)
+      ? SPEC ? `${state.players[seat]?.civ || "This civilization"} takes no part` : "you take no part"
+      : `${seatOwn(seat)} score ${compactStat(scores[seat] || 0)}`;
+  const ahead = best > 0 && Number(leader) !== seat
+    ? ` · ${state.players[leader]?.civ || `player ${leader}`} leads with ${compactStat(best)}` : "";
+  const asker = Number.isInteger(running.target) && running.target !== seat
+    ? ` for ${state.players[running.target]?.civ || `player ${running.target}`}` : "";
+  return `<div class="row"><span class="muted">${COMPETITION_NAMES[running.kind] || titleCase(running.kind)}${asker}</span>` +
+    `<b>${ours}${ahead} · ${turnsLeftWords(running.ends)}</b></div>`;
+}
+
 // The markup of one entry of the AI strategy log, made once: a turn adds a few
 // and shows 240.
 const reasonRowsMade = new WeakMap();
