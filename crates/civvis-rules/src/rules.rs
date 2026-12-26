@@ -1289,6 +1289,20 @@ pub struct CityKeepsakes {
     /// kind when this city came to them from somebody else. It never gets it.
     #[serde(skip_serializing_if = "GreatPersonBuildingYields::is_none")]
     pub missed: GreatPersonBuildingYields,
+    /// The game asks whether a city is on the coast once, when it hands a bonus
+    /// out. 1 where the rising sea reached the City Center later than that: its
+    /// owner had it while no sea was beside it, or while no lake was either, or
+    /// its Lighthouse stood first.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub sea_came_late: i16,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub water_came_late: i16,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub lighthouse_came_first: i16,
+}
+
+fn is_zero(count: &i16) -> bool {
+    *count == 0
 }
 
 /// What Great People give every building of a kind in an empire: Hypatia 1
@@ -1316,7 +1330,7 @@ fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 24] {
+    fn fields(&self) -> [i16; 27] {
         [
             self.housing,
             self.amenities,
@@ -1342,6 +1356,9 @@ impl CityKeepsakes {
             self.missed.research_lab_science,
             self.missed.workshop_culture,
             self.missed.factory_production,
+            self.sea_came_late,
+            self.water_came_late,
+            self.lighthouse_came_first,
         ]
     }
 
@@ -1369,7 +1386,8 @@ impl CityKeepsakes {
         *self == Self::default()
     }
 
-    /// `missed` is a city's own past, and no Great Person's gift.
+    /// `missed` and the late coast are a city's own past, and no Great Person's
+    /// gift.
     #[inline]
     pub fn add(&mut self, other: &Self) {
         self.housing += other.housing;

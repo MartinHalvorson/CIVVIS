@@ -515,7 +515,10 @@ impl Game {
                 // A Lighthouse's 2 more asks for a coast tile beside the
                 // city, and a lake is one. The housing a city has from its
                 // site asks for the sea.
-                if row.coastal != 0.0 && self.city_is_coastal(city) {
+                if row.coastal != 0.0
+                    && city.keepsakes.lighthouse_came_first == 0
+                    && self.city_is_coastal(city)
+                {
                     s.buildings += row.coastal;
                 }
                 if governor_titles >= 1 {
