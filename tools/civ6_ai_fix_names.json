@@ -50,6 +50,8 @@
 "GetDistrictProgress": "brg",
 "GetDistrictType": "brg",
 "GetDistricts": "brg",
+"GetEmergencyInfoTable": "rg",
+"GetEmergencyManager": "rg",
 "GetEra": "brg",
 "GetFavor": "g",
 "GetFeatureType": "brg",
