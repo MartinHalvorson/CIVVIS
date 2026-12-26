@@ -156,10 +156,56 @@ class ChooseAI(unittest.TestCase):
                 table.seat(dict(lineup="moonshot", seats=[1], open=["culture"]), mock.Mock())
                 self.assertEqual(table.brains.workshop_agents, {1: "jack"})
                 table.brains = None
-                table.seat(dict(lineup="mixed", seats=[1, 3]), mock.Mock())
+                table.seat(dict(lineup="", seats=[1, 3]), mock.Mock())
                 self.assertEqual(table.brains.workshop_agents, {})
                 self.assertEqual(table.brains.treatments, ["live-only"])
                 self.assertEqual(table.brains.lane_treatments, {"science": ["lane-only"]})
+
+    def test_version_nine_mixed_goals_launch_the_same_specialists_without_a_load_id(self):
+        # The installed item's original deal, including its seat order.
+        event = dict(lineup="mixed", seats=[1, 2, 3, 4, 5], seed="786143574",
+                     open=["technology", "culture", "religious", "diplomatic", "conquest"], no_religion=[])
+        for enabled in (False, True):
+            table = solo.Table(Path("/r"), "t", Path("/db"), Path("/b"), ["live-only"],
+                               {"science": ["lane-only"]}, mock.Mock(), named=enabled)
+            with mock.patch.object(solo.hotseat.Brains, "start_all"):
+                table.seat(event, mock.Mock())
+            self.assertEqual(table.brains.victory, {1: "religious", 2: "domination", 3: "science",
+                                                      4: "culture", 5: "diplomatic"})
+            expected = {1: "holy", 2: "siege", 3: "moonshot", 4: "tourist", 5: "swing"}
+            self.assertEqual(table.brains.workshop_agents, expected if enabled else {})
+            self.assertEqual(table.brains.treatments, [] if enabled else ["live-only"])
+            self.assertEqual(table.brains.lane_treatments, {} if enabled else {"science": ["lane-only"]})
+
+    def test_dealt_workers_agree_with_the_saved_plan_even_on_sparse_tables(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "db"
+            brain.connect(db).close()
+            for lineup in ("mixed", "split", "strong"):
+                with self.subTest(lineup=lineup), mock.patch.object(solo.hotseat.Brains, "start_all"):
+                    table = solo.Table(root, "t", db, root / "bin", [], {}, mock.Mock(), named=True)
+                    table.seat(dict(lineup=lineup, seats=[1, 3, 5], load_id="B" * 32,
+                                    alive_seats=[3, 5], saved_plans={"1": "swing", "2": "holy",
+                                                                   "3": "siege", "5": "moonshot"}), mock.Mock())
+                    self.assertEqual(table.brains.workshop_agents, {1: "swing", 3: "siege", 5: "moonshot"})
+                    with solo.contextlib.closing(sqlite3.connect(db)) as conn:
+                        saved = dict(conn.execute("SELECT seat, plan FROM solo_plans WHERE load_key=?", ("B" * 32,)))
+                    self.assertEqual(saved, table.brains.workshop_agents)
+
+    def test_dealt_workers_respect_disabled_goals_and_ineligible_prophet_seats(self):
+        for lineup, races, expected in (
+            ("strong", ["technology"], "moonshot"),
+            ("strong", ["culture"], "tourist"),
+            ("split", ["religious"], "jack"),
+            ("mixed", ["religious"], "jack"),
+            ("mixed", [], "jack"),
+        ):
+            with self.subTest(lineup=lineup, races=races), mock.patch.object(solo.hotseat.Brains, "start_all"):
+                table = solo.Table(Path("/r"), "t", Path("/db"), Path("/b"), [], {}, mock.Mock(), named=True)
+                table.seat(dict(lineup=lineup, seats=[1, 3], open=races, no_religion=[1, 3],
+                                saved_plans={"1": "holy", "3": "--with"}), mock.Mock())
+                self.assertEqual(table.brains.workshop_agents, {1: expected, 3: expected})
 
     def test_site_uses_the_workshop_deal_and_keeps_it_across_reloads(self):
         with tempfile.TemporaryDirectory() as directory:
