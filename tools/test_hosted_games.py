@@ -384,6 +384,24 @@ class TheTurn(Folder):
         self.assertEqual(self.waited(10, *[[1]] * (hour + 9)), hour + 1)
         self.assertEqual(self.waited(10, *[[1, 1, 1]] * (hour + 9), [1, 1]), hour + 9, "but for a place it does")
 
+    def test_in_the_workflow_a_batch_waits_for_those_before_it(self):
+        def waited(least, *looks):
+            looks, slept = iter(looks), []
+            with mock.patch.object(hosted, "api", lambda *_: {"workflow_runs": [
+                    {"id": 8, "status": "in_progress", "display_title": "games me-needs9"},
+                    {"id": 9, "status": "queued", "display_title": "games later-needs10"},
+                    {"id": 1, "status": "completed", "display_title": "games old-needs10"},
+                    {"id": 7, "status": "in_progress", "display_title": f"games abc-1-needs{next(looks)}"}]}), \
+                    mock.patch.object(hosted.time, "sleep", slept.append), \
+                    mock.patch.object(hosted.time, "monotonic", lambda: sum(slept)), \
+                    mock.patch.object(hosted, "say"):
+                hosted.wait_behind(8, least)
+            return len(slept)
+        self.assertEqual(waited(3, 7), 0, "neither itself, nor a later one, nor one that is over counts")
+        self.assertEqual(waited(7, 10, 10, 3), 2)
+        longest = hosted.LONGEST_WAIT_THERE // 60
+        self.assertEqual(waited(10, *[10] * (longest + 9)), longest, "and not for good")
+
     def test_a_batch_says_what_it_needs_where_the_next_one_reads_it(self):
         with FakeGitHub(self) as github, mock.patch.object(hosted.time, "sleep"):
             hosted.start("plan", "c" * 40, 10, 7, "gene_screen")
@@ -429,7 +447,8 @@ class TheWorkflow(unittest.TestCase):
         inputs = text.split("    inputs:\n", 1)[1].split("\npermissions:", 1)[0]
         self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), ["batch", "commit", "program", "runners", "least", "plan"])
         self.assertIn(f"        options: [{', '.join(hosted.PROGRAMS)}]\n", text)
-        self.assertIn("run-name: games ${{ inputs.batch }}\n", text)
+        self.assertIn("run-name: games ${{ contains(inputs.batch, '-needs') && inputs.batch"
+                      " || format('{0}-needs{1}', inputs.batch, inputs.least) }}\n", text)
         self.assertIn("name: games-${{ matrix.runner }}\n", text)
         for flag in ("--index", "--of", "--binary", "--out", "--asked", "--least"):
             self.assertIn(flag, text)
@@ -451,6 +470,7 @@ class TheWorkflow(unittest.TestCase):
         self.assertIn("if-no-files-found: error", upload)
         self.assertIn("sparse-checkout: tools/hosted_games.py", reader)
         self.assertIn("of-main/tools/hosted_games.py share", share)
+        self.assertIn('--run "$GITHUB_RUN_ID"', share)
         self.assertEqual(steps[0], restore)
         sources, compile_step, save = (next(step for step in steps if marker in step)
                                        for marker in ("ref: ${{ inputs.commit }}", "cargo build", "actions/cache/save@"))

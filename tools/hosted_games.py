@@ -82,6 +82,8 @@ NEEDS = re.compile(r"-needs(\d+)$")
 #: After an hour a batch waits for a free place only: small ones started on
 #: other computers could go before a large one for good.
 LONGEST_WAIT = 3600
+#: And this long in the workflow, where the wait holds a runner itself.
+LONGEST_WAIT_THERE = 2400
 #: How many jobs run at a time for the whole account, and how many of them stay
 #: free for the gate: a pull request with Rust in it asks for about ten at once.
 ALL_RUNNERS = 40
@@ -435,6 +437,23 @@ def my_turn(least: int) -> None:
         time.sleep(30)
 
 
+def wait_behind(run: int, least: int) -> None:
+    """The same turn once more, in the workflow: wait until the batches that
+    came before this one leave it `least` runners within `MOST_NEEDED`.
+
+    `my_turn` is only as new as the working copy that starts the batch: of the
+    first five after it was merged, four came from older copies, and two of
+    those held 17 runners while 112 gate jobs waited (2026-12-26 04:31Z)."""
+    began = time.monotonic()
+    while time.monotonic() - began < LONGEST_WAIT_THERE:
+        before = sum(needed_by(other) for other in api(f"actions/workflows/{WORKFLOW}/runs?per_page=30")["workflow_runs"]
+                     if other["status"] != "completed" and other["id"] < run)
+        if before + least <= MOST_NEEDED:
+            return
+        say(f"the batches before this one need {before} runners, and this one {least}: it waits")
+        time.sleep(60)
+
+
 def start(plan: str, commit: str, runners: int, least: int, program: str) -> int:
     """Start the workflow and say which run it is."""
     batch = f"{commit[:10]}-{secrets.token_hex(4)}-needs{least}"
@@ -526,6 +545,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     share_ = sub.add_parser("share", help="on a runner: the runners this batch gets now")
     share_.add_argument("--asked", required=True, help="a JSON list, one number for each runner")
     share_.add_argument("--least", type=int, required=True)
+    share_.add_argument("--run", type=int, help="wait first for the batches that came before this run")
     args = parser.parse_args(argv)
     try:
         if args.command == "slice":
@@ -533,6 +553,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "share":
             asked = len(json.loads(args.asked))
             try:
+                if args.run:
+                    wait_behind(args.run, args.least)
                 busy = busy_runners(dt.datetime.now(dt.timezone.utc))
             except Refused as error:
                 # Most likely in a busy hour, so it is taken for one.
