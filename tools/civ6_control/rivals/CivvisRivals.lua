@@ -316,7 +316,7 @@ if civvisGame then
             order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job, turn)
         end
         order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support,
-            choice.mode == choice.lane or choice.mode == "foundry")
+            choice.mode == choice.lane or choice.mode == "foundry", choice.settlerLimit)
         order(player, turn, "found a pantheon", foundPantheon, player, choice.lane)
         order(player, turn, "lead Settlers", leadSettlers, player)
         order(player, turn, "put Builders to work", putToWork, player)

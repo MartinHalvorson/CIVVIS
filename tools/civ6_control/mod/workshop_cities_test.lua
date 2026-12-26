@@ -373,7 +373,7 @@ local function direct(cities, options)
         setfenv(script, setmetatable({}, {__index = function(_, name) return match.env[name] end}))
         match.run, match.land, match.earning = script()
     end
-    match.run(1, options.lane or "moonshot", options.job, options.support, options.picked)
+    match.run(1, options.lane or "moonshot", options.job, options.support, options.picked, options.settlerLimit)
     for i, name in pairs(before) do assert(sites[i] and orders[i] == name, "back to what it was told") end
     orders.sites = sites
     -- Civ VI's AI chooses then: `after` holds what has changed in each city when the rival's turn is activated.
@@ -873,6 +873,11 @@ do
     gets({ever = {settler}, can = {LIBRARY}}, request, LIBRARY)
     gets({can = {settler}, now = LIBRARY}, request, nil)
     race({waiting, {now = settler}}, request, {LIBRARY, nil})
+    -- Recheck queues, including a city encountered after the fastest one.
+    local parallel = {support = "EXPAND", settlerLimit = 2, army = 3}
+    race({waiting, {now = settler}, waiting}, parallel, {settler, nil, LIBRARY})
+    race({waiting, {now = settler}, {now = settler}}, parallel, {LIBRARY, nil, nil})
+    race({{now = settler}, waiting, waiting}, parallel, {nil, settler, LIBRARY})
     race({waiting, waiting}, request, {settler, LIBRARY})
     race({waiting, {can = {settler}, done = {[settler] = 30}}}, request, {LIBRARY, settler})
     race({waiting, {can = {settler}, pace = 20}}, request, {LIBRARY, settler})

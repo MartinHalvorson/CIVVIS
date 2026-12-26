@@ -224,10 +224,13 @@ Statue of Liberty worth the last four points can still take priority.
 A leader who cannot found a religion can change course. Mixed and
 Strongest still adapt to the position.
 
-When the expansion plan calls for a Settler, a free city can train one.
-The mod checks for a Settler already waiting or in production. ProdMaxxer
-can first train a Builder when the estimated return covers its cost in
-40 Standard-speed turns.
+In a local game, the expansion plan counts every Settler on the road and
+in production. An empire with at least two cities and a land soldier for
+each can support one Settler plus one per two cities, up to six. Other
+empires plan for one at a time. The planner asks at most one additional
+city per turn, and only when it knows of a reachable site for the new
+Settler. ProdMaxxer can first train a Builder when the estimated return
+covers its cost in 40 Standard-speed turns.
 
 ProdMaxxer favors production, Workshops, Factories and Industrial Zones.
 Its research targets Construction, Apprenticeship, Education and
@@ -377,9 +380,13 @@ the culture plan puts its own district ahead of a Campus, because a win
 of nearly any kind waits for Science. SwingVote can start a Statue bid
 while leading with at most twelve points left to earn.
 
-After the opening, a land unit on visible, unclaimed fresh water four to six tiles
-from home can trigger an expansion bid. The planner compares the expected
-return with the settler's cost and remaining turns. Civ VI chooses the site.
+After the opening, a rival can keep settling if the expected return
+covers the Settler's cost in the time left. In local play it checks good
+sites within twelve steps of its cities, across known land and water it
+can cross. It sets aside places for existing Settlers. Without that
+report, the planner keeps the single queue and relies on a land unit
+standing on visible, unclaimed fresh water four to six tiles from home.
+
 Saved player properties hold commitment, defense memory and recent decisions.
 Civ VI asks which lists to apply through the same `Call Lua Function` condition used by
 `DLC/PolandScenario/Data/PolandScenario_AI.xml:13` and
