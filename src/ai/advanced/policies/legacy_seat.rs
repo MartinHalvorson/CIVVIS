@@ -63,7 +63,7 @@ impl AdvancedAi {
 
     /// Orders the cards that would give way to Republican Legacy: the least worth first.
     pub(super) fn least_worth_first(deck: &Deck, replaceable: &mut [Name]) {
-        replaceable.sort_by(|first, second| {
+        replaceable.sort_by_shared(|first, second| {
             deck.worth_beside_the_legacy(first)
                 .total_cmp(&deck.worth_beside_the_legacy(second))
                 .then_with(|| first.cmp(second))
