@@ -1443,6 +1443,7 @@ impl Game {
             droughts: Vec::new(),
             fires: Vec::new(),
             black_swans: self.black_swans.clone(),
+            lost_wonders: self.lost_wonders.clone(),
             retired_great_people: self.retired_great_people.clone(),
             great_person_offer_costs: self.great_person_offer_costs.clone(),
             pending_deals,

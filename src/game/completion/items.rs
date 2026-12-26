@@ -135,6 +135,9 @@ impl Game {
         if effect("reactor_accident_risk") > 0.0 {
             city.reactor_age = 0;
         }
+        if effect("coastal_city_housing") > 0.0 {
+            city.keepsakes.lighthouse_came_first = 0;
+        }
         self.drop_work_excluded_by(cid, building);
         self.note_dedicated_building(pid, &building, &spec);
         self.note_building_completed_moments(pid, &building);

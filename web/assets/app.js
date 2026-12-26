@@ -7531,7 +7531,7 @@ function updateSpecPauseButtons() {
   // resumed. Every later paused position resumes in the ordinary sense.
   const atStart = state?.turn === 1 && state?.current === 0 && !gameFinished(state);
   const action = specPaused ? (atStart ? "Start" : "Resume") : "Pause";
-  const icon = specPaused ? "▶" : "⏸";
+  const icon = specPaused ? "▶" : "⏸\uFE0E";
   const main = document.getElementById("specpause");
   const collapsed = document.getElementById("collapsepause");
   // Asked on every turn, so a label that already reads so is left alone.
@@ -7750,7 +7750,7 @@ function paintLivePause() {
   const note = document.getElementById("livepause-note");
   const asked = livePause.requested;
   const ending = livePause.ending;
-  button.textContent = asked ? "▶ Resume game" : "⏸ Pause game";
+  button.textContent = asked ? "▶ Resume game" : "⏸\uFE0E Pause game";
   button.title = asked
     ? "Let the Civilization VI game carry on from where it stands"
     : "Hold the Civilization VI game where it stands, to look around it";
@@ -32522,7 +32522,7 @@ function drawUbar() {
   // asking, and the End Turn button stops counting it.
   const standing = unitOrder(u);
   if (standing !== "skip")
-    h += `<button title="Done for this turn (Space)" onclick='orderUnit("skip")'>⏭ Skip</button>`;
+    h += `<button title="Done for this turn (Space)" onclick='orderUnit("skip")'>⏭\uFE0E Skip</button>`;
   if (standing !== "sleep")
     h += `<button title="Rest until this unit is struck (Z)" onclick='orderUnit("sleep")'>☾ Sleep</button>`;
   // Civilization VI offers a unit only the orders it can carry out. Standing
@@ -33057,8 +33057,8 @@ let GENE_PROGRAM = null;
 // The registry publishes kebab-case tags; the panel speaks words.
 // The code calls a player a seat and the victory it aims for its lane.
 function geneTitle(tag) {
-  return titleCase(String(tag).replace(/\bseat\b/g, "player").replace(/\blane\b/g, "victory_plan")
-    .replace(/\bdiplo\b/g, "diplomacy").replaceAll("-", "_")).replace(/ (\d)$/, " v$1");
+  return titleCase(String(tag).replace(/\bseat\b/g, "player").replace(/\blane\b/g, "victory plan")
+    .replace(/\bdiplo\b/g, "diplomacy").replaceAll("-", " ")).replace(/ (\d)$/, " v$1");
 }
 
 const GENE_KIND_STORY = {
@@ -33072,9 +33072,13 @@ const GENE_KIND_STORY = {
 // have only the other two, and those say nothing.
 function geneBlurb(text) {
   const plain = String(text || "").replace(/^(?:Opt-in )?(?:gene )?`[^`]+`(?:, version \w+ of `[^`]+`)?[:;]\s*/, "")
-    .replace(/(?:^|;\s*)see\s+`.*$/s, "").replace(/^Version \w+: /i, "").trim();
+    .replace(/(?:^|;\s*)see\s+`.*$/s, "")
+    .replace(/^Version \w+ of the family(?:, so versions? .* turned off\.?$|; )/i, "").replace(/^Version \w+(?: of [^:;`]+)?: /i, "")
+    .replace(/^Version (?:one|1),? (and|plus)\b/i, "As version 1, $1").replace(/^Version (?:two|three|\d)'s /i, "The ")
+    .replace(/^Version (?:two|three|\d) (?=[a-z])/i, "").trim();
   if (!plain || /`|^(Opt-in|Enable)\b/.test(plain)) return "";
-  const said = plain.replace(/\bseat(s?)\b/g, "player$1").replace(/\blane\b/g, "victory plan").replace(/\bthe (?:live )?host('s)?\b/g, "the game$1");
+  const said = plain.replace(/\bseat(s?)\b/g, "player$1").replace(/\blane\b/g, "victory plan").replace(/\bthe (?:live )?(?:host|engine)('s)?\b/g, "the game$1")
+    .replace(/\bhost-(?:confirmed|quoted) /g, "").replace(/\b[Nn]ative /g, "").replace(/\bhost cash quote\b/g, "price in Gold");
   return said.charAt(0).toUpperCase() + said.slice(1).replace(/\.$/, "");
 }
 
@@ -39500,7 +39504,7 @@ async function autoplay(turns) {
       // no longer in it. Otherwise ask for the next turn now, so it is being
       // simulated while this one is on its way to the glass.
       inFlight = played > 0 && left > 0 && !autoplayStop ? autoplayBatch(1, strategy) : null;
-      button.textContent = `⏹ Stop · ${left} turn${left === 1 ? "" : "s"} left`;
+      button.textContent = `⏹\uFE0E Stop · ${left} turn${left === 1 ? "" : "s"} left`;
       sel = null;
       await autoplayFrame(next);
     }
