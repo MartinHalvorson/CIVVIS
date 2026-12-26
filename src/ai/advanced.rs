@@ -4768,7 +4768,7 @@ pub struct AdvancedAi {
     alliance_ask_turns: BTreeMap<usize, (u32, bool)>,
     /// The live orders binary holds back the alliances of a lane that does not send
     /// them. See [`Self::hold_lane_alliances`]. False on a native board.
-    lane_alliances_held: bool,
+    alliances_held_by_lane: bool,
     /// `anvil-spares-the-one-blow`: the Anvil never leaves the City Center
     /// empty while it has a land soldier, and never posts one off the city
     /// where one blow at the top of its roll removes it. See

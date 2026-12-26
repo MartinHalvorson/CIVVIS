@@ -126,12 +126,12 @@ impl AdvancedAi {
     /// The live orders binary holds back the alliances of a lane that does not send
     /// them ([`Self::lane_alliances_cross`]), so the desks do not ask for them.
     pub fn hold_lane_alliances(&mut self, held: bool) {
-        self.lane_alliances_held = held;
+        self.alliances_held_by_lane = held;
     }
 
     /// Whether an alliance this seat's lane asks for reaches its partner.
     pub(super) fn lane_alliances_reach(&self, g: &Game) -> bool {
-        !self.lane_alliances_held || self.lane_alliances_cross(g)
+        !self.alliances_held_by_lane || self.lane_alliances_cross(g)
     }
 
     /// `alliance-remembers-the-refusal`: an alliance was just asked of
