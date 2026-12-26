@@ -2809,6 +2809,11 @@ pub struct Seat {
     pub leader: String,
     #[serde(default)]
     pub difficulty: String,
+    /// Each player's own difficulty, by the host's player id. A Hot Seat table
+    /// can have us at Prince and its computer players at Emperor; `difficulty`
+    /// is the game's one value and says Prince. Empty outside Hot Seat.
+    #[serde(default)]
+    pub player_difficulties: Vec<String>,
     /// The actual ruleset reported by the seat. Older logs may omit it.
     #[serde(default)]
     pub ruleset: Option<String>,
@@ -7843,7 +7848,14 @@ fn step_seat_victories(ctx: &mut HostStepCtx<'_>) {
 }
 
 fn step_difficulty(ctx: &mut HostStepCtx<'_>) {
-    if let Some(difficulty) = civvis_difficulty(&ctx.state.seat.difficulty)
+    // Where the players' own levels differ, the board plays the hardest: what the
+    // rivals are paid is what our rules and forecasts answer. A player below it is
+    // set apart ([`apply_player_difficulties`]).
+    let hardest = rivals::player_levels(ctx.game, ctx.state)
+        .and_then(|levels| levels.into_iter().max_by_key(|&(_, order)| order))
+        .map(|(difficulty, _)| difficulty);
+    if let Some(difficulty) = hardest
+        .or_else(|| civvis_difficulty(&ctx.state.seat.difficulty))
         .filter(|difficulty| ctx.game.rules.difficulties.contains_key(difficulty))
     {
         ctx.game.difficulty = difficulty;
@@ -8196,6 +8208,7 @@ fn step_rival_wars(ctx: &mut HostStepCtx<'_>) {
     apply_person_rivals(ctx.game, ctx.state, ctx.seat_of_host);
     apply_fellow_seats(ctx.game, ctx.state, ctx.seat_of_host);
     apply_cheat_levels(ctx.game, ctx.state, ctx.seat_of_host);
+    apply_player_difficulties(ctx.game, ctx.state, ctx.seat_of_host);
 }
 
 fn step_host_war_types(ctx: &mut HostStepCtx<'_>) {

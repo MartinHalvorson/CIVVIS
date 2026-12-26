@@ -94,19 +94,29 @@ python3 -m unittest discover -s tools -p 'test_civ6_solo_embedded.py'
 ### Changing the translator
 
 `tools/civ6_control/planner/` turns WebAssembly into Lua 5.1, which has no
-integers, no bit operators and no `goto`. Three rules keep the result fast:
+integers, no bit operators and no `goto`. Five rules keep the result fast:
 
 * A register is one Lua local for an i32 and two for an i64. Nothing is boxed.
-  The translator keeps track of how large each value can be and which low bits
-  are zero, so most sums, shifts and masks need no `% 4294967296`.
+  `lower.py` keeps track of how large each value can be and which low bits
+  are zero, so most sums, shifts and masks need no `% 4294967296`. It learns
+  from what a branch has just tested and from addresses that were just used.
 * A seat's memory is one array with a number for every four bytes. An aligned
-  word is read in place as `m[a/4]`. Smaller and unaligned accesses call the
-  functions in `Memory.lua`.
+  word is read in place as `m[a/4]`, a byte or half word as a part of it. Only
+  accesses that may cross a word call the functions in `Memory.lua`.
+* `reuse.py` keeps `a/4` in a local of its own while the pointer `a` does not
+  change, and computes it in front of a loop that never changes it.
+* `emit.py` writes nested `if` and `while` blocks, with a small number that
+  tells a path what to pass over. A function that would be too long for one
+  chunk or nest too deeply gets a dispatch over its blocks instead.
 * The release build keeps Wasm function names on the build machine so the
   translator can select the `memchr`, `memcmp` and `skip_to_escape` routines
   in `Natives.lua`. A missing name or a changed signature leaves that search
   in ordinary translated Lua. Check `search_helpers` in the build receipt to
   see which routines were selected. Only the generated scripts go into the mod.
+
+Time follows the number of instructions Lua executes: a table read costs only
+a little more than an addition, a call about as much as ten of them. Compare
+two builds as described in [Timing the packaged planner](#timing-the-packaged-planner).
 
 Each rule rests on an argument about values, and a wrong one shows up only for
 rare numbers. `tools/test_workshop_planner.py` therefore writes random

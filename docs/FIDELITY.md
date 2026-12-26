@@ -1426,9 +1426,10 @@ places, and in neither is it currently biting:
 | `great_person_housing::WATCHED_CLASSES` | 9-name array, deliberately ordered — it is the gene's tie-break order | left as an array; a test now fails if the roster gains a class it does not list |
 
 Nothing enumerates *individuals* anywhere, which is why adding 82 of them is a
-data change. Adding a **class** is not: `comandante_general` would need the
+data change. Adding a **class** is not: one with points would need the
 `WATCHED_CLASSES` entry, a `great_person_remedy` arm, and a
-`GreatPersonClasses`-derived district for its points.
+`GreatPersonClasses`-derived district for them. `comandante_general` has none
+(`AvailableInTimeline` false), so it is in no such list.
 
 ## What a city puts into a build (2026-12-23)
 
@@ -1990,8 +1991,9 @@ first is left for a gene to try.
 🟡 A person with two charges (Dandara) ends the turn with the first of them. No
 log has a second use to tell by.
 
-Not modelled: Comandantes on the map ("What Kupe, Bolívar and Laurier were never
-given"), and handing a person on to somebody else.
+Comandantes are units as well ("What Kupe, Bolívar and Laurier were never given").
+
+Not modelled: handing a person on to somebody else.
 
 ## Nine leaders' own city yields (2026-12-23)
 
@@ -12748,26 +12750,42 @@ exactly 2 too high in 1,116 of 1,587 readings with one Plantation and 4 too high
 321 of 357 with two. A pillaged one costs nothing (47 readings, all exact without
 it).
 
-**What a Comandante does.** The engine keeps no unit for him, so he
-retires at once, or as soon as there is somebody his deed is for:
+**What a Comandante does.** He is a unit, as a Great General is ("Generals and
+Admirals stand on the map"). In 250 logged games 1,491 of 1,492 of them first
+stood in the most populous city with an Encampment, or in the Capital while there
+was none. While he stands on the map every land unit of Bolívar's within 2 tiles
+has 5 Strength more, of whatever era, and no Movement. Of 4,969 logged blows
+struck there by the last board before them, 4,501 name it.
 
-| Comandante | His deed |
-|---|---|
-| Sucre | the strongest land unit there is, with a promotion and no resource to maintain |
-| MacGregor | a promotion for the strongest land unit, and half its Gold price. 12 of 15 logged payments are exactly that: 40 for a Warrior, 80 for a Horseman, 180 for a Crossbowman on Online |
-| Nariño | a Trader and a Trade Route |
-| Santander | a Governor title |
-| Piar | 7 Strength for the strongest land unit |
-| Páez, Mariño | 4 Strength for the cavalry, or the foot soldiers, on one tile and beside it |
-| Montilla | 4 Strength against cities and Encampments for the land units there |
-| Ribas | 30 damage to the enemies beside a soldier |
-| Urdaneta | nothing: he gives units beside him their Movement back in the turn they spent it, and nobody is there for that |
+He retires once, on a tile the `ActionRequires` columns of
+`GreatPersonIndividuals` allow:
 
-Whoever retires heals the Llaneros beside him. The Strength stays with the unit
-(`Unit::wonder_lore`).
+| Comandante | Where | His deed |
+|---|---|---|
+| Sucre | a tile without a soldier | the strongest land unit there is, on that tile, with a promotion and no resource to maintain |
+| MacGregor | with a land unit that can earn a promotion | that promotion, and half the unit's Gold price. 12 of 15 logged payments are exactly that: 40 for a Warrior, 80 for a Horseman, 180 for a Crossbowman on Online |
+| Piar | with a land unit | 7 Strength for it |
+| Nariño | anywhere | a Trade Route, and a Trader in the nearest city |
+| Santander | anywhere | a Governor title |
+| Páez, Mariño | within 2 tiles of cavalry, or of melee or anti-cavalry | 4 Strength for all of those within 2 tiles |
+| Montilla | within 2 tiles of a land unit | 4 Strength against cities and Encampments for all within 2 tiles |
+| Ribas | within 2 tiles of an enemy soldier | 30 damage to every enemy unit within 2 tiles |
+| Urdaneta | within 2 tiles of a land unit | every land unit within 2 tiles can move and attack again. Builders, Settlers and Traders had their Movement back too in the logged games |
 
-**Not modelled:** the Strength a Comandante gives land units while he stands on the
-map, which a simulated Bolívar goes without; and whether a policy
+Whoever retires heals the Llaneros within 2 tiles. The Strength stays with the
+unit (`Unit::wonder_lore`).
+
+Until 2026-12-26 the simulator kept no unit for him: he did his deed at once from
+nowhere, it reached 1 tile where every row says 2, Urdaneta did nothing, and
+nobody had the 5 Strength. Of 31 logged soldiers who stood two tiles from Mariño
+or Páez when he retired, 29 fought with his 4 Strength afterwards. "Nearby" in the
+two columns that ask for a class is 2 tiles as well, by the game's own words when
+it refuses ("Must be within 2 hexes of a valid unit").
+
+🟡 That a unit Urdaneta sets going again may also rest that turn is read from its
+Movement alone.
+
+**Not modelled:** whether a policy
 card's extra unit is doubled for Canada, as no logged game had the card and only
 cold sources. On a live board the host hands all of this out itself.
 

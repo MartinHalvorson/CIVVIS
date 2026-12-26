@@ -51,6 +51,13 @@ pub(crate) fn translate_with_pos(
     match action {
         // ---- a unit moves
         Action::MoveTo { unit, to } | Action::Move { unit, to } => bridge.step(*unit, *to),
+        // A drop changes where the next order starts, even though it uses
+        // a command rather than MOVE_TO (WorldInput_Expansion1.lua:36-42).
+        Action::Paradrop { unit, to } => {
+            let drop = bridge.aim(*unit, "PARADROP", *to)?;
+            bridge.running_pos.insert(*unit, *to);
+            Some(drop)
+        }
         Action::Swap { unit, other } => bridge.swap(*unit, *other),
         Action::AirRebase { unit, to } => bridge.aim(*unit, "REBASE", *to),
         // The shipped "Deploy": a fighter flies to a plot and intercepts from there.
@@ -73,11 +80,19 @@ pub(crate) fn translate_with_pos(
             bridge.aim(*unit, "ATTACK", *target)
         }
         Action::Ranged { unit, target } => bridge.ranged(*unit, *target),
+        // A ranged shot would hit the escort. The player targets its
+        // support with the plot command in WorldInput_Expansion1.lua:100-106.
+        Action::PriorityTarget { unit, target } => bridge.aim(*unit, "PRIORITY_TARGET", *target),
         // Strategic bombing is an air attack too (`UnitPanel.lua:3629`).
         Action::AirStrike { unit, target } | Action::AirPillage { unit, target } => {
             bridge.aim(*unit, "AIR_ATTACK", *target)
         }
         Action::CoastalRaid { unit, target } => bridge.aim(*unit, "COASTAL_RAID", *target),
+        // The host command has no parameters. Send the planned site as a
+        // guard against plundering the wrong route after a shortened walk.
+        Action::PlunderTradeRoute { unit } => {
+            bridge.aim(*unit, "PLUNDER_TRADE_ROUTE", bridge.stands(*unit)?)
+        }
         Action::Pillage { unit } => bridge.act(*unit, "PILLAGE"),
         Action::Fortify { unit } => bridge.fortify(*unit),
         Action::CityStrike { city, target } => {
@@ -107,6 +122,7 @@ pub(crate) fn translate_with_pos(
             pos,
         } => bridge.aim(*unit, civ6_improve_verb(improvement), *pos),
         Action::RepairImprovement { unit } => bridge.act(*unit, "REPAIR"),
+        Action::BuildRailroad { unit } => bridge.aim(*unit, "BUILD_RAILROAD", bridge.stands(*unit)?),
         Action::ClearContamination { unit } => bridge.act(*unit, "CLEAR_CONTAMINATION"),
         Action::ContributeProject { unit, city } => bridge.contribute_project(*unit, *city),
         Action::ContributeDistrict { unit, city } => bridge.contribute_district(*unit, *city),
@@ -318,16 +334,12 @@ pub(crate) fn translate_with_pos(
         | Action::AimMassDriver { .. }
         | Action::MassDriverStrike { .. }
         // Orders the host has and the bridge does not send yet.
-        | Action::BuildRailroad { .. }
         | Action::DemandGold { .. }
-        | Action::PlunderTradeRoute { .. }
-        | Action::PriorityTarget { .. }
         | Action::RefuseCity { .. }
         | Action::ProposeDefensivePact { .. }
         | Action::ProposeJointWar { .. }
         | Action::RequestPromise { .. }
-        | Action::Upgrade { .. }
-        | Action::Paradrop { .. } => None,
+        | Action::Upgrade { .. } => None,
     }
 }
 
