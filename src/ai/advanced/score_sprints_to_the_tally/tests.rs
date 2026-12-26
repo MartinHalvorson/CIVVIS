@@ -1,4 +1,6 @@
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// The fixture's turn limit.
 const LIMIT: u32 = 180;
@@ -299,7 +301,7 @@ fn cheapest_gold_building(game: &mut Game) -> (Name, f64) {
             Action::BuyBuilding { building, .. } => Some((*building, buy.price)),
             _ => None,
         })
-        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .min_by(|a, b| a.1.chip_cmp(&b.1))
         .expect("fixture: the city sells a building for Gold");
     assert!(
         buys.iter()

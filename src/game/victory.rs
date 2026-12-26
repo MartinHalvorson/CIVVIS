@@ -20,6 +20,8 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 impl Game {
     /// Score by category: civics, cities, districts and buildings, Population,
@@ -581,7 +583,7 @@ impl Game {
             return Vec::new();
         }
         open()
-            .filter(|(_, progress)| progress.total_cmp(&best) == std::cmp::Ordering::Equal)
+            .filter(|(_, progress)| progress.chip_cmp(&best) == std::cmp::Ordering::Equal)
             .map(|(lane, _)| (*lane).to_string())
             .collect()
     }

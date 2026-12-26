@@ -33,6 +33,8 @@
 //! a lake; see `advanced/first_ship_sails_from_open_water.rs`.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// The ordinary Moment, and the world-first one.
 const FIRST_SHIP_MOMENT: &str = "MOMENT_UNIT_CREATED_FIRST_DOMAIN_SEA";
@@ -92,7 +94,7 @@ impl AdvancedAi {
             })
             .filter(|(_, turns)| turns.is_finite())
             .min_by(|a, b| {
-                a.1.total_cmp(&b.1)
+                a.1.chip_cmp(&b.1)
                     .then_with(|| format!("{:?}", a.0).cmp(&format!("{:?}", b.0)))
             })
     }
@@ -128,7 +130,7 @@ impl AdvancedAi {
             .filter(|(_, _, turns)| turns.ceil() < left as f64)
             .collect();
         let fastest =
-            |a: &(u32, Item, f64), b: &(u32, Item, f64)| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0));
+            |a: &(u32, Item, f64), b: &(u32, Item, f64)| a.2.chip_cmp(&b.2).then(a.0.cmp(&b.0));
         let original = builders.iter().min_by(|a, b| fastest(a, b)).cloned();
         let best = original.clone();
         if best
@@ -179,7 +181,7 @@ impl AdvancedAi {
             .filter(|(_, _, price)| *price <= budget + 1e-9)
             .collect();
         let cheapest =
-            |a: &(u32, Name, f64), b: &(u32, Name, f64)| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0));
+            |a: &(u32, Name, f64), b: &(u32, Name, f64)| a.2.chip_cmp(&b.2).then(a.0.cmp(&b.0));
         let original = buyable.iter().min_by(|a, b| cheapest(a, b)).copied();
         for (city, unit, price) in std::iter::empty().chain(original) {
             match g.apply(

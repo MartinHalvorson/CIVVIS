@@ -44,6 +44,8 @@
 //! Off: unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 impl AdvancedAi {
     /// The rival faith pressing us: founded by a living rival, holding at
@@ -135,8 +137,8 @@ impl AdvancedAi {
             })
             .min_by(|a, b| {
                 a.0.cmp(&b.0)
-                    .then(a.1.total_cmp(&b.1))
-                    .then(a.2.total_cmp(&b.2))
+                    .then(a.1.chip_cmp(&b.1))
+                    .then(a.2.chip_cmp(&b.2))
                     .then(a.3.cmp(&b.3))
             })
             .map(|(_, _, _, cid)| cid)

@@ -105,6 +105,8 @@
 //! tables (operator 2026-12-06: "a third noncheating new table with 6P
 //! continents no diplo no religion").
 use civvis::ai::{Ai, BasicAi};
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use civvis::game::VictoryConditions;
 use civvis::game::{Action, Game, GameOptions};
 use civvis::parallel;
@@ -799,7 +801,7 @@ fn publish(options: &Options) {
         b.1["elo"]
             .as_f64()
             .unwrap_or(0.0)
-            .total_cmp(&a.1["elo"].as_f64().unwrap_or(0.0))
+            .chip_cmp(&a.1["elo"].as_f64().unwrap_or(0.0))
     });
     println!(
         "{} rated tables{} -> {}",

@@ -39,6 +39,8 @@
 
 #![cfg_attr(target_arch = "wasm32", no_main)]
 
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 #[cfg(target_arch = "wasm32")]
 #[path = "civvis_orders/embedded.rs"]
 mod embedded;
@@ -1939,7 +1941,7 @@ fn append_tribute_order_priced(
         .filter(|rival| !rival.at_war)
         .max_by(|a, b| {
             a.military
-                .total_cmp(&b.military)
+                .chip_cmp(&b.military)
                 .then(b.player.cmp(&a.player))
         })
     else {
@@ -2085,7 +2087,7 @@ fn append_neighbour_tribute_order_priced(
         .collect();
     near.sort_by(|(da, a), (db, b)| {
         da.cmp(db)
-            .then(b.military.total_cmp(&a.military))
+            .then(b.military.chip_cmp(&a.military))
             .then(a.player.cmp(&b.player))
     });
     // The nearest stronger neighbour one gift can warm; else why the nearest
@@ -2296,7 +2298,7 @@ fn append_luxury_buy_order(
     sellers.sort_by(|left, right| {
         left.luxury_asks_unpriced
             .cmp(&right.luxury_asks_unpriced)
-            .then_with(|| gold(right).total_cmp(&gold(left)))
+            .then_with(|| gold(right).chip_cmp(&gold(left)))
             .then_with(|| left.player.cmp(&right.player))
     });
     if sellers.is_empty() {

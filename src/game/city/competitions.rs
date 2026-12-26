@@ -13,6 +13,8 @@
 //! `docs/FIDELITY.md`. A host competition carries its own results.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 #[cfg(test)]
 mod aid_war_tests;
@@ -65,7 +67,7 @@ fn competition_finishes(
         .filter(|(_, score)| **score > 0.0)
         .map(|(&player, &score)| (player, score))
         .collect();
-    order.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    order.sort_by_shared(|a, b| b.1.chip_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let count = order.len();
     let best = order.first().map_or(0.0, |entry| entry.1);
     order

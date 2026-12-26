@@ -25,6 +25,8 @@
 //! need not lose its queue to prepare the front. Off, nothing runs.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// How near a hostile land soldier must stand to the threatened city.
 pub(super) const THREATENED_PURCHASE_REACH: i32 = 3;
@@ -148,8 +150,8 @@ impl AdvancedAi {
             // is deterministic.
             .max_by(|left, right| {
                 left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| right.1.total_cmp(&left.1))
+                    .chip_cmp(&right.0)
+                    .then_with(|| right.1.chip_cmp(&left.1))
                     .then_with(|| right.2.cmp(&left.2))
             });
         let Some((_, price, unit, action)) = candidate else {

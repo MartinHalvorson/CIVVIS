@@ -35,6 +35,8 @@
 
 use super::settler_never_idles::STRANDED_SITE_MIN_HOLD_TURNS;
 use super::{AdvancedAi, SiteForecast};
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::{Action, Game};
 use crate::think;
 use crate::world::TileBits;
@@ -115,7 +117,7 @@ impl AdvancedAi {
                 let walk = f64::from(g.wdist(here, pos)) * CLOSE_TO_HOME_WALK_PRICE;
                 (pos, self.settle_value(g, pid, pos) - walk)
             })
-            .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
     }
 
     /// The next tile of the walk: the route's, or another one nearer to the

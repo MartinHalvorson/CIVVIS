@@ -35,6 +35,8 @@
 //! one upgrade bill, and the buyers leave the larger of the two reserves.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// Gold per Production of a unit's purchase price, the model's base rate,
 /// when the host quotes none because a soldier holds the City Center.
@@ -96,7 +98,7 @@ impl AdvancedAi {
                     })
             })
             .filter(|price| price.is_finite() && *price > 0.0)
-            .min_by(f64::total_cmp)?;
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b))?;
         Some((rival, ratio, missing, cheapest * missing.max(1) as f64))
     }
 

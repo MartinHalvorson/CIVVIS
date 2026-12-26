@@ -1,4 +1,6 @@
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// ★★★★ A wonder the host will not place must stop being chosen — IN THAT CITY.
 ///
@@ -2234,7 +2236,7 @@ fn an_arena_economy_is_granted_rather_than_earned() {
         .filter(|name| !game.players[0].techs.contains(*name))
         .min_by(|a, b| {
             game.tech_cost(a.as_str())
-                .total_cmp(&game.tech_cost(b.as_str()))
+                .chip_cmp(&game.tech_cost(b.as_str()))
         })
         .copied()
         .expect("an opening arena has a tree left to climb");
@@ -2327,7 +2329,7 @@ fn a_city_less_arena_still_collects_gold_and_science() {
         .filter(|name| !game.players[0].techs.contains(*name))
         .min_by(|a, b| {
             game.tech_cost(a.as_str())
-                .total_cmp(&game.tech_cost(b.as_str()))
+                .chip_cmp(&game.tech_cost(b.as_str()))
         })
         .copied()
         .expect("an opening arena has a tree left to climb");
@@ -2501,7 +2503,7 @@ fn a_zero_tech_pace_freezes_the_tree() {
         .filter(|name| !game.players[0].techs.contains(*name))
         .min_by(|a, b| {
             game.tech_cost(a.as_str())
-                .total_cmp(&game.tech_cost(b.as_str()))
+                .chip_cmp(&game.tech_cost(b.as_str()))
         })
         .copied()
         .expect("an opening arena has a tree left to climb");

@@ -88,6 +88,8 @@
 //! A version 3 (`score-seat-raises-wonders-3`, one rear lane open through
 //! the threat hold) was removed on 2026-12-18 after it lost in the tournament.
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::shared_sort::SharedSort;
 
 /// The first lane opens on this turn, in Standard turns (40 at Online).
@@ -176,7 +178,7 @@ impl AdvancedAi {
                 near || !any
             })
             .map(|other| (other.id, g.military_power(other.id)))
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
 
     /// Whether the gene acts: on, on a Score target.
@@ -414,7 +416,7 @@ impl AdvancedAi {
             })
             .max_by(|a, b| {
                 a.per_turn
-                    .total_cmp(&b.per_turn)
+                    .chip_cmp(&b.per_turn)
                     .then_with(|| format!("{:?}", b.item).cmp(&format!("{:?}", a.item)))
             })
     }
@@ -444,7 +446,7 @@ impl AdvancedAi {
                 .then_with(|| {
                     g.city_yields(*b)
                         .production
-                        .total_cmp(&g.city_yields(*a).production)
+                        .chip_cmp(&g.city_yields(*a).production)
                 })
                 .then(a.cmp(b))
         });

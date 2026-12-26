@@ -58,6 +58,8 @@
 //! pressure ([`FlipRows::read`]), the number the host's rows show.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::shared_sort::SharedSort;
 
 mod planned_spreads;
@@ -213,21 +215,21 @@ impl FlipRows {
             whole_seats += whole;
             if pressure > 0.0 {
                 own_rank += usize::from(
-                    frac.total_cmp(&own_frac)
-                        .then_with(|| pressure.total_cmp(&self.own))
+                    frac.chip_cmp(&own_frac)
+                        .then_with(|| pressure.chip_cmp(&self.own))
                         .is_gt(),
                 );
                 none_rank += usize::from(
                     !frac
-                        .total_cmp(&none_frac)
-                        .then_with(|| pressure.total_cmp(&self.none))
+                        .chip_cmp(&none_frac)
+                        .then_with(|| pressure.chip_cmp(&self.none))
                         .is_lt(),
                 );
             }
         }
         let own_ahead_of_none = own_frac
-            .total_cmp(&none_frac)
-            .then_with(|| self.own.total_cmp(&self.none))
+            .chip_cmp(&none_frac)
+            .then_with(|| self.own.chip_cmp(&self.none))
             .is_ge();
         own_rank += usize::from(self.none > 0.0 && !own_ahead_of_none);
         none_rank += usize::from(self.own > 0.0 && own_ahead_of_none);

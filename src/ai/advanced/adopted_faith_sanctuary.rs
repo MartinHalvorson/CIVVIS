@@ -4,6 +4,8 @@
 //! Site and Shrine in time.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 impl AdvancedAi {
     /// A non-founder must oppose the faith taking its empire, not whichever
@@ -394,7 +396,7 @@ impl AdvancedAi {
                     };
                 let turns = remaining / prod;
                 if best.as_ref().is_none_or(|(old, old_city, _)| {
-                    turns.total_cmp(old).then(cid.cmp(old_city)).is_lt()
+                    turns.chip_cmp(old).then(cid.cmp(old_city)).is_lt()
                 }) {
                     best = Some((turns, cid, item));
                 }

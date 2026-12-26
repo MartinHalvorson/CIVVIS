@@ -2,6 +2,8 @@
 //! first-weapon reservation, the caps, and supply scaled to wall hit points.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::expected_damage;
 
 /// The first wall breaker equips an otherwise incomplete campaign. Use the
@@ -512,7 +514,7 @@ impl AdvancedAi {
                         },
                     )
                 })
-                .min_by(f64::total_cmp)
+                .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
         } else {
             None
         };
@@ -602,7 +604,7 @@ impl AdvancedAi {
                     candidates.iter().filter(|c| c.0 == fresh).collect();
                 bucket
                     .into_iter()
-                    .min_by(|a, b| a.1.total_cmp(&b.1).then((a.2, &a.3).cmp(&(b.2, &b.3))))
+                    .min_by(|a, b| a.1.chip_cmp(&b.1).then((a.2, &a.3).cmp(&(b.2, &b.3))))
                     .map(|c| (c.1, c.2, c.3))
             };
             let best_idle = pick(false);
@@ -753,7 +755,7 @@ impl AdvancedAi {
                 (eta <= FRESH_BREAKER_ARRIVAL_LIMIT && eta * 2.0 <= idle_arrival)
                     .then_some((cid, eta))
             })
-            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+            .min_by(|a, b| a.1.chip_cmp(&b.1).then(a.0.cmp(&b.0)))
     }
 
     /// A free production slot is only useful when it has a useful job to

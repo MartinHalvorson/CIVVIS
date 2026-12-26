@@ -2,6 +2,8 @@
 //! aimed first where a soldier of ours can walk in behind the blast.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// Launches a seat orders in one turn.
 const FINAL_WAR_STRIKES_A_TURN: usize = 12;
@@ -177,11 +179,7 @@ impl AdvancedAi {
                         - if *thermonuclear { 200.0 } else { 0.0 };
                     Some((value, *target, action))
                 })
-                .max_by(|left, right| {
-                    left.0
-                        .total_cmp(&right.0)
-                        .then_with(|| right.1.cmp(&left.1))
-                });
+                .max_by(|left, right| left.0.chip_cmp(&right.0).then_with(|| right.1.cmp(&left.1)));
             let Some((value, target, action)) = best else {
                 break;
             };

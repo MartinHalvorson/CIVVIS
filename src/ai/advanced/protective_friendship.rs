@@ -48,6 +48,8 @@
 //! converter guards stay.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// Every third turn, staggered by seat, so a seat asks a partner who refused
 /// again before long without re-proposing every turn.
@@ -382,7 +384,7 @@ impl AdvancedAi {
                             std::cmp::Ordering::Equal
                         }
                     })
-                    .then(g.military_power(a.id).total_cmp(&g.military_power(b.id)))
+                    .then(g.military_power(a.id).chip_cmp(&g.military_power(b.id)))
                     .then(b.id.cmp(&a.id))
             })
             .map(|other| other.id);

@@ -45,6 +45,8 @@
 //! target, nothing changes.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// The longest slot building the claim takes, in standard turns.
 pub(super) const SLOT_BUILDING_MAX_STANDARD: u32 = 30;
@@ -143,7 +145,7 @@ impl AdvancedAi {
                 });
                 (turns.is_finite() && turns <= cap).then_some((item, turns))
             })
-            .min_by(|left, right| left.1.total_cmp(&right.1))
+            .min_by(|left, right| left.1.chip_cmp(&right.1))
     }
 
     /// Whether `item` at the head of `cid` is the slot building this gene

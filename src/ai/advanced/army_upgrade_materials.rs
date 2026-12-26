@@ -17,6 +17,8 @@
 //! With less cash than the transport minimum, retain the existing barter path:
 //! the initial implementation removed a native Iron barter at091313Z/59.
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::shared_sort::SharedSort;
 
 /// One material purchase, with the cash that must remain for its upgrade.
@@ -88,8 +90,8 @@ impl AdvancedAi {
             .collect();
         wants.sort_by_shared(|a, b| {
             b.gain
-                .total_cmp(&a.gain)
-                .then_with(|| a.gold_reserve.total_cmp(&b.gold_reserve))
+                .chip_cmp(&a.gain)
+                .then_with(|| a.gold_reserve.chip_cmp(&b.gold_reserve))
                 .then_with(|| a.uid.cmp(&b.uid))
         });
         wants.truncate(1);

@@ -14,6 +14,8 @@
 
 use super::last_orders::OrderStep;
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 mod capital_column;
 mod military_turn;
@@ -709,7 +711,7 @@ impl AdvancedAi {
         }
         cities.sort_by_shared(|left, right| {
             self.conversion_garrison_priority(g, left)
-                .total_cmp(&self.conversion_garrison_priority(g, right))
+                .chip_cmp(&self.conversion_garrison_priority(g, right))
                 .then_with(|| left.id.cmp(&right.id))
         });
         let mut available: BTreeSet<u32> = g
@@ -861,7 +863,7 @@ impl AdvancedAi {
                 })
                 .max_by(|left, right| {
                     left.0
-                        .total_cmp(&right.0)
+                        .chip_cmp(&right.0)
                         .then_with(|| left.1.cmp(&right.1))
                         .then_with(|| right.2.cmp(&left.2))
                         .then_with(|| right.3.cmp(&left.3))

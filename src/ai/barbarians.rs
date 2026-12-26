@@ -17,6 +17,8 @@
 //! method of `ai` had; the code is otherwise unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// `opening-defense-spares-the-holy-site`: a capital attacked within this
 /// many turns lets the opening defense take its Holy Site's queue again.
@@ -523,8 +525,8 @@ impl BasicAi {
             .filter(|(tech, _)| accepts(*tech))
             .max_by(|(left_name, left), (right_name, right)| {
                 left.0
-                    .total_cmp(&right.0)
-                    .then(left.1.total_cmp(&right.1))
+                    .chip_cmp(&right.0)
+                    .then(left.1.chip_cmp(&right.1))
                     .then(left.2.cmp(&right.2))
                     .then(left_name.cmp(right_name))
             })

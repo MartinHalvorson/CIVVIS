@@ -34,6 +34,8 @@
 //! host answered no agreement sent without one.
 
 use super::Order;
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use civvis::mirror::{StateRival, StateSnapshot};
 
 /// The host counts about this much Gold of one-sided trade and no more,
@@ -151,7 +153,7 @@ pub(super) fn choose(
             b.neutral
                 .cmp(&a.neutral)
                 .then(a.gold.cmp(&b.gold))
-                .then(b_power.total_cmp(a_power))
+                .then(b_power.chip_cmp(a_power))
                 .then(a.player.cmp(&b.player))
         })
         .map(|(gift, _)| gift)

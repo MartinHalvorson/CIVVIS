@@ -92,6 +92,8 @@
 
 use super::hopeless_walls::HopelessWalls;
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::shared_sort::SharedSort;
 
 /// Percent of the game's length (the turn limit, or the speed's own if
@@ -273,7 +275,7 @@ impl AdvancedAi {
                 .reduce(f64::min)
                 .map(|turns| (rival.id, turns.max(0.0)))
             })
-            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+            .min_by(|a, b| a.1.chip_cmp(&b.1).then(a.0.cmp(&b.0)))
     }
 
     /// Turns `rival`'s Science victory has left after its latest space
@@ -444,7 +446,7 @@ impl AdvancedAi {
         city_ids.sort_by_shared(|a, b| {
             g.city_yields(*b)
                 .production
-                .total_cmp(&g.city_yields(*a).production)
+                .chip_cmp(&g.city_yields(*a).production)
                 .then(a.cmp(b))
         });
         for cid in city_ids {

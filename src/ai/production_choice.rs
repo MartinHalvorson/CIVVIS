@@ -16,6 +16,8 @@
 //! `pick_item`, stays in `ai.rs` for now because an open PR edits it.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 mod next_build;
 mod plaza_neighbors;
@@ -529,8 +531,8 @@ impl BasicAi {
             })
             .max_by(|left, right| {
                 left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| left.1.total_cmp(&right.1))
+                    .chip_cmp(&right.0)
+                    .then_with(|| left.1.chip_cmp(&right.1))
                     .then(left.2.cmp(&right.2))
             })
             .map(|(_, _, _, item)| item);
@@ -581,10 +583,10 @@ impl BasicAi {
             })
             .max_by(|left, right| {
                 left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| left.1.total_cmp(&right.1))
-                    .then_with(|| left.2.total_cmp(&right.2))
-                    .then_with(|| right.3.total_cmp(&left.3))
+                    .chip_cmp(&right.0)
+                    .then_with(|| left.1.chip_cmp(&right.1))
+                    .then_with(|| left.2.chip_cmp(&right.2))
+                    .then_with(|| right.3.chip_cmp(&left.3))
                     .then_with(|| right.4.cmp(&left.4))
             })
             .map(|(_, _, _, _, _, item)| item)
@@ -606,11 +608,7 @@ impl BasicAi {
                     item,
                 ))
             })
-            .max_by(|left, right| {
-                left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| left.1.cmp(&right.1))
-            })
+            .max_by(|left, right| left.0.chip_cmp(&right.0).then_with(|| left.1.cmp(&right.1)))
             .map(|(_, _, item)| item)
     }
 
@@ -702,7 +700,7 @@ impl BasicAi {
             .max_by(|a, b| {
                 g.district_yields(district, *a)
                     .total()
-                    .total_cmp(&g.district_yields(district, *b).total())
+                    .chip_cmp(&g.district_yields(district, *b).total())
                     .then(a.cmp(b))
             });
         Some(alternative.map_or(item, |pos| Item::District { district, pos }))
@@ -756,7 +754,7 @@ impl BasicAi {
             .collect();
         ranked.sort_by_shared(|a, b| {
             a.0.cmp(&b.0)
-                .then_with(|| a.1.total_cmp(&b.1))
+                .then_with(|| a.1.chip_cmp(&b.1))
                 .then_with(|| a.2.cmp(&b.2))
                 .then_with(|| a.3.cmp(&b.3))
         });
@@ -948,7 +946,7 @@ impl BasicAi {
                 });
                 Some((turns, city, item))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)))
             .map(|(_, city, item)| (city, item))
     }
 
@@ -1158,7 +1156,7 @@ impl BasicAi {
             .filter(|(_, reached)| *reached >= Self::INDUSTRIAL_HUB_MIN_REACH)
             .max_by(|a, b| {
                 a.1.cmp(&b.1)
-                    .then(production(a.0).total_cmp(&production(b.0)))
+                    .then(production(a.0).chip_cmp(&production(b.0)))
                     .then(b.0.id.cmp(&a.0.id))
             })
             .map(|(city, _)| city.id);
@@ -1202,14 +1200,14 @@ impl BasicAi {
             g.district_sites(city.id, Name::new(zone.as_str()))
                 .into_iter()
                 .map(|pos| (pos, reach(pos), g.district_yields(zone, pos).production))
-                .max_by(|a, b| a.1.cmp(&b.1).then(a.2.total_cmp(&b.2)).then(b.0.cmp(&a.0)))
+                .max_by(|a, b| a.1.cmp(&b.1).then(a.2.chip_cmp(&b.2)).then(b.0.cmp(&a.0)))
         };
         let (designated, pos, reached) = own
             .iter()
             .filter_map(|city| best_site(city).map(|(pos, reached, _)| (*city, pos, reached)))
             .max_by(|a, b| {
                 a.2.cmp(&b.2)
-                    .then(production(a.0).total_cmp(&production(b.0)))
+                    .then(production(a.0).chip_cmp(&production(b.0)))
                     .then(b.0.id.cmp(&a.0.id))
             })?;
         if designated.id != cid || reached < Self::INDUSTRIAL_HUB_MIN_REACH {
@@ -1303,7 +1301,7 @@ impl BasicAi {
             .district_sites(cid, Name::new(dname.as_str()))
             .into_iter()
             .map(|pos| (pos, g.district_yields(dname, pos).production))
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))?;
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then(a.0.cmp(&b.0)))?;
         if adjacency < 1.0 {
             return None;
         }
@@ -1617,7 +1615,7 @@ impl BasicAi {
                 (turns, format!("{item:?}"), item)
             })
             .filter(|(turns, _, _)| *turns <= Self::FIRST_CAMPUS_MAX_TURNS)
-            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
             .map(|(_, _, item)| item)
     }
 
@@ -1714,7 +1712,7 @@ impl BasicAi {
             .iter()
             .copied()
             .map(|pos| (g.district_yields(plaza, pos).total(), pos))
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))?;
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then(b.1.cmp(&a.1)))?;
         let item = |pos| Item::District {
             district: plaza,
             pos,

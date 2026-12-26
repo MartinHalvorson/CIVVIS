@@ -33,6 +33,8 @@
 //! `Kind::OptIn`; with the gene off nothing is read or remembered.
 use super::siege_train::SiegeStage;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan};
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::{Action, Game, Item};
 use crate::think;
 use std::collections::{BTreeMap, BTreeSet};
@@ -250,8 +252,8 @@ impl AdvancedAi {
                             .then_some((strength, turns, unit, item))
                     })
                     .max_by(|a, b| {
-                        a.0.total_cmp(&b.0)
-                            .then_with(|| b.1.total_cmp(&a.1))
+                        a.0.chip_cmp(&b.0)
+                            .then_with(|| b.1.chip_cmp(&a.1))
                             .then_with(|| b.2.cmp(&a.2))
                     })?;
                 Some((false, incoming, cid, shot.1, shot.3))
@@ -259,7 +261,7 @@ impl AdvancedAi {
             .min_by(|a, b| {
                 b.0.cmp(&a.0)
                     .then(a.1.cmp(&b.1))
-                    .then(a.3.total_cmp(&b.3))
+                    .then(a.3.chip_cmp(&b.3))
                     .then(a.2.cmp(&b.2))
             });
         let (already_building, range, city, turns, item) = choice?;

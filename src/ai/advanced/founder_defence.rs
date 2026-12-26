@@ -34,6 +34,8 @@
 //! Off: unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// Turns of Faith income within which the Inquisition's next unit is still
 /// worth saving for, holding every other purchase.
@@ -113,7 +115,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|cid| g.city_religion(&g.cities[cid]) == Some(own))
             .filter_map(|cid| Self::inquisition_unit_price(g, pid, cid, unit))
-            .min_by(f64::total_cmp)
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
             .is_none_or(|price| self.founder_inquisition_out_of_reach(g, pid, price))
     }
 

@@ -78,6 +78,8 @@
 //! 115 against 115 and took 0.31 cities a seat against 0.28.
 
 use super::{AdvancedAi, VictoryTarget};
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::Game;
 use crate::think;
 
@@ -185,7 +187,7 @@ impl AdvancedAi {
                 (distance <= WEAK_NEIGHBOUR_REACH && wanted(power / theirs))
                     .then_some((distance, theirs, p.id))
             })
-            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)))
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.chip_cmp(&b.1)).then(a.2.cmp(&b.2)))
             .map(|(_, _, rival)| rival)
     }
 

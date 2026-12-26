@@ -27,6 +27,8 @@
 //! such city it stays, as before.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 impl AdvancedAi {
     /// `spies-mass-on-the-leading-racer`: the leader's pad city `spy` should
@@ -74,7 +76,7 @@ impl AdvancedAi {
             .max_by(|left, right| {
                 g.city_yields(*left)
                     .production
-                    .total_cmp(&g.city_yields(*right).production)
+                    .chip_cmp(&g.city_yields(*right).production)
                     .then_with(|| right.cmp(left))
             })
     }

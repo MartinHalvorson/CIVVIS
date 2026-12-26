@@ -11,6 +11,8 @@
 //! the code is otherwise unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 #[derive(Clone)]
 struct TechChildUnlockSummary {
@@ -284,7 +286,7 @@ impl AdvancedAi {
             .into_iter()
             // One obsolete scout must not displace the empire's victory lane.
             .filter(|(_, (count, _))| *count >= 2)
-            .max_by(|(a, (_, av)), (b, (_, bv))| av.total_cmp(bv).then_with(|| b.cmp(a)))
+            .max_by(|(a, (_, av)), (b, (_, bv))| av.chip_cmp(bv).then_with(|| b.cmp(a)))
             .map(|(tech, _)| tech)
     }
 
@@ -896,8 +898,8 @@ impl AdvancedAi {
             })
             .max_by(|left, right| {
                 left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| right.1.total_cmp(&left.1))
+                    .chip_cmp(&right.0)
+                    .then_with(|| right.1.chip_cmp(&left.1))
                     .then_with(|| right.2.cmp(&left.2))
             })
             .map(|(_, _, tech)| tech)
@@ -930,7 +932,7 @@ impl AdvancedAi {
         steps
             .iter()
             .map(|node| (value(node), *node))
-            .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
             .map(|(_, node)| node)
     }
 

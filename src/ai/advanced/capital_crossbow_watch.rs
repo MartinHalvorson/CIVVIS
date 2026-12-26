@@ -1,6 +1,8 @@
 //! Keep and spend one native Archer upgrade bill when a major threatens the original capital.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 const CAPITAL_WATCH_RANGE: i32 = 6;
 const CAPITAL_SIEGE_RANGE: i32 = 5;
@@ -248,7 +250,7 @@ impl AdvancedAi {
                 }
             })
             .filter(|gold| gold.is_finite() && *gold > 0.0)
-            .min_by(f64::total_cmp)
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
     }
 }
 

@@ -9,6 +9,8 @@
 //! (2026-11-05). Methods the rest of the controller calls are `pub(super)`;
 //! the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
@@ -466,7 +468,7 @@ impl AdvancedAi {
                     let priority = standard
                         .into_iter()
                         .chain(thermonuclear)
-                        .max_by(f64::total_cmp)?;
+                        .max_by(|a: &f64, b: &f64| a.chip_cmp(b))?;
                     let needs_thermonuclear = thermonuclear.is_some_and(|value| {
                         standard.is_none_or(|ordinary| {
                             value >= ordinary + NUCLEAR_STRATEGIC_TARGET_FLOOR
@@ -478,7 +480,7 @@ impl AdvancedAi {
             let Some((priority, needs_thermonuclear)) = target_values
                 .iter()
                 .copied()
-                .max_by(|left, right| left.0.total_cmp(&right.0))
+                .max_by(|left, right| left.0.chip_cmp(&right.0))
             else {
                 continue;
             };

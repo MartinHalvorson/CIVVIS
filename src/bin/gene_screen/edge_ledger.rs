@@ -17,6 +17,8 @@
 //! for a side-by-side read (`docs/EDGE_LEDGER.md`).
 
 use super::{pace_abs_z, pace_cell, pace_json, GeneEstimate, Row};
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use civvis::game::{
     EdgeCell, EdgeLedger, EdgeTable, Game, Unit, EDGE_BINS, EDGE_SIDES, EDGE_TURN_BUCKETS,
 };
@@ -213,7 +215,7 @@ pub(super) fn print(genes: &[GeneEstimate], rows: &[Row]) {
         return;
     }
     let mut by_high: Vec<&GeneEstimate> = genes.iter().collect();
-    by_high.sort_by(|a, b| pace_abs_z(b.edge_ledger[1]).total_cmp(&pace_abs_z(a.edge_ledger[1])));
+    by_high.sort_by(|a, b| pace_abs_z(b.edge_ledger[1]).chip_cmp(&pace_abs_z(a.edge_ledger[1])));
     println!(
         "\n{:<28} {:>14} {:>7}  {:>14} {:>7}  {:>14} {:>7}",
         "edge ledger: blows taken", "majorΔ", "z", "major >=+10Δ", "z", "lost >=+10Δ", "z"

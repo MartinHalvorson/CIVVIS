@@ -13,6 +13,8 @@
 //! the code is otherwise unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::shared_sort::SharedSort;
 use std::cell::OnceCell;
 use std::ops::ControlFlow;
@@ -509,7 +511,7 @@ impl AdvancedAi {
             })
             .max_by(|(left_value, left), (right_value, right)| {
                 left_value
-                    .total_cmp(right_value)
+                    .chip_cmp(right_value)
                     .then_with(|| right.cmp(left))
             })
     }
@@ -573,7 +575,7 @@ impl AdvancedAi {
                     })
                     .max_by(|(left_value, left), (right_value, right)| {
                         left_value
-                            .total_cmp(right_value)
+                            .chip_cmp(right_value)
                             .then_with(|| right.cmp(left))
                     })
                 {
@@ -588,7 +590,7 @@ impl AdvancedAi {
             .iter()
             .max_by(|(left_value, left), (right_value, right)| {
                 left_value
-                    .total_cmp(right_value)
+                    .chip_cmp(right_value)
                     .then_with(|| right.cmp(left))
             })
             .map(|(_, position)| *position);
@@ -976,7 +978,7 @@ impl AdvancedAi {
                 })
                 .collect();
             scored_here.sort_by_shared(|(left_val, left), (right_val, right)| {
-                right_val.total_cmp(left_val).then_with(|| left.cmp(right))
+                right_val.chip_cmp(left_val).then_with(|| left.cmp(right))
             });
             here = scored_here.into_iter().map(|(_, imp)| imp).collect();
         }

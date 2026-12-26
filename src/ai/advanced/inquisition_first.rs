@@ -30,6 +30,8 @@
 //! Off: unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 impl AdvancedAi {
     /// A rival faith has reached a founder at home: the shipped conversion
@@ -109,7 +111,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|cid| g.city_religion(&g.cities[cid]) == Some(own.as_str()))
             .filter_map(|cid| Self::inquisition_unit_price(g, pid, cid, wanted))
-            .min_by(f64::total_cmp)
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
             // `founder-defends-its-cities`: a unit more than a few turns of
             // Faith away holds nothing back.
             .filter(|price| !self.founder_inquisition_out_of_reach(g, pid, *price))

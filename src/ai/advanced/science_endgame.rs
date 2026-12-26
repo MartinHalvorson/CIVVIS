@@ -3,6 +3,8 @@
 //! rest of the empire from preparing or running its own laser stations.
 
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 
@@ -251,7 +253,7 @@ impl AdvancedAi {
             })
             .filter(|repair| g.can_produce(pid, cid, repair))
             .map(|repair| Self::science_endgame_turns(g, pid, cid, &repair))
-            .min_by(f64::total_cmp)
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
     }
 
     /// A legal replacement is required before moving a serial launch. This
@@ -280,7 +282,7 @@ impl AdvancedAi {
                 let value = self.production_value(g, pid, cid, &item, &plan, &counts);
                 (value, item)
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .max_by(|a, b| a.0.chip_cmp(&b.0))
             .map(|(_, item)| item)
     }
 
@@ -304,7 +306,7 @@ impl AdvancedAi {
                 .filter(|cid| g.cities[cid].queue.first() == Some(&item))
                 .min_by(|a, b| {
                     Self::science_endgame_turns(g, pid, *a, &item)
-                        .total_cmp(&Self::science_endgame_turns(g, pid, *b, &item))
+                        .chip_cmp(&Self::science_endgame_turns(g, pid, *b, &item))
                         .then(a.cmp(b))
                 });
             let best = {
@@ -315,7 +317,7 @@ impl AdvancedAi {
                     .filter(|cid| g.can_produce(pid, *cid, &item))
                     .min_by(|a, b| {
                         Self::science_endgame_turns(g, pid, *a, &item)
-                            .total_cmp(&Self::science_endgame_turns(g, pid, *b, &item))
+                            .chip_cmp(&Self::science_endgame_turns(g, pid, *b, &item))
                             .then_with(|| (Some(*b) == incumbent).cmp(&(Some(*a) == incumbent)))
                             .then(a.cmp(b))
                     })
@@ -393,7 +395,7 @@ impl AdvancedAi {
                 }
                 let best = offered.into_iter().min_by(|a, b| {
                     Self::science_endgame_turns(g, pid, city, a)
-                        .total_cmp(&Self::science_endgame_turns(g, pid, city, b))
+                        .chip_cmp(&Self::science_endgame_turns(g, pid, city, b))
                         .then_with(|| (head.as_ref() == Some(b)).cmp(&(head.as_ref() == Some(a))))
                 });
                 if let Some(item) = best {

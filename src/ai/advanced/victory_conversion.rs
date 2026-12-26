@@ -4,6 +4,8 @@
 //! remain authoritative. No win-rate uplift is assumed by these constants.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::expected_damage;
 use crate::shared_sort::SharedSort;
 
@@ -284,7 +286,7 @@ impl AdvancedAi {
                     .map(|p| after.tile_appeal(*p).max(0) as f64)
                     .sum::<f64>()
             })
-            .max_by(f64::total_cmp)
+            .max_by(|a: &f64, b: &f64| a.chip_cmp(b))
             .unwrap_or(0.0);
         if value > 0.0 {
             (value * self.conversion_horizon(g) * 0.5 - cost).clamp(0.0, 600.0)
@@ -349,7 +351,7 @@ impl AdvancedAi {
                 }?;
                 Some(distance as f64 / g.rules.units[g.units[&id].kind].moves.max(1.0))
             })
-            .min_by(f64::total_cmp)?;
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b))?;
         let onward = g
             .cities
             .values()
@@ -395,7 +397,7 @@ impl AdvancedAi {
                 self.conversion_campaign_cost(g, pid, city)
                     .map(|cost| (cost, city.id))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)))
             .map(|(_, cid)| cid)
     }
 

@@ -1,4 +1,6 @@
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::world::WorldMap;
 
 const START: Pos = (2, 6);
@@ -193,7 +195,7 @@ fn shortlist_and_first_fallback_follow_the_full_order_even_at_ties() {
         .collect();
     for size in [0, 1, 23, 512, 513, plots.len()] {
         let mut reference = plots[..size].to_vec();
-        reference.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        reference.sort_by(|a, b| b.1.chip_cmp(&a.1).then(a.0.cmp(&b.0)));
         for limit in [0, 1, 16, SETTLEMENT_GLOBAL_PREFILTER_LIMIT, plots.len()] {
             let mut ranked = plots[..size].to_vec();
             let first = settlement_shortlist(&mut ranked, Some(limit));
@@ -268,7 +270,7 @@ fn plot_scores_preserve_disk_order_and_distance_ties_across_origins() {
                 )
             })
             .collect();
-        expected.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        expected.sort_by(|a, b| b.1.chip_cmp(&a.1).then(a.0.cmp(&b.0)));
         for stop in [true, false] {
             let actual =
                 ai.settle_sites_scanning(&game, 0, origin, 6, None, Some(&mut scores), stop, false);
@@ -347,7 +349,7 @@ fn wide_site_searches_find_the_same_plots_in_the_same_order_as_the_disk() {
                     )
                 };
                 assert_eq!(scan(None, true).first(), expected.first());
-                expected.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+                expected.sort_by(|a, b| b.1.chip_cmp(&a.1).then(a.0.cmp(&b.0)));
                 assert_eq!(scan(None, false), expected);
                 assert_eq!(scan(Some(0), false), expected);
             }

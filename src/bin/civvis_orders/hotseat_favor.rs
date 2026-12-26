@@ -22,6 +22,8 @@
 
 use super::luxury_market::listens;
 use super::*;
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use civvis::trade_decider::board::DealBoard;
 
 /// Half of the twenty points. From here on the Favor is the vote against the
@@ -84,7 +86,7 @@ pub(super) fn buyer<'a>(
             let hears = |rival| board.is_none() || listens(state, rival);
             hears(left)
                 .cmp(&hears(right))
-                .then_with(|| purse(left).total_cmp(&purse(right)))
+                .then_with(|| purse(left).chip_cmp(&purse(right)))
                 .then_with(|| right.player.cmp(&left.player))
         })
 }

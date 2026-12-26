@@ -1,5 +1,7 @@
 //! Finish useful interrupted work after urgent reservations, before new bids.
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::shared_sort::SharedSort;
 
 impl AdvancedAi {
@@ -88,7 +90,7 @@ impl AdvancedAi {
                 })
                 .collect::<Vec<_>>()
         };
-        candidates.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        candidates.sort_by_shared(|a, b| b.0.chip_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         for (_, _, item) in candidates {
             if g.apply(
                 pid,
@@ -179,8 +181,8 @@ impl AdvancedAi {
         // Stable tie-breaking makes menu order irrelevant on every platform.
         candidates.sort_by_shared(|a, b| {
             b.0.cmp(&a.0)
-                .then_with(|| a.1.total_cmp(&b.1))
-                .then_with(|| b.2.total_cmp(&a.2))
+                .then_with(|| a.1.chip_cmp(&b.1))
+                .then_with(|| b.2.chip_cmp(&a.2))
                 .then_with(|| a.3.cmp(&b.3))
         });
         for (_, turns, _, _, item) in candidates {

@@ -3,6 +3,8 @@
 //! the bounded timing estimate, and evaluation limits.
 
 use super::{AdvancedAi, GrandStrategy};
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::{Game, Item};
 use crate::rules::Yields;
 
@@ -213,7 +215,7 @@ impl AdvancedAi {
                     && value > here + 1e-6)
                     .then_some((value, cid))
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then(b.1.cmp(&a.1)))
             .map(|(_, cid)| cid)
     }
 
@@ -337,7 +339,7 @@ impl AdvancedAi {
                 );
                 (value.is_finite() && value > current_value + 1e-6).then_some((value, origin))
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
             .map(|(_, origin)| origin)
     }
 }

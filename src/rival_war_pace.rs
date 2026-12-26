@@ -154,6 +154,8 @@
 //! took about 1%. Now they go to war for them ([`RHAI_TAKES_A_CITY_STATE`]);
 //! two such wars in three end with the city taken.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ai::{AdvancedAi, Ai, PlanReport, VictoryTarget};
@@ -831,7 +833,7 @@ pub fn veto_walls(g: &mut Game, pid: usize, seed: u64, walls_pct: u32) -> u32 {
             .map(|(name, def)| (*name, def.strength))
             .filter(|(name, _)| g.can_produce(pid, cid, &Item::Unit { unit: *name }))
             .max_by(|a, b| {
-                a.1.total_cmp(&b.1)
+                a.1.chip_cmp(&b.1)
                     .then_with(|| b.0.as_str().cmp(a.0.as_str()))
             });
         if let Some((unit, _)) = soldier {

@@ -18,6 +18,8 @@
 
 use super::settlement_value::SiteThreats;
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::adjacency::PlotAdjacencies;
 use crate::game::{LoyaltyEmpireCtx, SpeculativeLoyaltyBounds};
 use crate::per_rules::PerRules;
@@ -1931,8 +1933,7 @@ impl AdvancedAi {
                 .iter()
                 .filter(|(_, risk, _, _)| *risk < staying)
                 .collect();
-            safer
-                .sort_by_shared(|a, b| a.1.total_cmp(&b.1).then(b.3.cmp(&a.3)).then(a.2.cmp(&b.2)));
+            safer.sort_by_shared(|a, b| a.1.chip_cmp(&b.1).then(b.3.cmp(&a.3)).then(a.2.cmp(&b.2)));
             for &&(_, _, position, _) in &safer {
                 if self.base.path_move(g, pid, moving_uid, position) {
                     return true;
@@ -2833,7 +2834,7 @@ impl AdvancedAi {
                     let net = value + credit - cost;
                     (net > preferred.1).then_some((site, net))
                 });
-                if let Some(inner) = timed.max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))) {
+                if let Some(inner) = timed.max_by(|a, b| a.1.chip_cmp(&b.1).then(b.0.cmp(&a.0))) {
                     return Some(inner);
                 }
             }
@@ -5075,10 +5076,7 @@ fn founding_exclusions(g: &Game, cities: impl Iterator<Item = Pos>) -> TileBits 
 }
 
 fn prefilter_order(left: &(Pos, f64), right: &(Pos, f64)) -> std::cmp::Ordering {
-    right
-        .1
-        .total_cmp(&left.1)
-        .then_with(|| left.0.cmp(&right.0))
+    right.1.chip_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
 }
 
 /// Sort only the sites the first pass visits. Positions break every tie

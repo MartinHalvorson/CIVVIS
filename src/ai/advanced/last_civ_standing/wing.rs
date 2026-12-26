@@ -2,6 +2,8 @@
 //! flown together at one city, and the same planes drop the bomb.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// Bombers a seat flies at most.
 const FINAL_WAR_WING: usize = 8;
@@ -81,7 +83,7 @@ impl AdvancedAi {
                     }
                     _ => None,
                 })
-                .max_by(|left, right| left.0.total_cmp(&right.0))
+                .max_by(|left, right| left.0.chip_cmp(&right.0))
                 .map(|(_, item)| item.clone());
             if best.is_some() {
                 return best;

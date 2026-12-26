@@ -41,6 +41,8 @@
 //! `unbreachable-capital-yields-the-front:`.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::City;
 
 impl AdvancedAi {
@@ -101,7 +103,7 @@ impl AdvancedAi {
                 .filter(|city| eligible(city))
                 .min_by(|left, right| {
                     self.campaign_city_value(g, pid, left, strategy)
-                        .total_cmp(&self.campaign_city_value(g, pid, right, strategy))
+                        .chip_cmp(&self.campaign_city_value(g, pid, right, strategy))
                         .then(left.id.cmp(&right.id))
                 })
                 .map(|city| city.id)

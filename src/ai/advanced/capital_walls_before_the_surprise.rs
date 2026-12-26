@@ -36,6 +36,8 @@
 //! The native local warning uses the existing garrison's evidence with the
 //! six-tile door radius, so construction can begin before the declaration.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 mod native_contact_archer;
 
 use super::*;
@@ -211,7 +213,7 @@ impl AdvancedAi {
             // `capital-walls-at-any-ratio`: 1.0 at Immortal and Deity. See
             // `advanced/capital_walls_at_any_ratio.rs`.
             .filter(|(_, ratio)| *ratio >= self.capital_walls_ratio(g))
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
 
     /// The research leg: the watched threat reads and the capital stands
@@ -326,7 +328,7 @@ impl AdvancedAi {
             .filter(|(_, soldiers)| *soldiers >= CAPITAL_DOOR_UNITS)
             .map(|(other, soldiers)| (other, g.military_power(other) / ours, soldiers))
             .filter(|(_, ratio, _)| *ratio >= CAPITAL_DOOR_RATIO)
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
 
     fn native_t9_capital_profile(&self, g: &Game, pid: usize) -> bool {
@@ -431,8 +433,8 @@ impl AdvancedAi {
             .then_some((unit, strength, price))
         });
         let Some((unit, _, price)) = choice.max_by(|a, b| {
-            a.1.total_cmp(&b.1)
-                .then(b.2.total_cmp(&a.2))
+            a.1.chip_cmp(&b.1)
+                .then(b.2.chip_cmp(&a.2))
                 .then(b.0.cmp(&a.0))
         }) else {
             return false;

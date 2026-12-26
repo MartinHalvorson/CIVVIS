@@ -41,6 +41,8 @@
 //! Exact no-op when off.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// Target remaining Builder charges staged near a Spaceport (at 2% per charge,
 /// 12 charges = +24% launch acceleration).
@@ -443,7 +445,7 @@ impl AdvancedAi {
                 city_ids.iter().copied().max_by(|a, b| {
                     g.city_yields(*a)
                         .production
-                        .total_cmp(&g.city_yields(*b).production)
+                        .chip_cmp(&g.city_yields(*b).production)
                         .then_with(|| b.cmp(a))
                 })
             })

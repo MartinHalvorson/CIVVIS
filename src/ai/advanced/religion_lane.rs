@@ -20,6 +20,8 @@
 //! code is otherwise unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::shared_sort::SharedSort;
 
 impl AdvancedAi {
@@ -70,7 +72,7 @@ impl AdvancedAi {
             .iter()
             .flat_map(|cid| g.district_sites(*cid, crate::name!("holy_site")))
             .map(|pos| g.district_yields(crate::name!("holy_site"), pos).faith)
-            .max_by(f64::total_cmp);
+            .max_by(|a: &f64, b: &f64| a.chip_cmp(b));
         if !has_holy_site && !holy_site_planned && best_site.is_none() {
             return None;
         }
@@ -155,8 +157,8 @@ impl AdvancedAi {
             right
                 .0
                 .cmp(&left.0)
-                .then_with(|| right.1.total_cmp(&left.1))
-                .then_with(|| right.2.total_cmp(&left.2))
+                .then_with(|| right.1.chip_cmp(&left.1))
+                .then_with(|| right.2.chip_cmp(&left.2))
                 .then_with(|| left_id.cmp(right_id))
         });
         contenders
@@ -405,7 +407,7 @@ impl AdvancedAi {
                     .max_by(|left, right| {
                         g.city_yields(**left)
                             .production
-                            .total_cmp(&g.city_yields(**right).production)
+                            .chip_cmp(&g.city_yields(**right).production)
                             .then_with(|| right.cmp(left))
                     })
                     .copied()

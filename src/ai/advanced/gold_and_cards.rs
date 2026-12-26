@@ -122,6 +122,8 @@
 //! It is an exact no-op while off: the reserve helper returns the stock
 //! value untouched and the ladder is not consulted.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 pub(super) mod native_library_fund;
 
 use super::{AdvancedAi, StrategicPlan, CITY_MAX_HP};
@@ -411,7 +413,7 @@ impl AdvancedAi {
             .collect();
         // Whether a city can build it is the dear question, so the first yes
         // is the answer.
-        defenders.sort_by_shared(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
+        defenders.sort_by_shared(|a, b| b.0.cmp(&a.0).then(b.1.chip_cmp(&a.1)));
         let cities = g.player_city_ids(pid);
         defenders
             .into_iter()
@@ -442,7 +444,7 @@ impl AdvancedAi {
                 for (production, cid, _) in &mut offers {
                     *production = g.city_yields(*cid).production;
                 }
-                offers.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                offers.sort_by_shared(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)));
             }
             offers
         };

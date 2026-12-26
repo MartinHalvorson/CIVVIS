@@ -64,6 +64,8 @@
 
 use super::settler_walk_deadline::SETTLER_WALK_DEADLINE_VALUE_SHARE;
 use super::AdvancedAi;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::Game;
 use crate::think;
 use crate::Pos;
@@ -116,7 +118,7 @@ impl AdvancedAi {
             .iter()
             .filter(|site| self.settler_plan_site_is_open(g, pid, uid, **site))
             .map(|site| (*site, self.settle_value_unthreatened(g, pid, *site)))
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
 
     /// The value floor of this Settler's fast foundings: half the standard,

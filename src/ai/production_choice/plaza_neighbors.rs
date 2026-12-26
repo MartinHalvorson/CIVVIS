@@ -1,6 +1,8 @@
 //! Break Government Plaza site ties by the yields paid to adjoining districts.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::adjacency::PlanAssumption;
 use crate::rules::Yields;
 
@@ -103,7 +105,7 @@ pub(super) fn better_site(
                 && (occupied || pay != baseline);
             (improves && g.can_produce(pid, cid, &item(pos))).then_some((pay.total(), pos))
         })
-        .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+        .max_by(|a, b| a.0.chip_cmp(&b.0).then(b.1.cmp(&a.1)))
         .map(|(_, pos)| pos)
 }
 

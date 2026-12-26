@@ -34,6 +34,8 @@
 
 use super::luxury_market::listens;
 use super::{hotseat_deals, Order, LUXURY_BUY_CADENCE, LUXURY_BUY_INCOME_FLOOR, LUXURY_BUY_PHASE};
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use civvis::mirror::{StateRival, StateSnapshot};
 
 /// Three turns from the first round either way, the mod's own retry wait.
@@ -208,7 +210,7 @@ pub(super) fn append(state: &StateSnapshot, orders: &mut Vec<Order>) -> Option<&
     sellers.sort_by(|left, right| {
         gold(right)
             .unwrap_or(0.0)
-            .total_cmp(&gold(left).unwrap_or(0.0))
+            .chip_cmp(&gold(left).unwrap_or(0.0))
             .then_with(|| left.player.cmp(&right.player))
     });
     let asks = most.min(sellers.len());

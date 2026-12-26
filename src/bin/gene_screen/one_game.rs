@@ -31,6 +31,8 @@ pub(super) fn play_game_with_target(
     let started = Instant::now();
     let cpu_started = thread_cpu_seconds();
     let table = Table::new(profile, genes, game, seed, genomes, change);
+    // EXPERIMENT, NOT FOR MERGE: see `civvis::chipcheck`.
+    civvis::chipcheck::reset();
     let mut world = table.world();
     let seating = table.seating(&world);
     let mut host_only_off: Vec<Vec<String>> = vec![Vec::new(); seating.majors.len()];
@@ -89,6 +91,9 @@ pub(super) fn play_game_with_target(
         let genome = table.genome_on_the_row(index);
         let mut row = row_for_seat(&world, game, seed, seat, genome, secs);
         row.cpu_secs = cpu_secs;
+        if !seating.chairs.contains(&seat) {
+            row.chip_census = civvis::chipcheck::report();
+        }
         row.victories_off = closed.clone();
         row.difficulty = table.difficulty.clone();
         row.host_only_off = std::mem::take(&mut host_only_off[index]);

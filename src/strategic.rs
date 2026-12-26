@@ -16,6 +16,8 @@
 //! counterfactual rollout endpoints remain out of distribution for ordinary
 //! self-play trajectories.
 use crate::ai::{run_game, AdvancedAi, Ai, PlanReport, VictoryTarget, Weights};
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::evolve::features;
 use crate::game::{Action, ActionFamilies, Game, Item};
 use crate::obs_tensor::obs_tensor;
@@ -1837,9 +1839,9 @@ impl ConversionValue {
         self.won
             .cmp(&other.won)
             .then_with(|| self.converted_rivals.cmp(&other.converted_rivals))
-            .then_with(|| self.weakest_rival.total_cmp(&other.weakest_rival))
+            .then_with(|| self.weakest_rival.chip_cmp(&other.weakest_rival))
             .then_with(|| self.following_cities.cmp(&other.following_cities))
-            .then_with(|| self.pressure_share.total_cmp(&other.pressure_share))
+            .then_with(|| self.pressure_share.chip_cmp(&other.pressure_share))
             .is_gt()
     }
 }

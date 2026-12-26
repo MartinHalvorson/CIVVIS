@@ -23,6 +23,8 @@
 //! trait is in `trade_routes/leader_routes.rs`.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// `StartingTilesForCity`.
 const FOUNDING_TILES: usize = 6;
@@ -92,7 +94,7 @@ impl Game {
                             .is_some_and(|tile| tile.owner_city.is_none())
                 })
                 .map(|pos| (self.border_influence_cost(owner, center, pos), pos))
-                .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+                .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
             let Some((_, pos)) = cheapest else {
                 return;
             };

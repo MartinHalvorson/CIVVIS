@@ -1,5 +1,7 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::reasoning::Journal;
 
 const STRATEGY: GrandStrategy = GrandStrategy::Conquest;
@@ -25,7 +27,7 @@ fn best_value(ai: &AdvancedAi, g: &Game, pos: Pos) -> Option<f64> {
         .map(|improvement| {
             ai.production_foundation_improvement_value(g, 0, pos, &improvement, STRATEGY, shortfall)
         })
-        .max_by(f64::total_cmp)
+        .max_by(|a: &f64, b: &f64| a.chip_cmp(b))
 }
 
 /// Two cities six hexes apart on flat grassland, an unmined Iron beside the

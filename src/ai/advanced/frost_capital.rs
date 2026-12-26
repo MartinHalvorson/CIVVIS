@@ -32,6 +32,8 @@
 //! business — only the capital, which is the empire's core all game.
 
 use super::{AdvancedAi, SETTLER_STEP_RISK_LIMIT};
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use crate::think;
@@ -202,9 +204,9 @@ impl AdvancedAi {
             })
             .collect::<Vec<_>>();
         steps.sort_by_shared(|a, b| {
-            a.1.total_cmp(&b.1)
+            a.1.chip_cmp(&b.1)
                 .then(b.2.cmp(&a.2))
-                .then(a.3.total_cmp(&b.3))
+                .then(a.3.chip_cmp(&b.3))
                 .then(a.0.cmp(&b.0))
         });
         let Some(&(step, frost, unseen, _)) = steps.first() else {
@@ -481,7 +483,7 @@ mod tests {
                 ))
             })
             .collect::<Vec<_>>();
-        rows.sort_by(|a, b| b.1.total_cmp(&a.1));
+        rows.sort_by(|a, b| b.1.chip_cmp(&a.1));
         for (pos, value, detail) in rows {
             eprintln!("{pos:?} {value:7.1} {detail}");
         }

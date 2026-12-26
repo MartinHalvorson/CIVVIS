@@ -128,6 +128,8 @@ use super::city_centre::CENTRE_THREAT_REACH;
 use super::fight_model::host_enemy::{strike_probability, HostClass, Owner, StrikeFeatures};
 use super::objective_board::ObjectiveKey;
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::expected_damage;
 use crate::shared_sort::SharedSort;
 
@@ -950,7 +952,7 @@ impl AdvancedAi {
                     let (ka, kb) = (key(a), key(b));
                     ka.0.cmp(&kb.0)
                         .then(ka.1.cmp(&kb.1))
-                        .then(ka.2.total_cmp(&kb.2))
+                        .then(ka.2.chip_cmp(&kb.2))
                         .then(ka.3.cmp(&kb.3))
                         .then(ka.4.cmp(&kb.4))
                         .then(ka.5.cmp(&kb.5))
@@ -1197,7 +1199,7 @@ impl AdvancedAi {
                         let enemy = &g.units[id];
                         crate::game::effective_strength(g.unit_strength(enemy, true), enemy.hp)
                     };
-                    reading(a).total_cmp(&reading(b))
+                    reading(a).chip_cmp(&reading(b))
                 })
         };
         let city_has_walls = g
@@ -2472,9 +2474,9 @@ impl AdvancedAi {
                     // In danger, survival still comes first. With no shot
                     // today, set up a line of fire for the next turn.
                     let risk = if *da < 0.05 && *db < 0.05 {
-                        fb.cmp(fa).then(da.total_cmp(db))
+                        fb.cmp(fa).then(da.chip_cmp(db))
                     } else {
-                        da.total_cmp(db).then(fb.cmp(fa))
+                        da.chip_cmp(db).then(fb.cmp(fa))
                     };
                     risk.then(ka.cmp(kb))
                         .then(g.wdist(*a, at).cmp(&g.wdist(*b, at)))

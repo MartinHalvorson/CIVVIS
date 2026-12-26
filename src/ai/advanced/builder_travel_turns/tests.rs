@@ -1,4 +1,6 @@
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 const STRATEGY: GrandStrategy = GrandStrategy::Science;
 
@@ -95,7 +97,7 @@ fn best_value(ai: &AdvancedAi, g: &Game, pos: Pos) -> Option<f64> {
         .map(|improvement| {
             ai.production_foundation_improvement_value(g, 0, pos, &improvement, STRATEGY, shortfall)
         })
-        .max_by(f64::total_cmp)
+        .max_by(|a: &f64, b: &f64| a.chip_cmp(b))
 }
 
 #[test]

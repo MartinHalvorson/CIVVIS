@@ -36,6 +36,8 @@
 //! Grep the journal for `culture-faith-patronizes-the-creators:`.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// The longest wait, in Online turns, for a slot building already in
 /// production before a creator is bought ahead of it.
@@ -172,7 +174,7 @@ impl AdvancedAi {
                     self.culture_patronage_slot(g, pid, kind)
                         .map(|slot| (price, kind, slot))
                 })
-                .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(b.1)));
+                .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(b.1)));
             let Some((price, kind, slot)) = choice else {
                 break;
             };

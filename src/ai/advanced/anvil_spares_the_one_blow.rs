@@ -39,6 +39,8 @@
 use super::battle_planner::DangerField;
 use super::spared_soldiers_come_to_the_capital::CAPITAL_STAND_OFF;
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use std::cmp::Reverse;
 
 /// A land soldier the Anvil may post: military, on land and not embarked,
@@ -186,7 +188,7 @@ pub(super) fn spare_the_one_blow_calling(
             .min_by(|(left, a), (right, b)| {
                 (left >= &hp)
                     .cmp(&(right >= &hp))
-                    .then_with(|| left.total_cmp(right))
+                    .then_with(|| left.chip_cmp(right))
                     .then_with(|| (*a != here).cmp(&(*b != here)))
                     .then_with(|| g.wdist(*a, city).cmp(&g.wdist(*b, city)))
                     .then_with(|| a.cmp(b))

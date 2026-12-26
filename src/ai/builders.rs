@@ -12,6 +12,8 @@
 //! method of `ai` had; the code is otherwise unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 impl BasicAi {
     /// Whether this empire has any tile left for a Builder to work on: an
@@ -385,7 +387,7 @@ impl BasicAi {
             })
             .min_by(|a, b| {
                 a.0.cmp(&b.0)
-                    .then_with(|| b.1.total_cmp(&a.1))
+                    .then_with(|| b.1.chip_cmp(&a.1))
                     .then_with(|| a.2.cmp(&b.2))
             })
             .map(|(_, _, cid, pos)| (cid, pos))

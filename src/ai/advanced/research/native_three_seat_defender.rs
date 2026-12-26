@@ -1,6 +1,8 @@
 //! An affordable new land defender for an observed native strength gap.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::MIRRORED_SEAT;
 use crate::rules::UnitSpec;
 use crate::setup::{GameSpeed, MapScript};
@@ -80,7 +82,7 @@ impl AdvancedAi {
                     && !g.is_embarked(unit)
             })
             .filter_map(|unit| land_strength(&g.rules.units[unit.kind]))
-            .max_by(f64::total_cmp)?;
+            .max_by(|a: &f64, b: &f64| a.chip_cmp(b))?;
 
         let menu = g.host_buildable.get(&capital)?;
         let current = menu
@@ -88,7 +90,7 @@ impl AdvancedAi {
             .filter_map(|key| key.strip_prefix("unit:"))
             .filter_map(|unit| g.rules.units.get(unit))
             .filter_map(land_strength)
-            .max_by(f64::total_cmp)?;
+            .max_by(|a: &f64, b: &f64| a.chip_cmp(b))?;
         if known_threat - current < MIN_TIER_GAP {
             return None;
         }
@@ -164,8 +166,8 @@ impl AdvancedAi {
                 ))
             })
             .max_by(|(a, first), (b, second)| {
-                a.total_cmp(b)
-                    .then_with(|| second.field_turns.total_cmp(&first.field_turns))
+                a.chip_cmp(b)
+                    .then_with(|| second.field_turns.chip_cmp(&first.field_turns))
                     .then_with(|| second.unit.cmp(&first.unit))
             })
             .map(|(_, defender)| defender)

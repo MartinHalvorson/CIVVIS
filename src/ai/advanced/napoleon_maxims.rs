@@ -74,6 +74,8 @@
 //! Off, nothing here is read and every decision is what it was.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// XVI: score taken off a blow per point of defence the defender's ground
 /// gives it. A hill or a wood is 3 points (9 off), a river crossing 5, a
@@ -415,7 +417,7 @@ impl AdvancedAi {
             .filter(|(reading, _)| {
                 *reading < f64::from(unit.hp) || *reading <= here * PREMORTEM_RELIEF
             })
-            .min_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)))?;
+            .min_by(|left, right| left.0.chip_cmp(&right.0).then(left.1.cmp(&right.1)))?;
         let (reading, to) = best;
         let from = unit.pos;
         if !self.base.step_toward(g, pid, uid, to) {
@@ -559,7 +561,7 @@ impl AdvancedAi {
                 let ratio = near / defence.max(1.0);
                 (ratio + f64::EPSILON >= OBJECTIVE_RATIO).then_some((cid, ratio))
             })
-            .max_by(|left, right| left.1.total_cmp(&right.1).then(right.0.cmp(&left.0)))
+            .max_by(|left, right| left.1.chip_cmp(&right.1).then(right.0.cmp(&left.0)))
     }
 }
 

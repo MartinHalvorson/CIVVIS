@@ -24,6 +24,8 @@
 
 use super::movement::Tunnels;
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
@@ -6677,7 +6679,7 @@ impl Game {
             .collect();
         reach.sort_by_shared(|a, b| {
             a.1.cmp(&b.1)
-                .then_with(|| b.2.total_cmp(&a.2))
+                .then_with(|| b.2.chip_cmp(&a.2))
                 .then_with(|| a.0.cmp(&b.0))
         });
         Some((start_steps, reach))

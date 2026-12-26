@@ -25,6 +25,8 @@
 //! has what was measured and what follows the rows alone.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// `IDENTITY_NEARBY_GREATWORKS`, and the reach its text gives.
 const COURT_LOYALTY_PER_WORK: f64 = 1.0;
@@ -114,7 +116,7 @@ impl Game {
         pressure
             .iter()
             .max_by(|(left_owner, left), (right_owner, right)| {
-                left.total_cmp(right)
+                left.chip_cmp(right)
                     .then_with(|| right_owner.cmp(left_owner))
             })
             .map(|(owner, _)| *owner)

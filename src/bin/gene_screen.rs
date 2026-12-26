@@ -100,6 +100,8 @@
 //! the pairing. Only the sampling changed.
 use civvis::ai::player::{SeatPlan, ViewYields};
 use civvis::ai::{AdvancedAi, VictoryTarget};
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use civvis::game::{Game, GameOptions, DIPLOMATIC_VICTORY_POINTS};
 use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapScript};
@@ -2144,6 +2146,9 @@ struct Row {
     unit_turns: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     unordered_unit_turns: Option<u32>,
+    /// EXPERIMENT, NOT FOR MERGE: `civvis::chipcheck::report` for this game.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    chip_census: Vec<String>,
     /// ⭐ THE OPENING BAND: cities held at the start of the turn equivalent to
     /// Standard turn `OPENING_BAND_STANDARD_TURN`, or the final count when the
     /// game ended before it. `None` in every file written before the field
@@ -3823,6 +3828,7 @@ fn row_for_seat(
         chair_tactics: BTreeMap::new(),
         unit_turns: None,
         unordered_unit_turns: None,
+        chip_census: Vec::new(),
         victories_off: Vec::new(),
         difficulty: String::new(),
         rival_mix: String::new(),
@@ -3861,7 +3867,7 @@ fn normal_quantile_upper(p: f64) -> f64 {
 fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
     let n = b.len();
     for col in 0..n {
-        let pivot = (col..n).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))?;
+        let pivot = (col..n).max_by(|&i, &j| a[i][col].abs().chip_cmp(&a[j][col].abs()))?;
         if a[pivot][col].abs() < 1e-9 {
             return None;
         }
@@ -3908,7 +3914,7 @@ fn invert(a: &[Vec<f64>]) -> Option<Vec<Vec<f64>>> {
         .map(|row| (0..n).map(|j| if row == j { 1.0 } else { 0.0 }).collect())
         .collect();
     for col in 0..n {
-        let pivot = (col..n).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))?;
+        let pivot = (col..n).max_by(|&i, &j| a[i][col].abs().chip_cmp(&a[j][col].abs()))?;
         if a[pivot][col].abs() < 1e-9 {
             return None;
         }
@@ -5454,7 +5460,7 @@ fn print_interactions(
         .collect();
     let tests = found.len();
     let family_z = normal_quantile_upper(0.025 / tests as f64);
-    found.sort_by(|a, b| b.z().abs().total_cmp(&a.z().abs()));
+    found.sort_by(|a, b| b.z().abs().chip_cmp(&a.z().abs()));
     let flagged = found.iter().filter(|row| row.z().abs() >= family_z).count();
     // ⚠ THE COUNT AT |z|≥2 IS THE ONLY HONEST HEADLINE HERE, and it is a
     // count against an expectation, not a list of exciting rows. 4,950 tests
@@ -5807,7 +5813,7 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
             .map(|e| e.win_se)
             .filter(|se| se.is_finite())
             .collect();
-        ses.sort_by(|a, b| a.total_cmp(b));
+        ses.sort_by(|a, b| a.chip_cmp(b));
         ses.get(ses.len() / 2).copied().unwrap_or(f64::INFINITY)
     };
     let median_share_se = {
@@ -5816,7 +5822,7 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
             .map(|e| e.share_se)
             .filter(|se| se.is_finite())
             .collect();
-        ses.sort_by(|a, b| a.total_cmp(b));
+        ses.sort_by(|a, b| a.chip_cmp(b));
         ses.get(ses.len() / 2).copied().unwrap_or(f64::INFINITY)
     };
     println!(
@@ -5835,7 +5841,7 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
             k + 11
         );
     }
-    genes.sort_by(|a, b| b.win_z().total_cmp(&a.win_z()));
+    genes.sort_by(|a, b| b.win_z().chip_cmp(&a.win_z()));
     println!(
         "\n{:<28} {:>13} {:>6} {:>6} {:>16} {:>16} {:>16} {:>15} {:>6}  {:>8} {:>6}  {:>9}  {:>16} {:>16}  read",
         "gene",
@@ -5914,7 +5920,7 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
             } else {
                 0.0
             };
-            za.abs().total_cmp(&zb.abs()).reverse()
+            za.abs().chip_cmp(&zb.abs()).reverse()
         });
         for e in by_forgotten {
             let z = |delta: f64, se: f64| {
@@ -5947,7 +5953,7 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
         let mut by_pace: Vec<&GeneEstimate> = genes.iter().collect();
         by_pace.sort_by(|a, b| {
             pace_abs_z(a.techs_150)
-                .total_cmp(&pace_abs_z(b.techs_150))
+                .chip_cmp(&pace_abs_z(b.techs_150))
                 .reverse()
         });
         for e in by_pace {
@@ -5976,7 +5982,7 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
         let mut by_share: Vec<&GeneEstimate> = genes.iter().collect();
         by_share.sort_by(|a, b| {
             pace_abs_z(a.techs_boosted_share)
-                .total_cmp(&pace_abs_z(b.techs_boosted_share))
+                .chip_cmp(&pace_abs_z(b.techs_boosted_share))
                 .reverse()
         });
         for e in by_share {
@@ -6158,7 +6164,7 @@ fn print_by_civ(header: &Header, rows: &[Row], tag: &str) {
         } else {
             0.0
         };
-        zb.total_cmp(&za)
+        zb.chip_cmp(&za)
     });
     for (civ, seats, wd, wse, sd, sz) in table {
         let z = if wse > 0.0 && wse.is_finite() {
@@ -6257,7 +6263,7 @@ fn median_share_se(genes: &[GeneEstimate]) -> f64 {
 
 fn median_se(values: impl Iterator<Item = f64>) -> f64 {
     let mut finite: Vec<f64> = values.filter(|se| se.is_finite()).collect();
-    finite.sort_by(|left, right| left.total_cmp(right));
+    finite.sort_by(|left, right| left.chip_cmp(right));
     finite
         .get(finite.len() / 2)
         .copied()
@@ -7786,7 +7792,7 @@ impl GradedSummary {
             if values.is_empty() {
                 return None;
             }
-            values.sort_by(|a, b| a.total_cmp(b));
+            values.sort_by(|a, b| a.chip_cmp(b));
             let mid = values.len() / 2;
             Some(if values.len() % 2 == 1 {
                 values[mid]
@@ -8827,6 +8833,7 @@ mod tests {
             chair_tactics: BTreeMap::new(),
             unit_turns: None,
             unordered_unit_turns: None,
+            chip_census: Vec::new(),
             science_end: None,
             wonders: 0,
             military: 0.0,

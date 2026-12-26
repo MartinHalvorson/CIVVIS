@@ -8,6 +8,8 @@
 //! production default), `AdvancedAi` skips this module completely with zero
 //! extra work and bit-identical production play.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use std::collections::BTreeSet;
 
 use crate::ai::decision_ranker::{
@@ -87,7 +89,7 @@ pub(crate) fn build_early_prod_candidate_pool(
         .filter(|(item, _)| g.can_produce(pid, cid, item))
         .map(|(item, score)| (item.clone(), *score, item_stable_key(item)))
         .collect();
-    ranked.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then_with(|| a.2.cmp(&b.2)));
+    ranked.sort_by_shared(|a, b| b.1.chip_cmp(&a.1).then_with(|| a.2.cmp(&b.2)));
 
     let scripted_score_for = |target: &Item| -> (f64, usize) {
         if let Some(pos) = ranked.iter().position(|(it, _, _)| it == target) {

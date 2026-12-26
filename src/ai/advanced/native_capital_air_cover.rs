@@ -1,6 +1,8 @@
 //! Give a native duel's original capital one interceptor against observed bombers.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 mod ground;
 
@@ -163,8 +165,8 @@ impl AdvancedAi {
                 Some((turns, spec.strength, unit, item))
             })
             .min_by(|a, b| {
-                a.0.total_cmp(&b.0)
-                    .then(b.1.total_cmp(&a.1))
+                a.0.chip_cmp(&b.0)
+                    .then(b.1.chip_cmp(&a.1))
                     .then(a.2.cmp(&b.2))
             });
         let Some((turns, _, _, item)) = candidate else {

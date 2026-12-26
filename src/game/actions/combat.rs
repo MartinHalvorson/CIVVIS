@@ -16,6 +16,8 @@
 //! unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::combat_ledger::EdgeBlow;
 use crate::game::strength_reach::Reach;
 use crate::shared_sort::SharedSort;
@@ -1627,8 +1629,8 @@ impl Game {
                 ground.push((self.unit_anti_air_strength(unit) + support, unit.id));
             }
         }
-        ground.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        fighters.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        ground.sort_by_shared(|a, b| b.0.chip_cmp(&a.0).then(a.1.cmp(&b.1)));
+        fighters.sort_by_shared(|a, b| b.0.chip_cmp(&a.0).then(a.1.cmp(&b.1)));
 
         let mut fighter_engaged = false;
         for (strength, interceptor_id, air_interceptor) in ground

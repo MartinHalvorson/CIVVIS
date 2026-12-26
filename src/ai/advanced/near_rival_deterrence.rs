@@ -39,6 +39,8 @@
 //! income cannot pay; see `advanced/deterrence_waits_for_the_income.rs`.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 #[path = "native_duel_deterrence_first_campus.rs"]
 mod native_duel_deterrence_first_campus;
@@ -111,7 +113,7 @@ impl AdvancedAi {
                     || self.unfriendly_soldiers_at_the_door(g, pid, &ours, other.id)
             })
             .map(|other| (other.id, g.military_power(other.id)))
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
 
     /// Whether the claim still wants the land unit at the head of `cid`'s

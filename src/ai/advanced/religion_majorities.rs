@@ -58,6 +58,8 @@
 //! Off, nothing changes: version one's verdict is returned unread.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 fn spread_city_at(g: &Game, pos: Pos) -> Option<u32> {
     g.city_at(pos)
@@ -88,7 +90,7 @@ impl AdvancedAi {
                     && r.per_turn > own.per_turn
             })
             .map(|r| ((own.pressure - r.pressure) / (r.per_turn - own.per_turn)).max(0.0))
-            .min_by(f64::total_cmp)
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
     }
 
     /// Keep a just-won native majority when an exact target is in range from
@@ -162,7 +164,7 @@ impl AdvancedAi {
         if choices.is_empty() {
             return None;
         }
-        choices.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        choices.sort_by_shared(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)));
         let threats = self.religious_field_threats(g, pid, uid);
         let theological = self.theological_threats(g, pid, uid);
         let spread = Action::Spread { unit: uid };

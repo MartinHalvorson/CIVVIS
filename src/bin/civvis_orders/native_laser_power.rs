@@ -10,6 +10,8 @@
 
 use super::{append_resource_buy_order, drop_held_resource_sales, Order, ResourceBuyBudget};
 use civvis::ai::{AdvancedAi, GunResourceWant};
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use civvis::game::Game;
 use civvis::hex::offset_to_axial;
 use civvis::mirror::{StateCity, StateSnapshot};
@@ -129,7 +131,7 @@ fn fuel_want(state: &StateSnapshot, game: &Game) -> Option<(i64, GunResourceWant
             let amount = (reserve - coal).ceil() as u32;
             (amount >= 3).then_some((turns.ceil(), city.id, amount))
         })
-        .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))?;
+        .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))?;
     Some((
         city,
         GunResourceWant {

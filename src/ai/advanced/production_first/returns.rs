@@ -7,6 +7,8 @@
 //! would newly supply and with nothing for one already supplied, because
 //! those yields do not stack.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::{City, Game, Item};
 use crate::name::Name;
 use crate::rules::{BuildingSpec, Yields};
@@ -165,7 +167,7 @@ pub(super) fn builder_jobs(g: &Game, pid: usize) -> Vec<f64> {
         })
         .filter(|gain| *gain > 0.0)
         .collect();
-    jobs.sort_by_shared(|a, b| b.total_cmp(a));
+    jobs.sort_by_shared(|a, b| b.chip_cmp(a));
     jobs
 }
 

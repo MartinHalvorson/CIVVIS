@@ -2,6 +2,8 @@ use super::super::score_seat_founds_early::SCORE_FOUNDS_EARLY_PATIENCE_STANDARD;
 use super::super::stalled_settler_site::STALLED_SETTLER_RADIUS;
 use super::super::*;
 use super::SETTLER_WALK_DEADLINE_VALUE_SHARE;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::name::Name;
 
 /// A peaceful seat with `score-seat-founds-early` on.
@@ -78,7 +80,7 @@ fn poor_stand() -> PoorStand {
                 && pricer.base.valid_settle_site(&game, 0, *pos)
         })
         .map(|pos| (pos, pricer.settle_value_unthreatened(&game, 0, pos)))
-        .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+        .max_by(|a, b| a.1.chip_cmp(&b.1).then(b.0.cmp(&a.0)))
         .expect("fixture: a site out of reach");
     // Freeze the ground around the stand, outermost ring first, tundra
     // before snow, until the stand is worth under two fifths of the rich

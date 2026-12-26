@@ -50,6 +50,8 @@
 //! `science-seat-allies`), nothing changes.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// The ranking bonus for the nearest possible partner.
 pub(super) const CULTURE_ALLY_NEAR_BONUS: f64 = 400.0;
@@ -105,7 +107,7 @@ impl AdvancedAi {
             .collect();
         let strongest_science = rivals.iter().copied().max_by(|left, right| {
             Self::seat_science_per_turn(g, *left)
-                .total_cmp(&Self::seat_science_per_turn(g, *right))
+                .chip_cmp(&Self::seat_science_per_turn(g, *right))
                 .then_with(|| right.cmp(left))
         });
         let bar_holder = rivals

@@ -58,6 +58,8 @@
 //! founded, with a Prophet in hand, or once the Prophet race closes.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// A city attacked this recently keeps its queue for defence.
 const PROPHET_RACE_ATTACK_MEMORY: u32 = 4;
@@ -233,8 +235,8 @@ impl AdvancedAi {
                     let faith = g.district_yields(*district, *pos).faith;
                     let better = best.as_ref().is_none_or(|(p, f, c, _)| {
                         production
-                            .total_cmp(p)
-                            .then(faith.total_cmp(f))
+                            .chip_cmp(p)
+                            .then(faith.chip_cmp(f))
                             .then(c.cmp(&cid))
                             .is_gt()
                     });
@@ -284,7 +286,7 @@ impl AdvancedAi {
             .max_by(|left, right| {
                 g.city_yields(*left)
                     .production
-                    .total_cmp(&g.city_yields(*right).production)
+                    .chip_cmp(&g.city_yields(*right).production)
                     .then_with(|| right.cmp(left))
             })?;
         Some((best, prayers, "keeps Prayers for the Prophet"))

@@ -32,6 +32,8 @@
 //! Off, nothing changes.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 impl AdvancedAi {
     /// The wonder at the head of `cid`'s queue that pays Diplomatic Victory
@@ -94,7 +96,7 @@ impl AdvancedAi {
                     && value > here + 1e-6)
                     .then_some((value, cid))
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then(b.1.cmp(&a.1)))
             .map(|(_, cid)| cid)
     }
 

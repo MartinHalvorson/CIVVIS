@@ -6,6 +6,8 @@
 
 use super::super::AdvancedAi;
 use super::SETTLER_WALK_DEADLINE_STEP_MARGIN;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::{Action, Game};
 use crate::think;
 use crate::Pos;
@@ -78,7 +80,7 @@ impl AdvancedAi {
             .max_by(|a, b| {
                 confirmed(a.0)
                     .cmp(&confirmed(b.0))
-                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| a.1.chip_cmp(&b.1))
                     .then_with(|| b.0.cmp(&a.0))
             })
     }
@@ -138,7 +140,7 @@ impl AdvancedAi {
                 )
             })
             .filter(|(_, worth)| *worth > 0.0)
-            .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
             .map(|(site, _)| site)
     }
 

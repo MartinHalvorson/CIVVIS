@@ -39,6 +39,8 @@
 //! soldiers. This requires the native rival attitude, not inferred intent on
 //! an engine board. Off, nothing here runs and the controller is unchanged.
 use super::BasicAi;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::{Game, Unit};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -171,7 +173,7 @@ impl BasicAi {
             .filter(|(_, (count, taker, max))| {
                 *count >= 2 && *taker && *max > nearest_strength + FRONTAGE_FRIENDLY_MARGIN
             })
-            .max_by(|(left, (_, _, a)), (right, (_, _, b))| a.total_cmp(b).then(right.cmp(left)))
+            .max_by(|(left, (_, _, a)), (right, (_, _, b))| a.chip_cmp(b).then(right.cmp(left)))
             .map(|(rival, _)| rival)
     }
 

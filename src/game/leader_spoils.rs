@@ -18,6 +18,8 @@
 //! was measured and what follows the rows alone.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// `HARALD_MAINTENANCE_DISCOUNT`.
 const VARANGIAN_UPKEEP_DISCOUNT: f64 = 2.0;
@@ -206,7 +208,7 @@ impl Game {
             })
             .map(|(name, _)| *name)
             .filter(|name| self.player_unit_replacement(pid, name) == *name)
-            .max_by(|a, b| power(a).total_cmp(&power(b)).then_with(|| b.cmp(a)))?;
+            .max_by(|a, b| power(a).chip_cmp(&power(b)).then_with(|| b.cmp(a)))?;
         self.place_new_unit(kind.as_str(), pid, pos)
     }
 }

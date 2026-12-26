@@ -15,6 +15,8 @@
 //! says what that does and does not prove.
 use crate::ai::player::scripted::ScriptedSeat;
 use crate::ai::{AdvancedAi, Ai, BasicAi, VictoryTarget};
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use serde::Deserialize;
@@ -577,7 +579,7 @@ pub fn ranked() -> Vec<&'static PlayerStrategy> {
             .map_or(f64::NEG_INFINITY, |rating| rating.elo)
     };
     let mut rows: Vec<&'static PlayerStrategy> = ROSTER.iter().collect();
-    rows.sort_by_shared(|a, b| elo(b).total_cmp(&elo(a)));
+    rows.sort_by_shared(|a, b| elo(b).chip_cmp(&elo(a)));
     rows
 }
 
@@ -901,7 +903,7 @@ pub fn nearest_rung(file: &RatingFile, elo: f64) -> Option<&'static str> {
     CIV6_RUNGS
         .iter()
         .filter_map(|(id, name)| Some(((file.ladder.get(*id)? - elo).abs(), *name)))
-        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .min_by(|a, b| a.0.chip_cmp(&b.0))
         .map(|(_, name)| name)
 }
 

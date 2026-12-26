@@ -2,6 +2,8 @@
 //! City-shot sharing is a planning allowance, never a reduction in the
 //! conservative damage used to price losing an individual unit.
 use super::{AttackEnvelopes, BasicAi, EnvelopeReach, COMBAT_ROLL_MAX};
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::{effective_strength, Game};
 use crate::shared_sort::SharedSort;
 use crate::Pos;
@@ -328,7 +330,7 @@ impl BasicAi {
             .into_iter()
             .map(|pos| (pos, score(pos)))
             .collect();
-        scored.sort_by_shared(|(a, left), (b, right)| right.total_cmp(left).then(a.cmp(b)));
+        scored.sort_by_shared(|(a, left), (b, right)| right.chip_cmp(left).then(a.cmp(b)));
         let candidates: Vec<Pos> = scored
             .into_iter()
             .take_while(|(_, value)| self.move_beats_holding(g, uid, *value, stay))

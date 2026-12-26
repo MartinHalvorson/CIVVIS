@@ -20,6 +20,8 @@
 //! valuable of its cities. Only the route a Trader commits to changes; the
 //! value that prices building a Trader does not. Off, nothing changes.
 use super::{AdvancedAi, GrandStrategy};
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::Game;
 
 /// Tourism per turn from which the multiplier outweighs a domestic route's
@@ -118,7 +120,7 @@ impl AdvancedAi {
             })
             .max_by(|a, b| {
                 a.0.cmp(&b.0)
-                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| a.1.chip_cmp(&b.1))
                     .then_with(|| b.2.cmp(&a.2))
                     .then_with(|| b.3.cmp(&a.3))
             })
@@ -163,7 +165,7 @@ impl AdvancedAi {
             .max_by(|left, right| {
                 left.0
                     .cmp(&right.0)
-                    .then_with(|| left.1.total_cmp(&right.1))
+                    .then_with(|| left.1.chip_cmp(&right.1))
                     .then_with(|| right.2.cmp(&left.2))
             })
             .map(|(_, value, city)| (value, city))

@@ -93,6 +93,8 @@
 //! two. Enabling version three turns versions one and two off.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::shared_sort::SharedSort;
 
 impl AdvancedAi {
@@ -174,7 +176,7 @@ impl AdvancedAi {
             })
             .map(|rival| (Self::seat_science_per_turn(g, rival.id), rival.id))
             .max_by(|(left, left_id), (right, right_id)| {
-                left.total_cmp(right).then(right_id.cmp(left_id))
+                left.chip_cmp(right).then(right_id.cmp(left_id))
             })
             .map(|(_, rival)| rival)
             .into_iter()
@@ -267,8 +269,8 @@ impl AdvancedAi {
         candidates.sort_by_shared(|(left, left_city), (right, right_city)| {
             quote(*left_city)
                 .unwrap()
-                .total_cmp(&quote(*right_city).unwrap())
-                .then_with(|| right.total_cmp(left))
+                .chip_cmp(&quote(*right_city).unwrap())
+                .then_with(|| right.chip_cmp(left))
                 .then(left_city.cmp(right_city))
         });
     }

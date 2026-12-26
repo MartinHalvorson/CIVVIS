@@ -11,6 +11,8 @@
 
 use super::*;
 use crate::ai::advanced::policy_swap_keeps_the_army_paid::ArmyPay;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// What the empire looks like to its policy cards, read once before any is chosen.
 pub(super) struct Outlook {
@@ -976,7 +978,7 @@ impl AdvancedAi {
                     .collect()
             });
             scored.sort_by_shared(|left, right| {
-                right.1.total_cmp(&left.1).then_with(|| left.0.cmp(right.0))
+                right.1.chip_cmp(&left.1).then_with(|| left.0.cmp(right.0))
             });
             for &(card, _) in scored.iter().rev() {
                 deck.lead_with(card);

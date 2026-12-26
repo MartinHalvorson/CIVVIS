@@ -28,6 +28,8 @@
 //! `deterrence-stops-at-a-garrison:`.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// A land ranged unit that is not a siege gun: a city's garrison.
 fn garrison_shooter(spec: &crate::rules::UnitSpec) -> bool {
@@ -49,7 +51,7 @@ impl AdvancedAi {
             })
             .max_by(|a, b| {
                 a.1.ranged_attack_strength()
-                    .total_cmp(&b.1.ranged_attack_strength())
+                    .chip_cmp(&b.1.ranged_attack_strength())
                     .then(b.0.cmp(a.0))
             })
             .map(|(kind, _)| *kind)

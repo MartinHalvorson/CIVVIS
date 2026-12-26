@@ -21,6 +21,8 @@
 //! race. It is proposal policy, not evidence of a won Prophet or game.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 impl AdvancedAi {
     fn religion_prophet_race_queue_active(&self, g: &Game, pid: usize) -> bool {
@@ -97,7 +99,7 @@ impl AdvancedAi {
             .max_by(|left, right| {
                 g.city_yields(*left)
                     .production
-                    .total_cmp(&g.city_yields(*right).production)
+                    .chip_cmp(&g.city_yields(*right).production)
                     .then_with(|| right.cmp(left))
             })
             .map(|cid| (cid, item))

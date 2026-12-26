@@ -67,6 +67,8 @@
 //! A board with no lens reading (every engine game) is unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// A reading this low one plot from an unread site condemns it.
 pub(super) const LENS_BESIDE_FLOOR: f64 = -15.0;
@@ -128,7 +130,7 @@ impl AdvancedAi {
                     || (distance == 2 && *pressure <= LENS_FLOOR))
                     .then_some((distance, *pressure))
             })
-            .min_by(|left, right| left.0.cmp(&right.0).then(left.1.total_cmp(&right.1)))
+            .min_by(|left, right| left.0.cmp(&right.0).then(left.1.chip_cmp(&right.1)))
             .map(|(distance, pressure)| {
                 format!(
                     "the game's Settler lens reads {pressure:+.0} Loyalty a turn {distance} \

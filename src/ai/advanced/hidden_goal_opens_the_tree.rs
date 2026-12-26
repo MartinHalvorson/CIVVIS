@@ -81,6 +81,8 @@
 //! runs. Off, nothing moves.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// What a step opens, for the journal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -395,7 +397,7 @@ impl AdvancedAi {
                     .iter()
                     .copied()
                     .filter(|tech| open.contains(tech))
-                    .min_by(|a, b| remaining(a).total_cmp(&remaining(b)).then(a.cmp(b)))
+                    .min_by(|a, b| remaining(a).chip_cmp(&remaining(b)).then(a.cmp(b)))
                 else {
                     continue;
                 };

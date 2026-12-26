@@ -1,6 +1,8 @@
 use super::super::test_support::opt_in_off_in_both_controllers;
 use super::super::{AdvancedAi, GrandStrategy};
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::{Action, Game};
 use crate::name;
 
@@ -128,7 +130,7 @@ fn a_boosted_node_that_unlocks_nothing_does_not_outrank_a_useful_one() {
         .max_by(|a, b| {
             plain
                 .tech_value(&game, 0, a, strategy)
-                .total_cmp(&plain.tech_value(&game, 0, b, strategy))
+                .chip_cmp(&plain.tech_value(&game, 0, b, strategy))
         })
         .expect("the opening tree offers something");
     let worst = *available
@@ -137,7 +139,7 @@ fn a_boosted_node_that_unlocks_nothing_does_not_outrank_a_useful_one() {
         .min_by(|a, b| {
             plain
                 .tech_value(&game, 0, a, strategy)
-                .total_cmp(&plain.tech_value(&game, 0, b, strategy))
+                .chip_cmp(&plain.tech_value(&game, 0, b, strategy))
         })
         .expect("and something else");
     let gap =

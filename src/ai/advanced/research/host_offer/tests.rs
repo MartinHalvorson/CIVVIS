@@ -1,4 +1,6 @@
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// civvis-t7-20261123T123605Z t172: every fixed technology known, and the
 /// drawn layout offers future technologies the host has not shown.
@@ -42,7 +44,7 @@ fn a_hidden_technology_the_drawn_layout_calls_available_is_not_ordered() {
                 && !spec.random_costs.is_empty()
                 && name.as_str() != "smart_materials"
         })
-        .max_by(|a, b| a.1.cost.total_cmp(&b.1.cost).then(a.0.cmp(b.0)))
+        .max_by(|a, b| a.1.cost.chip_cmp(&b.1.cost).then(a.0.cmp(b.0)))
         .map(|(name, _)| *name)
         .expect("the future era has column technologies");
     let mut tree: BTreeMap<Name, Vec<Name>> = g

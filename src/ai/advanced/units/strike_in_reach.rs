@@ -5,6 +5,8 @@
 
 use super::military_turn::{Front, Soldier};
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::reasoning::Level;
 
 /// One blow and its price. The parts are kept beside the sum so that a declined blow can
@@ -65,7 +67,7 @@ impl AdvancedAi {
             .max_by(|left, right| {
                 left.lethal_kill.cmp(&right.lethal_kill).then_with(|| {
                     left.score
-                        .total_cmp(&right.score)
+                        .chip_cmp(&right.score)
                         .then_with(|| right.target.cmp(&left.target))
                         .then_with(|| right.order.cmp(&left.order))
                 })

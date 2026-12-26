@@ -5,6 +5,8 @@
 //! This reuses the existing commercial step's legal quotes and safe origins.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 const CULTURE_ROUTE_FLOOR: i64 = 3;
 // Match the commercial step's maximum, in the host's actual build turns.
@@ -104,7 +106,7 @@ impl AdvancedAi {
                     item,
                 ))
             })
-            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)))
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.chip_cmp(&b.1)).then(a.2.cmp(&b.2)))
             .map(|(_, _, cid, item)| (cid, item))
     }
 

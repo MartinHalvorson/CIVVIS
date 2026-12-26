@@ -79,6 +79,8 @@
 //! Off, or for a seat not aiming at Diplomacy, nothing changes.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// A Harbor in a city with at least this share of the best candidate's
 /// Production already serves the Statue.
@@ -278,7 +280,7 @@ impl AdvancedAi {
                 Self::statue_harbor_site(g, pid, cid)
                     .map(|(item, turns)| (g.city_yields(cid).production, cid, item, turns))
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then(b.1.cmp(&a.1)))
             .map(|(production, cid, item, turns)| (production, cid, (item, turns)))?;
         let served = ours.iter().any(|other| {
             let city = &g.cities[other];

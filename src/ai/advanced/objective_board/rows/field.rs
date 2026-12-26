@@ -7,6 +7,8 @@ use super::super::super::raiders_holding_a_settler::{
     holds_a_settler, settler_hostage_value, SETTLER_HOLD_RADIUS,
 };
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 impl AdvancedAi {
     /// Destroy: hostile forces in the field not covered by a Defend, and
@@ -237,6 +239,6 @@ fn camp_guard(g: &Game, camp: Pos) -> Option<(f64, f64)> {
             Some(unit.owner) == g.barb_pid && g.rules.units[unit.kind].class == "military"
         })
         .map(|uid| (defending_strength(g, *uid), *uid))
-        .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
+        .max_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
         .map(|(strength, uid)| (strength, g.rules.units[g.units[&uid].kind].cost))
 }

@@ -46,6 +46,8 @@
 //! can justify this same production claim without the generic 2.5x threshold.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use capital_walls_before_the_surprise::{
     CAPITAL_DOOR_TILES, CAPITAL_GARRISON, CAPITAL_GARRISON_TILES, CAPITAL_WALLS_SETTLER_TURNS,
     CAPITAL_WATCH_TILES,
@@ -214,7 +216,7 @@ impl AdvancedAi {
                 .filter(|unit| unit.owner == rival && unit.hp >= 65)
                 .filter_map(|unit| Self::watched_capital_line_strength(g, unit.kind))
                 .filter(|strength| *strength >= NATIVE_REARM_MIN_THREAT)
-                .max_by(f64::total_cmp)
+                .max_by(|a: &f64, b: &f64| a.chip_cmp(b))
             else {
                 return false;
             };
@@ -286,8 +288,8 @@ impl AdvancedAi {
                 .then_some((unit, strength, turns))
             })
             .min_by(|a, b| {
-                b.1.total_cmp(&a.1)
-                    .then(a.2.total_cmp(&b.2))
+                b.1.chip_cmp(&a.1)
+                    .then(a.2.chip_cmp(&b.2))
                     .then(a.0.as_str().cmp(b.0.as_str()))
             });
         let Some((unit, _, turns)) = choice else {

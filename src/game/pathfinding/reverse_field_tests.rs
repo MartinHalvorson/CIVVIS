@@ -1,5 +1,7 @@
 //! Reverse route fields may stop early, but only at a complete distance.
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 fn level_map() -> Game {
     let mut g = Game::new_full(2, 24, 16, 14_233, 80, 0, false);
@@ -62,7 +64,7 @@ fn a_near_move_then_a_far_move_then_a_march_extend_one_field() {
         .collect();
     expected.sort_by(|a, b| {
         a.1.cmp(&b.1)
-            .then_with(|| b.2.total_cmp(&a.2))
+            .then_with(|| b.2.chip_cmp(&a.2))
             .then_with(|| a.0.cmp(&b.0))
     });
     assert!(!expected.is_empty());

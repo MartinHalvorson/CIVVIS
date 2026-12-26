@@ -3,6 +3,8 @@
 //! places cannot authorize a slow first pad elsewhere.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 const SPACEPORT_MENU_KEY: &str = "district:spaceport";
 /// Native flight and outcome updates can straddle the host's turn boundary.
@@ -78,7 +80,7 @@ impl AdvancedAi {
                     // assume the rival's laser acceleration will stay on.
                     .then(|| (needed - points).ceil())
             })
-            .min_by(f64::total_cmp)?;
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b))?;
         let owned = observed.player_city_ids(pid);
         if owned
             .iter()

@@ -1,6 +1,8 @@
 //! Native Art Museum inventory proposals. Firaxis checks move cooldowns and
 //! the native bridge checks city-specific Tourism before issuing a swap.
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::mirror::{StateGreatWork, StateSnapshot};
 use crate::shared_sort::SharedSort;
 
@@ -75,7 +77,7 @@ impl AdvancedAi {
             .iter()
             .filter(|c| usable(c) && c.damage.is_finite() && c.damage > 0.0)
             .collect();
-        sources.sort_by_shared(|a, b| b.damage.total_cmp(&a.damage).then(a.id.cmp(&b.id)));
+        sources.sort_by_shared(|a, b| b.damage.chip_cmp(&a.damage).then(a.id.cmp(&b.id)));
         let mut destinations: Vec<_> = state
             .cities
             .iter()

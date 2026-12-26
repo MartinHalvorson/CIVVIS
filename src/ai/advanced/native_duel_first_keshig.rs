@@ -1,6 +1,8 @@
 //! Give Mongolia's first short native Keshig a spare queue without borrowing a defense slot.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 const MAX_KESHIG_TURNS: f64 = 8.0;
 const NATIVE_KESHIG_NEAR_PARITY: f64 = 0.85;
@@ -116,7 +118,7 @@ impl AdvancedAi {
                 Some((turns, cid))
             })
             .collect();
-        idle.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        idle.sort_by_shared(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)));
         NativeDuelFirstKeshigQueues { idle, active: None }
     }
 

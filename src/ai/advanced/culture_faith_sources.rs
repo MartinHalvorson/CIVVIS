@@ -54,6 +54,8 @@
 //! war's upgrades until Astrology at t66.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 mod first_university;
 
@@ -338,7 +340,7 @@ impl AdvancedAi {
                     };
                     Some((cid, district, quote))
                 })
-                .min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)))
+                .min_by(|a, b| a.2.chip_cmp(&b.2).then(a.0.cmp(&b.0)))
         } else {
             None
         };
@@ -742,7 +744,7 @@ impl AdvancedAi {
                 continue;
             }
             if best.as_ref().is_none_or(|(old_city, _, old_turns)| {
-                turns.total_cmp(old_turns).then(cid.cmp(old_city)).is_lt()
+                turns.chip_cmp(old_turns).then(cid.cmp(old_city)).is_lt()
             }) {
                 best = Some((cid, item, turns));
             }
@@ -972,7 +974,7 @@ impl AdvancedAi {
                 continue;
             }
             if best.as_ref().is_none_or(|(old_city, _, old_price)| {
-                price.total_cmp(old_price).then(cid.cmp(old_city)).is_lt()
+                price.chip_cmp(old_price).then(cid.cmp(old_city)).is_lt()
             }) {
                 best = Some((cid, building, price));
             }
@@ -1042,7 +1044,7 @@ impl AdvancedAi {
                         })
                         .filter(|price| price.is_finite() && *price > 0.0)
                 })
-                .min_by(f64::total_cmp);
+                .min_by(|a: &f64, b: &f64| a.chip_cmp(b));
         let Some(price) = cheapest else {
             return 0.0;
         };

@@ -60,6 +60,8 @@
 //! `bombed-city-raises-its-anti-air:`.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// The slowest anti-air unit started for a city a hostile bomber reaches,
 /// in turns at its Production. `192041Z`'s Angkor Thom quoted 8 for a Mobile
@@ -212,8 +214,8 @@ impl AdvancedAi {
                     .then_some((item, turns, strength))
             })
             .max_by(|a, b| {
-                a.2.total_cmp(&b.2)
-                    .then_with(|| b.1.total_cmp(&a.1))
+                a.2.chip_cmp(&b.2)
+                    .then_with(|| b.1.chip_cmp(&a.1))
                     .then_with(|| format!("{:?}", b.0).cmp(&format!("{:?}", a.0)))
             })
             .map(|(item, turns, _)| (item, turns))

@@ -16,6 +16,8 @@
 //! an open PR edits them.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::shared_sort::SharedSort;
 
 mod capital_sortie;
@@ -778,7 +780,7 @@ impl AdvancedAi {
                 let score = power + if ranged > 0.0 { 3.0 } else { 0.0 };
                 Some((score, *unit, action.clone()))
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
             .map(|(_, unit, action)| (action, Item::Unit { unit }))
     }
 
@@ -1629,7 +1631,7 @@ impl AdvancedAi {
                 .max_by(|left, right| {
                     self.base
                         .deal_objective(left)
-                        .total_cmp(&self.base.deal_objective(right))
+                        .chip_cmp(&self.base.deal_objective(right))
                         .then_with(|| right.partner.cmp(&left.partner))
                         .then_with(|| right.item.cmp(&left.item))
                 });
@@ -1992,15 +1994,11 @@ impl AdvancedAi {
                             if g.district_family(*district) == "entertainment_complex")
                     })
                     .filter_map(|item| quoted_turns(candidate, item))
-                    .min_by(f64::total_cmp)?;
+                    .min_by(|a: &f64, b: &f64| a.chip_cmp(b))?;
                 let finish = 1.0 + foundation_turns;
                 (finish <= now * 0.5 && now - finish >= 4.0).then_some((candidate, finish, now))
             })
-            .min_by(|left, right| {
-                left.1
-                    .total_cmp(&right.1)
-                    .then_with(|| left.0.cmp(&right.0))
-            })
+            .min_by(|left, right| left.1.chip_cmp(&right.1).then_with(|| left.0.cmp(&right.0)))
     }
 
     /// Give one idle city the next Entertainment Complex stage when a

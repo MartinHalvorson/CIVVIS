@@ -56,6 +56,8 @@
 //! measured against completed games at three phases, using both Brier error and
 //! winner log loss so confidence as well as ranking is checked.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::game::Game;
 use std::collections::BTreeMap;
 
@@ -376,7 +378,7 @@ pub fn mercy_leader(game: &Game, threshold: f64) -> Option<usize> {
     let odds = table(game, |_pid| 1500.0f64);
     odds.iter()
         .filter(|(pid, seat)| game.players[**pid].alive && seat.now >= threshold)
-        .max_by(|a, b| a.1.now.total_cmp(&b.1.now).then_with(|| b.0.cmp(a.0)))
+        .max_by(|a, b| a.1.now.chip_cmp(&b.1.now).then_with(|| b.0.cmp(a.0)))
         .map(|(pid, _)| *pid)
 }
 

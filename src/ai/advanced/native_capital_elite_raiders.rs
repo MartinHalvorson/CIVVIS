@@ -4,6 +4,8 @@
 //! local guard. Its wall shot did four damage and its next build was a Settler.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 const NEAR: i32 = 2;
 const APPROACH: i32 = 4;
@@ -169,8 +171,8 @@ impl AdvancedAi {
                 .then_some((item, spec.strength, turns, unit))
             })
             .min_by(|a, b| {
-                b.1.total_cmp(&a.1)
-                    .then(a.2.total_cmp(&b.2))
+                b.1.chip_cmp(&a.1)
+                    .then(a.2.chip_cmp(&b.2))
                     .then(a.3.as_str().cmp(b.3.as_str()))
             })
             .map(|(item, _, _, _)| item)

@@ -1,6 +1,8 @@
 //! A default-off physical air interception beside a slower elimination war.
 //! Staging is a forecast; only two fresh, selected sorties authorize a war.
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::shared_sort::SharedSort;
 
 impl AdvancedAi {
@@ -133,7 +135,7 @@ impl AdvancedAi {
                 }
                 Some((value, pos, action))
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
             .map(|(_, _, action)| action)
     }
 
@@ -220,7 +222,7 @@ impl AdvancedAi {
                     .map(|clock| (clock, p.id))
             })
             .collect();
-        rivals.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        rivals.sort_by_shared(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         rivals.into_iter().map(|(_, pid)| pid).collect()
     }
 

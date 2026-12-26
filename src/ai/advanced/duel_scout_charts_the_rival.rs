@@ -55,6 +55,8 @@
 
 use super::duel_lead_keeps_the_offensive::two_major_world;
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 
 /// Standard turns before the claim acts: turn 25 Online, once the opening
 /// Scout's job is over.
@@ -156,7 +158,7 @@ impl AdvancedAi {
                 });
                 Some((turns, cid, item))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         let Some((turns, city, item)) = claim else {
             return;
         };
