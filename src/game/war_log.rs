@@ -121,7 +121,7 @@ impl Game {
         let opening_site = if declaration.declared_front {
             self.cities
                 .values()
-                .find(|city| city.owner == declaration.target && self.city_capital_flag(city))
+                .find(|city| city.owner == declaration.target && self.city_has_palace(city))
                 .or_else(|| {
                     self.cities
                         .values()

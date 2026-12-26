@@ -244,6 +244,7 @@ fn remembered_rival_city_and_hostile_border_soldier_trigger_walls_and_masonry() 
             pop: 4,
             hp: 200,
             is_capital: true,
+            palace: None,
             original_owner: 1,
             captured_from: None,
             occupied_from: None,
