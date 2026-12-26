@@ -29,7 +29,7 @@ impl Game {
 
     /// The Mounds and the Ski Resorts `pid` has standing on others' land, whose
     /// Amenities its Capital has.
-    pub(super) fn amenity_works_abroad(&self, pid: usize) -> (usize, usize) {
+    pub(in crate::game) fn amenity_works_abroad(&self, pid: usize) -> (usize, usize) {
         let names = AmenityNames::get();
         let mut works = (0, 0);
         for &at in &self.players[pid].improved_abroad {
