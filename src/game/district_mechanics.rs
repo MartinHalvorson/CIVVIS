@@ -3658,11 +3658,13 @@ fn alliance_routes_progression_and_favor_match_gathering_storm() {
     let base_origin = routed.city_yields(first);
     let base_destination = routed.city_yields(second);
     // The capitals are Content, so the alliance route yields are unscaled.
-    for (kind, outbound, inbound) in [
-        ("research", 2.0, 1.0),
-        ("cultural", 2.0, 1.0),
-        ("economic", 4.0, 2.0),
-        ("religious", 2.0, 1.0),
+    // `civvis-20261223T050729Z` t119: Pest, with two routes from a research
+    // ally, reads "+4 from Incoming Trade Routes" in Science.
+    for (kind, each_end) in [
+        ("research", 2.0),
+        ("cultural", 2.0),
+        ("economic", 4.0),
+        ("religious", 2.0),
     ] {
         let mut allied = routed.clone();
         install_alliance(&mut allied, 0, 1, kind, 1, 0.0);
@@ -3682,8 +3684,8 @@ fn alliance_routes_progression_and_favor_match_gathering_storm() {
             "religious" => destination.faith - base_destination.faith,
             _ => unreachable!(),
         };
-        assert!((origin_difference - outbound).abs() < 1e-9, "{kind}");
-        assert!((destination_difference - inbound).abs() < 1e-9, "{kind}");
+        assert!((origin_difference - each_end).abs() < 1e-9, "{kind}");
+        assert!((destination_difference - each_end).abs() < 1e-9, "{kind}");
     }
 
     install_alliance(&mut routed, 0, 1, "economic", 1, 79.0);
