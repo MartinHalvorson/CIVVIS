@@ -24,6 +24,13 @@ impl Game {
         *counters.entry(VENUE.to_owned()).or_insert(0) += venue;
     }
 
+    /// Take back every World Games prize, for a board that counts them anew.
+    pub(super) fn forget_world_games_tourism(&mut self, pid: usize) {
+        for key in [FIRST, VENUE, MEDAL] {
+            self.players[pid].counters.remove(key);
+        }
+    }
+
     /// Per Campus and per qualifying venue, respectively:
     /// `WORLD_GAMES_FIRST_PLACE_CAMPUS_TOURISM` and the two rows for a band.
     pub(in crate::game) fn world_games_tourism(&self, pid: usize) -> (i64, i64) {

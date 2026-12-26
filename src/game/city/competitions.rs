@@ -812,10 +812,8 @@ impl Game {
 
     /// The lasting prizes a live game has paid `pid`, all of them at each call.
     pub(crate) fn set_host_competition_prizes(&mut self, pid: usize, results: &[HostResult]) {
-        // Every key a prize is kept under starts like this too.
-        self.players[pid]
-            .counters
-            .retain(|key, _| !key.starts_with(COMPETITION_VOTE));
+        self.forget_world_games_tourism(pid);
+        self.forget_station_awards(pid);
         for result in results {
             let finish = competition_finishes(&result.scores)
                 .find(|(player, _)| *player == result.us)

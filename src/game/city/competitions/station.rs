@@ -1,15 +1,21 @@
 //! Flight and production rewards for the International Space Station competition.
-use super::{BTreeMap, CompetitionTier, Game};
+use super::{CompetitionTier, Game};
+use crate::game::Counters;
 
 const AWARD_TURN: &str = "competition:station_flight_awarded";
 const PRODUCTION: &str = "competition:station_space_race_production_pct";
 
+/// Where the turn of first place number `won` is kept, counted from 0.
+fn flight_key(won: usize) -> String {
+    match won {
+        0 => AWARD_TURN.to_owned(),
+        _ => format!("{AWARD_TURN}:{won}"),
+    }
+}
+
 /// The turns on which first place was won.
-fn flights(counters: &BTreeMap<String, i64>) -> impl Iterator<Item = i64> + '_ {
-    counters
-        .iter()
-        .filter(|(key, _)| key.starts_with(AWARD_TURN))
-        .map(|(_, turn)| *turn)
+fn flights(counters: &Counters) -> impl Iterator<Item = i64> + '_ {
+    (0..).map_while(|won| counters.get(&flight_key(won)).copied())
 }
 
 impl Game {
@@ -43,11 +49,16 @@ impl Game {
     pub(super) fn award_station_flight(&mut self, pid: usize, turn: u32) {
         let counters = &mut self.players[pid].counters;
         let won = flights(counters).count();
-        let key = match won {
-            0 => AWARD_TURN.to_owned(),
-            _ => format!("{AWARD_TURN}:{won}"),
-        };
-        counters.insert(key, i64::from(turn));
+        counters.insert(flight_key(won), i64::from(turn));
+    }
+
+    /// Take back every Space Station prize, for a board that counts them anew.
+    pub(super) fn forget_station_awards(&mut self, pid: usize) {
+        let counters = &mut self.players[pid].counters;
+        counters.remove(PRODUCTION);
+        for won in 0..flights(counters).count() {
+            counters.remove(&flight_key(won));
+        }
     }
 
     /// ISS_FIRST_PLACE_SPACESHIP_SPEED adds three points each turn, for each
