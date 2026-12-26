@@ -116,10 +116,8 @@ pub(super) struct HostMoveRefusals {
     /// so only a refused queue or a fresh observed Wall handoff can replace it.
     pub(super) same_turn_production_orders: std::collections::BTreeMap<i64, HostProductionLease>,
     pub(super) same_turn: Option<u32>,
-    /// Fog plots closed this turn because the host refused a move onto them
-    /// as a war starter (`closed_ground::Ledger::closed_on`), for the reply's
-    /// note only; the ledger itself closes them on the board.
-    pub(super) closed_fog_plots: usize,
+    /// Fog the host refused to enter because the move would start a war.
+    pub(super) closed_ground: closed_ground::Ledger,
     /// `asks-go-once-a-turn`: the diplomatic asks, deals and Trader routes
     /// already sent this host turn. Empty with the gene off. See
     /// `asks_once_a_turn`.
@@ -837,7 +835,8 @@ pub(super) struct HostOrderRefusals {
     /// verified. See `formation_refusals`.
     pub(super) failed_on: std::collections::BTreeMap<OrderIdentity, u32>,
     /// By host player: the refused ask's turn and the opinion before it.
-    pub(super) friendship_opinion_at_refusal: std::collections::BTreeMap<usize, (u32, Option<f64>)>,
+    pub(super) friendship_opinion_at_refusal:
+        std::collections::BTreeMap<usize, super::friendship_refusals::RefusedWhile>,
     pub(super) settler_detour: super::native_settler_detour::History,
     pub(super) aluminum_barter: super::native_aluminum_barter::AluminumBarterHistory,
     war_permissions: std::collections::BTreeMap<i64, bool>,

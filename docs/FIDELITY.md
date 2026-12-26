@@ -779,6 +779,41 @@ site calculator and the settling scan. Not modelled: Theodora's Farms and
 Ludwig's Wonders, because a player here is a civilization and not a leader, and
 the Food that Khmer Holy Sites mirror from their Faith.
 
+## When a Mine brings a Eureka (2026-12-25)
+
+Two kinds of Eureka ask for an improvement on a resource, and the host judges them
+at different times. The engine looked every turn at what stood on what, hidden
+deposits included.
+
+| Kind | Asks for | In the live logs |
+|---|---|---|
+| `HAVE_X_IMPROVEMENTS` with `RequiresResource`: Irrigation, Masonry, the Wheel, Horseback Riding, Celestial Navigation | the improvement **built** on a resource then in sight | A Mine or Farm whose deposit was found later never brought it: nine games of nine. Two went on to build another on bare ground, which did not either. Two built one on a resource they could see, and had it by the next turn. |
+| `IMPROVE_SPECIFIC_RESOURCE`: Iron Working, Rifling, Plastics, Nanotechnology, Corporate Libertarianism | the improvement on that resource, once it is in sight | Finding Iron under a Mine brought Iron Working's Eureka at once in 12 games of 12, and Aluminum Nanotechnology's in 8 of 9. |
+
+`Player::resource_builds` counts the first kind as they go up. A board rebuilt from a
+live game has not seen that. It takes what stands on a visible resource for built
+there, one short of any Eureka the host has not given. Not measured: whether an
+improvement that comes with a captured city counts. It does not here.
+
+## A deposit nobody has found pays nothing beside it (2026-12-25)
+
+An Industrial Zone is paid for the strategic resources beside it, a Harbor for the
+sea resources, a Hansa for every resource. The host asks for each as the zone's owner
+sees it (`GameCore_XP2.dll`, arm64 `73e06c`), and leaves out `RESOURCECLASS_ARTIFACT`
+though it is in sight. The engine counted whatever lay in the ground: Coal paid an
+Industrial Zone from the day it stood, and Antiquity Sites paid a Hansa.
+
+| In the live logs | Turns read | The district's own line |
+|---|---|---|
+| An Industrial Zone beside a deposit, the turn before its technology and the turn after, nothing else beside it changed | 42 | up by 1 on 22, by 2 on 18 (a card doubles it), unchanged on 2 |
+| A Harbor when a Shipwreck comes in sight beside it | 20 | unchanged on all 20 |
+
+The same question is now asked for a Fishery's Food from sea resources, for a plot a
+settler prices, and for **Ethiopia's routes abroad**, half a Faith for each resource of
+the origin: the trait has a row each for Bonus, Luxury and Strategic resources and none
+for artifacts. Of 5,104 turns on which a city of Menelik's held one deposit he had no
+technology for, its routes left it out on 4,561.
+
 ## The Great Person roster
 
 `data/great_people.json` holds **202 of Gathering Storm's 212 individuals**
@@ -1926,7 +1961,7 @@ AI choosing a destination read the same rule.
 | --- | --- | --- |
 | Spain | 3 Gold, 2 Faith, 1 Production; three times that between continents | the same |
 | Persia | 2 Gold, 1 Culture; Nader Shah's captured cities 3 Gold and 2 Faith more | |
-| Ethiopia | | half a Faith for each resource of the origin |
+| Ethiopia | | half a Faith for each resource of the origin its owner can see, artifacts left out |
 | Portugal | | half as much again of all six |
 | Cleopatra | | 4 Gold; a foreign route to her pays her 2 Gold and its sender 2 Food |
 | Poundmaker | a Food, and a Gold for the destination, for each Camp and Pasture there | the same |
@@ -7336,8 +7371,31 @@ ahead. It also put the host's CO2, which counts in points, on a board that
 counts in thousandths of one: 500 points of ours read as half a point, and the
 Carbon Recapture project's value saw a clean world.
 
-Still open: whether Carbon Recapture lowers the turn's penalty as well as the
-lifetime total. No logged game ran it.
+## A world that cools again (2026-12-25)
+
+Carbon Recapture takes from the world's CO2, and in six of 330 logged games rivals
+took it below zero. The library adds up every player's total, plus or minus,
+and nothing stops it at zero (`5717ec`). So:
+
+- **Fewer disasters.** The climate screen's chances go on down the same line. In
+  `civvis-t12-20261220T220542Z` a flood, a storm and a drought read 23%, 13% and 6%
+  at 16.2 degrees, 6%, 5% and 2% at none, and -15%, -3% and -1% at -19.4. The library
+  keeps a slice that is less than nothing (`f908dc`, `57b4d8`): the turn's roll adds
+  it back, and it can never be struck. The engine stopped the total at zero.
+- **The sea does not fall.** The level fell from 32 to -39 there, and the Flood
+  Barrier in Mecca cost 1,600 from turn 197 to 251. A simulated game had this right. A
+  board rebuilt from a live game took the sea from the turn's level, so it asked 200.
+  It now takes the highest level in the event log. It also threw away a total
+  below zero and counted our own CO2 as the world's.
+
+**One rise of the sea a turn.** The turn has one event, and a rise is one
+(`6442e8` stops at the first that is due). A world that gains two points in a
+turn has its rises on two turns; the engine had both at once. In
+`civvis-t12-20261214T210129Z` the level went from 4 to 6 on turn 163: the 1 m land
+sank that turn and the 3 m land flooded on the next.
+
+Still open: whether Carbon Recapture lowers its owner's own Favor charge for the
+turn. Only rivals have run it.
 
 ## Closed: the Appeal of Mountains, Natural Wonders and water (2026-12-24)
 
@@ -7875,6 +7933,35 @@ Combat Strength belong to `EMERGENCY_MILITARY` and `EMERGENCY_NUCLEAR`, and to
 in every Emergency (`Emergency::arms_its_members`). The one logged game with a
 City-State Emergency had a Military one at the same time, so this is read from the
 table only.
+
+## One Power Plant pays a city (2026-12-25)
+
+An Oil Power Plant sends 3 Production to every city within 6 tiles and a Nuclear one
+4. A Coal one sends nothing, and pays its own city what the Industrial Zone's adjacency
+is. The engine kept the best of what was sent and then added the Coal Power Plant's
+own, so such a city had 3 or 4 Production too much.
+
+330 logged games say what a city with a Coal Power Plant of its own is paid when it
+is in reach of an Oil or Nuclear one, by the city's own Production ledger:
+
+| The city | paid for one plant | paid for two |
+|---|---|---|
+| without Vertical Integration | 6,004 turns | 0 |
+| with Magnus and Vertical Integration | 0 | 449 turns |
+
+It is the better one that pays. Magnus's Industrialist counts for the city's own
+plant: Zaragoza's Oil Power Plant paid 5, not a Nuclear one's 4, on turn 241 of
+`civvis-t12-20261214T220329Z`. Tervanna's Coal one paid only his 2 on turn 233 of
+`civvis-t12-20261215T025820Z`, and the turn after an Oil one's 3 took its place.
+
+**Tesla's 2 on a Coal Power Plant** go the same way. With Vertical Integration a city
+has them beside its own plant's, on all 54 logged turns; the engine left them out.
+
+**Zhang Qian and Marco Polo on a live board.** Each leaves 2 Gold for every foreign
+Trade Route to the city he retires in. Simulated games had this. A board rebuilt from
+a live game did not: Cairo's ledger in `civvis-t12-20261220T220542Z` read 8 Gold from
+four incoming routes on turn 112, 6 from three on turn 130 and 4 from two on turn 167,
+and the board had none.
 
 ## Who gets the Power when fuel is short (2026-12-23)
 
@@ -10276,6 +10363,44 @@ still takes one, and brought nothing all 15 times.
 With no grievances standing, the target gained them after 147 of 198 Spies lost
 in peace, against 19 of 99 in war. Escaped Spies cost none (17 of 490,
 below the 5% seen after undetected missions). The engine charged every detection, in war as well.
+
+## Spies the unit list leaves out (2026-12-25)
+
+The host takes a Spy off the map while it travels to another city, about three turns, and
+while a rival holds it. Either keeps its slot. The live board counted the Spies in the unit
+list alone, so it read those slots as free: in 40 logged games it would have trained a Spy
+on 6,401 city readings where the game offered none, and on 793 where it offered one.
+
+A captured Spy, in 162 logged games, no Spy travelling or in training:
+
+| Slots not filled by the unit list | Captured before | The game offers a Spy |
+|---|---|---|
+| 1 | none | 491 of 633 |
+| 1 | 1 | 105 of 376 |
+| 2 | none | 264 of 280 |
+| 2 | 2 | 36 of 215 |
+| 3 | none | 50 of 50 |
+| 3 | 3 or more | 8 of 138 |
+
+The offers with a Spy captured are mostly Spies that came back; the log does not say when.
+
+What it cost: with one slot free and three read as free, several cities were told to train
+a Spy on the same turn. The game took one, and 13 cities in those 40 games built nothing.
+
+The mod now sends both counts, as the game's own Espionage Overview makes them
+(`GetNthOffMapSpy`, `GetNthCapturedSpy`). A Spy on its way counts as held. A captured one is
+taken off the limit, so that a seat which wants two working Spies still trains the second.
+
+Those games replayed, 32 of them, with both counts rebuilt from their own events:
+
+| City readings of "may train a Spy" | Both | Ours alone | The game alone |
+|---|---|---|---|
+| as logged | 759 | 6,401 | 8 |
+| travelling counted | 759 | 3,735 | 8 |
+| travelling and captured counted | 502 | 1,276 | 265 |
+
+The last row's 265 are Spies the rebuilt count keeps in prison for good, as the log does
+not say when one comes home. The game's own list does.
 
 ## The card a government leaves behind (2026-12-24)
 

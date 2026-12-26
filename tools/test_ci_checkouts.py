@@ -25,9 +25,10 @@ for everybody and missing on the runner. So this holds, on anybody's machine:
 A job that comes to need them drops the `sparse-checkout` lines and its name
 here. A Rust test that reads one more file adds it to `KEPT` and to each checkout.
 
-These jobs, the one that reads some, and `collaboration-policy` start with
-the Git objects cached by `git-objects-auto-1h.yml` and fetch the rest.
-Both workflows need to agree on the path, key and Git template folder.
+The Ubuntu jobs that need most of the tree start with the Git objects
+cached by `git-objects-auto-1h.yml` and fetch the rest. Both workflows need
+to agree on the path, key and Git template folder. The PR policy check
+takes just its scripts and the machine registry.
 """
 
 from pathlib import Path
@@ -64,9 +65,6 @@ PATTERNS = ["/*", *(f"!/{directory}/" for directory in ARCHIVES),
             *(f"/{path}" for path in KEPT)]
 #: The jobs that leave out the reports and archives and bring back what they read.
 READS_SOME = (("tests.yml", "repository-ratchets"),)
-#: Reads the description and the history, no report: it leaves out the same
-#: files so that the copy kept for the other holds all of its own.
-READS_NONE = (("collaboration-policy.yml", "collaboration-policy"),)
 #: The workflow that keeps a recent `main`'s git objects, and the first two
 #: steps of a job that uses them.
 KEEPER = WORKFLOWS / "git-objects-auto-1h.yml"
@@ -139,16 +137,49 @@ class LeanCheckoutTests(unittest.TestCase):
                          + " ".join(f"'!{pattern}'" for pattern in archives) + "\n")
 
     def test_the_one_that_reads_some_reports_brings_them_before_anything_reads(self):
-        for workflow, name in (*READS_SOME, *READS_NONE):
+        for workflow, name in READS_SOME:
             with self.subTest(workflow=workflow, job=name):
                 job = workflow_jobs(WORKFLOWS / workflow)[name]
                 self.assertEqual(sparse_patterns(job), ["/*", *(f"!{pattern}" for pattern in checkout_reports.LEFT_OUT)])
                 self.assertIn("          sparse-checkout-cone-mode: false\n", job)
                 ran = re.findall(r"python3 ((?:tools|beta)/\w+\.py)", re.sub(r"(?m)^ *#.*$", "", job))
-                if (workflow, name) in READS_NONE:
-                    self.assertEqual(ran, ["tools/civvis_collab.py"])
-                else:
-                    self.assertEqual(ran[0], "tools/checkout_reports.py")
+                self.assertEqual(ran[0], "tools/checkout_reports.py")
+
+    def test_policy_can_check_a_pull_request_with_only_the_files_it_fetches(self):
+        job = workflow_jobs(WORKFLOWS / "collaboration-policy.yml")["collaboration-policy"]
+        self.assertIn("          sparse-checkout-cone-mode: false", job)
+        self.assertIn("          persist-credentials: false", job)
+        self.assertNotIn("GIT_TEMPLATE_DIR", job)
+        files = sparse_patterns(job)
+        self.assertCountEqual(files, [
+            "/tools/civvis_collab.py", "/tools/commit_identity.py",
+            "/tools/test_no_personal_information.py", "/tools/_common.py", "/docs/MACHINES.md",
+        ])
+        # A missing registry silently suppresses advisories. Use a recent branch
+        # so the check also loads the rules for names in a description.
+        with tempfile.TemporaryDirectory() as tmp:
+            for pattern in files:
+                path = Path(tmp) / pattern[1:]
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((ROOT / pattern[1:]).read_bytes())
+            subprocess.run([sys.executable, "-E", "-S", "-c", """
+import json, sys
+from pathlib import Path
+sys.path.insert(0, "tools")
+import civvis_collab as policy
+
+assert policy.machine_registry()
+policy.github_json = lambda *args: []
+policy.open_pr_paths = lambda *args: {}
+event = Path("event.json")
+event.write_text(json.dumps({"pull_request": {
+    "number": 1, "draft": True,
+    "head": {"ref": "agent/ci/check/task-20261225T000000Z-abcd"},
+    "body": policy.format_claim_body(machine="ci", agent="check", task="task",
+                                     paths=["docs/X.md"], coordinated=[]),
+}}))
+sys.exit(policy.check_pr_action(event, "token", "o/r"))
+"""], cwd=tmp, check=True, stdout=subprocess.DEVNULL)
 
     def test_the_tooling_suite_has_every_report_when_it_answers_for_the_tree(self):
         """`CIVVIS_CHANGED_FILES` is what narrows the personal-information
@@ -284,7 +315,7 @@ class KeptObjectsTests(unittest.TestCase):
                     self.assertTrue(checkout.endswith(STARTS_FROM_THEM), checkout)
                     self.assertIn("    runs-on: ubuntu-latest\n", job)
         self.assertEqual(sorted(found), sorted([*((workflow, name) for workflow, names in LEAN.items() for name in names),
-                                                *READS_SOME, *READS_NONE]))
+                                                *READS_SOME]))
 
     def test_they_are_kept_where_the_jobs_look_for_them(self):
         keeper = without_comments(KEEPER.read_text(encoding="utf-8"))

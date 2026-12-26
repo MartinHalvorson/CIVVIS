@@ -805,6 +805,14 @@ impl Game {
     /// What a policy card pays each turn of a resource its owner can see,
     /// with or without a source of it. Only the league's rules have such cards.
     fn card_resource_income(&self, pid: usize, resource: Name, names: &StrategicNames) -> f64 {
+        let fuel = if resource == names.oil
+            || resource == names.aluminum
+            || resource == crate::name!("uranium")
+        {
+            self.government_sum(pid, |effects| effects.fuel_per_turn)
+        } else {
+            0.0
+        };
         let card = if resource == names.horses || resource == names.iron {
             names.early_strategic_resource_income
         } else if resource == names.niter || resource == names.coal {
@@ -812,9 +820,9 @@ impl Game {
         } else if resource == names.oil || resource == names.aluminum {
             names.modern_strategic_resource_income
         } else {
-            return 0.0;
+            return fuel;
         };
-        self.policy_effect(pid, card)
+        fuel + self.policy_effect(pid, card)
     }
 
     /// Gathering Storm Resource_Consumption.StockpileCap is 50 for every

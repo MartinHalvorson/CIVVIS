@@ -7289,8 +7289,14 @@ async function boot() {
     //
     // The gene program rides in beside the rules: one static answer per
     // server naming the heuristic genes that steer the seats. A server too
-    // old to have the route costs nothing but the hidden track.
-    const geneProgramRead = fetchJSON("/gene-program").catch(() => null);
+    // old to have the route costs nothing but the hidden track. The first
+    // frame does not wait for it: on a first visit to the site it comes with
+    // the engine, seconds after the world is drawn.
+    fetchJSON("/gene-program").then(program => {
+      GENE_PROGRAM = program;
+      const track = document.getElementById("geneprogramtrack");
+      if (state && track && !inClosedSidebarSection(track)) drawGeneProgram();
+    }).catch(() => {});
     // The opening read asks for the globe with the world. A Planet world
     // cannot be drawn without its geometry, and asking for that after the
     // first paint meant a second whole state — parsed, decoded and drawn in
@@ -7301,7 +7307,6 @@ async function boot() {
     openingRead.catch(() => {});
     RULES = await fetchJSON("/rules");
     await pageScriptsRan; // app_palette.js: what follows calls into later scripts
-    GENE_PROGRAM = await geneProgramRead;
     // The engine's stock opening setup: the single description of the world
     // nobody has decided anything about. The controls below stamp their
     // defaults from it rather than repeating its values here, so tweaking

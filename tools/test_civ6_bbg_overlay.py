@@ -168,6 +168,22 @@ class WhoseRuleItIs(unittest.TestCase):
         database.close()
 
 
+class ModifiersTakenAway(unittest.TestCase):
+    def test_a_government_keeps_the_modifiers_it_still_has(self):
+        name = "SYNTHETIC_TECHNOCRACY_TOURISM_PENALTY"
+        for held, left in (((), None), ((("GOVERNMENT_SYNTHETIC_TECHNOCRACY", name),), [name])):
+            ours = overlay.Ours()
+            for card in ours.file("policies").values():
+                card.pop("modifiers", None)
+            database = overlay.fidelity.Database()
+            database.tables["GovernmentModifiers"] = {key: {} for key in held}
+            database.tables["PolicyModifiers"] = {}
+            overlay.drop_modifiers_taken_away(database, ours)
+            entry = ours.file("governments")["synthetic_technocracy"]
+            have = entry.get("modifiers")
+            self.assertEqual(have and [modifier.upper() for modifier in have], left)
+
+
 class HappinessLevels(unittest.TestCase):
     def levels(self, unhappy):
         database = overlay.fidelity.Database()

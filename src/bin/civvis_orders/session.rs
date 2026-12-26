@@ -47,8 +47,6 @@ struct HostMemory {
     air_strikes: HostAirStrikes,
     ranged_history: host_ranged_history::History,
     spy_posts: spy_travel_posts::Posts,
-    /// Fog the host refused a move onto, as the start of a war.
-    closed_ground: closed_ground::Ledger,
     spy_losses: SpyLossLedger,
     /// Partners our barter could not reach (`luxury-asks-pay-in-strategics-2`).
     barter_shorts: BarterShortLedger,
@@ -72,7 +70,7 @@ impl HostMemory {
         self.city_strikes.apply(board, state.turn);
         self.air_strikes.apply(board, state.turn);
         moves.apply(board);
-        self.closed_ground.apply(board, state.turn);
+        moves.closed_ground.apply(board, state.turn);
         self.spy_posts.apply(&mut board.game);
     }
 }
@@ -212,8 +210,7 @@ impl<'a> Session<'a> {
         // map failed, and a passing one is no dead ground.
         let refusals = &mut self.memory.host_move_refusals;
         refusals.observe(state, &moves);
-        self.host.closed_ground.refresh(events);
-        refusals.closed_fog_plots = self.host.closed_ground.closed_on(state.turn);
+        refusals.closed_ground.refresh(events);
         verdicts
     }
 
