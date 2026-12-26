@@ -207,6 +207,11 @@ impl AdvancedAi {
     // ---- which victory
 
     fn choose_a_lane(&mut self, g: &mut Game, pid: usize) {
+        // `diplomat-founds-for-the-mahabodhi`: a Diplomatic seat holds the
+        // Religion target until the Mahabodhi Temple is settled. Before the
+        // hand-over below, which gives a lost race to Science. See
+        // `advanced/diplomat_founds_for_the_mahabodhi.rs`.
+        self.diplomat_founds_first(g, pid);
         // `religion-lane-hands-over`: a Religion seat that lost the Prophet
         // race takes Science before the turn reads its target. See
         // `advanced/religion_lane_hands_over.rs`.
@@ -907,6 +912,7 @@ impl AdvancedAi {
         // ahead of the ordinary claims, then more Holy Sites. See
         // `advanced/religion_seat_fields_apostles.rs`.
         self.claim_religion_seat_faith_economy(g, pid, plan);
+        self.mahabodhi_temple_errand(g, pid, plan);
         // See `last_civ_standing`: in a final war every idle queue arms.
         self.arm_for_the_final_war(g, pid, plan);
         // `edge-unit-rushes-from-the-capital`: the rush's first bodies take

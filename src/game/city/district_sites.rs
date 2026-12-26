@@ -1830,6 +1830,12 @@ impl Game {
         self.wonder_sites_for(cid, wname, spec, false)
     }
 
+    /// EXPERIMENT ONLY: the ground for a wonder, whatever its prerequisites.
+    pub fn wonder_ground_ignoring_prereqs(&self, cid: u32, wname: &str) -> Vec<Pos> {
+        let (&wname, spec) = self.rules.wonders.get_key_value(wname).unwrap();
+        self.wonder_sites_for(cid, wname, spec, true)
+    }
+
     pub(in crate::game) fn wonder_sites_for(
         &self,
         cid: u32,

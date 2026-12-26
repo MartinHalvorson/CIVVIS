@@ -991,7 +991,7 @@ impl Game {
     /// left out every building, Wonder and unit whose building was pillaged, 10,002
     /// readings to 2. Projects do not ask (`docs/FIDELITY.md`, "Nothing new on a
     /// pillaged building").
-    pub(in crate::game) fn city_has_whole_building(&self, city: &City, needed: Name) -> bool {
+    pub fn city_has_whole_building(&self, city: &City, needed: Name) -> bool {
         city.buildings.iter().any(|built| {
             self.building_is_family(built, needed) && !city.pillaged_buildings.contains(built)
         })

@@ -134,7 +134,7 @@ impl AdvancedAi {
                 }
             }
         }
-        best.map(|(_, _, cid, item)| (cid, item))
+        best.map(|(_, _, cid, item)| (cid, self.holy_site_beside_woods(g, cid, item)))
     }
 
     /// See the module. Exact no-op with the gene off or for another target.

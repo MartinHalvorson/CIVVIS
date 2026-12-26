@@ -691,6 +691,103 @@ impl Ai for PacedSeat {
 
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
         if let Some(pace) = self.pace.clone() {
+            // EXPERIMENT ONLY: a rival finishes the Mahabodhi Temple at the
+            // live pace. `CIVVIS_EXP_RIVAL_MAHA=PCT:FROM-TO`, one draw a game
+            // from its seed. This is the real game, not a seat's view.
+            if let Ok(spec) = std::env::var("CIVVIS_EXP_RIVAL_MAHA") {
+                let parsed = spec.split_once(':').and_then(|(pct, turns)| {
+                    let (from, to) = turns.split_once('-')?;
+                    Some((
+                        pct.parse::<u64>().ok()?,
+                        from.parse::<u64>().ok()?,
+                        to.parse::<u64>().ok()?,
+                    ))
+                });
+                if let Some((pct, from, to)) = parsed {
+                    let mut x = pace.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xA5A5_5A5A_1234_5678;
+                    x ^= x >> 29;
+                    x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                    x ^= x >> 32;
+                    let taken = x % 100 < pct;
+                    let turn = from + (x >> 8) % (to - from + 1);
+                    if taken && u64::from(g.turn) >= turn && !g.wonder_built("mahabodhi_temple") {
+                        g.lost_wonders.insert(crate::name!("mahabodhi_temple"));
+                        eprintln!("MAHAKNOB seed={} turn={}", pace.seed, g.turn);
+                    }
+                }
+            }
+            // EXPERIMENT ONLY: `CIVVIS_EXP_MAHADIAG`: the turn the Mahabodhi
+            // Temple first stands on the real board, and whose it is.
+            if std::env::var("CIVVIS_EXP_MAHADIAG").is_ok() {
+                static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::BTreeSet<u64>>> =
+                    std::sync::OnceLock::new();
+                let maha = crate::name!("mahabodhi_temple");
+                if let Some(city) = g.cities.values().find(|city| city.wonders.contains_key(&maha)) {
+                    let seen = SEEN.get_or_init(Default::default);
+                    if seen.lock().unwrap().insert(pace.seed) {
+                        eprintln!(
+                            "MAHA seed={} turn={} owner={} ours={}",
+                            pace.seed,
+                            g.turn,
+                            city.owner,
+                            g.is_handicap_exempt(city.owner) as u8
+                        );
+                    }
+                }
+            }
+            // EXPERIMENT ONLY: a free refuge city for the measured seat on one
+            // turn, at the legal tile farthest from every rival major's city.
+            // `CIVVIS_EXP_REFUGE=TURN`. The real game, not a seat's view.
+            if let Ok(Ok(turn)) = std::env::var("CIVVIS_EXP_REFUGE").map(|v| v.parse::<u32>()) {
+                if g.turn == turn {
+                    let seats: Vec<usize> = (0..g.players.len())
+                        .filter(|&seat| {
+                            g.is_handicap_exempt(seat)
+                                && g.players[seat].alive
+                                && g.players[seat].is_major()
+                                && g.cities.values().all(|city| {
+                                    city.owner != seat || city.name != "Refuge"
+                                })
+                        })
+                        .collect();
+                    for seat in seats {
+                        let rivals: Vec<crate::Pos> = g
+                            .cities
+                            .values()
+                            .filter(|city| city.owner != seat && g.players[city.owner].is_major())
+                            .map(|city| city.pos)
+                            .collect();
+                        let best = g
+                            .map
+                            .tiles
+                            .iter()
+                            .filter(|(pos, tile)| {
+                                g.terrain_allows_founding(tile)
+                                    && !g.within_city_range(**pos)
+                                    && tile.owner_city.is_none()
+                            })
+                            .map(|(pos, _)| {
+                                let near = rivals
+                                    .iter()
+                                    .map(|rival| g.wdist(*pos, *rival))
+                                    .min()
+                                    .unwrap_or(99);
+                                (near, *pos)
+                            })
+                            .max();
+                        if let Some((near, pos)) = best {
+                            g.found_city_for(seat, pos, Some("Refuge".to_string()));
+                            eprintln!(
+                                "REFUGE turn={} seat={} near_rival_city={} cities_now={}",
+                                g.turn,
+                                seat,
+                                near,
+                                g.player_city_ids(seat).len()
+                            );
+                        }
+                    }
+                }
+            }
             self.settle_bonds(g, pid, &pace);
             if let Some(rate) = pace.peace_rate {
                 self.answer_peace(g, pid, &pace, rate);

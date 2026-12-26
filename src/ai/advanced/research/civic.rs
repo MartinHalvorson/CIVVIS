@@ -232,6 +232,7 @@ impl AdvancedAi {
             // Statue of Liberty's civic, ahead of the government ladder
             // that took it last. See `advanced/diplo_statue_harbor.rs`.
             // No-op with the gene off.
+            .or_else(|| self.mahabodhi_civic_goal(g, pid))
             .or_else(|| self.diplo_statue_civic_goal(g, pid))
             .or_else(|| self.native_heritage_civic(g, pid, plan, available))
             // Route optional `the_enlightenment` on Science seats once

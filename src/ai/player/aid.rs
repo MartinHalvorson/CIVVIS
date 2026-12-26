@@ -89,6 +89,48 @@ pub(super) fn plan_native(game: &mut Game, pid: usize) {
     if game.sends_no_aid_gift(pid) {
         return;
     }
+    // EXPERIMENT ONLY: one line a turn for each running Aid Request.
+    if std::env::var("CIVVIS_EXP_AIDDIAG").is_ok() {
+        let item = Item::Project {
+            project: crate::name!("send_aid"),
+        };
+        for running in game.aid_requests.iter() {
+            if running.ends <= game.turn {
+                continue;
+            }
+            let Some(target) = running.target else { continue };
+            let cities = game.player_city_ids(pid);
+            let can = cities
+                .iter()
+                .filter(|cid| game.can_produce(pid, **cid, &item))
+                .count();
+            let heads = cities
+                .iter()
+                .filter(|cid| game.cities[*cid].queue.first() == Some(&item))
+                .count();
+            let rival = running
+                .scores
+                .iter()
+                .filter(|(seat, _)| **seat != pid)
+                .map(|(_, score)| *score)
+                .fold(0.0, f64::max);
+            let table = game
+                .players
+                .iter()
+                .filter(|player| player.is_major())
+                .map(|player| player.civ.as_str())
+                .collect::<Vec<_>>()
+                .join("+");
+            eprintln!(
+                "AIDDIAG seed={} turn={} pid={} target={} left={} admitted={} members={} met={} war={} ours={:.0} rival={:.0} gold={:.0} cities={} can={} heads={}",
+                table, game.turn, pid, target, running.ends - game.turn,
+                running.admits(pid), running.members.len(),
+                game.has_met(pid, target), game.is_at_war(pid, target),
+                running.scores.get(&pid).copied().unwrap_or(0.0), rival,
+                game.players[pid].gold, cities.len(), can, heads
+            );
+        }
+    }
     let Some(running) = game
         .aid_requests
         .iter()

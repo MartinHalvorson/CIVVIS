@@ -3697,6 +3697,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
+    // Diplomatic-point wonder built, 20 of 21 won; none, 17 of 68. The
+    // Diplomatic lane founded no religion in 16. Opt-in; see
+    // `advanced/diplomat_founds_for_the_mahabodhi.rs`.
+    Gene { tag: "diplomat-founds-for-the-mahabodhi", field: "diplomat_founds_for_the_mahabodhi", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomat_founds_for_the_mahabodhi, disable: AdvancedAi::disable_diplomat_founds_for_the_mahabodhi },
     // `diplomat-budgets-the-congress`: evaluates `world_leader` first for
     // Diplomatic seats, uses the 1-vote `B:self` gambit when outvoted as DVP
     // leader, vetoes rival match points, and splits remaining Favor evenly
