@@ -435,7 +435,7 @@ impl Game {
             }
         }
         if wanted.sea_resources
-            && neighbor.resource.is_some()
+            && (neighbor.resource).is_some_and(|resource| self.resource_pays_beside(pid, resource))
             && tables.terrain_flag(neighbor.terrain) & WYT_T_WATER != 0
         {
             beside.sea_resources += 1;
