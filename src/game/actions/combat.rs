@@ -590,16 +590,6 @@ impl Game {
             self.players[attacker.owner].faith +=
                 self.one_time_yield(strength * runtime_faith / 100.0);
         }
-        let runtime_culture = self.unit_modifier_effect(attacker, "culture_on_kill_strength_pct");
-        if runtime_culture > 0.0 {
-            self.players[attacker.owner].civic_overflow +=
-                self.one_time_yield(strength * runtime_culture / 100.0);
-        }
-        let runtime_science = self.unit_modifier_effect(attacker, "science_on_kill_strength_pct");
-        if runtime_science > 0.0 {
-            self.players[attacker.owner].research_overflow +=
-                self.one_time_yield(strength * runtime_science / 100.0);
-        }
     }
 
     /// The Combat Strength `ADJUST_POST_COMBAT_YIELD` takes its percentage of:
