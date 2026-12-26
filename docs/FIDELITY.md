@@ -1015,8 +1015,8 @@ Read against the game's loaded database on 2026-12-24 (#9249):
 | Estée Lauder | `GREATPERSON_GRANT_PERFUME`: 2 copies of Perfume | 1,320 Gold, which no row pays |
 
 `EFFECT_SINGLE_CITY_GRANT_RESOURCE_IN_CITY` puts the copies in one city, so
-they are `CityKeepsakes`: they go with the city, can be traded, and serve the
-empire like a connected luxury. `Resources.Happiness` is 6 for Perfume, as for
+they are `CityKeepsakes`: they are there until the city changes hands, can be
+traded, and serve the empire like a connected luxury. `Resources.Happiness` is 6 for Perfume, as for
 Cinnamon and Cloves, and 4 for the other three.
 
 ### How a Great Scientist picks Eurekas
@@ -1095,7 +1095,8 @@ In a mirrored game the host handles activation after physical recruitment.
 
 ### What stays with one city
 
-Some people change the city, or the district, they retire in for good. The
+Some people change the city, or the district, they retire in until it changes
+hands ("A city starts afresh with each owner"). The
 `keeps` of their `gifts` say what, `City::keepsakes` holds the sum, and each
 reading below adds it.
 
@@ -9357,6 +9358,28 @@ some movement left, as before, and no zone of control stops it.
 - 🟡 An embarked Spec Ops does not drop here. Nothing shipped says either way.
 - No computer player uses either yet, and the live bridge has no verb for them.
 
+## A city starts afresh with each owner (2026-12-26)
+
+The game makes a new city, with a new id, for whoever takes one over. The hand-over in the
+installed library (`0x320840`) destroys the old one and copies its people, religion, land,
+districts, buildings and their damage. What the last owner had saved up in it is not on that
+list, nor are modifiers fixed to the old city or its districts. Read off the first turns of cities that came to our seat, by
+war, by Loyalty or in a deal:
+
+| What | Live | CIVVIS before |
+|---|---|---|
+| Food box | empty: 83 of 90 cities showed no more than a turn or so of surplus at first sight; the other 7 were nearly full, as a city is that has just starved a citizen away | kept |
+| work begun | none: of 66 cities no menu showed progress on anything but the build its new owner had just begun, and repairs at the usual quarter of the price | kept, except on districts; what was at the head of the queue went into the new owner's first build |
+| price of the next tile | as for a city whose Culture has taken none: 92 cities that came with 17 tiles or so were 0.0 tiles off that price at the median, -0.3 to 1.0 from the 10th to the 90th percentile | the tiles taken before still counted |
+| Housing and Amenities from Great People | none: 508 of 508 cities, where 65 of 7,097 of our own had some | kept, like all else a Great Person had left there |
+
+The city keeps its land, people and buildings; the next section has the rest. Cities of
+rivals show none of the three, so a city that rebels or that a rival takes is assumed to do
+the same 🟡, and strategic resources paid into an unfinished unit are assumed lost 🟡. A
+board read from a live game does not say how many tiles a city has taken since it came, so
+one that somebody else founded counts none there, and a city of ours lost and taken back is
+still thought to have what our Great People left 🟡.
+
 ## What a city keeps when it changes hands (2026-12-25)
 
 Read off the frame each city first appears in as ours, 158 of them in 330 logged
@@ -10419,6 +10442,28 @@ cities followed Buddhism from t119 to the end at t131. Its founder belief was
 Pilgrimage, 2 Faith for each city that follows it: the founder's own Faith reads
 "+76 from Beliefs" for 38 cities at t119, and Mvemba's has no such line on any
 turn. So the engine pays him nothing either.
+
+## Five leaders only a live game meets (2026-12-26)
+
+A simulated game seats each civilization's usual leader. A board read from a live
+game names the others too, and five of them had a trait of which nothing was here.
+The rules are in `game/leader_scholars.rs`, Roosevelt's in `city/leader_land.rs`.
+
+| Leader | Rule | In the logs |
+|---|---|---|
+| Saladin (Sultan) | Flanking and Support count twice, for religious units too | 8 games: his Flanking reads +4 on 129 lines and +8 on 43, never +2 or +6. Under the other Saladin it reads +2 on 117 and +4 on 17 |
+| Sejong | twice his Science a turn as Culture for his first technology of an era | 53 first technologies from the Classical Era on: 1.99 times his Science at the median, 1.90 to 2.04 for eight in ten. The Ancient Era has no row and paid nothing |
+| Ramses II | 15% of a building's cost as Culture, 30% of a Wonder's | 785 turns with one building finished: 15.0% at the median; 11 with one Wonder: 30.0%. The cost is this game speed's. A building not in production the turn before, mostly a bought one, pays the same |
+| Theodore Roosevelt (Bull Moose) | a plot of Appeal 4 or more pays 2 Science beside a Mountain or a Natural Wonder, and 2 Culture beside Woods or a Wonder, each once | 9 games, bare and improved plots with no Natural Wonder beside: 25 of 25 beside Mountains alone had the Science, 58 of 59 beside Woods or a Wonder alone the Culture, 35 of 35 beside both kinds had both, and none of 31 beside neither had 2 of either |
+| Wu Zetian | Spies abroad a level better; a success brings the city's Science, Culture and Faith of that turn; a Spy and room for it with Defensive Tactics | the Spy and the room were there the turn she had the civic, in 4 games of 4; the rest is the rows' |
+
+**Percentages on Flanking and Support add up.** The library keeps one number for each
+on the unit (`cb4930` adds to it), so a promotion's 100%, a Great Person's 50% and the
+Sultan's 100% make 3.5 times 2. Ours multiplied the Great Person's by the rest.
+
+🟡 Not here: Wu Zetian buys Spies with Faith, and Qin (Unifier)'s melee units turn
+Barbarians to his side. On a live board the host's own menu lists the first; no order
+of ours asks for the second.
 
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 

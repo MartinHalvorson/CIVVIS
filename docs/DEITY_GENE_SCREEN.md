@@ -628,3 +628,40 @@ Tested on completely unseen seeds disjoint from Stage 1 and Stage 2 (`deity-no-d
 |---|---|---|---|---|
 | **Shipped 7-tag cut (`prune-spies-and-silent`):** drop `science-denial-trains-spies` + 6 silent `objective-board` tags (`deploy/live-force-on.txt` `434 → 427`; resolved `live` `627 → 623`) | **Comp z `+0.85` (`B0 +1.01 / B1 +0.29`, `confirmed-helps 2/2`, `94/96` chg):** Win `+1.0pp` (`6.2%→7.3%`), Turn margin `+1.6t`, Score `+0.002x`, **t100 Prod `+0.3 [+0.0, +0.7]` (`z=+1.77`, `P=99.7%`)**, Cities lost `+0.00`, K/D `+0.19x` (**4/4 blocks positive pooled w/ Stage 2: Win `+4.2pp`, TM `+5.1t`, Prod `+0.6`**) | **Comp z `+0.21` (`B0 -0.09 / B1 +0.28`, `21/128` chg):** **EXACT ZERO survival loss** (Alive t80 `93.0% +0.0pp`, Alive t100 `85.9% +0.0pp`, Cities lost `1.09 +0.00`), Score `+0.000x (z=+0.21)`, K/D `+0.04x` | **Provably `0/96` exact no-op** (Science off; `objective-board` off) | **SHIPPED** |
 | Rejected 8-tag cut (`+ -builder-before-the-army-2`) | Comp z `+0.44` (`B0 +0.06 / B1 +0.63`, `94/96` chg): Win `+1.0pp`, TM `+1.9t`, Score `+0.013x`, **t100 Prod `-1.7 (z=-0.84)`**, Cities lost `+0.02` | Comp z `+0.00` (`B0 -0.28 / B1 +0.73`, `50/128` chg): **Alive t100 `-0.8pp` (seed `97300054`)**, Cities lost `-0.05 (z=-1.51)`, Score `-0.001x`, t100 Prod `+1.0` | `50/96` chg: Comp z `-0.18` (`B0 -0.12 / B1 +0.08`), **TM `-2.7t (z=-1.08)`**, **t100 Prod `-1.7 (z=-1.19)`**, Score `-0.004x`, Cities lost `+0.02` | **REJECTED** (keep `builder-before-the-army-2`) |
+
+## What each live rule is worth at Deity (2026-12-26)
+
+A dated study; do not update it by hand. `python3 tools/codemap.py --gene TAG` prints a
+rule's row, and [the table](gene_screens/studies/2026-12-26-deity-live-list.json) has them all.
+
+**The games.** 6,560 whole games on `rhai-5-live-whole` at `9b24a6a815`, our seat on the
+Diplomatic path. A live seat there plays 626 rules; in each game each stayed on with
+probability 0.8. One regression reads all of them at once, on the win and on the mean of
+four standardised results (win, turn margin, score ratio, Production at turn 100).
+
+**What it says**
+
+- **The list as a whole helps.** With a random fifth of it missing the seat won 36.3%.
+  With all of it, it won 43.7% and 41.1% of two other sets of 820 maps.
+- **One rule stands out:** `unchosen-war-takes-the-first-peace`, +5.9 ± 1.5 points of win
+  rate (z 5.0). Self-play shows no effect of it (+0.05, z 0.7).
+- **No other rule can be told from chance.** The squares of the 626 z values add up to 695,
+  where chance gives 626 ± 35, and the rules' values in one half of the games barely agree
+  with those in the other half (correlation about 0.02). A typical rule is worth about half
+  a point or less.
+- **Taking out the rules that read worst did not help.** The 39 with z of -1.5 or less and
+  fewer wins (rules the operator asked for left aside), picked by a rule written down before
+  the games, were played against the whole list on 820 new maps: +1.2 ± 1.8 points of win
+  rate, and 3.8 less Production at turn 100 (z -3.2). The bar was +3 points and z 2, so all 39
+  stay.
+- **Self-play says something about its best rules only.** For the tenth of the rules that
+  did best in the newest 200,000 self-play games, a rule is worth +0.67 ± 0.20 points at
+  Deity on average. For the other nine tenths, self-play's number says nothing we can see
+  about Deity.
+
+**How to use it.** Read a single row as "no effect shown" below z 4: 599 rules were read
+together, so chance alone puts one past 3 in most such studies. A paired test
+that could see a rule worth half a point needs about 80,000 maps, two games each, so do not
+start one on a few hundred. Look for changes that could be worth 3 points or more: 1,600
+maps can see those. The 27 live rules that no simulated
+game reads (`tools/live_only_genes.json`) are left out of the table.
