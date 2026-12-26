@@ -126,13 +126,13 @@ fn prices_and_distances_on_the_pages_are_the_engines() {
 /// A district project's page: its price and its points, first and last.
 #[test]
 fn a_district_projects_page_has_its_price_and_its_points() {
-    let (mut game, city) = game_with_city();
+    let (mut game, _) = game_with_city();
     let rules = Rules::shipped();
     let projects = rules.projects.iter();
     let paying: Vec<_> = projects
         .filter(|(_, spec)| !spec.completion_gpp.is_empty())
         .collect();
-    assert_eq!(paying.len(), 7);
+    assert_eq!(paying.len(), 8);
     for done in [false, true] {
         if done {
             game.players[0].techs = rules.techs.keys().copied().collect();
@@ -152,10 +152,7 @@ fn a_district_projects_page_has_its_price_and_its_points() {
             };
             let project = Item::Project { project: **id };
             assert_eq!(game.item_cost_for(0, &project), read(&cost), "{id}");
-            for award in game
-                .project_completion_gpp_awards(0, city, id.as_str())
-                .values()
-            {
+            for award in game.project_completion_gpp_awards(0, id.as_str()).values() {
                 assert_eq!(*award, read(points), "{id}");
             }
         }

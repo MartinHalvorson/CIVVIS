@@ -71,7 +71,9 @@ local function game(refuse, set, X0)
 					if action:find("FRIEND") then return not friends end
 					return true
 				end,
-				DeclareWarOn = function(_, to, war, all) g.war = id .. ">" .. to .. " " .. war .. " " .. tostring(all) end,
+				DeclareWarOn = function(_, to, war, all)
+					if not g.ignoreWar then g.war = id .. ">" .. to .. " " .. war .. " " .. tostring(all) end
+				end,
 				IsAtWarWith = function(_, to) return g.war ~= nil and g.war:find(id .. ">" .. to, 1, true) == 1 end,
 				HasMet = function() return true end,
 				-- The interface has no `HasDeclaredFriendship` (single-20261225T033350Z t65).
@@ -937,6 +939,22 @@ assert(g.war == "1>0 surprise true" and #g.talks == 0)
 theirs(g); assert(g.talks[1] == "1>0 DECLARE_SURPRISE_WAR")
 -- Between rivals: war with its reason, never one the game forbids, and no session for
 -- what has no effect.
+do
+	local function declare(kind, ignored, target)
+		local h = game(0, person); fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
+		h.ignoreWar = ignored
+		h.agent.DiplomacyManager.RequestSession(1, target or 2, kind)
+		assert(h.X.CivvisSoloOpen.surprises == nil, "the attacker receives nothing")
+		h.agent.UI.RequestAction("end"); h.frame(0.01); h.frame(0.2); h.close(1); h.open(2)
+		assert(h.X.CivvisSoloOpen.seat == 2)
+		return h.X.CivvisSoloOpen.surprises
+	end
+	local surprised = declare("DECLARE_SURPRISE_WAR")
+	assert(surprised and surprised[1] == true, "the next seat hears a declared surprise")
+	assert(declare("DECLARE_GOLDEN_AGE_WAR") == nil, "another casus belli")
+	assert(declare("DECLARE_SURPRISE_WAR", true) == nil, "the game did not make war")
+	assert(declare("DECLARE_SURPRISE_WAR", false, 4) == nil, "another seat's business")
+end
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 ask = g.agent.DiplomacyManager.RequestSession
 ask(1, 4, "DECLARE_WAR_OF_RETRIBUTION"); assert(g.war == "1>4 retribution true")

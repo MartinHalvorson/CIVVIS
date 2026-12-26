@@ -51,7 +51,8 @@ local info = {
         {BuildingType = "BUILDING_GOV_MILITARY", PrereqDistrict = "DISTRICT_GOVERNMENT"}}),
     BuildingReplaces = rows("CivUniqueBuildingType", {{CivUniqueBuildingType = "BUILDING_MADRASA", ReplacesBuildingType = "BUILDING_UNIVERSITY"},
         {CivUniqueBuildingType = "BUILDING_STAVE_CHURCH", ReplacesBuildingType = "BUILDING_TEMPLE"}}),
-    Religions = rows("ReligionType", {{ReligionType = "RELIGION_PANTHEON", Pantheon = true}, {ReligionType = "RELIGION_BUDDHISM", Pantheon = false}}),
+    Religions = rows("ReligionType", {{ReligionType = "RELIGION_PANTHEON", Pantheon = true},
+        {ReligionType = "RELIGION_BUDDHISM", Pantheon = false}, {ReligionType = "RELIGION_CATHOLICISM", Pantheon = false}}),
     Districts = rows("DistrictType", {{DistrictType = "DISTRICT_CAMPUS"}, {DistrictType = "DISTRICT_SEOWON"},
         {DistrictType = "DISTRICT_THEATER"}, {DistrictType = "DISTRICT_HOLY_SITE"}, {DistrictType = "DISTRICT_LAVRA"},
         {DistrictType = "DISTRICT_INDUSTRIAL_ZONE"}, {DistrictType = "DISTRICT_DIPLOMATIC_QUARTER"},
@@ -140,12 +141,19 @@ local function city(id, spec)
         end
     end
     return {spec = spec, GetID = constant(id), GetDistricts = constant(owned),
+        GetReligion = constant({GetMajorityReligion = constant(spec.majority and info.Religions[spec.majority].Index or -1)}),
         GetBuildings = constant({HasBuilding = function(_, index)
             for _, name in ipairs(spec.built or {}) do if info.Buildings[name].Index == index then return true end end
             return false
+        end, IsPillaged = function(_, index)
+            return spec.broken ~= nil and info.Buildings[spec.broken].Index == index
         end}),
         GetYield = function(_, index) assert(index == 13) return spec.pace or 10 end,
         GetBuildQueue = constant({GetCurrentProductionTypeHash = constant(spec.now and find(spec.now).Hash or 0),
+            GetTurnsLeft = function(_, hash)
+                if spec.broken and info.Buildings[spec.broken].Hash == hash then return spec.repairTurns end
+                return -1
+            end,
             GetBuildingCost = constant(spec.cost or 300), GetBuildingProgress = function(_, index) return done(index, info.Buildings) end,
             GetProjectCost = constant(100), GetDistrictCost = constant(200), HasBeenPlaced = constant(spec.placed or false),
             GetProjectProgress = function(_, index) return done(index, info.Projects) end,
@@ -388,6 +396,45 @@ towns = direct({{can = {LIBRARY, TEMPLE}, pace = 20}, {can = {LIBRARY, TEMPLE}, 
 assert(towns[1] == TEMPLE and towns[2] == LIBRARY, "whatever the order of the cities")
 towns = direct({{can = {"DISTRICT_SPACEPORT", TEMPLE}, tiles = {1}, pace = 20}, {can = {LIBRARY}, pace = 10}}, {faith = FAITH, count = 5, job = "PORT"})
 assert(towns[1] == "DISTRICT_SPACEPORT 1", "not in the city that builds the Spaceport")
+
+-- A pillaged Temple does not let the founder buy Apostles. Use an idle turn
+-- to restore it in a city of the founder's religion before starting a school.
+do
+    local function broken(name, majority, turns)
+        return {can = {name, LIBRARY}, built = {name}, broken = name, majority = majority, repairTurns = turns}
+    end
+    local founder = {faith = FAITH, count = 5}
+    for _, name in ipairs({TEMPLE, "BUILDING_STAVE_CHURCH"}) do
+        gets(broken(name, FAITH, 1), founder, name)
+        gets(broken(name, FAITH, 2), founder, LIBRARY)
+        gets(broken(name, FAITH, nil), founder, LIBRARY)
+        gets(broken(name, nil, 1), founder, LIBRARY)
+        gets(broken(name, "RELIGION_CATHOLICISM", 1), founder, LIBRARY)
+        gets(broken(name, FAITH, 1), {faith = FAITH, support = "GUARD"}, nil)
+        gets(broken(name, FAITH, 1), {faith = FAITH, turn = 44, count = 3}, LIBRARY)
+        local idle = broken(name, FAITH, 1)
+        idle.can, idle.ever = {LIBRARY}, {name}
+        gets(idle, founder, LIBRARY)
+        local busy = broken(name, FAITH, 1)
+        busy.now, busy.can = WALLS, {name}
+        gets(busy, founder, nil)
+        local port = broken(name, FAITH, 1)
+        port.can, port.tiles = {name, "DISTRICT_SPACEPORT"}, {1}
+        gets(port, {faith = FAITH, job = "PORT"}, "DISTRICT_SPACEPORT 1")
+        for _, other in ipairs({{built = {TEMPLE}}, {now = TEMPLE}}) do
+            local repair = broken(name, FAITH, 1)
+            assert(direct({other, repair}, founder)[2] == LIBRARY)
+            assert(direct({repair, other}, founder)[1] == LIBRARY)
+        end
+        local fresh = {can = {TEMPLE, LIBRARY}, pace = 80}
+        local picked = direct({fresh, broken(name, FAITH, 1)}, founder)
+        assert(picked[1] == LIBRARY and picked[2] == name, "repair before a second Temple")
+        picked = direct({broken(name, FAITH, 1), broken(name, FAITH, 1)}, founder)
+        assert(picked[1] == name and picked[2] == LIBRARY, "one repair is enough")
+        picked = direct({broken(name, FAITH, 2), fresh}, founder)
+        assert(picked[1] == LIBRARY and picked[2] == LIBRARY, "no extra Temple for an unavailable repair")
+    end
+end
 
 -- A rival eight points from a diplomatic win: the project that scores in a World
 -- Congress competition comes before work that can wait, in half of the cities.
