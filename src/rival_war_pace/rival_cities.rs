@@ -31,11 +31,17 @@
 //! Production and a citizen, as it costs RHAI. It does not hold a chair back
 //! that is ahead of the curve, and it takes no part in what a chair conquers.
 //!
-//! **What is left.** The chairs pack their cities as tightly as RHAI does:
-//! four tiles from the nearest in 96% of their cities, and in 77% of the live
-//! rival cities our seat could see. So what they lack is land they do not
-//! take. At turn 100 the open sites are on other landmasses, and a Settler of
-//! theirs does not cross the sea.
+//! **What is left.** The chairs still hold two cities fewer at turn 100
+//! (10.0 against 12.2). The map is not the reason: a simulated map has as much
+//! land as a live one (a mean 1,054 tiles without mountains; the two live maps
+//! our seat saw whole had 876 and 1,076), and the chairs pack their cities as
+//! tightly as RHAI does, four tiles from the nearest in 96% of their cities.
+//! Live rivals have the land full by turn 100, the chairs by turn 150. What
+//! holds a chair is a Settler that does not arrive: half of them have one out
+//! for forty turns or more beyond its twelfth, and no other starts meanwhile.
+//! The chairs with no such Settler hold 14.0 cities at turn 150, live 13.5;
+//! the others 10.6. About a tenth of the live rivals' cities our seat saw
+//! stand off their capital's landmass, where this pace sends no Settler.
 use crate::game::{Action, Game, Item};
 use crate::shared_sort::SharedSort;
 
