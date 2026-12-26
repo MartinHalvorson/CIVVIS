@@ -42,7 +42,12 @@ class EmbeddedController(unittest.TestCase):
             local X, loaded, opened = {}, 0, 0
             local quiet = function() end
             local event = {Add=quiet, Remove=quiet}
-            local events = setmetatable({}, {__index=function() return event end})
+            local listeners = {}
+            local invitation = setmetatable({
+                Add=function(f) table.insert(listeners,f) end,
+                Remove=function(f) quiet() end, -- simulate an old listener during reload
+            }, {__call=function() for _,f in ipairs(listeners) do f() end end})
+            local events = setmetatable({CivvisSoloPlannerReady=invitation}, {__index=function() return event end})
             local game = {
                 IsAnyMultiplayer=function() return false end,
                 GetValue=function() return "site" end,
@@ -53,7 +58,7 @@ class EmbeddedController(unittest.TestCase):
             end
             local function context(name)
                 local env = {
-                    ExposedMembers=X, ContextPtr={SetUpdate=quiet, SetHide=quiet},
+                    ExposedMembers=X, ContextPtr={SetUpdate=quiet, SetHide=quiet, SetShutdown=function(self,f) self.shutdown=f end},
                     Events=events, LuaEvents=events, GameEvents=events,
                     GameConfiguration=game, Game={}, UI={}, Automation={Log=quiet},
                     PlayerConfigurations={[1]=seat(1), [2]=seat(2), [3]=seat(3)},
@@ -82,12 +87,18 @@ class EmbeddedController(unittest.TestCase):
                 env.include(name)
                 return env
             end
+            X.CivvisSoloPlanner = {wants=function() error("stale") end}
+            local stale = context("CivvisSoloAgent1")
+            stale.ContextPtr.shutdown()
+            local a = context("CivvisSoloAgent1")
             local mark = context("CivvisSoloMark")
             assert(mark.CivvisEmbedded and mark.CivvisSoloLive())
-            local a, b, c = context("CivvisSoloAgent1"), context("CivvisSoloAgent2"), context("CivvisSoloAgent3")
-            assert(loaded == 1 and opened == 2 and not c.CivvisSolo)
+            local b, c = context("CivvisSoloAgent2"), context("CivvisSoloAgent3")
+            assert(loaded == 1 and opened == 0)
             X.CivvisRivalsAgent = function(id) return id == 1 and "foundry" or "holy" end
             assert(mark.CivvisEmbedded.start({1,2}))
+            invitation()
+            assert(opened == 2 and not c.CivvisSolo and not stale.CivvisSolo)
             local cfg = a.CivvisControlConfig
             assert(cfg.SoloEmbedded and cfg.SoloSeat and cfg.CivvisDecides and cfg.ReplanFrames > 0)
             assert(cfg.OrderQueue and cfg.HotseatSeat == 1 and not cfg.RequireHarness)

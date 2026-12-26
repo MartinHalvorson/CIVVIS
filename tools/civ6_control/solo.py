@@ -193,18 +193,31 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
             script += (f"if CivvisControlConfig.HarnessRun ~= nil and CivvisSoloLive() and CivvisSoloSeated({seat}) then\n"
                        + adapter + f'include("{BODY}");\nend\n')
         else:
-            # The Mark context picks exactly one transport before any seat
-            # starts. A missing body must never reserve a human slot.
+            # In the game a seat can load before or after Mark. Join once
+            # when Mark knows the original roster and has verified its code.
+            # No callbacks, agent copies or rows live in a cross-game queue.
             config = install.solo_seat_config(settings, seat, {})
-            script += (f"if not CivvisSoloSeated({seat}) then return; end\n"
-                       "local planner = ExposedMembers.CivvisSoloPlanner;\n"
-                       "if planner then\n"
-                       f"    CivvisControlConfig = {install.lua_value(config)};\n"
-                       "elseif not CivvisControlConfig.HarnessRun or not CivvisSoloLive() then return; end\n"
+            script += ("local function loadSeat(planner)\n"
+                       f"if not CivvisSoloSeated({seat}) then return; end\n"
+                       f"if planner then CivvisControlConfig = {install.lua_value(config)}; end\n"
                        + adapter
                        + f"if planner then CivvisSolo.channel = planner.connect({seat}, CivvisControlConfig); end\n"
                        + f'include("{BODY}");\n'
-                       + 'if planner and type(CivvisSettleTurn) == "function" then CivvisSolo.channel.loaded(); end\n')
+                       + 'if planner and type(CivvisSettleTurn) == "function" then CivvisSolo.channel.loaded(); end\n'
+                       + "end\n"
+                       + "if CivvisControlConfig.HarnessRun ~= nil and CivvisSoloLive() then loadSeat(nil); return; end\n"
+                       + "local waiting = true;\n"
+                       + "local function ready()\n"
+                       + "    if not waiting then return; end\n"
+                       + "    waiting = false;\n"
+                       + "    local planner = ExposedMembers.CivvisSoloPlanner;\n"
+                       + f"    if planner and planner.wants({seat}) then loadSeat(planner); end\n"
+                       + "end\n"
+                       + "LuaEvents.CivvisSoloPlannerReady.Add(ready);\n"
+                       + "if ContextPtr.SetShutdown then ContextPtr:SetShutdown(function()\n"
+                       + "    waiting = false;\n"
+                       + "    pcall(function() LuaEvents.CivvisSoloPlannerReady.Remove(ready); end);\n"
+                       + "end); end\n")
         files[f"{name}.lua"] = script
         files[f"{name}.xml"] = context
     return files

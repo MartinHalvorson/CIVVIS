@@ -1,6 +1,7 @@
 -- The interface half of CivvisSolo.lua: only this side can write the slot table
 -- and press End Turn, and it watches for a turn nobody closes.
 -- Ships in one file with CivvisSoloLive.lua
+-- Ships in one file with CivvisSoloEmbedded.lua (verified Workshop build only)
 local cfg = CivvisControlConfig or {};
 local X = ExposedMembers;
 local function clock()
