@@ -74,7 +74,7 @@ In 222 live games to turn 60, our own move brought an unmet empire's land into
 sight 96 times with none of its units there. We had met 73 of the owners in that
 same frame and the other 23 by the next frame in the log. A border that grows
 into ground already in sight is the exception: 7 of 8 waited, for up to five
-turns. Since 2026-12-23 `Game::record_contacts_in_sight_bounded` counts any
+turns. Since 2026-12-23 `Game::meet_everyone_in` counts any
 owned tile in sight, and does not model that exception.
 
 ## Congress calendar
@@ -617,6 +617,26 @@ Feitorias follow the Camps' row, from the library alone.
 its owner's: that row, `SANKORE_TRADE_DOMESTIC_SCIENCE`, is the sender's. CIVVIS paid its
 city for both. Of 194 readings in 5 cities, 138 had only routes from home and showed none,
 and the other 56 had 2 for each foreign route.
+
+## A bonus for each district is for the specialty districts that work (2026-12-25)
+
+Three rows share `EFFECT_ADJUST_CITY_YIELD_PER_DISTRICT`: Pen, Brush, and Voice in a Golden
+Age (1 Culture), Moksha (2 Faith) and Digital Democracy (2 Culture). The host's yield panel
+says "from having 3 districts". In the newest 450 games of 60 turns or more, that number
+was, for a city whose districts were the same the turn before:
+
+| The number is | City-turns |
+|---|---:|
+| the specialty districts, the pillaged left out | 11,929 of 12,060 |
+| of these, with an Aqueduct, Bath, Canal, Mbanza, Neighborhood or Spaceport beside them | 2,287 |
+| the same, where a specialty district is pillaged | 478 of 478 |
+
+The other 131 fit the rows as well: an Aerodrome counts, as its `RequiresPopulation` says (35),
+and a Thành does not (96).
+
+CIVVIS had Moksha right. Pen, Brush, and Voice paid for every district but the City Center,
+so a city with an Aqueduct had 1 Culture too many, and Digital Democracy paid for pillaged
+districts. The three now ask `working_specialty_districts`.
 
 ## Online Space Race production
 

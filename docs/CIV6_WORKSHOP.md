@@ -33,12 +33,12 @@ with five computer opponents and all victories enabled. If a leader
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead. Play Now also uses the default mix.
 
-With version 9 the [full CIVVIS engine](#the-full-engine-in-single-player)
-can play these opponents, once the free CIVVIS app is open beside the
-game; on a Mac the app can also start by itself with the game. Without the app the mod's own AI plays them: it chooses policy
-cards more often again, puts a Campus and its Library first, and
-prepares a launch city before Rocketry. Existing games keep their
-opening strategies.
+The [full CIVVIS engine](#the-full-engine-in-single-player) can play
+these opponents when the free CIVVIS app is open beside Gathering Storm.
+Without the app the mod chooses goals and directs research, civics,
+policies and production. Civ VI executes movement and combat.
+Version 10 adds two choices in **Choose AI**. Start a new game to
+change your lineup.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -164,7 +164,7 @@ each person sees their own figures. Switching players hides the report.
 
 ## What opponents do
 
-The source build adds **ForwardSettle** and **ProdMaxxer** to the six
+Version 10 adds **ForwardSettle** and **ProdMaxxer** to the six
 names in the original version 9 picker. The three comparison players
 ByTheBook, OldGuard and TrainingWheels stay out of the picker.
 
@@ -173,6 +173,11 @@ plan scores higher. An expedition already in flight or an available
 Statue of Liberty worth the last four points can still take priority.
 A leader who cannot found a religion can change course. Mixed and
 Strongest still adapt to the position.
+
+When the expansion plan calls for a Settler, a free city can train one.
+The mod checks for a Settler already waiting or in production. ProdMaxxer
+can first train a Builder when the estimated return covers its cost in
+40 Standard-speed turns.
 
 ProdMaxxer favors production, Workshops, Factories and Industrial Zones.
 Its research targets Construction, Apprenticeship, Education and
@@ -217,10 +222,8 @@ weigh its districts, buildings, population and city-state bonuses. With
 paid units and at most eight turns of gold left at the current deficit,
 it can take Conscription or Levée en Masse. It can give up Limes for
 the discount when it sees no siege or wall construction. A wall already
-queued counts even before production starts. Between wars with major
-players, a rival with intact cities can also trade idle Limes for upkeep
-relief if its bill and the estimated saving both exceed five gold per turn.
-During a siege it keeps Bastions and can add it in a vacant military or wildcard slot.
+queued counts even before production starts. During a siege it keeps
+Bastions and can add it in a vacant military or wildcard slot.
 If a yield bonus would take the last vacancy, urgent upkeep comes first,
 then Bastions.
 
@@ -337,7 +340,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Choose CIVVIS, Firaxis or both in Single Player. Set CIVVIS bonuses separately from Settler to Deity, or keep the usual rules."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 10. Choose ProdMaxxer or ForwardSettle, face more focused victory specialists and defend exposed capitals against SiegeTheDay."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua

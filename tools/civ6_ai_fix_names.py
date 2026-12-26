@@ -59,6 +59,19 @@ WITHOUT = {
     "IsFullyPowered": "no power project is ordered",
     "IsFullyPoweredByActiveProject": "no power project is renewed",
     "IsHotseat": "the gameplay script reads the setting GAME_MODE instead",
+    "GetGovernors": "there are no Governors in the standard rules, so Governor steering is a no-op",
+    "GetGovernorPoints": "there are no Governors in the standard rules",
+    "GetGovernorPointsSpent": "there are no Governors in the standard rules",
+    "CanAppoint": "there are no Governors in the standard rules",
+    "CanAppointGovernor": "checked optionally when present; CanEverAppointGovernor and CanAppoint guard appointment",
+    "CanEverAppointGovernor": "there are no Governors in the standard rules",
+    "HasGovernor": "there are no Governors in the standard rules",
+    "GetGovernor": "there are no Governors in the standard rules",
+    "CanEarnPromotion": "there are no Governors in the standard rules",
+    "CanAssignGovernor": "there are no Governors in the standard rules",
+    "GetAssignedCity": "there are no Governors in the standard rules",
+    "GetAssignedGovernor": "there are no Governors in the standard rules",
+    "GetNeutralizedTurns": "there are no Governors in the standard rules",
 }
 #: Came to Civ VI together: a script that has looked for the second may call the first.
 TOGETHER = {"GetCoastalLowlandType": "IsProtected"}

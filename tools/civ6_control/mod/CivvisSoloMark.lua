@@ -11,6 +11,27 @@ end
 -- the CIVVIS program is away, and those CIVVIS has no agent for while it is here.
 -- (rivals/Observe.lua, `inTest`, reads it.)
 local rest = nil;
+-- Read the actual worker assignments once per load, after the app has
+-- answered the announcement. A stale reply must not seed another game.
+local planLoad = nil;
+local function plans()
+	if not planLoad or X.CivvisSoloPlans then return; end
+	if type(CivvisStatic) ~= "table" or type(CivvisStatic.attach) ~= "function" then return; end
+	local path = string.gsub(tostring(cfg.OrdersDb or ""), "['\\]", "");
+	if not CivvisStatic.attach(path, "civvisplans") then return; end
+	local ok, rows = pcall(function()
+		return DB.Query("SELECT seat, plan FROM civvisplans.solo_plans WHERE load_key = '" .. planLoad .. "'");
+	end);
+	pcall(function() DB.Query("DETACH DATABASE civvisplans"); end);
+	if not ok or type(rows) ~= "table" or not rows[1] then return; end
+	local found = {};
+	local valid = { holy = true, tourist = true, moonshot = true, swing = true, siege = true };
+	for _, row in ipairs(rows) do
+		local seat = tonumber(row.seat);
+		if seat and valid[row.plan] then found[seat] = row.plan; end
+	end
+	X.CivvisSoloPlans = found;
+end
 local function standIn()
 	if rest == nil then return; end
 	X.CivvisAiFixRest = CivvisSoloLive() and rest or nil;
@@ -18,6 +39,7 @@ end
 local function mark(pid, human)
 	standIn();
 	if human and not CivvisSoloLive() then return; end
+	if human then pcall(plans); end
 	PlayerConfigurations[pid]:SetSlotStatus(human and SlotStatus.SS_TAKEN or SlotStatus.SS_COMPUTER);
 	Network.BroadcastPlayerInfo(pid);
 end
@@ -842,6 +864,19 @@ end
 -- the game, so a save goes on with the goals it had. Without these the seats still play.
 local function announce(list, lineup)
 	local races = "";
+	if lineup == "mixed" or lineup == "strong" or lineup == "split" then
+		pcall(function()
+			local saved = {};
+			for _, id in ipairs(list) do
+				local player = Players[id];
+				local memory = player and player.GetProperty and player:GetProperty("CivvisRivalsMemory1");
+				local lane = type(memory) == "string" and memory:match("^%a+|(%a+)|%d+|%d+$");
+				if lane then saved[#saved + 1] = string.format('"%d":"%s"', id, lane); end
+			end
+			if #saved > 0 then races = ',"saved_plans":{' .. table.concat(saved, ",") .. '}'; end
+			if cfg.SoloRoster then planLoad = X.CivvisSoloLoad; end
+		end);
+	end
 	-- In brackets: a save from before the setting has no value at all for it, not nil,
 	-- and `tostring()` of that is an error (single-20261225T164154Z t64).
 	local bonuses = tostring((GameConfiguration.GetValue("CIVVIS_BONUSES")));
@@ -849,7 +884,7 @@ local function announce(list, lineup)
 	-- actually gave it when it takes its turn.
 	local requested = tonumber((bonuses:match("^ai([1-8])$") or bonuses:match("^lv(%d+)$")));
 	if requested and requested >= 1 and requested <= 10 then
-		races = string.format(',"requested_difficulty":%d', requested);
+		races = races .. string.format(',"requested_difficulty":%d', requested);
 	end
 	pcall(function()
 		local open, barred = {}, {};
@@ -899,6 +934,7 @@ local function announce(list, lineup)
 	end);
 end
 local function start()
+	planLoad, X.CivvisSoloPlans = nil, nil;
 	-- An earlier game may have been left in the middle of a rival's turn.
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
 	X.CivvisSoloLoad = nil;

@@ -60,6 +60,7 @@ import argparse
 import json
 import math
 import random
+import re
 import statistics
 import subprocess
 import sys
@@ -77,6 +78,27 @@ CHECKPOINTS = (50, 100, 150)
 PLANNED_BY = 5
 METRICS = ("score", "cities", "science", "culture", "techs", "civics", "military",
            "gold", "faith", "tourism", "points")
+#: Civ VI government tiers (Base + Expansion2 `Governments` table & `Governments.lua`).
+GOVERNMENT_TIERS: dict[str, int] = {
+    "GOVERNMENT_CHIEFDOM": 0,
+    "GOVERNMENT_AUTOCRACY": 1,
+    "GOVERNMENT_OLIGARCHY": 1,
+    "GOVERNMENT_CLASSICAL_REPUBLIC": 1,
+    "GOVERNMENT_MONARCHY": 2,
+    "GOVERNMENT_THEOCRACY": 2,
+    "GOVERNMENT_MERCHANT_REPUBLIC": 2,
+    "GOVERNMENT_FASCISM": 3,
+    "GOVERNMENT_COMMUNISM": 3,
+    "GOVERNMENT_DEMOCRACY": 3,
+    "GOVERNMENT_CORPORATE_LIBERTARIANISM": 4,
+    "GOVERNMENT_DIGITAL_DEMOCRACY": 4,
+    "GOVERNMENT_SYNTHETIC_TECHNOCRACY": 4,
+}
+_KV_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=([^\s,;]+)")
+_SEAT_RE = re.compile(r"\b(?:seat|player)\s*[=:]?\s*(\d+)\b", re.I)
+_TIER_ARROW_RE = re.compile(r"\b(?:tier\s*)?([0-4])\s*->\s*(?:tier\s*)?([0-4])\b", re.I)
+_GOV_TOKEN_RE = re.compile(r"\b(GOVERNMENT_[A-Z0-9_]+)\b")
+_GOVERNOR_ACTION_KINDS = ("appoint", "promote", "assign")
 #: Two-sided 95% t values by degrees of freedom; 1.96 past the end.
 T95 = (12.71, 4.30, 3.18, 2.78, 2.57, 2.45, 2.36, 2.31, 2.26, 2.23, 2.20, 2.18, 2.16, 2.14,
        2.13, 2.12, 2.11, 2.10, 2.09, 2.09, 2.08, 2.07, 2.07, 2.06, 2.06, 2.06, 2.05, 2.05, 2.05)
@@ -152,7 +174,388 @@ def read_game(events: Path) -> dict | None:
     # An order of the mod's that failed: the game still counts, the build needs a look.
     game["failed"] = sorted({m["fix_fault"] for majors in game["turns"].values() for m in majors.values()
                              if m.get("fix_fault")}, key=lambda why: int(why.split(":")[0]))
+    lua_log = events.parent / "Lua.log"
+    game["gov_readback"] = read_gov_readback(game, lua_log=lua_log if lua_log.is_file() else None)
     return game
+
+
+def parse_gov_tier(gov: object) -> int | None:
+    """Return the integer tier (0..4) of a Civ VI GovernmentType, or None if unknown."""
+    if not isinstance(gov, str):
+        return None
+    if gov in GOVERNMENT_TIERS:
+        return GOVERNMENT_TIERS[gov]
+    match = re.match(r"^(?:Tier)?([0-4])$", gov, re.I)
+    return int(match.group(1)) if match else None
+
+
+def _empty_governor_counts() -> dict[str, int]:
+    return {"total": 0, "appoint": 0, "promote": 0, "assign": 0}
+
+
+def _record_governor_action(counts: dict[str, int], value: object) -> bool:
+    """Parse one `fix_governor` field or log token into `counts`; return True if telemetry was present."""
+    if value is None or value is False:
+        return False
+    if isinstance(value, int):
+        if value >= 0:
+            counts["total"] += value
+            return True
+        return False
+    if isinstance(value, list):
+        seen = False
+        for item in value:
+            seen = _record_governor_action(counts, item) or seen
+        return seen
+    if isinstance(value, dict):
+        seen = False
+        action = value.get("action")
+        if isinstance(action, str) and action:
+            kind = action.lower()
+            counts["total"] += 1
+            if kind in _GOVERNOR_ACTION_KINDS:
+                counts[kind] += 1
+            seen = True
+        for kind in _GOVERNOR_ACTION_KINDS:
+            n = value.get(kind)
+            if isinstance(n, int) and not isinstance(n, bool) and n >= 0:
+                counts[kind] += n
+                counts["total"] += n
+                seen = True
+        return seen
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return False
+        # Handles "12:appoint:GOVERNOR_THE_EDUCATOR", "appoint:GOVERNOR_THE_EDUCATOR", or plain action name.
+        parts = [p for p in text.split(":") if p]
+        if parts and parts[0].isdigit():
+            parts = parts[1:]
+        if not parts:
+            return False
+        kind = parts[0].lower()
+        counts["total"] += 1
+        if kind in _GOVERNOR_ACTION_KINDS:
+            counts[kind] += 1
+        return True
+    return False
+
+
+def parse_gov_lua_log(lines: str | list[str] | tuple[str, ...] | Path | None) -> dict[int, dict]:
+    """Parse optional `fix_gov`, `fix_anarchy`, and `fix_governor` lines from a Lua.log.
+
+    Returns `{seat: {"gov_events": [...], "fix_gov_actions": int, "target_tier": int | None,
+    "anarchy_seen": bool, "anarchy_events": int, "anarchy_turns": int,
+    "fix_anarchy_guards": int, "fix_governor": {"total", "appoint", "promote", "assign"}}}`.
+    """
+    if lines is None:
+        return {}
+    if isinstance(lines, Path):
+        if not lines.is_file():
+            return {}
+        raw_lines = lines.read_text(encoding="utf-8", errors="replace").splitlines()
+    elif isinstance(lines, str):
+        raw_lines = lines.splitlines()
+    else:
+        raw_lines = list(lines)
+
+    per_seat: dict[int, dict] = {}
+
+    def bucket(seat: int) -> dict:
+        return per_seat.setdefault(seat, {
+            "gov_events": [],
+            "fix_gov_actions": 0,
+            "target_tier": None,
+            "anarchy_seen": False,
+            "anarchy_events": 0,
+            "anarchy_turns": 0,
+            "fix_anarchy_guards": 0,
+            "fix_governor": _empty_governor_counts(),
+            "governor_seen": False,
+        })
+
+    def update_target(entry: dict, value: int | None) -> None:
+        if value is not None and (entry["target_tier"] is None or value > entry["target_tier"]):
+            entry["target_tier"] = value
+
+    for line in raw_lines:
+        if "fix_gov" not in line and "fix_anarchy" not in line and "fix_governor" not in line:
+            continue
+        kv = {k.lower(): v.strip("\"',") for k, v in _KV_RE.findall(line)}
+        seat_str = kv.get("seat") or kv.get("player")
+        if seat_str is None:
+            seat_match = _SEAT_RE.search(line)
+            seat_str = seat_match.group(1) if seat_match else None
+        if seat_str is None or not seat_str.isdigit():
+            continue
+        entry = bucket(int(seat_str))
+
+        if re.search(r"\bfix_governor\b", line):
+            entry["governor_seen"] = True
+            action = kv.get("action")
+            if action:
+                _record_governor_action(entry["fix_governor"], action)
+            else:
+                after = re.search(r"\bfix_governor\b[:\s]+(\S+)", line)
+                token = after.group(1) if after else ""
+                if token and "=" not in token:
+                    _record_governor_action(entry["fix_governor"], token)
+                else:
+                    entry["fix_governor"]["total"] += 1
+
+        if re.search(r"\bfix_gov\b", line):
+            entry["fix_gov_actions"] += 1
+            from_gov = kv.get("from") or kv.get("from_gov")
+            to_gov = kv.get("to") or kv.get("to_gov") or kv.get("gov") or kv.get("government")
+            gov_tokens = _GOV_TOKEN_RE.findall(line)
+            if not from_gov and not to_gov and len(gov_tokens) >= 2:
+                from_gov, to_gov = gov_tokens[0], gov_tokens[1]
+            elif not to_gov and len(gov_tokens) == 1:
+                to_gov = gov_tokens[0]
+            from_tier = parse_gov_tier(kv.get("from_tier")) if "from_tier" in kv else parse_gov_tier(from_gov)
+            to_tier = parse_gov_tier(kv.get("to_tier") or kv.get("tier"))
+            if to_tier is None:
+                to_tier = parse_gov_tier(to_gov)
+            arrow = _TIER_ARROW_RE.search(line)
+            if arrow:
+                if from_tier is None:
+                    from_tier = int(arrow.group(1))
+                if to_tier is None:
+                    to_tier = int(arrow.group(2))
+            target_tier = parse_gov_tier(kv.get("target_tier") or kv.get("target"))
+            if target_tier is None:
+                target_tier = to_tier
+            update_target(entry, target_tier)
+            update_target(entry, to_tier)
+            entry["gov_events"].append({
+                "from": from_gov,
+                "to": to_gov,
+                "from_tier": from_tier,
+                "to_tier": to_tier,
+                "target_tier": target_tier,
+            })
+
+        if re.search(r"\bfix_anarchy(?:_guard)?\b", line):
+            entry["anarchy_seen"] = True
+            lower = line.lower()
+            is_guard = (
+                "fix_anarchy_guard" in lower
+                or kv.get("guard") in ("1", "true", "yes")
+                or kv.get("action") in ("guard", "block", "blocked", "skip", "skipped", "prevented")
+                or bool(kv.get("blocked"))
+                or any(word in lower for word in ("guard", "blocked", "skipped", "prevented"))
+            )
+            if is_guard:
+                entry["fix_anarchy_guards"] += 1
+            else:
+                raw_turns = kv.get("anarchy_turns") or kv.get("turns")
+                raw_flag = kv.get("anarchy") or kv.get("in_anarchy")
+                turns_val = int(raw_turns) if raw_turns and raw_turns.isdigit() else None
+                if (turns_val is not None and turns_val > 0) or (raw_flag in ("1", "true", "yes")):
+                    entry["anarchy_events"] += 1
+                    entry["anarchy_turns"] += turns_val if turns_val and turns_val > 0 else 1
+
+    return per_seat
+
+
+def _aggregate_gov_seats(seats: list[dict]) -> dict:
+    """Aggregate per-seat government/anarchy/governor readback metrics."""
+    gov_seen = [s for s in seats if s["has_gov_telemetry"]]
+    anarchy_seen = [s for s in seats if s["has_anarchy_telemetry"]]
+    gov_tiers = [s["max_gov_tier"] for s in seats if s["max_gov_tier"] is not None]
+    target_tiers = [s["target_tier"] for s in seats if s["target_tier"] is not None]
+    anarchy_events = sum(s["anarchy_events"] for s in seats)
+    anarchy_turns = sum(s["anarchy_turns"] for s in seats)
+    governors = _empty_governor_counts()
+    for s in seats:
+        for key in governors:
+            governors[key] += s["fix_governor"][key]
+    return {
+        "seats_with_telemetry": len(seats),
+        "gov_seats": len(gov_seen),
+        "anarchy_seats": len(anarchy_seen),
+        "gov_upgrades": sum(s["gov_upgrades"] for s in seats),
+        "gov_swaps": sum(s["gov_swaps"] for s in seats),
+        "max_gov_tier": max(gov_tiers) if gov_tiers else None,
+        "target_tier": max(target_tiers) if target_tiers else None,
+        "anarchy_events": anarchy_events,
+        "anarchy_turns": anarchy_turns,
+        "anarchy_zero": (anarchy_events == 0 and anarchy_turns == 0) if anarchy_seen else None,
+        "fix_gov_actions": sum(s["fix_gov_actions"] for s in seats),
+        "fix_anarchy_guards": sum(s["fix_anarchy_guards"] for s in seats),
+        "fix_governor": governors,
+    }
+
+
+def read_gov_readback(game: dict, lua_log: str | list[str] | tuple[str, ...] | Path | None = None) -> dict:
+    """Parse `fix_gov`, `fix_anarchy`, and `fix_governor` telemetry for one game.
+
+    Reads per-turn `majors` rows from `game["turns"]` (as emitted by `CivvisSelfPlay.trialPolicies`)
+    and merges any structured `fix_gov` / `fix_anarchy` / `fix_governor` lines from `lua_log`.
+    Legacy games without these fields cleanly report `has_telemetry=False`.
+    """
+    mod_seats = set(game.get("seats") or ())
+    rest_seats = set(game.get("rest") or ())
+    turns = game.get("turns") or {}
+    log_by_seat = parse_gov_lua_log(lua_log)
+
+    candidate_seats = sorted({
+        *(seat for majors in turns.values() for seat in majors),
+        *log_by_seat.keys(),
+    })
+
+    per_seat: dict[int, dict] = {}
+    for seat in candidate_seats:
+        log = log_by_seat.get(seat)
+        has_gov = bool(log and (log["gov_events"] or log["fix_gov_actions"] > 0))
+        has_anarchy = bool(log and log["anarchy_seen"])
+        has_governor = bool(log and log["governor_seen"])
+
+        governments: list[str] = []
+        tier_progression: list[str] = []
+        gov_swaps = 0
+        gov_upgrades = 0
+        max_tier: int | None = None
+        target_tier: int | None = log["target_tier"] if log else None
+        prev_gov: str | None = None
+        prev_tier: int | None = None
+        anarchy_turns = log["anarchy_turns"] if log else 0
+        anarchy_events = log["anarchy_events"] if log else 0
+        in_anarchy = False
+        fix_gov_actions = log["fix_gov_actions"] if log else 0
+        fix_anarchy_guards = log["fix_anarchy_guards"] if log else 0
+        governor_counts = dict(log["fix_governor"]) if log else _empty_governor_counts()
+        last_governor_token: str | None = None
+
+        # Walk turn rows chronologically.
+        row_gov_seen = False
+        for turn in sorted(turns):
+            major = turns[turn].get(seat)
+            if not isinstance(major, dict):
+                continue
+            gov = major.get("fix_gov")
+            if isinstance(gov, str) and gov:
+                has_gov = True
+                row_gov_seen = True
+                if gov != "-":
+                    tier = parse_gov_tier(gov)
+                    if tier is not None and (max_tier is None or tier > max_tier):
+                        max_tier = tier
+                    if prev_gov is None:
+                        governments.append(gov)
+                    elif gov != prev_gov:
+                        governments.append(gov)
+                        gov_swaps += 1
+                        if prev_tier is not None and tier is not None:
+                            tier_progression.append(f"{prev_tier}->{tier}")
+                            if tier > prev_tier:
+                                gov_upgrades += 1
+                    prev_gov = gov
+                    if tier is not None:
+                        prev_tier = tier
+
+            anarchy = major.get("fix_anarchy")
+            if isinstance(anarchy, bool):
+                has_anarchy = True
+                if anarchy:
+                    anarchy_turns += 1
+                    if not in_anarchy:
+                        anarchy_events += 1
+                        in_anarchy = True
+                else:
+                    in_anarchy = False
+
+            gov_act = major.get("fix_governor")
+            if gov_act is not None:
+                # Deduplicate repeated turn-stamped property strings ("12:appoint:...").
+                if isinstance(gov_act, str) and gov_act == last_governor_token:
+                    has_governor = True
+                elif _record_governor_action(governor_counts, gov_act):
+                    has_governor = True
+                    if isinstance(gov_act, str):
+                        last_governor_token = gov_act
+
+        # If `fix_gov` came from Lua.log without turn-row `fix_gov`, apply log transitions.
+        if log and log["gov_events"]:
+            for ev in log["gov_events"]:
+                for tier_val in (ev["from_tier"], ev["to_tier"]):
+                    if tier_val is not None and (max_tier is None or tier_val > max_tier):
+                        max_tier = tier_val
+                if not row_gov_seen:
+                    src, dst = ev["from"], ev["to"]
+                    if src and (not governments or governments[-1] != src):
+                        governments.append(src)
+                    if dst and (not governments or governments[-1] != dst):
+                        governments.append(dst)
+                    if (src and dst and src != dst) or (
+                        ev["from_tier"] is not None and ev["to_tier"] is not None
+                        and ev["to_tier"] != ev["from_tier"]
+                    ):
+                        gov_swaps += 1
+                        if ev["from_tier"] is not None and ev["to_tier"] is not None:
+                            tier_progression.append(f"{ev['from_tier']}->{ev['to_tier']}")
+                            if ev["to_tier"] > ev["from_tier"]:
+                                gov_upgrades += 1
+
+        if max_tier is not None and (target_tier is None or max_tier > target_tier):
+            target_tier = max_tier
+
+        if not (has_gov or has_anarchy or has_governor):
+            continue
+
+        side = "mod" if seat in mod_seats else ("rest" if seat in rest_seats else "stock")
+        per_seat[seat] = {
+            "side": side,
+            "has_gov_telemetry": has_gov,
+            "has_anarchy_telemetry": has_anarchy,
+            "has_governor_telemetry": has_governor,
+            "gov_upgrades": gov_upgrades,
+            "gov_swaps": gov_swaps,
+            "max_gov_tier": max_tier,
+            "target_tier": target_tier,
+            "governments": governments,
+            "tier_progression": tier_progression,
+            "anarchy_events": anarchy_events,
+            "anarchy_turns": anarchy_turns,
+            "anarchy_zero": (anarchy_events == 0 and anarchy_turns == 0) if has_anarchy else None,
+            "fix_gov_actions": fix_gov_actions,
+            "fix_anarchy_guards": fix_anarchy_guards,
+            "fix_governor": governor_counts,
+        }
+
+    mod_list = [s for s in per_seat.values() if s["side"] == "mod"]
+    other_list = [s for s in per_seat.values() if s["side"] != "mod"]
+    return {
+        "has_telemetry": bool(per_seat),
+        "seats": per_seat,
+        "mod": _aggregate_gov_seats(mod_list),
+        "other": _aggregate_gov_seats(other_list),
+        "total": _aggregate_gov_seats(list(per_seat.values())),
+    }
+
+
+def _aggregate_gov_games(games: list[dict]) -> dict:
+    """Aggregate `gov_readback` across a group of counted games for one build."""
+    mod_seats: list[dict] = []
+    other_seats: list[dict] = []
+    with_telemetry = 0
+    for game in games:
+        rb = game.get("gov_readback")
+        if rb is None:
+            rb = read_gov_readback(game)
+        if rb.get("has_telemetry"):
+            with_telemetry += 1
+            for seat_data in rb["seats"].values():
+                if seat_data["side"] == "mod":
+                    mod_seats.append(seat_data)
+                else:
+                    other_seats.append(seat_data)
+    return {
+        "games_with_telemetry": with_telemetry,
+        "mod": _aggregate_gov_seats(mod_seats),
+        "other": _aggregate_gov_seats(other_seats),
+        "total": _aggregate_gov_seats(mod_seats + other_seats),
+    }
 
 
 def fault(game: dict) -> str | None:
@@ -274,8 +677,25 @@ def report(games: list[dict]) -> dict:
             marks[name] = readings
         name = " ".join(key[:2]) + ("" if key[2] == "stock" else f" against {key[2]}")
         out["builds"][name] = {"games": len(group), "versus": key[2], "wins": wins(group), "edges": marks,
-                               "failed_orders": {g["tag"]: g["failed"] for g in group if g["failed"]}}
+                               "failed_orders": {g["tag"]: g["failed"] for g in group if g["failed"]},
+                               "gov_readback": _aggregate_gov_games(group)}
     return out
+
+
+def _format_gov_side(label: str, agg: dict) -> str:
+    tier = f"T{agg['max_gov_tier']}" if agg["max_gov_tier"] is not None else "n/a"
+    if agg["anarchy_zero"] is True:
+        anarchy = "0 (verified)"
+    elif agg["anarchy_zero"] is False:
+        anarchy = f"{agg['anarchy_events']} ({agg['anarchy_turns']}t)"
+    else:
+        anarchy = "n/a"
+    govs = agg["fix_governor"]
+    return (f"    {label:6} upgrades={agg['gov_upgrades']} swaps={agg['gov_swaps']} max_tier={tier}"
+            f" anarchy_events={anarchy} fix_gov_actions={agg['fix_gov_actions']}"
+            f" fix_anarchy_guards={agg['fix_anarchy_guards']}"
+            f" fix_governor={govs['total']}"
+            f" (appoint={govs['appoint']} promote={govs['promote']} assign={govs['assign']})")
 
 
 def show(result: dict) -> str:
@@ -291,6 +711,13 @@ def show(result: dict) -> str:
                          + (f" (z {won['z']:+.1f})" if won["z"] is not None else ""))
         for tag, failed in block["failed_orders"].items():
             lines.append(f"  orders that failed in {tag}: {len(failed)}, first on turn {failed[0]}")
+        gov_rb = block.get("gov_readback")
+        if gov_rb and gov_rb.get("games_with_telemetry", 0) > 0:
+            lines.append(f"  gov/anarchy/governor readback ({gov_rb['games_with_telemetry']} games):")
+            if gov_rb["mod"]["seats_with_telemetry"]:
+                lines.append(_format_gov_side("mod", gov_rb["mod"]))
+            if gov_rb["other"]["seats_with_telemetry"]:
+                lines.append(_format_gov_side(block["versus"], gov_rb["other"]))
         for name, readings in block["edges"].items():
             if not readings:
                 continue
