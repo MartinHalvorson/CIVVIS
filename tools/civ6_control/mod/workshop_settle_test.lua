@@ -11,7 +11,7 @@ local does = assert(script:match("(local function stepCost%(from, to%).-\n)local
     .. assert(script:match("(local function leadSettlers%(player%).-\nend\n)"))
 local stands = assert(report:match("(local function enemyNear%(player, plot.-\nend\n)")) .. assert(report:match("(local function occupied%(id, plot%).-\nend\n)"))
 local escorts = picks:find("local function freeSoldiers", 1, true)
-if escorts then stands = stands .. assert(report:match("(local peril, holds, refuge\ndo\n.-\nend\nend\n)")) end
+if escorts then stands = stands .. assert(report:match("(local peril, holds, refuge, nearbyPlots\ndo\n.-\nend\nend\n)")) end
 local reads = assert(report:match("(local function read%(.-\nend\n)")) .. (report:match("(local function behind%(player%).-\nend\n)") or "")
 
 local function constant(value) return function() return value end end
@@ -192,7 +192,10 @@ local function world(lines, more)
             GetAliveMajors = function() local list = {} for id = 0, 4 do list[#list+1] = h.players[id] end return list end},
         PlayersVisibility = setmetatable({}, {__index = function()
             local function seen(_, where, y) local plot = plotOf(where, y) return plot ~= nil and plot.seen end
-            return {IsRevealed = seen, IsVisible = function(self, where, y) return seen(self, where, y) and not plotOf(where, y).foggy end, IsUnitVisible = function(_, unit) return not unit.hidden end}
+            return {IsRevealed = seen, IsVisible = function(self, where, y)
+                h.sights = (h.sights or 0) + 1
+                return seen(self, where, y) and not plotOf(where, y).foggy
+            end, IsUnitVisible = function(_, unit) return not unit.hidden end}
         end}),
         Units = {GetUnitsInPlotLayerID = function(x, y) return on(x, y) end, GetUnitsInPlot = function(plot) return on(plot.x, plot.y) end},
         Map = {GetPlotCount = constant(h.wide * #lines), GetPlotByIndex = function(index) return h.plots[index] end, GetPlot = function(x, y) return at(x, y) end, GetPlotDistance = apart,
@@ -397,8 +400,15 @@ if escorts then
     local looks = w.looks
     assert(w.peril(w.players[1], spot, true) == 0.12, "the escort can change")
     assert(looks > 0 and w.looks == looks, "the same center adds no more tiles this turn")
+    local sights = w.sights
     w.turn = w.turn + 1
-    assert(w.peril(w.players[1], spot) == 0 and w.looks > looks, "look again next turn")
+    assert(w.peril(w.players[1], spot) == 0 and w.sights > sights, "look again next turn")
+    assert(w.looks == looks, "only the plot indices survive across turns")
+    -- These centers are 1,024 indices apart. Reusing the slot must not
+    -- send a search on the other end of the map back to the first center.
+    local tall = world(plain(16, 68), {cities = {{1, 3, 5}}, units = {{6, WARRIOR, 6, 65}}})
+    assert(tall.peril(tall.players[1], tall.at(5, 1)) == 0)
+    assert(tall.peril(tall.players[1], tall.at(5, 65)) == 0.5)
     spot, w = lost(2)
     assert(w.peril(w.players[1], spot) == 0)
     -- What a soldier on the tile is worth, and that ships threaten only who is at sea.
@@ -493,6 +503,9 @@ do
     w.at(7, 5).seen, w.turn = true, w.turn + 4
     w.places(player, 3)
     assert(asks == 2, "a new search checks the stock again")
+    w.land["7,5"], w.turn = 2, w.turn + 4
+    w.places(player, 3)
+    assert(asks == 2, "a rival's new border takes the silk out of the running")
 end
 h = world(plain(24, 11, "P"), {cities = {{1, 3, 5}}})
 assert(h.places(h.players[1], 3) == 3, "room for as many as it is asked about")

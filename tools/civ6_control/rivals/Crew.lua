@@ -104,8 +104,30 @@ end
 -- alone was gone within a turn in 52 of 100 cases with a barbarian beside it, in 14 with one two tiles away and in 2 with one
 -- farther off; with a soldier on its tile it was 15 and 1. So known enemies count within two tiles: those in sight, and where
 -- they stood a turn ago those that have gone out of sight. Barbarian Scouts take nobody, and nobody takes them in our city.
-local peril, holds, refuge
+local peril, holds, refuge, nearbyPlots
 do
+-- Both searches visit the same neighborhoods many times. Keep only
+-- the map's ordered plot indices, never its objects or an observation.
+-- Limit each radius to 1,024 centers even on the largest maps. A slot
+-- reused by another center is rebuilt from the game's own range check.
+local neighborhoods = {[3] = {}, [4] = {}}
+function nearbyPlots(plot, radius)
+    local index, cache = plot:GetIndex(), neighborhoods[radius]
+    local slot = index % 1024
+    local plots = cache[slot]
+    if plots and plots.center == index then return plots end
+    local x, y = plot:GetX(), plot:GetY()
+    plots = {center = index}
+    for dx = -radius, radius do
+        for dy = -radius, radius do
+            local at = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, radius)
+            if at then plots[#plots+1] = at:GetIndex() end
+        end
+    end
+    cache[slot] = plots
+    return plots
+end
+
 local watch = {}
 local function look(id, own, at, sight, diplo)
     local x, y = at:GetX(), at:GetY()
@@ -145,14 +167,10 @@ function peril(player, plot, guarded)
     local center = plot:GetIndex()
     if not own.checked[center] then
         local sight, diplo = PlayersVisibility[id], player:GetDiplomacy()
-        for dx = -4, 4 do
-            for dy = -4, 4 do
-                local at = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, 4)
-                local index = at and at:GetIndex()
-                if index and not own.tiles[index] then
-                    own.tiles[index] = true
-                    look(id, own, at, sight, diplo)
-                end
+        for _, index in ipairs(nearbyPlots(plot, 4)) do
+            if not own.tiles[index] then
+                own.tiles[index] = true
+                look(id, own, Map.GetPlotByIndex(index), sight, diplo)
             end
         end
         own.checked[center] = true

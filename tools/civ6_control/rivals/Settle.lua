@@ -79,25 +79,19 @@ local function placeWorth(player, plot, cities, seen, any)
     -- A new city beside a stranger's is the first one to fall.
     if stranger < (any and 5 or 6) or not any and home > 7 and stranger < home then return nil end
     local tiles, fresh, peaks, worth = {}, {}, 0, 0
-    for dx = -3, 3 do
-        for dy = -3, 3 do
-            local at = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, 3)
-            if at then
-                local index = at:GetIndex()
-                local tile = seen[index]
-                if tile == nil then
-                    tile = landValue(player, id, at)
-                    seen[index] = tile
-                end
-                if tile then
-                    local ring = Map.GetPlotDistance(x, y, tile.x, tile.y)
-                    if tile.value < 0 then peaks = peaks + (ring < 3 and 0.5 or 0)
-                    elseif ring > 0 then
-                        tiles[#tiles+1] = tile.value * (ring == 1 and 1.2 or ring == 2 and 1 or 0.6) * tile.share
-                    end
-                    if tile.gain then fresh[tile.resource] = tile.gain end
-                end
+    for _, index in ipairs(nearbyPlots(plot, 3)) do
+        local tile = seen[index]
+        if tile == nil then
+            tile = landValue(player, id, Map.GetPlotByIndex(index))
+            seen[index] = tile
+        end
+        if tile then
+            local ring = Map.GetPlotDistance(x, y, tile.x, tile.y)
+            if tile.value < 0 then peaks = peaks + (ring < 3 and 0.5 or 0)
+            elseif ring > 0 then
+                tiles[#tiles+1] = tile.value * (ring == 1 and 1.2 or ring == 2 and 1 or 0.6) * tile.share
             end
+            if tile.gain then fresh[tile.resource] = tile.gain end
         end
     end
     table.sort(tiles)
