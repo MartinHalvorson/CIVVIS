@@ -26,6 +26,14 @@ sys.path.insert(0, str(HERE))
 from civ6_control import rivals, workshop, workshop_upload as up  # noqa: E402
 
 
+def setUpModule() -> None:
+    """A build's day comes from git. The tests below stand in for every command
+    the upload runs, and git would get their answers."""
+    day = mock.patch.object(rivals, "version_date", return_value="20261226")
+    day.start()
+    unittest.addModuleCleanup(day.stop)
+
+
 class FakeSteam:
     me = 7
 
