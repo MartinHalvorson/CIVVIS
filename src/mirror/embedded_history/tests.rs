@@ -158,3 +158,73 @@ fn cached_boards_keep_the_raw_frame_and_same_history_even_after_an_offset_shift(
     append_embedded_events(path, "", true);
     assert!(embedded_cached_state(&shifted, start, end).is_none());
 }
+
+#[test]
+fn requested_board_keeps_the_scan_rules_for_ambiguous_turns() {
+    use crate::mirror::{latest_state_range_scan, requested_state};
+    let path = Path::new("/seat/events.jsonl");
+    let journal = include_str!("../../../tests/fixtures/differential/live_mirror_events.jsonl");
+    let mut state = journal
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|row| row["kind"] == "state")
+        .unwrap();
+    state.as_object_mut().unwrap().remove("turn");
+    let payload = state.to_string();
+    let fields = [
+        r#""turn":7"#,
+        r#""turn":3,"nested":{"turn":7}"#,
+        r#""turn":3,"turn":7"#,
+        r#""tu\u0072n":7,"nested":{"turn":3}"#,
+        r#""turn":null"#,
+        r#""turn":7.0"#,
+        r#""turn":"7""#,
+        r#""turn":7,"turn":3"#,
+    ];
+    for (i, field) in fields.iter().enumerate() {
+        let line = format!("{{{field},{}\n", &payload[1..]);
+        append_embedded_events(path, &line, i == 0);
+        let raw = log();
+        for want in [3, 7, 8] {
+            let reference = latest_state_range_scan(&raw, Some(want));
+            let actual = requested_state(&raw, want).map(|(range, s)| (range, (s.turn, s.frame)));
+            assert_eq!(actual, reference, "{field}, want {want}");
+        }
+    }
+}
+
+#[test]
+fn same_turn_boards_are_skipped_only_for_the_previous_climate() {
+    use crate::mirror::{climate_history, StateClimate, StateSnapshot};
+    let path = Path::new("/seat/events.jsonl");
+    let lines = concat!(
+        "{\"kind\":\"state\",\"turn\":6,\"climate\":{\"level\":3,\"co2_total\":10,\"co2_ours\":2}}\n",
+        "{\"kind\":\"state\",\"turn\":7,\"climate\":{\"level\":6,\"co2_total\":17,\"co2_ours\":3}}\n",
+    );
+    append_embedded_events(path, lines, true);
+    let raw = log();
+    let ranges = line_ranges_containing(&raw, "\"state\"");
+    let mut state = StateSnapshot {
+        turn: 7,
+        climate: Some(StateClimate {
+            level: 2,
+            co2_total: Some(22.0),
+            co2_ours: Some(5.0),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let (at, end) = ranges[1];
+    let earlier = crate::mirror::state_from_json(&raw[at..end]).unwrap();
+    remember(&raw, ranges[1], &earlier);
+    assert!(!could_precede(&raw, ranges[1], 7));
+    assert!(could_precede(&raw, ranges[1], 8));
+    assert!(could_precede(&raw, ranges[0], 7));
+    climate_history::note_rivals(&raw, raw.len(), &mut state);
+    let climate = state.climate.unwrap();
+    assert_eq!(climate.co2_rivals_per_turn, Some(9.0));
+    assert_eq!(climate.peak_level, Some(6)); // Include same-turn rises.
+    append_embedded_events(path, lines, true);
+    assert!(could_precede(&raw, ranges[1], 7));
+    assert!(could_precede(&log(), ranges[1], 7));
+}
