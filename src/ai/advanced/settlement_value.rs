@@ -38,15 +38,21 @@ const MAYA_CAPITAL_RING_CREDIT: f64 = 28.0;
 /// Stable insertion sort for tiny slices (at most 18 candidates / 12 beam
 /// states) to avoid `driftsort` dispatch overhead on every settled plot.
 #[inline]
-fn sort_small_by<T, F>(slice: &mut [T], mut cmp: F)
+fn sort_small_by<T: Copy, F>(slice: &mut [T], mut cmp: F)
 where
     F: FnMut(&T, &T) -> std::cmp::Ordering,
 {
     for i in 1..slice.len() {
         let mut j = i;
-        while j > 0 && cmp(&slice[j - 1], &slice[j]).is_gt() {
-            slice.swap(j - 1, j);
+        // Leave the candidate in place until we know where it belongs.
+        // Swapping at every step copies a full set of yields three times.
+        while j > 0 && cmp(&slice[j - 1], &slice[i]).is_gt() {
             j -= 1;
+        }
+        if j != i {
+            let item = slice[i];
+            slice.copy_within(j..i, j + 1);
+            slice[j] = item;
         }
     }
 }
@@ -3656,6 +3662,8 @@ impl SettlementAtlas {
 
 #[cfg(test)]
 mod atlas_keeping_tests;
+#[cfg(test)]
+mod forecast_order_tests;
 #[cfg(test)]
 mod founding_yields_tests;
 #[cfg(test)]
