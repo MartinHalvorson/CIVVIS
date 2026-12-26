@@ -1,0 +1,135 @@
+use super::*;
+use crate::Pos;
+
+const OUR_CITY: Pos = (4, 10);
+const NEAR_CITY: Pos = (14, 10);
+const FAR_CITY: Pos = (27, 10);
+
+/// Open grassland with no units: our capital at (4, 10), a rival major's at
+/// (14, 10) and another's at (27, 10). Seat 0 is the measured one.
+fn board() -> Game {
+    let mut g = Game::new_full(3, 32, 20, 48_551, 250, 0, true);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.barb_camps.clear();
+    g.map.clear_rivers();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+    }
+    g.found_city_for(0, OUR_CITY, None);
+    g.found_city_for(1, NEAR_CITY, None);
+    g.found_city_for(2, FAR_CITY, None);
+    g.handicap_exempt.insert(0);
+    g
+}
+
+fn settlers(g: &Game, owner: usize) -> usize {
+    g.units
+        .values()
+        .filter(|unit| unit.owner == owner && unit.kind == "settler")
+        .count()
+}
+
+/// With every lever off the board is left alone, whatever the turn.
+#[test]
+fn off_nothing_is_touched() {
+    let mut g = board();
+    g.spawn_unit("settler", 1, NEAR_CITY);
+    g.turn = FREE_SETTLER_TURN;
+    let mut off = AdvancedAi::new();
+    off.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(settlers(&g, 0), 0);
+    assert_eq!(settlers(&g, 1), 1);
+    assert_eq!(off.priced_levers, Pulled::default());
+}
+
+/// The free Settler comes once, in the capital, on turn 20 and not before.
+#[test]
+fn the_free_settler_comes_once_on_its_turn() {
+    let mut g = board();
+    let mut on = AdvancedAi::new();
+    on.enable_price_free_settler();
+    g.turn = FREE_SETTLER_TURN - 1;
+    on.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(settlers(&g, 0), 0, "not before its turn");
+    for turn in FREE_SETTLER_TURN..FREE_SETTLER_TURN + 3 {
+        g.turn = turn;
+        on.pull_the_priced_levers(&mut g, 0);
+    }
+    assert_eq!(settlers(&g, 0), 1, "one Settler, however many turns pass");
+    let settler = g
+        .units
+        .values()
+        .find(|unit| unit.kind == "settler")
+        .unwrap();
+    assert_eq!(settler.pos, OUR_CITY);
+    assert_eq!(settlers(&g, 1) + settlers(&g, 2), 0);
+}
+
+/// A seat the screen does not measure pulls nothing: a rival chair that
+/// carried a lever would play as before.
+#[test]
+fn a_seat_that_is_not_measured_pulls_nothing() {
+    let mut g = board();
+    g.spawn_unit("settler", 0, OUR_CITY);
+    g.turn = FREE_SETTLER_TURN;
+    let mut chair = AdvancedAi::new();
+    chair.enable_price_free_settler();
+    chair.enable_price_neighbour_founds_nothing();
+    chair.pull_the_priced_levers(&mut g, 1);
+    assert_eq!(settlers(&g, 1), 0);
+    assert_eq!(settlers(&g, 0), 1);
+}
+
+/// One Settler of the nearest rival goes, from turn 15: the next one stays,
+/// and so do the far rival's.
+#[test]
+fn the_neighbour_loses_one_settler_and_no_more() {
+    let mut g = board();
+    let mut on = AdvancedAi::new();
+    on.enable_price_neighbour_loses_a_settler();
+    g.spawn_unit("settler", 1, NEAR_CITY);
+    g.spawn_unit("settler", 2, FAR_CITY);
+    g.turn = BLOCK_FROM_TURN - 1;
+    on.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(settlers(&g, 1), 1, "not before turn 15");
+    g.turn = BLOCK_FROM_TURN;
+    on.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(settlers(&g, 1), 0);
+    assert_eq!(settlers(&g, 2), 1, "the far rival keeps its own");
+    g.spawn_unit("settler", 1, NEAR_CITY);
+    g.turn += 1;
+    on.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(settlers(&g, 1), 1, "the second one stays");
+    assert_eq!(on.priced_levers.settlers_removed, 1);
+}
+
+/// Every Settler of the nearest rival goes on turns 15 to 60, and none after.
+#[test]
+fn the_neighbour_founds_nothing_through_turn_sixty() {
+    let mut g = board();
+    let mut on = AdvancedAi::new();
+    on.enable_price_neighbour_founds_nothing();
+    g.spawn_unit("settler", 2, FAR_CITY);
+    for turn in [BLOCK_FROM_TURN, 30, BLOCK_THROUGH_TURN] {
+        g.spawn_unit("settler", 1, NEAR_CITY);
+        g.spawn_unit("settler", 1, NEAR_CITY);
+        g.turn = turn;
+        on.pull_the_priced_levers(&mut g, 0);
+        assert_eq!(settlers(&g, 1), 0, "turn {turn}");
+    }
+    g.spawn_unit("settler", 1, NEAR_CITY);
+    g.turn = BLOCK_THROUGH_TURN + 1;
+    on.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(
+        settlers(&g, 1),
+        1,
+        "after turn 60 the neighbour settles again"
+    );
+    assert_eq!(settlers(&g, 2), 1);
+    assert_eq!(on.priced_levers.settlers_removed, 6);
+}

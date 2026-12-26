@@ -6832,6 +6832,19 @@ pub struct AdvancedAi {
     /// the Coast. See `advanced/nusantara_settles_the_shore.rs`. Off by
     /// default.
     nusantara_settles_the_shore: bool,
+    /// `price-free-settler`: experiment lever, a Settler appears in our
+    /// capital on turn 20. See `advanced/priced_levers.rs`. Off by default.
+    price_free_settler: bool,
+    /// `price-neighbour-loses-a-settler`: experiment lever, the nearest
+    /// rival's first Settler from turn 15 is removed. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_neighbour_loses_a_settler: bool,
+    /// `price-neighbour-founds-nothing`: experiment lever, the nearest
+    /// rival's Settlers are removed on turns 15 to 60. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_neighbour_founds_nothing: bool,
+    /// What the `price-*` levers have done this game.
+    priced_levers: priced_levers::Pulled,
     /// `outmatched-war-prices-the-army`: a missing land unit gains raw value
     /// while a major at 1.5x our power is at war with us and a home city is
     /// threatened. See `advanced/outmatched_war_prices_the_army.rs`. Off by
@@ -10585,6 +10598,9 @@ mod nuclear_launcher;
 /// `nusantara-settles-the-shore`: Indonesia's site score prices the Coast.
 /// See `advanced/nusantara_settles_the_shore.rs`.
 mod nusantara_settles_the_shore;
+/// `price-*`: experiment levers that price a stolen or a blocked rival
+/// Settler. See `advanced/priced_levers.rs`.
+mod priced_levers;
 /// `one-upgrade-lifts-every-city`: see
 /// `advanced/one_upgrade_lifts_every_city.rs`.
 mod one_upgrade_lifts_every_city;
@@ -11776,6 +11792,10 @@ impl AdvancedAi {
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
+            price_free_settler: false,
+            price_neighbour_loses_a_settler: false,
+            price_neighbour_founds_nothing: false,
+            priced_levers: priced_levers::Pulled::default(),
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,
             own_price_answers_the_deal: false,

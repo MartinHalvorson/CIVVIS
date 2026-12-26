@@ -3546,6 +3546,12 @@ pub const GENES: &[Gene] = &[
     // so it does not pull a city off fresh water. Indonesia only. See
     // `nusantara_settles_the_shore.rs`.
     Gene { tag: "nusantara-settles-the-shore", field: "nusantara_settles_the_shore", kind: Kind::OptIn, enable: AdvancedAi::enable_nusantara_settles_the_shore, disable: AdvancedAi::disable_nusantara_settles_the_shore },
+    // Experiment levers, never play: each hands the measured seat an outcome
+    // for nothing so a screen can say what the outcome is worth. See
+    // `priced_levers.rs`.
+    Gene { tag: "price-free-settler", field: "price_free_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_settler, disable: AdvancedAi::disable_price_free_settler },
+    Gene { tag: "price-neighbour-loses-a-settler", field: "price_neighbour_loses_a_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_price_neighbour_loses_a_settler, disable: AdvancedAi::disable_price_neighbour_loses_a_settler },
+    Gene { tag: "price-neighbour-founds-nothing", field: "price_neighbour_founds_nothing", kind: Kind::OptIn, enable: AdvancedAi::enable_price_neighbour_founds_nothing, disable: AdvancedAi::disable_price_neighbour_founds_nothing },
     // `advanced/spies_price_the_science_head.rs`: coordinate both Spy claims.
     Gene { tag: "spies-price-the-science-head", field: "spies_price_the_science_head", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_price_the_science_head, disable: AdvancedAi::disable_spies_price_the_science_head },
     // `science-seat-builds-the-statue`: a seat aiming at Science claims a Harbor

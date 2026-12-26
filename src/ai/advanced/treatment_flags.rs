@@ -2629,6 +2629,15 @@ impl AdvancedAi {
         /// Opt-in gene `nusantara-settles-the-shore`; see
         /// `advanced/nusantara_settles_the_shore.rs`.
         nusantara_settles_the_shore => enable_nusantara_settles_the_shore, disable_nusantara_settles_the_shore;
+        /// Experiment lever `price-free-settler`; see
+        /// `advanced/priced_levers.rs`.
+        price_free_settler => enable_price_free_settler, disable_price_free_settler;
+        /// Experiment lever `price-neighbour-loses-a-settler`; see
+        /// `advanced/priced_levers.rs`.
+        price_neighbour_loses_a_settler => enable_price_neighbour_loses_a_settler, disable_price_neighbour_loses_a_settler;
+        /// Experiment lever `price-neighbour-founds-nothing`; see
+        /// `advanced/priced_levers.rs`.
+        price_neighbour_founds_nothing => enable_price_neighbour_founds_nothing, disable_price_neighbour_founds_nothing;
         /// Rank Spy producers by native turns, sparing science on ties.
         spies_price_the_science_head => enable_spies_price_the_science_head, disable_spies_price_the_science_head;
     }
