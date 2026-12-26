@@ -41,6 +41,7 @@ pub const SHOWN_NAMES: &[(&str, &str)] = &[
     ("convert_reactor_to_oil", "Convert Reactor to Oil"),
     ("convert_reactor_to_uranium", "Convert Reactor to Uranium"),
     ("corvee", "Corvée"),
+    ("cothon_capital_move", "Move Capital"),
     ("cross_cultural_dialogue", "Cross-Cultural Dialogue"),
     ("dance_of_the_aurora", "Dance of the Aurora"),
     ("dar_e_mehr", "Dar-e Mehr"),
@@ -103,6 +104,10 @@ pub const SHOWN_NAMES: &[(&str, &str)] = &[
     ("kilimanjaro", "Mount Kilimanjaro"),
     ("kongo_shield_bearer", "Ngao Mbeba"),
     ("kotoku_in", "Kotoku-in"),
+    (
+        "lady_of_the_reeds_and_marshes",
+        "Lady of the Reeds and Marshes",
+    ),
     ("laissez_faire", "Laissez-Faire"),
     ("letters_of_marque", "Letters of Marque"),
     ("levee_en_masse", "Levée en Masse"),

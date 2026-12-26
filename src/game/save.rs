@@ -39,6 +39,8 @@ pub(super) struct GameSer {
     seat_cheat_levels: BTreeMap<usize, usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_yield_rung: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    host_prince_bonuses: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_space_project_cost_pct: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -480,6 +482,7 @@ impl From<GameSer> for Game {
             pending_emergencies: s.pending_emergencies,
             active_emergencies: s.active_emergencies,
             host: Arc::new(HostMirror {
+                host_prince_bonuses: s.host_prince_bonuses,
                 observed_military_power: Arc::new(s.observed_military_power),
                 host_unit_facts: Arc::new(s.host_unit_facts),
                 host_inbound_spy_posts: Arc::new(s.host_inbound_spy_posts),
@@ -708,6 +711,7 @@ impl From<Game> for GameSer {
             handicap_exempt: g.handicap_exempt,
             seat_cheat_levels: g.seat_cheat_levels,
             ai_yield_rung: g.ai_yield_rung,
+            host_prince_bonuses: host.host_prince_bonuses,
             ai_space_project_cost_pct: g.ai_space_project_cost_pct,
             ai_late_science_pct: g.ai_late_science_pct,
             ai_yield_curve: g.ai_yield_curve,

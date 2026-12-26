@@ -276,6 +276,15 @@ fn amani_executes_messenger_resources_puppeteer_and_emissary() {
     assert_eq!(game.raw_envoys_at(0, minor), 0);
     assert_eq!(game.envoys_at(0, minor), 2);
     assert_eq!(game.suzerain_of(minor), None);
+    // Her two are Envoys to Merchant Confederation as well, with none sent.
+    let merchants = |game: &Game| {
+        let mut with = game.clone();
+        with.players[0]
+            .policies
+            .insert(crate::name!("merchant_confederation"));
+        with.player_policy_yields(0).gold - game.player_policy_yields(0).gold
+    };
+    assert_eq!(merchants(&game), 2.0);
 
     game.players[0].techs = game.rules.techs.keys().cloned().collect();
     let resource_tiles: Vec<Pos> = game.cities[&city_state]
@@ -308,6 +317,7 @@ fn amani_executes_messenger_resources_puppeteer_and_emissary() {
         .promotions
         .insert("puppeteer".to_string());
     assert_eq!(game.envoys_at(0, minor), 6);
+    assert_eq!(merchants(&game), 6.0);
     assert_eq!(game.suzerain_of(minor), Some(0));
     assert_eq!(game.strategic_resource_rate(0, "oil"), 6.0);
 

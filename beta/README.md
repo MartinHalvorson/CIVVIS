@@ -1133,7 +1133,9 @@ published height. Either the environment names a secret or there is no gate.
 
 Everything under `/test` is still sent `X-Robots-Tag: noindex`. Open to anyone
 following a link is not the same as wanting an unfinished build to be the first
-search result for the project's name.
+search result for the project's name. The public pages are listed for search
+engines in `/sitemap.xml`, which `link_preview.py` writes from the addresses the
+pages state; `/robots.txt` says where it is.
 
 The routing is a `_worker.js` rather than the more obvious Pages `functions/`
 directory, and that is not a style choice. `functions/` is resolved against the

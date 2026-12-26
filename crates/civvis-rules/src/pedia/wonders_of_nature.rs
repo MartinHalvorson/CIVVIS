@@ -46,7 +46,7 @@ pub(super) fn gifts(rules: &Rules, id: &str) -> Vec<String> {
         ("city_amenity", "for the city that owns it"),
         (
             "entertainment_complex_adjacent_amenity",
-            "for each Entertainment Complex beside it",
+            "for that city if its City Center is beside an Entertainment Complex",
         ),
     ] {
         if let Some(amenity) = row.effects.get(key) {

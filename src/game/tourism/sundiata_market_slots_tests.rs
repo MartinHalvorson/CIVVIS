@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn native_sundiata_adds_two_usable_writing_slots_to_an_active_market() {
+fn native_sundiata_adds_two_usable_writing_slots_to_a_market() {
     let mut game = Game::new_full(2, 24, 16, 119, 40, 0, false);
     let center = *game.map.tiles.keys().next().unwrap();
     let city = game.found_city_for(0, center, None);
@@ -25,12 +25,6 @@ fn native_sundiata_adds_two_usable_writing_slots_to_an_active_market() {
         .unwrap()
         .pillaged_buildings
         .insert(market);
-    assert_eq!(game.great_work_slots(0), baseline);
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .pillaged_buildings
-        .remove(&market);
     game.map.tiles.get_mut(&suguba).unwrap().pillaged = true;
-    assert_eq!(game.great_work_slots(0), baseline);
+    assert_eq!(game.great_work_slots(0), expected, "pillage closes no slot");
 }

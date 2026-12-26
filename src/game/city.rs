@@ -8132,13 +8132,6 @@ impl Game {
         {
             self.add_religion_belief_city_yields(city, tables, names, &mut ys);
         }
-        if !player.alliances.is_empty() {
-            if let Some(partner) = self.alliance_partner(city.owner, "religious", 3) {
-                if let Some(religion) = self.players[partner].religion.as_deref() {
-                    ys.faith += self.religious_followers_in_city(city, religion);
-                }
-            }
-        }
         if !city.districts.is_empty()
             && !player.dedications.is_empty()
             && matches!(player.age.as_str(), "golden" | "heroic")

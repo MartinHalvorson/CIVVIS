@@ -1376,16 +1376,8 @@ impl Game {
         }
         if let Item::Building { building } = item {
             let spec = &self.rules.buildings[building];
-            if !self.active_congress_effects.is_empty() {
-                let district = spec
-                    .district
-                    .map(|district| self.district_family(district))
-                    .unwrap_or(crate::name!("city_center"));
-                if self.congress_effect_active("urban_development_treaty", "B", district.as_str())
-                    || self.congress_effect_active("global_energy_treaty", "A", building)
-                {
-                    return f64::INFINITY;
-                }
+            if self.congress_forbids_building(*building) {
+                return f64::INFINITY;
             }
             let per_lowland = if spec.effects.is_empty() {
                 0.0
@@ -2092,15 +2084,8 @@ impl Game {
     ) -> bool {
         let names = ProductionNames::get();
         let building = meta.name;
-        let congress_district = meta.district_family;
         let flags = meta.flags;
-        if !self.active_congress_effects.is_empty()
-            && (self.congress_effect_active(
-                "urban_development_treaty",
-                "B",
-                congress_district.as_str(),
-            ) || self.congress_effect_active("global_energy_treaty", "A", &building))
-        {
+        if self.congress_forbids_building(building) {
             return false;
         }
         if (meta.extra_flags & BX_OUTER_DEFENSE) != 0 {

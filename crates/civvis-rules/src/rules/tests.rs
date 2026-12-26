@@ -681,10 +681,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: Kupe opens at sea (`Leaders_XP2.OceanStart`).
     // 2026-12-25: the Combat Strength of a dozen leaders stands in
     // `data/abilities.json`, at the amounts it had in code.
+    // 2026-12-25: Stepwells house 1 more at Sanitation, Golf Courses at
+    // Globalization, and Kampungs at Mass Production, not Civil Engineering.
     // 2026-12-25: Brazil's Carnival (`PROJECT_CARNIVAL`, `PROJECT_WATER_CARNIVAL`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:529a7d462d8dc2c0"
+        "fnv1a64:ae0c29c1d500ecb2"
     );
 }
 
