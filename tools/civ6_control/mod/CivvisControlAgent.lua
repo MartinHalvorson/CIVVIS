@@ -15276,6 +15276,39 @@ CivvisTrade.sessionOrder = function(row)
 	return CivvisTrade.SESSION_ORDER_KINDS[tostring(row.kind or "")] == true
 		or row.verb == "TRIBUTE_BORDERS";
 end;
+-- The first session occupies the leader screen. In civvis-20261223T052403Z
+-- t81 a delegation opened first and peace with 4 opened only after EndTurn.
+-- As with the sale in civvis-t12-20261220T082237Z t111, move the first
+-- major peace ahead of independent requests. Never cross a reply, alliance,
+-- gift or another request to that same rival.
+CivvisTrade.peacePriority = function(rows, ordered, peace)
+	if cfg.CivvisDecides ~= true or cfg.Hotseat == true or cfg.DealSessions ~= true
+			or CivvisTrade.disabled then return; end
+	local target = tonumber(rows[peace].subject);
+	if target == nil or try(function() return Players[target]:IsMajor(); end, false) ~= true then return; end
+	local visits, linkedVisit, friendship;
+	for index, row in ipairs(rows) do
+		-- Every delegation runs in the earlier pass, even one listed after peace.
+		if not ordered[index] and row.kind == "delegation" then
+			local other = tonumber(row.subject);
+			if other == nil or other == target then linkedVisit = true; end
+			visits = visits or {};
+			visits[#visits + 1] = index;
+		elseif index < peace and not ordered[index] and CivvisTrade.sessionOrder(row) then
+			local other = tonumber(row.subject);
+			if other == nil or other == target then return; end
+			if row.kind == "friendship" then friendship = true;
+			elseif row.kind ~= "buy" and row.kind ~= "sell" then return; end
+		end
+	end
+	-- Keep linked visits together. The old priority over purchases and
+	-- sales still applies when there was no friendship in front of peace.
+	if linkedVisit then
+		if not friendship then return peace; end
+		return;
+	end
+	return peace, visits;
+end;
 CivvisTrade.concertWaits = function(turn)
 	return try(function() return CivvisTrade.holdsEndTurn(turn); end, false) == true;
 end;
@@ -28599,7 +28632,8 @@ CivvisQueue.holdersAt = function(player, x, y)
 end;
 CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 	if cfg.CapMovesToReach == false then return nil; end
-	if tostring(row.kind or "") ~= "unit" or tostring(row.verb or "") ~= "MOVE_TO" then return nil; end
+	local rebase = row.verb == "REBASE";
+	if row.kind ~= "unit" or (row.verb ~= "MOVE_TO" and not rebase) then return nil; end
 	local x, y = tonumber(row.x), tonumber(row.y);
 	if x == nil or y == nil then return nil; end
 	return try(function()
@@ -28612,19 +28646,28 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 		if ux == x and uy == y then return nil; end
 		local spec = GameInfo.Units[unit:GetUnitType()];
 		if spec == nil or spec.FormationClass == nil then return nil; end
+		if rebase and spec.FormationClass ~= "FORMATION_CLASS_AIR" then return nil; end
 		local peers = {};
 		for _, holder in ipairs(holders) do
 			if holder.id ~= subject then
 				if holder.class == nil then return nil; end
 				if holder.class == spec.FormationClass then
 					local departs = false;
-					for _, planned in ipairs(rows) do
+					for pos, planned in ipairs(rows) do
 						if tostring(planned.kind or "") == "unit"
 								and tonumber(planned.subject) == holder.id then
 							local px, py = tonumber(planned.x), tonumber(planned.y);
-							departs = tostring(planned.verb or "") == "MOVE_TO"
+							departs = planned.verb == row.verb
 								and px ~= nil and py ~= nil
 								and (px ~= x or py ~= y) and (px ~= ux or py ~= uy);
+							if rebase then
+								-- Only follow earlier, accepted or queued flights. No
+								-- circular waits or second try behind a refused leader.
+								local ahead = CivvisQueue.pending[holder.id];
+								local waiting = ahead and ahead.rows[ahead.next];
+								departs = departs and pos < index and (CivvisQueue.departing[holder.id]
+									or (waiting and waiting.verb == "REBASE"));
+							end
 							break;
 						end
 					end
@@ -28647,10 +28690,19 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 		CivvisQueue.plotClaims = claims;
 		if claims[claim] ~= nil and claims[claim] ~= subject then return nil; end
 		-- Only now ask the host: a plot nobody of ours holds costs no path read.
-		local capped, why = CivvisBoard.capToTurn(unit, x, y);
-		if capped ~= false or why ~= "no_path" then return nil; end
+		if rebase then
+			-- single-20261224T140811Z-p1 t104: the first bomber left
+			-- Knossos for Tbilisi. Four more tried to land before each
+			-- base emptied. A base with another slot needs no wait.
+			local params = {};
+			params[UnitOperationTypes.PARAM_X], params[UnitOperationTypes.PARAM_Y] = x, y;
+			if not OP.UNITOPERATION_REBASE or canOperate(unit, OP.UNITOPERATION_REBASE, params) then return nil; end
+		else
+			local capped, why = CivvisBoard.capToTurn(unit, x, y);
+			if capped ~= false or why ~= "no_path" then return nil; end
+		end
 		claims[claim] = subject;
-		return { x = x, y = y, peers = peers, move = true };
+		return { x = x, y = y, peers = peers, move = true, verb = rebase and row.verb or nil };
 	end, nil);
 end;
 
@@ -28692,7 +28744,7 @@ CivvisQueue.moveDepartureState = function(pid, dependency)
 				local waiting = ahead ~= nil and ahead.rows[ahead.next] or nil;
 				if CivvisQueue.departing ~= nil and CivvisQueue.departing[id] then
 					if state ~= "queued" then state = "leaving"; end
-				elseif waiting ~= nil and tostring(waiting.verb or "") == "MOVE_TO" then
+				elseif waiting ~= nil and waiting.verb == (dependency.verb or "MOVE_TO") then
 					-- Its own move is still queued: behind the plot ahead of
 					-- it, or behind a war that is not on yet.
 					state = "queued";
@@ -29929,7 +29981,7 @@ CivvisQueue.drain = function(player, pid, turn)
 						-- Keep the absolute bound for a column or a dependency cycle.
 						if ahead == "stuck" or expired or entry.wait >= 3 * CivvisQueue.MOVE_DEPARTURE_TICKS then
 							emit("queue_move_departure_abandoned", {
-								turn = turn, unit = subject, waited = entry.wait,
+								turn = turn, unit = subject, waited = entry.wait, verb = entry.departure_wait.verb,
 								counted = entry.departure_ticks or 0, ahead = ahead,
 								grace = entry.departure_grace,
 							});
@@ -29938,7 +29990,7 @@ CivvisQueue.drain = function(player, pid, turn)
 						ready = false;
 					else
 						emit("queue_move_departure_released", {
-							turn = turn, unit = subject, waited = entry.wait,
+							turn = turn, unit = subject, waited = entry.wait, verb = entry.departure_wait.verb,
 							grace = entry.departure_grace,
 						});
 						entry.departure_wait = nil;
@@ -30074,7 +30126,7 @@ CivvisQueue.drain = function(player, pid, turn)
 								end
 								-- A move issued from the queue is under way with no
 								-- entry left to say so; the unit behind it reads this.
-								if verb == "MOVE_TO" then
+								if verb == "MOVE_TO" or verb == "REBASE" then
 									q.departing = q.departing or {};
 									q.departing[subject] = true;
 								end
@@ -31585,13 +31637,30 @@ CivvisBoard.roughFirstStep = function(turn, civilian, visible, threat, x, y)
 					and row.UnitAbilityType ~= "ABILITY_ANTI_CAVALRY"
 					and row.UnitAbilityType ~= "ABILITY_RANGED_ATTACK_DISTRICT_DEBUFF") then return false; end
 		end
-		local function ground(px, py)
+		local function unroadedLand(px, py)
 			if not visible(px, py) then return nil; end
 			local plot = Map.GetPlot(px, py);
-			if plot and plot:IsWater() == false and plot:IsImpassable() == false
-					and plot.GetRouteType and plot:GetRouteType() == -1 then return plot; end
+			if plot and plot:IsWater() == false and plot.GetRouteType
+					and plot:GetRouteType() == -1 then return plot; end
 		end
-		if not ground(x, y) or not ground(threat.x, threat.y) then return false; end
+		local start, finish = unroadedLand(threat.x, threat.y), unroadedLand(x, y);
+		if not start or not finish or start:IsImpassable() ~= false
+				or finish:IsImpassable() ~= false then return false; end
+		-- Builder 2228243 waited twice at (18,35). The only first step
+		-- toward its destination (19,36) was a mountain at (18,37).
+		-- Check for a tunnel before ruling out that approach. Neither an
+		-- unknown obstacle nor a missing host answer proves it is closed.
+		local function blocked(step)
+			local plot = unroadedLand(step.x, step.y);
+			if not plot then return false; end
+			local impassable = plot:IsImpassable();
+			if impassable == true then
+				return plot.IsMountain and plot:IsMountain() == true
+					and plot.GetImprovementType and plot:GetImprovementType() == -1;
+			end
+			local cost = plot.GetMovementCost and plot:GetMovementCost();
+			return impassable == false and type(cost) == "number" and cost >= 2;
+		end
 		local steps = CivvisBoard.adjacentPlots(threat.x, threat.y);
 		if #steps ~= 6 then return false; end
 		local ways = 0;
@@ -31599,9 +31668,7 @@ CivvisBoard.roughFirstStep = function(turn, civilian, visible, threat, x, y)
 			local distance = Map.GetPlotDistance(step.x, step.y, x, y);
 			if type(distance) ~= "number" or distance < 1 then return false; end
 			if distance == 1 then
-				local plot = ground(step.x, step.y);
-				local cost = plot and plot.GetMovementCost and plot:GetMovementCost();
-				if type(cost) ~= "number" or not (cost >= 2) then return false; end
+				if not blocked(step) then return false; end
 				ways = ways + 1;
 			end
 		end
@@ -33686,9 +33753,12 @@ local function applyOrders(player, pid, turn, rows)
 	-- read is that the deck chooser is broken and it is not.
 	-- Request order alone is insufficient: the policy handler also waits for
 	-- the asynchronous government change to become observable before clearing cards.
+	local peace;
 	for index, row in ipairs(rows) do
 		if not ordered[index] and tostring(row.kind or "") == "government" then
 			runOrder(index, row);
+		elseif row.kind == "peace" and not peace and not ordered[index] then
+			peace = index;
 		end
 	end
 	-- ★★★★★ THE FIRST ORDER PER UNIT RUNS NOW; EVERY LATER ONE IS QUEUED behind
@@ -33710,8 +33780,11 @@ local function applyOrders(player, pid, turn, rows)
 	local reciprocalFirsts = queueOn and CivvisQueue.reciprocalFirsts(rows) or nil;
 	-- See `CivvisTrade.concertWaits`: a deal ask goes out after the frame's unit
 	-- orders, so a concert in the same frame plays before its leader screen.
+	local visits;
+	if peace then peace, visits = CivvisTrade.peacePriority(rows, ordered, peace); end
 	for index, row in ipairs(rows) do
-		if not ordered[index] and not CivvisTrade.sessionOrder(row) then
+		-- Keep the visits ahead of the remaining session orders.
+		if not ordered[index] and not (visits and row.kind == "delegation") and not CivvisTrade.sessionOrder(row) then
 			local subject = tonumber(row.subject);
 			local isUnit = tostring(row.kind or "") == "unit" and subject ~= nil;
 			local departureWait, sentryWake, exchange, healBeforeWalk;
@@ -33790,7 +33863,7 @@ local function applyOrders(player, pid, turn, rows)
 				if departureWait ~= nil then
 					emit(departureWait.move and "queue_move_departure_wait" or "queue_ranged_departure_wait", {
 						turn = turn, unit = subject, at = { departureWait.x, departureWait.y },
-						departures = #departureWait.peers,
+						departures = #departureWait.peers, verb = departureWait.verb,
 					});
 				end
 				if row._civvis_strike_reserve == true then
@@ -33858,7 +33931,7 @@ local function applyOrders(player, pid, turn, rows)
 						transfer = ok and why == "gp_transfer_requested",
 						activates = ok and row.verb == "ACTIVATE_GREAT_PERSON" };
 					if not ok then firstRefused[subject] = true; end
-					if ok and tostring(row.verb or "") == "MOVE_TO" then
+					if ok and (row.verb == "MOVE_TO" or row.verb == "REBASE") then
 						CivvisQueue.departing[subject] = true;
 					end
 					-- Hold the turn until this walk lands (see CivvisQueue.watch);
@@ -33894,27 +33967,9 @@ local function applyOrders(player, pid, turn, rows)
 	if (awaiting.frame or 0) == 0 then
 		CivvisK.guard(function() CivvisTrade.askOwedAlliances(player, pid, turn, rows, applyOrder); end);
 	end
-	-- A trade can occupy the leader screen until our turn ends. In
-	-- civvis-t12-20261220T082237Z t111 the sale to 3 opened first and
-	-- the peace with 1 closed unasked. Give the first major peace the
-	-- first session, ahead of independent purchases and sales only.
-	-- Unit orders (including concerts) have already had their turn.
-	if cfg.CivvisDecides == true and cfg.Hotseat ~= true and cfg.DealSessions == true
-			and not CivvisTrade.disabled then
-		local trades;
-		for index, row in ipairs(rows) do
-			if not ordered[index] then
-				local other = tonumber(row.subject);
-				if other == nil then break; end
-				if row.kind == "peace" and trades and not trades[other]
-						and try(function() return Players[other]:IsMajor(); end, false) == true then
-					runOrder(index, row);
-				end
-				if row.kind ~= "buy" and row.kind ~= "sell" then break; end
-				trades = trades or {};
-				trades[other] = true;
-			end
-		end
+	if peace then runOrder(peace, rows[peace]); end
+	if visits then
+		for _, index in ipairs(visits) do runOrder(index, rows[index]); end
 	end
 	for index, row in ipairs(rows) do
 		if not ordered[index] then runOrder(index, row); end
@@ -39843,6 +39898,7 @@ end
 
 function Initialize()
 	emit("loaded", { version = 2, play = cfg.Play ~= false,
+		deal_sessions = cfg.DealSessions,
 		strategic_quote_proposals = 4,
 		strategic_cash_ceiling_bid = cfg.StrategicCashCeilingBid == true,
 		luxury_quote_proposals = cfg.LuxuryQuoteProposals == true,

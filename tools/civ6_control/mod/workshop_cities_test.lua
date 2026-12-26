@@ -135,7 +135,7 @@ local function city(id, spec)
     local owned = {Members = function() return ipairs(districts) end}
     if spec.pillaged ~= nil then
         function owned:IsPillaged(index)
-            assert(index == info.Districts.DISTRICT_SPACEPORT.Index)
+            assert(index == info.Districts[spec.has[1]].Index)
             return spec.pillaged
         end
     end
@@ -233,6 +233,8 @@ local function direct(cities, options)
         end}), GetPlotByIndex = function(index)
             if index > 100 then return plots[index] end
             return {GetIndex = constant(index), GetX = constant(index * 10), GetY = constant(index * 10 + 1),
+                GetWorkerCount = options.workers and constant(options.workers[index] or 0),
+                GetImprovementType = options.improvements and constant(options.improvements[index] or -1),
                 GetOwner = constant(1), GetAdjacencyYield = function(_, owner, town, district, yield)
                     assert(owner == 1 and list[town] and info.Districts[district])
                     local wanted = {DISTRICT_THEATER = 12, DISTRICT_SPACEPORT = 13, DISTRICT_INDUSTRIAL_ZONE = 13,
@@ -247,6 +249,7 @@ local function direct(cities, options)
                     return {plots = town.spec.shore}
                 end
                 assert(kind == "build" and params.district)
+                assert(not town.spec.placed, "a district with a plot does not need another")
                 return town.spec.tiles and {plots = town.spec.tiles} or {}
             end,
             RequestOperation = function(town, kind, params)
@@ -298,6 +301,15 @@ gets({ever = {LIBRARY}, can = {UNIVERSITY}}, nil, UNIVERSITY)
 
 -- A Campus goes on the offered tile with the best neighbors, once, in an empire that has settled.
 gets({can = {CAMPUS}, tiles = {1, 4, 3, 2}}, nil, CAMPUS .. " 2")
+-- Plots 2 and 3 give the same adjacency. An improved plot can have improvement index zero.
+for _, order in ipairs({{2, 3}, {3, 2}}) do
+    gets({can = {CAMPUS}, tiles = order}, {workers = {[2] = 1}}, CAMPUS .. " 3")
+    gets({can = {CAMPUS}, tiles = order}, {improvements = {[2] = 0}}, CAMPUS .. " 3")
+    gets({can = {"DISTRICT_SEOWON"}, tiles = order}, {workers = {[2] = 1}}, "DISTRICT_SEOWON 3")
+    gets({can = {CAMPUS}, tiles = order}, {workers = {[2] = 1, [3] = 1}}, CAMPUS .. " 2")
+    gets({can = {CAMPUS}, tiles = order}, {workers = {[2] = 1}, improvements = {[3] = 0}}, CAMPUS .. " 2")
+end
+gets({can = {CAMPUS}, tiles = {1, 2}}, {workers = {[2] = 1}, improvements = {[2] = 1}}, CAMPUS .. " 2")
 gets({can = {CAMPUS}, tiles = {4, 1}}, nil, CAMPUS .. " 4")
 gets({can = {CAMPUS, "BUILDING_WORKSHOP"}, tiles = nil}, nil, "BUILDING_WORKSHOP")
 gets({can = {CAMPUS}, tiles = {1}, has = {CAMPUS}}, nil, nil)
@@ -307,6 +319,31 @@ gets({can = {CAMPUS}, tiles = {1}}, {count = 3, turn = 44}, nil)
 gets({can = {CAMPUS}, tiles = {1}}, {count = 4, turn = 44}, CAMPUS .. " 1")
 gets({can = {CAMPUS}, tiles = {1}}, {count = 3, turn = 45}, CAMPUS .. " 1")
 gets({can = {"DISTRICT_THEATER"}, tiles = {1, 2}}, {lane = "tourist"}, "DISTRICT_THEATER 2")
+
+-- An idle city resumes its existing site without asking for a second tile.
+-- A repair can be available only on the second production check.
+for _, name in ipairs({CAMPUS, "DISTRICT_SEOWON"}) do
+    gets({has = {name}, open = true, placed = true, can = {name}}, nil, name)
+    gets({placed = true, can = {name}, tiles = {1}}, nil, name)
+    gets({placed = true, can = {name}, reasons = {"Flooded"}}, nil, nil)
+    gets({placed = true, can = {name}, now = WALLS}, nil, nil)
+    gets({has = {name}, pillaged = true, placed = true, repairOnly = true, can = {name}}, nil, name)
+    gets({has = {name}, pillaged = true, placed = true, can = {name}, reasons = {"Flooded"}}, nil, nil)
+    gets({has = {name}, pillaged = true, placed = true, ever = {name}}, nil, nil)
+    gets({has = {name}, open = true, placed = false, can = {name}, tiles = {1}}, nil, nil)
+    gets({has = {name}, placed = true, can = {name}}, nil, nil)
+    gets({has = {name}, open = true, placed = true, can = {name}}, {count = 3, turn = 44}, nil)
+    gets({has = {name}, open = true, placed = true, can = {name}}, {support = "GUARD"}, nil)
+    gets({has = {name}, open = true, placed = true, can = {name}, now = WALLS}, nil, nil)
+    gets({has = {name}, open = true, placed = true, can = {name}, now = name}, nil, nil)
+    gets({has = {name}, pillaged = true, placed = true, can = {name, LIBRARY}}, nil, LIBRARY)
+    gets({has = {name}, pillaged = true, placed = true, can = {name, "BUILDING_WORKSHOP"},
+        reasons = {"Flooded"}}, nil, "BUILDING_WORKSHOP")
+end
+gets({has = {"DISTRICT_SEOWON"}, open = true, placed = true, can = {CAMPUS}}, nil, nil)
+gets({has = {"DISTRICT_THEATER"}, open = true, placed = true, can = {"DISTRICT_THEATER"}},
+    {lane = "tourist"}, "DISTRICT_THEATER")
+gets({has = {"DISTRICT_THEATER"}, open = true, placed = true, can = {"DISTRICT_THEATER"}}, nil, nil)
 
 -- A city at work is only asked to put a school before what can wait.
 for _, now in ipairs({WALLS, "BUILDING_ORACLE", "BUILDING_BARRACKS", "DISTRICT_ENCAMPMENT", "PROJECT_ENHANCE_DISTRICT_CAMPUS", "UNIT_WARRIOR"}) do
@@ -572,6 +609,8 @@ local coast = {job = "PORT", low = {[2] = 0, [3] = 0, [4] = 2}}
 gets({can = {PORT}, tiles = {2, 4, 1}}, coast, PORT .. " 1")
 gets({can = {PORT}, tiles = {2, 4}}, coast, PORT .. " 4")
 gets({can = {PORT}, tiles = {3, 2}}, coast, PORT .. " 2")
+gets({can = {PORT}, tiles = {2, 3}}, {job = "PORT", low = coast.low, workers = {[2] = 1}}, PORT .. " 3")
+gets({can = {PORT}, tiles = {3, 2}}, {job = "PORT", low = {[3] = 0}, workers = {[2] = 1}}, PORT .. " 2")
 gets({can = {PORT}, tiles = {2}}, coast, PORT .. " 2")
 gets({can = {PORT}, tiles = {2, 1}}, {job = "PORT", low = {[2] = 0}, protected = {[2] = true}}, PORT .. " 2")
 gets({can = {CAMPUS}, tiles = {1, 2}}, coast, CAMPUS .. " 2")
@@ -665,6 +704,8 @@ race({strong, weak}, early(), {SHOP, nil})
 gets({now = "UNIT_WARRIOR", can = {FACTORY, PLANT}}, early(), FACTORY)
 gets({now = "UNIT_WARRIOR", can = {PLANT}}, early(), PLANT)
 gets({now = "UNIT_WARRIOR", can = {ZONE}, tiles = {1, 2, 4}}, early(), ZONE .. " 2")
+gets({has = {ZONE}, pillaged = true, placed = true, can = {ZONE}}, early(), ZONE)
+gets({has = {ZONE}, open = true, placed = true, can = {ZONE}}, nil, nil)
 gets({now = "UNIT_WARRIOR", can = {LIBRARY, SHOP}}, early(), LIBRARY)
 gets({now = UNIVERSITY, can = {SHOP}}, early(), nil)
 gets({now = "UNIT_WARRIOR", can = {SHOP}}, early({war = 2}), nil)

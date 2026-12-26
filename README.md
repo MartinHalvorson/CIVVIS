@@ -34,6 +34,10 @@ Or try the [AI Debugger](https://civvis.ai/debugger) to walk forward and backwar
 
 Additionally, the site has some thought exercises / minigames to play around with to explore some of the new possibilities unlocked by faster and stronger Civ AI.
 
+## Get the code
+
+A plain `git clone` also downloads the log of every game CIVVIS has played, about 40 GB. [These steps](https://civvis.ai/download/#build) get the code alone, about 80 MB, and build it.
+
 ## License and trademarks
 
 CIVVIS's own code and docs are under the [MIT License](LICENSE). Work by others that the repository carries or its programs compile in keeps its own license, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier's Civilization and Civilization VI are their trademarks. You need your own copy of the game to play against it.
