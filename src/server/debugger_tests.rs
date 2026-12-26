@@ -2083,6 +2083,21 @@ fn prints(session: &Session) -> Vec<u64> {
     worlds
 }
 
+/// Whether an action on seat zero changes a state field that survives
+/// `end_turn` (excluding `EndTurn` and re-selecting what a city or seat is
+/// already working on, which `legal_actions` may still list).
+fn changes_turn_state(game: &crate::game::Game, action: &Action) -> bool {
+    match action {
+        Action::EndTurn => false,
+        Action::Produce { city, item } => {
+            game.cities.get(city).and_then(|c| c.queue.first()) != Some(item)
+        }
+        Action::Research { tech } => game.players[0].research.as_deref() != Some(tech.as_str()),
+        Action::Civic { civic } => game.players[0].civic.as_deref() != Some(civic.as_str()),
+        _ => true,
+    }
+}
+
 /// Operator 2026-11-26: "please take more of a doctor strange's civ 6
 /// approach. branches should split from 1 to 2... not 2 to 1". A split's
 /// timeline forks on the turn it was branched on, from the moment it is
@@ -2144,7 +2159,7 @@ fn a_branched_timeline_forks_on_the_turn_it_was_branched_on() {
         .game
         .legal_actions(0)
         .into_iter()
-        .find(|action| !matches!(action, Action::EndTurn) && !by_the_agent.contains(&action))
+        .find(|action| changes_turn_state(&other.game, action) && !by_the_agent.contains(&action))
         .expect("an opening turn offers more than the agent did");
     assert_eq!(other.act(&serde_json::to_value(moved).unwrap()), None);
     end_turn(&mut other);
@@ -2553,7 +2568,9 @@ impl crate::ai::Ai for Counting {
 /// new one, which remembers nothing.
 #[test]
 fn a_walk_back_seats_the_agent_that_was_sitting_then() {
-    let mut session = played();
+    // The counting agent leaves its Settler in the open. On the smallest world
+    // a camp's Scout can take it and end the game inside seven turns.
+    let mut session = played_on(34, 22);
     let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     session.ais[1] = Box::new(Counting {
         taken: 0,

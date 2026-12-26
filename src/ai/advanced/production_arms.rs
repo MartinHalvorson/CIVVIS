@@ -1047,6 +1047,8 @@ impl AdvancedAi {
                         + f64::from(g.broken_wall(city)) * 12.0
                         + if threatened { 1_500.0 } else { 0.0 }
                 }
+                // Nobody has priced a new seat for the Capital.
+                "cothon_capital_move" => -10_000.0,
                 "recommission_reactor" => {
                     if city.reactor_age <= 12 {
                         -10_000.0

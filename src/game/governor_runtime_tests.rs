@@ -763,10 +763,14 @@ fn moksha_executes_pressure_combat_healing_faith_patronage_and_districts() {
             .unwrap_or(0.0),
         foreign_before
     );
-    let missionary = game.spawn_test_unit("missionary", 1, center);
-    let spread_before = game.cities[&city].pressure.clone();
-    game.do_spread(1, missionary).unwrap();
-    assert_eq!(game.cities[&city].pressure, spread_before);
+    // It keeps pressure out, not Missionaries.
+    let mut visited = game.clone();
+    let missionary = visited.spawn_test_unit("missionary", 1, center);
+    visited.do_spread(1, missionary).unwrap();
+    assert_eq!(
+        visited.cities[&city].pressure["Other Faith"],
+        foreign_before + 200.0
+    );
 
     let campus = game.cities[&city]
         .owned_tiles
@@ -2806,6 +2810,30 @@ fn a_city_is_governed_once_established_and_civil_prestige_wants_two_titles() {
     game.cities.get_mut(&city).unwrap().buildings.push(chamber);
     assert_eq!(read(&game), (bare.0 + 4.0, bare.1 + 2));
     assert_eq!(read(&arrive(&game)), bare, "arrived, not established");
+}
+
+/// Live: a Governor who comes to a city of an owner with the Audience Chamber
+/// brings 8 Loyalty a turn on arrival, and lifts its 2 only when established.
+#[test]
+fn the_audience_chamber_costs_loyalty_until_the_governor_is_established() {
+    let mut game = Game::new_full(1, 24, 16, 91_780, 200, 0, false);
+    let city = found_capital(&mut game, 0);
+    crate::game::install_test_district(&mut game, city, "government_plaza");
+    // What the building does to the city's Loyalty.
+    let cost = |game: &Game| {
+        let mut built = game.clone();
+        let chamber = crate::name!("audience_chamber");
+        built.cities.get_mut(&city).unwrap().buildings.push(chamber);
+        let loyalty = |game: &Game| game.city_loyalty_per_turn(&game.cities[&city]);
+        loyalty(&built) - loyalty(game)
+    };
+    assert!((cost(&game) + 2.0).abs() < 1e-9, "{}", cost(&game));
+    appoint_established(&mut game, 0, "magnus", city, &[]);
+    // Its Amenities can only help.
+    assert!(cost(&game) > -1e-9, "{}", cost(&game));
+    let magnus = game.players[0].governor_roster.get_mut("magnus");
+    magnus.unwrap().assigned_turn = game.turn;
+    assert!((cost(&game) + 2.0).abs() < 1e-9, "{}", cost(&game));
 }
 
 /// Whether the city's own list sells its owner the unit in this formation for Gold.

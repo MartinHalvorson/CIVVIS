@@ -160,11 +160,6 @@ impl AdvancedAi {
                     || g.observed_majority_religion.get(&rival.id)? == faith
                     || !g.observed_city_religion_markers.contains(&id)
                     || g.city_religion(city) == Some(faith)
-                    || g.governor_effect(
-                        rival.id,
-                        id,
-                        crate::name!("ignore_foreign_religious_pressure"),
-                    ) > 0.0
                 {
                     return None;
                 }

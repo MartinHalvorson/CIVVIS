@@ -2819,6 +2819,24 @@ for (const governor of Object.values(RULES.governors))
   for (const spec of [governor, ...Object.values(governor.promotions)])
     for (const effect of Object.keys(spec.effects)) assert.ok(GOVERNOR_EFFECTS[effect], effect);
 assert.deepEqual(governorEffects({harvest_pct: 50}), ["+50% yields from harvests and removed features"]);
+// A city-state's card has the quest it set.
+const metPlayer = () => true, legalFor = () => [];
+Object.assign(state, {me: {envoys: [[1, 1]], envoys_free: 1, city_state_quests:
+  [{city_state: 1, description: "Train an Archer."}]}});
+state.players.push({id: 1, civ: "Zanzibar", is_minor: true, alive: true, cs_type: "trade", suzerain: null});
+assert.match(empireCityStates(), /1 envoy unspent[^]*Quest, for an Envoy: Train an Archer\./);
+// With every slot full, the cards in hand are not said to be slotted.
+const gameFinished = () => over, currentPolicyLedger = () => null, emptyPolicySlots = () => 0;
+const policySlotOf = () => "military", policySpec = () => ({}), policyWorthHtml = () => "";
+let over = false;
+RULES.governments = {chiefdom: {civic: "code_of_laws"}, oligarchy: {civic: "political_philosophy"}};
+Object.assign(state.me, {government: "chiefdom", civics: ["code_of_laws"], policy_slots: {military: 1},
+  policies: ["discipline"], available_policies: ["discipline", "survey"]});
+assert.match(empireGovernment(), /No other government is unlocked yet[^]*1 unlocked[^]*Every slot that could take one is full/);
+state.me.civics.push("political_philosophy");
+assert.match(empireGovernment(), /cannot be changed right now/);
+over = true;
+assert.match(empireGovernment(), /The game is over/);
 console.log("player screen checks passed");
 """
 
@@ -2843,12 +2861,88 @@ class PlayerScreens(unittest.TestCase):
         title_case = next(line for line in source.splitlines() if line.startswith("function titleCase("))
         effects = source[source.index("const GOVERNOR_EFFECTS = {"):]
         code = "\n".join([title_case, block("function studyName("), effects[:effects.index("\n};\n") + 4],
-                          block("function governorEffects("), block("function empireGreatWorks(")])
+                          block("function governorEffects("), block("function empireGreatWorks("),
+                          block("function empireCityStates("), block("function empireGovernment(")])
         script = (PLAYER_SCREEN_SCENARIOS.replace("__RULES__", json.dumps(catalog))
                   .replace("__CODE__", code))
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("player screen checks passed", done.stdout)
+
+    def test_a_choice_says_what_it_does_and_costs(self):
+        source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))
+
+        def block(start):
+            text = source[source.index(start):]
+            return text[:text.index("\n}\n") + 3]
+
+        def line(start):
+            return next(row for row in source.splitlines() if row.startswith(start))
+
+        words = (REPO / "src/game/congress/words.rs").read_text(encoding="utf-8")
+        table = {row[0]: row[1:] for row in re.findall(r'\(\s*"(\w+)",\s*"([^"]+)",\s*"([^"]+)",\s*\)', words)}
+        self.assertEqual(len(table), 19)
+        dedications = json.loads((REPO / "data/dedications.json").read_text(encoding="utf-8"))
+        code = "\n".join([line("function titleCase("), block("function escapeAttr("), block("function boostArticle("),
+                          block("function dealWords("), line("const congressTarget"), block("function congressWords("),
+                          line("const congressPicks"), block("function pickBallot("), block("function congressBallots("),
+                          block("function congressLaws("), block("function dedicationWords(")])
+        done = subprocess.run([NODE, "-e", CHOICE_SCENARIOS.replace(
+            "__RULES__", json.dumps({"congress_words": table, "dedications": dedications, "names": {}}))
+            .replace("__CODE__", code)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("choice checks passed", done.stdout)
+
+
+CHOICE_SCENARIOS = r"""
+const RULES = __RULES__;
+let drawn = 0;
+const drawSide = () => { drawn++; }, drawTurnLoop = () => { drawn++; };
+const vote = (resolution, choice, votes, cost) => ({type: "congress_vote", resolution, choice, votes, cost});
+const state = {turn: 61, me: {id: 0, age: "heroic"}, players: [{civ: "Rome"}, {civ: "Mali"}],
+  pending_emergencies: [{id: 7, kind: "send_aid", target: 1}],
+  congress: {resolutions: [{id: "patronage", title: "Patronage"}, {id: "border_control_treaty", title: "Border Control Treaty"},
+    {id: "emergency:7", title: "Aid Request"}]},
+  active_congress_effects: [{resolution: "trade_policy", outcome: "B", target: "1", expires: 70},
+    {resolution: "patronage", outcome: "A", target: "general", expires: 61}],
+  legal_actions: ["A:general", "A:admiral", "B:general", "B:admiral"].map(c => vote("patronage", c, 3, 30))
+    .concat(["A:0", "A:1", "B:0", "B:1"].map(c => vote("border_control_treaty", c, 3, 30)),
+      ["A:support", "B:oppose"].map(c => vote("emergency:7", c, 3, 30)))};
+const legalFor = type => state.legal_actions.filter(action => action.type === type);
+const PROMISE_WORDS = {};
+__CODE__
+const eq = (actual, wanted, note) => {
+  if (JSON.stringify(actual) !== JSON.stringify(wanted))
+    throw new Error(`${note}: got ${JSON.stringify(actual)}, wanted ${JSON.stringify(wanted)}`);
+};
+const has = (text, part) => { if (!text.includes(part)) throw new Error(`missing ${part} in ${text}`); };
+// Who pays whom, from this seat, whoever wrote the offer.
+eq(dealWords({give_gold: 50}), "you pay them 50 Gold", "our offer");
+eq(dealWords({give_gold: 50}, true), "they pay you 50 Gold", "a rival's offer");
+eq(dealWords({demand: true, request_gold: 120}, true),
+  "a demand, with nothing in return · you pay them 120 Gold", "a rival's demand");
+eq(dealWords({request_gpt: 4, open_borders: true}, true),
+  "their borders open to your units · you pay them 4 Gold a turn for 30 turns", "gold per turn");
+// A ballot says what each side does and what the votes cost, and starts free.
+let ballots = congressBallots();
+has(ballots, "Double points toward every Great General.");
+has(ballots, "No points toward any Great General.");
+has(ballots, "Each new district of Rome takes the land around it");
+has(ballots, "1 vote · free"); has(ballots, "2 votes · 10 Favor"); has(ballots, "3 votes · 30 Favor");
+has(ballots, "Aid Request: Mali"); has(ballots, "<b>Support</b> It goes ahead");
+has(ballots, "&quot;votes&quot;:1"); eq(ballots.includes("&quot;votes&quot;:3"), false, "no vote spends Favor unasked");
+pickBallot("patronage", "target", "admiral"); pickBallot("patronage", "votes", "3");
+ballots = congressBallots();
+has(ballots, "Double points toward every Great Admiral.");
+has(ballots, "&quot;choice&quot;:&quot;B:admiral&quot;,&quot;votes&quot;:3"); eq(drawn, 4, "both panels are redrawn");
+// Only what still holds is in force.
+eq(congressLaws().map(law => [law.title, law.turns, law.words]), [["Trade Policy", 9,
+  "Trade Routes between Mali and other civilizations end, and no new ones may start."]], "in force");
+// A Golden or Heroic Age gives the bonus, any other Era Score.
+eq(dedicationWords("monumentality"), RULES.dedications.monumentality.golden, "a Heroic Age");
+state.me.age = "dark"; eq(dedicationWords("monumentality"), RULES.dedications.monumentality.normal, "a Dark Age");
+console.log("choice checks passed");
+"""
 
 
 CULTURE_RANK_SCENARIOS = r"""
