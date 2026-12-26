@@ -5787,6 +5787,11 @@ pub struct AdvancedAi {
     /// garrison. See `advanced/defender_gold_outlasts_the_full_garrison.rs`.
     /// Off by default.
     defender_gold_outlasts_the_full_garrison: bool,
+    /// `duel-grows-first-then-guards`: a seat with one rival builds no Walls to
+    /// turn 60, gives one city the Colosseum from turn 85, and from turn 110
+    /// keeps its army close to the rival's. See
+    /// `advanced/duel_grows_first_then_guards.rs`. Off by default.
+    duel_grows_first_then_guards: bool,
     /// `duel-lead-holds-the-handed-lane`: a two-civilization Domination seat
     /// that has handed Expansion to its lane on a quarter's lead keeps the
     /// lane while it still leads by a tenth. See
@@ -9914,6 +9919,10 @@ mod duel_capital_ring_holds_the_one_blow_tests;
 /// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
 /// `advanced/duel_lead_hands_over_the_lane.rs`.
 mod duel_lead_hands_over_the_lane;
+/// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
+/// middle game, then an army close to the rival's. One opt-in gene; see
+/// `advanced/duel_grows_first_then_guards.rs`.
+mod duel_grows_first_then_guards;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.

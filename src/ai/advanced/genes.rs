@@ -4097,6 +4097,12 @@ pub const GENES: &[Gene] = &[
     // eliminations bought a Trader there. One defender's Gold stays. Opt-in;
     // see `advanced/defender_gold_outlasts_the_full_garrison.rs`.
     Gene { tag: "defender-gold-outlasts-the-full-garrison", field: "defender_gold_outlasts_the_full_garrison", kind: Kind::OptIn, enable: AdvancedAi::enable_defender_gold_outlasts_the_full_garrison, disable: AdvancedAi::disable_defender_gold_outlasts_the_full_garrison },
+    // Simulated King duels, 600 maps: no Walls to turn 60, the Colosseum from
+    // 85 and an army kept close to the rival's from 110 won 321 games against
+    // 278 (z 3.9) and lost the capital in 111 against 204. None of the three
+    // won enough alone. Opt-in; see
+    // `advanced/duel_grows_first_then_guards.rs`.
+    Gene { tag: "duel-grows-first-then-guards", field: "duel_grows_first_then_guards", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_grows_first_then_guards, disable: AdvancedAi::disable_duel_grows_first_then_guards },
     // T11 civvis-t11-20261208T045702Z (Lv 8 duel): the duel hand-over took
     // Conquest at t88 on 501 against 400 (1.25x), staged 441 of 443 on Coba's
     // ring, and handed the plan back to Expansion at t93 on 525 against 445

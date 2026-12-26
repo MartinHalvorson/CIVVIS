@@ -1,0 +1,345 @@
+//! `duel-grows-first-then-guards` (opt-in): a seat with one rival builds no
+//! Walls early, gives one city the Colosseum in the middle game, and then
+//! keeps its army close to the rival's.
+//!
+//! ## Why
+//!
+//! In a duel the one original capital decides the game, and in the simulated
+//! King duel the rival opens every war (2.15 a game, none by us). Of the wars
+//! it opened on turns 140 to 179, those with an army over 1.8 times ours took
+//! the capital in about 70 of 100, those under 1.2 times in 6. Each part below
+//! did what it should on its own and none won enough games alone: growth is
+//! lost with the capital, and a saved capital is lost on score when the seat
+//! has fallen behind. All three together, on 600 King maps the ideas had not
+//! been tried on, won 321 games against 278 without them (z 3.9) and lost the
+//! capital in 111 against 204. The turns below are Online turns, the speed it
+//! was measured at; other speeds scale.
+//!
+//! ## What the gene does, in a two-major world
+//!
+//! - **Walls** ([`AdvancedAi::hold_the_early_walls`]): to turn 60 no city
+//!   starts or buys Walls. The hold lasts for our own turn, on top of what
+//!   the host refuses, and is taken back before the turn ends.
+//! - **Colosseum** ([`AdvancedAi::claim_the_colosseum`]): from turn 85 one
+//!   quiet city builds an Entertainment Complex, an Arena and the Colosseum
+//!   in place of its work, unless that is a Settler or done in two turns. It
+//!   is the city whose Colosseum would reach the most of our cities, among
+//!   those that make all three in 25 turns. Nothing once the wonder stands.
+//! - **Army** ([`AdvancedAi::match_the_rivals_army`]): from turn 110, while
+//!   our military strength is under 0.9 of the rival's, idle cities and
+//!   those with a fresh start that pays back late train soldiers, the
+//!   fastest city first, as far as the Gold carries their upkeep.
+//!
+//! Journal: "duel-grows-first-then-guards:". Off, nothing reads it.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use super::duel_lead_keeps_the_offensive::two_major_world;
+use super::endgame_army_takes_the_queue::EndgameArmy;
+use super::*;
+
+/// The last turn without Walls, in standard turns (60 Online).
+const WALLS_HELD_TO_STANDARD: u32 = 120;
+/// The Colosseum's first turn (85 Online).
+const COLOSSEUM_FROM_STANDARD: u32 = 170;
+/// The longest the three builds may take together (25 Online).
+const COLOSSEUM_MAX_STANDARD: u32 = 50;
+/// How far the Colosseum's Amenities and Culture reach.
+const COLOSSEUM_REACH: i32 = 6;
+/// Turns of building one more city in the Colosseum's reach is worth.
+const COLOSSEUM_CITY_TURNS: f64 = 4.0;
+/// The army's first turn (110 Online).
+const ARMY_FROM_STANDARD: u32 = 220;
+/// The share of the rival's strength the army is kept at: ours times this
+/// is measured against theirs.
+const ARMY_SHARE: f64 = 0.9;
+/// The longest one soldier may take (12 Online).
+const SOLDIER_MAX_STANDARD: u32 = 24;
+/// Turns over which the treasury may pay upkeep the income does not.
+const UPKEEP_RESERVE_TURNS: f64 = 30.0;
+
+type Blocks = Arc<BTreeMap<u32, BTreeSet<String>>>;
+
+/// What the host refused before the Walls were held: builds, purchases.
+pub(super) struct HeldWalls(Blocks, Blocks);
+
+impl AdvancedAi {
+    fn duel_grows_first(&self, g: &Game, pid: usize) -> bool {
+        self.duel_grows_first_then_guards
+            && !self.base.minor
+            && !self.base.barb
+            && two_major_world(g, pid)
+    }
+
+    /// Hold Walls out of every city's builds and purchases for this turn.
+    pub(super) fn hold_the_early_walls(&self, g: &mut Game, pid: usize) -> Option<HeldWalls> {
+        if !self.duel_grows_first(g, pid) || g.turn > g.standard_duration(WALLS_HELD_TO_STANDARD) {
+            return None;
+        }
+        let key = Game::production_block_key(&Item::Building {
+            building: crate::name!("walls"),
+        });
+        let held = HeldWalls(
+            Arc::clone(&g.blocked_production),
+            Arc::clone(&g.blocked_purchases),
+        );
+        let cities = g.player_city_ids(pid);
+        let with_walls = |blocks: &Blocks| {
+            let mut blocks = (**blocks).clone();
+            for cid in &cities {
+                blocks.entry(*cid).or_default().insert(key.clone());
+            }
+            blocks
+        };
+        g.replace_blocked_production(with_walls(&held.0));
+        g.replace_blocked_purchases(with_walls(&held.1));
+        Some(held)
+    }
+
+    /// Give the host's own refusals back before the turn ends.
+    pub(super) fn release_the_early_walls(g: &mut Game, held: Option<HeldWalls>) {
+        if let Some(HeldWalls(production, purchases)) = held {
+            g.replace_blocked_production((*production).clone());
+            g.replace_blocked_purchases((*purchases).clone());
+        }
+    }
+
+    /// The free flat tile beside `complex` where `cid`'s Colosseum would
+    /// reach the most of our cities, and how many.
+    fn colosseum_ground(g: &Game, cid: u32, complex: Pos, centers: &[Pos]) -> Option<(usize, Pos)> {
+        let home = g.cities[&cid].pos;
+        g.map
+            .neighbors(complex)
+            .into_iter()
+            .filter(|pos| {
+                *pos != home
+                    && g.wdist(*pos, home) <= 3
+                    && g.map.get(*pos).is_some_and(|tile| {
+                        tile.owner_city == Some(cid)
+                            && !tile.hills
+                            && tile.resource.is_none()
+                            && tile.district.is_none()
+                            && tile.wonder.is_none()
+                            && g.rules.is_passable(tile)
+                            && !g.rules.is_water(tile)
+                    })
+            })
+            .map(|pos| (Self::colosseum_reaches(g, pos, centers), pos))
+            .max_by_key(|(reach, pos)| (*reach, std::cmp::Reverse(*pos)))
+    }
+
+    fn colosseum_reaches(g: &Game, pos: Pos, centers: &[Pos]) -> usize {
+        centers
+            .iter()
+            .filter(|center| g.wdist(pos, **center) <= COLOSSEUM_REACH)
+            .count()
+    }
+
+    /// The city and the next of its three builds, whether or not it is free.
+    fn next_colosseum_build(&self, g: &Game, pid: usize) -> Option<(u32, Item)> {
+        let complex = crate::name!("entertainment_complex");
+        let colosseum = crate::name!("colosseum");
+        let arena = Item::Building {
+            building: crate::name!("arena"),
+        };
+        let cities = g.player_city_ids(pid);
+        let centers: Vec<Pos> = cities.iter().map(|cid| g.cities[cid].pos).collect();
+        // A city that has begun goes on.
+        let begun = cities
+            .iter()
+            .filter_map(|cid| {
+                let city = &g.cities[cid];
+                let stands = g.city_district_family_position(city, complex);
+                let starts = matches!(city.queue.first(), Some(Item::District { district, .. })
+                    if g.district_family(*district) == complex);
+                (stands.is_some() || starts).then(|| {
+                    let reach = stands
+                        .and_then(|by| Self::colosseum_ground(g, *cid, by, &centers))
+                        .map_or(0, |(reach, _)| reach);
+                    (reach, std::cmp::Reverse(*cid))
+                })
+            })
+            .max();
+        if let Some((_, std::cmp::Reverse(cid))) = begun {
+            let wonder = g
+                .wonder_sites(cid, colosseum.as_str())
+                .into_iter()
+                .max_by_key(|pos| {
+                    (
+                        Self::colosseum_reaches(g, *pos, &centers),
+                        std::cmp::Reverse(*pos),
+                    )
+                })
+                .map(|pos| Item::Wonder {
+                    wonder: colosseum,
+                    pos,
+                });
+            return wonder
+                .into_iter()
+                .chain([arena])
+                .find(|item| g.can_produce(pid, cid, item))
+                .map(|item| (cid, item));
+        }
+        let most = f64::from(g.standard_duration(COLOSSEUM_MAX_STANDARD));
+        cities
+            .iter()
+            .filter(|cid| self.duel_city_is_quiet(g, **cid))
+            .flat_map(|cid| {
+                g.producible_items(pid, *cid)
+                    .into_iter()
+                    .map(move |item| (*cid, item))
+            })
+            .filter_map(|(cid, item)| {
+                let Item::District { district, pos } = &item else {
+                    return None;
+                };
+                if g.district_family(*district) != complex {
+                    return None;
+                }
+                let (reach, ground) = Self::colosseum_ground(g, cid, *pos, &centers)?;
+                let wonder = Item::Wonder {
+                    wonder: colosseum,
+                    pos: ground,
+                };
+                let cost: f64 = [&item, &arena, &wonder]
+                    .into_iter()
+                    .map(|item| g.item_cost_for_city(pid, cid, item))
+                    .sum();
+                let turns = cost / g.city_yields(cid).production.max(0.1);
+                (turns <= most).then(|| (reach as f64 * COLOSSEUM_CITY_TURNS - turns, cid, item))
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+            .map(|(_, cid, item)| (cid, item))
+    }
+
+    fn duel_city_is_quiet(&self, g: &Game, cid: u32) -> bool {
+        let hit = g.cities[&cid].last_attacked;
+        self.plan.as_ref().and_then(|plan| plan.threatened_city) != Some(cid)
+            && !(hit > 0 && g.turn.saturating_sub(hit) <= 4)
+    }
+
+    /// See the module: the Entertainment Complex, the Arena, the Colosseum.
+    pub(super) fn claim_the_colosseum(&self, g: &mut Game, pid: usize) {
+        if !self.duel_grows_first(g, pid)
+            || g.turn < g.standard_duration(COLOSSEUM_FROM_STANDARD)
+            || g.map
+                .tiles
+                .values()
+                .any(|tile| tile.wonder == Some(crate::name!("colosseum")))
+        {
+            return;
+        }
+        let Some((city, item)) = self.next_colosseum_build(g, pid) else {
+            return;
+        };
+        let head = g.cities[&city].queue.first();
+        let finishes_first = head.is_some_and(|head| {
+            let left = g.item_cost_for_city(pid, city, head) - g.cities[&city].production;
+            *head == item
+                || matches!(head, Item::Unit { unit } if *unit == "settler")
+                || left / g.city_yields(city).production.max(0.1) <= 2.0
+        });
+        if finishes_first || !self.duel_city_is_quiet(g, city) {
+            return;
+        }
+        let displaced = head.map_or_else(|| "nothing".to_string(), Self::plain_item);
+        let name = Self::plain_item(&item);
+        if g.apply(pid, &Action::Produce { city, item }).is_ok() {
+            think!(self.journal(), Economy, Decision,
+                   "{} starts {name} on the way to the Colosseum", g.cities[&city].name;
+                   "duel-grows-first-then-guards: it goes ahead of {displaced}");
+        }
+    }
+
+    /// See the module: soldiers while our army trails the rival's.
+    pub(super) fn match_the_rivals_army(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        if !self.duel_grows_first(g, pid) || g.turn < g.standard_duration(ARMY_FROM_STANDARD) {
+            return;
+        }
+        let theirs = g
+            .players
+            .iter()
+            .filter(|other| other.id != pid && other.alive && other.is_major())
+            .map(|other| g.military_power(other.id))
+            .fold(0.0, f64::max);
+        let mut cities = g.player_city_ids(pid);
+        let strength = |g: &Game, unit: Name| Game::unit_military_strength(&g.rules.units[unit]);
+        let mut ours = g.military_power(pid);
+        for cid in &cities {
+            if let Some(Item::Unit { unit }) = g.cities[cid].queue.first() {
+                if g.rules.units[*unit].class == "military" {
+                    ours += strength(g, *unit);
+                }
+            }
+        }
+        let mut army = EndgameArmy::of(g, pid, &cities);
+        let mut room =
+            g.players[pid].gold_per_turn + g.players[pid].gold.max(0.0) / UPKEEP_RESERVE_TURNS;
+        let longest = f64::from(g.standard_duration(SOLDIER_MAX_STANDARD));
+        cities.sort_by_shared(|a, b| {
+            g.city_yields(*b)
+                .production
+                .total_cmp(&g.city_yields(*a).production)
+                .then(a.cmp(b))
+        });
+        for city in cities {
+            if ours * ARMY_SHARE >= theirs {
+                return;
+            }
+            let head = g.cities[&city].queue.first().cloned();
+            if head.as_ref().is_some_and(|item| {
+                !self.endgame_long_payback(g, item)
+                    || g.item_invested_production(city, item)
+                        >= 0.5 * g.item_cost_for_city(pid, city, item).max(1.0)
+            }) || Self::endgame_city_keeps_its_queue(g, pid, city, plan)
+            {
+                continue;
+            }
+            let Some(unit) = self.duel_soldier(g, pid, city, &army) else {
+                continue;
+            };
+            let item = Item::Unit { unit };
+            let upkeep = Self::item_added_upkeep(g, &item)
+                - head
+                    .as_ref()
+                    .map_or(0.0, |item| Self::item_added_upkeep(g, item));
+            if room < upkeep {
+                return;
+            }
+            if self.production_build_turns(g, pid, city, &item) > longest
+                || g.apply(pid, &Action::Produce { city, item }).is_err()
+            {
+                continue;
+            }
+            room -= upkeep;
+            army.count(g, unit);
+            ours += strength(g, unit);
+            think!(self.journal(), Military, Decision,
+                   "{} trains {unit} to keep up with the rival's army", g.cities[&city].name;
+                   "duel-grows-first-then-guards: our strength with it {ours:.0}, theirs \
+                    {theirs:.0}; it goes ahead of {}",
+                   head.as_ref().map_or_else(|| "nothing".to_string(), Self::plain_item));
+        }
+    }
+
+    /// The soldier the army lacks. A siege gun defends nothing: a front-line
+    /// soldier in its place.
+    fn duel_soldier(&self, g: &Game, pid: usize, city: u32, army: &EndgameArmy) -> Option<Name> {
+        let siege = |unit: &str| g.rules.units[&Name::new(unit)].promotion_class == "siege";
+        self.base
+            .combined_arms_unit(g, pid, city, army.melee, army.ranged)
+            .and_then(|unit| {
+                if siege(&unit) {
+                    self.base.best_military(g, pid, city, Some(false))
+                } else {
+                    Some(unit)
+                }
+            })
+            .filter(|unit| !siege(unit))
+            .map(|unit| Name::new(&unit))
+    }
+}
+
+#[cfg(test)]
+mod tests;

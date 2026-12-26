@@ -3592,7 +3592,9 @@ its Deity opening at King, Emperor and Immortal too: Oligarchy first and four
 Archers (`outgunned-seat-opens-armed`), where the live seat takes the Classical
 Republic. The rule asks for a rival 4 Combat Strength above us, and it read the
 rung's own 1 to 3 together with the 3 this mod adds. Every King and Emperor
-figure in this section is from such games. Deity games were right.
+figure above this line and in the next two tables is from such games. Deity
+games were right. With the live seat's own opening it wins 278 of 600 at King
+(46%) and 13 of 300 at Emperor (4%).
 
 **Screen at King.** The seat wins 19 of 300 at Emperor (6%) and 0 of 60 at
 Deity; live it won 0 of 28 and 0 of 45. A King game costs about 6 core-seconds.
@@ -3620,6 +3622,21 @@ Saving the capital is not yet a win. On 300 King maps our cities trained
 soldiers from turn 110 until the rival's army was at most 0.9 of ours. That cut
 those losses from 121 to 82 (z -4.8) and left the wins at 125 against 128.
 The 52 saved games stood at 65% of the rival's Score, and 6 of them were won.
+
+**Saving the capital and growing first is one (`duel-grows-first-then-guards`,
+2026-12-26).** That army (from turn 110), no Walls to turn 60 and one city
+building the Colosseum from turn 85 each did what they should and won no
+clear number of games alone. Together, on maps none of them had been tried on:
+
+| | Without | With | z |
+|---|---:|---:|---:|
+| King, wins of 600 | 278 | 321 | +3.9 |
+| King, our capital taken | 204 | 111 | -7.2 |
+| Emperor, wins of 300 | 13 | 17 | +1.3 |
+| Emperor, our capital taken | 267 | 234 | -4.6 |
+
+Of the 81 King games it turned into wins, 42 had been lost on Score and 39 by
+conquest; 38 went the other way.
 
 ⚠ Still off:
 

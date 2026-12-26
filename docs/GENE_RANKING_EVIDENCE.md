@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `duel-grows-first-then-guards` | off (unmeasured) | With one rival: no Walls to turn 60, the Colosseum from turn 85, and from turn 110 an army close to the rival's. | 1 \| 1 |
 | `republican-legacy-claims-its-seat` | off (unmeasured) | Republican Legacy takes the seat of any card worth less to the empire. | 1 \| 1 |
 | `settler-founds-close-to-home` | off (unmeasured) | A Settler three Online turns out goes straight to the best known site near our cities. | 1 \| 1 |
 
