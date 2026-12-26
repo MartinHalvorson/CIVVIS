@@ -804,6 +804,17 @@ function cityStateGains(player, mine) {
   }).join("");
 }
 
+// The Civilopedia's list follows the page that is open: a link from a unit or a
+// tile opened its page and left the list at the first of 1,400 names.
+function pediaListTo(list) {
+  const on = list.querySelector("button.on");
+  if (!on) { list.scrollTop = 0; return; }
+  // Places in the layout: on screen the opening panel is drawn at 99% for a
+  // moment, and 1% of this list is a panel's height.
+  const at = on.offsetTop - list.offsetTop, high = list.clientHeight;
+  if (at < list.scrollTop || at + on.offsetHeight > list.scrollTop + high) list.scrollTop = at - high / 3;
+}
+
 // The Civilopedia's search: the pages a word names (`named`), those that only
 // say it in their lines (`mentioned`), and the one to open. Accents do not
 // count, so "Schrodinger" finds Schrödinger.
