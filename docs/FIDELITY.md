@@ -10019,6 +10019,10 @@ upgraded at sea still lends its full shot, by the library's code alone 🟡.
 | on land | 823 | 0 |
 | at sea | 6 | 47 |
 
+Nine more units that seemed to come from nowhere were upgrades at sea as well. The other
+twelve that raised nothing were **levied** from a city-state. A levied unit was trained by
+somebody else and lends its new master's cities nothing, in the game and in CIVVIS.
+
 `Game::strength_an_upgrade_lends` holds the rule, and the AI's own forecast of what an
 upgrade lends its cities asks it. 🟡 The six at sea that did reach it are not explained one
 by one.
