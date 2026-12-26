@@ -146,6 +146,25 @@ class HotseatConfigTest(unittest.TestCase):
             self.assertEqual(popen.call_args.args[0][-2:], ["--poll-seconds", "0.01"],
                              "a started worker is given it")
 
+    def test_losing_the_companion_before_the_first_board_ends_the_worker(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            brains = hotseat.Brains(root, "hs", [1], root / "orders.sqlite", root / "unused",
+                                    "civvis", lambda *_: None, wake_stdin=True, prewarm=True)
+            # Exercise the actual launcher, pipe and worker without starting a game.
+            cmd = [sys.executable, str(hotseat.HERE / "civ6_brain.py"), "--mode", "stub",
+                   "--run-dir", str(brains.seat_dir(1)), "--orders-db", str(brains.orders_db),
+                   "--wake-stdin", "--seconds", "90"]
+            with patch.object(hotseat, "brain_command", return_value=cmd):
+                brains.start(1)
+            try:
+                worker = brains.procs[1]
+                worker.stdin.close()
+                self.assertEqual(worker.wait(timeout=15), 0)
+                self.assertEqual((brains.seat_dir(1) / "events.jsonl").read_bytes(), b"")
+            finally:
+                brains.stop()
+
     def test_an_explicit_binary_must_exist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "civvis_orders"

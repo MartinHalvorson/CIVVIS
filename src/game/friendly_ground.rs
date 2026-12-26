@@ -21,6 +21,12 @@ impl Game {
             .is_some_and(|owner| self.is_friendly_player(pid, owner))
     }
 
+    /// `REQUIREMENT_PLOT_HAS_ANY_DISTRICT`, for Urban Warfare and Marauding: a
+    /// City Center or a finished district that is not pillaged. A wonder is none.
+    pub(super) fn is_urban_ground(&self, pos: Pos) -> bool {
+        self.city_at(pos).is_some() || self.map.tiles[&pos].working_district().is_some()
+    }
+
     /// `COSSACK_PLOT_IS_OWNER_OR_ADJACENT_REQUIREMENTS`, the Cossack's and
     /// Finest Hour's: the tile under attack is `unit`'s owner's, or `unit`
     /// stands outside its owner's land and beside it.
