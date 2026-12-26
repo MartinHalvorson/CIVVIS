@@ -51,6 +51,7 @@ local function game(mode)
                 table.insert(h.inputs, {seat=seat, n=n, input=input})
                 for i=1,h.work or 0 do
                     h.now = h.now + (h.delay or 0)
+                    h.ticks = (h.ticks or 0) + 1
                     tick()
                 end
                 if h.fail then error("private data "..input) end
@@ -194,6 +195,65 @@ do
     agent.send("state", {turn=1})
     for i = 1, 7 do h.frame(0.025) end
     assert(agent.CivvisOrdersReady(1) == 0 and h.live())
+end
+
+-- In game the clock may advance only between callbacks. Replay the
+-- checkpoint counts of a late Culture turn and its two replans. Model
+-- both render time added to the script and a refresh cap hiding its cost.
+local function pace(fps, perTick, scale, capped)
+    local h = game()
+    local agent = h.agent(1)
+    h.X.CivvisTimeScale = scale
+    assert(h.scheduler.start({1}))
+    local draw = 1 / fps
+    for i=1,4 do h.frame(draw*scale) end
+    h.open(1,118)
+    local dt, elapsed, longest, total = draw, 0, 0, 0
+    for index, work in ipairs({93993, 160026, 82175}) do
+        local frame = index-1
+        h.response, h.work = "118\t"..frame.."\t0\n", work
+        agent.send("state", {turn=118,frame=frame})
+        repeat
+            local before = h.ticks or 0
+            h.frame(dt*scale)
+            assert(h.live(), "slow rendering starved the planner at "..fps.." Hz")
+            local ticks = h.ticks-before
+            assert(ticks <= 1536)
+            local spent = ticks*perTick
+            longest = math.max(longest,spent)
+            dt = capped and math.max(draw,spent) or draw+spent
+            elapsed = elapsed+dt
+            h.now = elapsed*scale
+        until agent.CivvisOrdersReady(118,frame) == 0
+        total = total+work
+        assert(h.ticks == total and #h.inputs == index)
+    end
+    return elapsed,longest
+end
+for _, scale in ipairs({1,3}) do
+    local elapsed, slice = pace(30,0.00004,scale,false)
+    assert(elapsed < 36 and slice < 0.026)
+    elapsed, slice = pace(24,0.00008,scale,false)
+    assert(elapsed < 80 and slice < 0.043)
+    elapsed, slice = pace(24,0.00008,scale,true)
+    assert(elapsed < 30 and slice < 0.072)
+    elapsed, slice = pace(15,0.00008,scale,false)
+    assert(elapsed < 110 and slice < 0.043)
+end
+
+-- One delayed frame before the handoff cannot hide a slow slice.
+do
+    local h = game()
+    local agent = h.agent(1)
+    assert(h.scheduler.start({1}))
+    h.frame(1/60); h.frame(1/60); h.frame(0.5)
+    h.open(1,1)
+    h.work = 5000
+    agent.send("state", {turn=1})
+    h.frame(0.05)
+    local first = h.ticks
+    h.frame(0.05)
+    assert(h.ticks-first < first and h.live())
 end
 
 -- Refuse malformed, stale, failed and timed-out decisions as a whole.

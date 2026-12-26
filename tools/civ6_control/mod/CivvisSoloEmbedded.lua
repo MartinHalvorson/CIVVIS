@@ -123,6 +123,7 @@ do
 		-- Even when the clock only advances between callbacks, slow
 		-- frames shorten the next slice. Keep a hard cap in either case.
 		local slice, limit, charged, draw = 0.024, 512, nil, 0;
+		local lastDraw, priorDraw = 0, 0;
 		local budget, deadline;
 		local function checkpoint()
 			budget = budget - 1;
@@ -146,9 +147,17 @@ do
 			local scale = tonumber(X.CivvisTimeScale) or 1;
 			if scale < 1 or scale > 4 then scale = 1; end
 			dt = math.max(0, dt or 0) / scale;
+			-- At 24 Hz a quiet frame costs 42 ms. Subtracting at most
+			-- 17 ms would charge the entire 24 ms slice before any work.
+			-- Require three quiet frames to raise the allowance above 60 Hz
+			-- timing, so a pause or a single slow draw cannot inflate it.
+			if not open or (not pending and not charged) then
+				local quiet = math.min(lastDraw, priorDraw, 1 / 15);
+				draw = math.min(dt, math.max(1 / 60, quiet));
+				priorDraw, lastDraw = lastDraw, dt;
+			end
 			if not open then
 				watched, charged = nil, nil;
-				draw = math.min(dt, 1 / 60);
 				return;
 			end
 			if open ~= watched then watched, idle, working, frames, charged = open, 0, 0, 0, nil; end
@@ -159,6 +168,9 @@ do
 				-- the frame following a yield, excluding the normal UI draw.
 				-- A slow refresh rate alone must not starve every later seat.
 				local cost = charged > 0 and charged or math.max(0.001, dt - draw);
+				-- A refresh cap can hide a whole slice. In that case grow
+				-- by at most 12.5% per frame until the clock sees the work.
+				if charged == 0 and draw > 1 / 60 then cost = math.max(cost, slice * 0.8); end
 				limit = math.max(64, math.min(1536, math.floor(limit * (1 + slice / cost) / 2)));
 				charged = nil;
 			end
