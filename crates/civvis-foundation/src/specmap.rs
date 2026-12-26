@@ -68,13 +68,13 @@ pub fn hash_bytes(state: u64, bytes: &[u8]) -> u64 {
 #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
 #[inline]
 pub fn hash_bytes(state: u64, bytes: &[u8]) -> u64 {
-    let mut key = crate::residues::Key::from(state).add(bytes.len() as u64);
+    let mut key = crate::residues::Key::from(state).with(bytes.len() as u64);
     let (words, rest) = bytes.as_chunks::<8>();
     for word in words {
-        key = key.add(u64::from_le_bytes(*word));
+        key = key.with(u64::from_le_bytes(*word));
     }
     if !rest.is_empty() {
-        key = key.add(short_word(rest));
+        key = key.with(short_word(rest));
     }
     let hash = u64::from(key.hash());
     hash | (hash << 32)

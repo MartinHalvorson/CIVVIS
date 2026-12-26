@@ -1349,7 +1349,7 @@ mod write_chain {
 
     #[inline]
     pub(super) fn link(chain: u64, word: u64) -> u64 {
-        Stamp::from(chain).add(word).state()
+        Stamp::from(chain).with(word).state()
     }
 
     #[inline]

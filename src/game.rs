@@ -2047,7 +2047,7 @@ fn vision_key(parts: &[u64]) -> u64 {
 fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
     let mut key = VisionKey::new();
     for part in parts {
-        key = key.add(part);
+        key = key.with(part);
     }
     key.done()
 }
@@ -2067,7 +2067,7 @@ impl VisionKey {
     }
 
     #[inline]
-    fn add(self, part: u64) -> Self {
+    fn with(self, part: u64) -> Self {
         let key = (self.0 ^ part).wrapping_mul(Self::SEED);
         Self(key ^ (key >> 29))
     }
@@ -2091,8 +2091,8 @@ impl VisionKey {
     }
 
     #[inline]
-    fn add(self, part: u64) -> Self {
-        Self(self.0.add(part))
+    fn with(self, part: u64) -> Self {
+        Self(self.0.with(part))
     }
 
     #[inline]
@@ -2126,7 +2126,7 @@ pub(crate) fn vision_avalanche(mut key: u64) -> u64 {
 #[inline]
 pub(crate) fn vision_avalanche(key: u64) -> u64 {
     civvis_foundation::residues::Stamp::from(0)
-        .add(key)
+        .with(key)
         .spread()
 }
 
@@ -5686,26 +5686,26 @@ mod city_roster {
         fn of(city: &City) -> Self {
             let place = |(q, r): Pos| (u64::from(q as u32) << 32) | u64::from(r as u32);
             let mut geom = VisionKey::new()
-                .add(Self::CITY_GEOM_BASE)
-                .add(u64::from(city.id))
-                .add(place(city.pos))
-                .add(u64::from(city.encampment_pillaged))
-                .add(city.defending_districts.len() as u64)
-                .add(city.districts.len() as u64)
-                .add(city.wonders.len() as u64);
+                .with(Self::CITY_GEOM_BASE)
+                .with(u64::from(city.id))
+                .with(place(city.pos))
+                .with(u64::from(city.encampment_pillaged))
+                .with(city.defending_districts.len() as u64)
+                .with(city.districts.len() as u64)
+                .with(city.wonders.len() as u64);
             for state in &city.defending_districts {
-                geom = geom.add(place(state.pos)).add(u64::from(state.pillaged));
+                geom = geom.with(place(state.pos)).with(u64::from(state.pillaged));
             }
             for (district, position) in city.districts.iter() {
-                geom = geom.add(u64::from(district.id())).add(place(*position));
+                geom = geom.with(u64::from(district.id())).with(place(*position));
             }
             let mut owned = VisionKey::new()
-                .add(Self::CITY_OWNED_BASE)
-                .add(u64::from(city.id))
-                .add(place(city.pos))
-                .add(city.owned_tiles.len() as u64);
+                .with(Self::CITY_OWNED_BASE)
+                .with(u64::from(city.id))
+                .with(place(city.pos))
+                .with(city.owned_tiles.len() as u64);
             for &position in &city.owned_tiles {
-                owned = owned.add(place(position));
+                owned = owned.with(place(position));
             }
             Self {
                 owner: city.owner,
