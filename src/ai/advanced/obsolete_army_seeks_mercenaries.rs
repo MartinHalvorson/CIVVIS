@@ -106,11 +106,12 @@ impl AdvancedAi {
     /// Fog-of-war-clean check for visible hostile units or explored hostile
     /// fortifications near `pos`.
     fn all_lane_upgrade_return_near_combat(g: &Game, pid: usize, pos: Pos) -> bool {
+        let visible = g.player_vision_frame(pid);
         let explored = &g.players[pid].explored;
         g.units.values().any(|other| {
             g.is_at_war(pid, other.owner)
-                && g.sees(pid, other.pos)
-                && g.unit_visible_to(other, pid)
+                && g.sees(&visible, other.pos)
+                && g.unit_visible_to(other.id, pid)
                 && (g.wdist(pos, other.pos) <= 1
                     || (g.rules.units[other.kind].class == "military"
                         && g.wdist(pos, other.pos) <= 6))
@@ -231,7 +232,7 @@ impl AdvancedAi {
         homes.sort_unstable();
         let (home, mut next) = homes.into_iter().take(8).find_map(|(_, home)| {
             let distance = g.route_distance(uid, home, 0)?;
-            if distance == 0 || distance > ALL_LANE_UPGRADE_RETURN_RANGE {
+            if distance == 0 || distance > ALL_LANE_UPGRADE_RETURN_RANGE as usize {
                 return None;
             }
             g.route_step(uid, home, 0)

@@ -129,7 +129,7 @@ fn skips_domination_one_unit_missing_iron_and_keeps_religion_theology_first() {
     // Religion founder finishes Theology ahead of Mercenaries.
     let (mut gr, mut rel, _, _) = fixture(Some(VictoryTarget::Religion), true);
     rel.enable_religion_seat_fields_apostles();
-    gr.players[0].religion = Some(crate::name!("buddhism"));
+    gr.players[0].religion = Some("buddhism".into());
     gr.players[0].civics.insert(crate::name!("mysticism"));
     gr.players[0].civics.insert(crate::name!("drama_poetry"));
     gr.players[0].civic = None;
