@@ -47,14 +47,15 @@ impl Holdings<'_> {
     /// shares one of each kind, and only with a seat that has none.
     pub(super) fn copies(&self, resource: Name) -> i32 {
         let mut copies = self.without_city_states(resource);
+        let mut least = 0;
         if self.game.resource_visible_to(self.seat, resource) {
             let clients = self.clients.iter().map(|land| land.of(resource));
             copies += clients.sum::<i32>();
-            if (self.amani.as_ref()).is_some_and(|land| land.of(resource) > 0) {
-                copies = copies.max(1);
-            }
+            let shared = (self.amani.as_ref()).is_some_and(|land| land.of(resource) > 0);
+            least = i32::from(shared);
         }
-        (copies + self.game.luxury_adjustment(self.seat, resource)).max(0)
+        // A seat may owe more than it has left: the host counts that as none.
+        (copies.max(least) + self.game.luxury_adjustment(self.seat, resource)).max(0)
     }
 
     fn without_city_states(&self, resource: Name) -> i32 {
