@@ -52,7 +52,7 @@
     "note": "Toqui: A city with a Governor makes 5% more Production and Culture, and its units earn 10% more experience: three times as much if somebody else founded the city. Every city within 9 tiles of one has +4 Loyalty a turn toward the Mapuche.\nSwift Hawk: +3 Combat Strength against civilizations in a Golden or Heroic Age. Killing a unit inside an enemy city's borders takes 20 Loyalty from the city, or 40 if its owner is in such an age."
   },
   "Maya": {
-    "note": "Mayab: Fresh water and the coast give no Housing. Each Farm gives twice the usual Housing, +1 Gold, and +1 Production for each Observatory beside it. A city has +1 Amenity for each Luxury beside its City Center.\nIx Mutal Ajaw: Cities within 6 tiles of the Capital make 5% more of every yield; cities farther away make 10% less. Units within 6 tiles of the Capital have +3 Combat Strength."
+    "note": "Mayab: Fresh water and the coast give no Housing. Each Farm gives +1 more Housing, +1 Gold, and +1 Production for each Observatory beside it. A city has +1 Amenity for each Luxury beside its City Center.\nIx Mutal Ajaw: Cities within 6 tiles of the Capital make 5% more of every yield; cities farther away make 10% less. Units within 6 tiles of the Capital have +3 Combat Strength."
   },
   "Mongolia": {
     "note": "Örtöö: A Trade Route leaves a Trading Post as soon as it starts, and a post in a civilization's city gives one more level of Diplomatic Visibility of it. Each level Mongolia has over an enemy is worth 6 Combat Strength, twice the usual.\nMongol Horde: Light cavalry and Keshigs have +3 Combat Strength. They and heavy cavalry can capture the cavalry they beat."

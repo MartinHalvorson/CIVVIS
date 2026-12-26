@@ -524,7 +524,8 @@ impl<'a> Attractions<'a> {
     }
 }
 
-/// An improvement, and what it adds to its plot's yields once that is asked for.
+/// An improvement, and what its plot yields beyond the bare ground once that is
+/// asked for.
 struct Improved<'a> {
     empire: &'a Attractions<'a>,
     plot: Pos,
@@ -542,14 +543,21 @@ impl<'a> Improved<'a> {
         }
     }
 
+    /// The library's second reading (`2de630`) leaves out the improvement and with
+    /// it every modifier: a Wonder's Culture on Rainforest or a Lighthouse's Food
+    /// on Coast is drawn by whatever improvement stands there. What it keeps is
+    /// terrain, feature, resource, a disaster's soil and a Natural Wonder beside.
     fn gain(&self, of: impl Fn(&Yields) -> f64) -> f64 {
         let (with, without) = self.yields.get_or_init(|| {
             let Attractions { game, pid, .. } = *self.empire;
             let mut bare = *self.tile;
             bare.improvement = None;
+            bare.resource = bare
+                .resource
+                .filter(|resource| game.resource_visible_to(pid, *resource));
             (
                 game.player_tile_yields(pid, self.plot, self.tile),
-                game.player_tile_yields(pid, self.plot, &bare),
+                game.ground_tile_yields(self.plot, &bare),
             )
         });
         whole_gain(of(with), of(without))
