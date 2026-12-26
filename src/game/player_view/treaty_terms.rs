@@ -20,6 +20,8 @@ pub(in crate::game) struct TreatyTerms {
     alliance: bool,
     /// The kinds of Alliance the rival already has with somebody.
     kinds_taken: BTreeSet<String>,
+    /// On a live board the host lists only the available choices.
+    host_alliances: Option<(u32, Vec<&'static str>)>,
 }
 
 impl Game {
@@ -47,6 +49,7 @@ impl Game {
                 let shown = TreatyTerms {
                     borders: self.can_open_borders(pid, other.id),
                     alliance,
+                    host_alliances: None,
                     kinds_taken: if alliance {
                         other
                             .alliances
@@ -69,6 +72,32 @@ impl Game {
         (*seat == pid).then(|| terms.get(&other)).flatten()
     }
 
+    pub(crate) fn set_host_alliances(
+        &mut self,
+        pid: usize,
+        offers: impl Iterator<Item = (usize, Vec<&'static str>)>,
+    ) {
+        let terms = offers
+            .map(|(other, kinds)| {
+                let menu = TreatyTerms {
+                    host_alliances: Some((self.turn, kinds)),
+                    ..Default::default()
+                };
+                (other, menu)
+            })
+            .collect();
+        self.treaty_terms = Some((pid, terms));
+    }
+
+    pub(in crate::game) fn host_alliances(
+        &self,
+        pid: usize,
+        other: usize,
+    ) -> Option<&[&'static str]> {
+        let (turn, kinds) = self.terms_with(pid, other)?.host_alliances.as_ref()?;
+        Some(if *turn == self.turn { kinds } else { &[] })
+    }
+
     /// Whether both have what Open Borders needs.
     pub(crate) fn can_open_borders(&self, pid: usize, other: usize) -> bool {
         self.tree_effect(pid, "open_borders") > 0.0
@@ -81,6 +110,9 @@ impl Game {
     /// Whether both have what an Alliance needs, whatever its kind.
     pub(crate) fn can_ally(&self, pid: usize, other: usize) -> bool {
         let civil_service = crate::name!("civil_service");
+        if let Some(offers) = self.host_alliances(pid, other) {
+            return self.players[pid].civics.contains(&civil_service) && !offers.is_empty();
+        }
         self.players[pid].civics.contains(&civil_service)
             && (self.players[other].civics.contains(&civil_service)
                 || self
@@ -91,6 +123,12 @@ impl Game {
     /// Whether `other` already has a live Alliance of `kind`, as far as `pid`
     /// can tell.
     pub(crate) fn alliance_kind_taken(&self, pid: usize, other: usize, kind: &str) -> bool {
+        if self
+            .host_alliances(pid, other)
+            .is_some_and(|offers| !offers.contains(&kind))
+        {
+            return true;
+        }
         self.players[other]
             .alliances
             .values()

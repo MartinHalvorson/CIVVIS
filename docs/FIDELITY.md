@@ -10073,6 +10073,24 @@ Not built: Lautaro moved his only Governor on turn 45 of `civvis-t12-20261224T20
 Toqui's 4 was gone from every city, also once the Governor was established, until he
 appointed a second on turn 69. One game shows it, once.
 
+## Every Governor's promotions, row by row (2026-12-26)
+
+All 48 abilities of the eight Governors were compared with their shipped rows, as most
+of the rows differ between the two expansions. One paid too little:
+
+- **City Park.** `CITY_PARK_GOVERNOR_CULTURE` adjusts the plot's yield by 3 while Liang
+  has Parks and Recreation in the city. That comes on top of the Park's own 1
+  (`Improvement_YieldChanges`), so it is 4 in all. The simulator took 3 for the whole.
+  The logs agree: three rivals built one, on two Hills and a Snow Hill, and each tile went
+  from 0 Culture to 4 (350 games; only a city with Liang's promotion can build a Park).
+
+One was in doubt and is right:
+
+- **Victor's 5 Strength** (`DEFENDER_ADJUST_CITY_DEFENSE_STRENGTH`) names the collection
+  of all his player's cities. The game gives it to his own alone: on the turn he became
+  established, his city gained exactly 5 in 234 of 278 logged cases and the other cities
+  nothing in 1,396 of 1,543. The rest changed for reasons of their own, such as new Walls.
+
 ## What a city's founder still charges (2026-12-25)
 
 `IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER` is 25, and CIVVIS took 25% of the
@@ -11135,10 +11153,13 @@ of a unit's fortify turns was followed:
 - A religious unit that attacks loses it too.
 - A unit that marches with its partner gives up its own.
 
-The logs bear out the first point. On such a tile 355 soldiers that had just walked
-there read 2, and still did a turn later. Of 66 that had fought from one, 58 read 0
-before the turn passed and 0 after it, and so did 127 that had not. 🟡 Why those 127
-stood at 0 is not known. The other two points rest on the library alone.
+The logs bear out the first point. In 350 games 525 soldiers that had just walked onto
+such a tile read 2, and still did a turn later. Of 41 that had fought from one, 36 read 0
+before the turn passed and 0 after it. The Wonders have to be finished: on our own Mont
+St. Michel and Alhambra, 80 of 82 soldiers that had not fought read 2 once the Wonder
+stood, and 15 of 16 read 0 while it was being built. (An earlier count here looked for the
+improvements in the wrong field of the log and saw only the Wonders.) The other two
+points rest on the library alone.
 
 The computer players were written while an idle soldier dug in by itself. At the end of
 its turn each now orders Fortify for the soldiers it gave nothing to do

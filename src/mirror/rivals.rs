@@ -13,6 +13,43 @@
 use super::*;
 use crate::game::DiplomaticIncident;
 
+/// Replace the acting seat's alliance menu on every board, including a
+/// same-turn replan. A rival's research and its pacts with others stay private.
+pub(super) fn apply_host_alliances(
+    game: &mut crate::game::Game,
+    state: &StateSnapshot,
+    seat_of_host: &BTreeMap<usize, usize>,
+) {
+    let majors = modeled_major_player_count(game);
+    game.set_host_alliances(
+        0,
+        state.rivals.iter().filter_map(|rival| {
+            let &seat = seat_of_host.get(&rival.player)?;
+            if seat == 0 || seat >= majors {
+                return None;
+            }
+            let offered = !rival.at_war
+                && rival.diplomatic_state.as_deref() == Some("DIPLO_STATE_DECLARED_FRIEND");
+            let kinds = rival
+                .alliance_offers
+                .iter()
+                .filter(|_| offered)
+                .filter_map(|kind| {
+                    Some(match kind.as_str() {
+                        "ALLIANCE_RESEARCH" => "research",
+                        "ALLIANCE_MILITARY" => "military",
+                        "ALLIANCE_ECONOMIC" => "economic",
+                        "ALLIANCE_CULTURAL" => "cultural",
+                        "ALLIANCE_RELIGIOUS" => "religious",
+                        _ => return None,
+                    })
+                })
+                .collect();
+            Some((seat, kinds))
+        }),
+    );
+}
+
 /// Mirror the wars between met rivals into [`Game::observed_rival_wars`].
 ///
 /// The seat's own wars cross as each rival's `at_war`; until this nothing

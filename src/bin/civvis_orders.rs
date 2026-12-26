@@ -3257,8 +3257,7 @@ fn diplomatic_victory_off(state: &civvis::mirror::StateSnapshot) -> bool {
 }
 
 /// Whether the bank is held for the World Congress: a met rival, or the seat
-/// itself, has reached [`FAVOR_HOLD_DVP`] (ten points at a Hot Seat table,
-/// [`hotseat_favor`]), on a table where those points can win
+/// itself, has reached [`FAVOR_HOLD_DVP`] on a table where those points can win
 /// ([`diplomatic_victory_off`]). `CIVVIS_SELL_IDLE_FAVOR=1` restores the
 /// old sale.
 ///
@@ -3605,7 +3604,7 @@ fn append_favor_sale_order(
         return Some("favor_hold:unknown");
     };
     let surplus = favor
-        - if drained || victory_off || state.deals.is_some() {
+        - if drained || victory_off {
             FAVOR_DRAIN_RESERVE
         } else {
             FAVOR_RESERVE
