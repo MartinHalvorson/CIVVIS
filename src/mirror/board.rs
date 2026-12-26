@@ -117,7 +117,7 @@ fn apply_tiles(
     // unknowns, and use the actual ruleset's interned key. Keep no answers
     // across rebuilds so a different ruleset cannot inherit an old one.
     let improvement_specs = &game.rules.improvements;
-    let mut improvement_names = std::collections::HashMap::<&str, Option<Name>>::new();
+    let mut improvement_names = crate::fast_map::FastMap::<&str, Option<Name>>::default();
     let mut unknown_positions = std::collections::BTreeSet::new();
     for row in rows {
         for (x, y) in row {

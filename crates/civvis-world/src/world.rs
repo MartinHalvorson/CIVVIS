@@ -1328,6 +1328,36 @@ mod spare_tiles {
     }
 }
 
+/// How a [`TileGrid`] mixes one more write into its chain.
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+mod write_chain {
+    #[inline]
+    pub(super) fn link(chain: u64, word: u64) -> u64 {
+        (chain ^ word).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+    }
+
+    #[inline]
+    pub(super) fn close(chain: u64) -> u64 {
+        chain ^ (chain >> 29)
+    }
+}
+
+/// See `civvis_foundation::residues`.
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+mod write_chain {
+    use civvis_foundation::residues::Stamp;
+
+    #[inline]
+    pub(super) fn link(chain: u64, word: u64) -> u64 {
+        Stamp::from(chain).add(word).state()
+    }
+
+    #[inline]
+    pub(super) fn close(chain: u64) -> u64 {
+        chain
+    }
+}
+
 /// A flat tile storage kept sorted by `Pos` for deterministic iteration while
 /// indexing by offset coordinates.
 #[derive(Clone, Default)]
@@ -1715,13 +1745,11 @@ impl TileGrid {
         log: &mut Vec<(u64, u64, Option<Pos>)>,
         at: Option<Pos>,
     ) {
-        const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
         *epoch += 1;
         let tile = at.map_or(u64::MAX, |(q, r)| {
             (u64::from(q as u32) << 32) | u64::from(r as u32)
         });
-        let mut chain = (*write_chain ^ *epoch).wrapping_mul(SEED);
-        chain = (chain ^ tile).wrapping_mul(SEED);
+        let mut chain = write_chain::link(write_chain::link(*write_chain, *epoch), tile);
         *state_id = next_tile_state_nonce();
         // ★ A WHOLE-MAP WRITE IS A HISTORY OF ITS OWN. The chain names the
         // tiles written, never what was written to them, so two clones of one
@@ -1735,9 +1763,9 @@ impl TileGrid {
         // whole-map write a new history. On its own grid nothing changes: a
         // whole-map write already cannot be told (`writes_since` is `None`).
         if at.is_none() {
-            chain = (chain ^ *state_id).wrapping_mul(SEED);
+            chain = write_chain::link(chain, *state_id);
         }
-        *write_chain = chain ^ (chain >> 29);
+        *write_chain = write_chain::close(chain);
         if log.len() >= WRITE_LOG {
             let drain = WRITE_LOG / 2;
             *base_state_id = log[drain - 1].1;
