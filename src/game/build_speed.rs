@@ -9,6 +9,9 @@
 
 use super::*;
 
+#[cfg(test)]
+mod tests;
+
 /// The sum for one build in one city.
 ///
 /// Every percentage is added by itself, in a fixed order: the same game played again has to
