@@ -58,84 +58,6 @@ const P_MOVES_THE_PALACE: u8 = 1 << 6;
 /// One leader's own project, which `Game::runs_the_projects_of` gates.
 const P_OF_ONE_LEADER: u8 = 1 << 7;
 
-const NO_BIT: u8 = 127;
-const FALLBACK_BIT: u8 = 254;
-
-#[inline]
-fn tech_bit_of(rules: &crate::rules::Rules, tech: Option<Name>) -> u8 {
-    match tech {
-        None => NO_BIT,
-        Some(t) => rules
-            .techs
-            .position_of(t)
-            .filter(|&i| i < 127)
-            .map_or(FALLBACK_BIT, |i| i as u8),
-    }
-}
-
-#[inline]
-fn civic_bit_of(rules: &crate::rules::Rules, civic: Option<Name>) -> u8 {
-    match civic {
-        None => NO_BIT,
-        Some(c) => rules
-            .civics
-            .position_of(c)
-            .filter(|&i| i < 127)
-            .map_or(FALLBACK_BIT, |i| i as u8),
-    }
-}
-
-#[inline(always)]
-fn test_bit_128(bits: u128, bit: u8) -> bool {
-    let word = if bit < 64 {
-        bits as u64
-    } else {
-        (bits >> 64) as u64
-    };
-    ((word >> (bit & 63)) & 1) != 0
-}
-
-#[inline(always)]
-fn bit_unlocked(bits: Option<(u128, u128)>, t_bit: u8, c_bit: u8) -> Option<bool> {
-    if t_bit == NO_BIT && c_bit == NO_BIT {
-        return Some(true);
-    }
-    let (tbits, cbits) = bits?;
-    if t_bit < 127 {
-        if !test_bit_128(tbits, t_bit) {
-            return Some(false);
-        }
-    } else if t_bit == FALLBACK_BIT {
-        return None;
-    }
-    if c_bit < 127 {
-        if !test_bit_128(cbits, c_bit) {
-            return Some(false);
-        }
-    } else if c_bit == FALLBACK_BIT {
-        return None;
-    }
-    Some(true)
-}
-
-#[inline(always)]
-fn bit_has_tech(bits: Option<(u128, u128)>, t_bit: u8) -> Option<bool> {
-    if t_bit == NO_BIT {
-        return Some(false);
-    }
-    if t_bit < 127 {
-        let (tbits, _) = bits?;
-        return Some(test_bit_128(tbits, t_bit));
-    }
-    None
-}
-
-/// The same for a civic.
-#[inline(always)]
-fn bit_has_civic(bits: Option<(u128, u128)>, c_bit: u8) -> Option<bool> {
-    bit_has_tech(bits.map(|(tbits, cbits)| (cbits, tbits)), c_bit)
-}
-
 #[inline(always)]
 fn society_bit(soc: &str) -> Option<u8> {
     match soc {
@@ -149,10 +71,10 @@ fn society_bit(soc: &str) -> Option<u8> {
 #[derive(Clone, Copy)]
 struct UnitFastMeta {
     name: Name,
-    tech_bit: u8,
-    civic_bit: u8,
-    obsolete_tech_bit: u8,
-    obsolete_civic_bit: u8,
+    tech: Option<Name>,
+    civic: Option<Name>,
+    obsolete_tech: Option<Name>,
+    obsolete_civic: Option<Name>,
     flags: u8,
     unique_to: Option<Name>,
     requires_building: Option<Name>,
@@ -165,8 +87,8 @@ struct UnitFastMeta {
 struct ProducibleBuildingMeta {
     name: Name,
     district_family: Name,
-    tech_bit: u8,
-    civic_bit: u8,
+    tech: Option<Name>,
+    civic: Option<Name>,
     flags: u8,
     extra_flags: u8,
     unique_to: Option<Name>,
@@ -176,16 +98,16 @@ struct ProducibleBuildingMeta {
 #[derive(Clone, Copy)]
 struct WonderMeta {
     name: Name,
-    tech_bit: u8,
-    civic_bit: u8,
+    tech: Option<Name>,
+    civic: Option<Name>,
     founded_religion: bool,
 }
 
 #[derive(Clone, Copy)]
 struct ProjectMeta {
     name: Name,
-    tech_bit: u8,
-    civic_bit: u8,
+    tech: Option<Name>,
+    civic: Option<Name>,
     flags: u8,
     /// The civilization whose own district the project is worked in.
     unique_to: Option<Name>,
@@ -199,8 +121,8 @@ struct ProjectMeta {
 struct BuildableDistrictMeta {
     name: Name,
     family: Name,
-    tech_bit: u8,
-    civic_bit: u8,
+    tech: Option<Name>,
+    civic: Option<Name>,
     specialty: bool,
     unique_to: Option<Name>,
     max_per_city: Option<u8>,
@@ -212,12 +134,9 @@ type BuildingReplacementMeta = (Option<Name>, Option<&'static str>);
 type CivUnitReplList = Box<[(Name, Name)]>;
 
 pub(crate) struct ProductionRuleTables {
-    /// True when every tech/civic bit across all meta tables is `< 128`
-    /// (`0..126` or `NO_BIT == 127`), enabling branchless single-shift checks.
-    all_fit_bits: bool,
     /// Dense metadata for all units in `rules.units`.
     all_unit_meta: Box<[UnitFastMeta]>,
-    /// Pre-filtered buildable units with bit-indexed unlock/obsolete metadata in exact `rules.units` order.
+    /// Pre-filtered buildable units in exact `rules.units` order.
     buildable_unit_meta: Box<[UnitFastMeta]>,
     /// Indices into `buildable_unit_meta` for non-unique units (exact order).
     generic_unit_indices: Box<[u16]>,
@@ -411,13 +330,6 @@ impl ProductionRuleTables {
             cur
         };
 
-        let mut all_fit_bits = rules.techs.len() < 127 && rules.civics.len() < 127;
-        let mut check_bit = |b: u8| -> u8 {
-            if b >= 128 {
-                all_fit_bits = false;
-            }
-            b
-        };
         let mut max_u = 0usize;
         for &uname in rules.units.keys() {
             max_u = max_u.max(uname.id() as usize + 1);
@@ -453,10 +365,10 @@ impl ProductionRuleTables {
             }
             let meta = UnitFastMeta {
                 name: uname,
-                tech_bit: check_bit(tech_bit_of(rules, spec.tech)),
-                civic_bit: check_bit(civic_bit_of(rules, spec.civic)),
-                obsolete_tech_bit: check_bit(tech_bit_of(rules, spec.obsolete_tech)),
-                obsolete_civic_bit: check_bit(civic_bit_of(rules, spec.obsolete_civic)),
+                tech: spec.tech,
+                civic: spec.civic,
+                obsolete_tech: spec.obsolete_tech,
+                obsolete_civic: spec.obsolete_civic,
                 flags,
                 unique_to: spec.unique_to.as_deref().map(Name::new),
                 requires_building: spec.requires_building,
@@ -546,8 +458,6 @@ impl ProductionRuleTables {
                 .district
                 .map(district_family_of)
                 .unwrap_or(names.city_center);
-            let tb = check_bit(tech_bit_of(rules, spec.tech));
-            let cb = check_bit(civic_bit_of(rules, spec.civic));
             let unique_to = spec.unique_to.as_deref().map(Name::new);
             let mut extra_flags = 0u8;
             if spec.buildable {
@@ -578,8 +488,8 @@ impl ProductionRuleTables {
             let meta = ProducibleBuildingMeta {
                 name: bname,
                 district_family: dfam,
-                tech_bit: tb,
-                civic_bit: cb,
+                tech: spec.tech,
+                civic: spec.civic,
                 flags,
                 extra_flags,
                 unique_to,
@@ -625,8 +535,8 @@ impl ProductionRuleTables {
                 let meta = BuildableDistrictMeta {
                     name: dname,
                     family: fam,
-                    tech_bit: check_bit(tech_bit_of(rules, spec.tech)),
-                    civic_bit: check_bit(civic_bit_of(rules, spec.civic)),
+                    tech: spec.tech,
+                    civic: spec.civic,
                     specialty: spec.specialty,
                     unique_to,
                     max_per_city: spec.max_per_city.and_then(|v| u8::try_from(v).ok()),
@@ -658,8 +568,8 @@ impl ProductionRuleTables {
         for (&wname, spec) in &rules.wonders {
             let meta = WonderMeta {
                 name: wname,
-                tech_bit: check_bit(tech_bit_of(rules, spec.tech)),
-                civic_bit: check_bit(civic_bit_of(rules, spec.civic)),
+                tech: spec.tech,
+                civic: spec.civic,
                 founded_religion: spec.founded_religion,
             };
             let id = wname.id() as usize;
@@ -726,8 +636,8 @@ impl ProductionRuleTables {
             let req_len = (project_req_buildings.len() as u16) - req_start;
             let meta = ProjectMeta {
                 name: pname,
-                tech_bit: check_bit(tech_bit_of(rules, spec.tech)),
-                civic_bit: check_bit(civic_bit_of(rules, spec.civic)),
+                tech: spec.tech,
+                civic: spec.civic,
                 flags,
                 unique_to: spec
                     .district
@@ -940,7 +850,6 @@ impl ProductionRuleTables {
             .into_boxed_slice();
 
         Self {
-            all_fit_bits,
             all_unit_meta: all_unit_meta.into_boxed_slice(),
             buildable_unit_meta: buildable_unit_meta.into_boxed_slice(),
             generic_unit_indices,
@@ -1961,14 +1870,6 @@ impl Game {
         matches!(item, Item::Formation { unit, .. } if blocked.contains(&format!("unit:{unit}")))
     }
 
-    /// Whether a civic has taken the unit off its owner's menu.
-    fn civic_retires(&self, pid: usize, bits: Option<(u128, u128)>, unit: &UnitFastMeta) -> bool {
-        bit_has_civic(bits, unit.obsolete_civic_bit).unwrap_or_else(|| {
-            let civic = self.rules.units[unit.name].obsolete_civic;
-            civic.is_some_and(|civic| self.has_civic_with_bits(pid, bits, civic))
-        })
-    }
-
     /// Whether one more Trader would have a Trade Route to run: the Traders an
     /// empire has, on a route or waiting for one, stay below its Trade Route
     /// capacity. To train one, those its other cities are training count too. A
@@ -2402,7 +2303,6 @@ impl Game {
         }
         let tables = ProductionRuleTables::get(&self.rules);
         let war_mask = self.war_mask_cached(pid)?;
-        let (tech_bits, civic_bits) = self.player_tech_civic_bits(pid)?;
 
         #[inline(always)]
         fn mix(h: &mut u64, v: u64) {
@@ -2665,22 +2565,13 @@ impl Game {
             gov_res_disc_val.to_bits()
         };
         let city_has_religion = player.religion.is_none() && self.city_religion(city).is_some();
-        if let Some((civ_idx, pantheon_idx)) = self.player_civ_and_pantheon_idx(pid) {
-            mix(&mut sig, civ_idx.map_or(u64::MAX, |i| i as u64));
-            mix(&mut sig, pantheon_idx.map_or(u64::MAX, |i| i as u64));
-        } else {
-            mix_str(&mut sig, &player.civ);
-            if let Some(pantheon) = player.pantheon.as_deref() {
-                mix_str(&mut sig, pantheon);
-            }
+        for place in [self.player_civ_place(pid), self.player_pantheon_place(pid)] {
+            mix(&mut sig, place.map_or(u64::MAX, |place| place as u64));
         }
         if let Some(leader) = self.observed_leader_types.get(&pid) {
             mix_str(&mut sig, leader);
         }
-        mix(&mut sig, tech_bits as u64);
-        mix(&mut sig, (tech_bits >> 64) as u64);
-        mix(&mut sig, civic_bits as u64);
-        mix(&mut sig, (civic_bits >> 64) as u64);
+        mix(&mut sig, self.knowledge_key(pid));
         mix(
             &mut sig,
             u64::from(player.is_minor)
@@ -2832,14 +2723,7 @@ impl Game {
         }
         mix(&mut sig, covered_projects);
         if city.owner != pid {
-            if let Some((ctb, ccb)) = self.player_tech_civic_bits(city.owner) {
-                mix(&mut sig, ctb as u64);
-                mix(&mut sig, (ctb >> 64) as u64);
-                mix(&mut sig, ccb as u64);
-                mix(&mut sig, (ccb >> 64) as u64);
-            } else {
-                return None;
-            }
+            mix(&mut sig, self.knowledge_key(city.owner));
         }
 
         if let Some(home_cont) = self.home_continent(pid) {
@@ -2896,7 +2780,7 @@ impl Game {
         let names = ProductionNames::get();
         let cur_turn = self.turn;
         let check_buttress_dam = !city.districts.contains_key(names.dam)
-            && self.has_tech_with_bits(pid, self.player_tech_civic_bits(pid), names.buttress);
+            && self.players[pid].techs.contains(&names.buttress);
 
         #[inline(always)]
         fn mix(h: &mut u64, v: u64) {
@@ -3358,11 +3242,7 @@ impl Game {
                                 .cities
                                 .get(&cid)
                                 .is_some_and(|city| !city.districts.contains_key(names.dam))
-                                && self.has_tech_with_bits(
-                                    pid,
-                                    self.player_tech_civic_bits(pid),
-                                    names.buttress,
-                                );
+                                && self.players[pid].techs.contains(&names.buttress);
                             let safe = written.iter().all(|&(_, _, pos_opt)| {
                                 let Some(wp) = pos_opt else {
                                     return false;
