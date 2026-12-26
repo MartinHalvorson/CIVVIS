@@ -1,7 +1,7 @@
 name: exp-map-shapes
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): the opening card kept until the world is drawn, by turns
+# runner"): the opening card goes with the frame that shows the world
 
 on:
   pull_request:
@@ -26,7 +26,7 @@ jobs:
         shell: bash
         env:
           PYTHONUTF8: '1'
-          PAGES: 'moneyball,edge-of-tomorrow,debugger,doctor-strange,at-worlds-end,'
+          PAGES: 'moneyball,edge-of-tomorrow,debugger'
           KIND: 'laptop,phone'
           ROUNDS: '2'
         run: |
@@ -36,7 +36,7 @@ jobs:
           sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
           EDGE = next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p)); SITE = "https://www.civvis.ai"; out = pathlib.Path("out"); out.mkdir(exist_ok=True)
           KINDS = {"phone": dict(cpu=4, down=1.6e6, ms=.15, w=412, h=823, mobile=True, wait=16), "laptop": dict(cpu=2, down=10e6, ms=.04, w=1366, h=720, mobile=False, wait=9), "slow laptop": dict(cpu=4, down=10e6, ms=.04, w=1366, h=720, mobile=False, wait=11)}
-          PATCH = [('document.addEventListener("DOMContentLoaded",finishLoading,{once:!0}):finishLoading()}const ENGINE_NOTE_DELAY_MS=800;', 'document.addEventListener("DOMContentLoaded",finishLoadingOnceDrawn,{once:!0}):finishLoadingOnceDrawn()}  const CURTAIN_WAITS_MS = 4000;\n  let curtainWaits = false;\n  function finishLoadingOnceDrawn() {\n    const page = document.documentElement.classList;\n    if (!curtain.isConnected || report.error || page.contains("exhibition-boot")) return finishLoading();\n    if (curtainWaits) return;\n    curtainWaits = true;\n    const limit = setTimeout(finishLoading, CURTAIN_WAITS_MS);\n    const look = () => {\n      if (!page.contains("seat-known")) return;\n      watch.disconnect();\n      clearTimeout(limit);\n      requestAnimationFrame(() => requestAnimationFrame(finishLoading));\n    };\n    const watch = new MutationObserver(look);\n    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });\n    look();\n  }\nconst ENGINE_NOTE_DELAY_MS=800;'), ('ms:Math.round(performance.now())},finishLoading(),engineNoteSoon()', 'ms:Math.round(performance.now())},finishLoadingOnceDrawn(),engineNoteSoon()')]
+          PATCH = [('document.addEventListener("DOMContentLoaded",finishLoading,{once:!0}):finishLoading()}const ENGINE_NOTE_DELAY_MS=800;', 'document.addEventListener("DOMContentLoaded",finishLoadingOnceDrawn,{once:!0}):finishLoadingOnceDrawn()}  const CURTAIN_WAITS_MS = 4000;\n  const CURTAIN_LIFTS_MS = 120;\n  let curtainWaits = false;\n  function finishLoadingOnceDrawn() {\n    const page = document.documentElement.classList;\n    if (!curtain.isConnected || report.error || page.contains("exhibition-boot")) return finishLoading();\n    if (curtainWaits) return;\n    curtainWaits = true;\n    setTimeout(finishLoading, CURTAIN_WAITS_MS);\n    const look = () => {\n      if (!page.contains("seat-known")) return;\n      watch.disconnect();\n      curtain.style.transitionDuration = `${CURTAIN_LIFTS_MS}ms`;\n      requestAnimationFrame(finishLoading);\n    };\n    const watch = new MutationObserver(look);\n    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });\n    look();\n  }\nconst ENGINE_NOTE_DELAY_MS=800;'), ('ms:Math.round(performance.now())},finishLoading(),engineNoteSoon()', 'ms:Math.round(performance.now())},finishLoadingOnceDrawn(),engineNoteSoon()')]
           kept, lock, line, rate, arm = {}, threading.Lock(), threading.Lock(), [1e9, 0.0], ["now"]
           class Site(http.server.BaseHTTPRequestHandler):
               protocol_version = "HTTP/1.1"
@@ -72,7 +72,7 @@ jobs:
           WATCH = """(() => { if (top !== window) return; const m = window.__m = {cls: 0, shown: 0}, now = () => Math.round(performance.now()), at = (k, yes) => { if (yes && !m[k]) m[k] = now(); };
             new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.name === 'first-contentful-paint') m.first = Math.round(e.startTime); })).observe({type: 'paint', buffered: true});
             new PerformanceObserver(l => l.getEntries().forEach(e => { if (!e.hadRecentInput) { m.cls += e.value; if (m.gone && e.startTime > m.gone) m.shown += e.value; } })).observe({type: 'layout-shift', buffered: true});
-            const step = () => { const page = document.documentElement?.classList, card = document.getElementById('civvis-beta-loading'); at('card', card); at('gone', m.card && (!card || card.classList.contains('gone'))); at('away', m.card && !card); at('drawn', page?.contains('seat-known')); at('handed', window.CIVVIS_REPORT?.opening?.baked); at('settled', page?.contains('stage-settled')); at('board', document.querySelector('#moneyball:not([hidden])')); at('note', document.querySelector('[class*=engine-note]')); at('engine', window.CIVVIS_REPORT?.ready); (window.requestAnimationFrame)(step); }; step(); })()"""
+            const step = () => { const page = document.documentElement?.classList, card = document.getElementById('civvis-beta-loading'); at('card', card); at('gone', m.card && (!card || card.classList.contains('gone'))); at('away', m.card && !card); at('clear', m.gone && (!card || +getComputedStyle(card).opacity < .02)); at('drawn', page?.contains('seat-known')); at('handed', window.CIVVIS_REPORT?.opening?.baked); at('settled', page?.contains('stage-settled')); at('board', document.querySelector('#moneyball:not([hidden])')); at('note', document.querySelector('[class*=engine-note]')); at('engine', window.CIVVIS_REPORT?.ready); (window.requestAnimationFrame)(step); }; step(); })()"""
           rows = collections.defaultdict(list)
           def visit(kind, page_, how, keep):
               k = KINDS[kind]; arm[0] = how; prof = tempfile.mkdtemp(prefix="exp-"); run = subprocess.Popen([EDGE, "--headless=new", "--remote-debugging-port=9471", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", f"--window-size={k['w']},{k['h']}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -93,7 +93,7 @@ jobs:
               finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(.6); shutil.rmtree(prof, ignore_errors=True)
           PAGES = ["/" + p for p in os.environ["PAGES"].split(",")]; ARMS = ["now", "patched"] if PATCH else ["now"]
           for page_ in PAGES: rate[:] = [1e9, 0]; visit("laptop", page_, "now", False)
-          KEYS = ("first", "card", "handed", "gone", "away", "drawn", "settled", "board", "engine", "note")
+          KEYS = ("first", "card", "handed", "gone", "clear", "away", "drawn", "settled", "board", "engine", "note")
           for round_ in range(int(os.environ.get("ROUNDS", "2"))):
               for kind in os.environ.get("KIND", "laptop,phone").split(","):
                   rate[:] = [KINDS[kind]["down"], KINDS[kind]["ms"]]
@@ -102,8 +102,8 @@ jobs:
                           m = visit(kind, page_, how, round_ == int(os.environ.get("PICTURES", "0"))); rows[kind, page_, how].append(m)
                           print(f"  {kind} {page_} {how:8}: " + ", ".join(f"{q} {m.get(q)}" for q in KEYS if m.get(q)) + f", moved {m.get('cls', 0):.3f}, of it in sight {m.get('shown', 0):.3f}", flush=True)
           for (kind, page_, how), r in sorted(rows.items()):
-              gap = [x["drawn"] - x["gone"] for x in r if x.get("drawn") and x.get("gone")]
-              print(f"== {kind} {page_} {how:8}: " + ", ".join(f"{q} {statistics.median(v):.0f}" for q in KEYS if (v := [x[q] for x in r if x.get(q)])) + f"; an undrawn page in sight {statistics.median(gap) if gap else '-'} ms; moved in sight {statistics.median(x.get('shown', 0) for x in r):.3f}", flush=True)
+              late = [x["clear"] - x["drawn"] for x in r if x.get("clear") and x.get("drawn")]; gap = [x["drawn"] - x["gone"] for x in r if x.get("drawn") and x.get("gone")]
+              print(f"== {kind} {page_} {how:8}: " + ", ".join(f"{q} {statistics.median(v):.0f}" for q in KEYS if (v := [x[q] for x in r if x.get(q)])) + f"; clear {statistics.median(late) if late else '-'} ms after the drawing; an undrawn page in sight {statistics.median(gap) if gap else '-'} ms; moved in sight {statistics.median(x.get('shown', 0) for x in r):.3f}", flush=True)
           EOF_PY
           python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 
       - uses: actions/upload-artifact@v4
