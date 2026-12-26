@@ -1380,6 +1380,22 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(said.phase, "stopped")
         self.assertIn("was closed", said.body)
 
+    def test_a_single_player_game_given_up_says_why_and_how_to_go_on(self):
+        self.session.options = window.Options(setup=window.SINGLE_SETUP)
+        self.session.play()
+        up = dict(civ_running=True, harness_installed=True, menu_ready=True)
+        self.take(**up, single={"phase": "playing", "seats": [1, 2, 3], "turn": 31})
+        self.child.exit = 1
+        why = "CIVVIS could not prepare the rivals' turns. [WinError 5] Access is denied"
+        self.session.take(self.reading(**up, ended_reason=why, log_tail=[why, "stopped: Civ VI plays"]))
+        said = self.session.view()
+        self.assertEqual((said.phase, said.title, said.tone), ("gave_up", "CIVVIS stopped playing", "warn"))
+        self.assertIn(why + ". Civilization VI's own AI plays your rivals from here", said.body)
+        self.assertIn("load your game again", said.body)
+        self.assertEqual(said.primary, ("Play again", "play"))
+        self.session.play()
+        self.assertNotEqual(self.session.view().phase, "gave_up")
+
     def test_a_game_that_was_open_before_play_stays_closed_once_it_is_quit(self):
         self.session.options = window.Options(setup=window.SINGLE_SETUP)
         self.session.play()
