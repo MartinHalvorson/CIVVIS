@@ -7204,7 +7204,8 @@ impl Game {
         if may_have_great_works {
             self.add_housed_great_works_yields(cid, city, cs_mask, names, &mut ys);
         }
-        ys.science += 0.5 * city.pop as f64;
+        ys.science +=
+            (self.rules.parameters.science_percentage_yield_per_pop / 100.0) * f64::from(city.pop);
         ys.culture += 0.3 * city.pop as f64;
         ys
     }
@@ -9368,44 +9369,32 @@ impl Game {
         Some(improvement.to_string())
     }
 
-    /// Exact completion awards for a district project in this city. Keeping
-    /// this calculation shared lets AI search value the same whole-percent
-    /// progression, Governor, government, and Congress modifiers that the
-    /// authoritative completion path will eventually apply.
+    /// The Great Person points a district project pays when it is finished, the
+    /// one figure the completion and the AI's price of the project read. They
+    /// grow with the game's progress and with nothing else: no government,
+    /// Governor or Patronage resolution raises them (`docs/FIDELITY.md`, "Great
+    /// Person bonuses add up").
     pub(crate) fn project_completion_gpp_awards(
         &self,
         pid: usize,
-        cid: u32,
         project: &str,
     ) -> BTreeMap<String, f64> {
         let Some(spec) = self.rules.projects.get(project) else {
             return BTreeMap::new();
         };
         let progress = self.game_progress_ratio(pid);
-        let city_multiplier =
-            1.0 + self.governor_effect(pid, cid, crate::name!("great_people_pct")) / 100.0;
-        let empire_multiplier = 1.0
-            + (self.gov_effects(pid).great_people_pct
-                + self.policy_effect(pid, crate::name!("great_people_pct")))
-                / 100.0;
         spec.completion_gpp
             .iter()
             .map(|(kind, base_points)| {
-                // PointProgressionParam1=800: interpolate from the base
-                // award to eight times that award, then floor before local
-                // and empire modifiers.
-                let points = (base_points * (1.0 + 7.0 * progress)).floor();
-                let congress_multiplier = if self.congress_effect_active("patronage", "A", kind) {
-                    2.0
-                } else if self.congress_effect_active("patronage", "B", kind) {
+                // PointProgressionParam1=800: from the base award to eight
+                // times it, a whole number. No log shows a project finished
+                // under the resolution's other half, which stops the class.
+                let points = if self.congress_effect_active("patronage", "B", kind) {
                     0.0
                 } else {
-                    1.0
+                    (base_points * (1.0 + 7.0 * progress)).floor()
                 };
-                (
-                    kind.clone(),
-                    points * city_multiplier * empire_multiplier * congress_multiplier,
-                )
+                (kind.clone(), points)
             })
             .collect()
     }

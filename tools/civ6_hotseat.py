@@ -1395,7 +1395,7 @@ def _write_genome_cache(cache_path: Path, key: str, entry: dict) -> None:
         pass
 
 
-def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> dict:
+def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, roster: tuple[str, ...] = ()) -> dict:
     """What the CIVVIS seats are armed with, decided once per run, said in the
     log and kept in the run directory (`GENOME_RECORD`); `args.treatments` is
     then the `--with` list for every seat's worker and the mod's keys."""
@@ -1407,6 +1407,9 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> d
                   "with": [], "forced": [], "dropped": [], "note": ""}
     else:
         wanted, source = live_treatments()
+        if roster:
+            wanted = list(dict.fromkeys([*wanted, *roster]))
+            source += " + Single Player roster"
         # The hotseat-only genes, after the ladder's, each once.
         extra = [tag for tag in hotseat_treatments() if tag not in wanted]
         if extra:
@@ -1543,7 +1546,8 @@ def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
     worker = WORKER_COMMAND if FROZEN else str(HERE / "civ6_brain.py")
     command = [sys.executable, worker,
                "--run-dir", str(seat_dir), "--orders-db", str(orders_db),
-               "--mode", "civvis", "--bin", str(binary), "--victory", victory,
+               "--mode", "civvis", "--bin", str(binary),
+               *(["--industry-first"] if victory == "production" else ["--victory", victory]),
                # One program for the whole game, and its heartbeat kept out of the
                # live lane's cache (`write_disabled_heartbeat`).
                "--github-refresh-seconds", "0",
