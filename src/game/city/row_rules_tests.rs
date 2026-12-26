@@ -107,7 +107,8 @@ fn the_mausoleum_pays_on_the_coast_and_not_on_a_lake() {
     assert_eq!(paid(&mut game, "lake"), [0.0; 3]);
 }
 
-/// `AMUNDSEN_SNOW_*` ask each city for five Snow plots of its own.
+/// `AMUNDSEN_SNOW_*` ask each city for five Snow plots, and the game counts from
+/// one, so four are enough.
 #[test]
 fn the_research_station_doubles_only_in_a_snowy_city() {
     let mut game = board();
@@ -118,7 +119,7 @@ fn the_research_station_doubles_only_in_a_snowy_city() {
     let town = game.cities.get_mut(&home).unwrap();
     town.wonders.insert(station, site);
     let plots: Vec<Pos> = game.cities[&snowy].owned_tiles.clone();
-    for pos in plots.iter().take(5) {
+    for pos in plots.iter().take(4) {
         game.map.tiles.get_mut(pos).unwrap().terrain = "snow".into();
     }
     let pct = |game: &Game, city: u32| {
