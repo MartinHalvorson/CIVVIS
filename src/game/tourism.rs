@@ -1023,10 +1023,7 @@ impl Game {
 
     #[inline]
     fn gw_slots_board_key(&self, pid: usize) -> Option<GwSlotsBoardKey> {
-        if Arc::strong_count(&self.rules) <= 1
-            || !self.observed_leader_types.is_empty()
-            || !self.observed_city_palaces.is_empty()
-        {
+        if !self.observed_leader_types.is_empty() || !self.observed_city_palaces.is_empty() {
             return None;
         }
         let palace_cid = self.cities.palace_city_id(pid).unwrap_or(u32::MAX);
@@ -1121,7 +1118,6 @@ impl Game {
     ) -> Option<HousedGwBoardKey> {
         if (pid == 0 && self.observed_great_work_housing.is_some())
             || self.query_memo.policy_reads_on.get()
-            || Arc::strong_count(&self.rules) <= 1
             || !self.observed_leader_types.is_empty()
             || !self.observed_city_palaces.is_empty()
         {
