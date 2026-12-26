@@ -2183,7 +2183,7 @@ impl AdvancedAi {
                             && is_amenity_district_family(g.district_family(*district))
                             && may_open_complex(cid, g.district_family(*district)) =>
                     {
-                        (0, shortfall, g.district_amenity(district, *pos))
+                        (0, shortfall, g.district_amenity(*district, *pos))
                     }
                     _ => continue,
                 };

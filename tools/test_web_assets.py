@@ -2820,6 +2820,91 @@ class TheWinnersClosestVictoryIsTheOneItWon(unittest.TestCase):
         self.assertIn("closest victory checks passed", done.stdout)
 
 
+EVENT_LOG_SCENARIOS = r"""
+const assert = require("node:assert/strict");
+let eventLogs = new Map(), nextEventId = 1, lastLeaderByView = new Map();
+let eventFilters = {player: "all", kind: "all"};
+const titleCase = text => String(text).charAt(0).toUpperCase() + String(text).slice(1), ERA_NAMES = [];
+__BLOCK__
+const seat = (id, civ, more = {}) => ({id, civ, alive: true, score: 10 - id, ai_strategy: "science", ...more});
+const world = more => ({seed: 7, spectate: true, view_player: null, player: 2, cities: [],
+  players: [seat(0, "Rome"), seat(1, "Egypt"), seat(2, "Kongo"), seat(3, "Geneva", {is_minor: true}),
+    seat(4, "Free Cities", {is_barbarian: true, is_free_city: true})], events: [], ...more});
+const lines = st => eventsFor(st).map(e => `${e.turn} ${e.text}`);
+const about = (st, words) => eventsFor(st).find(e => e.text.includes(words)).subjects;
+
+// The whole world: everybody's news, an era once, and what is no defeat is not called one.
+let before = world({turn: 30, cities: [{id: 1, owner: 0, name: "Ostia"}]});
+chronicle(null, before);
+let after = world({turn: 33, cities: [{id: 1, owner: 4, name: "Ostia"}, {id: 2, owner: 1, name: "Giza"}],
+  players: before.players.map(p => p.id >= 3 ? {...p, alive: false} : p.id ? p : {...p, ai_strategy: "culture"}),
+  events: [
+    {turn: 31, player: 0, category: "General", text: "Rome entered the Classical era"},
+    {turn: 31, player: 1, category: "General", text: "Egypt entered the Classical era"},
+    {turn: 32, player: 1, category: "Cities", text: "Egypt founded Giza"},
+    {turn: 32, player: 0, category: "War", text: "Rome declared war on Egypt"},
+    {turn: 33, player: 0, category: "War", text: "Rome lost Ostia to the Free Cities"}]});
+chronicle(before, after);
+assert.deepEqual(lines(after), [
+  "33 The city-state Geneva lost its independence.",
+  "33 Rome changed its plan from Science to Culture.",
+  "33 Rome lost Ostia to the Free Cities",
+  "32 Rome declared war on Egypt",
+  "32 Egypt founded Giza",
+  "31 The world entered the Classical era",
+  "1 A new world begins with seed 7."]);
+assert.deepEqual([...new Set(about(after, "declared war"))], [0, 1], "a war is about both sides");
+assert.deepEqual([...new Set(about(after, "The world entered"))].sort(), [0, 1, 2], "an era is everybody's");
+chronicle(after, {...after, turn: 34});
+assert.equal(lines(after).length, 7, "nothing is said twice");
+
+// Twenty turns in one go, in a game somebody plays. Ostia rebelled and Kongo took it
+// from the Free Cities: it was never captured from Rome.
+eventLogs = new Map();
+const mine = more => world({spectate: false, view_player: 0, player: 0, ...more});
+before = mine({turn: 40, cities: [{id: 1, owner: 0, name: "Ostia"}, {id: 3, owner: 0, name: "Pisa"}]});
+chronicle(null, before);
+after = mine({turn: 60, cities: [{id: 1, owner: 2, name: "Ostia"}, {id: 3, owner: 1, name: "Pisa"},
+    {id: 5, owner: 0, name: "Capua"}, {id: 6, owner: 0, name: "Nola"}],
+  events: [{turn: 44, player: 0, category: "Cities", text: "Rome founded Capua"},
+    {turn: 47, player: 0, category: "War", text: "Rome lost Ostia to the Free Cities"}]});
+chronicle(before, after);
+assert.deepEqual(lines(after), [
+  "60 Rome founded Nola",                  // no note holds it any more
+  "60 Egypt took over Pisa from Rome",     // nor this
+  "47 Rome lost Ostia to the Free Cities",
+  "44 Rome founded Capua",
+  "1 A new world begins with seed 7."]);
+
+// Whose opinion a row shows.
+let SPEC = false, state = {view_player: 0, players: before.players};
+assert.equal(opinionHolder(), "you");
+SPEC = true; assert.equal(opinionHolder(), "Rome");
+state.view_player = null; assert.equal(opinionHolder(), "", "the whole world holds no opinion");
+console.log("event log checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class TheEventLogSaysWhatHappenedAndWhen(unittest.TestCase):
+    """The whole world's log was the news of one civilization, a rebellion was
+    a city "captured", and a city founded during a run of turns was dated to
+    the picture after it."""
+
+    def test_the_log(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+        def end(name, start=0):
+            return source.index("\n}\n", source.index(f"function {name}(", start)) + 3
+
+        block = source[source.index("function eventViewKey("):end("chronicle")]
+        holder = source[source.index("function opinionHolder("):end("opinionHolder")]
+        done = subprocess.run([NODE, "-e", EVENT_LOG_SCENARIOS.replace("__BLOCK__", block + holder)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("event log checks passed", done.stdout)
+
+
 PLAYER_SCREEN_SCENARIOS = r"""
 const assert = require("node:assert/strict");
 const escapeAttr = text => String(text), empireGroup = (...parts) => parts.join("\n");

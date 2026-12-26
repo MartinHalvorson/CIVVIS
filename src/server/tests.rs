@@ -4327,10 +4327,10 @@ fn browser_lets_an_observer_narrow_the_two_chronicles() {
     assert!(EMBEDDED_INDEX.contains("\"War\", [event.player, event.former]"));
     assert!(EMBEDDED_INDEX.contains("\"War\", [event.aggressor, event.defender]"));
     // An engine entry is attributed by the id the engine sends, not by
-    // whichever seat the frame happened to be observed from: the
-    // spectator's feed rotates through the seats between frames, so the
-    // combined log's entries come from all of them.
-    assert!(EMBEDDED_INDEX.contains("event.category, [event.player ?? eventViewPlayer(next)]"));
+    // whichever seat the frame happened to be observed from: the whole
+    // world's feed holds every seat's. A war names its other side too.
+    assert!(EMBEDDED_INDEX
+        .contains("event.category, [event.player ?? eventViewPlayer(next), ...about]"));
     // A dossier or chronicle choice is answered on the frame it is made
     // on, and survives the tab being closed.
     assert!(EMBEDDED_INDEX
