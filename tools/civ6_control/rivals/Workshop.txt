@@ -27,7 +27,7 @@ For local multiplayer, choose Multiplayer → Hot Seat and leave at least one pl
 
 No app or configuration files are needed. Keep CIVVIS AI fix enabled when continuing a save. Use one major AI overhaul at a time.
 
-[h2]What changed in version 10[/h2]
+[h2]What changed in version 11[/h2]
 [list]
 [*]Cities finish what they begin instead of starting something else every few turns.
 [*]Builders no longer stand idle: each goes to the tile that is worth most and builds there.
@@ -37,9 +37,16 @@ No app or configuration files are needed. Keep CIVVIS AI fix enabled when contin
 [*]The space race is faster from Rocketry to the last launch.
 [*]Policy cards work with Standard Rules and with Rise and Fall. In earlier versions opponents there never changed them.
 [*]You get a notification when an opponent comes close to a religious, scientific or diplomatic victory.
-[*]New in Choose AI: ForwardSettle expands where a new city can pay for itself, and ProdMaxxer builds industry before it picks a victory. A specialist you choose builds for its own plan first.
 [/list]
-Existing games keep their opening strategies. Start a new game to change the AI lineup.
+
+[h2]What changed in version 10[/h2]
+[list]
+[*]ProdMaxxer builds up industry before it picks a victory. ForwardSettle shares the adaptive plan of JackOfAllTrades.
+[*]A specialist you pick stays with its victory and builds for its own plan first.
+[*]SiegeTheDay can declare war when it sees an opening and has troops near your original capital.
+[*]TouristTrap pursues tourism civics, HolyRoller reaches Theology sooner, and SwingVote prepares for the Statue of Liberty.
+[/list]
+Keep the mod enabled when you load an existing save. Start a new game to change the AI lineup.
 
 [h2]Want tougher opponents? Add the full engine[/h2]
 The CIVVIS engine plans every city, unit and deal of each opponent, every turn. It is a program, and Civ VI mods cannot start programs, so it runs in the free CIVVIS app beside the game.
