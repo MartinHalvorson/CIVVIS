@@ -59,6 +59,8 @@ pub(crate) struct EmbarkUnitTables {
     friendly_ground_cards: Box<[(Name, f64)]>,
     wounded_reduction_cards: Box<[(Name, f64)]>,
     belief_combat_cards: Box<[(Name, f64, f64)]>,
+    /// Whether a belief helps only the defender (`friendly_city_defense_strength`).
+    pub(super) belief_defends: bool,
     /// `(building, req_district_non_cc, req_has_replacement, levied_unit_combat_strength)`.
     building_levied_cs: Box<[BuildingLeviedCsEntry]>,
     prince_cs: Option<(f64, f64)>,
@@ -359,6 +361,11 @@ impl EmbarkUnitTables {
             friendly_ground_cards: friendly_ground_cards.into_boxed_slice(),
             wounded_reduction_cards: wounded_reduction_cards.into_boxed_slice(),
             belief_combat_cards: belief_combat_cards.into_boxed_slice(),
+            belief_defends: rules
+                .beliefs
+                .enhancer
+                .values()
+                .any(|spec| spec.effects.contains_key("friendly_city_defense_strength")),
             building_levied_cs: building_levied_cs.into_boxed_slice(),
             prince_cs,
             deity_cs,
@@ -840,10 +847,18 @@ impl Game {
                 }
             }
         }
+        let Some(advisory) = self
+            .rules
+            .parameters
+            .world_congress
+            .get("military_advisory")
+        else {
+            return 0.0;
+        };
         if found_a {
-            5.0
+            advisory.a.combat_strength
         } else if found_b {
-            -5.0
+            advisory.b.combat_strength
         } else {
             0.0
         }

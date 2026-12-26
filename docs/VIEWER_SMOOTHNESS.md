@@ -5429,6 +5429,16 @@ Turn 20 comes sooner by about the same time (on the laptop 6.4 -> 5.3 s). None o
 visits in two parts wanted the second before it was in. The first is 2,889 KB in brotli and the second
 1,507 KB, together 6% more than the engine. The three visits after a first one were alike either way.
 
+The site's other pages fetch the engine ahead for a visitor who goes on to the simulator. They went on
+fetching it whole, which is no help to a visitor who goes on before it is in: the simulator asks for the
+first part. They fetch the two parts now (`ENGINE_PREFETCH`, `beta/cache_bust.py`). From `/test/home/`
+on a 5 Mbit/s phone, the real site over a line slowed in the kernel, the middle of three visits:
+
+| the world plays, after the press | the engine whole | nothing ahead | the two parts |
+|---|---:|---:|---:|
+| pressed 2 s after the fetch began | 7.3 s | 7.0 s | 6.1 s |
+| pressed 4 s after | 7.4 s | 7.2 s | 4.3 s |
+
 Three things were weighed:
 
 - What goes first. The functions of the openings' first ten turns alone were 2,372 KB, but a game to turn
@@ -5438,3 +5448,109 @@ Three things were weighed:
 - Whom it is for. On eighteen worlds the first part was not made for, sixteen wanted something of the
   second before turn 11. So only a visit that opens on one of the baked worlds starts on it.
 - What it costs to publish: 33 s of counting on a four-core runner, and packing the two parts.
+
+## The edge kept the larger copy (2026-12-25)
+
+Every script of the site, and every world a first visit is drawn from, lies in the deployment a second
+time in brotli at its slowest setting, for browsers that read it. Cloudflare keeps one answer to an
+address at each of its places and sends that to whoever asks next. So where the first to ask was
+something that reads no brotli (a crawler, a script of ours) every browser after it was sent the larger
+file, until the edge let go of it:
+
+| asked for by a browser | as it should be | after one request without brotli |
+|---|---:|---:|
+| `app.js` | 247 KB | 307 KB (the edge packs it itself) |
+| `shim.js` | 15.4 KB | 17.4 KB |
+| a first visit's world | 185 KB | 272 KB (the gzip file as it lies) |
+
+At one of its places (MSP) that evening 6 of the 21 files `/test` opens with were kept so, one of the
+eight worlds among them, and none of the front page's. The Worker now says of a file that has a brotli
+copy and is sent without it that it is its asker's alone to keep (`private`, `beta/_worker.js`). Kept
+the other way round there is no loss: from a brotli copy the edge makes what such a request can read.
+
+A measurement can do this too. Ask the live site for a file as a browser does (`Accept-Encoding: br`
+among the rest), or with a query of its own.
+
+## A first visit's world in two fifths fewer bytes (2026-12-25)
+
+The file a first visit is drawn from was 185 KB in brotli. Two things in it need not be sent:
+
+- The globe's grid, 55 KB: the corners of each cell by number, and where every corner lies. All of it
+  follows from how often the globe is divided and which corners the cells share, and that is 3.5 KB.
+  `globeGrid` in `beta/shim.js` works out the rest, to the last digit of the engine's; the bake
+  (`withSeams`, `beta/bake_openings.mjs`) runs that very function on every world and leaves a grid
+  whole unless every number comes out the same.
+- The gene program, 21 KB, which one closed panel shows. The page waited for it before its first
+  picture (`boot`, `web/assets/app.js`). It is the engine's to say now, and nothing waits for it.
+
+The file is 111 KB. First visits to `/test` through one line that every file shares, its published
+scripts with and without this change by turns (Linux runner, Chrome, the processor held to a quarter,
+and for the 10 Mbit/s laptop to half):
+
+| middle of four visits | | world's file in | world drawn | world plays |
+|---|---|---:|---:|---:|
+| phone, 1.6 Mbit/s | before | 4.16 s | 5.71 s | 18.84 s |
+| | after | 3.05 s | 5.32 s | 18.44 s |
+| phone, 5 Mbit/s | before | 1.45 s | 2.66 s | 6.55 s |
+| | after | 1.12 s | 2.59 s | 6.42 s |
+| laptop, 10 Mbit/s | before | 0.77 s | 1.40 s | 3.60 s |
+| | after | 0.60 s | 1.34 s | 3.53 s |
+| slow laptop, 60 Mbit/s | before | 0.59 s | 1.98 s | 2.00 s |
+| | after | 0.49 s | 2.00 s | 2.04 s |
+
+Working the grid out takes 7 to 20 ms of the page's thread there. On a line fast enough that the bytes
+cost nothing, the last two rows, the two are the same within what visits differ by. The world is in a
+third of a second sooner on a 5 Mbit/s phone and drawn only 70 ms sooner: from there on it is the
+processor that is waited for, not the line.
+
+## Stage 3 minimap look-map offload and strict `specFrame` worker-bake lifecycle (2026-12-26)
+
+Builds on `#9339`, `#9364`, and `#9472` inside the single existing `web/assets/ground_bake_worker.js`
+isolate (no second worker, no change to `web/assets/app.js`).
+
+**What changed:**
+- **Strict `specFrame` commit & `ImageBitmap` lifecycle (`web/assets/app_setup.js`):** Worker replies
+  never schedule a competing `requestAnimationFrame`; they re-enter `specFrame`'s existing two/three-picture
+  pacing via `specPending`. `workerGroundBakeCancelPending()` now also closes and drops any already-ready
+  `ImageBitmap`s in `wb.ready`, `workerGroundBakeOnMessage()` drops any superseded ready bitmaps and
+  refuses to clobber a newer `specPending` (closing arriving bitmaps immediately), and
+  `workerGroundBakeFail()` preserves any newer `specPending` while resuming main-thread minimap slicing.
+- **Stage 3 world-static minimap direction table in the existing ground worker (`buildPlanetMiniLookMap`
+  in `ground_bake_shared.js`, `buildMiniLook` in `ground_bake_worker.js`):** Unlike per-frame minimap
+  pixel fill (which `#9669` tested and rejected because camera rotation staled in-flight replies), the
+  512 × 512 octahedral direction map (`PLANET_MINI_INDEX.look`) depends only on static world topology
+  already resident in the worker after `initWorld`. When the worker is active and `PLANET_MINI_INDEX.look`
+  is not yet built (typical on slow/throttled pages where idle slicing takes 0.5–2 s), the worker builds
+  the exact `Uint16Array(262144)` off-thread right after the first ground-patch turn, transfers its
+  `ArrayBuffer` zero-copy back to the main thread (`miniLookReady`), and pauses main-thread idle slices
+  while in flight (falling back automatically to `planetMiniLookSoon` if disabled, stale, or failed).
+
+**Headless Chrome A/B (`?game=132624161&fx=lean`, 1366 × 768, macOS Metal WebGL2, 2 alternating pairs per
+arm, 8 s measurement window after warmup to turn 4–6; CPU throttling applied from page load):**
+
+| 1× full speed (mean of 2 alternating pairs) | `?worker-bake=0` | `?worker-bake=1` | delta |
+|---|---:|---:|---:|
+| `TaskDuration` (8 s window) | 2,004.2 ms (14.6 ms/turn) | 1,949.6 ms (13.95 ms/turn) | -2.7% (-4.5%/turn) |
+| `ScriptDuration` (8 s window) | 1,395.6 ms | 1,255.8 ms | -10.0% |
+| Main-thread ground `lineMs` | 199.7 ms | 19.4 ms | -90.3% |
+| Frames `>50 ms` / `>33 ms` | 0.5 / 1.0 | 0.0 / 0.0 | 0 regressions (max 16.8 ms) |
+| FPS / turns per s | 59.0 / 17.2 | 59.9 / 17.5 | +0.9 fps / +0.3 t/s |
+
+| 4× CPU throttled (mean of 2 alternating pairs) | `?worker-bake=0` | `?worker-bake=1` | delta |
+|---|---:|---:|---:|
+| `TaskDuration` (8 s window) | 7,353.7 ms (61.0 ms/turn) | 7,191.2 ms (60.5 ms/turn) | -2.2% (-0.8%/turn) |
+| `ScriptDuration` (8 s window) | 5,026.1 ms | 4,563.2 ms | -9.2% |
+| Main-thread ground `lineMs` | 714.7 ms | 62.8 ms | -91.2% |
+| Frames `>50 ms` / `>33 ms` | 0.0 / 13.5 | 0.0 / 8.5 | 0 `>50 ms` frames; -37% `>33 ms` |
+| FPS / turns per s | 54.1 / 15.1 | 56.8 / 14.9 | +2.7 fps |
+| `PLANET_MINI_INDEX.look` ready from load | 1,895.6 ms | 1,710.7 ms | -9.8% (-185 ms; worker 1/1 both pairs) |
+
+- **Parity & worker count:** Live `gl.readPixels` 64 × 64 center-crop hash matched (`1ec31dc5`, 4,096
+  non-zero bytes) across all 8 runs; Stage 3 `PLANET_MINI_INDEX.look` matched main-thread
+  `planetMiniLookMap` bit-for-bit (`0 / 262,144` diffs); CDP `Target.setAutoAttach` confirmed exactly
+  `1` `ground_bake_worker.js` isolate; `0` stale drops, `0` fallbacks, `0` page errors.
+- **Note:** At 1× on this fast host, `planetMiniLookSoon` finished on idle frames before Turn 2 arrived
+  (`miniLookDispatched: 0`); under 4× throttling from page load, Stage 3 offloaded the table on both pairs
+  (`miniLookCompleted: 1`), and as in `#9364`/`#9472` Chromium's CPU throttle does not slow the worker
+  thread itself. `beta/worker_bake_test.py` tests both `specFrame` alignment / bitmap disposal and Stage 3
+  minimap bit-for-bit parity and fallback.

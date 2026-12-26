@@ -1050,6 +1050,18 @@ pub(super) fn board_wonder_proximity(g: &Game) -> Arc<BoardWonderProximity> {
     })
 }
 
+/// A tile of a subdivided face is within one edge length of a corner.
+/// Any two corners are at most three edges apart on the icosahedron,
+/// one on the tetrahedron. Thus five or three edge lengths cover the
+/// solid, within its storage width plus height in either case.
+fn whole_settlement_map(g: &Game, from: Pos, radius: i32) -> bool {
+    radius >= g.map.width.saturating_add(g.map.height)
+        && g.map.tiles.index_of(from).is_some()
+        && g.map
+            .sphere()
+            .is_none_or(|sphere| g.map.is_whole() && g.map.tiles.len() == sphere.len())
+}
+
 fn settleable_base_bits_for(g: &Game, tables: &crate::game::MovementTables) -> Arc<TileBits> {
     BoardSettlingCache::with_board(g, |entry| {
         if let Some(bits) = entry.settleable_base.as_ref() {
@@ -1917,7 +1929,7 @@ impl AdvancedAi {
             ),
             None => (&mut own_exclusions, None, None),
         };
-        let (city_exclusion, city_state_exclusion) = exclusions.get_or_insert_with(|| {
+        let (city_exclusion, city_state_exclusion) = &*exclusions.get_or_insert_with(|| {
             (
                 founding_exclusions(g, g.cities.values().map(|city| city.pos)),
                 self.city_state_settlement_exclusion_bits(g, pid),
@@ -1925,9 +1937,7 @@ impl AdvancedAi {
         });
         // Read the slot once for both exclusions and the tile. A host can
         // also refuse a site that the map and the founding distance allow.
-        // Mark eligible slots into a word-tracked bitset (or scan `tiles`
-        // directly when `radius` covers the whole flat map) so we never
-        // allocate or quicksort a full `wdisk` vector.
+        // Keep eligible slots in grid order without sorting a disk.
         let tiles = g.map.tiles.values().as_slice();
         let tables = g.movement_tables();
         let settleable_base = settleable_base_bits_for(g, tables);
@@ -1952,11 +1962,35 @@ impl AdvancedAi {
                 g.cities.get(&cid).is_some_and(|city| city.owner == pid)
             }
         };
-        let full_flat_scan = g.map.sphere().is_none()
-            && radius >= g.map.width.saturating_add(g.map.height)
-            && g.map.tiles.index_of(from).is_some();
-        let lazy_full_map = stop_at_first && prefilter_limit.is_none() && full_flat_scan;
+        // A globe floods past its stored rings. Read just the eligible
+        // tiles instead, in the same index order that the disk's set bits
+        // would give. This also lets an existence query stop at its first
+        // answer without marking a whole disk.
         let skip_ranking = stop_at_first && prefilter_limit.is_none();
+        let whole = whole_settlement_map(g, from, radius);
+        let globe_row = g
+            .map
+            .sphere()
+            .filter(|_| {
+                !whole && (radius > 12 || (radius >= 8 && skip_ranking)) && g.map.is_whole()
+            })
+            .and_then(|sphere| sphere.cached_row_to(from));
+        let scan_words = whole || globe_row.is_some();
+        let lazy_words = skip_ranking && scan_words;
+        let word_sites = || {
+            settleable_base
+                .iter_except(Some(city_exclusion))
+                .filter(|&index| {
+                    let tile = &tiles[index];
+                    !city_state_exclusion.contains(index)
+                        && tile.owner_city.is_none_or(is_own_city)
+                        && (!has_blocked_sites || !g.blocked_city_sites.contains(&tile.pos))
+                        && globe_row.as_ref().is_none_or(|row| {
+                            row.distance_from(tile.pos)
+                                .is_some_and(|steps| steps <= radius)
+                        })
+                })
+        };
         // The seat's kept prefilter scores, valid for this board and economy;
         // see `settlement_prefilter_memo`. Released before any site is valued.
         let mut kept_prefilter = prefilter_limit.map(|_| self.settlement_prefilter_memo(g, pid));
@@ -2007,33 +2041,11 @@ impl AdvancedAi {
         };
         let mut eligible_positions: Vec<Pos> = Vec::new();
         let mut ranked: Vec<(Pos, f64)> = Vec::new();
-        if radius >= 0 && !lazy_full_map {
-            if full_flat_scan {
-                let base_words = settleable_base.words();
-                let city_words = city_exclusion.words();
-                let cs_words = city_state_exclusion.words();
-                for (w, &bw) in base_words.iter().enumerate() {
-                    let excl = city_words.get(w).copied().unwrap_or(0)
-                        | cs_words.get(w).copied().unwrap_or(0);
-                    let mut bits = bw & !excl;
-                    let base = w << 6;
-                    while bits != 0 {
-                        let index = base + bits.trailing_zeros() as usize;
-                        bits &= bits - 1;
-                        let tile = &tiles[index];
-                        if (has_blocked_sites && g.blocked_city_sites.contains(&tile.pos))
-                            || !tile.owner_city.is_none_or(is_own_city)
-                        {
-                            continue;
-                        }
-                        let pos = tile.pos;
-                        if skip_ranking {
-                            eligible_positions.push(pos);
-                        } else {
-                            let score = prefilter_for_slot(index, pos);
-                            ranked.push((pos, score));
-                        }
-                    }
+        if radius >= 0 && !lazy_words {
+            if scan_words {
+                for index in word_sites() {
+                    let pos = tiles[index].pos;
+                    ranked.push((pos, prefilter_for_slot(index, pos)));
                 }
             } else {
                 thread_local! {
@@ -2252,32 +2264,14 @@ impl AdvancedAi {
                 None
             }
         };
-        if lazy_full_map {
-            let base_words = settleable_base.words();
-            let city_words = city_exclusion.words();
-            let cs_words = city_state_exclusion.words();
-            for (w, &bw) in base_words.iter().enumerate() {
-                let excl =
-                    city_words.get(w).copied().unwrap_or(0) | cs_words.get(w).copied().unwrap_or(0);
-                let mut bits = bw & !excl;
-                let base = w << 6;
-                while bits != 0 {
-                    let index = base + bits.trailing_zeros() as usize;
-                    bits &= bits - 1;
-                    let tile = &tiles[index];
-                    if (has_blocked_sites && g.blocked_city_sites.contains(&tile.pos))
-                        || !tile.owner_city.is_none_or(is_own_city)
-                    {
-                        continue;
+        if lazy_words {
+            for index in word_sites() {
+                if let Some((pos, value, normal)) = score_site(tiles[index].pos) {
+                    if normal {
+                        sites.push((pos, value));
+                        return sites;
                     }
-                    if let Some((pos, value, normal)) = score_site(tile.pos) {
-                        if normal {
-                            sites.push((pos, value));
-                            return sites;
-                        } else {
-                            emergency_sites.push((pos, value));
-                        }
-                    }
+                    emergency_sites.push((pos, value));
                 }
             }
         } else {
@@ -3018,8 +3012,7 @@ impl AdvancedAi {
             return best;
         };
         if let Some(start_idx) = g.map.tiles.index_of(start) {
-            let unbounded_radius =
-                g.map.sphere().is_none() && radius >= g.map.width.saturating_add(g.map.height);
+            let unbounded_radius = whole_settlement_map(g, start, radius);
             let effective_radius = if unbounded_radius { i32::MAX } else { radius };
             let city_stamp = g.cities.location_stamp();
 
@@ -5084,7 +5077,7 @@ mod detour_site_tests {
 
     fn blind_water_departure() -> (Game, AdvancedAi, u32, Pos, Pos) {
         let mut game = Game::new(2, 24, 16, 891, 250, 0);
-        std::sync::Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+        game.edit_rules().enable_unknown_terrain();
         for uid in game.units.keys().copied().collect::<Vec<_>>() {
             game.remove_unit(uid);
         }
@@ -5164,7 +5157,7 @@ mod detour_site_tests {
     #[test]
     fn a_native_detour_treats_optimistic_fog_as_unsurveyed() {
         let mut game = Game::new(2, 24, 16, 891, 250, 0);
-        std::sync::Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+        game.edit_rules().enable_unknown_terrain();
         let plot = game.units[&game.player_unit_ids(0)[0]].pos;
         let tile = game.map.tiles.get_mut(&plot).unwrap();
         tile.terrain = crate::name!("plains");

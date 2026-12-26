@@ -212,20 +212,18 @@ fn democracy_pays_a_city_with_eight_amenities_to_spare() {
     assert_eq!(effects.allied_suzerain_trade_production, 2.0);
     assert_eq!(effects.allied_suzerain_trade_gold, 4.0);
     assert_eq!(effects.alliance_points, 0.0);
-    let mut rules = (*g.rules).clone();
     let surplus = |g: &Game| g.city_amenity_surplus(&g.cities[&cid]);
     let short = 8 - surplus(&g);
     for (extra, paid) in [(short - 1, false), (short, true)] {
         // Both governments give the Amenities, so only the percentage differs.
         for government in ["democracy", "chiefdom"] {
-            rules
+            g.edit_rules()
                 .governments
                 .get_mut(government)
                 .unwrap()
                 .effects
                 .amenity = extra as f64;
         }
-        g.rules = rules.clone().into();
         g.board_written();
         assert_eq!(surplus(&g), if paid { 8 } else { 7 });
         let more = gained(&g, cid);

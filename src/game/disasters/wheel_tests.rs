@@ -503,10 +503,7 @@ fn a_moving_storm_strikes_a_tile_once() {
     let mut game = dry_world();
     // Every tile struck leaves one Food behind, so Food counts the strikes.
     let spec = {
-        let row = std::sync::Arc::make_mut(&mut game.rules)
-            .disasters
-            .get_mut("dust_storm")
-            .unwrap();
+        let row = game.edit_rules().disasters.get_mut("dust_storm").unwrap();
         row.fertility_chance = vec![1.0; 2];
         row.fertility_production_chance = vec![0.0; 2];
         row.clone()
@@ -630,7 +627,7 @@ fn the_mild_tornado_never_forms() {
 #[test]
 fn a_flood_covers_its_own_river() {
     let mut game = dry_world();
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .disasters
         .get_mut("river_flood")
         .unwrap()

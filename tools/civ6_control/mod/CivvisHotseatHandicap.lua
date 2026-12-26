@@ -81,6 +81,12 @@ local function report(pid, status, fields)
 		entry[pair[1]] = pair[2];
 		text = text .. " " .. pair[1] .. "=" .. tostring(pair[2]);
 	end
+	-- Both Prince choices report step zero. Read the save receipt, since
+	-- the setup choice alone cannot confirm what this opponent received.
+	if cfg.HandicapExact and entry.level == 0 and (status == "applied" or status == "carried")
+		and number(Players[pid], difficultyKey) == 4 and number(Players[pid], levelKey) == nil then
+		entry.fair_prince = true;
+	end
 	local line = "CIVVIS_HOTSEAT_HANDICAP seat=" .. tostring(pid) .. " " .. status .. text;
 	print(line);
 	pcall(function()
@@ -168,10 +174,30 @@ local function apply(pid, player, level, base, stock, partial, newGame)
 	return true;
 end
 
--- Resolve a civilization's unique replacement for UNIT_WARRIOR (e.g. Aztec Eagle
--- Warrior or Gaul Gaesatae) when the database exposes it.
-local function openingWarriorType(pid)
-	local unitType = "UNIT_WARRIOR";
+-- Exact games recorded the era's unit before removing the AI-only rows.
+-- A raise (Lv 9 or 10) still has the original rows. Ancient saves made
+-- before these parameters were introduced always used Warriors.
+local function openingUnit()
+	local era = GameInfo.Eras[GameConfiguration.GetStartEra()];
+	if era == nil then return nil; end
+	if era.EraType == "ERA_ANCIENT" then return "UNIT_WARRIOR"; end
+	if cfg.HandicapExact then
+		local row = GameInfo.GlobalParameters["CIVVIS_OPENING_" .. era.EraType];
+		return row and row.Value;
+	end
+	if cfg.HandicapSeats and GameInfo.MajorStartingUnits then
+		for row in GameInfo.MajorStartingUnits() do
+			if row.Era == era.EraType and row.AiOnly and row.NotStartTile
+				and row.MinDifficulty == "DIFFICULTY_KING" and row.DifficultyDelta == 1 then
+				return row.Unit;
+			end
+		end
+	end
+	return nil;
+end
+
+-- Resolve the civilization's or leader's replacement for this unit.
+local function uniqueUnit(pid, unitType)
 	pcall(function()
 		local config = PlayerConfigurations ~= nil and PlayerConfigurations[pid] or nil;
 		local civ = config ~= nil and config:GetCivilizationTypeName() or nil;
@@ -182,8 +208,14 @@ local function openingWarriorType(pid)
 				traits[row.TraitType] = true;
 			end
 		end
+		if config.GetLeaderTypeName and GameInfo.LeaderTraits then
+			local leader = config:GetLeaderTypeName();
+			for row in GameInfo.LeaderTraits() do
+				if row.LeaderType == leader and row.TraitType then traits[row.TraitType] = true; end
+			end
+		end
 		for row in GameInfo.UnitReplaces() do
-			if row.ReplacesUnitType == "UNIT_WARRIOR" and row.CivUniqueUnitType ~= nil then
+			if row.ReplacesUnitType == unitType and row.CivUniqueUnitType ~= nil then
 				local unit = GameInfo.Units[row.CivUniqueUnitType];
 				if unit ~= nil and unit.TraitType ~= nil and traits[unit.TraitType] then
 					unitType = row.CivUniqueUnitType;
@@ -208,7 +240,8 @@ local function place(pid, player, opening)
 		return;
 	end
 	local units = player:GetUnits();
-	local unitType = openingWarriorType(pid);
+	local unitType = uniqueUnit(pid, openingUnit());
+	if not unitType then return; end
 	local added = 0;
 	for _ = 1, pending do
 		local before = units:GetCount();
@@ -279,6 +312,7 @@ end
 -- what it gets here comes with the ones after them.
 local function cityUnits(pid, cityId, x, y)
 	local player = Players[pid];
+	if cfg.HandicapNetwork and player and player:IsHuman() then return; end
 	local level = player ~= nil and (number(player, levelKey) or number(player, stockKey)) or 0;
 	local cities = level > 0 and number(player, citiesKey) or nil;
 	-- nil: a seat without bonuses, or a save from before these were counted.
@@ -364,12 +398,13 @@ local function turnStarted(pid, newGame)
 	if wanted == nil then return; end
 	local player = Players[pid];
 	if player == nil then return; end
+	if cfg.HandicapNetwork and player:IsHuman() then return; end
 	local exact = cfg.HandicapExact == true and firaxis;
 	local stock = exact and wanted == "stock";
 	local level = tonumber(wanted);
 	if exact then
 		if GlobalParameters == nil or tonumber(GlobalParameters.CIVVIS_EXACT_OPENING) ~= 1 then
-			reportOnce(pid, "refused", { { "why", "the game does not have the standard Ancient AI start" } });
+			reportOnce(pid, "refused", { { "why", "the game does not have the standard AI starts" } });
 			return;
 		end
 		if stock then
@@ -419,7 +454,9 @@ local function turnStarted(pid, newGame)
 	end
 	local opening = newGame == true or Game.GetCurrentGameTurn() == GameConfiguration.GetStartTurn();
 	local saved = player:GetProperty(stock and stockKey or levelKey);
-	if (exact and not stock) or humanPick then
+	-- A low controller choice exists only in the difficulty property.
+	-- Read it even if this launch used the older --cheat-level scale.
+	if (exact and not stock) or (single and not firaxis and pid == 0) then
 		local difficulty = number(player, difficultyKey);
 		if difficulty then saved = difficulty - 4; end
 	end
@@ -439,13 +476,15 @@ local function turnStarted(pid, newGame)
 				{ "why", "this save has no AI bonuses; they are only given on a new game's first turn" } });
 			return;
 		end
-		local era = GameInfo.Eras[GameConfiguration.GetStartEra()];
-		if era == nil or era.EraType ~= "ERA_ANCIENT" then
+		if not openingUnit() then
 			reportOnce(pid, "refused", { { "level", level },
-				{ "why", "the AI bonuses currently need an Ancient Era start" } });
+				{ "why", "the game has no supported AI opening for this start era" } });
 			return;
 		end
-		if level < 0 then
+		-- The Workshop's unassisted Prince has a difficulty receipt but
+		-- no paid level. A stock Prince in the very same game still gets
+		-- its regular yields, XP and any enabled starting boosts.
+		if level < 0 or (exact and not stock and level == 0 and cfg.HandicapFairPrince) then
 			player:SetProperty(difficultyKey, level + 4);
 			reportOnce(pid, "applied", { { "level", level }, { "attachments", 0 } });
 			return;
@@ -529,8 +568,12 @@ if single then
 	pcall(function()
 		LuaEvents.NewGameInitialized.Add(function()
 			for _, list in ipairs({ levels, raisedLevels() }) do
-				for seat in pairs(list) do
-					local pid = tonumber(seat);
+				-- Adjacent placement and free boosts can consume random
+				-- numbers. Never use Lua hash iteration as the seat order.
+				local ordered = {};
+				for seat in pairs(list) do ordered[#ordered + 1] = tonumber(seat); end
+				table.sort(ordered);
+				for _, pid in ipairs(ordered) do
 					local ok, why = pcall(turnStarted, pid, true);
 					if not ok then report(pid, "failed", { { "why", tostring(why) } }); end
 				end

@@ -7,6 +7,7 @@ use crate::name_set::NameSet;
 use crate::rng::Rng;
 use crate::specmap::SpecMap;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 mod abilities;
@@ -14,6 +15,8 @@ mod future_technology;
 mod parameters;
 pub use abilities::Abilities;
 pub use parameters::{HappinessBand, Parameters};
+mod world_congress;
+pub use world_congress::{Resolution, ResolutionSide};
 
 fn default_true() -> bool {
     true
@@ -411,6 +414,10 @@ pub struct FeatureSpec {
     pub chop: BTreeMap<String, f64>,
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+    /// Contextual `data/modifiers.json` bundles owned by this feature (e.g.
+    /// Natural Wonder proximity unit abilities granted from `GameModifiers`).
+    #[serde(default)]
+    pub contextual_modifiers: Vec<String>,
 }
 
 impl FeatureSpec {
@@ -665,6 +672,10 @@ pub struct ImprovementSpec {
     pub bonus_pillage: BTreeMap<String, PillageReward>,
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+    /// Contextual `data/modifiers.json` bundles owned by this feature (e.g.
+    /// Natural Wonder proximity unit abilities granted from `GameModifiers`).
+    #[serde(default)]
+    pub contextual_modifiers: Vec<String>,
 }
 
 impl ImprovementSpec {
@@ -939,6 +950,10 @@ pub struct DistrictSpec {
     pub loyalty: f64,
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+    /// Contextual `data/modifiers.json` bundles owned by this feature (e.g.
+    /// Natural Wonder proximity unit abilities granted from `GameModifiers`).
+    #[serde(default)]
+    pub contextual_modifiers: Vec<String>,
 }
 
 impl DistrictSpec {
@@ -1214,6 +1229,30 @@ pub struct CityKeepsakes {
     pub happiness_yield_pct: i16,
     /// Percent more Production toward military units.
     pub military_unit_production_pct: i16,
+    /// What its owner's Great People had already given every building of a
+    /// kind when this city came to them from somebody else. It never gets it.
+    #[serde(skip_serializing_if = "GreatPersonBuildingYields::is_none")]
+    pub missed: GreatPersonBuildingYields,
+}
+
+/// What Great People give every building of a kind in an empire: Hypatia 1
+/// Science to a Library, Newton 2 to a University, Einstein 4 to a Research
+/// Lab, Leonardo 3 Culture to a Workshop, Watt 2 Production to a Factory.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GreatPersonBuildingYields {
+    pub library_science: i16,
+    pub university_science: i16,
+    pub research_lab_science: i16,
+    pub workshop_culture: i16,
+    pub factory_production: i16,
+}
+
+impl GreatPersonBuildingYields {
+    #[inline]
+    pub fn is_none(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
@@ -1221,7 +1260,7 @@ fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 19] {
+    fn fields(&self) -> [i16; 24] {
         [
             self.housing,
             self.amenities,
@@ -1242,6 +1281,11 @@ impl CityKeepsakes {
             self.happiness_yield_pct,
             self.military_unit_production_pct,
             self.bank_works,
+            self.missed.library_science,
+            self.missed.university_science,
+            self.missed.research_lab_science,
+            self.missed.workshop_culture,
+            self.missed.factory_production,
         ]
     }
 
@@ -1269,6 +1313,7 @@ impl CityKeepsakes {
         *self == Self::default()
     }
 
+    /// `missed` is a city's own past, and no Great Person's gift.
     #[inline]
     pub fn add(&mut self, other: &Self) {
         self.housing += other.housing;
@@ -1408,6 +1453,10 @@ pub struct ProjectSpec {
     pub full_power_while_active: bool,
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+    /// Contextual `data/modifiers.json` bundles owned by this feature (e.g.
+    /// Natural Wonder proximity unit abilities granted from `GameModifiers`).
+    #[serde(default)]
+    pub contextual_modifiers: Vec<String>,
 }
 
 impl ProjectSpec {
@@ -1517,7 +1566,7 @@ pub struct FutureTreeLayout {
 }
 
 impl FutureTreeLayout {
-    fn generate(rules: &Rules, seed: u64) -> Result<Self, String> {
+    fn generate(rules: &RuleSheet, seed: u64) -> Result<Self, String> {
         // Dedicated streams keep the map, runtime RNG, and the other tree
         // stable if one catalog gains content in a mod or later rules pass.
         let mut tech_rng = Rng::new(seed ^ 0x5445_4348_5452_4545);
@@ -1887,6 +1936,18 @@ pub struct PolicySpec {
     pub legacy_effects: Option<Box<GovEffects>>,
 }
 
+/// A government's tier, which Government Plaza buildings and Legacy cards go
+/// by. Chiefdom has none.
+pub fn government_tier(government: &str) -> Option<u8> {
+    match government {
+        "autocracy" | "oligarchy" | "classical_republic" => Some(1),
+        "monarchy" | "merchant_republic" | "theocracy" => Some(2),
+        "communism" | "democracy" | "fascism" => Some(3),
+        "corporate_libertarianism" | "digital_democracy" | "synthetic_technocracy" => Some(4),
+        _ => None,
+    }
+}
+
 impl PolicySpec {
     /// Whether this card is on offer to a civilization in `age` during
     /// `era`. Ordinary cards ignore both; Dark Age cards need the age and the
@@ -1930,17 +1991,19 @@ pub enum ModifierCollection {
     Player,
     PlayerCities,
     PlayerUnits,
+    AllUnits,
 }
 
 /// One atomic predicate in a modifier requirement set.
 ///
 /// Civ VI's requirement tables are much larger than this deliberately small
 /// slice. These predicates cover the high-frequency player facts (government,
-/// identity, religion, age, and completed research/cards) plus unit state and
+/// identity, religion, age, and completed research/cards), unit state and
 /// identity (`unit_embarked`, `unit_wounded`, `unit_kind`, `unit_tag`,
-/// `unit_promotion_class`, `unit_domain`). A row may combine fields with AND
-/// semantics; requirement sets provide `all`, `any`, and `none` groups around
-/// them.
+/// `unit_promotion_class`, `unit_domain`, `unit_ability`), and plot predicates
+/// (`plot_adjacent_feature`, `plot_is_hills`). A row may combine fields with
+/// AND semantics; requirement sets provide `all`, `any`, and `none` groups
+/// around them.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct ModifierRequirement {
@@ -1963,6 +2026,9 @@ pub struct ModifierRequirement {
     pub unit_tag: Option<String>,
     pub unit_promotion_class: Option<String>,
     pub unit_domain: Option<String>,
+    pub unit_ability: Option<String>,
+    pub plot_adjacent_feature: Option<String>,
+    pub plot_is_hills: Option<bool>,
 }
 
 impl ModifierRequirement {
@@ -1983,6 +2049,9 @@ impl ModifierRequirement {
             && self.unit_tag.is_none()
             && self.unit_promotion_class.is_none()
             && self.unit_domain.is_none()
+            && self.unit_ability.is_none()
+            && self.plot_adjacent_feature.is_none()
+            && self.plot_is_hills.is_none()
     }
 
     fn validate(&self, modifier: &str, group: &str, index: usize) -> Result<(), String> {
@@ -2006,6 +2075,11 @@ impl ModifierRequirement {
             ("unit_tag", self.unit_tag.as_deref()),
             ("unit_promotion_class", self.unit_promotion_class.as_deref()),
             ("unit_domain", self.unit_domain.as_deref()),
+            ("unit_ability", self.unit_ability.as_deref()),
+            (
+                "plot_adjacent_feature",
+                self.plot_adjacent_feature.as_deref(),
+            ),
         ] {
             if value.is_some_and(str::is_empty) {
                 return Err(format!(
@@ -2028,6 +2102,14 @@ impl ModifierRequirement {
         fn contains(expected: Option<&String>, actual: Option<&NameSet>) -> bool {
             expected.is_none_or(|expected| {
                 actual.is_some_and(|actual| actual.contains(&Name::new(expected)))
+            })
+        }
+        fn has_ability(expected: Option<&String>, actual: Option<&[&str]>) -> bool {
+            expected.is_none_or(|expected| {
+                actual.is_some_and(|list| {
+                    list.iter()
+                        .any(|ability| expected.eq_ignore_ascii_case(ability))
+                })
             })
         }
         fn tag_matches(expected: Option<&String>, context: &ModifierContext<'_>) -> bool {
@@ -2077,6 +2159,12 @@ impl ModifierRequirement {
                 context.unit_promotion_class,
             )
             && same(self.unit_domain.as_ref(), context.unit_domain)
+            && has_ability(self.unit_ability.as_ref(), context.unit_abilities)
+            && same(
+                self.plot_adjacent_feature.as_ref(),
+                context.plot_adjacent_feature,
+            )
+            && same_bool(self.plot_is_hills, context.plot_is_hills)
     }
 }
 
@@ -2103,6 +2191,9 @@ pub struct ModifierContext<'a> {
     pub unit_tag: Option<&'a str>,
     pub unit_promotion_class: Option<&'a str>,
     pub unit_domain: Option<&'a str>,
+    pub unit_abilities: Option<&'a [&'a str]>,
+    pub plot_adjacent_feature: Option<&'a str>,
+    pub plot_is_hills: Option<bool>,
 }
 
 /// A Civ VI-style requirement set with explicit Boolean grouping.
@@ -2364,8 +2455,13 @@ fn compile_modifier_selectors(
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct AgendaSpec {
+    /// The agenda's name in Civilization VI.
     pub name: String,
+    /// What the leader goes by here: the sentence of its `measure`.
     pub description: String,
+    /// What the leader goes by in Civilization VI, where that is something
+    /// else than `measure`. Empty where it is the same.
+    pub in_civ6: String,
     /// What the leader measures other civilizations by. Each value has an
     /// engine handler in `Game::agenda_measure`.
     pub measure: String,
@@ -2537,20 +2633,12 @@ struct AnyCacheEntry {
 /// `RefCell` borrows, and `Arc::strong_count` refcount guards). Stores the
 /// concrete [`std::any::TypeId`] beside the boxed value so hot-path reads check
 /// the type inline without an indirect `dyn Any::type_id()` vtable call.
-/// Cloned rulesets start empty so `Arc::make_mut` edits cannot inherit stale
-/// derived data.
+/// It is filled once and never emptied: changed rules are other [`Rules`].
 pub struct DerivedAnyCache(std::sync::OnceLock<AnyCacheEntry>);
 
 impl Default for DerivedAnyCache {
     #[inline]
     fn default() -> Self {
-        Self(std::sync::OnceLock::new())
-    }
-}
-
-impl Clone for DerivedAnyCache {
-    #[inline]
-    fn clone(&self) -> Self {
         Self(std::sync::OnceLock::new())
     }
 }
@@ -2580,15 +2668,60 @@ impl DerivedAnyCache {
             value: Box::new(init()),
         })
     }
+}
 
-    #[inline]
-    pub fn clear(&mut self) {
-        self.0 = std::sync::OnceLock::new();
+/// The rules a game is played by: the [`RuleSheet`] that was loaded, read
+/// straight through, and the tables the engine and the AI work out from it.
+///
+/// The tables are only right for the sheet they were worked out from, so the two
+/// never part. Rules cannot be copied or changed as they stand: [`Rules::edit`]
+/// gives its caller a sheet with no tables yet.
+pub struct Rules {
+    sheet: RuleSheet,
+    id: u64,
+    pub movement_tables: DerivedAnyCache,
+    pub zoc_tables: DerivedAnyCache,
+    pub embark_tables: DerivedAnyCache,
+    pub worked_yield_tables: DerivedAnyCache,
+    pub district_adj_cache: DerivedAnyCache,
+    pub tech_civic_era_table: DerivedAnyCache,
+    pub amenity_rule_tables: DerivedAnyCache,
+    pub cs_type_cache: DerivedAnyCache,
+    pub terrain_flags_table: DerivedAnyCache,
+    pub unit_vision_table: DerivedAnyCache,
+    pub governor_effect_table: DerivedAnyCache,
+    pub unit_power_table: DerivedAnyCache,
+    pub building_yield_table: DerivedAnyCache,
+    pub citizen_rule_tables: DerivedAnyCache,
+    pub policy_catalog: DerivedAnyCache,
+    pub belief_effect_table: DerivedAnyCache,
+    pub tourism_rule_tables: DerivedAnyCache,
+    pub building_district_lookup: DerivedAnyCache,
+    pub production_rule_tables: DerivedAnyCache,
+    pub imp_fortification_table: DerivedAnyCache,
+    pub turn_unit_land_military: DerivedAnyCache,
+    pub envelope_unit_flags: DerivedAnyCache,
+    pub assessment_terrain_table: DerivedAnyCache,
+    pub raider_unit_meta_table: DerivedAnyCache,
+    pub science_road_boost_cache: DerivedAnyCache,
+    pub waterway_rules_info: DerivedAnyCache,
+    pub cached_boost_rules: DerivedAnyCache,
+    pub site_rule_tables: DerivedAnyCache,
+    pub research_tech_lookahead: DerivedAnyCache,
+}
+
+impl std::ops::Deref for Rules {
+    type Target = RuleSheet;
+
+    #[inline(always)]
+    fn deref(&self) -> &RuleSheet {
+        &self.sheet
     }
 }
 
+/// A ruleset as loaded, with the indexes made of it at load.
 #[derive(Clone)]
-pub struct Rules {
+pub struct RuleSheet {
     /// Deterministic fingerprint of the effective source JSON before derived
     /// indexes are built. Tournament evidence binds to this so changing a
     /// stock rule or a mod's contents cannot silently reuse an old baseline.
@@ -2686,40 +2819,6 @@ pub struct Rules {
     /// spec to find a civilization's replacement, once per unit kind per
     /// city whenever production was listed; `replaces` is fixed at load.
     pub unit_replacements: SpecMap<Vec<Name>>,
-    /// Each Great Person class's people, earliest era first and by id within
-    /// an era: the order `Game::current_great_person` takes the next one in.
-    /// It walked every Great Person in the ruleset comparing class names,
-    /// several times a turn per seat; the classes are fixed at load.
-    pub great_people_by_kind: SpecMap<Vec<Name>>,
-    pub movement_tables: DerivedAnyCache,
-    pub zoc_tables: DerivedAnyCache,
-    pub embark_tables: DerivedAnyCache,
-    pub worked_yield_tables: DerivedAnyCache,
-    pub district_adj_cache: DerivedAnyCache,
-    pub tech_civic_era_table: DerivedAnyCache,
-    pub amenity_rule_tables: DerivedAnyCache,
-    pub cs_type_cache: DerivedAnyCache,
-    pub terrain_flags_table: DerivedAnyCache,
-    pub unit_vision_table: DerivedAnyCache,
-    pub governor_effect_table: DerivedAnyCache,
-    pub unit_power_table: DerivedAnyCache,
-    pub building_yield_table: DerivedAnyCache,
-    pub citizen_rule_tables: DerivedAnyCache,
-    pub policy_catalog: DerivedAnyCache,
-    pub belief_effect_table: DerivedAnyCache,
-    pub tourism_rule_tables: DerivedAnyCache,
-    pub building_district_lookup: DerivedAnyCache,
-    pub production_rule_tables: DerivedAnyCache,
-    pub imp_fortification_table: DerivedAnyCache,
-    pub turn_unit_land_military: DerivedAnyCache,
-    pub envelope_unit_flags: DerivedAnyCache,
-    pub assessment_terrain_table: DerivedAnyCache,
-    pub raider_unit_meta_table: DerivedAnyCache,
-    pub science_road_boost_cache: DerivedAnyCache,
-    pub waterway_rules_info: DerivedAnyCache,
-    pub cached_boost_rules: DerivedAnyCache,
-    pub site_rule_tables: DerivedAnyCache,
-    pub research_tech_lookahead: DerivedAnyCache,
 }
 
 /// What a district adjacency key (`DistrictSpec::adjacency`) counts among
@@ -4255,7 +4354,68 @@ fn merge_embedded(
     }
 }
 
+impl From<RuleSheet> for Rules {
+    fn from(sheet: RuleSheet) -> Self {
+        static MADE: AtomicU64 = AtomicU64::new(0);
+        Self {
+            sheet,
+            id: MADE.fetch_add(1, Ordering::Relaxed),
+            movement_tables: DerivedAnyCache::default(),
+            zoc_tables: DerivedAnyCache::default(),
+            embark_tables: DerivedAnyCache::default(),
+            worked_yield_tables: DerivedAnyCache::default(),
+            district_adj_cache: DerivedAnyCache::default(),
+            tech_civic_era_table: DerivedAnyCache::default(),
+            amenity_rule_tables: DerivedAnyCache::default(),
+            cs_type_cache: DerivedAnyCache::default(),
+            terrain_flags_table: DerivedAnyCache::default(),
+            unit_vision_table: DerivedAnyCache::default(),
+            governor_effect_table: DerivedAnyCache::default(),
+            unit_power_table: DerivedAnyCache::default(),
+            building_yield_table: DerivedAnyCache::default(),
+            citizen_rule_tables: DerivedAnyCache::default(),
+            policy_catalog: DerivedAnyCache::default(),
+            belief_effect_table: DerivedAnyCache::default(),
+            tourism_rule_tables: DerivedAnyCache::default(),
+            building_district_lookup: DerivedAnyCache::default(),
+            production_rule_tables: DerivedAnyCache::default(),
+            imp_fortification_table: DerivedAnyCache::default(),
+            turn_unit_land_military: DerivedAnyCache::default(),
+            envelope_unit_flags: DerivedAnyCache::default(),
+            assessment_terrain_table: DerivedAnyCache::default(),
+            raider_unit_meta_table: DerivedAnyCache::default(),
+            science_road_boost_cache: DerivedAnyCache::default(),
+            waterway_rules_info: DerivedAnyCache::default(),
+            cached_boost_rules: DerivedAnyCache::default(),
+            site_rule_tables: DerivedAnyCache::default(),
+            research_tech_lookahead: DerivedAnyCache::default(),
+        }
+    }
+}
+
 impl Rules {
+    /// The rules held here, to be changed.
+    ///
+    /// The holder gets rules of their own: nobody else who holds these sees the
+    /// change, and no table worked out from the old rules outlives it, whether it
+    /// is kept in [`Rules`] or in a store that knows rules by their address. The
+    /// indexes made at load ([`RuleSheet::index_tech_ancestors`] and the like)
+    /// come along as they were.
+    pub fn edit(rules: &mut Arc<Rules>) -> &mut RuleSheet {
+        *rules = Arc::new(Rules::from(rules.sheet.clone()));
+        let rules = Arc::get_mut(rules).expect("nobody else holds rules just made");
+        &mut rules.sheet
+    }
+
+    /// A number no other rules of this process have had, for a store that keeps
+    /// what it read in them. An address is used again once its rules are gone.
+    #[inline]
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+}
+
+impl RuleSheet {
     /// The unhandicapped rung's `order`: the zero of the scale of cheating.
     fn fair_order(&self) -> usize {
         self.difficulties.get("prince").map_or(3, |spec| spec.order)
@@ -4291,10 +4451,12 @@ impl Rules {
     pub fn source_fingerprint(&self) -> &str {
         &self.source_fingerprint
     }
+}
 
+impl Rules {
     /// The active ruleset — shipped data unless mods were installed.
     pub fn embedded() -> Rules {
-        ACTIVE.get_or_init(Rules::shipped).clone()
+        Rules::from(ACTIVE.get_or_init(Rules::shipped).sheet.clone())
     }
 
     /// The active ruleset, shared rather than copied.
@@ -4304,9 +4466,7 @@ impl Rules {
     /// each with its own strings and lists — for a search that never writes
     /// to any of them was the largest single cost in a simulated turn.
     pub fn shared() -> Arc<Rules> {
-        SHARED
-            .get_or_init(|| Arc::new(ACTIVE.get_or_init(Rules::shipped).clone()))
-            .clone()
+        SHARED.get_or_init(|| Arc::new(Rules::embedded())).clone()
     }
 
     /// Record the JSON an installed ruleset was built from. Called once by
@@ -4404,16 +4564,18 @@ impl Rules {
         if layout.is_empty() {
             return shared;
         }
-        let mut rules = (*shared).clone();
+        let mut rules = shared.sheet.clone();
         apply_tree_layout("technology", &mut rules.techs, &layout.techs)
             .unwrap_or_else(|error| panic!("cannot install Future technology tree: {error}"));
         apply_tree_layout("civic", &mut rules.civics, &layout.civics)
             .unwrap_or_else(|error| panic!("cannot install Future civic tree: {error}"));
         rules.index_tech_ancestors();
         rules.civic_ancestors = ancestry(&rules.civics);
-        Arc::new(rules)
+        Arc::new(rules.into())
     }
+}
 
+impl RuleSheet {
     /// Extract the generated part of a live rules snapshot for save/restore.
     /// Persisting the concrete graph means a future engine update cannot
     /// silently reroll an in-progress match.
@@ -4437,7 +4599,9 @@ impl Rules {
             civics: extract(&self.civics),
         }
     }
+}
 
+impl Rules {
     /// The future technology tree a seat guesses before Civilization VI shows
     /// it: the randomized technologies' prerequisites drawn again from
     /// `seed`, with every cost and every fixed technology unchanged.
@@ -4448,7 +4612,7 @@ impl Rules {
     /// every node's real cost. A simulated seat's view plans on this guess
     /// the same way (`Game::plan_on_the_shown_research_tree`).
     pub fn with_guessed_future_techs(&self, seed: u64) -> Rules {
-        let mut rules = self.clone();
+        let mut rules = self.sheet.clone();
         let mut unseen = self.techs.clone();
         for (_, spec) in unseen.iter_mut() {
             if spec.random_prereqs {
@@ -4457,7 +4621,7 @@ impl Rules {
         }
         let mut rng = Rng::new(seed ^ 0x5445_4348_5452_4545);
         let Ok(layout) = random_tree_layout("technology", &unseen, &mut rng) else {
-            return rules;
+            return rules.into();
         };
         for (name, entry) in layout {
             if let Some(spec) = rules.techs.get_mut(name) {
@@ -4465,7 +4629,7 @@ impl Rules {
             }
         }
         rules.index_tech_ancestors();
-        rules
+        rules.into()
     }
 
     /// The shipped ruleset, ignoring any installed mods.
@@ -4546,7 +4710,7 @@ impl Rules {
         for (name, value) in files.iter_mut() {
             expand_modifier_attachments(name, value, &modifiers)?;
         }
-        let mut rules = Rules {
+        let mut rules = RuleSheet {
             source_fingerprint,
             terrains: take(&mut files, "terrains")?,
             features: take(&mut files, "features")?,
@@ -4594,36 +4758,6 @@ impl Rules {
             effect_index: EffectIndex::default(),
             district_adjacency_counts: SpecMap::default(),
             unit_replacements: SpecMap::default(),
-            great_people_by_kind: SpecMap::default(),
-            movement_tables: DerivedAnyCache::default(),
-            zoc_tables: DerivedAnyCache::default(),
-            embark_tables: DerivedAnyCache::default(),
-            worked_yield_tables: DerivedAnyCache::default(),
-            district_adj_cache: DerivedAnyCache::default(),
-            tech_civic_era_table: DerivedAnyCache::default(),
-            amenity_rule_tables: DerivedAnyCache::default(),
-            cs_type_cache: DerivedAnyCache::default(),
-            terrain_flags_table: DerivedAnyCache::default(),
-            unit_vision_table: DerivedAnyCache::default(),
-            governor_effect_table: DerivedAnyCache::default(),
-            unit_power_table: DerivedAnyCache::default(),
-            building_yield_table: DerivedAnyCache::default(),
-            citizen_rule_tables: DerivedAnyCache::default(),
-            policy_catalog: DerivedAnyCache::default(),
-            belief_effect_table: DerivedAnyCache::default(),
-            tourism_rule_tables: DerivedAnyCache::default(),
-            building_district_lookup: DerivedAnyCache::default(),
-            production_rule_tables: DerivedAnyCache::default(),
-            imp_fortification_table: DerivedAnyCache::default(),
-            turn_unit_land_military: DerivedAnyCache::default(),
-            envelope_unit_flags: DerivedAnyCache::default(),
-            assessment_terrain_table: DerivedAnyCache::default(),
-            raider_unit_meta_table: DerivedAnyCache::default(),
-            science_road_boost_cache: DerivedAnyCache::default(),
-            waterway_rules_info: DerivedAnyCache::default(),
-            cached_boost_rules: DerivedAnyCache::default(),
-            site_rule_tables: DerivedAnyCache::default(),
-            research_tech_lookahead: DerivedAnyCache::default(),
         };
         for (civ, spec) in &rules.civs {
             for name in &spec.contextual_modifiers {
@@ -4648,6 +4782,15 @@ impl Rules {
                 if !rules.modifiers.contains_key(name) {
                     return Err(format!(
                         "wonders.json.{wonder} attaches missing contextual modifier {name}"
+                    ));
+                }
+            }
+        }
+        for (feature, spec) in &rules.features {
+            for name in &spec.contextual_modifiers {
+                if !rules.modifiers.contains_key(name) {
+                    return Err(format!(
+                        "features.json.{feature} attaches missing contextual modifier {name}"
                     ));
                 }
             }
@@ -4708,10 +4851,11 @@ impl Rules {
         rules.effect_index = rules.build_effect_index();
         rules.district_adjacency_counts = rules.build_district_adjacency_counts();
         rules.unit_replacements = rules.build_unit_replacements();
-        rules.great_people_by_kind = rules.build_great_people_by_kind();
-        Ok(rules)
+        Ok(rules.into())
     }
+}
 
+impl RuleSheet {
     /// What one district adjacency key counts. The named kinds come first, so
     /// a key that is both a kind and a district (`city_center`) counts as the
     /// kind; any other key naming a district counts that district's family.
@@ -4766,8 +4910,10 @@ impl Rules {
         replacements
     }
 
-    /// [`Rules::great_people_by_kind`].
-    fn build_great_people_by_kind(&self) -> SpecMap<Vec<Name>> {
+    /// Each Great Person class's people, earliest era first and by id within
+    /// an era: the order in which they come on offer. Worked out anew by each
+    /// call: a game asks `Game::great_people_of`.
+    pub fn great_people_by_kind(&self) -> SpecMap<Vec<Name>> {
         let mut by_kind: SpecMap<Vec<Name>> = SpecMap::new();
         for (id, spec) in self.great_people.iter() {
             match by_kind.get_mut(spec.kind.as_str()) {
@@ -5129,14 +5275,6 @@ impl Rules {
                 defense: 0.0,
             },
         );
-        self.movement_tables.clear();
-        self.zoc_tables.clear();
-        self.terrain_flags_table.clear();
-        self.citizen_rule_tables.clear();
-        self.envelope_unit_flags.clear();
-        self.assessment_terrain_table.clear();
-        self.waterway_rules_info.clear();
-        self.site_rule_tables.clear();
     }
 
     #[inline]

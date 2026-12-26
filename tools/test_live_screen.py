@@ -98,6 +98,55 @@ class TheMenu(unittest.TestCase):
         first = list(screen.menu())[:screen.MAX_RULES]
         self.assertEqual(screen.deal(first), (first, {}))
 
+    def test_every_rule_on_the_menu_exists_in_genes_rs_with_zero_family_duplicates(self):
+        import genes  # noqa: PLC0415
+
+        registry = {
+            row.tag: row
+            for row in genes.genes_from_text((REPO / "src" / "ai" / "advanced" / "genes.rs").read_text(encoding="utf-8"))
+        }
+        menu_rules = screen.menu()
+        self.assertGreaterEqual(len(menu_rules), 8)
+        seen_families: dict[str, str] = {}
+        for tag in menu_rules:
+            self.assertIn(tag, registry, f"{tag} in {screen.MENU.name} does not exist in src/ai/advanced/genes.rs")
+            fam = lane_force.family(tag)
+            self.assertNotIn(fam, seen_families, f"{tag} shares version family {fam!r} with {seen_families.get(fam)}")
+            seen_families[fam] = tag
+
+    def test_repo_menu_fills_full_four_orthogonal_slots_cleanly_across_two_waves(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            slot1 = root / "slot-wave1"
+            slot2 = root / "slot-wave2"
+            local_force = root / "local-force"
+            slot1.write_text("", encoding="utf-8")
+            slot2.write_text("", encoding="utf-8")
+
+            # Wave 1: fills 4/4 orthogonal slots cleanly from empty slot.
+            plan1 = screen.plan_refill(slot_path=slot1, local_force_path=local_force, environ={})
+            self.assertIsNone(plan1["error"])
+            self.assertEqual(len(plan1["after"]), screen.MAX_RULES)
+            self.assertEqual(plan1["open_slots_after"], 0)
+            screen.apply_refill(plan1, slot_path=slot1)
+            kept1, idle1 = screen.deal(plan1["after"])
+            self.assertEqual(kept1, plan1["after"])
+            self.assertEqual(idle1, {})
+
+            # Wave 2: with Wave 1 retired/withheld, menu still fills a second full 4/4 orthogonal set.
+            plan2 = screen.plan_refill(
+                slot_path=slot2,
+                local_force_path=local_force,
+                environ={"CIVVIS_WITHOUT": ",".join(plan1["after"])},
+            )
+            self.assertIsNone(plan2["error"])
+            self.assertEqual(len(plan2["after"]), screen.MAX_RULES)
+            self.assertEqual(plan2["open_slots_after"], 0)
+            self.assertEqual(set(plan1["after"]) & set(plan2["after"]), set())
+            kept2, idle2 = screen.deal(plan2["after"], without=plan1["after"])
+            self.assertEqual(kept2, plan2["after"])
+            self.assertEqual(idle2, {})
+
     def test_a_line_the_reader_cannot_place_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "menu.txt"

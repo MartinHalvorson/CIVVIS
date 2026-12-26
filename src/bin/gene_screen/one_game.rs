@@ -302,7 +302,7 @@ impl<'a> Table<'a> {
         if self.rhai_live {
             // The measured seats are off the handicap, so the rung's bonus is the
             // chairs' alone.
-            let rules = std::sync::Arc::make_mut(&mut world.rules);
+            let rules = world.edit_rules();
             if let Some(rung) = rules.difficulties.get_mut(self.difficulty.as_str()) {
                 rung.ai_combat_strength += RHAI_LIVE_EDGE;
             }
