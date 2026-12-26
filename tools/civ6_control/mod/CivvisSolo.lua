@@ -25,6 +25,7 @@ local X = ExposedMembers;
 X.CivvisSoloAsks, X.CivvisSoloOpen = nil, nil;
 X.CivvisSoloSeats, X.CivvisAiFixRest = nil, nil;
 X.CivvisSoloLoading = {};
+X.CivvisSoloPlans = nil;
 -- Whether CIVVIS plays seat `pid`: the seats this install was given, or the ones
 -- CivvisSoloMark.lua found in a game a person set up.
 local function ours(pid)
@@ -112,6 +113,18 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 	if ours(pid) then yields(pid, "started"); end
 	X.CivvisSoloRelease();
 	if ours(pid) and Players[pid]:IsHuman() then
+		-- Leave AI fix the same race if the player closes the app. Keep
+		-- existing timing and guard state when the goal has not changed.
+		local plan = X.CivvisSoloPlans and X.CivvisSoloPlans[pid];
+		if plan then
+			pcall(function()
+				local player = Players[pid];
+				local old = player:GetProperty("CivvisRivalsMemory1") or "";
+				if old:match("^%a+|(%a+)|%d+|%d+$") ~= plan then
+					player:SetProperty("CivvisRivalsMemory1", plan .. "|" .. plan .. "|0|0");
+				end
+			end);
+		end
 		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn(), person = person or 0,
 			surprises = surprises[pid] };
 	end
