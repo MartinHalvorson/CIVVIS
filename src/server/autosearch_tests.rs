@@ -204,6 +204,7 @@ fn climb(search: &mut Search) -> usize {
     while let Some(plan) = search.next(None, from) {
         let series = toy(&plan, from, end);
         search.took(plan, series, end);
+        assert_ranking(search);
         played += 1;
         assert!(played < 2000, "the climb did not stop");
     }
@@ -516,4 +517,109 @@ fn the_native_runner_searches_on_threads_and_plays_the_line_again_elsewhere() {
     let (first, again) = (run(&one).unwrap(), run(&one).unwrap());
     assert_eq!(first["best"]["key"], again["best"]["key"]);
     assert_eq!(first["lines"], again["lines"]);
+}
+
+/// Compare the live ranking with a fresh comparison of every pair, including
+/// the order of ties. The climb uses that order to choose its next seeds.
+fn assert_ranking(search: &Search) {
+    let report = search.report();
+    let lines = search.lines();
+    let alone: Vec<_> = lines
+        .iter()
+        .filter(|line| line.plan.len() == 1)
+        .map(|line| line.json(&search.spec.objective, false))
+        .collect();
+    assert_eq!(report["alone"], Value::Array(alone));
+    assert_eq!(
+        report["feasible"],
+        lines.iter().filter(|line| line.verdict.feasible()).count()
+    );
+    let Some(base) = search.baseline() else {
+        assert!(search.best().is_none());
+        assert_eq!(search.front().count(), 0);
+        return;
+    };
+    let objective = &search.spec.objective;
+    let mut best = 0;
+    let mut front = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        assert_eq!(line.over, objective.over(&line.verdict, &base.verdict));
+        assert_eq!(line.gain, objective.gain(&line.verdict, &base.verdict));
+        if Search::better(line, &lines[best]) {
+            best = at;
+        }
+        if !lines.iter().any(|other| Search::dominates(other, line)) {
+            front.push(at);
+        }
+    }
+    front.sort_by(|&a, &b| {
+        if Search::better(&lines[a], &lines[b]) {
+            std::cmp::Ordering::Less
+        } else if Search::better(&lines[b], &lines[a]) {
+            std::cmp::Ordering::Greater
+        } else {
+            std::cmp::Ordering::Equal
+        }
+    });
+    assert_eq!(search.best, Some(best));
+    assert_eq!(search.front, front);
+}
+
+#[test]
+fn each_result_leaves_the_same_front_as_comparing_all_the_lines_again() {
+    for objective in [
+        json!({}),
+        json!({"want": [{"key": "score"}]}),
+        json!({"need": [{"key": "cities", "test": ">=", "value": 3}],
+            "avoid": [{"key": "lost", "test": "==", "value": 1}],
+            "want": [{"key": "score"}, {"key": "faith", "weight": -1.5}],
+            "dont_want": [{"key": "losses", "weight": 2.0}]}),
+    ] {
+        let mut search = toy_search(json!({"from": 1, "end": 99,
+            "letters": ["a", "b", "c"], "seated": "a", "objective": objective}));
+        // Results arriving before the baseline, equal readings, missing
+        // numbers, a replacement baseline and many different handovers.
+        for n in 0..96 {
+            let plan = match n {
+                0 => vec![(1, "b".to_string())],
+                1 => vec![(1, "c".to_string())],
+                6 | 51 => vec![(1, "a".to_string())],
+                _ => vec![(1, "a".to_string()), (n, "b".to_string())],
+            };
+            let mut end = reading(
+                99,
+                &[n % 3 != 0],
+                &[n % 5 == 0],
+                &[f64::from(n % 9), f64::from(n % 7)],
+                &[f64::from(n % 11)],
+            );
+            if n % 4 == 0 {
+                end.want[0] = None;
+            }
+            search.took(plan, vec![end], 99);
+            assert_ranking(&search);
+        }
+    }
+}
+
+#[test]
+fn equal_results_keep_the_earliest_shortest_handover_first() {
+    let mut search = toy_search(json!({"from": 1, "end": 9, "letters":["a","b","c"]}));
+    let series = vec![reading(9, &[true], &[false], &[], &[])];
+    for plan in [
+        vec![(1, "a")],
+        vec![(1, "b"), (6, "a")],
+        vec![(1, "b")],
+        vec![(1, "a"), (4, "b")],
+        vec![(1, "c")],
+    ] {
+        search.took(
+            plan.into_iter().map(|(t, s)| (t, s.to_string())).collect(),
+            series.clone(),
+            9,
+        );
+        assert_ranking(&search);
+    }
+    assert_eq!(search.front, [0, 2, 4, 1, 3]);
+    assert_eq!(search.best, Some(0));
 }
