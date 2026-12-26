@@ -14111,6 +14111,8 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						lk = water and shared.lake or nil,
 						i = try(function() return plot:IsImpassable(); end, false),
 						fw = try(function() return plot:IsFreshWater(); end, false),
+						-- Woods were planted here once: clearing them pays nothing.
+						fa = try(function() return plot:HasFeatureBeenAdded(); end, false) or nil,
 						-- ★★★★ WHAT IS ALREADY BUILT HERE. Without it the mirror shows a
 						-- permanently unimproved world, so CIVVIS re-orders the same
 						-- development every turn and never moves on. Measured on run
