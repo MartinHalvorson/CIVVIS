@@ -721,9 +721,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-26: promoted `ADJUST_UNIT_IGNORE_RIVERS`, `ADJUST_UNIT_POST_COMBAT_YIELD`,
     // and Natural Wonder proximity unit abilities (`matterhorn`, `mount_everest`,
     // `giants_causeway`) into `data/modifiers.json` (`86 -> 101` bundles).
+    // 2026-12-26: two beliefs say in two numbers what was one: Divine Spark's
+    // Scientist (`library_gpp`) and Dance of the Aurora's Tundra Hills. Same rules.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:dc1016076e8f0a8a"
+        "fnv1a64:c7504d279c0ad392"
     );
 }
 

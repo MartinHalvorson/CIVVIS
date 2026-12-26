@@ -889,6 +889,9 @@ mod pillaged_neighbour_tests;
 mod belief_runtime_tests;
 
 #[cfg(test)]
+mod league_belief_tests;
+
+#[cfg(test)]
 mod one_time_yields_tests;
 
 #[cfg(test)]
@@ -1125,23 +1128,28 @@ pub const TOURISM_PER_VISITOR: f64 = 200.0;
 /// here for the whole project.
 pub const PANTHEON_FAITH_STANDARD: f64 = 25.0;
 
-/// The pantheons that pay a Holy Site for the ground around it, and the plot
-/// each one is paid for.
+/// The pantheons that pay a Holy Site for the ground around it: the effect, the
+/// plot each row is paid for, and whether it asks for Hills or for flat land.
 ///
 /// Every row is the same shipped modifier — `DISTRICT_HOLY_SITE`,
 /// `YIELD_FAITH`, `Amount 1`, subject `CITY_FOLLOWS_PANTHEON_REQUIREMENTS` —
 /// differing only in its `TerrainType`/`FeatureType`, which is why the engine
-/// carries one predicate and three rows rather than three branches. The plot
+/// carries one predicate and a table rather than a branch each. The plot
 /// name is matched against a terrain OR a feature so both shipped modifier
 /// types (`MODIFIER_ALL_CITIES_TERRAIN_ADJACENCY` and
 /// `MODIFIER_ALL_CITIES_FEATURE_ADJACENCY`) read the same way.
-const PANTHEON_HOLY_SITE_ADJACENCY: [(&str, &str); 3] = [
+const PANTHEON_HOLY_SITE_ADJACENCY: [(&str, &str, Option<bool>); 6] = [
     // DESERT_FOLKLORE_FAITHDESERT{,HILLS}ADJACENCY
-    ("holy_site_desert_faith", "desert"),
-    // DANCE_OF_THE_AURORA_FAITHTUNDRA{,HILLS}ADJACENCY
-    ("holy_site_tundra_faith", "tundra"),
+    ("holy_site_desert_faith", "desert", None),
+    // DANCE_OF_THE_AURORA_FAITHTUNDRAADJACENCY, and its HILLS row, which the
+    // league's rules leave out.
+    ("holy_site_tundra_faith", "tundra", Some(false)),
+    ("holy_site_tundra_hills_faith", "tundra", Some(true)),
     // SACRED_PATH_FAITHFEATUREADJACENCY, FEATURE_JUNGLE
-    ("holy_site_jungle_faith", "jungle"),
+    ("holy_site_jungle_faith", "jungle", None),
+    // BBG_SACRED_PATH_{WOODS,MARSHES}_FAITH_ADJACENCY, the league's.
+    ("holy_site_forest_faith", "forest", None),
+    ("holy_site_marsh_faith", "marsh", None),
 ];
 
 /// How far from a Holy Site a kill still pays God of War.
@@ -15835,6 +15843,7 @@ impl Game {
             let power = UnitPowerTable::get(&self.rules);
             // `unit_unembarked_strength` is the attack-side value.
             s -= self.government_attack_strength(u);
+            s += self.belief_defense_strength(u);
             s += self.gdr_armor_bonus(u);
             s += self.ground_strength(u, u.pos);
             // Montezuma's is for attacks.

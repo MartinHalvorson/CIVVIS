@@ -187,6 +187,7 @@ impl BuildSpeed<'_> {
         if unit == "settler" {
             self.add_cards(crate::name!("settler_production_pct"));
             self.add_buildings_here(crate::name!("settler_production_pct"));
+            self.add(game.pantheon_effect(pid, crate::name!("settler_production_pct")));
         }
         if is_naval {
             // The naval cards' rows name three classes, not the Carrier's.

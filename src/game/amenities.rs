@@ -204,8 +204,11 @@ pub(crate) struct AmenityRuleTables {
     ///   housing_at_1_district, governor_housing, housing_per_specialty_district]`.
     policy_housing_cards: Box<[(Name, [f64; 6])]>,
     policy_housing_mask: u64,
-    /// Beliefs granting `amenity_two_specialty` (e.g. Zen Meditation).
+    /// Beliefs granting `amenity_two_specialty` or the league's
+    /// `amenity_one_specialty` (Zen Meditation).
     belief_amenity_two_specialty_cards: Box<[Name]>,
+    /// Whether any of them asks for one specialty district only.
+    belief_amenity_one_specialty: bool,
 }
 
 impl AmenityRuleTables {
@@ -741,6 +744,7 @@ impl AmenityRuleTables {
         }
 
         let mut belief_amenity_two_specialty_cards = Vec::new();
+        let mut belief_amenity_one_specialty = false;
         for map in [
             &rules.beliefs.founder,
             &rules.beliefs.follower,
@@ -748,12 +752,10 @@ impl AmenityRuleTables {
             &rules.beliefs.worship,
         ] {
             for (&bname, bspec) in map {
-                if !bspec.effects.is_empty()
-                    && bspec
-                        .effects
-                        .get_name(names.amenity_two_specialty)
-                        .unwrap_or(0.0)
-                        != 0.0
+                let pays = |effect| bspec.effects.get_name(effect).unwrap_or(0.0) != 0.0;
+                let from_one = pays(names.amenity_one_specialty);
+                belief_amenity_one_specialty |= from_one;
+                if (from_one || pays(names.amenity_two_specialty))
                     && !belief_amenity_two_specialty_cards.contains(&bname)
                 {
                     belief_amenity_two_specialty_cards.push(bname);
@@ -792,6 +794,7 @@ impl AmenityRuleTables {
             policy_amenity_mask,
             policy_housing_cards: policy_housing_cards.into_boxed_slice(),
             policy_housing_mask,
+            belief_amenity_one_specialty,
             belief_amenity_two_specialty_cards: belief_amenity_two_specialty_cards
                 .into_boxed_slice(),
         }
@@ -991,6 +994,7 @@ struct AmenityNames {
     adjacent_lake_amenity: Name,
     natural_history: Name,
     amenity_two_specialty: Name,
+    amenity_one_specialty: Name,
     national_park: Name,
     large_city_amenity: Name,
     amenity_at_1_district: Name,
@@ -1041,6 +1045,7 @@ impl AmenityNames {
             adjacent_lake_amenity: Name::new("adjacent_lake_amenity"),
             natural_history: Name::new("natural_history"),
             amenity_two_specialty: Name::new("amenity_two_specialty"),
+            amenity_one_specialty: Name::new("amenity_one_specialty"),
             national_park: Name::new("national_park"),
             large_city_amenity: Name::new("large_city_amenity"),
             amenity_at_1_district: Name::new("amenity_at_1_district"),
@@ -3426,12 +3431,18 @@ impl Game {
         if mound_count > 0 {
             supply += self.add_mound_amenities(pid, mound_count, names);
         }
-        if specialty_districts >= 2
+        if (specialty_districts >= 2
+            || specialty_districts == 1 && tables.belief_amenity_one_specialty)
             && !city.pressure.is_empty()
             && !tables.belief_amenity_two_specialty_cards.is_empty()
             && ctx.is_none_or(|c| c.any_amenity_religion_belief)
         {
-            supply += self.city_religion_belief_effect(city, names.amenity_two_specialty);
+            if specialty_districts >= 2 {
+                supply += self.city_religion_belief_effect(city, names.amenity_two_specialty);
+            }
+            if tables.belief_amenity_one_specialty {
+                supply += self.city_religion_belief_effect(city, names.amenity_one_specialty);
+            }
         }
         let owned_parks;
         let parks: &[(u32, [Pos; 4])] = match parks_override {
@@ -3806,9 +3817,11 @@ impl Game {
                     oc = oc.key_mix();
                 }
                 if minority_amenity {
-                    let effect = AmenityNames::get().amenity_two_specialty;
-                    let gained = self.minority_follower_belief_effect(c, effect);
-                    oc = (oc ^ gained.to_bits()).key_mix();
+                    let names = AmenityNames::get();
+                    for effect in [names.amenity_two_specialty, names.amenity_one_specialty] {
+                        let gained = self.minority_follower_belief_effect(c, effect);
+                        oc = (oc ^ gained.to_bits()).key_mix();
+                    }
                 }
             }
         }
