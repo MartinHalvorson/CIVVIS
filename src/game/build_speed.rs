@@ -167,8 +167,7 @@ impl BuildSpeed<'_> {
         }
         // `MINOR_CIV_DEFAULT_TRAIT`: a city-state trains Builders 200% faster,
         // and military units too while it holds few of them.
-        if self.player.is_minor
-            && !self.player.is_barbarian
+        if self.player.is_city_state()
             && (unit == "builder" || (is_military && self.has_small_military()))
         {
             self.add(200.0);
