@@ -61,9 +61,6 @@ jobs:
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
       PROGRAM: ${{ inputs.program }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.commit }}
       # By commit and not by the files Rust reads: a list of those that missed
       # one would play yesterday's rules, and nothing would say so.
       - id: kept
@@ -71,13 +68,36 @@ jobs:
         with:
           path: ${{ inputs.program }}
           key: ${{ inputs.program }}-${{ runner.os }}-${{ inputs.commit }}
+      # On an exact hit we only need the plan reader from main below.
+      - id: objects
+        uses: actions/cache/restore@v4
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
+      - uses: actions/checkout@v4
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          ref: ${{ inputs.commit }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       - uses: ./.github/actions/rust-gate-toolchain
         if: steps.kept.outputs.cache-hit != 'true'
       - name: Build the program
         if: steps.kept.outputs.cache-hit != 'true'
         run: |
           cargo build --release --features developer-tools --bin "$PROGRAM" --locked
-          cp "target/release/$PROGRAM" "$PROGRAM"
+          # Each runner downloads this copy. Keep the original for diagnostics.
+          strip --strip-all -o "$PROGRAM" "target/release/$PROGRAM"
       - uses: actions/cache/save@v4
         if: steps.kept.outputs.cache-hit != 'true'
         with:
@@ -86,6 +106,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: program
+          if-no-files-found: error
           path: ${{ inputs.program }}
           retention-days: 1
       # Last, and not when the batch was sent: how many runners the gate leaves

@@ -437,6 +437,32 @@ class TheWorkflow(unittest.TestCase):
         self.assertEqual(text.count("${{ inputs.plan }}"), 1)
         self.assertIn("          PLAN: ${{ inputs.plan }}\n", text)
 
+    def test_exact_hit_skips_sources_but_still_distributes_the_program_and_counts_runners(self):
+        build = WORKFLOW.read_text(encoding="utf-8").split("\n  play:\n", 1)[0]
+        steps = re.split(r"(?m)^      - ", re.sub(r"(?m)^ *#.*$", "", build))[1:]
+        miss = "        if: steps.kept.outputs.cache-hit != 'true'\n"
+        hit = [step for step in steps if miss not in step]
+        restore, upload, reader, share = hit
+        self.assertIn("id: kept", restore)
+        self.assertIn("uses: actions/cache/restore@v4", restore)
+        self.assertIn("uses: actions/upload-artifact@v4", upload)
+        self.assertIn("uses: actions/checkout@v4", reader)
+        self.assertNotIn("restore-keys:", restore)
+        self.assertIn("if-no-files-found: error", upload)
+        self.assertIn("sparse-checkout: tools/hosted_games.py", reader)
+        self.assertIn("of-main/tools/hosted_games.py share", share)
+        self.assertEqual(steps[0], restore)
+        sources, compile_step, save = (next(step for step in steps if marker in step)
+                                       for marker in ("ref: ${{ inputs.commit }}", "cargo build", "actions/cache/save@"))
+        self.assertLess(steps.index(sources), steps.index(compile_step))
+        self.assertLess(steps.index(compile_step), steps.index(save))
+        self.assertLess(steps.index(save), steps.index(upload))
+        self.assertIn('strip --strip-all -o "$PROGRAM" "target/release/$PROGRAM"', compile_step)
+        for step in (restore, save, upload):
+            self.assertIn("path: ${{ inputs.program }}", step)
+        for step in (restore, save):
+            self.assertIn("key: ${{ inputs.program }}-${{ runner.os }}-${{ inputs.commit }}", step)
+
     def test_the_rows_name_the_commit_that_played_and_not_mains(self):
         play = WORKFLOW.read_text(encoding="utf-8").split("\n  play:\n", 1)[1]
         self.assertIn("          CIVVIS_COMMIT: ${{ inputs.commit }}\n", play)

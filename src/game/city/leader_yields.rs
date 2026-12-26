@@ -51,7 +51,6 @@ pub(super) enum LeaderYields {
 }
 
 const MAYA_NEAR: i32 = 6;
-const FAITH_SHARE_ON_HILLS: f64 = 0.15;
 
 impl LeaderYields {
     /// The row `civ` may have. [`Game::leader_yields`] checks the leader.
@@ -234,20 +233,34 @@ impl Game {
     }
 
     /// Menelik's share of a Hills city's `faith`, which is the city's finished
-    /// figure: Harar's 8 at -10% Amenities paid 1.08, not 1.2.
+    /// figure: Harar's 8 at -10% Amenities paid 1.08, not 1.2. The league's rules
+    /// also pay it to a city that stands on a resource.
     pub(super) fn faith_to_science_and_culture(
         &self,
         row: LeaderYields,
         city: &City,
         faith: f64,
     ) -> f64 {
-        let on_hills =
-            row == LeaderYields::Ethiopia && self.map.get(city.pos).is_some_and(|tile| tile.hills);
-        if on_hills {
-            FAITH_SHARE_ON_HILLS * faith.max(0.0)
+        if row != LeaderYields::Ethiopia {
+            return 0.0;
+        }
+        let Some(tile) = self.map.get(city.pos) else {
+            return 0.0;
+        };
+        let abilities = &self.rules.abilities;
+        let on_a_resource = abilities.trait_faith_into_science_resource;
+        let percent = if tile.hills {
+            abilities.trait_faith_into_science_hills
+        } else if on_a_resource > 0.0
+            && tile
+                .resource
+                .is_some_and(|resource| self.resource_visible_to(city.owner, resource))
+        {
+            on_a_resource
         } else {
             0.0
-        }
+        };
+        percent / 100.0 * faith.max(0.0)
     }
 
     /// The Culture Ludwig is paid for the Wonder at `at`. A City Center beside
