@@ -16,11 +16,12 @@ use std::collections::BTreeMap;
 
 use crate::great_person_words::great_person_words;
 use crate::name::Name;
-use crate::rules::{Rules, UnitSpec, WonderSpec, Yields, ERA_NAMES};
+use crate::rules::{Rules, WonderSpec, Yields, ERA_NAMES};
 use crate::shown_names::shown_name;
 
 mod effects;
 mod land;
+mod units;
 mod wonders_of_nature;
 
 #[derive(Clone, Debug, Serialize)]
@@ -355,19 +356,6 @@ fn gates(tech: &Option<Name>, civic: &Option<Name>) -> (Vec<(String, String)>, V
     (facts, links)
 }
 
-/// What a unit costs. A city never builds these: it buys them, and only with
-/// Faith, at two Faith for each point of the ruleset's Production cost
-/// (`Currency::per_production`).
-fn unit_cost(id: &str, spec: &UnitSpec) -> String {
-    let faith =
-        spec.class == "religious" || matches!(id, "naturalist" | "rock_band" | "warrior_monk");
-    if faith {
-        format!("{} Faith", number(2.0 * spec.cost))
-    } else {
-        format!("{} Production", number(spec.cost))
-    }
-}
-
 /// Everything the loaded ruleset can tell a reader, sorted by category then
 /// name so the order is stable across runs and across mods.
 pub fn entries(rules: &Rules) -> Vec<Entry> {
@@ -377,34 +365,21 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
 
     for (id, spec) in &rules.units {
         let (mut facts, mut links) = gates(&spec.tech, &spec.civic);
-        facts.insert(0, ("Cost".to_string(), unit_cost(id, spec)));
-        facts.push(("Movement".to_string(), number(spec.moves)));
-        if spec.strength > 0.0 {
-            facts.push(("Combat Strength".to_string(), number(spec.strength)));
-        }
-        if spec.ranged_strength > 0.0 {
-            facts.push(("Ranged Strength".to_string(), number(spec.ranged_strength)));
-            facts.push(("Range".to_string(), spec.range.to_string()));
-        }
-        if spec.bombard_strength > 0.0 {
-            facts.push((
-                "Bombard Strength".to_string(),
-                number(spec.bombard_strength),
-            ));
-        }
-        if spec.maintenance > 0.0 {
-            facts.push((
-                "Maintenance".to_string(),
-                format!("{} Gold", number(spec.maintenance)),
-            ));
-        }
-        facts.push(("Sight".to_string(), spec.sight.to_string()));
-        if let Some(resource) = &spec.requires_resource {
-            facts.push(("Requires".to_string(), title(resource)));
-            links.push(format!("resources/{resource}"));
-        }
+        facts.insert(0, units::cost_fact(id, spec));
+        facts.extend(units::unit_facts(rules, id, spec));
+        links.extend(
+            (spec.requires_resource.iter()).map(|resource| format!("resources/{resource}")),
+        );
+        links.extend((spec.requires_building.iter()).map(|id| format!("buildings/{id}")));
+        links.extend((spec.requires_district.iter()).map(|id| format!("districts/{id}")));
+        let built = spec.builds.iter().filter(|id| {
+            let row = rules.improvements.get(**id);
+            row.is_some_and(|row| row.is_in_play(id))
+        });
+        links.extend(built.map(|id| format!("improvements/{id}")));
+        links.extend((spec.upgrade_to.iter()).map(|id| format!("units/{id}")));
         if let Some(civ) = &spec.unique_to {
-            facts.push(("Unique to".to_string(), civ.clone()));
+            facts.push(("Unique to".to_string(), units::owner_words(id, civ)));
             // Content can name a civilization the ruleset has not defined yet
             // — validate reports those. Say who owns it, but do not offer a
             // link to a page that does not exist.
@@ -1210,7 +1185,10 @@ mod tests {
         );
         assert_eq!(entry("agendas/ally_of_enkidu").name, "Ally of Enkidu");
         // What only Faith buys is priced in Faith.
-        assert_eq!(fact("units/apostle", "Cost"), "400 Faith");
+        assert_eq!(
+            fact("units/apostle", "Cost"),
+            "400 Faith, and 30 more for each one you have had"
+        );
         assert_eq!(fact("units/warrior", "Cost"), "40 Production");
         // Either building will do, and no city can have both.
         assert_eq!(fact("buildings/armory", "Requires"), "Barracks or Stable");
