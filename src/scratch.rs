@@ -14,7 +14,11 @@ pub fn note(seed: u64, line: String) {
 
 /// The lines of the game on `seed`, once.
 pub fn take(seed: u64) -> Vec<String> {
-    let mut lines = NOTES.lock().ok().and_then(|mut notes| notes.remove(&seed)).unwrap_or_default();
+    let mut lines = NOTES
+        .lock()
+        .ok()
+        .and_then(|mut notes| notes.remove(&seed))
+        .unwrap_or_default();
     let paid = PAID.lock().ok().and_then(|mut all| all.remove(&seed));
     let owed = OWED.lock().ok().and_then(|mut all| all.remove(&seed));
     if let Ok(mut all) = SOLD.lock() {
@@ -31,7 +35,10 @@ pub fn favor() -> Option<(u32, u32, f64, f64)> {
     static SET: std::sync::OnceLock<Option<(u32, u32, f64, f64)>> = std::sync::OnceLock::new();
     *SET.get_or_init(|| {
         let set = std::env::var("CIVVIS_FAVOR").ok()?;
-        let v: Vec<f64> = set.split(':').map(|x| x.parse().expect("CIVVIS_FAVOR")).collect();
+        let v: Vec<f64> = set
+            .split(':')
+            .map(|x| x.parse().expect("CIVVIS_FAVOR"))
+            .collect();
         Some((v[0] as u32, v[1] as u32, v[2], v[3]))
     })
 }
@@ -42,7 +49,10 @@ static PAID: Mutex<BTreeMap<u64, f64>> = Mutex::new(BTreeMap::new());
 
 /// What buyers of the game on `seed` owe our seat a turn, and until when.
 pub fn debts(seed: u64) -> Vec<Debt> {
-    OWED.lock().ok().and_then(|all| all.get(&seed).cloned()).unwrap_or_default()
+    OWED.lock()
+        .ok()
+        .and_then(|all| all.get(&seed).cloned())
+        .unwrap_or_default()
 }
 
 pub fn owe(seed: u64, debt: Debt) {
@@ -61,7 +71,10 @@ static SOLD: Mutex<BTreeMap<u64, Vec<(String, u32)>>> = Mutex::new(BTreeMap::new
 
 /// Whether our seat's `kind` is away on a sale of the game on `seed`.
 pub fn sold(seed: u64, kind: &str, turn: u32) -> bool {
-    SOLD.lock().is_ok_and(|all| all.get(&seed).is_some_and(|v| v.iter().any(|(k, ends)| k == kind && turn < *ends)))
+    SOLD.lock().is_ok_and(|all| {
+        all.get(&seed)
+            .is_some_and(|v| v.iter().any(|(k, ends)| k == kind && turn < *ends))
+    })
 }
 
 pub fn sell(seed: u64, kind: String, ends: u32) {
@@ -83,7 +96,11 @@ pub fn lux() -> Option<(i64, f64, u64)> {
     *ON.get_or_init(|| {
         let word = std::env::var("CIVVIS_LUX").ok()?;
         let mut bits = word.split(':');
-        Some((bits.next()?.parse().ok()?, bits.next()?.parse().ok()?, bits.next()?.parse().ok()?))
+        Some((
+            bits.next()?.parse().ok()?,
+            bits.next()?.parse().ok()?,
+            bits.next()?.parse().ok()?,
+        ))
     })
 }
 
@@ -93,7 +110,11 @@ pub fn doom() -> Option<(u32, f64, f64)> {
     *ON.get_or_init(|| {
         let word = std::env::var("CIVVIS_DOOM").ok()?;
         let mut bits = word.split(':');
-        Some((bits.next()?.parse().ok()?, bits.next()?.parse().ok()?, bits.next()?.parse().ok()?))
+        Some((
+            bits.next()?.parse().ok()?,
+            bits.next()?.parse().ok()?,
+            bits.next()?.parse().ok()?,
+        ))
     })
 }
 
@@ -122,7 +143,10 @@ pub fn annex() -> Option<&'static (i32, Vec<u32>)> {
     ON.get_or_init(|| {
         let word = std::env::var("CIVVIS_ANNEX").ok()?;
         let (reach, turns) = word.split_once(':')?;
-        Some((reach.parse().ok()?, turns.split('+').filter_map(|t| t.parse().ok()).collect()))
+        Some((
+            reach.parse().ok()?,
+            turns.split('+').filter_map(|t| t.parse().ok()).collect(),
+        ))
     })
     .as_ref()
 }
@@ -135,7 +159,11 @@ pub fn pal() -> Option<(u32, usize, f64)> {
     *ON.get_or_init(|| {
         let word = std::env::var("CIVVIS_PAL").ok()?;
         let mut bits = word.split(':');
-        Some((bits.next()?.parse().ok()?, bits.next()?.parse().ok()?, bits.next()?.parse().ok()?))
+        Some((
+            bits.next()?.parse().ok()?,
+            bits.next()?.parse().ok()?,
+            bits.next()?.parse().ok()?,
+        ))
     })
 }
 
@@ -143,7 +171,10 @@ pub fn pal() -> Option<(u32, usize, f64)> {
 static PALS: Mutex<BTreeMap<u64, Vec<(usize, f64, u32)>>> = Mutex::new(BTreeMap::new());
 
 pub fn pals(seed: u64) -> Vec<(usize, f64, u32)> {
-    PALS.lock().ok().and_then(|all| all.get(&seed).cloned()).unwrap_or_default()
+    PALS.lock()
+        .ok()
+        .and_then(|all| all.get(&seed).cloned())
+        .unwrap_or_default()
 }
 
 pub fn new_pal(seed: u64, pal: (usize, f64, u32)) {
@@ -210,7 +241,10 @@ pub fn warlog() -> bool {
 /// Any other word: our seat, always, as the live control mod does.
 pub fn nojoin(pid: usize, ours: bool, at_war: bool) -> bool {
     static ON: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    match ON.get_or_init(|| std::env::var("CIVVIS_NOJOIN").ok()).as_deref() {
+    match ON
+        .get_or_init(|| std::env::var("CIVVIS_NOJOIN").ok())
+        .as_deref()
+    {
         None => false,
         Some("even") => pid % 2 == 0 && !at_war,
         Some("odd") => pid % 2 == 1 && !at_war,
@@ -222,4 +256,21 @@ pub fn nojoin(pid: usize, ours: bool, at_war: bool) -> bool {
 pub fn actlog() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("CIVVIS_ACTLOG").is_ok())
+}
+
+/// `CIVVIS_SITEPROBE=q,r` (axial): what each ranked Settler search makes of that plot, on stderr.
+pub fn siteprobe() -> Option<(i32, i32)> {
+    static READ: std::sync::OnceLock<Option<(i32, i32)>> = std::sync::OnceLock::new();
+    *READ.get_or_init(|| {
+        let text = std::env::var("CIVVIS_SITEPROBE").ok()?;
+        let (q, r) = text.split_once(',')?;
+        Some((q.parse().ok()?, r.parse().ok()?))
+    })
+}
+
+/// `CIVVIS_CSBUF=n`: a Settler stays `n` tiles clear of a known city-state in place of six (3 = no more than the founding distance).
+pub fn csbuf(rule: i32) -> i32 {
+    static READ: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
+    READ.get_or_init(|| std::env::var("CIVVIS_CSBUF").ok()?.parse().ok())
+        .unwrap_or(rule)
 }

@@ -1618,13 +1618,16 @@ impl AdvancedAi {
                     .is_some_and(|player| player.alive && player.is_city_state())
                 && explored.contains(&city.pos)
             {
-                g.map
-                    .for_each_disk(city.pos, CITY_STATE_SETTLEMENT_BUFFER, |pos| {
+                g.map.for_each_disk(
+                    city.pos,
+                    crate::scratch::csbuf(CITY_STATE_SETTLEMENT_BUFFER),
+                    |pos| {
                         if let Some(index) = g.map.tiles.index_of(pos) {
                             bits.insert(index);
                             any = true;
                         }
-                    });
+                    },
+                );
             }
         }
         if any
@@ -2203,6 +2206,40 @@ impl AdvancedAi {
         }
         let score_visible =
             self.settlement_scan_scorer_with_shared(g, pid, visible, shared_border_counts);
+        if !stop_at_first {
+            if let Some(pos) = crate::scratch::siteprobe() {
+                if let Some(index) = g.map.tiles.index_of(pos) {
+                    let bit = |words: &[u64]| {
+                        words
+                            .get(index >> 6)
+                            .is_some_and(|word| word & (1u64 << (index & 63)) != 0)
+                    };
+                    let tile = &tiles[index];
+                    eprintln!(
+                        "[SITEPROBE] t{} {pos:?} from {from:?} r{radius} limit {prefilter_limit:?} base {} city_excl {} cs_excl {} blocked {} owner_city {:?} own {:?} terrain {} feature {:?} improvement {:?} district {:?} explored {} | static {:.1} value {:.1} | shortlisted {} of {} + {} | risk {:.1} safety {:.1}",
+                        g.turn,
+                        bit(settleable_base.words()),
+                        bit(city_exclusion.words()),
+                        bit(city_state_exclusion.words()),
+                        g.blocked_city_sites.contains(&pos),
+                        tile.owner_city,
+                        tile.owner_city.map(is_own_city),
+                        tile.terrain,
+                        tile.feature,
+                        tile.improvement,
+                        tile.district,
+                        g.players[pid].explored.contains(&pos),
+                        self.settlement_atlas_value(g, pid, pos),
+                        score_visible(pos),
+                        candidates.iter().any(|(site, _)| *site == pos),
+                        candidates.len(),
+                        overflow.len(),
+                        self.settlement_tile_risk(g, pid, None, pos, visible),
+                        self.settlement_safety_penalty(g, pid, pos, visible),
+                    );
+                }
+            }
+        }
         let flat_dist = super::settlement_value::FlatDist::of(&g.map);
         let mut stop_at_first_scored = 0u32;
         let mut score_site = |pos| {
