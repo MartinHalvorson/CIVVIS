@@ -36,13 +36,19 @@ local function warOrder(id, target)
     return ok and kind and WarTypes and WarTypes[kind]
 end
 
+-- The game script's cities cannot say whether they are an original capital. The interface's can (Expansion2 CityBannerManager.lua:1765).
+local function originalCapital(city)
+    local ask = ExposedMembers and ExposedMembers.CivvisRivalsOriginal
+    return ask ~= nil and ask(city:GetOwner(), city:GetID()) == true
+end
+
 -- SiegeTheDay can open its own campaign. As in war_opening.rs, wait
 -- for a first strike on an unwalled objective. Civ VI chooses movement,
 -- so require a capture unit and a second attacker already in the field.
 local function inReach(player, city, sight)
     if not city then return false end
     local x, y = city:GetX(), city:GetY()
-    if not read(sight, "IsVisible", false, x, y) or not read(city, "IsOriginalCapital", false) then return false end
+    if not read(sight, "IsVisible", false, x, y) or not originalCapital(city) then return false end
     local plot = Map.GetPlot(x, y)
     local area = read(plot, "GetArea")
     if not area or not CityManager or not CityManager.GetDistrictAt or not DefenseTypes then return false end

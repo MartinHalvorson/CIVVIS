@@ -8,7 +8,7 @@ use crate::ai::advanced::tests::{strategic_wonder_fixture, wonder_plan};
 /// with the turn limit far away.
 fn statue_board() -> (Game, u32, Item) {
     let (mut game, city) = strategic_wonder_fixture(6_401, "mahabodhi_temple");
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .wonders
         .get_mut("mahabodhi_temple")
         .unwrap()
@@ -139,7 +139,8 @@ fn only_a_four_point_wonder_that_lands_in_time_is_counted() {
     assert!(turns > DIPLO_WONDER_MAX_TURNS);
 
     let mut lesser = game.clone();
-    std::sync::Arc::make_mut(&mut lesser.rules)
+    lesser
+        .edit_rules()
         .wonders
         .get_mut("mahabodhi_temple")
         .unwrap()

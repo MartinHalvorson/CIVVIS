@@ -1782,7 +1782,7 @@ fn native_base_game_with_rules(
             500,
             key.city_states,
         );
-        let rules = Arc::make_mut(&mut game.rules);
+        let rules = game.edit_rules();
         rules.enable_unknown_terrain();
         key.city_rules.apply(rules);
         // This board plans and never plays. Every decision starts from this one

@@ -9,7 +9,7 @@ fn recovery_city(projects: &[&str]) -> (Game, u32) {
         .unwrap();
     g.found_city_for(0, g.units[&settler].pos, None);
     let cid = g.player_city_ids(0)[0];
-    let rules = std::sync::Arc::make_mut(&mut g.rules);
+    let rules = g.edit_rules();
     rules.buildings.clear();
     rules.projects.retain(|name, _| projects.contains(&name));
     for spec in rules.projects.values_mut() {
@@ -34,7 +34,7 @@ fn recovery_prefers_gold_conversion_even_when_project_costs_more() {
         "commercial_hub_investment",
         "harbor_shipping",
     ]);
-    std::sync::Arc::make_mut(&mut g.rules)
+    g.edit_rules()
         .projects
         .get_mut("commercial_hub_investment")
         .unwrap()
@@ -48,7 +48,7 @@ fn recovery_prefers_gold_conversion_even_when_project_costs_more() {
 #[test]
 fn recovery_keeps_last_available_project_and_respects_legality() {
     let (mut g, cid) = recovery_city(&["bread_and_circuses", "campus_research_grants"]);
-    std::sync::Arc::make_mut(&mut g.rules)
+    g.edit_rules()
         .projects
         .get_mut("campus_research_grants")
         .unwrap()

@@ -81,10 +81,9 @@ fn a_kill_pays_tamar_faith_and_gorgo_culture() {
 fn a_kill_pays_more_in_the_league() {
     for (civ, faith, science) in [("Georgia", 45.0, 0.0), ("Macedon", 0.0, 18.0)] {
         let (mut g, ..) = seat(civ, None);
-        let mut rules = (*g.rules).clone();
-        rules.abilities.trait_leader_faith_kills = 100.0;
-        rules.abilities.bbg_science_on_kills = 40.0;
-        g.rules = rules.into();
+        let abilities = &mut g.edit_rules().abilities;
+        abilities.trait_leader_faith_kills = 100.0;
+        abilities.bbg_science_on_kills = 40.0;
         let before = (g.players[0].faith, g.players[0].research_overflow);
         g.pay_leader_for_a_kill(0, 45.0);
         let paid = (g.players[0].faith, g.players[0].research_overflow);

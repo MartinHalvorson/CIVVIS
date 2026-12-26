@@ -90,7 +90,7 @@ fn a_bill_under_the_minimum_settles_at_the_shipped_floor() {
     // is below `UPGRADE_MINIMUM_COST`. No shipped pair is this cheap, so the
     // floor is unreachable without moving a cost.
     let warrior = game.rules.units["warrior"].cost;
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .units
         .get_mut("swordsman")
         .expect("the Swordsman row")
