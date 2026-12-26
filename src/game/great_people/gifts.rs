@@ -281,7 +281,7 @@ impl Game {
             .map(|(_, _, _, luxury)| luxury)
     }
 
-    pub(super) fn keep_luxury_at_the_capital(&mut self, pid: usize, luxury: Name) {
+    pub(in crate::game) fn keep_luxury_at_the_capital(&mut self, pid: usize, luxury: Name) {
         if let Some(home) = self.home_capital(pid).map(|city| city.id) {
             let capital = self.cities.get_mut(&home).unwrap();
             capital.keepsakes.send_home(luxury);

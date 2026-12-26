@@ -343,34 +343,12 @@ impl Game {
         faith
     }
 
-    /// The sum over the city's improved resources of how many copies of each
-    /// it has improved. A resource under the City Center or a district, and
-    /// one whose improvement is pillaged, pays nothing.
+    /// The sum over the city's improved resources of the square of how many
+    /// plots of each it has improved.
     fn improved_resource_copies_squared(&self, city: &City) -> f64 {
-        let mut copies: Vec<(Name, u32)> = Vec::new();
-        for &position in &city.owned_tiles {
-            let Some(tile) = self.map.get(position) else {
-                continue;
-            };
-            let (Some(resource), Some(improvement)) = (tile.resource, tile.improvement) else {
-                continue;
-            };
-            if tile.pillaged
-                || tile.district.is_some()
-                || position == city.pos
-                || !self.improvement_connects_resource(improvement, resource)
-            {
-                continue;
-            }
-            match copies.iter_mut().find(|(name, _)| *name == resource) {
-                Some((_, count)) => *count += 1,
-                None => copies.push((resource, 1)),
-            }
-        }
-        copies
-            .iter()
-            .map(|&(_, count)| f64::from(count * count))
-            .sum()
+        let improved = self.resources_improved_in(city);
+        let squares = improved.iter().map(|&(_, plots)| f64::from(plots * plots));
+        squares.sum()
     }
 }
 

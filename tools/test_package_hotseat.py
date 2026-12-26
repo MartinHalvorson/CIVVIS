@@ -12,9 +12,11 @@ are run by nothing here; `codesign` and `xcrun` are stood in for.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
+import runpy
 import sys
 import tempfile
 import unittest
@@ -308,6 +310,41 @@ class WindowsTest(unittest.TestCase):
 
 
 class InputsTest(unittest.TestCase):
+    def test_screen_arguments_and_diagnostic_marks_without_operator_reports(self):
+        hooks = HERE / "hotseat_app" / "hooks"
+
+        def skipped(name: str) -> set[str]:
+            return set(runpy.run_path(str(hooks / f"hook-{name}.py"))["excludedimports"])
+
+        screen_tools = skipped("live_screen")
+        ladder_tools = skipped("civ6_ladder")
+        self.assertEqual(screen_tools, {"genes", "genome_audit", "live_status", "live_ledger", "scoreboard_scheduler"})
+        self.assertEqual(ladder_tools, {"live_t9_status"})
+        for system in ("darwin", "win32"):
+            spec = pack.spec_text(pinned=Path("/stage") / pack.ORDERS_NAME,
+                                  manifest_file=Path("/stage/bundle.json"), mod=[], deploy=[], lanes=[],
+                                  version="2026.12.26", system=system)
+            analysis = next(call for call in ast.walk(ast.parse(spec)) if isinstance(call, ast.Call)
+                            and isinstance(call.func, ast.Name) and call.func.id == "Analysis")
+            options = {kw.arg: kw.value for kw in analysis.keywords}
+            self.assertIn("hookspath", options)
+            self.assertIn(str(hooks), ast.literal_eval(options["hookspath"]))
+            if "excludes" in options:
+                self.assertTrue((screen_tools | ladder_tools).isdisjoint(ast.literal_eval(options["excludes"])))
+
+        # A hook only removes imports from its own module. Exercise the
+        # functions the player uses with those imports unavailable.
+        with patch.dict(sys.modules, dict.fromkeys(screen_tools)):
+            screen = runpy.run_path(str(HERE / "live_screen.py"))
+            self.assertEqual(screen["split"]("a,b,a"), ["a", "b"])
+            self.assertEqual(screen["arms_of"]("a,b", "on,off"), {"a": "on", "b": "off"})
+        with patch.dict(sys.modules, dict.fromkeys(ladder_tools)), tempfile.TemporaryDirectory() as folder:
+            ladder = runpy.run_path(str(HERE / "civ6_ladder.py"))
+            marker = Path(folder) / "native-diagnostic.json"
+            marker.write_text('{"label":"replay"}', encoding="utf-8")
+            summary = ladder["with_diagnostic"]({}, Path(folder) / "summary.json")
+            self.assertEqual(summary["diagnostic"]["label"], "replay")
+
     def test_original_steam_item_can_use_the_bundled_bonus_scripts(self):
         for system in ("darwin", "win32"):
             spec = pack.spec_text(pinned=Path("/stage") / pack.ORDERS_NAME,

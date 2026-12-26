@@ -162,7 +162,7 @@ function p10HappinessCity(player) {
 function p10HappinessRow(key, player) {
   const value = averageStat(player.p10_amenity_surplus), city = p10HappinessCity(player);
   return [key, "P10 HAP", value, value === null ? "10th percentile happiness: not shown to this view"
-    : `10th percentile happiness: ${value > 0 ? "+" : ""}${value} amenities over need · ${city?.name || "a city"} stands there`];
+    : `10th percentile happiness: ${value > 0 ? "+" : ""}${value} Amenities over need, in ${city?.name || "one of its cities"}`];
 }
 function p10HappinessCell(player, value, label, isLeader) {
   const city = p10HappinessCity(player), civ = escapeAttr(player.civ);
@@ -466,8 +466,8 @@ function finalStandingsMarkup(st, winnerIds) {
   const winners = new Set(winnerIds);
   const tile = (leads, text) => leads ? `<b class="category-leader">${text}</b>` : `<b>${text}</b>`;
   const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Level-Player-Version</th>` +
-    (rated ? `<th scope="col" class="elo" title="The published Elo rating each player sat down with. A game watched here changes no rating.">Elo</th>` : ``) +
-    `<th scope="col" class="final-closest" title="The victory each civilization stood closest to, and the turns its planner put on it. The winner's is the victory it won, at 0 turns.">Closest victory</th>` +
+    (rated ? `<th scope="col" class="elo" title="Each player's published Elo rating when this game began. A game watched here changes no rating.">Elo</th>` : ``) +
+    `<th scope="col" class="final-closest" title="The victory each civilization was closest to, and how many turns away its AI judged it. The winner's is the victory it won, at 0 turns.">Closest victory</th>` +
     FINAL_STANDINGS_STATS.map(([kind, label]) =>
       `<th scope="col" title="${escapeAttr(PLAYER_HUD_HEAD_EXPLAIN[kind] || label)}">${label}</th>`).join("");
   const rows = majors.map((player, index) => {
