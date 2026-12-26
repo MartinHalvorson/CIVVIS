@@ -12350,13 +12350,14 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
     assert!(EMBEDDED_INDEX.contains("winner-actions-sim"));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-one-more-turn\""));
     // Last civ standing says under itself that the game goes on (operator
-    // 2026-12-23), and the title that it does to its last civilization.
+    // 2026-12-23), and the title that it does until one civ owns every city
+    // (operator 2026-12-26: "not just all capitals").
     assert!(EMBEDDED_INDEX.contains(
-        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n      title=\"Keep this world playing until only one civilization remains.\">Last civ standing<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>"
+        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n      title=\"Keep this world playing until one civilization owns every city.\">Last civ standing<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>"
     ));
     assert!(!EMBEDDED_INDEX.contains("winner-again-note"));
     assert!(!EMBEDDED_INDEX.contains("(play until only one Civ remains)"));
-    // A result that already left one civilization has nothing to play on to.
+    // A result that already left one civ every city has nothing to play on to.
     assert!(EMBEDDED_INDEX.contains("const oneMoreTurn = st.last_civ_standing === null"));
     // Pause is the simulation's own pause, which already holds a result and
     // its countdown. It is always gold (operator 2026-12-24: "pause can always
