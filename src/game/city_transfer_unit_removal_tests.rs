@@ -177,3 +177,29 @@ fn a_ship_leaves_the_ruins_of_a_razed_port() {
     assert_eq!(game.units[&ship].pos, sea);
     assert_eq!(game.units[&guard].pos, center);
 }
+
+/// A seat's view remembers a rival city with its centre alone in
+/// `owned_tiles`, and the tiles it saw still name the city. Razed there, the
+/// city left its ring naming a city the view no longer held, and a General's
+/// errand that indexed the city by such a tile ended a batch of games
+/// (#10700).
+#[test]
+fn a_razed_city_is_named_by_no_tile_however_short_its_own_list() {
+    let (mut game, city, _) = port();
+    let center = game.cities[&city].pos;
+    let named = |game: &Game| {
+        let tiles = game.map.tiles.values();
+        tiles.filter(|tile| tile.owner_city == Some(city)).count()
+    };
+    assert!(named(&game) > 1, "the city owns its first ring");
+    // As a view remembers it.
+    game.cities.get_mut(&city).unwrap().owned_tiles = vec![center];
+    game.spawn_unit("warrior", 1, center);
+    game.current = 1;
+    game.capture_city(city, 1);
+
+    game.apply(1, &Action::RazeCity { city }).unwrap();
+
+    assert!(!game.cities.contains_key(&city));
+    assert_eq!(named(&game), 0);
+}
