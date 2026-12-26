@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::name::Name;
+use crate::specmap::SpecMap;
 
 /// An effect's key as the effect lookups (`Game::policy_effect`,
 /// `governor_effect`, `city_building_effect`, …) take it: its text, or the
@@ -201,6 +202,67 @@ impl EffectMap {
     }
 }
 
+/// What `N` effects are worth to each entry that has one of them: the policy
+/// cards that pay an Amenity, say, with what each pays. Asked by name, and
+/// added up over the names somebody holds.
+#[derive(Clone, Debug)]
+pub struct EffectRows<const N: usize> {
+    effects: [Name; N],
+    rows: SpecMap<[f64; N]>,
+}
+
+impl<const N: usize> EffectRows<N> {
+    pub fn of<'a>(
+        effects: [Name; N],
+        entries: impl IntoIterator<Item = (&'a Name, &'a EffectMap)>,
+    ) -> Self {
+        let rows = entries.into_iter().filter_map(|(&name, worth)| {
+            let row = effects.map(|effect| worth.get_name(effect).unwrap_or(0.0));
+            row.iter().any(|&worth| worth != 0.0).then_some((name, row))
+        });
+        let rows = rows.collect();
+        Self { effects, rows }
+    }
+
+    /// The effects, in the order of a row.
+    #[inline]
+    pub fn effects(&self) -> &[Name; N] {
+        &self.effects
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    #[inline]
+    pub fn get(&self, name: Name) -> Option<&[f64; N]> {
+        self.rows.get_interned(name)
+    }
+
+    /// What `effect`, one of the table's, is worth to `name`.
+    pub fn worth(&self, name: Name, effect: Name) -> f64 {
+        let at = self.effects.iter().position(|named| *named == effect);
+        let at = at.expect("an effect of the table");
+        self.get(name).map_or(0.0, |row| row[at])
+    }
+
+    /// Each effect, over all of `held`.
+    #[inline]
+    pub fn sum<'a>(&self, held: impl IntoIterator<Item = &'a Name>) -> [f64; N] {
+        let mut sum = [0.0; N];
+        if self.is_empty() {
+            return sum;
+        }
+        for row in held.into_iter().filter_map(|&name| self.get(name)) {
+            for (total, worth) in sum.iter_mut().zip(row) {
+                *total += worth;
+            }
+        }
+        sum
+    }
+}
+
 impl<'a> IntoIterator for &'a EffectMap {
     type Item = (&'a String, &'a f64);
     type IntoIter = std::iter::Map<
@@ -261,7 +323,7 @@ impl<'de> Deserialize<'de> for EffectMap {
 
 #[cfg(test)]
 mod tests {
-    use super::EffectMap;
+    use super::{EffectMap, EffectRows};
     use crate::name::Name;
     use std::collections::BTreeMap;
 
@@ -270,6 +332,35 @@ mod tests {
             .into_iter()
             .map(|(key, value)| (key.to_string(), value))
             .collect()
+    }
+
+    #[test]
+    fn rows_hold_what_each_name_is_worth_and_add_up() {
+        let effects = |pairs: &[(&str, f64)]| {
+            let pairs = pairs
+                .iter()
+                .map(|&(effect, worth)| (effect.to_string(), worth));
+            EffectMap::from(pairs.collect::<BTreeMap<_, _>>())
+        };
+        let [housing, amenity] = ["city_housing", "city_amenities"].map(Name::new);
+        let [both, one, neither] = ["both", "one", "neither"].map(Name::new);
+        let cards = [
+            (
+                both,
+                effects(&[("city_housing", 2.0), ("city_amenities", 1.0)]),
+            ),
+            (one, effects(&[("city_amenities", 0.5), ("gold", 9.0)])),
+            (neither, effects(&[("gold", 9.0), ("city_housing", 0.0)])),
+        ];
+        let entries = cards.iter().map(|(name, effects)| (name, effects));
+        let rows = EffectRows::of([housing, amenity], entries);
+        assert_eq!(rows.get(both), Some(&[2.0, 1.0]));
+        assert_eq!(rows.get(neither), None);
+        assert_eq!(rows.worth(one, amenity), 0.5);
+        assert_eq!(rows.worth(one, housing), 0.0);
+        assert_eq!(rows.worth(neither, housing), 0.0);
+        assert_eq!(rows.sum(&[both, neither, one]), [2.0, 1.5]);
+        assert_eq!(rows.sum(&[]), [0.0, 0.0]);
     }
 
     #[test]

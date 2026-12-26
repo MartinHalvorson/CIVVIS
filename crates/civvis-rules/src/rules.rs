@@ -1041,6 +1041,16 @@ impl BuildingSpec {
         self.outer_defense > 0
     }
 
+    /// The group of `building`, whose row this is, among the buildings that pay
+    /// every city in their range. A city is paid by the best of each group.
+    pub fn regional_group_of(&self, building: Name) -> &str {
+        if self.regional_group.is_empty() {
+            self.replaces.unwrap_or(building).as_str()
+        } else {
+            &self.regional_group
+        }
+    }
+
     /// `Buildings_XP2.Pillage="false"`: neither a natural disaster nor the
     /// capture of its city pillages this building.
     pub fn not_pillaged(&self) -> bool {
@@ -2918,10 +2928,6 @@ pub struct EffectIndex {
     /// Whether any policy card gives Recon units sight. Sight is asked for every
     /// unit at every step, and no card of the shipped rules touches it.
     pub recon_sight_card: bool,
-    /// Building names that can contribute to the city's own supply. These
-    /// are candidates only. Power, damage and location can change each turn.
-    pub local_amenity_buildings: SpecMap<()>,
-    pub housing_buildings: SpecMap<()>,
 }
 
 impl EffectIndex {
@@ -4943,16 +4949,15 @@ impl RuleSheet {
             .collect()
     }
 
-    /// The base family `district` replaces, following the chain. The
-    /// ruleset-side twin of `Game::district_family`, which cannot be used here
-    /// because no `Game` exists while the ruleset is still being built.
-    #[inline]
     /// Whether `building` is a wall ([`BuildingSpec::is_wall`]).
     pub fn is_wall(&self, building: Name) -> bool {
         let spec = self.buildings.get_interned(building);
         spec.is_some_and(BuildingSpec::is_wall)
     }
 
+    /// The base family `district` replaces, following the chain. The
+    /// ruleset-side twin of `Game::district_family`, which cannot be used here
+    /// because no `Game` exists while the ruleset is still being built.
     pub fn district_family_of(&self, district: Name) -> Name {
         let mut current = district;
         for _ in 0..self.districts.len() {
@@ -4987,23 +4992,6 @@ impl RuleSheet {
             &self.beliefs.enhancer,
             &self.beliefs.worship,
         ];
-        let mut local_amenity_buildings = SpecMap::new();
-        let mut housing_buildings = SpecMap::new();
-        for (name, spec) in &self.buildings {
-            if spec.regional_range <= 0
-                && (spec.amenity != 0.0
-                    || spec.effects.contains_key("powered_amenity")
-                    || name == "stadium")
-            {
-                local_amenity_buildings.insert(name.to_string(), ());
-            }
-            if spec.housing != 0.0
-                || spec.effects.contains_key("coastal_city_housing")
-                || spec.effects.contains_key("governor_city_housing")
-            {
-                housing_buildings.insert(name.to_string(), ());
-            }
-        }
         let index = EffectIndex {
             policies: effect_key_set(self.policies.values().flat_map(|spec| spec.effects.keys())),
             civs: effect_key_set(self.civs.values().flat_map(|spec| spec.effects.keys())),
@@ -5034,8 +5022,6 @@ impl RuleSheet {
             unit_purchase_selectors: SpecMap::new(),
             granted_abilities: SpecMap::new(),
             recon_sight_card: false,
-            local_amenity_buildings,
-            housing_buildings,
         };
         // The union has to include the trees, which are indexed by effect
         // already, even though no caller asks about them on their own.
