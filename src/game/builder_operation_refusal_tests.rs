@@ -259,3 +259,71 @@ fn a_clearing_is_paid_at_the_queue_items_production_bonus() {
         .sum();
     assert_eq!(food, (20.0 * scale).floor());
 }
+
+/// "No yield from removing second-growth", and the tile remembers for good.
+#[test]
+fn planted_woods_pay_nothing_when_they_are_cleared() {
+    let (mut game, builder, site, _) = fixture();
+    game.map.tiles.get_mut(&site).unwrap().resource = None;
+    let civics: Vec<Name> = game.rules.civics.keys().copied().collect();
+    game.players[0].civics.extend(civics);
+    assert!(!game.map.tiles[&site].second_growth);
+    assert!(!game
+        .builder_operation_payout(0, site, "chop_woods")
+        .is_empty());
+    let old = game.clone().tile_appeal(site);
+    let work = |game: &mut Game, operation: &str| {
+        let unit = game.units.get_mut(&builder).unwrap();
+        (unit.moves_left, unit.charges) = (2.0, 3);
+        game.do_builder_operation(0, builder, operation).unwrap();
+    };
+    work(&mut game, "chop_woods");
+    assert_eq!(game.clone().tile_appeal(site), old - 1);
+    work(&mut game, "plant_woods");
+    let tile = game.map.tiles[&site];
+    assert_eq!(tile.feature, Some(crate::name!("forest")));
+    assert!(tile.second_growth);
+    assert_eq!(game.clone().tile_appeal(site), old - 1);
+    assert_eq!(
+        game.builder_operation_payout(0, site, "chop_woods"),
+        Vec::new()
+    );
+    let city = tile.owner_city.unwrap();
+    let banked = game.cities[&city].production;
+    work(&mut game, "chop_woods");
+    assert_eq!(game.map.tiles[&site].feature, None);
+    assert_eq!(game.cities[&city].production, banked);
+    assert!(game.map.tiles[&site].second_growth);
+}
+
+/// `Features.AddCivic`: Woods nobody planted gain 1 on their own tile once their owner
+/// could plant some, and the tiles beside them nothing.
+#[test]
+fn old_woods_gain_appeal_from_conservation() {
+    let (mut game, _, site, other) = fixture();
+    let bare = game
+        .nbrs(site)
+        .into_iter()
+        .find(|pos| *pos != other && game.city_at(*pos).is_none())
+        .unwrap();
+    let owner_city = game.map.tiles[&site].owner_city;
+    let tile = game.map.tiles.get_mut(&bare).unwrap();
+    tile.terrain = crate::name!("grassland");
+    (tile.feature, tile.owner_city) = (None, owner_city);
+    let read = |game: &Game| {
+        let board = game.clone();
+        [site, other, bare].map(|pos| board.tile_appeal(pos))
+    };
+    let [woods, more, open] = read(&game);
+    game.players[0]
+        .civics
+        .insert(crate::name!("medieval_faires"));
+    assert_eq!(read(&game), [woods, more, open]);
+    game.players[0].civ = "Vietnam".to_string();
+    assert_eq!(read(&game), [woods + 1, more + 1, open]);
+    game.players[0].civ = "Rome".to_string();
+    game.players[0].civics.insert(crate::name!("conservation"));
+    assert_eq!(read(&game), [woods + 1, more + 1, open]);
+    game.map.tiles.get_mut(&site).unwrap().owner_city = None;
+    assert_eq!(read(&game)[0], woods);
+}
