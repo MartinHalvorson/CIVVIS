@@ -16,7 +16,7 @@ impl AdvancedAi {
         to: Pos,
         mission_value: f64,
     ) -> bool {
-        if self.active_victory_target(g) != Some(VictoryTarget::Domination)
+        if !self.surge_plays_domination(g)
             || plan.strategy != GrandStrategy::Conquest
             || plan.threatened_city.is_some()
         {

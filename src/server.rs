@@ -3172,6 +3172,17 @@ impl Session {
                 if let Some(cost) = offered_cost(&self.game, action) {
                     row["cost"] = json!(cost);
                 }
+                if let Action::SpyMission {
+                    spy,
+                    mission,
+                    target,
+                } = action
+                {
+                    if let Some((turns, odds)) = self.game.spy_offer_terms(*spy, mission, *target) {
+                        row["turns"] = json!(turns);
+                        row["odds"] = json!(odds);
+                    }
+                }
             }
         }
         o["legal_actions"] = offered;

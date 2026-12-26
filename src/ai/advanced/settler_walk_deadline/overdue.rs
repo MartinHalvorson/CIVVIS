@@ -110,6 +110,12 @@ impl AdvancedAi {
         {
             return None;
         }
+        self.overdue_site_in_reach(g, pid, uid)
+    }
+
+    fn overdue_site_in_reach(&self, g: &Game, pid: usize, uid: u32) -> Option<Pos> {
+        let unit = &g.units[&uid];
+        let here = unit.pos;
         self.settler_legal_sites_within(g, pid, uid, 1)
             .into_iter()
             .filter(|&site| {
@@ -134,6 +140,53 @@ impl AdvancedAi {
             .filter(|(_, worth)| *worth > 0.0)
             .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
             .map(|(site, _)| site)
+    }
+
+    /// Civ VI sometimes links a computer Settler to its guard at turn end.
+    /// Only the guard can move the pair, but the live guard waits for the
+    /// Settler. This walk runs before the ordinary escort step. Part them
+    /// only to found a city immediately. Check all three actions on
+    /// the mirrored board before committing even the first.
+    fn overdue_city_beside_guard(&self, g: &mut Game, pid: usize, uid: u32) -> Option<Pos> {
+        let unit = &g.units[&uid];
+        if unit.linked_to.is_none()
+            || unit.moves_left <= 0.0
+            || !self.formationless_settler_escort()
+            || !self.overdue_prefers_seen_ground(g, pid)
+            || g.can_found_city(uid)
+        {
+            return None;
+        }
+        // Skip a rehearsal when every visible neighbour is already ruled out.
+        if !g.nbrs(unit.pos).into_iter().any(|pos| {
+            g.host_observed.contains(&pos)
+                && !g.blocked_city_sites.contains(&pos)
+                && !g.within_city_range(pos)
+        }) {
+            return None;
+        }
+        let part = Action::UnlinkUnits { unit: uid };
+        let mut probe = g.clone();
+        probe.apply(pid, &part).ok()?;
+        let site = self
+            .overdue_site_in_reach(&probe, pid, uid)
+            .filter(|pos| g.host_observed.contains(pos))?;
+        probe
+            .apply(
+                pid,
+                &Action::Move {
+                    unit: uid,
+                    to: site,
+                },
+            )
+            .ok()?;
+        let arrived = probe.units.get(&uid)?;
+        if arrived.pos != site || arrived.moves_left <= 0.0 {
+            return None;
+        }
+        probe.apply(pid, &Action::FoundCity { unit: uid }).ok()?;
+        g.apply(pid, &part).ok()?;
+        Some(site)
     }
 
     /// The overdue turn: `Some(acted)` when the Settler founded, stepped or
@@ -201,7 +254,12 @@ impl AdvancedAi {
                 }
             }
         }
-        if let Some((old, since)) = held {
+        if let Some(site) = self.overdue_city_beside_guard(g, pid, uid) {
+            held = Some((site, g.turn));
+            think!(self.journal(), Expansion, Detail,
+                   "The overdue Settler leaves its guard to found at {site:?}";
+                   "The Settler can found this turn without taking its guard along."; site);
+        } else if let Some((old, since)) = held {
             if let Some(site) = self.overdue_city_this_turn(g, pid, uid, old, since) {
                 held = Some((site, g.turn));
                 think!(self.journal(), Expansion, Detail,

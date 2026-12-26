@@ -256,7 +256,7 @@ const report = { aheadMisses: 0, aheadHits: 0, fullMapFrames: 0, fullMapTiles: 0
   patchFrames: 0, patchTiles: 0, patchBytes: 0 };
 const READ_AHEAD = true, paused = false, OPENING_SEED = 7;
 let OPENING_CHECK_WHOLE = false;
-const finishLoading = () => {}, engineNoteSoon = () => {};
+const finishLoadingOnceDrawn = () => {}, engineNoteSoon = () => {};
 function ask(method, path, body, raw = false) {
   return new Promise((resolve, reject) => {
     const id = nextId++;

@@ -89,7 +89,7 @@ impl Game {
                     if target != origin
                         && u.attacks_left > 0
                         && self.unit_has_priority_target(u)
-                        && self.priority_support_target_at(pid, target).is_some()
+                        && self.priority_target_for(pid, uid, target).is_some()
                     {
                         actions.push(Action::PriorityTarget { unit: uid, target });
                     }
@@ -347,7 +347,7 @@ impl Game {
                         acts.push(Action::AirStrike { unit: uid, target });
                     }
                 }
-                if priority_target && self.priority_support_target_at(pid, target).is_some() {
+                if priority_target && self.priority_target_for(pid, uid, target).is_some() {
                     let (current_visibility, visibility_viewers) =
                         visibility.get_or_insert_with(|| {
                             (self.player_vision_frame(pid), self.visibility_viewers(pid))
@@ -1007,7 +1007,7 @@ impl Game {
                         if target != origin
                             && u.attacks_left > 0
                             && self.unit_has_priority_target(u)
-                            && self.priority_support_target_at(pid, target).is_some()
+                            && self.priority_target_for(pid, uid, target).is_some()
                             && self.combat_target_visible_at(
                                 pid,
                                 target,
