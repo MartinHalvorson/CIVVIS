@@ -455,7 +455,7 @@ fn the_plan_opens_on_no_race_and_names_its_victory_late() {
     }
 }
 
-/// At Prince, among four civilizations or more, ProdMaxxer names Culture at
+/// At Prince, among three or four civilizations, ProdMaxxer names Culture at
 /// turn 75 and its opening goes on; everywhere else it waits for turn 120.
 #[test]
 fn prodmaxxer_plays_for_culture_beside_its_industry_at_prince() {
@@ -472,7 +472,7 @@ fn prodmaxxer_plays_for_culture_beside_its_industry_at_prince() {
         ai.production_first_names_its_victory(game, 0);
         ai
     };
-    for players in [4, 6, 8] {
+    for players in [3, 4] {
         let mut game = table(players, "prince");
         let ai = named(&game);
         assert_eq!(ai.victory_target, Some(VictoryTarget::Culture));
@@ -489,13 +489,13 @@ fn prodmaxxer_plays_for_culture_beside_its_industry_at_prince() {
         assert_eq!(named(&game).victory_target, None, "too early");
     }
 
-    let mut closed = table(6, "prince");
+    let mut closed = table(4, "prince");
     closed.victory_conditions.culture = false;
-    let mut live = table(6, "prince");
+    let mut live = table(4, "prince");
     live.host_observed = std::sync::Arc::new([(0, 0)].into());
     for (mut game, why) in [
-        (table(3, "prince"), "three players"),
-        (table(6, "king"), "above Prince"),
+        (table(6, "prince"), "six players"),
+        (table(4, "king"), "above Prince"),
         (closed, "Culture is closed"),
         (live, "a live board"),
     ] {
@@ -510,7 +510,7 @@ fn prodmaxxer_plays_for_culture_beside_its_industry_at_prince() {
 
     // The gene without the plan still turns to Science, on turn 120.
     let mut gene = armed();
-    gene.production_first_names_its_victory(&table(6, "prince"), 0);
+    gene.production_first_names_its_victory(&table(4, "prince"), 0);
     assert_eq!(gene.victory_target, None);
 }
 

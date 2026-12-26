@@ -50,7 +50,7 @@
 //! there a seat with no assigned lane opens on a race on turn 1 and keeps it, so
 //! industry is only how it gets there. ProdMaxxer opens on no race: it builds
 //! until the opening closes and names its victory then. At Prince and below, among
-//! four civilizations or more, it names Culture at turn 75 and plays for it
+//! three or four civilizations, it names Culture at turn 75 and plays for it
 //! beside the industry ([`AdvancedAi::industry_feeds_culture`]). Its queues and
 //! citizens then stay with the industry to the end of the game.
 //!
@@ -190,17 +190,18 @@ impl AdvancedAi {
             .find(|tech| !techs.contains(tech))
     }
 
-    /// Whether ProdMaxxer has begun on Culture while its industry goes on. Four
-    /// and six players at Prince: 12 of 484 seats won when they turned to Science
-    /// on turn 120 and 98 of 437 under this rule. Turning to Culture on turn 120
-    /// came too late, with hardly a Theater Square by then: 6 of 100. On level
-    /// terms only (Prince was measured, the levels below it were not), with three
-    /// rivals or more, off a live Civilization VI board.
+    /// Whether ProdMaxxer has begun on Culture while its industry goes on: at
+    /// Prince with three or four civilizations. On the same 300 maps with four it
+    /// won 59 this way and 39 by turning to Science on turn 120; with three 32 of
+    /// 93 against 18 of 98. With six it won 35 of 250 and 45, so larger tables keep
+    /// Science. Turning to Culture on turn 120 comes too late, with hardly a
+    /// Theater Square by then. On level terms only (Prince was measured, the levels
+    /// below it were not), off a live Civilization VI board.
     fn industry_feeds_culture(&self, g: &Game, pid: usize) -> bool {
         self.plays_industry_first
             && g.victory_conditions.culture
             && Self::on_level_terms(g)
-            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 2)
+            && matches!(Self::rivals_without_teams(g, pid), Some(2 | 3))
             && !super::battle_planner::mirrored_board(g, pid)
             && self
                 .production_first_elapsed(g)
@@ -209,7 +210,8 @@ impl AdvancedAi {
 
     /// Whether ProdMaxxer plays for Culture under that rule, so that its queues
     /// and citizens stay with the industry to the end of the game: 98 of 437
-    /// seats won with this and 73 of 480 that gave both back on turn 120.
+    /// seats won with this and 73 of 480 that gave both back on turn 120, on the
+    /// main it was first measured on.
     fn industry_outlives_the_opening(&self, g: &Game, pid: usize) -> bool {
         self.victory_target == Some(VictoryTarget::Culture) && self.industry_feeds_culture(g, pid)
     }

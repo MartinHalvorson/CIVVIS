@@ -25,8 +25,8 @@ about 14%. It won 14.4% of them; seats assigned Science won 14.7% and Domination
 **Since 2026-12-24 the plan is ProdMaxxer's own** (`AdvancedAi::play_industry_first`,
 `industry_first` on its roster row): it opens on no race, grows its industry, and
 names its victory when the opening closes, Science if the lobby has it, else
-Culture, Diplomacy or Score. At Prince and below it plays for Culture from turn
-75, beside its industry: see "At Prince it plays for Culture". `jack` is unchanged. Tournament seats are dealt the
+Culture, Diplomacy or Score. At Prince and below, with three or four
+civilizations, it plays for Culture from turn 75, beside its industry: see "At Prince it plays for Culture". `jack` is unchanged. Tournament seats are dealt the
 plan as often as each lane, one in eight (`production` in `--target-mix`), and
 `docs/ELO.md`, "The watched table", says how it gets its seat there. Everywhere below, `jack` is the
 deployment genome as it was before, without the gene.
@@ -42,7 +42,7 @@ deployment genome as it was before, without the gene.
 | Research | Once Construction is in: Apprenticeship, Education, Industrialization | |
 | Citizens | Each city's governor leans on Production | +0.4 a point |
 | Victory | On turn 120 a seat with no assigned lane turns to Science, unless it opened on Religion, Culture or Diplomacy (`docs/VICTORY_GENES.md`, section 12) | 48% of the clock |
-| ProdMaxxer's victory at Prince and below | Culture, named on turn 75 beside the industry, which goes on to the end, among four civilizations or more | 30% of the clock |
+| ProdMaxxer's victory at Prince and below | Culture, named on turn 75 beside the industry, which goes on to the end, among three or four civilizations | 30% of the clock |
 
 Builders, research and citizens go back to the shared controller on turn 120.
 Queues go back too in a seat assigned a lane other than Science.
@@ -123,61 +123,6 @@ about turn 168. On the same maps, turning to another victory at turn 120 won:
 Culture against Science is within chance (z about 1.2), so nothing was changed
 on it then. The next section is what came of it.
 
-## At Prince it plays for Culture (2026-12-25)
-
-Science finishes too late there: in 7,355 seats of the tournament batch
-`20261225T041659Z-cc88` the plan won 10.3%, where an even share is 16.7%. Its
-seats were dealt four ways at tables that also seated every other victory (random
-civilizations, Online speed, every victory open in half the games and Diplomacy
-closed in the other half). Wins of those seats:
-
-| Players | Science at turn 120 | Culture named at turn 75, industry to 120 | That, with the queues on industry to the end | **That, with the citizens too** |
-| --- | ---: | ---: | ---: | ---: |
-| 6 (600 games) | 10 of 319 | 38 of 320 | 41 of 288 | **49 of 280** |
-| 4 (500 games) | 2 of 165 | 35 of 160 | 53 of 177 | **49 of 157** |
-
-Bold is the rule now: z +9.3 over Science on both sizes together, z +2.8 over
-ending the industry at turn 120, and level with keeping only the queues (z +0.8).
-The victory is a second plan beside the first. Queues go by payback and citizens
-lean on Production to the end; Builders and research go back to the shared
-controller on turn 120, and what the industry leaves goes to Culture.
-
-Main moved a good deal while this was measured (Science counts for more), so the
-rule was dealt on and off once more on `142e49ddb`, the day it was finished:
-
-| Players | Science at turn 120 | **This rule** | Production a turn at turns 119 and 155, before and after |
-| --- | ---: | ---: | --- |
-| 6 (600 games) | 29 of 333 | **53 of 322** (z +3.0) | 287 and 430, 238 and 325 |
-| 4 (500 games) | 11 of 176 | **50 of 189** (z +5.2) | 274 and 439, 236 and 327 |
-
-A seat assigned Culture made 220 and 299 with six players and 234 and 309 with
-four. At Immortal the rule won nothing sure (12 of 105 against 14 of 111).
-
-It is an industry strategy with less of a lead than it had. Yields a turn with
-six players in the first runs:
-
-| A seat | Production, turn 119 | Science | Culture | Production, turn 155 | Science | Culture |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| ProdMaxxer, Science at turn 120 | 226 | 106 | 72 | 404 | 331 | 134 |
-| ProdMaxxer, this rule | 218 | 92 | 133 | 305 | 158 | 267 |
-| Assigned Culture (`tourist`) | 187 | 86 | 134 | 284 | 138 | 267 |
-
-Tried before that, in 600 games with six players and 500 with four, all with the
-industry ending by turn 120:
-
-| Players | Science at turn 120 | Culture named at turn 75, industry to 120 | That, Science and Culture at 1.2 from turn 75 | Opening closed at turn 100, then Culture |
-| --- | ---: | ---: | ---: | ---: |
-| 6 | 7 of 292 | 52 of 296 | 37 of 303 | 35 of 299 |
-| 4 | 2 of 145 | 41 of 168 | 34 of 145 | 30 of 177 |
-
-Moving only the choice at the end of the opening did little (219 games, six
-players): turning to Culture on turn 120 won 6 of 100, for want of Theater
-Squares, against 1 of 122 for Science.
-
-Not measured: the levels below Prince, where the rule holds too, other maps than
-Continents, and two and three civilizations, where the victory is still named on
-turn 120.
-
 **Where the lead comes from.** At first from Builders: by turn 50 a seat has
 used 6.2 charges to 4.8 and its citizens work 5.0 improved tiles to 3.8, for the
 same turns walked. Then from industry: by turn 120 it has 4.8 Workshops to 3.2 and
@@ -190,6 +135,73 @@ made, the share that went into a build was 99.8% by turn 50, 99.3% by turn 120
 
 **What it costs.** About 4% more processor time a game than without the
 Builders' rule.
+
+## At Prince it plays for Culture (2026-12-25)
+
+Science finishes too late there: in 7,355 seats of the tournament batch
+`20261225T041659Z-cc88` the plan won 10.3%, where an even share is 16.7%. At Prince and
+below, with three or four civilizations and Culture open, ProdMaxxer now names Culture
+on turn 75 and plays for it beside its industry. Queues go by payback and citizens lean
+on Production to the end; Builders and research go back to the shared controller on
+turn 120.
+
+Wins at Prince on main as it was on 2026-12-26 (random civilizations, Online speed,
+every victory open in half the games and Diplomacy closed in the other half):
+
+| Players | Science at turn 120 | Culture from turn 75 | How it was counted |
+| --- | ---: | ---: | --- |
+| 3 | 18 of 98 | **32 of 93** (z +2.5) | games with one ProdMaxxer (`9b24a6a81`) |
+| 4 | 39 of 300 | **59 of 300** (z +2.4) | one ProdMaxxer a game, both on the same maps (`ba68ab4ad`) |
+| 6 | 45 of 250 | 35 of 250 (z -1.4) | the same |
+
+So it holds with three and four, and with more civilizations the plan still turns to
+Science on turn 120.
+
+The day before it won more, before main changed how a runaway Culture race is answered
+and how well Science plays. Games with one ProdMaxxer only:
+
+| Players | Science at turn 120 | Culture from turn 75 | Main |
+| --- | ---: | ---: | --- |
+| 3 | 9 of 114 | 40 of 125 (z +4.6) | `adffb0139` |
+| 4 | 15 of 214 | 66 of 240 (z +5.7) | `142e49ddb` |
+| 6 | 13 of 165 | 21 of 120 (z +2.5) | `142e49ddb` |
+
+Above Prince it is not in force. Three players at King won 39 of 124 against 27 of 125
+(z +1.8), at Emperor 11 of 57 against 12 of 57, at Deity 15 of 45 against 16 of 64.
+Four at King won 26 of 110 against 16 of 107 (z +1.6), and six at Immortal 12 of 105
+against 14 of 111.
+
+**It is an industry strategy with less of a lead than it had.** Yields a turn with three
+players (`adffb0139`; turn 155 counts only games still going then):
+
+| A seat | Production, turn 119 | Science | Culture | Production, turn 155 | Science | Culture |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ProdMaxxer, Science at turn 120 | 242 | 110 | 77 | 432 | 331 | 142 |
+| ProdMaxxer, this rule | 223 | 91 | 140 | 320 | 148 | 280 |
+| Assigned Culture (`tourist`) | 207 | 89 | 155 | 289 | 143 | 296 |
+
+**How the rule was chosen.** Its seats were first dealt four ways. These games include
+tables where two of the ways met, so every figure flatters the better one:
+
+| Players | Science at turn 120 | Culture named at turn 75, industry to 120 | That, with the queues on industry to the end | That, with the citizens too |
+| --- | ---: | ---: | ---: | ---: |
+| 6 (600 games) | 10 of 319 | 38 of 320 | 41 of 288 | 49 of 280 |
+| 4 (500 games) | 2 of 165 | 35 of 160 | 53 of 177 | 49 of 157 |
+
+Keeping the industry to the end won more than ending it at turn 120 (z +2.8). Tried
+before that, all with the industry ending by turn 120:
+
+| Players | Science at turn 120 | Culture named at turn 75, industry to 120 | That, Science and Culture at 1.2 from turn 75 | Opening closed at turn 100, then Culture |
+| --- | ---: | ---: | ---: | ---: |
+| 6 | 7 of 292 | 52 of 296 | 37 of 303 | 35 of 299 |
+| 4 | 2 of 145 | 41 of 168 | 34 of 145 | 30 of 177 |
+
+Moving only the choice at the end of the opening did little (219 games, six players):
+turning to Culture on turn 120 won 6 of 100, for want of Theater Squares, against 1 of
+122 for Science.
+
+Not measured: the levels below Prince, where the rule holds too, five players, and other
+maps than Continents. Two players are a case of their own.
 
 ## At Deity, with a victory assigned (2026-12-23)
 
