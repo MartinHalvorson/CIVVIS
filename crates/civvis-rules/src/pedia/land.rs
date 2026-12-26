@@ -28,7 +28,7 @@ const DISTRICTS: Words = &[
         "drought_protection",
         "The city loses no Food in a drought",
     ),
-    ("flood_protection", "Floods on this river do no damage"),
+    ("flood_protection", "Floods on this river do no damage, but enrich the land half as often"),
     (
         "envoy_if_adjacent_city_center",
         "+{} Envoy{s} if it is beside the City Center",
@@ -493,18 +493,53 @@ fn source_names(source: &str) -> (String, String) {
     }
 }
 
+/// One source's gain: "+2 Science", or "+1 Faith for every 2" where the rules
+/// pay half.
+pub(super) fn adjacency_gain(yields: Yields) -> Option<String> {
+    if yields.total().abs() < 1.0 {
+        Some(format!("{} for every 2", yields_summary(doubled(yields))?))
+    } else {
+        yields_summary(yields)
+    }
+}
+
+/// The name a feature goes by among the sources of an adjacency bonus.
+pub(super) fn adjacency_source(feature: &str) -> &str {
+    match feature {
+        "jungle" => "rainforest",
+        other => other,
+    }
+}
+
+/// Districts whose own bonus comes on top of the one every district gives.
+const ALSO_A_DISTRICT: &[&str] = &[
+    "city_center",
+    "government_plaza",
+    "entertainment_complex",
+    "water_park",
+];
+
 /// The adjacency bonuses of a district, one line for each amount. A half pays
 /// for each full pair: `add_adjacency` drops what is left over.
 fn adjacency_words(adjacency: &BTreeMap<String, Yields>) -> Vec<String> {
     let mut lines = Vec::new();
     let mut each: Vec<(String, f64, Vec<String>)> = Vec::new();
+    // Where every district pays in full, these pay their own bonus besides.
+    let any_district = adjacency.get("district");
+    let any_district = any_district.is_some_and(|yields| yields.total() >= 1.0);
     for (source, yields) in adjacency {
         let total = yields.total();
         let half = total.abs() < 1.0;
-        let Some(gain) = yields_summary(if half { doubled(*yields) } else { *yields }) else {
+        let Some(mut gain) = yields_summary(if half { doubled(*yields) } else { *yields }) else {
             continue;
         };
+        if any_district && ALSO_A_DISTRICT.contains(&source.as_str()) {
+            gain.push_str(" more");
+        }
         let (one, two) = source_names(source);
+        // The rules pay the Great Barrier Reef as they do any Reef.
+        let great = (source == "reef").then(|| source_names("great_barrier_reef").0);
+        let ones = great.into_iter().chain([one]);
         if half {
             lines.push(format!("{gain} for every 2 {two} beside it"));
             continue;
@@ -513,12 +548,17 @@ fn adjacency_words(adjacency: &BTreeMap<String, Yields>) -> Vec<String> {
             "self" => lines.insert(0, format!("{gain} wherever it stands")),
             "river" => lines.insert(0, format!("{gain} beside a river")),
             _ => match each.iter_mut().find(|(known, ..)| *known == gain) {
-                Some((.., names)) => names.push(one),
-                None => each.push((gain, total, vec![one])),
+                Some((.., names)) => names.extend(ones),
+                None => each.push((gain, total, ones.collect())),
             },
         }
     }
     each.sort_by_shared(|a, b| b.1.total_cmp(&a.1));
+    // "+1 more for a City Center" comes after what every district pays.
+    if any_district {
+        let every = |row: &(String, f64, Vec<String>)| !row.2.contains(&"district".to_string());
+        each.sort_by_key_shared(every);
+    }
     let whole = each
         .into_iter()
         .map(|(gain, _, names)| format!("{gain} for each {} beside it", either(&names)));
@@ -1081,7 +1121,7 @@ mod tests {
         assert_eq!(
             facts("campus", "Adjacency bonus"),
             [
-                "+2 Science for each Geothermal Fissure, Pamukkale tile or Reef beside it",
+                "+2 Science for each Geothermal Fissure, Pamukkale tile, Great Barrier Reef tile or Reef beside it",
                 "+1 Science for each Government Plaza or Mountain beside it",
                 "+1 Science for every 2 districts beside it",
                 "+1 Science for every 2 Rainforests beside it",

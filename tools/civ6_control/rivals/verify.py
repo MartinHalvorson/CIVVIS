@@ -130,7 +130,8 @@ def _check_cache(cache: Path, payload: dict, *, bench_setup: dict | None = None)
                 raise ValueError("CIVVIS test settings absent from the configuration cache")
             db.executescript(payload["CivvisSetup.sql"])
         modes = dict(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain='CivvisLineups'"))
-        expected = {"mixed": "CIVVIS - Mixed AI Strategies", "firaxis": "Firaxis (original AI)",
+        expected = {"site": "CIVVIS - civvis.ai lineup",
+                    "mixed": "CIVVIS - Mixed AI Strategies", "firaxis": "Firaxis (original AI)",
                     "split": "CIVVIS + Firaxis"}
         if set(modes) != expected.keys() | set(install.AI_FIX_LINEUPS):
             raise ValueError("CIVVIS lineups missing from the configuration database")
@@ -154,7 +155,7 @@ def _check_cache(cache: Path, payload: dict, *, bench_setup: dict | None = None)
             if key in options or (single, hotseat, lan, internet, cloud) != (local, local, network, network, network):
                 raise ValueError(f"Incorrect game modes for {key}")
             options[key] = value
-        defaults = bench_setup or {"lineup": "mixed", "bonuses": "difficulty"}
+        defaults = bench_setup or {"lineup": install.AI_FIX_DEFAULT, "bonuses": "difficulty"}
         if options.get("CivvisLineup") != defaults["lineup"] or str(options.get("CivvisOpenBook")) != "0":
             raise ValueError("CIVVIS single-player and Hot Seat defaults do not match this build")
         if options.get("CivvisNetworkLineup") != (bench_setup or {}).get("lineup", "firaxis") or not db.execute("""

@@ -118,8 +118,9 @@ function recordSimulationResult(st, signature, winnerIds) {
     if (strategy) bumpSimulationRecord(bucket.agents, strategy, column);
   }
   simulationStatsVersion++;
+  // Both result screens are inside render(), which draws the standings
+  // with these new totals once it has finished updating the result.
   saveSimulationStats();
-  if (state) drawPlayerHud();
 }
 function clearSimulationStats(mode) {
   delete simulationStats[mode];

@@ -223,9 +223,6 @@ impl SiteRuleTables {
             if !spec.water {
                 flags |= SITE_ADJ_LAND;
             }
-            if t == names.coast {
-                flags |= SITE_ADJ_COAST;
-            }
             if t == names.mountain {
                 flags |= SITE_ADJ_MOUNTAIN | SITE_ADJ_AQUEDUCT_FRESH;
             } else if t == names.lake {
@@ -948,6 +945,9 @@ impl Game {
                                 0
                             }
                         });
+                    if self.makes_a_coast(nt) {
+                        flags |= SITE_ADJ_COAST;
+                    }
                     if nt.feature == Some(names.oasis) {
                         flags |= SITE_ADJ_AQUEDUCT_FRESH;
                     }
@@ -1307,7 +1307,6 @@ impl Game {
                         self.district_yields_for_city_site(
                             city,
                             dname,
-                            pos,
                             idx,
                             scan.nan_madol,
                             tiles_slice,
@@ -1349,8 +1348,8 @@ impl Game {
         };
 
         let tiles_slice = self.map.tiles.values().as_slice();
-        let site_yield_total = |pos: Pos, idx: usize| -> f64 {
-            self.district_yields_for_city_site(city, dname, pos, idx, scan.nan_madol, tiles_slice)
+        let site_yield_total = |idx: usize| -> f64 {
+            self.district_yields_for_city_site(city, dname, idx, scan.nan_madol, tiles_slice)
                 .total()
         };
 
@@ -1394,7 +1393,7 @@ impl Game {
                     return false;
                 }
                 if let Some((prev, prev_idx)) = first_fresh.take() {
-                    let prev_y = site_yield_total(prev, prev_idx);
+                    let prev_y = site_yield_total(prev_idx);
                     let cand = (prev_y, prev);
                     best1 = Some(cand);
                     if want_extra_dry_pad {
@@ -1404,7 +1403,7 @@ impl Game {
                         }
                     }
                 }
-                let y = site_yield_total(pos, idx);
+                let y = site_yield_total(idx);
                 let cand = (y, pos);
                 if best1.is_none_or(|b1| is_better(cand, b1)) {
                     best2 = best1;
@@ -1522,7 +1521,7 @@ impl Game {
                 .into_iter()
                 .map(|pos| {
                     let y = if let Some(idx) = self.map.tiles.index_of(pos) {
-                        site_yield_total(pos, idx)
+                        site_yield_total(idx)
                     } else {
                         self.district_yields(dname, pos).total()
                     };
@@ -2036,7 +2035,7 @@ impl Game {
                     } else {
                         nbrs_slice
                             .iter()
-                            .any(|&ni| tiles_slice[ni as usize].terrain == coast)
+                            .any(|&ni| self.makes_a_coast(&tiles_slice[ni as usize]))
                     };
                     if !valid_coast {
                         continue;
@@ -2116,11 +2115,7 @@ impl Game {
                                 .is_some_and(|candidate| !self.rules.is_water(candidate))
                         })
                 } else {
-                    neighbors.iter().any(|neighbor| {
-                        self.map
-                            .get(*neighbor)
-                            .is_some_and(|candidate| candidate.terrain == coast)
-                    })
+                    self.plot_borders(pos, |beside| self.makes_a_coast(beside))
                 };
                 if !valid_coast {
                     continue;

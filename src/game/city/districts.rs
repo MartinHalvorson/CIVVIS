@@ -21,6 +21,7 @@ use crate::game::adjacency::{
     ResourceSight,
 };
 use crate::rules::AdjacencyCount;
+use leader_adjacency::improvements_beside;
 pub(in crate::game) use leader_adjacency::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
 use std::sync::Arc;
 
@@ -1231,7 +1232,6 @@ impl Game {
         &self,
         city: &City,
         dname: Name,
-        dpos: Pos,
         index: usize,
         nan_madol: bool,
         tiles: &[crate::world::Tile],
@@ -1246,14 +1246,7 @@ impl Game {
         let nan_madol_override = owner_city
             .is_some_and(|c| c.owner == city.owner)
             .then_some(nan_madol);
-        self.district_yields_compute_at_inner(
-            dname,
-            dpos,
-            index,
-            owner_city,
-            tiles,
-            nan_madol_override,
-        )
+        self.district_yields_compute_at_inner(dname, index, owner_city, tiles, nan_madol_override)
     }
 
     fn district_yields_uncached_at(
@@ -1279,13 +1272,12 @@ impl Game {
                 (index, owner_city)
             }
         };
-        self.district_yields_compute_at_inner(dname, dpos, index, owner_city, tiles, None)
+        self.district_yields_compute_at_inner(dname, index, owner_city, tiles, None)
     }
 
     fn district_yields_compute_at_inner(
         &self,
         dname: Name,
-        dpos: Pos,
         index: usize,
         owner_city: Option<&City>,
         tiles: &[crate::world::Tile],
@@ -1724,7 +1716,7 @@ impl Game {
         // judged for the player who would found there.
         if let Some(pid) = planner.filter(|_| tile.owner_city.is_none()) {
             let names = AdjacencyNames::get();
-            if let Some(rule) = LeaderAdjacency::of(&self.players[pid].civ, family, names) {
+            if let Some(rule) = self.leader_adjacency(pid, family, names) {
                 let summary = with_district_adj_cache(&self.rules, |cache| {
                     NeighborAdjacencySummary::from_neighbors_cached(
                         ResourceSight {
@@ -1918,10 +1910,12 @@ impl Game {
                 if (summary.improvement_mask & (1u64 << (improvement.id() & 63))) == 0 {
                     0
                 } else {
+                    // A pillaged one is not adjacent to anything either: 112
+                    // logged Industrial Zones to 15.
                     neighbors
                         .iter()
                         .flatten()
-                        .filter(|t| t.improvement == Some(improvement))
+                        .filter(|t| !t.pillaged && t.improvement == Some(improvement))
                         .count()
                 }
             }
@@ -2276,7 +2270,7 @@ impl Game {
                         neighbors
                             .iter()
                             .flatten()
-                            .filter(|t| t.improvement == Some(imp))
+                            .filter(|t| !t.pillaged && t.improvement == Some(imp))
                             .count()
                     }
                     _ => continue,
@@ -2333,26 +2327,9 @@ impl Game {
             if (meta.flags & (CachedAdjMeta::FLAG_GAUL | CachedAdjMeta::FLAG_SPECIALTY))
                 == (CachedAdjMeta::FLAG_GAUL | CachedAdjMeta::FLAG_SPECIALTY)
             {
-                let nearby = NeighborDistricts {
-                    general: usize::from(meta.nearby_general),
-                    has_named: (meta.flags & CachedAdjMeta::FLAG_HAS_NAMED) != 0,
-                };
-                self.add_gaul_mine_adjacency(
-                    tile,
-                    neighbors,
-                    summary,
-                    Some(pid),
-                    None,
-                    Some(nearby),
-                    Some(usize::from(meta.city_centers)),
-                    family,
-                    names,
-                    Some(cache),
-                    None,
-                    &mut adj,
-                );
+                Self::add_gaul_mine_adjacency(neighbors, family, names, None, &mut adj);
             }
-            if let Some(rule) = LeaderAdjacency::of(&self.players[pid].civ, family, names) {
+            if let Some(rule) = self.leader_adjacency(pid, family, names) {
                 self.add_leader_adjacency(
                     rule,
                     tile,
@@ -2587,22 +2564,15 @@ impl Game {
                         .specialty
                 })
             {
-                self.add_gaul_mine_adjacency(
-                    tile,
+                Self::add_gaul_mine_adjacency(
                     neighbors,
-                    summary,
-                    owner,
-                    assume,
-                    nearby,
-                    city_centers,
                     family,
                     names,
-                    cache,
                     detail.as_deref_mut(),
                     &mut adj,
                 );
             }
-            if let Some(rule) = LeaderAdjacency::of(&self.players[pid].civ, family, names) {
+            if let Some(rule) = self.leader_adjacency(pid, family, names) {
                 self.add_leader_adjacency(
                     rule,
                     tile,
@@ -2717,31 +2687,13 @@ impl Game {
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     fn add_gaul_mine_adjacency(
-        &self,
-        tile: &crate::world::Tile,
         neighbors: &[Option<&crate::world::Tile>; 6],
-        summary: &NeighborAdjacencySummary,
-        owner: Option<usize>,
-        assume: Option<&crate::game::adjacency::PlanAssumption>,
-        nearby: Option<NeighborDistricts>,
-        city_centers: Option<usize>,
         family: Name,
         names: &AdjacencyNames,
-        cache: Option<&CachedDistrictAdj>,
         detail: Option<&mut Vec<AdjacencySource>>,
         adj: &mut Yields,
     ) {
-        let mines = self.count_adjacency_kind(
-            tile,
-            neighbors,
-            summary,
-            owner,
-            assume,
-            nearby,
-            city_centers,
-            AdjacencyCount::Improvement(names.mine),
-            cache,
-        );
+        let mines = improvements_beside(neighbors, names.mine);
         let minor = (mines as f64 * 0.5).trunc();
         let mut paid = Yields::default();
         if family == names.campus {

@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import queue
 import re
 import signal
@@ -64,6 +65,10 @@ MANUAL_LOBBY = "--manual-lobby"
 CONSOLE_PROGRAM = "civvis-hotseat.exe"
 STEAM_URL = "steam://rungameid/289070"
 SITE_URL = "https://civvis.ai/"
+#: The site's own form, open: it files what is written there for everybody to
+#: read, and asks for no account. It takes 5,000 characters.
+REPORT_URL = "https://civvis.ai/home/#report"
+REPORT_LIMIT = 4500
 HELP_URL = "https://civvis.ai/github/blob/main/docs/CIV6_HOTSEAT_RELEASE.md"
 DOWNLOAD_URL = "https://civvis.ai/battle-civvis-ai-in-civ-6/"
 RELEASE_CHECK_URL = "https://civvis.ai/github/releases/download/hotseat/SHA256SUMS.txt"
@@ -2352,6 +2357,44 @@ def bring_forward(pid: int, ask: bool = True, runtime=None) -> str:
         return "off"
 
 
+def without_names(text: str, home: Path | None = None) -> str:
+    """`text` with nobody's name in its folders, for a report everybody can read.
+
+    A log names folders, and a folder under `Users` is a person's name (on
+    Windows often with the employer's after `OneDrive - `). Theirs goes
+    wherever it stands, being the one name known here; a name of one or two
+    letters only in a folder, where it cannot be part of another word.
+    """
+    slash = r"(?:\\\\|\\|/)"
+    text = re.sub(rf"(?i)((?:[a-z]:)?{slash}(?:Users|home|Documents and Settings){slash})[^\\/\r\n\":;,)]+",
+                  lambda found: found[1] + "(you)", text)
+    text = re.sub(r"(?i)\bOneDrive - [^\\/\r\n\"]+", "OneDrive", text)
+    name = (Path.home() if home is None else home).name
+    if len(name) > 2:
+        text = re.sub(rf"(?i)(?<![^\W_]){re.escape(name)}(?![^\W_])", "(you)", text)
+    return text
+
+
+def report_text(bundle: str, view: "View | None", snapshot: "Snapshot", setup: str,
+                lines: list[str], home: Path | None = None) -> str:
+    """What to paste into the report form: this build and computer, what the
+    window says, and as much of the end of the log as the form takes."""
+    said = [bundle, f"{platform.platform()}, {platform.machine()}, {os.cpu_count()} cores",
+            f"Setup: {setup}"]
+    if view is not None:
+        said.append("On screen: " + " ".join(f"{view.title} {view.body}".split()))
+    checks = checks_text(snapshot, setup == SINGLE_SETUP)
+    if checks:
+        said.append(checks)
+    head = without_names("\n".join(said), home)[:REPORT_LIMIT // 2]
+    log = without_names("\n".join(lines).strip(), home)
+    room = REPORT_LIMIT - len(head) - len("\n\nLog:\n")
+    if len(log) > room:
+        # From the start of a line: the end is where a fault is said.
+        log = log[-room:].partition("\n")[2] or log[-room:]
+    return f"{head}\n\nLog:\n{log or 'none yet'}"
+
+
 def open_url(url: str) -> None:
     try:
         if sys.platform == "darwin":
@@ -2716,11 +2759,12 @@ class App:
         foot.pack(side="bottom", fill="x", padx=pad, pady=(6, 14))
         for label, action in (("Remove CIVVIS from Civ VI", "remove"), ("Game records", "records"),
                               ("Details", "details"), ("Help", "help"),
-                              ("Open CIVVIS.ai", "site")):
+                              ("Report a problem", "report"), ("Open CIVVIS.ai", "site")):
             link = tk.Label(foot, text=label, bg=INK, fg=MUTED, font=self.fonts["small"],
                             cursor="hand2")
             link.pack(side="left", padx=(0, 16))
             link.bind("<Button-1>", lambda _e, name=action: self.act(name))
+        self.last_foot_link = link
         self.details_frame = tk.Frame(root, bg=PANEL, highlightbackground=LINE,
                                       highlightthickness=1)
         details_top = tk.Frame(self.details_frame, bg=PANEL)
@@ -3731,8 +3775,20 @@ class App:
             else:
                 self.details_frame.pack_forget()
             self.fit()
+        elif action == "report":
+            snapshot = self.session.snapshot
+            text = report_text(self.bundle_line, self.view, snapshot, self.vars["setup"].get(),
+                               snapshot.log_tail or self.session.own_output())
+            try:
+                self.root.clipboard_clear()
+                self.root.clipboard_append(text)
+                self.note = ("The technical details are copied. In the form that opened in your browser, "
+                             "say what happened and paste them below it. Anybody can read a report.")
+            except Exception:  # noqa: BLE001
+                self.note = "Say what happened in the form that opened in your browser."
+            open_url(REPORT_URL)
         elif action == "copy_log":
-            text = f"{self.bundle_line}\n{self._last_details_text or ''}".strip()
+            text = without_names(f"{self.bundle_line}\n{self._last_details_text or ''}".strip())
             try:
                 self.root.clipboard_clear()
                 self.root.clipboard_append(text)
@@ -4058,6 +4114,9 @@ def smoke(report: Path | None, shots: Path | None = None) -> int:
             raise SystemExit("app smoke: the quick/crowded selectors stayed under 'mine'")
         if not app.opponents_section.winfo_ismapped() or app.crowded_seats_section.winfo_ismapped():
             raise SystemExit("app smoke: normal opponents section did not return under 'mine'")
+        foot_end = app.last_foot_link.winfo_x() + app.last_foot_link.winfo_width()
+        if foot_end > app.last_foot_link.master.winfo_width():
+            raise SystemExit(f"app smoke: the links along the bottom end at {foot_end}, past the window's edge")
         app.vars["setup"].set(SINGLE_SETUP)
         app.chose()
         root.update()

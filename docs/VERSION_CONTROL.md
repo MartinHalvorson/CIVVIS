@@ -848,6 +848,13 @@ pull requests on 2026-12-24.) Both jobs run them through
 `.github/actions/site-checks`, and what follows holds wherever they ran; a
 failure is read in `cargo-test`'s log then.
 
+A pull request that changes what publishes civvis.ai (a script in `beta/`, or
+the publish workflow) also gets `site-rehearsal`: the publish itself, both
+lanes with their real engines, checked in a browser, with nothing sent. `ship`
+waits for it where it was started. It takes about eleven minutes, and it fails
+while `main` cannot be published either; `.github/workflows/site-rehearsal.yml`
+says what it caught and what to do then.
+
 `published-build`, the site's own check (a compile of the browser engine
 and every test in `beta/`), holds a pull request in its own way. That last
 step waits for it and holds it to a pass, with one way out: a failure that
@@ -951,6 +958,13 @@ change to `src/` does. The list is `READ_BY_RUST` in that script, and
 name, less what they only cite (`CITED` in `tools/test_ci_checkouts.py`), so an
 `include_str!` of a new document adds its line in the same pull request: the
 test prints the line.
+
+The same rule applies to the seven release and queue workflows listed in
+`RELEASE_AND_QUEUE_WORKFLOWS`. Editing a checkout or an upload there still
+runs the repository, site and mod checks, plus the companion build or site
+rehearsal when their paths match. Rust sources, build inputs, the merge
+gate workflows and unknown paths still trigger the full Rust suite, even
+in the same change. The audit above covers those seven workflow files too.
 
 `published-build` hands the tests in `beta/` the list of paths a pull request
 changes (`CIVVIS_CHANGED_PATHS`). A test that plays one self-contained page

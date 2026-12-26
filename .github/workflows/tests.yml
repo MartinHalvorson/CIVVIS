@@ -888,7 +888,10 @@ jobs:
         run: |
           set -o pipefail
           compiled=0
-          cargo check --workspace --profile ci --locked --all-targets --message-format short \
+          # Without colour: the toolchain's action asks cargo for it, the codes
+          # stand between the place and the word `warning`, and this step then
+          # said "no rustc warnings" under one (2026-12-26, #10375's run).
+          cargo check --workspace --profile ci --locked --all-targets --message-format short --color never \
             2>&1 | tee "$RUNNER_TEMP/check.txt" || compiled=$?
           if grep -E '^(src|crates)/[^:]*:[0-9]+:[0-9]+: warning:' "$RUNNER_TEMP/check.txt"; then
             echo

@@ -527,3 +527,45 @@ fn pamukkale_pays_a_city_once_and_again_with_entertainment_beside_the_center() {
     game.map.tiles.get_mut(&beside).unwrap().pillaged = true;
     assert_eq!(amenities(&game), without + 1);
 }
+
+#[test]
+fn a_mods_buildings_have_rows_for_what_they_pay() {
+    let mut files = Rules::shipped_values();
+    let buildings = files.get_mut("buildings").unwrap();
+    buildings["market"]["effects"]["powered_amenity"] = serde_json::json!(1);
+    buildings["library"]["effects"]["coastal_city_housing"] = serde_json::json!(1);
+    buildings["bank"]["effects"]["governor_city_housing"] = serde_json::json!(2);
+    buildings["stadium"]["regional_range"] = serde_json::json!(0);
+    buildings["stadium"]["amenity"] = serde_json::json!(0);
+    buildings["stadium"]["effects"] = serde_json::json!({});
+    let modded = Rules::from_values(files).unwrap();
+    let modded = amenity_rule_tables(&modded);
+    assert_eq!(modded.buildings["market"].powered, 1.0);
+    assert_eq!(modded.building_housing["library"].coastal, 1.0);
+    assert_eq!(modded.building_housing["bank"].governor, 2.0);
+    // A card pays more for a Stadium, so one that pays nothing itself has a row.
+    assert!(modded.buildings["stadium"].stadium);
+    assert!(!modded.regional_buildings.contains_key("stadium"));
+
+    let shipped = Rules::shipped();
+    let shipped = amenity_rule_tables(&shipped);
+    for unpaid in ["market", "library", "bank"] {
+        assert!(!shipped.buildings.contains_key(unpaid), "{unpaid}");
+    }
+    assert!(!shipped.building_housing.contains_key("bank"));
+    assert!(shipped.regional_buildings.contains_key("stadium"));
+}
+
+#[test]
+fn regional_buildings_of_one_group_share_its_place() {
+    let rules = Rules::shipped();
+    let rows = &amenity_rule_tables(&rules).regional_buildings;
+    let group = |building: Name| rules.buildings[building].regional_group_of(building);
+    for (&one, row) in rows {
+        for (&other, beside) in rows {
+            let wanted = group(one).cmp(group(other));
+            assert_eq!(row.group.cmp(&beside.group), wanted, "{one} and {other}");
+        }
+    }
+    assert!(rows.len() > 3);
+}

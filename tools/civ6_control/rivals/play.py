@@ -49,11 +49,13 @@ TABLES = """Technologies TechnologyPrereqs Civics CivicPrereqs Governments Gover
     Building_YieldChanges Districts DistrictReplaces Projects ProjectPrereqs Units Improvements
     Improvement_ValidTerrains Improvement_ValidFeatures Terrains Features Yields Religions Victories Modifiers
     GameSpeeds Maps Map_GreatPersonClasses LeaderTraits CivilizationTraits ExcludedGreatPersonClasses
-    GreatPersonIndividuals GreatPersonClasses Eras Resources GlobalParameters Leaders Notifications""".split()
+    GreatPersonIndividuals GreatPersonClasses Eras Resources GlobalParameters Leaders Notifications
+    Improvement_ValidResources Improvement_ValidBuildUnits Happinesses Routes District_Adjacencies Adjacency_YieldChanges
+    DiplomaticStates Boosts Beliefs UnitReplaces Buildings_XP2""".split()
 # What a rival decides under every ruleset, and what must have happened in some game: without one of these the check
 # proves nothing. "taken" is a city the rival's own AI took back after an order, "notice" something the person was told.
 DECISIONS = ("research", "civic", "government", "card", "build", "focus")
-ORDERS = (*DECISIONS, "war", "launch", "reload", "quiet", "taken", "notice")
+ORDERS = (*DECISIONS, "war", "launch", "reload", "quiet", "taken", "notice", "walk", "improve", "found", "deal", "pantheon", "site")
 
 
 def _find(path: Path) -> Path | None:
@@ -162,7 +164,7 @@ def _met(criteria: ET.Element, ruleset: str, modes: tuple[str, ...] = ()) -> boo
         elif test.tag == "LeaderPlayable":
             tests.append(any("::" not in part or part.split("::")[0] == PLAYERS[ruleset] for part in wanted))
         elif test.tag == "ConfigurationValueMatches":
-            chosen = {"CIVVIS_LINEUP": "mixed", **dict.fromkeys(modes, "1")}
+            chosen = {"CIVVIS_LINEUP": install.AI_FIX_DEFAULT, **dict.fromkeys(modes, "1")}
             tests.append(chosen.get(test.findtext("ConfigurationId")) == test.findtext("Value"))
         else:
             tests.append(test.tag == "ModInUse")

@@ -1,7 +1,7 @@
 //! Use the native Food project to bring one safe Yongle city to ten citizens.
 //!
 //! The host offered Lijia in every city in civvis-t7-20261204T065233Z, but the
-//! project is not in the standalone ruleset. Jiaodong gained its eleventh
+//! planner prices no leader's own project. Jiaodong gained its eleventh
 //! Housing at t164, sat at nine citizens with 20–25 Production for another
 //! 19 turns, and never reached ten before the rival t183 Science win.
 //! Firaxis's RulersOfChina project and Expansion 2 leader data give Food at
