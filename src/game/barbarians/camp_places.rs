@@ -145,15 +145,14 @@ impl Game {
         let mut steps = vec![far; self.map.tiles.len()];
         // The place each tile's nearest is counted from.
         let mut whose = vec![usize::MAX; steps.len()];
-        let slots = places.iter().map(|at| self.map.tiles.index_of(*at));
-        let slots = slots
-            .zip(0..)
-            .filter_map(|(slot, place)| Some((slot?, place)));
-        let mut edge: Vec<(usize, usize)> = slots.collect();
+        let mut edge: Vec<(Pos, usize)> = places.iter().copied().zip(0..).collect();
         let mut step = 0;
         while !edge.is_empty() {
             let mut next = Vec::new();
-            for (slot, place) in edge {
+            for (at, place) in edge {
+                let Some(slot) = self.map.tiles.index_of(at) else {
+                    continue;
+                };
                 let here = &mut steps[slot];
                 if here.nearest.is_none() {
                     here.nearest = Some(step);
@@ -163,12 +162,7 @@ impl Game {
                 } else {
                     continue;
                 }
-                for near in self.map.neighbor_indices(slot).as_slice() {
-                    let near = *near as usize;
-                    if steps[near].second.is_none() && whose[near] != place {
-                        next.push((near, place));
-                    }
-                }
+                next.extend(self.nbrs(at).into_iter().map(|near| (near, place)));
             }
             edge = next;
             step += 1;
