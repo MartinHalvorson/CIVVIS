@@ -4999,8 +4999,8 @@ fn competition_tiers_count_only_positive_scores_and_split_lower_ties_by_player_i
             [0, 0, 0, 0, 0, 2],
             [50, 100, 50, 0, 0, 100],
         ),
-        // More tied leaders than places in either lower tier.
-        ([6, 6, 6, 6, 6, 6], [2; 6], [100; 6]),
+        // Every leader has first place. Their Favor goes by place.
+        ([6, 6, 6, 6, 6, 6], [2; 6], [100, 100, 50, 50, 0, 0]),
         (
             [4, 7, 6, 5, 0, 0],
             [0, 2, 0, 0, 0, 0],
