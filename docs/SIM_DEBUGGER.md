@@ -1170,14 +1170,14 @@ Under the Civ AIs, Branch's question offers **the timeline's own Civ AI with
 one gene flipped**. Pressed, the question lists every gene in the pool
 (`GENES`, over a thousand) with whether it is on or off in that Civ AI, the
 ranking's best first, sixty at a time: a field finds genes by a word of the
-tag or of the gene's own sentence, and All, On and Off narrow the list. The
+tag, of its name or of the gene's own sentence, and All, On and Off narrow the list. The
 engine says which genes are on (`POST /debug {op: "genes", of: <name>}`,
 answered from `strategies::genes_on`, which reads each chassis as the
 registry and the ledger describe it, and which a test holds to the planner's
 own flags). A gene picked makes the branch at once: B is played by the same
 Civ AI with that gene switched the other way, named `jack!tag` for a gene
 switched off and `jack+tag` for one switched on (`strategies::build_named`),
-and shown as `JackOfAllTrades −tag` or `+tag`.
+and shown as `JackOfAllTrades without Tag` or `with Tag`.
 
 Both halves sit fresh agents down on the turn of the split, and the engine
 is deterministic, so two halves played by one Civ AI play one game, print

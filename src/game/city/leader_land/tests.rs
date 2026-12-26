@@ -290,3 +290,51 @@ fn the_ptolemaic_cleopatra_is_paid_for_resources_on_floodplains() {
         paid(None, None, Some("wheat"))
     );
 }
+
+/// Nine live games of this Catherine: 0 or 1 Culture on 58 readings of a luxury
+/// apart from both, by the luxury, and 2 more on 41 of one beside either.
+#[test]
+fn the_second_catherine_is_paid_for_luxuries_beside_a_theater_square_or_a_chateau() {
+    let culture = |leader: Option<&str>, on: (&str, &str), beside: &[&str], pillaged: bool| {
+        let (mut g, plot, _) = land_of("France");
+        if let Some(leader) = leader {
+            let host = Arc::make_mut(&mut g.host);
+            Arc::make_mut(&mut host.observed_leader_types).insert(0, leader.into());
+        }
+        let near: Vec<Pos> = (g.nbrs(plot).into_iter())
+            .filter(|pos| g.city_at(*pos).is_none())
+            .collect();
+        for (what, pos) in beside.iter().zip(near) {
+            let tile = g.map.tiles.get_mut(&pos).unwrap();
+            match *what {
+                "chateau" => tile.improvement = Some(crate::name!("chateau")),
+                district => tile.district = Some(Name::new(district)),
+            }
+            tile.pillaged = pillaged;
+        }
+        let tile = g.map.tiles.get_mut(&plot).unwrap();
+        tile.resource = Some(Name::new(on.0));
+        tile.improvement = Some(Name::new(on.1));
+        g.modeled_tile_yields(plot).culture
+    };
+    let second = Some("LEADER_CATHERINE_DE_MEDICI_ALT");
+    let wine = ("wine", "plantation");
+    let plain = culture(second, wine, &[], false);
+    for (beside, pays) in [
+        (&["theater_square"][..], 2.0),
+        (&["chateau"], 2.0),
+        (&["chateau", "theater_square", "chateau"], 2.0),
+        (&["holy_site"], 0.0),
+    ] {
+        assert_eq!(culture(second, wine, beside, false) - plain, pays);
+        assert_eq!(culture(second, wine, beside, true) - plain, 0.0);
+        for other in [None, Some("LEADER_CATHERINE_DE_MEDICI")] {
+            assert_eq!(culture(other, wine, beside, false), plain);
+        }
+    }
+    let beside = &["theater_square"][..];
+    for apart in [("wine", "farm"), ("cattle", "pasture"), ("iron", "mine")] {
+        let bare = culture(second, apart, &[], false);
+        assert_eq!(culture(second, apart, beside, false), bare, "{apart:?}");
+    }
+}

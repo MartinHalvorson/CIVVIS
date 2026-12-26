@@ -31,20 +31,8 @@ fn an_ordinary_library_needs_no_power_or_district_yield_calculation() {
     let (game, id, _) = city_with_building("campus", "library");
     let _scope = game.query_memo();
     assert!(income(&game, id).science > 0.0);
-    assert!(game
-        .query_memo
-        .powered
-        .borrow()
-        .as_ref()
-        .unwrap()
-        .is_empty());
-    assert!(game
-        .query_memo
-        .district_yields
-        .borrow()
-        .as_ref()
-        .unwrap()
-        .is_empty());
+    assert!(game.memo.powered.entries().unwrap().is_empty());
+    assert!(game.memo.district_yields.entries().unwrap().is_empty());
 }
 
 #[test]

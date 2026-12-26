@@ -411,15 +411,15 @@ impl Game {
 
     /// Non-stacking regional building yields and Amenities reaching a city.
     pub(super) fn regional_building_effects(&self, city: &City) -> (Yields, f64) {
-        crate::game::remembered(&self.query_memo.regional, city.id, || {
-            self.regional_building_effects_uncached(city)
-        })
+        self.memo
+            .regional
+            .remembered(city.id, || self.regional_building_effects_uncached(city))
     }
 
     pub(super) fn regional_slots(&self, pid: usize) -> Arc<Vec<RegionalSlot>> {
-        crate::game::remembered(&self.query_memo.regional_slots, pid, || {
-            Arc::new(self.regional_slots_uncached(pid))
-        })
+        self.memo
+            .regional_slots
+            .remembered(pid, || Arc::new(self.regional_slots_uncached(pid)))
     }
 
     /// Every active regional building `pid` owns, in city then building
@@ -919,17 +919,12 @@ impl Game {
     }
 
     fn with_amenity_kinds<R>(&self, pid: usize, f: impl FnOnce(&BTreeSet<Name>) -> R) -> R {
-        {
-            let borrow = self.query_memo.lux_names.borrow();
-            if let Some(set) = borrow.as_ref().and_then(|memo| memo.get(&pid)) {
-                return f(set);
-            }
+        if let Some(set) = self.memo.lux_names.peek(&pid) {
+            return f(&set);
         }
         if let Some(kept) = self.kept_luxury_names(pid) {
             let result = f(&kept);
-            if let Some(memo) = self.query_memo.lux_names.borrow_mut().as_mut() {
-                memo.insert(pid, (*kept).clone());
-            }
+            self.memo.lux_names.keep(pid, (*kept).clone());
             return result;
         }
         let shared = self.empire_luxury_names_arc(pid);
@@ -937,9 +932,7 @@ impl Game {
         if self.kept_derivations_for(pid).is_some() {
             self.keep_luxury_names(pid, &shared);
         }
-        if let Some(memo) = self.query_memo.lux_names.borrow_mut().as_mut() {
-            memo.insert(pid, (*shared).clone());
-        }
+        self.memo.lux_names.keep(pid, (*shared).clone());
         result
     }
 
@@ -1623,23 +1616,17 @@ impl Game {
             .get(&city.id)
             .is_some_and(|stored| std::ptr::eq(stored, city));
         if is_stored {
-            if let Some(memo) = self.query_memo.amenities.borrow().as_ref() {
-                if let Some(&cached) = memo.get(&city.id) {
-                    return cached;
-                }
+            if let Some(cached) = self.memo.amenities.get(&city.id) {
+                return cached;
             }
             if let Some(kept) = self.kept_local_amenities(city) {
-                if let Some(memo) = self.query_memo.amenities.borrow_mut().as_mut() {
-                    memo.insert(city.id, kept);
-                }
+                self.memo.amenities.keep(city.id, kept);
                 return kept;
             }
         }
         let value = self.city_local_amenities_uncached(city);
         if is_stored {
-            if let Some(memo) = self.query_memo.amenities.borrow_mut().as_mut() {
-                memo.insert(city.id, value);
-            }
+            self.memo.amenities.keep(city.id, value);
             self.keep_local_amenities(city, value);
         }
         value
@@ -2151,14 +2138,17 @@ impl Game {
         match ctx {
             Some(c) if c.regional_slots.is_empty() => {}
             Some(c) => {
-                supply += crate::game::remembered(&self.query_memo.regional, city.id, || {
-                    self.regional_building_effects_with_slots(
-                        city,
-                        &c.regional_slots,
-                        Some(&c.regional_slot_powered),
-                    )
-                })
-                .1;
+                supply += self
+                    .memo
+                    .regional
+                    .remembered(city.id, || {
+                        self.regional_building_effects_with_slots(
+                            city,
+                            &c.regional_slots,
+                            Some(&c.regional_slot_powered),
+                        )
+                    })
+                    .1;
             }
             None => {
                 supply += self.regional_building_effects(city).1;
@@ -2322,12 +2312,14 @@ impl Game {
     /// redundancy in the city layer.
     pub(super) fn city_luxury_amenities(&self, city: &City) -> i64 {
         let pid = city.owner;
-        if let Some(memo) = self.query_memo.lux_alloc.borrow().as_ref() {
-            if let Some(value) = memo.get(&pid) {
-                return value.get(&city.id).copied().unwrap_or(0);
+        let splits = &self.memo.lux_alloc;
+        if let Some(split) = splits.peek(&pid) {
+            return split.get(&city.id).copied().unwrap_or(0);
+        }
+        if !splits.is_open() {
+            if let Some(amenities) = self.kept_luxury_for_city(pid, city.id) {
+                return amenities;
             }
-        } else if let Some(amenities) = self.kept_luxury_for_city(pid, city.id) {
-            return amenities;
         }
         // The split is the empire's, not the city's: every city of `pid`
         // asks for the same one. It is kept beside the yields from one
@@ -2343,7 +2335,7 @@ impl Game {
                 let shared = self.luxury_amenity_allocations_shared(pid);
                 self.keep_luxury_split(pid, &shared);
                 let amenities = shared.get(&city.id).copied().unwrap_or(0);
-                let owned = if self.query_memo.lux_alloc.borrow().is_some() {
+                let owned = if splits.is_open() {
                     Some(Arc::try_unwrap(shared).unwrap_or_else(|arc| (*arc).clone()))
                 } else {
                     None
@@ -2352,9 +2344,7 @@ impl Game {
             }
         };
         if let Some(value) = owned_for_memo {
-            if let Some(memo) = self.query_memo.lux_alloc.borrow_mut().as_mut() {
-                memo.insert(pid, value);
-            }
+            splits.keep(pid, value);
         }
         amenities
     }
@@ -2853,16 +2843,13 @@ impl Game {
                     );
                 }
                 if no_national_parks {
-                    if let Some(memo) = self.query_memo.national_parks.borrow_mut().as_mut() {
-                        memo.entry(pid).or_default();
+                    if let Some(mut parks) = self.memo.national_parks.entries() {
+                        parks.entry(pid).or_default();
                     }
                 }
                 if !local_arc.is_empty() {
-                    if let Some(memo) = self.query_memo.amenities.borrow_mut().as_mut() {
-                        for &(cid, val) in local_arc.iter() {
-                            memo.insert(cid, val);
-                        }
-                    }
+                    let amenities = &self.memo.amenities;
+                    amenities.keep_all(local_arc.iter().copied());
                     self.keep_local_amenities_batch(pid, &local_arc);
                 }
                 return alloc_arc;
@@ -2971,12 +2958,7 @@ impl Game {
             );
         }
         let ctx = self.build_empire_local_amenity_ctx(pid, cities);
-        let cached_parks = self
-            .query_memo
-            .national_parks
-            .borrow()
-            .as_ref()
-            .and_then(|memo| memo.get(&pid).cloned());
+        let cached_parks = self.memo.national_parks.get(&pid);
         let mut saw_national_park = false;
         let mut city_surpluses: Vec<(u32, i64)> = Vec::with_capacity(cities.len());
         let mut computed_local: Vec<(u32, i64)> = Vec::with_capacity(cities.len());
@@ -2985,7 +2967,7 @@ impl Game {
         if let Some(parks) = cached_parks.as_deref() {
             no_national_parks = parks.is_empty();
             for &city in cities {
-                let local = crate::game::remembered(&self.query_memo.amenities, city.id, || {
+                let local = self.memo.amenities.remembered(city.id, || {
                     self.city_local_amenities_inner(
                         city,
                         Some(&ctx),
@@ -3003,23 +2985,9 @@ impl Game {
             // tile pass in `established_national_parks_uncached` and populate
             // both memos cleanly.
             let mut any_pre_cached = false;
-            let has_amenities_memo = self
-                .query_memo
-                .amenities
-                .borrow()
-                .as_ref()
-                .is_some_and(|m| !m.is_empty());
             for &city in cities {
-                let pre = if has_amenities_memo {
-                    self.query_memo
-                        .amenities
-                        .borrow()
-                        .as_ref()
-                        .and_then(|memo| memo.get(&city.id).copied())
-                } else {
-                    None
-                };
-                let local = if let Some(val) = pre {
+                let kept = self.memo.amenities.get(&city.id);
+                let local = if let Some(val) = kept {
                     any_pre_cached = true;
                     val
                 } else {
@@ -3041,38 +3009,29 @@ impl Game {
                     city_surpluses.clear();
                     all_local_for_cache.clear();
                     for &city in cities {
-                        let local =
-                            crate::game::remembered(&self.query_memo.amenities, city.id, || {
-                                self.city_local_amenities_inner(
-                                    city,
-                                    Some(&ctx),
-                                    Some(&parks),
-                                    &mut saw_national_park,
-                                )
-                            });
+                        let local = self.memo.amenities.remembered(city.id, || {
+                            self.city_local_amenities_inner(
+                                city,
+                                Some(&ctx),
+                                Some(&parks),
+                                &mut saw_national_park,
+                            )
+                        });
                         all_local_for_cache.push((city.id, local));
                         city_surpluses.push((city.id, local - Self::city_amenities_required(city)));
                     }
                     self.keep_local_amenities_batch(pid, &all_local_for_cache);
                 } else {
                     no_national_parks = true;
-                    if let Some(memo) = self.query_memo.amenities.borrow_mut().as_mut() {
-                        for &(cid, val) in &computed_local {
-                            memo.insert(cid, val);
-                        }
-                    }
+                    let amenities = &self.memo.amenities;
+                    amenities.keep_all(computed_local.iter().copied());
                     self.keep_local_amenities_batch(pid, &computed_local);
                 }
             } else {
                 no_national_parks = true;
-                if let Some(memo) = self.query_memo.national_parks.borrow_mut().as_mut() {
-                    memo.insert(pid, Vec::new());
-                }
-                if let Some(memo) = self.query_memo.amenities.borrow_mut().as_mut() {
-                    for &(cid, val) in &computed_local {
-                        memo.insert(cid, val);
-                    }
-                }
+                self.memo.national_parks.keep(pid, Vec::new());
+                let amenities = &self.memo.amenities;
+                amenities.keep_all(computed_local.iter().copied());
                 self.keep_local_amenities_batch(pid, &computed_local);
             }
         }
@@ -3119,7 +3078,7 @@ impl Game {
         // cached, check the fast board-state cache first for stored cities so
         // repeated queries read both luxury and local amenities with zero
         // QueryMemo allocation, zero BTreeMap clone, and zero key rehashing.
-        let luxury = if self.query_memo.lux_alloc.borrow().is_some() {
+        let luxury = if self.memo.lux_alloc.is_open() {
             self.city_luxury_amenities(city)
         } else if let Some(amenities) = self.kept_luxury_for_city(city.owner, city.id) {
             amenities
@@ -3199,16 +3158,9 @@ impl Game {
         }
 
         let _memo = self.query_memo();
-        let parks_empty = {
-            let cached = self
-                .query_memo
-                .national_parks
-                .borrow()
-                .as_ref()
-                .and_then(|memo| memo.get(&pid).map(Vec::is_empty));
-            cached.unwrap_or_else(|| self.established_national_parks(pid).is_empty())
-        };
-        if !parks_empty {
+        let kept_parks = self.memo.national_parks.peek(&pid);
+        let no_parks = kept_parks.map(|parks| parks.is_empty());
+        if !no_parks.unwrap_or_else(|| self.established_national_parks(pid).is_empty()) {
             return None;
         }
 
@@ -3347,15 +3299,9 @@ impl Game {
                 let mut saw_park = false;
                 let mut surpluses = Vec::with_capacity(new_count);
                 for &city in &existing_cities {
-                    let local =
-                        crate::game::remembered(&self.query_memo.amenities, city.id, || {
-                            self.city_local_amenities_inner(
-                                city,
-                                Some(&ctx),
-                                Some(&[]),
-                                &mut saw_park,
-                            )
-                        });
+                    let local = self.memo.amenities.remembered(city.id, || {
+                        self.city_local_amenities_inner(city, Some(&ctx), Some(&[]), &mut saw_park)
+                    });
                     surpluses.push((city.id, local - Self::city_amenities_required(city)));
                 }
                 // It takes the place left empty last, or the next one.

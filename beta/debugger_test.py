@@ -209,6 +209,9 @@ function patchHudMarkup(root, markup) {
   root.scrollTop = at;
 }
 function titleCase(text) { return String(text).replace(/\b\w/g, c => c.toUpperCase()); }
+// A gene's name and what it does (`app.js`, whose wording `ai_notes_words_test.py` holds).
+function geneTitle(tag) { return titleCase(tag.replaceAll("-", " ")); }
+function geneBlurb(text) { return text || ""; }
 function boostArticle(word) { return /^[aeiou]/i.test(word) ? "an" : "a"; }
 // ---- what CIVVIS: Three Fronts reads off the viewer: a civilization's name
 // and colours, the map's tiles by place, whether a view is being changed,
@@ -1514,7 +1517,11 @@ def check_breakpoints_and_a_run(bar: Bar) -> None:
     bar.click('[data-dbg="cond-add"]')
     bar.idle("state.debug.breakpoints.conditions.length === 1", "a condition is added")
     assert bar.sent()[-1]["conditions"] == [{"seat": 1, "key": "score", "test": ">", "value": 5}], bar.sent()
-    assert "Greece · score > 5" in bar.ev("document.getElementById('dbg-condition-list').textContent")
+    assert "Greece · Score > 5" in bar.ev("document.getElementById('dbg-condition-list').textContent")
+    # What it can read is offered in words, most asked for first, and without
+    # what never changes. The menu held "dvp", "id" and "p10 amenity city".
+    assert bar.ev("debugReadsOffered(['dvp', 'id', 'odds_start', 'new_reading', 'score'])") == [
+        ["score", "Score"], ["dvp", "Diplomatic Victory points"], ["new_reading", "new reading"]]
     bar.click('[data-dbg-cond-remove="0"]')
     bar.idle("state.debug.breakpoints.conditions.length === 0", "a condition is removed")
 
@@ -2979,6 +2986,8 @@ def check_a_gene_flipped_branch(bar: Bar) -> None:
     # The ranking's best first, each with its state and what pressing it does.
     assert bar.ev(listed) == [["founder-temple", "Off", "switch on"], ["war-reinforcement", "On", "switch off"],
                               ["no-city-limit", "Off", "switch on"]], bar.ev(listed)
+    # Each is named and described in words, not by its tag and the code it is in.
+    assert bar.ev("document.querySelector('#dbg-ask [data-dbg-ask=\"flip\"] span').textContent") == "Founder Temple"
     # Each row holds what it says, its words under its name and over the
     # next row, also when the list is shorter than its rows and scrolls.
     rows_hold = """(() => { const list = document.querySelector('#dbg-ask .dbg-gene-list'); list.style.maxHeight = '40px';
@@ -3021,8 +3030,8 @@ def check_a_gene_flipped_branch(bar: Bar) -> None:
     assert (ops("a"), ops("b")) == (["branch"], ["branch"]), (ops("a"), ops("b"))
     assert bar.ev("['a', 'b'].map(letter => debugLanes[letter].agent.value)") == ["jack", "jack!war-reinforcement"]
     named = "debugLanes.b.agent.selectedOptions[0].textContent"
-    assert bar.ev(named) == "Jack −war-reinforcement", bar.ev(named)
-    assert bar.ev(parted) == "B: war-reinforcement off · Play both on to see the turn the gene first changes a move.", bar.ev(parted)
+    assert bar.ev(named) == "Jack without War Reinforcement", bar.ev(named)
+    assert bar.ev(parted) == "B: War Reinforcement off · Play both on to see the turn the gene first changes a move.", bar.ev(parted)
 
     # Played on, the two are one game until the gene first makes another
     # move (the toy's gene does on every fourth turn), and head to head says
@@ -3034,7 +3043,7 @@ def check_a_gene_flipped_branch(bar: Bar) -> None:
               f"debugSplit.panes.a.marks.turns.includes({until}) && debugSplit.panes.b.marks.turns.includes({until})",
               "both halves are played on")
     assert bar.ev("debugSplitParted()") == {"same": fires - 1, "parted": fires}, bar.ev("debugSplitParted()")
-    assert bar.ev(parted) == (f"B: war-reinforcement off · One game through turn {fires - 1}: the gene first changed a move "
+    assert bar.ev(parted) == (f"B: War Reinforcement off · The same game through turn {fires - 1}: the gene first changed a move "
                               f"on turn {fires - 1}. Turn {fires - 1}"), bar.ev(parted)
     bar.click('[data-dbg-split="parted"]')
     bar.until(f"{both(fires - 1)} && {deck_idle}", "both halves stand on the last turn they share")
@@ -3587,6 +3596,9 @@ def check_autosearch(bar: Bar, address: str) -> None:
                    " [...list.querySelectorAll('.dbg-search-term')].map(row => [...row.querySelectorAll('select, input')].map(field => field.value))])")
     assert lists == [["need", [["won", "==", "1", "end"]]], ["avoid", [["lost", "==", "1", "always"]]],
                      ["want", [["score", "1"]]], ["dont_want", []]], lists
+    # What each line is about can be read: the menus were squeezed to "W" and "L".
+    assert bar.ev("Math.min(...[...document.querySelectorAll('#dbg-search-lists [data-term=key]')].map(menu => menu.offsetWidth))") >= 100
+    assert bar.ev("document.querySelector('#dbg-search-lists [data-term=value]').selectedOptions[0].textContent") == "yes"
     # A term is added, read as it is typed, and taken out again.
     bar.click('#dbg-search [data-dbg-search="add"][value="dont_want"]')
     term = "document.querySelector('#dbg-search-lists [data-list=dont_want] [data-term={}]')".format
@@ -3603,7 +3615,7 @@ def check_autosearch(bar: Bar, address: str) -> None:
     assert bar.ev("['turns', 'cores'].map(field => document.getElementById('dbg-search-' + field).value)")[:1] == ["30"]
     assert bar.ev("document.getElementById('dbg-search-half').hidden") is True
     about = bar.ev("document.getElementById('dbg-search-about').textContent")
-    assert about.startswith(f"From turn {start}: which Civ AIs should hold the seat, and when, to meet these lists by turn {start + 30}."), about
+    assert about.startswith(f"From turn {start}: which Civ AIs should play your civilization, and when, to meet these lists by turn {start + 30}?"), about
     # A panel of the deck that opens takes its place, and it takes theirs.
     bar.click('[data-dbg-pop="layers"]')
     assert bar.ev(f"[{shown}, debugPopOpen]") == [False, "layers"]
@@ -4739,7 +4751,7 @@ def check_doctor_strange_autosearch(bar: Bar, address: str) -> None:
     # It searches from the timeline followed: the deck picks it, so the panel
     # has no picker of its own.
     about = bar.ev("document.getElementById('dbg-search-about').textContent")
-    assert about.startswith(f"From the timeline followed, 2, on turn {start}: which player strategies should hold the seat, and when, "
+    assert about.startswith(f"From the timeline followed, 2, on turn {start}: which player strategies should play, and when, "
                             f"to meet these lists by turn {start + 30}."), about
     assert bar.ev("document.getElementById('dbg-search-half').hidden") is True
     pick = lambda field, value: bar.ev(

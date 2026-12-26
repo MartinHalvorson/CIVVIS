@@ -35,7 +35,7 @@ fn zero_appeal_bonuses_do_not_request_appeal() {
     let (game, pos) = unowned_mine();
     let _scope = game.query_memo();
     game.player_tile_yields(0, pos, &game.map.tiles[&pos]);
-    assert!(game.query_memo.appeal.borrow().as_ref().unwrap().is_empty());
+    assert!(game.memo.appeal.entries().unwrap().is_empty());
 }
 
 #[test]
