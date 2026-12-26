@@ -100,8 +100,10 @@ impl BasicAi {
     ) -> Option<bool> {
         let ranked = self.rock_band_ranked_venues(g, pid, uid);
         let moves = g.unit_max_moves(uid).max(1.0);
+        let lengths = g.route_lengths(uid);
         let trip = |g: &Game, pos: Pos| {
-            g.route_distance(uid, pos, 0)
+            lengths
+                .to(g, pos)
                 .map(|distance| distance as f64 / moves)
         };
         // The stage the tour would walk to: its first, past any host whose

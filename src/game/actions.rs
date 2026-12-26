@@ -3593,6 +3593,20 @@ impl Game {
             return None;
         }
         let effect = |name: &str| band.map_or(0.0, |unit| self.promotion_effect(unit, name));
+        // `effect` of `prefix` and `place` together. A band looks at every
+        // farm and mine abroad and has a handful of effects, so they are
+        // compared as they stand and no key is written out to look up.
+        let effect_on = |prefix: &str, place: &str| -> f64 {
+            band.map_or(0.0, |unit| {
+                unit.promotions
+                    .iter()
+                    .filter_map(|&held| self.rules.promotions.get_interned(held))
+                    .flat_map(|spec| spec.effects.iter())
+                    .filter(|(key, _)| key.strip_prefix(prefix) == Some(place))
+                    .map(|(_, &value)| value)
+                    .sum()
+            })
+        };
         // ★ A band plays a venue once. Resolve whether the tile is even a valid
         // venue before checking the seat's per-venue counter: most foreign city
         // tiles hold no wonder, resort, park, or concert district at all, so
@@ -3602,7 +3616,7 @@ impl Game {
         let venue = if tile.wonder.is_some() {
             (
                 1_000.0,
-                effect(&crate::rules::rock_band_level_district_effect_key("wonder")) as i32,
+                effect_on(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX, "wonder") as i32,
                 city.id,
             )
         } else {
@@ -3616,14 +3630,15 @@ impl Game {
                 .improvement
                 .filter(|_| !tile.pillaged)
                 .and_then(|improvement| {
-                    let imp_bomb = effect(&crate::rules::tourism_bomb_improvement_effect_key(
+                    let imp_bomb = effect_on(
+                        crate::rules::TOURISM_BOMB_IMPROVEMENT_PREFIX,
                         improvement.as_str(),
-                    ));
+                    );
                     (imp_bomb > 0.0).then(|| {
-                        let imp_levels =
-                            effect(&crate::rules::rock_band_level_improvement_effect_key(
-                                improvement.as_str(),
-                            )) as i32;
+                        let imp_levels = effect_on(
+                            crate::rules::ROCK_BAND_LEVEL_IMPROVEMENT_PREFIX,
+                            improvement.as_str(),
+                        ) as i32;
                         (imp_bomb, imp_levels, city.id)
                     })
                 });
@@ -3668,16 +3683,16 @@ impl Game {
                 // (e.g. Entertainment Complex, Street Carnival, Hippodrome), so
                 // read the exact district first and fall back to its family
                 // only when the exact key is absent.
-                let district_bonus = |key_fn: fn(&str) -> String| {
-                    let exact = effect(&key_fn(district.as_str()));
+                let district_bonus = |prefix: &str| {
+                    let exact = effect_on(prefix, district.as_str());
                     if exact != 0.0 || district == family {
                         exact
                     } else {
-                        effect(&key_fn(family.as_str()))
+                        effect_on(prefix, family.as_str())
                     }
                 };
-                let bomb_bonus = district_bonus(crate::rules::tourism_bomb_district_effect_key);
-                let level_bonus = district_bonus(crate::rules::rock_band_level_district_effect_key);
+                let bomb_bonus = district_bonus(crate::rules::TOURISM_BOMB_DISTRICT_PREFIX);
+                let level_bonus = district_bonus(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX);
                 let (base, level_bonus) = if bomb_bonus > 0.0 {
                     (bomb_bonus + building_tourism, level_bonus)
                 } else {

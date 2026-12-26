@@ -1118,6 +1118,7 @@ impl MovementFloodOutput<f64> for IndexedReach {
 }
 
 mod hidden_routes;
+pub(crate) mod route_lengths;
 
 /// Each tile a movement flood improved, with the tile it was improved from.
 pub(super) type FloodParents = crate::fast_map::FastMap<Pos, Pos>;
