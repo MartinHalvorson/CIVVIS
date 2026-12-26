@@ -190,7 +190,8 @@ class WhenARecordIsUsed(unittest.TestCase):
 
 class TheJobsAgree(unittest.TestCase):
     KEY = "engine-profile-${{ steps.compiler.outputs.key }}-"
-    NAMED = 'echo "key=$(rustc -vV | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"'
+    # The crates as well: one more renames every function of the engine.
+    NAMED = 'echo "key=$({ rustc -vV; cat Cargo.lock; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"'
 
     def read(self, name: str) -> str:
         return (WORKFLOWS / name).read_text(encoding="utf-8")

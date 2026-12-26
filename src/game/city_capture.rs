@@ -91,11 +91,7 @@ impl Game {
 
     pub(super) fn transfer_city(&mut self, cid: u32, new_owner: usize, conquest: bool) {
         let old = self.cities[&cid].owner;
-        if old != new_owner {
-            // A hypothetical capture/trade can move either seat's Palace.
-            // Revert those seats to modeled placement until the next host frame.
-            self.forget_observed_palaces(old, new_owner);
-        }
+        let had_palace = old != new_owner && self.palace_before_handover(cid, new_owner);
         let original_owner = self.cities[&cid].original_owner;
         let original_capital = self.cities[&cid].is_capital;
         let final_city_of_old = conquest
@@ -294,6 +290,9 @@ impl Game {
                     city.districts.insert(Name::new(district), *position);
                 }
             }
+        }
+        if old != new_owner {
+            self.palace_after_handover(cid, old, had_palace);
         }
         self.restore_other_defending_districts(cid);
         self.hand_over_outer_defenses(cid, old_walls);
@@ -847,7 +846,7 @@ impl Game {
             })
             .collect();
         let restored_to_game = !self.players[original_owner].alive;
-        self.forget_observed_palaces(pid, original_owner);
+        let had_palace = self.palace_before_handover(cid, original_owner);
         {
             let city = self.cities.get_mut(&cid).unwrap();
             city.owner = original_owner;
@@ -874,6 +873,7 @@ impl Game {
                 state.wall_hp = 0;
             }
         }
+        self.palace_after_handover(cid, pid, had_palace);
         self.invalidate_routing_paths();
         // The liberator's own soldiers go too.
         self.turn_out_the_garrison(cid, &self.garrisoned_plots(cid));

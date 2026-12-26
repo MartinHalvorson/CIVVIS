@@ -997,6 +997,7 @@ impl Game {
             ch = mix(ch, c.pop as u64);
             ch = mix(ch, c.loyalty.to_bits());
             ch = mix(ch, c.occupied_from.unwrap_or(usize::MAX) as u64);
+            ch = mix(ch, c.palace_key());
             ch = mix(ch, c.pillaged_buildings.len() as u64);
             if !c.ruined.is_empty() {
                 ch = mix(ch, c.ruined.len() as u64);
@@ -1230,6 +1231,7 @@ impl Game {
                 }
                 h = mix(h, c.atheist_pressure.to_bits());
                 h = mix(h, c.occupied_from.unwrap_or(usize::MAX) as u64);
+                h = mix(h, c.palace_key());
                 let occ = self.unit_ids_at(c.pos);
                 h = mix(h, occ.len() as u64);
                 for &uid in occ {
@@ -2548,6 +2550,7 @@ impl Game {
                 .cities
                 .values()
                 .any(|c| c.original_owner == pid && c.is_capital);
+        let passed_by = self.palace_passes_by_a_new_city(pid);
         let cid = self.next_id;
         self.next_id += 1;
         let mut city = City {
@@ -2593,6 +2596,7 @@ impl Game {
             free_city_pressure: BTreeMap::new(),
             captured_from: None,
             religion_next_seen: None,
+            palace: passed_by.then_some(false),
             occupied_from: None,
             occupation_grievance: None,
             won_in_war: false,
