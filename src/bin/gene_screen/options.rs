@@ -119,6 +119,7 @@ pub(super) fn set_process_switches(args: &[String]) {
         );
         let _ = HOST_ONLY_KEEP.set(keep);
     }
+    number_draw::from_args(args);
 }
 
 /// The games of a batch that one process plays: every `of`-th, from `index`.

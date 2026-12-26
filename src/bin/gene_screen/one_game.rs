@@ -34,10 +34,11 @@ pub(super) fn play_game_with_target(
     let mut world = table.world();
     let seating = table.seating(&world);
     let mut host_only_off: Vec<Vec<String>> = vec![Vec::new(); seating.majors.len()];
+    let mut numbers = vec![BTreeMap::new(); seating.majors.len()];
     let mut ais: Vec<AdvancedAi> = (0..world.players.len())
         .map(
             |pid| match seating.majors.iter().position(|&major| major == pid) {
-                Some(index) => table.seat(index, &mut host_only_off[index]),
+                Some(index) => table.seat(index, &mut host_only_off[index], &mut numbers[index]),
                 None => AdvancedAi::new(),
             },
         )
@@ -92,6 +93,7 @@ pub(super) fn play_game_with_target(
         row.victories_off = closed.clone();
         row.difficulty = table.difficulty.clone();
         row.host_only_off = std::mem::take(&mut host_only_off[index]);
+        row.numbers = std::mem::take(&mut numbers[index]);
         readings.write_onto(&mut row, &world, seat);
         write_plans(&mut row, &mut ais[seat], &world, seat);
         write_final_board(&mut row, &world, seat);
@@ -321,8 +323,14 @@ impl<'a> Table<'a> {
     }
 
     /// The AI of major `index`. A measured seat's withheld host-only genes go
-    /// to `host_only_off`.
-    fn seat(&self, index: usize, host_only_off: &mut Vec<String>) -> AdvancedAi {
+    /// to `host_only_off`, and its numbers that are not the shipped ones to
+    /// `numbers`.
+    fn seat(
+        &self,
+        index: usize,
+        host_only_off: &mut Vec<String>,
+        numbers: &mut BTreeMap<String, f64>,
+    ) -> AdvancedAi {
         if let Some(lane) = self.pinned_lane(index) {
             return field_seat(lane, &self.profile.field_genes);
         }
@@ -333,6 +341,7 @@ impl<'a> Table<'a> {
         if let Some(&keep) = HOST_ONLY_KEEP.get() {
             *host_only_off = withhold_host_only(keep, self.seed, index, &mut ai);
         }
+        *numbers = number_draw::give(self.seed, index, &mut ai);
         if self.profile.seat_pace {
             ai.set_seat_city_pace();
         }

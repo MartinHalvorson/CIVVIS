@@ -138,6 +138,8 @@ mod host_only_tests;
 #[cfg(test)]
 #[path = "gene_screen/host_tactics_tests.rs"]
 mod host_tactics_tests;
+#[path = "gene_screen/number_draw.rs"]
+mod number_draw;
 #[path = "gene_screen/one_game.rs"]
 mod one_game;
 #[cfg(test)]
@@ -1831,6 +1833,10 @@ struct Row {
     /// ([`HOST_ONLY_KEEP`]). Empty, and so absent, without the flag.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     host_only_off: Vec<String>,
+    /// The strategy numbers this measured seat played that are not the
+    /// shipped ones (`number_draw`). Absent without its flags.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    numbers: BTreeMap<String, f64>,
     /// ⭐ `--trace`: this seat's economy at every [`TRACE_TURNS`] mark it
     /// lived to, rival chairs included. Empty — and so absent from the row —
     /// without the flag.
@@ -3605,6 +3611,7 @@ fn row_for_seat(
         victory_portfolio: None,
         trajectory: Vec::new(),
         host_only_off: Vec::new(),
+        numbers: BTreeMap::new(),
         trace: Vec::new(),
         project_turns: BTreeMap::new(),
         rival_war_turns: Vec::new(),
@@ -8726,6 +8733,7 @@ mod tests {
             victory_portfolio: None,
             trajectory: Vec::new(),
             host_only_off: Vec::new(),
+            numbers: BTreeMap::new(),
             trace: Vec::new(),
             project_turns: BTreeMap::new(),
             rival_war_turns: Vec::new(),
