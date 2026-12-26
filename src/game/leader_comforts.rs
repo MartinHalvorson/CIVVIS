@@ -110,7 +110,9 @@ impl Game {
                     .filter(|&at| self.map.get(at).is_some_and(Tile::has_river));
                 sources.districts += 2.0 * on_a_river.count() as f64;
             }
-            Some(LeaderComfort::Australia) if self.city_water(city).1 => {
+            Some(LeaderComfort::Australia)
+                if city.keepsakes.sea_came_late == 0 && self.city_water(city).1 =>
+            {
                 sources.water += 3.0;
             }
             _ => {}
