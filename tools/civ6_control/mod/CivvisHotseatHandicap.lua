@@ -130,7 +130,7 @@ local function apply(pid, player, level, base, stock, partial)
 	end
 	for i = partial and partial.next or 1, #modifiers do
 		local id = modifiers[i];
-		local ok, result = pcall(player.AttachModifierByID, player, id);
+		local ok, result = pcall(function() return player:AttachModifierByID(id); end);
 		if not ok then
 			-- A thrown call has no receipt. It could already have applied
 			-- the effect, so do not guess on a second hook or save load.
@@ -187,6 +187,10 @@ local function openingWarriorType(pid)
 	return unitType;
 end
 
+local function placeUnit(pid, unitType, x, y, radius)
+	return UnitManager.InitUnitValidAdjacentHex(pid, unitType, x, y, radius);
+end
+
 local function place(pid, player, opening)
 	local pending = number(player, pendingKey) or 0;
 	if pending == 0 then return; end
@@ -199,7 +203,7 @@ local function place(pid, player, opening)
 		local before = units:GetCount();
 		-- A placement can raise even after adding the unit. Count it
 		-- before deciding what to keep for the next turn.
-		pcall(UnitManager.InitUnitValidAdjacentHex, pid, unitType, anchor:GetX(), anchor:GetY(), 3);
+		pcall(placeUnit, pid, unitType, anchor:GetX(), anchor:GetY(), 3);
 		if units:GetCount() <= before then break; end
 		added = added + 1;
 		player:SetProperty(pendingKey, pending - added);
@@ -220,7 +224,7 @@ local function giveCivilians(pid, player, grant, x, y)
 			for radius = 1, 3 do
 				-- Preserve an earlier success in this pair even if the
 				-- next call fails. Only unpaid units go into the save.
-				local ok = pcall(UnitManager.InitUnitValidAdjacentHex, pid, row[1], x, y, radius);
+				local ok = pcall(placeUnit, pid, row[1], x, y, radius);
 				if units:GetCount() > before then left[name] = 0; break; end
 				if not ok then break; end
 			end
