@@ -20,8 +20,7 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 pub(super) mod tables;
-pub(crate) use tables::AmenityRuleTables;
-use tables::{amenity_rule_tables, FeatureAmenities, ResourceClass, Seat};
+use tables::{amenity_rule_tables, AmenityRuleTables, FeatureAmenities, ResourceClass, Seat};
 
 #[cfg(test)]
 mod tests;

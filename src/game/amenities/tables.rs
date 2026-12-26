@@ -142,7 +142,7 @@ pub(in crate::game) struct WonderEntry {
     pub(super) regional_faith_range: i32,
 }
 
-pub(crate) struct AmenityRuleTables {
+pub(in crate::game) struct AmenityRuleTables {
     /// How far the Temple of Artemis reaches, in tiles.
     pub(super) artemis_range: i32,
     /// What every city has for nothing.

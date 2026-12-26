@@ -568,6 +568,22 @@ mod tests {
     }
 
     #[test]
+    fn a_table_of_rows_is_asked_by_name() {
+        let [archer, slinger, warrior] = ["archer", "slinger", "warrior"].map(Name::new);
+        let rows: SpecMap<i32> = [(warrior, 1), (archer, 2)].into_iter().collect();
+        assert_eq!(rows.get_interned(archer), Some(&2));
+        assert_eq!(rows.get_interned(warrior), Some(&1));
+        assert_eq!(rows.get_interned(slinger), None);
+        assert!(rows.keys().eq([&archer, &warrior]));
+        assert_eq!((rows["archer"], rows.len()), (2, 2));
+        // Of two rows for one name the later stands, as in any map.
+        let rows: SpecMap<i32> = [(archer, 1), (archer, 2)].into_iter().collect();
+        assert_eq!((rows[archer], rows.len()), (2, 1));
+        let none: SpecMap<i32> = std::iter::empty::<(Name, i32)>().collect();
+        assert_eq!(none.get_interned(archer), None);
+    }
+
+    #[test]
     fn sparse_name_slots_survive_removal_and_reindexing() {
         let early = Name::new("early_test_slot");
         let gap = Name::new("unused_test_slot");

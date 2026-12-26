@@ -323,7 +323,7 @@ impl<'de> Deserialize<'de> for EffectMap {
 
 #[cfg(test)]
 mod tests {
-    use super::EffectMap;
+    use super::{EffectMap, EffectRows};
     use crate::name::Name;
     use std::collections::BTreeMap;
 
@@ -332,6 +332,35 @@ mod tests {
             .into_iter()
             .map(|(key, value)| (key.to_string(), value))
             .collect()
+    }
+
+    #[test]
+    fn rows_hold_what_each_name_is_worth_and_add_up() {
+        let effects = |pairs: &[(&str, f64)]| {
+            let pairs = pairs
+                .iter()
+                .map(|&(effect, worth)| (effect.to_string(), worth));
+            EffectMap::from(pairs.collect::<BTreeMap<_, _>>())
+        };
+        let [housing, amenity] = ["city_housing", "city_amenities"].map(Name::new);
+        let [both, one, neither] = ["both", "one", "neither"].map(Name::new);
+        let cards = [
+            (
+                both,
+                effects(&[("city_housing", 2.0), ("city_amenities", 1.0)]),
+            ),
+            (one, effects(&[("city_amenities", 0.5), ("gold", 9.0)])),
+            (neither, effects(&[("gold", 9.0), ("city_housing", 0.0)])),
+        ];
+        let entries = cards.iter().map(|(name, effects)| (name, effects));
+        let rows = EffectRows::of([housing, amenity], entries);
+        assert_eq!(rows.get(both), Some(&[2.0, 1.0]));
+        assert_eq!(rows.get(neither), None);
+        assert_eq!(rows.worth(one, amenity), 0.5);
+        assert_eq!(rows.worth(one, housing), 0.0);
+        assert_eq!(rows.worth(neither, housing), 0.0);
+        assert_eq!(rows.sum(&[both, neither, one]), [2.0, 1.5]);
+        assert_eq!(rows.sum(&[]), [0.0, 0.0]);
     }
 
     #[test]
