@@ -889,6 +889,7 @@ use civvis::mirror::{
 
 fn default_decision_arm() -> DecisionArm<'static> {
     DecisionArm {
+        roster_plan: false,
         war_from_plan: false,
         forced_on: &[],
         withheld: &[],
@@ -918,14 +919,14 @@ fn host_peace_backoff_matches_the_mods_floor() {
     assert_eq!(orders.len(), 1, "the first host request is legal");
     assert!(deferred.is_empty());
 
-    state.turn = 59;
+    state.frame = 1;
     let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
-    assert!(orders.is_empty(), "the next turn is inside the mod's floor");
+    assert!(orders.is_empty(), "the same turn is inside the mod's floor");
     assert_eq!(deferred, vec![2]);
 
-    state.turn = 60;
+    state.turn = 59;
     let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
-    assert_eq!(orders.len(), 1, "the second turn is legal again");
+    assert_eq!(orders.len(), 1, "the next turn is legal again");
     assert!(deferred.is_empty());
 }
 
@@ -2359,7 +2360,7 @@ fn the_next_production_hint_survives_the_seat_having_ended_its_turn() {
         .find(|order| order.kind == "produce_next")
         .expect("a produce_next order");
     assert_eq!(hint.subject, Some(7));
-    assert_eq!(hint.verb, civ6_live_build_name(&expected, &planned));
+    assert_eq!(hint.verb, civ6_live_build_name(&expected, &planned, cid));
     assert_eq!(hint.pos, civ6_build_pos(&expected));
     assert!(
         ours.get(&7)
@@ -3165,6 +3166,7 @@ fn dialogue_never_declares_war_rides_every_bridge_reply_only_when_selected() {
             &snapshot,
             &state,
             DecisionArm {
+                roster_plan: false,
                 war_from_plan: false,
                 forced_on: &[],
                 withheld: &withheld,
@@ -6505,6 +6507,7 @@ fn a_friendship_only_deal_crosses_as_a_declare_friend_session() {
         give_gold,
         give_gpt: 0.0,
         request_gold,
+        request_gpt: 0.0,
         open_borders,
         friendship: true,
         peace,
@@ -6562,6 +6565,34 @@ fn a_friendship_only_deal_crosses_as_a_declare_friend_session() {
         ("passage", deal(true, None, 0.0, 0.0, false)),
         ("gold given", deal(false, None, 30.0, 0.0, false)),
         ("gold asked", deal(false, None, 0.0, 30.0, false)),
+        (
+            "gpt asked",
+            Action::ProposeDeal {
+                player: 1,
+                give_gold: 0.0,
+                give_gpt: 0.0,
+                request_gold: 0.0,
+                request_gpt: 2.0,
+                open_borders: false,
+                friendship: true,
+                peace: false,
+                alliance: None,
+            },
+        ),
+        (
+            "alliance with gpt asked",
+            Action::ProposeDeal {
+                player: 1,
+                give_gold: 0.0,
+                give_gpt: 0.0,
+                request_gold: 0.0,
+                request_gpt: 2.0,
+                open_borders: false,
+                friendship: true,
+                peace: false,
+                alliance: Some("research".to_string()),
+            },
+        ),
     ] {
         assert!(
             translate(&bundled, &mirror, &state).is_none(),
@@ -7834,6 +7865,7 @@ fn final_aid_request_gold_gift_takes_an_affordable_first_place_without_raiding_t
         target: 4,
         turns_left: AID_GIFT_FINISH_WINDOW,
         begun: true,
+        members: Vec::new(),
         scores: vec![StateEmergencyScore {
             player: 2,
             score: 200.0,
@@ -7896,6 +7928,7 @@ fn an_aid_gift_to_a_cold_rival_is_one_it_takes() {
                 target: 1,
                 turns_left: 3,
                 begun: true,
+                members: Vec::new(),
                 scores: vec![StateEmergencyScore {
                     player: 2,
                     score: -64.0,
@@ -7932,6 +7965,7 @@ fn aid_gifts_require_a_live_authoritative_finish_line_and_safe_recipient() {
         target: 4,
         turns_left: 2,
         begun: true,
+        members: Vec::new(),
         scores: vec![StateEmergencyScore {
             player: 2,
             score: 100.0,
@@ -9846,6 +9880,7 @@ fn held_envoys_are_spent_by_the_plan_and_cross_as_envoy_orders() {
         &snapshot,
         &capped_state,
         DecisionArm {
+            roster_plan: false,
             war_from_plan: false,
             forced_on: &[],
             withheld: &withheld,
@@ -10346,7 +10381,7 @@ fn wall_production_and_repairs_use_firaxis_internal_type_ids() {
         };
         let game = civvis::game::Game::new(2, 12, 12, 1, 50, 0);
         assert_eq!(
-            civ6_live_build_name(&repair, &game).as_deref(),
+            civ6_live_build_name(&repair, &game, 0).as_deref(),
             Some(firaxis)
         );
     }
@@ -12468,6 +12503,7 @@ fn filter_live_fortify_orders_drops_swapped_target_and_move_exhausted_fortifies(
             mk(12, "UNIT_WARRIOR", 2, 2, 2.0),  // upgrades then fortifies
             mk(13, "UNIT_HORSEMAN", 7, 7, 4.0), // moves 1 flat tile (leaves 3 moves) then fortifies
             mk(14, "UNIT_WARRIOR", 7, 2, 1.0),  // moves 1 flat tile (leaves 0 moves) then fortifies
+            mk(15, "UNIT_WARRIOR", 1, 8, 2.0),  // stationary unit: keeps FORTIFY
         ],
         ..StateSnapshot::default()
     };
@@ -12509,11 +12545,12 @@ fn filter_live_fortify_orders_drops_swapped_target_and_move_exhausted_fortifies(
         unit_order(13, "FORTIFY", None),
         unit_order(14, "MOVE_TO", Some((8, 2))),
         unit_order(14, "FORTIFY", None),
+        unit_order(15, "FORTIFY", None),
     ];
     let dropped = filter_live_fortify_orders(&mut orders, &mirror, &planned, begin, &state);
     assert_eq!(
-        dropped, 3,
-        "swapped target, upgraded unit, and 0-move post-move fortify drop"
+        dropped, 4,
+        "swapped target, upgraded unit, and all post-move fortifies drop"
     );
     let fortified_units: Vec<i64> = orders
         .iter()
@@ -12522,8 +12559,8 @@ fn filter_live_fortify_orders_drops_swapped_target_and_move_exhausted_fortifies(
         .collect();
     assert_eq!(
         fortified_units,
-        vec![13],
-        "unit with remaining movement after its move keeps FORTIFY"
+        vec![15],
+        "stationary unit keeps FORTIFY while post-move unit drops it"
     );
 }
 

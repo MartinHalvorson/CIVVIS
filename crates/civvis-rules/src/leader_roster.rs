@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-use crate::rules::{CivSpec, Rules};
+use crate::rules::{CivSpec, RuleSheet};
 
 /// The three deliberately ordered leader collections exposed by setup.
 ///
@@ -57,10 +57,10 @@ impl LeaderPool {
                 "Civilization VI leaders with their official abilities, civilization abilities, and unique units."
             }
             Self::ExpandedHistorical => {
-                "A conservatively curated historical roster with neutral CIVVIS rules."
+                "A wider cast of leaders from history. None has special abilities or unique units."
             }
             Self::Today => {
-                "A separate, data-driven contemporary roster. It becomes selectable when its records are supplied."
+                "Leaders of today. Not ready to play yet."
             }
         }
     }
@@ -253,6 +253,13 @@ pub fn uses_civ6_mechanics(civ: &str) -> bool {
     entry(civ).is_some_and(|entry| entry.pool == LeaderPool::Civ6)
 }
 
+/// The roster's record of a civilization that is not in Civilization VI: it
+/// plays under its name and its leader's alone ([`install_neutral_identities`]),
+/// whatever a ruleset's own row for it says.
+pub fn outside_civ6(civ: &str) -> Option<&'static LeaderRosterEntry> {
+    entry(civ).filter(|entry| entry.pool != LeaderPool::Civ6)
+}
+
 /// Where a named leader/civilization belongs on True Start Earth.
 pub fn true_start(civ: &str) -> Option<TrueStartPoint> {
     entry(civ).map(|entry| entry.true_start)
@@ -273,7 +280,7 @@ pub fn legacy_true_start(index: usize) -> TrueStartPoint {
 /// rule lookups remain safe.  Existing legacy rules rows are deliberately
 /// replaced too: no agenda, effects, bias, or unique content leaks through a
 /// historical name which happens to match an older modeled civilization.
-pub fn install_neutral_identities(rules: &mut Rules, identities: &[String]) {
+pub fn install_neutral_identities(rules: &mut RuleSheet, identities: &[String]) {
     for civ in identities {
         let Some(record) = entry(civ) else {
             continue;
@@ -292,10 +299,11 @@ pub fn install_neutral_identities(rules: &mut Rules, identities: &[String]) {
                 contextual_modifiers: Vec::new(),
                 unique_unit: None,
                 note: format!(
-                    "{} of {} is a neutral roster identity without Civilization VI-specific mechanics.",
-                    record.leader, record.civ
+                    "{} is not in Civilization VI. {} leads it here, with no special abilities or units.",
+                    record.civ, record.leader
                 ),
                 start_bias: None,
+                starts_at_sea: false,
             },
         );
     }

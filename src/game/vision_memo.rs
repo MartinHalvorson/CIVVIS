@@ -428,13 +428,13 @@ impl Game {
                 Some(changed)
             })
             .filter(|changed| changed.len() <= RAY_KEEP_MAX_CHANGED);
+        let changed: Option<Vec<_>> =
+            changed.map(|tiles| tiles.iter().map(|tile| self.map.ruler(*tile)).collect());
         let keep = |origin: &Pos, radius: i32| {
             let reach = radius.saturating_add(RAY_KEEP_MARGIN);
-            changed.as_ref().is_some_and(|changed| {
-                changed
-                    .iter()
-                    .all(|tile| self.wdist_capped(*origin, *tile, reach) > reach)
-            })
+            changed
+                .as_ref()
+                .is_some_and(|changed| changed.iter().all(|tile| !tile.reaches(*origin, reach)))
         };
         let keep: Option<KeepRay<'_>> = changed.is_some().then_some(&keep);
         let geometry = SightGeometry {
@@ -756,7 +756,7 @@ impl Game {
             let turn = self.turn;
             let mut active = 0u64;
             for emergency in &self.active_emergencies {
-                if emergency.ends > turn {
+                if emergency.shares_sight(turn) {
                     active += 1;
                     stamp = vision_key(&[stamp, 0x65, emergency.members.len() as u64]);
                     for member in &emergency.members {
@@ -1043,17 +1043,15 @@ impl Game {
             && self.players.get(pid).is_some_and(|player| {
                 player.team.is_none()
                     && (player.alliances.is_empty()
-                        || !player.alliances.values().any(|alliance| {
-                            alliance.ends > self.turn
-                                && alliance.kind == "military"
-                                && alliance.level >= 2
+                        || !player.alliances.iter().any(|(partner, alliance)| {
+                            self.alliance_shares_sight(pid, *partner, alliance)
                         }))
             })
             && (self.active_emergencies.is_empty()
                 || !self
                     .active_emergencies
                     .iter()
-                    .any(|e| e.ends > self.turn && e.members.contains(&pid)));
+                    .any(|emergency| emergency.shares_sight_with(pid, self.turn)));
         let (mut stamp, units_epoch, solo_viewer) = if trivially_solo {
             let units_epoch = self.units.owner_sight_epoch(pid);
             let stamp = vision_key(&[stamp, 1]);
@@ -1206,30 +1204,11 @@ impl Game {
     /// constructing an input stamp.  Keep that poll one-per-minor for the
     /// duration of the frame lookup, without requiring a mutable `Game`.
     fn with_suzerain_read_memo<R>(&self, pass: impl FnOnce() -> R) -> R {
-        thread_local! {
-            static SUZERAIN_READ_MEMO_SPARE: std::cell::RefCell<
-                Option<crate::fast_map::FastMap<usize, Option<usize>>>,
-            > = const { std::cell::RefCell::new(None) };
-        }
-        let installed = self.query_memo.suzerain.borrow().is_none();
-        if installed {
-            let mut map = SUZERAIN_READ_MEMO_SPARE
-                .with(|cell| cell.borrow_mut().take())
-                .unwrap_or_default();
-            map.clear();
-            *self.query_memo.suzerain.borrow_mut() = Some(map);
-        }
+        let suzerains = &self.memo.suzerain;
+        let opened = suzerains.open();
         let result = pass();
-        if installed {
-            if let Some(mut map) = self.query_memo.suzerain.borrow_mut().take() {
-                map.clear();
-                SUZERAIN_READ_MEMO_SPARE.with(|cell| {
-                    let mut slot = cell.borrow_mut();
-                    if slot.as_ref().is_none_or(|s| map.capacity() > s.capacity()) {
-                        *slot = Some(map);
-                    }
-                });
-            }
+        if opened {
+            suzerains.shut();
         }
         result
     }

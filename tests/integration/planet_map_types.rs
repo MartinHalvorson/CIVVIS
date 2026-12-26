@@ -29,6 +29,13 @@ fn shape_of(script: MapScript, fallback: (i32, i32), majors: usize) -> ((i32, i3
     }
 }
 
+/// `InlandSea.lua` and `Tilted_Axis.lua` ask for a flat map that does not wrap
+/// (`WrapX = false`): one sea is ringed by land, the other world has its pole in
+/// the middle.
+fn script_has_four_edges(script: MapScript) -> bool {
+    matches!(script, MapScript::InlandSea | MapScript::TiltedAxis)
+}
+
 /// Shape, climate and map script are independent setup choices. Keep every map
 /// type in the catalogue on both generation paths, including fixed-geography
 /// Earth, under both thermal distributions; adding a type automatically adds it
@@ -96,13 +103,11 @@ fn every_world_type_generates_a_playable_world_on_either_shape_and_climate() {
                         // A world's flat map is a cylinder: its east and west
                         // edges are the same edge. An arena's is a bounded
                         // rectangle with a wall on all four sides, which is
-                        // what stops a unit walking off the field. Inland Sea
-                        // is the one world that is bounded too: the shipped
-                        // script turns the wrap off, so its sea is ringed by
-                        // land on every side.
+                        // what stops a unit walking off the field. Two worlds
+                        // are bounded too, by their shipped scripts.
                         assert_eq!(
                             world.topology,
-                            if spec.script.is_battlefield() || spec.script == MapScript::InlandSea {
+                            if spec.script.is_battlefield() || script_has_four_edges(spec.script) {
                                 Topology::Rectangle
                             } else {
                                 Topology::Cylinder
@@ -345,8 +350,7 @@ fn every_world_type_starts_a_game_on_either_shape() {
                     Topology::Rectangle
                 } else if spec.script.shape_built(shape).is_globe() {
                     Topology::Globe(size.globe_frequency)
-                } else if spec.script == MapScript::InlandSea {
-                    // `InlandSea.lua` asks for a map that does not wrap.
+                } else if script_has_four_edges(spec.script) {
                     Topology::Rectangle
                 } else {
                     Topology::Cylinder

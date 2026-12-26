@@ -11,7 +11,7 @@ foreign-headed scripts, fonts (there are none: every page uses system fonts),
 images, data sets, `mods/`, `web/`, `beta/` and `tools/`, and the crates in
 `Cargo.lock`. `tools/test_third_party_notices.py` fails when a crate in
 `Cargo.lock` or a file in `beta/chess/vendor/` is missing from this list.
-Everything not listed here, including `mods/` and every script under `web/`,
+Everything not listed here, including the rest of `mods/` and every script under `web/`,
 `beta/` and `tools/` outside `beta/chess/vendor/`, is CIVVIS's own.
 
 Earlier revisions keep the terms they were published under: from #899
@@ -66,6 +66,16 @@ lane publishes it (`beta/publish.sh`). If it goes back on the site, publish
 | Licence | MIT, Copyright © 2010-2023 three.js authors. Text beside it: [`beta/chess/vendor/three.LICENSE`](beta/chess/vendor/three.LICENSE) |
 | Upstream | https://github.com/mrdoob/three.js, https://threejs.org/ |
 
+### Better Balanced Game 7.5.1 (the league's rules, as numbers)
+
+| | |
+|---|---|
+| Files | `mods/better-balanced-game/*.json`, written by `tools/civ6_bbg_overlay.py`. No file of the mod is copied |
+| Version | tag `7.5.1`, commit `75788da7a1a35443a8ece91ec0e58c27fa620f30` |
+| Licence | MIT. The full text is beside the files: [`mods/better-balanced-game/LICENSE`](mods/better-balanced-game/LICENSE) |
+| Copyright | (c) 2022 CivilizationVI - BetterBalancedGame |
+| Upstream | https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedGame |
+
 ## Code compiled into the shipped programs
 
 The `civvis` programs on the download page and GitHub Releases, and
@@ -82,6 +92,8 @@ offers a choice of licence, CIVVIS takes it under MIT.
 | `zmij` | 1.0.23 | MIT | programs, wasm | https://github.com/dtolnay/zmij |
 | `memchr` | 2.8.3 | Unlicense OR MIT | programs, wasm | https://github.com/BurntSushi/memchr |
 | `libm` | 0.2.16 | MIT | programs, wasm | https://github.com/rust-lang/compiler-builtins |
+| `miniz_oxide` | 0.8.9 | MIT OR Zlib OR Apache-2.0 | downloadable simulator, viewer compression | https://github.com/Frommi/miniz_oxide |
+| `adler2` | 2.0.1 | 0BSD OR MIT OR Apache-2.0 | for `miniz_oxide` | https://github.com/oyvindln/adler2 |
 | `mimalloc` | 0.1.52 | MIT | programs only | https://github.com/purpleprotocol/mimalloc_rust |
 | `libmimalloc-sys` | 0.1.49 | MIT; it carries Microsoft's mimalloc C library (v3, `MI_MALLOC_VERSION 30302`), also MIT | programs only | https://github.com/purpleprotocol/mimalloc_rust, https://github.com/microsoft/mimalloc |
 
@@ -109,6 +121,10 @@ notices of the crates that ship:
   1993,2004 Sun Microsystems or © 2003-2011 David Schultz or © 2003-2009
   Steven G. Kargl or © 2003-2009 Bruce D. Evans or © 2008 Stephen L. Moshier
   or © 2017-2018 Arm Limited; and from the CORE-MATH project (MIT, per file).
+- `miniz_oxide`: Copyright 2013-2014 RAD Game Tools and Valve Software,
+  Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC,
+  Copyright (c) 2017 Frommi, Copyright (c) 2017-2024 oyvindln.
+- `adler2`: Jonas Schievink and oyvindln.
 - `mimalloc`, `libmimalloc-sys`: Copyright 2019 Octavian Oncescu.
 - mimalloc (C): Copyright (c) 2018-2025 Microsoft Corporation, Daan Leijen.
 

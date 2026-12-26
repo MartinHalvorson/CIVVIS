@@ -367,9 +367,11 @@ impl AdvancedAi {
                 || self.domination_counter_target(g, pid, id)
                 || self.domination_capital_prey(g, pid, id)
                 || self.nearest_finish_culture_clock(g, id).is_some()
+                || self.culture_leader_bars_pact(g, pid, id)
                 || self.science_denial_refuses_alliance(&science_threats, id)
                 || self.culture_seat_ally_barred(g, pid, id)
                 || self.alliance_refusal_barred(g, pid, id)
+                || self.only_opposing_team(g, pid, id)
             {
                 continue;
             }
@@ -445,6 +447,7 @@ impl AdvancedAi {
             give_gold: 0.0,
             give_gpt: 0.0,
             request_gold: 0.0,
+            request_gpt: 0.0,
             // `no_free_passage`: passage is sold, not bundled.
             open_borders: g.players[pid]
                 .civics

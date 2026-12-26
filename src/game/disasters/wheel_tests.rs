@@ -236,6 +236,46 @@ fn a_degree_of_warming_widens_only_the_slices_that_ask_for_it() {
     }
 }
 
+/// Carbon Recapture can leave the world cooler than it began. The host's chance
+/// of a flood read 6% cold, 20% at 13.2 degrees and -8% at -13.4.
+#[test]
+fn a_world_cooler_than_it_began_has_fewer_disasters() {
+    let mut game = dry_world();
+    let bank = open_ground(&game, 1)[0];
+    become_feature(&mut game, bank, "floodplains");
+    game.map.set_floodplains(vec![vec![bank]]);
+    game.players[0].explored.insert(bank);
+    let point = game.co2_per_climate_point();
+    let at = |game: &mut Game, degrees: f64| {
+        // One empire burned, and another took more back than that.
+        game.players[0].co2_emissions = 5.0 * point;
+        game.players[1].co2_emissions = 2.0 * degrees * point - 5.0 * point;
+        ["river_flood", "drought", "volcanic_eruption"].map(|class| game.disaster_rate(class))
+    };
+    let [floods, droughts, eruptions] = at(&mut game, 0.0);
+    assert!(floods > 0.0 && droughts > 0.0);
+    let [cooler, drier, _] = at(&mut game, -2.0);
+    assert!(close(cooler, floods - marks(&[2.6, 1.9, 1.3], 0.4)));
+    assert!(drier < droughts);
+    assert_eq!(game.climate_points(), 0);
+
+    // Past five degrees a flood is less likely than never.
+    let [frozen, _, same] = at(&mut game, -10.0);
+    assert!(close(frozen, -floods));
+    assert!(close(same, eruptions));
+    let wheel = game.disaster_wheel();
+    let rim = game.wheel_rim(&wheel);
+    assert!(rim >= f64::from(game.max_turns));
+    for spin in 0..2_000 {
+        let mut roll = Rng::new(spin).f64() * rim;
+        let struck = wheel.iter().find(|slice| {
+            roll -= slice.per_game;
+            roll < 0.0
+        });
+        assert!(struck.is_none_or(|slice| slice.per_game > 0.0));
+    }
+}
+
 /// The climate screen's chances, whole percents of an Online game's 2,500
 /// marks. On Small maps live storms read 16% cold, 17% from about a quarter of a
 /// degree and 18% from about 0.9; three known rivers read 6% and never 7%, six 13% and never 14%.
@@ -376,7 +416,7 @@ fn a_storm_runs_with_the_wind() {
 
     // Westward in the tropics and past the sixtieth parallels, eastward
     // between, and never straight against the belt.
-    let mut belts = BTreeSet::new();
+    let (mut belts, mut equator) = (BTreeSet::new(), 0);
     for position in game.map.tiles.keys() {
         let (_, latitude) = game.map.lon_lat(*position);
         let east = (30.0..60.0).contains(&latitude.abs());
@@ -385,8 +425,17 @@ fn a_storm_runs_with_the_wind() {
             let heading = game.map.direction_to(*position, next).unwrap();
             assert_eq!([0, 1, 5].contains(&heading), east, "{latitude}: {heading}");
         }
+        if latitude.abs() < 5.0 {
+            let poleward = if latitude >= 0.0 { 2 } else { 4 };
+            let headings: BTreeSet<_> = (game.winds(*position).iter())
+                .map(|next| game.map.direction_to(*position, *next).unwrap())
+                .collect();
+            assert_eq!(headings, BTreeSet::from([3, poleward]), "{latitude}");
+            equator += 1;
+        }
     }
     assert_eq!(belts.len(), 2);
+    assert!(equator > 0);
 }
 
 /// Two thousand turns of wind from one place take the storm over each tile as
@@ -454,10 +503,7 @@ fn a_moving_storm_strikes_a_tile_once() {
     let mut game = dry_world();
     // Every tile struck leaves one Food behind, so Food counts the strikes.
     let spec = {
-        let row = std::sync::Arc::make_mut(&mut game.rules)
-            .disasters
-            .get_mut("dust_storm")
-            .unwrap();
+        let row = game.edit_rules().disasters.get_mut("dust_storm").unwrap();
         row.fertility_chance = vec![1.0; 2];
         row.fertility_production_chance = vec![0.0; 2];
         row.clone()
@@ -554,8 +600,31 @@ fn every_storm_and_drought_starts_on_its_own_ground() {
         }
     }
 
-    game.trigger_drought(1, &mut Rng::new(1));
-    assert_eq!(game.droughts.len(), 1);
+    // A drought asks for seven open plots of Grassland and Plains, flat or Hills, with no
+    // river and no sea beside any of them. In the logs all the ground of 210 of 222 was.
+    let seven = |game: &Game, at: Pos| {
+        let ground = game.wdisk(at, 1);
+        ground.len() == 7
+            && ground.iter().all(|at| {
+                let tile = &game.map.tiles[at];
+                matches!(tile.terrain.as_str(), "plains" | "grassland")
+                    && tile.feature.is_none()
+                    && !tile.has_river()
+                    && !game.plot_borders(*at, |beside| game.makes_a_coast(beside))
+            })
+    };
+    let open: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    let open: BTreeSet<Pos> = open.into_iter().filter(|at| seven(&game, *at)).collect();
+    assert!(!open.is_empty());
+    for seed in 0..12 {
+        game.droughts.clear();
+        game.trigger_drought(1, &mut Rng::new(seed));
+        assert_eq!(game.droughts.len(), 1);
+        let tiles = &game.droughts[0].tiles;
+        assert_eq!(tiles.len(), 7);
+        let middle = |at: &&Pos| tiles.iter().all(|tile| game.wdist(**at, *tile) <= 1);
+        assert!(open.contains(tiles.iter().find(middle).unwrap()));
+    }
     game.droughts.clear();
     for tile in game.map.tiles.values_mut() {
         if matches!(tile.terrain.as_str(), "plains" | "grassland") {
@@ -577,11 +646,38 @@ fn the_mild_tornado_never_forms() {
     assert_eq!(game.storms.len(), 1);
 }
 
+/// The storms of nineteen plots start where two plots of their ground lie
+/// together away from the edge of the map; the others need one.
+#[test]
+fn a_great_storm_starts_on_two_plots_together_off_the_edge() {
+    let ocean = |waters: &[(i32, i32)]| {
+        let mut game = dry_world();
+        for tile in game.map.tiles.values_mut() {
+            if tile.terrain == crate::name!("ocean") {
+                tile.terrain = crate::name!("coast");
+            }
+        }
+        for (col, row) in waters {
+            let at = crate::hex::offset_to_axial(*col, *row);
+            game.map.tiles.get_mut(&at).unwrap().terrain = crate::name!("ocean");
+        }
+        [1, 2].map(|severity| {
+            game.storms.clear();
+            game.trigger_storm("hurricane", severity, &mut Rng::new(7));
+            game.storms.len()
+        })
+    };
+    assert_eq!(ocean(&[(20, 20)]), [1, 0], "one plot alone");
+    assert_eq!(ocean(&[(20, 20), (21, 20)]), [1, 1], "two together");
+    assert_eq!(ocean(&[(20, 0), (21, 0)]), [1, 0], "on the edge");
+    assert_eq!(ocean(&[]), [0, 0]);
+}
+
 /// A flood covers its river's whole floodplain and no other river's.
 #[test]
 fn a_flood_covers_its_own_river() {
     let mut game = dry_world();
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .disasters
         .get_mut("river_flood")
         .unwrap()
@@ -602,6 +698,7 @@ fn a_flood_covers_its_own_river() {
             tiles: ground[..3].to_vec(),
             wonder: None,
         }),
+        plant: None,
         per_game: 1.0,
     };
     game.strike(&slice, &mut Rng::new(5));

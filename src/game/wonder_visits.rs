@@ -5,7 +5,7 @@
 //!   cost no extra Movement.
 //! - **Mount Everest**, `ABILITY_ALTITUDE_TRAINING`: Hills cost a religious unit
 //!   no extra Movement.
-//! - **Giant's Causeway**, `ABILITY_SPEAR_OF_FIONN`: 5 Strength.
+//! - **Giant's Causeway**, `ABILITY_SPEAR_OF_FIONN`: Strength.
 //! - **Fountain of Youth**, `ABILITY_WATER_OF_LIFE`: a unit that enters it heals
 //!   10 more a turn, wherever it rests.
 //! - **Lysefjord**, `LYSEFJORDEN_GRANT_NAVAL_UNIT_EXPERIENCE`: a ship has the
@@ -22,16 +22,16 @@ use std::sync::OnceLock;
 
 use super::*;
 
-/// The bits of [`Unit::wonder_lore`].
+/// The bits of [`Unit::wonder_lore`]. The upper three are Comandante Generals'
+/// (`game/comandantes.rs`).
 const ALPINE: u8 = 1 << 0;
 const ALTITUDE: u8 = 1 << 1;
 const FIONN: u8 = 1 << 2;
 const WATER_OF_LIFE: u8 = 1 << 3;
 const LYSEFJORD: u8 = 1 << 4;
 
-const FIONN_STRENGTH: f64 = 5.0;
-const ALPINE_STRENGTH: f64 = 3.0;
 const WATER_OF_LIFE_HEAL: i32 = 10;
+const STOCK_SPEAR_OF_FIONN_STRENGTH: f64 = 5.0;
 
 struct VisitNames {
     matterhorn: Name,
@@ -57,6 +57,15 @@ impl VisitNames {
     }
 }
 
+fn wonder_ability_bit(ability: &str) -> u8 {
+    match ability {
+        "alpine_training" => ALPINE,
+        "altitude_training" => ALTITUDE,
+        "spear_of_fionn" => FIONN,
+        _ => 0,
+    }
+}
+
 impl Game {
     /// `uid` has come to the tile it stands on, by a step or by being made
     /// there.
@@ -64,11 +73,19 @@ impl Game {
         let names = VisitNames::get();
         let pos = self.units[&uid].pos;
         let mut offered = 0;
+        let mut contextual_offered = 0;
         for beside in self.nbrs(pos) {
             let Some(feature) = self.map.get(beside).and_then(|tile| tile.feature) else {
                 continue;
             };
-            if feature == names.matterhorn {
+            if self
+                .rules
+                .features
+                .get_interned(feature)
+                .is_some_and(|spec| !spec.contextual_modifiers.is_empty())
+            {
+                contextual_offered |= self.feature_granted_wonder_bits(uid, feature);
+            } else if feature == names.matterhorn {
                 offered |= ALPINE;
             } else if feature == names.everest {
                 offered |= ALTITUDE;
@@ -85,9 +102,105 @@ impl Game {
         {
             offered |= WATER_OF_LIFE;
         }
+        if contextual_offered != 0 {
+            let unit = self.units.get_mut(&uid).unwrap();
+            unit.wonder_lore |= contextual_offered;
+        }
         if offered != 0 {
             self.learn_from_wonders(uid, offered);
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn feature_granted_wonder_bits(&self, uid: u32, feature: Name) -> u8 {
+        let Some(spec) = self.rules.features.get_interned(feature) else {
+            return 0;
+        };
+        let unit = &self.units[&uid];
+        let mut context = self.unit_modifier_context(unit);
+        context.plot_adjacent_feature = Some(feature.as_str());
+        let mut granted = 0u8;
+        for bundle_name in &spec.contextual_modifiers {
+            let Some(bundle) = self.rules.modifiers.get(bundle_name) else {
+                continue;
+            };
+            if bundle.collection != ModifierCollection::AllUnits
+                || !bundle.requirements.matches(&context)
+            {
+                continue;
+            }
+            for (key, value) in &bundle.effects {
+                if *value > 0.0 {
+                    if let Some(ability) =
+                        key.strip_prefix(crate::rules::GRANT_ABILITY_EFFECT_PREFIX)
+                    {
+                        granted |= wonder_ability_bit(ability);
+                    }
+                }
+            }
+        }
+        granted
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn wonder_ability_effect(
+        &self,
+        unit: &Unit,
+        feature: Name,
+        effect: &str,
+        plot_is_hills: Option<bool>,
+    ) -> f64 {
+        let mut abilities = [""; 3];
+        let mut count = 0usize;
+        if unit.wonder_lore & ALPINE != 0 {
+            abilities[count] = "alpine_training";
+            count += 1;
+        }
+        if unit.wonder_lore & ALTITUDE != 0 {
+            abilities[count] = "altitude_training";
+            count += 1;
+        }
+        if unit.wonder_lore & FIONN != 0 {
+            abilities[count] = "spear_of_fionn";
+            count += 1;
+        }
+        if count == 0 {
+            return 0.0;
+        }
+        let Some(spec) = self.rules.features.get_interned(feature) else {
+            return 0.0;
+        };
+        let mut context = self.unit_modifier_context(unit);
+        context.unit_abilities = Some(&abilities[..count]);
+        context.plot_is_hills = plot_is_hills;
+        spec.contextual_modifiers
+            .iter()
+            .filter_map(|name| self.rules.modifiers.get(name))
+            .filter(|bundle| bundle.collection == ModifierCollection::AllUnits)
+            .filter(|bundle| bundle.requirements.matches(&context))
+            .filter_map(|bundle| bundle.effects.get(effect))
+            .sum()
+    }
+
+    /// Hills movement waiver from Matterhorn (`ABILITY_ALPINE_TRAINING`) or
+    /// Mount Everest (`ABILITY_ALTITUDE_TRAINING`), read directly from the
+    /// imported `data/modifiers.json` bundles on `data/features.json`.
+    #[inline]
+    pub(super) fn wonder_hills_move_cost(&self, u: &Unit) -> f64 {
+        if u.wonder_lore & (ALPINE | ALTITUDE) == 0 {
+            return 0.0;
+        }
+        let names = VisitNames::get();
+        let mut total = 0.0;
+        if u.wonder_lore & ALPINE != 0 {
+            total += self.wonder_ability_effect(u, names.matterhorn, "hills_move_cost", None);
+        }
+        if u.wonder_lore & ALTITUDE != 0 {
+            total += self.wonder_ability_effect(u, names.everest, "hills_move_cost", None);
+        }
+        total
     }
 
     #[cold]
@@ -126,24 +239,50 @@ impl Game {
         }
     }
 
-    /// What `u` has of the Giant's Causeway, wherever it fights.
+    /// What `u` has of the Giant's Causeway, and of a Comandante General,
+    /// wherever it fights.
     #[inline]
     pub(super) fn wonder_strength(&self, u: &Unit) -> f64 {
-        if u.wonder_lore & FIONN != 0 {
-            FIONN_STRENGTH
+        let fionn = if u.wonder_lore & FIONN != 0 {
+            let override_val = self.rules.abilities.spear_of_fionn_adjust_combat_strength;
+            if (override_val - STOCK_SPEAR_OF_FIONN_STRENGTH).abs() > f64::EPSILON {
+                override_val
+            } else {
+                let imported = self.wonder_ability_effect(
+                    u,
+                    VisitNames::get().causeway,
+                    "combat_strength",
+                    None,
+                );
+                if imported != 0.0 {
+                    imported
+                } else {
+                    override_val
+                }
+            }
         } else {
             0.0
+        };
+        if u.wonder_lore & comandantes::ANYWHERE != 0 {
+            fionn + Self::comandante_strength(u)
+        } else {
+            fionn
         }
     }
 
     /// What `u` has of the Matterhorn, from the tile under attack.
     #[inline]
     pub(super) fn wonder_ground_strength(&self, u: &Unit, ground: Pos) -> f64 {
-        if u.wonder_lore & ALPINE != 0 && self.map.get(ground).is_some_and(|tile| tile.hills) {
-            ALPINE_STRENGTH
-        } else {
-            0.0
+        if u.wonder_lore & ALPINE == 0 {
+            return 0.0;
         }
+        let is_hills = self.map.get(ground).is_some_and(|tile| tile.hills);
+        self.wonder_ability_effect(
+            u,
+            VisitNames::get().matterhorn,
+            "hills_combat_strength",
+            Some(is_hills),
+        )
     }
 
     /// The Dead Sea, for a land unit that rests at `pos`.
@@ -163,11 +302,6 @@ impl Game {
 }
 
 impl Unit {
-    #[inline]
-    pub(super) fn climbs_hills_freely(&self) -> bool {
-        self.wonder_lore & (ALPINE | ALTITUDE) != 0
-    }
-
     #[inline]
     pub(super) fn water_of_life(&self) -> i32 {
         if self.wonder_lore & WATER_OF_LIFE != 0 {

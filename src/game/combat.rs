@@ -21,6 +21,7 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::experience::MAX_LEVEL;
+use super::strength_reach::Reach;
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
@@ -217,6 +218,8 @@ mod gaesatae_tests;
 #[cfg(test)]
 mod host_preview_tests;
 #[cfg(test)]
+mod promotion_deck_tests;
+#[cfg(test)]
 mod strike_boundary_tests;
 
 /// A step that spends the remaining movement on terrain can neither
@@ -301,7 +304,8 @@ impl Game {
 
     /// Before wounds or a landing penalty. City Centers and freestanding
     /// defending districts share the opponent-is-district rule. Never also
-    /// add the stronger-unit bonus for the unit stationed inside.
+    /// add the stronger-unit bonus for the unit stationed inside. Marauding and
+    /// Urban Warfare ask only that the tile attacked has a district.
     pub(super) fn melee_strength_against_district(
         &self,
         unit: &Unit,
@@ -310,9 +314,11 @@ impl Game {
     ) -> f64 {
         self.unit_unembarked_strength(unit)
             + self.ground_strength(unit, ground)
-            + self.vs_bonus(unit.owner, owner)
+            + self.vs_bonus(unit, owner)
             + self.matchup_bonus_against_player(unit.owner, owner)
             + self.ability_against_district(unit)
+            + self.promotion_effect(unit, crate::name!("vs_unit_in_district"))
+            + self.promotion_effect(unit, crate::name!("district_melee"))
             - self.enemy_beside_penalty(unit)
     }
 
@@ -387,23 +393,11 @@ impl Game {
         )
     }
 
-    /// The government's Combat Strength, with the two conditions the shipped
-    /// abilities carry. Oligarchy's +4 reaches melee, anti-cavalry, naval
-    /// melee and Warrior Monks. Fascism's is `FASCISM_ATTACK_BUFF`, whose
-    /// `FASCISM_REQUIREMENTS` is a single `REQUIREMENT_PLAYER_IS_ATTACKING` —
-    /// it is an attacking bonus, and paying it on defence made the domination
-    /// government strictly stronger than the one Civ VI ships.
+    /// The government's Combat Strength, wherever the fight is.
     pub(super) fn government_combat_bonus(&self, u: &Unit, attacking: bool) -> f64 {
-        let bonus = self.gov_effects(u.owner).combat_strength;
-        let government = match self.players[u.owner].government.as_deref() {
-            Some("oligarchy") if !Self::oligarchy_applies(&self.rules.units[u.kind]) => 0.0,
-            Some("fascism") if !attacking => 0.0,
-            _ => bonus,
-        };
-        government
-            + self.oligarchic_legacy_strength(u)
+        self.government_strength(u)
             + if attacking {
-                self.fascist_legacy_strength(u.owner)
+                self.government_attack_strength(u)
             } else {
                 0.0
             }
@@ -436,6 +430,19 @@ impl Game {
             })
     }
 
+    /// [`Game::ranged_defense_bonus`] under a shot of `shooter`'s. Tortoise,
+    /// Barding, Reinforced Hull and the Ngao Mbeba's shield are all for
+    /// `COMBAT_RANGED`, and a siege gun's shot is `COMBAT_BOMBARD`: a unit that
+    /// had shown one to a ranged attacker that very turn had it against siege
+    /// units in 0 of 12 logged shots.
+    pub(super) fn shot_defense_bonus(&self, unit: &Unit, shooter: &Unit) -> f64 {
+        if self.rules.units[shooter.kind].bombard_strength > 0.0 {
+            0.0
+        } else {
+            self.ranged_defense_bonus(unit, false)
+        }
+    }
+
     pub(super) fn ranged_defense_bonus(&self, unit: &Unit, city_attack: bool) -> f64 {
         self.unit_effect(unit, "defend_ranged")
             + if city_attack {
@@ -448,7 +455,7 @@ impl Game {
     /// Gathering Storm's ABILITY_THE_RAVEN_KING adjusts the strength of
     /// levied units in all land combat, not just when they attack in melee.
     pub(super) fn levied_unit_combat_strength(&self, u: &Unit) -> f64 {
-        if u.levied_from.is_some() {
+        if u.levied_from.is_some() && self.reaches(Reach::Card, u) {
             self.civ_effect(u.owner, crate::name!("levied_unit_combat_strength"))
         } else {
             0.0
@@ -511,11 +518,9 @@ impl Game {
             + wounded_penalty(u.hp)
                 * self.policy_effect(u.owner, crate::name!("wounded_penalty_reduction_pct"))
                 / 100.0
-            + if self.has_ability(u.owner, "gifts_for_the_tlatoani") {
-                self.empire_luxuries(u.owner) as f64
-            } else {
-                0.0
-            }
+            + self.taxis_strength(u)
+            + self.tlatoani_strength(u)
+            + self.unpaid_fuel_strength(u)
     }
 
     pub fn unit_bombard_strength(&self, u: &Unit) -> f64 {
@@ -526,7 +531,7 @@ impl Game {
         // Gathering Storm's CLASS_TARGETTING_ASSIST includes only these two
         // units (Expansion1_Units.xml:37-38), not every Bombard-stat attacker.
         bs + if matches!(u.kind.as_str(), "artillery" | "rocket_artillery") {
-            self.adjacent_support_effect(u, "adjacent_siege_bombard")
+            self.adjacent_spotter_effect(u, crate::name!("adjacent_siege_bombard"))
         } else {
             0.0
         }
@@ -541,11 +546,9 @@ impl Game {
             + wounded_penalty(u.hp)
                 * self.policy_effect(u.owner, crate::name!("wounded_penalty_reduction_pct"))
                 / 100.0
-            + if self.has_ability(u.owner, "gifts_for_the_tlatoani") {
-                self.empire_luxuries(u.owner) as f64
-            } else {
-                0.0
-            }
+            + self.taxis_strength(u)
+            + self.tlatoani_strength(u)
+            + self.unpaid_fuel_strength(u)
     }
 
     pub fn unit_ranged_attack_strength(&self, u: &Unit) -> f64 {
@@ -765,7 +768,7 @@ impl Game {
             m.base_range
                 + ct.promo_range_bonus(unit)
                 + if (m.flags & CU_SIEGE_PROMO) != 0 {
-                    self.adjacent_support_effect(unit, "adjacent_siege_range") as i32
+                    self.adjacent_spotter_effect(unit, crate::name!("adjacent_siege_range")) as i32
                 } else {
                     0
                 }
@@ -787,7 +790,7 @@ impl Game {
             // marks Bombers for city-targeting, but they receive no Balloon
             // or Drone range bonus (Base Units.xml:611-623).
             + if spec.promotion_class == "siege" {
-                self.adjacent_support_effect(unit, "adjacent_siege_range") as i32
+                self.adjacent_spotter_effect(unit, crate::name!("adjacent_siege_range")) as i32
             } else {
                 0
             }
@@ -1448,7 +1451,7 @@ impl Game {
             let range = m.base_range
                 + range_bonus
                 + if (m.flags & CU_SIEGE_PROMO) != 0 {
-                    self.adjacent_support_effect(unit, "adjacent_siege_range") as i32
+                    self.adjacent_spotter_effect(unit, crate::name!("adjacent_siege_range")) as i32
                 } else {
                     0
                 };
@@ -1748,6 +1751,23 @@ impl Game {
         })
     }
 
+    /// Leave three of `cards`, as Civ VI offers them to an Apostle, a Spy or a
+    /// Rock Band: at random, but those the empire has not taken yet come first.
+    pub(super) fn deal_promotions(
+        &self,
+        owner: usize,
+        uid: u32,
+        level: i32,
+        cards: &mut Vec<Name>,
+    ) {
+        let taken = &self.players[owner].promotions_taken;
+        cards.sort_by_key_shared(|name| {
+            let key = Self::promotion_offer_key(uid, level, name);
+            (taken.contains(name), key, *name)
+        });
+        cards.truncate(3);
+    }
+
     fn promotion_offer_key(uid: u32, level: i32, name: &str) -> u64 {
         // Stable FNV-1a ranking gives every promotion event a deterministic
         // three-card offer without consuming the simulation RNG merely by
@@ -1819,15 +1839,15 @@ impl Game {
             })
             .map(|(name, _)| *name)
             .collect();
-        // Native bands and Apostles draw their own three choices. A current offer
-        // is stronger evidence than simulated randomness or earlier rejected choices.
-        if matches!(class, "rock_band" | "religious_apostle") {
-            if let Some(menu) = self.host_band_promotions.get(&uid) {
-                if menu.held == unit.promotions {
-                    available.retain(|name| menu.offered.contains(name));
-                    return available;
-                }
-            }
+        // A fresh legal menu supersedes earlier refusals, including temporary
+        // denials at the XP cap. An empty menu means no command this frame.
+        if let Some(menu) = self
+            .host_band_promotions
+            .get(&uid)
+            .filter(|menu| menu.held == unit.promotions)
+        {
+            available.retain(|name| menu.offered.contains(name));
+            return available;
         }
         // ★★★★★ DROP PROMOTIONS THE HOST HAS ALREADY REFUSED FOR THIS UNIT.
         //
@@ -1861,10 +1881,7 @@ impl Game {
             || (class == "religious_apostle"
                 && !self.grants_city_state_unique_bonus(unit.owner, "Yerevan"));
         if limited_offer {
-            available.sort_by_key_shared(|name| {
-                (Self::promotion_offer_key(unit.id, unit.level, name), *name)
-            });
-            available.truncate(3);
+            self.deal_promotions(unit.owner, unit.id, unit.level, &mut available);
         }
         available
     }
@@ -1935,23 +1952,32 @@ impl Game {
     /// What a player's units have against another player: Discipline's +5
     /// against barbarians, a Military Alliance's +5 against a common enemy, and
     /// a leader's own trait.
-    pub(super) fn vs_bonus(&self, owner: usize, opponent: usize) -> f64 {
-        self.leader_strength_against(owner, opponent) + self.common_vs_bonus(owner, opponent)
+    pub(super) fn vs_bonus(&self, u: &Unit, opponent: usize) -> f64 {
+        self.leader_strength_against(u, opponent) + self.common_vs_bonus(u.owner, opponent)
+    }
+
+    /// `REQUIREMENT_ALLIANCE_AT_WAR_WITH_COMBAT_TARGET` counts a civilization or a
+    /// city-state, so not the Free Cities, that the unit's owner and an ally are
+    /// both at war with. The caller has to look at the ally.
+    pub(super) fn is_a_common_foe(&self, owner: usize, opponent: usize) -> bool {
+        let foe = &self.players[opponent];
+        !foe.is_barbarian && !foe.is_free_city && self.is_at_war(owner, opponent)
     }
 
     pub(super) fn common_vs_bonus(&self, owner: usize, opponent: usize) -> f64 {
         if self.players[opponent].is_barbarian {
             self.policy_effect(owner, crate::name!("barbarian_combat"))
                 + self.caesar_strength_against_barbarians(owner)
-        } else if self.players[owner]
-            .alliances
-            .iter()
-            .any(|(ally, alliance)| {
-                alliance.ends > self.turn
-                    && alliance.kind == "military"
-                    && alliance.level >= 1
-                    && self.is_at_war(*ally, opponent)
-            })
+        } else if self.is_a_common_foe(owner, opponent)
+            && self.players[owner]
+                .alliances
+                .iter()
+                .any(|(ally, alliance)| {
+                    alliance.ends > self.turn
+                        && alliance.kind == "military"
+                        && alliance.level >= 1
+                        && self.is_at_war(*ally, opponent)
+                })
         {
             5.0
         } else {

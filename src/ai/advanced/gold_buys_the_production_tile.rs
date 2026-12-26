@@ -144,7 +144,7 @@ impl AdvancedAi {
             - self.purchase_upkeep_floor(g, pid, 0.0)
             - self.watched_capital_defender_reserve(g, pid).max(0.0)
             - self.opening_builder_reserve(g, pid, plan);
-        if budget <= 0.0 {
+        if budget <= 0.0 || g.least_plot_price(pid) > budget + 1e-9 {
             return None;
         }
         let mut best: Option<(Candidate, f64)> = None;
@@ -155,16 +155,15 @@ impl AdvancedAi {
             {
                 continue;
             }
-            // The poorest Production among the tiles the city works now.
-            let Some(poorest) = g
-                .city_citizen_plan(cid)
-                .worked_tiles
-                .iter()
-                .map(|pos| g.modeled_tile_yields(*pos).production)
-                .min_by(f64::total_cmp)
-            else {
-                continue;
-            };
+            // The poorest Production among the tiles the city works now, once
+            // a tile for sale is good enough to compare.
+            let poorest = std::cell::LazyCell::new(|| {
+                g.city_citizen_plan(cid)
+                    .worked_tiles
+                    .iter()
+                    .map(|pos| g.modeled_tile_yields(*pos).production)
+                    .min_by(f64::total_cmp)
+            });
             for pos in g.wdisk(city.pos, 3) {
                 let Some(cost) = g.plot_purchase_cost(pid, cid, pos) else {
                     continue;
@@ -175,7 +174,7 @@ impl AdvancedAi {
                 let yields = g.modeled_tile_yields(pos);
                 if yields.production < PRODUCTION_TILE_MIN_PRODUCTION
                     || yields.food < 1.0
-                    || yields.production < poorest + 1.0
+                    || poorest.is_none_or(|poorest| yields.production < poorest + 1.0)
                     || plain_tile_lacks_upgrade(g, pid, cid, pos)
                 {
                     continue;

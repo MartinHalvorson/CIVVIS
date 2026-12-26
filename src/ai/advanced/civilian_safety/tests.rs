@@ -134,6 +134,107 @@ fn settler_escapes_falling_city_above_half_health_if_a_coastal_taker_can_finish_
     assert_ne!(g.units[&settler].pos, from);
 }
 
+// Malinalco, turn 136. A siege gun and an adjacent taker could break
+// through the remaining walls. The only crossing led to another city.
+fn besieged_coast() -> (Game, u32, u32, u32, u32) {
+    let mut g = Game::new_full(2, 20, 14, 91_417, 60, 0, false);
+    g.current = 0;
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = match tile.pos {
+            (6..=8, 6) => crate::name!("coast"),
+            (3..=5, 6) | (9, 6) => crate::name!("grassland"),
+            _ => crate::name!("mountain"),
+        };
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+        tile.cliff_edges = [false; 6];
+        tile.river_edges = [false; 6];
+    }
+    g.players[0].techs.insert(crate::name!("shipbuilding"));
+    for pos in [(5, 6), (9, 6)] {
+        let founder = g.spawn_test_unit("settler", 0, pos);
+        g.apply(0, &Action::FoundCity { unit: founder }).unwrap();
+    }
+    let city = g.city_at((5, 6)).unwrap();
+    let refuge = g.city_at((9, 6)).unwrap();
+    let c = g.cities.get_mut(&city).unwrap();
+    c.hp = 110;
+    c.buildings.push(crate::name!("walls"));
+    c.wall_hp = 25;
+    for x in 6..=8 {
+        g.map.tiles.get_mut(&(x, 6)).unwrap().owner_city = Some(if x <= 7 { city } else { refuge });
+    }
+    let settler = g.spawn_test_unit("settler", 0, (5, 6));
+    g.spawn_test_unit("infantry", 1, (4, 6));
+    let gun = g.spawn_test_unit("bombard", 1, (3, 6));
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    (g, settler, city, refuge, gun)
+}
+
+#[test]
+fn trapped_settler_crosses_only_with_a_next_turn_landing() {
+    let (mut g, settler, _, refuge, _) = besieged_coast();
+    let mut ai = AdvancedAi::new();
+    ai.enable_live_settler_capture_lessons();
+    let to = g.cities[&refuge].pos;
+    assert!(g.path_to(settler, to).is_none());
+    assert_eq!(ai.civilian_flee_step(&mut g, 0, settler), Some(true));
+    assert_eq!(g.units[&settler].pos, (7, 6));
+    assert!(g.is_embarked(&g.units[&settler]));
+    let allowance = g.unit_max_moves(settler);
+    let u = g.units.get_mut(&settler).unwrap();
+    u.moves_left = allowance;
+    u.acted = false;
+    u.moved = false;
+    g.apply(0, &Action::MoveTo { unit: settler, to }).unwrap();
+    assert_eq!(g.units[&settler].pos, to);
+}
+
+#[test]
+fn trapped_settler_stays_when_walls_hold_or_the_crossing_is_unsafe() {
+    let (g, settler, city, refuge, gun) = besieged_coast();
+    let mut ai = AdvancedAi::new();
+    ai.enable_live_settler_capture_lessons();
+    let stays = |mut board: Game| {
+        assert!(!ai.settler_escapes_falling_city(&mut board, 0, settler));
+        assert_eq!(board.units[&settler].pos, board.cities[&city].pos);
+    };
+    let mut intact = g.clone();
+    intact.cities.get_mut(&city).unwrap().wall_hp = 95;
+    stays(intact);
+    let mut no_gun = g.clone();
+    no_gun.remove_unit(gun);
+    stays(no_gun);
+    let mut unsafe_landing = g.clone();
+    unsafe_landing.cities.get_mut(&refuge).unwrap().hp = 50;
+    stays(unsafe_landing);
+    let mut besieged_landing = g.clone();
+    besieged_landing
+        .map
+        .tiles
+        .get_mut(&(10, 6))
+        .unwrap()
+        .terrain = crate::name!("grassland");
+    besieged_landing.spawn_test_unit("infantry", 1, (10, 6));
+    stays(besieged_landing);
+    let mut exposed = g.clone();
+    for x in 6..=8 {
+        exposed.map.tiles.get_mut(&(x, 6)).unwrap().owner_city = None;
+    }
+    stays(exposed);
+    let mut blocked = g.clone();
+    blocked.spawn_test_unit("settler", 0, g.cities[&refuge].pos);
+    stays(blocked);
+    let mut patrolled = g;
+    patrolled.spawn_test_unit("galley", 1, (8, 6));
+    stays(patrolled);
+}
+
 /// The live game can hand a Settler to any hostile military owner, not only
 /// the Barbarian seat. Keep the native/evaluator envelope frozen, but make
 /// the host lessons model the same `resolve_entered_units` rule.
@@ -392,5 +493,102 @@ fn live_builder_refuses_a_job_step_a_barbarian_can_take() {
     assert_eq!(
         game.units[&builder].owner, 0,
         "holding in the city preserves the Builder instead of donating it"
+    );
+}
+
+fn coastal_ship_board(enemy_civ: &str, barbarian: bool, ship_kind: &str) -> (Game, Pos, Pos, Pos) {
+    let mut g = Game::new_full(2, 20, 14, 91_429, 60, 0, true);
+    g.current = 0;
+    g.clear_mirror_cities();
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.barb_camps.clear();
+    g.barb_naval_camps.clear();
+    let shore: Pos = (6, 6);
+    let water_near: Pos = (7, 6);
+    let ship_pos: Pos = (8, 6);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = match tile.pos {
+            p if p == water_near || p == ship_pos => crate::name!("coast"),
+            _ => crate::name!("grassland"),
+        };
+        tile.feature = None;
+        tile.resource = None;
+        tile.hills = false;
+        tile.cliff_edges = [false; 6];
+        tile.river_edges = [false; 6];
+    }
+    let enemy_pid = if barbarian {
+        g.barb_pid.expect("barbarian seat exists")
+    } else {
+        g.players[1].civ = enemy_civ.to_string();
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        1
+    };
+    g.spawn_test_unit("settler", 0, shore);
+    // Naval raiders (Privateer) are stealthy at distance 2 and only revealed
+    // from an adjacent tile under Civ VI rules, so place raiders on water_near
+    // (distance 1 from shore) and verify exact unit visibility.
+    let spawn_at = if ship_kind == "privateer" {
+        water_near
+    } else {
+        ship_pos
+    };
+    let ship = g.spawn_test_unit(ship_kind, enemy_pid, spawn_at);
+    assert!(g.player_can_see(0, spawn_at) && g.unit_visible_to(ship, 0));
+    (g, shore, water_near, ship_pos)
+}
+
+#[test]
+fn non_raiding_ships_cover_water_but_not_coastal_land() {
+    for ship_kind in ["galley", "quadrireme"] {
+        let (g, shore, water_near, ship_pos) = coastal_ship_board("Rome", true, ship_kind);
+        let ai = AdvancedAi::new();
+        let reach = ai.barbarian_reach(&g, 0, shore, REACH_SCAN_RADIUS);
+        assert!(
+            !reach.covers(&g, shore),
+            "non-raiding {ship_kind} cannot capture a civilian on coastal land"
+        );
+        assert!(
+            reach.covers(&g, water_near) && reach.covers(&g, ship_pos),
+            "non-raiding {ship_kind} still covers adjacent water tiles for embarked civilians"
+        );
+
+        let legacy = AdvancedAi::legacy();
+        let legacy_reach = legacy.barbarian_reach(&g, 0, shore, REACH_SCAN_RADIUS);
+        assert!(
+            legacy_reach.covers(&g, shore),
+            "AdvancedAi::legacy() preserves its historical coastal coverage"
+        );
+    }
+}
+
+#[test]
+fn naval_raiders_and_norway_naval_melee_cover_coastal_land() {
+    let (g_raider, shore, water_near, _) = coastal_ship_board("Rome", true, "privateer");
+    let ai = AdvancedAi::new();
+    let raider_reach = ai.barbarian_reach(&g_raider, 0, shore, REACH_SCAN_RADIUS);
+    assert!(
+        raider_reach.covers(&g_raider, shore),
+        "a naval raider can Coastal Raid an adjacent coastal land tile"
+    );
+    assert!(raider_reach.covers(&g_raider, water_near));
+
+    let (g_norway, shore_n, _, _) = coastal_ship_board("Norway", false, "galley");
+    let mut live = AdvancedAi::new();
+    live.enable_live_settler_capture_lessons();
+    let norway_reach = live.barbarian_reach(&g_norway, 0, shore_n, REACH_SCAN_RADIUS);
+    assert!(
+        norway_reach.covers(&g_norway, shore_n),
+        "Norway's naval melee can Coastal Raid adjacent coastal land"
+    );
+
+    let (g_rome, shore_r, _, _) = coastal_ship_board("Rome", false, "galley");
+    let rome_reach = live.barbarian_reach(&g_rome, 0, shore_r, REACH_SCAN_RADIUS);
+    assert!(
+        !rome_reach.covers(&g_rome, shore_r),
+        "a non-Norway major's Galley cannot Coastal Raid coastal land"
     );
 }

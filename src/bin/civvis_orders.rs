@@ -402,7 +402,11 @@ const HOST_PEACE_RETRY_TURNS: u32 = 5;
 /// were accepted, 76 of 392 without: fewer, and still one in eight. An ask the
 /// game cannot sign yet never goes out (`forget_unasked`), so a young war needs
 /// no rule of its own.
-const MAJOR_PEACE_RETRY_TURNS: u32 = 2;
+///
+/// One turn since 2026-12-25. On 600 simulated Deity maps the seat won 51.5%
+/// when a war ended on 14 of 100 turns from its tenth, and 45.7% at 8 of 100,
+/// which is what live games had with fewer asks.
+const MAJOR_PEACE_RETRY_TURNS: u32 = 1;
 
 #[derive(Default)]
 struct HostPeaceRetries {
@@ -632,8 +636,7 @@ fn same_turn_wall_handoff(
     let fortification = |host: &str| {
         civvis::mirror::host_production_key(&rules, host, None).is_some_and(|key| {
             key.strip_prefix("building:")
-                .and_then(|name| rules.buildings.get(name))
-                .is_some_and(|building| building.outer_defense > 0)
+                .is_some_and(|name| rules.is_wall(civvis::name::Name::new(name)))
         })
     };
     fortification(requested) && !fortification(&first.verb)
@@ -4458,7 +4461,7 @@ fn append_next_production_hints(
             None => ai.preview_live_production_after_end_turn(planned_game, 0, cid),
         };
         let Some(item) = item else { continue };
-        let Some(name) = civ6_live_build_name(&item, planned_game) else {
+        let Some(name) = civ6_live_build_name(&item, planned_game, cid) else {
             continue;
         };
         // The hint is a CIVVIS choice that the host has not consumed yet.  Keep
@@ -4683,10 +4686,20 @@ use civvis::ai::finishing::finish_live_war_units_excluding;
 use civvis::ai::finishing::{finish_live_war_units, live_finishing_candidates};
 
 /// Drop live `FORTIFY` orders that cannot stick on Civilization VI because
-/// another same-frame order swaps the unit's tile, replaces/consumes the unit
-/// (`UPGRADE`, `DELETE`, `FORM_CORPS`, `FORM_ARMY`), or exhausts its movement
-/// (`moves == 0`) before `Action::Fortify` runs. Simulator `do_fortify`
-/// semantics stay unchanged.
+/// the unit already moved or acted earlier this frame (`MOVE_TO`, `SWAP`,
+/// `CAPTURE`, combat, `PILLAGE`, `UPGRADE`, `DELETE`, `FORM_CORPS`,
+/// `FORM_ARMY`, etc.), already spent movement earlier this turn on a replan
+/// frame (`frame > 0` with `moves < max_moves`), has another same-frame order
+/// swapping onto its tile, or exhausts its movement (`moves == 0`) before
+/// `Action::Fortify` runs. Simulator `do_fortify` semantics stay unchanged.
+///
+/// Shipped Civ VI (`Base/Assets/Gameplay/Data/UnitOperations.xml:78`
+/// `UNITOPERATION_FORTIFY`, `GlobalParameters.xml:312,314`
+/// `FORTIFY_BONUS_PER_TURN = 3` / `FORTIFY_TURN_MAX = 2`,
+/// `AdvisorText.xml:736`): a unit that moved this turn accepts
+/// `ACTIVITY_OPERATION` but never accrues `fortify_turns` (failing
+/// `not_fortified` 901/931 = 96.8% across 30 live control runs, whereas
+/// stationary `FORTIFY` verifies 389/396 = 98.2%).
 fn filter_live_fortify_orders(
     orders: &mut Vec<Order>,
     mirror_state: &civvis::mirror::LiveMirror,
@@ -4711,7 +4724,8 @@ fn filter_live_fortify_orders(
         .into_iter()
         .filter_map(|uid| mirror_state.civ6_of.get(&uid).copied())
         .collect();
-    let mut prior_turn_ending: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
+    let mut prior_moved_or_acted: std::collections::BTreeSet<i64> =
+        std::collections::BTreeSet::new();
     let before = orders.len();
     orders.retain(|order| {
         if order.kind != "unit" {
@@ -4722,7 +4736,10 @@ fn filter_live_fortify_orders(
         };
         if matches!(
             verb,
-            "UPGRADE"
+            "MOVE_TO"
+                | "SWAP"
+                | "CAPTURE"
+                | "UPGRADE"
                 | "DELETE"
                 | "FORM_CORPS"
                 | "FORM_ARMY"
@@ -4734,16 +4751,26 @@ fn filter_live_fortify_orders(
                 | "AIR_ATTACK"
                 | "PILLAGE"
         ) {
-            prior_turn_ending.insert(unit);
+            prior_moved_or_acted.insert(unit);
             return true;
         }
         if verb != "FORTIFY" {
             return true;
         }
-        if prior_turn_ending.contains(&unit) || exhausted_host.contains(&unit) {
+        if prior_moved_or_acted.contains(&unit) || exhausted_host.contains(&unit) {
             return false;
         }
         if let Some(actor) = own_unit(state, unit) {
+            // On a replan frame (`frame > 0`), remaining movement below
+            // `max_moves` means the host walked or acted with this unit earlier
+            // this turn, so a follow-up FORTIFY cannot stick (`not_fortified`).
+            if state.frame > 0
+                && actor
+                    .max_moves
+                    .is_some_and(|full| actor.moves + 1e-9 < full)
+            {
+                return false;
+            }
             // Another unit swapping onto this unit's tile runs asynchronously
             // under the swapper's queue, so a same-frame FORTIFY on the swap
             // target executes before the swap lands (refused `cannot_FORTIFY`

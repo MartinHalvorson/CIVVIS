@@ -69,38 +69,33 @@ fn great_work_queries_share_ordered_allocations_within_one_scope() {
 }
 
 #[test]
-fn retained_great_work_snapshots_do_not_hide_pillage_or_repair() {
+fn retained_great_work_snapshots_do_not_hide_a_museum_lost_or_regained() {
     let (mut game, city) = game_with_work_collection(4_125);
     let (old_counts, old_pieces) = {
         let _memo = game.query_memo();
         (game.housed_great_works(0), game.housed_great_work_pieces(0))
     };
-    assert!(game.query_memo.housed_works.borrow().is_none());
-    assert!(game.query_memo.housed_pieces.borrow().is_none());
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .pillaged_buildings
-        .insert(crate::name!("archaeological_museum"));
+    assert!(!game.memo.housed_works.is_open());
+    assert!(!game.memo.housed_pieces.is_open());
+    let museum = crate::name!("archaeological_museum");
+    let standing = game.cities[&city].buildings.clone();
+    let there = game.cities.get_mut(&city).unwrap();
+    there.buildings.retain(|building| *building != museum);
     assert_eq!(game.housed_great_works(0)[&city].get("artifact"), None);
     assert_eq!(game.housed_great_work_pieces(0)[&city].len(), 1);
-    assert!(game.query_memo.housed_works.borrow().is_none());
-    assert!(game.query_memo.housed_pieces.borrow().is_none());
+    assert!(!game.memo.housed_works.is_open());
+    assert!(!game.memo.housed_pieces.is_open());
     assert_eq!(old_counts[&city].get("artifact"), Some(&2));
     assert_eq!(old_pieces[&city].len(), 3);
 
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .pillaged_buildings
-        .remove(&crate::name!("archaeological_museum"));
+    game.cities.get_mut(&city).unwrap().buildings = standing;
     let _memo = game.query_memo();
-    let repaired_counts = game.housed_great_works(0);
-    let repaired_pieces = game.housed_great_work_pieces(0);
-    assert_eq!(repaired_counts, old_counts);
-    assert_eq!(repaired_pieces, old_pieces);
-    assert!(!Arc::ptr_eq(&repaired_counts, &old_counts));
-    assert!(!Arc::ptr_eq(&repaired_pieces, &old_pieces));
+    let regained_counts = game.housed_great_works(0);
+    let regained_pieces = game.housed_great_work_pieces(0);
+    assert_eq!(regained_counts, old_counts);
+    assert_eq!(regained_pieces, old_pieces);
+    assert!(!Arc::ptr_eq(&regained_counts, &old_counts));
+    assert!(!Arc::ptr_eq(&regained_pieces, &old_pieces));
 }
 
 #[test]
@@ -130,6 +125,67 @@ fn great_works_obey_typed_and_universal_slots() {
     game.players[0].counters.remove("great_work:writing");
     assert!(!game.can_house_additional_great_work(0, "writing"));
     assert!(game.can_house_additional_great_work(0, "artifact"));
+
+    // The Palace takes any work but an Artifact.
+    game.players[0].counters.remove("great_work:relic");
+    let artifacts = "great_work:artifact".to_string();
+    game.players[0].counters.insert(artifacts.clone(), 3);
+    assert!(game.can_house_additional_great_work(0, "writing"));
+    assert!(!game.can_house_additional_great_work(0, "artifact"));
+    game.players[0].counters.insert(artifacts, 4);
+    assert_eq!(game.housed_great_works(0)[&city].get("artifact"), Some(&3));
+    assert!(game.can_house_additional_great_work(0, "writing"));
+}
+
+/// `Unit_BuildingPrereqs.NumSupported` 1 (docs/FIDELITY.md, "One Archaeologist for
+/// each Archaeological Museum").
+#[test]
+fn a_museum_supports_one_archaeologist_while_it_has_room() {
+    let (mut game, city) = game_with_capital(4_122);
+    let archaeologist = crate::name!("archaeologist");
+    let item = Item::Unit {
+        unit: archaeologist,
+    };
+    let offered = |game: &Game| {
+        // What an action would do after the edits below.
+        game.query_memo.producible.borrow_mut().clear();
+        let listed = game.producible_items(0, city).contains(&item);
+        assert_eq!(listed, game.can_produce(0, city, &item));
+        let shop_menu = crate::game::city::Menu::of(game, 0, city).for_sale();
+        assert_eq!(listed, shop_menu.offers(&item));
+        listed
+    };
+    let civic = crate::name!("natural_history");
+    game.players[0].civics.insert(civic);
+    assert!(!offered(&game), "no museum");
+    let museum = crate::name!("archaeological_museum");
+    game.cities.get_mut(&city).unwrap().buildings.push(museum);
+    assert!(offered(&game));
+
+    let digger = game.place_city_unit(city, archaeologist).unwrap();
+    assert_eq!(game.units[&digger].home_museum, Some(city));
+    assert!(!offered(&game), "its Archaeologist lives");
+    let saved: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert!(!offered(&saved));
+    game.units.get_mut(&digger).unwrap().home_museum = Some(city + 1);
+    assert!(offered(&game), "another city's Archaeologist");
+    game.units.get_mut(&digger).unwrap().home_museum = Some(city);
+    game.remove_unit(digger);
+    assert!(offered(&game));
+
+    let pillaged = &mut game.cities.get_mut(&city).unwrap().pillaged_buildings;
+    pillaged.insert(museum);
+    assert!(!offered(&game), "a pillaged museum");
+    let pillaged = &mut game.cities.get_mut(&city).unwrap().pillaged_buildings;
+    pillaged.clear();
+    game.players[0]
+        .counters
+        .insert("great_work:artifact".to_string(), 2);
+    assert!(offered(&game));
+    game.players[0]
+        .counters
+        .insert("great_work:artifact".to_string(), 3);
+    assert!(!offered(&game), "a full museum");
 }
 
 #[test]
@@ -321,8 +377,9 @@ fn foreign_excavation_requires_access_unless_terracotta_grants_it() {
     );
 }
 
+/// Pillage takes a building's own yields; the works in it stay where they are.
 #[test]
-fn pillaged_cultural_buildings_suspend_their_great_work_slots() {
+fn pillage_leaves_the_works_in_a_building_alone() {
     let (mut game, city) = game_with_capital(4_123);
     game.cities
         .get_mut(&city)
@@ -342,11 +399,33 @@ fn pillaged_cultural_buildings_suspend_their_great_work_slots() {
         .unwrap()
         .pillaged_buildings
         .insert(crate::name!("archaeological_museum"));
-    assert_eq!(game.housed_great_works(0)[&city].get("artifact"), None);
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .pillaged_buildings
-        .remove(&Name::new("archaeological_museum"));
     assert_eq!(game.housed_great_works(0)[&city].get("artifact"), Some(&1));
+    assert_eq!(game.housed_great_works(0)[&city].get("relic"), Some(&1));
+}
+
+/// The host's ledger of Great Works does not move when their hall is pillaged.
+#[test]
+fn works_in_a_pillaged_hall_go_on_paying() {
+    let (mut game, city) = game_with_capital(4_126);
+    let amphitheater = crate::name!("amphitheater");
+    let there = game.cities.get_mut(&city).unwrap();
+    there.buildings.push(amphitheater);
+    let bare = game.tourism_per_turn(0);
+    for writer in ["Homer", "Ovid", "Valmiki"] {
+        game.grant_great_work(0, "writing", 1, writer);
+    }
+    let tourism = game.tourism_per_turn(0);
+    assert!(tourism > bare);
+    let culture = game.city_yields(city).culture;
+    let square = *game.cities[&city]
+        .districts
+        .get(crate::name!("theater_square"))
+        .unwrap();
+    game.map.tiles.get_mut(&square).unwrap().pillaged = true;
+    let there = game.cities.get_mut(&city).unwrap();
+    there.pillaged_buildings.insert(amphitheater);
+    assert_eq!(game.tourism_per_turn(0), tourism);
+    let lost = culture - game.city_yields(city).culture;
+    let own = game.rules.buildings[amphitheater].yields.culture;
+    assert!(lost > 0.0 && lost <= own, "{lost} of the building's {own}");
 }

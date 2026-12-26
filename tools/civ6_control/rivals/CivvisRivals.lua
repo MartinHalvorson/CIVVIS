@@ -4,6 +4,8 @@ local memoryKey = "CivvisRivalsMemory1"
 local historyKey = "CivvisRivalsHistory1"
 local statueKey = "CivvisRivalsLiberty1"
 local faultKey = "CivvisRivalsFault1"
+local governorKey = "CivvisRivalsGovernor1"
+local warnedKey = "CivvisRivalsWarned1"
 local cache, exclusions = {}, {}
 local settings
 -- Session only. A saved decision predating a reload cannot prove that the
@@ -30,11 +32,23 @@ local function excluded(id)
     return exclusions[id]
 end
 
+-- A direct local start can skip the setup screen and have no setting
+-- at all. Only start a new deal on the opening turn. A later save with
+-- no choice and no deal keeps its original Mixed policy.
+local function siteLineup()
+    if lineup then return lineup == "site" end
+    return localGame and (read(Game, "GetProperty", nil, siteKey) ~= nil
+        or Game.GetCurrentGameTurn() <= GameConfiguration.GetStartTurn())
+end
+
 local function getSettings()
     if settings then return settings end
     local enabled = enabledVictories()
-    local mode = lineup
-    if not victories[mode] and mode ~= "jack" and mode ~= "strong" and mode ~= "split" then mode = "mixed" end
+    local mode = siteLineup() and "site" or lineup
+    -- ForwardSettle and JackOfAllTrades have the same deployment plan.
+    if mode == "forward" then mode = "jack" end
+    if not victories[mode] and mode ~= "jack" and mode ~= "strong" and mode ~= "split"
+        and mode ~= "foundry" and mode ~= "site" then mode = "mixed" end
     local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
     local size = GameInfo.Maps[Map.GetMapSize()]
     local limit
@@ -44,7 +58,7 @@ local function getSettings()
         end
     end
     local seats, order, duel = 0, {}
-    if mode == "strong" and (enabled.moonshot or enabled.tourist) then
+    if not localGame or mode == "site" or (mode == "strong" and (enabled.moonshot or enabled.tourist)) then
         -- The app can hand back a game after a rival has fallen. Count
         -- its place in the Science and Culture rotation, as the app did.
         local roster = originalMajors()
@@ -62,15 +76,27 @@ local function getSettings()
     table.sort(order)
     local seat = {}
     for _, id in ipairs(order) do seat[id], seats = seats, seats + 1 end
+    -- Simulator difficulty order is zero-based. Use the game setting,
+    -- not a per-rival bonus or an observation of another civilization.
+    local hash = GameConfiguration.GetValue("GAME_HANDICAP")
+    local row = hash and GameInfo.Difficulties and GameInfo.Difficulties[hash]
+    local high = {DIFFICULTY_EMPEROR=5, DIFFICULTY_IMMORTAL=6, DIFFICULTY_DEITY=7}
     local config = {
+        originalMajors = #originalMajors(), difficulty = row and high[row.DifficultyType] or 0,
+        scoreEnabled = GameInfo.Victories.VICTORY_SCORE ~= nil and Game.IsVictoryEnabled("VICTORY_SCORE"),
         enabled = enabled, mode = mode, limit = limit, seat = seat, seats = math.max(1, seats),
-        duel = duel, seed = tonumber(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")) or 0,
+        duel = duel, seed = tonumber((GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED"))) or 0,
         speed = speed and speed.CostMultiplier or 100,
         goal = tonumber(GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED) or 20,
     }
     config.openings = mixedOpenings(config, order, excluded)
-    settings = config
-    return settings
+    if mode == "site" then
+        config.agents, config.deal = siteTable(config, order, excluded, read(Game, "GetProperty", nil, siteKey))
+    end
+    -- A save can load with temporary human marks still on. Wait until
+    -- the interface has cleared them before caching the original seats.
+    if seats > 0 or mode ~= "site" then settings = config end
+    return config
 end
 
 -- A Prophet can be taken turns before the religion is founded. The
@@ -150,7 +176,7 @@ local function assess(player, turn, entry)
     local religion, canFound, raceOpen
     if config.enabled.holy then religion, canFound, raceOpen = founding(id, config) end
     local s
-    if ExposedMembers and ExposedMembers.CivvisRivalsObserve then
+    if localGame and ExposedMembers and ExposedMembers.CivvisRivalsObserve then
         local ok, result = pcall(ExposedMembers.CivvisRivalsObserve, id, religion)
         if ok then s = result else entry.fault = {"observe from the interface", result} end
     end
@@ -161,9 +187,12 @@ local function assess(player, turn, entry)
     s.founded, s.canFound = religion ~= nil, canFound
     s.statueOpen = GameInfo.Buildings.BUILDING_STATUE_LIBERTY ~= nil and not Game:GetProperty(statueKey)
     s.mode, s.enabled, s.goal = config.mode, config.enabled, config.goal
+    if config.agents then s.mode = config.agents[id] or "jack" end
     s.dealt = raceOpen and config.openings[id]
     s.duel, s.seats, s.seat, s.seed = config.duel, config.seats, config.seat[id] or 0, config.seed
+    s.originalMajors, s.difficulty, s.scoreEnabled = config.originalMajors, config.difficulty, config.scoreEnabled
     local choice = plan(s, old)
+    choice.mode = s.mode
     -- A Temple lets a founder buy Apostles. World Rankings counts every
     -- converted civilization, but the rival must have met the founder.
     choice.needsTheology = s.enabled.holy and s.founded and s.sites > 0 and s.temples == 0
@@ -175,7 +204,7 @@ end
 
 local function current(id)
     local player = Players[id]
-    if not eligible(player) then return nil end
+    if not eligible(player, id) then return nil end
     local turn = Game.GetCurrentGameTurn()
     local entry = cache[id]
     if not entry or entry.turn ~= turn then
@@ -196,26 +225,72 @@ end
 local function active(id, threshold)
     local key = conditions[threshold]
     if not key then return false end
-    local choice = current(id)
+    -- Most conditions cannot match this turn's plan. Changing hands can
+    -- veto a match, but it cannot turn a nonmatch into an active strategy.
+    local entry = cache[id]
+    local cached = entry and entry.turn == Game.GetCurrentGameTurn()
+    local choice
+    if cached then choice = entry.choice else choice = current(id) end
     if not choice then return false end
     local yes = key == choice.support or (choice.support ~= "GUARD" and key == choice.job)
         or (key == "SETTLE" and choice.settling) or key == "WORKS"
-        or (key == "WARY" and choice.fears ~= nil)
-    if yes then answered = Game.GetCurrentGameTurn() end
+        or (key == "STAGES" and choice.lane == "tourist")
+        or (key == "FULL" and choice.full)
+        or (key == "WARY" and choice.fears ~= nil) or (key == "CALM" and choice.calm)
+    if yes then
+        if cached and not eligible(Players[id], id) then return false end
+        answered = cache[id].turn
+    end
     return yes
 end
 
 if civvisGame then
+    if LuaEvents and LuaEvents.NewGameInitialized then
+        LuaEvents.NewGameInitialized.Add(saveComputers)
+    end
     if ExposedMembers then
         -- Never expose a seat ID, the number of opponents or their decisions.
         ExposedMembers.CivvisRivalsStatus = function()
             return settings and settings.mode, answered, failed
         end
         ExposedMembers.CivvisAiFixBuild = build
+        -- Only the local companion reads the deal. Never share a mutable
+        -- plan table or any information about the board.
+        ExposedMembers.CivvisRivalsSite = localGame and (not lineup or lineup == "site") and function()
+            return getSettings().deal
+        end or nil
+        ExposedMembers.CivvisRivalsComing = coming
     end
     GameEvents.CivvisRivalsActive.Add(active)
+    -- What a person is told when somebody else comes close to winning (Warn.lua). Each notice comes once in a game.
+    local function warn(player)
+        local ask, told = ExposedMembers and ExposedMembers.CivvisRivalsWarnings, player:GetProperty(warnedKey) or ","
+        for _, notice in ipairs(ask and ask(player:GetID(), told) or {}) do
+            told = told .. notice.key .. ","
+            player:SetProperty(warnedKey, told)
+            NotificationManager.SendNotification(player:GetID(), GameInfo.Notifications[notice.kind].Hash, notice.title, notice.text, notice.x, notice.y)
+        end
+    end
     GameEvents.PlayerTurnStartComplete.Add(function(id)
+        if siteLineup() and Game.SetProperty and not read(Game, "GetProperty", nil, siteKey) then
+            local deal = getSettings().deal
+            if deal and deal ~= "" then Game:SetProperty(siteKey, deal) end
+        end
+        if not localGame then
+            -- Strategy polls can arrive at different times on different
+            -- peers. Only this gameplay event can write a network plan.
+            -- Each client uses the game state here, never UI observations,
+            -- local orders, warnings or a companion's seat assignments.
+            saveComputers()
+            cache[id] = nil
+            local choice = current(id)
+            if choice then remember(Players[id], Game.GetCurrentGameTurn(), choice) end
+            return
+        end
         local choice, player, turn = current(id), Players[id], Game.GetCurrentGameTurn()
+        if not choice and player and player:IsHuman() and player:IsMajor() and player:IsAlive() and not civvisSeat(id) then
+            order(player, turn, "warn", warn, player)
+        end
         local entry = cache[id]
         if entry and entry.fault then
             fault(player, turn, entry.fault[1], entry.fault[2])
@@ -224,7 +299,7 @@ if civvisGame then
         if not choice then return end
         remember(player, turn, choice)
         local enabled = getSettings().enabled
-        order(player, turn, "direct research", directResearch, player, choice, enabled, getSettings().mode)
+        order(player, turn, "direct research", directResearch, player, choice, enabled, choice.mode)
         order(player, turn, "direct civics", directCivics, player, choice)
         order(player, turn, "fear a winner", fear, player, choice, turn)
         order(player, turn, "go to war", joinWar, player, choice)
@@ -233,12 +308,21 @@ if civvisGame then
         -- card swaps on this tick so Cards.lua does not write against stale slot types.
         local ui = ExposedMembers or {}
         local govPending = order(player, turn, "choose government", ui.CivvisRivalsGovernments or function() end, id, choice.lane)
-        if not govPending then
-            order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job)
+        local govAct = order(player, turn, "manage governors", ui.CivvisRivalsGovernors or function() end, id, choice.lane, choice.support)
+        if type(govAct) == "string" and govAct ~= "" then
+            player:SetProperty(governorKey, tostring(turn) .. ":" .. govAct)
         end
-        order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support)
+        if not govPending then
+            order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job, turn)
+        end
+        order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support,
+            choice.mode == choice.lane or choice.mode == "foundry", choice.settlerLimit)
+        order(player, turn, "found a pantheon", foundPantheon, player, choice.lane)
+        order(player, turn, "lead Settlers", leadSettlers, player)
+        order(player, turn, "put Builders to work", putToWork, player)
+        order(player, turn, "swap luxuries", (ExposedMembers or {}).CivvisRivalsSwaps or function() end, id)
         order(player, turn, "favor yields", favorYields, player,
-            100 * (turn - GameConfiguration.GetStartTurn()) / getSettings().speed)
+            100 * (turn - GameConfiguration.GetStartTurn()) / getSettings().speed, choice)
     end)
     -- The completion of a world wonder is public. Its location and builder
     -- are irrelevant to this decision.
@@ -249,7 +333,9 @@ if civvisGame then
 else
     if ExposedMembers then
         ExposedMembers.CivvisRivalsStatus = nil
+        ExposedMembers.CivvisRivalsSite = nil
         ExposedMembers.CivvisAiFixBuild = nil
+        ExposedMembers.CivvisRivalsComing = nil
     end
     GameEvents.CivvisRivalsActive.Add(function() return false end)
 end

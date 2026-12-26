@@ -200,7 +200,7 @@ every panel again as fast as it could ask. Of 87 such paints read field by
 field, 86 brought the count and nothing else.
 
 - `heldFinishedWorld` lets such an answer move the count and nothing more. One
-  that brings anything else (a pause, One more turn, another seat to watch as,
+  that brings anything else (a pause, Last civ standing, another seat to watch as,
   a tile, a thought) is painted as before.
 - The page then waits 200 ms before it asks again, or to the end of the count
   if that is sooner, so the next game opens when it always did.
@@ -1706,6 +1706,39 @@ record was made of), the middle difference:
 | module, before `wasm-opt` | 23.7 MB | 20.6 MB |
 | same games | | yes, all six |
 
+⚠ And on 2026-12-25, when #10034 split two crates off the engine. The compiler puts what a crate
+depends on into the names of its functions, so all 27,000 had another name and the day's record said
+nothing about any of them. The same revision built with the record of before and with one made after
+the split, 12 pairs of whole games on GitHub's Macs, all the same games: the second takes 15% less
+processor time (the middle one; they read from 41% less to 19% more). Records are now kept under the
+compiler and `Cargo.lock`, so a publish that finds none for its crates makes one.
+
+### The record covers every crate (2026-12-25)
+
+`cargo rustc -- <flags>` hands its flags to the last crate only. The four crates split off the
+engine by then had no counters in the build that counts, and neither the record nor the inline
+limits in the one that is published; nor had `serde_json`. They now go to every crate, through
+`CARGO_ENCODED_RUSTFLAGS`: 15,932 functions of a record ran, where 13,545 did. With it,
+`wasm-opt --low-memory-unused`.
+
+One revision, each engine with a record of its own, the same games in both, instructions counted:
+
+| | turns 1 to 100, 3 worlds | whole games, 2 worlds |
+|---|---|---|
+| flags to every crate, the engine once compiled | -1.2, -0.3, 0.0% | |
+| and `--low-memory-unused` | -0.2, 0.0% more | -1.0, -1.1% |
+| a first game, the browser's compiling included | -4.2 to -5.7% | -4.0, -4.1% |
+
+The module goes from 15.4 to 14.8 MB, and from 4.84 to 4.68 MB under brotli.
+
+Link-time optimisation of all the crates as one (`lto = "fat"`) did 0.2 to 1.5% more work with the
+flags on the last crate, and 0.0 to 0.8% more with them on every crate.
+
+A module's work can be counted to within 0.2% on a computer that is busy with other things, where
+its time cannot be told to within 20%: `node --wasm-sync-tier-up` under `/usr/bin/time -l`
+(macOS), one process playing a game three times less one playing it once, halved. The first game of
+a process has the compiling in it.
+
 A record need not be fresh. One made of a revision 118 engine commits newer
 than the engine compiled from it (three days, 13,000 lines) still gave -5.3% of
 the engine's time and -2.4% of all cycles, in the same six pairs.
@@ -2558,6 +2591,80 @@ Tried on the same page and left, because the first world came no sooner: the
 second whole fit of the standings, the map drawn again when a sheet of pictures
 arrives, the build marker placed before the world. A CPU profile is no measure
 of such a wait: it put it on another function.
+
+## The engine answered questions nobody had (2026-12-25)
+
+**Before turn 2 of a first visit the engine built 3.2 MB nobody read.** The
+page's first requests are the pace, the world, the rules and the gene program.
+A first visit has the last three already, in its world's file, and the shim put
+all four to the engine:
+
+- `/pace` was answered with the whole world (2.3 MB), on every visit, first or
+  not. It is the first world an engine builds, so it also waited for the code
+  that builds one to be compiled. The shim sends `"state": false` with it now,
+  and the engine makes no answer.
+- The rules and the gene program (940 KB) are the same all game and asking for
+  them leaves nothing behind. The engine is asked only if the file is lost or
+  the engine is in before it (`askOpening`).
+- The world itself has to be asked for: a turn is sent as what changed since
+  the world last given, and an engine that has given none answers the first
+  turn with 2.2 MB of map. But the page unpacked that answer to compare its
+  seed and turn with the world it had drawn, which only the publish check
+  reads. It is left packed, and `?opening=check` compares the two whole.
+
+This branch's engine in Node on the 4 GB laptop, a new process each time, the
+two orders of requests in turns:
+
+| medians of 8 | before | after |
+| --- | --- | --- |
+| from the world being made to turn 2 being begun | 414 ms | 215 ms |
+| turn 2 is ready | 2,258 ms | 1,956 ms |
+| answers made before it is | 5.8 MB | 2.6 MB |
+| the engine's memory after nine turns | 63 MB | 52 MB |
+
+The opening world and the eight turns after it are the same in both, field for
+field. The computer was busy with other work, so the times are long and spread
+(turn 2: 2,054 to 3,493 ms before, 1,054 to 2,199 after). Unpacking the
+world was 21 to 28 ms of the page's thread there. A repeat visit saves the
+answer to `/pace` and no more; that was not timed by itself.
+
+Whole first visits in a browser, a new profile each, on one hosted Windows on
+ARM runner, eight rounds of the four in turn (every visit in #9946):
+
+| medians, ms from the navigation | first world seen | turn 2 | turn 10 |
+| --- | --- | --- | --- |
+| front page, four processors, before | 724 | 1,146 | 1,654 |
+| after | 750 | 1,060 | 1,580 |
+| front page, two processors, before | 1,141 | 1,956 | 3,032 |
+| after | 1,202 | 1,787 | 2,936 |
+
+Turn 2 came sooner in every round. The first world did not move by more than
+the rounds differ: with two processors, single rounds were from 365 ms sooner
+to 385 later.
+
+**The same again on the pages with a world of their own.** They open with
+`/new`, and Three Fronts with `/view` behind it. Both were answered with the
+whole world; the page read the first for its error alone, after unpacking it,
+and the second not at all. They say `"state": false` too, and are answered
+with the error. On the same runner turn 2 of Three Fronts came at 896 ms in
+place of 918 with four processors, and at 1,398 in place of 1,455 with two.
+
+**What the engine's start is made of, and what does not shorten it.** Making a
+world and playing its first turn takes three times as long in an engine whose
+code is not compiled yet: 600 against 180 ms, and 550 against 160. A browser
+compiles 5,667 of its functions on the way, one by one, on the engine's own
+thread. Measured and left:
+
+- A second thread playing a tiny world on the same compiled module, to have
+  the code ready: turn 2 no more than 5% sooner. It needs the same functions
+  first.
+- Handing the engine a saved world in place of a seed: 750 ms against 600.
+- Starting the engine once the first world is on the screen: a trade. On a
+  hosted Windows on ARM runner the first world came 0.05 s sooner with four
+  processors and 0.27 s with two, and every turn after it about 0.1 s later
+  (the figures are in #9712).
+- A baked world on a repeat visit, as a first visit has: seen 0.12 to 0.3 s
+  sooner, but one of the build's 8 worlds in place of a new one.
 
 ## The minimap projected each corner three times (2026-12-08)
 
@@ -3488,8 +3595,9 @@ a time. The minimap's ground was looked up the same way, and is now on every pag
 - What the canvas costs goes by tiles, and this by pixels. The home globe always
   shows about 1,670 tiles. "Watch as" shows 200 to 900 on bare parchment, and
   looked up it took 187 ms a turn where the canvas took 158. So a view of fewer
-  than 1,000 known tiles is the canvas's still, and so is one closer than the
-  largest square (1,536 texels a side) serves.
+  than 1,000 known tiles was the canvas's still, until the pixels were filled with
+  vector instructions ("However few tiles are known", below). One closer than the
+  largest square (1,536 texels a side) serves is the canvas's yet.
 - On a large screen the looking up is most of what is left: 45 ms a picture at
   2560×1440 on this machine, before any slowing.
 - Each unit's flag is kept on a small canvas of its own, since one large sheet is
@@ -3560,6 +3668,127 @@ strips to keep the painted squares at hand (24.4 against 22.2). By stage, at
 1920x1080: placing the pixels 1.0 ms, their tiles' colours 0.9, the lines 2.7,
 the marks 2.6. At 2560x1440 the six faces are 56 MB, and reading them is most of
 what is left; a face of 1024 instead of 1536 there is untried.
+
+### However few tiles are known (2026-12-25)
+
+A view of fewer than 1,000 known tiles was left to the canvas, by a measurement
+from the day before the vector instructions. It is what somebody sees who plays,
+or watches as one civilization, for the first hundred turns, and what Three Fronts
+always opens on: there half of the frames came 33 ms apart, and the front page's
+17, on one hosted Windows on ARM runner without graphics.
+
+Both ways by turns, a fresh game for each stretch of 2 seconds, four processors:
+
+| known tiles facing | window | frames a second, painted | looked up | more in |
+| --- | --- | --- | --- | --- |
+| from turn 4, 200 to 300 | 1366x720 | 27.3 | 35.7 | 10 of 12 pairs |
+| from turn 4, under 200, page slowed threefold | 1366x720 | 7.9 | 9.3 | 9 of 9 |
+| from turn 30, 200 to 450 | 1366x720 | 33.0 | 34.2 | 7 of 10 |
+| from turn 4, 100 to 300 | 1920x1080 | 13.8 | 17.9 | 12 of 12 |
+| from turn 30, 100 to 450 | 1920x1080 | 11.3 | 14.2 | 8 of 8 |
+| from turn 4, 100 to 200 | 2560x1440 | 10.4 | 15.9 | 11 of 11 |
+| from turn 30, 200 to 300 | 2560x1440 | 8.7 | 13.0 | 7 of 7 |
+
+So every such view is looked up now. Two things come before that where few tiles are
+known (`planetSoftFew`), for the ground has to be painted first, and all of it at
+once was a frame of 100 to 170 ms:
+
+- The page's first pictures are the canvas's, and the ground is begun a frame after
+  the stage has been seen (`planetSoftWaits`). Begun at once, the first world of
+  Three Fronts was seen 130 to 150 ms later. The front page keeps its way: one
+  picture of 1,670 tiles on the canvas costs what the ground does.
+- It waits for the engine as well. Begun while that was starting, turn 2 came 193 ms
+  later with two processors, and 63 with four.
+- The ground is painted beside the canvas, a square or two a frame, and takes over
+  when it is there (`beside` in `planetGpuMapBakeLines`). A new game, and "Watch as",
+  go the same way.
+
+| first visits to Three Fronts, 9 each, ms | first world seen | turn 2 | turn 5 | turn 10 | frames over 50 ms apart, in all | longest |
+| --- | --- | --- | --- | --- | --- | --- |
+| four processors, before | 418 | 659 | 914 | 1,117 | 350 | 67 |
+| after | 387 | 665 | 921 | 1,108 | 383 | 133 |
+| two processors, before | 671 | 989 | 1,294 | 1,684 | 967 | 100 |
+| after | 633 | 1,002 | 1,410 | 1,731 | 333 | 100 |
+
+The first world is no later, and with two processors a third of the long waits are
+left; there the ground's painting falls in turns 3 to 5. The one long frame is the
+one in which the ground takes over: 45 ms of the page's own script, and the first
+picture the browser is handed whole. Every run is in #9971.
+
+The vector fill takes 9 to 11 ms a picture here and about 1.2 on the front page. That
+is no slow start, as this section first said: the globe of Three Fronts covers 527,000
+pixels of that window and the front page's 56,000, and a pixel costs the same 17 to 23
+billionths of a second on both, from the second picture on. A small fill at load, to
+have the browser compile it earlier, changed nothing.
+
+### The grain over the page (2026-12-25)
+
+Asked layer by layer and style by style what the browser's own thread spends on putting
+a frame together (`viz`, headless Edge on the same runner, 1366x720), the front page
+answered 10 to 12 ms a frame, and 2.9 without `mix-blend-mode`. There was one: the film
+grain, `body::after`, noise at 3.5% in soft light over the whole window. A blend has the
+window composed apart and then blended, for every picture of the map.
+
+A standing page was photographed with the grain and without. One pixel in twenty to
+twenty-five differed, by one step of 255. The same page photographed twice did not
+differ. So it is gone from every page, not from the lean one alone. The launch buttons
+and the build tag, which always stand over the map too, have a denser ground instead of
+their blur, as the other panels have had since the day before.
+
+By turns inside one game, 4 seconds each, `?fx=full` on both sides:
+
+| page, window | processors | frames a second, before | after | graphics process, share of one processor, before | after |
+| --- | --- | --- | --- | --- | --- |
+| front page, 1920x1080 | 4 | 21.1 | 38.2 | 79% | 16% |
+| front page, 1920x1080 | 2 | 19.1 | 32.5 | 78% | 16% |
+| Three Fronts, 1920x1080 | 4 | 30.0 | 37.8 | 41% | 12% |
+| Three Fronts, 1920x1080 | 2 | 23.3 | 35.7 | 49% | 12% |
+| front page, 1366x720 | 4 | 57.8 | 59.3 | 71% | 18% |
+| front page, 1366x720 | 2 | 44.4 | 56.4 | 56% | 17% |
+| Three Fronts, 1366x720 | 4 | 51.9 | 56.0 | 45% | 10% |
+| Three Fronts, 1366x720 | 2 | 50.0 | 56.5 | 47% | 12% |
+
+(8 stretches each way in the large window, 6 in the small one, where "after" had no blur
+anywhere.) That is without a graphics processor. With one the same pass is drawn by it;
+how much of a frame that is on a computer that was not on the lean page already has not
+been measured. Every run is in #9971.
+### Four pixels at a time to the end (2026-12-25)
+
+In a full-HD window the fill was the largest single part of the page's thread, and it
+decides how often the globe is drawn: a turning world may use three quarters of the
+thread (`MAX_SPINNING_PAINT_SHARE`), so the front page ticked 37 times a second there and
+drew its globe 19.
+
+Frames of the published page were copied out and filled by several builds in turn, with
+one part of the work left out at a time. Of 13.7 ms, finding where each pixel lies took 2,
+its tile about 3, and the blending of lines and marks more than 8. Three groups of four
+pixels in four are of one tile, and two in three have no line on them. So four pixels that
+one face has are now placed, looked up, blended and written together (`together` in
+tools/globe_fill.rs), and a pixel's colour stays in a vector all the way. The sums are the
+same: no pixel of any frame differed.
+
+| frame | pixels | before, ms | after |
+| --- | --- | --- | --- |
+| front page, 1920x1080, turn 8 | 398,620 | 13.0 | 9.7 |
+| Three Fronts, 1920x1080, turn 8 | 1,293,252 | 17.4 | 12.7 |
+| Three Fronts, 1920x1080, turn 60 | 739,824 | 25.2 | 17.8 |
+| Three Fronts, 1366x720, turn 8 | 526,900 | 9.1 | 6.1 |
+| front page, 1366x720, turn 8 | 56,292 | 1.05 | 0.95 |
+
+In the page itself, five games each way by turns in a 1920x1080 window, a fill beside
+everything else that runs:
+
+| page | processors | a fill, ms, before | after | globe drawn a second, before | after |
+| --- | --- | --- | --- | --- | --- |
+| front page | 4 | 15.7 | 12.6 | 18.9 | 20.9 |
+| front page | 2 | 17.1 | 13.4 | 19.9 | 22.8 |
+| Three Fronts | 4 | 27.7 | 19.8 | 16.8 | 17.4 |
+| Three Fronts | 2 | 30.2 | 21.2 | 12.6 | 14.9 |
+
+It costs every visitor 2 kilobytes more of a compressed script. Tried and left out: a map
+of the blocks of eight by eight texels that are of one tile and bare (no faster), the stage
+filled in columns 96 pixels wide so that a row's texels are still at hand for the next (no
+faster), and builds for size (10 to 15% slower for 0.2 kilobytes). Every run is in #10062.
 
 ## Safari copies the whole canvas (2026-12-23)
 
@@ -3664,6 +3893,19 @@ to 30.
   editor; each full screen; a player's own frame): none differs.
 - What is left of hiding the deck is fitting its type to the new width, 40 ms, and
   laying the standings out. A dragged deck does that for every picture.
+
+⚠ **Safari has none of this since 2026-12-25: it inherits the properties as before.**
+WebKit hands an element that asks the new value, and `getComputedStyle` shows it,
+but the element keeps the layout made of the old one. The standings' headings kept
+the 24 columns of an empty table over rows of 20, and the minimap stood 29 px too
+low. Nobody saw it for two days: the 66 arrangements were compared in Chrome only.
+Compare in WebKit too when a style rule changes. On a Mac a `WKWebView` in a small
+Swift program is enough: set `scroll-margin-top: inherit` on an element, which
+makes WebKit work its style out again, and see whether its box moves. For the
+whole page at once: note every element's box, take `body` out of the layout and
+put it back (`display: none`, read `offsetWidth`, `display: ""`), and compare.
+Chrome moves none of 2,348. That found the turn number too: a grid with `auto`
+columns kept the width of the number before, in Safari only, so it is a flex row.
 
 `beta/press_shows_first_test.py` drives the frame loop, and looks every reader of
 every such property up in the page: one the rule does not reach fails there.
@@ -4637,6 +4879,37 @@ ends beside its panels.
 - What still differs is the seam between two batches of 48 tiles: half of the drawings differ in fewer than
   160 of some 40,000 pixels. With all tiles in one batch it is 11 at most, by 16 of 255 or less.
 
+## The opening card left before the world was drawn (2026-12-25)
+
+The card a first visit opens on (CIVVIS, "Starting a new world") began to fade when the page was handed
+its world. The page had still to draw it: a quarter of a second to a whole one of work in these visits.
+For that long a visitor saw the page without its world, with an empty map and a menu in the wrong
+place, and then everything moved at once. The front page and Three Fronts keep their stage unseen until
+their world is in place (`exhibition-boot`) and did not move; the AI Debugger, Doctor Strange, Edge of
+Tomorrow, Moneyball and At World's End did.
+
+A card that is up now stays until the page has drawn (`seat-known`), goes with the frame that shows the
+world, and fades in 120 ms where it took 400. It waits four seconds at the most, and an engine that
+failed drops it at once. A card that is not up yet is not raised for this, so a quick visit sees none.
+
+First visits to the published pages on a `windows-11-arm` runner, as published and with this change by
+turns, two each: a laptop at 10 Mbit/s with its processor held to a half, and a phone at 1.6 Mbit/s and
+a quarter. "Moved in sight" is the browser's measure of movement (0.1 is a page that needs work),
+counted from when the card began to go.
+
+| | an undrawn page in sight | moved in sight | world clear of the card, after its drawing |
+|---|---:|---:|---:|
+| AI Debugger, laptop | 322 -> 0 ms | .231 -> 0 | 43 -> 137 ms |
+| Edge of Tomorrow, laptop | 406 -> 0 ms | .185 -> 0 | 42 -> 145 ms |
+| Moneyball, laptop | 262 -> 0 ms | .193 -> 0 | 85 -> 149 ms |
+| AI Debugger, phone | 483 -> 0 ms | .380 -> 0 | 37 -> 129 ms |
+| Edge of Tomorrow, phone | 550 -> 0 ms | .529 -> 0 | 36 -> 130 ms |
+| Moneyball, phone | 496 -> 0 ms | .314 -> 0 | 43 -> 145 ms |
+
+The world is therefore seen whole about a tenth of a second later than it was. The first version waited
+two frames and kept the old fade, which cost half a second; it was measured on Doctor Strange and At
+World's End too, and nothing moved in sight there either. `beta/shim_test.py` holds the card to this.
+
 ## The AIs' notes come when their panel is open (2026-12-24)
 
 Every turn's document carried what the AIs had noted since the last one (`ai_reasoning`), for the
@@ -4785,6 +5058,25 @@ Not measured: a real game in a browser, or another graphics processor.
 
 `beta/minimap_look_test.py` holds the map of directions to a search of every cell and each
 pixel to the directions worked out afresh, on an uneven world.
+
+### Project two minimap pixels at once (2026-12-25)
+
+The globe minimap has to turn with the camera. Its vector fill in
+`tools/globe_fill.rs` projects two adjacent pixels at once, or two of the
+four samples on a colour boundary. It uses the same double precision and the
+same order of operations as `planetMiniLookPixels`, which still paints on a
+browser without vector WebAssembly. A separate instance of the small globe
+module keeps the directions, spans and palette across turns, including when
+the main globe uses the graphics processor. The rim is blended as before.
+
+In Chrome 159, five batches of 18 views of the 864-cell test world, alternating
+which ran first, took 1.93 → 0.93 ms per azimuthal minimap at 163 CSS pixels
+and display scale 2 (median batch). At fourfold CPU slowdown that was
+8.17 → 3.91 ms. The orthographic view took 1.48 → 0.73 ms and 6.29 → 3.10 ms.
+These times cover the ground of the minimap alone. In a 3,242-cell game at
+fourfold slowdown the two versions agreed on all 3,875,328 pixels over 128
+pictures. `beta/minimap_look_test.py` compares every channel across both
+projections, including a change of world and the script fallback.
 
 ### The minimap is painted in memory (2026-12-23)
 
@@ -5087,3 +5379,178 @@ attributes a turn writes, cost nothing that could be measured. Nor does sealing 
 of the standings (`contain: strict`) save any layout.
 
 Not measured: the whole site with and without this, and a computer that is not lean.
+
+## The unknown's drawings and the engine (2026-12-25)
+
+Moneyball, Edge of Tomorrow and Doctor Strange open on a world that was drawn ahead, while the 4 MB
+engine that will play it is still on its way. The chart of that world has blank reaches, so its first
+drawing asked for the 190 KB of sea monsters and tales that stand on them, and the two shared the line.
+They are painted at a fifth of full strength, and on Moneyball the board covers the whole map.
+
+First visits to the published pages through one line that every file shares, with the drawings let
+through and with them refused, by turns, two visits each (`windows-11-arm` runner). The line is this
+bench's own and sends without priorities; a server that honours them may have lost less.
+
+| | engine there | Moneyball's first figure |
+|---|---:|---:|
+| Moneyball, phone, 1.6 Mbit/s | 28.2 -> 26.6 s | 29.9 -> 28.3 s |
+| Edge of Tomorrow, phone, 1.6 Mbit/s | 28.7 -> 27.3 s | |
+| Moneyball, laptop, 5 Mbit/s | 11.0 -> 10.5 s | 12.8 -> 11.6 s |
+
+`hiddenMapMonstersReady` now asks when the engine has answered (`civvis-engine-ready`). A chart whose
+engine is already there asks at once, as before, and so does a fast line, where the engine comes first.
+The front page never asks: a world watched whole has no blank reaches.
+
+Seen on the way and not changed here: these three pages move their map down once while they load (.25
+to .53 in the browser's measure of movement). In Doctor Strange, and in Moneyball on a phone, it
+happens under the opening card. In Moneyball on a laptop the card is gone too soon: an empty map and a
+bare menu are seen for about a third of a second, then the menu moves down by 295 pixels and the board
+comes. Edge of Tomorrow was not looked at.
+
+## The engine in two parts (2026-12-25)
+
+A first visit has its world drawn within a few seconds, and then that world stood still until the last
+byte of a 4.1 MB engine was in. Of that engine a world's first hundred turns call seven tenths. So a
+lane carries its engine a second time in two parts (`beta/engine_halves.mjs`): the world plays once the
+first is in, and the second is fetched behind it. `civvis.wasm` is not changed, and neither is any game.
+
+First visits to `/test` through one line that every file shares, with this page script and engine thread
+in place of the published ones, the engine whole and in two parts by turns; the middle of three visits
+each (Linux runner, Chrome, its processor held to a quarter for the phone and to half for the laptop):
+
+| the world plays | whole | in two parts |
+|---|---:|---:|
+| laptop, 10 Mbit/s | 4.8 s | 3.7 s |
+| phone, 5 Mbit/s | 8.7 s | 6.8 s |
+| phone, 1.6 Mbit/s | 25.7 s | 19.4 s |
+| Doctor Strange, phone, 5 Mbit/s | 8.4 s | 6.4 s |
+
+Turn 20 comes sooner by about the same time (on the laptop 6.4 -> 5.3 s). None of the twelve
+visits in two parts wanted the second before it was in. The first is 2,889 KB in brotli and the second
+1,507 KB, together 6% more than the engine. The three visits after a first one were alike either way.
+
+The site's other pages fetch the engine ahead for a visitor who goes on to the simulator. They went on
+fetching it whole, which is no help to a visitor who goes on before it is in: the simulator asks for the
+first part. They fetch the two parts now (`ENGINE_PREFETCH`, `beta/cache_bust.py`). From `/test/home/`
+on a 5 Mbit/s phone, the real site over a line slowed in the kernel, the middle of three visits:
+
+| the world plays, after the press | the engine whole | nothing ahead | the two parts |
+|---|---:|---:|---:|
+| pressed 2 s after the fetch began | 7.3 s | 7.0 s | 6.1 s |
+| pressed 4 s after | 7.4 s | 7.2 s | 4.3 s |
+
+Three things were weighed:
+
+- What goes first. The functions of the openings' first ten turns alone were 2,372 KB, but a game to turn
+  160 then took 2.7 to 4.5% more engine time. With one long game counted too (2,760 KB) it took the same
+  time, within 0.5%: three seeds, three rounds, the same games answer for answer. The openings are now
+  counted to turn 100, so that a slow line does not outlast them, which is the 2,889 KB above.
+- Whom it is for. On eighteen worlds the first part was not made for, sixteen wanted something of the
+  second before turn 11. So only a visit that opens on one of the baked worlds starts on it.
+- What it costs to publish: 33 s of counting on a four-core runner, and packing the two parts.
+
+## The edge kept the larger copy (2026-12-25)
+
+Every script of the site, and every world a first visit is drawn from, lies in the deployment a second
+time in brotli at its slowest setting, for browsers that read it. Cloudflare keeps one answer to an
+address at each of its places and sends that to whoever asks next. So where the first to ask was
+something that reads no brotli (a crawler, a script of ours) every browser after it was sent the larger
+file, until the edge let go of it:
+
+| asked for by a browser | as it should be | after one request without brotli |
+|---|---:|---:|
+| `app.js` | 247 KB | 307 KB (the edge packs it itself) |
+| `shim.js` | 15.4 KB | 17.4 KB |
+| a first visit's world | 185 KB | 272 KB (the gzip file as it lies) |
+
+At one of its places (MSP) that evening 6 of the 21 files `/test` opens with were kept so, one of the
+eight worlds among them, and none of the front page's. The Worker now says of a file that has a brotli
+copy and is sent without it that it is its asker's alone to keep (`private`, `beta/_worker.js`). Kept
+the other way round there is no loss: from a brotli copy the edge makes what such a request can read.
+
+A measurement can do this too. Ask the live site for a file as a browser does (`Accept-Encoding: br`
+among the rest), or with a query of its own.
+
+## A first visit's world in two fifths fewer bytes (2026-12-25)
+
+The file a first visit is drawn from was 185 KB in brotli. Two things in it need not be sent:
+
+- The globe's grid, 55 KB: the corners of each cell by number, and where every corner lies. All of it
+  follows from how often the globe is divided and which corners the cells share, and that is 3.5 KB.
+  `globeGrid` in `beta/shim.js` works out the rest, to the last digit of the engine's; the bake
+  (`withSeams`, `beta/bake_openings.mjs`) runs that very function on every world and leaves a grid
+  whole unless every number comes out the same.
+- The gene program, 21 KB, which one closed panel shows. The page waited for it before its first
+  picture (`boot`, `web/assets/app.js`). It is the engine's to say now, and nothing waits for it.
+
+The file is 111 KB. First visits to `/test` through one line that every file shares, its published
+scripts with and without this change by turns (Linux runner, Chrome, the processor held to a quarter,
+and for the 10 Mbit/s laptop to half):
+
+| middle of four visits | | world's file in | world drawn | world plays |
+|---|---|---:|---:|---:|
+| phone, 1.6 Mbit/s | before | 4.16 s | 5.71 s | 18.84 s |
+| | after | 3.05 s | 5.32 s | 18.44 s |
+| phone, 5 Mbit/s | before | 1.45 s | 2.66 s | 6.55 s |
+| | after | 1.12 s | 2.59 s | 6.42 s |
+| laptop, 10 Mbit/s | before | 0.77 s | 1.40 s | 3.60 s |
+| | after | 0.60 s | 1.34 s | 3.53 s |
+| slow laptop, 60 Mbit/s | before | 0.59 s | 1.98 s | 2.00 s |
+| | after | 0.49 s | 2.00 s | 2.04 s |
+
+Working the grid out takes 7 to 20 ms of the page's thread there. On a line fast enough that the bytes
+cost nothing, the last two rows, the two are the same within what visits differ by. The world is in a
+third of a second sooner on a 5 Mbit/s phone and drawn only 70 ms sooner: from there on it is the
+processor that is waited for, not the line.
+
+## Stage 3 minimap look-map offload and strict `specFrame` worker-bake lifecycle (2026-12-26)
+
+Builds on `#9339`, `#9364`, and `#9472` inside the single existing `web/assets/ground_bake_worker.js`
+isolate (no second worker, no change to `web/assets/app.js`).
+
+**What changed:**
+- **Strict `specFrame` commit & `ImageBitmap` lifecycle (`web/assets/app_setup.js`):** Worker replies
+  never schedule a competing `requestAnimationFrame`; they re-enter `specFrame`'s existing two/three-picture
+  pacing via `specPending`. `workerGroundBakeCancelPending()` now also closes and drops any already-ready
+  `ImageBitmap`s in `wb.ready`, `workerGroundBakeOnMessage()` drops any superseded ready bitmaps and
+  refuses to clobber a newer `specPending` (closing arriving bitmaps immediately), and
+  `workerGroundBakeFail()` preserves any newer `specPending` while resuming main-thread minimap slicing.
+- **Stage 3 world-static minimap direction table in the existing ground worker (`buildPlanetMiniLookMap`
+  in `ground_bake_shared.js`, `buildMiniLook` in `ground_bake_worker.js`):** Unlike per-frame minimap
+  pixel fill (which `#9669` tested and rejected because camera rotation staled in-flight replies), the
+  512 × 512 octahedral direction map (`PLANET_MINI_INDEX.look`) depends only on static world topology
+  already resident in the worker after `initWorld`. When the worker is active and `PLANET_MINI_INDEX.look`
+  is not yet built (typical on slow/throttled pages where idle slicing takes 0.5–2 s), the worker builds
+  the exact `Uint16Array(262144)` off-thread right after the first ground-patch turn, transfers its
+  `ArrayBuffer` zero-copy back to the main thread (`miniLookReady`), and pauses main-thread idle slices
+  while in flight (falling back automatically to `planetMiniLookSoon` if disabled, stale, or failed).
+
+**Headless Chrome A/B (`?game=132624161&fx=lean`, 1366 × 768, macOS Metal WebGL2, 2 alternating pairs per
+arm, 8 s measurement window after warmup to turn 4–6; CPU throttling applied from page load):**
+
+| 1× full speed (mean of 2 alternating pairs) | `?worker-bake=0` | `?worker-bake=1` | delta |
+|---|---:|---:|---:|
+| `TaskDuration` (8 s window) | 2,004.2 ms (14.6 ms/turn) | 1,949.6 ms (13.95 ms/turn) | -2.7% (-4.5%/turn) |
+| `ScriptDuration` (8 s window) | 1,395.6 ms | 1,255.8 ms | -10.0% |
+| Main-thread ground `lineMs` | 199.7 ms | 19.4 ms | -90.3% |
+| Frames `>50 ms` / `>33 ms` | 0.5 / 1.0 | 0.0 / 0.0 | 0 regressions (max 16.8 ms) |
+| FPS / turns per s | 59.0 / 17.2 | 59.9 / 17.5 | +0.9 fps / +0.3 t/s |
+
+| 4× CPU throttled (mean of 2 alternating pairs) | `?worker-bake=0` | `?worker-bake=1` | delta |
+|---|---:|---:|---:|
+| `TaskDuration` (8 s window) | 7,353.7 ms (61.0 ms/turn) | 7,191.2 ms (60.5 ms/turn) | -2.2% (-0.8%/turn) |
+| `ScriptDuration` (8 s window) | 5,026.1 ms | 4,563.2 ms | -9.2% |
+| Main-thread ground `lineMs` | 714.7 ms | 62.8 ms | -91.2% |
+| Frames `>50 ms` / `>33 ms` | 0.0 / 13.5 | 0.0 / 8.5 | 0 `>50 ms` frames; -37% `>33 ms` |
+| FPS / turns per s | 54.1 / 15.1 | 56.8 / 14.9 | +2.7 fps |
+| `PLANET_MINI_INDEX.look` ready from load | 1,895.6 ms | 1,710.7 ms | -9.8% (-185 ms; worker 1/1 both pairs) |
+
+- **Parity & worker count:** Live `gl.readPixels` 64 × 64 center-crop hash matched (`1ec31dc5`, 4,096
+  non-zero bytes) across all 8 runs; Stage 3 `PLANET_MINI_INDEX.look` matched main-thread
+  `planetMiniLookMap` bit-for-bit (`0 / 262,144` diffs); CDP `Target.setAutoAttach` confirmed exactly
+  `1` `ground_bake_worker.js` isolate; `0` stale drops, `0` fallbacks, `0` page errors.
+- **Note:** At 1× on this fast host, `planetMiniLookSoon` finished on idle frames before Turn 2 arrived
+  (`miniLookDispatched: 0`); under 4× throttling from page load, Stage 3 offloaded the table on both pairs
+  (`miniLookCompleted: 1`), and as in `#9364`/`#9472` Chromium's CPU throttle does not slow the worker
+  thread itself. `beta/worker_bake_test.py` tests both `specFrame` alignment / bitmap disposal and Stage 3
+  minimap bit-for-bit parity and fallback.

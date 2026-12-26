@@ -6,11 +6,12 @@
 use super::super::scout_inference::RivalFrontierContext;
 use super::*;
 use crate::explored_set::ExploredSet;
-use crate::fast_map::FastMap;
+use crate::fast_map::{FastMap, FastSet};
 use crate::game::{MovementTables, TraversalClass};
+use crate::world::Ruler;
 use crate::world::{TileBits, Topology, WorldMap};
-use advanced::FlatDist;
 use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 /// What the empire has seen of a flat map, one row of bits at a time.
 #[derive(Clone, Copy)]
@@ -116,39 +117,42 @@ impl Frontier {
     }
 }
 
-fn any_within(g: &Game, dist: FlatDist, spots: &[Pos], pos: Pos, radius: i32) -> bool {
-    let mut spots = spots.iter();
-    spots.any(|spot| dist.dist_capped(g, pos, *spot, radius) <= radius)
+fn rulers<'a>(g: &'a Game, spots: &[Pos]) -> Vec<Ruler<'a>> {
+    spots.iter().map(|spot| g.map.ruler(*spot)).collect()
+}
+
+fn any_within(spots: &[Ruler<'_>], pos: Pos, radius: i32) -> bool {
+    spots.iter().any(|spot| spot.reaches(pos, radius))
 }
 
 /// The unseen part of the map, as one unit may enter it.
 struct Fog<'a> {
     g: &'a Game,
     origin: Pos,
-    dist: FlatDist,
+    from_origin: Ruler<'a>,
     seen: &'a ExploredSet,
     rows: Option<SeenRows<'a>>,
     class: Option<TraversalClass>,
     tables: &'a MovementTables,
     dry_only: bool,
     /// Goals that the host does not walk this unit to.
-    dead: &'a HashSet<Pos>,
+    dead: &'a FastSet<Pos>,
     /// Enemy soldiers in sight.
-    threats: &'a [Pos],
+    threats: &'a [Ruler<'a>],
     /// The goals of our other explorers.
-    reserved: &'a [Pos],
+    reserved: &'a [Ruler<'a>],
 }
 
 impl Fog<'_> {
     fn distance(&self, pos: Pos) -> i32 {
-        self.dist.dist(self.g, self.origin, pos)
+        self.from_origin.to(pos)
     }
 
     /// Whether the unit may aim at the unseen tile `pos`.
     #[inline]
     fn may_aim_at(&self, index: usize, pos: Pos) -> bool {
         let tile = &self.g.map.tiles.values().as_slice()[index];
-        let near = |spots, radius| any_within(self.g, self.dist, spots, pos, radius);
+        let near = |spots, radius| any_within(spots, pos, radius);
         (self.dead.is_empty() || !self.dead.contains(&pos))
             && self.class.is_some_and(|class| {
                 self.g
@@ -377,10 +381,14 @@ struct Worth<'a> {
     rivals: Option<RivalFrontierContext<'a>>,
 }
 
+/// What a goal is judged by: foreign land to set foot on, then what the unit would learn.
+/// Between equals the one farther from home wins, so that explorers fan out, and then the one
+/// nearer the unit.
+type Rank = (usize, i32, i32, Reverse<i32>, Reverse<Pos>);
+
 impl Worth<'_> {
-    /// Foreign land to set foot on, then what the unit would learn. Between equals the one
-    /// farther from home wins, so that explorers fan out, and then the one nearer the unit.
-    fn of(&self, target: Pos) -> (usize, i32, i32, Reverse<i32>, Reverse<Pos>) {
+    /// The rank of `target` if the ground around it looked as much like a rival's as can be.
+    fn at_most(&self, target: Pos) -> Rank {
         let g = self.fog.g;
         let landfall = self.island.map_or(0, |home| {
             self.ai
@@ -389,15 +397,39 @@ impl Worth<'_> {
         let reveals = self.reveals(target) as i32;
         let learns = self.rivals.as_ref().map_or(reveals, |rivals| {
             reveals * 4
-                + rivals.prior(g, self.pid, target)
+                + rivals.prior_at_most(g, target)
                 + BasicAi::charted_fog_bonus(g, self.charted, self.home, target)
                 - self.bearings.penalty(self.fog, target)
         });
-        let from_home = self
-            .home
-            .map_or(0, |home| self.fog.dist.dist(g, home, target));
+        let from_home = self.home.map_or(0, |home| g.wdist(home, target));
         let walk = self.fog.distance(target);
         (landfall, learns, from_home, Reverse(walk), Reverse(target))
+    }
+
+    /// The rank of the target that `at_most` ranks so.
+    fn exactly(&self, at_most: Rank) -> Rank {
+        let (landfall, learns, from_home, walk, Reverse(target)) = at_most;
+        let excess = self.rivals.as_ref().map_or(0, |rivals| {
+            let g = self.fog.g;
+            rivals.prior_at_most(g, target) - rivals.prior(g, self.pid, target)
+        });
+        debug_assert!(excess >= 0);
+        (landfall, learns - excess, from_home, walk, Reverse(target))
+    }
+
+    /// The targets, best first. The ground around one is looked at only when nothing else
+    /// could rank above it.
+    fn best_first(&self, targets: Vec<Pos>) -> impl Iterator<Item = Pos> + '_ {
+        let at_most = targets.into_iter().map(|pos| (self.at_most(pos), false));
+        let mut ranks: BinaryHeap<(Rank, bool)> = at_most.collect();
+        std::iter::from_fn(move || loop {
+            let (rank, exact) = ranks.pop()?;
+            if exact {
+                let Reverse(target) = rank.4;
+                return Some(target);
+            }
+            ranks.push((self.exactly(rank), true));
+        })
     }
 
     fn reveals(&self, target: Pos) -> usize {
@@ -427,7 +459,6 @@ impl BasicAi {
         dry_only: bool,
     ) -> Option<Pos> {
         let origin = g.units[&uid].pos;
-        let dist = FlatDist::of(&g.map);
         let dead = self.dead_explore_targets(g, uid);
         let (cities, home) = self.explorer_home(g, pid);
         let opening = self.garrison_under_fire
@@ -454,9 +485,9 @@ impl BasicAi {
                 return Some(goal);
             }
         }
+        let threats = rulers(g, &threats);
         let spoiled = |goal: Pos| {
-            dead.contains(&goal)
-                || any_within(g, dist, &threats, goal, EXPLORE_COMMIT_THREAT_RADIUS)
+            dead.contains(&goal) || any_within(&threats, goal, EXPLORE_COMMIT_THREAT_RADIUS)
         };
         if let Some(goal) = self.held_explore_goal(g, pid, uid, dry_only, spoiled) {
             return Some(goal);
@@ -464,11 +495,12 @@ impl BasicAi {
 
         let island = self.explorer_home_landmass(g, pid, uid, dry_only);
         let reserved = reserved.unwrap_or_else(|| self.reserved_explore_goals(g, pid, uid));
+        let reserved = rulers(g, &reserved);
         let seen = &g.players[pid].explored;
         let fog = Fog {
             g,
             origin,
-            dist,
+            from_origin: g.map.ruler(origin),
             seen,
             rows: SeenRows::of(&g.map, seen),
             class: g.unit_traversal(uid),
@@ -490,7 +522,7 @@ impl BasicAi {
             (false, true) => EXPLORE_COMMIT_LOOKAHEAD,
             (false, false) => 0,
         };
-        let _memo = g.scoped_movement_query_memo();
+        let _memo = g.movement_query_memo();
         let walks = match island {
             Some(_) => None,
             None => self.charted_fog_frontier(g, pid, uid),
@@ -523,8 +555,7 @@ impl BasicAi {
         let goal = if contact_sweep {
             Self::best_reachable_fog(&worth, uid, frontier.tiles, nearest)?
         } else {
-            let tiles = frontier.tiles.into_iter();
-            tiles.max_by_key(|target| worth.of(*target))?
+            worth.best_first(frontier.tiles).next()?
         };
         self.commit_to_explore(g, uid, goal);
         if self.explore_commit {
@@ -543,14 +574,8 @@ impl BasicAi {
 
     /// The best goal of a long search to which a route leads. When the first ones are all
     /// barred, by a closed border for example, the best one close by will do.
-    fn best_reachable_fog(
-        worth: &Worth,
-        uid: u32,
-        mut tiles: Vec<Pos>,
-        nearest: i32,
-    ) -> Option<Pos> {
+    fn best_reachable_fog(worth: &Worth, uid: u32, tiles: Vec<Pos>, nearest: i32) -> Option<Pos> {
         let fog = worth.fog;
-        tiles.sort_by_cached_key(|target| Reverse(worth.of(*target)));
         let mut unreachable = None;
         let mut leads_there = |target: Pos| {
             let step = fog
@@ -558,19 +583,24 @@ impl BasicAi {
                 .route_step_with_unreachable(uid, target, 0, &mut unreachable);
             step.is_some()
         };
-        let mut best = tiles.iter().take(EXPLORE_CONTACT_SWEEP_ROUTE_PROBES);
-        let reachable = best.find(|target| leads_there(**target));
+        let mut ranked = worth.best_first(tiles);
+        let mut barred = Vec::new();
+        for target in ranked.by_ref().take(EXPLORE_CONTACT_SWEEP_ROUTE_PROBES) {
+            if leads_there(target) {
+                return Some(target);
+            }
+            barred.push(target);
+        }
         let close = nearest + EXPLORE_COMMIT_LOOKAHEAD;
-        reachable
-            .or_else(|| tiles.iter().find(|target| fog.distance(**target) <= close))
-            .copied()
+        let mut ranked = barred.into_iter().chain(ranked);
+        ranked.find(|target| fog.distance(*target) <= close)
     }
 
     /// The goals to which the host has not walked this unit, for as long as that counts. See
     /// `explore_dead_targets`.
-    fn dead_explore_targets(&self, g: &Game, uid: u32) -> HashSet<Pos> {
+    fn dead_explore_targets(&self, g: &Game, uid: u32) -> FastSet<Pos> {
         if !self.explore_dead_targets {
-            return HashSet::new();
+            return FastSet::default();
         }
         let dead = self.explore_dead.borrow();
         let dead = dead.get(&uid).into_iter().flatten();
@@ -678,6 +708,56 @@ mod tests {
                     assert_eq!(rows.span(from, len), expected, "{width} {from} {len}");
                 }
             }
+        }
+    }
+
+    /// Goals that are only looked at when they could still win come out in the order of a full
+    /// look at every one of them.
+    #[test]
+    fn goals_come_best_first() {
+        for seed in 0..6 {
+            let mut g = Game::new_full(2, 24, 16, 91_780 + seed, 250, 0, false);
+            let tiles: Vec<Pos> = g.map.tiles.keys().copied().collect();
+            let at = |share: usize| tiles[tiles.len() * share / 7 + seed as usize];
+            let (origin, home) = (at(3), at(5));
+            let scout = g.spawn_test_unit("scout", 0, origin);
+            g.players[0].explored.clear();
+            let seen = g.wdisk(origin, 4).into_iter().chain(g.wdisk(home, 3));
+            g.players[0].explored.extend(seen);
+            let nothing = FastSet::default();
+            let explored = &g.players[0].explored;
+            let fog = Fog {
+                g: &g,
+                origin,
+                from_origin: g.map.ruler(origin),
+                seen: explored,
+                rows: SeenRows::of(&g.map, explored),
+                class: g.unit_traversal(scout),
+                tables: g.movement_tables(),
+                dry_only: false,
+                dead: &nothing,
+                threats: &[],
+                reserved: &[],
+            };
+            let rows = fog.rows.map(|rows| rows.bits);
+            let ai = BasicAi::new();
+            let worth = Worth {
+                ai: &ai,
+                fog: &fog,
+                pid: 0,
+                sight: 2,
+                home: Some(home),
+                island: None,
+                charted: None,
+                bearings: FailedBearings::of(&fog),
+                rivals: Some(RivalFrontierContext::new(&g, 0, scout, Some(home), rows)),
+            };
+            let goals = fog.nearest(EXPLORE_COMMIT_LOOKAHEAD).tiles;
+            assert!(goals.len() > 20, "seed {seed}: {} goals", goals.len());
+            let mut looked_at = goals.clone();
+            looked_at.sort_by_key(|goal| Reverse(worth.exactly(worth.at_most(*goal))));
+            let ranked: Vec<Pos> = worth.best_first(goals).collect();
+            assert_eq!(ranked, looked_at, "seed {seed}");
         }
     }
 

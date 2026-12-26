@@ -110,9 +110,11 @@ class SetupPage(unittest.TestCase):
         self.assertNotIn(" hidden", guide)
         self.assertIn(f'href="{url}" target="_blank" rel="noopener"', guide)
         for label in ("CIVVIS AI fix", "Steam Workshop", "Public beta", "Subscribe", "Single Player",
-                      "Create Game", "Computer", "above Prince", "Reports", "Global", "Connected"):
+                      "Create Game", "Computer", "from Prince up", "Reports", "Global", "Connected"):
             self.assertIn(label, said(guide))
-        self.assertIn("default CIVVIS - Mixed AI Strategies", said(guide))
+        # The Workshop's version moves on its own (9 on 2026-12-26, with 12
+        # written here), so the steps hold for all of them.
+        self.assertNotIn("ersion", said(guide).replace("Civilization VI", ""))
         self.assertIn("Choose AI", said(guide))
         self.assertIn("below Game Modes", said(guide))
         self.assertIn("Gathering Storm", said(guide))
@@ -123,12 +125,21 @@ class SetupPage(unittest.TestCase):
         self.assertIn("Hot Seat", said(top[stop:]))
         self.assertNotIn("no Steam Workshop step", said(main))
 
+    def test_site_lineup_explains_which_opponents_use_the_app(self):
+        card = said(PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0])
+        engine = said(PAGE.split('id="full-engine"', 1)[1].split("</section>", 1)[0])
+        self.assertIn("keeps its strategy when you reload a save", card)
+        self.assertIn("leaves combat to the game", card)
+        self.assertIn("version 12 of the mod and the latest app", engine)
+        self.assertIn("same planners that play on civvis.ai", engine)
+        self.assertNotIn("default mix", engine)
+
     def test_workshop_help_names_the_menu_choices_and_fallback(self):
         card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
         extra = card.split('<details class="bt-ai-help">', 1)[1].split("</details>", 1)[0]
         self.assertIn("<summary>", extra)
         for label in ("Advanced Setup", "Choose AI above Game Difficulty", "Standard Rules", "Rise and Fall",
-                      "King, Emperor, Immortal and Deity", "CIVVIS and Firaxis opponents the same difficulty bonuses",
+                      "From Prince up", "CIVVIS and Firaxis opponents the same difficulty bonuses",
                       "Firaxis (original AI)", "CIVVIS + Firaxis", "at least two",
                       "Computer", "Additional Content → Mods", "CIVVIS AI fix"):
             self.assertIn(label, said(extra))
@@ -139,9 +150,13 @@ class SetupPage(unittest.TestCase):
         main, details = card.split('<details class="bt-ai-help">', 1)
         tips = said(details.split("</details>", 1)[0])
         for fact in ("five Computer opponents", "all victory types", "Local Hot Seat",
-                     "experimental", "Internet, LAN and Play by Cloud"):
+                     "experimental", "Internet, LAN and Play by Cloud", "Firaxis is the default",
+                     "the host can opt into", "version 10", "Version 9", "Ancient Era starts",
+                     "Advanced Setup → CIVVIS bonuses", "Lv 4 (Prince) - No bonuses", "Lv 8 (Deity)"):
             self.assertIn(fact, tips)
             self.assertNotIn(fact, said(main))
+        self.assertIn("Additional Content → Mods shows your version. From version 12 the default is CIVVIS - civvis.ai lineup. "
+                      "In earlier versions it is CIVVIS - Mixed AI Strategies.", tips)
 
     def test_windows_and_mac_are_tabs_at_the_top(self):
         main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]
@@ -193,19 +208,35 @@ class SetupPage(unittest.TestCase):
         # Both platforms offer a single copyable terminal/PowerShell install command
         # that fetches cleanly without browser quarantine/Mark-of-the-Web.
         self.assertIn(
-            f'Invoke-WebRequest "{RELEASE}civvis-hotseat-windows-x86_64.zip" -OutFile $z; '
+            # A failed download ends the line before the installed copy is removed. PowerShell 5's
+            # progress bar made the 32 MB take 120 s instead of 2 (measured 2026-12-25).
+            '&amp; { $ErrorActionPreference="Stop"; $ProgressPreference="SilentlyContinue"; '
+            '$d="$env:LOCALAPPDATA\\CIVVIS"; $z="$env:TEMP\\civvis.zip"; $a="x86_64"; '
+            # The computer's own processor, also in a shell that runs emulated.
+            'if ((Get-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment")'
+            '.PROCESSOR_ARCHITECTURE -eq "ARM64") { $a="arm64" }; '
+            f'Invoke-WebRequest "{RELEASE}civvis-hotseat-windows-$a.zip" -OutFile $z -UseBasicParsing; '
             # Before the old copy goes: Windows will not replace a running program,
             # and the half that was replaced did not start.
             'Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; '
             'Remove-Item "$d\\civvis-hotseat" -Recurse -Force -EA 0; '
             'Expand-Archive $z $d -Force; Remove-Item $z; '
-            'Start-Process "$d\\civvis-hotseat\\CIVVIS.exe"', windows)
+            'Start-Process "$d\\civvis-hotseat\\CIVVIS.exe" }', windows)
         self.assertIn('<button type="button" class="bt-copy" data-copy="bt-win-line">Copy</button>', windows)
         self.assertIn(
             f"curl -fSL {RELEASE}civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; "
             "rm -rf /Applications/CIVVIS.app &amp;&amp; ditto -xk /tmp/civvis.zip /Applications &amp;&amp; "
             "rm -f /tmp/civvis.zip &amp;&amp; open -n /Applications/CIVVIS.app", mac)
         self.assertIn('<button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button>', mac)
+
+    def test_the_build_finds_the_download_in_the_windows_line(self):
+        """The build installs with the page's line and puts its own archive in
+        place of the download. When only the page's words changed (#10046), both
+        Windows builds failed (run 51857658132) and no pull request had said so."""
+        flow = (ROOT / ".github/workflows/hotseat-bundle.yml").read_text(encoding="utf-8")
+        fetch, = re.findall(r"^          \$fetch = '([^'\n]+)'$", flow, re.M)
+        line, = re.findall(r'<pre id="bt-win-line">([^<]+)</pre>', PAGE)
+        self.assertEqual(html.unescape(line).count(fetch + "; "), 1)
 
     def test_every_archive_the_release_holds_is_offered(self):
         """The one for Windows on ARM was not (to 2026-12-23): those PCs were
@@ -237,8 +268,8 @@ class SetupPage(unittest.TestCase):
         mod = steps("mac")[2]
         for gone in ("App Management", "Open System Settings", "Quit &amp; Reopen", "permission"):
             self.assertNotIn(gone, panel("mac"))
-        self.assertEqual(re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', mod), ["Remove CIVVIS from Civ VI"],
-                         "Play, and the window's remove button: nothing else to press")
+        self.assertEqual(re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', mod), ["Single Player", "Remove CIVVIS from Civ VI"],
+                         "the choice of Single Player, Play, and the window's remove button: nothing else to press")
         self.assertIn("Open Anyway", panel("mac"))
         self.assertNotIn("App Management", panel("windows"))
         self.assertIn("Run anyway", panel("windows"))

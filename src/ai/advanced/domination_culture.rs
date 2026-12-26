@@ -209,8 +209,7 @@ impl AdvancedAi {
             }
             Item::Building { building } => {
                 let spec = g.rules.buildings.get(building)?;
-                (!spec.wonder && spec.replaces.unwrap_or(*building) == "granary")
-                    .then(|| "the Granary".to_string())
+                (spec.replaces.unwrap_or(*building) == "granary").then(|| "the Granary".to_string())
             }
             Item::District { district, .. } => {
                 (g.district_family(*district) == "aqueduct").then(|| "the Aqueduct".to_string())

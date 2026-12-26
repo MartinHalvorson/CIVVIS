@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -105,8 +106,9 @@ class ThePlan(Folder):
         self.assertEqual(hosted.runners_for(6), (1, 1))
         full = hosted.MOST_RUNNERS * hosted.SECONDS_A_RUNNER / hosted.SECONDS_A_GAME
         self.assertEqual(hosted.runners_for(int(full)), (hosted.MOST_RUNNERS, 1))
-        most = hosted.MOST_RUNNERS * hosted.MOST_SECONDS_A_RUNNER / hosted.SECONDS_A_GAME
-        self.assertEqual(hosted.runners_for(int(most)), (hosted.MOST_RUNNERS, hosted.MOST_RUNNERS))
+        most = hosted.MOST_SECONDS_A_BATCH / hosted.SECONDS_A_GAME
+        self.assertEqual(hosted.runners_for(int(most)), (hosted.MOST_RUNNERS, 4))
+        self.assertLess(4, hosted.MOST_NEEDED, "a small batch goes beside the largest")
         with self.assertRaisesRegex(hosted.Refused, "too many"):
             hosted.runners_for(1_000_000)
 
@@ -116,8 +118,7 @@ class ThePlan(Folder):
             return hosted.runners_for(games, hosted.seconds_of(args, "gene_screen"))[1]
 
         self.assertEqual(least(3000), least(3000, "--turns", "100"))
-        # The batch that lost two of its five runners to the hour.
-        self.assertGreater(least(3000, "--turns", "150"), 5)
+        self.assertGreater(least(3000, "--turns", "150"), least(3000, "--turns", "100"))
         self.assertGreater(least(2000, "--turns", "250"), least(2000, "--turns", "150"))
 
     def test_a_batch_gets_what_the_gate_leaves(self):
@@ -271,6 +272,7 @@ class FakeGitHub:
         self.patches = [mock.patch.object(hosted, "api", self.api),
                         mock.patch.object(hosted, "gh", self.gh),
                         mock.patch.object(hosted, "say"),
+                        mock.patch.object(hosted, "START_LOCK", self.case.root / "lock"),
                         mock.patch.object(hosted, "commit_to_play", lambda asked, program: "HEAD"),
                         mock.patch.object(hosted.time, "sleep")]
         for patch in self.patches:
@@ -324,6 +326,100 @@ class FromEndToEnd(Folder):
         self.assertEqual(len(hosted.plan_of(runs)["files"]), 2)
 
 
+class TheTurn(Folder):
+    def test_batches_started_at_once_never_take_the_same_free_place(self):
+        # One place is free. A batch is there to be counted a while after it
+        # was asked for, and ends when somebody has waited for its place.
+        playing, most, guard, pause = ["other"] * (hosted.BATCHES - 1), [], threading.Lock(), threading.Event()
+
+        def begin(*_):
+            pause.wait(0.05)
+            with guard:
+                playing.append("mine")
+                most.append(len(playing))
+            return len(most)
+
+        def wait(_):
+            with guard:
+                if "mine" in playing:
+                    playing.remove("mine")
+
+        with mock.patch.object(hosted, "api", lambda *_, **__: {
+                "workflow_runs": [{"status": "in_progress"} for _ in playing]}), \
+                mock.patch.object(hosted, "start", begin), mock.patch.object(hosted.time, "sleep", wait), \
+                mock.patch.object(hosted, "START_LOCK", self.root / "lock"), \
+                mock.patch.object(hosted, "commit_to_play", lambda asked, program: "HEAD"), \
+                mock.patch.object(hosted, "finish"), mock.patch.object(hosted, "say"):
+            arms = [threading.Thread(target=hosted.play_all, args=([self.arm(name, 3)],)) for name in "abc"]
+            for arm in arms:
+                arm.start()
+            for arm in arms:
+                arm.join(30)
+        self.assertEqual(most, [hosted.BATCHES] * 3)
+
+    def waited(self, least, *looks):
+        """How often a batch that needs `least` waited, when each look at
+        GitHub finds the batches of `looks`: what they need, None if unsaid."""
+        looks, slept = iter(looks), []
+        titles = lambda needs: ["games abc-1" + (f"-needs{n}" if n else "") for n in needs]
+        with mock.patch.object(hosted, "api", lambda *_: {"workflow_runs": [
+                {"status": "queued", "display_title": title} for title in titles(next(looks))]
+                + [{"status": "completed", "display_title": "games old-needs10"}]}), \
+                mock.patch.object(hosted.time, "sleep", slept.append), \
+                mock.patch.object(hosted.time, "monotonic", lambda: sum(slept)), \
+                mock.patch.object(hosted, "say"):
+            hosted.my_turn(least)
+        return len(slept)
+
+    def test_large_batches_take_turns_and_small_ones_go_beside_them(self):
+        self.assertEqual(self.waited(4, []), 0, "nobody plays")
+        self.assertEqual(self.waited(2, [3]), 0)
+        self.assertEqual(self.waited(1, [3, 1]), 0)
+        self.assertEqual(self.waited(4, [4], [4], [1]), 2)
+        self.assertEqual(self.waited(1, [1, 1, 1], [1, 1]), 1, "three at a time, small or not")
+        self.assertEqual(self.waited(4, [None]), 0, "a batch that does not say counts as one")
+
+    def test_a_large_batch_does_not_wait_for_good(self):
+        longest = hosted.LONGEST_WAIT // 30
+        self.assertEqual(self.waited(4, *[[2]] * (longest + 9)), longest + 1)
+        self.assertEqual(self.waited(4, *[[1, 1, 1]] * (longest + 9), [1, 1]), longest + 9, "but for a place it does")
+
+    def test_in_the_workflow_a_batch_waits_for_those_before_it(self):
+        def waited(least, *looks):
+            looks, slept = iter(looks), []
+            with mock.patch.object(hosted, "api", lambda *_: {"workflow_runs": [
+                    {"id": 8, "status": "in_progress", "display_title": "games me-needs9"},
+                    {"id": 9, "status": "queued", "display_title": "games later-needs10"},
+                    {"id": 1, "status": "completed", "display_title": "games old-needs10"},
+                    {"id": 7, "status": "in_progress", "display_title": f"games abc-1-needs{next(looks)}"}]}), \
+                    mock.patch.object(hosted.time, "sleep", slept.append), \
+                    mock.patch.object(hosted.time, "monotonic", lambda: sum(slept)), \
+                    mock.patch.object(hosted, "say"):
+                hosted.wait_behind(8, least)
+            return len(slept)
+        self.assertEqual(waited(2, 3), 0, "neither itself, nor a later one, nor one that is over counts")
+        self.assertEqual(waited(4, 10, 10, 1), 2)
+        longest = hosted.LONGEST_WAIT_THERE // 60
+        self.assertEqual(waited(4, *[10] * (longest + 9)), longest, "and not for good")
+
+    def test_an_older_copy_that_asks_for_ten_gets_five(self):
+        def api(path):
+            return {"workflow_runs": [{"id": 9, "status": "in_progress", "display_title": "games me-needs10",
+                                       "created_at": "2026-12-26T04:00:00Z"}]}
+        with mock.patch.object(hosted, "api", api), mock.patch.object(hosted, "say"), \
+                mock.patch.object(hosted, "busy_runners", lambda _: 200), \
+                mock.patch.object(hosted.time, "sleep", side_effect=AssertionError("nobody is before it")), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            hosted.main(["share", "--asked", json.dumps(list(range(10))), "--least", "10", "--run", "9"])
+        self.assertEqual(json.loads(said.getvalue()), list(range(hosted.MOST_NEEDED)))
+
+    def test_a_batch_says_what_it_needs_where_the_next_one_reads_it(self):
+        with FakeGitHub(self) as github, mock.patch.object(hosted.time, "sleep"):
+            hosted.start("plan", "c" * 40, 10, 4, "gene_screen")
+            title = f"games {github.sent['inputs']['batch']}"
+            self.assertEqual(hosted.needed_by({"display_title": title}), 4)
+
+
 class TheCommit(unittest.TestCase):
     def answers(self, dirty="", commit="c" * 40, knows=0):
         def git(*args):
@@ -362,13 +458,41 @@ class TheWorkflow(unittest.TestCase):
         inputs = text.split("    inputs:\n", 1)[1].split("\npermissions:", 1)[0]
         self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), ["batch", "commit", "program", "runners", "least", "plan"])
         self.assertIn(f"        options: [{', '.join(hosted.PROGRAMS)}]\n", text)
-        self.assertIn("run-name: games ${{ inputs.batch }}\n", text)
+        self.assertIn("run-name: games ${{ contains(inputs.batch, '-needs') && inputs.batch"
+                      " || format('{0}-needs{1}', inputs.batch, inputs.least) }}\n", text)
         self.assertIn("name: games-${{ matrix.runner }}\n", text)
         for flag in ("--index", "--of", "--binary", "--out", "--asked", "--least"):
             self.assertIn(flag, text)
         # A plan is a writer's text: read from the environment, never pasted into the script.
         self.assertEqual(text.count("${{ inputs.plan }}"), 1)
         self.assertIn("          PLAN: ${{ inputs.plan }}\n", text)
+
+    def test_exact_hit_skips_sources_but_still_distributes_the_program_and_counts_runners(self):
+        build = WORKFLOW.read_text(encoding="utf-8").split("\n  play:\n", 1)[0]
+        steps = re.split(r"(?m)^      - ", re.sub(r"(?m)^ *#.*$", "", build))[1:]
+        miss = "        if: steps.kept.outputs.cache-hit != 'true'\n"
+        hit = [step for step in steps if miss not in step]
+        restore, upload, reader, share = hit
+        self.assertIn("id: kept", restore)
+        self.assertIn("uses: actions/cache/restore@v4", restore)
+        self.assertIn("uses: actions/upload-artifact@v4", upload)
+        self.assertIn("uses: actions/checkout@v4", reader)
+        self.assertNotIn("restore-keys:", restore)
+        self.assertIn("if-no-files-found: error", upload)
+        self.assertIn("sparse-checkout: tools/hosted_games.py", reader)
+        self.assertIn("of-main/tools/hosted_games.py share", share)
+        self.assertIn('--run "$GITHUB_RUN_ID"', share)
+        self.assertEqual(steps[0], restore)
+        sources, compile_step, save = (next(step for step in steps if marker in step)
+                                       for marker in ("ref: ${{ inputs.commit }}", "cargo build", "actions/cache/save@"))
+        self.assertLess(steps.index(sources), steps.index(compile_step))
+        self.assertLess(steps.index(compile_step), steps.index(save))
+        self.assertLess(steps.index(save), steps.index(upload))
+        self.assertIn('strip --strip-all -o "$PROGRAM" "target/release/$PROGRAM"', compile_step)
+        for step in (restore, save, upload):
+            self.assertIn("path: ${{ inputs.program }}", step)
+        for step in (restore, save):
+            self.assertIn("key: ${{ inputs.program }}-${{ runner.os }}-${{ inputs.commit }}", step)
 
     def test_the_rows_name_the_commit_that_played_and_not_mains(self):
         play = WORKFLOW.read_text(encoding="utf-8").split("\n  play:\n", 1)[1]

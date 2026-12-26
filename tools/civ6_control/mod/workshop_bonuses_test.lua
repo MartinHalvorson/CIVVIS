@@ -7,7 +7,8 @@ local function source(path)
 	file:close();
 	return text;
 end
-local script = assert(loadstring(source("rivals/Observe.lua") .. source("rivals/Bonuses.lua")
+local release = ...; -- verify --play supplies the built script and the selected ruleset's actual rows
+local script = assert(loadstring(release and release.script or source("rivals/Observe.lua") .. source("rivals/Bonuses.lua")
 	.. source("mod/CivvisHotseatHandicap.lua"), "CivvisBonuses.lua"));
 local function eq(actual, expected)
 	assert(actual == expected, tostring(actual) .. " ~= " .. tostring(expected))
@@ -28,12 +29,13 @@ local function seat(id)
 	function player:GetUnits() return { GetCount = function() return self.count end }; end
 	return player;
 end
-local hotseat, turn = false, 1;
-Game = { GetCurrentGameTurn = function() return turn end };
+local hotseat, turn, mode = false, 1;
+Game = { GetCurrentGameTurn = function() return turn end, GetProperty = function() end };
 GameConfiguration = {
-	IsAnyMultiplayer = function() return hotseat end,
+	IsAnyMultiplayer = function() return hotseat or mode ~= nil end,
 	IsHotseat = function() return hotseat end,
-	GetValue = function(key) return setup[key] end,
+	-- No value at all, not nil, for a setting the game was not begun with, as Civ VI does.
+	GetValue = function(key) if setup[key] ~= nil then return setup[key] end end,
 	GetStartTurn = function() return 1 end,
 	GetStartEra = function() return "START_ERA" end,
 };
@@ -58,7 +60,7 @@ GameEvents = { PlayerTurnStarted = { Add = function(fn) activate = fn end },
 LuaEvents = { NewGameInitialized = { Add = function(fn) begin = fn end } };
 -- One new game: who was given what, as "seat:level(first modifier's family)".
 local function game(lineup, level, at, humans)
-	setup, difficulty = { CIVVIS_LINEUP = lineup, CIVVIS_BONUSES = level }, at or "DIFFICULTY_DEITY";
+	setup, difficulty = { GAME_MODE = mode, CIVVIS_LINEUP = lineup, CIVVIS_BONUSES = level }, at or "DIFFICULTY_DEITY";
 	people, turn = { [0] = true }, 1;
 	for _, id in ipairs(humans or {}) do people[id] = true; end
 	Players, ExposedMembers, activate, begin = {}, {}, nil, nil;
@@ -77,6 +79,61 @@ local function game(lineup, level, at, humans)
 end
 -- Warriors are the steps past the difficulty's own.
 local function warriors(id) return Players[id].count - 2; end
+
+-- Check the shipped SQL and Lua together. The regular tests below can
+-- also run without the game, using stand-ins for the modifier definitions.
+if release then
+	GameInfo.Modifiers, GameInfo.GlobalParameters = release.mods, release.params;
+	GameConfiguration.IsHotseat = nil; -- gameplay has only GAME_MODE
+	UnitManager.InitUnitValidAdjacentHex = function(pid, unit)
+		local p = Players[pid];
+		p[unit], p.count = (p[unit] or 0) + 1, p.count + 1;
+	end;
+	local checks = 0;
+	for _, era in ipairs(release.eras) do
+		GameInfo.Eras.START_ERA = { EraType = era };
+		local military = release.params["CIVVIS_OPENING_" .. era].Value;
+		for _, tableMode in ipairs({false, 208129763, 20463770}) do
+			mode = tableMode or nil;
+			for _, key in ipairs(release.levels) do
+				local n = key == "fair4" and 4 or tonumber(key:sub(3));
+				game("split", key, "DIFFICULTY_DEITY", mode and {2} or {});
+				for id = 0, 5 do built(id, 1, 21, 18); end
+				-- Reload after the first foundation. Neither a repeated
+				-- event nor the turn hook should grant those units again.
+				turn = 4;
+				script();
+				local order = 0;
+				for id = 0, 5 do
+					local p = Players[id];
+					activate(id);
+					for city = 1, 3 do built(id, city, 21, 18); end
+					if people[id] then
+						eq(next(p.properties), nil);
+						eq(#p.mods + warriors(id), 0);
+					else
+						order = order + 1;
+						local stock = order % 2 == 0;
+						local steps = stock and 4 or math.max(0, n - 4);
+						local paid = stock or (key ~= "fair4" and n >= 4);
+						eq(p.properties.CivvisHandicapDifficulty, not stock and n or nil);
+						eq(p.properties.CivvisHandicapLevel, not stock and paid and steps or nil);
+						eq(p.properties.CivvisHandicapStockLevel, stock and 4 or nil);
+						eq(#p.mods, paid and release.effects or 0);
+						local prefix = stock and "HIGH_DIFFICULTY_" or "CIVVIS_HANDICAP_" .. steps .. "_HIGH_DIFFICULTY_";
+						for _, name in ipairs(p.mods) do eq(name:sub(1, #prefix), prefix); end
+						eq(p[military] or 0, steps);
+						eq(p.UNIT_BUILDER or 0, math.floor((steps + 1)/2));
+						eq(p.UNIT_SETTLER or 0, math.floor(steps/2));
+						eq(warriors(id), 2*steps);
+					end
+				end
+				checks = checks + 1;
+			end
+		end
+	end
+	return checks;
+end
 
 -- Every CIVVIS opponent a step past Deity, as the game is made and only once.
 eq(game("mixed", "lv9"), "1:5(RAISE_4_TO_5) 2:5(RAISE_4_TO_5) 3:5(RAISE_4_TO_5) 4:5(RAISE_4_TO_5) 5:5(RAISE_4_TO_5)");
@@ -103,6 +160,76 @@ eq(game("split", "lv9", "DIFFICULTY_DEITY", { 1 }), "2:5(RAISE_4_TO_5) 4:5(RAISE
 -- Exact choices can be higher or lower than the table. A split lineup
 -- restores the original Firaxis effects only to the other computer rows.
 hotseat = false;
+-- Unassisted Prince must suppress the game's own bonuses even on Deity.
+-- Reopening before the turn advances must not pay the stock Prince step.
+for _, native in ipairs({"DIFFICULTY_PRINCE", "DIFFICULTY_DEITY"}) do
+	eq(game("split", "fair4", native), "");
+	script();
+	begin();
+	for id = 0, 5 do
+		activate(id);
+		built(id, 11, 21, 18);
+		local p = Players[id];
+		if id == 0 then
+			eq(next(p.properties), nil);
+		elseif id % 2 == 1 then
+			eq(p:GetProperty("CivvisHandicapDifficulty"), 4);
+			eq(p:GetProperty("CivvisHandicapLevel"), nil);
+			eq(p:GetProperty("CivvisHandicapStockLevel"), nil);
+			eq(#p.mods, 0);
+			eq(warriors(id), 0);
+		else
+			eq(p:GetProperty("CivvisHandicapStockLevel"), native == "DIFFICULTY_PRINCE" and 0 or 4);
+			eq(#p.mods, 9);
+			eq(p.mods[1], "HIGH_DIFFICULTY_SCIENCE_SCALING");
+		end
+	end
+	local count = 0;
+	for _, event in ipairs(ExposedMembers.CivvisHandicapReports) do
+		if event.status == "applied" or event.status == "carried" then
+			eq(event.fair_prince == true, event.seat % 2 == 1);
+			if event.fair_prince then count = count + 1; end
+		end
+	end
+	eq(count, 6);
+end
+game("split", "ai4", "DIFFICULTY_DEITY");
+for _, event in ipairs(ExposedMembers.CivvisHandicapReports) do eq(event.fair_prince, nil); end
+-- The host can be in any slot. Difficulty belongs to the original
+-- Computer rows only. A person taking a seat gets no new city grants.
+for _, network in ipairs({1161765858, 20463770, -413661464, 3881305832, 285185446}) do
+	mode = network;
+	for n = 1, 8 do
+		game("split", n == 4 and "fair4" or "ai" .. n, "DIFFICULTY_PRINCE", { 2, 3 });
+		for _, id in ipairs({0, 2, 3}) do
+			eq(next(Players[id].properties), nil);
+			eq(#Players[id].mods, 0);
+		end
+		for _, id in ipairs({1, 5}) do
+			eq(Players[id]:GetProperty("CivvisHandicapDifficulty"), n);
+			eq(#Players[id].mods, n >= 5 and 9 or 0);
+			eq(warriors(id), math.max(0, n - 4));
+		end
+		eq(Players[4]:GetProperty("CivvisHandicapStockLevel"), 0);
+	end
+	people[1] = true;
+	built(1, 11, 21, 18);
+	eq(warriors(1), 4);
+end
+-- A disconnected person who looks like a computer at reload receives
+-- neither an original package nor an override. Keep all four original
+-- computers in the same order even with a gap in the lineup.
+mode = 20463770;
+Game.GetProperty = function(_, key) if key == "CivvisRivalsComputers1" then return "1,3,4,5" end end;
+game("split", "ai8");
+eq(next(Players[2].properties), nil);
+eq(#Players[2].mods, 0);
+eq(warriors(1), 4);
+eq(warriors(4), 4);
+eq(Players[3]:GetProperty("CivvisHandicapStockLevel"), 4);
+eq(Players[5]:GetProperty("CivvisHandicapStockLevel"), 4);
+Game.GetProperty = function() end;
+mode = nil;
 for n = 1, 8 do
 	game("split", "ai" .. n);
 	for id = 1, 5 do
@@ -214,6 +341,39 @@ game("split", "ai5", "DIFFICULTY_PRINCE", { 1 });
 eq(#Players[1].mods, 0);
 eq(warriors(2), 1);
 eq(Players[3]:GetProperty("CivvisHandicapStockLevel"), 0);
+-- A later start uses the military unit in that ruleset and era.
+do
+	local init, kinds = UnitManager.InitUnitValidAdjacentHex, {};
+	UnitManager.InitUnitValidAdjacentHex = function(pid, kind)
+		kinds[pid] = kind;
+		init(pid);
+	end;
+	GameInfo.Eras.START_ERA = { EraType = "ERA_INDUSTRIAL" };
+	GameInfo.GlobalParameters = { CIVVIS_OPENING_ERA_INDUSTRIAL = { Value = "UNIT_PIKE_AND_SHOT" } };
+	game("split", "ai8", "DIFFICULTY_KING");
+	eq(kinds[1], "UNIT_PIKE_AND_SHOT");
+	eq(kinds[2], "UNIT_PIKE_AND_SHOT");
+	eq(warriors(1), 4);
+	eq(warriors(2), 1);
+	game("split", "fair4", "DIFFICULTY_DEITY");
+	eq(warriors(1), 0);
+	eq(warriors(2), 4);
+	GameInfo.MajorStartingUnits = function()
+		local nextRow = true;
+		return function()
+			if nextRow then
+				nextRow = false;
+				return { Era = "ERA_INDUSTRIAL", Unit = "UNIT_PIKEMAN", AiOnly = true, NotStartTile = true,
+					MinDifficulty = "DIFFICULTY_KING", DifficultyDelta = 1 };
+			end
+		end
+	end;
+	game("mixed", "lv9", "DIFFICULTY_DEITY");
+	eq(kinds[1], "UNIT_PIKEMAN");
+	eq(warriors(1), 1);
+	GameInfo.Eras.START_ERA = nil;
+	UnitManager.InitUnitValidAdjacentHex = init;
+end
 -- With an incompatible opening the SQL keeps the game's own start.
 GlobalParameters.CIVVIS_EXACT_OPENING = nil;
 eq(game("mixed", "ai8", "DIFFICULTY_PRINCE"), "");

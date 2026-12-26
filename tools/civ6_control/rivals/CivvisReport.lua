@@ -1,49 +1,95 @@
 -- A new Reports button, no replacement of a stock UI script. This context
 -- also exposes the current seat's own measurements to its gameplay callback.
-if not civvisGame then
+if not civvisGame or not localGame then
     if ExposedMembers then
         ExposedMembers.CivvisRivalsObserve = nil
+        ExposedMembers.CivvisRivalsSwaps = nil
         ExposedMembers.CivvisRivalsBeyond = nil
         ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = nil, nil
-        ExposedMembers.CivvisRivalsWars = nil
+        ExposedMembers.CivvisRivalsWars, ExposedMembers.CivvisRivalsOriginal = nil, nil
+        ExposedMembers.CivvisRivalsGovernments = nil
         ExposedMembers.CivvisRivalsCards = nil
         ExposedMembers.CivvisRivalsCities = nil
+        ExposedMembers.CivvisRivalsEarning = nil
+        ExposedMembers.CivvisRivalsCrew = nil
+        ExposedMembers.CivvisRivalsSettle = nil
+        ExposedMembers.CivvisRivalsWarnings = nil
     end
-    return
+    if not civvisGame then return end
 end
 
 -- The technologies a rival still needs past Mars, as far as the tree shows them
 -- to that rival (TechTree.lua:1248, :1423). If the path is hidden, also
 -- return the visible, unfinished Future Era choices separately from the
 -- Information Era branches. Only plain indexes cross into gameplay.
-local function beyond(id)
+-- Where to look for what is still hidden. A technology of the Future Era shows itself once one of its prerequisites is
+-- known. On all 47 maps we looked at, the game had drawn it alike: six technologies in two columns, the first behind
+-- Nanotechnology, Robotics and Nuclear Fusion, the second behind the first, and Offworld Mission behind the second.
+-- Stealth Technology and Telecommunications led nowhere. What is shown on the way comes first, then the shortest
+-- of the places that can uncover the rest: the answer is a list of groups in that order. `needs` gives a technology's
+-- prerequisites, and only a shown one is asked for them.
+local function search(has, needs, sure, visible, ship)
+    local first, second = {}, {}
+    for _, index in ipairs(visible) do
+        local column = first
+        for _, prereq in ipairs(needs[index] or {}) do
+            if GameInfo.Technologies[prereq].EraType == "ERA_FUTURE" then column = second end
+        end
+        column[#column+1] = index
+    end
+    local function branch(name)
+        local found, seen = {}, {}
+        local function need(index)
+            if seen[index] or has(index) then return end
+            seen[index], found[#found+1] = true, index
+            for _, prereq in ipairs(needs[index] or {}) do need(GameInfo.Technologies[prereq].Index) end
+        end
+        need(GameInfo.Technologies[name].Index)
+        return found
+    end
+    local fusion, robotics = branch("TECH_NUCLEAR_FUSION"), branch("TECH_ROBOTICS")
+    return ship and {sure, first, fusion, robotics, second} or {sure, second, first, fusion, robotics}
+end
+
+-- The interface hears of a technology finished this turn only on the next one. `known` is what the game script sees
+-- already: without it a turn's Science went to whatever Civ VI's AI had picked meanwhile.
+local function beyond(id, known)
     local techs, needs, list, seen, hidden = Players[id]:GetTechs(), {}, {}, {}, false
     -- The live tree names a technology by its hash, the player's calls by its index.
     for _, node in ipairs(Game.GetTechs():GetActiveTechNodes()) do
         needs[GameInfo.Technologies[node.TechType].Index] = node.PrereqTechTypes
     end
+    local function has(index) return known and known[index] or techs:HasTech(index) end
+    local function shown(index)
+        if techs:IsTechRevealed(index) then return true end
+        for _, prereq in ipairs(needs[index] or {}) do
+            if known and known[GameInfo.Technologies[prereq].Index] then return true end
+        end
+        return false
+    end
     local function need(index)
-        if seen[index] or techs:HasTech(index) then return end
+        if seen[index] or has(index) then return end
         seen[index] = true
-        if not techs:IsTechRevealed(index) then hidden = true return end
+        if not shown(index) then hidden = true return end
         list[#list+1] = index
         for _, prereq in ipairs(needs[index] or {}) do need(GameInfo.Technologies[prereq].Index) end
     end
     for _, name in ipairs({"TECH_SMART_MATERIALS", "TECH_OFFWORLD_MISSION"}) do
         local info = GameInfo.Technologies[name]
-        if info and not techs:HasTech(info.Index) then need(info.Index) break end
+        if info and not has(info.Index) then need(info.Index) break end
     end
     if hidden then
-        local visible = {}
+        local visible, sure = {}, {}
+        for place, index in ipairs(list) do sure[place] = index end
         for row in GameInfo.Technologies() do
             if row.EraType == "ERA_INFORMATION" then
                 need(row.Index)
             elseif row.EraType == "ERA_FUTURE" and not row.Repeatable
-                and techs:IsTechRevealed(row.Index) and not techs:HasTech(row.Index) then
+                and shown(row.Index) and not has(row.Index) then
                 visible[#visible+1] = row.Index
             end
         end
-        return list, visible
+        return list, visible, search(has, needs, sure, visible, not has(GameInfo.Technologies.TECH_SMART_MATERIALS.Index))
     end
     return list
 end
@@ -67,13 +113,26 @@ local function wars(id, target)
         if ok and can == true then return kind end
     end
 end
-if ExposedMembers then
+if localGame and ExposedMembers then
     ExposedMembers.CivvisRivalsWars = wars
-    ExposedMembers.CivvisRivalsObserve = observe
+    ExposedMembers.CivvisRivalsOriginal = function(owner, city)
+        city = CityManager.GetCity(owner, city)
+        return city ~= nil and city:IsOriginalCapital()
+    end
+    ExposedMembers.CivvisRivalsObserve = function(id, religion)
+        local s = observe(id, religion)
+        s.places = openPlaces(Players[id], 3)
+        return s
+    end
+    ExposedMembers.CivvisRivalsSwaps = swapLuxuries
     ExposedMembers.CivvisRivalsBeyond = beyond
     ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = civicOpen, modern
     ExposedMembers.CivvisRivalsCards = chooseCards
     ExposedMembers.CivvisRivalsCities = directCities
+    ExposedMembers.CivvisRivalsEarning = boostsUnderWay
+    ExposedMembers.CivvisRivalsCrew = crewOrders
+    ExposedMembers.CivvisRivalsSettle = settleOrders
+    ExposedMembers.CivvisRivalsWarnings = warnings
 end
 
 local books = {
@@ -110,7 +169,7 @@ local reasons = {
     STAGE = "Build a cultural core before investing in tourism.",
     TOUR = "Theaters are in place. Museums and tourism technologies take priority.",
     CAMPUS = "Invest in Campuses and libraries before funding industry.",
-    INDUSTRY = "A research base is ready. Production is the next bottleneck.",
+    INDUSTRY = "Build Industrial Zones, Workshops and Factories to raise production.",
     PORT = "Rocketry is ready. Build or restore a working Spaceport.",
     RESEARCH = "The next step in the space race needs a technology. Increase science output.",
     LAUNCH = "A Spaceport is ready. Prioritize launch projects over new wonders.",
@@ -140,16 +199,17 @@ local labels = {holy="Religion", tourist="Culture", moonshot="Science", swing="D
 
 -- Loading a report or restoring old history does not prove that the active
 -- player AI is evaluating our lists. Only a true strategy callback counts.
-local lineups = {mixed="Mixed AI Strategies", split="CIVVIS + Firaxis", strong="Strongest", jack="JackOfAllTrades"}
+local lineups = {site="civvis.ai lineup", mixed="Mixed AI Strategies", split="CIVVIS + Firaxis", strong="Strongest",
+    jack="JackOfAllTrades", forward="ForwardSettle", foundry="ProdMaxxer"}
 for i, key in ipairs(lanes) do lineups[key] = books[i][1] end
 -- Only the opponents CIVVIS plays count here. A person can also be
 -- playing with AI bonuses, and a split opponent can be on another level.
 local bonusNames = {"Settler", "Chieftain", "Warlord", "Prince", "King",
     "Emperor", "Immortal", "Deity", "Deity+1", "Deity+2"}
-local function bonusTip(n)
+local function bonusTip(n, fair)
     local who = lineup == "split" and "CIVVIS opponents only. Firaxis opponents keep their own difficulty."
         or "CIVVIS opponents. Choose a level in Advanced Setup under CIVVIS bonuses."
-    if n < 4 then return who .. "[NEWLINE]No extra yields, unit XP, Combat Strength or starting units." end
+    if n < 4 or fair then return who .. "[NEWLINE]No extra yields, unit XP, Combat Strength or starting units. No free technology or civic progress." end
     local steps = n - 4
     local tip = who .. "[NEWLINE]+" .. (8 * (steps + 1)) .. "% Science, Culture and Faith"
         .. "[NEWLINE]+" .. (20 * (steps + 1)) .. "% Production and Gold"
@@ -158,27 +218,28 @@ local function bonusTip(n)
         tip = tip .. "[NEWLINE]Technology boosts  " .. (steps + 1) .. "    Civic boosts  " .. (steps + 1)
     end
     if steps == 0 then return tip .. "[NEWLINE]No extra units or Combat Strength." end
+    local era = GameConfiguration.GetStartEra and GameInfo.Eras[GameConfiguration.GetStartEra()]
+    local units = era and era.EraType ~= "ERA_ANCIENT" and "military units" or "Warriors"
     return tip .. "[NEWLINE]+" .. steps .. " Combat Strength"
-        .. "[NEWLINE]Extra Warriors  " .. steps .. "    Builders  " .. math.floor((steps + 1) / 2)
+        .. "[NEWLINE]Extra " .. units .. "  " .. steps .. "    Builders  " .. math.floor((steps + 1) / 2)
         .. "    Settlers  " .. math.floor(steps / 2)
         .. "[NEWLINE]Builders and Settlers arrive as cities are founded."
 end
 
 local function showBonuses()
     local picked = GameConfiguration.GetValue("CIVVIS_BONUSES")
-    local requested = type(picked) == "string" and tonumber((picked:match("^ai(%d+)$") or picked:match("^lv(%d+)$")))
-    local seen, missing, mixed, waiting
+    local requested = picked == "fair4" and 4 or type(picked) == "string" and tonumber((picked:match("^ai(%d+)$") or picked:match("^lv(%d+)$")))
+    local seen, fair, missing, mixed, waiting
     for _, player in ipairs(PlayerManager.GetAliveMajors()) do
         local id = player:GetID()
         if id ~= Game.GetLocalPlayer() and civvisSeat(id) then
             local n = tonumber((read(player, "GetProperty", nil, "CivvisHandicapDifficulty")))
-            if not n then
-                local steps = tonumber((read(player, "GetProperty", nil, "CivvisHandicapLevel")))
-                if steps then n = steps + 4 end
-            end
+            local steps = tonumber((read(player, "GetProperty", nil, "CivvisHandicapLevel")))
+            if not n and steps then n = steps + 4 end
             if n and bonusNames[n] then
-                if seen and n ~= seen then mixed = true end
-                seen = n
+                local unpaid = n == 4 and steps == nil
+                if seen and (n ~= seen or fair ~= unpaid) then mixed = true end
+                seen, fair = n, unpaid
                 if (tonumber(read(player, "GetProperty", 0, "CivvisHandicapOpeningWarriors")) or 0) > 0
                     or read(player, "GetProperty", nil, "CivvisHandicapWaitingCities") then
                     waiting = true
@@ -193,10 +254,13 @@ local function showBonuses()
         label = "Mixed AI bonuses"
         tip = "The CIVVIS opponents in this save do not all have the same bonuses."
     elseif seen then
-        label, tip = "AI   /   Lv " .. seen .. " (" .. bonusNames[seen] .. ")", bonusTip(seen)
+        if fair then label = "Lv 4 / No bonuses"
+        elseif seen == 4 then label = "Prince / Firaxis bonuses"
+        else label = "AI   /   Lv " .. seen .. " (" .. bonusNames[seen] .. ")" end
+        tip = bonusTip(seen, fair)
     elseif requested and missing then
         label = "AI level unconfirmed"
-        tip = "No override was confirmed. Start a new Ancient Era game with CIVVIS AI fix as the only AI overhaul."
+        tip = "No override was confirmed. Start a new game with CIVVIS AI fix as the only AI overhaul."
     end
     if waiting then
         label = (mixed or (requested and missing)) and "AI units pending" or ("Lv " .. seen .. " / Units pending")
@@ -297,9 +361,11 @@ local function drawClock()
     Controls.Caption:SetText("Middle 50% of wins    /    Gold marks turn " .. turn .. " at your speed")
 end
 
+local elo = {} -- PlayerElo.lua, in the interface only
+
 local function collect()
     pages = {}
-    local open = GameConfiguration.GetValue("CIVVIS_OPEN_BOOK")
+    local open = localGame and GameConfiguration.GetValue("CIVVIS_OPEN_BOOK")
     local id = Game.GetLocalPlayer()
     local player = Players[id]
     if player and player:IsHuman() and (open == true or open == 1) then
@@ -332,6 +398,10 @@ local function collect()
             end
         end
     end
+    if elo.page then
+        local page = elo.page(id)
+        if page then pages[#pages+1] = page end
+    end
     pages[#pages+1] = {"Victory pace", clock=true}
     for _, book in ipairs(books) do pages[#pages+1] = book end
 end
@@ -341,14 +411,16 @@ local function display(direction)
     index = 1 + ((index - 1 + direction) % #pages)
     local page = pages[index]
     Controls.Title:SetText(page[1])
-    Controls.Title:SetToolTipString(page[1])
+    Controls.Title:SetToolTipString(page.tip or page[1])
     Controls.Page:SetText(index .. "  /  " .. #pages)
-    Controls.Guide:SetHide(page.clock == true)
+    Controls.Guide:SetHide(page.clock == true or page.elo == true)
+    Controls.EloTable:SetHide(not page.elo)
     Controls.Summary:SetHide(page.clock == true)
     Controls.ClockRows:SetHide(not page.clock)
     if page.clock then drawClock() return end
     Controls.Status:SetText(page[2])
     Controls.Summary:SetText(page[3])
+    if page.elo then elo.draw(page) return end
     Controls.HistoryLabel:SetText(page[5] and "RECENT DECISIONS" or "COUNTERPLAY")
     Controls.History:SetText(page[4])
     Controls.Caption:SetText(page[5] and "Priorities can change before an order is carried out."

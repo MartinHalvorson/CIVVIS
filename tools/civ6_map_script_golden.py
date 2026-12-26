@@ -2,13 +2,20 @@
 """Draw the worlds Civilization VI's own map scripts draw, for the Rust port
 to be held to.
 
-``src/mapgen/shipped`` is a port of six shipped map scripts (Continents,
-Pangaea, Small Continents, Island Plates, Inland Sea and Lakes) and of the
-three utilities they share. A port is a claim, and this is the check: it loads
-the game's own Lua, unmodified, from the install on this machine, runs each
-script as far as ``ApplyBaseTerrain`` under Lua 5.1, and writes down the world
-it drew. ``src/mapgen/shipped/tests.rs`` then requires the port to draw the
-same world from the same seed, plot for plot.
+``crates/civvis-mapgen/src/mapgen/shipped`` is a port of eleven shipped map scripts (Continents,
+Pangaea, Small Continents, Island Plates, Inland Sea, Lakes, Seven Seas,
+Continents & Islands, Primordial, Tilted Axis and Highlands) and of the three
+utilities they share. A port is a claim, and this is the check: it loads the
+game's own Lua, unmodified, from the install on this machine, runs each script
+as far as ``ApplyBaseTerrain`` under Lua 5.1, and writes down the world it
+drew. ``crates/civvis-mapgen/src/mapgen/shipped/tests.rs`` then requires the port to draw the same
+world from the same seed, plot for plot.
+
+Inland Sea and Highlands lay their rivers with functions of their own, so those
+two run on as far as ``AddLakes``, and their fixtures carry the rivers under
+the world. The pass between, ``AddTerrainFromContinents``, asks the engine
+where its continents meet, which nothing here can answer. It is left out on
+both sides.
 
 Two things the game keeps inside the engine are supplied here so the scripts
 can run at all:
@@ -28,9 +35,16 @@ Usage::
     python3 tools/civ6_map_script_golden.py write    # refresh the fixtures
     python3 tools/civ6_map_script_golden.py check    # fixtures still match?
     python3 tools/civ6_map_script_golden.py show Continents 74 46 7
+    python3 tools/civ6_map_script_golden.py show Primordial 74 46 7 --world-age new
+
+    python3 tools/civ6_map_script_golden.py sweep /some/empty/folder
+
+``sweep`` draws ``SWEEP`` below, far more worlds than are committed, into a
+folder outside the repository. Run the Rust test with ``CIVVIS_MAP_SWEEP`` set
+to that folder to hold the port to all of them.
 
 ``write`` and ``check`` cover ``FIXTURES`` below. ``show`` prints one world of
-any size and seed. All three need the game installed and the ``lupa`` package
+any size, seed and World Age. All three need the game installed and the ``lupa`` package
 (``pip install lupa``; it bundles Lua 5.1), so this runs on a fleet Mac and
 not on a runner. What a runner does hold is the fixtures themselves, and
 the Rust test that reads them.
@@ -50,7 +64,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_env  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
-GOLDEN = REPO / "src" / "mapgen" / "shipped" / "golden"
+GOLDEN = REPO / "crates" / "civvis-mapgen" / "src" / "mapgen" / "shipped" / "golden"
 
 #: The shipped script behind each fixture name. Gathering Storm's copies: they
 #: are the ones a game with both expansions runs.
@@ -61,7 +75,24 @@ SCRIPTS = {
     "island_plates": "Island_Plates",
     "inland_sea": "InlandSea",
     "lakes": "Lakes",
+    "seven_seas": "Seven_Seas",
+    "continents_islands": "Continents_Islands",
+    "primordial": "Primordial",
+    "tilted_axis": "Tilted_Axis",
+    "highlands": "Highlands_XP2",
 }
+
+#: The scripts that ask for a map with four edges (`GetMapInitData` returns
+#: ``WrapX = false``).
+BOUNDED = {"InlandSea", "Tilted_Axis"}
+
+#: The scripts with an ``AddRivers`` of their own, which starts every river at
+#: the sea and walks it inland.
+RIVERS_FROM_THE_SEA = {"InlandSea", "Highlands_XP2"}
+
+#: ``MapConfiguration.GetValue("world_age")`` for each of the lobby's World
+#: Ages, and the ending a fixture's name takes when it is not Standard.
+WORLD_AGES = {"new": 1, "standard": 2, "old": 3}
 
 #: Loaded before the script, in this order, from these places. The scripts
 #: `include` more than this, but nothing else is reached before the world is
@@ -74,10 +105,36 @@ UTILITIES = (
 )
 SCRIPT_DIR = "DLC/Expansion2/Maps"
 
-#: Width, height and seed of every committed fixture, for every script. Duel
-#: twice because it is cheap and its narrow map is where the scripts' edge
-#: handling shows; Small once because it is the size the games are played on.
-FIXTURES = ((44, 26, 1), (44, 26, 2), (74, 46, 3))
+#: Where a script lives when it is not there.
+SCRIPT_DIRS = {"Highlands_XP2": "DLC/Byzantium_Gaul/Maps"}
+
+#: Read by the scripts that lay their own rivers, before the script.
+RIVER_UTILITY = "DLC/Expansion2/Maps/Utility/RiversLakes.lua"
+
+#: ``Map.GetMapSize()``: the shipped sizes from Duel to Huge.
+SIZES = ((44, 26), (60, 38), (74, 46), (84, 54), (96, 60), (106, 66))
+
+#: Width, height, seed and World Age of every committed fixture, for every
+#: script. Duel twice because it is cheap and its narrow map is where the
+#: scripts' edge handling shows; Small once because it is the size the games
+#: are played on; and one of each other World Age, the numbers of which each
+#: script sets for itself.
+FIXTURES = (
+    (44, 26, 1, "standard"),
+    (44, 26, 2, "standard"),
+    (74, 46, 3, "standard"),
+    (44, 26, 4, "new"),
+    (44, 26, 5, "old"),
+)
+
+#: What ``sweep`` draws of every script: four sizes, every World Age and three
+#: seeds of each.
+SWEEP = tuple(
+    (width, height, 100 * rank + seed, age)
+    for width, height in ((44, 26), (60, 38), (74, 46), (84, 54))
+    for rank, age in enumerate(WORLD_AGES, start=1)
+    for seed in range(3)
+)
 
 MASK = (1 << 64) - 1
 
@@ -301,6 +358,9 @@ class Fractal:
 SHIM = r'''
 DirectionTypes = {DIRECTION_NORTHEAST=0, DIRECTION_EAST=1, DIRECTION_SOUTHEAST=2,
   DIRECTION_SOUTHWEST=3, DIRECTION_WEST=4, DIRECTION_NORTHWEST=5, NUM_DIRECTION_TYPES=6}
+FlowDirectionTypes = {NO_FLOWDIRECTION=-1, FLOWDIRECTION_NORTH=0, FLOWDIRECTION_NORTHEAST=1,
+  FLOWDIRECTION_SOUTHEAST=2, FLOWDIRECTION_SOUTH=3, FLOWDIRECTION_SOUTHWEST=4,
+  FLOWDIRECTION_NORTHWEST=5, NUM_FLOWDIRECTION_TYPES=6}
 function include() end
 print = function() end
 function math.clamp(v, lo, hi) if v < lo then return lo elseif v > hi then return hi else return v end end
@@ -334,7 +394,7 @@ function Map.GetPlot(x, y)
   if x < 0 or x >= W or y < 0 or y >= H then return nil end
   return plots[y * W + x]
 end
-function Map.GetMapSize() return 987654321 end
+function Map.GetMapSize() return SIZE end
 function Map.IsWrapX() return WRAP end
 function Map.GetAdjacentPlot(x, y, d)
   local odd = y % 2
@@ -349,10 +409,26 @@ function Map.GetAdjacentPlot(x, y, d)
   if WRAP then nx = nx % W elseif nx < 0 or nx >= W then return nil end
   return plots[ny * W + nx]
 end
+-- Hexes between two plots, given as columns and rows or as two plot indices.
+function Map.GetPlotDistance(x1, y1, x2, y2)
+  if x2 == nil then
+    local a, b = plots[x1], plots[y1]
+    local nearest = Map.GetPlotDistance(a.x, a.y, b.x, b.y)
+    if WRAP then
+      nearest = math.min(nearest, Map.GetPlotDistance(a.x, a.y, b.x - W, b.y),
+        Map.GetPlotDistance(a.x, a.y, b.x + W, b.y))
+    end
+    return nearest
+  end
+  local dq = (x2 - (y2 - y2 % 2) / 2) - (x1 - (y1 - y1 % 2) / 2)
+  local dr = y2 - y1
+  return math.max(math.abs(dq), math.abs(dr), math.abs(dq + dr))
+end
 TerrainBuilder = {}
 function TerrainBuilder.GetRandomNumber(n, label) return py_roll(n) end
 function TerrainBuilder.GetFractalFlags() if WRAP then return {FRAC_WRAP_X = true} else return {} end end
-function TerrainBuilder.SetTerrainType(plot, t) terrain[plot.i] = t end
+-- Primordial.lua counts its plots from one, so its last is past the map.
+function TerrainBuilder.SetTerrainType(plot, t) if plot then terrain[plot.i] = t end end
 function TerrainBuilder.AnalyzeChokepoints() end
 function TerrainBuilder.StampContinents() end
 AreaBuilder = {}
@@ -418,9 +494,49 @@ GameInfo = setmetatable({
     __index = function() return {Continents = 3, NumNaturalWonders = 4} end}),
   Terrains = typed(ids)},
   {__index = function(t, name) local tbl = typed(nil); rawset(t, name, tbl); return tbl end})
-MapConfiguration = {GetValue = function(name) return 2 end}
+MapConfiguration = {GetValue = function(name) if name == "world_age" then return WORLD_AGE end return 2 end}
 -- InlandSea.lua hangs a method on this table as it loads.
 FeatureGenerator = {}
+
+-- What a script that lays its own rivers asks of a plot. A river runs along a
+-- plot's east side ("the plot is west of a river"), its south-east side or its
+-- south-west side.
+RIVERS = {}
+local relief = {}
+function TakeGround(plotTypes, terrainTypes)
+  for i = 0, W * H - 1 do
+    terrain[i], relief[i], RIVERS[i] = terrainTypes[i], plotTypes[i], {}
+  end
+end
+function Plot:IsWater() return terrain[self.i] == 15 or terrain[self.i] == 16 end
+function Plot:IsMountain() return relief[self.i] == 0 end
+function Plot:IsHills() return relief[self.i] == 1 end
+function Plot:IsCoastalLand()
+  if self:IsWater() then return false end
+  for d = 0, 5 do
+    local a = Map.GetAdjacentPlot(self.x, self.y, d)
+    if a and a:IsWater() then return true end
+  end
+  return false
+end
+function Plot:IsNaturalWonder() return false end
+function Plot:IsNWOfCliff() return false end
+function Plot:IsWOfCliff() return false end
+function Plot:IsNEOfCliff() return false end
+function Plot:IsWOfRiver() return RIVERS[self.i].e or false end
+function Plot:IsNWOfRiver() return RIVERS[self.i].se or false end
+function Plot:IsNEOfRiver() return RIVERS[self.i].sw or false end
+function Plot:IsRiver()
+  local west = Map.GetAdjacentPlot(self.x, self.y, 4)
+  local northwest = Map.GetAdjacentPlot(self.x, self.y, 5)
+  local northeast = Map.GetAdjacentPlot(self.x, self.y, 0)
+  return self:IsWOfRiver() or self:IsNWOfRiver() or self:IsNEOfRiver()
+    or (west ~= nil and west:IsWOfRiver()) or (northwest ~= nil and northwest:IsNWOfRiver())
+    or (northeast ~= nil and northeast:IsNEOfRiver())
+end
+function TerrainBuilder.SetWOfRiver(plot) RIVERS[plot.i].e = true end
+function TerrainBuilder.SetNWOfRiver(plot) RIVERS[plot.i].se = true end
+function TerrainBuilder.SetNEOfRiver(plot) RIVERS[plot.i].sw = true end
 '''
 
 OVERRIDE = r'''
@@ -430,6 +546,19 @@ function ApplyBaseTerrain(plotTypes, terrainTypes, iW, iH)
 end
 local ok, err = pcall(GenerateMap)
 if CAPTURED_PLOTS == nil then error(err) end
+'''
+
+#: The same for a script that lays its own rivers, which runs on to the lakes.
+OVERRIDE_WITH_RIVERS = r'''
+function ApplyBaseTerrain(plotTypes, terrainTypes, iW, iH)
+  CAPTURED_PLOTS, CAPTURED_TERRAIN = plotTypes, terrainTypes
+  TakeGround(plotTypes, terrainTypes)
+end
+function GetContinentBoundaryPlotCount() return 0 end
+function AddTerrainFromContinents() end
+function AddLakes() RIVERS_LAID = true error("STOP") end
+local ok, err = pcall(GenerateMap)
+if not RIVERS_LAID then error(err) end
 '''
 
 
@@ -470,7 +599,22 @@ def render(plots, terrain, width: int, height: int) -> str:
     return "\n".join(lines) + "\n"
 
 
-def draw(assets: Path, name: str, width: int, height: int, seed: int) -> str:
+def render_rivers(rivers, width: int, height: int) -> str:
+    """The rivers as text, north at the top, one character a plot: a dot, or
+    the sum of 1 for a river along its east side, 2 for its south-east side
+    and 4 for its south-west side."""
+    lines = []
+    for y in range(height - 1, -1, -1):
+        row = ""
+        for x in range(width):
+            plot = rivers[y * width + x]
+            sides = (1 if plot.e else 0) + (2 if plot.se else 0) + (4 if plot.sw else 0)
+            row += str(sides) if sides else "."
+        lines.append(row)
+    return "\n".join(lines) + "\n"
+
+
+def draw(assets: Path, name: str, width: int, height: int, seed: int, world_age: str = "standard") -> str:
     """Run one shipped script and return the world it drew."""
     import lupa.lua51 as lua51
 
@@ -479,8 +623,9 @@ def draw(assets: Path, name: str, width: int, height: int, seed: int) -> str:
     fractals: list[Fractal] = []
     lua = lua51.LuaRuntime(unpack_returned_tuples=True)
     env = lua.globals()
-    # Inland Sea is the one script that asks for a map with four edges.
-    env.W, env.H, env.WRAP = width, height, script != "InlandSea"
+    env.W, env.H, env.WRAP = width, height, script not in BOUNDED
+    env.WORLD_AGE = WORLD_AGES[world_age]
+    env.SIZE = min(range(len(SIZES)), key=lambda rank: abs(SIZES[rank][0] * SIZES[rank][1] - width * height))
 
     def roll(sides):
         sides = int(sides)
@@ -498,24 +643,29 @@ def draw(assets: Path, name: str, width: int, height: int, seed: int) -> str:
     env.py_frac_ridges = lambda i, seeds, flags, ridge, fract: fractals[int(i)].ridges(
         rng, int(seeds), int(flags), int(ridge), int(fract))
     lua.execute(SHIM)
-    for relative in (*UTILITIES, f"{SCRIPT_DIR}/{script}.lua"):
+    rivers = script in RIVERS_FROM_THE_SEA
+    utilities = (*UTILITIES, RIVER_UTILITY) if rivers else UTILITIES
+    for relative in (*utilities, f"{SCRIPT_DIRS.get(script, SCRIPT_DIR)}/{script}.lua"):
         source = (assets / relative).read_text(encoding="latin-1")
         lua.execute(strip_annotations(source))
-    lua.execute(OVERRIDE)
-    return render(env.CAPTURED_PLOTS, env.CAPTURED_TERRAIN, width, height)
+    lua.execute(OVERRIDE_WITH_RIVERS if rivers else OVERRIDE)
+    world = render(env.CAPTURED_PLOTS, env.CAPTURED_TERRAIN, width, height)
+    return f"{world}\n{render_rivers(env.RIVERS, width, height)}" if rivers else world
 
 
-def fixture_path(name: str, width: int, height: int, seed: int) -> Path:
-    return GOLDEN / f"{name}_{width}x{height}_{seed}.txt"
+def fixture_path(name: str, width: int, height: int, seed: int, world_age: str = "standard") -> Path:
+    ending = "" if world_age == "standard" else f"_{world_age}"
+    return GOLDEN / f"{name}_{width}x{height}_{seed}{ending}.txt"
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("write", "check", "show"))
-    parser.add_argument("script", nargs="?", help="for show: a script name, as in SCRIPTS")
+    parser.add_argument("command", choices=("write", "check", "show", "sweep"))
+    parser.add_argument("script", nargs="?", help="for show: a script name, as in SCRIPTS; for sweep: the folder")
     parser.add_argument("width", nargs="?", type=int, default=74)
     parser.add_argument("height", nargs="?", type=int, default=46)
     parser.add_argument("seed", nargs="?", type=int, default=1)
+    parser.add_argument("--world-age", choices=tuple(WORLD_AGES), default="standard", help="for show")
     parser.add_argument("--install", help="the Civilization VI install, if it is not where civ6_env looks")
     args = parser.parse_args(argv)
 
@@ -534,14 +684,26 @@ def main(argv: list[str] | None = None) -> int:
         if name is None:
             print(f"show needs one of: {', '.join(SCRIPTS)}", file=sys.stderr)
             return 2
-        sys.stdout.write(draw(assets, name, args.width, args.height, args.seed))
+        sys.stdout.write(draw(assets, name, args.width, args.height, args.seed, args.world_age))
+        return 0
+
+    if args.command == "sweep":
+        folder = Path(args.script or "")
+        if not args.script or not folder.is_dir():
+            print("sweep needs a folder that exists", file=sys.stderr)
+            return 2
+        for name in SCRIPTS:
+            for fixture in SWEEP:
+                world = draw(assets, name, *fixture)
+                (folder / fixture_path(name, *fixture).name).write_text(world, encoding="utf-8")
+        print(f"drew {len(SCRIPTS) * len(SWEEP)} worlds into {folder}")
         return 0
 
     stale = []
     for name in SCRIPTS:
-        for width, height, seed in FIXTURES:
-            world = draw(assets, name, width, height, seed)
-            path = fixture_path(name, width, height, seed)
+        for fixture in FIXTURES:
+            world = draw(assets, name, *fixture)
+            path = fixture_path(name, *fixture)
             if args.command == "write":
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(world, encoding="utf-8")

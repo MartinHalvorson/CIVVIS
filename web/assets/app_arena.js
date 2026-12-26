@@ -118,8 +118,9 @@ function recordSimulationResult(st, signature, winnerIds) {
     if (strategy) bumpSimulationRecord(bucket.agents, strategy, column);
   }
   simulationStatsVersion++;
+  // Both result screens are inside render(), which draws the standings
+  // with these new totals once it has finished updating the result.
   saveSimulationStats();
-  if (state) drawPlayerHud();
 }
 function clearSimulationStats(mode) {
   delete simulationStats[mode];
@@ -183,7 +184,7 @@ function simulationStatsSection() {
       cached.foldBtn === foldBtn) {
     return cached.html;
   }
-  const modeLabel = mode === "tactics" ? "Tactics" : "Civvis";
+  const modeLabel = mode === "tactics" ? "Tactics" : "CIVVIS";
   // The games alone, kept whole. The day the record began no longer stands
   // before them (operator, 2026-12-06: "drop Dec 6 starts from the arena
   // stats. lets just reclaim the space"): it is the summary's tooltip, which

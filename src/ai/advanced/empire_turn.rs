@@ -129,7 +129,7 @@ impl AdvancedAi {
     // ---- what the turn starts from
 
     fn read_the_rules_in_play(&mut self, g: &mut Game, pid: usize) {
-        // See `last_civ_standing`: "one more turn" leaves one lane.
+        // See `last_civ_standing`: "last civ standing" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
         self.reads_the_table(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
@@ -236,6 +236,8 @@ impl AdvancedAi {
         // hopeless past mid-game plays Score until the walls open. See
         // `advanced/hopeless_duel_plays_for_score.rs`.
         self.play_a_hopeless_duel_for_score(g, pid);
+        // `last_civ_standing`: whatever those chose, conquest it stays.
+        self.plays_for_the_last_civ(g, pid);
     }
 
     fn read_the_lane(&self, g: &Game) -> Lane {
@@ -599,14 +601,7 @@ impl AdvancedAi {
             self.advanced_envoys(g, pid, plan.strategy, denied_rival);
             self.advanced_secret_society(g, pid, plan.strategy);
         }
-        // Spend Governor Titles against the same strategic plan before the
-        // baseline ancillary pass can dilute them across empty cities.
-        // A launch exchange must precede title operations: the native bridge
-        // retains a reciprocal assignment pair only before any title operation.
-        if !self.relocate_pingala_for_launch(g, pid, plan) {
-            self.strategic_governors(g, pid, plan);
-            self.relocate_governors_for_dividends(g, pid, plan);
-        }
+        self.plan_governors(g, pid, plan);
         // Keep the mature ancillary systems: governments, policies, beliefs,
         // religions, and envoys. Research is already selected.
         // Under the live bridge's envoy cap, what the bounded pass left
@@ -689,6 +684,10 @@ impl AdvancedAi {
         // city-saving or surprise-defense purchase already owns the turn.
         if defense == DefensePurchase::None {
             self.modernize_before_the_purchase_pass(g, pid);
+            // `chokepoint-claim` + `encampment-seals-the-pass`: strictly-safe
+            // wartime ring-2/3 major pass buyout once wartime upgrades have run
+            // and before discretionary Gold spending drains the treasury.
+            self.wartime_chokepoint_pass_tile_buyout(g, pid, plan);
             // `culture-gold-buys-the-shrines`: a standing Holy Site's Shrine
             // or Temple, before the general purchase pass. Exact no-op while
             // the gene is off. See `advanced/culture_faith_sources.rs`.
@@ -763,6 +762,15 @@ impl AdvancedAi {
         mut war: WarQueues,
         continents_shooter: Option<(u32, Item)>,
     ) -> Openings {
+        let early_prod_hook = self.early_prod_ranker.is_some() || self.forced_early_prod.is_some();
+        let idle_cities_before: Vec<u32> = if early_prod_hook {
+            g.player_city_ids(pid)
+                .into_iter()
+                .filter(|cid| g.cities[cid].queue.is_empty())
+                .collect()
+        } else {
+            Vec::new()
+        };
         let (mut before, openings) = self.read_the_queues(g, pid, plan);
         self.claim_before_the_governors(g, pid, plan);
         // Preserve the proven four-build opening before switching every city
@@ -782,6 +790,9 @@ impl AdvancedAi {
         self.keep_the_lane_builds(g, pid, plan, &mut before);
         self.guard_the_cities(g, pid, plan);
         self.hand_queues_to_the_defense(g, pid, plan, &war, &before, continents_shooter);
+        if early_prod_hook {
+            self.apply_early_prod_ranker(g, pid, plan, &idle_cities_before);
+        }
         openings
     }
 
@@ -1255,6 +1266,11 @@ impl AdvancedAi {
         // `paused-district-finishes`: after every ordinary writer, before the
         // declaration response and the defence handoffs below.
         self.claim_paused_district_finishes(g, pid);
+        // `encampment-seals-the-pass`: keep an already-placed pass-sealing
+        // Encampment (or one <= 3 turns from completion under threat) from
+        // being bumped by routine mid-game economy writers; emergency walls
+        // and last-gasp defenders below still retain final authority.
+        self.persist_pass_sealing_encampment(g, pid, plan);
         // A zero-investment diplomatic foundation may be called paused by
         // the mirror. Give the short first Campus the final say over that
         // one rival queue; paid work and defence still keep their own gates.
@@ -1508,6 +1524,9 @@ impl AdvancedAi {
         // `outgunned-seat-opens-armed`: the opening's four Archers, after every
         // other writer of the queues. Exact no-op with the gene off.
         self.claim_opening_archer(g, pid);
+        if self.early_prod_ranker.is_some() || self.forced_early_prod.is_some() {
+            self.reassert_early_prod_override(g, pid);
+        }
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);

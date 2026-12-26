@@ -30,6 +30,7 @@ import http.server
 import json
 import pathlib
 import re
+import secrets
 import shutil
 import socketserver
 import sys
@@ -283,9 +284,10 @@ const packedEnv = (packed) => ({
 // answered ahead of whatever the stand-in would have said of its address,
 // and counted: a deployment's list is read once, not once a request.
 const heldByDefault = Object.fromEntries([
-  "civvis.wasm", "shim.js", "worker.js", "assets/app.js", "assets/app_setup.js",
+  "civvis.wasm", "shim.js", "worker.js", "assets/app.js", "assets/app_setup.js", "assets/engine-halves/0123456789abcdef.wasm",
   "assets/feature-atlas.webp", "home/assets/civvis-sim.webp", "assets/openings/123.json.gz",
   "assets/openings/0123456789ab-77.json.gz",
+  "assets/engine-deltas/abc.bin.gz", "assets/civ6-unit-flags.webp",
 ].map((name) => [name, "__HELD__"]));
 const sayingWhatItHolds = (chosen, held, count) => {
   const lists = held === undefined ? { "": heldByDefault, "/test": heldByDefault } : held;
@@ -419,9 +421,10 @@ def engine_route_drift(here: pathlib.Path) -> list[str]:
     return sorted(engine - shimmed)
 
 
-# There is no password in `_worker.js` any more; this is one made up here
-# purely to prove that setting TEST_PASSWORD still closes the door.
-PASSWORD = "not-the-real-one"
+# There is no password in `_worker.js` any more; this is one made up here, new
+# each run, purely to prove that setting TEST_PASSWORD still closes the door.
+# Written out, it is a password in a public repository to every secret scanner.
+PASSWORD = secrets.token_hex(16)
 
 # What a lane lists in its build.json, at revisions between which pages moved.
 # The front page can be pinned to any of them while /test/ is at main's.
@@ -648,10 +651,48 @@ def brotli_copies(hit: Hit, check) -> None:
     check("and its renderer",
           renderer["body"] == "asset:/assets/app.js.br" and renderer["contentEncoding"] == "br",
           f"got {renderer['body']!r} {renderer['contentEncoding']!r}")
+    # Its two parts (beta/engine_halves.mjs), by names of their own.
+    for part in ("/assets/engine-halves/0123456789abcdef.wasm", "/test/assets/engine-halves/0123456789abcdef.wasm"):
+        packed = hit(path=part + V, accepts="gzip, br", compressed=True)
+        check(f"{part} is served from its brotli copy",
+              packed["body"] == f"asset:{part}.br" and packed["contentEncoding"] == "br"
+              and packed["contentType"] == "application/wasm" and "immutable" in (packed["cacheControl"] or ""),
+              f"got {packed['body']!r} {packed['contentEncoding']!r} {packed['contentType']!r} {packed['cacheControl']!r}")
+        itself = hit(path=part + V, accepts="gzip", compressed=True)
+        check(f"a browser without brotli gets {part} itself",
+              itself["body"] == "asset:" + part and itself["contentEncoding"] is None,
+              f"got {itself['body']!r} {itself['contentEncoding']!r}")
     nested = hit(path="/home/civvis.wasm", accepts="br", compressed=True)
     check("a like-named file elsewhere looks for no copy",
           nested["body"] == "asset:/home/civvis.wasm" and nested["contentEncoding"] is None,
           f"got {nested['body']!r}")
+
+
+@topic
+def what_the_edge_may_keep(hit: Hit, check) -> None:
+    """a file sent without its brotli copy is for the one who asked, not for the edge to send the next"""
+    kept = "public, max-age=31536000, immutable"
+    own = "private, max-age=31536000, immutable"
+    for path in ("/assets/app.js", "/test/shim.js", "/test/assets/openings/123.json.gz", "/civvis.wasm",
+                 "/assets/engine-halves/0123456789abcdef.wasm", "/test/assets/engine-deltas/abc.bin.gz"):
+        for accepts in ("gzip", "identity", None):
+            got = hit(path=path + V, accepts=accepts, compressed=True)
+            check(f"{path} to a request for {accepts or 'no encoding'} is its asker's to keep",
+                  got["status"] == 200 and got["contentEncoding"] != "br" and got["cacheControl"] == own,
+                  f"got {got['status']} {got['contentEncoding']!r} {got['cacheControl']!r}")
+        got = hit(path=path + V, accepts="gzip, deflate, br, zstd", compressed=True)
+        check(f"{path} in brotli is the edge's to keep",
+              got["contentEncoding"] == "br" and got["cacheControl"] == kept,
+              f"got {got['contentEncoding']!r} {got['cacheControl']!r}")
+        # From a build made with no brotli there is no better answer to wait for.
+        got = hit(path=path + V, accepts="br")
+        check(f"and so is {path} from a build with no copies, to a browser",
+              got["contentEncoding"] is None and got["cacheControl"] == kept,
+              f"got {got['contentEncoding']!r} {got['cacheControl']!r}")
+    for accepts in ("gzip", "br"):
+        got = hit(path="/test/assets/civ6-unit-flags.webp" + V, accepts=accepts, compressed=True)
+        check(f"a picture, which has no copy, is the edge's to keep ({accepts})", got["cacheControl"] == kept,
+              f"got {got['cacheControl']!r}")
 
 
 @topic

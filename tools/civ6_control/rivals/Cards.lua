@@ -3,8 +3,8 @@
 -- its neighbors (Natural Philosophy) at 100 to 200, so in ten recorded seats that
 -- card was in for 1% of turns 50 to 100 and Rationalism never.
 --
--- Keep the rival's choices unless it can improve yields, pay for its army
--- or supply a Spaceport in the final stretch of the science race.
+-- Keep the rival's choices unless it can improve yields, pay for its army,
+-- reinforce a besieged city or supply a Spaceport in the science race.
 -- Follow GovernmentScreen.lua:1385-1422 and 1540-1570. Ask for unlocked,
 -- legal cards only when changes are free. Ask at the start of the turn the
 -- rival completes a civic, just after its own choice. The game refuses
@@ -106,8 +106,25 @@ local plainCard = {POLICY_LIBERALISM = 8, POLICY_COLONIZATION = 6, POLICY_ISOLAT
 local function canSlot(culture, row)
     return row and row.Hash and read(culture, "IsPolicyUnlocked", nil, row.Hash) == true
         and read(culture, "IsPolicyObsolete", nil, row.Hash) == false
-        and read(culture, "IsPolicyBanned", nil, row.Hash) == false
-        and read(culture, "CanPolicyBeSlotted", nil, row.Hash) == true
+        -- Only Gathering Storm has these two (GovernmentScreen_Expansion2.lua:9-10): its World Congress can ban a card.
+        and (not culture.IsPolicyBanned or read(culture, "IsPolicyBanned", nil, row.Hash) == false)
+        and (not culture.CanPolicyBeSlotted or read(culture, "CanPolicyBeSlotted", nil, row.Hash) == true)
+end
+
+-- At turn start GetCurrentProductionTypeHash can be zero even though
+-- item zero is already a wall. Read that entry the way ProductionHelper.lua
+-- (98-155, 183-186) reads the items after it. Keep unknown orders protected.
+local function queuedBeforeProduction(queue, settler)
+    local entry, orders = read(queue, "GetAt", nil, 0), CityProductionDirectives
+    if type(entry) ~= "table" or entry.Directive == nil or not orders then return false end
+    if entry.Directive == orders.CONSTRUCT then
+        local building = entry.BuildingType and GameInfo.Buildings[entry.BuildingType]
+        return building and (building.OuterDefenseHitPoints or 0) <= 0
+    elseif entry.Directive == orders.TRAIN then
+        local unit = settler and entry.UnitType and GameInfo.Units[entry.UnitType]
+        return true, unit and unit.Hash == settler.Hash
+    end
+    return entry.Directive == orders.ZONE or entry.Directive == orders.PROJECT
 end
 
 -- Limes doubles wall production, including the Tsikhe. Keep it when
@@ -122,10 +139,16 @@ local function wallsIdle(player)
         if read(center, "IsUnderSiege") ~= false then return false end
         local queue = read(city, "GetBuildQueue")
         local size, hash = read(queue, "GetSize"), read(queue, "GetCurrentProductionTypeHash")
-        if (size ~= 0 and size ~= 1) or type(hash) ~= "number" or (size == 1 and hash == 0) then return false end
-        local building = GameInfo.Buildings[hash]
-        if building and (building.OuterDefenseHitPoints or 0) > 0 then return false end
-        if size == 1 and settler and hash == settler.Hash then training = true end
+        if (size ~= 0 and size ~= 1) or type(hash) ~= "number" then return false end
+        if size == 1 and hash == 0 then
+            local idle, queuedSettler = queuedBeforeProduction(queue, settler)
+            if not idle then return false end
+            if queuedSettler then training = true end
+        else
+            local building = GameInfo.Buildings[hash]
+            if building and (building.OuterDefenseHitPoints or 0) > 0 then return false end
+            if size == 1 and settler and hash == settler.Hash then training = true end
+        end
         found = true
     end
     return found, training
@@ -143,6 +166,17 @@ local function beforeWalls(player)
         and GameInfo.Technologies[current] ~= nil and read(techs, "HasTech", nil, masonry.Index) == false
 end
 
+local function unitDiscount(player, discount)
+    local units, total = read(player, "GetUnits"), 0
+    if units and units.Members then
+        for _, unit in units:Members() do
+            local info = unitInfo(unit)
+            if info then total = total + math.min(discount, info.Maintenance or 0) end
+        end
+    end
+    return total
+end
+
 -- Use the same net income as the top bar. Look ahead eight turns because
 -- the rival may finish several turns in the red before its next free change.
 local function shortOfGold(player, held)
@@ -153,37 +187,51 @@ local function shortOfGold(player, held)
     -- The top bar already includes an active discount. Estimate the cost
     -- of dropping it from each unit's base upkeep before spending a wildcard.
     local discount = held.POLICY_LEVEE_EN_MASSE and 2 or held.POLICY_CONSCRIPTION and 1
-    local units = discount and read(player, "GetUnits")
-    if units and units.Members then
-        for _, unit in units:Members() do
-            local info = unitInfo(unit)
-            if info then cost = cost + math.min(discount, info.Maintenance or 0) end
-        end
-    end
+    if discount then cost = cost + unitDiscount(player, discount) end
     return cost > income and gold <= 8 * (cost - income)
 end
 
--- Cut up to two Gold per unit with Levée en Masse, one with Conscription.
--- Fill a vacancy first. Never trade another military plan for the discount.
-local function cutUpkeep(player, culture, slots, total, held)
-    if held.POLICY_CONSCRIPTION or held.POLICY_LEVEE_EN_MASSE then return false end
-    local paid = read(read(player, "GetTreasury"), "GetUnitMaintenance")
-    if not (type(paid) == "number" and paid > 0) then return false end
-    local empty, wild, limes
+-- CitySupport.lua:620 reads the city center's siege flag. If a center
+-- cannot be read, keep a held Bastions but do not add one on that evidence.
+local function underSiege(player)
+    local districts, known = read(player, "GetDistricts"), true
+    for _, city in player:GetCities():Members() do
+        local id = read(city, "GetDistrictID")
+        local center = id and read(districts, "FindID", nil, id)
+        local siege = read(center, "IsUnderSiege")
+        if siege == true then return true end
+        if siege ~= false then known = false end
+    end
+    if known then return false end
+end
+
+-- Use a vacancy first. For upkeep we can also give up idle Limes.
+-- If the yield pass filled the last wildcard, take back its smallest
+-- gain. Never take an incumbent card or the other military choice for it.
+local function militarySlot(player, slots, total, limes)
+    local empty, wild, gain
     for i = 0, total - 1 do
         local slot = slots[i]
         if slot.kind == "SLOT_MILITARY" or slot.kind == "SLOT_WILDCARD" then
             if not slot.row then
-                if slot.kind == "SLOT_MILITARY" then empty = i else wild = i end
-            elseif slot.row.PolicyType == "POLICY_LIMES" then limes = i end
+                if slot.kind == "SLOT_MILITARY" then empty = slot else wild = slot end
+            elseif slot.newYield and (not gain or slot.worth < gain.worth) then gain = slot end
         end
     end
-    local target = empty or wild or (limes and wallsIdle(player) and limes)
+    return empty or wild or (limes and wallsIdle(player) and limes) or gain
+end
+
+-- Cut up to two Gold per unit with Levée en Masse, one with Conscription.
+local function cutUpkeep(player, culture, slots, total, held, limes)
+    if held.POLICY_CONSCRIPTION or held.POLICY_LEVEE_EN_MASSE then return false end
+    local paid = read(read(player, "GetTreasury"), "GetUnitMaintenance")
+    if not (type(paid) == "number" and paid > 0) then return false end
+    local target = militarySlot(player, slots, total, limes)
     if not target then return false end
     for _, name in ipairs({"POLICY_LEVEE_EN_MASSE", "POLICY_CONSCRIPTION"}) do
         local row = GameInfo.Policies[name]
         if canSlot(culture, row) and row.GovernmentSlotType == "SLOT_MILITARY" then
-            slots[target].row = row
+            target.row, target.newYield = row, nil
             return true
         end
     end
@@ -230,6 +278,38 @@ local function equipContractors(slots, total, card, short)
 end
 
 -- The slots of the government screen's request, or nil when the rival's own choice stands.
+-- Heritage Tourism doubles the base Tourism of housed Art and Artifacts.
+-- Use the same cutoff as heritage_tourism_takes_the_held_art.rs. Read the
+-- rival's own occupied slots as GreatWorksOverview.lua:195-210 does.
+local heritageYield = {
+    GREATWORKOBJECT_SCULPTURE = 2, GREATWORKOBJECT_PORTRAIT = 2,
+    GREATWORKOBJECT_LANDSCAPE = 2, GREATWORKOBJECT_RELIGIOUS = 2,
+    GREATWORKOBJECT_ARTIFACT = 3,
+}
+local function holdsEnoughArt(player)
+    if not GameInfo.GreatWorks then return false end
+    local gain = 0
+    for _, city in player:GetCities():Members() do
+        local built = city:GetBuildings()
+        if built and built.GetNumGreatWorkSlots then
+            for row in GameInfo.Buildings() do
+                if built:HasBuilding(row.Index) then
+                    for slot = 0, read(built, "GetNumGreatWorkSlots", 0, row.Index) - 1 do
+                        local work = read(built, "GetGreatWorkInSlot", -1, row.Index, slot)
+                        if work >= 0 then
+                            local kind = read(built, "GetGreatWorkTypeFromIndex", -1, work)
+                            local info = kind >= 0 and GameInfo.GreatWorks[kind]
+                            gain = gain + (info and heritageYield[info.GreatWorkObjectType] or 0)
+                            if gain >= 8 then return true end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
 local function betterCards(player, culture, job)
     local slots, held, total = {}, {}, read(culture, "GetNumPolicySlots")
     if type(total) ~= "number" or total <= 0 then return nil end
@@ -244,21 +324,37 @@ local function betterCards(player, culture, job)
         if row then held[row.PolicyType] = true end
     end
     local worth, short = cardWorth(player, held), shortOfGold(player, held)
+    if (job == "TOUR" or job == "STAGE") and (held.POLICY_HERITAGE_TOURISM
+        or canSlot(culture, GameInfo.Policies.POLICY_HERITAGE_TOURISM)) and holdsEnoughArt(player) then
+        worth.POLICY_HERITAGE_TOURISM = math.huge
+    end
+    local bastions = GameInfo.Policies.POLICY_BASTIONS
+    local defend = not held.POLICY_BASTIONS and canSlot(culture, bastions)
+        and bastions.GovernmentSlotType == "SLOT_MILITARY"
+    local siege
+    if held.POLICY_BASTIONS or defend then siege = underSiege(player) end
     local supply = laserSupply(player, job)
     -- Claim a wildcard before the yield cards take the same opening.
     local changed = supply and not held[supply.PolicyType] and canSlot(culture, supply)
         and equipContractors(slots, total, supply, short)
     cityStateCards(player, culture, held, worth)
+    -- Skyscrapers unlocks with Civil Engineering. Use its wonder bonus
+    -- while the city has a legal Statue bid, and keep it during the build.
+    if job == "STATUE" then worth.POLICY_SKYSCRAPERS = 15 end
     -- Only consider switching from Diplomatic League to another diplomatic card
     -- if the rival is out of Envoys (CityStates.lua:635).
     local idleLeague = held.POLICY_DIPLOMATIC_LEAGUE and read(read(player, "GetInfluence"), "GetTokensToGive") == 0
-    local settlerSlot
+    local settlerSlot, limes
     for _, slot in pairs(slots) do
         local name = slot.row and slot.row.PolicyType
+        if name == "POLICY_LIMES" and (slot.kind == "SLOT_MILITARY" or slot.kind == "SLOT_WILDCARD") then
+            limes = slot
+        end
         slot.worth = name and (worth[name] or plainCard[name] or 5) or 0
         -- When short of Gold, leave Limes to cutUpkeep. A yield card can
         -- otherwise take its wildcard only if no city needs the wall bonus.
         slot.reserved = supply and name == supply.PolicyType
+            or name == "POLICY_BASTIONS" and siege ~= false
             or short and (name == "POLICY_LIMES" or name == "POLICY_CONSCRIPTION"
                 or name == "POLICY_LEVEE_EN_MASSE")
         if not slot.reserved and name == "POLICY_LIMES" and slot.kind == "SLOT_WILDCARD" then
@@ -295,10 +391,15 @@ local function betterCards(player, culture, job)
             end
         end
         if best then
+            if not slots[best].row then slots[best].newYield = true end
             slots[best].row, slots[best].worth, changed = card.row, card.worth, true
         end
     end
-    if short and cutUpkeep(player, culture, slots, total, held) then changed = true end
+    if short and cutUpkeep(player, culture, slots, total, held, limes) then changed = true end
+    if defend and siege then
+        local target = militarySlot(player, slots, total)
+        if target then target.row, changed = bastions, true end
+    end
     -- Only spend the idle wildcard if all other cards would stay in place.
     if not changed and settlerSlot and not held.POLICY_COLONIZATION and beforeWalls(player) then
         local card = GameInfo.Policies.POLICY_COLONIZATION
@@ -316,12 +417,11 @@ local function betterCards(player, culture, job)
     return clear, add
 end
 
-local function chooseCards(id, job)
+local function cardWindow(id)
     local player = Players[id]
     if not eligible(player) then return end
     local culture = player:GetCulture()
-    if not (culture and culture.RequestPolicyChanges and culture.CanPolicyBeSlotted
-        and culture.IsPolicyBanned) then return end
+    if not (culture and culture.RequestPolicyChanges) then return end
     -- GovernmentScreen.lua:842-852,1383-1401. Check the acting player's
     -- edit window as well as the cost. An empty slot can open it between civics.
     -- One of the screen's checks is left out on purpose: `PolicyChangeMade`. The
@@ -336,6 +436,49 @@ local function chooseCards(id, job)
     if read(culture, "CivicCompletedThisTurn") ~= true then
         local open = read(culture, "GetNumPolicySlotsOpen")
         if type(open) ~= "number" or open <= 0 then return end
+    end
+    return player, culture
+end
+
+-- The gameplay callback can see the previous turn's deck. In Single Player
+-- the rival's own policy changes reach the UI before PlayerTurnActivated
+-- (UnitFlagManager.lua:2044). By deactivation a request is already too late.
+-- Carry only the seat's intent across that gap. A card can have changed
+-- slots, so even a partial update of the old deck can leave an empty slot.
+local pendingCards, activatedCards = {}, {}
+local function onCardTurn(id)
+    if type(id) ~= "number" then return end
+    local turn = Game.GetCurrentGameTurn()
+    local pending = pendingCards[id]
+    pendingCards[id], activatedCards[id] = nil, turn
+    if not pending or pending.turn ~= turn then return end
+    local player, culture = cardWindow(id)
+    if not player or read(player, "IsTurnActive") ~= true then return end
+    local clear, add = betterCards(player, culture, pending.job)
+    if clear then culture:RequestPolicyChanges(clear, add) end
+end
+
+local waitForCards = false
+if civvisGame and not GameConfiguration.IsAnyMultiplayer() and Events and Events.PlayerTurnActivated then
+    waitForCards = pcall(function()
+        Events.PlayerTurnActivated.Add(function(id)
+            local ok, why = pcall(onCardTurn, id)
+            if not ok then print("CIVVIS AI fix could not choose cards", id, tostring(why)) end
+        end)
+    end)
+end
+
+local function chooseCards(id, job, turn)
+    pendingCards[id] = nil
+    local player, culture = cardWindow(id)
+    if not player then return end
+    -- Even a deck we would keep can change before activation. Score it
+    -- just once, when we can act. At the first seat the UI turn can still
+    -- be one behind, so use the turn passed by gameplay for the hand-off.
+    if waitForCards and type(turn) == "number" and activatedCards[id] ~= turn
+        and player.IsTurnActive and read(culture, "GetNumPolicySlotsOpen") == 0 then
+        pendingCards[id] = {turn = turn, job = job}
+        return
     end
     local clear, add = betterCards(player, culture, job)
     if clear then culture:RequestPolicyChanges(clear, add) end

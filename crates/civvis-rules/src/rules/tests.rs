@@ -3,8 +3,8 @@ use serde_json::json;
 use std::collections::BTreeSet;
 
 #[test]
-fn derived_any_cache_initializes_once_clears_and_resets_on_clone() {
-    let mut cache = DerivedAnyCache::default();
+fn a_derived_table_is_worked_out_once() {
+    let cache = DerivedAnyCache::default();
     let mut calls = 0usize;
     assert_eq!(
         *cache.get_or_init(|| {
@@ -21,12 +21,37 @@ fn derived_any_cache_initializes_once_clears_and_resets_on_clone() {
         42
     );
     assert_eq!(calls, 1);
+}
 
-    let cloned = cache.clone();
-    assert_eq!(*cloned.get_or_init(|| 7u64), 7);
+/// Shared or not: rules nobody else held used to be changed where they stood, and
+/// what had been worked out from them stayed.
+#[test]
+fn changed_rules_forget_what_was_worked_out_from_the_old_ones() {
+    let table = |rules: &Rules| {
+        *rules
+            .movement_tables
+            .get_or_init(|| rules.units["warrior"].cost)
+    };
+    let mut alone = Arc::new(Rules::shipped());
+    let shipped = table(&alone);
+    let first = alone.id();
+    Rules::edit(&mut alone)
+        .units
+        .get_mut("warrior")
+        .unwrap()
+        .cost = 7.0;
+    assert_eq!(table(&alone), 7.0);
 
-    cache.clear();
-    assert_eq!(*cache.get_or_init(|| 123u64), 123);
+    let held = Arc::clone(&alone);
+    Rules::edit(&mut alone)
+        .units
+        .get_mut("warrior")
+        .unwrap()
+        .cost = 9.0;
+    assert_eq!((table(&alone), table(&held)), (9.0, 7.0));
+    assert_ne!(shipped, 7.0);
+    let ids = BTreeSet::from([first, held.id(), alone.id()]);
+    assert_eq!(ids.len(), 3, "each its own number");
 }
 
 #[test]
@@ -407,6 +432,8 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Moved again by `data/cheat_scale.json`, a new file beside the ladder:
     // the two steps of the scale of cheating past Deity (Lv 9, Lv 10). No
     // shipped rung, number or rule changed.
+    // Moved again (2026-12-26) by the Aztecs' note: only luxuries of their own
+    // serve two more cities and add to an attack. No number changed.
     // Republican Legacy adds the wildcard and both specialty district
     // effects from Expansion2/Data/Expansion1_Governments.xml.
     // Tata and Ibuka extend the Information Era merchant queue. They grant
@@ -535,7 +562,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // belief; the rule is in `game/follower_beliefs.rs`.
     // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
     // abilities do; the rules are in `game/leader_learning.rs` and
-    // `game/city/districts/leader_adjacency.rs`.
+    // `game/adjacency/leaders.rs`.
     // 2026-12-24: America's, Byzantium's, China's, Phoenicia's and Sweden's notes
     // say what `game/leader_grants.rs` now gives them.
     // 2026-12-24: the Statue of Liberty brings no Settlers, the Chancery no spy
@@ -635,9 +662,82 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Siege Tower; the two great bomb projects ask for no Industrial Zone.
     // 2026-12-25: a Reef and a Volcano take no district and no Wonder either,
     // as their rows say (`civ6_fidelity.py` now compares the column).
+    // 2026-12-25: `BarbarianFree`, `DisasterResistant` and `MajorCivOnly`; units
+    // may pillage the Great Wall, the Roman Fort, the Pa and the Feitoria; a
+    // drought has its shipped rows and the nine improvements they name.
+    // 2026-12-25: what six Great People still owed: a luxury each from Colaeus
+    // and Magellan, al-Zahrawi's healing, Todar Mal's routes, Leakey's Artifacts
+    // and the works in Medici's Bank.
+    // 2026-12-25: `Buildings_XP2.Pillage`: the capture of its city leaves a Flood
+    // Barrier whole. The Dar-e Mehr's own effect takes the same name.
+    // 2026-12-25: Vesuvius, Kilimanjaro and Eyjafjallajokull erupt by their own
+    // rows, eruptions leave Science and Culture, and the worst reach a second ring.
+    // 2026-12-25: each Great Person retires where their own row says: eight Merchants
+    // at a Commercial Hub, Magellan at a Harbor, al-Zahrawi anywhere.
+    // 2026-12-25: `Units.ParkCharges`: a Mountie founds two National Parks.
+    // 2026-12-25: Ibrahim, the Governor Suleiman's trait brings, and the note
+    // on what a Mapuche Governor teaches.
+    // 2026-12-25: Rabblerousing pays back half of a vote that takes a player's
+    // Diplomatic Victory Points.
+    // 2026-12-25: `parameters.json`: 16 rows of `GlobalParameters` and the
+    // `Happinesses` table move out of the engine's code, at the same values.
+    // 2026-12-25: disaster setting 0 has the rows of `REALISM_SETTING_MINIMAL`
+    // where it had none; the meteor showers' and the nuclear accidents' rows
+    // move out of the engine's code.
+    // 2026-12-25: the Prasat's Tourism at 20 Citizens is its own row, 10, which adds
+    // to the row for 10 Citizens.
+    // 2026-12-25: Finest Hour and Global Coalition have a key each: the first
+    // counts from beside the border too, the second on friendly land only.
+    // 2026-12-25: `abilities.json`: 42 amounts of `ModifierArguments` move out of
+    // the engine's code, at the same values.
+    // 2026-12-25: words only: the notes a player reads on policy cards and
+    // civilizations lose their code names, which move to `source`.
+    // 2026-12-25: Tegh, a Nihang's promotion, is for a Nihang that is flanked and
+    // not for one that flanks.
+    // 2026-12-25: words only: 53 promotions and the 13 governments get their
+    // description, and the beliefs' begin with a capital.
+    // 2026-12-25: Phoenicia's Move Capital, which had no row.
+    // 2026-12-25: words only: whom Cyber Warfare is against.
+    //
+    // Moved on 2026-12-25 by `colony_distance_from_capital`, 0 in the game: a
+    // colony is a city on another continent. It is a distance in the league.
+    // 2026-12-25: words only: Scripture and Itinerant Preachers are the founder's
+    // own cities'.
+    // 2026-12-25: words only: Corporate Libertarianism pays a Commercial Hub and an
+    // Encampment 10% each.
+    // 2026-12-25: Kupe opens at sea (`Leaders_XP2.OceanStart`).
+    // 2026-12-25: the Combat Strength of a dozen leaders stands in
+    // `data/abilities.json`, at the amounts it had in code.
+    // 2026-12-25: Stepwells house 1 more at Sanitation, Golf Courses at
+    // Globalization, and Kampungs at Mass Production, not Civil Engineering.
+    // 2026-12-25: a government says in numbers what its Strength is for, what its
+    // Palace pays and how little it tolerates others: amounts it had in code.
+    // 2026-12-25: Brazil's Carnival (`PROJECT_CARNIVAL`, `PROJECT_WATER_CARNIVAL`).
+    // 2026-12-25: words only: each leader's agenda has its own name and says what
+    // the leader goes by, here and in the game; four beliefs' sentences.
+    // 2026-12-25: the University of Sankore's 2 Science for a route from home are
+    // the sender's.
+    // 2026-12-26: `parameters.json` has the World Congress's resolutions: the eras
+    // and the amounts that stood in code.
+    // 2026-12-25: words only: the 50 civilizations' notes, one line for their own
+    // ability and one for their leader's.
+    // 2026-12-25, words only: the policy cards say what they pay, and to whom.
+    // 2026-12-26: promoted `ADJUST_UNIT_IGNORE_RIVERS`, `ADJUST_UNIT_POST_COMBAT_YIELD`,
+    // and Natural Wonder proximity unit abilities (`matterhorn`, `mount_everest`,
+    // `giants_causeway`) into `data/modifiers.json` (`86 -> 101` bundles).
+    // 2026-12-26: two beliefs say in two numbers what was one: Divine Spark's
+    // Scientist (`library_gpp`) and Dance of the Aurora's Tundra Hills. Same rules.
+    // 2026-12-25, words only: the promotions say what they do, and seven Great People
+    // have the accents of their names.
+    // 2026-12-25: Catherine's Court Festival and Yongle's three Lijia projects.
+    // 2026-12-25, words only: the beliefs say what they pay, for what, and to whom.
+    // 2026-12-26: a Seastead's Tourism is its Culture, not a second number.
+    // 2026-12-26: a Stepwell keeps its city's Food in a drought, as an Aqueduct does.
+    // 2026-12-26: Castles, Computers and Near Future Governance ask for a tier of
+    // government, not for a count of slots.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:507fcb9981bf6877"
+        "fnv1a64:62dd902caa22f2c1"
     );
 }
 
@@ -863,9 +963,9 @@ fn modifier_requirements_support_all_any_none_and_player_collections() {
         "none": [{"age": "dark"}]
     }))
     .unwrap();
-    let policies = BTreeSet::from([Name::new("urban_planning")]);
-    let technologies = BTreeSet::new();
-    let civics = BTreeSet::new();
+    let policies = NameSet::from([Name::new("urban_planning")]);
+    let technologies = NameSet::new();
+    let civics = NameSet::new();
     let context = ModifierContext {
         player_type: Some("major"),
         civilization: Some("Rome"),
@@ -1027,6 +1127,15 @@ fn rules_objects_cannot_attach_an_unknown_modifier() {
         error.contains("wonders.json.mont_st_michel attaches missing contextual modifier missing"),
         "{error}"
     );
+
+    let mut bad_feature = Rules::shipped_values();
+    bad_feature.get_mut("features").unwrap()["matterhorn"]["contextual_modifiers"] =
+        json!(["missing"]);
+    let error = Rules::from_values(bad_feature).err().unwrap();
+    assert!(
+        error.contains("features.json.matterhorn attaches missing contextual modifier missing"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -1100,6 +1209,93 @@ fn grant_promotion_and_movement_modifiers_compile_and_match_unit_class_tags() {
         unit_kind: Some("warrior"),
         unit_class: Some("military"),
         unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+}
+
+#[test]
+fn river_post_combat_and_wonder_proximity_modifiers_compile_and_match() {
+    let rules = Rules::shipped();
+    // ADJUST_UNIT_IGNORE_RIVERS: Amphibious promotion & Helicopter innate ability.
+    assert_eq!(rules.promotions["amphibious"].effects["ignore_rivers"], 1.0);
+    assert_eq!(rules.units["helicopter"].effects["ignore_rivers"], 1.0);
+
+    // ADJUST_UNIT_POST_COMBAT_YIELD: 6 modelled-owner bundles folded cleanly.
+    assert_eq!(
+        rules.promotions["boarding"].effects["gold_from_naval_kill_pct"],
+        100.0
+    );
+    assert_eq!(
+        rules.promotions["trehsool_mukh"].effects["faith_on_kill_strength_pct"],
+        50.0
+    );
+    assert_eq!(
+        rules.units["mandekalu_cavalry"].effects["gold_on_kill_strength_pct"],
+        100.0
+    );
+    assert_eq!(
+        rules.units["rough_rider"].effects["culture_on_home_continent_kill_strength_pct"],
+        50.0
+    );
+    assert_eq!(
+        rules.policies["native_conquest"].effects["earlier_era_kill_gold_pct"],
+        50.0
+    );
+    assert_eq!(
+        rules.civs["Georgia"].effects["faith_on_kill_strength_pct"],
+        50.0
+    );
+
+    // Natural Wonder proximity abilities (`GameModifiers` + `COLLECTION_ALL_UNITS`).
+    let matterhorn = &rules.modifiers["matterhorn_adjacent_units_grant_ability"];
+    assert_eq!(matterhorn.collection, ModifierCollection::AllUnits);
+    assert_eq!(
+        matterhorn.effects[&grant_ability_effect_key("alpine_training")],
+        1.0
+    );
+    assert!(matterhorn.requirements.matches(&ModifierContext {
+        unit_domain: Some("land"),
+        unit_tag: Some("class_melee"),
+        plot_adjacent_feature: Some("matterhorn"),
+        ..ModifierContext::default()
+    }));
+    assert!(!matterhorn.requirements.matches(&ModifierContext {
+        unit_domain: Some("land"),
+        unit_tag: Some("class_religious_all"),
+        plot_adjacent_feature: Some("matterhorn"),
+        ..ModifierContext::default()
+    }));
+
+    let everest = &rules.modifiers["everest_adjacent_units_grant_ability"];
+    assert_eq!(everest.collection, ModifierCollection::AllUnits);
+    assert_eq!(
+        everest.effects[&grant_ability_effect_key("altitude_training")],
+        1.0
+    );
+    assert!(everest.requirements.matches(&ModifierContext {
+        unit_domain: Some("land"),
+        unit_class: Some("religious"),
+        unit_tag: Some("class_religious_all"),
+        plot_adjacent_feature: Some("mount_everest"),
+        ..ModifierContext::default()
+    }));
+    assert!(!everest.requirements.matches(&ModifierContext {
+        unit_domain: Some("land"),
+        unit_tag: Some("class_melee"),
+        plot_adjacent_feature: Some("mount_everest"),
+        ..ModifierContext::default()
+    }));
+
+    let alpine_combat = &rules.modifiers["alpine_training_combat_hills"];
+    assert_eq!(alpine_combat.effects["hills_combat_strength"], 3.0);
+    assert!(alpine_combat.requirements.matches(&ModifierContext {
+        unit_abilities: Some(&["alpine_training"]),
+        plot_is_hills: Some(true),
+        ..ModifierContext::default()
+    }));
+    assert!(!alpine_combat.requirements.matches(&ModifierContext {
+        unit_abilities: Some(&["alpine_training"]),
+        plot_is_hills: Some(false),
         ..ModifierContext::default()
     }));
 }
@@ -1296,7 +1492,12 @@ fn future_research_trees_link_the_occupied_columns_and_round_trip() {
 
     let mut layouts = BTreeSet::new();
     for seed in 0..64 {
-        let rules = Rules::for_game(seed, None, crate::setup::FutureEra::Classic);
+        let rules = Rules::for_game(
+            seed,
+            None,
+            crate::setup::BaseRuleset::Civ6,
+            crate::setup::FutureEra::Classic,
+        );
         assert_randomized_tree_shape(
             &rules.techs,
             &rules.tech_ancestors,
@@ -1317,7 +1518,12 @@ fn future_research_trees_link_the_occupied_columns_and_round_trip() {
             "future_civic",
         );
         let layout = rules.future_tree_layout();
-        let restored = Rules::for_game(seed, Some(&layout), crate::setup::FutureEra::Classic);
+        let restored = Rules::for_game(
+            seed,
+            Some(&layout),
+            crate::setup::BaseRuleset::Civ6,
+            crate::setup::FutureEra::Classic,
+        );
         assert_eq!(restored.future_tree_layout(), layout);
         layouts.insert(format!("{layout:?}"));
     }
@@ -1347,7 +1553,12 @@ fn future_technologies_hang_only_from_the_three_live_roots() {
     );
     assert!(base.civics.values().all(|spec| !spec.random_tree_root));
     for seed in 0..256 {
-        let rules = Rules::for_game(seed, None, crate::setup::FutureEra::Classic);
+        let rules = Rules::for_game(
+            seed,
+            None,
+            crate::setup::BaseRuleset::Civ6,
+            crate::setup::FutureEra::Classic,
+        );
         for (name, spec) in rules.techs.iter().filter(|(_, spec)| spec.random_prereqs) {
             for parent in &spec.requires {
                 assert!(
@@ -1397,7 +1608,7 @@ fn a_future_tree_saved_before_the_roots_were_marked_still_loads() {
 
 #[test]
 fn malformed_saved_future_tree_is_rejected_before_installation() {
-    let mut rules = Rules::embedded();
+    let mut rules = RuleSheet::clone(&Rules::shared());
     let mut layout = FutureTreeLayout::generate(&rules, 919_191).unwrap();
     let first = layout
         .techs
@@ -1571,7 +1782,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     assert_eq!(rules.wonders.len(), 53);
     assert_eq!(rules.improvements.len(), 76);
     assert_eq!(rules.resources.len(), 52);
-    assert_eq!(rules.projects.len(), 31);
+    assert_eq!(rules.projects.len(), 37);
     let aid = rules
         .projects
         .get(&crate::name!("send_aid"))
@@ -1753,7 +1964,10 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
         check_gate("wonder", id, &spec.tech, &spec.civic);
     }
     for (id, spec) in &rules.improvements {
-        check_gate("improvement", id, &spec.tech, &spec.civic);
+        // The tree promises only what a game can have.
+        if spec.is_in_play(id) {
+            check_gate("improvement", id, &spec.tech, &spec.civic);
+        }
         for resource in &spec.resources {
             assert!(
                 rules.resources.contains_key(resource),
@@ -1973,7 +2187,7 @@ fn gathering_storm_district_building_and_wonder_rosters_are_complete_and_linked(
             );
         }
         assert!(
-            !building.wonder,
+            !rules.wonders.contains_key(name),
             "{name} must be modeled as a map-placed wonder"
         );
     }
@@ -2672,7 +2886,7 @@ fn the_rocketry_path_is_rocketry_and_everything_before_it() {
     assert_eq!(rules.rocketry_path.len(), path.len(), "each once");
 
     // A tree whose rows changed is read again, not remembered.
-    let mut shorter = (*rules).clone();
+    let mut shorter = rules.sheet.clone();
     shorter.techs.get_mut("rocketry").unwrap().requires.clear();
     shorter.index_tech_ancestors();
     assert_eq!(shorter.rocketry_path, vec![Name::new("rocketry")]);
@@ -2682,7 +2896,12 @@ fn the_rocketry_path_is_rocketry_and_everything_before_it() {
 
 #[test]
 fn a_technology_path_is_the_technology_and_everything_before_it() {
-    let future = Rules::for_game(7, None, crate::setup::FutureEra::Classic);
+    let future = Rules::for_game(
+        7,
+        None,
+        crate::setup::BaseRuleset::Civ6,
+        crate::setup::FutureEra::Classic,
+    );
     for rules in [Rules::shared(), future] {
         assert_eq!(rules.tech_paths.len(), rules.techs.len());
         for (path, tech) in rules.tech_paths.iter().zip(rules.techs.keys()) {

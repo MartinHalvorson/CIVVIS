@@ -773,8 +773,12 @@ fn the_maintenance_discount_scores_only_when_the_deck_sees_the_bill() {
 /// income prices it at the gold weight per Envoy.
 #[test]
 fn merchant_confederation_scores_its_envoys_only_when_player_income_reads() {
-    let mut game = Game::new_full(1, 20, 14, 91_483, 120, 0, false);
-    game.players[0].envoys = vec![(5, 7), (6, 5)];
+    // Envoys are counted in the city-states that have them, so there must be two.
+    let mut game = Game::new_full(1, 32, 20, 91_483, 120, 2, false);
+    let hosts: Vec<usize> = (1..game.players.len())
+        .filter(|&host| game.players[host].is_city_state())
+        .collect();
+    game.players[0].envoys = vec![(hosts[0], 7), (hosts[1], 5)];
     let card = crate::name!("merchant_confederation");
     let spec = &game.rules.policies[&card];
     let candidate = (0usize, spec.slot.clone(), card);
@@ -3611,7 +3615,7 @@ fn city_states_keep_a_bounded_force_that_scales_with_local_threat() {
 /// the Warlord's Throne, then the Grand Master's Chapel.
 #[test]
 fn the_capital_wants_one_plaza_then_its_tier_buildings() {
-    let mut g = Game::new_full(1, 24, 16, 91_770, 120, 0, false);
+    let mut g = Game::new_full(1, 24, 16, 91_771, 120, 0, false);
     let settler = g
         .player_unit_ids(0)
         .into_iter()
@@ -6357,7 +6361,7 @@ fn the_science_building_partition_keeps_cheapest_first_inside_each_half() {
     let science: Vec<Name> = rules
         .buildings
         .iter()
-        .filter(|(_, s)| !s.wonder && s.yields.science > 0.0)
+        .filter(|(_, s)| s.yields.science > 0.0)
         .map(|(b, _)| *b)
         .collect();
     assert!(
@@ -6370,7 +6374,6 @@ fn the_science_building_partition_keeps_cheapest_first_inside_each_half() {
         let mut v: Vec<(i64, Name)> = rules
             .buildings
             .iter()
-            .filter(|(_, s)| !s.wonder)
             .map(|(b, s)| (s.cost as i64, *b))
             .collect();
         let makes = |b: &Name| on && rules.buildings[b].yields.science > 0.0;
@@ -10695,10 +10698,9 @@ fn gold_spending_keeps_the_reserve_floor_it_was_handed() {
 
 /// ⚠⚠ A HOST PURCHASE REFUSAL MUST REACH THE BUYERS THAT NEVER ENUMERATE.
 ///
-/// `purchase_action_is_blocked` was applied only where legal actions are
-/// enumerated, but `buy_gold_infrastructure`, `buy_gold_unit` and
-/// `buy_gold_military` each build an `Action::Buy*` themselves and call
-/// `apply` directly. They gated on `can_produce`, which reads
+/// The block was applied only where legal actions are enumerated, but
+/// `buy_gold_infrastructure`, `buy_gold_unit` and `buy_gold_military` each
+/// build an `Action::Buy*` themselves and call `apply` directly. They gated on `can_produce`, which reads
 /// `blocked_production` — a DIFFERENT set meaning "cannot build here", not
 /// "the host will not sell this here".
 ///
@@ -11748,6 +11750,7 @@ fn headless_archaeologist_routes_to_and_extracts_an_artifact() {
         .unwrap();
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = g.player_city_ids(0)[0];
+    crate::game::install_test_district(&mut g, city, "theater_square");
     g.cities
         .get_mut(&city)
         .unwrap()
@@ -11774,7 +11777,9 @@ fn headless_archaeologist_routes_to_and_extracts_an_artifact() {
         .iter()
         .copied()
         .find(|position| {
-            g.wdist(*position, g.cities[&city].pos) == 1 && g.unit_ids_at(*position).is_empty()
+            g.wdist(*position, g.cities[&city].pos) == 1
+                && g.unit_ids_at(*position).is_empty()
+                && g.map.tiles[position].district.is_none()
         })
         .unwrap();
     let tile = g.map.tiles.get_mut(&site).unwrap();

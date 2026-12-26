@@ -20,6 +20,9 @@ use super::*;
 /// experimental gene from growing the already busy turn-decider signature.
 #[derive(Clone, Copy)]
 pub(super) struct DecisionArm<'a> {
+    /// A named roster already carries its complete genome. Reapplying
+    /// the live ledger here can erase a row's own switches on every turn.
+    pub(super) roster_plan: bool,
     pub(super) war_from_plan: bool,
     pub(super) forced_on: &'a [&'a str],
     pub(super) withheld: &'a [String],
@@ -51,9 +54,11 @@ pub(super) fn decide(
     // measurement arms play the controller the bridge deploys. The names were
     // checked before the first board was read; a registry that has drifted since must
     // not turn a treatment arm into the deployment arm in the middle of a game.
-    if let Err(why) = configure_live_bridge(ai, arm.forced_on, arm.withheld) {
-        eprintln!("civvis-orders: {why}");
-        std::process::exit(2);
+    if !arm.roster_plan {
+        if let Err(why) = configure_live_bridge(ai, arm.forced_on, arm.withheld) {
+            eprintln!("civvis-orders: {why}");
+            std::process::exit(2);
+        }
     }
     ai.observe_native_duel_aluminum_offer(state);
     ai.observe_native_embrasure(state);
@@ -862,6 +867,14 @@ impl Turn<'_> {
     /// whole way, and mend the ends that a unit of ours stands on.
     fn fold_walks(&mut self) -> Walks {
         let (mirror, state) = (self.mirror, self.state);
+        // Shorten the raw walk first so the probe and every path consumer
+        // below describe only steps we actually intend to issue.
+        let stops = self
+            .memory
+            .host_move_refusals
+            .closed_ground
+            .charted_approaches(&mut self.orders, state, self.snapshot, &mirror.game);
+        self.note("charted_border_approaches", stops);
         // Read before the fold. `HostMoveRefusals` uses the step only if the host then
         // leaves the unit exactly where it stood.
         let first_unknown_steps = first_unknown_coalesced_steps(&self.orders, self.snapshot);
@@ -1086,8 +1099,10 @@ impl Turn<'_> {
         let moves = &mut self.memory.host_move_refusals;
         moves.record(&self.orders, state, &walks.first_unknown_steps);
         self.notes.push_count("host_dead_plots", moves.dead.len());
-        self.notes
-            .push_count("host_closed_fog_plots", moves.closed_fog_plots);
+        self.notes.push_count(
+            "host_closed_fog_plots",
+            moves.closed_ground.closed_on(state.turn),
+        );
     }
 
     /// The host's limits on Governors, Envoys and peace asks. Returns the rivals whose

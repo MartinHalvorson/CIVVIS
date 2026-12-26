@@ -254,8 +254,9 @@ JSON.parse = (...args) => { parseCount++; return realParse(...args); };
 const worker = { posted: [], postMessage(m) { this.posted.push(m); } };
 const report = { aheadMisses: 0, aheadHits: 0, fullMapFrames: 0, fullMapTiles: 0, fullMapBytes: 0,
   patchFrames: 0, patchTiles: 0, patchBytes: 0 };
-const READ_AHEAD = true, paused = false, OPENING_SEED = 7, OPENING_CHECK_WHOLE = false;
-const finishLoading = () => {}, engineNoteSoon = () => {};
+const READ_AHEAD = true, paused = false, OPENING_SEED = 7;
+let OPENING_CHECK_WHOLE = false;
+const finishLoadingOnceDrawn = () => {}, engineNoteSoon = () => {};
 function ask(method, path, body, raw = false) {
   return new Promise((resolve, reject) => {
     const id = nextId++;
@@ -270,28 +271,45 @@ function bakedAnswerFor(method, target) {
   if (target === "/state" && baked.left.delete("state")) return "state";
   return null;
 }
-""" + opening_src + """
+""" + between(SHIM, "  let engineHeard;", "  // The engine's answer or the baked one") + opening_src + """
 (async () => {
-  // 1. Baked /rules wins first -> pending engine /rules marked raw -> skips JSON.parse on worker reply.
-  baked.read = Promise.resolve({ rules: { baked: true }, state: { seed: 7, turn: 1, spectate: true } });
-  const rulesRes = await askOpening("GET", "/rules", "");
-  assert.deepEqual(rulesRes, { baked: true });
-  const rulesReq = worker.posted.pop();
-  assert.equal(pending.get(rulesReq.id).raw, true);
-  const beforeRulesReply = parseCount;
-  answered({ target: worker, data: { id: rulesReq.id, ok: true, answer: UTF8_ENCODER.encode('{"huge":"rules"}') } });
-  assert.equal(parseCount, beforeRulesReply);
+  // 1. Baked /rules is the answer -> the engine is never asked for them.
+  const world = { seed: 7, turn: 1, spectate: true, map: { tiles: [{}, {}, {}] } };
+  baked.read = Promise.resolve({ rules: { baked: true }, state: world });
+  assert.deepEqual(await askOpening("GET", "/rules", ""), { baked: true });
+  assert.equal(worker.posted.length, 0);
 
-  // 2. Baked /state wins first -> engine /state STILL parsed so report.opening.checked runs.
-  const stateRes = await askOpening("GET", "/state", "");
-  assert.equal(stateRes.seed, 7);
-  const stateReq = worker.posted.pop();
-  assert.equal(pending.get(stateReq.id).raw, false);
-  answered({ target: worker, data: { id: stateReq.id, ok: true, answer: UTF8_ENCODER.encode('{"seed":7,"turn":1,"spectate":true}') } });
+  // 2. Baked /state wins first -> the engine's is asked for, left packed and counted as a whole map.
+  const own = (text) => { const id = worker.posted.pop().id, raw = pending.get(id).raw;
+    answered({ target: worker, data: { id, ok: true, answer: UTF8_ENCODER.encode(text) } }); return raw; };
+  assert.equal((await askOpening("GET", "/state", "")).seed, 7);
+  const beforeStateReply = parseCount, text = JSON.stringify(world);
+  assert.equal(own(text), true);
   await Promise.resolve();
-  assert.equal(parseCount, beforeRulesReply + 1);
-  assert.equal(report.opening.checked, true);
-  assert.equal(report.opening.differed, false);
+  assert.equal(parseCount, beforeStateReply);
+  assert.equal("checked" in report.opening, false);
+  assert.deepEqual([report.fullMapFrames, report.fullMapTiles, report.fullMapBytes], [1, 3, text.length]);
+
+  // The publish check's visit holds the two against each other, whole.
+  for (const [answer, differed] of [[text, false], [text.replace("{}", "[]"), true]]) {
+    OPENING_CHECK_WHOLE = true;
+    baked.left.add("state");
+    await askOpening("GET", "/state", "");
+    assert.equal(own(answer), false);
+    await Promise.resolve();
+    assert.deepEqual([report.opening.checked, report.opening.differed], [true, differed]);
+  }
+
+  // A file that was lost, or that the engine has overtaken, leaves the engine the rules.
+  for (const [read, came] of [[Promise.resolve(null), false], [new Promise(() => {}), true]]) {
+    baked.read = read;
+    baked.left.add("rules");
+    if (came) engineHeard();
+    const rules = askOpening("GET", "/rules", "");
+    await new Promise((done) => setTimeout(done));
+    assert.equal(own('{"own":"rules"}'), false);
+    assert.deepEqual(await rules, { own: "rules" });
+  }
 
   // 3. Dropped in-flight readAhead marks pending raw -> skips JSON.parse and report.patchFrames.
   const ans = { seed: 7, turn: 1, frame_sequence: 0, ai_reasoning: { cursor: 2 }, spectate: true, pace: 0 };

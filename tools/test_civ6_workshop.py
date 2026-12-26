@@ -189,7 +189,8 @@ class BuildTest(unittest.TestCase):
         self.assertIn('"appid"\t\t"289070"', text)
         self.assertIn('"publishedfileid"\t"12345"', text)
         self.assertIn('"visibility"\t"2"', text)
-        self.assertIn(str(self.out.resolve()), text)
+        folder = str(self.out.resolve()).replace("\\", "\\\\").replace('"', '\\"')
+        self.assertIn(f'"contentfolder"\t"{folder}"', text)
 
 
 @unittest.skipIf(lua51 is None, "lupa is not installed (pip install lupa)")
@@ -197,19 +198,24 @@ class RoundTripTest(unittest.TestCase):
     """A real settings file read by the real loader, against the table the DLC
     install would have baked in (`install.prelude`)."""
 
-    def lua_config(self, script: str, db: Path | None = None) -> dict:
+    def lua_config(self, script: str, occupied: Path | None = None) -> dict:
         rt = lua51.LuaRuntime(unpack_returned_tuples=True)
         con = sqlite3.connect(":memory:")
         con.row_factory = sqlite3.Row
 
         def query(sql):
-            if db is not None:
-                sql = sql.replace(workshop.shared_db().as_posix(), db.as_posix())
             rows = [dict(r) for r in con.execute(sql).fetchall()]
             return rt.table_from([rt.table_from(r) for r in rows])
         rt.globals().DB = rt.table_from({"Query": query})
-        rt.execute(script)
-        return self.plain(rt.globals().CivvisControlConfig)
+        try:
+            if occupied:
+                con.execute("ATTACH DATABASE ? AS civvisboot", (str(occupied),))
+            rt.execute(script)
+            attached = [row["name"] for row in con.execute("PRAGMA database_list")]
+            self.assertEqual("civvisboot" in attached, bool(occupied))
+            return self.plain(rt.globals().CivvisControlConfig)
+        finally:
+            con.close()
 
     def plain(self, table) -> dict:
         out = {}
@@ -223,7 +229,9 @@ class RoundTripTest(unittest.TestCase):
             db = workshop.publish(config, Path(tmp) / "c.sqlite")
             for seat, baked in workshop.seat_configs(config).items():
                 want = self.lua_config(install.prelude(baked) + "return")
-                got = self.lua_config(workshop.loader(None if seat < 0 else seat), db)
+                # Tell the loader its real test path. Rewriting only the SQL
+                # would attach a different file than the one it must verify.
+                got = self.lua_config(workshop.loader(None if seat < 0 else seat, {"test": db.resolve().as_posix()}))
                 want["RequireHarness"] = True
                 if seat > 0:
                     self.assertEqual(got["HotseatSeat"], seat)
@@ -241,8 +249,51 @@ class RoundTripTest(unittest.TestCase):
 
     def test_no_settings_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            got = self.lua_config(workshop.loader(2), Path(tmp) / "missing" / "c.sqlite")
+            path = Path(tmp).resolve() / "missing" / "c.sqlite"
+            got = self.lua_config(workshop.loader(2, {"test": path.as_posix()}))
         self.assertEqual(got, {"RequireHarness": True, "HotseatSeat": 2})
+
+    def test_solo_ping_never_borrows_or_detaches_another_contexts_connection(self) -> None:
+        # The host can return an empty table on a failed ATTACH. A row from a
+        # different file must not come to life even if its run string matches.
+        rt = lua51.LuaRuntime()
+        with tempfile.TemporaryDirectory() as tmp, closing(sqlite3.connect(":memory:")) as con:
+            old = Path(tmp).resolve() / "old.sqlite"
+            new = old.with_name("new.sqlite")
+            con.execute("ATTACH DATABASE ? AS civvisping", (old.as_posix(),))
+            con.execute("CREATE TABLE civvisping.harness(run TEXT, beat INTEGER)")
+            con.execute("INSERT INTO civvisping.harness VALUES ('solo', strftime('%s', 'now'))")
+            con.commit()
+            con.row_factory = sqlite3.Row
+
+            def query(sql):
+                try:
+                    rows = con.execute(sql).fetchall()
+                except sqlite3.Error:
+                    rows = []
+                return rt.table_from([rt.table_from(dict(row)) for row in rows])
+
+            rt.globals().DB = rt.table_from({"Query": query})
+            rt.execute(workshop.loader(None, {}))
+            rt.globals().CivvisControlConfig = rt.table_from({
+                "RequireHarness": True, "HarnessRun": "solo", "OrdersDb": new.as_posix()})
+            script = (install.MOD_SOURCE / "CivvisSoloLive.lua").read_text(encoding="utf-8")
+            rt.execute(script)
+            self.assertFalse(rt.globals().CivvisSoloLive())
+            self.assertEqual(con.execute("SELECT run FROM civvisping.harness").fetchone()[0], "solo")
+            self.assertFalse(new.exists())
+            con.execute("DETACH DATABASE civvisping")
+            rt.globals().CivvisControlConfig.OrdersDb = old.as_posix()
+            rt.execute(script)
+            self.assertTrue(rt.globals().CivvisSoloLive())
+            self.assertNotIn("civvisping", [row["name"] for row in con.execute("PRAGMA database_list")])
+
+    def test_a_name_in_use_is_never_borrowed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            present = workshop.publish(person_config(), Path(tmp) / "occupied.sqlite").resolve()
+            for path in (present, present.with_name("other.sqlite")):
+                got = self.lua_config(workshop.loader(None, {"test": path.as_posix()}), occupied=present)
+                self.assertEqual(got, {"RequireHarness": True})
 
 
 if __name__ == "__main__":

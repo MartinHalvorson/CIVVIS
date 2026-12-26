@@ -21,7 +21,12 @@ fn captured(rows: &[(&str, f64, &[&str])]) -> FutureTreeLayout {
 }
 
 fn round_trip(layout: &FutureTreeLayout) -> Arc<Rules> {
-    let restored = Rules::for_game(9876, Some(layout), crate::setup::FutureEra::Classic);
+    let restored = Rules::for_game(
+        9876,
+        Some(layout),
+        crate::setup::BaseRuleset::Civ6,
+        crate::setup::FutureEra::Classic,
+    );
     assert_eq!(restored.future_tree_layout(), *layout);
     restored
 }

@@ -162,6 +162,7 @@ use crate::reasoning::Journal;
 
 pub mod rival_army;
 pub mod rival_moods;
+pub mod rival_wonders;
 
 use self::rival_moods::Moods;
 
@@ -391,6 +392,18 @@ impl PacedSeat {
             bond_census: BTreeMap::new(),
         }
     }
+
+    /// Offset this chair's rival-war-pace RNG seed for CRN multi-rollout
+    /// counterfactual evaluation (`decision_corpus --rollout-repeats R`).
+    /// `repeat_index == 0` is an exact no-op so `R = 1` stays bit-identical.
+    pub fn reseed_for_rollout(&mut self, repeat_index: usize) {
+        if repeat_index == 0 {
+            return;
+        }
+        if let Some(pace) = self.pace.as_mut() {
+            pace.seed = rollout_seed_offset(pace.seed, repeat_index);
+        }
+    }
 }
 
 impl PacedSeat {
@@ -491,6 +504,7 @@ impl PacedSeat {
                 give_gold: 0.0,
                 give_gpt: 0.0,
                 request_gold: 0.0,
+                request_gpt: 0.0,
                 open_borders: false,
                 friendship: true,
                 peace: false,
@@ -688,6 +702,7 @@ impl Ai for PacedSeat {
             }
             if pace.live_army {
                 rival_army::keep(g, pid, pace.seed);
+                rival_wonders::keep(g, pid);
             }
             // The war footing ends on its clock or at peace with every seat
             // the knob declared on; the drawn lane returns.
@@ -801,7 +816,7 @@ pub fn veto_walls(g: &mut Game, pid: usize, seed: u64, walls_pct: u32) -> u32 {
     let mut vetoed = 0;
     for cid in g.player_city_ids(pid) {
         let walling = g.cities.get(&cid).is_some_and(|city| {
-            matches!(city.queue.first(), Some(Item::Building { building }) if is_wall(building.as_str()))
+            matches!(city.queue.first(), Some(Item::Building { building }) if g.rules.is_wall(*building))
         });
         if !walling || city_roll(seed, cid) < share {
             continue;
@@ -833,11 +848,16 @@ pub fn veto_walls(g: &mut Game, pid: usize, seed: u64, walls_pct: u32) -> u32 {
                 // re-picks walls on its own turn and resumes it. Move the
                 // banked wall progress into the soldier instead: the city
                 // loses no production, and the wall never stands.
+                let rules = g.rules.clone();
+                let is_wall = |key: &str| {
+                    key.strip_prefix("building:")
+                        .is_some_and(|name| rules.is_wall(crate::name::Name::new(name)))
+                };
                 if let Some(city) = g.cities.get_mut(&cid) {
                     let banked: Vec<String> = city
                         .production_progress
                         .keys()
-                        .filter(|key| key.starts_with("building:") && is_wall(&key[9..]))
+                        .filter(|key| is_wall(key))
                         .cloned()
                         .collect();
                     for key in banked {
@@ -851,10 +871,6 @@ pub fn veto_walls(g: &mut Game, pid: usize, seed: u64, walls_pct: u32) -> u32 {
         }
     }
     vetoed
-}
-
-fn is_wall(building: &str) -> bool {
-    matches!(building, "walls" | "medieval_walls" | "renaissance_walls")
 }
 
 /// A uniform draw in `[0, 1)` per city for `--rival-walls`.
@@ -1052,6 +1068,23 @@ pub fn roll(seed: u64, turn: u32, rival: usize, target: usize) -> f64 {
     keyed_roll(seed, turn, rival, target, WAR_SALT)
 }
 
+/// Deterministic splitmix64 seed offset for CRN-paired multi-rollout
+/// counterfactual evaluation (`decision_corpus --rollout-repeats R`).
+///
+/// `repeat_index == 0` returns `base_seed` unchanged so single-rollout runs
+/// (`R = 1`) and `gene_screen` remain bit-for-bit identical.
+pub fn rollout_seed_offset(base_seed: u64, repeat_index: usize) -> u64 {
+    if repeat_index == 0 {
+        return base_seed;
+    }
+    let mut z = base_seed
+        ^ (repeat_index as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ 0x524F_4C4C_4F55_5431;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
 /// [`roll`] under another `salt`, so the friendship draws never move a war
 /// roll.
 pub fn keyed_roll(seed: u64, turn: u32, rival: usize, target: usize, salt: u64) -> f64 {
@@ -1148,9 +1181,7 @@ mod tests {
     }
 
     #[test]
-    fn every_wall_tier_is_a_wall_and_the_city_draw_is_spread() {
-        assert!(is_wall("walls") && is_wall("medieval_walls") && is_wall("renaissance_walls"));
-        assert!(!is_wall("walls_of_benin") && !is_wall("monument"));
+    fn the_city_draw_is_spread() {
         let under = (0..10_000u32)
             .filter(|city| city_roll(44_700_000, *city) < 0.55)
             .count();
@@ -1205,6 +1236,7 @@ mod tests {
                 give_gold: 0.0,
                 give_gpt: 0.0,
                 request_gold: 0.0,
+                request_gpt: 0.0,
                 open_borders: false,
                 friendship: true,
                 peace: false,
@@ -1233,6 +1265,7 @@ mod tests {
                     give_gold: 0.0,
                     give_gpt: 0.0,
                     request_gold: 0.0,
+                    request_gpt: 0.0,
                     open_borders: false,
                     friendship: false,
                     peace: true,
@@ -1459,6 +1492,7 @@ mod tests {
             give_gold: 0.0,
             give_gpt: 0.0,
             request_gold: 0.0,
+            request_gpt: 0.0,
             open_borders: false,
             friendship: true,
             peace: false,
@@ -1570,5 +1604,23 @@ mod tests {
         // What the roll adds in the opening: the lift, or nothing.
         assert_eq!(opening_logit(pace.lifts_the_opening(), 30), OPENING);
         assert_eq!(opening_logit(own.lifts_the_opening(), 30), 0.0);
+    }
+
+    #[test]
+    fn rollout_seed_offset_preserves_repeat_zero_and_separates_higher_repeats() {
+        let base = 95_210_007_u64;
+        assert_eq!(rollout_seed_offset(base, 0), base);
+        let r1 = rollout_seed_offset(base, 1);
+        let r2 = rollout_seed_offset(base, 2);
+        assert_ne!(r1, base);
+        assert_ne!(r2, base);
+        assert_ne!(r1, r2);
+        assert_eq!(rollout_seed_offset(base, 1), r1);
+
+        let (_, mut seat0, _) = bonded(30, true, base);
+        seat0.reseed_for_rollout(0);
+        assert_eq!(seat0.pace.as_ref().unwrap().seed, base);
+        seat0.reseed_for_rollout(2);
+        assert_eq!(seat0.pace.as_ref().unwrap().seed, r2);
     }
 }

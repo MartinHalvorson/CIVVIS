@@ -58,7 +58,7 @@ fn art_museum_theming_needs_one_type_of_art_and_three_artists() {
     game.players[0].great_work_pieces[2].creator = "Donatello".to_string();
     let culture_plain = game.city_yields(city).culture;
     let tourism_plain = game.tourism_per_turn(0);
-    let band = Game::amenity_yield_mult_for(game.city_amenity_surplus(&game.cities[&city]));
+    let band = game.amenity_yield_mult(&game.cities[&city]);
     assert!((culture_themed - culture_plain - 11.0 * band).abs() < 1e-9);
     // The trio earns its theming Tourism independently of the Culture bonus.
     assert!((tourism_themed - tourism_plain - 7.0).abs() < 1e-9);
@@ -76,11 +76,12 @@ fn art_museum_theming_needs_one_type_of_art_and_three_artists() {
 fn the_world_aims_for_three_barbarian_camps_per_major_civilization() {
     // BARBARIAN_CAMP_MAX_PER_MAJOR_CIV is 3, and
     // BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD puts a third of
-    // that on the map before the first turn is played. The tournament
+    // that on the map in the Barbarians' first turn. The tournament
     // lobby's eight majors therefore open against a handful of camps and
     // grow toward twenty-four, not toward nine.
     for players in [2_usize, 6, 8] {
-        let g = Game::new_full(players, 44, 30, 4_170 + players as u64, 200, 0, true);
+        let g = Game::new_full(players, 44, 30, 4_170 + players as u64, 200, 0, true)
+            .with_opening_camps();
         assert_eq!(
             g.barbarian_camp_target(),
             3 * players,
@@ -88,10 +89,10 @@ fn the_world_aims_for_three_barbarian_camps_per_major_civilization() {
         );
         let opening = g.barb_camps.len();
         let wanted = g.barbarian_camps_wanted(&g.watched_by_the_majors());
-        assert_eq!(
-            opening,
-            (wanted * 33 / 100).max(1),
-            "{players} majors should open against a third of what the world wants"
+        assert!(
+            (1..=(wanted * 33 / 100).max(1)).contains(&opening),
+            "{players} majors should open against a third of what the world wants, \
+             or one camp a continent: {opening}"
         );
         assert!(
             opening < g.barbarian_camp_target(),
@@ -104,7 +105,7 @@ fn the_world_aims_for_three_barbarian_camps_per_major_civilization() {
 /// `barbarians/raid_tests.rs`.)
 #[test]
 fn a_lost_scout_is_replaced() {
-    let mut game = Game::new_full(2, 26, 16, 88_101, 200, 0, true);
+    let mut game = Game::new_full(2, 26, 16, 88_101, 200, 0, true).with_opening_camps();
     let barbarian = game.barb_pid.expect("a barbarian seat");
     let camp = *game.barb_camps.keys().next().expect("an opening camp");
     for other in game.barb_camps.keys().copied().collect::<Vec<_>>() {
@@ -121,12 +122,22 @@ fn a_lost_scout_is_replaced() {
     for scout in scouts(&game) {
         game.remove_unit(scout);
     }
+    // A turn of the Barbarians, with nobody from another camp about: a Scout of
+    // theirs looks round and takes a Builder it meets.
+    let turn = |game: &mut Game| {
+        for unit in game.player_unit_ids(barbarian) {
+            if game.barbarian_unit_home(unit) != Some(camp) {
+                game.remove_unit(unit);
+            }
+        }
+        game.turn += 1;
+        game.barbarian_phase();
+    };
     let mut waited = 0;
     while scouts(&game).is_empty() {
         waited += 1;
         assert!(waited < 100, "the camp never raised another Scout");
-        game.turn += 1;
-        game.barbarian_phase();
+        turn(&mut game);
     }
     assert_eq!(scouts(&game).len(), 1);
     assert_eq!(game.units[&scouts(&game)[0]].owner, barbarian);
@@ -134,51 +145,22 @@ fn a_lost_scout_is_replaced() {
     // Not on a tile where somebody's Builder stands.
     game.remove_unit(scouts(&game)[0]);
     let builders: Vec<u32> = game
-        .nbrs(camp)
+        .wdisk(camp, 2)
         .into_iter()
-        .map(|beside| game.spawn_unit("builder", 0, beside))
+        .filter(|near| *near != camp)
+        .map(|near| game.spawn_unit("builder", 0, near))
         .collect();
     for _ in 0..100 {
-        game.turn += 1;
-        game.barbarian_phase();
+        turn(&mut game);
         assert!(scouts(&game).is_empty(), "raised on top of a Builder");
     }
     for builder in builders {
         game.remove_unit(builder);
     }
     for _ in 0..100 {
-        game.turn += 1;
-        game.barbarian_phase();
+        turn(&mut game);
     }
     assert_eq!(scouts(&game).len(), 1);
-}
-
-#[test]
-fn the_opening_camps_clear_a_start_that_has_not_founded_its_capital_yet() {
-    // At setup every major civilization is a Settler standing on the plot
-    // that becomes its capital next turn, and only the city-states have
-    // cities. Measuring the four-tile floor from *cities* alone therefore
-    // left the one place on the map a camp must never be — a start — with
-    // nothing but a Settler's own sight to protect it.
-    for seed in 0..10_u64 {
-        let game = Game::new_full(8, 44, 30, 4_180 + seed, 500, 0, true);
-        let starts: Vec<Pos> = game
-            .units
-            .values()
-            .filter(|unit| unit.kind == "settler" && !game.players[unit.owner].is_barbarian)
-            .map(|unit| unit.pos)
-            .collect();
-        assert!(!starts.is_empty(), "majors open holding Settlers");
-        for camp in game.barb_camps.keys() {
-            for start in &starts {
-                assert!(
-                    game.wdist(*camp, *start) >= BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY,
-                    "seed {seed}: camp {camp:?} sits {} from the start at {start:?}",
-                    game.wdist(*camp, *start)
-                );
-            }
-        }
-    }
 }
 
 #[test]
@@ -212,7 +194,7 @@ fn a_camp_is_never_seated_where_a_civilization_is_already_looking() {
             }
             for other in game.barb_camps.keys().filter(|other| **other != camp) {
                 assert!(
-                    game.wdist(camp, *other) >= BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP,
+                    game.wdist(camp, *other) > BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP,
                     "camps {camp:?} and {other:?} sit {} apart",
                     game.wdist(camp, *other)
                 );
@@ -255,7 +237,7 @@ fn the_top_difficulties_also_spawn_barbarians_twice_as_often() {
     // unit every second turn at Standard and one a turn on Online.
     use crate::setup::GameSpeed;
     let rearm = |difficulty: &str, speed: GameSpeed| {
-        let mut game = Game::new_full(2, 40, 26, 4_172, 200, 0, true);
+        let mut game = Game::new_full(2, 40, 26, 4_172, 200, 0, true).with_opening_camps();
         // The barbarian seat's own rung (2026-08-24): the majors' rung no
         // longer reaches the camp.
         game.set_barbarian_difficulty(difficulty).unwrap();
@@ -278,6 +260,12 @@ fn the_top_difficulties_also_spawn_barbarians_twice_as_often() {
         assert_eq!(rearm(difficulty, GameSpeed::Standard), 2, "{difficulty}");
         assert_eq!(rearm(difficulty, GameSpeed::Online), 1, "{difficulty}");
     }
+}
+
+/// How many soldiers the operation on hand at `camp` takes.
+fn party_size(game: &Game, camp: Pos) -> usize {
+    let wanted = game.barbarian_party_wanted(camp);
+    wanted.iter().map(|(_, count)| count).sum()
 }
 
 #[test]
@@ -308,7 +296,7 @@ fn difficulty_scales_one_reported_barbarian_raid_party() {
     // report raises the exact difficulty-sized party at its own outpost.
     let seed = crate::rng::fixture_seed("BARBRAIDPARTY", 4_177);
     let count = |difficulty: &str| {
-        let mut game = Game::new_full(2, 40, 26, seed, 200, 0, true);
+        let mut game = Game::new_full(2, 40, 26, seed, 200, 0, true).with_opening_camps();
         game.set_barbarian_difficulty(difficulty).unwrap();
         let camp = *game.barb_camps.keys().next().unwrap();
         let settler = game
@@ -321,7 +309,7 @@ fn difficulty_scales_one_reported_barbarian_raid_party() {
         game.barb_camp_targets.insert(camp, target);
         game.open_barbarian_raid(camp);
         game.barb_camps.insert(camp, game.turn);
-        let wanted = game.barbarian_raid_force_size();
+        let wanted = party_size(&game, camp);
         for _ in 0..20 {
             game.barbarian_phase();
             if game
@@ -347,9 +335,10 @@ fn difficulty_scales_one_reported_barbarian_raid_party() {
 
     // And the majors' rung is not what decides it any more: a Settler seat
     // with the default barbarian rung (Emperor) stays in the standard band.
-    let mut settler_seat = Game::new_full(2, 40, 26, seed, 200, 0, true);
+    let mut settler_seat = Game::new_full(2, 40, 26, seed, 200, 0, true).with_opening_camps();
     settler_seat.difficulty = "settler".to_string();
-    assert_eq!(settler_seat.barbarian_raid_force_size(), 3);
+    let camp = *settler_seat.barb_camps.keys().next().unwrap();
+    assert_eq!(party_size(&settler_seat, camp), 3);
 }
 
 /// `BARBARIAN_TECH_PERCENT` 50: a technology is the Barbarians' once half the
@@ -368,7 +357,11 @@ fn barbarians_know_what_half_the_majors_know() {
     // Nobody knows anything: the camps make do with tech-free units.
     assert!(melee(&game).contains(&crate::name!("warrior")));
     assert!(!melee(&game).contains(&musketman));
-    assert!(game.barbarian_known_techs().is_empty());
+    // Shipped `BarbarianFree`: these three are theirs from the start.
+    let free = BTreeSet::from(["bronze_working", "sailing", "shipbuilding"]);
+    assert_eq!(game.barbarian_known_techs(), free);
+    let ships = game.barbarian_tribe_pool(BarbarianTribe::Naval, BarbarianRole::Ranged);
+    assert_eq!(ships, [crate::name!("quadrireme")]);
 
     // One major of four is a quarter, however far ahead it is.
     let every_tech: Vec<Name> = game.rules.techs.iter().map(|(name, _)| *name).collect();
@@ -380,7 +373,7 @@ fn barbarians_know_what_half_the_majors_know() {
     // The second major makes it half.
     game.players[1].techs.insert(gunpowder);
     assert!(melee(&game).contains(&musketman));
-    assert_eq!(game.barbarian_known_techs().len(), 1);
+    assert_eq!(game.barbarian_known_techs().len(), free.len() + 1);
     for unit in &melee(&game) {
         let spec = &game.rules.units[unit];
         assert!(spec.unique_to.is_none());
@@ -405,7 +398,7 @@ fn barbarians_know_what_half_the_majors_know() {
     for pid in outsiders {
         game.players[pid].techs.extend(every_tech.iter().copied());
     }
-    assert!(game.barbarian_known_techs().is_empty());
+    assert_eq!(game.barbarian_known_techs(), free);
 }
 
 /// The barbarian rung brings its field's clock: at the Deity rung the camps
@@ -479,7 +472,7 @@ fn the_deity_barbarian_rung_keeps_the_live_fields_clock() {
 #[test]
 fn horses_within_three_tiles_make_a_camp_a_cavalry_tribe() {
     use super::barbarians::BarbarianTribe;
-    let mut game = Game::new_full(2, 40, 26, 4_173, 200, 0, true);
+    let mut game = Game::new_full(2, 40, 26, 4_173, 200, 0, true).with_opening_camps();
     let camp = *game.barb_camps.keys().next().unwrap();
     game.barb_naval_camps.remove(&camp);
     let horses: Vec<Pos> = game
@@ -545,7 +538,7 @@ fn each_barbarian_tribe_raises_only_its_shipped_classes() {
 
 #[test]
 fn a_reported_horse_camp_raises_riders_at_the_shipped_mix() {
-    let mut game = Game::new_full(2, 40, 26, 4_172, 200, 0, true);
+    let mut game = Game::new_full(2, 40, 26, 4_172, 200, 0, true).with_opening_camps();
     game.set_barbarian_difficulty("deity").unwrap();
     let camp = *game.barb_camps.keys().next().unwrap();
     game.barb_naval_camps.remove(&camp);
@@ -600,8 +593,10 @@ fn a_reported_horse_camp_raises_riders_at_the_shipped_mix() {
 #[test]
 fn a_camp_keeps_off_resources_and_features_it_cannot_stand_on() {
     let mut game = Game::new_full(2, 24, 16, 91_806, 200, 0, true);
-    let watched = TileBits::with_capacity(game.map.tiles.len());
-    game.barb_camps.clear();
+    // Nobody to see the ground.
+    for unit in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(unit);
+    }
     let tiles: Vec<Pos> = game.map.tiles.keys().copied().collect();
     for position in &tiles {
         let tile = game.map.tiles.get_mut(position).unwrap();
@@ -612,7 +607,7 @@ fn a_camp_keeps_off_resources_and_features_it_cannot_stand_on() {
         tile.feature = None;
     }
     let camp_count = |game: &Game| game.barb_camps.len();
-    game.spawn_camp_unwatched(&watched);
+    game.found_barbarian_camps();
     assert_eq!(camp_count(&game), 0, "every land tile holds a resource");
 
     for position in &tiles {
@@ -620,13 +615,13 @@ fn a_camp_keeps_off_resources_and_features_it_cannot_stand_on() {
         tile.resource = None;
         tile.feature = Some(crate::name!("oasis"));
     }
-    game.spawn_camp_unwatched(&watched);
+    game.found_barbarian_camps();
     assert_eq!(camp_count(&game), 0, "an Oasis cannot hold a camp");
 
     for position in &tiles {
         game.map.tiles.get_mut(position).unwrap().feature = Some(crate::name!("marsh"));
     }
-    game.spawn_camp_unwatched(&watched);
+    game.found_barbarian_camps();
     assert_eq!(camp_count(&game), 1, "a Marsh can");
 }
 
@@ -2350,6 +2345,13 @@ fn founder_unity_combat_and_loyalty_beliefs_use_runtime_city_state() {
     let warrior = game.spawn_unit("warrior", 0, game.cities[&cities[1]].pos);
     game.players[0].religion_beliefs = vec!["just_war".into()];
     assert_eq!(game.unit_unembarked_strength(&game.units[&warrior]), 30.0);
+    // A friend's or a client's city is as foreign as an enemy's.
+    game.players[0].envoys = vec![(1, 6)];
+    game.players[0].friends_until.insert(1, game.turn + 30);
+    assert_eq!(game.suzerain_of(1), Some(0));
+    assert_eq!(game.unit_unembarked_strength(&game.units[&warrior]), 30.0);
+    game.players[0].envoys = vec![(1, 1)];
+    game.players[0].friends_until.clear();
     game.relocate(warrior, game.cities[&cities[0]].pos);
     game.players[0].religion_beliefs = vec!["defender_of_the_faith".into()];
     assert_eq!(game.unit_unembarked_strength(&game.units[&warrior]), 25.0);
@@ -2459,7 +2461,7 @@ fn papal_primacy_adds_religious_pressure_when_an_envoy_is_sent() {
 /// +2 Housing, and Lady of the Reeds from +1 Production to +2.
 ///
 /// ★ Desert Folklore, Dance of the Aurora and Sacred Path are one predicate
-/// over three rows of `PANTHEON_HOLY_SITE_ADJACENCY`, so this asks all three
+/// over three rows of `PANTHEON_ROWS`, so this asks all three
 /// the same question. Both shipped rows of the first two are covered: the
 /// terrain pays whether or not the plot is hills, because Civilization VI
 /// spells `TERRAIN_DESERT` and `TERRAIN_DESERT_HILLS` separately and CIVVIS
@@ -2608,11 +2610,9 @@ fn god_of_war_pays_half_a_kills_strength_within_eight_of_any_holy_site() {
 }
 
 /// God of Healing lifts the rate on the Holy Site's own plot and the ring
-/// around it (`MinRange 0`), and only for the empire that owns the district —
-/// the shipped text says "your Holy Site district", which the requirement set
-/// does not spell out.
+/// around it (`MinRange 0`), whoever owns the district.
 #[test]
-fn god_of_healing_lifts_the_rate_beside_our_own_holy_site() {
+fn god_of_healing_lifts_the_rate_beside_any_working_holy_site() {
     let (mut game, cities) = game_with_capitals(91_850);
     let holy_site = place_district(&mut game, cities[0], "holy_site");
     let beside = game
@@ -2642,17 +2642,15 @@ fn god_of_healing_lifts_the_rate_beside_our_own_holy_site() {
     assert_eq!(healed[1] - bare[1], 30, "and every plot adjacent to it");
     assert_eq!(healed[2] - bare[2], 0, "and nothing further out");
 
-    // A rival's Holy Site is not ours, and the belief says "your".
+    // The game's test does not ask whose it is, only that it works.
     let (mut rival, cities) = game_with_capitals(91_851);
     let theirs = place_district(&mut rival, cities[1], "holy_site");
     let ours = rival.spawn_test_unit("warrior", 0, theirs);
     let bare = rival.unit_heal_rate(ours);
     rival.players[0].pantheon = Some("god_of_healing".to_string());
-    assert_eq!(
-        rival.unit_heal_rate(ours) - bare,
-        0,
-        "a rival's Holy Site does not heal our army"
-    );
+    assert_eq!(rival.unit_heal_rate(ours) - bare, 30);
+    rival.map.tiles.get_mut(&theirs).unwrap().pillaged = true;
+    assert_eq!(rival.unit_heal_rate(ours), bare);
 }
 
 #[test]

@@ -598,6 +598,39 @@ class StageReveal(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class TheUnknownsDrawings(unittest.TestCase):
+    """The 190 KB of drawings on a chart's blank reaches do not share a slow line with the engine."""
+
+    def asked(self, loading: bool) -> list:
+        atlas = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        start = atlas.index("const HIDDEN_MAP_MONSTER_ATLAS = new Image();")
+        return node(
+            "const asked = []; let drawn = 0, state = {}; const draw = () => { drawn++; };\n"
+            "class Image { set src(file) { this.file = file; asked.push(file); } getAttribute() { return this.file || null; } }\n"
+            "const window = new EventTarget(); window.CIVVIS_ENGINE_LOADING = " + json.dumps(loading) + ";\n" +
+            function("app.js", "engineLoading") + "\n}\n" +
+            atlas[start:atlas.index("const HIDDEN_MAP_MONSTER_CELL", start)] +
+            "const seen = []; const look = () => seen.push([hiddenMapMonstersReady(), asked.length]);\n"
+            "look(); look(); look();\n"
+            # As beta/shim.js does when the engine has answered: the mark first, then the word.
+            "window.CIVVIS_ENGINE_LOADING = false; window.dispatchEvent(new Event('civvis-engine-ready'));\n"
+            "seen.push(asked.length); look(); HIDDEN_MAP_MONSTER_ATLAS.onload(); look(); seen.push(drawn);\n"
+            "console.log(JSON.stringify(seen));\n")
+
+    def test_they_wait_for_an_engine_that_is_on_its_way(self):
+        self.assertEqual(self.asked(True), [[False, 0]] * 3 + [1, [False, 1], [True, 1], 1])
+
+    def test_a_chart_with_its_engine_asks_at_once_and_once(self):
+        self.assertEqual(self.asked(False), [[False, 1]] * 3 + [1, [False, 1], [True, 1], 1])
+
+    def test_the_page_says_the_engine_has_answered_after_it_lowers_the_mark(self):
+        shim = (ASSETS.parent.parent / "beta" / "shim.js").read_text(encoding="utf-8")
+        answered = shim[shim.index("function engineAnswered() {"):]
+        answered = answered[:answered.index("\n  }\n")]
+        self.assertLess(answered.index("window.CIVVIS_ENGINE_LOADING = false"), answered.index("worldPlaying();"))
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
 class TailRoutes(unittest.TestCase):
     STAND_IN = r"""
     const made = [], strokes = [], originals = [];
@@ -903,6 +936,30 @@ class TurnLookups(unittest.TestCase):
         # The same thresholds the fitter uses, so it finds the band already set.
         self.assertIn('if (root.id === "side") return width < 330 ? "compact" : width >= 370 ? "roomy" : "standard";',
                       (ASSETS / "app.js").read_text(encoding="utf-8"))
+
+    def test_first_paint_skips_layout_only_for_a_known_compact_deck(self):
+        index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        self.assertIn("flex: 0 0 clamp(220px, 18vw, 332px)", index)
+        start = index.index("<script>", index.index('<div id="side">')) + len("<script>")
+        script = index[start:index.index("</script>", start)]
+        out = node("""
+            function open(viewport, width, phone = false) {
+              const window = {CIVVIS_PHONE: phone};
+              function matchMedia(query) {
+                const [lo, hi] = query.match(/[0-9]+/g).map(Number);
+                return {matches: lo <= viewport && viewport <= hi};
+              }
+              let reads = 0;
+              const deck = {dataset:{}, getBoundingClientRect() { reads++; return {width}; }};
+              const document = {getElementById() { return deck; }};
+        """ + script + """
+              return [deck.dataset.typeSize, reads];
+            }
+            console.log(JSON.stringify([open(720, 390), open(721, 220), open(1366, 246),
+                open(1833, 329.94), open(1834, 330.12), open(1920, 332), open(844, 390, true)]));
+        """)
+        self.assertEqual(out, [["roomy", 1], ["compact", 0], ["compact", 0], ["compact", 0],
+                               ["standard", 1], ["standard", 1], ["roomy", 1]])
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
@@ -2291,7 +2348,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const key = p => p[0] + ',' + p[1];\n"
             "let SHOW_YIELDS = false, cityY = false, intel = [], mapLens = null;\n"
             "const cityYieldsShowing = () => cityY, unitIntelLayers = () => intel;\n"
-            "const sel = { id: 9, pos: [0,0], reachable: [[1,0]] };\n"
+            "const sel = { id: 9, pos: [0,0], reachable: [[1,0]] }, interfaceMode = null;\n"
+            + function("app.js", "flightOrders") + "\n}\n" + function("app.js", "reachTiles") + "\n}\n"
             "const anim = { blasts: [{pos: [4,0], from: [5,0]}] };\n"
             "const searchSet = new Set(['6,0']);\n"
             "const mapSearchMatches = () => searchSet;\n"
@@ -2603,7 +2661,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const strategicUnitStackSlots = () => new Map(), strategicUnitStackPlacement = () => ({x:0, y:0, r:3});\n"
             "const eventViewPlayer = () => 0, observedPlayerIds = () => [0], playerAnchor = () => null, planetCamera = () => ({});\n"
             "const performance = { now: () => 0 };\n"
-            "const MAPW = 400, MAPH = 300, DPR = 1, mapLens = 'empire', sel = null;\n"
+            "const MAPW = 400, MAPH = 300, DPR = 1, mapLens = 'empire', sel = null, reachTiles = () => [];\n"
             + solid_src + "\n"
             "const solid = { normals: [[0,0,1], [0,0.6,0.8]], vertices: [], inradius: 1 };\n"
             "const camera = { latitude: 0, longitude: 0, roll: 0, radius: 100, solid };\n"
@@ -2642,6 +2700,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         moments_out = run_stdin(
             "let titleCalls = 0, qsCalls = 0, tipWrites = 0, disconnected = 0;\n"
             "const titleCase = s => { titleCalls++; return s.replace(/_/g, ' '); };\n"
+            "const studyName = (tree, id) => titleCase(id);\n"
             "const escapeAttr = s => String(s), compactStat = v => String(v), pcol = () => '#f00';\n"
             "const isBattlefieldMapScript = () => false, SPEC = false, autoplaying = false, debuggerView = () => false;\n"
             "const RULES = { techs: { pottery: { unlocks: [{id: 'granary'}] }, writing: { unlocks: [{id: 'campus'}] } } };\n"
@@ -2704,11 +2763,12 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const reportedTurn = st => st.turn, victoryVerdict = t => t;\n"
             "const escapeAttr = s => { escapeCalls++; return String(s); };\n"
             "const hudFoldButton = () => folded ? '<f1>' : '<f0>';\n"
-            "const drawPlayerHud = () => {};\n"
+            "let paints = 0; const drawPlayerHud = () => paints++;\n"
             "let state = { server_instance: 's', turn: 80, victory_type: 'Science', map: { script: 'continents' },\n"
             "  players: [{id: 0, civ: 'Rome', ai_username: 'Alpha'}, {id: 1, civ: 'Greece'}] };\n"
             + arena_src + "\n"
             "recordSimulationResult(state, 'g1', [0]);\n"
+            "const extraPaints = paints;\n"
             "const h1 = simulationStatsSection(), e1 = escapeCalls;\n"
             "const h2 = simulationStatsSection(), e2 = escapeCalls;\n"
             "rememberSimStatsView('strategies');\n"
@@ -2716,8 +2776,9 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const h4 = simulationStatsSection(), e4 = escapeCalls;\n"
             "folded = true;\n"
             "const h5 = simulationStatsSection(), e5 = escapeCalls;\n"
-            "console.log(JSON.stringify({ same12: h1 === h2, e1, e2, diff23: h2 !== h3, same34: h3 === h4, e3, e4, diff45: h4 !== h5, e5 }));\n"
+            "console.log(JSON.stringify({ extraPaints, same12: h1 === h2, e1, e2, diff23: h2 !== h3, same34: h3 === h4, e3, e4, diff45: h4 !== h5, e5 }));\n"
         )
+        self.assertEqual(arena_out["extraPaints"], 0, "render paints the updated standings after a result")
         self.assertTrue(arena_out["same12"])
         self.assertGreater(arena_out["e1"], 0)
         self.assertEqual(arena_out["e1"], arena_out["e2"])
@@ -2856,7 +2917,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const warEl = makeBox(() => { warWrites++; }), warScope = makeBox(() => {});\n"
             "const reasonEl = makeBox(() => { reasonWrites++; }), reasonScope = makeBox(() => {}), reasonCtx = makeBox(() => {}), reasonMore = makeBox(() => {});\n"
             "const evEl = makeBox(() => { eventWrites++; }), evScope = makeBox(() => {});\n"
-            "const els = { worldpolitics: polList, politicsscope: polScope, politicskey: polKey, politicscaveat: polCav,\n"
+            "const congressLaws = () => [];\n"
+            "const els = { worldpolitics: polList, politicsscope: polScope, politicskey: polKey, politicscaveat: polCav, politicslaws: {},\n"
             "  wars: warEl, warscope: warScope, reasoning: reasonEl, reasoningscope: reasonScope, reasoningcontext: reasonCtx,\n"
             "  reasonmore: reasonMore, events: evEl, eventscope: evScope };\n"
             "const document = { getElementById: id => els[id] || null };\n"
@@ -3239,6 +3301,7 @@ console.log(JSON.stringify(out));
             "console.log(JSON.stringify({\n"
             "  errA: Math.abs(fastInA - refInA), errB: Math.abs(fastInB - refInB), errC: Math.abs(fastInC - refInC),\n"
             "  sameA: fastInA === fastInA2, fullProjCalls, inradCalls, tileMatch: hitA.tile === tileA,\n"
+            "  sharedRadius: hitA._calc === hitB._calc,\n"
             "  fillSame: f1 === f2, fillLogs: [c1, c2, c3], fillDiff: f3 < f1,\n"
             "  strokesAfterZoomReuse, drawImgs, spriteSize: cityTextSprites.map.size, zeroed,\n"
             "  arcCalls, maxErr, chartFallbackLines, chartClips, roundTheDisc,\n"
@@ -3251,6 +3314,7 @@ console.log(JSON.stringify(out));
         self.assertTrue(out["sameA"])
         self.assertEqual(out["fullProjCalls"], 0)
         self.assertEqual(out["inradCalls"], 2)
+        self.assertTrue(out["sharedRadius"])
         self.assertTrue(out["tileMatch"])
         self.assertTrue(out["fillSame"])
         self.assertEqual(out["fillLogs"], [1, 1, 2])

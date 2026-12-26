@@ -743,7 +743,8 @@
     "unique_to": "Mali", "replaces": "knight", "cavalry": true,
     "promotion_class": "heavy_cavalry", "zone_of_control": true,
     "upgrade_to": "cuirassier", "obsolete_tech": "composites",
-    "effects": {"gold_on_kill_strength_pct": 100, "trader_guard_range": 4}
+    "effects": {"trader_guard_range": 4},
+    "modifiers": ["mandekalu_post_combat_gold"]
   },
   "cossack": {
     "class": "military", "cost": 340, "maintenance": 5, "moves": 5, "strength": 67,
@@ -758,7 +759,7 @@
     "tech": "ballistics", "unique_to": "America", "replaces": "cuirassier",
     "cavalry": true, "promotion_class": "heavy_cavalry", "zone_of_control": true,
     "upgrade_to": "tank", "obsolete_tech": "combustion",
-    "effects": {"culture_on_home_continent_kill_strength_pct": 50}
+    "modifiers": ["rough_rider_post_combat_culture"]
   },
   "voi_chien": {
     "class": "military", "cost": 200, "maintenance": 3, "moves": 3,
@@ -885,7 +886,8 @@
   "mountie": {
     "class": "military", "cost": 290, "maintenance": 3, "moves": 5, "strength": 62, "sight": 4,
     "civic": "conservation", "unique_to": "Canada", "cavalry": true,
-    "promotion_class": "light_cavalry", "zone_of_control": true
+    "promotion_class": "light_cavalry", "zone_of_control": true,
+    "charges": 2, "builds": ["national_park"]
   },
   "okihtcitaw": {
     "class": "military", "cost": 40, "maintenance": 0, "moves": 3, "strength": 20,
@@ -1157,8 +1159,7 @@
   "helicopter": {
     "class": "military", "cost": 600, "maintenance": 7, "moves": 4, "strength": 86,
     "sight": 3,
-    "ignores_river_movement_cost": true,
-    "modifiers": ["mod_ignore_terrain_cost"],
+    "modifiers": ["mod_ignore_crossing_rivers_cost", "mod_ignore_terrain_cost"],
     "tech": "synthetic_materials", "requires_resource": "aluminum", "resource_cost": 1, "resource_maintenance": 1, "cavalry": true,
     "promotion_class": "light_cavalry", "zone_of_control": true
   },
@@ -1186,6 +1187,7 @@
     "ranged_strength": 120, "anti_air_strength": 90, "anti_air_range": 1, "range": 3, "tech": "robotics", "requires_resource": "uranium", "resource_cost": 1, "resource_maintenance": 3,
     "promotion_class": "giant_death_robot", "zone_of_control": true, "can_melee": true, "can_ranged": true,
     "can_formations": false, "can_combine": false, "earns_xp": false, "faith_purchasable": false,
+    "major_civ_only": true,
     "effects": {"wmd_blast_resistance": 50, "fallout_resistance": 100}
   },
   "warrior_monk": {

@@ -54,6 +54,7 @@ local citiesKey = "CivvisHandicapCities";
 local lastCityKey = "CivvisHandicapLastCity";
 local waitingKey = "CivvisHandicapWaitingCities";
 local baseKey = "CivvisHandicapBase";
+local partialKey = "CivvisHandicapPartial";
 -- A property nobody set comes back as no value at all, not nil, and `tonumber()` raises
 -- (live 2026-12-24: every city-state's city). The brackets make it one value.
 local function number(player, key) return tonumber((player:GetProperty(key))); end
@@ -70,10 +71,21 @@ local function number(player, key) return tonumber((player:GetProperty(key))); e
 local said = {};
 local function report(pid, status, fields)
 	local entry = { seat = pid, status = status };
+	-- The map and the CIVVIS pick can have the same level. Tell the
+	-- controller which package this opponent actually got.
+	if cfg.HandicapExact and pid > 0 and (status == "applied" or status == "carried") then
+		entry.stock = raised[tostring(pid)] == "stock";
+	end
 	local text = "";
 	for _, pair in ipairs(fields or {}) do
 		entry[pair[1]] = pair[2];
 		text = text .. " " .. pair[1] .. "=" .. tostring(pair[2]);
+	end
+	-- Both Prince choices report step zero. Read the save receipt, since
+	-- the setup choice alone cannot confirm what this opponent received.
+	if cfg.HandicapExact and entry.level == 0 and (status == "applied" or status == "carried")
+		and number(Players[pid], difficultyKey) == 4 and number(Players[pid], levelKey) == nil then
+		entry.fair_prince = true;
 	end
 	local line = "CIVVIS_HOTSEAT_HANDICAP seat=" .. tostring(pid) .. " " .. status .. text;
 	print(line);
@@ -100,7 +112,7 @@ end
 -- which it gives nothing: the whole of `level` is attached. Over a Firaxis row's
 -- own level only the steps from there are (0 is Prince, whose AI has one step
 -- of yields and experience already).
-local function apply(pid, player, level, base, stock)
+local function apply(pid, player, level, base, stock, partial, newGame)
 	local whole = base == nil;
 	local prefix = "CIVVIS_HANDICAP_" .. (whole and tostring(level)
 		or ("RAISE_" .. tostring(base) .. "_TO_" .. tostring(level))) .. "_";
@@ -120,14 +132,33 @@ local function apply(pid, player, level, base, stock)
 		local enabled = stock and "CIVVIS_HANDICAP_0_" .. id or prefix .. id;
 		if GameInfo.Modifiers[enabled] ~= nil then modifiers[#modifiers + 1] = prefix .. id; end
 	end
-	-- Attach first, then stamp the save property so a failed attachment never
-	-- leaves a seat marked applied without its modifiers.
-	for _, id in ipairs(modifiers) do
-		if player:AttachModifierByID(id) == false then
+	-- The game can accept the first few modifiers and refuse the next.
+	-- The turn hook retries after NewGameInitialized. Remember what the
+	-- player already has, including across two copies of this script.
+	if partial and (partial.prefix ~= prefix or partial.nextId ~= modifiers[partial.next]) then
+		reportOnce(pid, "refused", { { "level", level }, { "why", "a different bonus was partly applied" } });
+		return false;
+	end
+	for i = partial and partial.next or 1, #modifiers do
+		local id = modifiers[i];
+		local ok, result = pcall(function() return player:AttachModifierByID(id); end);
+		if not ok then
+			-- A thrown call has no receipt. It could already have applied
+			-- the effect, so do not guess on a second hook or save load.
+			player:SetProperty(partialKey, { uncertain = id });
+			error(result);
+		elseif result == false then
+			if i > 1 then
+				player:SetProperty(partialKey, { level = level, prefix = prefix, next = i, nextId = id });
+			end
+			-- Setup has one more chance on the player's opening turn.
+			-- A failure receipt is permanent in the companion and controller.
+			if newGame then return false; end
 			error("modifier refused: " .. id);
 		end
 	end
 	player:SetProperty(stock and stockKey or levelKey, level);
+	if partial then player:SetProperty(partialKey, nil); end
 	if (cfg.HandicapExact and not stock) or (single and pid == 0 and cfg.HandicapHumanDifficulty) then
 		player:SetProperty(difficultyKey, level + 4);
 	end
@@ -143,10 +174,30 @@ local function apply(pid, player, level, base, stock)
 	return true;
 end
 
--- Resolve a civilization's unique replacement for UNIT_WARRIOR (e.g. Aztec Eagle
--- Warrior or Gaul Gaesatae) when the database exposes it.
-local function openingWarriorType(pid)
-	local unitType = "UNIT_WARRIOR";
+-- Exact games recorded the era's unit before removing the AI-only rows.
+-- A raise (Lv 9 or 10) still has the original rows. Ancient saves made
+-- before these parameters were introduced always used Warriors.
+local function openingUnit()
+	local era = GameInfo.Eras[GameConfiguration.GetStartEra()];
+	if era == nil then return nil; end
+	if era.EraType == "ERA_ANCIENT" then return "UNIT_WARRIOR"; end
+	if cfg.HandicapExact then
+		local row = GameInfo.GlobalParameters["CIVVIS_OPENING_" .. era.EraType];
+		return row and row.Value;
+	end
+	if cfg.HandicapSeats and GameInfo.MajorStartingUnits then
+		for row in GameInfo.MajorStartingUnits() do
+			if row.Era == era.EraType and row.AiOnly and row.NotStartTile
+				and row.MinDifficulty == "DIFFICULTY_KING" and row.DifficultyDelta == 1 then
+				return row.Unit;
+			end
+		end
+	end
+	return nil;
+end
+
+-- Resolve the civilization's or leader's replacement for this unit.
+local function uniqueUnit(pid, unitType)
 	pcall(function()
 		local config = PlayerConfigurations ~= nil and PlayerConfigurations[pid] or nil;
 		local civ = config ~= nil and config:GetCivilizationTypeName() or nil;
@@ -157,8 +208,14 @@ local function openingWarriorType(pid)
 				traits[row.TraitType] = true;
 			end
 		end
+		if config.GetLeaderTypeName and GameInfo.LeaderTraits then
+			local leader = config:GetLeaderTypeName();
+			for row in GameInfo.LeaderTraits() do
+				if row.LeaderType == leader and row.TraitType then traits[row.TraitType] = true; end
+			end
+		end
 		for row in GameInfo.UnitReplaces() do
-			if row.ReplacesUnitType == "UNIT_WARRIOR" and row.CivUniqueUnitType ~= nil then
+			if row.ReplacesUnitType == unitType and row.CivUniqueUnitType ~= nil then
 				local unit = GameInfo.Units[row.CivUniqueUnitType];
 				if unit ~= nil and unit.TraitType ~= nil and traits[unit.TraitType] then
 					unitType = row.CivUniqueUnitType;
@@ -170,17 +227,27 @@ local function openingWarriorType(pid)
 	return unitType;
 end
 
+local function placeUnit(pid, unitType, x, y, radius)
+	return UnitManager.InitUnitValidAdjacentHex(pid, unitType, x, y, radius);
+end
+
 local function place(pid, player, opening)
 	local pending = number(player, pendingKey) or 0;
 	if pending == 0 then return; end
 	local anchor = opening and player:GetStartingPlot() or player:GetCities():GetCapitalCity();
-	if anchor == nil then return; end
+	if anchor == nil then
+		report(pid, "warriors", { { "added", 0 }, { "pending", pending } });
+		return;
+	end
 	local units = player:GetUnits();
-	local unitType = openingWarriorType(pid);
+	local unitType = uniqueUnit(pid, openingUnit());
+	if not unitType then return; end
 	local added = 0;
 	for _ = 1, pending do
 		local before = units:GetCount();
-		UnitManager.InitUnitValidAdjacentHex(pid, unitType, anchor:GetX(), anchor:GetY(), 3);
+		-- A placement can raise even after adding the unit. Count it
+		-- before deciding what to keep for the next turn.
+		pcall(placeUnit, pid, unitType, anchor:GetX(), anchor:GetY(), 3);
 		if units:GetCount() <= before then break; end
 		added = added + 1;
 		player:SetProperty(pendingKey, pending - added);
@@ -191,6 +258,12 @@ end
 -- One receipt for the whole grant, even if only one civilian fits at first.
 -- Keep the balance with the player, as PiratesScenario_StartScript.lua:147-163
 -- keeps a list of treasure maps. Both copies of the script see the same save.
+local function reportCivilians(pid, grant, done)
+	local totals = done and grant or grant.remaining;
+	report(pid, done and "city_units" or "city_pending", { { "city", grant.city },
+		{ "settlers", totals.settlers }, { "builders", totals.builders } });
+end
+
 local function giveCivilians(pid, player, grant, x, y)
 	local left = grant.remaining;
 	local units = player:GetUnits();
@@ -199,20 +272,21 @@ local function giveCivilians(pid, player, grant, x, y)
 		if left[name] == 1 and x ~= nil then
 			local before = units:GetCount();
 			for radius = 1, 3 do
-				UnitManager.InitUnitValidAdjacentHex(pid, row[1], x, y, radius);
+				-- Preserve an earlier success in this pair even if the
+				-- next call fails. Only unpaid units go into the save.
+				local ok = pcall(placeUnit, pid, row[1], x, y, radius);
 				if units:GetCount() > before then left[name] = 0; break; end
+				if not ok then break; end
 			end
 		end
 	end
 	local done = left.settlers + left.builders == 0;
-	local totals = done and grant or left;
-	report(pid, done and "city_units" or "city_pending", { { "city", grant.city },
-		{ "settlers", totals.settlers }, { "builders", totals.builders } });
+	reportCivilians(pid, grant, done);
 	grant.turn = Game.GetCurrentGameTurn();
 	return done;
 end
 
-local function retryCivilians(pid, player)
+local function retryCivilians(pid, player, reloaded)
 	local waiting = player:GetProperty(waitingKey);
 	if waiting == nil then return; end
 	local cities = player:GetCities();
@@ -225,6 +299,9 @@ local function retryCivilians(pid, player)
 			if giveCivilians(pid, player, grant, city and city:GetX(), city and city:GetY()) then
 				table.remove(waiting, i);
 			end
+		elseif reloaded then
+			-- Restore the pending report without an extra attempt this turn.
+			reportCivilians(pid, grant, false);
 		end
 	end
 	player:SetProperty(waitingKey, #waiting > 0 and waiting or nil);
@@ -235,6 +312,7 @@ end
 -- what it gets here comes with the ones after them.
 local function cityUnits(pid, cityId, x, y)
 	local player = Players[pid];
+	if cfg.HandicapNetwork and player and player:IsHuman() then return; end
 	local level = player ~= nil and (number(player, levelKey) or number(player, stockKey)) or 0;
 	local cities = level > 0 and number(player, citiesKey) or nil;
 	-- nil: a seat without bonuses, or a save from before these were counted.
@@ -320,12 +398,13 @@ local function turnStarted(pid, newGame)
 	if wanted == nil then return; end
 	local player = Players[pid];
 	if player == nil then return; end
+	if cfg.HandicapNetwork and player:IsHuman() then return; end
 	local exact = cfg.HandicapExact == true and firaxis;
 	local stock = exact and wanted == "stock";
 	local level = tonumber(wanted);
 	if exact then
 		if GlobalParameters == nil or tonumber(GlobalParameters.CIVVIS_EXACT_OPENING) ~= 1 then
-			reportOnce(pid, "refused", { { "why", "the game does not have the standard Ancient AI start" } });
+			reportOnce(pid, "refused", { { "why", "the game does not have the standard AI starts" } });
 			return;
 		end
 		if stock then
@@ -375,23 +454,37 @@ local function turnStarted(pid, newGame)
 	end
 	local opening = newGame == true or Game.GetCurrentGameTurn() == GameConfiguration.GetStartTurn();
 	local saved = player:GetProperty(stock and stockKey or levelKey);
-	if (exact and not stock) or humanPick then
+	-- A low controller choice exists only in the difficulty property.
+	-- Read it even if this launch used the older --cheat-level scale.
+	if (exact and not stock) or (single and not firaxis and pid == 0) then
 		local difficulty = number(player, difficultyKey);
 		if difficulty then saved = difficulty - 4; end
 	end
+	local reloaded = saved ~= nil and not said[pid];
 	if saved == nil then
+		local partial = player:GetProperty(partialKey);
+		if partial and partial.uncertain then
+			reportOnce(pid, "refused", { { "level", level }, { "why", "unconfirmed modifier: " .. partial.uncertain } });
+			return;
+		end
+		if partial and partial.level ~= level then
+			reportOnce(pid, "refused", { { "level", level }, { "why", "a different bonus was partly applied" } });
+			return;
+		end
 		if not opening or cfg.HotseatAgentCheatNewGame ~= true then
 			reportOnce(pid, "refused", { { "level", level },
 				{ "why", "this save has no AI bonuses; they are only given on a new game's first turn" } });
 			return;
 		end
-		local era = GameInfo.Eras[GameConfiguration.GetStartEra()];
-		if era == nil or era.EraType ~= "ERA_ANCIENT" then
+		if not openingUnit() then
 			reportOnce(pid, "refused", { { "level", level },
-				{ "why", "the AI bonuses currently need an Ancient Era start" } });
+				{ "why", "the game has no supported AI opening for this start era" } });
 			return;
 		end
-		if level < 0 then
+		-- The Workshop's unassisted Prince has a difficulty receipt but
+		-- no paid level. A stock Prince in the very same game still gets
+		-- its regular yields, XP and any enabled starting boosts.
+		if level < 0 or (exact and not stock and level == 0 and cfg.HandicapFairPrince) then
 			player:SetProperty(difficultyKey, level + 4);
 			reportOnce(pid, "applied", { { "level", level }, { "attachments", 0 } });
 			return;
@@ -412,16 +505,16 @@ local function turnStarted(pid, newGame)
 				return;
 			end
 		end
-		if not apply(pid, player, level, base, stock) then return; end
+		if not apply(pid, player, level, base, stock, partial, newGame) then return; end
 	elseif saved ~= level then
+		-- A different request cannot cancel units already owed by the save.
 		reportOnce(pid, "kept", { { "saved", tonumber(saved) or -1 }, { "requested", level } });
-		return;
 	else
 		-- A loaded save: the bonuses came with it (attached modifiers are saved).
 		reportOnce(pid, "carried", { { "level", level } });
 	end
 	place(pid, player, opening);
-	retryCivilians(pid, player);
+	retryCivilians(pid, player, reloaded);
 end
 
 -- ★★ NOTHING HERE AT THE TOP LEVEL MAY RAISE. A gameplay script that raises
@@ -475,8 +568,12 @@ if single then
 	pcall(function()
 		LuaEvents.NewGameInitialized.Add(function()
 			for _, list in ipairs({ levels, raisedLevels() }) do
-				for seat in pairs(list) do
-					local pid = tonumber(seat);
+				-- Adjacent placement and free boosts can consume random
+				-- numbers. Never use Lua hash iteration as the seat order.
+				local ordered = {};
+				for seat in pairs(list) do ordered[#ordered + 1] = tonumber(seat); end
+				table.sort(ordered);
+				for _, pid in ipairs(ordered) do
 					local ok, why = pcall(turnStarted, pid, true);
 					if not ok then report(pid, "failed", { { "why", tostring(why) } }); end
 				end

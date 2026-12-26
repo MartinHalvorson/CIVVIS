@@ -472,7 +472,7 @@ do not carry, so the replay would be another world.
 | Turns, ▶▶ Auto-play | `walk`, then `step` repeated | Play the turns picked (1 to 250, or all; 10 unless changed) from the turn that is open, stopping early at a breakpoint. Turns among them that the Civ AI already played from here are taken as they are kept and not played again (see below). The button counts the turns as they are played and is the Stop. Each turn is asked for the moment the one before it is answered, so the engine plays it while the page draws that one; a Stop pressed while a turn is being drawn lands a turn later. In the browser build the request is handed to the engine's worker inside the `fetch` call itself (`beta/shim.js`): handed over in a `then`, it waited for the draw that follows it in the same task, 18 to 30 ms a turn |
 | ↶ (`Ctrl`/`Cmd`+`Z`) | `undo` | Take back your last action this turn; the note says so, and how many more can be taken back |
 | ▸ | `step_action` | Step in: the seat's Civ AI takes its next action, and ends the turn when it has none left |
-| ▸\| | `step_seat` | Step one seat: end your turn as it stands, then one civilization's turn at a time |
+| ▸\| | `step_seat` | One civilization: end your turn as it stands, then play the others one civilization's turn at a time |
 | ◉ | `reveal` | Show the whole map and every civilization, not only what the seat can see |
 | ⚑ | `save_point`, `goto_save`, `drop_save` | Save points: keep this world to come back to, go to one, or let one go. Each stands on the timeline as a flag at its turn; clicking the flag goes there |
 | ⚑ | `POST /save`, `POST /load` | Saves, in the same panel: keep this turn on the device under a name, or load one that was kept |
@@ -1170,14 +1170,14 @@ Under the Civ AIs, Branch's question offers **the timeline's own Civ AI with
 one gene flipped**. Pressed, the question lists every gene in the pool
 (`GENES`, over a thousand) with whether it is on or off in that Civ AI, the
 ranking's best first, sixty at a time: a field finds genes by a word of the
-tag or of the gene's own sentence, and All, On and Off narrow the list. The
+tag, of its name or of the gene's own sentence, and All, On and Off narrow the list. The
 engine says which genes are on (`POST /debug {op: "genes", of: <name>}`,
 answered from `strategies::genes_on`, which reads each chassis as the
 registry and the ledger describe it, and which a test holds to the planner's
 own flags). A gene picked makes the branch at once: B is played by the same
 Civ AI with that gene switched the other way, named `jack!tag` for a gene
 switched off and `jack+tag` for one switched on (`strategies::build_named`),
-and shown as `JackOfAllTrades −tag` or `+tag`.
+and shown as `JackOfAllTrades without Tag` or `with Tag`.
 
 Both halves sit fresh agents down on the turn of the split, and the engine
 is deterministic, so two halves played by one Civ AI play one game, print
@@ -1532,7 +1532,9 @@ on a soft number, because `docs/SUPERHUMAN.md` measured that "any
 within-review pruning discards real signal".
 
 When no line meets every Need, the panel says so: none of these Civ AIs
-does what is needed, which names a behaviour to write a gene for.
+does what is needed, which names a behaviour to write a gene for. When the
+one Need is a win and the game is not over by the last turn searched, it says
+that instead. The panel calls a line a future, and who plays when its plan.
 
 Before the four lists the panel made the most of one number, and the ranking
 was fixed: a line the seat wins on, then one it does not lose on, then the
@@ -1698,7 +1700,7 @@ for this demo. the ai debugger we will make to scale to any number of
 screens."
 
 `/doctor-strange` (once `?mode=strange`) is the split screen above, shown another way. It is listed
-under Thought exercises/ in the site list, and it is the same played game: one
+under Other, among the thought exercises, in the site list, and it is the same played game: one
 engine, a world for each timeline, a Civ AI in each seat. `beta/shim.js`
 seats the visitor for `mode=strange` as it does for `mode=play`, and the last
 section of `web/assets/app_debugger.js` draws the rest over the split the
@@ -2290,7 +2292,8 @@ path). these should alert on the top section out in the distance."
   which the cards beside it stand clear of) so it stays one line; and New
   game became two buttons under the title. Home, Charts/ and CIVVIS are
   relative links (`home`, `charts/civ-analytics/`, `./`; Charts/
-  opened AI Insights until it left the list on 2026-12-04), so the `/test` lane
+  opened AI Insights until it left the list on 2026-12-04, and is named
+  Other, as in the site list, since 2026-12-25), so the `/test` lane
   keeps its own. 2P Pangaea New Game and 6P Continents New Game load the
   page again at its own address without `?game=` and with `players` and
   `map` set (`strangeNewGame`, `strangeNewGameAddress`), which the page
@@ -2803,8 +2806,8 @@ Operator, 2026-11-25: "above civ 6 and below ai debugger add: Edge of
 Tomorrow. This should be civ 6 with a jump back (like the concept from the
 movie)".
 
-`/edge-of-tomorrow` (once `?mode=tomorrow`) is the played game once more, listed first under
-Thought exercises/ in the site list. The seat is in the person's own hands, on the
+`/edge-of-tomorrow` (once `?mode=tomorrow`) is the played game once more, the first of the
+thought exercises under Other in the site list. The seat is in the person's own hands, on the
 Civilization VI screen, and the page adds one thing: a jump back. The world
 goes back to the turn the person woke on, exactly as it stood, and they play
 it again knowing what they saw. Each time round is a loop, and the loops are

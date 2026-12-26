@@ -166,7 +166,7 @@ fn campus_slots_are_worked_and_tier_three_yield_applies_to_every_scientist() {
         .insert(crate::name!("research_lab"));
     let jobs = game.city_specialist_jobs(&game.cities[&city]);
     assert_eq!(jobs.len(), 2);
-    assert!(jobs.iter().all(|(_, yields)| yields.science == 2.0));
+    assert!(jobs.iter().all(|(_, yields)| yields.science == 3.0));
     assert_eq!(game.city_citizen_plan(city).specialists.len(), 2);
 
     game.map.tiles.get_mut(&position).unwrap().pillaged = true;
@@ -238,6 +238,37 @@ fn worship_and_each_power_plant_add_their_per_specialist_bonus() {
             jobs.iter().all(|(_, yields)| yields.production == 3.0),
             "{power_plant}"
         );
+    }
+}
+
+/// `civvis-t12-20261225T083604Z`: Hariharalaya's Research Lab was pillaged on
+/// turn 127. Two of its three Campus specialists were left, and brought in 6
+/// Science, 3 each as before.
+#[test]
+fn a_pillaged_building_houses_nobody_and_still_helps_who_works_there() {
+    for (district, buildings, pillaged) in [
+        ("campus", ["library", "university", "research_lab"], 2),
+        ("holy_site", ["shrine", "temple", "pagoda"], 2),
+        (
+            "industrial_zone",
+            ["workshop", "factory", "coal_power_plant"],
+            2,
+        ),
+        ("campus", ["library", "university", "research_lab"], 0),
+    ] {
+        let (mut game, city, position) = specialist_game();
+        install_district(&mut game, city, position, district);
+        let buildings = buildings.map(Name::new);
+        game.cities.get_mut(&city).unwrap().buildings = buildings.to_vec();
+        let whole = game.city_specialist_jobs(&game.cities[&city]);
+        assert_eq!(whole.len(), 3, "{district}");
+        let pillaged = buildings[pillaged];
+        (game.cities.get_mut(&city).unwrap().pillaged_buildings).insert(pillaged);
+        let left = game.city_specialist_jobs(&game.cities[&city]);
+        assert_eq!(left, whole[..2], "{district} {pillaged}");
+        // Nobody works in a district that is pillaged itself.
+        game.map.tiles.get_mut(&position).unwrap().pillaged = true;
+        assert!(game.city_specialist_jobs(&game.cities[&city]).is_empty());
     }
 }
 
@@ -356,6 +387,35 @@ fn military_engineers_accelerate_engineering_districts_and_can_finish_them() {
         .districts
         .contains_key(crate::name!("aqueduct")));
     assert!((game.cities[&city].production - (cost * 0.2 - 1.0)).abs() < 1e-9);
+}
+
+/// `Building_BuildChargeProductions`: a fifth of a Flood Barrier, from the City
+/// Center, and of no other building.
+#[test]
+fn a_military_engineer_adds_a_fifth_of_a_flood_barrier() {
+    let (mut game, city, position) = specialist_game();
+    let center = game.cities[&city].pos;
+    game.map.tiles.get_mut(&position).unwrap().coastal_lowland = 1;
+    let engineer = game.spawn_unit("military_engineer", 0, center);
+    let afield = game.spawn_unit("military_engineer", 0, position);
+    let offered = |game: &Game, unit: u32| {
+        let action = Action::ContributeDistrict { unit, city };
+        game.legal_actions(0).contains(&action)
+    };
+    let work = |name: &str| Item::Building {
+        building: Name::new(name),
+    };
+    game.cities.get_mut(&city).unwrap().queue = vec![work("granary")];
+    assert!(!offered(&game, engineer));
+
+    let barrier = work("flood_barrier");
+    game.cities.get_mut(&city).unwrap().queue = vec![barrier.clone()];
+    assert!(offered(&game, engineer));
+    assert!(!offered(&game, afield), "only in the City Center");
+    let cost = game.item_cost_for_city(0, city, &barrier);
+    game.do_contribute_district(0, engineer, city).unwrap();
+    assert!((game.cities[&city].production - cost * 0.2).abs() < 1e-9);
+    assert_eq!(game.units[&engineer].charges, 1);
 }
 
 #[test]

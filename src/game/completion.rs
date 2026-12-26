@@ -172,33 +172,8 @@ impl Game {
         }
         self.apply_wonder_granted_promotions(pid, spec);
 
-        let free_canals = effect("free_adjacent_canals") as usize;
-        if free_canals > 0 {
-            let legal: BTreeSet<Pos> = self
-                .district_sites(cid, crate::name!("canal"))
-                .into_iter()
-                .collect();
-            let mut sites: Vec<Pos> = self
-                .nbrs(position)
-                .into_iter()
-                .filter(|site| legal.contains(site))
-                .collect();
-            sites.sort();
-            for site in sites.into_iter().take(free_canals) {
-                let keeps_feature = self.feature_stays_under_districts(site);
-                let tile = self.map.tiles.get_mut(&site).unwrap();
-                tile.district = Some(crate::name!("canal"));
-                tile.improvement = None;
-                if !keeps_feature {
-                    tile.feature = None;
-                }
-                tile.pillaged = false;
-                self.cities
-                    .get_mut(&cid)
-                    .unwrap()
-                    .districts
-                    .insert(crate::name!("canal"), site);
-            }
+        if effect("free_adjacent_canals") > 0.0 {
+            self.open_canals_beside(position);
         }
 
         if effect("bridge_passage") > 0.0 {
@@ -417,20 +392,31 @@ impl Game {
     /// `EFFECT_GRANT_YIELD_PER_UNIT_COST`: a share of what a unit that is not a
     /// civilian cost. The Basilikoi Paides pays 25% as Science in its city, and
     /// Ambiorix (`TRAIT_GRANT_CULTURE_UNIT_TRAINED`) 20% as Culture in all of
-    /// his. The cost is this game speed's, which is what the city paid.
+    /// his, in the league with Bronze Working. The cost is this game speed's, which is what the city paid.
     fn pay_for_a_trained_unit(&mut self, pid: usize, cid: u32, item: &Item) {
         let science_pct = self.city_building_effect(
             &self.cities[&cid],
             crate::name!("science_per_unit_cost_pct"),
         );
-        let culture_pct = if self.has_ability(pid, "hallstatt_culture") {
+        let waits = self
+            .rules
+            .abilities
+            .trait_grant_culture_unit_trained_bronze_working
+            > 0.0
+            && !self.players[pid]
+                .techs
+                .contains(&crate::name!("bronze_working"));
+        let culture_pct = if self.has_ability(pid, "hallstatt_culture") && !waits {
             20.0
         } else {
             0.0
         };
-        if science_pct > 0.0 || culture_pct > 0.0 {
+        // `BBG_INITIATION_RITES_FAITH_YIELD_MODIFIER`, a pantheon of the league's.
+        let faith_pct = self.pantheon_effect(pid, crate::name!("unit_production_faith_pct"));
+        if science_pct > 0.0 || culture_pct > 0.0 || faith_pct > 0.0 {
             let cost = self.item_cost(item);
             let player = &mut self.players[pid];
+            player.faith += cost * faith_pct / 100.0;
             player.research_overflow += cost * science_pct / 100.0;
             player.civic_overflow += cost * culture_pct / 100.0;
         }
@@ -468,6 +454,7 @@ impl Game {
         if schooling.is_some() {
             xp_pct += self.city_building_effect(city, crate::name!("all_land_unit_xp_pct"));
         }
+        xp_pct += self.toqui_experience_pct(city, &spec);
         let cavalry_movement = if spec.cavalry {
             self.city_building_effect(city, crate::name!("cavalry_movement"))
         } else {
@@ -585,32 +572,35 @@ impl Game {
         }
     }
 
+    /// The base a new aircraft of `owner`'s takes at `pos`: the city's Aerodrome, a tile beside
+    /// it that takes aircraft, and the City Center last.
+    pub(in crate::game) fn new_aircraft_base(&self, owner: usize, pos: Pos) -> Option<Pos> {
+        let mut bases = Vec::new();
+        if let Some(city_id) = self.city_at(pos) {
+            let city = &self.cities[&city_id];
+            bases.extend(city.districts.iter().filter_map(|(district, position)| {
+                (self.district_is_family(district, crate::name!("aerodrome"))
+                    && self.district_is_active(city, district, *position))
+                .then_some(*position)
+            }));
+        }
+        bases.push(pos);
+        bases.extend(self.nbrs(pos));
+        bases.sort();
+        bases.dedup();
+        bases.sort_by_key_shared(|base| usize::from(*base == pos));
+        bases
+            .into_iter()
+            .find(|base| self.can_air_base_at(owner, *base, None))
+    }
+
     /// Put a new unit at `pos`, or beside it if somebody is in its way. A ship given to a
     /// coastal or a Harbor city lies where that city launches its own.
     pub(super) fn place_new_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> Option<u32> {
         let spec = self.rules.units[kind].clone();
         if spec.domain.as_deref() == Some("air") {
-            let mut bases = Vec::new();
-            if let Some(city_id) = self.city_at(pos) {
-                let city = &self.cities[&city_id];
-                bases.extend(city.districts.iter().filter_map(|(district, position)| {
-                    (self.district_is_family(district, crate::name!("aerodrome"))
-                        && self.district_is_active(city, district, *position))
-                    .then_some(*position)
-                }));
-            }
-            bases.push(pos);
-            bases.extend(self.nbrs(pos));
-            bases.sort();
-            bases.dedup();
-            bases.sort_by_key_shared(|base| usize::from(*base == pos));
-            if let Some(base) = bases
-                .into_iter()
-                .find(|base| self.can_air_base_at(owner, *base, None))
-            {
-                return Some(self.spawn_unit(kind, owner, base));
-            }
-            return None;
+            let base = self.new_aircraft_base(owner, pos)?;
+            return Some(self.spawn_unit(kind, owner, base));
         }
         if spec.domain.as_deref() == Some("sea") {
             if let Some(city) = self
@@ -620,6 +610,19 @@ impl Game {
                 return self.place_city_unit(city, Name::new(kind));
             }
         }
-        self.start_near(Name::new(kind), owner, &[pos])
+        let given = self.start_near(Name::new(kind), owner, &[pos])?;
+        self.count_a_unit_given_to_a_city(kind, owner, pos);
+        Some(given)
+    }
+
+    /// A unit that appears in its owner's city makes the next of its kind
+    /// dearer, though nobody trained it. One captured in the field does not.
+    fn count_a_unit_given_to_a_city(&mut self, kind: &str, owner: usize, pos: Pos) {
+        let in_a_city = self
+            .city_at(pos)
+            .is_some_and(|city| self.cities[&city].owner == owner);
+        if in_a_city && self.rules.units[kind].cost_per_copy > 0.0 {
+            bump(&mut self.players[owner], &format!("given:{kind}"));
+        }
     }
 }

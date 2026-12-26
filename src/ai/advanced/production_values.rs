@@ -21,6 +21,7 @@ use crate::shared_sort::SharedSort;
 mod capital_sortie;
 mod garrison_firepower;
 mod native_paid_garrison;
+mod strategic_wonders;
 
 impl AdvancedAi {
     pub(super) fn culture_preserves_resort_site(
@@ -192,6 +193,7 @@ impl AdvancedAi {
                 scaled("empire_production_pct", &mut equivalent.production, &|| {
                     empire_yield(|yields| yields.production)
                 });
+                Self::add_science_tile_wonder_yields(g, pid, cid, spec, &mut equivalent);
                 equivalent.science += effect("incoming_route_city_science");
                 direct += effect("free_random_techs") * tech;
                 // The Great Library boosts every unresearched ancient and
@@ -239,7 +241,6 @@ impl AdvancedAi {
                         * 0.25;
                 }
                 direct += effect("free_random_civics") * civic;
-                direct += effect("wildcard_policy_slots") * STRATEGIC_WONDER_POLICY_SLOT;
             }
             // ──────────────────────────────────────────────────────────────
             // Religion. The win is converted cities; converted cities are
@@ -306,6 +307,16 @@ impl AdvancedAi {
             // priced by the tally itself; Recovery never opens the lane.
             GrandStrategy::Expansion | GrandStrategy::Recovery => {}
         }
+
+        Self::add_cross_lane_strategic_wonder_effects(
+            g,
+            pid,
+            cid,
+            spec,
+            lane,
+            &mut equivalent,
+            &mut direct,
+        );
 
         self.yield_value(equivalent, lane) * 45.0 + direct
     }
@@ -437,7 +448,7 @@ impl AdvancedAi {
         let mut value = self.yield_value(ongoing, plan.strategy) * horizon * 4.0
             + self.science_drive_production_bonus(g, pid, cid, &item);
 
-        let gpp_awards = g.project_completion_gpp_awards(pid, cid, project);
+        let gpp_awards = g.project_completion_gpp_awards(pid, project);
         let great_person_lane = self.great_person_lane(g, pid, plan);
         let repeatable_gpp_project = spec.repeatable && !spec.completion_gpp.is_empty();
         let named_race_exception = Self::early_project_race_exception(g, pid, &gpp_awards);
@@ -722,6 +733,52 @@ impl AdvancedAi {
     /// This deliberately shares `garrison_under_fire` with the production
     /// response.  Frozen controllers leave that live-only flag false, so they
     /// return before enumerating a city, a threat, or a purchase menu.
+    /// Best affordable land military defender offered in `purchases` for
+    /// `city_id` in `currency_want` whose combat/ranged power is at least
+    /// `min_power` (skipping recon units and formations). Prefers ranged
+    /// defenders slightly (+3 tiebreak) since garrisoned shooters strike
+    /// besiegers without taking counter-damage.
+    fn best_affordable_emergency_land_buy(
+        g: &Game,
+        purchases: &[Action],
+        city_id: u32,
+        currency_want: &str,
+        min_power: f64,
+    ) -> Option<(Action, Item)> {
+        purchases
+            .iter()
+            .filter_map(|action| {
+                let Action::Buy {
+                    city,
+                    unit,
+                    formation,
+                    currency,
+                } = action
+                else {
+                    return None;
+                };
+                if *city != city_id || *formation != 0 || currency != currency_want {
+                    return None;
+                }
+                let spec = g.rules.units.get(unit)?;
+                if spec.class != "military"
+                    || !matches!(spec.domain.as_deref(), None | Some("land"))
+                    || spec.promotion_class == "recon"
+                {
+                    return None;
+                }
+                let ranged = spec.ranged_attack_strength();
+                let power = spec.strength.max(ranged);
+                if power <= 0.0 || power + f64::EPSILON < min_power {
+                    return None;
+                }
+                let score = power + if ranged > 0.0 { 3.0 } else { 0.0 };
+                Some((score, *unit, action.clone()))
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
+            .map(|(_, unit, action)| (action, Item::Unit { unit }))
+    }
+
     pub(super) fn emergency_city_defense_purchase(
         &self,
         g: &mut Game,
@@ -734,6 +791,7 @@ impl AdvancedAi {
         if !self.base.garrison_under_fire && !self.native_emergency_purchase_on() {
             return false;
         }
+        let emergency_fallback = self.victory_planning;
 
         // One emergency-purchase option: the sort key (see the push below),
         // the city that would buy it, its name, and the item itself.
@@ -767,62 +825,92 @@ impl AdvancedAi {
         }
         candidates.sort_by_key_shared(|candidate| std::cmp::Reverse(candidate.0));
         let purchases = self.legal_purchase_actions(g, pid);
-        let Some((rank, action, city_name, defence)) = candidates.into_iter().find_map(
-            |(rank, city_id, city_name, defence)| {
-                // Walls are the right production answer, but the live Gold
-                // menu can exclude them.  A bleeding unwalled city must then
-                // buy the local land defender rather than abandon its only
-                // immediate rescue because the preferred queue item is not a
-                // purchase action.
-                let fallback_defender = matches!(
-                    &defence,
-                    Item::Building { building }
-                        if matches!(building.as_str(), "walls" | "medieval_walls" | "renaissance_walls")
-                )
-                .then(|| {
-                    self.base
-                        .best_military(g, pid, city_id, Some(false))
-                        .map(|unit| Item::Unit {
-                            unit: Name::new(&unit),
-                        })
-                })
-                .flatten();
-                for selected in std::iter::once(defence).chain(fallback_defender) {
-                    let action = purchases
-                        .iter()
-                        .find(|action| match (action, &selected) {
-                            (
-                                Action::Buy {
-                                    city,
-                                    unit,
-                                    formation,
-                                    currency,
-                                },
-                                Item::Unit { unit: wanted },
-                            ) => {
-                                *city == city_id
-                                    && *formation == 0
-                                    && currency == "gold"
-                                    && unit == wanted
-                            }
-                            (
-                                Action::BuyBuilding {
-                                    city,
-                                    building,
-                                    currency,
-                                },
-                                Item::Building { building: wanted },
-                            ) => *city == city_id && currency == "gold" && building == wanted,
-                            _ => false,
-                        })
-                        .cloned();
-                    if let Some(action) = action {
-                        return Some((rank, action, city_name, selected));
+        let Some((rank, action, city_name, defence)) =
+            candidates
+                .into_iter()
+                .find_map(|(rank, city_id, city_name, defence)| {
+                    // Walls are the right production answer, but the live Gold
+                    // menu can exclude them.  A bleeding unwalled city must then
+                    // buy the local land defender rather than abandon its only
+                    // immediate rescue because the preferred queue item is not a
+                    // purchase action.
+                    let fallback_defender = matches!(
+                        &defence,
+                        Item::Building { building }
+                            if g.rules.is_wall(*building)
+                    )
+                    .then(|| {
+                        self.base
+                            .best_military(g, pid, city_id, Some(false))
+                            .map(|unit| Item::Unit {
+                                unit: Name::new(&unit),
+                            })
+                    })
+                    .flatten();
+                    for selected in std::iter::once(defence).chain(fallback_defender) {
+                        let action = purchases
+                            .iter()
+                            .find(|action| match (action, &selected) {
+                                (
+                                    Action::Buy {
+                                        city,
+                                        unit,
+                                        formation,
+                                        currency,
+                                    },
+                                    Item::Unit { unit: wanted },
+                                ) => {
+                                    *city == city_id
+                                        && *formation == 0
+                                        && currency == "gold"
+                                        && unit == wanted
+                                }
+                                (
+                                    Action::BuyBuilding {
+                                        city,
+                                        building,
+                                        currency,
+                                    },
+                                    Item::Building { building: wanted },
+                                ) => *city == city_id && currency == "gold" && building == wanted,
+                                _ => false,
+                            })
+                            .cloned();
+                        if let Some(action) = action {
+                            return Some((rank, action, city_name, selected));
+                        }
                     }
-                }
-                None
-            },
-        )
+                    if emergency_fallback {
+                        let (city_damage, _, _, _) = rank;
+                        let best_power = self
+                            .base
+                            .best_military(g, pid, city_id, Some(false))
+                            .and_then(|u| g.rules.units.get(u.as_str()))
+                            .map(|s| s.strength.max(s.ranged_attack_strength()))
+                            .unwrap_or(0.0);
+                        let min_power = (best_power * 0.72).max(best_power - 12.0).max(0.0);
+                        // Prefer Grand Master's Chapel Faith buys first so
+                        // emergency defense never cannibalizes Gold reserves.
+                        if let Some((action, selected)) = Self::best_affordable_emergency_land_buy(
+                            g, &purchases, city_id, "faith", min_power,
+                        ) {
+                            return Some((rank, action, city_name, selected));
+                        }
+                        // Only spend Gold on a below-top-tier defender when the
+                        // city itself is actively losing HP (`city_damage >= 40`)
+                        // and the fallback unit is era-relevant (`min_power`).
+                        if city_damage >= 40 {
+                            if let Some((action, selected)) =
+                                Self::best_affordable_emergency_land_buy(
+                                    g, &purchases, city_id, "gold", min_power,
+                                )
+                            {
+                                return Some((rank, action, city_name, selected));
+                            }
+                        }
+                    }
+                    None
+                })
         else {
             return false;
         };
@@ -1095,13 +1183,8 @@ impl AdvancedAi {
                 return Some(defender);
             }
         }
-        for building in ["walls", "medieval_walls", "renaissance_walls"] {
-            let wall = Item::Building {
-                building: Name::new(building),
-            };
-            if g.can_produce(pid, city, &wall) {
-                return Some(wall);
-            }
+        if let Some(wall) = g.next_wall(pid, city) {
+            return Some(wall);
         }
         self.base
             .best_military(g, pid, city, Some(false))
@@ -1205,6 +1288,7 @@ impl AdvancedAi {
         if !self.base.garrison_under_fire && !self.native_emergency_purchase_on() {
             return None;
         }
+        let multi_bleed = self.victory_planning;
         // The plan names only one threatened city. A second exposed city
         // still needs lead time when a stronger visible attacker approaches.
         // Reuse the wall-research warning and keep the existing one-queue
@@ -1213,6 +1297,7 @@ impl AdvancedAi {
             (self.victory_planning && self.conquest_or_duel_tally_seat(g, pid) && active_major_war)
                 .then(|| g.player_vision_frame(pid));
         let mut best: Option<(i32, u32, Option<Item>, Item)> = None;
+        let mut bleeding_rescues: Vec<(i32, u32, Option<Item>, Item)> = Vec::new();
         let mut retained: Option<(i32, u32, Item)> = None;
         let mut counter_rescue: Option<(i32, u32, Option<Item>, Item)> = None;
         for city in g.player_city_ids(pid) {
@@ -1372,6 +1457,10 @@ impl AdvancedAi {
             }
 
             let defence = counter.unwrap_or(defence);
+            let city_hp_damage = CITY_MAX_HP.saturating_sub(g.cities[&city].hp);
+            if multi_bleed && active_major_war && city_hp_damage >= 20 {
+                bleeding_rescues.push((total_damage, city, committed.clone(), defence.clone()));
+            }
             if best.as_ref().is_none_or(|(best_damage, best_city, _, _)| {
                 total_damage > *best_damage || (total_damage == *best_damage && city < *best_city)
             }) {
@@ -1389,6 +1478,7 @@ impl AdvancedAi {
         let Some((damage, city, committed, defence)) = rescue else {
             return retained.map(|(_, city, item)| (city, item));
         };
+        let mut primary_result = None;
         let city_name = g.cities[&city].name.clone();
         if g.apply(
             pid,
@@ -1410,9 +1500,35 @@ impl AdvancedAi {
                         "under fire or facing a confirmed siege with {damage} combined city/wall health missing after a host queue release");
                 }
             }
-            return Some((city, defence));
+            primary_result = Some((city, defence));
         }
-        None
+        if multi_bleed && bleeding_rescues.len() > 1 {
+            bleeding_rescues.sort_by_shared(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            for (extra_damage, extra_city, extra_committed, extra_defence) in bleeding_rescues
+                .into_iter()
+                .filter(|(_, cid, _, _)| *cid != city)
+                .take(2)
+            {
+                let extra_name = g.cities[&extra_city].name.clone();
+                if g.apply(
+                    pid,
+                    &Action::Produce {
+                        city: extra_city,
+                        item: extra_defence.clone(),
+                    },
+                )
+                .is_ok()
+                    && self.journal().wants(crate::reasoning::Level::Decision)
+                {
+                    if let Some(committed) = extra_committed {
+                        think!(self.journal(), Economy, Decision,
+                            "{} pauses {} for {}", extra_name, Self::plain_item(&committed), Self::plain_item(&extra_defence);
+                            "multi-front siege rescue with {extra_damage} combined city/wall health missing");
+                    }
+                }
+            }
+        }
+        primary_result
     }
 
     /// A Science project earns useful Great Person points, but it is not worth
@@ -2156,3 +2272,5 @@ mod loyalty_project_tests;
 mod paid_host_defender_tests;
 #[cfg(test)]
 mod regional_amenities_tests;
+#[cfg(test)]
+mod strategic_wonders_tests;

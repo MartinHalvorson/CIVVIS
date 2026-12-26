@@ -279,18 +279,7 @@ impl Game {
     /// Era metadata lives on the tree nodes, so late-game progress cannot be
     /// capped by a hard-coded count table when the ruleset grows.
     pub(super) fn player_era(&self, pid: usize) -> usize {
-        self.player_fast_era(pid)
-            .unwrap_or_else(|| {
-                self.players[pid]
-                    .techs
-                    .iter()
-                    .filter_map(|name| self.rules.techs.get_interned(*name).map(|spec| spec.era))
-                    .chain(self.players[pid].civics.iter().filter_map(|name| {
-                        self.rules.civics.get_interned(*name).map(|spec| spec.era)
-                    }))
-                    .max()
-                    .unwrap_or(0)
-            })
+        self.latest_era_learned(pid)
             // Nothing is ever before the era the world was set up to open in.
             // An Advanced Start hands out every tech of the eras *below* the
             // chosen one, so the most advanced thing known is one era short of
@@ -467,6 +456,7 @@ impl Game {
     /// `_PER_INCOMPLETE_OLD_TECH`/`_CIVIC` and `_PER_MISSING_AMENITY` all ship
     /// as 0, so there is nothing to model for them.
     pub(super) fn age_thresholds(
+        dark_base: u32,
         speed: GameSpeed,
         era: usize,
         cities: i64,
@@ -474,15 +464,16 @@ impl Game {
         past_golden: i64,
     ) -> (i64, i64) {
         let base = |standard: u32| i64::from(standard * speed.slight_percent() / 100);
-        let (normal, golden) = (base(14), base(28));
+        let (normal, golden) = (base(dark_base), base(28));
         let ancient = if era == 0 { -3 } else { 0 };
         let shift = ancient + (cities - 1) - 5 * past_dark + 5 * past_golden;
         (normal + shift, golden + shift)
     }
 
     /// The Gold and Faith `StartEras` hands every civilization for the era the
-    /// game opens in, scaled as costs are. All 100 logged Online games begin
-    /// with 5 Gold, half the Ancient era's 10.
+    /// game opens in, scaled as costs are, and the Diplomatic Victory points of
+    /// `StartEras_XP2`. All 100 logged Online games begin with 5 Gold, half the
+    /// Ancient era's 10.
     pub(super) fn pay_start_era(&mut self) {
         /// `StartEras.Gold` and `.Faith`, Ancient to Information.
         const GRANTS: [(u32, u32); 8] = [
@@ -495,23 +486,34 @@ impl Game {
             (550, 1600),
             (710, 2400),
         ];
+        /// `StartEras_XP2.DiploVP`, for the same eras.
+        const VICTORY_POINTS: [i64; 8] = [0, 0, 0, 0, 4, 6, 10, 14];
         // An arena's two sides have the army it deals them and nothing else.
         if self.is_arena() {
             return;
         }
-        let (gold, faith) = GRANTS[self.start_era.min(GRANTS.len() - 1)];
+        let opening = self.start_era.min(GRANTS.len() - 1);
+        let (gold, faith) = GRANTS[opening];
         let speed = self.game_speed;
         for player in self.players.iter_mut() {
             if player.is_major() {
                 player.gold += f64::from(speed.scale_whole(gold));
                 player.faith += f64::from(speed.scale_whole(faith));
+                player.dvp += VICTORY_POINTS[opening];
             }
         }
     }
 
     /// Ask every player of a new game for the opening era's score.
     pub(super) fn open_age_thresholds(&mut self) {
-        let (normal, golden) = Self::age_thresholds(self.game_speed, self.world_era, 1, 0, 0);
+        let (normal, golden) = Self::age_thresholds(
+            self.rules.parameters.dark_age_score_base_threshold,
+            self.game_speed,
+            self.world_era,
+            1,
+            0,
+            0,
+        );
         for pid in 0..self.players.len() {
             self.players[pid].normal_age_threshold = normal;
             self.players[pid].golden_age_threshold = golden;
@@ -530,6 +532,13 @@ impl Game {
                     .and_then(|c| self.rules.civics.get(c).map(|node| node.era))
             })
             .unwrap_or(0)
+    }
+
+    /// The era of `wonder` as `BOOST_TRIGGER_HAVE_WONDER_PAST_X_ERA` counts it, from 1 for
+    /// the Ancient era: Buttress's row says 2 and asks for a Classical Wonder, and Flight's
+    /// 5 for an Industrial one.
+    pub(super) fn wonder_boost_era(&self, wonder: &str) -> i64 {
+        self.wonder_era(wonder) as i64 + 1
     }
 
     pub(super) fn repeatable_world_first_moment(
@@ -718,8 +727,13 @@ impl Game {
 
     pub(super) fn note_building_completed_moments(&mut self, pid: usize, building: &str) {
         let spec = self.rules.buildings[building].clone();
-        if self.grants_city_state_unique_bonus(pid, "Ayutthaya") && !spec.wonder {
-            self.players[pid].civic_overflow += self.game_speed.scale(spec.cost * 0.10);
+        if self.grants_city_state_unique_bonus(pid, "Ayutthaya") {
+            let share = self
+                .rules
+                .abilities
+                .minor_civ_ayutthaya_culture_complete_building
+                / 100.0;
+            self.players[pid].civic_overflow += self.game_speed.scale(spec.cost * share);
         }
         if spec
             .unique_to

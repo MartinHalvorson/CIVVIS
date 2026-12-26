@@ -202,6 +202,23 @@ fn a_purchase_needs_room_for_its_kind_alone() {
     assert_eq!(sold(&game), [false, false, false, true, false]);
 }
 
+/// Someone else's Trader rests in our cities on its way. Of the units of others
+/// it alone is in nobody's way.
+#[test]
+fn a_foreign_trader_leaves_the_center_free() {
+    let (mut game, city) = world();
+    let kinds = ["archer", "settler", "builder", "trader", "battering_ram"];
+    let sold = |game: &Game| kinds.map(|kind| sells(game, city, kind));
+    game.spawn_unit("trader", 1, CENTER);
+    assert_eq!(sold(&game), [true; 5]);
+    assert_eq!(train(&mut game, city, "archer"), CENTER);
+    assert_eq!(sold(&game), [false, true, true, true, true]);
+
+    let (mut game, city) = world();
+    game.spawn_unit("builder", 1, CENTER);
+    assert!(!sells(&game, city, "archer"));
+}
+
 #[test]
 fn a_ruined_center_trains_through_its_districts_alone() {
     let (mut game, city) = world();
@@ -240,4 +257,40 @@ fn a_ruined_center_trains_through_its_districts_alone() {
     assert_eq!(offers(&game), [true, true, false, true, false, false]);
     assert_eq!(train(&mut game, city, "archer"), ENCAMPMENT);
     assert_eq!(train(&mut game, city, "galley"), HARBOR);
+}
+
+/// Production and Gold bring the same unit, for the same citizen, and it is counted alike.
+#[test]
+fn a_bought_unit_is_like_a_trained_one() {
+    let (mut game, city) = world();
+    game.players[0].civics.insert(crate::name!("nationalism"));
+    build(&mut game, city, "encampment", ENCAMPMENT);
+    let academy = crate::name!("military_academy");
+    game.cities.get_mut(&city).unwrap().buildings.push(academy);
+    game.board_written();
+    for (kind, formation) in [("builder", 0), ("settler", 0), ("archer", 0), ("archer", 1)] {
+        let kind = Name::new(kind);
+        let item = match formation {
+            0 => Item::Unit { unit: kind },
+            _ => Item::Formation {
+                unit: kind,
+                formation,
+            },
+        };
+        let (mut trained, mut bought) = (game.clone(), game.clone());
+        assert!(trained.complete_item(0, city, &item));
+        let purchase = Action::Buy {
+            city,
+            unit: kind,
+            formation,
+            currency: "gold".into(),
+        };
+        bought.apply(0, &purchase).unwrap();
+        let left = |game: &Game| {
+            let units: Vec<&Unit> = game.units.values().collect();
+            let counters = &game.players[0].counters;
+            serde_json::to_value((units, &game.cities[&city], counters)).unwrap()
+        };
+        assert_eq!(left(&bought), left(&trained), "{item:?}");
+    }
 }

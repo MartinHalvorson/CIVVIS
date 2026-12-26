@@ -229,7 +229,7 @@ impl Game {
                 }
             }
         }
-        if self.city_has_district_family(city, crate::name!("spaceport")) {
+        if self.city_has_active_district_family(city, crate::name!("spaceport")) {
             renewable += self.policy_effect(city.owner, crate::name!("spaceport_power"));
         }
         if self.city_has_active_building_family(city, crate::name!("hydroelectric_dam")) {
@@ -258,9 +258,9 @@ impl Game {
     }
 
     pub fn city_is_powered(&self, city: &City) -> bool {
-        crate::game::remembered(&self.query_memo.powered, city.id, || {
-            self.city_is_powered_uncached(city)
-        })
+        self.memo
+            .powered
+            .remembered(city.id, || self.city_is_powered_uncached(city))
     }
 
     pub(super) fn city_is_powered_uncached(&self, city: &City) -> bool {

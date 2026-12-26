@@ -4,6 +4,7 @@
 //! POST /action, POST /travel, POST /step, POST /autoplay, POST /view,
 //! POST /spectator-status, POST /next-game-settings, POST /new,
 //! POST /supervisor-new.
+use crate::name_set::NameSet;
 use crate::shared_sort::SharedSort;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
@@ -472,6 +473,9 @@ pub(crate) fn offered_cost(game: &Game, action: &Action) -> Option<f64> {
             city,
             item: item @ (crate::game::Item::Repair { .. } | crate::game::Item::Product { .. }),
         } => Some(game.item_cost_for_city(0, *city, item)),
+        // Favor: the first vote is free and each one after it costs more.
+        Action::CongressVote { votes, .. } => Some(game.congress_vote_cost(*votes)),
+        Action::LevyMilitary { player } => game.levy_cost(0, *player),
         _ => None,
     }
 }
@@ -568,6 +572,10 @@ pub struct Params {
     pub start_position: StartPosition,
     /// How much of the land is Hills: Civ VI's New, Standard or Old.
     pub world_age: WorldAge,
+    /// Civ VI's Disaster Intensity, 0 to 4. See `Game::disaster_intensity`.
+    pub disaster_intensity: u8,
+    /// Whether Barbarians are in the game. A battlefield never has them.
+    pub barbarians: bool,
     pub game_speed: GameSpeed,
     pub max_turns: u32,
     pub victory_conditions: VictoryConditions,
@@ -847,7 +855,7 @@ impl ChronicleSnapshot {
                 (unit.id, unit.owner)
             })
             .collect();
-        let tree_era = |nodes: &BTreeSet<Name>, technology: bool| {
+        let tree_era = |nodes: &NameSet, technology: bool| {
             nodes
                 .iter()
                 .filter_map(|node| {
@@ -1401,7 +1409,7 @@ pub struct Shared {
     /// browser persists and reasserts its choice when the supervisor starts a
     /// fresh process.
     pub between_game_countdown_ms: AtomicU64,
-    /// One more turn left "Always on": when a result's countdown ends, the
+    /// Last civ standing left "Always on": when a result's countdown ends, the
     /// same world plays on to its last civilization instead of a new one
     /// starting. A viewer preference like the interval, off until asked for.
     pub always_play_on: AtomicBool,
@@ -2319,6 +2327,8 @@ impl Session {
             map_poles: params.map_poles,
             start_position: params.start_position,
             world_age: params.world_age,
+            disaster_intensity: params.disaster_intensity,
+            barbarians: params.barbarians,
             difficulty: params.difficulty.clone(),
             speed: params.speed.clone(),
             human_seats,
@@ -2344,6 +2354,7 @@ impl Session {
         });
         game.victory_conditions = params.victory_conditions;
         game.mercy_rule = params.mercy_rule;
+        game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
         game.required_victory_types = params.required_victory_types;
         game.set_disaster_frequency(params.disaster_frequency);
         // The hierarchical agent is the stock major-civilization default.
@@ -2414,7 +2425,8 @@ impl Session {
         Self::restore(params, game, Some(table))
     }
 
-    fn restore(mut params: Params, game: Game, mirror: Option<MirrorTable>) -> Session {
+    fn restore(mut params: Params, mut game: Game, mirror: Option<MirrorTable>) -> Session {
+        game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
         // Launch flags may already carry setup selected for the next world.
         // Preserve that intent while the checkpoint below restores the active
         // world's authoritative parameters.
@@ -2446,6 +2458,12 @@ impl Session {
         params.map_poles = game.map_poles;
         params.start_position = game.start_position;
         params.world_age = game.world_age;
+        params.disaster_intensity = game.disaster_intensity;
+        // A battlefield has none whatever was asked for, so it says nothing
+        // about the world after it.
+        if !game.map_script.is_battlefield() {
+            params.barbarians = game.barb_pid.is_some();
+        }
         params.game_speed = game.game_speed;
         params.max_turns = game.max_turns;
         params.difficulty = game.difficulty.clone();
@@ -3068,6 +3086,7 @@ impl Session {
             o["spectator_paused"] = json!(self.spectator_paused);
             o["view_player"] = json!(self.view_player);
             o["leader_pool"] = json!(self.game.leader_pool.id());
+            o["base_ruleset"] = json!(self.game.base_ruleset.id());
             o["turn_structure"] = json!(self.game.turn_structure.id());
             if self.game.turn_structure == TurnStructure::Simultaneous {
                 // The regime's health instrument, for the same panel that
@@ -3075,6 +3094,7 @@ impl Session {
                 o["simultaneous"] = json!(self.simultaneous_census);
             }
             o["teams"] = json!(major_teams(&self.game));
+            o["barbarians"] = json!(self.game.barb_pid.is_some());
             o["victory_conditions"] = json!(self.game.effective_victory_conditions());
             o["mercy_rule"] = json!(self.game.mercy_rule);
             o["required_victory_types"] = json!(self.game.effective_required_victories());
@@ -3133,8 +3153,10 @@ impl Session {
         o["supervised"] = json!(self.params.supervised);
         o["view_player"] = json!(0);
         o["leader_pool"] = json!(self.game.leader_pool.id());
+        o["base_ruleset"] = json!(self.game.base_ruleset.id());
         o["turn_structure"] = json!(self.game.turn_structure.id());
         o["teams"] = json!(major_teams(&self.game));
+        o["barbarians"] = json!(self.game.barb_pid.is_some());
         o["victory_conditions"] = json!(self.game.effective_victory_conditions());
         o["mercy_rule"] = json!(self.game.mercy_rule);
         o["required_victory_types"] = json!(self.game.effective_required_victories());
@@ -3149,6 +3171,17 @@ impl Session {
             for (row, action) in rows.iter_mut().zip(&legal) {
                 if let Some(cost) = offered_cost(&self.game, action) {
                     row["cost"] = json!(cost);
+                }
+                if let Action::SpyMission {
+                    spy,
+                    mission,
+                    target,
+                } = action
+                {
+                    if let Some((turns, odds)) = self.game.spy_offer_terms(*spy, mission, *target) {
+                        row["turns"] = json!(turns);
+                        row["odds"] = json!(odds);
+                    }
                 }
             }
         }
@@ -3578,7 +3611,7 @@ impl Session {
         }
     }
 
-    /// "One more turn": put the decided world back into play.
+    /// "Last civ standing": put the decided world back into play.
     ///
     /// A victory can be declared in the middle of a round, which leaves the
     /// turn parked on whichever seat was up. A spectated world does not care —
@@ -3996,6 +4029,8 @@ fn stock_opening_params(seed: u64) -> Params {
         map_poles: MapPoles::Poles,
         start_position: StartPosition::Standard,
         world_age: WorldAge::Standard,
+        disaster_intensity: crate::game::DEFAULT_DISASTER_INTENSITY,
+        barbarians: true,
         game_speed: GameSpeed::Online,
         max_turns: GameSpeed::Online.turn_limit(),
         victory_conditions: VictoryConditions {
@@ -4067,6 +4102,8 @@ pub(crate) fn simulation_settings(params: &Params) -> Value {
         "poles": params.map_poles.id(),
         "start_position": params.start_position.id(),
         "world_age": params.world_age.id(),
+        "disasters": params.disaster_intensity,
+        "barbarians": params.barbarians,
         "speed": params.game_speed.id(),
         "leader_pool": params.leader_pool.id(),
         "teams": params.teams,
@@ -4221,6 +4258,12 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
     }
     if let Some(v) = request["world_age"].as_str().and_then(WorldAge::from_id) {
         p.world_age = v;
+    }
+    if let Some(v) = request["disasters"].as_u64().filter(|v| *v <= 4) {
+        p.disaster_intensity = v as u8;
+    }
+    if let Some(v) = request["barbarians"].as_bool() {
+        p.barbarians = v;
     }
     // Heat was a boolean once — poles on or off. Only its `true` still names a
     // world that exists, and it names it plainly, so an old client sending it
@@ -4628,7 +4671,7 @@ fn auto_step_loop(sh: Arc<Shared>) {
                 let t0 = over_since.unwrap_or_else(Instant::now);
                 let left = final_countdown_ms(&sh).saturating_sub(t0.elapsed().as_millis() as u64);
                 sh.restart_in.store(left, Ordering::Relaxed);
-                // Always on: the count ends in One more turn. The engine
+                // Always on: the count ends in Last civ standing. The engine
                 // refuses it for a draw and for a world already down to one
                 // civilization, and those are succeeded as ever. A supervised
                 // world is played on here too: its supervisor reads the world

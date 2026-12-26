@@ -27,18 +27,9 @@ fn a_projection_with_the_same_id_neither_primes_nor_reads_the_stored_city() {
     assert!(improved.buildings > original.buildings);
     let _scope = game.query_memo();
     assert_eq!(game.city_housing_sources(&projection), improved);
-    assert!(game
-        .query_memo
-        .housing
-        .borrow()
-        .as_ref()
-        .unwrap()
-        .is_empty());
+    assert!(game.memo.housing.entries().unwrap().is_empty());
     assert_eq!(game.city_housing_sources(city), original);
-    assert_eq!(
-        game.query_memo.housing.borrow().as_ref().unwrap()[&id],
-        original
-    );
+    assert_eq!(game.memo.housing.entries().unwrap()[&id], original);
     assert_eq!(game.city_housing(&projection), improved.total() + 3.0);
     assert_eq!(game.city_housing(city), original.total() + 3.0);
 }
@@ -53,7 +44,7 @@ fn housing_expires_at_the_outermost_query_and_is_local_to_each_board() {
             let _nested = game.query_memo();
             assert_eq!(game.city_housing(&game.cities[&id]), before);
         }
-        assert_eq!(game.query_memo.housing.borrow().as_ref().unwrap().len(), 1);
+        assert_eq!(game.memo.housing.entries().unwrap().len(), 1);
         let mut branch = game.clone();
         branch
             .cities
@@ -65,7 +56,7 @@ fn housing_expires_at_the_outermost_query_and_is_local_to_each_board() {
         assert!(branch.city_housing(&branch.cities[&id]) > before);
         assert_eq!(game.city_housing(&game.cities[&id]), before);
     }
-    assert!(game.query_memo.housing.borrow().is_none());
+    assert!(!game.memo.housing.is_open());
     game.cities
         .get_mut(&id)
         .unwrap()
@@ -99,6 +90,16 @@ fn tracing_a_cached_housing_total_still_records_policy_effects() {
     assert_eq!(reads.opaque, expected.opaque);
 }
 
+/// The technologies and civics an improvement houses more with.
+const HOUSES_MORE: [(&str, &str); 6] = [
+    ("colonialism", "housing_after_colonialism"),
+    ("cultural_heritage", "housing_after_cultural_heritage"),
+    ("civil_service", "housing_after_civil_service"),
+    ("globalization", "housing_after_globalization"),
+    ("sanitation", "housing_after_sanitation"),
+    ("mass_production", "housing_after_mass_production"),
+];
+
 /// The sweep as it stood: distance first, then pillage, then the improvement,
 /// the civics read again at every improved plot.
 fn improvements_oracle(game: &Game, city: &City) -> f64 {
@@ -113,35 +114,13 @@ fn improvements_oracle(game: &Game, city: &City) -> f64 {
         }
         if let Some(improvement) = game.map.tiles[pos].improvement.as_deref() {
             let spec = game.rules.improvements.get(improvement).unwrap();
-            let civics = &game.players[city.owner].civics;
             total += spec.housing;
-            if civics.contains(&crate::name!("colonialism")) {
-                total += spec
-                    .effects
-                    .get("housing_after_colonialism")
-                    .copied()
-                    .unwrap_or(0.0);
-            }
-            if improvement == "mound" && civics.contains(&crate::name!("cultural_heritage")) {
-                total += spec
-                    .effects
-                    .get("housing_after_cultural_heritage")
-                    .copied()
-                    .unwrap_or(0.0);
-            }
-            if improvement == "mekewap" && civics.contains(&crate::name!("civil_service")) {
-                total += spec
-                    .effects
-                    .get("housing_after_civil_service")
-                    .copied()
-                    .unwrap_or(0.0);
-            }
-            if improvement == "kampung" && civics.contains(&crate::name!("civil_engineering")) {
-                total += spec
-                    .effects
-                    .get("housing_after_civil_engineering")
-                    .copied()
-                    .unwrap_or(0.0);
+            let player = &game.players[city.owner];
+            for (by, more) in HOUSES_MORE {
+                let by = Name::new(by);
+                if player.civics.contains(&by) || player.techs.contains(&by) {
+                    total += spec.effects.get(more).copied().unwrap_or(0.0);
+                }
             }
         }
     }
@@ -176,14 +155,9 @@ fn the_sweep_adds_what_the_old_sweep_added() {
     let improvements: Vec<Name> = {
         let game = Game::new_full(2, 28, 18, 1, 300, 0, false);
         let civic_bonus = |spec: &crate::rules::ImprovementSpec| {
-            [
-                "housing_after_colonialism",
-                "housing_after_cultural_heritage",
-                "housing_after_civil_service",
-                "housing_after_civil_engineering",
-            ]
-            .iter()
-            .any(|key| spec.effects.contains_key(*key))
+            HOUSES_MORE
+                .iter()
+                .any(|(_, more)| spec.effects.contains_key(*more))
         };
         let ordered = |bonus: bool| {
             game.rules
@@ -237,13 +211,13 @@ fn the_sweep_adds_what_the_old_sweep_added() {
             "fixture: improvements house (globe: {globe})"
         );
         for pid in 0..2 {
-            for civic in [
-                "colonialism",
-                "cultural_heritage",
-                "civil_service",
-                "civil_engineering",
-            ] {
-                game.players[pid].civics.insert(Name::new(civic));
+            for (by, _) in HOUSES_MORE {
+                let by = Name::new(by);
+                if game.rules.techs.contains_key(by) {
+                    game.players[pid].techs.insert(by);
+                } else {
+                    game.players[pid].civics.insert(by);
+                }
             }
         }
         let with = assert_same(&game, "every housing civic");
@@ -251,5 +225,41 @@ fn the_sweep_adds_what_the_old_sweep_added() {
             with != without,
             "fixture: a civic adds housing (globe: {globe})"
         );
+    }
+}
+
+/// `MODIFIER_SINGLE_CITY_ADJUST_IMPROVEMENT_HOUSING`, row by row.
+#[test]
+fn six_improvements_house_one_more_in_their_time() {
+    let rows = [
+        ("monastery", 1.0, "colonialism"),
+        ("mound", 1.0, "cultural_heritage"),
+        ("mekewap", 1.0, "civil_service"),
+        ("golf_course", 0.0, "globalization"),
+        ("stepwell", 1.0, "sanitation"),
+        ("kampung", 1.0, "mass_production"),
+    ];
+    for (improvement, first, by) in rows {
+        let mut game = Game::new_full(1, 28, 18, 71_333, 300, 0, false);
+        let middle = game.map.tiles.keys().copied().nth(200).unwrap();
+        let city = game.found_city_for(0, middle, None);
+        let beside = game.nbrs(middle)[0];
+        let improvements = |game: &Game| {
+            let city = &game.cities[&city];
+            game.city_housing_sources(city).improvements
+        };
+        let bare = improvements(&game);
+        let tile = game.map.tiles.get_mut(&beside).unwrap();
+        tile.improvement = Some(Name::new(improvement));
+        let mut game = game.clone();
+        assert_eq!(improvements(&game), bare + first, "{improvement}");
+        let by = Name::new(by);
+        if game.rules.techs.contains_key(by) {
+            game.players[0].techs.insert(by);
+        } else {
+            game.players[0].civics.insert(by);
+        }
+        let game = game.clone();
+        assert_eq!(improvements(&game), bare + first + 1.0, "{improvement}");
     }
 }

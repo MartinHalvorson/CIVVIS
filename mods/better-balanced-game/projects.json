@@ -1,0 +1,15 @@
+{
+  "build_nuclear_device": {
+    "cost": 1200
+  },
+  "build_thermonuclear_device": {
+    "cost": 1700
+  },
+  "convert_reactor_to_oil": {
+    "tech": "refining"
+  },
+  "cothon_capital_move": null,
+  "manhattan_project": {
+    "cost": 1500
+  }
+}

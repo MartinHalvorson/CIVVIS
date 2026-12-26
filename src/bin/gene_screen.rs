@@ -206,6 +206,19 @@ static HOST_ONLY_KEEP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 /// switch like [`VIEW_YIELDS`]: a screen runs without it.
 static HOST_JOIN_OFF: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
+/// `--assigned-lanes-stay` (2026-12-25): the measured seats keep the victory
+/// they were assigned (`AdvancedAi::set_keeps_its_assignment`). A live seat does;
+/// at Prince a native Religion or Science seat may leave for Culture, and an
+/// idle Domination seat does from turn 75 instead of leaving for Science at 119.
+static ASSIGNED_LANES_STAY: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+/// `--no-measured-pacts` (2026-12-25): the measured seats sign no friendship
+/// and no alliance with each other (`Game::seats_without_pacts`). At the seven
+/// filmed Hot Seat tables of 12-24 and 12-25 no two CIVVIS seats were declared
+/// friends for a single turn; native ones befriend each other all game, and a
+/// friend can declare no war.
+static MEASURED_PACTS_OFF: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
 /// The seats whose World Congress ballots move onto the side the other cast
 /// votes carry, as the live host moves ours: the measured seats of a table
 /// with rival chairs, and nobody where all of them are ours.
@@ -1243,7 +1256,7 @@ fn rival_mod_bundles(name: &str) -> Option<&'static [&'static str]> {
 /// 40% of its cost to lifetime Culture, so the chairs hold two to three times
 /// the live rivals' home tourists, and no Culture victory gets past them.
 fn without_era_boosts(world: &mut Game, difficulty: &str) {
-    let rules = std::sync::Arc::make_mut(&mut world.rules);
+    let rules = world.edit_rules();
     if let Some(rung) = rules.difficulties.get_mut(difficulty) {
         rung.ai_era_boosts = 0;
     }
@@ -3742,13 +3755,13 @@ fn row_for_seat(
         techs_boosted: game.players[seat]
             .techs
             .iter()
-            .filter(|node| game.players[seat].boosted_techs.contains(node))
+            .filter(|node| game.players[seat].boosted_techs.contains(*node))
             .count() as i64,
         civics_adopted: game.players[seat].civics.len() as i64,
         civics_inspired: game.players[seat]
             .civics
             .iter()
-            .filter(|node| game.players[seat].boosted_civics.contains(node))
+            .filter(|node| game.players[seat].boosted_civics.contains(*node))
             .count() as i64,
         // Filled in by `play_game`, which knows the game's mask and rung, and
         // took the mid-game science-pace and opening-band reads.
@@ -10930,7 +10943,7 @@ mod tests {
         let mut world = Game::new_full(2, 24, 16, 77_000_001, 250, 0, false);
         // The shipped rungs grant none since 2026-12-23; a mod's may.
         for rung in ["immortal", "deity"] {
-            let rules = std::sync::Arc::make_mut(&mut world.rules);
+            let rules = world.edit_rules();
             let spec = rules.difficulties.get_mut(rung).unwrap();
             assert_eq!(spec.ai_era_boosts, 0, "{rung} ships none");
             spec.ai_era_boosts = 4;
@@ -12668,18 +12681,28 @@ mod tests {
     /// `play_game` reads it, settled after the last turn.
     #[test]
     fn a_short_game_records_the_exchange_and_who_ordered_the_dead() {
-        let seed = 4_242;
-        let mut world = Game::new_full(4, 32, 20, seed, 120, 2, true);
-        let mut ais: Vec<AdvancedAi> = (0..world.players.len())
-            .map(|_| AdvancedAi::new())
-            .collect();
-        civvis::ai::run_game(&mut world, &mut ais);
-        let majors: Vec<usize> = world
-            .players
-            .iter()
-            .filter(|player| player.is_major())
-            .map(|player| player.id)
-            .collect();
+        let play = |seed| {
+            let mut world = Game::new_full(4, 32, 20, seed, 120, 2, true);
+            let mut ais: Vec<AdvancedAi> = (0..world.players.len())
+                .map(|_| AdvancedAi::new())
+                .collect();
+            civvis::ai::run_game(&mut world, &mut ais);
+            let majors: Vec<usize> = world
+                .players
+                .iter()
+                .filter(|player| player.is_major())
+                .map(|player| player.id)
+                .collect();
+            (seed, world, ais, majors)
+        };
+        // The first of these games in which a civilization loses a soldier.
+        let (seed, world, mut ais, majors) = (4_242..4_248)
+            .map(play)
+            .find(|(_, world, _, majors)| {
+                let mut seats = majors.iter();
+                seats.any(|&seat| world.combat_ledger(seat).units_lost > 0)
+            })
+            .expect("a game with a fight in it");
         let mut steps: BTreeMap<String, [u32; 2]> = BTreeMap::new();
         let (mut killed, mut lost) = (0u32, 0u32);
         let mut seats = Vec::new();

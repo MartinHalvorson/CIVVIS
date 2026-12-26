@@ -55,9 +55,10 @@ python3 tools/civ6_solo.py --seats 1,3 -- --rival-cheat-level 5
 - With `civ6_solo.py`, `--seats` chooses exactly which rivals the full
   engine plays. Omit `--rival-mods civvis-ai-fix` in this mode. Use
   **Advanced Setup → CIVVIS bonuses** for a game you start yourself with
-  `--person`. Pick the level before an Ancient Era start and keep the same
-  settings when loading that save. An idle Workshop install can stay in
-  place. After an automated game with an explicit level, `solo-readback.json`
+  `--person`. Pick the level before starting the game and keep the same
+  settings when loading that save. Version 9 requires an Ancient Era start.
+  An idle Workshop install can stay in place. After an automated game with
+  an explicit level, `solo-readback.json`
   records each engine seat's level and first turn with an applied CIVVIS
   order. Exit code 2 means a bonus or seat could not be verified, including
   a seat that never moved during a short continuation.
@@ -100,36 +101,55 @@ The old report has no bonus badge, so check `ai_bonuses` in the run summary.
 A newer copy with the picker uses its own files. If the download is incomplete,
 let Steam finish the update before trying again.
 
+For ordinary Single Player, start the companion before Civ VI. Alongside
+the seven-file version 8 it adds the visible picker to **CIVVIS Single
+Player**. This uses the same saved choice and scripts as the newer AI fix.
+Leave the helper enabled when loading the game. The app checks the level
+the game reports applying or loading for each rival. It reports
+a mismatch in the window and clears the previous game's confirmation on
+load. On a later launch with the updated Workshop item the companion
+removes its own helper and uses the item's scripts.
+
 ## In the Steam mod
 
-In a new Ancient Era game choose **Advanced Setup → CIVVIS bonuses**. See
+In a new game choose a CIVVIS lineup and **Advanced Setup → CIVVIS bonuses**.
+Version 10 supports Ancient through Information starts in Single Player and
+Hot Seat. In network games the host can opt in under **Choose AI** in game
+options. Network play is experimental. See
 [Choosing an AI difficulty](CIV6_WORKSHOP.md#choosing-an-ai-difficulty).
+
+Choose **Lv 4 (Prince) - No bonuses** for the base CIVVIS AI. It stores
+the difficulty in the save without attaching any AI bonuses. **Prince with
+Firaxis bonuses** keeps the old Prince choice, including on older saves.
 **Match game difficulty** uses the native game. Single Player overwrites
-individual Computer difficulty rows when launching. For an explicit choice,
-`CivvisOpening.sql` checks the three extra Ancient starting-unit rows and the
-seven core difficulty effects before moving them to the gameplay script.
+individual Computer difficulty rows when launching. For an explicit level
+from Settler through Deity, `CivvisOpening.sql` checks the three AI-only
+starting-unit rows for each regular era and the seven core difficulty
+effects before moving them to the gameplay script.
 If a rules mod removed one, the original rows stay in place. Otherwise
 Firaxis opponents receive the original modifiers and their own starting
 units. CIVVIS opponents get the selected amounts. The common starting units,
 minor civilizations and human settings are outside this override.
 
 Standard Rules adds one random technology and civic boost per step from
-Prince (one of each) to Deity (five of each). Both expansions remove those
+assisted Prince (one of each) to Deity (five of each). Both expansions remove those
 boosts. Use `--ruleset RULESET_STANDARD` or `--ruleset RULESET_EXPANSION_1`
 for a Single Player run with Standard Rules or Rise and Fall. The default
 is Gathering Storm. Older `lv5` to `lv8` saves use their
-original increases, while the new `ai1` to `ai8` choices set an exact level.
+original increases. The `ai1` to `ai8` choices set an exact native level.
+The separate `fair4` choice is the unassisted Prince game.
 The companion app and the mod use the same assignment of computer seats.
 
 ## What the engine gets
 
-The table uses the original step numbers. Selecting **Lv 4 (Prince)** or
-matching a Prince AI gives the first step of yields and XP. The legacy
-step 0 for a Hot Seat agent still means off.
+The table uses the original step numbers and Ancient Era units. Selecting
+**Prince with Firaxis bonuses** or matching a Prince AI gives the first
+step of yields and XP. The legacy step 0 for a Hot Seat agent still means off.
 
 | Level | Preset | Science, culture, faith | Production, gold | XP | Combat strength | Extra warriors | Extra settlers, builders with the first cities |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | — | Settler, Chieftain, Warlord | — | — | — | — | — | — |
+| — | Lv 4 Prince, no bonuses | — | — | — | — | — | — |
 | 0 | Prince AI | +8% | +20% | +10% | — | — | — |
 | 1 | King | +16% | +40% | +20% | +1 | 1 | 0, 1 |
 | 2 | Emperor | +24% | +60% | +30% | +2 | 2 | 1, 1 |

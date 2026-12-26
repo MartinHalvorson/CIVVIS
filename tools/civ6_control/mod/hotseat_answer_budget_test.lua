@@ -116,6 +116,7 @@ end })
 local channel = { ready = {}, orders = {} }
 local readyQueries = 0
 DB = { Query = function(sql)
+	if sql == "SELECT count(*) AS n FROM civvis.ready" then return { { n = #channel.ready } } end
 	if sql:find("civvis.ready", 1, true) then readyQueries = readyQueries + 1; return channel.ready end
 	-- No retire row: the real tick polls for one (`retireAsked`).
 	if sql:find("kind = 'retire'", 1, true) then return {} end
@@ -333,6 +334,11 @@ local function pulse(seconds) clock = clock + (seconds or 0.02); uiPeek() end
 -- The orders channel by turn: what the decider has answered, and nothing else.
 local answered = {}
 DB = { Query = function(sql)
+	if sql == "SELECT count(*) AS n FROM civvis.ready" then
+		local total = 0
+		for _ in pairs(answered) do total = total + 1 end
+		return { { n = total } }
+	end
 	if sql:find("kind = 'retire'", 1, true) then return {} end
 	local upto = sql:match("civvis%.ready WHERE run = '[^']*' AND turn <= (%d+)")
 	if upto then

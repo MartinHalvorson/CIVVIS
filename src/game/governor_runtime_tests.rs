@@ -276,6 +276,15 @@ fn amani_executes_messenger_resources_puppeteer_and_emissary() {
     assert_eq!(game.raw_envoys_at(0, minor), 0);
     assert_eq!(game.envoys_at(0, minor), 2);
     assert_eq!(game.suzerain_of(minor), None);
+    // Her two are Envoys to Merchant Confederation as well, with none sent.
+    let merchants = |game: &Game| {
+        let mut with = game.clone();
+        with.players[0]
+            .policies
+            .insert(crate::name!("merchant_confederation"));
+        with.player_policy_yields(0).gold - game.player_policy_yields(0).gold
+    };
+    assert_eq!(merchants(&game), 2.0);
 
     game.players[0].techs = game.rules.techs.keys().cloned().collect();
     let resource_tiles: Vec<Pos> = game.cities[&city_state]
@@ -308,6 +317,7 @@ fn amani_executes_messenger_resources_puppeteer_and_emissary() {
         .promotions
         .insert("puppeteer".to_string());
     assert_eq!(game.envoys_at(0, minor), 6);
+    assert_eq!(merchants(&game), 6.0);
     assert_eq!(game.suzerain_of(minor), Some(0));
     assert_eq!(game.strategic_resource_rate(0, "oil"), 6.0);
 
@@ -691,10 +701,13 @@ fn magnus_executes_harvest_logistics_resources_power_and_integration() {
         .unwrap()
         .promotions
         .remove("vertical_integration");
+    // The other Factory's 3 and the Nuclear Power Plant's 4. Without the title
+    // the city's own Oil Power Plant, 3 and the Industrialist's 2, is the better
+    // of the two plants, and the only one paid.
     assert!(
         (game.city_yields(city).production
             - without_integration.city_yields(city).production
-            - 6.0)
+            - 7.0)
             .abs()
             < 1e-9
     );
@@ -763,10 +776,14 @@ fn moksha_executes_pressure_combat_healing_faith_patronage_and_districts() {
             .unwrap_or(0.0),
         foreign_before
     );
-    let missionary = game.spawn_test_unit("missionary", 1, center);
-    let spread_before = game.cities[&city].pressure.clone();
-    game.do_spread(1, missionary).unwrap();
-    assert_eq!(game.cities[&city].pressure, spread_before);
+    // It keeps pressure out, not Missionaries.
+    let mut visited = game.clone();
+    let missionary = visited.spawn_test_unit("missionary", 1, center);
+    visited.do_spread(1, missionary).unwrap();
+    assert_eq!(
+        visited.cities[&city].pressure["Other Faith"],
+        foreign_before + 200.0
+    );
 
     let campus = game.cities[&city]
         .owned_tiles
@@ -887,13 +904,13 @@ fn late_great_person_cards_pay_their_shipped_amounts_per_building() {
     // Districts and buildings pay their own Great Person points, so
     // measure what each card adds on top rather than the total.
     let earned = |game: &mut Game, card: &str, kind: &str| {
-        let mut collect = |policies: BTreeSet<Name>| {
+        let mut collect = |policies: NameSet| {
             game.players[0].policies = policies;
             game.players[0].gpp.clear();
             game.process_great_people(0);
             game.players[0].gpp.get(kind).copied().unwrap_or(0.0)
         };
-        let baseline = collect(BTreeSet::new());
+        let baseline = collect(NameSet::new());
         collect([Name::new(card)].into_iter().collect()) - baseline
     };
     // None of these three cards grants a flat, empire-wide point. Every
@@ -1097,6 +1114,18 @@ fn pingala_executes_population_gpp_space_and_curator_effects() {
         2.0 * without_grants.players[0].gpp["scientist"]
     );
 
+    // The empire's own bonuses for a building here are not doubled
+    // (`EFFECT_ADJUST_GREAT_PERSON_POINTS`); a district's are.
+    for (seat, pays) in [(&game, 2.0), (&without_grants, 1.0)] {
+        let mut spark = seat.clone();
+        set_district(&mut spark, city, sites[1], "holy_site");
+        let before = spark.great_person_points_per_turn(0);
+        spark.players[0].pantheon = Some("divine_spark".to_string());
+        let after = spark.great_person_points_per_turn(0);
+        assert_eq!(after["scientist"] - before["scientist"], 1.0);
+        assert_eq!(after["prophet"] - before["prophet"], pays);
+    }
+
     set_district(&mut game, city, sites[1], "spaceport");
     let project = Item::Project {
         project: crate::name!("launch_earth_satellite"),
@@ -1233,7 +1262,7 @@ fn rationalism_pays_in_halves_not_a_flat_double() {
     let half = with_card - without;
     assert!(half > 0.0, "15 Population earns one half of the card");
 
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .policies
         .get_mut("rationalism")
         .unwrap()
@@ -1265,7 +1294,7 @@ fn finest_hour_and_the_pillage_cards_pay_what_they_ship_with() {
     // the description Gathering Storm shows no longer names them.
     assert_eq!(air(&game, "bomber"), bomber);
     assert_eq!(
-        game.rules.policies["finest_hour"].effects["friendly_combat"],
+        game.rules.policies["finest_hour"].effects["border_combat"],
         5.0
     );
 
@@ -2140,6 +2169,11 @@ fn every_wall_tier_carries_its_shipped_outer_defence() {
         rules.buildings["tsikhe"].replaces,
         Some(crate::name!("renaissance_walls"))
     );
+    let walls = rules.buildings.keys().filter(|name| rules.is_wall(**name));
+    let walls: BTreeSet<&str> = walls.map(|name| name.as_str()).collect();
+    let tiers = ["medieval_walls", "renaissance_walls", "tsikhe", "walls"];
+    assert_eq!(walls, BTreeSet::from(tiers));
+    assert!(!rules.is_wall(crate::name!("no_such_building")));
 }
 
 #[test]
@@ -2789,4 +2823,122 @@ fn a_city_is_governed_once_established_and_civil_prestige_wants_two_titles() {
     game.cities.get_mut(&city).unwrap().buildings.push(chamber);
     assert_eq!(read(&game), (bare.0 + 4.0, bare.1 + 2));
     assert_eq!(read(&arrive(&game)), bare, "arrived, not established");
+}
+
+/// Live: a Governor who comes to a city of an owner with the Audience Chamber
+/// brings 8 Loyalty a turn on arrival, and lifts its 2 only when established.
+#[test]
+fn the_audience_chamber_costs_loyalty_until_the_governor_is_established() {
+    let mut game = Game::new_full(1, 24, 16, 91_780, 200, 0, false);
+    let city = found_capital(&mut game, 0);
+    crate::game::install_test_district(&mut game, city, "government_plaza");
+    // What the building does to the city's Loyalty.
+    let cost = |game: &Game| {
+        let mut built = game.clone();
+        let chamber = crate::name!("audience_chamber");
+        built.cities.get_mut(&city).unwrap().buildings.push(chamber);
+        let loyalty = |game: &Game| game.city_loyalty_per_turn(&game.cities[&city]);
+        loyalty(&built) - loyalty(game)
+    };
+    assert!((cost(&game) + 2.0).abs() < 1e-9, "{}", cost(&game));
+    appoint_established(&mut game, 0, "magnus", city, &[]);
+    // Its Amenities can only help.
+    assert!(cost(&game) > -1e-9, "{}", cost(&game));
+    let magnus = game.players[0].governor_roster.get_mut("magnus");
+    magnus.unwrap().assigned_turn = game.turn;
+    assert!((cost(&game) + 2.0).abs() < 1e-9, "{}", cost(&game));
+}
+
+/// Whether the city's own list sells its owner the unit in this formation for Gold.
+fn lists_for_gold(game: &Game, city: u32, unit: Name, formation: u8) -> bool {
+    let purchase = Action::Buy {
+        city,
+        unit,
+        formation,
+        currency: "gold".to_string(),
+    };
+    let owner = game.cities[&city].owner;
+    game.legal_purchase_actions_for_city(owner, city)
+        .0
+        .contains(&purchase)
+}
+
+/// The Black Marketeer cuts a Swordsman from 20 Iron to 4. A city that can pay that much
+/// has stopped training Warriors, so it has stopped selling them too.
+#[test]
+fn a_city_stops_selling_a_unit_when_it_stops_training_it() {
+    for (iron, sells_warriors) in [(3.0, true), (4.0, false), (20.0, false)] {
+        let mut game = Game::new_with(GameOptions {
+            civs: vec!["Brazil".to_string()],
+            ..GameOptions::new(1, 26, 16, 91_782, 200, 0)
+        });
+        let city = found_capital(&mut game, 0);
+        appoint_established(
+            &mut game,
+            0,
+            "magnus",
+            city,
+            &["provision", "black_marketeer"],
+        );
+        let center = game.cities[&city].pos;
+        for unit in game.unit_ids_at(center).to_vec() {
+            game.remove_unit(unit);
+        }
+        let player = &mut game.players[0];
+        player.gold = 10_000.0;
+        player.techs.insert(crate::name!("iron_working"));
+        player
+            .strategic_resources
+            .insert(crate::name!("iron"), iron);
+        game.board_written();
+
+        let unit = crate::name!("warrior");
+        let trains = game.can_produce(0, city, &Item::Unit { unit });
+        let sells = lists_for_gold(&game, city, unit, 0);
+        assert_eq!(
+            (trains, sells),
+            (sells_warriors, sells_warriors),
+            "{iron} Iron"
+        );
+    }
+}
+
+/// The Treasure Fleet forms Fleets and Armadas from Mercantilism on, so a Spanish Seaport
+/// sells both while everyone else waits for Nationalism and Mobilization.
+#[test]
+fn a_spanish_seaport_sells_armadas_from_mercantilism_on() {
+    for (civ, sells) in [("Spain", true), ("Brazil", false)] {
+        let mut game = Game::new_with(GameOptions {
+            civs: vec![civ.to_string()],
+            ..GameOptions::new(1, 26, 16, 91_782, 200, 0)
+        });
+        let city = found_capital(&mut game, 0);
+        let center = game.cities[&city].pos;
+        let port = *game.cities[&city]
+            .owned_tiles
+            .iter()
+            .find(|&&pos| pos != center)
+            .unwrap();
+        game.map.tiles.get_mut(&port).unwrap().terrain = crate::name!("coast");
+        set_district(&mut game, city, port, "harbor");
+        let city_mut = game.cities.get_mut(&city).unwrap();
+        for building in ["lighthouse", "shipyard", "seaport"] {
+            city_mut.buildings.push(Name::new(building));
+        }
+        let player = &mut game.players[0];
+        player.gold = 100_000.0;
+        player.techs.insert(crate::name!("cartography"));
+        player.civics.insert(crate::name!("mercantilism"));
+        game.board_written();
+
+        let caravel = crate::name!("caravel");
+        assert!(lists_for_gold(&game, city, caravel, 0), "{civ}");
+        for formation in [1, 2] {
+            assert_eq!(
+                lists_for_gold(&game, city, caravel, formation),
+                sells,
+                "{civ}, formation {formation}"
+            );
+        }
+    }
 }

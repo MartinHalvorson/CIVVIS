@@ -1728,11 +1728,7 @@ fn citizen_governor_meets_food_target_and_tracks_city_plan() {
 
     // A Civ VI Granary supplies exactly +1 Food. That frees one citizen
     // for a strategic job, while the other still covers food consumption.
-    std::sync::Arc::make_mut(&mut g.rules)
-        .buildings
-        .get_mut("granary")
-        .unwrap()
-        .housing = 0.0;
+    g.edit_rules().buildings.get_mut("granary").unwrap().housing = 0.0;
     g.cities
         .get_mut(&cid)
         .unwrap()
@@ -2271,6 +2267,8 @@ fn eras_and_culture_victory() {
     g.record_contact(0, 1);
     g.players[0].tourism_lifetime = 100000.0;
     g.players[0].tourism_pressure.insert(1, 100000.0);
+    // A rival can send abroad only the tourists its Culture has made.
+    g.players[1].culture_lifetime = 1000.0;
     round(&mut g);
     assert_eq!(g.winner, Some(0));
     assert_eq!(g.victory_type.as_deref(), Some("culture"));

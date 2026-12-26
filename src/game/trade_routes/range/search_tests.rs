@@ -22,7 +22,7 @@ fn plain_search(
     let origin = index_of(origin);
     let mut cities = BTreeMap::new();
     let mut most = vec![[0u8; 2]; tiles.len()];
-    let mut trail: Vec<(usize, usize)> = Vec::new();
+    let mut trail: Vec<(u32, u32)> = Vec::new();
     // By what they have spent, their rank among as cheap, and their turn to ask.
     let mut waiting = BTreeMap::new();
     let mut asked = 0;
@@ -31,22 +31,24 @@ fn plain_search(
         let passed = std::cmp::Reverse(trader.cities);
         waiting.insert((spent, trader.bare, passed, trader.steps, asked), trader);
     };
-    for mut trader in Trader::sets_out(origin, range) {
-        trader.crosses(ground[origin]);
+    let whole = full_range(range).map(|(by, left)| left.map(|left| (by, left)));
+    for (by, left) in whole.into_iter().flatten() {
+        let trader = Trader::sets_out(origin, ground[origin], by, left);
         wait(&mut waiting, 0, trader);
     }
     while let Some(((spent, ..), trader)) = waiting.pop_first() {
-        if trader.left < most[trader.at][trader.by] {
+        let (stands, by) = (trader.at as usize, usize::from(trader.by));
+        if trader.left < most[stands][by] {
             continue;
         }
-        most[trader.at][trader.by] = trader.left + 1;
-        let stood = trail.len();
+        most[stands][by] = trader.left + 1;
+        let stood = trail.len() as u32;
         trail.push((trader.at, trader.from));
-        if ground[trader.at] & CITY != 0 && trader.at != origin {
+        if ground[stands] & CITY != 0 && stands != origin {
             let steps = way_back(&trail, stood);
-            let pos = |&at: &usize| tiles.values().as_slice()[at].pos;
+            let pos = |&at: &u32| tiles.values().as_slice()[at as usize].pos;
             let way = Way {
-                share: share_of(trader.score, steps.len() as u32),
+                share: share_of(trader.score, steps.len() as u32, WHOLE),
                 tiles: steps.iter().rev().map(pos).collect(),
             };
             cities.entry(pos(&trader.at)).or_insert(way);
@@ -54,50 +56,33 @@ fn plain_search(
         if trader.left == 0 {
             continue;
         }
-        let beside = game.map.neighbor_indices(trader.at);
+        let beside = game.map.neighbor_indices(stands);
         let beside = beside.as_slice().iter().map(|&at| (at as usize, 0));
         let mut open: Vec<(usize, u32)> = beside.collect();
-        if trader.by == BY_LAND {
-            let through = trips.get(&trader.at).into_iter().flatten();
+        if by == BY_LAND {
+            let through = trips.get(&stands).into_iter().flatten();
             open.extend(through.map(|&at| (at, PORTAL_USE)));
         }
         for (at, trip) in open {
             let found = ground[at];
-            let same_way = (found & WATER != 0) == (trader.by == BY_WATER) && found & OPEN != 0;
+            let same_way = (found & WATER != 0) == (by == BY_WATER) && found & OPEN != 0;
             if found & (MEETS | PORTAL) == 0 && !same_way {
                 continue;
             }
             let left = trader.left - 1;
-            let mut there = Trader {
-                at,
-                left,
-                from: stood,
-                steps: trader.steps + 1,
-                score: trader.score + trip,
-                ..trader
-            };
-            there.crosses(found);
+            let there = |by, left| trader.steps_onto(at, found, trip, stood, by, left);
             let spent = spent + step_cost(found);
             if posts.contains(&at) {
-                for full in Trader::sets_out(at, range) {
-                    let refilled = Trader {
-                        by: full.by,
-                        left: full.left,
-                        ..there
-                    };
-                    wait(&mut waiting, spent, refilled);
+                for (by, left) in whole.into_iter().flatten() {
+                    wait(&mut waiting, spent, there(by, left));
                 }
                 continue;
             }
-            wait(&mut waiting, spent, there);
+            wait(&mut waiting, spent, there(by, left));
             if found & MEETS != 0 && range.water.is_some() {
-                let ashore = trader.by == BY_WATER;
-                let changed = Trader {
-                    by: 1 - trader.by,
-                    left: if ashore { left.min(LAND_RANGE) } else { left },
-                    ..there
-                };
-                wait(&mut waiting, spent, changed);
+                let ashore = by == BY_WATER;
+                let left = if ashore { left.min(LAND_RANGE) } else { left };
+                wait(&mut waiting, spent, there(1 - by, left));
             }
         }
     }
@@ -161,6 +146,7 @@ fn the_search_finds_what_following_every_trader_finds() {
             }
         }
         let to_a_city = game.steps_to_a_city(&ground, &trips);
+        let least = Game::least_of_use(&ground, &to_a_city);
         for water in [None, Some(WATER_RANGE), Some(45)] {
             let posts: Vec<u32> = homes
                 .iter()
@@ -173,8 +159,7 @@ fn the_search_finds_what_following_every_trader_finds() {
             };
             let range = TraderRange { water, posts };
             for (_, origin) in &homes {
-                let found =
-                    game.cities_a_trader_reaches(&ground, &trips, &to_a_city, *origin, &range);
+                let found = game.cities_a_trader_reaches(&ground, &trips, &least, *origin, &range);
                 let plain = plain_search(&game, &ground, &trips, *origin, &range);
                 assert_eq!(found, plain, "board {board}, {water:?}, {origin:?}");
                 paid += found.values().filter(|way| way.share > 0).count();
@@ -183,12 +168,10 @@ fn the_search_finds_what_following_every_trader_finds() {
                     .filter(|(dest, way)| way.tiles.len() as i32 > game.wdist(*origin, **dest))
                     .count();
                 out_of_reach += homes.len() - 1 - found.len();
-                let bare =
-                    game.cities_a_trader_reaches(&ground, &trips, &to_a_city, *origin, &without);
+                let bare = game.cities_a_trader_reaches(&ground, &trips, &least, *origin, &without);
                 past_a_post += usize::from(bare != found);
                 let round = Trips::new();
-                let round =
-                    game.cities_a_trader_reaches(&ground, &round, &to_a_city, *origin, &range);
+                let round = game.cities_a_trader_reaches(&ground, &round, &least, *origin, &range);
                 through += usize::from(round != found);
             }
         }

@@ -104,6 +104,9 @@ pub(super) struct Deck {
     pub(super) limes: Option<Limes>,
     /// Income projected against the deck the turn began with.
     pub(super) army_pay: Option<ArmyPay>,
+    /// In a league game, what each seated card the plan does not name is worth, and
+    /// each of the plan's own that asks for a seat. Empty in any other.
+    pub(super) measured: BTreeMap<Name, f64>,
     /// Cards kept because the army is paid with them, and the reason to log.
     pub(super) kept_for_the_army: BTreeMap<Name, String>,
 }
@@ -160,7 +163,7 @@ impl Deck {
 }
 
 /// The cards each plan wants when nothing else is going on, first choice first.
-fn plan_cards(objective: GrandStrategy) -> &'static [&'static str] {
+pub(super) fn plan_cards(objective: GrandStrategy) -> &'static [&'static str] {
     match objective {
         GrandStrategy::Science => &[
             "integrated_space_cell",
@@ -294,6 +297,7 @@ impl AdvancedAi {
         self.retire_replaced_cards(g, pid);
         let now = self.policy_outlook(g, pid, strategy);
         let mut deck = self.wanted_cards(g, &now);
+        self.measure_the_league_deck(g, &now, &mut deck);
         self.drop_cards_that_no_longer_suit(g, &now, &deck);
         self.seat_the_wanted(g, &now, &mut deck);
     }
@@ -322,7 +326,7 @@ impl AdvancedAi {
         }
     }
 
-    fn policy_outlook(&self, g: &Game, pid: usize, strategy: GrandStrategy) -> Outlook {
+    pub(super) fn policy_outlook(&self, g: &Game, pid: usize, strategy: GrandStrategy) -> Outlook {
         let objective = self.decision_objective(strategy);
         let cities = g.player_city_ids(pid);
         let (settlers, military) = {
@@ -384,7 +388,7 @@ impl AdvancedAi {
 
     /// Everything the plan wants, in order. Most steps put a card at the front, so the
     /// later a step stands here, the stronger its claim.
-    fn wanted_cards(&self, g: &Game, now: &Outlook) -> Deck {
+    pub(super) fn wanted_cards(&self, g: &Game, now: &Outlook) -> Deck {
         let mut deck = Deck {
             cards: plan_cards(now.objective).to_vec(),
             science_core: self.active_victory_target(g) == Some(VictoryTarget::Science)
@@ -425,8 +429,118 @@ impl AdvancedAi {
         self.earn_the_gold(g, now, &mut deck);
         self.hasten_the_walls(g, now, &mut deck);
         self.keep_the_army_paid(g, now, &mut deck);
+        self.protect_empire_yield_cards(g, now, &mut deck);
         deck.protected = deck.cards.iter().copied().collect();
         deck
+    }
+
+    fn raw_district_adjacency_total(g: &Game, cities: &[u32], family: &str) -> f64 {
+        cities
+            .iter()
+            .filter_map(|cid| {
+                let city = &g.cities[cid];
+                city.districts
+                    .iter()
+                    .find(|(d, _)| g.district_family(**d) == family)
+                    .map(|(&d, &pos)| (d, pos))
+            })
+            .filter(|(_, pos)| g.map.get(*pos).is_none_or(|t| !t.pillaged))
+            .map(|(d, pos)| {
+                g.district_adjacency_sources(d, pos)
+                    .into_iter()
+                    .filter(|src| src.source != "adjacency_bonus")
+                    .map(|src| src.yields.production + src.yields.science)
+                    .sum::<f64>()
+            })
+            .sum()
+    }
+
+    fn allied_or_cs_trade_routes(g: &Game, pid: usize) -> usize {
+        let player = &g.players[pid];
+        g.routes
+            .iter()
+            .filter(|route| {
+                route.ends > g.turn
+                    && route.owner == pid
+                    && g.cities.get(&route.dest).is_some_and(|dest| {
+                        g.players[dest.owner].is_city_state()
+                            || player.alliances.contains_key(&dest.owner)
+                    })
+            })
+            .count()
+    }
+
+    /// Keep earned Tier-2/3 Government Legacies (`Expansion1_Governments.xml`),
+    /// Five-Year Plan, and peacetime Craftsmen in the protected portfolio ahead
+    /// of routine tail filler (`gunboat_diplomacy`, `cryptography`, `logistics`,
+    /// `military_research`) while staying strictly behind `levee_en_masse` and
+    /// wartime military cards.
+    fn protect_empire_yield_cards(&self, g: &Game, now: &Outlook, deck: &mut Deck) {
+        if !self.victory_planning || self.base.minor || self.base.barb {
+            return;
+        }
+        let player = &g.players[now.pid];
+        let is_science = now.objective == GrandStrategy::Science;
+        let offered = |card: &str| {
+            let name = Name::new(card);
+            player.policies.contains(&name) || g.policy_available(now.pid, name)
+        };
+        let mut core_power = Vec::new();
+        if !now.cities.is_empty() && offered("gov_communism") {
+            core_power.push("gov_communism");
+        }
+        if !is_science
+            && offered("gov_democracy")
+            && Self::allied_or_cs_trade_routes(g, now.pid) >= 2
+        {
+            core_power.push("gov_democracy");
+        }
+        if (now.objective == GrandStrategy::Conquest || now.at_major_war) && offered("gov_fascism")
+        {
+            core_power.push("gov_fascism");
+        }
+        if (now.objective == GrandStrategy::Religion
+            || player.religion.is_some()
+            || player.faith >= 200.0)
+            && offered("gov_theocracy")
+        {
+            core_power.push("gov_theocracy");
+        }
+        if now.at_major_war && offered("gov_oligarchy") {
+            core_power.push("gov_oligarchy");
+        }
+        let iz_adj = Self::raw_district_adjacency_total(g, &now.cities, "industrial_zone");
+        let sci_adj = Self::raw_district_adjacency_total(g, &now.cities, "campus");
+        if iz_adj + sci_adj >= 4.0 && offered("five_year_plan") {
+            core_power.push("five_year_plan");
+        }
+        if !now.at_major_war && iz_adj >= 3.0 && offered("craftsmen") {
+            core_power.push("craftsmen");
+        }
+
+        core_power.retain(|card| !deck.wants(card) && !deck.without_yield.contains(*card));
+        if core_power.is_empty() {
+            return;
+        }
+        let at = deck
+            .cards
+            .iter()
+            .position(|card| {
+                matches!(
+                    *card,
+                    "gunboat_diplomacy"
+                        | "cryptography"
+                        | "communications_office"
+                        | "wars_of_religion"
+                        | "logistics"
+                        | "military_research"
+                        | "charismatic_leader"
+                        | "diplomatic_league"
+                        | "containment"
+                )
+            })
+            .unwrap_or(deck.cards.len());
+        deck.cards.splice(at..at, core_power);
     }
 
     fn hold_the_loyalty(&self, g: &Game, now: &Outlook, deck: &mut Deck) {
@@ -1010,11 +1124,27 @@ impl AdvancedAi {
             // a diplomatic seat from a wanted card ranked after it.
             deck.merchant_takes_a_seat = self.merchant_confederation_earns_its_slot_2;
             deck.leave_out("merchant_confederation");
+            let skip_isa = self.victory_planning
+                && now.objective == GrandStrategy::Science
+                && (player
+                    .policies
+                    .contains(&crate::name!("international_space_agency"))
+                    || g.policy_available(now.pid, crate::name!("international_space_agency")))
+                && g.players
+                    .iter()
+                    .filter(|other| {
+                        other.alive
+                            && other.is_city_state()
+                            && g.suzerain_of(other.id) == Some(now.pid)
+                    })
+                    .count()
+                    >= 2;
             let at = deck
                 .cards
                 .iter()
                 .position(|card| {
                     *card != "praetorium"
+                        && !(skip_isa && *card == "international_space_agency")
                         && g.rules
                             .policies
                             .get(card)
@@ -1147,5 +1277,130 @@ impl Outlook {
                 .iter()
                 .all(|city| g.city_amenity_surplus(&g.cities[city]) >= if held { 0 } else { 2 })
         }
+    }
+}
+
+#[cfg(test)]
+mod yield_protection_tests {
+    use super::*;
+
+    fn two_city_iz_board() -> Game {
+        let mut g = Game::new_full(2, 32, 20, 22_023, 250, 0, false);
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.improvement = None;
+        }
+        let c0 = g.found_city_for(0, crate::hex::offset_to_axial(6, 6), None);
+        g.found_city_for(1, crate::hex::offset_to_axial(25, 10), None);
+        let iz_site = crate::hex::offset_to_axial(7, 6);
+        g.cities
+            .get_mut(&c0)
+            .unwrap()
+            .districts
+            .insert(crate::name!("industrial_zone"), iz_site);
+        g.map.tiles.get_mut(&iz_site).unwrap().district = Some(crate::name!("industrial_zone"));
+        // Place an Aqueduct (+2) and 4 hills with Quarries/Mines adjacent to the
+        // Industrial Zone for >= +5 raw Production adjacency.
+        let cap_pos = crate::hex::offset_to_axial(6, 6);
+        let adj_tiles: Vec<_> = crate::hex::neighbors(iz_site)
+            .into_iter()
+            .filter(|&n| n != cap_pos)
+            .take(5)
+            .collect();
+        if let Some(&aq_site) = adj_tiles.first() {
+            g.cities
+                .get_mut(&c0)
+                .unwrap()
+                .districts
+                .insert(crate::name!("aqueduct"), aq_site);
+            if let Some(tile) = g.map.tiles.get_mut(&aq_site) {
+                tile.district = Some(crate::name!("aqueduct"));
+            }
+        }
+        for &n in adj_tiles.iter().skip(1) {
+            if let Some(tile) = g.map.tiles.get_mut(&n) {
+                tile.hills = true;
+                tile.resource = Some(crate::name!("stone"));
+                tile.improvement = Some(crate::name!("quarry"));
+            }
+        }
+        g.board_written();
+        g
+    }
+
+    #[test]
+    fn earned_gov_communism_and_five_year_plan_rank_ahead_of_tail_filler() {
+        let mut g = two_city_iz_board();
+        for civic in [
+            "guilds",
+            "ideology",
+            "cold_war",
+            "diplomatic_service",
+            "mobilization",
+        ] {
+            g.players[0].civics.insert(Name::new(civic));
+        }
+        g.players[0].government = Some("democracy".into());
+        g.players[0].tier_three_government = Some(Name::new("communism"));
+        g.players[0].tier_three_legacy_unlocked = true;
+        let cap = g.player_city_ids(0)[0];
+        g.turn = 10;
+        g.players[0].governor_roster.insert(
+            "pingala".to_string(),
+            crate::game::GovernorState {
+                city: Some(cap),
+                assigned_turn: 0,
+                disabled_until: 0,
+                promotions: BTreeSet::new(),
+            },
+        );
+        g.players[0].governors = vec![cap];
+        let modern = AdvancedAi::targeting(VictoryTarget::Culture);
+        let now = modern.policy_outlook(&g, 0, GrandStrategy::Culture);
+        let deck = modern.wanted_cards(&g, &now);
+        let comm_pos = deck.cards.iter().position(|c| *c == "gov_communism");
+        let fyp_pos = deck.cards.iter().position(|c| *c == "five_year_plan");
+        let gunboat_pos = deck.cards.iter().position(|c| *c == "gunboat_diplomacy");
+        assert!(
+            comm_pos.is_some() && fyp_pos.is_some() && gunboat_pos.is_some(),
+            "missing card in deck: comm={comm_pos:?} fyp={fyp_pos:?} gunboat={gunboat_pos:?} deck={:?}",
+            deck.cards
+        );
+        assert!(comm_pos.unwrap() < gunboat_pos.unwrap());
+        assert!(fyp_pos.unwrap() < gunboat_pos.unwrap());
+
+        let legacy = AdvancedAi::legacy();
+        let leg_now = legacy.policy_outlook(&g, 0, GrandStrategy::Culture);
+        let leg_deck = legacy.wanted_cards(&g, &leg_now);
+        assert!(!leg_deck.wants("gov_communism"));
+    }
+
+    #[test]
+    fn craftsmen_ranks_behind_levee_at_peace_and_stands_down_during_major_war() {
+        let mut g = two_city_iz_board();
+        for civic in ["guilds", "mobilization", "cold_war"] {
+            g.players[0].civics.insert(Name::new(civic));
+        }
+        let modern = AdvancedAi::targeting(VictoryTarget::Science);
+        let peace_now = modern.policy_outlook(&g, 0, GrandStrategy::Science);
+        let peace_deck = modern.wanted_cards(&g, &peace_now);
+        let levee_pos = peace_deck.cards.iter().position(|c| *c == "levee_en_masse");
+        let craft_pos = peace_deck.cards.iter().position(|c| *c == "craftsmen");
+        let crypto_pos = peace_deck.cards.iter().position(|c| *c == "cryptography");
+        assert!(levee_pos.is_some() && craft_pos.is_some() && crypto_pos.is_some());
+        assert!(
+            levee_pos.unwrap() < craft_pos.unwrap() && craft_pos.unwrap() < crypto_pos.unwrap(),
+            "peaceful Craftsmen must sit behind Levee en Masse and ahead of Cryptography"
+        );
+
+        g.at_war.insert((0, 1));
+        let war_now = modern.policy_outlook(&g, 0, GrandStrategy::Science);
+        let war_deck = modern.wanted_cards(&g, &war_now);
+        assert!(
+            !war_deck.wants("craftsmen"),
+            "Craftsmen must stand down during a major war"
+        );
     }
 }

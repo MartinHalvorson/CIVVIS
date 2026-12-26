@@ -179,8 +179,8 @@ def config(args: argparse.Namespace, majors: int) -> dict:
 
     # Only the exact package moves the stock opening to the script. Every
     # ordinary computer must get back its own effects, including on Prince.
+    base = stock_level(args.difficulty)
     if partial and (item.get("HandicapExact") or item.get("AiFixExactDifficulty")):
-        base = stock_level(args.difficulty)
         selected = item.get("AiFixBonuses") or theirs
         if base is not None:
             item["AiFixStockBonuses"] = {str(s): base for s in range(1, majors) if str(s) not in selected}
@@ -211,8 +211,10 @@ def config(args: argparse.Namespace, majors: int) -> dict:
             # A loaded save has the bonuses it was started with, and is given no others.
             "HotseatAgentCheatNewGame": not getattr(args, "load_save", None),
             "HotseatAgentCheatLevels": {} if ours is None else {"0": ours},
-            **({"HotseatFiraxisCheatLevels": theirs,
-                "HotseatFiraxisBaseLevel": stock_level(args.difficulty) or 0} if theirs else {})}
+            **({"HotseatFiraxisCheatLevels": theirs} if theirs else {}),
+            # Zero means Prince already paid a step. Below Prince the script
+            # must see the actual row before granting the entire package.
+            **({"HotseatFiraxisBaseLevel": base} if theirs and base is not None else {})}
 
 
 def asked(settings: dict) -> dict[int, int]:
@@ -258,6 +260,12 @@ def mark(run_dir: Path, settings: dict) -> dict | None:
     return marked
 
 
+def _reported_level(level: object) -> str:
+    if type(level) in (int, float) and -3 <= level <= TOP and int(level) == level:
+        return PICKER_NAMES[int(level) + 3]
+    return str(level)
+
+
 def said(event: dict) -> str:
     """One `seat_bonus` event (what the mod's script did for a seat) as a line."""
     seat, status = event.get("seat"), event.get("status")
@@ -265,9 +273,10 @@ def said(event: dict) -> str:
         return ("the bonus script is running in the game" if status == "loaded"
                 else f"⚠ the bonus script is not running: {event.get('why')}")
     who = "our seat" if seat == 0 else f"computer player {seat}"
-    level = event.get("level")
-    named = (PICKER_NAMES[int(level) + 3]
-             if isinstance(level, (int, float)) and -3 <= level <= TOP else level)
+    named = _reported_level(event.get("level"))
+    if status == "kept":
+        return (f"⚠ {who}: kept {_reported_level(event.get('saved'))} from the save, "
+                f"requested {_reported_level(event.get('requested'))}")
     if status == "applied":
         past = f", past its own level {event['base']}" if event.get("base") is not None else ""
         return f"{who}: AI bonuses of {named} given ({event.get('attachments')} effects{past})"
@@ -293,6 +302,30 @@ def observe_cities(state: dict, event: dict) -> None:
                 seen.add(city["id"])
 
 
+def _package(base: int | None) -> str:
+    return "the full package" if base is None else f"an increase from Lv {base + 4}"
+
+
+def _effect_counts(settings: dict, level: int) -> tuple[int, ...]:
+    """Seven core effects. Only Standard keeps the two starting boosts."""
+    if level < 0:
+        return (0,)
+    rules = settings.get("RuleSet")
+    if not set(settings.get("RivalMods") or ()) - {OWN_MOD}:
+        if rules == "RULESET_STANDARD":
+            return (9,)
+        if rules in ("RULESET_EXPANSION_1", "RULESET_EXPANSION_2"):
+            return (7,)
+    # Older settings may lack the ruleset. Other mods can change TraitModifiers.
+    return (7, 8, 9)
+
+
+def _city_units(base: int, level: int, city: int) -> tuple[int, int]:
+    """Extra Settler, extra Builder due here after the game's own supply."""
+    return (int(base // 2 < city <= level // 2),
+            int((base + 1) // 2 < city <= (level + 1) // 2))
+
+
 def readback(events, settings: dict, *, founded: int | None = None) -> dict | None:
     """What was asked for and what the game took, for the summary."""
     levels = asked(settings)
@@ -301,6 +334,7 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
     # Stock seats in a split game also report the restored Firaxis start.
     stock = settings.get("AiFixStockBonuses") or {}
     levels.update({int(seat): int(level) for seat, level in stock.items()})
+    firaxis = dict(stock)
     given: dict[str, int] = {}
     problems = []
     # Placement retries can clear a shortage on a later turn.
@@ -309,21 +343,51 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
     grants = {}
     waiting = {}
     bases = {}
+    # An exact picker replaces the start for every computer, including
+    # restored Firaxis seats. An increase keeps the game's own start.
+    exact = settings.get("HandicapExact") or settings.get("AiFixExactDifficulty")
+    stock_base = None if exact else stock_level(settings.get("Difficulty", ""))
     for event in events:
         if event.get("status") in ("applied", "carried") and event.get("level") is not None:
             seat, level = event["seat"], int(event["level"])
             if str(seat) in given and given[str(seat)] != level:
                 problems.append(f"conflicting bonus levels for seat {seat}")
             given[str(seat)] = level
+            # On older saves the script only reported a number. When the
+            # script names the package, check it even if the levels match.
+            if exact and seat and "stock" in event:
+                key = str(seat)
+                if event["stock"] is not (key in stock):
+                    role = "Firaxis" if event["stock"] else "CIVVIS"
+                    problems.append(f"seat {seat} received the {role} package in a different lineup")
+                if event["stock"]:
+                    firaxis[key] = level
+                else:
+                    firaxis.pop(key, None)
             if event["status"] == "applied":
                 if seat in bases:
                     problems.append(f"duplicate effects for seat {seat}")
-                bases[seat] = int(event.get("base") or 0)
-                # Seven core modifiers and up to two optional era boosts.
-                # Earlier logs and saves may only report the saved level.
+                # Do not let a wrong base also set the expected unit count.
+                # Zero means an increase over Prince. None means the whole package.
+                reported = int(event["base"]) if event.get("base") is not None else None
+                base = stock_base if seat else None
+                if "Difficulty" not in settings:
+                    base = reported
+                if reported != base:
+                    problems.append(f"seat {seat} got {_package(reported)}, expected {_package(base)}")
+                bases[seat] = base or 0
+                # Earlier logs may only report the saved level.
                 count = event.get("attachments")
-                if count is not None and count not in ((0,) if level < 0 else (7, 8, 9)):
-                    problems.append(f"seat {seat} reported {count} effects at level {level + 4}")
+                allowed = _effect_counts(settings, level)
+                if count is not None and count not in allowed:
+                    expected = " or ".join(map(str, allowed))
+                    problems.append(f"seat {seat} reported {count} effects at Lv {level + 4}, expected {expected}")
+        elif event.get("status") == "kept":
+            # The saved package still governs units delivered on this turn.
+            problems.append(said(event))
+            saved = event.get("saved")
+            if isinstance(saved, int) and not isinstance(saved, bool) and -3 <= saved <= TOP:
+                given[str(event["seat"])] = saved
         elif event.get("status") == "city_pending":
             waiting[event["seat"], event["city"]] = event
         elif event.get("status") == "city_units":
@@ -335,34 +399,55 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
         elif event.get("status") == "warriors":
             seat = event["seat"]
             warriors[seat] = event
-            placed[seat] = placed.get(seat, 0) + int(event["added"])
+            added = int(event["added"])
+            if added < 0:
+                problems.append(f"negative Warrior count for seat {seat}")
+            placed[seat] = placed.get(seat, 0) + added
         elif event.get("status") != "loaded":
             problems.append(said(event))
     problems.extend(said(event) for event in warriors.values() if event.get("pending"))
     problems.extend(said(event) for event in waiting.values())
-    for seat, base in bases.items():
-        expected = max(levels.get(seat, 0), 0) - base
-        if placed.get(seat, 0) != expected:
-            problems.append(f"seat {seat} got {placed.get(seat, 0)} extra Warriors, expected {expected}")
-    # The game gives one of each per foundation until the supply runs out.
-    # A raise only supplies the difference. A carried save can start at any
-    # city count, so never infer missing grants from the cities it opens with.
-    if founded is not None and 0 in bases:
-        for city in range(1, min(founded, (levels.get(0, 0) + 1) // 2) + 1):
-            if (0, city) not in grants and (0, city) not in waiting:
-                problems.append(f"no unit report for our city {city}")
-    for (seat, city), actual in grants.items():
-        if seat not in bases:
+    # We see our own foundations directly. For an opponent a later grant
+    # proves it also founded the preceding cities, even across retries.
+    observed = {}
+    for seat, city in grants:
+        observed[seat] = max(observed.get(seat, 0), city)
+    for seat in sorted((set(placed) | set(observed)) - levels.keys()):
+        problems.append(f"unexpected bonus units for seat {seat}")
+    if founded is not None:
+        observed[0] = founded
+    # A save can carry both completed grants and unfinished placement.
+    # Check new receipts against the same package. Earlier grants and
+    # cities already lost may be missing from the current log.
+    unit_levels = {seat: given.get(str(seat), level) if seat not in bases else level
+                   for seat, level in levels.items()}
+    unit_bases = {seat: bases.get(seat, (stock_base or 0) if seat else 0) for seat in levels}
+    for seat, base in unit_bases.items():
+        fresh = seat in bases
+        level = unit_levels[seat]
+        expected = max(level - base, 0)
+        count = placed.get(seat, 0)
+        if count > expected or (fresh and count != expected):
+            limit = str(expected) if fresh else f"at most {expected}"
+            problems.append(f"seat {seat} got {count} extra Warriors, expected {limit}")
+        if not fresh:
             continue
-        base, level = bases[seat], levels.get(seat, 0)
-        settlers = int(base // 2 < city <= level // 2)
-        builders = int((base + 1) // 2 < city <= (level + 1) // 2)
-        if seat == 0 and founded is not None and city > founded:
+        # Only freshly applied seats owe a history of opening grants.
+        for city in range(1, min(observed.get(seat, 0), (level + 1) // 2) + 1):
+            if ((seat, city) not in grants and (seat, city) not in waiting
+                    and any(_city_units(base, level, city))):
+                problems.append(f"no unit report for seat {seat}, city {city}")
+    for (seat, city), actual in grants.items():
+        if seat not in unit_bases:
+            continue
+        due = _city_units(unit_bases[seat], unit_levels[seat], city)
+        if seat == 0 and seat in bases and founded is not None and city > founded:
             problems.append(f"units reported for our city {city} after only {founded} foundations")
-        if actual != (settlers, builders):
-            problems.append(f"seat {seat}, city {city} got {actual}, expected {(settlers, builders)} "
-                            "(Settlers, Builders)")
+        if not any(due):
+            problems.append(f"unexpected unit grant for seat {seat}, city {city}")
+        elif actual != due:
+            problems.append(f"seat {seat}, city {city} got {actual}, expected {due} (Settlers, Builders)")
     wanted = {str(seat): level for seat, level in levels.items()}
     return {"asked": wanted, "given": given, "took": given == wanted and not problems,
-            **({"firaxis": stock} if stock else {}),
+            **({"firaxis": firaxis} if firaxis else {}),
             **({"problems": problems[:12]} if problems else {})}

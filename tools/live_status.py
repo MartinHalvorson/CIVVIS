@@ -55,8 +55,11 @@ that wins at the World Congress is a science-lane win, so each lane says which
 victories its wins were. The level's one number is an average over lanes and
 civilizations that stand far apart, and which of them the host deals is the
 operator's choice (`tools/leader_ledger.py` holds the leader table's evidence
-from a seat's own run directories). With `--victory-settings` each lane is
-split by the Diplomatic setting too. The same read separates stock Firaxis
+from a seat's own run directories). Each lane is split by the Diplomatic
+setting too (`--no-victory-settings` leaves that out). It is read without
+being asked for because the level's one number hides it: in the seven days to
+2026-12-25 it was 17/62 at Lv 8, and that was 17/28 with the Diplomatic
+victory open and 0/34 with it off. The same read separates stock Firaxis
 rivals from games with rival mods. Only the counted seat's explicit empty
 `rival_mods` list confirms stock. A missing readback stays unknown, even
 when the game was launched as a stock game. Within the stock field the
@@ -530,17 +533,57 @@ def build_lines(b: dict | None) -> list[str]:
     return out
 
 
-def screen_lines(s: dict) -> list[str]:
-    """The live screen in words, the idle part first and loud."""
+def collect_live_screen_health(
+    *,
+    repo: Path = REPO,
+    slot_path: Path | None = None,
+    local_force_path: Path | None = None,
+    repo_force_path: Path | None = None,
+    menu_path: Path | None = None,
+    scoreboard_path: Path | None = None,
+    hold_path: Path | None = None,
+    environ=None,
+    max_scoreboard_age_s: float | None = None,
+    now: float | None = None,
+    live_arm=None,
+    rules: dict[str, tuple[str, ...]] | None = None,
+) -> dict | None:
+    """Fast, read-only inline screening health snapshot; degrades gracefully to None."""
+    try:
+        resolved_menu = menu_path if menu_path is not None else repo / "deploy" / "live-screen-rules.txt"
+        resolved_repo_force = repo_force_path if repo_force_path is not None else repo / "deploy" / "live-force-on.txt"
+        return live_screen.inline_health_summary(
+            slot_path=slot_path,
+            local_force_path=local_force_path,
+            repo_force_path=resolved_repo_force,
+            menu_path=resolved_menu if resolved_menu.is_file() else live_screen.MENU,
+            scoreboard_path=scoreboard_path,
+            hold_path=hold_path if hold_path is not None else live_screen.DEFAULT_HOLD_FILE,
+            repo=repo,
+            environ=environ,
+            max_scoreboard_age_s=max_scoreboard_age_s,
+            now=now,
+            live_arm=live_arm,
+            rules=rules,
+        )
+    except Exception:  # noqa: BLE001 - screening health must never block live status
+        return None
+
+
+def screen_lines(s: dict | None, screen_health: dict | None = None) -> list[str]:
+    """The live screen in words, the idle part first and loud, plus inline health."""
     out = []
-    if s["undealt"]:
-        out.append(f"⛔ {live_screen.IDLE}: {s['undealt']} of the newest {s['games']} games were dealt no rule, "
-                   "so nothing is learned from them (python3 tools/live_screen.py check)")
-    out += [live_screen.idle_line(rule, reason) for rule, reason in s["idle"].items()]
-    if s["rules"]:
-        out.append(f"live screen, newest {s['games']} games: "
-                   + "; ".join(f"{rule} on {n['on']} off {n['off']}" for rule, n in s["rules"].items())
-                   + " (python3 tools/live_screen.py read)")
+    if s:
+        if s["undealt"]:
+            out.append(f"⛔ {live_screen.IDLE}: {s['undealt']} of the newest {s['games']} games were dealt no rule, "
+                       "so nothing is learned from them (python3 tools/live_screen.py check)")
+        out += [live_screen.idle_line(rule, reason) for rule, reason in s["idle"].items()]
+        if s["rules"]:
+            out.append(f"live screen, newest {s['games']} games: "
+                       + "; ".join(f"{rule} on {n['on']} off {n['off']}" for rule, n in s["rules"].items())
+                       + " (python3 tools/live_screen.py read)")
+    if screen_health:
+        out += live_screen.format_inline_health(screen_health)
     return out
 
 
@@ -1386,7 +1429,7 @@ def played_genome(repo: Path, ref: str | None, runs_dir: Path | None, rows: list
 def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None = None, any_setup: bool = False,
            focus_level: int = 8, victory_settings: dict | Callable | None = None, genes_section: dict | None = None,
            source: dict | None = None, read_summaries=None, read_opponents=None,
-           commits: dict[str, dt.datetime] | None = None) -> dict:
+           commits: dict[str, dt.datetime] | None = None, live_screen_health: dict | None = None) -> dict:
     """Everything this prints, as one value. `since` is a `YYYY-MM-DD` UTC
     day, `None` for every game, or `""` for the default window.
     `read_summaries` is `focus`'s: the level's games in, their summaries out.
@@ -1429,6 +1472,7 @@ def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None =
         **({"opponents": opponents(counted, window_summaries),
             "live_screen": live_screen_slot(counted, window_summaries),
             "live_builds": live_builds(counted, window_summaries, commits or {})} if read_opponents else {}),
+        **({"live_screen_health": live_screen_health} if live_screen_health is not None else {}),
         "focus": focus(counted, focus_level, victory_settings, read_summaries),
         "throughput": throughput(rows, since, through),
         "genes": genes_section,
@@ -1628,7 +1672,8 @@ def text(state: dict) -> str:
         f"{state['counting']['outside_setup']} outside the setup; "
         f"{state['counting']['launches_never_finished']} launches never finished",
         *build_lines(state.get("live_builds")),
-        *(screen_lines(state["live_screen"]) if state.get("live_screen") else []),
+        *(screen_lines(state.get("live_screen"), state.get("live_screen_health"))
+          if (state.get("live_screen") or state.get("live_screen_health")) else []),
         "",
         "Win rate by level  (par = equal odds, 1 in players; 95% Wilson interval)",
         f"  {'level':<14}{'wins/games':>11}{'rate':>7}{'95%':>11}{'par':>6}  vs par",
@@ -1641,19 +1686,19 @@ def text(state: dict) -> str:
     rec = f["record"]
     out += ["", f"{f['name']}: {rec['wins']}/{rec['games']} = {pct(rec['rate'])} "
                 f"(95% {interval_text(rec)}, par {pct(rec['par'])}, {rec['verdict'] or 'no games'})"]
-    against = level_by_opponent(state.get("opponents"), f["level"])
-    if against:
-        out.append("  by the AI across the table, and how each was lost (the line above adds these together):")
-        for row in against:
-            out.append(f"    {row['opponent']:<22} {row['wins']:>3}/{row['games']:<4} {pct(row['rate']):>5}  "
-                       f"95% {interval_text(row)}  ({losses_text(row['losses'])})")
     if "diplomatic" in f:
         d = f["diplomatic"]
         out.append(f"  Diplomatic victory off: {d['off']['wins']}/{d['off']['games']} = {pct(d['off']['rate'])} "
                    f"(95% {interval_text(d['off'])}); on: {d['on']['wins']}/{d['on']['games']} = "
                    f"{pct(d['on']['rate'])}; setting unknown: {d['unknown']}")
     else:
-        out.append("  Diplomatic setting not read (add --victory-settings; it reads each game's seat event)")
+        out.append("  Diplomatic setting not read (--no-victory-settings)")
+    against = level_by_opponent(state.get("opponents"), f["level"])
+    if against:
+        out.append("  by the AI across the table, and how each was lost (the line above adds these together):")
+        for row in against:
+            out.append(f"    {row['opponent']:<22} {row['wins']:>3}/{row['games']:<4} {pct(row['rate']):>5}  "
+                       f"95% {interval_text(row)}  ({losses_text(row['losses'])})")
     if f.get("by_opponent"):
         out.append("  Rival mods reported by the game")
         for row in f["by_opponent"]:
@@ -1916,9 +1961,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="count every game, not only 1 CIVVIS + 5 AI on 6P Continents")
     parser.add_argument("--level", default=DEFAULT_LEVEL, choices=RUNGS,
                         help="the level the detail sections read (default: deity)")
-    parser.add_argument("--victory-settings", action="store_true",
+    parser.add_argument("--victory-settings", action=argparse.BooleanOptionalAction, default=True,
                         help="split the level by rival mods and Diplomatic victory, and stock games by all six "
-                             "victory switches from each recorded seat (summary first, event log if needed)")
+                             "victory switches from each recorded seat (summary first, event log if needed; default)")
     parser.add_argument("--runs", metavar="DIR", help="a local runs directory (runs/<tag>/summary.json, "
                                                       "`live_ledger.py pull` layout) to read before the ledger tree")
     parser.add_argument("--summaries", type=int, default=SUMMARY_LIMIT, metavar="N",
@@ -1929,6 +1974,8 @@ def main(argv: list[str] | None = None) -> int:
                              f"address), fetch the run summaries of at most the level's newest N games from "
                              f"the raw address (default {RAW_SUMMARY_LIMIT}, {RAW_DEADLINE:.0f} s at most; 0: none)")
     parser.add_argument("--no-genes", action="store_true", help="leave out the gene backlog")
+    parser.add_argument("--no-screen-health", action="store_true",
+                        help="leave out inline live-screen slot and scoreboard freshness health")
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--json", action="store_true")
     output.add_argument("--markdown", action="store_true")
@@ -1981,10 +2028,12 @@ def main(argv: list[str] | None = None) -> int:
                 return game_summaries(repo, tree, runs_dir, at, OPPONENT_LIMIT)
             except Exception:  # noqa: BLE001 - the opponents must not cost the win rates
                 return {"by_key": {}}
+    screen_health = None if args.no_screen_health else collect_live_screen_health(repo=repo)
     state = status(rows, since=since, tags=args.tag, any_setup=args.any_setup, focus_level=focus_level,
                    victory_settings=settings, genes_section=genes_section, source=origin,
                    read_summaries=read_summaries, read_opponents=read_opponents,
-                   commits=main_commits(repo) if read_opponents else None)
+                   commits=main_commits(repo) if read_opponents else None,
+                   live_screen_health=screen_health)
     if args.json:
         print(json.dumps(state, indent=1, sort_keys=False))
     elif args.markdown:

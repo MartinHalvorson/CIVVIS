@@ -358,6 +358,14 @@ impl AdvancedAi {
         self.science_victory_drive || self.science_victory_drive_2
     }
 
+    /// Victory-planning seats running `science-victory-drive` combine v2's
+    /// viable Spaceport launch-city check, rival Exoplanet deadline horizon,
+    /// v2 adaptive lead/hold discipline, and launch-city research funnel with
+    /// v1's assigned-Science economy pricing while preserving `AdvancedAi::legacy()`.
+    fn science_drive_uses_hybrid(&self) -> bool {
+        self.science_victory_drive && self.victory_planning && !self.science_victory_drive_2
+    }
+
     /// Whether an adaptive seat has a queued or completed launch of its own.
     /// That project is already consuming the finite race chain, so it can
     /// start the drive before the public focus score clears its opening floor.
@@ -488,17 +496,18 @@ impl AdvancedAi {
         // holds, while our own landed projects are level with the leading
         // racer's (within one under `-2`), whatever the science reading.
         let from_the_pad = answering && self.answer_holds_the_pad(g, pid);
+        let use_v2_rules = self.science_victory_drive_2 || self.science_drive_uses_hybrid();
         let driving = assigned
             || adaptive_science_plan
             || from_the_pad
             || match self.science_drive {
-                Some(_) if self.science_victory_drive_2 => standing.holds_v2(),
+                Some(_) if use_v2_rules => standing.holds_v2(),
                 Some(_) => standing.holds(),
                 None if answering => {
                     standing.leads_outright() || self.domination_answers_at_parity(&standing)
                 }
                 None if leading_open => Self::science_lead_is_meaningful(&standing),
-                None if self.science_victory_drive_2 => g.turn >= start && standing.leads_v2(),
+                None if use_v2_rules => g.turn >= start && standing.leads_v2(),
                 None => g.turn >= start && standing.leads(),
             };
         if !driving {
@@ -511,7 +520,7 @@ impl AdvancedAi {
             }
             return;
         }
-        let launch_city = if self.science_victory_drive_2 {
+        let launch_city = if use_v2_rules {
             Self::science_drive_pick_launch_city_v2(g, pid)
         } else {
             Self::science_drive_pick_launch_city(g, pid)
@@ -722,7 +731,7 @@ impl AdvancedAi {
     /// is still ours, else re-picked.
     pub(super) fn science_drive_launch_city(&self, g: &Game, pid: usize) -> Option<u32> {
         let drive = self.science_drive?;
-        if self.science_victory_drive_2 {
+        if self.science_victory_drive_2 || self.science_drive_uses_hybrid() {
             return drive
                 .launch_city
                 .filter(|cid| {
@@ -828,24 +837,59 @@ impl AdvancedAi {
         let Some(drive) = self.science_drive else {
             return 0.0;
         };
+        let is_hybrid = self.science_drive_uses_hybrid();
+        let launch_city = if is_hybrid {
+            self.science_drive_launch_city(g, pid)
+        } else {
+            drive.launch_city
+        };
         let assigned_bonus = if drive.assigned {
-            self.science_drive_assigned_economy_bonus(g, pid, cid, drive.launch_city, item)
+            self.science_drive_assigned_economy_bonus(g, pid, cid, launch_city, item)
         } else {
             0.0
         };
-        if drive.launch_city != Some(cid) {
+        if is_hybrid
+            && matches!(item, Item::Building { .. } | Item::District { .. })
+            && !matches!(item, Item::District { district, .. }
+                if g.district_family(*district) == "spaceport")
+            && Self::science_project_build_turns(g, pid, cid, item)
+                >= Self::science_support_horizon(g, pid)
+        {
+            return assigned_bonus.min(0.0);
+        }
+        if launch_city != Some(cid) {
             return assigned_bonus;
         }
         let city = &g.cities[&cid];
+        let econ_bonus = if is_hybrid {
+            let research_bonus = Self::science_drive_research_bonus(g, pid, city, item);
+            if !drive.assigned {
+                research_bonus
+            } else if assigned_bonus >= 0.0 {
+                assigned_bonus.max(research_bonus)
+            } else {
+                assigned_bonus
+            }
+        } else {
+            assigned_bonus
+        };
         let player = &g.players[pid];
         let rocketry = player.techs.contains(&crate::name!("rocketry"));
         let industrial = rocketry || g.world_era >= SCIENCE_DRIVE_PRODUCTION_ERA;
-        assigned_bonus
+        econ_bonus
             + match item {
                 Item::District { district, .. } => {
                     let family = g.district_family(*district);
                     if family == "spaceport" {
-                        if rocketry && !city.districts.contains_key(crate::name!("spaceport")) {
+                        let pad_queued = is_hybrid
+                            && city.queue.iter().any(|queued| {
+                                matches!(queued, Item::District { district, .. }
+                                    if g.district_family(*district) == "spaceport")
+                            });
+                        if rocketry
+                            && !city.districts.contains_key(crate::name!("spaceport"))
+                            && !pad_queued
+                        {
                             SCIENCE_DRIVE_PAD_BONUS
                         } else {
                             0.0
@@ -869,12 +913,12 @@ impl AdvancedAi {
                         .iter()
                         .any(|held| POWER_PLANTS.contains(&Self::base_building(g, held)));
                     if POWER_PLANTS.contains(&base) && held_power_plant {
-                        return assigned_bonus;
+                        return econ_bonus;
                     }
                     if base == "military_academy"
                         && !player.civics.contains(&crate::name!("space_race"))
                     {
-                        return assigned_bonus;
+                        return econ_bonus;
                     }
                     SCIENCE_DRIVE_BUILDING_BONUS
                         .iter()
@@ -922,7 +966,7 @@ impl AdvancedAi {
                     .map(|src| src.yields.science)
                     .sum();
                 SCIENCE_DRIVE_ASSIGNED_CAMPUS_BONUS
-                    + if raw_adj >= super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD {
+                    + if raw_adj >= g.rules.abilities.requires_campus_has_high_adjacency {
                         SCIENCE_DRIVE_ASSIGNED_CAMPUS_ADJ4_BONUS
                     } else {
                         0.0
@@ -1253,11 +1297,11 @@ impl AdvancedAi {
 
     /// Pingala's preference for the launch city once a pad stands there.
     pub(super) fn science_drive_governor_bonus(&self, g: &Game, governor: &str, cid: u32) -> f64 {
-        if self.science_victory_drive_2 {
+        let Some(pid) = g.cities.get(&cid).map(|city| city.owner) else {
+            return 0.0;
+        };
+        if self.science_victory_drive_2 || self.science_drive_uses_hybrid() {
             let Some(_) = self.science_drive else {
-                return 0.0;
-            };
-            let Some(pid) = g.cities.get(&cid).map(|city| city.owner) else {
                 return 0.0;
             };
             if governor != "pingala" || self.science_drive_launch_city(g, pid) != Some(cid) {

@@ -1,0 +1,196 @@
+//! A rival that runs away with the Culture race is fought before it wins, and
+//! one with more bonuses than ours as soon as it starts.
+//!
+//! A Culture Victory needs more visiting tourists than any other civilization
+//! has at home, and each of us sends them faster to a friend: an alliance or
+//! Open Borders adds a quarter to its Tourism here, a trade route either way
+//! another quarter. One King rival that kept to Culture against three default
+//! seats had both from nearly all of us by turn 105, and won 67 of 80 games
+//! around turn 129. The denial layer saw it coming in time and could not act: 38
+//! of its 40 warnings ended "barred: we are declared friends".
+//!
+//! So such a rival gets no new friendship or alliance from its first visitors
+//! on, and once a quarter of its race is run it gets war. War cancels the Open
+//! Borders and the routes. No siege is sent, so nothing else we were doing
+//! stops, and there is no peace while its race stands that far along.
+//!
+//! The bonuses count only where a third civilization has none either: one seat
+//! among three King rivals won 27 of 150 games with the war and without it, and
+//! held a city fewer.
+//!
+//! A person has no bonuses, however strong they play, so **a rival that runs
+//! away** gets the same answer whoever it is ([`AdvancedAi::runs_away`]): one
+//! that leads the Culture race and has more technologies and civics than anybody
+//! else. An ordinary Culture leader is behind on those. No new pact from a tenth
+//! of the race on, war from a quarter. The default player with King's bonuses,
+//! which its rivals could not see, won 86 of 100 four-player games before and
+//! 64 now. `docs/VICTORY_GENES.md`, section 12, has the tables.
+//!
+//! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
+//! genes it was given.
+use super::*;
+
+/// Percent of its Culture race a rival has run when we go to war with it.
+const WAR_AT_PERCENT: i64 = 25;
+
+/// Fewer visitors than this are no race yet, whatever the percentage.
+const WAR_AT_VISITORS: i64 = 3;
+
+/// Percent of its Culture race from which a rival can run away with it.
+const RUNAWAY_AT_PERCENT: i64 = 10;
+
+/// Technologies and civics of a runaway rival, in percent of the most any other
+/// civilization has.
+const RUNAWAY_KNOWS_PERCENT: usize = 104;
+
+impl AdvancedAi {
+    /// Whether `rival`'s Culture race is one we answer: it runs away with it, or
+    /// has more bonuses than we have and a third civilization without them is
+    /// there to cut it off too. Teams are left out: a teammate may be the one
+    /// that answers it. So are duels, where nobody else is there.
+    fn answers_the_culture_race_of(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.adaptive_early_victory
+            && g.victory_conditions.culture
+            && rival != pid
+            && g.players[rival].alive
+            && g.players[rival].is_major()
+            && g.has_met(pid, rival)
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
+            && !self.plays_as_a_live_seat(g, pid)
+            && ((Self::has_more_bonuses(g, pid, rival)
+                && Self::another_is_no_stronger(g, pid, rival))
+                || Self::runs_away(g, rival))
+    }
+
+    /// Percent of the way to a Culture Victory: its visitors against the most
+    /// any other civilization keeps at home.
+    fn culture_race_percent(g: &Game, runner: usize) -> i64 {
+        let at_home = g
+            .players
+            .iter()
+            .filter(|other| other.alive && other.is_major() && other.id != runner)
+            .map(|other| g.domestic_tourists(other.id))
+            .max()
+            .unwrap_or(0)
+            .max(1);
+        100 * g.foreign_tourists(runner) / at_home
+    }
+
+    /// Technologies and civics together. Both counts are public.
+    fn knows(g: &Game, pid: usize) -> usize {
+        let seen = g.observed_public_empire_stats.get(&pid);
+        let techs = seen.and_then(|stats| stats.techs);
+        let civics = seen.and_then(|stats| stats.civics);
+        techs.unwrap_or(g.players[pid].techs.len()) + civics.unwrap_or(g.players[pid].civics.len())
+    }
+
+    /// Whether `rival` leads the Culture race and knows more than anybody else,
+    /// ours included.
+    fn runs_away(g: &Game, rival: usize) -> bool {
+        if g.foreign_tourists(rival) < WAR_AT_VISITORS {
+            return false;
+        }
+        let percent = Self::culture_race_percent(g, rival);
+        percent >= RUNAWAY_AT_PERCENT
+            && g.players
+                .iter()
+                .filter(|other| other.alive && other.is_major() && other.id != rival)
+                .all(|other| {
+                    percent >= Self::culture_race_percent(g, other.id)
+                        && 100 * Self::knows(g, rival)
+                            >= RUNAWAY_KNOWS_PERCENT * Self::knows(g, other.id)
+                })
+    }
+
+    /// Whether `rival` gets no friendship or alliance from us: its race is one
+    /// we answer and the first tourists have visited it. A pact signed later
+    /// would still stand when the war is due.
+    pub(super) fn culture_leader_bars_pact(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        g.foreign_tourists(rival) > 0 && self.answers_the_culture_race_of(g, pid, rival)
+    }
+
+    /// Percent of the way to a Culture Victory, for a rival far enough along to
+    /// be at war with us over it.
+    pub(super) fn culture_leader_race(&self, g: &Game, pid: usize, rival: usize) -> Option<i64> {
+        if g.foreign_tourists(rival) < WAR_AT_VISITORS
+            || !self.answers_the_culture_race_of(g, pid, rival)
+        {
+            return None;
+        }
+        let percent = Self::culture_race_percent(g, rival);
+        (percent >= WAR_AT_PERCENT).then_some(percent)
+    }
+
+    /// Declare the war, or denounce first where no war is legal yet. `true` when
+    /// either was done: it is the turn's one declaration.
+    pub(super) fn culture_leader_war_opening(&mut self, g: &mut Game, pid: usize) -> bool {
+        let mut leaders: Vec<(i64, usize)> = (0..g.players.len())
+            .filter(|&rival| !g.is_at_war(pid, rival))
+            .filter_map(|rival| Some((self.culture_leader_race(g, pid, rival)?, rival)))
+            .filter(|&(_, rival)| self.campaign_target_legal(g, pid, rival))
+            .collect();
+        leaders.sort_by_shared(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        for (percent, rival) in leaders {
+            let Some(opening) = self.faith_war_opening(g, pid, rival) else {
+                let why = format!("its Culture race is {percent}% run; a Formal War follows");
+                if self.denounce_the_culture_leader(g, pid, rival, &why) {
+                    return true;
+                }
+                continue;
+            };
+            if g.apply(pid, &opening).is_err() {
+                continue;
+            }
+            self.culture_leader_war = Some(rival);
+            think!(self.journal(), Military, Strategy,
+                   "Going to war with {} over its Culture race", g.players[rival].civ;
+                   "it is {percent}% run, and it has more bonuses than we do or knows more than anybody else; the war ends its Open Borders and its trade routes with us, which bring it our tourists; no siege is sent");
+            return true;
+        }
+        false
+    }
+
+    fn denounce_the_culture_leader(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        rival: usize,
+        why: &str,
+    ) -> bool {
+        let denounced = g
+            .legal_actions_within(pid, ActionFamilies::DIPLOMACY)
+            .into_iter()
+            .find(|action| matches!(action, Action::Denounce { player } if *player == rival))
+            .is_some_and(|denounce| g.apply(pid, &denounce).is_ok());
+        if denounced {
+            think!(self.journal(), Military, Strategy,
+                   "Denouncing {} before the war over its Culture race", g.players[rival].civ;
+                   "{why}");
+        }
+        denounced
+    }
+
+    /// Forget the war once it is over, however the peace was made.
+    pub(super) fn culture_leader_war_track(&mut self, g: &Game, pid: usize) {
+        self.culture_leader_war = self
+            .culture_leader_war
+            .filter(|&rival| g.is_at_war(pid, rival));
+    }
+
+    /// The rival of a war opened here that is still running. It is no front:
+    /// no siege belongs to it.
+    pub(super) fn culture_leader_at_war(&self, g: &Game, pid: usize) -> Option<usize> {
+        self.culture_leader_war
+            .filter(|&rival| g.is_at_war(pid, rival))
+    }
+
+    /// Whether we make no peace with `rival`: the war was opened here and its
+    /// race still stands that far along, whether or not it still knows the most.
+    pub(super) fn culture_leader_war_is_kept(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.culture_leader_at_war(g, pid) == Some(rival)
+            && Self::culture_race_percent(g, rival) >= WAR_AT_PERCENT
+    }
+}
+
+#[cfg(test)]
+mod tests;

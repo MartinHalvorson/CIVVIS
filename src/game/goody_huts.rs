@@ -3,9 +3,8 @@
 //!
 //! Entering a hut (`maybe_goody_hut`), rolling the reward category and the
 //! reward within it (`roll_goody_reward`, `roll_category_reward`), and
-//! granting it (`grant_goody_reward`). The Apocalypse mode's meteor showers
-//! (`process_meteors`) strike open terrain and leave a meteor goody site
-//! for the first unit in.
+//! granting it (`grant_goody_reward`). A Meteor Shower (`meteor_falls`) leaves
+//! a site of its own for the first unit in.
 //!
 //! Moved verbatim out of the main `impl Game` block in `game.rs`
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
@@ -172,7 +171,11 @@ impl Game {
                     .count() as i64;
                 self.active_routes(owner) + waiting < self.trade_capacity(owner)
             }
+            // `GoodyHutSubTypes_XP2.CityState` and `.StrategicResources`.
             "envoy" => (0..self.players.len()).any(|minor| self.has_met_city_state(owner, minor)),
+            "strategic_resources" => self.rules.resources.iter().any(|(name, spec)| {
+                spec.class == "strategic" && self.resource_visible_to(owner, *name)
+            }),
             _ => true,
         }
     }
@@ -205,12 +208,13 @@ impl Game {
 
     /// The Eurekas (technologies) or Inspirations (civics) a village teaches.
     ///
-    /// `EFFECT_ADJUST_PLAYER_RANDOM_*_BOOST_GOODY_HUT` belongs to villages
-    /// alone. Each one falls in the earliest era that still has a boost to
-    /// give, whether or not the node can be researched yet. Over 600 live
-    /// games, 358 of the 431 boosts seen right after a village did; most of
-    /// the rest are what ordinary play earns in the same moments.
-    fn grant_village_boosts(&mut self, pid: usize, n: usize, techs: bool) {
+    /// `EFFECT_ADJUST_PLAYER_RANDOM_*_BOOST_GOODY_HUT` belongs to villages and
+    /// to Macedon's conquests, and the Great Library draws alike. Each one
+    /// falls in the earliest era that still has a boost to give, whether or
+    /// not the node can be researched yet. Over 600 live games, 358 of the 431
+    /// boosts seen right after a village did; most of the rest are what
+    /// ordinary play earns in the same moments.
+    pub(super) fn grant_earliest_boosts(&mut self, pid: usize, n: usize, techs: bool) {
         for _ in 0..n {
             let p = &self.players[pid];
             let (tree, learned, boosted) = if techs {
@@ -244,6 +248,15 @@ impl Game {
         }
     }
 
+    /// The city of `owner` nearest to `pos`, where a village's units appear.
+    fn city_nearest_to(&self, owner: usize, pos: Pos) -> Option<Pos> {
+        self.cities
+            .values()
+            .filter(|city| city.owner == owner)
+            .min_by_key(|city| (self.wdist(city.pos, pos), city.id))
+            .map(|city| city.pos)
+    }
+
     pub(super) fn grant_goody_reward(
         &mut self,
         owner: usize,
@@ -257,8 +270,8 @@ impl Game {
                 // Resources row `ScaleByGameSpeed`; the rest pay in full.
                 "gold" => self.players[owner].gold += self.one_time_yield(*amount),
                 "faith" => self.players[owner].faith += self.one_time_yield(*amount),
-                "civic_boosts" => self.grant_village_boosts(owner, *amount as usize, false),
-                "tech_boosts" => self.grant_village_boosts(owner, *amount as usize, true),
+                "civic_boosts" => self.grant_earliest_boosts(owner, *amount as usize, false),
+                "tech_boosts" => self.grant_earliest_boosts(owner, *amount as usize, true),
                 "techs" => self.complete_random_nodes(owner, *amount as usize, true),
                 "relic" => {
                     for _ in 0..*amount as usize {
@@ -352,13 +365,7 @@ impl Game {
                             (era, spec.cost as i64, *name)
                         })
                         .map(|(name, _)| *name);
-                    let home = self
-                        .cities
-                        .values()
-                        .filter(|city| city.owner == owner)
-                        .min_by_key(|city| (self.wdist(city.pos, pos), city.id))
-                        .map(|city| city.pos);
-                    if let (Some(kind), Some(home)) = (best, home) {
+                    if let (Some(kind), Some(home)) = (best, self.city_nearest_to(owner, pos)) {
                         for _ in 0..*amount as usize {
                             if let Some(id) = self.place_new_unit(&kind, owner, home) {
                                 self.units.get_mut(&id).unwrap().free_upkeep = true;
@@ -368,10 +375,17 @@ impl Game {
                 }
                 unit if unit.starts_with("unit:") => {
                     let kind = &unit["unit:".len()..];
-                    // The unit that found the village stands on it, so one of
-                    // its own layer arrives beside it.
+                    let class = self.rules.units[kind].promotion_class.clone();
+                    let Some(home) = self.city_nearest_to(owner, pos) else {
+                        continue;
+                    };
                     for _ in 0..*amount as usize {
-                        self.place_new_unit(kind, owner, pos);
+                        if class.is_empty() {
+                            self.place_new_unit(kind, owner, home);
+                        } else {
+                            // The shipped row for the Scout names its class.
+                            self.grant_strongest(owner, home, |of| of == class);
+                        }
                     }
                 }
                 _ => {}
@@ -379,56 +393,35 @@ impl Game {
         }
     }
 
-    /// How many meteor showers this game expects, from
+    /// The Meteor Showers' `OccurrencesPerGame` on a Standard map, from
     /// `RandomEvent_Frequencies` in `GranColombia_Maya_Expansion2.xml`:
-    /// Light 4, Moderate 6, Heavy 10, Hyperreal 15. CIVVIS's lowest intensity
-    /// is its own "no disasters", so it has none (the game's Minimal row is
-    /// 3). The Apocalypse mode installs `REALISM_SETTING_MEGADISASTERS`, whose
-    /// row in `GranColombia_Maya_RandomEvents_MODE.xml` is 20.
-    fn meteor_showers_per_game(&self) -> u32 {
-        if !Self::script_disaster_allowed(self.map_script, "meteor_shower") {
-            return 0;
-        }
-        if self.game_mode("apocalypse") {
-            return 20;
-        }
-        [0, 4, 6, 10, 15][self.disaster_intensity() as usize]
-    }
-
-    /// Meteor showers: each hits one open hex of the shipped strike terrains
-    /// outside anyone's territory (Severity 1, Hexes 1, AvoidTerritory) and
-    /// leaves the meteor goody site for the first unit in. Strikes draw from
-    /// a turn-keyed stream so they never perturb the main RNG sequence, and
-    /// any shortfall is forced in before the turn limit.
+    /// Minimal 3, Light 4, Moderate 6, Heavy 10, Hyperreal 15. The Apocalypse
+    /// mode installs `REALISM_SETTING_MEGADISASTERS`, whose row in
+    /// `GranColombia_Maya_RandomEvents_MODE.xml` is 20.
     ///
     /// They are not a game mode. `GranColombia_Maya.modinfo` loads these rows
     /// under the `GranColombiaMaya_Expansion2` criteria, which any Gathering
     /// Storm game meets; only the `*_MODE.xml` files wait on
     /// `GAMEMODE_APOCALYPSE`. Live games with every mode verified off have
     /// Meteor Sites on the board.
-    pub(super) fn process_meteors(&mut self) {
-        let per_game = self.meteor_showers_per_game();
-        if self.meteor_strikes >= per_game || self.max_turns == 0 {
-            return;
+    pub(super) fn meteor_showers_per_game(&self) -> u32 {
+        if !Self::script_disaster_allowed(self.map_script, "meteor_shower") {
+            return 0;
         }
-        let mut rng = Rng::new(
-            self.seed
-                ^ 0x4D45_5445_4F52u64
-                    .wrapping_add((self.turn as u64) << 8)
-                    .wrapping_add(self.meteor_strikes as u64),
-        );
-        let remaining = (per_game - self.meteor_strikes) as u64;
-        let due = u64::from(self.max_turns.saturating_sub(self.turn)) <= remaining
-            || (rng.below(self.max_turns as usize) as u32) < per_game;
-        if !due {
-            return;
+        if self.game_mode("apocalypse") {
+            return 20;
         }
-        // Open land on the shipped strike list, kept clear of anything
-        // already standing so camp and hut bookkeeping stays whole. The
-        // features are the ones live sites were seen on: Floodplains and
-        // Oasis are there although `Improvement_ValidFeatures` lists only
-        // Forest, Jungle and Marsh, so the event does not consult that table.
-        let candidates: Vec<Pos> = self
+        self.rules.parameters.meteor_showers_per_game[self.disaster_intensity() as usize]
+    }
+
+    /// The disaster wheel stopped on a Meteor Shower: one plot of its
+    /// `RandomEvent_Terrains` in nobody's land gets a Meteor Site.
+    ///
+    /// The game asks no more of the plot than that and that a unit could walk
+    /// there (library, `579f9c`): logged sites stood on every sort of feature,
+    /// and took the place of four Tribal Villages and two Barbarian Outposts.
+    pub(super) fn meteor_falls(&mut self, rng: &mut Rng) {
+        let open: Vec<Pos> = self
             .map
             .tiles
             .iter()
@@ -439,28 +432,21 @@ impl Game {
                 ) && tile.owner_city.is_none()
                     && tile.district.is_none()
                     && tile.wonder.is_none()
-                    && tile.improvement.is_none()
-                    && tile.feature.as_deref().is_none_or(|feature| {
-                        matches!(
-                            feature,
-                            "forest"
-                                | "jungle"
-                                | "marsh"
-                                | "floodplains"
-                                | "grassland_floodplains"
-                                | "plains_floodplains"
-                                | "oasis"
-                        )
-                    })
+                    && self.rules.is_passable(*tile)
             })
             .map(|(position, _)| *position)
             .collect();
-        if candidates.is_empty() {
+        if open.is_empty() {
             return;
         }
-        let position = candidates[rng.below(candidates.len())];
-        self.map.tiles.get_mut(&position).unwrap().improvement = Some(crate::name!("meteor_goody"));
-        self.meteor_strikes += 1;
+        let position = open[rng.below(open.len())];
+        if self.barb_camps.contains_key(&position) {
+            self.remove_barbarian_camp(position);
+        }
+        let tile = self.map.tiles.get_mut(&position).unwrap();
+        tile.improvement = Some(crate::name!("meteor_goody"));
+        tile.pillaged = false;
+        self.tally_disaster("meteor_shower");
     }
 }
 

@@ -63,7 +63,12 @@ impl Game {
             .values()
             .filter(|unit| unit.owner == pid && unit.kind == "spy")
             .count();
-        agents.max(units)
+        let travelling = if pid == MIRRORED_SEAT {
+            self.observed_spies_travelling.unwrap_or(0).max(0) as usize
+        } else {
+            0
+        };
+        agents.max(units) + travelling
     }
 
     pub fn spy_capacity(&self, pid: usize) -> i64 {
@@ -169,8 +174,7 @@ impl Game {
     /// Every espionage promotion the ruleset declares, in name order.
     ///
     /// `SpecMap` keeps its keys sorted, so this walks the class in exactly the
-    /// order the old constant listed it and the deterministic three-card offer
-    /// below is unchanged.
+    /// order the old constant listed it.
     pub(crate) fn spy_promotion_roster(&self) -> impl Iterator<Item = &str> {
         self.rules
             .promotions
@@ -198,7 +202,7 @@ impl Game {
 
     /// Promotion offers are stable across saves and action enumeration. Non-
     /// State Actors exposes the complete tree; otherwise each earned level
-    /// receives a deterministic three-node offer, mirroring Civ VI's choice.
+    /// is dealt three ([`Self::deal_promotions`]).
     pub(crate) fn available_spy_promotions(&self, spy_id: u32) -> Vec<Name> {
         let Some(spy) = self.spies.get(&spy_id) else {
             return Vec::new();
@@ -222,17 +226,15 @@ impl Game {
                 .copied()
                 .collect();
         }
-        let available: Vec<&str> = self
+        let mut available: Vec<Name> = self
             .spy_promotion_roster()
             .filter(|promotion| !spy.promotions.contains(*promotion))
+            .map(Name::new)
             .collect();
-        if self.spy_modifiers(spy.owner).5 {
-            return available.into_iter().map(Name::new).collect();
+        if !self.spy_modifiers(spy.owner).5 {
+            self.deal_promotions(spy.owner, spy.id, spy.level as i32, &mut available);
         }
-        let start = (spy.id as usize + spy.level.max(0) as usize * 5) % available.len().max(1);
-        (0..available.len().min(3))
-            .map(|offset| Name::new(available[(start + offset) % available.len()]))
-            .collect()
+        available
     }
 
     /// Gathering Storm UnitOperations.(Turns, BaseProbability). Zero is
@@ -620,6 +622,28 @@ impl Game {
         }
     }
 
+    /// What a mission on offer would take and risk, for the page to print
+    /// beside it: its turns, and the odds it succeeds where it rolls at all.
+    pub(crate) fn spy_offer_terms(
+        &self,
+        spy_id: u32,
+        kind: &str,
+        target: Pos,
+    ) -> Option<(u32, Option<f64>)> {
+        let spy = self.spies.get(&spy_id)?;
+        let turns = self.spy_mission_duration(spy, kind)?;
+        let (_, base) = Self::spy_mission_spec(kind)?;
+        let mission = SpyMission {
+            kind: kind.to_string(),
+            city: spy.city?,
+            target,
+            started: self.turn,
+            ends: self.turn + turns,
+        };
+        let odds = (base != 0).then(|| self.spy_success_chance(spy_id, &mission));
+        Some((turns, odds))
+    }
+
     fn level_up_spy(&mut self, spy_id: u32) {
         let mut mastered = None;
         if let Some(spy) = self.spies.get_mut(&spy_id) {
@@ -652,7 +676,7 @@ impl Game {
         self.cities
             .values()
             .filter(|city| city.owner == pid)
-            .min_by_key(|city| (!self.city_capital_flag(city), city.id))
+            .min_by_key(|city| (!self.city_has_palace(city), city.id))
             .map(|city| city.id)
     }
 
@@ -736,34 +760,14 @@ impl Game {
     }
 
     fn spy_target_culturally_dominated(&self, spy: &Spy) -> bool {
-        let Some(city) = spy.city.and_then(|id| self.cities.get(&id)) else {
-            return false;
-        };
-        let other = &self.players[city.owner];
-        if city.owner == spy.owner || other.is_minor || other.is_barbarian || other.is_free_city {
-            return false;
-        }
-        // On a live board require both standings. A missing domestic count
-        // must never turn into an apparent zero and halve the forecast.
-        let stats = &self.observed_public_empire_stats;
-        if !stats.is_empty() {
-            return stats
-                .get(&spy.owner)
-                .and_then(|ours| ours.foreign_tourists)
-                .zip(
-                    stats
-                        .get(&city.owner)
-                        .and_then(|theirs| theirs.domestic_tourists),
-                )
-                .is_some_and(|(visitors, domestic)| visitors > domestic);
-        }
-        let visitors = self.foreign_tourists(spy.owner);
-        visitors > 0 && visitors > self.domestic_tourists(city.owner)
+        spy.city
+            .and_then(|id| self.cities.get(&id))
+            .is_some_and(|city| self.culturally_dominates(spy.owner, city.owner))
     }
 
     /// Read only an offer from this Spy's current operation menu. A future
     /// turn of a rollout can retain facts from an older board.
-    fn current_spy_offer(&self, id: u32, kind: &str) -> Option<&HostSpyTarget> {
+    pub(crate) fn current_spy_offer(&self, id: u32, kind: &str) -> Option<&HostSpyTarget> {
         let facts = self.host_unit_facts.get(&id)?;
         if !facts.spy_missions.as_ref()?.contains(kind) {
             return None;
@@ -874,6 +878,9 @@ impl Game {
             .unwrap()
             .promotions
             .insert(promotion.to_string());
+        self.players[pid]
+            .promotions_taken
+            .insert(Name::new(promotion));
         Ok(())
     }
 
@@ -1211,7 +1218,7 @@ impl Game {
         let pieces = &self.players[from].great_work_pieces;
         if let Some(index) = which.or_else(|| pieces.iter().rposition(|piece| piece.kind == kind)) {
             let mut piece = self.players[from].great_work_pieces.remove(index);
-            piece.in_art_museum = None;
+            piece.kept_in = None;
             self.players[to].great_work_pieces.push(piece);
         }
     }

@@ -102,6 +102,8 @@ const RAIDER_U_MILITARY: u8 = 1;
 const RAIDER_U_AIR: u8 = 2;
 const RAIDER_U_SEA: u8 = 4;
 const RAIDER_U_RECON: u8 = 8;
+const RAIDER_U_NAVAL_RAIDER: u8 = 16;
+const RAIDER_U_NAVAL_MELEE: u8 = 32;
 
 #[derive(Clone, Copy, Default)]
 struct RaiderUnitEntry {
@@ -132,6 +134,10 @@ impl RaiderUnitMetaTable {
             }
             if spec.promotion_class == "recon" {
                 flags |= RAIDER_U_RECON;
+            } else if spec.promotion_class == "naval_raider" {
+                flags |= RAIDER_U_NAVAL_RAIDER;
+            } else if spec.promotion_class == "naval_melee" {
+                flags |= RAIDER_U_NAVAL_MELEE;
             }
             entries[name.id() as usize] = RaiderUnitEntry {
                 flags,
@@ -160,6 +166,10 @@ impl RaiderUnitMetaTable {
             }
             if spec.promotion_class == "recon" {
                 flags |= RAIDER_U_RECON;
+            } else if spec.promotion_class == "naval_raider" {
+                flags |= RAIDER_U_NAVAL_RAIDER;
+            } else if spec.promotion_class == "naval_melee" {
+                flags |= RAIDER_U_NAVAL_MELEE;
             }
             RaiderUnitEntry {
                 flags,
@@ -228,6 +238,12 @@ enum RaiderReach {
 struct Raider {
     pos: Pos,
     sea: bool,
+    /// Under Civ VI Gathering Storm rules, only naval raiders (and Norway's
+    /// Thunderbolt naval melee) can Coastal Raid an adjacent coastal land tile.
+    can_raid_land: bool,
+    /// Guarded on `self.victory_planning` so `AdvancedAi::legacy()` preserves
+    /// its historical coastal-coverage rule bit-for-bit.
+    exact_naval_raid_rules: bool,
     newly_hidden: bool,
     reach: RaiderReach,
     /// Optional geometric land-only capture floor on a non-sphere
@@ -299,18 +315,30 @@ impl BarbarianReach {
                 && raider.could_come_from_the_fog(g, pos);
         }
         let tables = g.movement_tables();
+        if raider.exact_naval_raid_rules {
+            let is_water = g.map.get(pos).is_some_and(|tile| tables.is_water(tile));
+            if is_water {
+                return raider.pos == pos || raider.reaches(g, pos);
+            }
+            if !raider.can_raid_land {
+                return false;
+            }
+        }
         if let Some(idx) = g.map.tiles.index_of(pos) {
             let tiles = g.map.tiles.values().as_slice();
             g.map.neighbor_indices(idx).as_slice().iter().any(|&nb| {
                 let tile = &tiles[nb as usize];
-                tables.is_water(tile) && raider.reaches(g, tile.pos)
+                tables.is_water(tile)
+                    && ((raider.exact_naval_raid_rules && raider.pos == tile.pos)
+                        || raider.reaches(g, tile.pos))
             })
         } else {
             g.nbrs(pos).into_iter().any(|neighbour| {
                 g.map
                     .get(neighbour)
                     .is_some_and(|tile| tables.is_water(tile))
-                    && raider.reaches(g, neighbour)
+                    && ((raider.exact_naval_raid_rules && raider.pos == neighbour)
+                        || raider.reaches(g, neighbour))
             })
         }
     }
@@ -521,7 +549,7 @@ impl AdvancedAi {
         if in_scope_mask == Some(0) && !has_memory {
             return BarbarianReach { raiders };
         }
-        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+        let ruler = g.map.ruler(around);
         let tables = g.movement_tables();
         let can_use_geometric_base = g.map.sphere().is_none()
             && matches!(
@@ -541,13 +569,9 @@ impl AdvancedAi {
                                   pad: i32,
                                   seen_now: bool| {
                 let limit = radius + pad;
-                if can_use_geometric_base && (from.1 - around.1).abs() > limit {
+                let Some(dist) = ruler.within(from, limit) else {
                     return;
-                }
-                let dist = flat_dist.dist(g, from, around);
-                if dist > limit {
-                    return;
-                }
+                };
                 let meta = unit_meta.get(&g.rules, *kind);
                 let is_recon = (meta.flags & RAIDER_U_RECON) != 0;
                 // A recon unit is an engine-managed scout for the BARBARIAN seat;
@@ -655,9 +679,16 @@ impl AdvancedAi {
                         (RaiderReach::Exact(Arc::from(tiles)), None)
                     }
                 };
+                let exact_naval_raid_rules = self.victory_planning;
+                let can_raid_land = !sea
+                    || (meta.flags & RAIDER_U_NAVAL_RAIDER) != 0
+                    || ((meta.flags & RAIDER_U_NAVAL_MELEE) != 0
+                        && g.players.get(owner).is_some_and(|p| p.civ == "Norway"));
                 raiders.push(Raider {
                     pos: from,
                     sea,
+                    can_raid_land,
+                    exact_naval_raid_rules,
                     newly_hidden: !seen_now && pad <= 2,
                     reach,
                     land_floor_radius,
@@ -679,10 +710,7 @@ impl AdvancedAi {
                  current_keys: &mut crate::fast_map::FastSet<i64>,
                  add_raider: &mut AddRaiderFn<'_>| {
                     if !has_memory {
-                        if can_use_geometric_base && (unit.pos.1 - around.1).abs() > radius {
-                            return;
-                        }
-                        if flat_dist.dist(g, unit.pos, around) > radius {
+                        if !ruler.reaches(unit.pos, radius) {
                             return;
                         }
                         let visible = visible_cache
@@ -699,20 +727,13 @@ impl AdvancedAi {
                         super::hostile_memory_key(g, unit)
                     };
                     let remembered_record = self.hostile_last_seen.get(&key);
-                    let unit_far = (can_use_geometric_base
-                        && (unit.pos.1 - around.1).abs() > radius)
-                        || flat_dist.dist(g, unit.pos, around) > radius;
-                    if unit_far {
+                    if !ruler.reaches(unit.pos, radius) {
                         let record_far = match remembered_record {
                             None => true,
                             Some(record) => {
                                 let elapsed = g.turn.saturating_sub(record.when);
-                                elapsed > HOSTILE_MEMORY_TURNS || {
-                                    let limit = radius + elapsed as i32;
-                                    (can_use_geometric_base
-                                        && (record.pos.1 - around.1).abs() > limit)
-                                        || flat_dist.dist(g, record.pos, around) > limit
-                                }
+                                elapsed > HOSTILE_MEMORY_TURNS
+                                    || !ruler.reaches(record.pos, radius + elapsed as i32)
                             }
                         };
                         if record_far {
@@ -780,10 +801,6 @@ impl AdvancedAi {
                     if elapsed > HOSTILE_MEMORY_TURNS {
                         continue;
                     }
-                    let limit = radius + elapsed as i32;
-                    if can_use_geometric_base && (record.pos.1 - around.1).abs() > limit {
-                        continue;
-                    }
                     if !in_scope(record.owner) || current_keys.contains(key) {
                         continue;
                     }
@@ -845,13 +862,12 @@ impl AdvancedAi {
         if in_scope_mask == Some(0) && !has_memory {
             return nearest;
         }
-        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+        let ruler = g.map.ruler(around);
         let mut consider_raider =
             |kind: &crate::name::Name, owner: usize, unit_id: Option<u32>, from: Pos, pad: i32| {
-                let dist = flat_dist.dist(g, from, around);
-                if dist >= nearest || dist > radius + pad {
+                let Some(dist) = ruler.within(from, (nearest - 1).min(radius + pad)) else {
                     return;
-                }
+                };
                 let spec = &g.rules.units[kind];
                 let domain = spec.domain.as_deref();
                 let engine_managed_scout = spec.promotion_class == "recon"
@@ -1056,9 +1072,75 @@ impl AdvancedAi {
         }
     }
 
-    /// Being in a city is not a shield if a visible army can take the city
-    /// before this Settler moves again. Only leave for an observed, reachable
-    /// land tile outside the current capture envelope.
+    /// If the army has closed the land exits, a Settler can spend one night
+    /// on friendly water. Check the landing with a fresh move allowance on
+    /// the board after embarking. The threatened city may be gone by then.
+    fn settler_coastal_refuge(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        reach: &BarbarianReach,
+    ) -> Option<(Pos, Pos)> {
+        let unit = &g.units[&uid];
+        if unit.linked_to.is_some() {
+            return None;
+        }
+        let visible = self.battlefront_visibility(g, pid);
+        let safe = |p| g.sees(&visible, p) && !g.fallout_at(p) && !self.scarred_ground(g, pid, p);
+        let mut best = None;
+        for sea in g.reachable(uid) {
+            let Some(tile) = g.map.get(sea) else { continue };
+            if !g.rules.is_water(tile)
+                || !tile
+                    .owner_city
+                    .is_some_and(|id| g.cities.get(&id).is_some_and(|c| c.owner == pid))
+                || !safe(sea)
+                || reach.covers(g, sea)
+            {
+                continue;
+            }
+            let mut next = g.speculative_clone();
+            if next
+                .apply(pid, &Action::MoveTo { unit: uid, to: sea })
+                .is_err()
+            {
+                continue;
+            }
+            let moves = next.unit_max_moves(uid);
+            let settler = next.units.get_mut(&uid)?;
+            if settler.pos != sea {
+                continue;
+            }
+            settler.moves_left = moves;
+            settler.moved = false;
+            settler.acted = false;
+            settler.zoc_stopped = false;
+            settler.started_turn_in_zoc = false;
+            for cid in g.player_city_ids(pid) {
+                let city = &g.cities[&cid];
+                if city.pos == unit.pos || city.hp <= CITY_MAX_HP / 2 || !safe(city.pos) {
+                    continue;
+                }
+                let Some(path) = next.path_to(uid, city.pos) else {
+                    continue;
+                };
+                if path.iter().any(|&p| p == unit.pos || !safe(p))
+                    || self.city_capture_soon(g, pid, cid)
+                {
+                    continue;
+                }
+                let route = (path.len(), g.wdist(unit.pos, sea), sea, city.pos);
+                if best.is_none_or(|old| route < old) {
+                    best = Some(route);
+                }
+            }
+        }
+        best.map(|(_, _, sea, shelter)| (sea, shelter))
+    }
+
+    /// A visible army can take the city before the Settler moves again.
+    /// Prefer a reachable land tile outside the current capture envelope.
     fn settler_escapes_falling_city(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let unit = &g.units[&uid];
         if !self.live_settler_capture_lessons || unit.kind != "settler" || unit.moves_left <= 0.0 {
@@ -1069,12 +1151,20 @@ impl AdvancedAi {
             return false;
         };
         let city = &g.cities[&cid];
-        if city.owner != pid || city.wall_hp > 0 || city.hp <= 0 || city.hp >= CITY_MAX_HP {
+        if city.owner != pid || city.hp <= 0 || city.hp >= CITY_MAX_HP {
+            return false;
+        }
+        // A damaged wall can still protect the Settler. Require both layers
+        // to have taken substantial damage and a siege gun in range.
+        let walled = city.wall_hp > 0;
+        if walled && (city.hp > CITY_MAX_HP * 3 / 4 || city.wall_hp * 2 > g.city_max_wall_hp(city))
+        {
             return false;
         }
         let defense = g.city_strength(cid);
         let visible = self.battlefront_visibility(g, pid);
         let mut taker_at_the_gate = false;
+        let mut siege_in_range = false;
         let mut pressure = 0.0;
         for hostile in g.units.values() {
             let owner = &g.players[hostile.owner];
@@ -1098,6 +1188,7 @@ impl AdvancedAi {
                 continue;
             }
             taker_at_the_gate |= melee;
+            siege_in_range |= ranged && spec.siege;
             let melee_power = if melee {
                 g.unit_strength(hostile, false)
             } else {
@@ -1114,7 +1205,7 @@ impl AdvancedAi {
                 * crate::game::expected_damage(melee_power.max(volley), defense))
             .min(100.0);
         }
-        if !taker_at_the_gate || pressure < f64::from(city.hp) {
+        if !taker_at_the_gate || (walled && !siege_in_range) || pressure < f64::from(city.hp) {
             return false;
         }
 
@@ -1153,7 +1244,14 @@ impl AdvancedAi {
         for to in destinations {
             if self.civilian_escape_move(g, pid, uid, to) {
                 think!(self.journal(), Expansion, Decision, "Settler leaves threatened {name}";
-                       "the unshielded city has {hp} HP, a visible taker adjacent, and up to {pressure:.0} incoming damage; this reachable land escapes the capture envelope"; to);
+                       "the city has {hp} HP, a visible taker adjacent, and up to {pressure:.0} incoming damage. This reachable land escapes the capture envelope"; to);
+                return true;
+            }
+        }
+        if let Some((sea, shelter)) = self.settler_coastal_refuge(g, pid, uid, &reach) {
+            if self.civilian_escape_move(g, pid, uid, sea) {
+                think!(self.journal(), Expansion, Decision, "Settler escapes {name} by sea";
+                       "No safe land exit. From this friendly water the Settler can reach {shelter:?} next turn"; sea);
                 return true;
             }
         }

@@ -208,7 +208,7 @@ class Graph(unittest.TestCase):
                     return Math.round(to - from); })]; })()"""
         met = "HolyRoller, our best by self-play, is 13 below Lv 8 (Deity) in Civilization VI itself."
         most = "↓ Lv 4 (Prince) is a ceiling (“at most”): no win over us."
-        why = "↑ CIVVIS ratings are floors (“at least”) since Dec 13: the simulator’s Lv 4 (Prince), which sets the scale, won no table. " + most
+        why = "↑ CIVVIS ratings are floors (“at least”) since Dec 13: the simulator’s Lv 4 (Prince), which sets the scale, won none of its games. " + most
         said, floor, arrows, room = self.picked("6p", "off", read)
         self.assertEqual((said, floor, arrows), (met, why, 2))
         self.assertGreater(min(room), 20)
@@ -229,7 +229,7 @@ class Graph(unittest.TestCase):
         view = {side: dict(data) for side, (data, _) in SIDES.items()}
         view["6p", "off"]["afresh"] = [[DAYS[3], 10]]
         address = self.written(view)
-        said = "The fit of Dec 13 is from new games only; the one before it pooled 10 older runs. The step there is every change since those runs."
+        said = "The ratings of Dec 13 are from new games only; those before also counted the games of 10 older runs. So the step there shows every change to the agents since."
         for width, words in ((1280, "rated from new games only"), (320, "new games only")):
             opened(self.dev, address, width)
             read = """(() => { const svg = document.querySelector("#elo-plot svg"), line = svg.querySelector(".elo-afresh");
@@ -243,6 +243,19 @@ class Graph(unittest.TestCase):
             *drawn, note = self.picked("6p", "on", read)
             self.assertEqual(drawn, [False, None, 0, True], width)
             self.assertNotIn("new games only", note)
+        # Two such fits close together are two lines and one label: from
+        # 2026-12-25 the second was printed over the first.
+        view["6p", "off"]["afresh"] = [[DAYS[2], 10], [DAYS[3], 4]]
+        address = self.written(view)
+        for width in (1280, 320):
+            opened(self.dev, address, width)
+            lines, boxes, note = self.picked("6p", "off", """(() => { const svg = document.querySelector("#elo-plot svg");
+                const marks = [...svg.querySelectorAll("text")].filter((text) => text.textContent.endsWith("new games only"));
+                return [svg.querySelectorAll(".elo-afresh").length, marks.map((mark) => { const r = mark.getBoundingClientRect(); return [r.left, r.right]; }),
+                    document.getElementById("elo-over-time-note").textContent]; })()""")
+            self.assertEqual(lines, 2, width)
+            self.assertTrue(boxes and all(one[1] <= two[0] for one, two in zip(boxes, boxes[1:])), (width, boxes))
+            self.assertEqual(note.count("are from new games only"), 2, width)
 
     def test_every_point_is_in_the_table_and_the_table_in_the_window(self):
         for width in (360, 390, 800, 1159, 1280):

@@ -23,6 +23,9 @@ local X = ExposedMembers;
 -- a turn left open there, are cleared here too and not only once the interface has loaded
 -- (CivvisSoloMark.lua, `start`): this script hears the first turn whenever that begins.
 X.CivvisSoloAsks, X.CivvisSoloOpen = nil, nil;
+X.CivvisSoloSeats, X.CivvisAiFixRest = nil, nil;
+X.CivvisSoloLoading = {};
+X.CivvisSoloPlans = nil;
 -- Whether CIVVIS plays seat `pid`: the seats this install was given, or the ones
 -- CivvisSoloMark.lua found in a game a person set up.
 local function ours(pid)
@@ -57,6 +60,9 @@ GameEvents.CivvisSoloPlays.Add(function(pid)
 end);
 local person = nil;
 X.CivvisSoloAfter = following;
+-- A war between engines has no leader screen. Keep each confirmed surprise
+-- inside this game until the defender's first turn, even across the round.
+local surprises = {};
 
 -- `SoloDiag`: what a seat earns while it counts as a person and while it
 -- counts as a computer player, whose difficulty bonuses ask which it is.
@@ -74,6 +80,20 @@ local function yields(pid, when)
 	end);
 end
 
+-- All scripts of the game share one memory, and it is not cleared fast enough for a
+-- board per rival and turn: 663 MB at t27 of which 130 were in use, and Civ VI held
+-- 21.6 GB at t140 (single-20261224T140811Z, single-20261224T124449Z). Cleared after a
+-- rival's turn it stays there. But a clearing reads all of it, also what stays: 0.02 to
+-- 0.06 s on a Mac, 0.4 s on a Windows laptop short of memory, which with five rivals was
+-- 2 s of every round for 8 MB a rival (hotseat-20261225T211759Z t15-t21). So it waits
+-- until there is enough to clear.
+local CLEAR_KB, kept = 64 * 1024, 0;
+local function clear()
+	if collectgarbage("count") - kept < CLEAR_KB then return; end
+	collectgarbage("collect");
+	kept = collectgarbage("count");
+end
+
 -- The seat's turn is over, and only now does its mark come off.
 X.CivvisSoloRelease = function(expected)
 	local open = X.CivvisSoloOpen;
@@ -83,19 +103,32 @@ X.CivvisSoloRelease = function(expected)
 	X.CivvisSoloMark(open.seat, false);
 	say("close", "human=" .. tostring(Players[open.seat]:IsHuman()) .. " seat=" .. open.seat .. " turn=" .. open.turn .. " why=" .. tostring(open.close)
 		.. " presses=" .. tostring(open.presses or 0));
-	-- All scripts of the game share one memory, and it is not cleared fast enough for a
-	-- board per rival and turn: 663 MB at t27 of which 130 were in use, and Civ VI held
-	-- 21.6 GB at t140 (single-20261224T140811Z, single-20261224T124449Z). Cleared here it
-	-- stays there, for 0.02 to 0.06 s a rival.
-	collectgarbage("collect");
+	clear();
 end
 
 GameEvents.PlayerTurnStarted.Add(function(pid)
+	-- A turn that has started can no longer be handed to the engine.
+	local loading = X.CivvisSoloLoading;
+	if loading then loading.active, loading.ended = pid, nil; end
 	if ours(pid) then yields(pid, "started"); end
 	X.CivvisSoloRelease();
 	if ours(pid) and Players[pid]:IsHuman() then
-		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn(), person = person or 0 };
+		-- Leave AI fix the same race if the player closes the app. Keep
+		-- existing timing and guard state when the goal has not changed.
+		local plan = X.CivvisSoloPlans and X.CivvisSoloPlans[pid];
+		if plan then
+			pcall(function()
+				local player = Players[pid];
+				local old = player:GetProperty("CivvisRivalsMemory1") or "";
+				if old:match("^%a+|(%a+)|%d+|%d+$") ~= plan then
+					player:SetProperty("CivvisRivalsMemory1", plan .. "|" .. plan .. "|0|0");
+				end
+			end);
+		end
+		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn(), person = person or 0,
+			surprises = surprises[pid] };
 	end
+	surprises[pid] = nil;
 end);
 GameEvents.PlayerTurnStartComplete.Add(function(pid)
 	local mine = ours(pid);
@@ -143,7 +176,14 @@ end);
 GameEvents.CivvisSoloWar.Add(function(pid, order)
 	local war = WarTypes[(string.gsub(order.Statement, "^DECLARE_", ""))];
 	local diplomacy = Players[pid]:GetDiplomacy();
+	local target = order.Target;
+	local surprise = war ~= nil and order.Statement == "DECLARE_SURPRISE_WAR" and ours(pid) and ours(target)
+		and diplomacy:IsAtWarWith(target) == false;
 	if war ~= nil and diplomacy:CanDeclareWarOn(order.Target) then diplomacy:DeclareWarOn(order.Target, war, true); end
+	if surprise and diplomacy:IsAtWarWith(target) == true then
+		surprises[target] = surprises[target] or {};
+		surprises[target][pid] = true;
+	end
 end);
 -- Two CIVVIS rivals become friends or allies: one engine asked, the other had said it
 -- would accept, and the game had offered it (CivvisSoloSeat.lua, `CivvisSolo.pact`).

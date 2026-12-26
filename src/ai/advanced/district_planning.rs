@@ -370,7 +370,7 @@ impl AdvancedAi {
                     || tile.improvement.is_some()
                     || tile.resource.is_some()
                     || tile.district.is_some()
-                    || tile.district_foundation.is_some()
+                    || tile.is_a_building_site()
                     || tile.wonder.is_some()
                     || tile.coastal_lowland != 0
                     || tile.flooded
@@ -378,7 +378,7 @@ impl AdvancedAi {
                     // Do not undo the opening planner's volcano avoidance
                     // when choosing the final host order.
                     || (district == "campus"
-                        && g.disaster_intensity() > 0
+                        && g.volcanoes_erupt()
                         && BasicAi::exposed_to_eruption(g, site))
                     || !available(site)
                 {
@@ -892,7 +892,7 @@ impl AdvancedAi {
                     && !citizens.worked_tiles.contains(pos)
                     && g.map.get(*pos).is_some_and(|tile| {
                         tile.district.is_none()
-                            && tile.district_foundation.is_none()
+                            && !tile.is_a_building_site()
                             && tile.wonder.is_none()
                             && g.rules.is_passable(tile)
                     })

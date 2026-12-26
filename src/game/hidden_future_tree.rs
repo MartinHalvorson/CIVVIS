@@ -61,15 +61,21 @@ pub(crate) struct SeatResearchBelief {
     /// a new tree every turn: the seat changed its mind about every hidden
     /// prerequisite each turn, at the price of a whole ruleset copy.
     guessed: Option<(Arc<Rules>, Arc<Rules>)>,
-    /// The last export laid over the guess, with what laying it built:
-    /// the planning rules, the guess they were built on, and the shown nodes.
+    /// The last export laid over the guess, with what laying it built.
     shown: Option<ShownTree>,
 }
 
 #[derive(Clone)]
 struct ShownTree {
+    /// The guess it was laid over.
     guess: usize,
+    /// The seat, and all of the seat that decides what it is shown.
+    seat: usize,
+    techs: NameSet,
+    boosted: NameSet,
     observations: BTreeMap<Name, Vec<Name>>,
+    eligibility: Arc<BTreeMap<usize, BTreeMap<Name, bool>>>,
+    /// The planning rules that came of it, and the shown nodes.
     rules: Arc<Rules>,
     base: Option<Arc<Rules>>,
     revealed: Arc<BTreeSet<Name>>,
@@ -135,7 +141,6 @@ impl Game {
         {
             return;
         }
-        let (observations, eligibility) = self.shown_research_tree(pid);
         let drawn = Arc::clone(&self.rules);
         let guess = match &belief.guessed {
             Some((rules, guess)) if Arc::ptr_eq(rules, &drawn) => Arc::clone(guess),
@@ -147,35 +152,59 @@ impl Game {
             }
         };
         let guess_id = Arc::as_ptr(&guess) as usize;
-        if let Some(shown) = belief
-            .shown
-            .as_ref()
-            .filter(|shown| shown.guess == guess_id && shown.observations == observations)
-        {
+        let mut last = belief.shown.take().filter(|shown| shown.guess == guess_id);
+        let player = &self.players[pid];
+        let unchanged = last.as_ref().is_some_and(|shown| {
+            shown.seat == pid
+                && shown.techs == player.techs
+                && shown.boosted == player.boosted_techs
+        });
+        if !unchanged {
+            let (observations, eligibility) = self.shown_research_tree(pid);
+            let (techs, boosted) = (player.techs.clone(), player.boosted_techs.clone());
+            let same_nodes = last
+                .take()
+                .filter(|shown| shown.observations == observations);
+            let (rules, base, revealed) = match same_nodes {
+                Some(shown) => (shown.rules, shown.base, shown.revealed),
+                None => {
+                    self.rules = guess;
+                    if self
+                        .set_host_research_prerequisites(observations.clone())
+                        .is_err()
+                    {
+                        // A guess the export cannot be laid over: plan on the draw.
+                        self.rules = drawn;
+                        self.host_research_base_rules = None;
+                        self.host_revealed_research = Arc::new(BTreeSet::new());
+                        return;
+                    }
+                    (
+                        Arc::clone(&self.rules),
+                        self.host_research_base_rules.clone(),
+                        Arc::clone(&self.host_revealed_research),
+                    )
+                }
+            };
+            last = Some(ShownTree {
+                guess: guess_id,
+                seat: pid,
+                techs,
+                boosted,
+                observations,
+                eligibility: Arc::new(BTreeMap::from([(pid, eligibility)])),
+                rules,
+                base,
+                revealed,
+            });
+        }
+        if let Some(shown) = &last {
             self.rules = Arc::clone(&shown.rules);
             self.host_research_base_rules = shown.base.clone();
             self.host_revealed_research = Arc::clone(&shown.revealed);
-        } else {
-            self.rules = guess;
-            if self
-                .set_host_research_prerequisites(observations.clone())
-                .is_err()
-            {
-                // A guess the export cannot be laid over: plan on the draw.
-                self.rules = drawn;
-                self.host_research_base_rules = None;
-                self.host_revealed_research = Arc::new(BTreeSet::new());
-                return;
-            }
-            belief.shown = Some(ShownTree {
-                guess: guess_id,
-                observations,
-                rules: Arc::clone(&self.rules),
-                base: self.host_research_base_rules.clone(),
-                revealed: Arc::clone(&self.host_revealed_research),
-            });
+            self.host_research_eligibility = Arc::clone(&shown.eligibility);
         }
-        self.host_research_eligibility = Arc::new(BTreeMap::from([(pid, eligibility)]));
+        belief.shown = last;
     }
 }
 

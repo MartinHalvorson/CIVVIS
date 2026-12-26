@@ -36,7 +36,7 @@ def _signed_body(sha: str, run_id: str = "50000000001", *, arm64: bool = True) -
         "CIVVIS for Civilization VI: play a Hot Seat game of your own Civ VI against CIVVIS.",
         "",
         "macOS: signed with a Developer ID and notarized by Apple.",
-        "Windows: signed. Untested with the game.",
+        "Windows: signed. With the game, so far tested to turn 57 on one Snapdragon laptop, not yet on an Intel or AMD computer.",
     ]
     if arm64:
         lines.append("Windows on ARM (Snapdragon): take civvis-hotseat-windows-arm64.zip.")
@@ -49,7 +49,7 @@ def _unsigned_body(sha: str, run_id: str = "49991194101") -> str:
     return (
         "CIVVIS for Civilization VI: play a Hot Seat game of your own Civ VI against CIVVIS.\n\n"
         "macOS: not signed with a Developer ID, so a browser download is stopped on first open.\n"
-        "Windows: not signed, so SmartScreen warns on first open. Untested with the game.\n"
+        "Windows: not signed, so SmartScreen warns on first open. With the game, so far tested to turn 57 on one Snapdragon laptop, not yet on an Intel or AMD computer.\n"
         "Windows on ARM (Snapdragon): take civvis-hotseat-windows-arm64.zip.\n\n"
         f"Built from {sha} by run {run_id}.\n"
     )
@@ -67,22 +67,35 @@ def _release_payload(
     mac_sha: str = SHA_A,
     win_sha: str = SHA_B,
     arm_sha: str = SHA_C,
+    published_at: str = "2026-12-24T12:00:00Z",
+    asset_updated_at: str | None = None,
 ) -> dict:
+    updated = asset_updated_at or published_at
     assets = [
-        {"name": gate.MACOS_ASSET, "size": 1024, "digest": f"sha256:{mac_sha}"},
-        {"name": gate.WINDOWS_X64_ASSET, "size": 2048, "digest": f"sha256:{win_sha}"},
+        {"name": gate.MACOS_ASSET, "size": 1024, "digest": f"sha256:{mac_sha}", "updated_at": updated},
+        {"name": gate.WINDOWS_X64_ASSET, "size": 2048, "digest": f"sha256:{win_sha}", "updated_at": updated},
     ]
     if include_arm64:
-        assets.append({"name": gate.WINDOWS_ARM64_ASSET, "size": 2000, "digest": f"sha256:{arm_sha}"})
+        assets.append({
+            "name": gate.WINDOWS_ARM64_ASSET,
+            "size": 2000,
+            "digest": f"sha256:{arm_sha}",
+            "updated_at": updated,
+        })
     if include_sums:
-        assets.append({"name": gate.CHECKSUM_ASSET, "size": 256, "digest": "sha256:" + "d" * 64})
+        assets.append({
+            "name": gate.CHECKSUM_ASSET,
+            "size": 256,
+            "digest": "sha256:" + "d" * 64,
+            "updated_at": updated,
+        })
     return {
         "tag_name": tag,
         "name": "CIVVIS for Civilization VI (hot seat)",
         "draft": draft,
         "prerelease": prerelease,
         "target_commitish": target_sha,
-        "published_at": "2026-12-24T12:00:00Z",
+        "published_at": published_at,
         "html_url": "https://github.com/OWNER/CIVVIS/releases/tag/hotseat",
         "body": _signed_body(target_sha, arm64=include_arm64) if body is None else body,
         "assets": assets,
@@ -617,7 +630,302 @@ class WindowsChecklistTest(unittest.TestCase):
             self.assertTrue(json.loads(buf_ok.getvalue())["ok"])
 
 
+class CheckDriftTest(unittest.TestCase):
+    def test_check_drift_up_to_date_ignores_non_hotseat_commits(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            repo = Path(scratch)
+            shas = _make_git_repo(repo)
+            fixes = (
+                gate.CriticalFix(9048, shas["fix_9048"], "fix 9048"),
+                gate.CriticalFix(9307, shas["fix_9307"], "fix 9307"),
+                gate.CriticalFix(9331, shas["fix_9331"], "fix 9331"),
+            )
+            report = gate.check_release_drift(
+                repo="OWNER/CIVVIS",
+                repo_root=repo,
+                release_payload=_release_payload(
+                    target_sha=shas["fix_9331"],
+                    published_at="2026-12-03T04:33:27Z",
+                    asset_updated_at="2026-12-26T05:43:23Z",
+                ),
+                critical_fixes=fixes,
+            )
+            self.assertTrue(report["ok"], report["blockers"])
+            self.assertEqual(report["drift_status"], "up_to_date")
+            self.assertEqual(report["commits_behind"], 1)
+            self.assertEqual(report["commits_ahead"], 0)
+            self.assertEqual(report["hotseat_commits_behind"], 0)
+            self.assertEqual(report["unshipped_hotseat_commits"], [])
+            self.assertEqual(report["release_published_at"], "2026-12-03T04:33:27Z")
+            self.assertEqual(report["latest_asset_updated_at"], "2026-12-26T05:43:23Z")
+
+    def test_check_drift_stale_lists_exact_unshipped_hotseat_commits_only(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            repo = Path(scratch)
+            shas = _make_git_repo(repo)
+            fixes = (
+                gate.CriticalFix(9048, shas["fix_9048"], "fix 9048"),
+                gate.CriticalFix(9307, shas["fix_9307"], "fix 9307"),
+                gate.CriticalFix(9331, shas["fix_9331"], "fix 9331"),
+            )
+            report = gate.check_release_drift(
+                repo="OWNER/CIVVIS",
+                repo_root=repo,
+                published_sha=shas["base"],
+                critical_fixes=fixes,
+            )
+            self.assertFalse(report["ok"])
+            self.assertEqual(report["drift_status"], "stale")
+            self.assertEqual(report["commits_behind"], 4)
+            self.assertEqual(report["commits_ahead"], 0)
+            self.assertEqual(report["hotseat_commits_behind"], 3)
+            self.assertEqual([c["pr"] for c in report["unshipped_hotseat_commits"]], [9331, 9307, 9048])
+            self.assertEqual(report["unshipped_hotseat_commits_truncated"], 0)
+            self.assertEqual(list(no_pii.findings(json.dumps(report).encode("utf-8"))), [])
+
+    def test_check_drift_diverged_branch_release_still_computes_unshipped_hotseat_commits(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            repo = Path(scratch)
+            shas = _make_git_repo(repo)
+            # Simulate a release published from a PR branch commit off fix_9048 (not an ancestor of main).
+            subprocess.run(
+                ["git", "-C", str(repo), "checkout", "-b", "release-branch", shas["fix_9048"]],
+                check=True,
+                capture_output=True,
+            )
+            (repo / "tools/civ6_hotseat.py").write_text("# branch-only fix\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "tools/civ6_hotseat.py"], check=True)
+            subprocess.run(
+                ["git", "-C", str(repo), "commit", "-m", "Branch-only Hot Seat change"],
+                check=True,
+                capture_output=True,
+            )
+            branch_sha = subprocess.run(
+                ["git", "-C", str(repo), "rev-parse", "HEAD"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            subprocess.run(["git", "-C", str(repo), "checkout", "main"], check=True, capture_output=True)
+
+            fixes = (
+                gate.CriticalFix(9048, shas["fix_9048"], "fix 9048"),
+                gate.CriticalFix(9307, shas["fix_9307"], "fix 9307"),
+                gate.CriticalFix(9331, shas["fix_9331"], "fix 9331"),
+            )
+            report = gate.check_release_drift(
+                repo="OWNER/CIVVIS",
+                repo_root=repo,
+                release_payload=_release_payload(target_sha=branch_sha),
+                critical_fixes=fixes,
+            )
+            self.assertFalse(report["ok"])
+            self.assertEqual(report["drift_status"], "diverged")
+            self.assertFalse(report["published_is_ancestor_of_head"])
+            self.assertEqual(report["merge_base_sha"], shas["fix_9048"])
+            self.assertEqual(report["commits_ahead"], 1)
+            self.assertEqual(report["commits_behind"], 3)
+            self.assertEqual(report["hotseat_commits_behind"], 2)
+            self.assertEqual([c["pr"] for c in report["unshipped_hotseat_commits"]], [9331, 9307])
+            self.assertEqual([f["pr"] for f in report["missing_critical_fixes"]], [9307, 9331])
+
+    def test_check_drift_cli_exit_codes_and_output(self):
+        head_sha = subprocess.run(
+            ["git", "-C", str(pack.REPO), "rev-parse", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = gate.main(["check-drift", "--published-sha", head_sha, "--head", "HEAD", "--json"])
+        self.assertEqual(code, gate.EXIT_READY)
+        parsed = json.loads(buf.getvalue())
+        self.assertTrue(parsed["ok"])
+        self.assertEqual(parsed["drift_status"], "up_to_date")
+        self.assertEqual(parsed["hotseat_commits_behind"], 0)
+
+
+class WorkflowParityTest(unittest.TestCase):
+    def test_live_hotseat_bundle_workflow_matches_release_gate_one_to_one(self):
+        report = gate.check_workflow_parity(repo_root=pack.REPO)
+        self.assertTrue(report["ok"], report["blockers"])
+        self.assertTrue(report["secrets"]["ok"])
+        self.assertEqual(
+            report["secrets"]["workflow_secrets"],
+            sorted(spec.name for spec in gate.REQUIRED_SECRETS),
+        )
+        self.assertTrue(report["assets"]["ok"])
+        self.assertEqual(
+            report["assets"]["workflow_archives"],
+            sorted(gate.KNOWN_ARCHIVE_ASSETS),
+        )
+        self.assertTrue(report["assets"]["checksum_verified"])
+        self.assertTrue(report["assets"]["tag_matches"])
+        self.assertTrue(report["permissions_and_guards"]["ok"])
+        self.assertTrue(report["pr_paths"]["ok"])
+        self.assertEqual(report["pr_paths"]["uncovered_runtime_paths"], [])
+        self.assertEqual(list(no_pii.findings(json.dumps(report).encode("utf-8"))), [])
+
+    def test_workflow_parity_catches_secret_asset_permission_and_path_drift(self):
+        orig = (pack.REPO / gate.WORKFLOW_REL_PATH).read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+
+            # 1. Undocumented secret in workflow -> fails missing_from_gate.
+            wf_extra_secret = root / "extra_secret.yml"
+            wf_extra_secret.write_text(
+                orig + "\n# EXTRA: ${{ secrets.EXTRA_SIGN_KEY }}\n", encoding="utf-8"
+            )
+            rep_extra = gate.check_workflow_parity(workflow_path=wf_extra_secret, repo_root=root)
+            self.assertFalse(rep_extra["ok"])
+            self.assertEqual(rep_extra["secrets"]["missing_from_gate"], ["EXTRA_SIGN_KEY"])
+
+            # 2. Missing required secret in workflow -> fails missing_from_workflow.
+            wf_missing_secret = root / "missing_secret.yml"
+            wf_missing_secret.write_text(
+                orig.replace("secrets.WINDOWS_SIGN_COMMAND", "env.NO_SIGN"), encoding="utf-8"
+            )
+            rep_missing = gate.check_workflow_parity(workflow_path=wf_missing_secret, repo_root=root)
+            self.assertFalse(rep_missing["ok"])
+            self.assertEqual(rep_missing["secrets"]["missing_from_workflow"], ["WINDOWS_SIGN_COMMAND"])
+
+            # 3. Unknown archive asset name in workflow -> fails assets parity.
+            wf_extra_asset = root / "extra_asset.yml"
+            wf_extra_asset.write_text(
+                orig + "\n# civvis-hotseat-linux-x86_64.zip\n", encoding="utf-8"
+            )
+            rep_asset = gate.check_workflow_parity(workflow_path=wf_extra_asset, repo_root=root)
+            self.assertFalse(rep_asset["ok"])
+            self.assertEqual(
+                rep_asset["assets"]["missing_from_gate"], ["civvis-hotseat-linux-x86_64.zip"]
+            )
+
+            # 4. Top-level write permission or dropped --latest=false -> fails permissions_and_guards.
+            wf_bad_perm = root / "bad_perm.yml"
+            wf_bad_perm.write_text(
+                orig.replace("permissions:\n  contents: read", "permissions:\n  contents: write", 1)
+                    .replace("--latest=false", ""),
+                encoding="utf-8",
+            )
+            rep_perm = gate.check_workflow_parity(workflow_path=wf_bad_perm, repo_root=root)
+            self.assertFalse(rep_perm["ok"])
+            self.assertFalse(rep_perm["permissions_and_guards"]["top_level_contents_read_only"])
+            self.assertFalse(rep_perm["permissions_and_guards"]["release_edit_prerelease_not_latest"])
+
+            # 5. Unmapped runtime PR trigger path -> fails pr_paths parity.
+            wf_unmapped = root / "unmapped.yml"
+            wf_unmapped.write_text(
+                orig.replace(
+                    "      - .github/workflows/hotseat-bundle.yml",
+                    "      - tools/new_untracked_hotseat_helper.py\n      - .github/workflows/hotseat-bundle.yml",
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            rep_path = gate.check_workflow_parity(workflow_path=wf_unmapped, repo_root=root)
+            self.assertFalse(rep_path["ok"])
+            self.assertEqual(
+                rep_path["pr_paths"]["uncovered_runtime_paths"],
+                ["tools/new_untracked_hotseat_helper.py"],
+            )
+
+            # CLI returns 0 on real workflow and 1 on drifted workflow.
+            buf_ok, buf_bad = io.StringIO(), io.StringIO()
+            with redirect_stdout(buf_ok):
+                code_ok = gate.main(["check-workflow", "--json"])
+            with redirect_stdout(buf_bad):
+                code_bad = gate.main(["check-workflow", "--workflow", str(wf_extra_secret), "--json"])
+            self.assertEqual(code_ok, gate.EXIT_READY)
+            self.assertEqual(code_bad, gate.EXIT_NOT_READY)
+
+
 class CombinedGateAndRepoInvariantsTest(unittest.TestCase):
+    def test_run_full_gate_distinguishes_local_readiness_from_external_prerequisites(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            repo = root / "repo"
+            repo.mkdir()
+            shas = _make_git_repo(repo)
+
+            def fake_run(cmd, **_kwargs):
+                if list(cmd)[:2] == ["security", "find-identity"]:
+                    return _proc(stdout="     0 valid identities found\n")
+                return subprocess.run(cmd, **_kwargs)
+
+            saved = gate.CRITICAL_HOTSEAT_FIXES
+            gate.CRITICAL_HOTSEAT_FIXES = (
+                gate.CriticalFix(9048, shas["fix_9048"], "9048"),
+                gate.CriticalFix(9307, shas["fix_9307"], "9307"),
+                gate.CriticalFix(9331, shas["fix_9331"], "9331"),
+            )
+            try:
+                rep = gate.run_full_gate(
+                    repo="OWNER/CIVVIS",
+                    repo_root=repo,
+                    include_local_preflight=True,
+                    secrets_list=[
+                        {"name": "CLOUDFLARE_ACCOUNT_ID"},
+                        {"name": "CLOUDFLARE_API_TOKEN"},
+                    ],
+                    release_payload=_release_payload(
+                        target_sha=shas["base"],
+                        body=_unsigned_body(shas["base"]),
+                        include_arm64=True,
+                    ),
+                    latest_payload={"tag_name": "v0.7.13"},
+                    sha256sums_text=_sha_text(include_arm64=True),
+                    run=fake_run,
+                    which=lambda _: "/usr/bin/tool",
+                    environ={},
+                    system="darwin",
+                )
+                rep_linux = gate.run_full_gate(
+                    repo="OWNER/CIVVIS",
+                    repo_root=repo,
+                    include_local_preflight=True,
+                    secrets_list=[],
+                    release_payload=_release_payload(
+                        target_sha=shas["base"],
+                        body=_unsigned_body(shas["base"]),
+                        include_arm64=True,
+                    ),
+                    latest_payload={"tag_name": "v0.7.13"},
+                    sha256sums_text=_sha_text(include_arm64=True),
+                    run=fake_run,
+                    which=lambda _: "/usr/bin/tool",
+                    environ={},
+                    system="linux",
+                )
+            finally:
+                gate.CRITICAL_HOTSEAT_FIXES = saved
+
+            self.assertFalse(rep["ok"])
+            self.assertTrue(rep["workflow_parity"]["ok"])
+            rs = rep["readiness_summary"]
+            self.assertTrue(rs["local_code_and_workflow_ready"])
+            self.assertTrue(rs["local_packaging_tools_ready"])
+            self.assertTrue(rs["workflow_parity_ok"])
+            self.assertTrue(rep_linux["readiness_summary"]["local_code_and_workflow_ready"])
+            self.assertIsNone(rep_linux["readiness_summary"]["local_packaging_tools_ready"])
+            ext = rs["external_operator_prerequisites"]
+            self.assertFalse(ext["ready"])
+            self.assertEqual(ext["signing_secrets"]["configured_count"], 0)
+            self.assertEqual(len(ext["signing_secrets"]["missing_names"]), 6)
+            self.assertEqual(ext["published_release"]["drift_status"], "stale")
+            self.assertEqual(ext["published_release"]["hotseat_commits_behind"], 3)
+            self.assertEqual(ext["windows_x86_64_playtest"]["passed_count"], 0)
+            self.assertEqual(len(ext["action_items"]), 3)
+
+            rendered = io.StringIO()
+            with redirect_stdout(rendered):
+                gate._print_gate_report(rep)
+            out = rendered.getvalue()
+            self.assertIn("Local code & workflow readiness: PASS", out)
+            self.assertIn("External operator prerequisites: BLOCKED", out)
+            self.assertEqual(list(no_pii.findings(out.encode("utf-8"))), [])
+            self.assertEqual(list(no_pii.findings(json.dumps(rep).encode("utf-8"))), [])
+
     def test_run_full_gate_passes_only_when_secrets_release_and_windows_receipt_all_pass(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)

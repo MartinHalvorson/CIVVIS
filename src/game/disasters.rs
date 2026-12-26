@@ -62,6 +62,8 @@ struct DisasterSlice {
     severity: u8,
     /// `None` for a class that strikes anywhere on the map.
     place: Option<DisasterPlace>,
+    /// The city whose Nuclear Power Plant this accident would strike.
+    plant: Option<u32>,
     /// Its width: occurrences a game.
     per_game: f64,
 }
@@ -126,23 +128,31 @@ impl Game {
 
     /// One tile under one severity's `RandomEvent_Damages` rows, each rolled
     /// on its own: the improvement is destroyed or pillaged, the district
-    /// pillaged, each building pillaged, each civilian drowned and each land
-    /// unit or ship wounded, as the rows say.
+    /// pillaged with its buildings, one building pillaged, each civilian
+    /// drowned and each land unit or ship wounded, as the rows say.
     pub(super) fn strike_tile_by_rows(
         &mut self,
         position: Pos,
         rows: DisasterDamage,
         rng: &mut Rng,
     ) {
+        self.strike_tile_in("", position, rows, rng);
+    }
+
+    /// [`Self::strike_tile_by_rows`] in a disaster of the class `kind`, which
+    /// some leaders' units weather ([`Self::storm_harm`]).
+    fn strike_tile_in(&mut self, kind: &str, position: Pos, rows: DisasterDamage, rng: &mut Rng) {
         let Some(tile) = self.map.get(position) else {
             return;
         };
-        let (owner_city, district, improvement, was_pillaged) = (
-            tile.owner_city,
-            tile.district,
-            tile.improvement.is_some(),
-            tile.pillaged,
-        );
+        let (owner_city, district, was_pillaged) = (tile.owner_city, tile.district, tile.pillaged);
+        // A Great Wall is pillaged and never destroyed; a Ski Resort is neither.
+        let (improvement, can_go) =
+            match tile.improvement.map(|name| &self.rules.improvements[name]) {
+                None => (false, false),
+                Some(spec) if spec.disaster_resistant => (spec.unit_pillageable, false),
+                Some(_) => (true, true),
+            };
         let lowland = if tile.coastal_lowland > 0 {
             rows.coastal_lowland_pillaged
         } else {
@@ -155,47 +165,34 @@ impl Game {
             None
         };
         let mut struck = false;
-        if improvement && rng.chance(rows.improvement_destroyed) {
+        let mut district_falls = false;
+        if can_go && rng.chance(rows.improvement_destroyed) {
             let tile = self.map.tiles.get_mut(&position).unwrap();
             tile.improvement = None;
             tile.pillaged = false;
             struck = true;
-        } else if (improvement && rng.chance(rows.improvement_pillaged.max(lowland)))
-            || (district.is_some() && rng.chance(rows.district_pillaged.max(lowland)))
-        {
-            self.map.tiles.get_mut(&position).unwrap().pillaged = true;
-            struck = true;
+        } else {
+            district_falls = district.is_some() && rng.chance(rows.district_pillaged.max(lowland));
+            if district_falls || (improvement && rng.chance(rows.improvement_pillaged.max(lowland)))
+            {
+                self.map.tiles.get_mut(&position).unwrap().pillaged = true;
+                struck = true;
+            }
         }
         if struck && !was_pillaged {
             self.tally_disaster_tile(position);
         }
         if let (Some(city_id), Some(district)) = (owner_city, district) {
-            if rows.building_pillaged > 0.0 {
-                let standing: Vec<Name> = self.cities[&city_id]
-                    .buildings
-                    .iter()
-                    .filter(|building| {
-                        let spec = &self.rules.buildings[building];
-                        spec.district
-                            .is_some_and(|family| self.district_is_family(district, family))
-                            && spec
-                                .effects
-                                .get("immune_to_disasters")
-                                .copied()
-                                .unwrap_or(0.0)
-                                <= 0.0
-                    })
-                    .cloned()
-                    .collect();
-                let pillaged: Vec<Name> = standing
-                    .into_iter()
-                    .filter(|_| rng.chance(rows.building_pillaged))
-                    .collect();
-                self.cities
-                    .get_mut(&city_id)
-                    .unwrap()
-                    .pillaged_buildings
-                    .extend(pillaged);
+            // One roll takes one building.
+            let building_falls = rng.chance(rows.building_pillaged);
+            if district_falls {
+                if let Some(mut state) = self.defending_district_state(city_id, position) {
+                    state.pillaged = true;
+                    self.set_defending_district_state(city_id, state);
+                }
+                self.pillage_every_building(city_id, district);
+            } else if building_falls {
+                self.pillage_dearest_building(city_id, district);
             }
         }
         let units = self.units_at(position);
@@ -204,6 +201,10 @@ impl Game {
             let Some(unit) = self.units.get(&unit_id) else {
                 continue;
             };
+            let harm = self.storm_harm(kind, unit.owner, position);
+            if harm == 0 {
+                continue;
+            }
             let spec = &self.rules.units[unit.kind];
             let [chance, least, most] = match spec.domain.as_deref() {
                 Some("air") => continue,
@@ -217,7 +218,8 @@ impl Game {
                 _ => rows.land_units,
             };
             if chance > 0.0 && rng.chance(chance) {
-                self.hurt_by_disaster(unit_id, rng.randint(least as i32, most as i32));
+                let damage = rng.randint(least as i32, most as i32);
+                self.hurt_by_disaster(unit_id, damage * harm);
             }
         }
         if struck {
@@ -231,6 +233,50 @@ impl Game {
             if rng.chance(rows.citizen_killed) {
                 self.disaster_population_loss(city_id, 1);
             }
+        }
+    }
+
+    /// The buildings of this district that still stand, the dearest last. A
+    /// building nothing pillages is among them.
+    fn standing_buildings(&self, city_id: u32, district: Name) -> Vec<Name> {
+        let city = &self.cities[&city_id];
+        let mut standing: Vec<Name> = city
+            .buildings
+            .iter()
+            .filter(|building| !city.pillaged_buildings.contains(*building))
+            .filter(|building| {
+                self.rules.buildings[building]
+                    .district
+                    .is_some_and(|family| self.district_is_family(district, family))
+            })
+            .copied()
+            .collect();
+        standing.sort_by_key_shared(|building| {
+            (self.rules.buildings[building].cost.to_bits(), *building)
+        });
+        standing
+    }
+
+    /// A district that falls at one blow, to a disaster or to the unit that
+    /// storms an Encampment, takes every building in it.
+    pub(in crate::game) fn pillage_every_building(&mut self, city_id: u32, district: Name) {
+        let mut fallen = self.standing_buildings(city_id, district);
+        fallen.retain(|building| !self.rules.buildings[building].not_pillaged());
+        let city = self.cities.get_mut(&city_id).unwrap();
+        city.pillaged_buildings.extend(fallen);
+    }
+
+    /// `BUILDING_PILLAGED` takes one building, the dearest that stands. Where
+    /// that is one nothing pillages, the blow is spent, and so it is on a
+    /// district with hit points of its own.
+    fn pillage_dearest_building(&mut self, city_id: u32, district: Name) {
+        if self.district_has_defenses(district) {
+            return;
+        }
+        let dearest = self.standing_buildings(city_id, district).pop();
+        if let Some(building) = dearest.filter(|b| !self.rules.buildings[b].not_pillaged()) {
+            let city = self.cities.get_mut(&city_id).unwrap();
+            city.pillaged_buildings.insert(building);
         }
     }
 
@@ -273,6 +319,28 @@ impl Game {
         }
     }
 
+    /// How many times over a storm of the class `kind` hurts a unit of `owner`
+    /// at `position`. `TRAIT_BLIZZARD_PREVENTION_*` keeps Russia's units whole in
+    /// a blizzard and `TRAIT_HURRICANE_PREVENTION_*` Hojo's in a hurricane. The
+    /// `_DOUBLE_DAMAGE_*` rows of the two double it for whoever is at war with
+    /// them in their territory.
+    pub(crate) fn storm_harm(&self, kind: &str, owner: usize, position: Pos) -> i32 {
+        let weathers = |pid: usize| match kind {
+            "blizzard" => self.owns_civ_unique(pid, "Russia"),
+            "hurricane" => self.led_by_default(pid, "Japan", "LEADER_HOJO"),
+            _ => false,
+        };
+        if weathers(owner) {
+            return 0;
+        }
+        let land = self.map.get(position).and_then(|tile| tile.owner_city);
+        let landlord = land.and_then(|city| self.cities.get(&city));
+        match landlord.map(|city| city.owner) {
+            Some(pid) if weathers(pid) && self.is_at_war(owner, pid) => 2,
+            _ => 1,
+        }
+    }
+
     /// Take `damage` HP from a unit a disaster caught, and remove it when
     /// nothing is left.
     fn hurt_by_disaster(&mut self, unit_id: u32, damage: i32) {
@@ -295,14 +363,18 @@ impl Game {
         unit_damage: i32,
         culprit: Option<usize>,
     ) {
-        self.damage_tile_area_by(position, culprit, |_, _| unit_damage);
+        let spares = culprit.is_none();
+        self.damage_tile_area_by(position, culprit, spares, |_, _| unit_damage);
     }
 
     /// [`Self::damage_tile_area`], with the damage each unit takes its own.
+    /// `spares` leaves standing what no disaster may pillage; a nuclear strike
+    /// does not, and the one in the logs took a Flood Barrier with its city.
     pub(super) fn damage_tile_area_by(
         &mut self,
         position: Pos,
         culprit: Option<usize>,
+        spares: bool,
         unit_damage: impl Fn(&Game, &Unit) -> i32,
     ) {
         let Some(tile) = self.map.get(position) else {
@@ -326,12 +398,7 @@ impl Game {
                     let spec = &self.rules.buildings[building];
                     spec.district
                         .is_some_and(|family| self.district_is_family(district, family))
-                        && spec
-                            .effects
-                            .get("immune_to_disasters")
-                            .copied()
-                            .unwrap_or(0.0)
-                            <= 0.0
+                        && !(spares && spec.not_pillaged())
                 })
                 .cloned()
                 .collect();
@@ -382,6 +449,7 @@ impl Game {
     /// settles exactly where the fertility did.
     pub(super) fn strike_disaster_tile(
         &mut self,
+        kind: &str,
         position: Pos,
         spec: &DisasterSpec,
         severity: u8,
@@ -391,7 +459,7 @@ impl Game {
         if self.disaster_immune(position, protection) {
             return false;
         }
-        self.strike_tile_by_rows(position, spec.damage(severity), rng);
+        self.strike_tile_in(kind, position, spec.damage(severity), rng);
         // ⚠ TWO ROLLS, NOT ONE. `RandomEvent_Yields` rates each yield type
         // apart — a Catastrophic eruption leaves Food half the time and
         // Production a quarter of the time, independently — and this used to
@@ -403,6 +471,15 @@ impl Game {
         if rng.chance(spec.fertility_production_chance(severity)) {
             self.fertilize_tile(position, Fertility::Production);
             fertilized = true;
+        }
+        for (kind, chance) in [
+            (Fertility::Science, spec.fertility_science_chance(severity)),
+            (Fertility::Culture, spec.fertility_culture_chance(severity)),
+        ] {
+            if chance > 0.0 && rng.chance(chance) {
+                self.fertilize_tile(position, kind);
+                fertilized = true;
+            }
         }
         fertilized
     }
@@ -421,6 +498,17 @@ impl Game {
         let held = match kind {
             Fertility::Food => &mut tile.disaster_food,
             Fertility::Production => &mut tile.disaster_production,
+            Fertility::Science | Fertility::Culture => {
+                let held = if kind == Fertility::Science {
+                    &mut tile.disaster_science
+                } else {
+                    &mut tile.disaster_culture
+                };
+                if f64::from(*held) < DISASTER_FERTILITY_CAP {
+                    *held += 1;
+                }
+                return;
+            }
         };
         if *held >= DISASTER_FERTILITY_CAP {
             return;
@@ -445,9 +533,17 @@ impl Game {
                 continue;
             }
             if self.water_and_wind_leave_fertility() {
-                self.strike_disaster_tile(position, spec, storm.severity, None, &mut rng);
+                self.strike_disaster_tile(
+                    &storm.kind,
+                    position,
+                    spec,
+                    storm.severity,
+                    None,
+                    &mut rng,
+                );
             } else if !self.disaster_immune(position, None) {
-                self.strike_tile_by_rows(position, spec.damage(storm.severity), &mut rng);
+                let rows = spec.damage(storm.severity);
+                self.strike_tile_in(&storm.kind, position, rows, &mut rng);
             }
         }
     }
@@ -469,14 +565,26 @@ impl Game {
                     .iter()
                     .any(|river| !self.cities_holding_back(river).is_empty())
             }),
-            drought: self.city_district_effect(city, "drought_protection") > 0.0,
+            drought: self.keeps_its_food_in_a_drought(city),
             coast: self.city_building_effect(city, crate::name!("protect_coastal_lowlands")) > 0.0,
         }
     }
 
-    pub(super) fn city_disaster_protected(&self, city: &City, district_effect: &str) -> bool {
-        self.governor_effect(city.owner, city.id, crate::name!("disaster_immunity")) > 0.0
-            || self.city_district_effect(city, district_effect) > 0.0
+    /// Whether a drought takes no Food from `city`'s tiles (`2e87e4` in the
+    /// game's library): a finished Aqueduct, Bath or Dam, pillaged or not, or a
+    /// Stepwell the city can work that is not pillaged. No Governor's title
+    /// does it: Reinforced Materials keeps things from being damaged.
+    pub(super) fn keeps_its_food_in_a_drought(&self, city: &City) -> bool {
+        let prevents = |effects: &BTreeMap<String, f64>| {
+            effects.get("drought_protection").copied().unwrap_or(0.0) > 0.0
+        };
+        let mut districts = city.districts.0.iter();
+        districts
+            .any(|(name, plots)| !plots.is_empty() && prevents(&self.rules.districts[name].effects))
+            || self.count_tiles_in_reach(city, |tile| {
+                let improvement = tile.improvement.filter(|_| !tile.pillaged);
+                improvement.is_some_and(|name| prevents(&self.rules.improvements[name].effects))
+            }) > 0.0
     }
 
     /// The cities whose Dam or Great Bath holds back the river that floods
@@ -572,7 +680,11 @@ impl Game {
     /// prevent the -1 Food loss, but Civ VI still allows drought to pillage
     /// vulnerable improvements; Liang's Reinforced Materials prevents that
     /// environmental pillaging as well.
-    pub fn resolve_drought(&mut self, positions: &[Pos]) {
+    pub fn resolve_drought(&mut self, positions: &[Pos], severity: u8, rng: &mut Rng) {
+        let Some(spec) = self.rules.disasters.get("drought").cloned() else {
+            return;
+        };
+        let rows = spec.damage(severity);
         for position in positions.iter().copied() {
             let immune = self
                 .map
@@ -587,14 +699,18 @@ impl Game {
                 continue;
             };
             tile.drought = true;
-            if !immune
-                && matches!(
-                    tile.improvement.as_deref(),
-                    Some("farm" | "camp" | "plantation" | "pasture")
-                )
-            {
+            let named = tile
+                .improvement
+                .is_some_and(|improvement| spec.improvements.contains(&improvement));
+            if !immune && named {
                 let fresh = !tile.pillaged;
-                tile.pillaged = true;
+                // Three in ten are gone for good in an extreme one.
+                if rng.chance(rows.improvement_destroyed) {
+                    tile.improvement = None;
+                    tile.pillaged = false;
+                } else {
+                    tile.pillaged |= rng.chance(rows.improvement_pillaged);
+                }
                 if fresh {
                     self.tally_disaster_tile(position);
                 }
@@ -693,7 +809,7 @@ impl Game {
 
     /// The occurrences a game of each severity, mildest first, that the
     /// intensity setting asks of a class before places and warming count.
-    fn shipped_occurrences(&self, spec: &DisasterSpec) -> Vec<f64> {
+    pub(super) fn shipped_occurrences(&self, spec: &DisasterSpec) -> Vec<f64> {
         let setting = self.disaster_intensity() as usize;
         let tiers = spec.severities.max(1);
         if let Some(row) = spec
@@ -788,20 +904,20 @@ impl Game {
     ///   (`RANDOM_EVENT_FIRST_TIME_OCCURRENCE_BOOST`);
     /// * for the whole map otherwise, in proportion to its tiles;
     /// * wider with each degree of warming, by [`DisasterSpec::warming`];
-    /// * a whole number of the wheel's marks, ten to an occurrence, rounded
-    ///   down before the warming and again after it.
+    /// * a whole number of the wheel's marks, ten to an occurrence, and what
+    ///   the warming adds or takes is a whole number too.
     ///
     /// With no number fitted, those slices name 114 of the 120 disasters in
     /// three recorded games from the roll alone, and none on 145 turns that
     /// had none (2026-12-24; the runs are all on Small maps).
     fn disaster_wheel(&self) -> Vec<DisasterSlice> {
-        let mut wheel = Vec::new();
-        if self.disaster_intensity() == 0 {
-            return wheel;
-        }
+        let mut wheel = self.reactor_slices();
         let setting = self.disaster_intensity() as usize;
         let degrees = self.degrees_of_warming();
         let map_size = self.map.tiles.len() as f64 / STANDARD_MAP_TILES;
+        // Whole tenths, cut before the warming and after it. 1e-9 keeps
+        // 25.999… from losing one.
+        let cut = |tenths: f64| (tenths + 1e-9).floor();
         for (class, spec) in self.rules.disasters.iter() {
             if !Self::script_disaster_allowed(self.map_script, class) {
                 continue;
@@ -817,16 +933,17 @@ impl Game {
                             FIRST_STRIKE_BOOST
                         }
                     });
-                    // Whole tenths, cut before the warming and after it. 1e-9
-                    // keeps 25.999… from losing one.
-                    let cut = |tenths: f64| (tenths + 1e-9).floor();
                     let cool = cut(10.0 * occurrences * count);
-                    let per_game = cut(cool * (1.0 + spec.warming(severity) * degrees)) / 10.0;
-                    if per_game > 0.0 {
+                    let warming = cool * spec.warming(severity) * degrees;
+                    let per_game = (cool + cut(warming.abs()).copysign(warming)) / 10.0;
+                    // In a world cooled far enough a slice is less than
+                    // nothing. The host keeps it, so it gives room back.
+                    if per_game != 0.0 {
                         wheel.push(DisasterSlice {
                             class: *class,
                             severity,
                             place: place.cloned(),
+                            plant: None,
                             per_game,
                         });
                     }
@@ -843,7 +960,26 @@ impl Game {
                 slice(Some(&place), row.unwrap_or(&shipped));
             }
         }
+        // Meteors fall no oftener in a warm world.
+        let meteors = cut(10.0 * f64::from(self.meteor_showers_per_game()) * map_size);
+        if meteors > 0.0 {
+            wheel.push(DisasterSlice {
+                class: Name::new("meteor_shower"),
+                severity: 1,
+                place: None,
+                plant: None,
+                per_game: meteors / 10.0,
+            });
+        }
         wheel
+    }
+
+    /// How wide the wheel is. One turn of it is a game's worth of turns. What
+    /// the slices leave over is a turn without a disaster; a wheel they fill,
+    /// late in a warm world, is as wide as they are.
+    fn wheel_rim(&self, wheel: &[DisasterSlice]) -> f64 {
+        let filled = wheel.iter().map(|slice| slice.per_game).sum::<f64>();
+        filled.max(f64::from(self.max_turns))
     }
 
     /// Expected occurrences of one disaster class over a whole game played in
@@ -859,8 +995,7 @@ impl Game {
     }
 
     /// Disasters draw from a turn-keyed stream of their own so that adding or
-    /// removing one never shifts the main RNG sequence — the same discipline
-    /// the meteor shower uses.
+    /// removing one never shifts the main RNG sequence.
     pub(super) fn disaster_rng(&self, class: &str, salt: u64) -> Rng {
         let mut key = 0xD15A_5732_0000_0000u64;
         for byte in class.as_bytes() {
@@ -875,14 +1010,24 @@ impl Game {
     ///
     /// The test is the shipped `Features_XP2.Volcano` flag.
     pub fn volcano_active(&self, position: Pos) -> bool {
-        self.disaster_intensity() > 0
-            && self.map.get(position).is_some_and(|tile| {
-                self.rules.is_volcano(tile)
-                    && (self.disaster_sites.awake.contains(&position)
-                        || tile
-                            .feature
-                            .is_some_and(|feature| self.rules.features[&feature].natural_wonder))
-            })
+        self.map.get(position).is_some_and(|tile| {
+            self.rules.is_volcano(tile)
+                && (self.disaster_sites.awake.contains(&position)
+                    || tile
+                        .feature
+                        .is_some_and(|feature| self.rules.features[&feature].natural_wonder))
+        })
+    }
+
+    /// Whether the volcanoes of this game, the Natural Wonders apart, ever
+    /// erupt. The league's rules stop them at the lowest setting.
+    pub fn volcanoes_erupt(&self) -> bool {
+        self.disaster_frequency() > 0.0
+            && self
+                .rules
+                .disasters
+                .get("volcanic_eruption")
+                .is_some_and(|spec| self.shipped_occurrences(spec).iter().any(|row| *row > 0.0))
     }
 
     /// One cone wakes, or one falls asleep. The game rolls once a turn, and
@@ -1008,7 +1153,9 @@ impl Game {
             told.insert(self.units[unit_id].owner);
         }
         for pid in told {
-            self.note(pid, "World", text.clone(), Some(position));
+            // Weather is not the civilization's doing: "Arabia: a drought ended".
+            let text = format!("{}: {text}", self.civ_name(pid));
+            self.note(pid, "World", text, Some(position));
         }
     }
 
@@ -1024,22 +1171,25 @@ impl Game {
     /// One tile of a volcano erupts. A two-tile wonder does it on both, and it
     /// is still one eruption.
     fn erupt(&mut self, volcano: Pos, severity: u8) {
-        let Some(spec) = self.rules.disasters.get("volcanic_eruption").cloned() else {
+        let feature = self.map.get(volcano).and_then(|tile| tile.feature);
+        let Some(spec) = self.rules.disasters.get("volcanic_eruption") else {
             return;
         };
+        let spec = spec.erupting_from(feature);
         let severity = severity.max(1);
-        // The shipped eruption reaches one ring, or two on the top two
-        // disaster-intensity settings.
-        let radius = if self.disaster_intensity() >= 3 {
-            spec.radius(severity).max(2)
+        // An eruption reaches one ring. On the top two disaster-intensity
+        // settings the worst ones may also harm the next, and enrich nothing there.
+        let radius = spec.radius(severity);
+        let further = if self.disaster_intensity() >= 3 {
+            spec.outer_ring(severity)
         } else {
-            spec.radius(severity)
+            0.0
         };
         let mut rng = self.disaster_rng(
             "volcanic_eruption",
             volcano.0 as u64 ^ ((volcano.1 as u64) << 8),
         );
-        for position in self.wdisk(volcano, radius) {
+        for position in self.wdisk(volcano, radius + i32::from(further > 0.0)) {
             if position == volcano {
                 continue;
             }
@@ -1054,6 +1204,13 @@ impl Game {
                 .as_deref()
                 .is_some_and(|feature| self.rules.features[feature].natural_wonder);
             if natural_wonder {
+                continue;
+            }
+            if self.wdist(volcano, position) > radius {
+                if !self.disaster_immune(position, None) {
+                    let rows = spec.damage(severity).on_the_outer_ring(further);
+                    self.strike_tile_by_rows(position, rows, &mut rng);
+                }
                 continue;
             }
             // `Features_XP2.ValidForReplacement` is the exact list of ordinary
@@ -1078,7 +1235,14 @@ impl Game {
             });
             let can_leave_soil = volcanic_soil_valid_terrain(tile) && replaceable_feature;
             let immune = self.disaster_immune(position, None);
-            let fertilized = self.strike_disaster_tile(position, &spec, severity, None, &mut rng);
+            let fertilized = self.strike_disaster_tile(
+                "volcanic_eruption",
+                position,
+                &spec,
+                severity,
+                None,
+                &mut rng,
+            );
             if immune {
                 continue;
             }
@@ -1116,32 +1280,24 @@ impl Game {
         let Some(spec) = self.rules.disasters.get("drought").cloned() else {
             return;
         };
-        // The shipped drought targets open Grassland and Plains: no feature.
-        let sources: Vec<Pos> = self
-            .map
-            .tiles
-            .iter()
-            .filter(|(_, tile)| {
-                spec.terrains.contains(&tile.terrain) && tile.feature.is_none() && !tile.drought
+        // "Pick Drought Start Plot" (`5791e4` in the game's library) keeps the plots that
+        // could dry up with every plot around them, and draws one of those.
+        let radius = spec.radius(severity);
+        let whole = 1 + 3 * radius as usize * (radius as usize + 1);
+        let dries = |position: &Pos| self.a_drought_may_hold(&spec.terrains, *position);
+        let sources: Vec<Pos> = (self.map.tiles.keys().copied())
+            .filter(|source| dries(source))
+            .filter(|source| {
+                let ground = self.wdisk(*source, radius);
+                ground.len() == whole && ground.iter().all(dries)
             })
-            .map(|(position, _)| *position)
             .collect();
         if sources.is_empty() {
             return;
         }
         let source = sources[rng.below(sources.len())];
-        let tiles: Vec<Pos> = self
-            .wdisk(source, spec.radius(severity))
-            .into_iter()
-            .filter(|position| {
-                let tile = &self.map.tiles[position];
-                !self.rules.is_water(tile) && tile.feature.is_none()
-            })
-            .collect();
-        if tiles.is_empty() {
-            return;
-        }
-        self.resolve_drought(&tiles);
+        let tiles = self.wdisk(source, radius);
+        self.resolve_drought(&tiles, severity, rng);
         self.droughts.push(Drought {
             tiles,
             severity,
@@ -1149,6 +1305,24 @@ impl Game {
         });
         self.tally_disaster("drought");
         self.note_disaster(source, "a drought set in".to_string());
+    }
+
+    /// Whether a drought may lie on `position` (`579108`): its own terrain, flat or Hills,
+    /// with no feature, no river along it, no sea beside it and no storm on it.
+    fn a_drought_may_hold(&self, terrains: &[Name], position: Pos) -> bool {
+        self.map.get(position).is_some_and(|tile| {
+            terrains.contains(&tile.terrain)
+                && tile.feature.is_none()
+                && tile.storm.is_none()
+                && !tile.has_river()
+                && !self.plot_borders(position, |beside| self.makes_a_coast(beside))
+        })
+    }
+
+    /// The improvements a drought plunders, which nobody can build or repair while it lasts
+    /// (`573934`, asked by both orders).
+    pub(super) fn what_a_drought_plunders(&self) -> Option<&[Name]> {
+        Some(&self.rules.disasters.get("drought")?.improvements)
     }
 
     /// `RandomEvents.Duration`, which only a drought runs by the cost scale:
@@ -1168,16 +1342,25 @@ impl Game {
         self.droughts.retain(|drought| drought.ends > self.turn);
         for drought in expired {
             self.clear_drought(&drought.tiles);
+            // Another may still hold some of the same ground.
+            let lasting = self.droughts.iter().flat_map(|drought| &drought.tiles);
+            for position in lasting.filter(|position| drought.tiles.contains(position)) {
+                if let Some(tile) = self.map.tiles.get_mut(position) {
+                    tile.drought = true;
+                }
+            }
             if let Some(position) = drought.tiles.first().copied() {
-                self.note_disaster(position, "a drought broke".to_string());
+                self.note_disaster(position, "a drought ended".to_string());
             }
         }
     }
 
     /// Spawn one of the four terrain-bound storm systems.
     fn trigger_storm(&mut self, class: &str, severity: u8, rng: &mut Rng) {
-        // The game rolls its mild tornado and then makes none: not one in
-        // eleven recorded games, where its row asks for forty.
+        // The game rolls its mild tornado and then makes none: a storm of one
+        // plot asks for a start of no plots at all, which no plot is (library,
+        // `577cf8`). Not one in eleven recorded games, where its row asks for
+        // forty.
         if class == "tornado" && severity == 1 {
             return;
         }
@@ -1188,7 +1371,10 @@ impl Game {
             .map
             .tiles
             .iter()
-            .filter(|(_, tile)| spec.terrains.contains(&tile.terrain))
+            .filter(|(position, tile)| {
+                spec.terrains.contains(&tile.terrain)
+                    && (spec.hexes(severity) < 19 || self.a_great_storm_may_form(&spec, **position))
+            })
             .map(|(position, _)| *position)
             .collect();
         if sources.is_empty() {
@@ -1208,6 +1394,17 @@ impl Game {
         self.strike_storm(&storm, &spec);
         self.mark_storm(&storm, &spec);
         self.storms.push(storm);
+    }
+
+    /// Whether a storm of nineteen plots may start at `position`, ground of its
+    /// own: it asks for two such plots together, away from the map's edge. The
+    /// others ask for the one (library, `577cf8` and `57c4f4`).
+    fn a_great_storm_may_form(&self, spec: &DisasterSpec, position: Pos) -> bool {
+        let beside = self.map.neighbors(position);
+        beside.len() == 6
+            && beside
+                .iter()
+                .any(|at| spec.terrains.contains(&self.map.tiles[at].terrain))
     }
 
     /// The tiles a storm covers where it stands. The three of the small ones
@@ -1242,6 +1439,8 @@ impl Game {
     /// Storms follow the Earth's wind belts, thirty degrees each: westward in
     /// the tropics and past the sixtieth parallels, eastward between. The wind
     /// leans towards the pole, and towards the equator beyond the sixtieth.
+    /// Within five degrees of the equator the third never blows and the other
+    /// two are even (`PrevailingWinds`).
     /// On the logged Small maps all 930 steps away from the rows where two
     /// belts meet go the belt's way, 2:2:1 (2026-12-24).
     fn winds(&self, position: Pos) -> Vec<Pos> {
@@ -1260,11 +1459,15 @@ impl Game {
         } else {
             (southern, northern)
         };
+        let to = |heading| self.map.compass_step(position, heading);
+        let own = [to(straight), to(leaning)];
         // A storm at the edge of the map takes one of the ways still open.
-        [straight, straight, leaning, leaning, other]
-            .into_iter()
-            .filter_map(|heading| self.map.compass_step(position, heading))
-            .collect()
+        if belt < 5.0 {
+            own.into_iter().flatten().collect()
+        } else {
+            let all = [own[0], own[1], own[0], own[1], to(other)];
+            all.into_iter().flatten().collect()
+        }
     }
 
     /// What a step onto this tile takes from a storm's Movement.
@@ -1323,10 +1526,15 @@ impl Game {
         // when every leg into it is known.
         let mut ahead = BTreeMap::from([((0, storm.pos), 0)]);
         let mut legs: Vec<Leg> = Vec::new();
+        // The storm can come to one place with more or less Movement left.
+        let mut blows: BTreeMap<Pos, Vec<Pos>> = BTreeMap::new();
         while let Some(((spent, at), from)) = ahead.pop_first() {
-            let mut winds = self.winds(at);
+            let winds = blows.entry(at).or_insert_with(|| {
+                let mut winds = self.winds(at);
+                winds.sort_unstable();
+                winds
+            });
             let share = 1.0 / winds.len() as f64;
-            winds.sort_unstable();
             for ways in winds.chunk_by(|a, b| a == b) {
                 let next = ways[0];
                 let fresh = places.len();
@@ -1453,19 +1661,16 @@ impl Game {
         self.advance_storms();
         self.lift_expired_droughts();
         self.advance_fires();
-        if self.disaster_intensity() == 0 || self.max_turns == 0 || climate_changed {
+        self.age_reactors();
+        if self.max_turns == 0 || climate_changed {
             return;
         }
         self.stir_volcanoes();
         let wheel = self.disaster_wheel();
-        // One turn of the wheel is a game's worth of turns. What the slices
-        // leave over is a turn without a disaster; a wheel they fill, late in
-        // a warm world, is as wide as they are.
-        let rim = wheel
-            .iter()
-            .map(|slice| slice.per_game)
-            .sum::<f64>()
-            .max(f64::from(self.max_turns));
+        if wheel.is_empty() {
+            return;
+        }
+        let rim = self.wheel_rim(&wheel);
         // Chaos Monkey's dial spins it more often, or not every turn. At one,
         // the shipped game, it is one spin.
         let frequency = self.disaster_frequency();
@@ -1489,6 +1694,10 @@ impl Game {
     /// The disaster the wheel stopped on happens.
     fn strike(&mut self, slice: &DisasterSlice, rng: &mut Rng) {
         let severity = slice.severity;
+        if let Some(city) = slice.plant {
+            self.resolve_reactor_accident(city, severity);
+            return;
+        }
         if let Some(place) = &slice.place {
             self.disaster_sites.strike(place.site, severity);
             if slice.class == "river_flood" {
@@ -1504,6 +1713,7 @@ impl Game {
         match slice.class.as_str() {
             "drought" => self.trigger_drought(severity, rng),
             "forest_fire" | "jungle_fire" => self.trigger_fire(&slice.class, rng),
+            "meteor_shower" => self.meteor_falls(rng),
             class => self.trigger_storm(class, severity, rng),
         }
     }
@@ -1541,6 +1751,9 @@ impl Game {
     /// 750,000 here.
     pub(crate) const CO2_PER_POINT: f64 = 1_000.0;
 
+    /// The world's CO2. Carbon Recapture may take it below zero, and a world
+    /// cooler than it began has fewer disasters: the host's total read -9,677
+    /// in a logged game and its chance of a storm -3%.
     pub fn global_co2_emissions(&self) -> f64 {
         // A mirrored board carries the host's world total; its rivals'
         // emissions never cross, so the sum below would be ours alone.
@@ -1549,14 +1762,13 @@ impl Game {
             .as_ref()
             .and_then(|climate| climate.co2_total)
         {
-            return total.max(0.0);
+            return total;
         }
         let emitted = self
             .players
             .iter()
             .map(|player| player.co2_emissions)
-            .sum::<f64>()
-            .max(0.0);
+            .sum::<f64>();
         emitted * (1.0 + self.co2_surcharge_pct() / 100.0)
     }
 
@@ -1656,11 +1868,17 @@ impl Game {
         // Once the land is gone, a parked foundation is not paid work that can
         // resume. A retained one would make district_sites offer the old land
         // district on Coast and reserve a slot.
-        if let Some(district) = foundation {
-            let parked = Item::District {
-                district,
+        let district = foundation.map(|district| Item::District {
+            district,
+            pos: position,
+        });
+        let wonder = self.map.tiles[&position]
+            .wonder_foundation
+            .map(|wonder| Item::Wonder {
+                wonder,
                 pos: position,
-            };
+            });
+        for parked in district.into_iter().chain(wonder) {
             if !drowned.contains(&parked) {
                 drowned.push(parked);
             }
@@ -1685,6 +1903,28 @@ impl Game {
         }
     }
 
+    /// The sea is about to take `position`. A City Center beside it that was
+    /// inland stays so for the bonuses it already has.
+    fn note_the_late_coast(&mut self, position: Pos) {
+        for beside in self.nbrs(position) {
+            let Some(id) = self.city_at(beside) else {
+                continue;
+            };
+            let city = &self.cities[&id];
+            let no_sea = !self.city_water(city).1;
+            let no_water = !self.city_is_coastal(city);
+            let lighthouse = no_water
+                && city.buildings.iter().any(|name| {
+                    let effects = &self.rules.buildings[name].effects;
+                    effects.contains_key("coastal_city_housing")
+                });
+            let kept = &mut self.cities.get_mut(&id).unwrap().keepsakes;
+            kept.sea_came_late |= i16::from(no_sea);
+            kept.water_came_late |= i16::from(no_water);
+            kept.lighthouse_came_first |= i16::from(lighthouse);
+        }
+    }
+
     fn submerge_lowland_band(&mut self, band: u8) {
         let positions: Vec<Pos> = self
             .map
@@ -1701,12 +1941,6 @@ impl Game {
             if self.lowland_has_barrier(position) {
                 continue;
             }
-            let units = self.units_at(position);
-            let stood = self.owners_of(&units);
-            for unit in units {
-                self.remove_unit(unit);
-            }
-            self.lost_among(stood);
             let owner_city = self.map.tiles[&position].owner_city;
             let district = self.map.tiles[&position].district;
             let wonder = self.map.tiles[&position].wonder;
@@ -1735,8 +1969,11 @@ impl Game {
                         .retain(|building| !removed_buildings.contains(building));
                     city.pillaged_buildings
                         .retain(|building| !removed_buildings.contains(building));
+                    // An Oppidum's strength goes under with it.
+                    self.restore_other_defending_districts(city_id);
                 }
                 if let Some(wonder) = wonder {
+                    self.lose_wonder(wonder);
                     self.cities
                         .get_mut(&city_id)
                         .unwrap()
@@ -1747,21 +1984,39 @@ impl Game {
                 }
                 self.drop_drowned_work(city_id, position, foundation);
             }
+            self.free_wonder_ground(position);
+            self.note_the_late_coast(position);
+            // Oil and Amber are at home in the sea too and stay. So does the
+            // continent the land was part of.
+            let stays = self.map.tiles[&position].resource.filter(|kind| {
+                self.rules.resources[kind]
+                    .terrain
+                    .contains(&crate::name!("coast"))
+            });
             let tile = self.map.tiles.get_mut(&position).unwrap();
             tile.terrain = crate::name!("coast");
             tile.feature = None;
             tile.hills = false;
-            tile.resource = None;
+            tile.resource = stays;
             tile.improvement = None;
             tile.pillaged = false;
             tile.district = None;
             tile.district_foundation = None;
             tile.wonder = None;
             tile.build_road(0);
-            tile.continent = None;
             tile.coastal_lowland = 0;
             tile.flooded = false;
             tile.submerged = true;
+            // Who may enter was settled while it was still land.
+            tile.still_walked = true;
+            // A river ends where the sea begins, for the land beside it too.
+            tile.riverside = false;
+            for beside in self.nbrs(position) {
+                self.map.set_river_edge(position, beside, false);
+            }
+            // Whoever stood there stands there still, unhurt. Aircraft lost
+            // their base.
+            self.scatter_aircraft_from(position);
         }
     }
 
@@ -1820,7 +2075,11 @@ impl Game {
     pub(super) fn process_climate(&mut self) {
         let points = self.climate_points();
         let target_phase = if points >= 2 { points - 1 } else { 0 }.min(7);
-        while self.climate_phase < target_phase {
+        // The host strikes with one event a turn and a rise of the sea is one:
+        // a world two points warmer in a turn has two rises on two turns. In
+        // `civvis-t12-20261214T210129Z` the level went from 4 to 6 on turn 163
+        // and the 3 m land flooded on turn 164.
+        if self.climate_phase < target_phase {
             self.climate_phase += 1;
             self.apply_climate_phase(self.climate_phase);
         }
@@ -1836,7 +2095,20 @@ mod citizen_loss_tests;
 mod drowned_work_tests;
 
 #[cfg(test)]
+mod eruption_tests;
+
+#[cfg(test)]
 mod flood_fertility_tests;
+
+#[cfg(test)]
+mod late_coast_tests;
+#[cfg(test)]
+mod pillage_rolls_tests;
+#[cfg(test)]
+mod resistant_tests;
+
+#[cfg(test)]
+mod storm_harm_tests;
 
 #[cfg(test)]
 mod wheel_tests;

@@ -10,6 +10,7 @@ use super::{
 use crate::belief::{BeliefState, CitySighting};
 use crate::game::{Action, ActionFamilies, CongressResolution, DiplomaticDeal, Game, Item};
 use crate::name::Name;
+use crate::name_set::NameSet;
 use crate::parallel::WorkPool;
 use crate::reasoning::{plain, Journal};
 use crate::rules::Yields;
@@ -1694,6 +1695,9 @@ struct SettlementInputs {
     granary: Option<Option<bool>>,
     mohenjo_daro: bool,
     can_annex: bool,
+    /// The hidden resources the seat can see: a district pays for one beside
+    /// it from the turn its technology is known, with no tile written.
+    deposits: u64,
     coastal: bool,
     coastal_resources: bool,
     fresh_water: bool,
@@ -2110,6 +2114,9 @@ struct SettlementAtlas {
     /// one immutable board can reuse its validation until the next restart.
     revision: u64,
     values: TileScoreMap,
+    /// The part of each value that a city's growth there makes up. Fewer
+    /// things change it, so it outlives the value it was part of.
+    growth: TileScoreMap,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
     ground: Option<SettlementGround>,
@@ -2271,6 +2278,20 @@ pub struct AdvancedAi {
     /// Optional single-turn counterfactual war intervention `(turn, override)`
     /// used by `decision_corpus` rollouts; `None` in ordinary play.
     forced_war_decision: Option<(u32, crate::ai::decision_ranker::WarDecisionOverride)>,
+    /// Optional schema-validated fog-honest turns 1–60 early production queue
+    /// ranker (`ai/decision_ranker.rs`). `None` by default so production play
+    /// is unchanged (`0.0%` overhead).
+    early_prod_ranker: Option<Arc<crate::ai::decision_ranker::EarlyProdRanker>>,
+    /// Runtime counters `(decisions_evaluated, overrides_applied)` when
+    /// `early_prod_ranker` is attached.
+    early_prod_ranker_stats: std::cell::Cell<(u64, u64)>,
+    /// Cached per-turn early-prod decisions `((turn, city_id) -> chosen_override)`
+    /// so multi-frame observed turns never double-count or flip mid-turn.
+    early_prod_turn_decisions: RefCell<BTreeMap<(u32, u32), Option<Item>>>,
+    /// Optional counterfactual production pin `(city_id, start_turn, item)`
+    /// used by `decision_corpus collect --domain early-prod-queue`; `None` in
+    /// ordinary play.
+    forced_early_prod: Option<(u32, u32, Item)>,
     /// Static settlement values are shared across every site search in one
     /// acting turn. `RefCell` keeps read-only callers ergonomic while the
     /// authoritative controller remains single-threaded; worker clones own
@@ -4801,6 +4822,12 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// The rival of the war `advanced/culture_leader_war.rs` opened.
+    culture_leader_war: Option<usize>,
+    /// The appointment turn of the air surge under way when this seat's conquest
+    /// was handed to another lane on the live clock. That surge may finish. See
+    /// `advanced/stalled_conquest_takes_science.rs`.
+    conquest_surge_appointed: Option<u32>,
     /// Opt-in gene `diplomat-budgets-the-congress`: evaluates `world_leader`
     /// first, uses the 1-vote `B:self` gambit when outvoted as DVP leader,
     /// vetoes rival match points, and splits remaining Favor evenly across
@@ -6512,7 +6539,17 @@ pub struct AdvancedAi {
     /// emergency home condemner recruitment. See
     /// `advanced/faith_war_at_match_point_2.rs`. Opt-in.
     faith_war_at_match_point_2: bool,
+    /// `frontier-walls-read-the-massing`: see
+    /// `advanced/frontier_walls_before_the_surprise.rs`. Off by default.
+    frontier_walls_read_the_massing: bool,
+    /// `frontier-walls-read-the-massing`: the last turn a peaceful rival
+    /// showed a column beside one of our cities, by (city, rival).
+    frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
+    /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
+    /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
+    idle_army_takes_the_open_city: bool,
     /// This turn's reading of `advanced/table_guards_its_faith.rs`.
     guards_its_faith: bool,
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
@@ -6739,6 +6776,10 @@ pub struct AdvancedAi {
     /// `holdable-land-outwaits-the-queue`: the turn the claim's current run
     /// of queue-held refusals began. Kept only with the gene on.
     holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
+    /// `gene_screen --assigned-lanes-stay`: this seat keeps the victory it was
+    /// assigned, as a live seat does. See
+    /// [`AdvancedAi::set_keeps_its_assignment`].
+    keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
     /// `luxury-asks-twice-a-week`: the live bridge sends a second Gold round
     /// for a luxury three turns after the first. See
@@ -7992,6 +8033,9 @@ pub struct AdvancedAi {
     /// `production-first`: this turn's Builder jobs and the turn they were
     /// read on, dropped when one is done.
     production_first_jobs: Option<(u32, Vec<production_first::Job>)>,
+    /// `religion-founder-heads-for-the-ocean`: see
+    /// `advanced/religion_founder_heads_for_the_ocean.rs`. Off by default.
+    religion_founder_heads_for_the_ocean: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -8837,6 +8881,12 @@ pub struct AdvancedAi {
     /// on one city, and the charges to spare widen the majorities already won.
     /// See `advanced/spare_charges_hold_the_majority.rs`. Off by default.
     spare_charges_hold_the_majority: bool,
+    /// `settler-founds-close-to-home`: a Settler three Online turns out goes
+    /// straight to the best known site near our cities. See
+    /// `advanced/settler_founds_close_to_home.rs`. Off by default.
+    settler_founds_close_to_home: bool,
+    /// The site each Settler holds under `settler-founds-close-to-home`.
+    settler_home_sites: BTreeMap<u32, Pos>,
     // ---- append: t-z ------------------------------------------------
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
@@ -9069,7 +9119,7 @@ pub struct AdvancedAi {
     /// The seat's slotted policies as the turn began, before the base
     /// governor's `revise_policy_deck` reshuffles them; on the live board
     /// that is the host's own deck. Read by `policy-deck-hysteresis`.
-    turn_start_policies: BTreeSet<Name>,
+    turn_start_policies: NameSet,
     /// The purchase reserve is one emergency defender plus ten turns of any
     /// recurring deficit, not `250 + 75` Gold per city, and one under-bought
     /// compounding asset — the empire's first Builder, then a Monument where
@@ -9351,17 +9401,6 @@ const GOVERNMENT_LADDER_BEHIND_WINDOW: f64 = 0.75;
 /// missing copy and independent of the lane, unlike `wartime_infrastructure_debt`
 /// which pays the same shape only while the empire is fighting.
 const RESEARCH_BUILDING_DEBT: f64 = 240.0;
-/// The Science printed by the first rung of the Campus chain — the Library's
-/// **2** — which `research_tier_premium` prices the later rungs against. A
-/// constant rather than a scan of the ruleset because `production_value` runs
-/// per candidate per city per turn and `docs/` measures this loop work-bound;
-/// `research_tier_premium_is_priced_against_the_shipped_library` pins it to
-/// `Rules::embedded()` so a ruleset change cannot leave it stale.
-/// The Campus adjacency `city_yields` gates half of
-/// `campus_building_science_pct` on, matching Gathering Storm's
-/// REQUIREMENT_CITY_HAS_HIGH_ADJACENCY_DISTRICT Amount=4 and pinned to the
-/// engine by a test. See `campus_adjacency_threshold`.
-const CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD: f64 = 4.0;
 /// A Theater Square standing without the building that pays for it.
 const CULTURE_BUILDING_DEBT: f64 = 190.0;
 /// What the land grab pays, raw, for a building that gives every newly
@@ -9578,7 +9617,6 @@ mod policies;
 /// What a settle site is worth: its growth forecast, static and atlas values,
 /// risk, and the site search. See `advanced/settlement_value.rs`.
 mod settlement_value;
-pub(super) use settlement_value::FlatDist;
 /// `settler-card-needs-a-settler`: see `advanced/settler_card_needs_a_settler.rs`.
 mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
@@ -9842,6 +9880,11 @@ mod culture_past_the_deterrent;
 mod culture_pingala_first;
 mod culture_work_purchase;
 
+/// A stronger rival that leads the Culture race is fought before it wins.
+mod culture_leader_war;
+/// A Culture seat behind in a duel leaves it for the World Congress: see
+/// `advanced/culture_leaves_for_congress.rs`.
+mod culture_leaves_for_congress;
 /// `diplo-seat-claims-the-competition`: see
 /// `advanced/diplo_competition_claim.rs`.
 mod diplo_competition_claim;
@@ -10458,6 +10501,9 @@ mod holdable_land_outwaits_the_queue;
 /// `founder-holds-the-holy-city`: a founder keeps its Holy City on its own
 /// faith. See `advanced/holy_city_guard.rs`.
 mod holy_city_guard;
+/// One idle Spy goes to guard our own Spaceport. See
+/// `advanced/home_counterspy.rs`.
+mod home_counterspy;
 /// `hopeless-duel-plays-for-score`: a hopeless duel plays the Score lane.
 /// See `advanced/hopeless_duel_plays_for_score.rs`.
 mod hopeless_duel_plays_for_score;
@@ -10647,6 +10693,9 @@ mod congress_cartography_leads_the_beeline;
 /// `congress-cartography-outranks-the-plan`: see
 /// `advanced/congress_cartography_outranks_the_plan.rs`.
 mod congress_cartography_outranks_the_plan;
+/// A trailing Diplomacy seat leaves a duel without Religion for Culture: see
+/// `advanced/congress_leaves_for_culture.rs`.
+mod congress_leaves_for_culture;
 /// `congress-seat-charts-the-rivals`: see
 /// `advanced/congress_seat_charts_the_rivals.rs`.
 mod congress_seat_charts_the_rivals;
@@ -10757,6 +10806,8 @@ mod early_archers;
 /// the declaration, the vision guard on the march, and the continuation while
 /// the war pays. One opt-in gene; see `advanced/early_conquest.rs`.
 mod early_conquest;
+/// Optional runtime and counterfactual hook for `EarlyProdRanker`.
+mod early_prod_ranker_hook;
 /// `edge-unit-takes-the-soft-city`: see
 /// `advanced/edge_unit_takes_the_soft_city.rs`.
 mod edge_unit_takes_the_soft_city;
@@ -10788,6 +10839,10 @@ pub(super) mod rapid_city_expansion;
 /// The exhaustion fallback takes seen ground before the fog. One opt-in
 /// gene; see `advanced/settler_fallback_takes_seen_ground.rs`.
 mod settler_fallback_takes_seen_ground;
+/// `settler-founds-close-to-home`: a Settler three Online turns out goes
+/// straight to the best known site near our cities. One opt-in gene; see
+/// `advanced/settler_founds_close_to_home.rs`.
+mod settler_founds_close_to_home;
 /// A Settler is sent only to a site it can keep, and every change of its
 /// destination is journalled. One opt-in gene; see
 /// `advanced/settler_keeps_its_named_site.rs`.
@@ -11244,6 +11299,32 @@ impl AdvancedAi {
         self.forced_war_decision = decision;
     }
 
+    /// Attach or clear an optional schema-validated fog-honest turns 1–60 early
+    /// production queue ranker (`ai::decision_ranker::EarlyProdRanker`). Resets
+    /// the decision/override diagnostic counters.
+    pub fn set_early_prod_ranker(
+        &mut self,
+        ranker: Option<Arc<crate::ai::decision_ranker::EarlyProdRanker>>,
+    ) {
+        self.early_prod_ranker = ranker;
+        self.early_prod_ranker_stats.set((0, 0));
+        self.early_prod_turn_decisions.borrow_mut().clear();
+    }
+
+    /// Diagnostic `(decisions_evaluated, overrides_applied)` recorded while an
+    /// [`crate::ai::decision_ranker::EarlyProdRanker`] is attached.
+    pub fn early_prod_ranker_stats(&self) -> (u64, u64) {
+        self.early_prod_ranker_stats.get()
+    }
+
+    /// Pin one city's production (`(city_id, start_turn, item)`) until
+    /// completion for matched counterfactual rollouts (`decision_corpus`).
+    /// `None` restores ordinary production planning.
+    pub fn set_forced_early_prod(&mut self, forced: Option<(u32, u32, Item)>) {
+        self.forced_early_prod = forced;
+        self.early_prod_turn_decisions.borrow_mut().clear();
+    }
+
     /// The durable objective/threat/retreat state for one individual unit.
     /// This is the Advanced controller's observer-facing view of the shared
     /// BasicAI unit ledger, including memory carried across mirror rebuilds.
@@ -11308,6 +11389,7 @@ impl AdvancedAi {
         self.settler_walk_plans.clear();
         self.stalled_settler_locks.clear();
         self.overdue_settler_sites.clear();
+        self.settler_home_sites.clear();
         self.founding_raider_holds.clear();
         self.spy_orders_until.clear();
         self.spy_order_turns.clear();
@@ -11520,6 +11602,10 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(uid, held)| map.get(uid).map(|new| (*new, *held)))
             .collect();
+        self.settler_home_sites = std::mem::take(&mut self.settler_home_sites)
+            .into_iter()
+            .filter_map(|(uid, site)| map.get(&uid).map(|new| (*new, site)))
+            .collect();
         self.founding_raider_holds = std::mem::take(&mut self.founding_raider_holds)
             .into_iter()
             .filter_map(|(uid, held)| map.get(&uid).map(|new| (*new, held)))
@@ -11641,6 +11727,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            culture_leader_war: None,
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
             duel_capital_calls_the_garrisons: false,
@@ -11654,6 +11741,8 @@ impl AdvancedAi {
             faith_bank_raises_the_chapel: false,
             founding_waits_out_the_raiders: false,
             founding_raider_holds: BTreeMap::new(),
+            frontier_walls_read_the_massing: false,
+            frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
@@ -11670,6 +11759,7 @@ impl AdvancedAi {
             pillaged_districts_repair_first: false,
             queue_claim_turns: BTreeMap::new(),
             religious_veto_defence_2: false,
+            religion_founder_heads_for_the_ocean: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -12002,6 +12092,20 @@ impl AdvancedAi {
     /// the live seat's own curve; see `advanced/rival_pace.rs`.
     pub fn set_seat_city_pace(&mut self) {
         self.seat_city_pace = true;
+    }
+
+    /// `gene_screen --assigned-lanes-stay`: a seat assigned Religion, Science,
+    /// Culture or Diplomacy never leaves it for a race that looks better, which a
+    /// live board already rules out (`advanced/adaptive_early_victory.rs`,
+    /// `advanced/science_leaves_for_culture.rs`,
+    /// `advanced/congress_leaves_for_culture.rs`,
+    /// `advanced/culture_leaves_for_congress.rs`), and one assigned Domination
+    /// leaves only at the live clock (`advanced/stalled_conquest_takes_science.rs`).
+    /// It also opens an unassigned seat as a live one and leaves out the wars on a
+    /// stronger founder or Culture leader, which no live seat has
+    /// (`AdvancedAi::plays_as_a_live_seat`).
+    pub fn set_keeps_its_assignment(&mut self) {
+        self.keeps_its_assignment = true;
     }
 
     pub fn retarget(&mut self, target: VictoryTarget) {
@@ -14155,8 +14259,7 @@ impl AdvancedAi {
             .buildings
             .iter()
             .filter(|(_, spec)| {
-                !spec.wonder
-                    && spec.amenity > 0.0
+                spec.amenity > 0.0
                     && spec.requires.is_empty()
                     && spec.requires_any.is_empty()
                     && spec
@@ -14215,8 +14318,7 @@ impl AdvancedAi {
             .buildings
             .iter()
             .filter(|(_, spec)| {
-                !spec.wonder
-                    && spec.requires.is_empty()
+                spec.requires.is_empty()
                     && spec.requires_any.is_empty()
                     && spec
                         .district
@@ -14479,11 +14581,9 @@ impl AdvancedAi {
             .buildings
             .iter()
             .filter(|(_, spec)| {
-                !spec.wonder
-                    && spec
-                        .district
-                        .map(|district| g.district_family(district))
-                        .is_some_and(|family| family == campus)
+                spec.district
+                    .map(|district| g.district_family(district))
+                    .is_some_and(|family| family == campus)
             })
             .map(|(name, spec)| (spec.cost, name))
             .filter(|(_, name)| {
@@ -14570,9 +14670,7 @@ impl AdvancedAi {
             .rules
             .buildings
             .values()
-            .filter(|spec| {
-                !spec.wonder && spec.district.map(|d| g.district_family(d)) == Some(campus)
-            })
+            .filter(|spec| spec.district.map(|d| g.district_family(d)) == Some(campus))
             .map(|spec| spec.yields.science)
             .sum();
     }
@@ -14598,7 +14696,7 @@ impl AdvancedAi {
                 raw.add(source.yields);
             }
         }
-        if raw.science < CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD {
+        if raw.science < g.rules.abilities.requires_campus_has_high_adjacency {
             return 0.0;
         }
         self.campus_chain_science * self.campus_multiplier_half / 100.0
@@ -15352,7 +15450,7 @@ impl AdvancedAi {
         // rules list from `rules.great_people`; so does this now. Iteration
         // order does not matter here — the winner is chosen by `max_by` with
         // an explicit `(kind, currency)` tie-break below.
-        for kind in g.rules.great_people_by_kind.keys() {
+        for kind in g.great_person_classes() {
             let kind = kind.as_str();
             let Some((_, person)) = g.current_great_person(kind) else {
                 continue;
@@ -17459,10 +17557,7 @@ impl AdvancedAi {
                 project.as_str(),
                 "repair_outer_defenses" | "repair_encampment"
             ),
-            Item::Building { building } => matches!(
-                building.as_str(),
-                "walls" | "medieval_walls" | "renaissance_walls"
-            ),
+            Item::Building { building } => g.rules.is_wall(*building),
             Item::Unit { unit } | Item::Formation { unit, .. } => {
                 let spec = &g.rules.units[unit];
                 spec.class == "military"
@@ -19230,6 +19325,7 @@ impl AdvancedAi {
             preview.claim_encampment_seals_the_pass(&mut board, pid);
             preview.claim_prewar_encampment_seals_the_pass(&mut board, pid);
             preview.run_idle_queue_claims(&mut board, pid, &plan);
+            preview.persist_pass_sealing_encampment(&mut board, pid, &plan);
         }
         // A Religion founder's Faith infrastructure must reach the hint even
         // when the independent hint-runs-the-claims treatment is off.
@@ -20347,6 +20443,10 @@ impl AdvancedAi {
         if !self.fuel_income_item(g, pid, cid, item, plan) {
             return true;
         }
+        // See `last_civ_standing/uranium.rs`.
+        if self.final_war_keeps_the_uranium(g, pid, item) {
+            return true;
+        }
         // The undermanned-war exception permits defenders, not another Spy
         // replacement loop while the same treasury is already in deficit.
         g.players[pid].gold_per_turn < -0.5
@@ -21050,72 +21150,49 @@ impl AdvancedAi {
                 {
                     return -10_000.0;
                 }
-                if spec.wonder {
-                    let wonder_civ = matches!(g.players[pid].civ.as_str(), "Egypt" | "China");
-                    if threatened
-                        || city.buildings.len() < 3
-                        || turns > remaining_turns * 0.65
-                        || (plan.strategy != GrandStrategy::Culture && !wonder_civ)
-                    {
-                        -10_000.0
+                let housing_need = (city.pop as f64 + 1.0 - g.city_housing(city)).max(0.0);
+                let amenity_need = (-g.city_amenity_surplus(city)).max(0) as f64;
+                let great_work_slots = spec.great_work_slots.values().sum::<i32>().max(0) as f64;
+                let cultural_gpp = ["writer", "artist", "musician"]
+                    .into_iter()
+                    .map(|kind| spec.great_person_points.get(kind).copied().unwrap_or(0.0))
+                    .sum::<f64>();
+                // Nobel Peace is the one host competition that pays for
+                // this building's Favor stream directly: every point the
+                // completed building generates before its deadline is one
+                // competition point.  Most sources live on the building
+                // itself, but Monarchy's Star Fort modifier is attached to
+                // the Renaissance Walls family, which includes Tsikhe.
+                // The helper is host-scoped, so native games and every
+                // other competition retain this exact building valuation.
+                let monarchy_wall_favor =
+                    if g.building_is_family(building, crate::name!("renaissance_walls")) {
+                        g.gov_effects(pid).walled_city_diplomatic_favor
                     } else {
-                        self.yield_value(spec.yields, plan.strategy) * 35.0
-                            + spec.housing * 30.0
-                            + spec.amenity * 45.0
-                            + if plan.strategy == GrandStrategy::Culture {
-                                150.0
-                            } else {
-                                0.0
-                            }
-                            + if wonder_civ { 120.0 } else { 0.0 }
-                    }
-                } else {
-                    let housing_need = (city.pop as f64 + 1.0 - g.city_housing(city)).max(0.0);
-                    let amenity_need = (-g.city_amenity_surplus(city)).max(0) as f64;
-                    let great_work_slots =
-                        spec.great_work_slots.values().sum::<i32>().max(0) as f64;
-                    let cultural_gpp = ["writer", "artist", "musician"]
-                        .into_iter()
-                        .map(|kind| spec.great_person_points.get(kind).copied().unwrap_or(0.0))
-                        .sum::<f64>();
-                    // Nobel Peace is the one host competition that pays for
-                    // this building's Favor stream directly: every point the
-                    // completed building generates before its deadline is one
-                    // competition point.  Most sources live on the building
-                    // itself, but Monarchy's Star Fort modifier is attached to
-                    // the Renaissance Walls family, which includes Tsikhe.
-                    // The helper is host-scoped, so native games and every
-                    // other competition retain this exact building valuation.
-                    let monarchy_wall_favor =
-                        if g.building_is_family(building, crate::name!("renaissance_walls")) {
-                            g.gov_effects(pid).walled_city_diplomatic_favor
-                        } else {
-                            0.0
-                        };
-                    let nobel_peace_favor = self.nobel_peace_favor_score_value(
-                        g,
-                        pid,
-                        spec.effects.get("diplomatic_favor").copied().unwrap_or(0.0)
-                            + monarchy_wall_favor,
-                        turns,
-                    );
-                    let wartime_infrastructure_debt = if self.victory_planning
-                        && matches!(
-                            plan.strategy,
-                            GrandStrategy::Conquest | GrandStrategy::Recovery
-                        ) {
-                        spec.district
-                            .map(|district| g.district_family(district))
-                            .and_then(|family| {
-                                let base = match family.as_str() {
-                                    "campus" | "theater_square" => (260.0, 70.0),
-                                    "commercial_hub" | "harbor" | "industrial_zone" => {
-                                        (130.0, 45.0)
-                                    }
-                                    _ => return None,
-                                };
-                                let districts = g
-                                    .cities
+                        0.0
+                    };
+                let nobel_peace_favor = self.nobel_peace_favor_score_value(
+                    g,
+                    pid,
+                    spec.effects.get("diplomatic_favor").copied().unwrap_or(0.0)
+                        + monarchy_wall_favor,
+                    turns,
+                );
+                let wartime_infrastructure_debt = if self.victory_planning
+                    && matches!(
+                        plan.strategy,
+                        GrandStrategy::Conquest | GrandStrategy::Recovery
+                    ) {
+                    spec.district
+                        .map(|district| g.district_family(district))
+                        .and_then(|family| {
+                            let base = match family.as_str() {
+                                "campus" | "theater_square" => (260.0, 70.0),
+                                "commercial_hub" | "harbor" | "industrial_zone" => (130.0, 45.0),
+                                _ => return None,
+                            };
+                            let districts =
+                                g.cities
                                     .values()
                                     .filter(|candidate| {
                                         candidate.owner == pid
@@ -21124,258 +21201,246 @@ impl AdvancedAi {
                                             })
                                     })
                                     .count();
-                                let copies =
-                                    g.cities
-                                        .values()
-                                        .filter(|candidate| {
-                                            candidate.owner == pid
-                                                && candidate.buildings.iter().any(|built| {
-                                                    g.building_is_family(*built, building)
-                                                })
-                                        })
-                                        .count();
-                                let debt = districts.saturating_sub(copies);
-                                (debt > 0).then_some(base.0 + base.1 * debt as f64)
-                            })
-                            .unwrap_or(0.0)
+                            let copies = g
+                                .cities
+                                .values()
+                                .filter(|candidate| {
+                                    candidate.owner == pid
+                                        && candidate
+                                            .buildings
+                                            .iter()
+                                            .any(|built| g.building_is_family(*built, building))
+                                })
+                                .count();
+                            let debt = districts.saturating_sub(copies);
+                            (debt > 0).then_some(base.0 + base.1 * debt as f64)
+                        })
+                        .unwrap_or(0.0)
+                } else {
+                    0.0
+                };
+                // The debt `wartime_infrastructure_debt` pays for a Campus,
+                // owed in peacetime too. A Campus standing without its
+                // Library is the empire having bought the expensive half of
+                // a research city and declined the cheap half: the live
+                // Kongo run reached Composites holding two Campus buildings
+                // in the whole empire, and its second city had neither.
+                let building_family = spec.district.map(|district| g.district_family(district));
+                // See `trade_route_network`: the Market's or Lighthouse's
+                // Trade Route, priced on the production side for the first
+                // time; Market and Lighthouse are an either/or per city.
+                let trade_capacity_value = if self.trade_route_network
+                    && spec.trade_route_capacity > 0
+                    && !city
+                        .buildings
+                        .iter()
+                        .any(|built| g.rules.buildings[built].trade_route_capacity > 0)
+                {
+                    TRADE_ROUTE_CAPACITY_VALUE * spec.trade_route_capacity as f64
+                } else {
+                    0.0
+                };
+                // See `industrial_production_foundation`: the same sentence as
+                // `research_debt` for the production chain, plus the
+                // cities a Factory or plant reaches. An explicit victory
+                // target carries this production foundation too.
+                let industrial_debt = if self.industrial_production_foundation(g)
+                    && building_family
+                        .as_ref()
+                        .is_some_and(|family| family.as_str() == "industrial_zone")
+                    && Self::city_holds_district_family(g, city, "industrial_zone")
+                {
+                    let regional =
+                        self.regional_production_reach(g, pid, city, building, spec, plan.strategy);
+                    if self.active_victory_target(g).is_some() {
+                        (INDUSTRIAL_BUILDING_DEBT + regional)
+                            * self.industrial_investment_horizon(
+                                g,
+                                pid,
+                                cid,
+                                item,
+                                spec,
+                                regional,
+                                plan.strategy,
+                            )
                     } else {
-                        0.0
-                    };
-                    // The debt `wartime_infrastructure_debt` pays for a Campus,
-                    // owed in peacetime too. A Campus standing without its
-                    // Library is the empire having bought the expensive half of
-                    // a research city and declined the cheap half: the live
-                    // Kongo run reached Composites holding two Campus buildings
-                    // in the whole empire, and its second city had neither.
-                    let building_family = spec.district.map(|district| g.district_family(district));
-                    // See `trade_route_network`: the Market's or Lighthouse's
-                    // Trade Route, priced on the production side for the first
-                    // time; Market and Lighthouse are an either/or per city.
-                    let trade_capacity_value = if self.trade_route_network
-                        && spec.trade_route_capacity > 0
-                        && !city
-                            .buildings
-                            .iter()
-                            .any(|built| g.rules.buildings[built].trade_route_capacity > 0)
-                    {
-                        TRADE_ROUTE_CAPACITY_VALUE * spec.trade_route_capacity as f64
-                    } else {
-                        0.0
-                    };
-                    // See `industrial_production_foundation`: the same sentence as
-                    // `research_debt` for the production chain, plus the
-                    // cities a Factory or plant reaches. An explicit victory
-                    // target carries this production foundation too.
-                    let industrial_debt = if self.industrial_production_foundation(g)
-                        && building_family
-                            .as_ref()
-                            .is_some_and(|family| family.as_str() == "industrial_zone")
-                        && Self::city_holds_district_family(g, city, "industrial_zone")
-                    {
-                        let regional = self.regional_production_reach(
-                            g,
-                            pid,
-                            city,
-                            building,
-                            spec,
-                            plan.strategy,
-                        );
-                        if self.active_victory_target(g).is_some() {
-                            (INDUSTRIAL_BUILDING_DEBT + regional)
-                                * self.industrial_investment_horizon(
-                                    g,
-                                    pid,
-                                    cid,
-                                    item,
-                                    spec,
-                                    regional,
-                                    plan.strategy,
-                                )
-                        } else {
-                            INDUSTRIAL_BUILDING_DEBT * self.chain_horizon(g, ChainRung::Building)
-                                + regional
-                        }
-                    } else {
-                        0.0
-                    };
-                    let research_debt = if self.research_economy
-                        && spec
-                            .district
-                            .map(|district| g.district_family(district))
-                            .is_some_and(|family| family == "campus")
-                        && city
-                            .districts
-                            .keys()
-                            .any(|built| g.district_family(*built) == crate::name!("campus"))
-                    {
-                        // See `research_tier_premium`: the rungs of this
-                        // chain are 2, 4 and 3-plus-5, and the debt is flat.
-                        RESEARCH_BUILDING_DEBT * self.chain_horizon(g, ChainRung::Building)
-                    } else {
-                        0.0
-                    };
-                    // The same sentence for the other chain. See
-                    // `culture_building_debt`: a Theater Square standing
-                    // without its Amphitheater is the same declined half, and
-                    // it is the only tourism this seat makes.
-                    let culture_debt = if self.culture_building_debt
-                        && spec
-                            .district
-                            .map(|district| g.district_family(district))
-                            .is_some_and(|family| family == crate::name!("theater_square"))
-                        && city.districts.keys().any(|built| {
-                            g.district_family(*built) == crate::name!("theater_square")
-                        }) {
-                        CULTURE_BUILDING_DEBT * self.chain_horizon(g, ChainRung::Building)
-                    } else {
-                        0.0
-                    };
-                    // A regional amenity building (Zoo, Stadium) reaches every
-                    // own city within `regional_range`; priced as one city's
-                    // +1 it never outbid a Library. See `amenity_district_path`.
-                    let regional_amenity_reach = if self.amenity_district_path {
-                        Self::regional_amenity_reach(g, pid, city, building, spec)
-                    } else {
-                        0.0
-                    };
-                    // See `expansion_hall`: the Ancestral Hall's free Builder in
-                    // every new city and +50% Settlers, priced while the land
-                    // grab is still short of seats.
-                    // `expansion-scales-with-difficulty` is the second gate on
-                    // this term: the Hall's +50% Settlers and its free Builder
-                    // in every new city are exactly what a rung-scaled target
-                    // has to be funded with. The `scale` below already fades
-                    // the whole term to zero once the empire is no longer
-                    // short, so neither gate needs its own shortfall test.
-                    // `no-city-limit` is the third gate: the seats short are
-                    // the free seats that still pay, and the Hall is what
-                    // makes their Settlers cheap and their cities quick.
-                    let expansion_hall = if ((self.expansion_hall && self.land_grab)
-                        || self.expansion_scales_with_difficulty
-                        || self.no_city_limit)
-                        && !spec.wonder
-                    {
-                        let seats_short = self
-                            .settlement_target(plan)
-                            .saturating_sub(city_count + counts.settlers)
-                            as f64;
-                        let scale = (seats_short / EXPANSION_HALL_FULL_SHORTFALL).clamp(0.0, 1.0);
-                        let free_builder = spec
-                            .effects
-                            .get("free_builder_new_city")
-                            .copied()
-                            .unwrap_or(0.0)
-                            .clamp(0.0, 1.0);
-                        let settler_pct = spec
-                            .effects
-                            .get("settler_production_pct")
-                            .copied()
-                            .unwrap_or(0.0)
-                            .clamp(0.0, 50.0)
-                            / 50.0;
-                        scale
-                            * (free_builder * EXPANSION_HALL_BUILDER_VALUE
-                                + settler_pct * EXPANSION_HALL_SETTLER_VALUE)
-                    } else {
-                        0.0
-                    };
-                    // See `science_multiplier_payoff`: the printed yield is
-                    // not what this building will earn. Valued at the same 42 a
-                    // point as `spec.yields` above, through the lane's own
-                    // price of a beaker.
-                    let power_unlock = if self.plant_reads_the_grid && !spec.wonder {
-                        self.yield_value(self.plant_grid_yields(g, city, spec), plan.strategy)
-                            * 42.0
-                    } else if self.power_the_laboratory_on() && !spec.wonder {
-                        self.yield_value(Self::power_switched_on(g, city, spec), plan.strategy)
-                            * 42.0
-                    } else {
-                        0.0
-                    };
-                    // See `power_the_laboratory_2`: a building whose powered
-                    // half would be on the day it stands is worth that half.
-                    let powered_now = if self.power_the_laboratory_2 && !spec.wonder {
-                        self.yield_value(
-                            Self::powered_yields_if_powered(g, city, spec),
-                            plan.strategy,
-                        ) * 42.0
-                    } else {
-                        0.0
-                    };
-                    let multiplied_science = if self.science_multiplier_payoff && !spec.wonder {
-                        let extra = Self::campus_multiplier_science(g, city, spec);
-                        self.yield_value(
-                            Yields {
-                                science: extra,
-                                ..Yields::default()
-                            },
-                            plan.strategy,
-                        ) * 42.0
-                    } else {
-                        0.0
-                    };
-                    let adjacency_yields = if !spec.wonder {
-                        self.yield_value(
-                            Self::building_adjacency_yields(g, city, spec),
-                            plan.strategy,
-                        ) * 42.0
-                    } else {
-                        0.0
-                    };
-                    self.yield_value(spec.yields, plan.strategy) * 42.0
-                        + adjacency_yields
-                        + power_unlock
-                        + powered_now
-                        + multiplied_science
-                        + culture_debt
-                        + research_debt
-                        + trade_capacity_value
-                        + industrial_debt
-                        + expansion_hall
-                        + spec.housing * (22.0 + housing_need * 18.0)
-                        + spec.amenity * (30.0 + amenity_need * 22.0 + regional_amenity_reach)
-                        + great_work_slots
-                            * if plan.strategy == GrandStrategy::Culture {
-                                180.0
-                            } else {
-                                25.0
-                            }
-                        + cultural_gpp
-                            * if plan.strategy == GrandStrategy::Culture {
-                                140.0
-                            } else {
-                                10.0
-                            }
-                        + spec.effects.get("tourism").copied().unwrap_or(0.0) * 80.0
-                        + nobel_peace_favor
-                        + wartime_infrastructure_debt
-                        + self.culture_floor_building_bonus(g, pid, spec)
-                        + self.dig_museum_bonus(g, pid, *building)
-                        + self.base.wrong_museum_tiebreak(
-                            g,
-                            pid,
-                            cid,
-                            *building,
-                            self.dig_museum_bonus(g, pid, *building) > 0.0,
-                        )
-                        + if building == "monument" && g.turn < 120 {
-                            240.0
-                        } else {
-                            0.0
-                        }
-                        + if building == "granary" && city.pop as f64 + 1.0 >= g.city_housing(city)
-                        {
+                        INDUSTRIAL_BUILDING_DEBT * self.chain_horizon(g, ChainRung::Building)
+                            + regional
+                    }
+                } else {
+                    0.0
+                };
+                let research_debt = if self.research_economy
+                    && spec
+                        .district
+                        .map(|district| g.district_family(district))
+                        .is_some_and(|family| family == "campus")
+                    && city
+                        .districts
+                        .keys()
+                        .any(|built| g.district_family(*built) == crate::name!("campus"))
+                {
+                    // See `research_tier_premium`: the rungs of this
+                    // chain are 2, 4 and 3-plus-5, and the debt is flat.
+                    RESEARCH_BUILDING_DEBT * self.chain_horizon(g, ChainRung::Building)
+                } else {
+                    0.0
+                };
+                // The same sentence for the other chain. See
+                // `culture_building_debt`: a Theater Square standing
+                // without its Amphitheater is the same declined half, and
+                // it is the only tourism this seat makes.
+                let culture_debt = if self.culture_building_debt
+                    && spec
+                        .district
+                        .map(|district| g.district_family(district))
+                        .is_some_and(|family| family == crate::name!("theater_square"))
+                    && city
+                        .districts
+                        .keys()
+                        .any(|built| g.district_family(*built) == crate::name!("theater_square"))
+                {
+                    CULTURE_BUILDING_DEBT * self.chain_horizon(g, ChainRung::Building)
+                } else {
+                    0.0
+                };
+                // A regional amenity building (Zoo, Stadium) reaches every
+                // own city within `regional_range`; priced as one city's
+                // +1 it never outbid a Library. See `amenity_district_path`.
+                let regional_amenity_reach = if self.amenity_district_path {
+                    Self::regional_amenity_reach(g, pid, city, building, spec)
+                } else {
+                    0.0
+                };
+                // See `expansion_hall`: the Ancestral Hall's free Builder in
+                // every new city and +50% Settlers, priced while the land
+                // grab is still short of seats.
+                // `expansion-scales-with-difficulty` is the second gate on
+                // this term: the Hall's +50% Settlers and its free Builder
+                // in every new city are exactly what a rung-scaled target
+                // has to be funded with. The `scale` below already fades
+                // the whole term to zero once the empire is no longer
+                // short, so neither gate needs its own shortfall test.
+                // `no-city-limit` is the third gate: the seats short are
+                // the free seats that still pay, and the Hall is what
+                // makes their Settlers cheap and their cities quick.
+                let expansion_hall = if (self.expansion_hall && self.land_grab)
+                    || self.expansion_scales_with_difficulty
+                    || self.no_city_limit
+                {
+                    let seats_short = self
+                        .settlement_target(plan)
+                        .saturating_sub(city_count + counts.settlers)
+                        as f64;
+                    let scale = (seats_short / EXPANSION_HALL_FULL_SHORTFALL).clamp(0.0, 1.0);
+                    let free_builder = spec
+                        .effects
+                        .get("free_builder_new_city")
+                        .copied()
+                        .unwrap_or(0.0)
+                        .clamp(0.0, 1.0);
+                    let settler_pct = spec
+                        .effects
+                        .get("settler_production_pct")
+                        .copied()
+                        .unwrap_or(0.0)
+                        .clamp(0.0, 50.0)
+                        / 50.0;
+                    scale
+                        * (free_builder * EXPANSION_HALL_BUILDER_VALUE
+                            + settler_pct * EXPANSION_HALL_SETTLER_VALUE)
+                } else {
+                    0.0
+                };
+                // See `science_multiplier_payoff`: the printed yield is
+                // not what this building will earn. Valued at the same 42 a
+                // point as `spec.yields` above, through the lane's own
+                // price of a beaker.
+                let power_unlock = if self.plant_reads_the_grid {
+                    self.yield_value(self.plant_grid_yields(g, city, spec), plan.strategy) * 42.0
+                } else if self.power_the_laboratory_on() {
+                    self.yield_value(Self::power_switched_on(g, city, spec), plan.strategy) * 42.0
+                } else {
+                    0.0
+                };
+                // See `power_the_laboratory_2`: a building whose powered
+                // half would be on the day it stands is worth that half.
+                let powered_now = if self.power_the_laboratory_2 {
+                    self.yield_value(
+                        Self::powered_yields_if_powered(g, city, spec),
+                        plan.strategy,
+                    ) * 42.0
+                } else {
+                    0.0
+                };
+                let multiplied_science = if self.science_multiplier_payoff {
+                    let extra = Self::campus_multiplier_science(g, city, spec);
+                    self.yield_value(
+                        Yields {
+                            science: extra,
+                            ..Yields::default()
+                        },
+                        plan.strategy,
+                    ) * 42.0
+                } else {
+                    0.0
+                };
+                let adjacency_yields = self.yield_value(
+                    Self::building_adjacency_yields(g, city, spec),
+                    plan.strategy,
+                ) * 42.0;
+                self.yield_value(spec.yields, plan.strategy) * 42.0
+                    + adjacency_yields
+                    + power_unlock
+                    + powered_now
+                    + multiplied_science
+                    + culture_debt
+                    + research_debt
+                    + trade_capacity_value
+                    + industrial_debt
+                    + expansion_hall
+                    + spec.housing * (22.0 + housing_need * 18.0)
+                    + spec.amenity * (30.0 + amenity_need * 22.0 + regional_amenity_reach)
+                    + great_work_slots
+                        * if plan.strategy == GrandStrategy::Culture {
                             180.0
                         } else {
-                            0.0
+                            25.0
                         }
-                        + if building.contains("walls") && threatened {
-                            320.0
+                    + cultural_gpp
+                        * if plan.strategy == GrandStrategy::Culture {
+                            140.0
                         } else {
-                            0.0
+                            10.0
                         }
-                        + self.science_drive_production_bonus(g, pid, cid, item)
-                }
+                    + spec.effects.get("tourism").copied().unwrap_or(0.0) * 80.0
+                    + nobel_peace_favor
+                    + wartime_infrastructure_debt
+                    + self.culture_floor_building_bonus(g, pid, spec)
+                    + self.dig_museum_bonus(g, pid, *building)
+                    + self.base.wrong_museum_tiebreak(
+                        g,
+                        pid,
+                        cid,
+                        *building,
+                        self.dig_museum_bonus(g, pid, *building) > 0.0,
+                    )
+                    + if building == "monument" && g.turn < 120 {
+                        240.0
+                    } else {
+                        0.0
+                    }
+                    + if building == "granary" && city.pop as f64 + 1.0 >= g.city_housing(city) {
+                        180.0
+                    } else {
+                        0.0
+                    }
+                    + if spec.is_wall() && threatened {
+                        320.0
+                    } else {
+                        0.0
+                    }
+                    + self.science_drive_production_bonus(g, pid, cid, item)
             }
             Item::District { district, pos } => {
                 self.district_production_value(&frame, district, pos)
@@ -22880,10 +22945,10 @@ impl AdvancedAi {
     }
 
     fn defensive_strike_value(&self, g: &Game, pid: usize, action: &Action) -> f64 {
-        let target = match action {
-            Action::CityStrike { target, .. }
-            | Action::EncampmentStrike { target, .. }
-            | Action::DistrictStrike { target, .. } => *target,
+        let (source_city, target) = match action {
+            Action::CityStrike { city, target }
+            | Action::EncampmentStrike { city, target }
+            | Action::DistrictStrike { city, target, .. } => (*city, *target),
             _ => return f64::NEG_INFINITY,
         };
         let defenders: Vec<(u32, i32, f64, f64, bool, bool, bool)> = g
@@ -22917,6 +22982,9 @@ impl AdvancedAi {
         defenders
             .into_iter()
             .map(|(unit, hp, strength, cost, siege, captures, ranged)| {
+                let hp_after = after.units.get(&unit).map(|d| d.hp);
+                let breach_bonus =
+                    self.breach_relief_strike_bonus(g, pid, source_city, unit, hp, hp_after);
                 match after.units.get(&unit) {
                     None => {
                         180.0
@@ -22928,6 +22996,7 @@ impl AdvancedAi {
                             // `siege-at-the-walls-dies-first`: zero with the
                             // gene off. See its module.
                             + self.wall_threat_premium(g, pid, unit, 0.0, true)
+                            + breach_bonus
                     }
                     Some(defender) => {
                         let dealt = (hp - defender.hp).max(0);
@@ -22945,6 +23014,7 @@ impl AdvancedAi {
                             + if captures { 8.0 } else { 0.0 }
                             + if ranged { 8.0 } else { 0.0 }
                             + self.wall_threat_premium(g, pid, unit, f64::from(dealt), false)
+                            + breach_bonus
                     }
                 }
             })
@@ -22993,8 +23063,39 @@ impl AdvancedAi {
             let Some((_, (_, _, strike))) = best.into_iter().next() else {
                 break;
             };
+            let log_breach_strike = self.journal().wants(crate::reasoning::Level::Decision)
+                && match &strike {
+                    Action::EncampmentStrike { city, target }
+                    | Action::DistrictStrike { city, target, .. } => {
+                        g.unit_ids_at(*target).iter().any(|&uid| {
+                            self.breach_relief_strike_bonus(
+                                g,
+                                pid,
+                                *city,
+                                uid,
+                                g.units[&uid].hp,
+                                None,
+                            ) > 0.0
+                        })
+                    }
+                    _ => false,
+                };
             if g.apply(pid, &strike).is_err() {
                 break;
+            }
+            if log_breach_strike {
+                if let Action::EncampmentStrike { city, target }
+                | Action::DistrictStrike { city, target, .. } = strike
+                {
+                    let city_name = g
+                        .cities
+                        .get(&city)
+                        .map(|c| c.name.clone())
+                        .unwrap_or_else(|| "the frontier".to_string());
+                    think!(self.journal(), Military, Decision,
+                        "{} defending district focus-fires breach capturer at {:?}", city_name, target;
+                        "breach-relief focus-fire: encampment/district strike targets immediate ring-1 melee capturer"; target);
+                }
             }
         }
     }
@@ -23016,8 +23117,36 @@ impl AdvancedAi {
                     .then_with(|| format!("{right:?}").cmp(&format!("{left:?}")))
             });
             let Some(action) = best else { break };
+            let log_breach_strike = self.journal().wants(crate::reasoning::Level::Decision)
+                && match &action {
+                    Action::CityStrike { city, target } => {
+                        g.unit_ids_at(*target).iter().any(|&uid| {
+                            self.breach_relief_strike_bonus(
+                                g,
+                                pid,
+                                *city,
+                                uid,
+                                g.units[&uid].hp,
+                                None,
+                            ) > 0.0
+                        })
+                    }
+                    _ => false,
+                };
             if g.apply(pid, &action).is_err() {
                 break;
+            }
+            if log_breach_strike {
+                if let Action::CityStrike { city, target } = action {
+                    let (city_name, wall_hp) = g
+                        .cities
+                        .get(&city)
+                        .map(|c| (c.name.clone(), c.wall_hp))
+                        .unwrap_or_else(|| ("the city".to_string(), 0));
+                    think!(self.journal(), Military, Decision,
+                        "{} city strike focus-fires breach capturer at {:?}", city_name, target;
+                        "breach-relief focus-fire: city strike (wall_hp={}) targets immediate ring-1 melee capturer", wall_hp; target);
+                }
             }
         }
     }
@@ -23188,13 +23317,10 @@ impl AdvancedAi {
             let candidates: Vec<Action> = g
                 .legal_city_disposition_actions(pid)
                 .into_iter()
-                .filter(|action| {
-                    matches!(
-                        action,
-                        Action::KeepCity { .. }
-                            | Action::RazeCity { .. }
-                            | Action::LiberateCity { .. }
-                    )
+                .filter(|action| match action {
+                    Action::KeepCity { .. } | Action::RazeCity { .. } => true,
+                    Action::LiberateCity { city } => g.league_allows_liberation(pid, *city),
+                    _ => false,
                 })
                 .collect();
             if candidates.is_empty() {
@@ -23285,8 +23411,8 @@ impl AdvancedAi {
     }
 
     /// Forecast the pressure immediately after a conquest without cloning the
-    /// entire world. The target changes sides and retains the ceiling of 75%
-    /// Population, exactly as `Game::transfer_city` will do.
+    /// entire world. The target changes sides and keeps three quarters of its
+    /// Population, rounded down, exactly as `Game::transfer_city` will do.
     fn population_loyalty_delta_with_capture(
         g: &Game,
         pid: usize,
@@ -23315,7 +23441,7 @@ impl AdvancedAi {
                 continue;
             }
             let source_pop = if project_capture && source.id == city_id {
-                ((source.pop * 3 + 3) / 4).max(1)
+                g.population_after_conquest(pid, source.pop)
             } else {
                 source.pop
             };
@@ -23397,7 +23523,9 @@ impl AdvancedAi {
                     g.cities
                         .values()
                         .find(|capital| capital.is_capital && capital.original_owner == player.id)
-                        .is_none_or(|capital| owner_after(capital) != player.id)
+                        // An undiscovered capital is not evidence a living
+                        // opponent lost it. Never waive safety on that guess.
+                        .map_or(!player.alive, |capital| owner_after(capital) != player.id)
                 });
         }
         majors.iter().all(|player| {
@@ -23448,6 +23576,9 @@ impl AdvancedAi {
     /// projected revolt is imminent; eliminating the defender or completing
     /// Domination remains decisive enough to take immediately.
     fn should_defer_city_capture(g: &Game, pid: usize, city_id: u32) -> bool {
+        if g.league_city_state_kept(pid) && g.players[g.cities[&city_id].owner].is_city_state() {
+            return true;
+        }
         if Self::native_revolt_retaking_would_not_hold(g, pid, city_id) {
             return true;
         }
@@ -24037,6 +24168,9 @@ mod adopted_faith_balance;
 
 mod air_campaign;
 
+/// `religion-founder-heads-for-the-ocean`: see
+/// `advanced/religion_founder_heads_for_the_ocean.rs`.
+mod religion_founder_heads_for_the_ocean;
 mod religion_prophet_queue;
 /// `religion-seat-charts-the-rivals`: see
 /// `advanced/religion_seat_charts_the_rivals.rs`.

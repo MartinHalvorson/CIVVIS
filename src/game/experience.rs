@@ -18,8 +18,6 @@ use super::*;
 /// `EXPERIENCE_MAX_LEVEL`: a unit has five promotions of its class's seven at
 /// most, and goes on learning.
 pub(super) const MAX_LEVEL: i32 = 6;
-/// `EXPERIENCE_MAXIMUM_ONE_COMBAT`.
-const MAXIMUM_ONE_COMBAT: i64 = 8;
 /// `EXPERIENCE_DISTRICT_VS_UNIT`: a unit that lives through a city's shot.
 const DISTRICT_VS_UNIT: i64 = 2;
 /// `EXPERIENCE_ACTIVATE_GOODY_HUT`, for the recon class.
@@ -102,7 +100,10 @@ impl Game {
             1.0
         };
         let gained = self.modified_xp(uid, base * factor);
-        self.gain_xp(uid, gained.min(MAXIMUM_ONE_COMBAT));
+        let most = self.rules.parameters.experience_maximum_one_combat;
+        let gained = gained.min(most);
+        self.gain_xp(uid, gained);
+        self.share_combat_experience(uid, opponent.owner, gained);
     }
 
     /// Kabul doubles experience from every battle the unit initiates,
@@ -155,9 +156,7 @@ impl Game {
         };
         let spec = &self.rules.units[kind];
         let mut multiplier = 1.0 + self.handicap_xp_pct(owner) / 100.0;
-        if self.players[owner].government.as_deref() == Some("oligarchy") {
-            multiplier += 0.2;
-        }
+        multiplier += self.government_sum(owner, |effects| effects.unit_xp_pct) / 100.0;
         if spec.promotion_class == "recon" {
             multiplier += self.policy_effect(owner, crate::name!("recon_xp_pct")) / 100.0;
         }

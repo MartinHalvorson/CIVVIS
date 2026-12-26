@@ -524,7 +524,7 @@ impl EdgeWindow {
 /// The technologies `pid` still needs before `tech`, prerequisites first and
 /// `tech` last; empty when it is known.
 pub(crate) fn missing_techs(g: &Game, pid: usize, tech: Name) -> Vec<Name> {
-    fn visit(g: &Game, known: &BTreeSet<Name>, tech: Name, out: &mut Vec<Name>) {
+    fn visit(g: &Game, known: &NameSet, tech: Name, out: &mut Vec<Name>) {
         if known.contains(&tech) || out.contains(&tech) {
             return;
         }
@@ -1038,13 +1038,7 @@ impl AdvancedAi {
                 g.cities[&cid].is_capital && g.player_city_ids(pid).len() >= EDGE_MIN_CITIES
             }
             Item::Unit { unit } => matches!(unit.as_str(), "builder" | "scout" | "trader"),
-            Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
-                !spec.wonder
-                    && !matches!(
-                        building.as_str(),
-                        "walls" | "medieval_walls" | "renaissance_walls"
-                    )
-            }),
+            Item::Building { building } => !g.rules.is_wall(*building),
             Item::District { .. } => g.item_invested_production(cid, item) <= 0.0,
             _ => false,
         }
@@ -3211,6 +3205,7 @@ impl AdvancedAi {
                                     give_gold: 0.0,
                                     give_gpt: 0.0,
                                     request_gold: 0.0,
+                                    request_gpt: 0.0,
                                     open_borders: false,
                                     friendship: false,
                                     peace: true,
@@ -3646,6 +3641,7 @@ impl AdvancedAi {
                     give_gold: 0.0,
                     give_gpt: 0.0,
                     request_gold: 0.0,
+                    request_gpt: 0.0,
                     open_borders: false,
                     friendship: false,
                     peace: true,

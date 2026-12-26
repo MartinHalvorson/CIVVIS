@@ -1,0 +1,1193 @@
+#!/usr/bin/env python3
+"""Write Better Balanced Game's numbers as a CIVVIS rules overlay.
+
+The Civilization Players League plays on Better Balanced Game (BBG), a rules
+mod made of SQL that edits the game's own database. This tool runs those edits
+on a copy of the database, in the order the mod's own manifest gives, projects
+the game before and after through ``civ6_fidelity``, and writes each number the
+mod changed into ``mods/better-balanced-game/``.
+
+Only a change the mod made is written, so a place where CIVVIS already differs
+from the game stays as it is. Afterwards every projection is read again with the
+overlay merged in: a number that still differs must be on ``NOT_CARRIED`` with
+its reason, or the run fails.
+
+What an ability, a policy card or a belief does is a row of ``Modifiers``. The
+amounts paired with a number of ours in ``civ6_ability_values.py`` are written
+like any other. An ability the mod also gives other conditions or another owner
+has to be on ``STILL_DIFFERENT`` with what CIVVIS does instead, and the note
+that states the old number has to be on ``NOTES`` with the new one. The report
+counts the modifiers that are not carried. A policy card is carried whole: the
+run fails on any part of one that no number of ours says.
+
+Usage::
+
+    git clone --branch 7.5.1 \\
+        https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedGame.git
+    python3 tools/civ6_bbg_overlay.py --mod BetterBalancedGame          # write
+    python3 tools/civ6_bbg_overlay.py --mod BetterBalancedGame --check  # compare
+
+It needs the compiled database the game leaves in its Cache directory, so no
+hosted runner can run it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import re
+import shutil
+import sqlite3
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+import zlib
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import civ6_ability_values as ability_values  # noqa: E402
+import civ6_congress as congress  # noqa: E402
+import civ6_fidelity as fidelity  # noqa: E402
+
+OUT = fidelity.REPO / "mods" / "better-balanced-game"
+MANIFEST = "BetterBalancedGame.modinfo"
+
+# The manifest's steps that wait for a lobby option or another mod. The league
+# leaves each of these options at the mod's default, and the victory options'
+# defaults name a setting the mod's own lobby page never writes. Every other
+# condition asks for the expansion or for a leader the full game has.
+OPTIONAL_CRITERIA = frozenset(
+    """BBS core_bbcc bbcc_cap standard_bbcc no_rng_bbcc legacy_bbcc CVSetting_1
+    CVSetting_2 SVSetting_1 SVSetting_2 DVSetting_1 DVSetting_2 RVSetting_1
+    RVSetting_2 TerritorialSetting_1 GlobalSetting_1 GlobalSetting_2
+    GlobalSetting_BBG_Legacy Settlers_Sent_Back BBGExpanded_WIP
+    BBGExpanded_Release ModManager""".split()
+)
+
+# A change CIVVIS has no field for, by table, entry and field (None is any).
+UNKNOWN_BOOST = "the engine has no such trigger"
+NO_NEIGHBOUR = "a district does not count this neighbour"
+DRAWN_COST = "drawn from TechnologyRandomCosts, which the mod leaves alone"
+NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
+    ("Boosts", "nationalism", None): UNKNOWN_BOOST,
+    ("Boosts", "steel", "count"): "a building asked for no times is one asked for once",
+    **{
+        ("Technologies", node, "cost"): DRAWN_COST
+        for node in ("advanced_ai", "advanced_power_cells", "cybernetics",
+                     "predictive_systems", "seasteads", "smart_materials")
+    },
+    ("Improvements", "seaside_resort", "tourism_from"): "Tourism from Gold is not modelled",
+    ("Units", "military_engineer", "requires_building"):
+        "a unit asks for one building here, not for either of two",
+}
+
+# Abilities carried by their amount alone: the mod changed something else about
+# them too, and this is what is left out.
+STILL_DIFFERENT = {
+    "abilities/great_turkish_bombard_strength": "the mod gives it against everything",
+    "abilities/minor_civ_ngazargamu_armory_purchase_bonus":
+        "the mod counts the two unique Barracks and Stables by name; here they are ones",
+    "abilities/trait_civic_boost_wonder_era": "the mod gives it to Qin, who has China's seat here",
+    "abilities/trait_technology_boost_wonder_era":
+        "the mod gives it to Qin, who has China's seat here",
+    "abilities/spear_of_fionn_adjust_combat_strength": "the mod gives it only to an attacker",
+    "civs/Zulu/effects/formation_combat_strength": "the mod asks for Mobilization",
+    "promotions/battlecry/effects/attack_vs_melee_ranged":
+        "the mod adds Recon units, Warrior Monks and Nihangs",
+    "wonders/etemenanki/effects/empire_marsh_science":
+        "the mod adds the Pantanal and Ubsunur Hollow",
+}
+
+# What the site says an entry does, where that states a number the mod changed.
+HALVES = (
+    "+{0}% {1} from {2} buildings in a city of 13 Population or more, and another +{0}% "
+    "where the {2} earns {3} {1} or more from its own adjacency."
+)
+NOTES = {
+    "beliefs/pantheon/city_patron_goddess":
+        "+40% Production toward districts in cities with no specialty district",
+    "beliefs/pantheon/god_of_the_forge":
+        "+30% Production toward Ancient and Classical era military units",
+    "beliefs/pantheon/monument_to_the_gods": "+20% Production toward wonders",
+    "beliefs/pantheon/dance_of_the_aurora":
+        "Holy Sites get +1 Faith from adjacent flat Tundra tiles",
+    "beliefs/pantheon/divine_spark":
+        "+1 Great Scientist point from Campuses, +1 Great Prophet point from Holy Sites, "
+        "+1 Great Writer point from Theater Squares with an Amphitheater, and +1 Great "
+        "Engineer point from Industrial Zones with a Workshop",
+    "beliefs/pantheon/earth_goddess":
+        "+1 Faith from tiles with Charming or better Appeal, except the City Center",
+    "beliefs/pantheon/fertility_rites":
+        "+1 Food from Wheat, Cattle, Rice, and Maize; +2 Housing in cities whose City Center "
+        "has no fresh water",
+    "beliefs/pantheon/god_of_craftsmen":
+        "+1 Production and +1 Faith from improved Strategic resources, and +1 of the resource "
+        "each turn from every improved source",
+    "beliefs/pantheon/god_of_healing": "+1 Culture from Fishing Boats",
+    "beliefs/pantheon/god_of_war":
+        "+1 Great General point from cities with a Barracks or Stable and +1 with a Military "
+        "Academy; +1 Great Admiral point with a Lighthouse and +1 with a Seaport; +1 Great "
+        "Merchant point with a Market and +1 with a Stock Exchange",
+    "beliefs/pantheon/goddess_of_fire":
+        "+3 Faith from Geothermal Fissures, +1 from Volcanic Soil, and +2 from every tile "
+        "next to a volcano",
+    "beliefs/pantheon/goddess_of_the_hunt": "+1 Food and +2 Gold from Camps",
+    "beliefs/pantheon/initiation_rites":
+        "A free Warrior in the Capital; training a military or support unit gives Faith worth "
+        "25% of its Production cost",
+    "beliefs/pantheon/lady_of_the_reeds_and_marshes":
+        "+1 Production from Marsh, Oasis, and wetland Natural Wonder tiles, and from "
+        "Floodplains that are improved or hold the City Center",
+    "beliefs/pantheon/religious_idols":
+        "+3 Faith and +3 Gold from Mines over Luxury and Bonus resources",
+    "beliefs/pantheon/religious_settlements":
+        "+20% Production toward Settlers; new cities start with 2 more tiles; border expansion "
+        "is 50% faster",
+    "beliefs/pantheon/river_goddess": "+1 Amenity and +1 Faith from Holy Sites beside a River",
+    "beliefs/pantheon/sacred_path":
+        "Holy Sites get +1 Faith from adjacent Rainforest, Woods, and Marsh tiles",
+    "beliefs/pantheon/stone_circles": "+1 Faith and +1 Production from Quarries",
+    "beliefs/founder/tithe":
+        "+2 Gold for each city following this religion, and +1 more with Theology",
+    "beliefs/founder/pilgrimage":
+        "+2 Faith for each city following this religion, and +1 more with Theology",
+    "beliefs/founder/world_church":
+        "+1 Culture for every 3 followers of this religion in other civilizations' cities",
+    "beliefs/founder/cross_cultural_dialogue":
+        "+1 Science for every 3 followers of this religion in other civilizations' cities",
+    "beliefs/founder/lay_ministry":
+        "+2 Faith for each Holy Site and +2 Culture for each Theater Square in cities "
+        "following this religion",
+    "beliefs/founder/stewardship":
+        "+2 Science per Campus and +2 Gold per Commercial Hub in cities following this religion",
+    "beliefs/follower/divine_inspiration": "Wonders provide +6 Faith",
+    "beliefs/follower/feed_the_world":
+        "Shrines provide +2 Food and Temples +4, and each +1 Housing",
+    "beliefs/enhancer/defender_of_the_faith":
+        "+3 Combat Strength for your units that are attacked on the land of your own cities "
+        "that follow this religion",
+    "beliefs/enhancer/holy_waters":
+        "+20 healing for the founder's units near any city following this religion",
+    "beliefs/follower/jesuit_education":
+        "Can purchase Campus and Theater Square buildings with Faith, and the ones every "
+        "civilization has cost 15% less to buy",
+    "beliefs/follower/religious_community": "Shrines provide +5 Gold and Temples +10",
+    "beliefs/follower/warrior_monks":
+        "Cities with a Shrine can purchase Warrior Monks with Faith, whoever owns the city; "
+        "completing a Holy Site triggers a Culture Bomb",
+    "beliefs/follower/work_ethic": "Shrines provide +2 Production and Temples +4",
+    "beliefs/follower/zen_meditation": "+1 Amenity in cities with at least 1 specialty district",
+    "beliefs/enhancer/holy_order": "Missionary and Apostle purchases cost 25% less",
+    "beliefs/enhancer/just_war":
+        "+5 Combat Strength for your units on the land of another player's city that follows "
+        "this religion",
+    "beliefs/worship/cathedral":
+        "Unlocks the Cathedral: +3 Faith, and a slot for any Great Work",
+    "beliefs/worship/dar_e_mehr":
+        "Unlocks the Dar-e Mehr: +3 Faith and +3 Culture, and +1 Faith more for each era "
+        "since it was built or last repaired",
+    "beliefs/worship/gurdwara":
+        "Unlocks the Gurdwara: +3 Faith, +3 Food and +1 Housing",
+    "beliefs/worship/meeting_house":
+        "Unlocks the Meeting House: +3 Faith and +3 Production",
+    "beliefs/worship/synagogue":
+        "Unlocks the Synagogue: +9 Faith",
+    "beliefs/worship/wat":
+        "Unlocks the Wat: +3 Faith and +3 Science",
+    "policies/agoge":
+        "+50% Production toward Ancient and Classical melee, anti-cavalry, ranged and recon"
+        " units.",
+    "policies/arms_race": "+25% Production toward nuclear and thermonuclear devices.",
+    "policies/battlefield_medicine":
+        "Units heal 10 more each turn in enemy and neutral territory.",
+    "policies/caravansaries":
+        "+2 Gold from all Trade Routes, and +1 Production from international ones.",
+    "policies/collectivization":
+        "+4 Food and +4 Production from each Trade Route between your own cities, and +4 Gold"
+        " from all Trade Routes.",
+    "policies/colonial_offices":
+        "+15% growth, +10% Production, and +3 Loyalty in cities 8 or more tiles from the Capital.",
+    "policies/colonial_taxes":
+        "+25% Gold and +10% Production in cities 8 or more tiles from the Capital.",
+    "policies/communications_office": "+2 Loyalty a turn in each city with a Governor.",
+    "policies/craftsmen":
+        "+50% Industrial Zone adjacency bonuses, and +2 Production in cities with an "
+        "Industrial Zone.",
+    "policies/discipline": "+10 Combat Strength against Barbarians, and +1 Sight for Recon units.",
+    "policies/drill_manuals":
+        "+2 Niter and +2 Coal each turn once they are revealed, and one more from each "
+        "improved source.",
+    "policies/empirical_method": "+100% Campus adjacency bonuses.",
+    "policies/equestrian_orders":
+        "+2 Horses and +2 Iron each turn once they are revealed, and one more from each "
+        "improved source.",
+    "policies/feudal_contract":
+        "+50% Production toward melee, anti-cavalry, ranged and recon units up to the"
+        " Renaissance era.",
+    "policies/force_modernization":
+        "Upgrading a unit costs 50% less Gold and 50% fewer Strategic resources, and training"
+        " one costs 50% fewer of them too.",
+    "policies/grande_armee":
+        "+50% Production toward melee, anti-cavalry, ranged and recon units up to the"
+        " Industrial era.",
+    "policies/gunboat_diplomacy":
+        "+4 Influence points a turn, and +1 Gold for each Envoy you have at a city-state.",
+    "policies/hard_shell_explosives":
+        "+50% Production toward siege units up to the Renaissance era.",
+    "policies/insulae": "+1 Housing in cities with at least 1 specialty district.",
+    "policies/kolkhoz": "+2 Food and +2 Production for each Campus and Industrial Zone.",
+    "policies/liberalism": "+1 Amenity in cities with at least 1 specialty district.",
+    "policies/master_artisans": "+100% Industrial Zone adjacency bonuses.",
+    "policies/medina_quarter": "+1 Housing for each specialty district.",
+    "policies/military_command_center":
+        "+30% Production toward Encampments, Harbors, Aerodromes, and their buildings.",
+    "policies/military_first":
+        "+50% Production toward melee, anti-cavalry, ranged and recon units of every era.",
+    "policies/military_research":
+        "+1 Science from Armories, Shipyards, and Medieval Walls, and +2 from Military "
+        "Academies, Seaports, Hangars, and Renaissance Walls.",
+    "policies/military_standardization": "Upgrading a unit costs 45% less Gold.",
+    "policies/modern_drill":
+        "+50% Production toward melee, anti-cavalry, ranged and recon units up to the Modern"
+        " era.",
+    "policies/natural_philosophy":
+        "+50% Campus adjacency bonuses, and +1 Science in cities with a Campus.",
+    "policies/naval_guilds": "+100% Production toward naval units up to the Medieval era.",
+    "policies/naval_infrastructure":
+        "+50% Harbor adjacency bonuses, and +2 Gold in cities with a Harbor.",
+    "policies/praetorium":
+        "+4 Loyalty a turn in each city with a Governor, and +20% Production in cities you"
+        " conquered.",
+    "policies/prosperity_pact": "+5 Alliance Points each turn with every ally.",
+    "policies/raj":
+        "Trade Routes to city-states earn +2 Gold, Science, Culture, and Faith, and +1 Food "
+        "and Production.",
+    "policies/religious_orders":
+        "+5 Religious Strength for your religious units, and they spread 50% more in cities"
+        " of other civilizations.",
+    "policies/resource_management":
+        "+2 Aluminum and +2 Oil each turn once they are revealed, and one more from each "
+        "improved source. +2 Production on improved strategic resources.",
+    "policies/retinues":
+        "Upgrading a unit costs 50% fewer Strategic resources, and so does training one.",
+    "policies/siege": "+50% Production toward siege units up to the Medieval era.",
+    "policies/sovereign_state": "Your units can enter the territory of every city-state.",
+    "policies/sports_media":
+        "+100% Theater Square adjacency bonuses, and +1 Amenity in every city.",
+    "policies/strategic_air_force":
+        "+50% Production toward fighters from the Modern era, and bombers and Carriers from "
+        "the Atomic era.",
+    "policies/third_alternative":
+        "+2 Culture and +4 Gold from Research Labs, Military Academies, Seaports, and power "
+        "plants.",
+    "policies/town_charters":
+        "+50% Commercial Hub adjacency bonuses, and +2 Gold in cities with a Commercial Hub.",
+    "policies/trench_warfare": "+50% Production toward siege units of every era.",
+    "policies/triangular_trade":
+        "+4 Gold and +1 Faith from Trade Routes, and +1 Production from international ones.",
+    "policies/bastions": "+6 Defense Strength for your cities.",
+    "policies/defense_of_motherland":
+        "+50% Production toward support units of the Modern era and later.",
+    "policies/free_market": HALVES.format(100, "Gold", "Commercial Hub", 4),
+    "governments/autocracy":
+        "+1 to every yield for a Government Plaza, a Diplomatic Quarter and each building in"
+        " them. A Monument pays +1 Food and +1 Production in a city with a specialty"
+        " district. +10% Production toward wonders.",
+    "governments/oligarchy":
+        "+1 Combat Strength for each promotion a unit has. +40% combat experience. Civilian"
+        " and support units have +1 Movement if they start their turn in friendly territory.",
+    "governments/monarchy":
+        "+1 Housing for each level of Walls, and +2 Culture from Renaissance Walls. +50%"
+        " Influence points.",
+    "governments/merchant_republic":
+        "+10% Gold in cities with a Governor. Ships and embarked units have +1 Movement."
+        " +15% Production toward districts.",
+    "governments/communism":
+        "+1 Production for each Citizen in cities with a Governor. +10% Science in cities"
+        " with a Campus. 30% less Tourism to and from other governments.",
+    "governments/democracy":
+        "+5 Food, +2 Production and +4 Gold for both cities from Trade Routes to an ally's"
+        " city or to a city-state you are Suzerain of. Gold buys at 15% less. A city with 8"
+        " Amenities to spare makes 4% more Gold, Culture and Faith.",
+    "governments/fascism":
+        "+5 Combat Strength for every unit, and +50% Production toward units. 30% less"
+        " Tourism to and from other governments.",
+    "governments/corporate_libertarianism":
+        "+5 Combat Strength for every unit. +25% Gold in a city with a Commercial Hub, and"
+        " +50% Production toward military units in one with a Harbor, an Encampment or an"
+        " Aerodrome. +5 Oil, Aluminum and Uranium a turn, and 1 more of each Strategic"
+        " resource from every improvement on one. 40% less Tourism to and from other"
+        " governments.",
+    "governments/digital_democracy":
+        "+2 Amenities in every city, +2 Culture from each specialty district and +2 Tourism"
+        " from each district. The Tourism of others is worth 50% less here.",
+    "governments/synthetic_technocracy":
+        "+10 Power in every city, +50% Production toward the projects of the space race, and"
+        " +100% toward the Campus, Harbor, Industrial Zone and Spaceport and their buildings."
+        " 40% less Tourism to and from other governments.",
+    "policies/gov_autocracy":
+        "+1 to every yield for a Government Plaza, a Diplomatic Quarter and each building in"
+        " them, and +1 Food and +1 Production from a Monument in a city with a specialty"
+        " district: from Autocracy, kept under another government.",
+    "policies/gov_oligarchy":
+        "+1 Combat Strength for each promotion a unit has, and +40% combat experience: from"
+        " Oligarchy, kept under another government.",
+    "policies/gov_monarchy":
+        "+1 Housing for each level of Walls, and +2 Culture from Renaissance Walls: from"
+        " Monarchy, kept under another government.",
+    "policies/gov_merchant_republic":
+        "+10% Gold in cities with a Governor, and +1 Movement for ships and embarked units:"
+        " from Merchant Republic, kept under another government.",
+    "policies/gov_fascism":
+        "+5 Combat Strength outside your own territory: from Fascism, kept under another"
+        " government.",
+    "policies/gov_democracy":
+        "+5 Food, +2 Production and +4 Gold for both cities from each Trade Route to an ally"
+        " or to a city-state you are Suzerain of: from Democracy, kept under another"
+        " government.",
+    "promotions/ambush": "+15 Combat Strength.",
+    "promotions/battlecry": "+5 Combat Strength when attacking melee and ranged units.",
+    "promotions/embolon": "+5 Combat Strength against naval units.",
+    "promotions/garrison": "+7 Combat Strength while in a district or a Fort.",
+    "policies/gov_communism":
+        "+1 Production for each Citizen in cities with a Governor: from Communism, kept under"
+        " another government.",
+    "policies/grand_opera": HALVES.format(100, "Culture", "Theater Square", 3),
+    "policies/limes": "+50% Production toward Walls of every level.",
+    "policies/martial_law":
+        "+10 Loyalty a turn in each city with a military unit in its City Center or"
+        " Encampment, but 50% more war weariness.",
+    "policies/professional_army": "Upgrading a unit costs 40% less Gold.",
+    "policies/rationalism": HALVES.format(50, "Science", "Campus", 3),
+    "policies/simultaneum": HALVES.format(100, "Faith", "Holy Site", 3),
+    "promotions/cobra_strike": "+7 Combat Strength.",
+    "promotions/exploding_palms": "+5 Combat Strength.",
+    "promotions/line_of_battle": "+5 Ranged Strength against naval units.",
+    "civs/Australia": [
+        (
+            "Twice the Production for 10 turns after another civilization declares war on "
+            "Australia, and after Australia liberates a city",
+            "Half as much Production again for 10 turns after Australia liberates a city",
+        ),
+    ],
+    "civs/Byzantium": [
+        ("+3 Combat Strength and Religious", "+2 Combat Strength and Religious"),
+    ],
+    "civs/China": [
+        ("pays 50% of", "pays 45% of"),
+    ],
+    "civs/Cree": [
+        ("Pottery brings a Trader and one more", "Pottery brings one more"),
+    ],
+    "civs/England": [
+        ("+20% Production toward Industrial Zone buildings. Military", "Military"),
+        ("pays 4 more", "pays 3 more"),
+    ],
+    "civs/Ethiopia": [
+        (
+            "+4 Combat Strength in fights over Hills. A city on Hills also makes Science and "
+            "Culture, each worth 15%",
+            "A city on Hills or on a resource also makes Science and Culture, each worth 10%",
+        ),
+    ],
+    "civs/Gaul": [
+        (
+            "as Culture. Melee, anti-cavalry and ranged units have +2",
+            "as Culture, once Gaul has Bronze Working. Melee and anti-cavalry units have +1",
+        ),
+    ],
+    "civs/Georgia": [
+        ("Faith worth 50%", "Faith worth 100%"),
+    ],
+    "civs/Germany": [
+        ("against city-states", "against city-states and against unique units"),
+    ],
+    "civs/Hungary": [
+        ("+2 Movement and +5 Combat Strength, and cost", "+1 Movement and cost"),
+        ("brings 2 Envoys", "brings an Envoy"),
+    ],
+    "civs/Japan": [
+        ("+5 Combat Strength", "+3 Combat Strength"),
+    ],
+    "civs/Khmer": [
+        ("+1 Amenity and +1 Faith for each citizen", "+1 Amenity"),
+    ],
+    "civs/Macedon": [
+        (
+            "with a World Wonder.",
+            "with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength.",
+        ),
+    ],
+    "civs/Mapuche": [
+        (
+            "+10 Combat Strength against Free Cities and civilizations",
+            "+3 Combat Strength against civilizations",
+        ),
+    ],
+    "civs/Maya": [
+        ("start with a Builder and make 10%", "make 5%"),
+        ("make 15% less", "make 10% less"),
+        ("+5 Combat Strength", "+3 Combat Strength"),
+    ],
+    "civs/Mongolia": [
+        (
+            "Light and heavy cavalry and Keshigs have +3 Combat Strength, and can",
+            "Light cavalry and Keshigs have +3 Combat Strength. They and heavy cavalry can",
+        ),
+    ],
+    "civs/Ottomans": [
+        ("+5 Combat Strength against districts", "+3 Combat Strength against districts"),
+    ],
+    "civs/Persia": [
+        (
+            "+2 Movement for 10 turns after declaring a Surprise War, which causes",
+            "+3 Combat Strength for units that attack. A Surprise War causes",
+        ),
+    ],
+    "civs/Scythia": [
+        (
+            "+5 Combat Strength when attacking a wounded unit",
+            "+3 Combat Strength when attacking a wounded unit, +5 from the Medieval Era",
+        ),
+    ],
+    "civs/Spain": [
+        ("+5 Combat Strength and Religious", "+3 Combat Strength and Religious"),
+    ],
+    "civs/Sumeria": [
+        (
+            "Against an enemy they share, Sumeria and its ally have +5 Combat Strength, both "
+            "get what either pillages, and their units learn from each other's fights within 5 "
+            "tiles.",
+            "+1 Combat Strength and +2 Influence a turn for each level of its strongest "
+            "alliance.",
+        ),
+    ],
+    "civs/Vietnam": [
+        (
+            "+10 Combat Strength on Vietnam's own land and +5 elsewhere",
+            "+4 Combat Strength on Vietnam's own land and +2 elsewhere",
+        ),
+        (
+            "+2 Movement on Vietnam's own land and +1 elsewhere",
+            "+2 Movement on Vietnam's own land; elsewhere only a Voi Chiến has more, +1",
+        ),
+    ],
+    "civs/Zulu": [
+        ("Both have 5 more", "Both have 2 more"),
+    ],
+}
+
+
+# ---------------------------------------------------------------- the mod's SQL
+
+
+def steps(mod: Path) -> list[tuple[str, list[str]]]:
+    """The manifest's database steps in the order the game runs them."""
+    found = []
+    actions = ET.parse(mod / MANIFEST).getroot().find("InGameActions")
+    for place, action in enumerate(actions if actions is not None else ()):
+        if action.tag != "UpdateDatabase":
+            continue
+        wants = {(entry.text or "").strip() for entry in action.findall("Criteria")}
+        if wants & OPTIONAL_CRITERIA:
+            continue
+        order = int(action.findtext("Properties/LoadOrder") or 0)
+        files = [(entry.text or "").strip() for entry in action.iter("File")]
+        found.append((order, place, action.get("id") or "", files))
+    return [(name, files) for _, _, name, files in sorted(found)]
+
+
+def statements(sql: str):
+    """Each statement of a script, whole, a trigger's own semicolons included."""
+    held = ""
+    for line in sql.splitlines(True):
+        held += line
+        if sqlite3.complete_statement(held):
+            yield held
+            held = ""
+    if held.strip():
+        yield held
+
+
+def run_mod(mod: Path, stock: Path, out: Path) -> int:
+    """Run the mod on a copy of ``stock``. Returns how many statements ran; one
+    that fails stops the run, since the game would have stopped there too."""
+    shutil.copyfile(stock, out)
+    connection = sqlite3.connect(out, isolation_level=None)
+    # The game's own function, called by a trigger for each new type's Hash.
+    # Nothing here reads that column; it has to be unlike the others.
+    connection.create_function("Make_Hash", 1, lambda name: zlib.crc32(str(name).encode()))
+    ran = 0
+    try:
+        for _, files in steps(mod):
+            for name in files:
+                script = mod / name
+                # The manifest lists three files the mod no longer ships.
+                if not script.is_file():
+                    print(f"not in the mod: {name}", file=sys.stderr)
+                    continue
+                for statement in statements(script.read_text(encoding="utf-8-sig")):
+                    try:
+                        connection.execute(statement)
+                    except sqlite3.Error as error:
+                        raise SystemExit(f"{name}: {error}\n{statement.strip()[:400]}")
+                    ran += 1
+    finally:
+        connection.close()
+    return ran
+
+
+# --------------------------------------------------------------- what it changed
+
+
+def whole(value):
+    """A number without a needless fraction, sets as sorted lists."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, (set, frozenset, list, tuple)):
+        return sorted(value) if isinstance(value, (set, frozenset)) else [whole(v) for v in value]
+    if isinstance(value, dict):
+        return {key: whole(entry) for key, entry in value.items()}
+    return value
+
+
+def leaders_called(connection: sqlite3.Connection, civ: str, name: str) -> list[str]:
+    """The ids of a civilization's leaders that a name of ours can mean."""
+    words = set(re.sub(r"[^a-z ]", "", name.lower().replace("-", " ")).split())
+    leaders = {
+        leader: set(leader.removeprefix("LEADER_").lower().split("_"))
+        for (leader,) in connection.execute(
+            "select LeaderType from CivilizationLeaders where CivilizationType = ?",
+            (f"CIVILIZATION_{civ.upper().replace(' ', '_')}",),
+        )
+    }
+    # Either spelling can be the longer one: Mvemba a Nzinga is LEADER_MVEMBA,
+    # and Peter is LEADER_PETER_GREAT.
+    found = [leader for leader, spelled in leaders.items() if spelled <= words]
+    return found or [leader for leader, spelled in leaders.items() if words <= spelled]
+
+
+def seated_leader(connection: sqlite3.Connection, civ: str, name: str) -> str:
+    """The game's id for the leader CIVVIS seats for a civilization."""
+    found = leaders_called(connection, civ, name)
+    if len(found) != 1:
+        raise SystemExit(f"{civ}: which leader is {name}? {found}")
+    return found[0]
+
+
+def drop_rules_for_others(database: fidelity.Database, path: Path, ours: Ours) -> None:
+    """Keep the adjacency rules that hold for the players CIVVIS seats.
+
+    The game writes a bonus of one leader as a rule for everybody with all the
+    others excluded, and a bonus one leader lacks as a rule with that one
+    excluded. A unique district is judged by its own leader, and a common one by
+    most of them.
+    """
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        holders: dict[str, set[str]] = {}
+        for trait, leader in connection.execute(
+            "select TraitType, LeaderType from LeaderTraits union "
+            "select c.TraitType, l.LeaderType from CivilizationTraits c "
+            "join CivilizationLeaders l using (CivilizationType)"
+        ):
+            holders.setdefault(trait, set()).add(leader)
+        without: dict[str, set[str]] = {}
+        for rule, trait in connection.execute(
+            "select YieldChangeId, TraitType from ExcludedAdjacencies"
+        ):
+            without.setdefault(rule, set()).update(holders.get(trait, ()))
+        leaders = connection.execute("select count(*) from CivilizationLeaders").fetchone()[0]
+        rows = database.tables["District_Adjacencies"]
+        for key, row in list(rows.items()):
+            excluded = without.get(row["YieldChangeId"], set())
+            district = fidelity.slug(row["DistrictType"], "DISTRICT_")
+            civ = ours.file("districts").get(district, {}).get("unique_to")
+            if excluded and civ:
+                leader = seated_leader(connection, civ, ours.file("civs")[civ]["leader"])
+                dropped = leader in excluded
+            else:
+                dropped = len(excluded) * 2 > leaders
+            if dropped:
+                del rows[key]
+    finally:
+        connection.close()
+
+
+def drop_abilities_moved_to_others(
+    database: fidelity.Database, stock: fidelity.Database, path: Path, ours: Ours
+) -> None:
+    """Take out what the mod gives to a leader CIVVIS does not seat.
+
+    It makes some abilities of a civilization those of one leader: only the
+    Victoria of the Age of Steam builds Industrial Zones faster in it. A
+    civilization whose leader is not found by name keeps all of them.
+    """
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        elsewhere: set[str] = set()
+        for civ, entry in ours.file("civs").items():
+            seated = leaders_called(connection, civ, entry["leader"])
+            if len(seated) == 1:
+                elsewhere |= {
+                    leader
+                    for (leader,) in connection.execute(
+                        "select b.LeaderType from CivilizationLeaders a join CivilizationLeaders b "
+                        "using (CivilizationType) where a.LeaderType = ?",
+                        seated,
+                    )
+                } - set(seated)
+        holders: dict[str, set[str]] = {}
+        for trait, leader in connection.execute("select TraitType, LeaderType from LeaderTraits"):
+            holders.setdefault(trait, set()).add(leader)
+        civ_traits = {
+            trait for (trait,) in connection.execute("select TraitType from CivilizationTraits")
+        }
+    finally:
+        connection.close()
+    rows = database.tables["TraitModifiers"]
+    for key, row in list(rows.items()):
+        trait = row["TraitType"]
+        if key in stock.tables["TraitModifiers"] or trait in civ_traits:
+            continue
+        if holders.get(trait) and holders[trait] <= elsewhere:
+            del rows[key]
+
+
+def drop_modifiers_taken_away(database: fidelity.Database, ours: Ours) -> None:
+    """Take off our cards and governments what ``modifiers.json`` attaches to
+    them and the mod does not any more."""
+    for file, (table, prefix) in ability_values.WHOLE.items():
+        for name, entry in ours.file(file).items():
+            attached = entry.get("modifiers", [])
+            kept = [
+                modifier for modifier in attached
+                if (prefix + name.upper(), modifier.upper()) in database.tables[table]
+            ]
+            if kept != attached:
+                put(entry, "modifiers", kept or None)
+
+
+def drop_level_above_ecstatic(database: fidelity.Database) -> None:
+    """Take out a happiness level the mod adds over the best one.
+
+    BBG reuses the row of Unhappy for a level from 8 Amenities up, so that the
+    game's own menu shows it, and lets Unrest and Displeased close the gap. Its
+    rates are Ecstatic's: only two abilities ask whether a city is on it.
+    """
+    levels = database.tables["Happinesses"]
+    best = next(row for row in levels.values() if row["HappinessType"] == "HAPPINESS_ECSTATIC")
+    rates = ("GrowthModifier", "NonFoodYieldModifier")
+    for key, row in list(levels.items()):
+        if float(row.get("MinimumAmenityScore") or 0) <= float(best["MinimumAmenityScore"]):
+            continue
+        if any(float(row[rate]) != float(best[rate]) for rate in rates):
+            raise SystemExit(f"{row['HappinessType']} has rates of its own over Ecstatic")
+        del levels[key]
+
+
+def name_new_cards(database: fidelity.Database) -> None:
+    """Call the mod's own cards what the game calls a card. Three of its
+    fourteen are BBG_MODERN_DRILL and BBG_POLICY_..."""
+    for table, fields in (
+        ("Policies", ("PolicyType",)),
+        ("PolicyModifiers", ("PolicyType",)),
+        ("ObsoletePolicies", ("PolicyType", "ObsoletePolicy")),
+    ):
+        for row in database.tables[table].values():
+            for field in fields:
+                if (name := row.get(field) or "").startswith("BBG_"):
+                    row[field] = f"POLICY_{name.removeprefix('BBG_').removeprefix('POLICY_')}"
+
+
+def changes(before: dict[str, dict], after: dict[str, dict], every_row: bool = False):
+    """(entry, field, new value) for every field the mod changed, in the rows
+    both have or in every row."""
+    for entry in sorted(set(before) | set(after) if every_row else set(before) & set(after)):
+        old, new = before.get(entry, {}), after.get(entry, {})
+        for field in sorted(set(old) | set(new)):
+            if old.get(field) != new.get(field):
+                yield entry, field, whole(new.get(field))
+
+
+# --------------------------------------------------------- writing it our way
+
+
+def put(entry: dict, field: str, value) -> None:
+    """Set a field, or drop it when the game has nothing there."""
+    if value is None or value == "" or value == {} or value == []:
+        entry.pop(field, None)
+    elif value != entry.get(field, 0 if value == 0 else None) or field in entry:
+        entry[field] = value
+
+
+def put_plunder(entry: dict, value) -> None:
+    put(entry, "plunder_type", value[0] if value else None)
+    put(entry, "plunder_amount", value[1] if value else None)
+
+
+def put_land(entry: dict, value) -> None:
+    """A lake is a coast tile to the game and a terrain of its own here."""
+    land = set(value or ())
+    if "coast" in land and "lake" in entry.get("terrain", ()):
+        land.add("lake")
+    put(entry, "terrain", sorted(land))
+
+
+class Ours:
+    """CIVVIS's rule files, with the mod's numbers written into them."""
+
+    def __init__(self) -> None:
+        self.shipped: dict[str, dict] = {}
+        self.files: dict[str, dict] = {}
+
+    def file(self, name: str) -> dict:
+        if name not in self.files:
+            path = fidelity.REPO / "data" / f"{name}.json"
+            self.shipped[name] = json.loads(path.read_text(encoding="utf-8"))
+            self.files[name] = copy.deepcopy(self.shipped[name])
+        return self.files[name]
+
+    def models(self, table: str, entry: str) -> bool:
+        """Whether CIVVIS has this row at all."""
+        if table == "RandomEvents":
+            return True
+        if table == "GoodyHuts":
+            category, _, subtype = entry.partition("/")
+            return subtype in self.file("goody_huts").get(category, {})
+        if table in ("Boosts", "ImprovementUpgrades"):
+            return self.tree(entry) is not None
+        return table not in FILES or entry in self.file(FILES[table])
+
+    def tree(self, node: str) -> str | None:
+        return next((tree for tree in ("techs", "civics") if node in self.file(tree)), None)
+
+    def write(self, table: str, entry: str, field: str, value) -> bool:
+        """Write one change. False when CIVVIS has nowhere to put it."""
+        writer = getattr(self, f"_{table.lower()}", None)
+        if writer is not None:
+            return writer(entry, field, value)
+        if table not in FILES:
+            return False
+        put(self.file(FILES[table])[entry], field, value)
+        return True
+
+    def _globalparameters(self, name: str, _field: str, value) -> bool:
+        parameters = self.file("parameters")
+        if name.lower() not in parameters:
+            return False
+        parameters[name.lower()] = value
+        return True
+
+    def _abilities(self, path: str, _field: str, value) -> bool:
+        name, *keys, last = path.split("/")
+        entry = self.file(name)
+        for key in keys:
+            entry = entry.setdefault(key, {})
+        # An effect that is worth nothing is one the entry does not have.
+        if value == 0 and name != "abilities":
+            entry.pop(last, None)
+        else:
+            entry[last] = value
+        return True
+
+    def _unitproductioncards(self, name: str, _field: str, value) -> bool:
+        ability_values.write_unit_production(
+            self.file("policies")[name], {kind: whole(row) for kind, row in value.items()}
+        )
+        return True
+
+    def _happinesses(self, band: str, field: str, value) -> bool:
+        put(self.file("parameters")["happiness"][band], field, value)
+        return True
+
+    def _worldcongress(self, name: str, field: str, value) -> bool:
+        return congress.write(self.file("parameters")["world_congress"][name], field, value)
+
+    def remove(self, table: str, entry: str) -> bool:
+        """Drop a row the mod drops. False when CIVVIS has no such row."""
+        if table == "Happinesses":
+            rows = self.file("parameters")["happiness"]
+        elif table == "WorldCongress":
+            rows = self.file("parameters")["world_congress"]
+        elif table in FILES:
+            rows = self.file(FILES[table])
+        else:
+            return False
+        return rows.pop(entry, None) is not None
+
+    def _districts(self, name: str, field: str, value) -> bool:
+        entry = self.file("districts")[name]
+        put_plunder(entry, value) if field == "plunder" else put(entry, field, value)
+        return True
+
+    def _adjacency(self, name: str, field: str, value) -> bool:
+        entry = self.file("districts")[name]
+        source, _, yield_name = field.rpartition("_")
+        if source not in ADJACENCY_KINDS and source not in self.file("districts"):
+            return False
+        sources = entry.setdefault("adjacency", {})
+        kept = {**sources.get(source, {}), yield_name: value or 0}
+        put(sources, source, {key: amount for key, amount in kept.items() if amount})
+        return True
+
+    def _boosts(self, node: str, field: str, value) -> bool:
+        if str(value).startswith("?"):
+            return False
+        # A trigger asked for once is written without a count.
+        boost = self.file(self.tree(node))[node].setdefault("boost", {})
+        put(boost, field, None if field == "count" and value in (0, 1) else value)
+        return True
+
+    def _goodyhuts(self, name: str, field: str, value) -> bool:
+        category, _, subtype = name.partition("/")
+        if field == "amount":
+            return False
+        put(self.file("goody_huts")[category][subtype], field, value)
+        return True
+
+    def _resources(self, name: str, field: str, value) -> bool:
+        entry = self.file("resources")[name]
+        put_land(entry, value) if field == "terrain" else put(entry, field, value)
+        return True
+
+    def _improvements(self, name: str, field: str, value) -> bool:
+        entry = self.file("improvements")[name]
+        if field == "plunder":
+            put_plunder(entry, value)
+        elif field == "housing":
+            # The game counts an improvement's Housing in halves.
+            put(entry, field, whole((value or 0) / 2))
+        elif field == "terrain":
+            put_land(entry, value)
+        elif field == "feature":
+            gated = set(entry.get("feature_after_civic", ()))
+            put(entry, field, sorted(set(value or ()) - gated))
+        elif field == "tourism_from":
+            if value and value not in fidelity.TOURISM_EFFECTS:
+                return False
+            effects = entry.setdefault("effects", {})
+            for source, effect in fidelity.TOURISM_EFFECTS.items():
+                put(effects, effect, 1 if source == value else None)
+        else:
+            put(entry, field, value if value is not False else None)
+        return True
+
+    def _improvementupgrades(self, node: str, field: str, value) -> bool:
+        grants = self.file("tree_effects")[self.tree(node)]
+        if value or node in grants:
+            put(grants.setdefault(node, {}), field, value or None)
+        return True
+
+    def _wonders(self, name: str, field: str, value) -> bool:
+        entry = self.file("wonders")[name]
+        effects = entry.get("effects", {})
+        if field == "flat_only":
+            put(entry, "hills", False if value else None)
+        elif field in ("yields", "regional_range") and "regional_faith" in effects:
+            # Jebel Barkal's Faith for the cities around it is an effect here.
+            if value:
+                return False
+            effects.pop("regional_faith" if field == "yields" else "regional_faith_range", None)
+        else:
+            put(entry, field, value)
+        return True
+
+    def _policies(self, name: str, field: str, value) -> bool:
+        cards = self.file("policies")
+        if field == "replaces":
+            value = value[0] if value and len(value) == 1 else value
+        put(cards[name], field, value)
+        return True
+
+    def _randomevents(self, name: str, field: str, value) -> bool:
+        kind, _, severity = name.partition(":")
+        kind, _, wonder = kind.partition("@")
+        at = int(severity) - 1
+        if field.startswith("per_game_"):
+            setting = fidelity.RANDOM_EVENT_SETTINGS.index(field.removeprefix("per_game_").upper())
+            # The mod deletes the row of an event that no longer happens.
+            rate = float(value or 0)
+            if kind in fidelity.RANDOM_EVENT_PARAMETERS:
+                # One list for every severity: the check fails if they part.
+                self.file("parameters")[fidelity.RANDOM_EVENT_PARAMETERS[kind]][setting] = int(rate)
+                return True
+            event = self.file("disasters")[kind]
+            tiers = event["natural_wonders"][wonder] if wonder else event["per_intensity_tiers"]
+            tiers[setting][at] = rate
+            return True
+        if kind in fidelity.RANDOM_EVENTS_BY_RATE:
+            return False
+        event = self.file("disasters")[kind]
+        rows = event["wonder_rows"][wonder] if wonder else event
+        if field in fidelity.RANDOM_EVENT_DAMAGES.values() and at < len(rows.get("damage", ())):
+            put(rows["damage"][at], field, float(value) if value else None)
+            return True
+        return False
+
+
+# Which file holds a table's rows. The fields are the file's own unless
+# ``Ours`` has a writer for the table.
+FILES = {
+    "Units": "units",
+    "Technologies": "techs",
+    "Civics": "civics",
+    "Buildings": "buildings",
+    "Districts": "districts",
+    "Adjacency": "districts",
+    "GreatPeople": "great_people",
+    "Terrains": "terrains",
+    "Features": "features",
+    "Resources": "resources",
+    "Improvements": "improvements",
+    "Wonders": "wonders",
+    "Policies": "policies",
+    "Governments": "governments",
+    "Projects": "projects",
+    "Promotions": "promotions",
+}
+
+# What a district can be next to, besides another district
+# (``Kinds::of_key``).
+ADJACENCY_KINDS = frozenset(
+    """self river mountain forest rainforest natural_wonder reef
+    great_barrier_reef geothermal_fissure pamukkale district city_center wonder
+    coast_resource strategic_resource luxury_resource resource mine quarry
+    lumber_mill plantation farm""".split()
+)
+
+
+# Neighbours the mod's rules name and the engine has no count for: the Nubian
+# Pyramid, an oasis, and single Natural Wonders.
+UNCOUNTED_NEIGHBOURS = frozenset(
+    """nubian_pyramid oasis eyjafjallajokull kilimanjaro matterhorn
+    mount_everest roraima torres_del_paine vesuvius yosemite
+    zhangye_danxia""".split()
+)
+
+# Tables whose rows are fields of a technology or civic: one that appears or
+# goes is a change to a node both rulesets have.
+NODE_TABLES = frozenset(("Boosts", "ImprovementUpgrades"))
+
+
+def overlay_of(shipped, changed):
+    """The smallest overlay that turns one file into the other: objects merge,
+    null removes, anything else replaces (``crates/civvis-rules/src/mods.rs``)."""
+    out = {}
+    for key in sorted(set(shipped) | set(changed)):
+        if key not in changed:
+            out[key] = None
+        elif key not in shipped:
+            out[key] = changed[key]
+        elif isinstance(shipped[key], dict) and isinstance(changed[key], dict):
+            if part := overlay_of(shipped[key], changed[key]):
+                out[key] = part
+        elif shipped[key] != changed[key]:
+            out[key] = changed[key]
+    return out
+
+
+def rewrite_notes(ours: Ours, changed: set[str]) -> list[str]:
+    """Put ``NOTES`` in, and name the notes that still state a number of the
+    game's beside one of the abilities in ``changed``."""
+    for path, words in NOTES.items():
+        name, *keys = path.split("/")
+        entry = ours.file(name)
+        for key in keys:
+            entry = entry[key]
+        if isinstance(words, list):
+            swaps, words = words, entry["note"]
+            for old, new in swaps:
+                if words.count(old) != 1:
+                    raise SystemExit(f"{path}: its note does not say {old!r} once")
+                words = words.replace(old, new)
+        entry["note"] = words
+    stale = set()
+    for path in changed:
+        name, *keys = path.split("/")
+        entry, at = ours.file(name), name
+        for key in keys[:-1]:
+            entry, at = entry.get(key, {}), f"{at}/{key}"
+            note = str(entry.get("note", ""))
+            if at not in NOTES and (re.search(r"\d", note) or path.endswith("/new")):
+                stale.add(at)
+    return sorted(stale)
+
+
+def reason(table: str, entry: str, field: str) -> str | None:
+    if table == "Adjacency" and field.rpartition("_")[0] in UNCOUNTED_NEIGHBOURS:
+        return NO_NEIGHBOUR
+    for key in ((table, entry, field), (table, entry, None), (table, None, None)):
+        if key in NOT_CARRIED:
+            return NOT_CARRIED[key]
+    return None
+
+
+# --------------------------------------------------------------------- the run
+
+
+def build(mod: Path, stock_path: Path, modded_path: Path):
+    """(files, report lines, problems) for the mod on this database."""
+    statements_run = run_mod(mod, stock_path, modded_path)
+    stock = fidelity.load_cache_database(stock_path)
+    modded = fidelity.load_cache_database(modded_path)
+    ours, problems = Ours(), []
+    drop_rules_for_others(stock, stock_path, ours)
+    drop_rules_for_others(modded, modded_path, ours)
+    drop_abilities_moved_to_others(modded, stock, modded_path, ours)
+    name_new_cards(modded)
+    drop_level_above_ecstatic(modded)
+    drop_modifiers_taken_away(modded, ours)
+    written: dict[str, int] = {}
+    revalued: set[str] = set()
+    left: dict[str, list[str]] = {}
+    new_rows: dict[str, list[str]] = {}
+    for (table, _, before), (_, _, after) in zip(fidelity.audits(stock), fidelity.audits(modded)):
+        for entry, field, value in changes(before, after, table in NODE_TABLES):
+            why = reason(table, entry, field)
+            if why is None and not ours.models(table, entry):
+                why = "CIVVIS does not have it"
+            if why is None and ours.write(table, entry, field, value):
+                written[table] = written.get(table, 0) + 1
+                if table == "Abilities":
+                    revalued.add(entry)
+            elif why is None:
+                problems.append(f"{table} {entry} {field}: nowhere to write {value!r}")
+            else:
+                left.setdefault(f"{table}: {why}", []).append(f"{entry} {field}")
+        if table in NODE_TABLES:
+            continue
+        if added := sorted(set(after) - set(before)):
+            if table == "Policies":
+                for entry in added:
+                    ours.file("policies")[entry] = {"effects": {}}
+                    for field, value in after[entry].items():
+                        ours.write(table, entry, field, whole(value))
+                written["new cards"] = len(added)
+                revalued |= {f"policies/{entry}/new" for entry in added}
+            elif table == "UnitProductionCards":
+                for entry in added:
+                    ours.write(table, entry, "classes", after[entry]["classes"])
+            else:
+                new_rows[table] = added
+        for entry in sorted(set(before) - set(after)):
+            if ours.remove(table, entry):
+                written[table] = written.get(table, 0) + 1
+
+    problems += [
+        f"{path}: its note is the game's" for path in rewrite_notes(ours, revalued)
+    ]
+    unlike = ability_values.told_apart(stock.tables, modded.tables, fidelity.load_ours)
+    problems += [
+        f"{path} differs in more than its amount ({'; '.join(unlike[path])})"
+        for path in sorted(unlike.keys() - STILL_DIFFERENT.keys())
+    ]
+    problems += [
+        f"{path} differs in its amount alone" for path in STILL_DIFFERENT.keys() - unlike.keys()
+    ]
+
+    left_out = ability_values.card_parts_left_out(
+        stock.tables, modded.tables, fidelity.load_ours
+    )
+    parts = {
+        **ability_values.CARD_PARTS_NOT_CARRIED, **ability_values.GOVERNMENT_PARTS_NOT_CARRIED,
+    }
+    problems += [
+        f"{card} {modifier}: nothing of ours says it"
+        for card, modifier in sorted(left_out) if modifier not in parts
+    ]
+    problems += [
+        f"{modifier} is carried" for modifier in parts.keys() - {name for _, name in left_out}
+    ]
+
+    # Read the result again the way the audit reads the shipped files.
+    shipped_reader = fidelity.load_ours
+    fidelity.load_ours = lambda name: ours.files.get(name) or shipped_reader(name)
+    try:
+        for audit in fidelity.audits(modded):
+            result = fidelity.compare(*audit)
+            for row in result["divergences"]:
+                if reason(row["table"], row["entry"], row["field"]) is None:
+                    problems.append(
+                        "{table} {entry} {field}: {ours} is not {theirs}".format(**row)
+                    )
+    finally:
+        fidelity.load_ours = shipped_reader
+
+    files = {
+        name: part
+        for name in sorted(ours.files)
+        if (part := overlay_of(ours.shipped[name], ours.files[name]))
+    }
+    report = [f"{statements_run} statements, {sum(written.values())} numbers written"]
+    report += [f"  {table}: {count}" for table, count in written.items()]
+    report += [f"not carried, {why}: {', '.join(rows)}" for why, rows in left.items()]
+    report += [f"new in {table}: {', '.join(rows)}" for table, rows in new_rows.items()]
+    report += [f"left out of a card, {name}: {why}" for name, why in parts.items()]
+    report += [f"carried by its amount alone, {path}: {why}" for path, why in STILL_DIFFERENT.items()]
+    report.append(modifier_report(stock.tables, modded.tables))
+    return files, report, problems
+
+
+def modifier_report(stock: dict, modded: dict) -> str:
+    """How much of what things do is left out, counted in the modifiers that
+    somebody has."""
+    pairs = ability_values.abilities(fidelity.load_ours).values()
+    carried = {name for pair in pairs for name in pair.modifiers}
+    had, held = ability_values.attachments(stock), ability_values.attachments(modded)
+    changed = {
+        key[0]
+        for key, row in modded["ModifierArguments"].items()
+        if row["Value"] != stock["ModifierArguments"].get(key, row)["Value"]
+    } & had.keys() & held.keys()
+    added, gone = held.keys() - had.keys(), had.keys() - held.keys()
+    return "modifiers not carried: {} new, {} removed, {} with another value".format(
+        *(len(names - carried) for names in (added, gone, changed))
+    )
+
+
+def text(value) -> str:
+    return json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--mod", required=True, type=Path, help="a checkout of the mod")
+    parser.add_argument("--cache", help="the game's compiled database; found when left out")
+    parser.add_argument("--check", action="store_true", help="compare with the committed overlay")
+    args = parser.parse_args()
+    stock = fidelity.find_cache_database(args.cache)
+    if stock is None:
+        print("no compiled gameplay database found; pass --cache <path>", file=sys.stderr)
+        return 2
+    with tempfile.TemporaryDirectory() as scratch:
+        files, report, problems = build(args.mod, stock, Path(scratch) / "modded.sqlite")
+    print("\n".join(report))
+    for problem in problems:
+        print(f"PROBLEM {problem}", file=sys.stderr)
+    if problems:
+        return 1
+    stale = [
+        name for name, part in files.items()
+        if not (OUT / f"{name}.json").is_file()
+        or (OUT / f"{name}.json").read_text(encoding="utf-8") != text(part)
+    ]
+    extra = sorted(
+        path.stem for path in OUT.glob("*.json")
+        if path.stem != "mod" and path.stem not in files
+    )
+    if args.check:
+        if stale or extra:
+            print(f"differs from the mod: {', '.join(stale + extra)}", file=sys.stderr)
+        return 1 if stale or extra else 0
+    OUT.mkdir(parents=True, exist_ok=True)
+    for name in stale:
+        (OUT / f"{name}.json").write_text(text(files[name]), encoding="utf-8")
+    if extra:
+        print(f"no longer needed: {', '.join(extra)}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

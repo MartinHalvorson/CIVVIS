@@ -28,3 +28,42 @@ luxury-asks-pay-in-strategics-2 = trade deals
 # Neutral rival waits for it. Friendships rose by themselves from 0.2 to 1.6 a
 # game in December, so only games of the same days can judge it (#8688).
 friend-gift-grants-borders = diplomacy, trade deals
+
+# A cityless opening Settler founds where it stands (or one step off) before
+# fleeing raiders or walking past the capital deadline
+# (`src/ai/advanced/capital_founds_before_it_flees.rs`).
+capital-founds-before-it-flees = settling
+
+# On the Science lane once a University stands, research Chemistry (Research
+# Lab) ahead of Rocketry's remaining prerequisites
+# (`src/ai/advanced/chemistry_before_the_rocket.rs`).
+chemistry-before-the-rocket = research
+
+# On the Diplomatic lane once the Statue of Liberty's Harbor is up or queued,
+# pursue Civil Engineering without waiting for a tier-two government civic
+# (`src/ai/advanced/statue_civic_skips_the_tier_two_wait.rs`).
+statue-civic-skips-the-tier-two-wait = civics and policies
+
+# Religious units only initiate theological combat when the mean exchange kills
+# or trades evenly and survives (`src/ai/advanced/units.rs`,
+# `src/ai/advanced/religious_veto_defence_2.rs`).
+theology-fights-only-to-win = religion
+
+# One whole-treasury Gold tribute to the nearest stronger cold neighbour to
+# lift its opinion past Unfriendly before its first war
+# (`src/ai/advanced/tribute_warms_the_neighbour.rs`,
+# `src/bin/civvis_orders/paid_diplomacy.rs`).
+tribute-warms-the-neighbour = diplomacy, trade deals
+
+# A Settler safe-step guard that would stand still instead steps to the safest
+# reachable neighbour that strictly improves on staying
+# (`src/ai/advanced/settling.rs`).
+standing-still-is-a-risk = settling
+
+# A Domination seat declares war and holds peace against an urgent rival
+# Culture threat (`src/ai/advanced/one_war.rs`).
+culture-counter-declares = diplomacy
+
+# War-declaration production parity measures the rival's front production
+# rather than empire-wide total (`src/ai/advanced/one_war.rs`).
+parity-reads-the-front = diplomacy

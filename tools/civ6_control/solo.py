@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from civ6_control import install, workshop
@@ -36,6 +38,19 @@ SETTINGS_ENV = "CIVVIS_SOLO_SETTINGS"
 BODY = "CivvisSoloBody"
 MOD_NAME = "CivvisSinglePlayer"
 MOD_ID = "0f5b8a53-6c1e-4d0b-8a77-52f0c1c5e9d4"
+MANIFEST = f"{MOD_NAME}.modinfo"
+OPTIONS = "CivvisBonusOptions.sql"
+
+# A Steam download can finish after the companion quits. Civ VI then
+# sees both mods until the next launch of the app. Let the item's strategy
+# load first (950), and enable the extra scripts only if it wasn't there.
+# This belongs to the current gameplay database, never to a saved game.
+_CLAIM = """INSERT INTO GlobalParameters (Name, Value)
+SELECT 'CIVVIS_COMPANION_SEATS', '1'
+WHERE NOT EXISTS (SELECT 1 FROM Types WHERE Type = 'CIVVIS_ENGINE_SEAT');
+"""
+_GUARD = ("if not GlobalParameters or tonumber(GlobalParameters.CIVVIS_COMPANION_SEATS) ~= 1 "
+          "then return; end\n")
 
 
 def settings_db() -> Path:
@@ -51,12 +66,65 @@ def own_folder() -> Path:
     return (env.scanned_user_mods_dir() or env.mods_dir()) / MOD_NAME
 
 
-def remove() -> bool:
-    """Take that mod away again (Civ VI closed); whether there was one."""
+def _managed(folder: Path) -> set[Path]:
+    """Refresh only our own mod. Never replace a link or a player's other files."""
+    try:
+        if install.linked(folder) or install.linked(folder / MANIFEST):
+            raise ValueError("a link")
+        if not folder.exists():
+            return set()
+        files = set(folder.iterdir())
+        if not files:
+            return files
+        info = ET.parse(folder / MANIFEST).getroot()
+        if info.get("id", "").lower() != MOD_ID:
+            raise ValueError("a different mod")
+        names = {node.text for node in info.findall("Files/File")} | {MANIFEST}
+        for path in files:
+            if (install.linked(path) or not path.is_file()
+                    or path.name not in names or path.stat().st_nlink > 1):
+                raise ValueError(f"unrecognized file {path.name}")
+        return files
+    except (OSError, ET.ParseError, ValueError) as error:
+        raise SystemExit(f"Cannot refresh {folder} ({error}). Move this folder out of Mods first.") from error
+
+
+def _unlink(path: Path) -> None:
+    try:
+        path.unlink()
+    except PermissionError:
+        if not install.clear_readonly(path):
+            raise
+        path.unlink()
+
+
+def remove(*, keep_bonuses: bool = False) -> bool:
+    """Remove the helper with Civ VI closed. Return whether it was removed."""
     folder = own_folder()
-    if not (folder / f"{MOD_NAME}.modinfo").is_file():
+    if not (folder / MANIFEST).is_file():
         return False
-    install._remove(folder)
+    files = _managed(folder)
+    # For the original Steam item these files supply the saved game's
+    # modifiers and outstanding city grants, even with the engine off.
+    if keep_bonuses and folder / OPTIONS in files:
+        return False
+    # A file may still be held open. Keep the manifest until the last unlink
+    # so _managed can recognize and finish this removal on the next Play.
+    for path in sorted(files, key=lambda p: p.name == MANIFEST):
+        _unlink(path)
+    try:
+        folder.rmdir()
+    except PermissionError:
+        # Civ VI ignores an empty folder. Let Play continue if OneDrive
+        # still holds the directory, but surface any unexpected contents.
+        try:
+            if install.clear_readonly(folder):
+                folder.rmdir()
+                return True
+        except PermissionError:
+            pass
+        if any(folder.iterdir()):
+            raise
     return True
 
 
@@ -68,9 +136,15 @@ def body() -> str:
     return _source("CivvisControlAgent.lua")
 
 
-def body_sha256() -> str:
-    """Names the agent these tools were written with, in every seat's record."""
-    return hashlib.sha256(body().encode("utf-8")).hexdigest()
+def body_sha256(folder: Path) -> str | None:
+    """Fingerprint the selected agent. Steam and the app can update separately."""
+    name = _helper_name(BODY) if folder == own_folder() else BODY
+    try:
+        source = (folder / f"{name}.lua").read_bytes()
+    except OSError:
+        return None  # a missing fingerprint must not prevent play or name another build
+    # As with the rendered agent, the same script on Windows has the same ID.
+    return hashlib.sha256(source.replace(b"\r\n", b"\n")).hexdigest() if source else None
 
 
 def payload() -> dict[str, str]:
@@ -111,45 +185,143 @@ def listed() -> str:
     return "".join(f"    <File>{name}</File>\n" for name in payload())
 
 
-def modinfo() -> str:
-    return f"""<?xml version="1.0" encoding="utf-8"?>
+def _helper_name(name: str) -> str:
+    """Civ VI resolves UI contexts, imports and their paired scripts by name."""
+    if name == OPTIONS:
+        return name
+    return name.replace("Civvis", "CivvisCompanion", 1)
+
+
+def _helper_file(name: str, text: str) -> str:
+    if name == f"{install.SOLO_TURNS}.sql":
+        return _CLAIM + text
+    if name == "CivvisBonuses.lua":
+        # The original controller can also supply the old subscription's
+        # missing bonus files. Leave its reporting and hooks to one copy.
+        return _GUARD + "if tonumber(GlobalParameters.CIVVIS_CONTROL_BONUSES) == 1 then return; end\n" + text
+    if name.endswith(".lua") and name != f"{BODY}.lua":
+        # Keep the actual agent body byte-identical. Only its caller can
+        # include it, and only the winner of the claim can reach that call.
+        return _GUARD + text.replace(f'include("{BODY}")', f'include("{_helper_name(BODY)}")')
+    return text
+
+
+def modinfo(*, supplement: bool = False) -> str:
+    extra = before = after = ""
+    description = ("While the CIVVIS program runs beside the game, its engine plays the computer "
+                   "players of your Single Player games.")
+    if supplement:
+        from civ6_control import rivals
+
+        description += (" With CIVVIS AI fix, choose CIVVIS bonuses in Advanced Setup before an "
+                        "Ancient Era start. Keep this mod enabled when you load that game.")
+        before = f"""  <References>
+    <Mod id="{rivals.MOD_ID}" title="CIVVIS AI fix"/>
+  </References>
+  <ActionCriteria>
+{rivals.bonus_criteria()}  </ActionCriteria>
+  <FrontEndActions>
+    <UpdateDatabase id="CivvisCompanionOptions">
+      <Properties><LoadOrder>200000</LoadOrder></Properties>
+      <File>{OPTIONS}</File>
+    </UpdateDatabase>
+  </FrontEndActions>
+"""
+        after = rivals.BONUS_ACTIONS
+        extra = "".join(f"    <File>{name}</File>\n" for name in (OPTIONS, *rivals.bonuses()))
+    manifest = f"""<?xml version="1.0" encoding="utf-8"?>
 <Mod id="{MOD_ID}" version="1">
   <Properties>
     <Name>CIVVIS Single Player</Name>
     <Teaser>The CIVVIS engine plays your computer rivals.</Teaser>
-    <Description>While the CIVVIS program runs beside the game, its engine plays the computer players of your Single Player games, with the bonuses your difficulty gives them and no others. Without it this mod does nothing.</Description>
+    <Description>{description}</Description>
     <Authors>CIVVIS</Authors>
     <EnabledByDefault>1</EnabledByDefault>
     <CompatibleVersions>2.0</CompatibleVersions>
     <AffectsSavedGames>0</AffectsSavedGames>
   </Properties>
-  <InGameActions>
-{actions()}  </InGameActions>
+{before}  <InGameActions>
+{after}{actions()}  </InGameActions>
   <Files>
-{listed()}  </Files>
+{extra}{listed()}  </Files>
 </Mod>
 """
+    # Keep the mod and configuration IDs for saved games, but use private
+    # action and file names, including the NotificationPanel_ extension.
+    root = ET.fromstring(manifest)
+    for node in root.iter("File"):
+        node.text = _helper_name(node.text)
+    for action in root.find("InGameActions"):
+        action.set("id", _helper_name(action.get("id")))
+        if action.findtext("Properties/LoadOrder") == "950":
+            action.find("Properties/LoadOrder").text = "951"
+    for criterion in root.findall("ActionCriteria/Criteria"):
+        criterion.set("id", _helper_name(criterion.get("id")))
+    for action in root.findall("InGameActions/*[@criteria]"):
+        action.set("criteria", _helper_name(action.get("criteria")))
+    return '<?xml version="1.0" encoding="utf-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
 
 
-def build(target: Path) -> Path:
+def helper_payload(*, supplement: bool = False) -> dict[str, str]:
+    """The companion's private copies, including their own mod manifest."""
+    wanted = payload()
+    if supplement:
+        from civ6_control import rivals
+
+        wanted[OPTIONS] = (rivals.SOURCE / OPTIONS).read_text(encoding="utf-8")
+        wanted.update(rivals.bonuses())
+    wanted = {_helper_name(name): _helper_file(name, text) for name, text in wanted.items()}
+    wanted[MANIFEST] = modinfo(supplement=supplement)
+    return wanted
+
+
+def build(target: Path, *, supplement: bool = False) -> Path:
     """The files as a mod of their own, in `target` (made, or refreshed file by file)."""
     target = Path(target)
+    old = _managed(target)
+    wanted = helper_payload(supplement=supplement)
+    # write_text emits CRLF on Windows. An unchanged Play must not open
+    # those files for writing again, especially in a synced Mods folder.
+    changed = {name: text for name, text in wanted.items()
+               if target / name not in old
+               or (target / name).read_bytes().replace(b"\r\n", b"\n") != text.encode("utf-8")}
+    stale = [path for path in old if path.name not in wanted]
+    if not changed and not stale:
+        return target
     target.mkdir(parents=True, exist_ok=True)
-    wanted = {**payload(), f"{MOD_NAME}.modinfo": modinfo()}
-    for old in target.iterdir():
-        if old.is_file() and old.name not in wanted:
-            old.unlink()
-    for name, text in wanted.items():
-        if name.endswith(".lua"):
-            install._write_script(target / name, text)
-        else:
-            (target / name).write_text(text, encoding="utf-8")
+    # Validate changes before touching the installed scripts. Keep the
+    # staging folder outside the helper and on the same volume for replace.
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".civvis-") as scratch:
+        # A crash must not leave a second .modinfo for Civ VI to discover.
+        drafts = {name: Path(scratch) / (name + ".pending") for name in changed}
+        for name, text in changed.items():
+            if name.endswith(".lua"):
+                install._write_script(drafts[name], text)
+            else:
+                drafts[name].write_text(text, encoding="utf-8")
+        # Old names disappear before the new manifest, new names only
+        # appear after it. Even an interrupted refresh stays recognizable.
+        for path in stale:
+            _unlink(path)
+        for name in sorted(changed, key=lambda n: n != MANIFEST):
+            path = target / name
+            try:
+                drafts[name].replace(path)
+            except PermissionError:
+                if path not in old or not install.clear_readonly(path):
+                    raise
+                drafts[name].replace(path)
     return target
 
 
 def seat_sets(config: dict, settings: dict) -> dict[int, dict]:
     """Every script's settings by seat, `workshop.BASE_SEAT` for the turn scripts."""
     base = {key: config.get(key) for key in ("RunTag", "HarnessRun", "OrdersDb", "HarnessFreshSeconds")}
+    # An older app would silently deal the mixed roster for the new options.
+    base["SoloRoster"] = config.get("SoloRoster", False)
+    base["SoloNamed"] = config.get("SoloNamed", False)
+    # Older Workshop versions ignore this. New ones identify each load.
+    base["SoloLoadCheck"] = True
     sets = {workshop.BASE_SEAT: {**base, "RequireHarness": True}}
     for seat in SEATS:
         own = install.solo_seat_config(dict(config, SoloSeats=list(SEATS)), seat, settings)

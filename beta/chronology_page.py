@@ -88,6 +88,12 @@ def day(text) -> dt.date | None:
     return found if found.isoformat() == text else None
 
 
+def worded(text) -> str:
+    """A day as the page words it, `Nov 5`: `11-05` is 11 May to half its readers."""
+    found = dt.date.fromisoformat(str(text)[:10])
+    return f"{found:%b} {found.day}"
+
+
 def source(entry: dict) -> dict:
     """One source as the page prints it: `label`, and `href` where it opens."""
     kind, ref, says = entry["kind"], entry["ref"], entry.get("says")
@@ -215,12 +221,12 @@ def deity(source_tree: pathlib.Path) -> tuple[str, str] | None:
     month = next(window for window in level["windows"] if window["days"] == 30)
     if month["games"] < 30:
         return None
-    span = f"{month['wins']} of {month['games']} in the 30 days to {rates['to'][5:10]}"
+    span = f"{month['wins']} of {month['games']} in the 30 days to {worded(rates['to'])}"
     off_table = (rates.get("tables") or {}).get("off") or {}
     off_lv = next((row for row in off_table.get("levels") or [] if row.get("level") == 8), None)
     off_m = next((w for w in (off_lv or {}).get("windows") or [] if w.get("days") == 30), None)
     if off_m and off_m.get("games", 0) >= 30:
-        span += f" ({100 * off_m['wins'] / off_m['games']:.0f}% Diplo off)"
+        span += f" (Diplomatic victory off: {100 * off_m['wins'] / off_m['games']:.0f}%)"
     return (f"{100 * month['wins'] / month['games']:.0f}%", span)
 
 
@@ -232,8 +238,8 @@ def self_play(source_tree: pathlib.Path) -> tuple[str, str] | None:
     hour = performance_page.newest_hour(source_tree)
     if not hour:
         return None
-    workers = f", {hour['workers']} workers" if hour.get("workers") else ""
-    return (f"{hour['p'][1]:.1f} s", f"an hour's {hour['games']:,} on {hour['taken'][5:]}{workers}")
+    at_once = f", {hour['workers']} at once" if hour.get("workers") else ""
+    return (f"{hour['p'][1]:.1f} s", f"{hour['games']:,} in one hour on {worded(hour['taken'])}{at_once}")
 
 
 #: What a progress figure may be read from: its reading now, and the days of

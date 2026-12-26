@@ -13,41 +13,6 @@ use super::*;
 use crate::ai::{Ai, BasicAi};
 
 #[test]
-fn local_building_sources_include_conditional_and_mod_added_effects() {
-    let shipped = Rules::shipped();
-    let mut files = Rules::shipped_values();
-    let buildings = files.get_mut("buildings").unwrap();
-    buildings["market"]["effects"]["powered_amenity"] = serde_json::json!(1);
-    buildings["library"]["effects"]["coastal_city_housing"] = serde_json::json!(1);
-    buildings["bank"]["effects"]["governor_city_housing"] = serde_json::json!(2);
-    buildings["stadium"]["regional_range"] = serde_json::json!(0);
-    buildings["stadium"]["amenity"] = serde_json::json!(0);
-    buildings["stadium"]["effects"] = serde_json::json!({});
-    let modified = Rules::from_values(files).unwrap();
-    for rules in [&shipped, &modified] {
-        let index = &rules.effect_index;
-        for (name, b) in &rules.buildings {
-            let powered = b.effects.get_name(crate::name!("powered_amenity"));
-            let local = b.regional_range <= 0
-                && (b.amenity != 0.0 || powered.is_some() || name == "stadium");
-            assert_eq!(
-                index.local_amenity_buildings.contains_name(*name),
-                local,
-                "{name}"
-            );
-            let housing = b.housing != 0.0
-                || b.effects.get("coastal_city_housing").is_some()
-                || b.effects.get("governor_city_housing").is_some();
-            assert_eq!(
-                index.housing_buildings.contains_name(*name),
-                housing,
-                "{name}"
-            );
-        }
-    }
-}
-
-#[test]
 fn local_building_sources_follow_the_projected_roster_and_damage() {
     let mut files = Rules::shipped_values();
     let buildings = files.get_mut("buildings").unwrap();

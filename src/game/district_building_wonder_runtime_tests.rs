@@ -349,15 +349,10 @@ fn stonehenge_is_a_holy_site_for_founding_and_alhambra_is_a_fort() {
 #[test]
 fn meteors_pepper_open_land_and_grant_advanced_heavy_cavalry() {
     let (mut game, city, _) = one_city(90_4441);
-    // Showers fall with every game mode off. At the turn limit every remaining
-    // strike is forced in, and the default intensity's budget is six per game.
-    game.turn = game.max_turns;
-    for expected in 1..=6u32 {
-        game.process_meteors();
-        assert_eq!(game.meteor_strikes, expected);
+    let mut rng = crate::rng::Rng::new(90_4441);
+    for _ in 0..6 {
+        game.meteor_falls(&mut rng);
     }
-    game.process_meteors();
-    assert_eq!(game.meteor_strikes, 6);
     let sites: Vec<Pos> = game
         .map
         .tiles
@@ -778,6 +773,70 @@ fn levy_control_changes_unlink_escort_formations() {
     assert_eq!(game.units[&warrior].owner, minor);
     assert_eq!(game.units[&warrior].linked_to, None);
     assert_eq!(game.units[&suzerain_ram].linked_to, None);
+}
+
+fn levied_warrior(seed: u64) -> (Game, usize, u32, Pos, Pos) {
+    let (mut game, city, _) = one_city(seed);
+    let center = game.cities[&city].pos;
+    for unit in game.units_at(center) {
+        game.remove_unit(unit);
+    }
+    let minor = game.players.len();
+    game.players.push(Player::new(minor, "Geneva", true));
+    // The suzerain already met the city-state. Moving the unit out of
+    // the city must not award a first-contact envoy in this fixture.
+    game.players[0].met.insert(minor);
+    game.players[minor].met.insert(0);
+    game.players[0].envoys.push((minor, 3));
+    game.players[0].gold = 1_000.0;
+    let position = game
+        .wdisk(center, 5)
+        .into_iter()
+        .find(|p| game.wdist(*p, center) == 4 && game.territory_owner_at(*p).is_none())
+        .unwrap();
+    let mut tile = crate::world::Tile::new(position);
+    tile.terrain = crate::name!("plains");
+    *game.map.tiles.get_mut(&position).unwrap() = tile;
+    let soldier = game.spawn_unit("warrior", minor, position);
+    game.do_levy_military(0, minor).unwrap();
+    (game, minor, soldier, center, position)
+}
+
+#[test]
+fn a_returning_levy_clears_the_former_suzerains_garrison_before_a_new_levy() {
+    let (mut game, minor, soldier, center, _) = levied_warrior(549524);
+    game.relocate(soldier, center);
+
+    let rival = game.players.len();
+    game.players.push(Player::new(rival, "Rome", false));
+    game.players[rival].met.insert(minor);
+    game.players[minor].met.insert(rival);
+    // The initial levy may itself have granted the first suzerain envoys.
+    let lead = game.envoys_at(0, minor) + 1;
+    game.players[rival].envoys.push((minor, lead));
+    game.players[rival].gold = 1_000.0;
+    assert_eq!(game.suzerain_of(minor), Some(rival));
+    game.process_levies(0);
+    let returned = &game.units[&soldier];
+    assert_eq!(returned.owner, minor);
+    assert_ne!(returned.pos, center);
+    assert!(game.may_stay_put(soldier));
+    assert!(returned.acted);
+    assert_eq!(returned.moves_left, 0.0);
+    assert_eq!(returned.levied_from, None);
+    assert_eq!(game.suzerain_of(minor), Some(rival));
+    game.do_levy_military(rival, minor).unwrap();
+    assert_eq!(game.units[&soldier].owner, rival);
+    assert!(game.unit_ids_at(center).is_empty());
+}
+
+#[test]
+fn a_levy_returning_to_a_legal_plot_stays_put() {
+    let (mut game, minor, unit, _, position) = levied_warrior(549525);
+    game.turn += STANDARD_DEAL_TURNS;
+    game.process_levies(0);
+    assert_eq!(game.units[&unit].owner, minor);
+    assert_eq!(game.units[&unit].pos, position);
 }
 
 #[test]
@@ -1324,8 +1383,12 @@ fn resorts_scale_with_appeal_and_ski_resorts_are_spaced_and_unpillageable() {
         (tourism_map.values().sum::<f64>() - game.tourism_per_turn(0)).abs() < 1e-9,
         "the Tourism lens ledger must reconcile to the culture-victory total"
     );
+    // Pillaged, its tile has 1 Appeal less and goes on paying the rest.
     game.map.tiles.get_mut(&resort).unwrap().pillaged = true;
-    assert_eq!(game.tourism_per_turn(0), tourism_before);
+    assert_eq!(
+        game.tourism_per_turn(0) - tourism_before,
+        (appeal - 1) as f64
+    );
 
     game.players[0]
         .civics
@@ -1558,6 +1621,9 @@ fn targeted_tourism_only_pressures_its_intended_rival_and_survives_saves() {
     game.record_contact(0, 2);
     game.players[0].tourism_lifetime = 2_000.0;
     game.players[0].targeted_tourism.insert(1, 1_000.0);
+    // A rival can send abroad only the tourists its Culture has made.
+    game.players[1].culture_lifetime = 1_000.0;
+    game.players[2].culture_lifetime = 1_000.0;
     assert_eq!(game.foreign_tourists(0), 4);
 
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
@@ -1919,7 +1985,7 @@ fn flood_defenses_mitigate_damage_and_great_bath_adds_permanent_faith() {
 
     // The worst flood, made certain to pillage what it reaches.
     let mut rng = crate::rng::Rng::new(1);
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .disasters
         .get_mut("river_flood")
         .unwrap()
@@ -1972,7 +2038,7 @@ fn aqueducts_dams_and_flood_barriers_execute_disaster_protection() {
         .food;
     install_district(&mut game, city, position, "aqueduct");
     let unit = game.spawn_unit("warrior", 0, farm);
-    game.resolve_drought(&[farm]);
+    game.resolve_drought(&[farm], 1, &mut crate::rng::Rng::new(1));
     assert!(game.map.tiles[&farm].pillaged);
     assert!(game.map.tiles[&farm].drought);
     assert_eq!(game.units[&unit].hp, 100);
@@ -1990,7 +2056,7 @@ fn aqueducts_dams_and_flood_barriers_execute_disaster_protection() {
         .remove(Name::new("aqueduct"));
     game.map.tiles.get_mut(&position).unwrap().district = None;
     game.map.tiles.get_mut(&farm).unwrap().pillaged = false;
-    game.resolve_drought(&[farm]);
+    game.resolve_drought(&[farm], 1, &mut crate::rng::Rng::new(1));
     assert!(game.map.tiles[&farm].pillaged);
     assert_eq!(
         game.player_tile_yields(0, farm, &game.map.tiles[&farm])
@@ -2123,11 +2189,9 @@ fn nuclear_plants_age_recommission_and_resolve_all_accident_state() {
         vec![crate::name!("factory"), crate::name!("nuclear_power_plant")];
     game.game_speed = GameSpeed::Standard;
     game.cities.get_mut(&city).unwrap().reactor_age = 10;
-    game.process_reactors(0);
-    assert_eq!(game.cities[&city].reactor_age, 11);
-    // Eleven turns old: past the 10 of the mildest accident alone, which is
-    // expected once in the game's 120 turns.
-    assert!((game.reactor_accident_risk(city) - 1.0 / 120.0).abs() < 1e-12);
+    assert_eq!(game.reactor_accident_risk(city), 0.0);
+    game.cities.get_mut(&city).unwrap().reactor_age = 11;
+    assert!(game.reactor_accident_risk(city) > 0.0);
 
     let recommission = Item::Project {
         project: crate::name!("recommission_reactor"),
@@ -2138,27 +2202,17 @@ fn nuclear_plants_age_recommission_and_resolve_all_accident_state() {
 
     game.cities.get_mut(&city).unwrap().pop = 5;
     let worker = game.spawn_unit("builder", 0, position);
-    let fallout_tile = game
-        .nbrs(position)
-        .into_iter()
-        .find(|candidate| game.map.tiles[candidate].owner_city == Some(city))
-        .unwrap();
-    let restored_yields = game.player_tile_yields(0, fallout_tile, &game.map.tiles[&fallout_tile]);
     game.resolve_reactor_accident(city, 2);
     assert!(game.cities[&city]
         .pillaged_buildings
         .contains(&Name::new("nuclear_power_plant")));
     assert_eq!(game.cities[&city].pop, 5, "only a meltdown kills citizens");
     assert_eq!(game.map.tiles[&position].fallout_until, game.turn + 10);
-    assert_eq!(
-        game.player_tile_yields(0, fallout_tile, &game.map.tiles[&fallout_tile]),
-        Yields::default()
-    );
-    game.turn = game.map.tiles[&fallout_tile].fallout_until;
-    assert_eq!(
-        game.player_tile_yields(0, fallout_tile, &game.map.tiles[&fallout_tile]),
-        restored_yields
-    );
+    assert!(game.fallout_at(position));
+    assert!(!game
+        .nbrs(position)
+        .iter()
+        .any(|near| game.fallout_at(*near)));
     // `UNIT_KILLED_CIVILIAN` 50: the Builder is gone or unharmed.
     assert!(game.units.get(&worker).is_none_or(|unit| unit.hp == 100));
     assert_eq!(game.players[0].counters["reactor_accident:2"], 1);

@@ -78,6 +78,13 @@ fn market_economy_is_worth_what_the_far_city_owns() {
     assert_eq!(gold_for(&mut game, &["wine"]) - bare, 1.0, "one luxury");
     assert_eq!(
         gold_for(&mut game, &["wine", "iron"]) - bare,
+        1.0,
+        "Iron its owner cannot see"
+    );
+    let far = &mut game.players[1];
+    far.techs.insert(crate::name!("bronze_working"));
+    assert_eq!(
+        gold_for(&mut game, &["wine", "iron"]) - bare,
         2.0,
         "plus one strategic"
     );
@@ -86,6 +93,23 @@ fn market_economy_is_worth_what_the_far_city_owns() {
         2.0,
         "a bonus resource is worth nothing"
     );
+    // Land the far city owns and cannot work is not counted.
+    let bare = gold_for(&mut game, &[]);
+    let center = game.cities[&abroad].pos;
+    for (tiles_away, gold) in [(4, 0.0), (3, 1.0)] {
+        let ring = game.map.tiles.keys().copied().filter(|at| {
+            let free = game.map.tiles[at].owner_city.is_none();
+            free && game.wdist(center, *at) == tiles_away
+        });
+        let at = ring.min().unwrap();
+        game.map.tiles.get_mut(&at).unwrap().resource = Some(crate::name!("wine"));
+        let city = game.cities.get_mut(&abroad).unwrap();
+        city.owned_tiles.push(at);
+        game.query_memo();
+        let paid = game.city_yields(home).gold - bare;
+        assert_eq!(paid, gold, "{tiles_away} tiles away");
+        game.cities.get_mut(&abroad).unwrap().owned_tiles.pop();
+    }
 
     // A domestic route earns none of it.
     game.routes.clear();
@@ -471,6 +495,62 @@ fn classical_republic_housing_requires_a_working_specialty_district() {
     );
 }
 
+/// "from having 3 districts": Hariharalaya, t73 of civvis-t12-20261225T083604Z,
+/// had an Aqueduct beside its Industrial Zone, Campus and Diplomatic Quarter,
+/// and 2 on t72, the turn after its Campus was pillaged.
+#[test]
+fn a_bonus_a_district_counts_the_specialty_districts_that_work() {
+    let (mut game, city) = one_city(774_513);
+    let campus = install_test_district(&mut game, city, "campus");
+    for district in ["industrial_zone", "aerodrome", "aqueduct", "neighborhood"] {
+        install_test_district(&mut game, city, district);
+    }
+    game.players[0].age = "golden".to_string();
+    let moksha = |game: &mut Game| {
+        let state = GovernorState {
+            city: Some(city),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: Default::default(),
+        };
+        (game.players[0].governor_roster).insert("moksha".to_string(), state);
+        game.turn = 10;
+        game.sync_governor_cities(0);
+    };
+    let read = |game: &Game| {
+        let yields = game.city_yields(city);
+        (yields.culture, yields.faith)
+    };
+    let gain = |game: &Game, change: &dyn Fn(&mut Game)| {
+        let mut changed = game.clone();
+        changed.turn = 10;
+        let before = read(&changed);
+        change(&mut changed);
+        let after = read(&changed);
+        (after.0 - before.0, after.1 - before.1)
+    };
+    let pen = |game: &mut Game| {
+        let dedication = "pen_brush_and_voice".to_string();
+        game.players[0].dedications.insert(dedication);
+    };
+    for working in [3.0, 2.0] {
+        game.map.tiles.get_mut(&campus).unwrap().pillaged = working < 3.0;
+        assert_eq!(gain(&game, &pen), (working, 0.0));
+        assert_eq!(gain(&game, &moksha), (0.0, 2.0 * working));
+        let pillaged = &game.cities[&city];
+        assert_eq!(game.working_specialty_districts(pillaged) as f64, working);
+        assert_eq!(game.city_specialty_district_count(pillaged), 3);
+    }
+    // Digital Democracy: 2 Culture each, beside 2 Amenities that make the
+    // city happy.
+    game.players[0].government = Some("digital_democracy".to_string());
+    let happy = game.amenity_yield_mult(&game.cities[&city]);
+    let pillaged = read(&game).0;
+    game.map.tiles.get_mut(&campus).unwrap().pillaged = false;
+    assert_eq!(game.amenity_yield_mult(&game.cities[&city]), happy);
+    assert!((read(&game).0 - pillaged - 2.0 * happy).abs() < 1e-9);
+}
+
 #[test]
 fn housing_cards_lose_and_regain_their_bonus_at_the_working_district_threshold() {
     let (mut game, city) = one_city(774_512);
@@ -687,7 +767,7 @@ fn democracy_discounts_gold_unit_building_and_district_purchases() {
     game.sync_governor_cities(0);
     let district_site = game.district_sites(city, crate::name!("campus"))[0];
     let district_cost =
-        Game::round_purchase_cost(game.district_cost_for_placement(0, "campus", true) * 4.0 * 0.85);
+        Game::round_purchase_cost(game.district_cost_for_placement(0, "campus") * 4.0 * 0.85);
     let gold_before = game.players[0].gold;
     game.do_buy_district(0, city, "campus", district_site, "gold")
         .unwrap();
@@ -751,9 +831,9 @@ fn corporate_libertarianism_gates_production_and_rewards_improved_resources() {
     install_test_district(&mut game, city, "encampment");
     let baseline = without_government(&game);
     assert!(
-        (game.city_yields(city).production - baseline.city_yields(city).production * 1.10).abs()
+        (game.city_yields(city).production - baseline.city_yields(city).production * 1.20).abs()
             < 1e-9,
-        "the two eligible districts grant one city modifier, not two"
+        "the Encampment has a row of its own"
     );
     game.map.tiles.get_mut(&commercial_hub).unwrap().pillaged = true;
     let encampment = game.cities[&city]
@@ -809,7 +889,7 @@ fn digital_democracy_applies_city_bonuses_and_unit_penalty() {
     );
     // The two government Amenities can lift the city a happiness band, so
     // compare the yields with each side's own band factored out.
-    let band = |g: &Game| Game::amenity_yield_mult_for(g.city_amenity_surplus(&g.cities[&city]));
+    let band = |g: &Game| g.amenity_yield_mult(&g.cities[&city]);
     assert!(
         (game.city_yields(city).culture / band(&game)
             - baseline.city_yields(city).culture / band(&baseline))
@@ -874,7 +954,8 @@ fn synthetic_technocracy_powers_cities_boosts_projects_and_reduces_tourism() {
         .wonders
         .insert(crate::name!("pyramids"), city_position);
     let baseline = without_government(&game);
-    assert!((game.tourism_per_turn(0) - baseline.tourism_per_turn(0) * 0.90).abs() < 1e-9);
+    let whole = (baseline.tourism_per_turn(0) * 0.90).trunc();
+    assert_eq!(game.tourism_per_turn(0), whole);
 }
 
 /// `GovernmentTierRequirement` (`Expansion1_Buildings.xml`): the Plaza's

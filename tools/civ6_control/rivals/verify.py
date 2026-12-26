@@ -12,9 +12,21 @@ from contextlib import closing
 from pathlib import Path
 
 import civ6_env as env
+from civ6_control import install
 
 from . import BONUS_LEVELS, EXACT_LEVELS, LEGACY_RAISES, MANIFEST, MOD_ID, files
 from .priorities import PRIORITIES
+
+START_ERAS = {
+    "ERA_ANCIENT": ("UNIT_WARRIOR",),
+    "ERA_CLASSICAL": ("UNIT_SPEARMAN",),
+    "ERA_MEDIEVAL": ("UNIT_SPEARMAN",),
+    "ERA_RENAISSANCE": ("UNIT_PIKEMAN",),
+    "ERA_INDUSTRIAL": ("UNIT_PIKEMAN", "UNIT_PIKE_AND_SHOT"),
+    "ERA_MODERN": ("UNIT_RANGER",),
+    "ERA_ATOMIC": ("UNIT_INFANTRY", "UNIT_AT_CREW"),
+    "ERA_INFORMATION": ("UNIT_INFANTRY", "UNIT_AT_CREW"),
+}
 
 
 def _copy(path: Path) -> sqlite3.Connection:
@@ -29,15 +41,99 @@ def _copy(path: Path) -> sqlite3.Connection:
     return db
 
 
-def _check_cache(cache: Path, payload: dict) -> dict:
+def _bonus_definition(db: sqlite3.Connection, key: str) -> tuple:
+    """The fixed amount must still go to the original yield, unit or boost."""
+    effect = db.execute("""
+        SELECT ModifierType, RunOnce, Permanent, SubjectRequirementSetId
+        FROM Modifiers WHERE ModifierId=?
+    """, (key,)).fetchone()
+    arguments = db.execute("""
+        SELECT Name, Type, Value, Extra, SecondExtra FROM ModifierArguments
+        WHERE ModifierId=? AND Name<>'Amount' ORDER BY Name
+    """, (key,)).fetchall()
+    return effect, arguments
+
+
+def _check_bonus_effects(db: sqlite3.Connection, payload: dict) -> dict:
+    """Replay the SQL only when the cache has no CIVVIS bonus rows."""
+    installed = db.execute("SELECT 1 FROM Modifiers WHERE ModifierId GLOB 'CIVVIS_HANDICAP_*'").fetchone()
+    exact = db.execute("SELECT 1 FROM GlobalParameters WHERE Name='CIVVIS_EXACT_OPENING' AND Value='1'").fetchone()
+    if not installed:
+        if exact:
+            raise ValueError("CIVVIS exact opening has no bonus effects")
+        db.executescript(payload["CivvisBonuses.sql"])
+
+    # Expansion1_Leaders.xml removes both free boosts in both expansions.
+    # The exact opening has already detached the other stock effects from
+    # major leaders. Read the ruleset from Expansion1_Districts.xml:5.
+    effects = [f"{key}_SCALING" for key in ("SCIENCE", "CULTURE", "FAITH", "GOLD", "PRODUCTION",
+                                          "UNIT_XP", "COMBAT")]
+    if not db.execute("SELECT 1 FROM Types WHERE Type='DISTRICT_GOVERNMENT'").fetchone():
+        effects.extend(("FREE_TECH_BOOSTS", "FREE_CIVIC_BOOSTS"))
+
+    if exact:
+        if any(era in START_ERAS for era, in db.execute("SELECT Era FROM MajorStartingUnits WHERE AiOnly=1")):
+            raise ValueError("CIVVIS exact opening still gives stock AI starting units")
+        starts = dict(db.execute("SELECT Name, Value FROM GlobalParameters WHERE Name GLOB 'CIVVIS_OPENING_*'"))
+        for era, units in START_ERAS.items():
+            if starts.get("CIVVIS_OPENING_" + era) not in units:
+                raise ValueError(f"Missing or incorrect CIVVIS military unit for {era}")
+        shared = {key for key, in db.execute(
+            "SELECT ModifierId FROM TraitModifiers WHERE TraitType='TRAIT_LEADER_MAJOR_CIV'")}
+        if any("HIGH_DIFFICULTY_" + suffix in shared for suffix in effects):
+            raise ValueError("CIVVIS exact opening still gives stock AI effects")
+
+    # Derive both a full package and an increase from Firaxis's own scale.
+    # Prince is level zero, and already gets one step of yields and XP.
+    expected = {}
+    for suffix in effects:
+        stock = "HIGH_DIFFICULTY_" + suffix
+        scale = db.execute("""
+            SELECT Value, Extra FROM ModifierArguments WHERE ModifierId=? AND Name='Amount'
+              AND Type='LinearScaleFromDefaultHandicap'
+        """, (stock,)).fetchone()
+        if not scale:
+            raise ValueError(f"Missing Civ VI bonus scale for {stock}")
+        offset, step = map(int, scale)
+        definition = _bonus_definition(db, stock)
+        for level in range(7):
+            expected[f"CIVVIS_HANDICAP_{level}_{stock}"] = (offset + (level + 1) * step, definition)
+            for start in range(min(level, 5)):
+                expected[f"CIVVIS_HANDICAP_RAISE_{start}_TO_{level}_{stock}"] = ((level - start) * step, definition)
+
+    count = len(expected)
+    for key, owner, kind, value, extra, second in db.execute("""
+        SELECT m.ModifierId, m.OwnerRequirementSetId, a.Type, a.Value, a.Extra, a.SecondExtra
+        FROM Modifiers m LEFT JOIN ModifierArguments a ON m.ModifierId=a.ModifierId AND a.Name='Amount'
+        WHERE m.ModifierId GLOB 'CIVVIS_HANDICAP_*' ORDER BY m.ModifierId
+    """):
+        if key not in expected:
+            raise ValueError(f"Unexpected CIVVIS bonus effect {key}")
+        amount, definition = expected.pop(key)
+        if (owner, kind, str(value), extra, second) != (None, "ARGTYPE_IDENTITY", str(amount), None, None):
+            raise ValueError(f"Incorrect CIVVIS bonus effect {key}, expected a fixed amount of {amount}")
+        if _bonus_definition(db, key) != definition:
+            raise ValueError(f"CIVVIS bonus effect {key} changes the stock effect")
+    if expected:
+        raise ValueError(f"Missing CIVVIS bonus effect {min(expected)}")
+    if db.execute("SELECT 1 FROM TraitModifiers WHERE ModifierId GLOB 'CIVVIS_HANDICAP_*'").fetchone():
+        raise ValueError("CIVVIS seat bonuses are attached to a shared trait")
+    return {"bonus_database": "found in gameplay cache" if installed else "replayed in memory",
+            "bonus_effects": count, "bonus_exact_opening": bool(exact)}
+
+
+def _check_cache(cache: Path, payload: dict, *, bench_setup: dict | None = None) -> dict:
     result = {}
     with closing(_copy(cache / "DebugConfiguration.sqlite")) as db:
         if not db.execute("SELECT 1 FROM Parameters WHERE ParameterId='CivvisLineup'").fetchone():
+            if bench_setup:
+                raise ValueError("CIVVIS test settings absent from the configuration cache")
             db.executescript(payload["CivvisSetup.sql"])
         modes = dict(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain='CivvisLineups'"))
-        expected = {"mixed": "CIVVIS - Mixed AI Strategies", "firaxis": "Firaxis (original AI)",
+        expected = {"site": "CIVVIS - civvis.ai lineup",
+                    "mixed": "CIVVIS - Mixed AI Strategies", "firaxis": "Firaxis (original AI)",
                     "split": "CIVVIS + Firaxis"}
-        if set(modes) != expected.keys() | {"strong", "jack", "tourist", "holy", "moonshot", "swing", "siege"}:
+        if set(modes) != expected.keys() | set(install.AI_FIX_LINEUPS):
             raise ValueError("CIVVIS lineups missing from the configuration database")
         if any(modes[key] != value for key, value in expected.items()) or not db.execute("""
             SELECT 1 FROM Parameters WHERE ParameterId='CivvisLineup' AND Name='Choose AI'
@@ -45,26 +141,44 @@ def _check_cache(cache: Path, payload: dict) -> dict:
               AND Visible AND NOT ReadOnly
         """).fetchone():
             raise ValueError("Choose AI is missing from the basic Create Game screen")
-        options = dict(db.execute("""
-            SELECT ConfigurationId, DefaultValue FROM Parameters
-            WHERE ConfigurationGroup = 'Game' AND ConfigurationId LIKE 'CIVVIS_%'
-              AND SupportsSinglePlayer AND SupportsHotSeat
-              AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
-        """))
-        if options.get("CIVVIS_LINEUP") != "mixed" or str(options.get("CIVVIS_OPEN_BOOK")) != "0":
+        # Like GameSpeeds, the two lineup rows have different defaults.
+        # Also verify that no mode receives both rows or the local UI options.
+        options = {}
+        for key, value, single, hotseat, lan, internet, cloud in db.execute("""
+            SELECT ParameterId, DefaultValue, SupportsSinglePlayer, SupportsHotSeat,
+                   SupportsLANMultiplayer, SupportsInternetMultiplayer, SupportsPlayByCloud
+            FROM Parameters WHERE ConfigurationGroup = 'Game'
+              AND ConfigurationId IN ('CIVVIS_LINEUP', 'CIVVIS_OPEN_BOOK', 'CIVVIS_BONUSES')
+        """):
+            local = key != "CivvisNetworkLineup"
+            network = key in ("CivvisNetworkLineup", "CivvisBonuses")
+            if key in options or (single, hotseat, lan, internet, cloud) != (local, local, network, network, network):
+                raise ValueError(f"Incorrect game modes for {key}")
+            options[key] = value
+        defaults = bench_setup or {"lineup": install.AI_FIX_DEFAULT, "bonuses": "difficulty"}
+        if options.get("CivvisLineup") != defaults["lineup"] or str(options.get("CivvisOpenBook")) != "0":
             raise ValueError("CIVVIS single-player and Hot Seat defaults do not match this build")
-        if options.get("CIVVIS_BONUSES") != "difficulty" or not db.execute("""
+        if options.get("CivvisNetworkLineup") != (bench_setup or {}).get("lineup", "firaxis") or not db.execute("""
+            SELECT 1 FROM Parameters WHERE ParameterId='CivvisNetworkLineup' AND ConfigurationId='CIVVIS_LINEUP'
+              AND GroupId='GameOptions' AND Domain='CivvisLineups' AND Visible AND NOT ReadOnly
+        """).fetchone():
+            raise ValueError("Choose AI does not match the expected multiplayer setup")
+        if options.get("CivvisBonuses") != defaults["bonuses"] or not db.execute("""
             SELECT 1 FROM Parameters WHERE ParameterId='CivvisBonuses' AND ConfigurationId='CIVVIS_BONUSES'
               AND GroupId='GameOptions' AND Domain='CivvisBonusLevels' AND Visible AND NOT ReadOnly
         """).fetchone():
-            raise ValueError("CIVVIS bonuses must default to the normal difficulty in Advanced Setup")
+            raise ValueError("CIVVIS bonuses default or Advanced Setup picker does not match this game")
         levels = list(db.execute("""
             SELECT Value, Name FROM DomainValues WHERE Domain='CivvisBonusLevels' ORDER BY SortIndex
         """))
-        if [key for key, _ in levels] != ["difficulty", *BONUS_LEVELS] or any(
-                not name.startswith(f"Lv {n} (") for n, (_, name) in enumerate(levels[1:], 1)):
+        names = dict(levels)
+        if ([key for key, _ in levels] != ["difficulty", *BONUS_LEVELS]
+                or names.get("fair4") != "Lv 4 (Prince) - No bonuses"
+                or names.get("ai4") != "Prince with Firaxis bonuses"
+                or any(not name.startswith(f"Lv {int(key[2:])} (") for key, name in levels[1:]
+                       if key not in ("ai4", "fair4"))):
             raise ValueError("CIVVIS bonuses choices are missing or out of order")
-        required = {("CIVVIS_LINEUP", "NotEquals", "firaxis"), ("GAME_START_ERA", "Equals", "ERA_ANCIENT"),
+        required = {("CIVVIS_LINEUP", "NotEquals", "firaxis"), ("GAME_START_ERA", "NotEquals", "ERA_FUTURE"),
                     ("WORLD_BUILDER", "NotEquals", "1"),
                     ("RULESET", "Exists", "RULESET_STANDARD,RULESET_EXPANSION_1,RULESET_EXPANSION_2")}
         rules = set(db.execute("""
@@ -73,9 +187,11 @@ def _check_cache(cache: Path, payload: dict) -> dict:
         """))
         if not required <= rules:
             raise ValueError("CIVVIS bonuses missing a setup condition")
-        result.update(lineups=len(modes), bonus_levels=len(levels) - 1)
+        result.update(lineups=len(modes), bonus_levels=sum(name.startswith("Lv ") for _, name in levels))
     with closing(_copy(cache / "DebugGameplay.sqlite")) as db:
         if not db.execute("SELECT 1 FROM StrategyConditions WHERE StringValue='CivvisRivalsActive'").fetchone():
+            if bench_setup:
+                raise ValueError("CIVVIS test strategies absent from the gameplay cache")
             db.executescript(payload["CivvisPriorities.sql"])
             result["database"] = "replayed in memory"
         else:
@@ -94,6 +210,7 @@ def _check_cache(cache: Path, payload: dict) -> dict:
                                    WHERE StringValue='CivvisRivalsActive')"""))
         if {r[0] for r in rows} != set(mapping.values()):
             raise ValueError("CIVVIS strategy with no active AI preferences")
+        result.update(_check_bonus_effects(db, payload))
         result.update(strategies=len(mapping), lists=len({r[1] for r in rows}), preferences=len(rows))
     return result
 
@@ -117,10 +234,10 @@ def _native_seats(logs: Path) -> set[int]:
     return native
 
 
-def _bonus_choice(logs: Path) -> str | None:
+def _resolved_setup(logs: Path) -> tuple[str | None, str | None]:
     """The last resolved game. The early lobby can have different choices."""
     path = logs / "GameCoreAppConfig.log"
-    choice = None
+    lineup = choice = None
     if path.is_file():
         for line in _read(path).splitlines():
             try:
@@ -136,9 +253,11 @@ def _bonus_choice(logs: Path) -> str | None:
                     game = root["value"]
                 if "CIVVIS_BONUSES" not in game and "GAME_HANDICAP" not in game:
                     continue
-                setting = game.get("CIVVIS_BONUSES")
+                # Take both values from the same game, including missing values.
+                mode, setting = game.get("CIVVIS_LINEUP"), game.get("CIVVIS_BONUSES")
+                lineup = mode.get("value") if isinstance(mode, dict) else None
                 choice = setting.get("value") if isinstance(setting, dict) else None
-    return choice
+    return lineup, choice
 
 
 def _check_logs(logs: Path, *, modding: str | None = None, expect_ai: str = "civvis") -> dict:
@@ -146,7 +265,7 @@ def _check_logs(logs: Path, *, modding: str | None = None, expect_ai: str = "civ
         modding = _read(logs / "Modding.log")
     # Earlier games can remain in the same file. Catalog entries do not
     # establish that this match actually applied the components.
-    target = modding.rsplit("Target in-game actions", 1)[-1]
+    before, _, target = modding.rpartition("Target in-game actions")
     if MOD_ID not in target.lower():
         raise ValueError("AI fix is missing from the target mods in Modding.log")
     applied = target.rsplit("Modding Framework - Applying Components", 1)[-1]
@@ -157,7 +276,7 @@ def _check_logs(logs: Path, *, modding: str | None = None, expect_ai: str = "civ
                   "Modding Framework - Finished Apply Components"):
         if token.casefold() not in applied.casefold():
             raise ValueError(f"Modding.log has no {token} in this session")
-    choice = _bonus_choice(logs)
+    lineup, choice = _resolved_setup(logs)
     if choice is not None:
         if choice not in ("difficulty", *BONUS_LEVELS, *LEGACY_RAISES):
             raise ValueError(f"Unknown CIVVIS bonus choice {choice!r}")
@@ -248,6 +367,18 @@ def _check_logs(logs: Path, *, modding: str | None = None, expect_ai: str = "civ
         result["engine_seats"] = sorted(engine)
     if choice is not None:
         result["bonus_choice"] = choice
+    # Control's private SQL changes only this game's picker defaults. Never
+    # use a catalog entry, an earlier game or a previous rebuild as proof.
+    current = before.rsplit("Target in-game actions", 1)[-1]
+    _, rebuilt, rebuild = current.rpartition("Rebuilding configuration database.")
+    _, setup, after_setup = rebuild.rpartition("ModdingUpdateConfigurationDatabase - Loading CivvisSetup.sql")
+    if (rebuilt and setup and "ModdingUpdateConfigurationDatabase - Loading CivvisBenchBonuses.sql" in after_setup
+            and "Applying Component - CivvisControlAgentUI (AddUserInterfaces)" in applied):
+        if (lineup not in (*install.AI_FIX_LINEUPS, "split")
+                or choice not in (*BONUS_LEVELS, *LEGACY_RAISES)
+                or (lineup == "split") != (expect_ai == "split") or expect_ai == "firaxis"):
+            raise ValueError("Missing or inconsistent CIVVIS test settings in GameCoreAppConfig.log")
+        result["bench_setup"] = {"lineup": lineup, "bonuses": choice}
     if firaxis:
         result["firaxis_seats"] = sorted(firaxis)
     return result
@@ -329,10 +460,16 @@ def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *
             raise ValueError(f"{name} differs from the AI fix build")
         hashes[name] = hashlib.sha256(text.encode("utf-8")).hexdigest()
     result = {"payload_sha256": hashes}
-    if cache:
-        result.update(_check_cache(cache, payload))
     if logs:
         result.update(_check_logs(logs, expect_ai=expect_ai))
+    if cache:
+        result.update(_check_cache(cache, payload, bench_setup=result.get("bench_setup")))
+        choice = result.get("bonus_choice")
+        if choice in (*BONUS_LEVELS, *LEGACY_RAISES):
+            if result["bonus_database"] == "replayed in memory":
+                raise ValueError("CIVVIS bonuses selected but absent from the gameplay cache")
+            if result["bonus_exact_opening"] != (choice in EXACT_LEVELS):
+                raise ValueError(f"CIVVIS bonuses {choice} disagrees with the exact opening in the gameplay cache")
     if play:
         from .play import play as play_build
         result["played"] = play_build(content, before=after)

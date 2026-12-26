@@ -111,9 +111,10 @@ fn stage_counts(
 ) -> StageCounts {
     let mut counts = StageCounts::default();
     let moves = reach.map_or(1.0, |uid| g.unit_max_moves(uid).max(1.0));
+    let lengths = reach.map(|uid| g.route_lengths(uid));
     let reachable = |pos: Pos| {
-        reach.is_none_or(|uid| {
-            g.route_distance(uid, pos, 0).is_some_and(|distance| {
+        lengths.as_ref().is_none_or(|lengths| {
+            lengths.to(g, pos).is_some_and(|distance| {
                 distance as f64 / moves <= crate::ai::ROCK_BAND_TOUR_MAX_TURNS
             })
         })
@@ -274,8 +275,8 @@ impl AdvancedAi {
         if offered.is_empty() {
             return None;
         }
-        let ordinary = (self.base.band_plays_at_level_three
-            || self.base.band_plays_what_it_can_reach)
+        let reachable_on = self.base.band_plays_what_it_can_reach || self.victory_planning;
+        let ordinary = (self.base.band_plays_at_level_three || reachable_on)
             .then(|| OrdinaryStageEvidence::for_promotion(g, pid, uid))
             .flatten();
         let mut reachable_counts = None;
@@ -286,7 +287,7 @@ impl AdvancedAi {
                 return Some(promotion);
             }
         }
-        let counts = if self.base.band_plays_what_it_can_reach {
+        let counts = if reachable_on {
             reachable_counts.unwrap_or_else(|| stage_counts(g, pid, Some(uid), ordinary.as_ref()))
         } else {
             stage_counts(g, pid, None, None)
@@ -328,7 +329,7 @@ impl AdvancedAi {
                     // that raises the level on a reachable stage.
                     let first_tour = unit.promotions.is_empty()
                         && self.base.band_plays_at_level_three
-                        && self.base.band_plays_what_it_can_reach
+                        && reachable_on
                         && !self.lane_lost
                         && self.active_victory_target(g) == Some(VictoryTarget::Culture);
                     let mobility = if first_tour || (held_bonus > 0 && held_stages >= 5) {

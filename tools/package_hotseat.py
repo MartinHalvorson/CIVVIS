@@ -54,7 +54,9 @@ What goes in, each found rather than listed:
   top) under `deploy/lane-force-on/`. `selfcheck` proves the bundled decider takes
   every tag listed.
 * The self-check's recorded board, `tools/fixtures/hotseat_selfcheck_events.jsonl`.
-* `bundle.json`: revision, platform, tool versions and every input's sha256.
+* `bundle.json` records the revision, platform, tool versions and input hashes.
+  For `civvis_orders`, `sha256` and `bytes` describe the build input, while
+  `packaged_sha256` and `packaged_bytes` describe what the player gets after signing.
 
 * The published Elo of the roster's agents, `data/strategy_elo.json` and the
   named setup fits beside it. `--agents strongest` reads the matching setup
@@ -152,6 +154,8 @@ WORKSHOP_LOADER = TOOLS / "civ6_control" / "workshop_loader.lua"
 #: via `civ6_hotseat` -> `civ6_play`); without it a frozen bundle crashes on
 #: startup with `FileNotFoundError`.
 RIVALS_WORKSHOP = TOOLS / "civ6_control" / "rivals" / "Workshop.txt"
+#: Files the companion adds alongside the original seven-file Steam item.
+RIVALS_BONUSES = ("CivvisBonusOptions.sql", "CivvisOpening.sql", "Observe.lua", "Bonuses.lua")
 #: What the hardened runtime is asked to allow, beyond its defaults: nothing.
 #: The program is CPython, its extension modules, Tk and one Rust binary, all
 #: signed by the one identity, so library validation passes, and none of them
@@ -268,6 +272,7 @@ def spec_text(*, pinned: Path, manifest_file: Path, mod: list[Path], deploy: lis
     datas = [(str(manifest_file), "."), (str(FIXTURE), "fixtures"), (str(ELO), "data"),
              (str(LEADERS), "data"), (str(WORKSHOP_LOADER), "civ6_control"),
              (str(RIVALS_WORKSHOP), "civ6_control/rivals")]
+    datas += [(str(RIVALS_WORKSHOP.with_name(name)), "civ6_control/rivals") for name in RIVALS_BONUSES]
     datas += [(str(path), "data") for path, _ in named_profiles(ELO.parent)]
     datas += [(str(path), "civ6_control/mod") for path in mod]
     datas += [(str(path), "deploy") for path in deploy]
@@ -276,6 +281,9 @@ def spec_text(*, pinned: Path, manifest_file: Path, mod: list[Path], deploy: lis
         "# Written by tools/package_hotseat.py; not kept.",
         f"a = Analysis([{str(APP)!r}],",
         f"             pathex=[{str(TOOLS)!r}, {str(TOOLS / 'civ6_control')!r}],",
+        # The hooks leave out the reporting imports of two shared helpers.
+        # Other callers still collect those modules if they need them.
+        f"             hookspath=[{str(TOOLS / 'hotseat_app' / 'hooks')!r}],",
         f"             binaries=[({str(pinned)!r}, '.')],",
         f"             datas={datas!r},",
         "             hiddenimports=['civ6_brain', 'civvis_play_app', 'civ6_control.player_mods', "
@@ -361,7 +369,21 @@ def nested_bundles(player: Path) -> list[Path]:
     return sorted(found, key=lambda path: (-len(path.parts), str(path)))
 
 
-def sign_macos(player: Path, identity: str, entitlements: Path, run=subprocess.run) -> int:
+def _record_packaged_engine(player: Path, manifest: dict) -> None:
+    """Signing can change the engine bytes. Record them before sealing the outer app."""
+    engine = manifest["civvis_orders"]
+    if player.suffix == ".app":
+        path = player / "Contents/Frameworks" / engine["name"]
+        target = player / "Contents/Resources/bundle.json"
+    else:
+        path = player / "_internal" / engine["name"]
+        target = player / "_internal/bundle.json"
+    engine.update(packaged_bytes=path.stat().st_size, packaged_sha256=sha256_file(path))
+    target.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def sign_macos(player: Path, identity: str, entitlements: Path, run=subprocess.run,
+               *, manifest: dict | None = None) -> int:
     """Sign the application inside-out (Apple TN3127, no deprecated `--deep` signing):
     every Mach-O file deepest-first, then any nested bundles, then the outer `.app`
     with its entitlements, then verify the whole with `codesign --verify --deep --strict`.
@@ -371,12 +393,14 @@ def sign_macos(player: Path, identity: str, entitlements: Path, run=subprocess.r
         run(codesign_command(identity, path), check=True)
     for bundle in nested_bundles(player):
         run(codesign_command(identity, bundle), check=True)
+    if manifest is not None:
+        _record_packaged_engine(player, manifest)
     run(codesign_command(identity, player, entitlements, deep=False), check=True)
     run(["codesign", "--verify", "--deep", "--strict", str(player)], check=True)
     return len(files)
 
 
-def sign_macos_adhoc(player: Path, run=subprocess.run) -> int:
+def sign_macos_adhoc(player: Path, run=subprocess.run, *, manifest: dict | None = None) -> int:
     """Re-seal an unsigned macOS `.app` inside-out after adding resources (e.g. README.md),
     avoiding deprecated `codesign --deep` signing."""
     files = macho_files(player)
@@ -384,6 +408,8 @@ def sign_macos_adhoc(player: Path, run=subprocess.run) -> int:
         run(["codesign", "--force", "--sign", "-", str(path)], check=True)
     for bundle in nested_bundles(player):
         run(["codesign", "--force", "--sign", "-", str(bundle)], check=True)
+    if manifest is not None:
+        _record_packaged_engine(player, manifest)
     run(["codesign", "--force", "--sign", "-", str(player)], check=True)
     run(["codesign", "--verify", "--deep", "--strict", str(player)], check=True)
     return len(files)
@@ -797,7 +823,7 @@ def build(orders: Path, work: Path, archive: bool, *, identity: str | None = Non
         "signing": signing_mode(identity=identity, sign_command=sign_command,
                                 notary_creds=credentials if archive else None),
         "civvis_orders": {"name": ORDERS_NAME, "bytes": pinned.stat().st_size,
-                          "sha256": sha256_file(pinned), "built_from": str(orders)},
+                          "sha256": sha256_file(pinned), "built_from": orders.name},
         "mod": {path.name: sha256_file(path) for path in mod},
         "deploy": {path.name: sha256_file(path) for path in deploy},
         "lanes": {path.name: sha256_file(path) for path in lanes},
@@ -823,16 +849,21 @@ def build(orders: Path, work: Path, archive: bool, *, identity: str | None = Non
         # holds the same files again.
         shutil.rmtree(dist / NAME, ignore_errors=True)
         shutil.copy2(GUIDE, player / "Contents" / "Resources" / "README.md")
+        if archive:
+            # Match the Mac simulator release. Keep local symbols for debugging
+            # in the input and in local builds. Both signers below re-seal this
+            # copy and record the digest of the executable the player receives.
+            subprocess.run(["strip", "-x", str(player / "Contents/Frameworks" / ORDERS_NAME)], check=True)
         if identity:
             plist = stage / "entitlements.plist"
             plist.write_text(entitlements_plist(entitlements), encoding="utf-8")
-            signed = sign_macos(player, identity, plist)
+            signed = sign_macos(player, identity, plist, manifest=manifest)
             print(f"signed: {signed} Mach-O files and the bundle as {identity!r}, hardened "
                   f"runtime, entitlements {list(entitlements) or 'none'}", flush=True)
         else:
             # The guide was added after PyInstaller sealed the bundle: seal it
             # again inside-out (ad hoc, no deprecated --deep signing).
-            sign_macos_adhoc(player)
+            sign_macos_adhoc(player, manifest=manifest)
     else:
         shutil.copy2(GUIDE, player / "README.md")
         if sign_command and sys.platform == "win32":
@@ -844,8 +875,9 @@ def build(orders: Path, work: Path, archive: bool, *, identity: str | None = Non
                                  + "\n  ".join(verified["errors"]))
             print(f"signed & verified: {', '.join(path.name for path in windows_programs(player))} "
                   "with the publisher's command", flush=True)
+        _record_packaged_engine(player, manifest)
     print(f"bundle: {player} ({folder_bytes(player) / 1e6:.1f} MB; program {program.name}, "
-          f"civvis_orders {manifest['civvis_orders']['bytes'] / 1e6:.1f} MB, "
+          f"civvis_orders {manifest['civvis_orders']['packaged_bytes'] / 1e6:.1f} MB, "
           f"{len(mod)} mod files, {len(deploy)} live lists)", flush=True)
     if archive:
         made = make_archive(player, work / f"{NAME}-{platform_tag()}.zip")

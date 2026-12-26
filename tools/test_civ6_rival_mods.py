@@ -333,6 +333,7 @@ class InstallTest(unittest.TestCase):
                 patch.dict(rival_mods.REGISTRY, {"fake-ai": fake_mod(digest)}),
                 patch.dict("os.environ", {rival_mods.HOME_ENV: str(self.root / "home")}),
                 patch.object(install.env, "scanned_user_mods_dir", side_effect=lambda: self.mods),
+                patch.object(install.env, "windows_fallback_mods_dir", return_value=None),
                 patch.object(install.env, "assets_dir", return_value=self.root / "Assets"),
                 patch.object(install, "_write_mod", side_effect=write),
                 patch.object(install, "_drop_mod_index", self.drops)):
@@ -345,6 +346,24 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(target, self.dlc / install.MOD_NAME)
         self.assertEqual(rival_mods.installed_names(self.dlc), ["fake-ai"])
         self.assertGreaterEqual(self.drops.call_count, 1, "the DLC tree's index must go")
+
+    def test_a_cached_download_does_not_supply_an_opponent(self) -> None:
+        steam = self.root / "steam"
+        item = steam / str(rival_mods.OWN_WORKSHOP_ITEM)
+        local = self.dlc / rival_mods.installed_folder(rival_mods.OWN_NAME)
+        asked = {**self.UNATTENDED, "RivalMods": [rival_mods.OWN_NAME], "AiFixSeats": "1,3,5"}
+        with patch("civ6_control.player_mods.workshop_content_dirs", return_value=[steam]), \
+                patch("civ6_control.steam_workshop.subscribed") as subscribed:
+            self.assertIsNone(rival_mods.own_subscribed())
+            subscribed.assert_not_called()
+            item.mkdir(parents=True)
+            manifest = item / "CivvisRivals.modinfo"
+            manifest.write_text("Steam's copy")
+            for state in (False, True, False, None):
+                subscribed.return_value = state
+                install.install(asked)
+                self.assertEqual(local.is_dir(), state is False)
+                self.assertEqual(manifest.read_text(), "Steam's copy")
 
     def test_our_own_mod_is_built_unless_steam_keeps_it(self) -> None:
         folder = self.dlc / rival_mods.installed_folder(rival_mods.OWN_NAME)
@@ -436,7 +455,16 @@ class SubscriptionBonusTest(unittest.TestCase):
         self.assertFalse((self.root / rival_mods.installed_folder(rival_mods.OWN_NAME)).exists())
         manifest = ET.parse(self.target / "CivvisControl.modinfo")
         for name, text in rivals.bonuses().items():
-            self.assertEqual((self.target / name).read_text(encoding="utf-8"), text)
+            contents = (self.target / name).read_text(encoding="utf-8")
+            if name == "CivvisBonuses.sql":
+                self.assertTrue(contents.startswith(text))
+                with contextlib.closing(sqlite3.connect(":memory:")) as db:
+                    db.execute("CREATE TABLE GlobalParameters(Name PRIMARY KEY, Value)")
+                    db.executescript(contents[len(text):])
+                    self.assertEqual(db.execute("SELECT * FROM GlobalParameters").fetchall(),
+                                     [("CIVVIS_CONTROL_BONUSES", "1")])
+            else:
+                self.assertEqual(contents, text)
             self.assertEqual([f.text for f in manifest.findall("Files/File")].count(name), 1)
             self.assertEqual([f.text for f in manifest.findall("InGameActions/*/File")].count(name), 1)
         self.assertEqual(len(manifest.findall("ActionCriteria/Criteria")), 2)

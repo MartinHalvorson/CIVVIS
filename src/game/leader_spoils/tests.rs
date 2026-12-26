@@ -98,11 +98,13 @@ fn caesar_fights_barbarians_better_and_keeps_learning_from_them() {
     let (g, ..) = caesar();
     let (trajan, ..) = three_continents("Rome", None);
     let barbarians = g.barb_pid.expect("the board seats Barbarians");
-    assert_eq!(
-        g.vs_bonus(0, barbarians) - trajan.vs_bonus(0, barbarians),
-        5.0
-    );
-    assert_eq!(g.vs_bonus(0, 1), trajan.vs_bonus(0, 1));
+    let against = |g: &Game, foe: usize| {
+        let mut g = g.clone();
+        let uid = g.spawn_unit("warrior", 0, (10, 12));
+        g.vs_bonus(&g.units[&uid], foe)
+    };
+    assert_eq!(against(&g, barbarians) - against(&trajan, barbarians), 5.0);
+    assert_eq!(against(&g, 1), against(&trajan, 1));
 
     let learnt = |mut g: Game| {
         let barbarians = g.barb_pid.unwrap();
@@ -204,6 +206,13 @@ fn a_rebuilt_board_does_not_pay_victoria_twice() {
     g.players[0].counters.remove(&format!("{PAX_BRITANNICA}2"));
     g.found_city_for(0, (50, 14), None);
     assert!(kinds(&g, 0).is_empty());
+
+    // Nor for the first there, which stands already: its route alone counts.
+    let (mut g, ..) = three_continents("England", None);
+    let before = g.trade_capacity(0);
+    g.place_city(0, (48, 12), None);
+    assert!(kinds(&g, 0).is_empty());
+    assert_eq!(g.trade_capacity(0), before + 1);
 }
 
 #[test]

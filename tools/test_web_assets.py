@@ -87,7 +87,9 @@ def embedded_scripts() -> set[str]:
 
 def served_scripts() -> set[str]:
     text = FILES.read_text(encoding="utf-8")
-    return set(re.findall(r'^ +\(?"/assets/([A-Za-z0-9_.-]+\.js)",', text, re.M))
+    # Only text! rows inside FILES register scripts, in either build mode.
+    rows = text.partition("const FILES:")[2].partition("\n];")[0]
+    return set(re.findall(r'^ +text!\("/assets/([A-Za-z0-9_.-]+\.js)",', rows, re.M))
 
 
 def declarations(path: Path, pattern: re.Pattern) -> dict[str, int]:
@@ -121,7 +123,8 @@ class TheScriptChainAgrees(unittest.TestCase):
         )
 
     def test_every_script_the_page_loads_has_a_route(self):
-        missing = [n for n in all_client_scripts() if n not in served_scripts()]
+        routes = served_scripts()
+        missing = [n for n in all_client_scripts() if n not in routes]
         self.assertEqual(
             missing,
             [],
@@ -1423,14 +1426,14 @@ const won = {winner:0, last_civ_standing:null};
 const menu = watchedResultMenu(won, oneMoreTurnMarkup(won) + "[charts]");
 const parts = ['id="play-on-one-more-turn"', 'id="always-one-more-turn"', "[charts]", 'id="finale-new-game" onclick="startNewSimulation()"',
   'id="finale-pause" onclick="toggleSpecPause()"', "[between games]"].map(part => menu.indexOf(part));
-check(parts.every((at, i) => at > (i ? parts[i - 1] : 0)), `the menu reads one more turn, charts, new game, pause, wait: ${parts}`);
-// Always on is in One more turn's box, and in no button.
-check(/<span class="winner-playon-box[^>]*>\s*<button [^>]*>One more turn<small>\(continue playing\)<\/small><\/button><label class="winner-always"[^>]*><input [^>]*>Always on<\/label><\/span>/.test(menu), menu);
+check(parts.every((at, i) => at > (i ? parts[i - 1] : 0)), `the menu reads last civ standing, charts, new game, pause, wait: ${parts}`);
+// Always on is in Last civ standing's box, and in no button.
+check(/<span class="winner-playon-box[^>]*>\s*<button [^>]*>Last civ standing<small>\(continue playing\)<\/small><\/button><label class="winner-always"[^>]*><input [^>]*>Always on<\/label><\/span>/.test(menu), menu);
 // Gold: what happens next, and Pause.
 const golden = markup => [...markup.matchAll(/<(?:button|span) class="([^"]*)" id="([^"]*)"/g)].filter(([, names]) => names.split(" ").includes("primary")).map(([, , id]) => id).join();
 check(golden(menu) === "finale-new-game,finale-pause", `a new game is next: ${golden(menu)}`);
 alwaysPlayOn = true;
-check(golden(watchedResultMenu(won, oneMoreTurnMarkup(won))) === "play-on-box,finale-pause", "left Always on, one more turn is next");
+check(golden(watchedResultMenu(won, oneMoreTurnMarkup(won))) === "play-on-box,finale-pause", "left Always on, last civ standing is next");
 for (const end of [{winner:0, last_civ_standing:0}, {winner:null}])
   check(golden(watchedResultMenu(end)) === "finale-new-game,finale-pause", "a last civilization and a draw have no further turn, so a new game is next");
 alwaysPlayOn = false;
@@ -1537,7 +1540,7 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
         result = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      recordSimulationResult(st, signature, winnerIds);")]
         self.assertNotIn('id="respawn"', result)
         self.assertEqual(final_standings_block().count('id="respawn"'), 1)
-        # Under the table the menu: One more turn, Charts, then what every
+        # Under the table the menu: Last civ standing, Charts, then what every
         # watched result has (watchedResultMenu, checked in node above).
         self.assertIn("? watchedResultMenu(st, `${oneMoreTurn}${gameStatsButton(st)}`)\n", self.app)
         # The wait between games is in the watched card's menu, so only a
@@ -1554,7 +1557,8 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     def test_always_on_is_in_one_more_turns_box_and_starts_off(self):
         """Operator, 2026-12-24: "lets add a "Always on" checkbox to the right
         of one more turn", "default off but can be turned on", "move always on
-        cleanly inside the one more turn box"."""
+        cleanly inside the one more turn box". 2026-12-25: "change the one
+        more turn wording to last civ standing"."""
         standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
         block = standings[standings.index("function markNextAction() {"):standings.index("// The figures of the standings the table carries")]
         script = r"""
@@ -1569,9 +1573,12 @@ const next = () => Object.keys(gold).filter(id => gold[id]).join();
 const paintExhibitionCountdown = () => { painted++; };
 const fetchJSON = (path, options) => { sent.push([path, JSON.parse(options.body)]); return answer(); };
 const check = (ok, note) => { if (!ok) throw new Error(note); };
+let hudDrawn = 0;
+const held = new Set(["watch"]);
 const page = () => new Function("localStorage", "document", "paintExhibitionCountdown", "fetchJSON", "state",
+  "SPEC", "PLAYER_HUD_ALWAYS_SHOWN_COLUMNS", "renderHudColumnList", "drawPlayerHud",
   __BLOCK__ + "; return {playsOnByItself, alwaysPlayOnMarkup, chooseAlwaysPlayOn, syncAlwaysPlayOn, on: () => alwaysPlayOn};")(
-  localStorage, document, paintExhibitionCountdown, fetchJSON, won);
+  localStorage, document, paintExhibitionCountdown, fetchJSON, won, true, held, () => {}, () => { hudDrawn++; });
 const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({always_play_on: on, server_instance: server});
 (async () => {
   let p = page();
@@ -1583,7 +1590,8 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
   let told; answer = () => new Promise(done => { told = done; });
   const telling = p.chooseAlwaysPlayOn(true);
   check(p.playsOnByItself(won) && painted === 1 && kept.get("civvis-always-one-more-turn") === "1", "ticked");
-  check(next() === "play-on-box", "the gold is on One more turn at once");
+  check(next() === "play-on-box", "the gold is on Last civ standing at once");
+  check(held.has("nukes") && hudDrawn === 1, "and NUK is on the standings at once");
   check(JSON.stringify(sent) === '[["/pace",{"always_play_on":true}]]', JSON.stringify(sent));
   p.syncAlwaysPlayOn(says(false));
   check(p.on(), "an answer that left before the server heard does not untick it");
@@ -1600,6 +1608,7 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
   p.syncAlwaysPlayOn(says(false));
   check(!p.on() && box.checked === false && sent.length === 1, "the server's setting is the one shown");
   check(next() === "finale-new-game", "and the gold goes back to New game");
+  check(!held.has("nukes") && hudDrawn === 2, "and NUK gives way for room again");
   p.syncAlwaysPlayOn({server_instance: 1});
   check(!p.on(), "a state that does not say changes nothing");
   await p.chooseAlwaysPlayOn(false);
@@ -1609,7 +1618,57 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
         run = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
         self.assertEqual(run.returncode, 0, run.stderr)
         # The count says what it ends in.
-        self.assertIn('words = playsOn ? "One more turn in" : "Next game in";', self.app)
+        self.assertIn('words = playsOn ? "Last civ standing in" : "Next game in";', self.app)
+
+    def test_last_civ_standing_keeps_the_nukes_column(self):
+        """Operator, 2026-12-25: "if last civ standing is selected (manually or
+        by default) we should have nukes showing as a col in the player hud".
+        The page's own functions seat a table too narrow for every column."""
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+
+        def function(text, name):
+            start = text.index(f"function {name}(")
+            return text[start:text.index("\n}\n", start) + 3]
+
+        script = r"""
+const PLAYER_HUD_TABLE_CHROME = 20, PLAYER_HUD_READABLE_GAP = 4, PLAYER_HUD_READABLE_STAT_WIDTH = 30;
+const PLAYER_HUD_READABLE_WIDTH = {};
+const PLAYER_HUD_ALWAYS_SHOWN_COLUMNS = new Set(["watch"]);
+const PLAYER_HUD_COLUMN_BY_KEY = new Map(["watch", "age", "military", "nukes", "wonders"].map(key => [key, {key, min: "--min"}]));
+const playerHudColumnOrder = [...PLAYER_HUD_COLUMN_BY_KEY.keys()];
+const playerHudColumnExists = Boolean, playerHudShedOrder = () => ["age", "nukes", "wonders"];
+let playerHudHiddenColumns = new Set(), playerHudShedColumns = new Set();
+let state = {decided: null}, SPEC = true, alwaysPlayOn = false, width = 0, lists = 0;
+const renderHudColumnList = () => { lists++; };
+const document = {getElementById: () => ({querySelector: () => ({clientWidth: width})})};
+const getComputedStyle = () => ({getPropertyValue: () => ""});
+__FUNCTIONS__
+const seen = () => { holdNukesColumn(); syncPlayerHudShedColumns(); return visiblePlayerHudColumns().map(column => column.key).join(); };
+const out = {};
+width = 122; out.ordinary = seen();                       // room for three of the five
+state.decided = {mode: "last_civ_standing"}; out.pressed = seen();
+playerHudHiddenColumns.add("nukes"); out.pressedUnticked = seen();
+state.decided = {mode: "until_next_victory"}; out.anotherWay = seen();
+state.decided = null; alwaysPlayOn = true; out.byDefault = seen();
+SPEC = false; out.played = seen();                        // Always on is for watched worlds
+SPEC = true; alwaysPlayOn = false; playerHudHiddenColumns.clear(); out.after = seen();
+const before = lists; seen(); out.quiet = lists === before;
+console.log(JSON.stringify(out));
+"""
+        script = script.replace("__FUNCTIONS__", "".join(
+            [function(standings, name) for name in ("lastCivStandingChosen", "holdNukesColumn")] +
+            [function(self.app, name) for name in ("wantedPlayerHudColumns", "visiblePlayerHudColumns",
+                                                   "playerHudSeatWidth", "syncPlayerHudShedColumns")]))
+        run = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(json.loads(run.stdout), {
+            "ordinary": "watch,military,wonders", "pressed": "watch,military,nukes",
+            "pressedUnticked": "watch,military,nukes", "anotherWay": "watch,military,wonders",
+            "byDefault": "watch,military,nukes", "played": "watch,military,wonders",
+            "after": "watch,military,wonders", "quiet": True})
+        # Each repaint asks before it settles which columns have room.
+        draw = function(self.app, "drawPlayerHud")
+        self.assertLess(draw.index("holdNukesColumn();"), draw.index("syncPlayerHudShedColumns();"))
 
     def test_the_line_and_the_band(self):
         # The turn and the time are a line of their own over the winner.
@@ -2735,6 +2794,174 @@ class TheWinnersClosestVictoryIsTheOneItWon(unittest.TestCase):
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("closest victory checks passed", done.stdout)
+
+
+PLAYER_SCREEN_SCENARIOS = r"""
+const assert = require("node:assert/strict");
+const escapeAttr = text => String(text), empireGroup = (...parts) => parts.join("\n");
+const empireGrid = (cards, none) => cards.length ? cards.join("\n") : none;
+const empireCard = card => JSON.stringify(card), empireAct = () => "";
+const state = {me: {great_works: {}}, view_player: 0, players: [{id: 0}],
+  cities: [{owner: 0, name: "Susa", is_capital: true, buildings: ["amphitheater"], wonders: {apadana: [3, 4]}}]};
+const RULES = __RULES__;
+__CODE__
+// A wonder stands in an object by its tile; reading it as a list drew nothing.
+assert.match(empireGreatWorks(), /2 Writing/);
+assert.match(empireGreatWorks(), /"title":"Susa"/);
+assert.match(empireGreatWorks(), /3 for any kind/);
+state.players[0].civ = "Kongo";
+assert.match(empireGreatWorks(), /7 for any kind/);
+// The game's own name first, else the id in words.
+assert.equal(titleCase("code_of_laws"), "Code of Laws");
+assert.equal(titleCase("bronze_working"), "Bronze Working");
+assert.equal(titleCase("constructor"), "Constructor");
+assert.equal(studyName("civics", "digital_democracy"), "Distributed Sovereignty");
+assert.equal(titleCase("digital_democracy"), "Digital Democracy");
+// A Governor's words are the server's (crates/civvis-rules/src/pedia/people.rs
+// has the test that every effect in the ruleset has some).
+assert.equal(governorWords("amani/emissary"), "One · Two");
+assert.equal(governorWords("nobody"), "");
+// A city-state's card has the quest it set, and what Envoys bring, with a tick
+// on what the player has.
+const metPlayer = () => true, legalFor = () => [];
+Object.assign(state, {me: {envoys: [[1, 1]], envoys_free: 1, city_state_quests:
+  [{city_state: 1, description: "Train an Archer."}]}});
+state.players.push({id: 1, civ: "Zanzibar", is_minor: true, alive: true, cs_type: "trade", suzerain: null});
+assert.match(empireCityStates(), /1 envoy unspent[^]*Quest, for an Envoy: Train an Archer\./);
+assert.match(empireCityStates(), /cs-gain has[^]*✓ 1 Envoy:[^]*\+2 Gold[^]*>3 Envoys:[^]*>As Suzerain:/);
+assert.doesNotMatch(empireCityStates(), /✓ 3 Envoys|✓ As Suzerain|How to be Suzerain/);
+// With every slot full, the cards in hand are not said to be slotted.
+const gameFinished = () => over, currentPolicyLedger = () => null, emptyPolicySlots = () => 0;
+const policySlotOf = () => "military", policySpec = () => ({}), policyWorthHtml = () => "";
+let over = false;
+RULES.governments = {chiefdom: {civic: "code_of_laws"}, oligarchy: {civic: "political_philosophy"}};
+Object.assign(state.me, {government: "chiefdom", civics: ["code_of_laws"], policy_slots: {military: 1},
+  policies: ["discipline"], available_policies: ["discipline", "survey"]});
+assert.match(empireGovernment(), /No other government is unlocked yet[^]*1 unlocked[^]*Every slot that could take one is full/);
+state.me.civics.push("political_philosophy");
+assert.match(empireGovernment(), /cannot be changed right now/);
+over = true;
+assert.match(empireGovernment(), /The game is over/);
+console.log("player screen checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class PlayerScreens(unittest.TestCase):
+    """The empire screens draw, and say what the game says (2026-12-25)."""
+
+    def test_the_works_the_names_and_the_governors(self):
+        source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))
+
+        def block(start):
+            text = source[source.index(start):]
+            return text[:text.index("\n}\n") + 3]
+
+        def rules(table):
+            return json.loads((REPO / "data" / (table + ".json")).read_text(encoding="utf-8"))
+
+        catalog = {table: rules(table) for table in ("buildings", "wonders")}
+        catalog["names"] = {"code_of_laws": "Code of Laws",
+                            "civics/digital_democracy": "Distributed Sovereignty"}
+        catalog["governor_words"] = {"amani/emissary": ["One", "Two"]}
+        catalog["city_state_words"] = {"Zanzibar": [
+            ["1 Envoy", "+2 Gold"], ["3 Envoys", "+4 Gold"], ["6 Envoys", "+6 Gold"],
+            ["As Suzerain", "Cinnamon and Cloves"], ["How to be Suzerain", "Have 3 Envoys"]]}
+        lines = [next(line for line in source.splitlines() if line.startswith(start))
+                 for start in ("function titleCase(", "const governorWords = ")]
+        code = "\n".join(lines + [block("function " + name + "(") for name in (
+            "studyName", "empireGreatWorks", "empireCityStates", "cityStateGains", "empireGovernment")])
+        script = (PLAYER_SCREEN_SCENARIOS.replace("__RULES__", json.dumps(catalog))
+                  .replace("__CODE__", code))
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("player screen checks passed", done.stdout)
+
+    def test_a_choice_says_what_it_does_and_costs(self):
+        source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))
+
+        def block(start):
+            text = source[source.index(start):]
+            return text[:text.index("\n}\n") + 3]
+
+        def line(start):
+            return next(row for row in source.splitlines() if row.startswith(start))
+
+        words = (REPO / "src/game/congress/words.rs").read_text(encoding="utf-8")
+        table = {row[0]: row[1:] for row in re.findall(r'\(\s*"(\w+)",\s*"([^"]+)",\s*"([^"]+)",\s*\)', words)}
+        self.assertEqual(len(table), 19)
+        dedications = json.loads((REPO / "data/dedications.json").read_text(encoding="utf-8"))
+        code = "\n".join([line("function titleCase("), block("function escapeAttr("), block("function boostArticle("),
+                          block("function dealWords("), line("const congressTarget"), block("function congressWords("),
+                          line("const congressPicks"), block("function pickBallot("), block("function congressBallots("),
+                          block("function congressLaws("), block("function dedicationWords("),
+                          source[source.index("const SPY_RANKS"):]])
+        done = subprocess.run([NODE, "-e", CHOICE_SCENARIOS.replace(
+            "__RULES__", json.dumps({"congress_words": table, "dedications": dedications, "names": {}}))
+            .replace("__CODE__", code)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("choice checks passed", done.stdout)
+
+
+CHOICE_SCENARIOS = r"""
+const RULES = __RULES__;
+let drawn = 0;
+const drawSide = () => { drawn++; }, drawTurnLoop = () => { drawn++; };
+const vote = (resolution, choice, votes, cost) => ({type: "congress_vote", resolution, choice, votes, cost});
+const state = {turn: 61, me: {id: 0, age: "heroic"}, players: [{civ: "Rome"}, {civ: "Mali"}],
+  pending_emergencies: [{id: 7, kind: "send_aid", target: 1}],
+  congress: {resolutions: [{id: "patronage", title: "Patronage"}, {id: "border_control_treaty", title: "Border Control Treaty"},
+    {id: "emergency:7", title: "Aid Request"}]},
+  active_congress_effects: [{resolution: "trade_policy", outcome: "B", target: "1", expires: 70},
+    {resolution: "patronage", outcome: "A", target: "general", expires: 61}],
+  legal_actions: ["A:general", "A:admiral", "B:general", "B:admiral"].map(c => vote("patronage", c, 3, 30))
+    .concat(["A:0", "A:1", "B:0", "B:1"].map(c => vote("border_control_treaty", c, 3, 30)),
+      ["A:support", "B:oppose"].map(c => vote("emergency:7", c, 3, 30)))};
+const legalFor = type => state.legal_actions.filter(action => action.type === type);
+const PROMISE_WORDS = {};
+const key = pos => pos.join(","), TMAP = new Map([["3,4", {district: "campus"}], ["3,5", {}]]);
+const empireAct = (action, label) => `<button>${label}</button>`;
+__CODE__
+const eq = (actual, wanted, note) => {
+  if (JSON.stringify(actual) !== JSON.stringify(wanted))
+    throw new Error(`${note}: got ${JSON.stringify(actual)}, wanted ${JSON.stringify(wanted)}`);
+};
+const has = (text, part) => { if (!text.includes(part)) throw new Error(`missing ${part} in ${text}`); };
+// The engine counts a Spy's level from 0, the game from 1.
+eq(spyRank({level: 0}), "Level 1 of 4 · Recruit", "a new Spy");
+eq(spyRank({level: 1}), "Level 2 of 4 · Agent", "a Spy with one success");
+// A mission says its odds, its length and what it does; a Counterspy says where.
+const siphon = spyMissionRow({mission: "siphon_funds", target: [3, 5], turns: 4, odds: .7234});
+has(siphon, "72% to succeed · 4 turns."); has(siphon, "Steals the Gold");
+has(spyMissionRow({mission: "counterspy", target: [3, 4], turns: 8, odds: null}), "Counterspy: Campus</button>");
+has(spyMissionRow({mission: "counterspy", target: [3, 5], turns: 8, odds: null}), "<b>8 turns.</b>");
+// Who pays whom, from this seat, whoever wrote the offer.
+eq(dealWords({give_gold: 50}), "you pay them 50 Gold", "our offer");
+eq(dealWords({give_gold: 50}, true), "they pay you 50 Gold", "a rival's offer");
+eq(dealWords({demand: true, request_gold: 120}, true),
+  "a demand, with nothing in return · you pay them 120 Gold", "a rival's demand");
+eq(dealWords({request_gpt: 4, open_borders: true}, true),
+  "their borders open to your units · you pay them 4 Gold a turn for 30 turns", "gold per turn");
+// A ballot says what each side does and what the votes cost, and starts free.
+let ballots = congressBallots();
+has(ballots, "Double points toward every Great General.");
+has(ballots, "No points toward any Great General.");
+has(ballots, "Each new district of Rome takes the land around it");
+has(ballots, "1 vote · free"); has(ballots, "2 votes · 10 Favor"); has(ballots, "3 votes · 30 Favor");
+has(ballots, "Aid Request: Mali"); has(ballots, "<b>Support</b> It goes ahead");
+has(ballots, "&quot;votes&quot;:1"); eq(ballots.includes("&quot;votes&quot;:3"), false, "no vote spends Favor unasked");
+pickBallot("patronage", "target", "admiral"); pickBallot("patronage", "votes", "3");
+ballots = congressBallots();
+has(ballots, "Double points toward every Great Admiral.");
+has(ballots, "&quot;choice&quot;:&quot;B:admiral&quot;,&quot;votes&quot;:3"); eq(drawn, 4, "both panels are redrawn");
+// Only what still holds is in force.
+eq(congressLaws().map(law => [law.title, law.turns, law.words]), [["Trade Policy", 9,
+  "Trade Routes between Mali and other civilizations end, and no new ones may start."]], "in force");
+// A Golden or Heroic Age gives the bonus, any other Era Score.
+eq(dedicationWords("monumentality"), RULES.dedications.monumentality.golden, "a Heroic Age");
+state.me.age = "dark"; eq(dedicationWords("monumentality"), RULES.dedications.monumentality.normal, "a Dark Age");
+console.log("choice checks passed");
+"""
 
 
 CULTURE_RANK_SCENARIOS = r"""

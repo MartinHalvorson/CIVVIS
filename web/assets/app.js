@@ -271,6 +271,15 @@ function placeSetupControls(tactics) {
     if (node) gameAdvanced.before(node.closest("label") || node);
   }
 }
+// The Better Balanced Game box shows what the ruleset select holds, however it
+// came to hold it.
+function syncModSummary() {
+  const balanced = document.getElementById("bbgmod");
+  balanced.checked = document.getElementById("baseruleset").value === "bbg";
+  const boxes = [balanced, ...document.querySelectorAll("[data-game-mod]")];
+  document.getElementById("game-mod-summary").textContent =
+    `${boxes.filter(box => box.checked).length} of ${boxes.length} selected`;
+}
 function initAdvancedSettings() {
   const moveByOrder = (source, selector, target) => {
     const nodes = [...source.querySelectorAll(selector)]
@@ -302,10 +311,16 @@ function initAdvancedSettings() {
     });
   }
 
-  // The repository's current mod loader is process-wide, so this first UI
-  // pass saves a future per-game pack without claiming it changed the running
-  // ruleset. Static checked attributes remain the tournament defaults when no
-  // preference has been saved yet.
+  // Better Balanced Game is a ruleset, so its box is another handle on that
+  // select: the change goes on up to the panel, which stages the next game.
+  document.getElementById("bbgmod").addEventListener("change", event => {
+    document.getElementById("baseruleset").value = event.target.checked ? "bbg" : "civ6";
+    syncModSummary();
+  });
+  document.getElementById("baseruleset").addEventListener("change", syncModSummary);
+  // The rest are saved for a loader that can play them, without claiming they
+  // changed the running rules. Static checked attributes remain the tournament
+  // defaults when no preference has been saved yet.
   const modBoxes = [...document.querySelectorAll("[data-game-mod]")];
   try {
     const saved = JSON.parse(localStorage.getItem(GAME_MOD_STATE_KEY) || "null");
@@ -314,18 +329,13 @@ function initAdvancedSettings() {
       for (const box of modBoxes) box.checked = selected.has(box.dataset.gameMod);
     }
   } catch (_) {}
-  const syncModSummary = () => {
-    const selected = modBoxes.filter(box => box.checked).map(box => box.dataset.gameMod);
-    document.getElementById("game-mod-summary").textContent =
-      `${selected.length} of ${modBoxes.length} selected`;
-    return selected;
-  };
   syncModSummary();
   for (const box of modBoxes) box.addEventListener("change", event => {
-    const selected = syncModSummary();
+    const selected = modBoxes.filter(box => box.checked).map(box => box.dataset.gameMod);
+    syncModSummary();
     try { localStorage.setItem(GAME_MOD_STATE_KEY, JSON.stringify(selected)); }
     catch (_) {}
-    // These are saved preferences until the per-game loader exists; do not
+    // These are saved preferences until something can play them; do not
     // stage an identical engine setup merely because this future pack changed.
     event.stopPropagation();
   });
@@ -848,7 +858,23 @@ const INTERFACE_MODE_NOTE = {
   move_to: "MOVE TO — click where this unit should go (Esc to cancel)",
   attack: "ATTACK — click the unit or city to strike (Esc to cancel)",
   ranged: "RANGED ATTACK — click a target in range (Esc to cancel)",
+  paradrop: "PARADROP — click a lit tile to come down on (Esc to cancel)",
+  airlift: "AIRLIFT — click a lit tile by another Airport or Airstrip (Esc to cancel)",
 };
+// The selected unit's orders to fly somewhere, for `mode` "paradrop" or
+// "airlift"; null for every other mode. An airlift is a move past the next tile.
+function flightOrders(mode) {
+  if (!sel || !state || (mode !== "paradrop" && mode !== "airlift")) return null;
+  return (state.legal_actions || []).filter(action => action.unit === sel.id &&
+    (mode === "paradrop" ? action.type === "paradrop"
+      : action.type === "move" && whexDist(sel.pos, action.to) > 1));
+}
+// The tiles the map lights for the selected unit: where it can walk this turn,
+// or where the flight that is armed can take it.
+function reachTiles() {
+  const flights = flightOrders(interfaceMode);
+  return flights ? flights.map(action => action.to) : (sel && sel.reachable) || [];
+}
 let worldTransitionHandoff = window.CIVVIS_RESTART_HANDOFF || null;
 let worldTransitionFinishing = false;
 let worldTransitionGeneration = 0;
@@ -2280,7 +2306,8 @@ const PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS = ["elo_delta", "plan", "loyalty", "hous
 // only mark of a war, so it is always on screen (operator, 2026-12-03: "we
 // should always hvae the war col visible so we know if theres a war"). It
 // still moves with the viewer's order; it is never hidden, never shed for
-// room, and a layout saved with it hidden gets it back.
+// room, and a layout saved with it hidden gets it back. The nuclear stockpile
+// joins it while Last civ standing is chosen (holdNukesColumn, app_standings.js).
 const PLAYER_HUD_ALWAYS_SHOWN_COLUMNS = new Set(["watch"]);
 let playerHudHiddenColumns = new Set(PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS);
 // Columns the viewer wants that the panel has no readable room for right now.
@@ -2844,7 +2871,7 @@ const PLAYER_HUD_HEAD_LABELS = {
   rank:["RANK", "Score rank"], civ:["CIV", "Civilization"],
   leader:["LEADER", "Leader"], player:["LEVEL-PLAYER-VERSION", "Level, player and version"],
   elo:["ELO", "Player's Elo rating", "numeric"],
-  elo_delta:["Δ", "Live Elo position against the living field", "numeric"],
+  elo_delta:["Δ", "Elo its position is worth against the rivals still in the game", "numeric"],
   win_start:["START", "Win odds at the start of the game", "numeric"],
   win_delta:["Δ", "Change in win odds", "odds-trend-head"],
   win:["NOW", "Current win odds", "numeric"],
@@ -3457,7 +3484,8 @@ function renderHudColumnList() {
     const locked = PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(key);
     const checked = locked || !playerHudHiddenColumns.has(key);
     const title = locked
-      ? `The ${column.label} column is always shown: its button turns red while that civilization is at war · drag to reorder`
+      ? `The ${column.label} column is always shown${key === "nukes" ? " while Last civ standing is chosen"
+        : ": its button turns red while that civilization is at war"} · drag to reorder`
       : `${checked ? "Uncheck to remove" : "Check to show"} the ${column.label} column · drag to reorder`;
     return `<div class="hud-column-item${checked ? "" : " hidden-col"}" draggable="true" data-hud-column-item="${key}">` +
       `<span class="hud-column-grip" aria-hidden="true">⠿</span>` +
@@ -6171,6 +6199,25 @@ async function fetchJSON(url, opts = {}, timeoutMs = 15000) {
     callerSignal?.removeEventListener("abort", abortForCaller);
   }
 }
+// The rules belong to a world: its ruleset is a setting of the game, and its
+// Future trees are dealt from its seed. A page that goes on to another world
+// reads that one's, or it would show the last one's costs and prerequisites.
+// The first world's came with the page.
+let rulesOfWorld = null;
+async function adoptWorldRules(st) {
+  const world = `${st.seed}|${st.base_ruleset || "civ6"}`;
+  if (rulesOfWorld === world) return;
+  const first = rulesOfWorld === null;
+  rulesOfWorld = world;
+  if (first) return;
+  try {
+    const rules = await fetchJSON("/rules");
+    if (rulesOfWorld === world) RULES = rules;
+  } catch (_) {
+    // Asked again at the next new world; the old rules are better than none.
+    if (rulesOfWorld === world) rulesOfWorld = "";
+  }
+}
 // Viewer-side performance is the useful cross-browser signal. Unlike host
 // CPU/RAM, animation timing and canvas paint timing describe the machine that
 // is actually showing this page and work in native, WASM, and ordinary web
@@ -6879,7 +6926,7 @@ function waitForSupervisedSuccessor(finishedInstance, finishedSeed) {
 }
 
 // Stop watching for a successor world. The watcher is armed the moment a
-// result appears, and "one more turn" is the one answer that means no
+// result appears, and "last civ standing" is the one answer that means no
 // successor is coming: this world is the successor. The finale that ends the
 // extension arms it again.
 function cancelSupervisedSuccessorWatch() {
@@ -6921,11 +6968,11 @@ function reignSummary(st) {
   const stat = (value, label) =>
     `<span class="reign-stat"><b>${escapeAttr(value)}</b><small>${escapeAttr(label)}</small></span>`;
   return `<span class="reign" aria-label="Your reign">` +
-    stat(Math.round(me.score || 0).toLocaleString(), `Score · ${rank} of ${majors.length}`) +
+    stat(Math.round(me.score || 0).toLocaleString(), `Score · ${rank}\u00a0of\u00a0${majors.length}`) +
     stat(me.cities ?? 0, me.cities === 1 ? "City" : "Cities") +
     stat(me.population ?? 0, "Population") +
     stat((st.me?.techs || []).length, "Technologies") +
-    stat(me.wonder_count ?? 0, "Wonders") + `</span>`;
+    stat(me.wonder_count ?? 0, me.wonder_count === 1 ? "Wonder" : "Wonders") + `</span>`;
 }
 // A new game on the public site starts from choosing a civilization, the same
 // way the first one did, not by re-rolling this world's settings unasked.
@@ -7046,7 +7093,7 @@ function paintExhibitionCountdown() {
     return;
   }
   const milliseconds = exhibitionCountdownDeadline - Date.now();
-  // One more turn left Always on ends the count in this same world (app_standings.js).
+  // Last civ standing left Always on ends the count in this same world (app_standings.js).
   const playsOn = playsOnByItself(state);
   if (milliseconds <= 0) {
     const now = playsOn ? "Playing on" : "Starting the next game";
@@ -7054,7 +7101,7 @@ function paintExhibitionCountdown() {
     return;
   }
   const seconds = Math.ceil(milliseconds / 1000);
-  const text = `${seconds}s`, words = playsOn ? "One more turn in" : "Next game in";
+  const text = `${seconds}s`, words = playsOn ? "Last civ standing in" : "Next game in";
   if (respawn.firstChild?.textContent === words &&
       respawn.querySelector(".winner-countdown-time")?.textContent === text) return;
   respawn.replaceChildren();
@@ -7242,8 +7289,14 @@ async function boot() {
     //
     // The gene program rides in beside the rules: one static answer per
     // server naming the heuristic genes that steer the seats. A server too
-    // old to have the route costs nothing but the hidden track.
-    const geneProgramRead = fetchJSON("/gene-program").catch(() => null);
+    // old to have the route costs nothing but the hidden track. The first
+    // frame does not wait for it: on a first visit to the site it comes with
+    // the engine, seconds after the world is drawn.
+    fetchJSON("/gene-program").then(program => {
+      GENE_PROGRAM = program;
+      const track = document.getElementById("geneprogramtrack");
+      if (state && track && !inClosedSidebarSection(track)) drawGeneProgram();
+    }).catch(() => {});
     // The opening read asks for the globe with the world. A Planet world
     // cannot be drawn without its geometry, and asking for that after the
     // first paint meant a second whole state — parsed, decoded and drawn in
@@ -7254,7 +7307,6 @@ async function boot() {
     openingRead.catch(() => {});
     RULES = await fetchJSON("/rules");
     await pageScriptsRan; // app_palette.js: what follows calls into later scripts
-    GENE_PROGRAM = await geneProgramRead;
     // The engine's stock opening setup: the single description of the world
     // nobody has decided anything about. The controls below stamp their
     // defaults from it rather than repeating its values here, so tweaking
@@ -7272,6 +7324,7 @@ async function boot() {
       document.getElementById("baseruleset").innerHTML = RULES.base_rulesets.map(ruleset =>
         `<option value="${ruleset.id}" title="${escapeAttr(ruleset.description)}">${ruleset.name}</option>`
       ).join("");
+      syncModSummary();
     }
     if (Array.isArray(RULES.start_eras)) {
       // Earliest first, exactly as the server lists them: the ladder is a
@@ -7478,7 +7531,7 @@ function updateSpecPauseButtons() {
   // resumed. Every later paused position resumes in the ordinary sense.
   const atStart = state?.turn === 1 && state?.current === 0 && !gameFinished(state);
   const action = specPaused ? (atStart ? "Start" : "Resume") : "Pause";
-  const icon = specPaused ? "▶" : "⏸";
+  const icon = specPaused ? "▶" : "⏸\uFE0E";
   const main = document.getElementById("specpause");
   const collapsed = document.getElementById("collapsepause");
   // Asked on every turn, so a label that already reads so is left alone.
@@ -7548,10 +7601,10 @@ function liveTrackerHtml(me) {
     const perTurn = Number((me.yields || {})[kind === "techs" ? "science" : "culture"]) || 0;
     const turns = perTurn > 0 && total > 0 ? Math.max(1, Math.ceil((total - banked) / perTurn)) : null;
     return `<button type="button" class="lt-study ${kind}" onclick='openTree("${kind}")' ` +
-      `title="${escapeAttr(`${titleCase(name)} — ${pct}% studied${turns ? `, ${turns} turn${turns === 1 ? "" : "s"} left` : ""}` +
+      `title="${escapeAttr(`${studyName(kind, name)} — ${pct}% studied${turns ? `, ${turns} turn${turns === 1 ? "" : "s"} left` : ""}` +
         `${boosted ? `, ${kind === "techs" ? "Eureka" : "Inspiration"} earned` : ""}. Open the ${kind === "techs" ? "technology" : "civics"} tree`)}">` +
       `<span class="lt-k">${label}</span>` +
-      `<span class="lt-name">${escapeAttr(titleCase(name))}${boosted ? " ⚡" : ""}</span>` +
+      `<span class="lt-name">${escapeAttr(studyName(kind, name))}${boosted ? " ⚡" : ""}</span>` +
       `<span class="lt-meta">${pct}%${turns ? ` · ${turns}t` : ""}</span>` +
       `<span class="lt-bar"><i style="width:${pct}%"></i></span></button>`;
   };
@@ -7697,7 +7750,7 @@ function paintLivePause() {
   const note = document.getElementById("livepause-note");
   const asked = livePause.requested;
   const ending = livePause.ending;
-  button.textContent = asked ? "▶ Resume game" : "⏸ Pause game";
+  button.textContent = asked ? "▶ Resume game" : "⏸\uFE0E Pause game";
   button.title = asked
     ? "Let the Civilization VI game carry on from where it stands"
     : "Hold the Civilization VI game where it stands, to look around it";
@@ -8982,7 +9035,7 @@ function chronicle(prev, next) {
       const icon = {expansion:"⌂", science:"⚛", culture:"♪", religion:"✦",
                     diplomacy:"⚜", conquest:"⚔", recovery:"♜"}[p.ai_strategy] || "◇";
       addEvent(icon,
-        `${p.civ} changed its grand strategy from ${titleCase(old.ai_strategy)} to ${titleCase(p.ai_strategy)}.`,
+        `${p.civ} changed its plan from ${titleCase(old.ai_strategy)} to ${titleCase(p.ai_strategy)}.`,
         next.turn, next, true, 4, "", "General", [p.id]);
     }
   }
@@ -9070,6 +9123,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
       st.server_commit !== "unknown")
     documentCommit = st.server_commit;
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
+  if (newWorld) void adoptWorldRules(st);
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
   if (newWorld || viewChanged) {
     watchedEmpireAutoFrame = Number.isInteger(st.view_player);
@@ -9213,8 +9267,13 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     document.getElementById("mappoles").value = st.map.poles || "poles";
     document.getElementById("startposition").value = st.map.start_position || "standard";
     document.getElementById("worldage").value = st.map.world_age || "standard";
+    document.getElementById("disasters").value = String(st.disaster_intensity ?? 2);
+    // An arena has no Barbarians whatever was chosen for a world.
+    if (!tactics) document.getElementById("barbarians").value = st.barbarians === false ? "off" : "on";
     syncEarthShape();
     document.getElementById("gamespeed").value = st.game_speed || "standard";
+    document.getElementById("baseruleset").value = st.base_ruleset || "civ6";
+    syncModSummary();
     // Every other control here adopts the world on screen; the seed must not.
     // It is the one setting that makes the next game this same game, and a
     // restart is a new game: the field goes back to blank and the world's own
@@ -9379,7 +9438,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     if (w.dataset.signature !== signature) {
       w.dataset.signature = signature;
       const kicker = SPEC || winnerIds.includes(0) ? "Victory" : "Defeat";
-      // One more turn plays to the last civilization, so a result that
+      // Last civ standing plays to the last civilization, so a result that
       // already left only one has no further turn to offer.
       const oneMoreTurn = st.last_civ_standing === null || st.last_civ_standing === undefined
         ? oneMoreTurnMarkup(st) : ``;
@@ -9521,8 +9580,10 @@ function paintTurnPanels(st) {
 
 function drawCaptureChoice() {
   const panel = document.getElementById("capture-choice");
-  const actions = state && !SPEC ? state.legal_actions.filter(action =>
-    ["keep_city", "raze_city", "liberate_city", "restore_city"].includes(action.type)) : [];
+  const answers = state && !SPEC ? state.legal_actions.filter(action =>
+    ["keep_city", "raze_city", "liberate_city", "restore_city", "refuse_city"].includes(action.type)) : [];
+  // Loyalty can bring two cities in one turn: one question at a time.
+  const actions = answers.filter(action => action.city === answers[0].city);
   const endTurn = document.getElementById("endturn");
   if (!actions.length) {
     if (panel.classList.contains("open")) panel.classList.remove("open");
@@ -9538,16 +9599,20 @@ function drawCaptureChoice() {
   const holder = state.players[city.held_before];
   const freed = actions.filter(action => ["liberate_city", "restore_city"].includes(action.type))
     .map(action => action.type === "liberate_city" ? founderName : holder ? holder.civ : "its last owner");
+  const asks = actions.some(action => action.type === "refuse_city");
   const button = action => {
     const label = action.type === "keep_city" ? "🏛 Keep city" :
+      action.type === "refuse_city" ? "✋ Refuse city" :
       action.type === "raze_city" ? "🔥 Raze city" :
       `🕊 Liberate to ${freed[action.type === "liberate_city" ? 0 : freed.length - 1]}`;
     const cls = action.type === "raze_city" ? "danger" : action.type === "keep_city" ? "primary" : "";
     return `<button class="${cls}" onclick='send(${JSON.stringify(action)})'>${label}</button>`;
   };
-  panel.innerHTML = `<div class="capture-kicker">City conquered · decision required</div>
+  const copy = asks ? `Population ${city.pop}. Your Loyalty is the strongest there, so it asks to join you. Refuse it and it stays a Free City: your cities and Governors no longer press on its Loyalty, and it never asks you again.` :
+    `Population ${city.pop}. Keep it${actions.some(action => action.type === "raze_city") ? ", raze it (the city is gone, and others hold it against you)" : ""}${freed.length ? `, or give it back to ${freed.join(" or ")} for Diplomatic Favor` : ""}. Capitals can never be razed.`;
+  panel.innerHTML = `<div class="capture-kicker">${asks ? "A city asks to join" : "City conquered"} · decision required</div>
     <div class="capture-title" id="capturetitle">The fate of ${city.name}</div>
-    <div class="capture-copy">Population ${city.pop}. Keep this strategic foothold${actions.some(action => action.type === "raze_city") ? ", destroy it at severe diplomatic cost" : ""}${freed.length ? `, or give it back to ${freed.join(" or ")} for Diplomatic Favor` : ""}. Capitals can never be razed.</div>
+    <div class="capture-copy">${copy}</div>
     <div class="capture-actions">${actions.map(button).join("")}</div>`;
   panel.classList.add("open");
 }
@@ -16932,6 +16997,7 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   if (declined) { PLANET_GPU_MAP_STATS.declined = declined; return false; }
   const gpu = createPlanetGpu();
   if (!gpu || gpu.lost) { PLANET_GPU_MAP_STATS.declined = "no GPU"; return false; }
+  if (gpu.soft && planetSoftWaits(gpu)) { PLANET_GPU_MAP_STATS.declined = "first picture"; return false; }
   syncPlanetGpuCanvas();
   if (!gpu.width || !gpu.height || gpu.width * gpu.height > PLANET_GPU_MAX_PIXELS ||
       gpu.width > gpu.maxWidth || gpu.height > gpu.maxHeight) {
@@ -16946,7 +17012,6 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   const frame = {scale, radius, visible, spectator, centerX, centerY, basis, lens:"",
                  sheet:reach ? Math.max(planetChartHorizon(camera, scale, reach), planetChartAntipodeFloor()) : null};
   planetGpuMapGeometry(gl, map);
-  if (gpu.soft && planetSoftFewTiles(map, frame)) { PLANET_GPU_MAP_STATS.declined = "few tiles"; return false; }
   // Zoomed past what a bake can hold, the cells are few and large: the GPU
   // still lays the ground under them, and the Canvas inks the ones on the
   // stage with its own painters at full sharpness.
@@ -17214,7 +17279,7 @@ function planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visib
   const asked = new Set(), addKey = k => asked.add(k);
   if (sel) {
     if (Array.isArray(sel.pos)) addKey(key(sel.pos));
-    for (const pos of sel.reachable || []) addKey(key(pos));
+    for (const pos of reachTiles()) addKey(key(pos));
     for (const a of state.legal_actions || [])
       if (a.unit === sel.id && Array.isArray(a.target) && (a.type === "attack" || a.type === "ranged" || a.type === "theological_attack")) addKey(key(a.target));
   }
@@ -18124,7 +18189,7 @@ function drawPlanetVisibilityPerimeter(cells, visible) {
 // globe's own geometry — the boundary keeps reading over fog and bare sphere,
 // which is exactly where a scout's reach matters most.
 function drawPlanetReachOverlay(cells, camera, scale, centerX, centerY) {
-  if (!sel || !(sel.reachable || []).length) return;
+  if (!sel || !reachTiles().length) return;
   const region = selReachRegion();
   const behind = camera.chart
     ? planetChartHorizon(camera, scale, planetStageReach(centerX, centerY))
@@ -18268,6 +18333,9 @@ function planetInkTiles() {
 let planetFrameCellStamp = 0;
 function planetFrameCellIndex(cells, project = null, projectCenter = null, projectInradius = null) {
   const stamp = ++planetFrameCellStamp;
+  // Each entry already has its own cell and projected center. Share the
+  // frame's camera calculation instead of closing over every occupied tile.
+  function inradius() { return projectInradius(this.cell, this.center); }
   for (const entry of cells) { entry.cell.frameStamp = stamp; entry.cell.frameEntry = entry; }
   return {
     get(tileKey) {
@@ -18297,7 +18365,7 @@ function planetFrameCellIndex(cells, project = null, projectCenter = null, proje
       const entry = cell.centerEntry || (cell.centerEntry = {cell, tile:null, center:null, inradius:undefined, _stamp:0, _calc:null});
       if (entry._stamp !== stamp) {
         entry._stamp = stamp; entry.tile = tile; entry.center = center; entry.inradius = undefined;
-        entry._calc = projectInradius ? () => projectInradius(cell, center) : null;
+        entry._calc = projectInradius ? inradius : null;
       }
       return entry;
     },
@@ -24634,7 +24702,7 @@ function drawFlatVisibilityPerimeter(tiles, visible) {
 // tiles because the range routinely runs past the surveyed map, and the line
 // has to keep saying "you can walk here" over fog and blank parchment alike.
 function selReachRegion() {
-  const region = new Set((sel.reachable || []).map(key));
+  const region = new Set(reachTiles().map(key));
   region.add(key(sel.pos));
   return region;
 }
@@ -24957,7 +25025,7 @@ function drawPlanetUnitIntel(cells) {
 // unexplored ground the boundary keeps reading, which is exactly where a
 // player most needs to know how far a scout can push.
 function drawFlatReachPerimeter() {
-  if (!sel || !(sel.reachable || []).length) return;
+  if (!sel || !reachTiles().length) return;
   const region = selReachRegion();
   const segments = [];
   for (const regionKey of region) {
@@ -25551,7 +25619,7 @@ function drawPlanetMap() {
 
   const highlighted = new Map();
   if (sel) {
-    for (const pos of sel.reachable || []) highlighted.set(key(pos), "#74d7ff");
+    for (const pos of reachTiles()) highlighted.set(key(pos), "#74d7ff");
     for (const action of state.legal_actions || [])
       if (action.unit === sel.id && ["attack", "ranged", "theological_attack"].includes(action.type))
         highlighted.set(key(action.target), "#ff685e");
@@ -26307,7 +26375,7 @@ function drawFlatOverGround(ground, now0, stood = false) {
   if (stood) break standing;
   const hl = {};
   if (sel) {
-    for (const p of (sel.reachable || [])) hl[key(p)] = 1;
+    for (const p of reachTiles()) hl[key(p)] = 1;
     for (const a of state.legal_actions)
       if (a.unit === sel.id && (a.type === "attack" || a.type === "ranged" || a.type === "theological_attack"))
         hl[key(a.target)] = 2;
@@ -27767,8 +27835,8 @@ function victoryDescription(victory, metric) {
     return (+metric.city_total > 0 ? `${metric.cities || 0} of ${metric.city_total} cities on the map · ` : "") +
       `${metric.capitals || 0} of ${metric.target || 0} original capitals controlled, their own counted`;
   }
-  return `${compactStat(metric.points || 0)} points · meter is how much of the turn limit ` +
-    `has been played, scaled by their share of the score leader`;
+  return `${compactStat(metric.points || 0)} points · the highest score at the turn limit wins; ` +
+    `the bar fills as turns are played, less for those behind the leader`;
 }
 
 const DEFAULT_VICTORY_LEADERS = 3;
@@ -28289,7 +28357,7 @@ function playerHudOverview() {
         const focusLabel = isFocus ? (SPEC ? "Viewed civilization · " : "Your civilization · ") : "";
         const capital = empireCapitalFrom(capitals, player.id);
         const empireTitle = capital
-          ? `View ${player.civ}'s empire from its capital, ${capital.name}`
+          ? `View ${civPossessive(player.civ)} empire from its capital, ${capital.name}`
           : `${player.civ} has no capital to view`;
         return `<div class="victory-entry${isFocus ? " focus-player" : ""}" data-key="${player.id}" data-victory-focus="${isFocus}" ` +
           `style="--civ:${pcol(player.id)}" title="${focusLabel}#${index + 1} ${player.civ}: ${victoryDescription(track.id, metric)}">` +
@@ -28366,7 +28434,7 @@ function spectatorIdentity(player) {
     role: player.leader || "Leader unknown",
     details: [player.anarchy_turns
       ? `Anarchy (${player.anarchy_turns} turn${player.anarchy_turns === 1 ? "" : "s"})`
-      : player.government ? titleCase(player.government) : "Unformed government"],
+      : player.government ? titleCase(player.government) : "No government yet"],
   };
 }
 
@@ -28492,7 +28560,7 @@ function playerEloTitle(player) {
   const tables = Number(player.ai_elo_tables);
   return `${player.ai_username ? seatPlayerName(player) : "This player"}: Elo ${Math.round(elo)}` +
     `${Number.isFinite(spread) && spread > 0 ? ` ± ${Math.round(spread)}` : ""}` +
-    `${Number.isFinite(tables) && tables > 0 ? ` over ${tables} rated tables` : ""}` +
+    `${Number.isFinite(tables) && tables > 0 ? ` over ${tables} rated games` : ""}` +
     `${player.ai_elo_provisional ? " (provisional)" : ""}` +
     `${player.ai_civ6_level ? ` · nearest Civilization VI level: ${player.ai_civ6_level}` : ""}` +
     ` · Prince is 1000`;
@@ -28501,8 +28569,8 @@ function playerEloTitle(player) {
 function eloDeltaTitle(player) {
   const delta = playerHudEloDeltaValue(player);
   return delta === null
-    ? "Live Elo position unavailable"
-    : `Live Elo position against the living field: ${signedEloDelta(delta)}`;
+    ? "Elo its position is worth: not known"
+    : `Elo its position is worth against the rivals still in the game: ${signedEloDelta(delta)}`;
 }
 
 function anyVictoryEnabled() {
@@ -28517,9 +28585,9 @@ function oddsTitle(player) {
   const handicap = +player.odds_handicap_elo;
   return `Win odds: ${start ?? "—"}% at the start of the game; ${now ?? "—"}% now` +
     `${Number.isFinite(handicap) && handicap !== 0
-      ? ` · difficulty ${handicap > 0 ? "+" : ""}${handicap} Elo to this seat` : ""}` +
+      ? ` · the difficulty setting is worth ${handicap > 0 ? "+" : ""}${handicap} Elo to it` : ""}` +
     `${Number.isFinite(standing) && standing !== 0
-      ? ` · position ${standing > 0 ? "+" : ""}${standing} Elo against the field` : ""}` +
+      ? ` · its position is worth ${standing > 0 ? "+" : ""}${standing} Elo against its rivals` : ""}` +
     `${oddsValue(player.odds_now) === 0
       ? anyVictoryEnabled() ? " · out of the game" : " · no victory condition is enabled"
       : ""}`;
@@ -28689,6 +28757,7 @@ function drawPlayerHud() {
   const playerScroll = hud.querySelector(".diplomacy-ribbon")?.scrollTop || 0;
   const playerScrollLeft = hud.querySelector(".player-standings")?.scrollLeft || 0;
   const standingsExisted = Boolean(hud.querySelector(".player-standings"));
+  holdNukesColumn();
   // Asked with the reads above: after a write below, the table's width costs a
   // layout of the whole page.
   if (!standingsExisted) openRatedPlayerFloors(hud);
@@ -28786,7 +28855,7 @@ function drawPlayerHud() {
         : capitalTaken
         ? `View ${p.civ}'s first capital, ${capital.name}` +
           (capitalHolder ? ` — now held by ${capitalHolder.civ}` : " — now in other hands")
-        : `View ${p.civ}'s empire from its capital, ${capital.name}`;
+        : `View ${civPossessive(p.civ)} empire from its capital, ${capital.name}`;
       const alliance = p.alliance;
       const atWar = activeWarPlayers ? activeWarPlayers.has(p.id)
         : p.id === viewSeat ? viewSeatAtWar : p.at_war_with_me;
@@ -28841,11 +28910,11 @@ function drawPlayerHud() {
       const isPerson = Boolean(p.player_username);
       const playerEloDelta = signedEloDelta(playerHudEloDeltaValue(p));
       const leagueTitle = isPerson
-        ? `You · ${playerName} · this game rates nobody`
+        ? `You · ${playerName} · no rating changes in this game`
         : p.ai_username
         ? `${playerName} · ${p.ai_strat_label || p.ai_username}` +
           `${playerHudEloValue(p) === null ? "" : ` · Elo ${playerEloLabel(p)}`}` +
-          `${startPct === null ? "" : ` · ${startPct}% to win this table when it sat down`}`
+          `${startPct === null ? "" : ` · ${startPct}% to win when this game began`}`
         : `${playerName}` +
           ` · ${strategy ? `${titleCase(strategy)} active strategy` : "no active strategy"}`;
       const stateClass = `${atWar ? "at-war" : ""} ${p.alive ? "" : "dead"}`;
@@ -29619,28 +29688,28 @@ function civDossier(p, rank, relation) {
     Math.round(+p.odds_prior_elo - (Number.isFinite(dossierHandicap) ? dossierHandicap : 0)) ===
       Math.round(playerHudEloValue(p));
   const oddsRows = startOdds === null ? "" :
-    row("Win odds at start", `${startOdds}% of this table`,
+    row("Win odds at start", `${startOdds}%`,
         noVictoryPath
           ? "No victory condition was enabled, so no seat could win when the game began"
-          : "Judged before a tile was drawn: " +
-            (ratedPrior ? "the Elo each player sat down with, " : "") +
-            "the size of this table, the " +
-            "civilizations drawn and what the difficulty setting hands each seat. " +
-            "Nothing on the board moves it, so the finished game can be scored against it" +
+          : "Worked out before the first turn from " +
+            (ratedPrior ? "each player's Elo rating, " : "") +
+            "the number of players, " +
+            "their civilizations and the bonuses the difficulty setting gives each. " +
+            "Nothing that happens in the game changes it" +
             (Number.isFinite(dossierHandicap) && dossierHandicap !== 0
-              ? ` — difficulty is worth ${dossierHandicap > 0 ? "+" : ""}${dossierHandicap} Elo to this seat`
+              ? `. The difficulty setting is worth ${dossierHandicap > 0 ? "+" : ""}${dossierHandicap} Elo to this player`
               : "")) +
     row("Win odds now", `${nowOdds ?? "—"}%`,
         oddsValue(p.odds_now) === 0
           ? noVictoryPath
             ? "No victory condition is enabled, so this game cannot produce a winner"
             : "Out of the game: an empire with no cities and no settler to found one cannot win"
-          : "The same prior corrected by the position on the board — Score, military " +
-            "strength, cities held and how close this seat is to its nearest " +
-            "victory, with its tech lead counting toward Science — weighted up as the " +
-            "clock runs down" +
+          : "The odds at the start, corrected by how the game stands: Score, military " +
+            "strength, cities held and how close this player is to its nearest " +
+            "victory, with its tech lead counting toward Science. The correction " +
+            "counts for more as the turn limit nears" +
             (Number.isFinite(dossierStanding) && dossierStanding !== 0
-              ? `. This position is worth ${dossierStanding > 0 ? "+" : ""}${dossierStanding} Elo against the living field`
+              ? `. This position is worth ${dossierStanding > 0 ? "+" : ""}${dossierStanding} Elo against its rivals`
               : ""));
   const leagueRows = isPerson
     ? row("Player", `${seatPlayerName(p)} (you)`,
@@ -29662,10 +29731,10 @@ function civDossier(p, rank, relation) {
   // the campaign and war that doctrine is waging, the forces and cities it
   // wages them with, and the reassessment stamp last.
   const strategyBody = leagueRows + (plan
-    ? row("Victory lane", plan.victory_target ? titleCase(plan.victory_target) : "Opportunistic",
-        plan.victory_target ? "The victory this AI is playing for — the fixed goal every row below serves" : "No committed victory — the plan follows whichever lane is going best") +
-      row("Doctrine", `<span class="ai-plan ${plan.strategy}">${titleCase(plan.strategy)}</span>`,
-        "How the victory lane is being pursued right now — the medium-term plan every department of this AI is serving") +
+    ? row("Victory aimed for", plan.victory_target ? titleCase(plan.victory_target) : "Whichever is going best",
+        plan.victory_target ? "The victory this AI is playing for — the fixed goal every row below serves" : "No committed victory — the plan follows whichever victory is going best") +
+      row("Current plan", `<span class="ai-plan ${plan.strategy}">${titleCase(plan.strategy)}</span>`,
+        "How that victory is being pursued right now — research, production, treasury and armies all serve this plan") +
       row("Campaign target", plan.target_city
         ? `${plan.target_city.name}${plan.target_civ ? ` (${plan.target_civ})` : ""}`
         : plan.target_civ || "None",
@@ -29702,7 +29771,7 @@ function civDossier(p, rank, relation) {
     : "Closed";
   const opinion = +p.opinion_of_me || 0;
   const diplomacy =
-    row("Government", p.government ? titleCase(p.government) : "Unformed") +
+    row("Government", p.government ? titleCase(p.government) : "None yet") +
     row("Standing", relation) +
     row("Agenda", p.agenda ? p.agenda.name : "Unrevealed", p.agenda ? p.agenda.description : "") +
     row("Opinion of you", `${opinion > 0 ? "+" : ""}${exactStat(opinion)}`,
@@ -29935,7 +30004,7 @@ function launchTreeHook(kind) {
   const pct = Math.min(100, Math.round(100 * progress / Math.max(1, total)));
   return `<button class="launch launch-tree ${science ? "" : "launch-culture"}" ` +
     `onclick='openTree(${JSON.stringify(tree)})' style="--ring:${pct}%" ` +
-    `title="${escapeAttr(`${label} — ${titleCase(name)}, ${pct}% studied`)}" ` +
+    `title="${escapeAttr(`${label} — ${studyName(tree, name)}, ${pct}% studied`)}" ` +
     `aria-label="${label}">${icon}</button>`;
 }
 
@@ -30371,19 +30440,19 @@ function soloTrackerCard(kind) {
   const wants = isBoosted ? "" : boostRequirement(spec);
   const eta = perTurn > 0 ? Math.max(1, Math.ceil((total - progress) / perTurn)) : null;
   const pct = Math.min(100, 100 * progress / Math.max(1, total));
-  const detail = `${label}: ${titleCase(name)} — ${Math.round(progress)} of ${Math.round(total)}` +
+  const detail = `${label}: ${studyName(tree, name)} — ${Math.round(progress)} of ${Math.round(total)}` +
     (eta ? `, ${eta} turn${eta === 1 ? "" : "s"} left at ${soloRate(perTurn)} per turn` : "") +
     (isBoosted ? ` · boosted` : "") + ` · click for the ${science ? "technology" : "civics"} tree`;
   return `<button class="wt-card ${science ? "" : "wt-culture"}" type="button" ${open} ` +
     `title="${escapeAttr(detail)}">` +
     `<span class="wt-icon">${icon}</span>` +
     `<span class="wt-body">` +
-      `<span class="wt-name">${escapeAttr(titleCase(name))}` +
+      `<span class="wt-name">${escapeAttr(studyName(tree, name))}` +
         (isBoosted ? `<i class="wt-boost" title="Boosted">⚡</i>` : "") + `</span>` +
       `<span class="wt-bar"><i style="width:${pct}%"></i></span>` +
       `<span class="wt-sub">${Math.round(progress)}/${Math.round(total)} · ${soloRate(perTurn)} per turn</span>` +
       (wants ? `<span class="wt-boostwant" title="${escapeAttr(`Boost: ${wants}`)}">⚡ ${escapeAttr(wants)}</span>` : "") +
-      (studyPlan(tree)[0] ? `<span class="wt-next">Next: ${escapeAttr(titleCase(studyPlan(tree)[0]))}</span>` : "") +
+      (studyPlan(tree)[0] ? `<span class="wt-next">Next: ${escapeAttr(studyName(tree, studyPlan(tree)[0]))}</span>` : "") +
     `</span>` +
     `<span class="wt-turns">${eta ?? "∞"}<small>turn${eta === 1 ? "" : "s"}</small></span></button>`;
 }
@@ -30500,6 +30569,10 @@ function allianceWord(player) {
   const kind = held && typeof held === "object" ? held.kind : held;
   return typeof kind === "string" && kind ? `${titleCase(kind)} ally` : "Ally";
 }
+// Teammates are allies without a kind, and may sign an alliance that has one.
+function teammateWord(player) {
+  return player.alliance ? `Teammate, ${allianceWord(player)}` : "Teammate";
+}
 // Whoever answers a declaration of war on `player`: an Alliance is a Defensive
 // Pact, but it does not set friends of ours against us.
 function warAnsweredBy(player) {
@@ -30514,7 +30587,7 @@ function warAnsweredBy(player) {
 function ribbonStance(player) {
   const relationship = player.their_relationship || player.relationship || "neutral";
   if (player.at_war_with_me) return {tone: "war", word: "At war", mark: "⚔"};
-  if (player.teammate) return {tone: "friend", word: "Teammate", mark: "★"};
+  if (player.teammate) return {tone: "friend", word: teammateWord(player), mark: "★"};
   if (player.allied)
     return {tone: "friend", word: allianceWord(player), mark: "★"};
   if (player.friend || relationship === "declared_friend")
@@ -30598,8 +30671,9 @@ function empireCard({title, kind, note, actions = [], cls = ""}) {
     (actions.length ? `<div class="empire-card-actions">${actions.join("")}</div>` : "") +
     `</div>`;
 }
-function empireAct(action, label, cls = "") {
-  return `<button class="${cls}" onclick='sendFromEmpire(${JSON.stringify(action)})'>${label}</button>`;
+function empireAct(action, label, cls = "", tip = "") {
+  return `<button class="${cls}"${tip ? ` title="${escapeAttr(tip)}"` : ""} ` +
+    `onclick='sendFromEmpire(${JSON.stringify(action)})'>${label}</button>`;
 }
 async function sendFromEmpire(action) {
   await send(action);
@@ -30683,15 +30757,18 @@ function empireGovernment() {
   const tried = new Set(me.past_governments || []);
   const current = anarchy
     ? `Anarchy — ${titleCase(me.pending_government || "")} takes power in ${anarchy} turn${anarchy === 1 ? "" : "s"}`
-    : titleCase(me.government || "Unformed");
+    : [titleCase(me.government || "No government yet"), ((RULES.governments || {})[me.government] || {}).note]
+      .filter(Boolean).join(" · ");
   const govs = legalFor("government").map(a => {
     const spec = (RULES.governments || {})[a.government] || {};
     const slots = spec.slots
-      ? Object.entries(spec.slots).map(([k, n]) => `${n}× ${titleCase(k)}`).join(" · ") : "";
+      ? "Card slots: " + Object.entries(spec.slots).filter(([, n]) => n > 0)
+        .map(([k, n]) => `${n} ${titleCase(k)}`).join(", ") : "";
     return empireCard({
       title: titleCase(a.government), kind: "Form of government",
-      note: [spec.note, slots].filter(Boolean).join("<br>") ||
-        (tried.has(a.government) ? "Already held once — two turns of Anarchy." : "A new form: adopted freely."),
+      note: [spec.note, slots, tried.has(a.government)
+        ? "You have held it before, so taking it up again brings 2 turns of Anarchy."
+        : "New to you: no Anarchy."].filter(Boolean).join("<br>"),
       actions: [empireAct(a, tried.has(a.government) ? "Adopt ⚠ Anarchy" : "Adopt",
         tried.has(a.government) ? "" : "primary")],
     });
@@ -30749,13 +30826,21 @@ function empireGovernment() {
     });
   });
 
-  return empireGroup("Government", current, empireGrid(govs, "No other government is unlocked yet.")) +
+  const over = gameFinished() ? "The game is over, so nothing here can be changed." : "";
+  const known = new Set(me.civics || []);
+  const others = Object.entries(RULES.governments || {})
+    .filter(([id, spec]) => id !== me.government && spec.civic && known.has(spec.civic)).length;
+  const inHand = (me.available_policies || []).filter(id => !(me.policies || []).includes(id)).length;
+  return empireGroup("Government", current, empireGrid(govs, over ||
+      (others ? "The government cannot be changed right now." : "No other government is unlocked yet."))) +
     empireGroup("Policy slots", `${emptyPolicySlots()} empty of ${frames.length}` +
         (ledger && (me.policies || []).length
           ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "nothing measurable"}` : "") + deckNote,
       empireGrid(frameCards, "This government provides no policy slots.")) +
-    empireGroup("Cards in hand", `${slottable.length} available`,
-      empireGrid(slottable, "Every unlocked card is already slotted."));
+    empireGroup("Cards in hand", `${inHand} unlocked`,
+      empireGrid(slottable, over || (inHand
+        ? "Every slot that could take one is full. Remove a card to choose another."
+        : "Every unlocked card is already slotted.")));
 }
 
 function empireReligion() {
@@ -30806,6 +30891,8 @@ function empireReligion() {
   return out;
 }
 
+// What a Great Person does, a line for each thing (src/great_person_words.rs).
+const greatPersonWords = id => (RULES.great_people_words || {})[id] || [];
 function empireGreatPeople() {
   const me = state.me, specs = RULES.great_people || {};
   const recruit = new Map(legalFor("recruit_great_person").map(a => [a.kind, a]));
@@ -30835,14 +30922,14 @@ function empireGreatPeople() {
       note: `<div class="empire-meter"><b>${points}</b>` +
         (offer ? ` of <b>${Math.round(offer.points)}</b> points` : " points") +
         ` · <b>${claimed}</b> recruited so far</div>` +
-        (offer && offer.effects && offer.effects.length
-          ? offer.effects.map(effect => titleCase(effect)).join(" · ")
+        (offer && greatPersonWords(offer.id).length
+          ? greatPersonWords(offer.id).map(escapeAttr).join("<br>")
           : recruit.has(kind) ? "The next of this kind is yours to claim."
           : "Districts, buildings and wonders pay these points every turn.") +
         // Enough points and still no Recruit button reads as a bug unless the
         // card says what is actually missing.
         (offer && offer.blocked
-          ? `<div class="empire-meter" style="color:var(--danger)">${escapeAttr(offer.blocked)}</div>`
+          ? `<div class="empire-meter" style="color:var(--danger)">${escapeAttr(offer.blocked.replace(/^./, c => c.toUpperCase()))}</div>`
           : ""),
       actions: (recruit.has(kind) ? [empireAct(recruit.get(kind), "Recruit", "primary")] : [])
         .concat(offers),
@@ -30850,14 +30937,16 @@ function empireGreatPeople() {
   });
   const earned = (me.great_people || []).map(person => empireCard({
     title: (specs[person] || {}).name || titleCase(person), kind: "In your service",
-    cls: "filled", note: Object.keys((specs[person] || {}).effects || {})
-      .map(effect => titleCase(effect)).join(" · "),
+    cls: "filled", note: greatPersonWords(person).map(escapeAttr).join("<br>"),
   }));
   return empireGroup("Recruitment", "points accrue from districts and buildings",
     empireGrid(cards, "No Great Person points yet.")) +
     empireGroup("Your Great People", `${earned.length} recruited`, empireGrid(earned, "None yet."));
 }
 
+// What a Governor (`amani`) or a promotion (`amani/emissary`) does, in the
+// Civilopedia's own words (crates/civvis-rules/src/pedia/people.rs).
+const governorWords = key => ((RULES.governor_words || {})[key] || []).join(" · ");
 function empireGovernors() {
   const me = state.me, specs = RULES.governors || {};
   const appoint = legalFor("appoint_governor");
@@ -30865,7 +30954,10 @@ function empireGovernors() {
   const reassign = legalFor("reassign_governor");
   const promote = legalFor("promote_governor");
   const cityName = id => (state.cities.find(city => city.id === id) || {}).name || `city ${id}`;
-  const roster = Object.entries(specs).map(([id, spec]) => {
+  // Ibrahim is Suleiman's alone.
+  const ours = Object.entries(specs).filter(([id, spec]) =>
+    !spec.unique_to || spec.unique_to === state.players[state.player]?.civ || (me.governor_roster || {})[id]);
+  const roster = ours.map(([id, spec]) => {
     const posting = (me.governor_roster || {})[id];
     const mine = posting !== undefined;
     const city = posting && posting.city !== null
@@ -30875,7 +30967,8 @@ function empireGovernors() {
       : posting.city === null ? "Awaiting a city assignment.<br>"
       : `${assignment ? governorStatus(assignment) : "Assigned"} in ${cityName(posting.city)}.<br>`;
     const promotions = promote.filter(a => a.governor === id).map(a =>
-      empireAct(a, `⬆ ${titleCase(a.promotion)}`));
+      empireAct(a, `⬆ ${titleCase(a.promotion)}`, "",
+        governorWords(`${id}/${a.promotion}`)));
     const appointHere = appoint.filter(a => a.governor === id)
       .map(a => empireAct(a, `Appoint to ${cityName(a.city)}`, "primary"));
     const moveHere = reassign.filter(a => a.governor === id)
@@ -30886,8 +30979,9 @@ function empireGovernors() {
       cls: mine ? "filled" : "",
       note: postingNote +
         (posting && posting.promotions && posting.promotions.length
-          ? `${posting.promotions.length} promotion${posting.promotions.length === 1 ? "" : "s"}.<br>` : "") +
-        Object.keys(spec.effects || {}).map(effect => titleCase(effect)).join(" · "),
+          ? posting.promotions.map(taken => `<b>${titleCase(taken)}</b>: ` +
+              governorWords(`${id}/${taken}`)).join("<br>") + "<br>" : "") +
+        governorWords(id),
       actions: appointHere.concat(moveHere, promotions),
     });
   });
@@ -30901,11 +30995,15 @@ function empireGovernors() {
     (plain.length ? empireGroup("Cities awaiting a Governor", "", empireGrid(plain, "")) : "");
 }
 
+// What hiring a city-state's army does, and its price where the engine sent one.
+const LEVY_WORDS = "Pay once and this city-state's military units fight for you for a time: 30 turns at Standard speed.";
+const levyPrice = action => Number.isFinite(action.cost) ? ` · ${Math.round(action.cost)} Gold` : "";
 function empireCityStates() {
   const me = state.me;
   const envoys = new Map((me.envoys || []).map(([player, count]) => [player, count]));
   const envoyOffers = new Map(legalFor("send_envoy").map(a => [a.player, a]));
   const levy = new Map(legalFor("levy_military").map(a => [a.player, a]));
+  const quests = new Map((me.city_state_quests || []).map(quest => [quest.city_state, quest.description]));
   const cards = state.players
     .filter(player => player.is_minor && !player.is_barbarian && player.alive
       && metPlayer(player))
@@ -30916,15 +31014,18 @@ function empireCityStates() {
         : `Suzerain: ${(state.players[player.suzerain] || {}).civ || "another"}`;
       const actions = [];
       if (envoyOffers.has(player.id)) actions.push(empireAct(envoyOffers.get(player.id), "◈ Send envoy", "primary"));
-      if (levy.has(player.id)) actions.push(empireAct(levy.get(player.id), "⚔ Levy military"));
+      if (levy.has(player.id)) actions.push(empireAct(levy.get(player.id), `⚔ Levy military${levyPrice(levy.get(player.id))}`, "", LEVY_WORDS));
       return empireCard({
         title: player.civ, kind: titleCase(player.cs_type || "city-state"),
         cls: player.suzerain === 0 ? "filled" : "",
-        note: `<div class="empire-meter"><b>${mine}</b> envoy${mine === 1 ? "" : "s"} · ${suzerain}</div>`,
+        note: `<div class="empire-meter"><b>${mine}</b> envoy${mine === 1 ? "" : "s"} · ${suzerain}</div>` +
+          (quests.has(player.id) ? `Quest, for an Envoy: ${escapeAttr(quests.get(player.id))}` : "") +
+          cityStateGains(player, mine),
         actions,
       });
     });
-  return empireGroup("City-states", `${me.envoys_free || 0} envoy(s) unspent`,
+  return empireGroup("City-states", `${me.envoys_free || 0} envoy${me.envoys_free === 1 ? "" : "s"} unspent · ` +
+    "3 or more in one place, and more than anyone else, make you its Suzerain",
     empireGrid(cards, "You have met no city-states yet."));
 }
 
@@ -30985,12 +31086,12 @@ function empireSpies() {
     const actions = assign.filter(a => a.spy === spy.id)
       .map(a => empireAct(a, `Post to ${cityName(a.city)}`))
       .concat(missions.filter(a => a.spy === spy.id)
-        .map(a => empireAct(a, `⚙ ${titleCase(a.mission)}`, "primary")))
+        .map(spyMissionRow))
       .concat(promote.filter(a => a.spy === spy.id)
         .map(a => empireAct(a, `⬆ ${titleCase(a.promotion)}`)));
     return empireCard({
       title: `Agent #${spy.id}`,
-      kind: `Level ${spy.level || 1}${(spy.promotions || []).length
+      kind: `${spyRank(spy)}${(spy.promotions || []).length
         ? " · " + spy.promotions.map(titleCase).join(", ") : ""}`,
       cls: spy.mission ? "filled" : "",
       note: `Posted in ${posted}. ${busy}`,
@@ -31018,7 +31119,7 @@ function empireGreatWorks() {
   const collection = kinds.map(([kind, count]) => {
     const own = pieces.filter(piece => piece.kind === kind);
     const lines = own.slice(0, 6).map(piece =>
-      `${escapeAttr(titleCase(piece.creator || "unknown"))} · ` +
+      `${escapeAttr(((RULES.great_people || {})[piece.creator] || {}).name || titleCase(piece.creator || "unknown"))} · ` +
       `${titleCase(ERA_NAMES[piece.era] || "ancient")} era`);
     if (own.length > 6) lines.push(`+${own.length - 6} more`);
     return empireCard({title: `${tradeItemIcon(kind)} ${escapeAttr(titleCase(kind))}`,
@@ -31030,10 +31131,15 @@ function empireGreatWorks() {
       for (const [kind, count] of Object.entries((spec && spec.great_work_slots) || {}))
         slots[kind] = (slots[kind] || 0) + count;
     };
-    for (const building of city.buildings || []) add(RULES.buildings && RULES.buildings[building]);
-    for (const wonder of city.wonders || []) add(RULES.wonders && RULES.wonders[wonder]);
+    // The Palace stands in no list of buildings: it is the capital's.
+    const built = [...city.buildings || [], ...city.is_capital ? ["palace"] : []];
+    for (const building of new Set(built)) add(RULES.buildings && RULES.buildings[building]);
+    // Nkisi: the Palace of the Kongo has four more (src/game/leader_great_works.rs).
+    if (city.is_capital && player.civ === "Kongo") add({great_work_slots: {any: 4}});
+    // `wonders` is an object, each by its tile.
+    for (const wonder of Object.keys(city.wonders || {})) add(RULES.wonders && RULES.wonders[wonder]);
     const line = Object.entries(slots)
-      .map(([kind, count]) => `${count} ${titleCase(kind)}`).join(" · ");
+      .map(([kind, count]) => `${count} ${kind === "any" ? "for any kind" : titleCase(kind)}`).join(" · ");
     return line ? empireCard({title: escapeAttr(city.name), kind: "Slots", note: line}) : null;
   }).filter(Boolean);
   return empireGroup("Collection",
@@ -31059,7 +31165,7 @@ function empireClimate() {
   const fuel = Math.round(Number(me.power_fuel_consumed) || 0);
   const overview = [
     empireCard({title: `Phase ${phase}`, kind: "Climate change",
-      note: `${points} climate points banked · disaster intensity ${intensity}`}),
+      note: `${points} climate point${points === 1 ? "" : "s"} so far; more of them bring the next phase · disaster intensity ${intensity}`}),
     empireCard({title: `${compactStat(world)} CO₂`, kind: "Lifetime emissions, every civilization",
       note: `${compactStat(mine)} of it yours (${share}%) · ${fuel} fuel burned for power`}),
   ];
@@ -31097,7 +31203,8 @@ function empireHistory() {
   const cards = [...byTurn.entries()].slice(0, 60).map(([turn, list]) => {
     const placed = list.find(event => Array.isArray(event.pos));
     return empireCard({title: `Turn ${turn}`,
-      kind: list.length === 1 ? escapeAttr(list[0].category || "Moment") : `${list.length} moments`,
+      kind: list.length === 1 ? escapeAttr(({CityState: "City-states"})[list[0].category] || list[0].category || "Moment")
+        : `${list.length} moments`,
       note: list.map(event =>
         `${event.icon || NOTICE_ICONS[event.category] || "◆"} ${escapeAttr(event.text)}`).join("<br>"),
       actions: placed
@@ -31115,6 +31222,15 @@ function empireHistory() {
 // against the two thresholds ahead, the dedications it has taken, and the
 // dedication a new age is waiting for. `data/dedications.json` carries each
 // one's Normal-Age and Golden-Age text.
+// What a Dedication gives in this seat's present Age: its bonus in a Golden or
+// a Heroic Age, Era Score in a Normal or a Dark one.
+function dedicationWords(name) {
+  const spec = ((RULES && RULES.dedications) || {})[name] || {};
+  const age = String((state.me || {}).age || "").toLowerCase();
+  return spec[age === "golden" || age === "heroic" ? "golden" : "normal"] || spec.normal ||
+    Object.entries(spec.triggers || {})
+      .map(([trigger, pay]) => `+${pay} ${titleCase(trigger)}`).join(" · ");
+}
 function empireEra() {
   const me = state.me || {};
   const score = Math.round(Number(me.era_score) || 0);
@@ -31131,19 +31247,11 @@ function empireEra() {
     `Normal from ${normal} · Golden from ${golden}</div>`;
   const overview = [empireCard({title: `${titleCase(me.age || "normal")} Age`, kind: `${era} Era`,
     note: `Heading for a ${heading}` + meter})];
-  const specs = (RULES && RULES.dedications) || {};
-  const words = name => {
-    const spec = specs[name] || {};
-    const age = String(me.age || "").toLowerCase();
-    return spec[age === "golden" || age === "heroic" ? "golden" : "normal"] || spec.normal ||
-      Object.entries(spec.triggers || {})
-        .map(([trigger, pay]) => `+${pay} ${titleCase(trigger)}`).join(" · ");
-  };
   const taken = (me.dedications || []).map(name => empireCard({
-    title: `✦ ${escapeAttr(titleCase(name))}`, kind: "Dedicated", note: escapeAttr(words(name))}));
+    title: `✦ ${escapeAttr(titleCase(name))}`, kind: "Dedicated", note: escapeAttr(dedicationWords(name))}));
   const choices = legalFor("choose_dedication").map(action => empireCard({
     title: `✦ ${escapeAttr(titleCase(action.dedication))}`, kind: "Available",
-    note: escapeAttr(words(action.dedication)), actions: [empireAct(action, "Dedicate", "primary")]}));
+    note: escapeAttr(dedicationWords(action.dedication)), actions: [empireAct(action, "Dedicate", "primary")]}));
   const pending = Number(me.dedication_choices) || 0;
   return empireGroup("This age", "Era score decides the age that follows", empireGrid(overview, "")) +
     (choices.length || pending
@@ -31170,6 +31278,7 @@ function drawEmpire() {
     return `<button class="${candidate.id === tab.id ? "on" : ""}" onclick="openEmpire('${candidate.id}')">` +
       `${candidate.icon} ${candidate.name}${badge ? ` · ${badge}` : ""}</button>`;
   }).join("");
+  document.querySelector("#empire-tabs .on").scrollIntoView({block: "nearest", inline: "nearest"});
   let body;
   try { body = EMPIRE_BUILDERS[tab.id](); }
   catch (error) { body = `<div class="empty-state">This screen could not be drawn: ${error.message}</div>`; }
@@ -31189,6 +31298,7 @@ function drawEmpire() {
 function diplomacyOpen() {
   return document.getElementById("diplomacy").classList.contains("open");
 }
+const VISIBILITY_LEVELS = ["None", "Limited", "Open", "Secret", "Top Secret"];
 function openDiplomacy() {
   if (SPEC) return;
   document.getElementById("diplomacy").classList.add("open");
@@ -31215,8 +31325,14 @@ function opinionWord(opinion) {
 }
 // A proposed pact is a bundle of flags, not a name. Say what is actually in
 // it rather than calling every one of them "a deal".
-function dealWords(action) {
+// What a deal is, from this seat's side of the table. An offer's fields are
+// written by whoever makes it, so in a rival's offer (`theirs`) what it gives
+// is what we are paid.
+function dealWords(action, theirs = false) {
   const parts = [];
+  const pays = (ours, amount, per = "") => {
+    if (amount > 0) parts.push(`${ours ? "you pay them" : "they pay you"} ${Math.round(amount)} Gold${per}`);
+  };
   if (action.peace) parts.push("peace");
   if (action.friendship) parts.push("a declaration of friendship");
   if (action.alliance) parts.push(`${boostArticle(action.alliance)} ${titleCase(action.alliance)} alliance`);
@@ -31225,10 +31341,12 @@ function dealWords(action) {
     parts.push(`a Joint War against ${target.civ || "a rival"}`);
   }
   if (action.promise) parts.push(`"${PROMISE_WORDS[action.promise] || titleCase(action.promise)}"`);
-  if (action.demand) parts.push("a Gold demand");
-  if (action.open_borders) parts.push("open borders");
-  if (action.give_gold > 0) parts.push(`${Math.round(action.give_gold)} Gold from you`);
-  if (action.request_gold > 0) parts.push(`${Math.round(action.request_gold)} Gold from them`);
+  if (action.demand) parts.push(theirs ? "a demand, with nothing in return" : "a Gold demand");
+  if (action.open_borders) parts.push(theirs ? "their borders open to your units" : "your borders open to their units");
+  pays(!theirs, action.give_gold);
+  pays(theirs, action.request_gold);
+  pays(!theirs, action.give_gpt, " a turn for 30 turns");
+  pays(theirs, action.request_gpt, " a turn for 30 turns");
   return parts.length ? parts.join(" · ") : "an understanding";
 }
 function drawDiplomacy() {
@@ -31273,7 +31391,7 @@ function drawDiplomacy() {
     inbox += `<div class="diplo-proposal">` +
       `<div class="diplo-proposal-title">${from ? `${from.civ} proposes` : `Proposal #${id}`}` +
       `<span class="diplo-subtitle" style="margin-left:8px">${expiry}</span></div>` +
-      (pending ? `<div class="leader-agenda">${escapeAttr(dealWords(pending))}</div>` : "") +
+      (pending ? `<div class="leader-agenda">${escapeAttr(dealWords(pending, true))}</div>` : "") +
       `<div class="leader-actions">` +
       actions.map(action => diploButton(action,
         action.type === "accept_deal" ? "✔ Accept" : "✕ Reject",
@@ -31296,7 +31414,7 @@ function drawDiplomacy() {
       const relationship = player.their_relationship || player.relationship || "neutral";
       const stance = atWar ? "war" : player.allied || player.friend ? "friend" : relationship;
       const stanceWord = atWar ? "At war"
-        : player.teammate ? "Teammate"
+        : player.teammate ? teammateWord(player)
         : player.allied ? allianceWord(player)
         : player.friend ? "Friend"
         : player.is_minor ? (player.suzerain === 0 ? "Your suzerainty" : "Independent")
@@ -31367,7 +31485,7 @@ function drawDiplomacy() {
           meter("Their mission", missionName(player.mission_to_me || player.delegation_to_me)) +
           meter("Allies who would fight you", answered.length ? answered.join(", ") : "none",
             answered.length ? "bad" : "") +
-          meter("Visibility", Math.round(player.diplomatic_visibility || 0)) +
+          meter("Diplomatic visibility", VISIBILITY_LEVELS[Math.round(player.diplomatic_visibility || 0)] || "Top Secret") +
           meter("Borders", (player.open_borders_to_me ? "open to you" : "closed to you") +
             (player.my_open_borders_to_them ? " · open to them" : "")) +
           meter("Cities", player.cities) +
@@ -31377,13 +31495,13 @@ function drawDiplomacy() {
         `<div class="leader-head">${player.is_minor ? "" : fdCrest(player.civ, "fd-crest-small")}` +
         `<span class="leader-name">${player.leader || player.civ}</span>` +
         `<span class="leader-civ">${player.is_minor
-          ? `${titleCase(player.cs_type || "city")}-state` : player.civ}</span>` +
+          ? `${player.cs_type ? titleCase(player.cs_type) + " city" : "City"}-state` : player.civ}</span>` +
         `<span class="leader-stance ${stance}">${stanceWord}</span></div>` +
         (player.agenda ? `<div class="leader-agenda"><b>${player.agenda.name}</b> — ` +
           `${player.agenda.description}</div>` : "") +
         `<div class="leader-meters">${meters}</div>` +
         (actions.length ? `<div class="leader-actions">${actions.join("")}</div>`
-          : `<div class="empty-state">Nothing can be offered or declared this turn.</div>`) +
+          : `<div class="empty-state">${gameFinished() ? "The game is over." : "Nothing can be offered or declared this turn."}</div>`) +
         `</div>`;
     });
 
@@ -31414,6 +31532,10 @@ function cityScreenOpen() {
 // view and in play (CityPanel.xml and ProductionPanel.xml are docked panels,
 // neither is a screen). A unit's panel and a city's share one corner, so the
 // city is what is selected for as long as this is up.
+// A rival's city opens as far as your access to its owner reaches: Secret opens
+// the Capital, Top Secret every city. The server sends its figures then
+// (`Game::sees_inside_city`), and the panel shows them and takes no order.
+const cityCanBeRead = city => city.owner === 0 || (!SPEC && Boolean(city.yields));
 function openCityScreen(id) {
   if (SPEC || window.civvisSeatLookOnly) return;
   const arriving = !cityScreenOpen() || (id !== undefined && id !== cityScreenId);
@@ -31422,7 +31544,7 @@ function openCityScreen(id) {
   document.getElementById("cityscreen").classList.add("open");
   document.body.classList.add("city-open");
   const city = state && state.cities.find(candidate =>
-    candidate.id === cityScreenId && candidate.owner === 0);
+    candidate.id === cityScreenId && cityCanBeRead(candidate));
   if (city && arriving) {
     selCity = city;
     if (sel) { sel = null; clearUnitIntel(); drawUbar(); }
@@ -31722,8 +31844,8 @@ function itemNote(item) {
   if (item.repair) return "Pillaged. It pays nothing until it is mended.";
   if (item.product) return "A product of this city's corporation.";
   if (item.project) {
-    const spec = RULES.projects[item.project];
-    return spec && spec.repeatable ? "Repeatable." : "";
+    const words = (RULES.project_words || {})[item.project] || [];
+    return words.join(" · ");
   }
   const spec = item.building ? RULES.buildings[item.building]
     : item.wonder ? RULES.wonders[item.wonder]
@@ -31916,8 +32038,9 @@ function drawCityScreen() {
   if (!cityScreenOpen()) return;
   if (!state || SPEC) { closeCityScreen(); return; }
   const city = state.cities.find(candidate =>
-    candidate.id === cityScreenId && candidate.owner === 0);
+    candidate.id === cityScreenId && cityCanBeRead(candidate));
   if (!city) { closeCityScreen(); return; }
+  const rival = city.owner !== 0;
 
   const yields = city.yields || {};
   const perTurn = yields.production || 0;
@@ -32037,6 +32160,19 @@ function drawCityScreen() {
     }
   }
   document.getElementById("cityscreen-dossier").innerHTML = dossier;
+  if (rival) {
+    document.getElementById("cityscreen-build").innerHTML =
+      `<div class="build-head"><div class="build-title">${escapeAttr(
+        titleCase(state.players[city.owner]?.civ || "Rival"))} city</div></div>` +
+      `<div class="build-scroll"><div class="city-group"><div class="city-group-head">Producing` +
+      `<span>${!current ? "nothing" : queueTurns === Infinity ? "stalled" : `${turnsWord(queueTurns)} left`}</span></div>` +
+      (current ? `<div class="build-item current"><span class="build-glyph">` +
+        `${current.unit ? "⚔" : prodGlyph(current)}</span>` +
+        `<span class="build-text"><span class="build-name">${escapeAttr(itemPlainName(current))}</span>` +
+        prog(banked, queueCost, "#d7b66a") + `</span></div>` : "") +
+      `</div><div class="empty-state">Open to you through your Access Level.</div></div>`;
+    return;
+  }
 
   // Everything this city could start, gathered by what it is rather than by
   // where it would go, with its purchases attached.
@@ -32185,7 +32321,7 @@ function drawCityScreen() {
   if (!listed) {
     build += `<div class="empty-state">${purchasing
       ? `Nothing here can be bought with ${titleCase(cityBuildTab)} this turn.`
-      : "Nothing can be started this turn."}</div>`;
+      : gameFinished() ? "The game is over." : "Nothing can be started this turn."}</div>`;
   }
   // Land last, and folded. Civilization VI does not open a city on its tile
   // market: the panel opens on what the city can build, and buying a plot is
@@ -32288,6 +32424,11 @@ function drawUbar() {
   const escortPeer = linked && state.units.find(candidate => candidate.id === u.linked_to);
   const escortName = escortPeer ? titleCase(escortPeer.type) : null;
   let h = unitPlaque(u, {linked, escortName});
+  // One button each, and the map asks where to: a drop has hundreds of tiles.
+  if (flightOrders("paradrop").length)
+    h += `<button onclick='setInterfaceMode("paradrop")'>✈ Paradrop</button>`;
+  if (flightOrders("airlift").length)
+    h += `<button onclick='setInterfaceMode("airlift")'>✈ Airlift</button>`;
   for (const a of state.legal_actions) {
     if (a.unit !== u.id && a.with !== u.id) continue;
     if (a.type === "found_city")
@@ -32381,7 +32522,7 @@ function drawUbar() {
   // asking, and the End Turn button stops counting it.
   const standing = unitOrder(u);
   if (standing !== "skip")
-    h += `<button title="Done for this turn (Space)" onclick='orderUnit("skip")'>⏭ Skip</button>`;
+    h += `<button title="Done for this turn (Space)" onclick='orderUnit("skip")'>⏭\uFE0E Skip</button>`;
   if (standing !== "sleep")
     h += `<button title="Rest until this unit is struck (Z)" onclick='orderUnit("sleep")'>☾ Sleep</button>`;
   // Civilization VI offers a unit only the orders it can carry out. Standing
@@ -32525,18 +32666,16 @@ const REQUEST_NAMES = {
   military: "Military Emergency", city_state: "City-State Emergency", religious: "Religious Emergency",
   nuclear: "Nuclear Emergency", betrayal: "Betrayal Emergency", send_aid: "Aid", send_military_aid: "Military Aid",
 };
-// A World Congress vote in words: the resolution's own title, whom a request
-// is about, and Support or Oppose where that is the question.
-function congressVoteLabel(vote) {
-  const resolution = (state.congress?.resolutions || []).find(r => r.id === vote.resolution);
-  const request = (state.pending_emergencies || []).find(e => vote.resolution === `emergency:${e.id}`);
-  const about = request ? ` (${state.players[request.target]?.civ || `player ${request.target}`})` : "";
-  const [side, target] = vote.choice.split(":");
-  const choice = { "A:support": "Support", "B:oppose": "Oppose" }[vote.choice] ||
-    (state.players[target] ? `${side}: ${state.players[target].civ}` : titleCase(vote.choice));
-  return `${resolution?.title || titleCase(vote.resolution)}${about}: ${choice}`;
+// An id in words, and the name the game prints where the id's own words are not
+// it: "Code of Laws", "Ngao Mbeba" (`names` of /rules, src/shown_names.rs). A
+// war counts its Corps and Armies as "at_crew army": the unit, then the size.
+function titleCase(n) { const said = typeof RULES !== "undefined" && RULES && RULES.names, size = / (corps|army|fleet|armada)$/.exec(n || ""); if (size && said) return `${titleCase(n.slice(0, size.index))} ${titleCase(size[1])}`; return said && Object.hasOwn(said, n) ? said[n] : (n || "").replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()); }
+// A tech or civic by name. Three civics share an id with a government of
+// another name, and `names` keeps those under `civics/`.
+function studyName(tree, n) {
+  const own = `${tree}/${n}`;
+  return titleCase(RULES && RULES.names && Object.hasOwn(RULES.names, own) ? own : n);
 }
-function titleCase(n) { return (n || "").replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()); }
 // How a finished game's result is denoted. An ordinary result is named by its
 // victory type — a "Science victory". A Mercy Rule ending is denoted by the
 // notation the engine composed for it, "Mercy Rule - Science", naming the lane
@@ -32687,12 +32826,12 @@ function strategyPlanHtml(p) {
     : plan?.target_civ ? reasonEscape(plan.target_civ) : "";
   return `<div class="strategy-plan">` +
     (state.spectate ? row("Agent", siteAgentName(p), SITE_AGENT_STORY) : "") +
-    (plan ? row("Victory lane", plan.victory_target ? titleCase(plan.victory_target) : "Adaptive",
+    (plan ? row("Victory aimed for", plan.victory_target ? titleCase(plan.victory_target) : "Whichever is going best",
       plan.victory_target
-        ? "The victory this seat was assigned. Every row below serves it"
-        : "No victory assigned. Each reassessment follows this seat's best available victory, " +
+        ? "The victory this AI was told to aim for. Every row below serves it"
+        : "No victory assigned. Each time it reassesses, it follows its own best chance of a victory, " +
           "unless a threat at home, open land to settle, or a rival close to winning comes first") : "") +
-    row("Doctrine", strategy
+    row("Current plan", strategy
       ? `<span class="ai-plan ${reasonEscape(strategy)}">${titleCase(strategy)}</span>` : "",
       DOCTRINE_STORY[strategy] || "The medium-term plan research, production, treasury and armies are all serving") +
     (plan ? row("Campaign", target,
@@ -32916,24 +33055,31 @@ function tacticsSideHtml(p, picked) {
 let GENE_PROGRAM = null;
 
 // The registry publishes kebab-case tags; the panel speaks words.
+// The code calls a player a seat and the victory it aims for its lane.
 function geneTitle(tag) {
-  return titleCase(String(tag).replaceAll("-", "_"));
+  return titleCase(String(tag).replace(/\bseat\b/g, "player").replace(/\blane\b/g, "victory plan")
+    .replace(/\bdiplo\b/g, "diplomacy").replaceAll("-", " ")).replace(/ (\d)$/, " v$1");
 }
 
 const GENE_KIND_STORY = {
   "repair-war": "a repair to how the agent fights",
   "repair-economy": "a repair to how the agent runs its economy",
-  "host-only": "fixed behaviour built for the live Civilization VI bridge, outside the genome tournaments vary",
-  "production": "stock behaviour the agent carries unless the deployment genome withholds it",
-  "opt-in": "off unless the deployment genome or a live arm turns it on",
+  "host-only": "made for games of the real Civilization VI",
 };
 
-// A gene's description is its own doc comment's first sentence. Some of those
-// only point at the code, which tells a viewer nothing.
+// A gene's description is its own doc comment's first sentence: the gene's tag,
+// what it does, and where the code is. What it does is the reader's part; some
+// have only the other two, and those say nothing.
 function geneBlurb(text) {
-  const plain = String(text || "").replace(/^`[^`]+`:\s*/, "").trim();
-  if (!plain || /^(Opt-in gene|Enable)\b|;\s*see\s+`/.test(plain)) return "";
-  return plain.charAt(0).toUpperCase() + plain.slice(1);
+  const plain = String(text || "").replace(/^(?:Opt-in )?(?:gene )?`[^`]+`(?:, version \w+ of `[^`]+`)?[:;]\s*/, "")
+    .replace(/(?:^|;\s*)see\s+`.*$/s, "")
+    .replace(/^Version \w+ of the family(?:, so versions? .* turned off\.?$|; )/i, "").replace(/^Version \w+(?: of [^:;`]+)?: /i, "")
+    .replace(/^Version (?:one|1),? (and|plus)\b/i, "As version 1, $1").replace(/^Version (?:two|three|\d)'s /i, "The ")
+    .replace(/^Version (?:two|three|\d) (?=[a-z])/i, "").trim();
+  if (!plain || /`|^(Opt-in|Enable)\b/.test(plain)) return "";
+  const said = plain.replace(/\bseat(s?)\b/g, "player$1").replace(/\blane\b/g, "victory plan").replace(/\bthe (?:live )?(?:host|engine)('s)?\b/g, "the game$1")
+    .replace(/\bhost-(?:confirmed|quoted) /g, "").replace(/\b[Nn]ative /g, "").replace(/\bhost cash quote\b/g, "price in Gold");
+  return said.charAt(0).toUpperCase() + said.slice(1).replace(/\.$/, "");
 }
 
 // `on` lists the deployment genome's treatments. A production gene is outside
@@ -32952,16 +33098,13 @@ function geneChipHtml(gene) {
   const facts = [];
   const blurb = geneBlurb(gene.description);
   if (blurb) facts.push(blurb);
-  facts.push(GENE_KIND_STORY[gene.kind] || gene.kind);
+  if (GENE_KIND_STORY[gene.kind]) facts.push(GENE_KIND_STORY[gene.kind]);
   if (effect !== null) {
-    facts.push(`in Prince self-play, seats with it on won ${signed(effect)} points more often` +
+    facts.push(`in self-play at Prince, players with this rule won ${Math.abs(effect).toFixed(1)} percentage points ${effect < 0 ? "less" : "more"} often` +
       (typeof gene.p_helps === "number" ? ` · ${gene.p_helps}% likely to help` : "") +
       (typeof gene.rank === "number" ? ` · ranked #${gene.rank}` : ""));
   }
-  if (gene.verdict) facts.push(`ledger verdict: ${gene.verdict}`);
-  facts.push(gene.armed
-    ? "armed: held out of the default genome, forced on by the operator for live Civilization VI games"
-    : "on in the deployment genome");
+  if (gene.armed) facts.push("off by default; we turned it on for games of the real Civilization VI");
   const helps = typeof gene.p_helps === "number" ? gene.p_helps >= 90 : gene.verdict === "helps";
   const cls = gene.armed ? " armed" : helps ? " helps" : gene.verdict === "hurts" ? " hurts" : "";
   const figure = effect === null ? "" : `<small>${signed(effect)}</small>`;
@@ -33015,15 +33158,13 @@ function drawGeneProgram() {
   const seats = program.ranking?.seats || 0;
   const through = geneRankingDate(program.ranking?.newest_end);
   sum.textContent = `${inForce.length} on`;
-  sum.title = `${inForce.length} genes are steering ` +
-    (live ? "this live seat" : "every major civilization in this game") +
-    (program.policy ? ` under the ${program.policy} deployment policy` : "") + ".";
+  sum.title = `${inForce.length} genes are steering ` + (live ? "this player" : "every major civilization in this game") + ".";
   const story = live && armed.length
     ? `Each gene is one named rule. ${base.length} are the default set, most chosen by ` +
-      `Prince self-play results. The operator armed ${armed.length} more for live play.`
+      `Prince self-play results. We turned on ${armed.length} more for real Civ VI games.`
     : `Each gene is one named rule. ${base.length} are playing here, most chosen by Prince self-play results.`;
-  const unit = `Win-rate points: how much more often seats with the gene on won` +
-    (seats ? `, over ${seats.toLocaleString("en-US")} Prince self-play seats (six CIVVIS seats a game, no Firaxis AI)` : "") +
+  const unit = `Win-rate points: how much more often players with the gene on won` +
+    (seats ? `, over ${seats.toLocaleString("en-US")} players in self-play games at Prince (six CIVVIS players a game, no Firaxis AI)` : "") +
     (through ? ` through ${through}` : "") + ".";
   holder.innerHTML =
     `<div class="gene-story">${story}</div>` +
@@ -33036,9 +33177,9 @@ function drawGeneProgram() {
     (rest.length
       ? `<span title="${reasonEscape(names(rest))}">+${rest.length} more on</span>` : "") +
     (held.length
-      ? `<span title="${reasonEscape(`Held out of the default genome: ${names(held)}`)}">${held.length} held off</span>` : "") +
+      ? `<span title="${reasonEscape(`Off in this game: ${names(held)}`)}">${held.length} held off</span>` : "") +
     (!live && armed.length
-      ? `<span title="${reasonEscape(`Armed by the operator for live Civilization VI games only. None of them play in this game: ${names(armed)}`)}">${armed.length} armed for live Civ VI only</span>` : "") +
+      ? `<span title="${reasonEscape(`Turned on for games of the real Civilization VI only, and off in this game: ${names(armed)}`)}">${armed.length} on in real Civ VI only</span>` : "") +
     `</div>`;
 }
 
@@ -33346,6 +33487,9 @@ function reasonFilteredThoughts() {
     if ((REASON_LEVEL_RANK[thought.level] ?? 2) > depth) continue;
     if (thought.player !== player) continue;
     if (topic !== null && thought.topic !== topic) continue;
+    // A unit that steps twice in a turn logs the same words twice.
+    const next = kept[kept.length - 1];
+    if (next && next.turn === thought.turn && next.headline === thought.headline && next.detail === thought.detail) continue;
     kept.push(thought);
     if (kept.length > reasonRenderLimit) break;
   }
@@ -33381,19 +33525,20 @@ function reasonItemHtml(thought) {
       `onclick='centerOn(${JSON.stringify(thought.pos)});draw()' ` +
       `title="Show this on the map" aria-label="Show this on the map">⌖</button>`
     : "";
-  const detail = thought.detail
-    ? `<div class="reason-detail"><span class="reason-factor-label">Factors</span>` +
-      `${reasonEscape(thought.detail)}</div>`
-    : "";
-  const shift = thought.strategyShiftFrom
-    ? `<span class="reason-shift-label" title="Changed from ${reasonEscape(thought.strategyShiftFrom)}">` +
-      `Shift from ${reasonEscape(thought.strategyShiftFrom)}</span>`
+  // In plain words (`noteParts`, app_setup.js): the engine writes ids and tags.
+  const head = noteParts(thought.headline), why = noteParts(thought.detail);
+  const line = (label, words) => words
+    ? `<div class="reason-detail"><span class="reason-factor-label">${label}</span>${reasonEscape(words)}</div>` : "";
+  const detail = line("Rule", why.rule) + line("Factors", why.words);
+  const from = thought.strategyShiftFrom && reasonEscape(titleCase(thought.strategyShiftFrom));
+  const shift = from
+    ? `<span class="reason-shift-label" title="Changed from ${from}">Shift from ${from}</span>`
     : "";
   return `<div class="reason-item level-${thought.level}${thought.strategyShiftFrom ? " strategy-shift" : ""}" style="--reason-tint:${tint}" ` +
     `data-thought-id="${thought.id}">` +
     `<div class="reason-head"><span><span class="reason-topic">${reasonEscape(topic)}</span>${shift}</span>` +
     `<span class="reason-turn">Turn ${thought.turn}${locate}</span></div>` +
-    `<div class="reason-headline">${reasonEscape(thought.headline)}</div>${detail}</div>`;
+    `<div class="reason-headline">${reasonEscape((head.rule ? `${head.rule}: ` : "") + head.words)}</div>${detail}</div>`;
 }
 
 function drawReasoning() {
@@ -33541,9 +33686,9 @@ function drawEvents() {
   const events = held.filter(eventMatchesFilters);
   const narrowed = events.length !== held.length;
   const view = playerView ? `${player.civ} · player log` : "Spectator · combined summary";
-  // The heading has room for a count or a civilization's name. What a
-  // spectator sees anyway stood there as "S…" at every width.
-  const nextScope = narrowed ? `${events.length} of ${held.length}` : playerView ? view : "";
+  // The heading has room for a count. Whose log it is stood there as "S…" for
+  // a spectator and "Ott…" for a player: that is the tooltip's to say.
+  const nextScope = narrowed ? `${events.length} of ${held.length}` : "";
   if (scope.textContent !== nextScope) scope.textContent = nextScope;
   const nextTitle = narrowed
     ? `${view} — ${events.length} of ${held.length} entries match this filter` : view;
@@ -33625,10 +33770,21 @@ function warPartyIntervals(party) {
 // dragged back into it by a new Suzerain used to occupy a fresh section of the
 // belligerent column each time, so the same name could appear three times with
 // no way to read the sequence off the panel.
-function warParticipationNote(party, war) {
+//
+// A peace broken on the turn it was made never kept anybody out of the war, so
+// the two stints read as one. A city-state can still leave and return ten
+// times, which filled the panel: past two stints the line counts them, and
+// `whole` gives the full sequence for its tooltip.
+function warParticipationNote(party, war, whole = false) {
   const ended = war.ended === null || war.ended === undefined ? null : war.ended;
-  const notes = [];
-  warPartyIntervals(party).forEach((interval, index) => {
+  const notes = [], stints = [];
+  for (const interval of warPartyIntervals(party)) {
+    const last = stints[stints.length - 1];
+    if (last && (last.exited === null || interval.entered <= last.exited))
+      last.exited = last.exited === null || interval.exited === null ? null : Math.max(last.exited, interval.exited);
+    else stints.push({...interval});
+  }
+  stints.forEach((interval, index) => {
     // The column is narrow and a belligerent dragged in three times spends five
     // clauses in it, so "Turn" is named once and the rest are bare numbers on
     // the same scale.
@@ -33640,9 +33796,15 @@ function warParticipationNote(party, war) {
     }
     // The last turn of the war is the war ending, not this party leaving it.
     if (interval.exited !== null && (ended === null || interval.exited < ended)) {
-      notes.push(`peaced out ${notes.length ? "" : "Turn "}${interval.exited}`);
+      notes.push(`made peace ${notes.length ? "" : "Turn "}${interval.exited}`);
     }
   });
+  if (!whole && stints.length > 2) {
+    const last = stints[stints.length - 1], first = notes.findIndex(note => note.startsWith("re-entered"));
+    const out = last.exited !== null && (ended === null || last.exited < ended);
+    notes.splice(first, notes.length, `re-entered ${stints.length - 1} times`,
+      out ? `last made peace ${last.exited}` : `back since ${last.entered}`);
+  }
   return notes.join(" · ");
 }
 // Fold whatever the observation sent into one entry per civilization. The
@@ -33902,6 +34064,9 @@ function warSawAction(party) {
 // nothing said the two sides were being measured from a shared middle.
 const WAR_EFFORT_MAX_PERCENT = 80;
 function warBelligerentRows(war, declarerSide, role, maxSawAction) {
+  const headings = declarerSide
+    ? ["Start mil", "Peak mil", "Saw action"]
+    : ["Saw action", "Peak mil", "Start mil"];
   const rows = warParties(war, declarerSide).map(party => {
     const minor = warPartyIsCityState(party);
     const note = warParticipationNote(party, war);
@@ -33910,8 +34075,8 @@ function warBelligerentRows(war, declarerSide, role, maxSawAction) {
     const sawAction = warSawAction(party);
     const share = maxSawAction > 0 ? sawAction / maxSawAction : 0;
     const effort = WAR_EFFORT_MAX_PERCENT * share;
-    const barTitle = `Units that saw action: ${warStrengthValue(sawAction)} — ` +
-      `${Math.round(100 * share)}% of the busiest army in this war, measured out from the centre`;
+    const barTitle = `Strength of its units that fought: ${warStrengthValue(sawAction)}, ` +
+      `${Math.round(100 * share)}% of the most anyone sent into this war`;
     // Somebody opened this war, and that is the first thing a reader wants from
     // the belligerent column. Every other name on this side joined a war
     // somebody else started.
@@ -33925,22 +34090,19 @@ function warBelligerentRows(war, declarerSide, role, maxSawAction) {
     const opener = party.player === war.aggressor
       ? ` <span class="war-party-role">(aggressor)</span>` : "";
     const values = declarerSide
-      ? [[start, "Military strength on entry"], [peak, "Peak unit-only military strength"],
-          [sawAction, "Military value of distinct units that saw action"]]
-      : [[sawAction, "Military value of distinct units that saw action"],
-          [peak, "Peak unit-only military strength"], [start, "Military strength on entry"]];
+      ? [[start, "Military strength when it joined the war"], [peak, "Highest military strength during the war"],
+          [sawAction, "Strength of its units that fought, each counted once"]]
+      : [[sawAction, "Strength of its units that fought, each counted once"],
+          [peak, "Highest military strength during the war"], [start, "Military strength when it joined the war"]];
     return `<div class="war-belligerent${minor ? " city-state" : ""}">` +
       `<div class="war-party"><span class="war-party-name">` +
       `${warEntityLink(party.player, minor ? " ⌂" : "")}${opener}</span></div>` +
       `<i class="war-belligerent-bar" title="${escapeAttr(barTitle)}" ` +
       `style="--war-effort:${effort}%;background:${cityBannerColor(party.player)}"></i>` +
-      `${note ? `<div class="war-party-note">${note}</div>` : ""}` +
-      `<div class="war-strength-values">${values.map(([value, title]) =>
-        `<b title="${title}">${warStrengthValue(value)}</b>`).join("")}</div></div>`;
+      `${note ? `<div class="war-party-note" title="${escapeAttr(warParticipationNote(party, war, true))}">${note}</div>` : ""}` +
+      `<div class="war-strength-values">${values.map(([value, title], column) =>
+        `<b title="${title}" data-measure="${headings[column]}">${warStrengthValue(value)}</b>`).join("")}</div></div>`;
   }).join("");
-  const headings = declarerSide
-    ? ["Start mil", "Peak mil", "Saw action"]
-    : ["Saw action", "Peak mil", "Start mil"];
   return `<div class="war-side ${role}"><div class="war-strength-head">` +
     `${headings.map(heading => `<span>${heading}</span>`).join("")}</div>${rows}</div>`;
 }
@@ -34185,7 +34347,10 @@ function worldPoliticsMark(kind, level = "") {
 }
 function worldPoliticsBondTie(bond) {
   const left = bond.until === null || bond.until === undefined ? null : Math.max(0, bond.until - state.turn);
-  const kind = bond.kind === "team" ? "on the same team for the whole game"
+  // Teammates may sign an alliance besides, and that one runs out.
+  const kind = bond.kind === "team"
+    ? "on the same team for the whole game" +
+      (bond.alliance ? `, with ${boostArticle(bond.alliance)} ${bond.alliance} alliance at level ${bond.level}` : "")
     : bond.kind === "alliance" ? `${titleCase(bond.alliance)} alliance, level ${bond.level}`
     : "declared friends";
   return {
@@ -34207,7 +34372,7 @@ function worldPoliticsKey(bonds) {
   const marks = WORLD_POLITICS_MARKS
     .filter(([kind]) => kind !== "team" || bonds.some(bond => bond.kind === "team"))
     .map(([kind, name]) => `<span>${worldPoliticsMark(kind)}${name}</span>`).join("");
-  return `${marks}<span class="politics-key-note">A face is the row's view of the column.</span>`;
+  return `${marks}<span class="politics-key-note">A face is how the civilization on the left feels about the one above.</span>`;
 }
 function worldPoliticsMatrix(civs, bonds, wars, attitudes) {
   const ties = new Map();
@@ -34272,6 +34437,11 @@ function drawWorldPolitics() {
   const civs = state.players
     .filter(p => !p.is_minor && !p.is_barbarian && p.alive && metPlayer(p))
     .sort((a, b) => a.civ.localeCompare(b.civ) || a.id - b.id);
+  const laws = document.getElementById("politicslaws"), passed = congressLaws();
+  const lawHtml = passed.length ? `<div class="politics-laws-title">World Congress resolutions in force</div>` +
+    passed.map(law => `<div><b>${escapeAttr(law.title)}</b> ${escapeAttr(law.words)} ` +
+      `<span>${law.turns} turn${law.turns === 1 ? "" : "s"} left</span></div>`).join("") : "";
+  if (laws._html !== lawHtml) { laws._html = lawHtml; laws.innerHTML = lawHtml; laws.hidden = !lawHtml; }
   const signature = `${state.seed}|${civs.map(p => p.id)}|${JSON.stringify(politics)}`;
   if (list._sig === signature) return;
   list._sig = signature;
@@ -34433,59 +34603,38 @@ function drawSide(force = true) {
     const anarchy = me.anarchy_turns || 0;
     const current = anarchy
       ? `Anarchy — ${titleCase(me.pending_government || "")} in ${anarchy} turn${anarchy === 1 ? "" : "s"}`
-      : titleCase(me.government || "Unformed");
+      : titleCase(me.government || "None yet");
     const tried = new Set(me.past_governments || []);
     let politics =
       `<div class="row"><span class="muted">Current</span><b>${current}</b></div>` +
       (SPEC ? "" : govs.map(a => `<button title='${tried.has(a.government)
-        ? "Already tried: this change causes 2 turns of Anarchy" : "A new form of government: free to adopt"}' ` +
+        ? "You have held it before: 2 turns of Anarchy." : "New to you: no Anarchy."} ${escapeAttr(((RULES.governments || {})[a.government] || {}).note || "").replaceAll("'", "&#39;")}' ` +
         `onclick='send({type:"government",government:"${a.government}"})'>` +
         titleCase(a.government) + (tried.has(a.government) ? " ⚠ Anarchy" : "") + "</button>").join(""));
-    if (activeEmergencies.length) {
-      politics += activeEmergencies.map(emergency => {
-        const target = state.players[emergency.target]?.civ || `player ${emergency.target}`;
-        const turns = Math.max(0, emergency.ends - state.turn);
-        const contribution = emergency.contributions?.[me.id] ?? 0;
-        const progress = (emergency.kind === "religious"
-          ? ` · held off ${emergency.turns_held || 0} of ${Math.floor((emergency.ends - emergency.started) / 2)} turns` : "") +
-          (emergency.members?.includes(me.id) ? ` · your score ${compactStat(contribution)}` : "");
-        return `<div class="row"><span class="muted">${titleCase(emergency.kind)}</span>` +
-          `<b>${target} · ${turns}t${progress}</b></div>`;
-      }).join("");
-    }
-    politics += competitions.map(running => {
-      const scores = running.scores || {}, turns = Math.max(0, running.ends - state.turn);
-      const [leader, best] = Object.entries(scores).sort((a, b) => b[1] - a[1])[0] || [];
-      const ours = running.target === me.id ? "your request"
-        : running.members?.length && !running.members.includes(me.id) ? "you take no part"
-        : `your score ${compactStat(scores[me.id] || 0)}`;
-      const ahead = best > 0 && Number(leader) !== me.id
-        ? ` · ${state.players[leader]?.civ || `player ${leader}`} leads with ${compactStat(best)}` : "";
-      const asker = Number.isInteger(running.target) && running.target !== me.id
-        ? ` for ${state.players[running.target]?.civ || `player ${running.target}`}` : "";
-      return `<div class="row"><span class="muted">${COMPETITION_NAMES[running.kind] || titleCase(running.kind)}${asker}</span>` +
-        `<b>${ours}${ahead} · ${turns}t</b></div>`;
-    }).join("");
+    // Whose panel this is. `state.me` carries no player number, so asking it
+    // for one told everybody they took no part and had scored nothing.
+    const seat = SPEC ? state.view_player : state.player;
+    politics += activeEmergencies.map(emergency => emergencyRow(emergency, seat)).join("") +
+      competitions.map(running => competitionRow(running, seat)).join("");
     if (!SPEC && dedications.length) {
-      politics += `<div class="row"><span class="muted">Age dedication</span><b>${titleCase(me.age)}</b></div>` +
-        dedications.map(a => `<button onclick='send(${JSON.stringify(a)})'>✦ ${titleCase(a.dedication)}</button>`).join("");
+      politics += `<div class="row"><span class="muted">Dedicate this ${titleCase(me.age)} Age</span><b>${me.dedication_choices || 1} to choose</b></div>` +
+        dedications.map(a => `<button class="worded" onclick='send(${JSON.stringify(a)})'>✦ ${titleCase(a.dedication)}` +
+          `<small>${escapeAttr(dedicationWords(a.dedication))}</small></button>`).join("");
     }
     if (!SPEC && societies.length) {
       politics += `<div class="row"><span class="muted">Secret Society</span><b>Choose membership</b></div>` +
         societies.map(a => `<button onclick='send(${JSON.stringify(a)})'>◈ ${titleCase(a.society)}</button>`).join("");
     }
     if (!SPEC && congressVotes.length) {
-      const onePerResolution = congressVotes.filter((vote, index, votes) =>
-        votes.findIndex(other => other.resolution === vote.resolution && other.choice === vote.choice) === index);
       politics += `<div class="row"><span class="muted">World Congress</span><b>${compactStat(me.diplomatic_favor)} Favor</b></div>` +
-        onePerResolution.map(a => `<button onclick='send(${JSON.stringify(a)})'>⚖ ${congressVoteLabel(a)} (${a.votes})</button>`).join("");
+        congressBallots();
     }
     if (!SPEC && sessionCalls.length) {
       politics += `<div class="row"><span class="muted">Call a Special Session</span><b>30 Favor each</b></div>` +
         sessionCalls.map(a => {
           const request = (state.pending_emergencies || []).find(e => e.id === a.request) || {};
           const target = state.players[request.target]?.civ || `player ${request.target}`;
-          return `<button onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === me.id ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)}</button>`;
+          return `<button onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === seat ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)}</button>`;
         }).join("");
     }
     if (!SPEC && aidActions.length) {
@@ -34501,11 +34650,16 @@ function drawSide(force = true) {
     }
     if (!SPEC && levies.length) {
       politics += `<div class="row"><span class="muted">Suzerain militaries</span><b>${levies.length} available</b></div>` +
-        levies.map(a => `<button onclick='send(${JSON.stringify(a)})'>⚔ Levy ${(state.players[a.player] || {}).civ || `city-state #${a.player}`}</button>`).join("");
+        levies.map(a => `<button title="${LEVY_WORDS}" onclick='send(${JSON.stringify(a)})'>⚔ Levy ${(state.players[a.player] || {}).civ || `city-state #${a.player}`}${levyPrice(a)}</button>`).join("");
     }
     if (!SPEC && dealReplies.length) {
       politics += `<div class="row"><span class="muted">Diplomatic proposals</span><b>${dealReplies.length / 2}</b></div>` +
-        dealReplies.map(a => `<button class="${a.type === "accept_deal" ? "primary" : ""}" onclick='send(${JSON.stringify(a)})'>${a.type === "accept_deal" ? "Accept" : "Reject"} #${a.deal}</button>`).join("");
+        dealReplies.map((a, index) => {
+          const deal = (state.pending_deals || []).find(pending => pending.id === a.deal);
+          const first = dealReplies.findIndex(other => other.deal === a.deal) === index;
+          return (first && deal ? `<div class="action-sub">${escapeAttr(`${(state.players[deal.from] || {}).civ || "A rival"} proposes — ${dealWords(deal, true)}`)}</div>` : "") +
+            `<button class="${a.type === "accept_deal" ? "primary" : ""}" onclick='send(${JSON.stringify(a)})'>${a.type === "accept_deal" ? "Accept" : "Reject"}</button>`;
+        }).join("");
     }
     const govEl = document.getElementById("gov");
     if (govEl._govHtml !== politics) { govEl._govHtml = politics; govEl.innerHTML = politics; }
@@ -34548,29 +34702,32 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 function pediaShow(key) { pediaKey = key; pediaVisit(key); drawPedia(); }
 function drawPedia() {
-  const needle = (document.getElementById("pediaq").value || "").trim().toLowerCase();
-  const shown = (PEDIA || []).filter(e => !needle ||
-    e.name.toLowerCase().includes(needle) || e.category.includes(needle) ||
-    e.summary.toLowerCase().includes(needle));
+  const {named, mentioned, best} = pediaFind(document.getElementById("pediaq").value);
   const list = document.getElementById("pedialist");
   let category = null, html = "";
-  for (const entry of shown) {
+  const button = entry => `<button class="${entry.key === pediaKey ? "on" : ""}" ` +
+    `onclick='pediaShow(${JSON.stringify(entry.key)})'>${entry.name}</button>`;
+  for (const entry of named) {
     if (entry.category !== category) {
       category = entry.category;
       html += `<div class="pedia-cat">${titleCase(category)}</div>`;
     }
-    html += `<button class="${entry.key === pediaKey ? "on" : ""}" ` +
-      `onclick='pediaShow(${JSON.stringify(entry.key)})'>${entry.name}</button>`;
+    html += button(entry);
   }
+  if (mentioned.length) html += `<div class="pedia-cat">Mentioned on</div>` + mentioned.map(button).join("");
   list.innerHTML = html || `<div class="empty-state">Nothing matches.</div>`;
-  const entry = (PEDIA || []).find(e => e.key === pediaKey) || shown[0];
+  pediaListTo(list);
+  const entry = (PEDIA || []).find(e => e.key === pediaKey) || best;
   const detail = document.getElementById("pediadetail");
   if (!entry) { detail.innerHTML = `<div class="empty-state">Nothing matches.</div>`; return; }
   const byKey = new Map((PEDIA || []).map(e => [e.key, e]));
+  // The boost in the tree's words: the entry carries the engine's trigger.
+  const study = RULES && (entry.category === "techs" ? RULES.techs : entry.category === "civics" ? RULES.civics : null);
+  const boost = study ? boostRequirement(study[entry.id]) : "";
   detail.innerHTML =
     `<h3>${entry.name}</h3><div class="pedia-summary">${entry.summary || titleCase(entry.category)}</div>` +
-    entry.facts.map(([label, value]) =>
-      `<div class="pedia-fact"><span>${label}</span><span>${value}</span></div>`).join("") +
+    entry.facts.map(([label, value], i) =>
+      `<div class="pedia-fact"><span>${label === (entry.facts[i - 1] || [])[0] ? "" : label}</span><span>${boost && /^(Eureka|Inspiration)$/.test(label) ? escapeAttr(boost) : value}</span></div>`).join("") + pediaSpeedNote(entry) +
     (entry.links.length
       ? `<div class="pedia-links">` + entry.links.map(link => {
           const target = byKey.get(link);
@@ -34600,67 +34757,71 @@ let treeKind = null;
 function boostPlural(count, word) {
   if (count === 1) return word;
   // Some names are plural already: "2 Fishing Boats", never "Boatses".
-  if (/boats$/i.test(word)) return word;
+  if (/(boats|walls|infantry|artillery|cavalry)$/i.test(word)) return word;
+  if (/man$/.test(word)) return word.replace(/man$/, "men");
   if (/[^aeiou]y$/i.test(word)) return `${word.slice(0, -1)}ies`;
   if (/(s|x|z|ch|sh)$/i.test(word)) return `${word}es`;
   return `${word}s`;
 }
-// The article follows the sound, not the spelling: it is "a Unit" and "a
-// University" because both open on a /juː/. Those two shapes are the only
-// ones the ruleset's names produce.
+// The article follows the sound, not the spelling: it is "a Unit", "a
+// University" and "a Uranium" because all open on a /juː/.
 function boostArticle(word) {
-  if (/^u(ni|se|ti)/i.test(word)) return "a";
+  if (/^u(ni|se|ti|ran)/i.test(word)) return "a";
   return /^[aeiou]/i.test(word) ? "an" : "a";
 }
 function boostCount(count, word) {
-  return count === 1 ? `${boostArticle(word)} ${word}` : `${count} ${boostPlural(count, word)}`;
+  if (count === 1) return /(boats|walls)$/i.test(word) ? word : `${boostArticle(word)} ${word}`;
+  return `${count} ${boostPlural(count, word)}`;
 }
+// Two counts are not counts of things: a wonder's is the era it must come from
+// at the earliest, a district's is the Appeal of its tile.
 const BOOST_PHRASES = {
-  airbase_foreign_continent: n => `Build an airstrip on another continent`,
-  alliance_level: n => `Reach alliance level ${n}`,
+  airbase_foreign_continent: n => `Build an Aerodrome or Airstrip on another continent`,
+  alliance_level: n => `Have a level ${n} alliance`,
   alliances: n => `Form ${boostCount(n, "alliance")}`,
-  armies: n => `Form ${n} Armies`,
+  armies: n => `Form ${n} Armies or Armadas`,
   artifacts: n => `Excavate ${boostCount(n, "artifact")}`,
   barbs_killed: n => `Kill ${boostCount(n, "barbarian")}`,
   camps: n => `Clear ${boostCount(n, "barbarian camp")}`,
   casus_belli: n => `Declare a war with a casus belli`,
   coastal_city: n => `Found a coastal city`,
-  corps: n => `Form ${n} Corps`,
-  discover_continent: n => `Meet another continent`,
-  government_slots: n => `Hold ${n} government policy slots`,
+  corps: n => `Form ${n} Corps or Fleets`,
+  discover_continent: n => `Discover a second continent`,
+  government_tier: n => `Adopt ${{ 2: "Monarchy, Merchant Republic or Theocracy", 3: "Communism, Democracy or Fascism",
+    4: "Corporate Libertarianism, Digital Democracy or Synthetic Technocracy" }[n]}`,
   great_people: n => `Recruit ${n} Great People`,
   improvements: n => `Build ${boostCount(n, "improvement")}`,
-  land_units: n => `Field ${n} land units`,
+  land_units: n => `Have ${n} land combat units`,
   met_city_states: n => `Meet ${boostCount(n, "city-state")}`,
   met_civ: n => `Meet another civilization`,
   national_park: n => `Found a National Park`,
   natural_wonder: n => `Find a natural wonder`,
   pantheon: n => `Found a pantheon`,
   pop: n => `Grow a city to ${n} population`,
-  received_dow: n => `Be declared war on`,
+  received_dow: n => `Have war declared on you`,
   religion: n => `Found a religion`,
   religion_cities: n => `Convert ${n} cities to your religion`,
-  specialty_districts: n => `Build ${boostCount(n, "specialty district")}`,
-  themed_buildings: n => `Theme ${boostCount(n, "building")}`,
+  specialty_districts: n => n === 1 ? `Build a specialty district` : `Build ${n} different specialty districts`,
+  themed_buildings: n => `Have ${boostCount(n, "themed building")}`,
   total_pop: n => `Reach ${n} total population`,
   trade_routes: n => `Run ${boostCount(n, "trade route")}`,
-  wonder_era: n => `Build ${n} wonders of any era`,
+  wonder_era: n => `Build ${boostArticle(ERA_NAMES[n - 1])} ${titleCase(ERA_NAMES[n - 1])} era or later wonder`,
   wonders: n => `Build ${boostCount(n, "wonder")}`,
 };
 const BOOST_FAMILIES = [
   ["building_near_mountain:", (n, x) => `Build ${boostArticle(x)} ${x} next to a mountain`],
-  ["improvement_on_resource:", (n, x) => `Build ${boostCount(n, x)} on a resource`],
+  ["improvement_on_resource:", (n, x) => `Build ${boostCount(n, x)} on ${n === 1 ? "a resource" : "resources"}`],
   ["improve_resource:", (n, x) => `Improve ${boostCount(n, `${x} resource`)}`],
-  ["district_appeal:", (n, x) => `Build ${boostCount(n, `${x} district`)} on appealing land`],
+  ["district_appeal:", (n, x) => `Have ${boostCount(1, `${x} district`)} with ${n >= 4 ? "Breathtaking Appeal" : `Appeal ${n} or more`}`],
   ["great_person_of:", (n, x) => `Recruit a Great ${x}`],
   ["improvement:", (n, x) => `Build ${boostCount(n, x)}`],
   ["building:", (n, x) => `Build ${boostCount(n, x)}`],
   ["district:", (n, x) => `Build ${boostCount(n, `${x} district`)}`],
-  ["units_of:", (n, x) => `Train ${boostCount(n, x)}`],
+  ["units_of:", (n, x) => `Own ${boostCount(n, x)}`],
   ["kill_with:", (n, x) => `Kill ${boostCount(n, "unit")} with ${boostArticle(x)} ${x}`],
   ["kill_kind:", (n, x) => `Kill ${boostCount(n, x)}`],
   ["trained:", (n, x) => `Train ${boostArticle(x)} ${x}`],
-  ["civic:", (n, x) => `Adopt the ${x.replace(/^The /, "")} civic`],
+  ["civic:", (n, x) => `Complete the ${x.replace(/^The /, "")} civic`],
   ["tech:", (n, x) => `Research ${x}`],
 ];
 function boostRequirement(spec) {
@@ -34678,7 +34839,7 @@ function boostRequirement(spec) {
   }
   if (trigger.startsWith("unit_and_improve:")) {
     const [unit, resource] = trigger.slice("unit_and_improve:".length).split(":");
-    return `Train ${boostArticle(unit)} ${titleCase(unit)} and improve ${titleCase(resource)}`;
+    return `Own ${boostArticle(unit)} ${titleCase(unit)} and improve ${titleCase(resource)}`;
   }
   return `${titleCase(trigger)}${count > 1 ? ` · ${count}` : ""}`;
 }
@@ -34691,6 +34852,8 @@ const TREE_ABILITY_TEXT = {
   land_unit_embark: "Land units embark", ocean_navigation: "Ships cross ocean",
   chop_woods: "Chop woods", chop_rainforest: "Chop rainforest", clear_marsh: "Clear marsh",
   plant_woods: "Plant woods", hill_farms: "Farms on hills",
+  embarked_movement: "+{} Movement for land units at sea", naval_movement: "+{} Movement for ships",
+  diplomatic_visibility: "+{} Diplomatic Visibility",
   harvest_bananas: "Harvest bananas", harvest_copper: "Harvest copper",
   harvest_stone: "Harvest stone", harvest_sea_resources: "Harvest sea resources",
   harvest_farm_resources: "Harvest farm resources",
@@ -34700,18 +34863,27 @@ const TREE_ABILITY_TEXT = {
   corps_fleets: "Corps & fleets", armies_armadas: "Armies & armadas",
   flanking_support: "Flanking & support", airport_transfer: "Air transfers",
   laser_station_projects: "Laser station projects",
+  // Named otherwise, these showed the engine's own word: "Gdr Armor 10".
+  gdr_anti_air_strength: "Giant Death Robot +{} Anti-Air", gdr_movement: "Giant Death Robot +{} Movement",
+  gdr_ranged_vs_district: "Giant Death Robot +{} vs. cities", gdr_armor: "Giant Death Robot +{} when attacked",
+  unit_co2_reduction_pct: "Units emit {}% less CO₂", project_production_pct_per_completion: "+{}% Production toward projects",
+  great_wall_culture_adjacency: "Great Wall beside another: +{} Culture",
+  farm_adjacency_food: "Farm, per Farm beside it: +{} Food", farm_pair_adjacency_food: "Farm, per 2 Farms beside it: +{} Food",
+  oil_improvement_production: "Oil Wells & Rigs +{} Production",
+  improvement_culture_tourism: "Tourism from improvements", wall_tourism: "Tourism from walls",
+  diplomatic_favor_per_completion: "+{} Diplomatic Favor each time", governor_titles_per_completion: "+{} Governor Title each time",
 };
+// The Civilopedia has no words for these two: other lines already say them.
+const TREE_ABILITY_UNSAID = new Set(["gdr_air_defense", "gdr_full_wall_damage"]);
 const TREE_ABILITY_COUNTS = {
-  embarked_movement: "embarked movement", naval_movement: "naval movement",
-  diplomatic_visibility: "diplomatic visibility", diplomatic_victory_points: "victory point",
-  spy_capacity: "spy", trade_route_capacity: "trade route", free_envoys: "envoy",
-  governor_titles: "governor title",
+  diplomatic_victory_points: "Diplomatic Victory Point",
+  spy_capacity: "Spy", trade_route_capacity: "Trade Route", free_envoys: "Envoy",
+  governor_titles: "Governor Title",
 };
 function treeAbilityText(key, value) {
   const amount = Math.round(Number(value) * 10) / 10;
-  if (TREE_ABILITY_TEXT[key]) return TREE_ABILITY_TEXT[key];
-  if (TREE_ABILITY_COUNTS[key])
-    return `+${amount} ${TREE_ABILITY_COUNTS[key]}${amount === 1 ? "" : "s"}`;
+  if (TREE_ABILITY_TEXT[key]) return TREE_ABILITY_TEXT[key].replace("{}", amount);
+  if (TREE_ABILITY_COUNTS[key]) return `+${amount} ${boostPlural(amount, TREE_ABILITY_COUNTS[key])}`;
   const yieldKey = /^(.+)_(food|production|gold|science|culture|faith)$/.exec(key);
   if (yieldKey)
     return `${titleCase(yieldKey[1])} ${amount > 0 ? "+" : ""}${amount} ${titleCase(yieldKey[2])}`;
@@ -34723,7 +34895,8 @@ function treeAbilityText(key, value) {
 // keeps the sentence for the tooltip. Here each unlock is a chip coloured by
 // its kind — a policy in its slot's colour — so a column reads at a glance
 // rather than as a wall of "Unlocks Building: … · District: …".
-function treeChips(spec) {
+function treeChips(spec, node) {
+  const words = (RULES.tree_words || {})[node] || {};
   const chips = (spec.unlocks || []).map(unlock => {
     const cls = unlock.kind === "policy"
       ? `k-policy slot-${escapeAttr(policySlotOf(unlock.id))}` : `k-${escapeAttr(unlock.kind)}`;
@@ -34731,13 +34904,14 @@ function treeChips(spec) {
       `${escapeAttr(titleCase(unlock.id))}</span>`;
   });
   for (const [key, value] of Object.entries(spec.effects || {})) {
+    if (TREE_ABILITY_UNSAID.has(key)) continue;
     const text = treeAbilityText(key, value);
     // A yield on something reads with Civ VI's own sign for the yield.
     const yieldKey = /_(food|production|gold|science|culture|faith)$/.exec(key);
     const shown = yieldKey
       ? escapeAttr(text.slice(0, text.lastIndexOf(" "))) + policyMeasureMark(yieldKey[1], "")
       : escapeAttr(text);
-    chips.push(`<span class="tn-chip k-ability" title="${escapeAttr(text)}">${shown}</span>`);
+    chips.push(`<span class="tn-chip k-ability" title="${escapeAttr(words[key] || text)}">${shown}</span>`);
   }
   return chips.length ? `<div class="tn-chips">${chips.join("")}</div>` : "";
 }
@@ -34787,7 +34961,7 @@ function openTree(kind) {
   // `research`/`civic` action only while nothing is being studied, so a node
   // that cannot be clicked says why rather than going quietly dead under the
   // hand of somebody used to Civ 6, where research can be changed at will.
-  const heldBy = current ? titleCase(current) : null;
+  const heldBy = current ? studyName(kind, current) : null;
   const columns = cols.map((col, era) => {
     let doneHere = 0;
     const nodes = col.map(n => {
@@ -34808,14 +34982,14 @@ function openTree(kind) {
             ? `Start this${turns ? ` — ${turnsText(turns)} at the current rate` : ""}`
             : avail
               ? `Click to study this after ${heldBy}`
-              : `Click to plan the path here. Needs ${s.requires.map(r => titleCase(r)).join(", ")}`;
-      const tip = `${titleCase(n)} — ${why}. Cost ${Math.round(s.cost * speed)}` +
+              : `Click to plan the path here. Needs ${s.requires.map(r => studyName(kind, r)).join(", ")}`;
+      const tip = `${studyName(kind, n)} — ${why}. Cost ${Math.round(s.cost * speed)}` +
         (unlocks.length ? `. Unlocks ${unlocks.join(", ")}` : "");
       // Studied nodes fold to one line: late in a game they are most of the
       // tree, and what is worth the room is what is still to come.
       if (completed)
         return `<div class="tnode done" data-n="${n}" title="${escapeAttr(tip)}">` +
-          `<div class="tn-head"><b class="tn-name">${escapeAttr(titleCase(n))}</b>` +
+          `<div class="tn-head"><b class="tn-name">${escapeAttr(studyName(kind, n))}</b>` +
           `<span class="tn-when">${boosted.has(n) ? "⚡" : ""}✓</span></div></div>`;
       // Civ 6 prints the eureka on every node, because planning around them is
       // most of what reading the tree is for. Showing ⚡ only once the boost
@@ -34824,15 +34998,15 @@ function openTree(kind) {
       const missing = avail ? [] : s.requires.filter(r => !known.has(r));
       return `<div class="tnode ${cls}${planned >= 0 ? " planned" : ""}" data-n="${n}" title="${escapeAttr(tip)}"` +
         (n === current ? "" : ` onclick='pickTree("${kind}","${n}")'`) + `>` +
-        `<div class="tn-head"><b class="tn-name">${escapeAttr(titleCase(n))}` +
+        `<div class="tn-head"><b class="tn-name">${escapeAttr(studyName(kind, n))}` +
         (s.repeatable ? ` <span class="boost">↻</span>` : "") + `</b>` +
         (planned >= 0 ? `<span class="tn-plan" aria-label="Step ${planned + 1} of the plan">${planned + 1}</span>` : "") +
         `<span class="tn-when">${n === current ? `${studied}%` : escapeAttr(turnsText(turns))}</span></div>` +
         (n === current ? `<div class="tn-bar"><i style="width:${studied}%"></i></div>` : "") +
         (boosted.has(n) ? `<div class="tn-boost got">⚡ ${techs ? "Eureka" : "Inspiration"} earned</div>`
           : wants ? `<div class="tn-boost">⚡ ${escapeAttr(wants)}</div>` : "") +
-        (missing.length ? `<div class="tn-needs">Needs ${escapeAttr(missing.map(titleCase).join(", "))}</div>` : "") +
-        treeChips(s) + `</div>`;
+        (missing.length ? `<div class="tn-needs">Needs ${escapeAttr(missing.map(r => studyName(kind, r)).join(", "))}</div>` : "") +
+        treeChips(s, n) + `</div>`;
     });
     if (!col.length) return "";
     const here = col.includes(current) || col.some(n => !known.has(n) && specs[n].requires.every(r => known.has(r)));
@@ -34844,12 +35018,12 @@ function openTree(kind) {
   document.getElementById("treetitle").innerHTML =
     `${techs ? "Technology tree" : "Civics tree"}` +
     `<small class="tree-study"><span>` + (current
-      ? `${verb} <b>${escapeAttr(titleCase(current))}</b> · ${studied}%` +
+      ? `${verb} <b>${escapeAttr(studyName(kind, current))}</b> · ${studied}%` +
         (nodeTurns(specs[current].cost, current) ? ` · ${turnsText(nodeTurns(specs[current].cost, current))}` : "")
       : (tally.avail ? `Nothing under way — pick a gold node` : `Nothing under way`)) +
     `</span><span class="tree-tally">${tally.done} of ${total} done · ${tally.avail} open</span>` +
     (plan.length
-      ? `<span class="tree-plan">Then ${escapeAttr(plan.map(titleCase).join(" › "))}` +
+      ? `<span class="tree-plan">Then ${escapeAttr(plan.map(r => studyName(kind, r)).join(" › "))}` +
         ` <button type="button" onclick='clearStudyPlan("${kind}")'>Clear path</button></span>`
       : `<span class="tree-tally">Click any node to plan a path to it</span>`) +
     `</small>`;
@@ -35067,14 +35241,15 @@ function catalogTileYields(t) {
   return tileYieldsSuppressed(t) ? emptyTileYields() : y;
 }
 // What a storm's silt left behind. Gathering Storm's disasters are a trade, not
-// a pure loss, and `Game::player_tile_yields` adds these three straight onto the
+// a pure loss, and `Game::player_tile_yields` adds these straight onto the
 // tile — which is why a twice-flooded Floodplain outyields the catalogue row it
 // is still filed under.
 function tileDisasterYields(t) {
   const d = t && t.disaster_yields;
   if (!d) return null;
   return { food: Number(d.food) || 0, production: Number(d.production) || 0,
-           gold: 0, science: 0, culture: 0, faith: Number(d.faith) || 0 };
+           gold: 0, science: Number(d.science) || 0, culture: Number(d.culture) || 0,
+           faith: Number(d.faith) || 0 };
 }
 // Ground that pays nothing at all, matching the first line of
 // `Game::player_tile_yields`: a flooded lowland waiting on a Flood Barrier and a
@@ -37189,7 +37364,9 @@ cv.addEventListener("click", ev => {
   if (!tackMode && !interfaceMode && !sitePick && !SPEC && state && !debuggerView() && !window.civvisSeatLookOnly) {
     const plate = cityPlateAt(sx, sy);
     const city = plate && state.cities.find(candidate => candidate.id === plate.city);
-    if (city && city.owner === 0) {
+    // A tap with a unit in hand is that unit's order, a rival's plate or not.
+    const ordering = sel && mapPointerType === "touch";
+    if (city && (city.owner === 0 || (cityCanBeRead(city) && !ordering))) {
       selCity = city; sel = null;
       clearUnitIntel();
       openCityScreen(city.id);
@@ -37642,6 +37819,10 @@ function tileTipLines(t, pos, tileKey) {
   }
 
   if (city) {
+    const owner = state.players[city.owner];
+    if (!SPEC && city.owner !== 0 && owner && !owner.is_minor && !owner.is_barbarian)
+      lines.push(cityCanBeRead(city) ? "Click the city's name to view its details"
+        : "Increase Access Level to view this city's details");
     if (mapLens === "religion") {
       const entries = religiousPressureEntries(city);
       const total = entries.reduce((sum, entry) => sum + entry.pressure, 0);
@@ -38182,22 +38363,24 @@ function turnBlockers() {
   if (legal("keep_city").length || legal("raze_city").length || legal("liberate_city").length)
     out.push({kind: "capture", icon: "🏛", tone: "action", label: "Decide a city's fate",
       button: "Keep city?",
-      detail: "A captured city is waiting on you.", act: () => {}});
+      detail: `A ${legal("refuse_city").length ? "Free City" : "captured city"} is waiting on you.`, act: () => {}});
   const replies = state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
   if (replies.length)
     out.push({kind: "deal", icon: "✉", tone: "action", label: "Answer a proposal",
       button: "Answer proposal",
       hint: `${new Set(replies.map(a => a.deal)).size} waiting`,
-      detail: `${new Set(replies.map(a => a.deal)).size} rival proposal(s) await a reply.`,
+      detail: new Set(replies.map(a => a.deal)).size === 1 ? "A proposal waits for your answer."
+        : `${new Set(replies.map(a => a.deal)).size} proposals wait for your answer.`,
       act: () => focusSection("govsec")});
   if (legal("congress_vote").length)
     out.push({kind: "congress", icon: "⚖", tone: "action", label: "Vote in the Congress",
       button: "World Congress",
-      detail: "The World Congress is in session.", act: () => focusSection("govsec")});
+      detail: "The World Congress is in session. Vote on each resolution.", act: () => focusSection("govsec")});
   if (legal("choose_dedication").length)
     out.push({kind: "dedication", icon: "✦", tone: "action", label: "Dedicate the age",
-      button: "Choose dedication", hint: `${titleCase(me.age || "new")} age`,
-      detail: `A ${titleCase(me.age || "new")} age has begun and wants its dedication.`,
+      button: "Choose dedication", hint: `${titleCase(me.age || "new")} Age`,
+      detail: `A ${titleCase(me.age || "new")} Age has begun. Choose ${me.dedication_choices > 1
+        ? `${me.dedication_choices} dedications` : "a dedication"} for it.`,
       act: () => focusSection("govsec")});
   if (!watchingBattlefield() && !me.government && legal("government").length)
     out.push({kind: "government", icon: "⚿", tone: "action", label: "Choose a government",
@@ -38260,12 +38443,12 @@ function standingNotices() {
       label: "A Great Prophet awaits", detail: "Found a religion with them."});
   if (empire && me.governor_titles_available > 0)
     out.push({kind: "governor", icon: "♜", tone: "good", topic: "governor",
-      label: "A Governor title is unspent",
-      detail: `${me.governor_titles_available} title(s) available.`});
+      label: "A Governor Title is unspent",
+      detail: `${me.governor_titles_available} title${me.governor_titles_available === 1 ? "" : "s"} available.`});
   if (empire && me.envoys_free > 0)
     out.push({kind: "envoy", icon: "◈", tone: "good", topic: "envoy",
       label: "Envoys are waiting",
-      detail: `${me.envoys_free} envoy(s) to send to a city-state.`});
+      detail: `${me.envoys_free} envoy${me.envoys_free === 1 ? "" : "s"} to send to a city-state.`});
   for (const alert of state.barbarian_alerts || []) {
     if (!Array.isArray(alert.camp)) continue;
     out.push({kind: `barb:${key(alert.camp)}`, icon: "☠", tone: "bad",
@@ -38293,17 +38476,24 @@ const NOTICE_TONES = { War: "bad", World: "warn", Diplomacy: "warn" };
 // Capture what happened between one of the player's turns and the next. The
 // engine's own event categories carry over so the rail and the event log can
 // never tell different stories about the same turn.
+let knownLaws = null;
 function captureTurnNotices() {
   const fresh = (state.events || []).filter(e => e.turn > noticeSeenTurn);
   noticeSeenTurn = state.turn;
   announceMoments(fresh);
+  // The log has no line for a resolution that passes, so its notice is here.
+  const laws = congressLaws();
+  if (knownLaws) for (const law of laws) if (!knownLaws.has(law.key))
+    noticeLog.push({kind: `law:${law.key}`, turn: state.turn, icon: "⚖", tone: "good",
+      label: `World Congress passed ${law.title}`, detail: law.words, act: () => focusSection("politicssec")});
+  knownLaws = new Set(laws.map(law => law.key));
   for (const event of fresh) {
     const kind = `ev:${event.turn}:${event.text}`;
     if (noticeDismissed.has(kind)) continue;
     noticeLog.push({kind, turn: event.turn, pos: event.pos,
       icon: NOTICE_ICONS[event.category] || "◆",
       tone: NOTICE_TONES[event.category] || "good",
-      label: event.text, detail: `${event.category} · turn ${event.turn}`});
+      label: event.text, detail: `${event.category === "CityState" ? "City-states" : event.category} · turn ${event.turn}`});
   }
   noticeLog = noticeLog.filter(n => state.turn - n.turn < NOTICE_LIFE).slice(-14);
 }
@@ -38425,12 +38615,13 @@ function drawTurnButton() {
 // are shown and the last row opens the whole screen.
 const ACTION_OPTION_CAP = 12;
 let actionHeadHtml = null, actionOptionsHtml = null;
-function actionOption({icon, name, note, onclick, cls = "", title = ""}) {
+function actionOption({icon, name, note, onclick, cls = "", title = "", detail = ""}) {
   return `<button class="action-option${cls ? ` ${cls}` : ""}" type="button" ` +
     `onclick="${escapeAttr(onclick)}"${title ? ` title="${escapeAttr(title)}"` : ""}>` +
     `<span class="action-option-icon">${icon}</span>` +
     `<span class="action-option-name">${name}</span>` +
-    `<span class="action-option-note">${note}</span></button>`;
+    `<span class="action-option-note">${note}</span>` +
+    (detail ? `<span class="action-option-detail">${escapeAttr(detail)}</span>` : "") + `</button>`;
 }
 function actionMore(total, onclick, label) {
   return actionOption({icon: "▸", name: escapeAttr(label), cls: "action-more-btn",
@@ -38460,10 +38651,10 @@ function actionOptionsFor(next) {
       const has = boosted.includes(n);
       const turns = perTurn > 0 ? Math.max(1, Math.ceil(cost / perTurn)) : null;
       return actionOption({icon: science ? "⌬" : "❦",
-        name: escapeAttr(titleCase(n)) + (has ? ` <span class="boost">⚡</span>` : ""),
+        name: escapeAttr(studyName(tree, n)) + (has ? ` <span class="boost">⚡</span>` : ""),
         note: `${Math.round(cost)} · ${turns ? `${turns}t` : "∞"}`,
         onclick: `pickTree(${JSON.stringify(tree)},${JSON.stringify(n)})`,
-        title: `${titleCase(n)} — ${Math.round(cost)} ${science ? "science" : "culture"}` +
+        title: `${studyName(tree, n)} — ${Math.round(cost)} ${science ? "science" : "culture"}` +
           (has ? ", boosted" : "")});
     }).join("") + actionMore(names.length, `openTree(${JSON.stringify(tree)})`,
       science ? "Technology tree" : "Civics tree");
@@ -38527,31 +38718,22 @@ function actionOptionsFor(next) {
       const pending = (state.pending_deals || []).find(deal => deal.id === id);
       const from = pending && state.players[pending.from]
         ? `${state.players[pending.from].civ} proposes` : `Proposal #${id}`;
-      const terms = pending ? dealWords(pending) : "";
+      const terms = pending ? dealWords(pending, true) : "";
       h += `<div class="action-sub">${escapeAttr(from)}${terms ? ` — ${escapeAttr(terms)}` : ""}</div>` +
         actions.map(action => actionOption({icon: action.type === "accept_deal" ? "✔" : "✕",
-          name: action.type === "accept_deal" ? "Accept" : "Reject", note: `#${id}`,
+          name: action.type === "accept_deal" ? "Accept" : "Reject", note: "",
           onclick: `send(${JSON.stringify(action)})`,
           cls: action.type === "accept_deal" ? "primary" : ""})).join("");
     }
     return h + actionMore(0, "openDiplomacy()", "Diplomacy");
   }
-  if (kind === "congress") {
-    const votes = legalFor("congress_vote").filter((vote, index, all) =>
-      all.findIndex(other => other.resolution === vote.resolution && other.choice === vote.choice) === index);
-    return votes.slice(0, ACTION_OPTION_CAP).map(action => actionOption({icon: "⚖",
-      name: escapeAttr(congressVoteLabel(action)),
-      note: `${action.votes} vote${action.votes === 1 ? "" : "s"}`,
-      onclick: `send(${JSON.stringify(action)})`})).join("") +
-      actionMore(votes.length, `openEmpire("government")`, "Government");
-  }
+  if (kind === "congress") return congressBallots();
   if (kind === "dedication") {
     const picks = legalFor("choose_dedication");
-    const specs = (RULES && RULES.dedications) || {};
     return picks.slice(0, ACTION_OPTION_CAP).map(action => actionOption({icon: "✦",
-      name: escapeAttr(titleCase(action.dedication)), note: `${titleCase(me.age || "new")} age`,
+      name: escapeAttr(titleCase(action.dedication)), note: "",
       onclick: `send(${JSON.stringify(action)})`,
-      title: (specs[action.dedication] || {}).normal || ""})).join("") +
+      detail: dedicationWords(action.dedication)})).join("") +
       actionMore(picks.length, `openEmpire("era")`, "Era progress");
   }
   if (kind === "capture") return `<div class="action-more">Decide in the dialog over the map.</div>`;
@@ -38793,7 +38975,13 @@ function applyInterfaceMode(pos) {
   if (!interfaceMode || !sel || SPEC) return false;
   const mode = interfaceMode;
   const k = key(pos);
+  const flights = flightOrders(mode);
   interfaceMode = null; modeline();
+  if (flights) {
+    const flight = flights.find(action => key(action.to) === k);
+    if (flight) { send(flight); return true; }
+    draw(); return true;
+  }
   if (mode === "attack" || mode === "ranged") {
     const wanted = mode === "attack"
       ? ["attack"] : ["ranged", "theological_attack"];
@@ -39192,7 +39380,7 @@ function strategiesByElo(roster) {
 function fillRivalStrategies(rules, roster) {
   const select = document.getElementById("rivalstrategy");
   if (!select) return;
-  select.innerHTML = `<option value="">House mix</option>` + strategiesByElo(roster).map(entry => {
+  select.innerHTML = `<option value="">CIVVIS default</option>` + strategiesByElo(roster).map(entry => {
     // Level before tilt: the sidebar is narrow, and a closed select shows
     // only the start of its option.
     const level = entry.civ6_level && strategyElo(entry) ? ` ≈ ${entry.civ6_level}` : "";
@@ -39316,7 +39504,7 @@ async function autoplay(turns) {
       // no longer in it. Otherwise ask for the next turn now, so it is being
       // simulated while this one is on its way to the glass.
       inFlight = played > 0 && left > 0 && !autoplayStop ? autoplayBatch(1, strategy) : null;
-      button.textContent = `⏹ Stop · ${left} turn${left === 1 ? "" : "s"} left`;
+      button.textContent = `⏹\uFE0E Stop · ${left} turn${left === 1 ? "" : "s"} left`;
       sel = null;
       await autoplayFrame(next);
     }

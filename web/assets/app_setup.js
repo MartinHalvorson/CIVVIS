@@ -321,6 +321,8 @@ function selectedSimulationSettings() {
   const mapPoles = readSetting("mappoles");
   const startPosition = readSetting("startposition");
   const worldAge = readSetting("worldage");
+  const disasters = Number(readSetting("disasters") || 2);
+  const barbarians = readSetting("barbarians") !== "off";
   const gameSpeed = readSetting("gamespeed");
   const leaderPool = readSetting("leaderpool");
   const baseRuleset = readSetting("baseruleset");
@@ -352,6 +354,7 @@ function selectedSimulationSettings() {
     : mapScript;
   return {num_players: np, map_script: ourMap, map_topology: mapTopology,
           map_poles: mapPoles, start_position: startPosition, world_age: worldAge,
+          disasters, barbarians,
           game_speed: gameSpeed,
           leader_pool: leaderPool,
           leader_selection: leaderSelection,
@@ -457,6 +460,9 @@ function selectedSimulationSummary(settings = null) {
     .find(option => option.value && !option.disabled)?.value;
   const future = futureEra && futureEra !== stockFuture
     ? chosenText("futureera", futureEra) : "";
+  const baseRuleset = settings ? settings.base_ruleset : readSetting("baseruleset");
+  const ruleset = baseRuleset && baseRuleset !== "civ6"
+    ? chosenText("baseruleset", baseRuleset) : "";
   // Free-for-all is what you get by choosing nothing, so only a real division
   // is worth a clause — and it is named by its split, which is the part that
   // depends on a size this line has already reported.
@@ -466,7 +472,7 @@ function selectedSimulationSummary(settings = null) {
     ? teamRuleFromArray(settings.teams)
     : document.getElementById("teams")?.value;
   const teams = teamRule && teamRule !== "ffa" ? teamPhrase(players, teamRule) : "";
-  return [mode, arena, size, map, speed, era, future, teams].filter(Boolean).join(" · ");
+  return [mode, arena, size, map, speed, ruleset, era, future, teams].filter(Boolean).join(" · ");
 }
 function simulationSettingsKey(settings) {
   return JSON.stringify(settings);
@@ -500,6 +506,8 @@ function applyQueuedSimulationSettings(settings) {
   if (settings.poles) document.getElementById("mappoles").value = settings.poles;
   if (settings.start_position) document.getElementById("startposition").value = settings.start_position;
   if (settings.world_age) document.getElementById("worldage").value = settings.world_age;
+  if (settings.disasters != null) document.getElementById("disasters").value = String(settings.disasters);
+  if (settings.barbarians != null) document.getElementById("barbarians").value = settings.barbarians ? "on" : "off";
   syncEarthShape();
   document.getElementById("gamespeed").value = settings.speed;
   // The queue's seed is not read back. It always holds one — the live world's
@@ -511,6 +519,7 @@ function applyQueuedSimulationSettings(settings) {
   syncLeaderPool();
   syncCustomLeaderSelection();
   document.getElementById("baseruleset").value = settings.base_ruleset || "civ6";
+  syncModSummary();
   if (settings.start_era) document.getElementById("startera").value = settings.start_era;
   if (settings.future_era) document.getElementById("futureera").value = settings.future_era;
   const victories = new Set(settings.victories || []);
@@ -1399,6 +1408,9 @@ async function startNewSimulation(restartSource = "manual") {
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify(payload) });
     if (next.error) throw new Error(next.error);
+    // Another ruleset's costs come before the picture: nothing would draw them
+    // again until a person ends the first turn. The same ruleset's can follow.
+    if (next.base_ruleset !== state?.base_ruleset) await adoptWorldRules(next);
     render(next);
     setPace({paused: wasPaused});
     reportSpecStatus();
@@ -1478,6 +1490,31 @@ function startPresetGame(players, map, shape) {
 }
 for (const button of document.querySelectorAll("#preset-games [data-preset-players]"))
   button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap, button.dataset.presetShape);
+// The league's 4v4 lobby (docs/COMPETITIVE.md): each setting the league fixes
+// that this panel has, and a map drawn from those of its pool the engine
+// draws. A match drafts its map; here the roll does. Everything else, such as
+// the seat's leader and the rivals' strategy, stays as it was chosen.
+const LEAGUE_MAPS = ["lakes", "pangaea", "seven_seas", "continents_islands", "primordial", "tilted_axis", "highlands"];
+const LEAGUE_LOBBY = {
+  np: "8", gamespeed: "online", startera: "ancient", teams: "2", leaderselection: "automatic",
+  startposition: "balanced", worldage: "new", disasters: "0", barbarians: "off",
+  baseruleset: "bbg",
+  mercyrule: "", requiredvictories: "1",
+};
+function startLeagueGame() {
+  if (newSimulationBusy) return;
+  for (const [id, value] of Object.entries(LEAGUE_LOBBY)) {
+    const select = document.getElementById(id);
+    if (select && [...select.options].some(option => option.value === value)) select.value = value;
+    // The size decides which team splits there are to choose from.
+    if (id === "np") syncTeams();
+  }
+  for (const track of VICTORY_TRACKS) document.getElementById(`victory-${track.id}`).checked = true;
+  syncModSummary();
+  syncCustomLeaderSelection();
+  startPresetGame(8, LEAGUE_MAPS[Math.floor(Math.random() * LEAGUE_MAPS.length)], "flat");
+}
+document.getElementById("league-game").onclick = startLeagueGame;
 document.getElementById("mapseed-replay").onclick = replayShownWorldSeed;
 document.getElementById("newgame-options").addEventListener("change", stageSelectedSimulationSettings);
 
@@ -2346,11 +2383,18 @@ const PLANET_MINI_LOOK_WAIT_MS = 50;
 function planetMiniLookSoon(index, projection, width, height) {
   if (index.lookFor) { index.lookFor = [projection, width, height]; return; }
   index.lookFor = [projection, width, height];
+  if (typeof workerGroundBakeRequestMiniLook === "function" && workerGroundBakeRequestMiniLook(index)) return;
   const drawnUp = planetMiniLookMap(index);
   const ask = () => typeof requestIdleCallback === "function"
     ? requestIdleCallback(some, {timeout:PLANET_MINI_LOOK_WAIT_MS}) : setTimeout(some, PLANET_MINI_LOOK_WAIT_MS);
   const some = () => {
     if (PLANET_MINI_INDEX !== index) return;                // of a world that has gone
+    if (index.look) {
+      if (!PLANET_MINI_LOOK && index.lookFor) PLANET_MINI_LOOK = planetMiniLookStage(...index.lookFor);
+      return;
+    }
+    if (index.lookWorkerGen && typeof WORKER_GROUND_BAKE !== "undefined" &&
+        WORKER_GROUND_BAKE.miniLookPending && WORKER_GROUND_BAKE.miniLookPending.index === index) return;
     const until = performance.now() + PLANET_MINI_LOOK_SLICE_MS;
     while (!index.look && performance.now() < until) drawnUp.next();
     if (index.look) PLANET_MINI_LOOK = planetMiniLookStage(...index.lookFor); else ask();
@@ -2363,8 +2407,26 @@ function planetMiniLookSoon(index, projection, width, height) {
 // edge crosses with how much of each is globe.
 function planetMiniLookStage(projection, width, height) {
   const {kind, centerX, centerY, half} = projection, globe = kind === "globe", wide = width + 1;
-  const ways = new Float32Array(3 * wide * (height + 1)), spans = new Uint32Array(2 * height), rim = [], image = new ImageData(width, height);
-  const out = new Uint32Array(image.data.buffer).fill(0xff0f1107);
+  const room = typeof planetSoftRoom === "function" ? planetSoftRoom() : null;
+  const image = new ImageData(width, height), rim = [];
+  const stage = {kind, width, height, dpr:DPR, rim, image, room, shade:null, index:null, key:""};
+  // A room of its own, even on a page whose main globe is drawn by the
+  // graphics processor. Only a new size or world needs the full tables.
+  const make = (name, Type, length) => {
+    if (room?.mini) room.make(stage, name, Type, length);
+    else stage[name] = new Type(length);
+  };
+  make("ways", Float32Array, 3 * wide * (height + 1));
+  make("spans", Uint32Array, 2 * height);
+  make("middles", Uint32Array, width * height);
+  if (room?.mini) {
+    make("directions", Uint16Array, PLANET_MINI_LOOK_SIDE * PLANET_MINI_LOOK_SIDE);
+    make("painted", Uint32Array, width * height);
+    stage.painted.fill(0xff0f1107);
+  }
+  stage.out = new Uint32Array(image.data.buffer).fill(0xff0f1107);
+  // The room can move its arrays while it grows. Read them after the last allocation.
+  const {ways, spans} = stage;
   for (let y = 0, at = 0; y <= height; y++) for (let x = 0; x < wide; x++, at += 3) {
     let h = ((x + .5) / DPR - centerX) / half, v = (centerY - (y + .5) / DPR) / half;
     const away = Math.sqrt(h * h + v * v), part = globe ? Math.min(1, half * DPR * (1 - away) + .5) : Math.abs(h) <= 1 && Math.abs(v) <= 1 ? 1 : 0;
@@ -2381,7 +2443,7 @@ function planetMiniLookStage(projection, width, height) {
     spans[2 * y + 1] = pixel + 1;
     if (part < 1) rim.push(pixel, Math.round(part * 256));
   }
-  return {kind, width, height, dpr:DPR, ways, spans, rim, image, out, middles:new Uint32Array(width * height), shade:null, index:null, key:""};
+  return stage;
 }
 // The minimap's ground as a picture; null where it has to be painted. `key` names
 // everything it depends on: while that is the same the picture there is will do.
@@ -2394,7 +2456,10 @@ function planetMiniLooked(projection, index, key) {
   if (!held || held.kind !== projection.kind || held.width !== width || held.height !== height || held.dpr !== DPR)
     held = PLANET_MINI_LOOK = planetMiniLookStage(projection, width, height);
   if (held.index === index && held.key === key) return held.image;
-  if (held.shade?.length !== entries.length) held.shade = new Uint32Array(entries.length);
+  if (held.shade?.length !== entries.length) {
+    if (held.room?.mini) held.room.make(held, "shade", Uint32Array, entries.length);
+    else held.shade = new Uint32Array(entries.length);
+  }
   for (let cell = 0; cell < entries.length; cell++) {
     const [red, green, blue] = entries[cell].color;
     held.shade[cell] = 255 << 24 | (blue + .5 | 0) << 16 | (green + .5 | 0) << 8 | (red + .5 | 0);
@@ -2403,7 +2468,23 @@ function planetMiniLooked(projection, index, key) {
   held.index = index; held.key = key;
   return held.image;
 }
-function planetMiniLookFill({ways, spans, rim, out, middles, shade, width, height}, map, basis) {
+function planetMiniLookFill(stage, map, basis) {
+  const {room, ways, spans, middles, rim, out, painted, directions, shade, width, height} = stage;
+  if (room?.mini) {
+    if (stage.look !== map) { directions.set(map); stage.look = map; }
+    room.mini(ways.byteOffset, spans.byteOffset, middles.byteOffset, painted.byteOffset,
+      directions.byteOffset, shade.byteOffset, shade.length, width, height, PLANET_MINI_LOOK_SIDE,
+      ...basis.out, ...basis.right, ...basis.up);
+    out.set(painted);
+  } else planetMiniLookPixels(stage, map, basis);
+  // The globe's edge goes over to the dark round it within a pixel.
+  for (let at = 0; at < rim.length; at += 2) {
+    const c = out[rim[at]], part = rim[at + 1], rest = 256 - part;
+    out[rim[at]] = 255 << 24 | (c & 0xff00ff) * part + 0x0f0007 * rest >>> 8 & 0xff00ff | ((c >>> 8 & 255) * part + 0x11 * rest >>> 8) << 8;
+  }
+}
+// The same pixels on a page without vector WebAssembly.
+function planetMiniLookPixels({ways, spans, out, middles, shade, width, height}, map, basis) {
   const [ox, oy, oz] = basis.out, [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up;
   const side = PLANET_MINI_LOOK_SIDE, half = side / 2, wide = 3 * (width + 1);
   const look = (x, y, z) => {
@@ -2439,11 +2520,6 @@ function planetMiniLookFill({ways, spans, rim, out, middles, shade, width, heigh
       }
       out[pixel] = 255 << 24 | odd >>> 2 & 0xff00ff | even >>> 2 << 8;
     }
-  // The globe's edge goes over to the dark round it within a pixel.
-  for (let at = 0; at < rim.length; at += 2) {
-    const c = out[rim[at]], part = rim[at + 1], rest = 256 - part;
-    out[rim[at]] = 255 << 24 | (c & 0xff00ff) * part + 0x0f0007 * rest >>> 8 & 0xff00ff | ((c >>> 8 & 255) * part + 0x11 * rest >>> 8) << 8;
-  }
 }
 
 // Where every empire's name belongs. A turn moves the borders of one empire or
@@ -2931,14 +3007,13 @@ function planetGpuOverlayFlush() {
 
 // ---- A page that cannot hold its frame rate sheds what the reader barely sees
 //
-// Two things on the page are paid for again on every frame the map under them
-// moves: the grain over the whole window (`body::after`, one blend of every
-// pixel at 3.5%) and the blur behind a panel (`backdrop-filter`, a second
-// drawing of whatever is under a panel that is nine tenths opaque itself; the
-// panels that always stand over the map no longer have one).
-// On a fast graphics processor neither is noticed. On a slow one they are
-// half of a frame (index.html has the measurement), and the page cannot see
-// it: its own work is done in a few milliseconds and the rest is the
+// The blur behind a panel (`backdrop-filter`) is paid for again on every frame
+// the map under it moves: a second drawing of whatever is under a panel that is
+// nine tenths opaque itself. What always stands over the map no longer has one,
+// and the grain that lay over the whole window is gone from every page.
+// On a fast graphics processor it is not noticed. On a slow one such passes
+// were half of a frame (index.html has the measurement), and the page cannot
+// see it: its own work is done in a few milliseconds and the rest is the
 // browser's, in another process.
 //
 // So the page reads the one thing it can, how often it is given a frame. A
@@ -2947,7 +3022,7 @@ function planetGpuOverlayFlush() {
 // when `LEAN_FX_LATE_SHARE` of them are: a page at 36 to 50 pictures a second,
 // which stayed as it was while a slower computer went lean and passed it. Slow
 // stretches running that come to `LEAN_FX_SLOW_ENOUGH` put `lean-fx` on the
-// page (index.html has the two rules) and write the day down, so the visits
+// page (index.html has the rules) and write the day down, so the visits
 // of the next week open lean (the head script reads it). A long frame now and
 // then does not count. A stretch with the tab hidden in it, or with a frame
 // over a second (a sleeping computer, a stopped debugger), is not a
@@ -6282,7 +6357,7 @@ function planetGpuMapBakeAhead(gl, map, frame, want, settling) {
   const painter = planetGpuMapPainterFrame(ahead, frame);
   // A turn's frame shows all of that turn: the ground of another view is
   // finished for it, and only the frames before it may go without.
-  const cut = ahead.ground !== map.bake.ground, budget = cut && ahead.turn !== state.turn ? Infinity : PLANET_GPU_MAP_AHEAD_MS * (settling ? 1 : cut && !viewChanging ? 6 : 3);
+  const cut = !want.beside && ahead.ground !== map.bake.ground, budget = cut && ahead.turn !== state.turn ? Infinity : PLANET_GPU_MAP_AHEAD_MS * (settling || want.beside ? 1 : cut && !viewChanging ? 6 : 3);
   let painted = 0;
   for (const square of [...ahead.pending]) {
     if (!planetGpuMapSquareShows(square, frame)) continue;
@@ -6328,7 +6403,10 @@ function planetGpuMapBakeLines(gl, map, frame) {
     drawn * PLANET_GPU_MAP_MOVING_SHRINK >= 1 && (viewChanging || begun?.ground === ground);
   // A cut to another view is no zoom: its ground is made once, and sharp.
   const whole = !bake || bake.ground !== ground && !standsIn;
-  const moving = !whole && planetGpuMapSettling(map) && !(standsIn && map.cameraMovedAt < started);
+  // Few known tiles and no graphics processor: the canvas goes on with them
+  // until this ground is painted beside it, a square or two a frame.
+  const beside = Boolean(map.soft) && (whole || standsIn) && planetSoftFew();
+  const moving = beside ? planetGpuMapSettling(map) : !whole && planetGpuMapSettling(map) && !(standsIn && map.cameraMovedAt < started);
   const keeps = planetGpuMapKeepsDistance(map, frame.radius, started) && moving && !far && !standsIn, settling = moving && !keeps;
   const faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
   // Sharper than six faces can be: the squares on the stage, by themselves.
@@ -6345,6 +6423,10 @@ function planetGpuMapBakeLines(gl, map, frame) {
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   const canvasContext = cx; let painted = 0;
   try {
+    if (beside) {
+      planetGpuMapBakeAhead(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize, beside}, settling);
+      gpuNeedsSettledPaint = true; return "first squares";
+    }
     if (standsIn) {
       if (!planetGpuMapBakeAhead(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize}, settling)) { gpuNeedsSettledPaint = true; return ""; }
       bake = map.bake;
@@ -6387,7 +6469,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
     cx = canvasContext; gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;
     if (map.patchCanvas.width * map.patchCanvas.height > 262144) map.patchCanvas.width = map.patchCanvas.height = 1;
-    PLANET_GPU_MAP_STATS.faceBakes += painted; if (whole) PLANET_GPU_MAP_STATS.fullBakes++;
+    PLANET_GPU_MAP_STATS.faceBakes += painted; if (whole && !beside) PLANET_GPU_MAP_STATS.fullBakes++;
     const spent = performance.now() - started; PLANET_GPU_MAP_STATS.bakeMs += spent; PLANET_GPU_MAP_STATS.lineMs += spent;
   }
   return "";
@@ -6405,31 +6487,39 @@ function planetGpuMapBakeLines(gl, map, frame) {
 // pixel of the globe what the ground's shaders do
 // (docs/VIEWER_SMOOTHNESS.md, "Without a graphics processor").
 //
-// What the canvas costs goes by tiles, and this by pixels. So a view with fewer
-// than PLANET_SOFT_TILES known tiles on it is the canvas's still (one people's
-// view, most of it bare parchment), and so is one closer than the largest face
-// serves, PLANET_SOFT_STRETCH times what that is sharpest for.
-const PLANET_SOFT_TILES = 1000;
+// It is the quicker however few tiles are known, one people's first hundred on a
+// globe of bare parchment too. A view closer than the largest face serves,
+// PLANET_SOFT_STRETCH times what that is sharpest for, is the canvas's still.
 const PLANET_SOFT_FACE_MAX = 1536, PLANET_SOFT_STRETCH = 1.4, PLANET_SOFT_NOBODY = 65535, PLANET_SOFT_STEPS = 4096;
 function planetSoftFaceSize(radius) {
   const size = planetGpuMapFaceSize(radius);
   return size > PLANET_SOFT_FACE_MAX && radius * DPR * Math.PI / 2 * PLANET_GPU_MAP_FACE_QUALITY <= PLANET_SOFT_FACE_MAX * PLANET_SOFT_STRETCH ? PLANET_SOFT_FACE_MAX : size;
 }
-// Whether so few known tiles face the viewer that the canvas is the quicker. A
-// tenth more than that hands them to the pixels, which then keep them until
-// they are fewer: a globe that turns on the line does not change hands.
-function planetSoftFewTiles(map, {basis:{out}, sheet}) {
-  const behind = sheet ?? -.03, enough = PLANET_SOFT_TILES * (map.soft.drawn ? 1 : 1.1); let known = 0;
-  for (let cell = 0; cell < map.cells.length && known < enough; cell++) if (dot3(map.cells[cell].center, out) > behind && TMAP.get(map.cellKeys[cell])) known++;
-  return !(map.soft.drawn = known >= enough);
+// The squares take many frames' time to paint. The canvas paints a picture of the
+// whole globe in no less, but one of few tiles in a fraction of it. So where
+// few are known the page's first pictures are the canvas's, and the squares are
+// begun a frame after the stage has been seen (`stage-settled`, above) and the
+// engine is there, which needs the processor more until then (`engineLoading`).
+const PLANET_SOFT_FEW = 1000;
+function planetSoftFew() { return state.map.tiles.length < PLANET_SOFT_FEW; }
+function planetSoftWaits(gpu) {
+  if (gpu.seen === undefined) {
+    gpu.seen = !planetSoftFew();
+    if (gpu.seen) return false;
+    const page = document.documentElement.classList, unseen = () => page.contains("exhibition-boot") && !page.contains("stage-settled") || engineLoading();
+    const next = () => requestAnimationFrame(() => unseen() ? next() : requestAnimationFrame(() => setTimeout(() => { gpu.seen = true; if (state) draw(); })));
+    next();
+  }
+  return !gpu.seen;
 }
 // A pixel is some forty steps of arithmetic, and vector instructions take four
-// channels or four pixels a step: `planetSoftFill` below, built from
+// channels or four pixels a step, and four pixels of one tile are looked up
+// together: `planetSoftFill` below, built from
 // tools/globe_fill.rs by tools/globe_fill.py. It reads only its own memory, so
 // what it reads is kept there from the start (`planetSoftRoom`), and nothing
 // large is copied for a picture. A browser without them fills in JavaScript.
-const PLANET_SOFT_FILL_OF = "d97c69201212d7ea", PLANET_SOFT_FILL =
-  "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";
+const PLANET_SOFT_FILL_OF = "c3ac76982f665d2f", PLANET_SOFT_FILL =
+  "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";
 // Arrays by the name they have on an object, `make(object, name, ...)`, in the
 // fill's memory where there is one. That grows for a large window or a close
 // look, and cannot shrink: once three quarters of it are empty what is left moves
@@ -6437,8 +6527,8 @@ const PLANET_SOFT_FILL_OF = "d97c69201212d7ea", PLANET_SOFT_FILL =
 // kept from before is stale: they are read off their objects.
 const PLANET_SOFT_SPARE = 1 << 25;
 function planetSoftRoom() {
-  let parts = [], module = null, fill = null, memory = null, base = 0;
-  const open = () => { let start; ({fill, memory, __heap_base:start} = new WebAssembly.Instance(module, {}).exports); base = start.value + 15 & ~15; };
+  let parts = [], module = null, fill = null, mini = null, memory = null, base = 0;
+  const open = () => { let start; ({fill, mini, memory, __heap_base:start} = new WebAssembly.Instance(module, {}).exports); base = start.value + 15 & ~15; };
   const look = part => part.owner[part.name] = new part.Type(memory.buffer, part.at, part.length);
   const grown = end => end > memory.buffer.byteLength && memory.grow(end - memory.buffer.byteLength + 65535 >> 16) > 0;
   const move = () => {
@@ -6453,6 +6543,7 @@ function planetSoftRoom() {
   try { module = new WebAssembly.Module(Uint8Array.from(atob(PLANET_SOFT_FILL), code => code.charCodeAt(0))); open(); } catch (_) { fill = null; }
   const room = {
     get fill() { return fill; },
+    get mini() { return fill && mini; },
     drop(owner, name) { parts = parts.filter(part => part.owner !== owner || name !== undefined && part.name !== name); },
     make(owner, name, Type, length) {
       room.drop(owner, name);
@@ -7108,6 +7199,263 @@ function planetGpuMapMarksAhead(gl, map, want, {wanted, plan, stage}, context) {
   return true;
 }
 
+// ------------------------------------------- the AI's notes, in plain words
+//
+// A decision factor is written where the decision is made, for the people who
+// tune the agent: a rule's tag in front, ids for names, the engine's own
+// debug print of an order. The engine's text stays as it is (the live tools
+// read it); these are the words a visitor reads it in.
+//
+// Ids with spaces for underscores, to the name the game prints. `anywhere` are
+// words that are never plain English in a note; the rest ("mine", "camp",
+// "engineering", "walls") are read as names only where a name is due.
+let noteNames = null;
+const NOTE_PLAIN_WORDS = new Set(["bath", "camp", "canal", "corporation", "dam", "digger", "farm", "fort", "grove", "industry",
+  "legion", "mine", "mission", "mound", "oracle", "palace", "preserve", "ranger", "sanctuary", "stable", "walls"]);
+function noteNamesRead() {
+  if (noteNames && noteNames.rules === RULES) return noteNames;
+  const all = new Map(), anywhere = [];
+  for (const kind of ["resources", "governors", "great_people", "beliefs", "governments", "policies", "civics", "techs", "projects",
+    "improvements", "wonders", "buildings", "districts", "units"]) {
+    const free = ["governors", "great_people", "projects", "improvements", "wonders", "buildings", "districts", "units"].includes(kind);
+    for (const id of Object.keys(RULES?.[kind] || {})) {
+      const said = id.replaceAll("_", " ");
+      all.set(said, titleCase(id));
+      if (free && !NOTE_PLAIN_WORDS.has(said) && (kind !== "improvements" || said.includes(" "))) anywhere.push(said);
+    }
+  }
+  anywhere.sort((a, b) => b.length - a.length);
+  const units = new Set(Object.keys(RULES?.units || {}).map(titleCase));
+  noteNames = {rules: RULES, all, units, anywhere: anywhere.length ? new RegExp(`(?<![\\w-])(${anywhere.join("|")})(s?)(?![\\w-])`, "g") : null};
+  return noteNames;
+}
+function noteName(said) {
+  const {all} = noteNamesRead(), plain = String(said).replaceAll("_", " ");
+  return all.get(plain) || said;
+}
+// What a deal is about: a resource, a treaty, or a kind of Great Work, two of
+// which share their id with a technology.
+const noteGoods = item => ["writing", "art", "music", "artifact", "relic"].includes(item)
+  ? `a Great Work (${titleCase(item)})` : titleCase(item);
+// A technology or civic, by the name of its own tree where the note says which.
+function noteStudy(tree, said) {
+  const id = String(said).replaceAll(" ", "_");
+  const own = tree || (RULES.techs?.[id] ? "techs" : RULES.civics?.[id] ? "civics" : "");
+  return own && RULES[own]?.[id] ? studyName(own, id) : noteName(said);
+}
+// "B:forest on deforestation treaty": the side and target of a ballot.
+function noteVote(side, target, resolution, votes) {
+  const id = resolution.replaceAll(" ", "_"), cast = votes || "";
+  if (target === "support" || target === "oppose") {
+    const event = id.startsWith("competition:") ? id.slice(12) : "";
+    const what = event ? `the ${COMPETITION_NAMES[event] || titleCase(event.toLowerCase())}` : "the emergency";
+    return `Voting ${target === "support" ? "for" : "against"} ${what}${cast}`;
+  }
+  return `Voting on ${titleCase(id)}${cast}: ${congressWords(id, side, target.replaceAll(" ", "_"))}`;
+}
+const noteYes = said => said === "true" ? "yes" : "no";
+const noteSites = (cities, walking, wanted) =>
+  `${cities} ${cities === "1" ? "city" : "cities"} and ${walking} ${walking === "1" ? "Settler" : "Settlers"} on the way, ${wanted} wanted`;
+// Why a city keeps what it is building over what the rule asks for.
+const NOTE_HELD = {"queue finishes within one turn": "the city finishes this first, within a turn", "queue type or invested progress is not deferrable": "what the city builds now cannot wait",
+  "early settler floor": "more early Settlers come first", "military queue protected during a major war": "soldiers come first in a major war"};
+const NOTE_PHRASES = [
+  [/\bcity: (\d+)\b/, (words, id) => { const city = state?.cities?.find(city => city.id === +id); return city ? `city: ${city.name}` : words; }],
+  [/^the host's rows put (.+) at (\d+) of this unit's charges within the eligible campaigns$/, "cheapest city to convert next: $1, for $2 of this unit's charges"],
+  [/^No Settler: the walker would take no free seat from (.+)$/i, "No Settler: no good site is within reach of $1"],
+  [/\bno site the walker would accept lies within reach\b/, "no good site lies within reach"],
+  [/^(\d+) cities and (\d+) walking against (?:a (?:target|floor) of )?(\d+)(?: planned)?\b/, (_, cities, walking, wanted) => noteSites(cities, walking, wanted)],
+  [/\b(\d+) its queue keeps its item\b/, "$1 busy with another build"],
+  [/\b(\d+) no holdable seat\b/, "$1 with no site it could hold"],
+  [/\b(\d+) a raider in its ring\b/, "$1 with a raider beside it"],
+  [/\b(\d+) at the threatened city\b/, "$1 under threat"],
+  [/\b(\d+) sites?, (\d+) acceptable, (\d+) holdable\b/, (_, sites, good, held) => `sites in reach: ${sites}, good enough: ${good}, could be held: ${held}`],
+  [/\bbest holdable seat\b/, "best site it could hold"], [/\bholdable land\b/, "land it can hold"],
+  [/\bfree seat(s|\(s\))?(?![a-z])/g, "free site$1"], [/\bfounded sites on this rung\b/, "sites it settled at this stage"],
+  [/\bunder the (\d+) floor\b/, "under the $1 it asks for"],
+  [/ for the early city floor$/, ", to have enough cities early"], [/ trains no floor settler$/i, " trains no Settler"],
+  [/\bthe seat (?=is|has|holds|leads|plays)/g, "the civilization "],
+  [/^target (?:Some\()?(\w+)\)?; posture (\w+); governors /, (_, target, plan) =>
+    `${target === "None" ? "No victory assigned" : `Told to aim for ${target}`}; plan now: ${plan}; Governors: `],
+  [/^posture (\w+); age (\d+)\/(\d+); safe old (\w+); old Spaceport (\w+); disabled (\w+); promotion (\w+)$/, (_, plan, age, least, safe, port, off, skill) =>
+    `plan now: ${plan}; turns in this city: ${age} (at least ${least} before moving); city safe: ${noteYes(safe)}; Spaceport here: ${noteYes(port)}; ` +
+    `${off === "true" ? "neutralized; " : ""}Space Initiative earned: ${noteYes(skill)}`],
+  [/^Checking the earned launch policy$/, "Could Pingala speed up a launch from another city?"],
+  [/^Reviewing Pingala's committed launch post$/, "Should Pingala stay in this city for the launch?"],
+  [/^(\w+) \{ \w+: "([^"]+)"(?:, pos: (\([^)]*\)))? \} in (.+) ahead of a floor of [\d.]+ with (\d+) held$/, (_, kind, item, at, city, held) =>
+    `${noteName(item)} in ${city}${at ? ` at ${at}` : ""}: with ${held} military units there are enough for now`],
+  [/^Early peace gate for (.+)$/, "Checking for an early peace with $1"],
+  [/^first (.+); \d+ unit\(s\) of ours on the board$/, "the first order refused: $1"],
+  [/ for civic tempo$/, " to reach new civics sooner"],
+  [/ for the worked backlog$/, " for its unimproved tiles"], [/ answers the whole worked backlog$/, " can improve every tile still waiting"],
+  [/; held by (.+?); queue (.+)$/, (_, why, item) => {
+    const first = /^(?:producer |backlog )?(.+) claim$/.exec(why);
+    return `; not yet: ${NOTE_HELD[why] || (first ? `${noteName(first[1])} comes first` : why)}; building now: ${noteName(item)}`;
+  }],
+  [/^Assault forecast for (.+): (\d+)% by turn \+(\d+), ([\d.]+) units lost, short of: (.+)$/, (_, city, odds, turns, lost, need) =>
+    `Chance to take ${city} within ${turns} turns: ${odds}%, losing ${+lost} unit${+lost === 1 ? "" : "s"}${need === "nothing" ? "" : `; still needed: ${need.replace(/\bbreaker\b/, "a unit that breaks walls").replace(/\btaker\b/, "a unit that can enter the city").replace(/\bbodies\b/, "more units")}`}`],
+  [/; damage ready false with .+? endurance\b/, "; cannot keep up the damage yet"],
+  [/; damage ready true with ([\d.]+) turns \/ [\d.]+ endurance\b/, "; can keep up the damage for $1 turns"],
+  [/; ring (none|\[.*?\]); ready (none|\[.*?\]); marching (none|\[.*?\])$/, (_, ring, ready, marching) =>
+    [["around the city", ring], ["ready", ready], ["on the way", marching]].map(([lead, who]) => `; ${lead}: ${who === "[]" ? "none" : who.replace(/^\[|\]$/g, "")}`).join("")],
+  [/^no fall within two enemy turns, so no ring posts\b/, "the city cannot fall within two enemy turns, so nobody is posted around it"],
+  [/\b(a|no) capturer reaches the city next turn\b/, "$1 unit that could take it is a turn away"],
+  [/, (\d+) strength \(-?(\d+) near\) against a bill of (\d+)/, ", strength $1 ($2 near) of the $3 it needs"],
+  [/; [a-z]+(?:-[a-z0-9]+){2,}(?=$|:)/, ""],
+  [/^no package$/i, "no attack to prepare"], [/^No current eligible offensive siege for (.+)$/, (_, units) => `No siege under way needs ${units.replaceAll("unit:", "a ")}`],
+  [/^Clearing chop (\w+)/, (_, what) => `Clearing the ${noteName(what)}`],
+  [/(?:\bcity )?\bcaptured (true|false)$/, (_, said) => said === "true" ? "the city was taken" : "the city was not taken"],
+  [/\bthe ([a-z]+(?:-[a-z0-9]+)+) and ([a-z]+(?:-[a-z0-9]+)+) genes\b/, (_, one, other) => `the rules ${geneTitle(one)} and ${geneTitle(other)}`],
+  [/\bso the pad is elsewhere\b/, "so the Spaceport is elsewhere"],
+  [/^The frame stepped past (\d+) refused order\(s\) and ran the rest$/, "The game refused $1 order(s); the rest went through"],
+  [/ stands down; it is going nowhere$/, " stops here: it was getting nowhere"],
+  [/ acts on the decision the unit pass left standing$/, " takes the step it had already decided on"],
+  [/ holds its decision for a turn$/, " waits a turn before its next step"],
+  [/ releases the decision it was not acting on$/, " drops a plan it was not carrying out"],
+  [/ stops re-asking a move the host keeps refusing$/, " stops asking for a move the game keeps refusing"],
+  [/^sell of (.+) priced at the counterparty's ceiling$/, (_, item) => `Selling ${noteGoods(item)} for the most the buyer would pay`],
+  [/^buy of (.+) priced at the counterparty's ceiling$/, (_, item) => `Buying ${noteGoods(item)} on the best terms the seller would take`],
+  [/^Budgeting (\d+) votes? for ([AB]):(.+) on (.+)$/, (_, votes, side, target, about) =>
+    noteVote(side, target, about, ` (${votes} vote${votes === "1" ? "" : "s"})`)],
+  [/^Adopting the (.+) civic$/, (_, civic) => `Studying the ${noteStudy("civics", civic)} civic`],
+  [/\bthe most valuable step toward (.+), which (\w+) needs$/, (_, goal, plan) =>
+    `the most valuable step toward ${noteStudy("", goal)}, which the ${plan} plan needs`],
+  [/^(worth -?\d+ to the \w+ plan, ahead of )(.+)( at -?\d+)$/, (_, lead, other, worth) => lead + noteStudy("", other) + worth],
+  [/; (.+) was the oldest card the plan does not want$/, (_, card) => `; ${noteName(card)} was the oldest card the plan does not want`],
+  [/^Slotted ((?!.* over ).+)$/, (_, card) => `Slotted ${noteName(card)}`],
+  [/^Keeping (.+) while income is not positive$/, (_, card) => `Keeping ${noteName(card)} while income is not positive`],
+  [/; (.+) would have taken its slot$/, (_, card) => `; ${noteName(card)} would have taken its slot`],
+  [/ repairs first: repairs to the (.+)$/, (_, item) => ` puts repairs first: the ${noteName(item)}`],
+  [/\b1 blow\(s\) finish\b/, "1 blow finishes"],
+  [/\bbest of 1 that fit this tile\b/, "the only one that fits this tile"],
+  [/^(Free shot: )(\w+) (\d+)\b/, (_, lead, unit, id) => `${lead}${titleCase(unit)} #${id}`],
+  [/ for ([a-z]+(?:-[a-z0-9]+){2,})$/, (_, tag) => ` for the rule ${geneTitle(tag)}`],
+  [/ \(([a-z]+(?:-[a-z0-9]+){2,})\)$/, (_, tag) => ` for the rule ${geneTitle(tag)}`],
+  [/ -> /g, " to "],
+  [/\bthe city is below settler_min_pop\b/i, "the city is too small for one"],
+  [/\bpast settler_stop_turn\b/i, "it is too late in the game for another"],
+  [/\bafter a host queue release\b/, "after the game cleared the city's build list"],
+  [/\bunquoted host turn\(s\) left\b/, "with no word yet on the turns left"],
+  [/^the religion lane still needs a religion\b/, "a Religious victory still needs a religion"],
+  [/\bahead of the lane's portfolio\b/, "ahead of the plan's other cards"],
+  [/\bthe assigned lane\b/, "the victory it was told to aim for"],
+  [/\bTrade \{ player: (\d+), offer: .*? \} \}/, (_, id) => `a deal with ${state?.players?.[id]?.civ || `player ${id}`}`],
+  [/^Settler HELD short of /, "Settler held up short of "],
+  [/\ba long-wandering settler holds the delegated pipeline\b/i, "a Settler is still on a long walk to its site"],
+  [/\bthe settler pipeline is full\b/i, "enough Settlers are on their way"],
+  [/\bfollowing the assigned victory lane\b/, "following the victory it was told to aim for"],
+  [/\bits best available victory lane\b/, "its best chance of a victory"],
+  [/\balready well down its best victory lane\b/, "already well on the way to its best victory"],
+  [/ for the (\w+) (?:lane|seat)$/, " for a $1 victory"],
+  [/\b(keeps its|pauses .+ for) walls\b/g, "$1 Ancient Walls"],
+  [/^Handing the (\w+) lane to (\w+)$/, (_, from, to) => `Aiming for ${titleCase(to)} instead of ${from}`],
+  // 100 there says only that this victory was chosen for the agent, on turn 1 as on turn 200.
+  [/; best lane \w+ at 100% progress$/, ""],
+  [/; best lane (\w+) at (\d+)% progress$/, (_, lane, share) => `; nearest victory: ${titleCase(lane)}, ${share}% of the way`],
+  [/\bthe native nearby-city pressure\b/, "the pull of nearby cities"],
+  [/\bthe host('s)?\b/g, "the game$1"],
+  [/\b(our |my )?power (?=\d)/g, "$1military strength "],
+  [/(\d) power\b/g, "$1 military strength"],
+  [/\b(holds|held|hold) (\d+) military for\b/, "$1 $2 military units for"],
+];
+const NOTE_LAST_ORDER = {battle_planner: "its battle plan", immediate_kills: "a sure kill", guns_out_of_reach: "keeping guns out of reach",
+  falling_city: "a city about to fall", stand_down: "standing down", swap_rotation: "swapping with a fresh unit", upgrade_return: "going home to upgrade",
+  siege_doctrine: "the siege", civilian_capture: "capturing a civilian", raid_prize: "a raid", raids: "a raid", hunts: "a hunt",
+  centre_garrison: "guarding a City Center", garrison: "guarding a city", defend_hold: "holding a city", tactical_attack: "an attack", tactical: "the fighting nearby",
+  barbarian_response: "answering barbarians", coordinated: "a joint advance", peacetime: "a peacetime move", turn_start: "the start of the turn",
+  escort: "escorting", healing: "healing", explorer: "exploring", rotation: "pulling back to heal", positions: "taking position", air: "an air mission",
+  withdraw: "a retreat", staging: "gathering for a siege", picket: "standing watch", reinforcement: "reinforcing", hold: "holding still"};
+const noteSaid = new Map();
+function noteWords(text) {
+  const raw = String(text ?? "");
+  if (!raw || typeof RULES === "undefined" || !RULES) return raw;
+  if (noteSaid.has(raw)) return noteSaid.get(raw);
+  const {all, anywhere, units} = noteNamesRead();
+  let said = raw;
+  const vote = /^Voting ([AB]):(.+?) on (.+?)( \(\d+ votes?\))?$/.exec(raw);
+  const lost = /^Lost (\w+) (\d+): last ordered by `(\w+)`$/.exec(raw);
+  if (vote) said = noteVote(vote[1], vote[2], vote[3], vote[4]);
+  else if (lost) said = `Lost ${titleCase(lost[1])} #${lost[2]}` +
+    (lost[3] === "unordered" || lost[3] === "other" ? "" : `. Its last order was for ${NOTE_LAST_ORDER[lost[3]] || lost[3].replaceAll("_", " ")}`);
+  else {
+    for (const [from, to] of NOTE_PHRASES) said = said.replace(from, to);
+    said = said
+      .replace(/^(Grand strategy: |Policy portfolio for the |Handing .* to )(\w+)/, (_, lead, plan) => lead + titleCase(plan))
+      .replace(/^Researching (.+)$/, (_, item) => `Researching ${noteStudy("", item)}`)
+      .replace(/^Slotted (.+) over (.+)$/, (_, card, old) => `Slotted ${noteName(card)} in place of ${noteName(old)}`)
+      .replace(/^(wants, in order: )(.+)$/, (_, lead, cards) => lead + cards.split(", ").map(noteName).join(", "))
+      .replace(/^(Building )an? (.+?)( (?:at|on) \(.*)$/, (_, lead, item, at) => {
+        const name = noteName(item);
+        return `${lead}${/s$/.test(name) ? "" : /^[AEIOU]/.test(name) ? "an " : "a "}${name}${at}`;
+      })
+      .replace(/^(.+? (?:starts|resumes|buys|claims)|Buying) (an? |the |its )?(.+?)( district| project)?( (?:at|for|to|as|with|under|before|after) .*)?$/, (_, lead, article, item, tail, rest) => {
+        const name = noteName(item);
+        const a = !article || !/^an? $/.test(article) || name === item ? article || "" : /^[AEIOU]/.test(name) ? "an " : "a ";
+        return `${lead} ${a}${name}${tail || ""}${rest || ""}`;
+      })
+      // An order as the engine prints it: "Move { unit: 250, to: (24, 32) }".
+      .replace(/\bSome\(([^()]*)\)/g, "$1").replace(/\bNone\b/g, "none")
+      .replace(/\bitem: (\w+) \{ ([^{}]*) \}/g, "$2")
+      .replace(/\b([A-Z][A-Za-z]+) \{ ([^{}]*) \}/g, (_, order, fields) =>
+        `${order.replace(/(?<=[a-z])(?=[A-Z])/g, " ")} (${fields.replaceAll(": ", " ")})`)
+      .replace(/\[\]/g, "none").replace(/\["([^\]]*)"\]/g, (_, list) => list.split('", "').map(titleCase).join(", "))
+      .replace(/"([^"]*)"/g, (_, id) => noteName(id))
+      .replace(/\bcivilization (\d+)\b/g, (words, id) => state?.players?.[id]?.civ || words)
+      .replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/g, id => titleCase(id))
+      .replace(/(^|[^\w.])-0(?![.\d])/g, "$10")
+      .replace(/(\d+\.\d)\d{2,}/g, "$1")
+      .replace(/(\d+)((?: [\w'-]+){1,4}?)\((e?s)\)/g, (_, count, words, s) => count + words + (count === "1" ? "" : s));
+    said = said.replace(/(?<![\d.,\/+-])1 (tile|charge|turn|unit|citie|site|sortie|member|hostile|placement|Settler)s\b/g, (_, what) => `1 ${what === "citie" ? "city" : what}`);
+    if (anywhere) said = said.replace(anywhere, (_, name, s) => all.get(name) + s);
+    // A unit by its number on the board.
+    said = said.replace(/^([A-Z][^\d]*?) (\d+)(?= [a-z])/, (words, unit, number) => units.has(unit) ? `${unit} #${number}` : words)
+      .replace(/\b(Settler|Builder|guard|unit) (\d+)\b(?! [a-z]+ (?:out|or) )/g, "$1 #$2")
+      .replace(/\b([Aa]) (?=[aeio](?!ne\b|nce\b|u[r])|[AEIO](?!ne\b|ur)|un(?!i)|up)/g, "$1n ").replace(/\b([Aa])n (?=[BCDFGHJKLMNPQRSTVWXYZ][a-z])/g, "$1 ");
+  }
+  said = said.charAt(0).toUpperCase() + said.slice(1);
+  if (noteSaid.size > 4000) noteSaid.clear();
+  noteSaid.set(raw, said);
+  return said;
+}
+// The tag a note opens with is the rule that made the decision, by the name
+// the gene program lists it under: "score-seat-keeps-friends: Cree: ...".
+function noteParts(text) {
+  const tag = /^([a-z0-9]+(?:-[a-z0-9]+)+)(?: \w+)?: (.+)$/s.exec(String(text ?? ""));
+  return tag ? {rule: geneTitle(tag[1]), words: noteWords(tag[2])} : {rule: "", words: noteWords(text)};
+}
+
+// The Government panel's lines for a running emergency and a running World
+// Congress competition, as the civilization `seat` stands in each. A player
+// reads "your"; a spectator reads the name of the civilization being watched.
+function seatOwn(seat) { return SPEC ? `${state.players[seat]?.civ || "This civilization"}'s` : "your"; }
+function turnsLeftWords(ends) {
+  const turns = Math.max(0, ends - state.turn);
+  return `${turns} turn${turns === 1 ? "" : "s"} left`;
+}
+function emergencyRow(emergency, seat) {
+  const target = state.players[emergency.target]?.civ || `player ${emergency.target}`;
+  const progress = (emergency.kind === "religious"
+    ? ` · held off ${emergency.turns_held || 0} of ${Math.floor((emergency.ends - emergency.started) / 2)} turns` : "") +
+    (emergency.members?.includes(seat)
+      ? ` · ${seatOwn(seat)} score ${compactStat(emergency.contributions?.[seat] ?? 0)}` : "");
+  return `<div class="row"><span class="muted">${titleCase(emergency.kind)}</span>` +
+    `<b>${target} · ${turnsLeftWords(emergency.ends)}${progress}</b></div>`;
+}
+function competitionRow(running, seat) {
+  const scores = running.scores || {};
+  const [leader, best] = Object.entries(scores).sort((a, b) => b[1] - a[1])[0] || [];
+  const ours = running.target === seat ? `${seatOwn(seat)} request`
+    : running.members?.length && !running.members.includes(seat)
+      ? SPEC ? `${state.players[seat]?.civ || "This civilization"} takes no part` : "you take no part"
+      : `${seatOwn(seat)} score ${compactStat(scores[seat] || 0)}`;
+  const ahead = best > 0 && Number(leader) !== seat
+    ? ` · ${state.players[leader]?.civ || `player ${leader}`} leads with ${compactStat(best)}` : "";
+  const asker = Number.isInteger(running.target) && running.target !== seat
+    ? ` for ${state.players[running.target]?.civ || `player ${running.target}`}` : "";
+  return `<div class="row"><span class="muted">${COMPETITION_NAMES[running.kind] || titleCase(running.kind)}${asker}</span>` +
+    `<b>${ours}${ahead} · ${turnsLeftWords(running.ends)}</b></div>`;
+}
+
 // The markup of one entry of the AI strategy log, made once: a turn adds a few
 // and shows 240.
 const reasonRowsMade = new WeakMap();
@@ -7188,6 +7536,8 @@ var WORKER_GROUND_BAKE = {
   syncedPlanet: null,
   syncedSeed: null,
   syncedTiles: null,
+  syncedCellCount: 0,
+  syncedFirstCell: null,
   queuedTileDeltas: [],
   syncedRules: null,
   rulesVersion: 0,
@@ -7196,6 +7546,8 @@ var WORKER_GROUND_BAKE = {
   pending: null,
   ready: null,
   declined: null,
+  miniLookGen: -1,
+  miniLookPending: null,
   stats: {
     dispatched: 0,
     completed: 0,
@@ -7206,6 +7558,9 @@ var WORKER_GROUND_BAKE = {
     wholeBakes: 0,
     closeBakes: 0,
     markKeyCommits: 0,
+    miniLookDispatched: 0,
+    miniLookCompleted: 0,
+    miniLookDropped: 0,
   },
 };
 
@@ -7241,21 +7596,65 @@ function workerGroundBakeDropReady() {
 
 function workerGroundBakeCancelPending() {
   const pending = WORKER_GROUND_BAKE.pending;
-  if (!pending) return;
-  if (pending.timer) clearTimeout(pending.timer);
-  WORKER_GROUND_BAKE.pending = null;
-  WORKER_GROUND_BAKE.bakeSeq++;
+  if (pending) {
+    if (pending.timer) clearTimeout(pending.timer);
+    WORKER_GROUND_BAKE.pending = null;
+    WORKER_GROUND_BAKE.bakeSeq++;
+  }
+  workerGroundBakeDropReady();
+}
+
+function workerGroundBakeMiniLookFallback() {
+  const wb = WORKER_GROUND_BAKE;
+  const held = wb.miniLookPending;
+  wb.miniLookPending = null;
+  wb.miniLookGen = -1;
+  if (!held || !held.index) return;
+  const index = held.index;
+  index.lookWorkerGen = 0;
+  if (!index.look && typeof PLANET_MINI_INDEX !== "undefined" && PLANET_MINI_INDEX === index &&
+      index.lookFor && typeof planetMiniLookSoon === "function") {
+    const args = index.lookFor;
+    index.lookFor = null;
+    planetMiniLookSoon(index, ...args);
+  }
+}
+
+function workerGroundBakeRequestMiniLook(index) {
+  if (!index || index.look || !workerGroundBakeEnabled()) return false;
+  const wb = WORKER_GROUND_BAKE;
+  if (!wb.worker || wb.syncedWorldGen !== wb.worldGen || wb.syncedPlanet !== index.planet) return false;
+  if (wb.miniLookGen === wb.worldGen) return Boolean(wb.miniLookPending && wb.miniLookPending.index === index);
+  const count = index.entries ? index.entries.length : 0;
+  if (!count || count > PLANET_MINI_LOOK_MOST || count !== wb.syncedCellCount) return false;
+  if (index.entries[0]?.cell !== wb.syncedFirstCell) return false;
+  const worldGen = wb.worldGen;
+  wb.miniLookGen = worldGen;
+  wb.miniLookPending = {worldGen, index};
+  index.lookWorkerGen = worldGen;
+  wb.stats.miniLookDispatched++;
+  try {
+    wb.worker.postMessage({type: "buildMiniLook", worldGen, side: PLANET_MINI_LOOK_SIDE});
+    return true;
+  } catch (err) {
+    workerGroundBakeFail(err && err.message ? err.message : err);
+    return false;
+  }
 }
 
 function workerGroundBakeReset() {
   const wb = WORKER_GROUND_BAKE;
   workerGroundBakeCancelPending();
   workerGroundBakeDropReady();
+  wb.miniLookPending = null;
+  wb.miniLookGen = -1;
   wb.worldGen++;
   wb.syncedWorldGen = -1;
   wb.syncedPlanet = null;
   wb.syncedSeed = null;
   wb.syncedTiles = null;
+  wb.syncedCellCount = 0;
+  wb.syncedFirstCell = null;
   wb.queuedTileDeltas = [];
   wb.syncedRules = null;
   wb.rulesVersion = 0;
@@ -7284,11 +7683,14 @@ function workerGroundBakeFail(reason) {
   wb.syncedPlanet = null;
   wb.syncedSeed = null;
   wb.syncedTiles = null;
+  wb.syncedCellCount = 0;
+  wb.syncedFirstCell = null;
   wb.queuedTileDeltas = [];
   wb.syncedRules = null;
   wb.rulesVersion = 0;
   wb.markEpoch = 0;
-  if (held && held.onto === state) specPending = held.st;   // the page paints this one itself
+  workerGroundBakeMiniLookFallback();
+  if (held && held.onto === state && !specPending) specPending = held.st;   // the page paints this one itself
 }
 
 function workerGroundBakeResolveUrl(assetPath) {
@@ -7337,6 +7739,28 @@ function workerGroundBakeOnMessage(event) {
     workerGroundBakeFail(msg.message || "worker paint error");
     return;
   }
+  if (msg.type === "miniLookReady") {
+    const held = wb.miniLookPending;
+    wb.miniLookPending = null;
+    const index = held && held.index;
+    if (!held || msg.worldGen !== wb.worldGen || held.worldGen !== msg.worldGen ||
+        !index || index.look ||
+        (typeof PLANET_MINI_INDEX !== "undefined" && PLANET_MINI_INDEX !== index) ||
+        !index.entries || index.entries.length !== msg.cellCount ||
+        !(msg.look instanceof Uint16Array)) {
+      if (index) index.lookWorkerGen = 0;
+      wb.stats.miniLookDropped++;
+      return;
+    }
+    index.look = msg.look;
+    index.lookWorkerGen = 0;
+    wb.stats.miniLookCompleted++;
+    return;
+  }
+  if (msg.type === "miniLookStale") {
+    workerGroundBakeMiniLookFallback();
+    return;
+  }
   if (msg.type !== "baked") return;
   const pending = wb.pending;
   if (!pending || msg.worldGen !== wb.worldGen || msg.bakeSeq !== pending.bakeSeq) {
@@ -7347,8 +7771,14 @@ function workerGroundBakeOnMessage(event) {
   if (pending.timer) clearTimeout(pending.timer);
   wb.pending = null;
   wb.stats.completed++;
-  // Something else was drawn meanwhile: another view, say. That is newer.
-  if (pending.onto !== state) { workerGroundBakeCloseBitmaps(msg.bitmaps); return; }
+  // Something else was drawn meanwhile (another view, say) or a newer state is
+  // already queued for `specFrame`. Never clobber newer work or leak bitmaps.
+  if (pending.onto !== state || (specPending && specPending !== pending.st)) {
+    workerGroundBakeCloseBitmaps(msg.bitmaps);
+    wb.stats.droppedStale++;
+    return;
+  }
+  workerGroundBakeDropReady();
   wb.ready = {
     st: pending.st,
     worldGen: msg.worldGen,
@@ -8145,6 +8575,8 @@ function workerGroundBakeHold(st) {
     wb.syncedPlanet = PLANET;
     wb.syncedSeed = st.seed;
     wb.syncedTiles = st.map.tiles;
+    wb.syncedCellCount = map.cells.length;
+    wb.syncedFirstCell = map.cells[0] || null;
     wb.queuedTileDeltas = [];
     wb.syncedRules = curRules;
     wb.markEpoch = 0;
@@ -8213,6 +8645,9 @@ function workerGroundBakeHold(st) {
       patches: plan.patches,
       markRequest: plan.markRequest || null,
     });
+    if (typeof PLANET_MINI_INDEX !== "undefined" && PLANET_MINI_INDEX && !PLANET_MINI_INDEX.look) {
+      workerGroundBakeRequestMiniLook(PLANET_MINI_INDEX);
+    }
   } catch (err) {
     workerGroundBakeFail(err && err.message ? err.message : err);
     return false;

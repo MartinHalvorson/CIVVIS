@@ -6,14 +6,14 @@ use super::*;
 /// Launches a seat orders in one turn.
 const FINAL_WAR_STRIKES_A_TURN: usize = 12;
 
-/// Production a strike must be worth before it is ordered: a device's own
-/// cost, less what waiting another turn to use it is worth.
-const FINAL_WAR_STRIKE_FLOOR: f64 = 500.0;
+/// Production a strike must be worth before it is ordered. A device costs 400
+/// to 500, but one kept pays upkeep and wins nothing.
+const FINAL_WAR_STRIKE_FLOOR: f64 = 200.0;
 
 impl AdvancedAi {
     /// Turns until a soldier of ours that can take a city stands in `city`,
     /// read as the crow flies.
-    fn final_war_taker_turns(g: &Game, pid: usize, target: Pos) -> Option<i32> {
+    pub(super) fn final_war_taker_turns(g: &Game, pid: usize, target: Pos) -> Option<i32> {
         let coastal = g
             .nbrs(target)
             .into_iter()
@@ -33,6 +33,48 @@ impl AdvancedAi {
                 Some((g.wdist(unit.pos, target) + pace - 1) / pace)
             })
             .min()
+    }
+
+    /// The odds that soldiers of ours stand in `target` before it heals,
+    /// struck now. One is stopped by the first unit in its way, so two are
+    /// asked for. Bombs dropped for soldiers three to seven turns out took
+    /// nothing: one world's strongest empire struck Erdenet nine times in 22
+    /// turns for a tank that never came nearer than two.
+    fn final_war_taker_odds(g: &Game, pid: usize, target: Pos) -> f64 {
+        let mut turns: Vec<i32> = Self::final_war_takers(g, pid, target)
+            .into_iter()
+            .map(|(turns, _)| turns)
+            .collect();
+        turns.sort_unstable();
+        let second = turns.get(1).is_some_and(|turns| *turns <= 3);
+        let first = match turns.first() {
+            Some(0 | 1) => 0.75,
+            Some(2) => 0.6,
+            Some(3) => 0.2,
+            _ => return 0.0,
+        };
+        first + if second { 0.2 } else { 0.0 }
+    }
+
+    /// Our soldiers that can take a city at `target`, with the turns each
+    /// needs as the crow flies.
+    pub(super) fn final_war_takers(g: &Game, pid: usize, target: Pos) -> Vec<(i32, u32)> {
+        g.player_unit_ids(pid)
+            .into_iter()
+            .filter_map(|uid| {
+                let unit = &g.units[&uid];
+                let spec = &g.rules.units[unit.kind];
+                if spec.class != "military"
+                    || !spec.is_melee_capable()
+                    || spec.domain.as_deref().unwrap_or("land") != "land"
+                    || unit.hp <= 50
+                {
+                    return None;
+                }
+                let pace = (spec.moves as i32).max(1);
+                Some(((g.wdist(unit.pos, target) + pace - 1) / pace, uid))
+            })
+            .collect()
     }
 
     /// What a device on `target` is worth, in Production: the city our
@@ -65,16 +107,11 @@ impl AdvancedAi {
                 if g.players[city.owner].is_minor {
                     return None;
                 }
-                value += f64::from(city.pop / 2) * 30.0;
+                // People and districts lost do not end a war; the city does.
+                value += f64::from(city.pop / 2) * 10.0;
                 let standing = f64::from(city.wall_hp) + f64::from(city.hp);
                 if standing > 60.0 {
-                    let odds = match Self::final_war_taker_turns(g, pid, pos) {
-                        Some(0..=2) => 0.9,
-                        Some(3 | 4) => 0.7,
-                        Some(5 | 6) => 0.4,
-                        Some(7..=10) => 0.2,
-                        _ => 0.0,
-                    };
+                    let odds = Self::final_war_taker_odds(g, pid, pos);
                     let worth = 600.0
                         + f64::from(city.pop) * 40.0
                         + if city.is_capital { 400.0 } else { 0.0 };
@@ -87,7 +124,7 @@ impl AdvancedAi {
                     .and_then(|cid| g.cities.get(&cid))
                     .is_some_and(|city| city.owner == pid);
                 if tile.district.is_some() && !tile.pillaged {
-                    value += if ours { -120.0 } else { 60.0 };
+                    value += if ours { -120.0 } else { 20.0 };
                 }
             }
             for uid in g.unit_ids_at(pos) {
@@ -154,9 +191,7 @@ impl AdvancedAi {
             let floor = if !Self::final_war_treasury_carries(g, pid, 0.0)
                 || stock > arsenal::FINAL_WAR_STOCKPILE
             {
-                FINAL_WAR_STRIKE_FLOOR * 0.1
-            } else if stock == arsenal::FINAL_WAR_STOCKPILE {
-                FINAL_WAR_STRIKE_FLOOR * 0.5
+                FINAL_WAR_STRIKE_FLOOR * 0.25
             } else {
                 FINAL_WAR_STRIKE_FLOOR
             };

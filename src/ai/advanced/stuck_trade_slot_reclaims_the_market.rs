@@ -56,9 +56,6 @@ use crate::shared_sort::SharedSort;
 /// Both are 60 Production at Online; eight turns opens a 7.5-Production city.
 pub(crate) const STUCK_MARKET_ONLINE_TURNS: f64 = 8.0;
 
-/// Walls the building never passes.
-const STUCK_MARKET_KEPT_WALLS: [&str; 3] = ["walls", "medieval_walls", "renaissance_walls"];
-
 impl AdvancedAi {
     /// [`STUCK_MARKET_ONLINE_TURNS`] at this game's speed.
     fn stuck_market_max_turns(g: &Game) -> f64 {
@@ -124,9 +121,8 @@ impl AdvancedAi {
                     return false;
                 };
                 let family = spec.replaces.unwrap_or(*building);
-                !spec.wonder
-                    && spec.trade_route_capacity <= 0
-                    && !STUCK_MARKET_KEPT_WALLS.contains(&family.as_str())
+                spec.trade_route_capacity <= 0
+                    && !spec.is_wall()
                     && !TRADE_CLAIM_KEPT_BUILDINGS.contains(&family.as_str())
             }
             Item::District { .. } => true,

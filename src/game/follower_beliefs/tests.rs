@@ -250,7 +250,7 @@ fn one_follower_is_enough_and_a_majority_is_paid_once() {
             );
             let _memo = game.query_memo();
             let city = &game.cities[&id];
-            let band = Game::amenity_yield_mult_for(game.city_amenity_surplus(city));
+            let band = game.amenity_yield_mult(city);
             (
                 game.city_yields(id).faith,
                 band,
@@ -378,4 +378,36 @@ fn a_minority_that_comes_moves_the_luxury_split() {
         follow(&mut game, 200.0, 0.0);
         assert_eq!(share(&game), 0);
     }
+}
+
+#[test]
+fn a_live_banner_says_which_minorities_a_city_follows() {
+    let (mut game, id) = board("India");
+    preach(
+        &mut game,
+        id,
+        [(&[][..], 500.0), (&[][..], 0.0), (&[][..], 0.0)],
+    );
+    let followed = |game: &Game| {
+        game.religions_followed_in(&game.cities[&id])
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(followed(&game).len(), 1);
+    // The board of a live game keeps the majority's pressure alone.
+    let row = |religion: Option<&str>, followers| ObservedCityFaith {
+        religion: religion.map(str::to_string),
+        followers,
+        ..Default::default()
+    };
+    Arc::make_mut(&mut game.observed_city_faiths).insert(
+        id,
+        vec![
+            row(Some(FAITHS[0]), 4),
+            row(None, 1),
+            row(Some(FAITHS[1]), 2),
+            row(Some(FAITHS[2]), 0),
+        ],
+    );
+    assert_eq!(followed(&game), [FAITHS[0], FAITHS[1]]);
 }

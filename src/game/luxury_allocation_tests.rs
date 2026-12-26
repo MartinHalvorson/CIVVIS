@@ -17,8 +17,10 @@ fn ranked_allocations(game: &Game, pid: usize) -> BTreeMap<u32, i64> {
             )
         })
         .collect();
-    let mut supplied_luxuries = Vec::new();
-    for luxury in game.empire_luxury_names(pid) {
+    // How many Amenities each has to give, and whether it goes round again.
+    let mut helpings: Vec<(usize, bool)> = Vec::new();
+    let aztec = game.has_ability(pid, "gifts_for_the_tlatoani");
+    for &luxury in game.amenity_kinds(pid).iter() {
         if game.congress_effect_active("luxury_policy", "B", &luxury) {
             continue;
         }
@@ -27,31 +29,26 @@ fn ranked_allocations(game: &Game, pid: usize) -> BTreeMap<u32, i64> {
         } else {
             1_usize
         };
-        supplied_luxuries.extend(std::iter::repeat_n(luxury, copies));
+        let each = if game.is_bonus(luxury) {
+            1
+        } else if matches!(luxury.as_str(), "cinnamon" | "cloves") {
+            6
+        } else {
+            4
+        };
+        // The Aztecs' own serve two more, however many copies count.
+        let own = aztec && game.connected_resource_census(pid).contains_key(&luxury);
+        helpings.push((each * copies + if own { 2 } else { 0 }, copies > 1));
     }
-    // Cinnamon and Cloves each provide six Amenities. The Aztec
-    // ability independently raises every ordinary Luxury to the same
-    // six-city reach.
-    let mut reaches: Vec<usize> = supplied_luxuries
-        .iter()
-        .map(|luxury| {
-            let wide = matches!(luxury.as_str(), "cinnamon" | "cloves")
-                || game.has_ability(pid, "gifts_for_the_tlatoani");
-            if wide {
-                6
-            } else {
-                4
-            }
-        })
-        .collect();
     // The widest go first, down one queue that each luxury sorts again: cities
     // level with each other stay as the last one left them.
-    reaches.sort_by_key(|reach| std::cmp::Reverse(*reach));
+    helpings.sort_by_key(|(give, _)| std::cmp::Reverse(*give));
     let mut queue: Vec<u32> = cities.iter().map(|city| city.id).collect();
-    queue.sort();
-    for reach in reaches {
+    queue.sort_by_key(|cid| game.cities[cid].roster_place);
+    for (give, again) in helpings {
         queue.sort_by_key(|cid| surplus[cid]);
-        for cid in queue.iter().take(reach) {
+        let rounds = if again { give } else { give.min(queue.len()) };
+        for cid in queue.iter().cycle().take(rounds) {
             *allocations.get_mut(cid).unwrap() += 1;
             *surplus.get_mut(cid).unwrap() += 1;
         }
@@ -101,16 +98,16 @@ fn assert_allocation(game: &Game) {
     let expected = ranked_allocations(game, 0);
     // With no scope open the split opens its own over the empire's cities,
     // and leaves none open behind it.
-    assert!(game.query_memo.yields.borrow().is_none());
+    assert!(!game.memo.yields.is_open());
     assert_eq!(game.luxury_amenity_allocations_uncached(0), expected);
-    assert!(game.query_memo.yields.borrow().is_none());
-    assert!(game.query_memo.amenities.borrow().is_none());
-    assert!(game.query_memo.regional_slots.borrow().is_none());
+    assert!(!game.memo.yields.is_open());
+    assert!(!game.memo.amenities.is_open());
+    assert!(!game.memo.regional_slots.is_open());
     let parks = game.established_national_parks_uncached(0);
     let memo = game.query_memo();
     // Inside a caller's scope it uses that one, and closes nothing.
     assert_eq!(game.luxury_amenity_allocations_uncached(0), expected);
-    assert!(game.query_memo.yields.borrow().is_some());
+    assert!(game.memo.yields.is_open());
     for _ in 0..2 {
         for city in game.cities.values() {
             assert_eq!(game.city_luxury_amenities(city), expected[&city.id]);
@@ -122,9 +119,9 @@ fn assert_allocation(game: &Game) {
         assert_eq!(game.established_national_parks(0), parks);
     }
     drop(memo);
-    assert!(game.query_memo.lux_alloc.borrow().is_none());
-    assert!(game.query_memo.powered.borrow().is_none());
-    assert!(game.query_memo.national_parks.borrow().is_none());
+    assert!(!game.memo.lux_alloc.is_open());
+    assert!(!game.memo.powered.is_open());
+    assert!(!game.memo.national_parks.is_open());
 }
 
 #[test]
@@ -164,6 +161,59 @@ fn luxury_allocation_matches_ranked_oracle_across_reach_and_congress_boundaries(
     }
 }
 
+/// Logged games led Buenos Aires on 197 turns: one Amenity for each kind of
+/// bonus resource, in one city, and no Luxury.
+#[test]
+fn a_bonus_resource_of_buenos_aires_serves_one_city() {
+    for (cities, luxuries) in [(1, false), (3, false), (4, false), (6, true), (8, true)] {
+        let mut game = board(cities);
+        if luxuries {
+            give_luxuries(&mut game);
+        }
+        let supply = |game: &Game| -> i64 {
+            let _memo = game.query_memo();
+            game.cities
+                .values()
+                .filter(|city| city.owner == 0)
+                .map(|city| game.city_luxury_amenities(city))
+                .sum()
+        };
+        let (before, luxuries) = (supply(&game), game.empire_luxuries(0));
+        let centers: Vec<Pos> = game.cities.values().map(|city| city.pos).collect();
+        let mut kinds = 0;
+        for (center, resource) in centers.iter().rev().zip(["wheat", "stone", "wheat"]) {
+            let tile = game.map.tiles.get_mut(center).unwrap();
+            if tile.resource.is_none() {
+                tile.resource = Some(Name::new(resource));
+                kinds = (kinds + 1).min(2);
+            }
+        }
+        assert!(kinds > 0, "{cities} cities: a center without a resource");
+        assert_eq!(supply(&game), before, "nobody leads Buenos Aires");
+
+        let minor = game.players.len();
+        game.players.push(Player::new(minor, "Buenos Aires", true));
+        game.players[0].envoys.push((minor, 3));
+        assert_eq!(supply(&game), before + kinds, "{cities} cities");
+        assert_eq!(game.empire_luxuries(0), luxuries);
+        assert_allocation(&game);
+
+        // A client's own bonus resource is not its Suzerain's.
+        let site = (game.map.tiles.iter())
+            .find(|(at, tile)| tile.owner_city.is_none() && game.city_at(**at).is_none())
+            .map(|(at, _)| *at)
+            .expect("free ground");
+        game.found_city_for(minor, site, None);
+        game.map.tiles.get_mut(&site).unwrap().resource = Some(crate::name!("deer"));
+        assert_eq!(game.suzerain_of(minor), Some(0));
+        assert_eq!(
+            supply(&game),
+            before + kinds,
+            "{cities} cities and a client"
+        );
+    }
+}
+
 #[test]
 fn universal_luxuries_skip_city_valuations_and_memo_expires_before_mutation() {
     for count in [1, 4, 7] {
@@ -172,13 +222,7 @@ fn universal_luxuries_skip_city_valuations_and_memo_expires_before_mutation() {
             let _memo = game.query_memo();
             let city = game.cities.values().next().unwrap();
             assert_eq!(game.city_luxury_amenities(city), 0);
-            assert!(game
-                .query_memo
-                .amenities
-                .borrow()
-                .as_ref()
-                .unwrap()
-                .is_empty());
+            assert!(game.memo.amenities.entries().unwrap().is_empty());
         }
         give_luxuries(&mut game);
         {
@@ -193,21 +237,12 @@ fn universal_luxuries_skip_city_valuations_and_memo_expires_before_mutation() {
                 "new scope must see newly connected luxuries"
             );
             if count <= 4 {
-                assert!(game
-                    .query_memo
-                    .amenities
-                    .borrow()
-                    .as_ref()
-                    .unwrap()
-                    .is_empty());
+                assert!(game.memo.amenities.entries().unwrap().is_empty());
                 assert!(values
                     .iter()
                     .all(|value| *value == game.empire_luxury_names(0).len() as i64));
             } else {
-                assert_eq!(
-                    game.query_memo.amenities.borrow().as_ref().unwrap().len(),
-                    count
-                );
+                assert_eq!(game.memo.amenities.entries().unwrap().len(), count);
             }
         }
     }

@@ -142,7 +142,11 @@ fn judge_frame(
             .unwrap_or_else(|| verdict(order)),
         order: order.clone(),
     };
-    frame.orders.iter().map(judge).collect()
+    let mut checks: Vec<_> = frame.orders.iter().map(judge).collect();
+    answer
+        .arrivals
+        .credit_raids(frame, same_turn_orders, &mut checks);
+    checks
 }
 
 /// What the later frames of a turn did to the orders of an earlier one.
@@ -204,6 +208,12 @@ impl LaterFrames {
             moved: of_ours(&self.moved),
             move_reached: host_move_postconditions::observed_endpoint(frame, order, states)
                 || answer.arrivals.reached(frame, order, same_turn_orders),
+            move_progressed: answer.arrivals.progressed(
+                frame,
+                order,
+                answer.after,
+                same_turn_orders,
+            ),
             policy_deck: self.policy_deck,
         }
     }
@@ -334,6 +344,9 @@ pub(super) fn settle_pending_orders_with_moves(
         |order: &IssuedOrder| order.kind == "unit" && order.verb.as_deref() == Some("REPAIR");
     let needs = ReceiptNeeds {
         repairs: orders.clone().any(repairs),
+        pillages: orders
+            .clone()
+            .any(|order| order.kind == "unit" && order.verb.as_deref() == Some("PILLAGE")),
         levies: orders.any(|order| order.kind == "levy"),
         detours: native_settler_detour::needs_quotes(&answered, after),
     };

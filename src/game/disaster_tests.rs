@@ -13,7 +13,10 @@ fn quiet_game() -> Game {
 }
 
 fn game_with_capitals() -> Game {
-    let mut game = quiet_game();
+    with_capitals(quiet_game())
+}
+
+fn with_capitals(mut game: Game) -> Game {
     for pid in 0..2 {
         let settler = game
             .player_unit_ids(pid)
@@ -60,11 +63,15 @@ fn volcano_and_ring(game: &Game) -> (Pos, Vec<Pos>) {
 }
 
 fn arm_certain_eruption(game: &mut Game, volcano: Pos, ring: &[Pos]) {
-    std::sync::Arc::make_mut(&mut game.rules)
+    let spec = game
+        .edit_rules()
         .disasters
         .get_mut("volcanic_eruption")
-        .unwrap()
-        .fertility_chance = vec![1.0; 3];
+        .unwrap();
+    spec.fertility_chance = vec![1.0; 3];
+    for own in spec.wonder_rows.values_mut() {
+        own.fertility_chance = vec![1.0; 3];
+    }
     {
         let tile = game.map.tiles.get_mut(&volcano).unwrap();
         tile.terrain = crate::name!("mountain");
@@ -86,20 +93,12 @@ fn arm_certain_eruption(game: &mut Game, volcano: Pos, ring: &[Pos]) {
     }
 }
 
-/// Run the meteor phase on every turn of the game.
-fn rain_meteors(game: &mut Game) {
-    for turn in 1..=game.max_turns {
-        game.turn = turn;
-        game.process_meteors();
-    }
-}
-
 /// Fill the map so that one land tile, dressed as asked, is the only place
 /// left for a strike.
 fn only_open_tile(game: &mut Game, terrain: Name, feature: Option<Name>) -> Pos {
     let target = land_tile(game);
     for tile in game.map.tiles.values_mut() {
-        tile.improvement = Some(crate::name!("goody_hut"));
+        tile.terrain = crate::name!("tundra");
     }
     let tile = game.map.tiles.get_mut(&target).unwrap();
     tile.improvement = None;
@@ -111,30 +110,62 @@ fn only_open_tile(game: &mut Game, terrain: Name, feature: Option<Name>) -> Pos 
     target
 }
 
+/// A Standard map has the shipped counts and another its share of them by tiles:
+/// 300 logged games had 271 Meteor Sites on 179 Small maps and 87 on 116 Duel
+/// ones, where every map had six a game here.
 #[test]
-fn meteors_fall_with_every_game_mode_off_at_the_shipped_counts() {
-    for (intensity, expected) in [(0u8, 0u32), (1, 4), (2, 6), (3, 10), (4, 15)] {
-        let mut game = quiet_game();
+fn meteors_fall_with_every_game_mode_off_by_the_size_of_the_map() {
+    for (width, height, moderate) in [(84, 54, 6.0), (74, 46, 4.5), (44, 26, 1.5)] {
+        let mut game = Game::new_full(2, width, height, 4245, 500, 0, false);
         assert!(!game.game_mode("apocalypse"));
-        game.disaster_intensity = intensity;
-        rain_meteors(&mut game);
-        assert_eq!(game.meteor_strikes, expected, "intensity {intensity}");
-        let sites = game
-            .map
-            .tiles
-            .values()
-            .filter(|tile| tile.improvement.as_deref() == Some("meteor_goody"))
-            .count();
-        assert_eq!(sites, expected as usize, "intensity {intensity}");
+        assert_eq!(game.disaster_rate("meteor_shower"), moderate, "{width}");
+        game.disaster_intensity = 4;
+        let share = f64::from(width * height) / 4_536.0;
+        let hyperreal = (150.0 * share + 1e-9).floor() / 10.0;
+        assert_eq!(game.disaster_rate("meteor_shower"), hyperreal, "{width}");
+        // Warming brings no more of them.
+        game.players[0].co2_emissions = 6.0 * game.co2_per_climate_point();
+        assert_eq!(game.disaster_rate("meteor_shower"), hyperreal, "{width}");
     }
+}
+
+#[test]
+fn the_shipped_counts_of_meteors_at_every_setting() {
+    let mut game = quiet_game();
+    for (intensity, showers) in [(0u8, 3u32), (1, 4), (2, 6), (3, 10), (4, 15)] {
+        game.disaster_intensity = intensity;
+        assert_eq!(game.meteor_showers_per_game(), showers, "{intensity}");
+    }
+}
+
+/// One roll a turn: over many games' worth of turns the wheel drops as many
+/// meteors as its slice says, each leaving a site.
+#[test]
+fn the_wheel_drops_the_meteors() {
+    let mut game = quiet_game();
+    let expected = game.disaster_rate("meteor_shower") * 20.0;
+    let turns = game.max_turns;
+    for turn in 0..20 * turns {
+        game.turn = turn;
+        game.process_disasters(false);
+        for tile in game.map.tiles.values_mut() {
+            if tile.improvement == Some(crate::name!("meteor_goody")) {
+                tile.improvement = None;
+            }
+        }
+    }
+    let fell = f64::from(game.chronicle.disasters.events["meteor_shower"]);
+    assert!(
+        (fell - expected).abs() < 4.0 * expected.sqrt(),
+        "{fell} fell where {expected} were due"
+    );
 }
 
 #[test]
 fn the_apocalypse_mode_raises_the_showers_to_its_megadisasters_row() {
     let mut game = quiet_game();
     game.game_modes.insert("apocalypse".to_string());
-    rain_meteors(&mut game);
-    assert_eq!(game.meteor_strikes, 20);
+    assert_eq!(game.meteor_showers_per_game(), 20);
 }
 
 #[test]
@@ -156,17 +187,36 @@ fn a_meteor_lands_on_every_feature_a_live_site_was_seen_on() {
         Some(crate::name!("grassland_floodplains")),
         Some(crate::name!("plains_floodplains")),
         Some(crate::name!("oasis")),
+        Some(crate::name!("geothermal_fissure")),
+        Some(crate::name!("volcanic_soil")),
+        Some(crate::name!("burnt_jungle")),
+        Some(crate::name!("chocolate_hills")),
     ] {
         let mut game = quiet_game();
         let target = only_open_tile(&mut game, crate::name!("plains"), feature);
-        game.turn = game.max_turns;
-        game.process_meteors();
+        game.meteor_falls(&mut crate::rng::Rng::new(1));
         assert_eq!(
             game.map.get(target).unwrap().improvement.as_deref(),
             Some("meteor_goody"),
             "feature {feature:?}"
         );
     }
+}
+
+#[test]
+fn a_meteor_takes_the_place_of_a_village_and_of_an_outpost() {
+    let mut game = quiet_game();
+    let village = only_open_tile(&mut game, crate::name!("plains"), None);
+    game.map.tiles.get_mut(&village).unwrap().improvement = Some(crate::name!("goody_hut"));
+    game.meteor_falls(&mut crate::rng::Rng::new(1));
+    let site = Some(crate::name!("meteor_goody"));
+    assert_eq!(game.map.tiles[&village].improvement, site);
+
+    game.map.tiles.get_mut(&village).unwrap().improvement = Some(crate::name!("barbarian_camp"));
+    game.barb_camps.insert(village, game.turn);
+    game.meteor_falls(&mut crate::rng::Rng::new(1));
+    assert_eq!(game.map.tiles[&village].improvement, site);
+    assert!(!game.barb_camps.contains_key(&village));
 }
 
 #[test]
@@ -179,9 +229,9 @@ fn a_meteor_stays_off_tundra_and_off_a_volcano() {
     ] {
         let mut game = quiet_game();
         let target = only_open_tile(&mut game, terrain, feature);
-        game.turn = game.max_turns;
-        game.process_meteors();
-        assert_eq!(game.meteor_strikes, 0, "{terrain:?} {feature:?}");
+        game.meteor_falls(&mut crate::rng::Rng::new(1));
+        let fell = &game.chronicle.disasters.events;
+        assert!(fell.is_empty(), "{terrain:?} {feature:?}");
         assert!(game.map.get(target).unwrap().improvement.is_none());
     }
 }
@@ -193,20 +243,48 @@ fn the_default_intensity_is_the_middle_of_the_five_settings() {
     assert_eq!(DEFAULT_DISASTER_INTENSITY, 2);
 }
 
+/// "0 (less frequent and intense natural disasters) to 4", the game says of its
+/// slider. The lowest is `REALISM_SETTING_MINIMAL`, with rows of its own and
+/// none for the worst of a kind.
 #[test]
-fn intensity_zero_leaves_every_volcano_dormant_and_fires_nothing() {
+fn the_lowest_setting_is_the_shipped_minimal_and_not_none() {
     let mut game = quiet_game();
     game.disaster_intensity = 0;
+    let shipped = |class: &str| game.shipped_occurrences(&game.rules.disasters[class]);
+    for (class, minimal) in [
+        ("volcanic_eruption", vec![2.0, 1.0, 0.5]),
+        ("river_flood", vec![1.0, 0.6, 0.0]),
+        ("drought", vec![6.0, 0.0]),
+        ("hurricane", vec![4.0, 0.0]),
+        ("tornado", vec![4.0, 0.0]),
+        ("blizzard", vec![2.0, 0.0]),
+        ("dust_storm", vec![2.0, 0.0]),
+        ("forest_fire", vec![3.0]),
+        ("jungle_fire", vec![3.0]),
+    ] {
+        assert_eq!(shipped(class), minimal, "{class}");
+    }
+    assert!(game.volcanoes_erupt());
+
+    // What happens in a game, and that the worst of it never does.
+    let struck = weather_of_a_game(0, 4711);
+    let storms = |struck: &BTreeMap<String, u32>| -> u32 { struck.values().sum() };
+    assert!(storms(&struck) > 0, "{struck:?}");
+    assert!(storms(&struck) < storms(&weather_of_a_game(2, 4711)));
+}
+
+/// Chaos Monkey's dial at nought is a world without disasters of any kind.
+#[test]
+fn the_dial_at_nought_is_the_world_without_disasters() {
+    let mut game = quiet_game();
+    game.set_disaster_frequency(0.0);
+    assert!(!game.volcanoes_erupt());
     let volcano = land_tile(&game);
     game.map.tiles.get_mut(&volcano).unwrap().feature = Some(crate::name!("volcano"));
-    assert!(!game.volcano_active(volcano));
-
+    game.players[0].explored.insert(volcano);
     advance(&mut game, 30);
-    assert!(game.storms.is_empty(), "no storms form with disasters off");
-    assert!(
-        game.droughts.is_empty(),
-        "no droughts form with disasters off"
-    );
+    assert!(game.storms.is_empty() && game.droughts.is_empty() && game.fires.is_empty());
+    assert!(game.chronicle.disasters.events.is_empty());
 }
 
 /// A player who actually loses population to a random disaster asks for
@@ -371,6 +449,39 @@ fn a_calibrated_rival_seat_answers_aid_requests_as_live_rivals_do() {
     assert_eq!(answers(&game, 60), 100.0);
 }
 
+/// Such a seat decides request by request. The menu that it had while it left
+/// one alone once stayed on for the next one, which it answers.
+#[test]
+fn a_calibrated_rivals_menu_follows_the_aid_request_that_is_open() {
+    let aid = Item::Project {
+        project: crate::name!("send_aid"),
+    };
+    let mut game = game_with_capitals();
+    game.record_contact(0, 1);
+    game.native_competitions = true;
+    game.world_era = 2;
+    let member_city = game.player_city_ids(1)[0];
+    let target_city = game.player_city_ids(0)[0];
+    game.cities.get_mut(&target_city).unwrap().pop = 9;
+    game.turn = 60;
+    game.one_disaster_kills(target_city, 4);
+    game.pass_every_request();
+    game.ai_leaves_the_statue = true;
+
+    let first = game.aid_requests[0].ends;
+    let mut menu_when_it_ends = |ends: u32| {
+        game.aid_requests[0].ends = ends;
+        game.query_memo.producible.borrow_mut().clear();
+        let on_menu = game.producible_items(1, member_city).contains(&aid);
+        assert_eq!(on_menu, game.can_produce(1, member_city, &aid), "{ends}");
+        on_menu
+    };
+    let answered = (first..first + 60)
+        .filter(|&ends| menu_when_it_ends(ends))
+        .count();
+    assert!((1..60).contains(&answered), "it answers some: {answered}");
+}
+
 #[test]
 fn an_eruption_damages_the_ring_and_leaves_volcanic_soil() {
     let mut game = quiet_game();
@@ -391,7 +502,7 @@ fn an_eruption_damages_the_ring_and_leaves_volcanic_soil() {
 
     // The soil lands where the ash enriched the ground; make that certain,
     // since the ring may be a single tile.
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .disasters
         .get_mut("volcanic_eruption")
         .unwrap()
@@ -507,7 +618,8 @@ fn an_eruption_leaves_production_fertility_and_not_only_food() {
     let (volcano, ring) = volcano_and_ring(&game);
     arm_certain_eruption(&mut game, volcano, &ring);
     {
-        let spec = std::sync::Arc::make_mut(&mut game.rules)
+        let spec = game
+            .edit_rules()
             .disasters
             .get_mut("volcanic_eruption")
             .unwrap();
@@ -544,7 +656,8 @@ fn production_fertility_is_rolled_apart_from_food_fertility() {
     let (volcano, ring) = volcano_and_ring(&game);
     arm_certain_eruption(&mut game, volcano, &ring);
     {
-        let spec = std::sync::Arc::make_mut(&mut game.rules)
+        let spec = game
+            .edit_rules()
             .disasters
             .get_mut("volcanic_eruption")
             .unwrap();
@@ -756,11 +869,124 @@ fn the_top_two_intensities_widen_the_eruption_to_two_rings() {
     arm(&mut game);
     game.resolve_eruption(volcano, 3);
     assert!(
-        second_ring
-            .iter()
-            .any(|position| game.map.tiles[position].pillaged),
+        second_ring.iter().any(|position| {
+            let tile = &game.map.tiles[position];
+            tile.pillaged || tile.improvement.is_none()
+        }),
         "at Hyperreal it reaches two"
     );
+}
+
+/// `2e87e4` in the game's library asks for a finished Aqueduct, Bath or Dam, or
+/// a Stepwell in reach, and looks at the plunder of the Stepwell alone.
+#[test]
+fn what_keeps_a_citys_food_in_a_drought() {
+    let mut game = game_with_capitals();
+    let city = game.player_city_ids(0)[0];
+    let centre = game.cities[&city].pos;
+    let owned = game.cities[&city].owned_tiles.clone();
+    let mut land = owned.into_iter().filter(|at| *at != centre);
+    let (field, well) = (land.next().unwrap(), land.next().unwrap());
+    for at in [field, well] {
+        let tile = game.map.tiles.get_mut(&at).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    let food = |game: &Game| {
+        let tile = &game.map.tiles[&field];
+        game.player_tile_yields(0, field, tile).food
+    };
+    let whole = food(&game);
+    game.resolve_drought(&[field], 1, &mut crate::rng::Rng::new(1));
+    assert_eq!(food(&game), whole - 1.0);
+
+    let build = |game: &mut Game, pillaged: bool| {
+        let tile = game.map.tiles.get_mut(&well).unwrap();
+        tile.improvement = Some(crate::name!("stepwell"));
+        tile.pillaged = pillaged;
+    };
+    build(&mut game, false);
+    assert_eq!(food(&game), whole, "one Stepwell for the city");
+    assert!(game.city_disaster_shelter(city).drought);
+    build(&mut game, true);
+    assert_eq!(food(&game), whole - 1.0);
+    // Out of the city's reach, it keeps nothing.
+    build(&mut game, false);
+    let far = (game.map.tiles.keys().copied()).find(|at| game.wdist(centre, *at) == 4);
+    let far = far.unwrap();
+    let tile = game.map.tiles.get_mut(&well).unwrap();
+    tile.improvement = None;
+    game.map.tiles.get_mut(&far).unwrap().improvement = Some(crate::name!("stepwell"));
+    game.cities.get_mut(&city).unwrap().owned_tiles.push(far);
+    assert_eq!(food(&game), whole - 1.0);
+
+    let aqueduct = crate::name!("aqueduct");
+    let there = game.cities.get_mut(&city).unwrap();
+    there.districts.insert(aqueduct, well);
+    let tile = game.map.tiles.get_mut(&well).unwrap();
+    tile.district = Some(aqueduct);
+    for pillaged in [false, true] {
+        game.map.tiles.get_mut(&well).unwrap().pillaged = pillaged;
+        assert_eq!(food(&game), whole, "an Aqueduct, pillaged: {pillaged}");
+    }
+}
+
+/// "This improvement cannot be built while a drought is in progress", and the same of a
+/// repair: the improvements a drought plunders, and no others.
+#[test]
+fn nobody_farms_in_a_drought() {
+    let mut game = game_with_capitals();
+    let city = game.player_city_ids(0)[0];
+    let centre = game.cities[&city].pos;
+    let field = (game.cities[&city].owned_tiles.iter().copied())
+        .find(|at| *at != centre)
+        .unwrap();
+    let tile = game.map.tiles.get_mut(&field).unwrap();
+    tile.terrain = crate::name!("grassland");
+    tile.hills = false;
+    tile.feature = None;
+    tile.resource = None;
+    tile.improvement = None;
+    tile.pillaged = false;
+    let farm = crate::name!("farm");
+    let offered = |game: &Game| game.valid_improvements(0, field).contains(&farm);
+    assert!(offered(&game));
+    game.map.tiles.get_mut(&field).unwrap().drought = true;
+    assert!(!offered(&game));
+
+    let ruined = |game: &mut Game, improvement: &str| {
+        let tile = game.map.tiles.get_mut(&field).unwrap();
+        tile.improvement = Some(crate::name::Name::new(improvement));
+        tile.pillaged = true;
+        game.repairable_improvement_owner(field)
+    };
+    assert_eq!(ruined(&mut game, "farm"), None);
+    assert_eq!(ruined(&mut game, "mine"), Some(0), "a drought spares Mines");
+    game.clear_drought(&[field]);
+    assert_eq!(ruined(&mut game, "farm"), Some(0));
+}
+
+/// Two droughts may share ground, and it stays dry until the last of them ends.
+#[test]
+fn ground_under_two_droughts_waits_for_both() {
+    let mut game = quiet_game();
+    let shared = land_tile(&game);
+    game.resolve_drought(&[shared], 1, &mut crate::rng::Rng::new(1));
+    for turns in [2, 5] {
+        game.droughts.push(Drought {
+            tiles: vec![shared],
+            severity: 1,
+            ends: game.turn + turns,
+        });
+    }
+    advance(&mut game, 3);
+    assert_eq!(game.droughts.len(), 1);
+    assert!(game.map.tiles[&shared].drought);
+    advance(&mut game, 3);
+    assert!(!game.map.tiles[&shared].drought);
 }
 
 #[test]
@@ -768,7 +994,7 @@ fn a_drought_holds_its_tiles_then_lifts_on_schedule() {
     let mut game = quiet_game();
     let farm = land_tile(&game);
     game.map.tiles.get_mut(&farm).unwrap().improvement = Some(crate::name!("farm"));
-    game.resolve_drought(&[farm]);
+    game.resolve_drought(&[farm], 1, &mut crate::rng::Rng::new(1));
     game.droughts.push(Drought {
         tiles: vec![farm],
         severity: 1,
@@ -809,7 +1035,7 @@ fn a_storm_drifts_for_three_turns_and_then_dissipates() {
     });
     // Anything a storm forms on top of is not what the storm is; clear the
     // rest of the roll so only this system is under test.
-    game.disaster_intensity = 0;
+    game.set_disaster_frequency(0.0);
 
     advance(&mut game, 1);
     let moved = game.storms.first().map(|storm| storm.pos);
@@ -834,8 +1060,9 @@ fn a_storm_drifts_for_three_turns_and_then_dissipates() {
 #[test]
 fn disasters_actually_fire_over_a_full_game() {
     // The rates are per-game expectations, so a real run has to produce
-    // events; a system that never triggers is the failure this guards.
-    let mut game = Game::new_full(2, 30, 18, 31337, 200, 0, false);
+    // events; a system that never triggers is the failure this guards. The
+    // two sit still, and in the open Barbarians would end the game.
+    let mut game = with_capitals(Game::new_full(2, 30, 18, 31337, 200, 0, false));
     game.disaster_intensity = 4;
     let mut storms = 0usize;
     let mut droughts = 0usize;
@@ -1033,9 +1260,12 @@ fn the_dial_multiplies_every_rate_and_at_one_is_the_shipped_game() {
     for (class, shipped) in CLASSES.iter().zip(&shipped) {
         assert_eq!(game.disaster_rate(class), shipped * 30.0, "{class}");
     }
-    // The lobby's "no disasters" still means none, whatever the dial says.
+    // It turns the wheel of the setting it stands on.
     game.disaster_intensity = 0;
-    assert_eq!(game.disaster_rate("river_flood"), 0.0);
+    game.set_disaster_frequency(1.0);
+    let minimal = game.disaster_rate("river_flood");
+    game.set_disaster_frequency(30.0);
+    assert_eq!(game.disaster_rate("river_flood"), minimal * 30.0);
 }
 
 /// At one the wheel turns once and stops on one disaster at most. The dial
@@ -1148,10 +1378,10 @@ fn a_category_four_hurricane_spares_the_army_ashore() {
     let hp = game.units[&warrior].hp;
     let mut rng = crate::rng::Rng::new(5);
     for _ in 0..20 {
-        game.strike_disaster_tile(land, &spec, 1, None, &mut rng);
+        game.strike_disaster_tile("hurricane", land, &spec, 1, None, &mut rng);
     }
     assert_eq!(game.units[&warrior].hp, hp);
-    game.strike_disaster_tile(land, &spec, 2, None, &mut rng);
+    game.strike_disaster_tile("hurricane", land, &spec, 2, None, &mut rng);
     let lost = hp - game.units[&warrior].hp;
     assert!((40..=60).contains(&lost), "lost {lost}");
 }

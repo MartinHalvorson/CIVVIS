@@ -14,6 +14,7 @@ The server's tests keep what the simulator and the site share: the shim
 from __future__ import annotations
 
 import pathlib
+import re
 import unittest
 
 BETA = pathlib.Path(__file__).resolve().parent
@@ -51,39 +52,35 @@ class Home(Page):
     def test_it_lists_the_sites_in_the_operators_order_with_itself_ringed(self):
         # One row across the top, over the title (operator, 2026-11-24: "try
         # putting the vertical menu from home... civ across the top instead"),
-        # and Charts/ drops its pages down ("charts/ can drop down folder
+        # and Other drops its pages down ("charts/ can drop down folder
         # style and the user can pick the right chart"). Every link is
         # relative to the lane's /home, so the test lane's opens the test
         # lane's viewer.
         #
-        # The order was asked on 2026-12-22 (operator: "lets reorder to: home,
-        # civvis, ai debugger, battle civvis..., civ 6, charts/, thought
-        # exercises/"). The way to play the agents in Civilization VI itself
-        # is a name of the row, by Civ 6 (operator, 2026-12-01), a call to
-        # battle since 2026-12-03 ("Change button wording to: Battle CIVVIS AI
-        # in Civ 6 (swords emoji)"), and opens the site's own setup page.
-        # Tournaments is the third page under Charts/ since 2026-12-20. The
-        # three games are in a folder that ends the row (operator, 2026-11-28:
-        # "move our minigames into a new folder"), which opens the first.
+        # The order was asked on 2026-12-25 (operator: "first lets have battle
+        # civvis... then civvis, then ai debugger, then home, then other").
+        # Battle CIVVIS AI in Civ 6 opens the site's own setup page. Charts/
+        # became Other the same day, the three games went to its foot under
+        # their own caption, and the link to Civ 6 on Steam came off ("lets
+        # change charts/ to Other and lets move thought exercises to the
+        # bottom of other. lets remove civ 6 link too").
         self.holds(self.landing, (
             ('<header class="shell site-header">\n'
              "    <!-- The site's pages,"),
             ('<nav class="site-nav" aria-label="CIVVIS sites">\n'
-             '      <a class="site-link" href="./" aria-current="page">Home</a>\n'
-             '      <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n'
-             '      <a class="site-link" href="../debugger" title="You play one civilization. CIVVIS AI agents play the '
-             'rest.">AI Debugger</a>\n'
              '      <a class="site-link" href="../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for '
              'Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 '
              '⚔️</a>\n'
-             '      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" '
-             'target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>\n'
+             '      <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n'
+             '      <a class="site-link" href="../debugger" title="You play one civilization. CIVVIS AI agents play the '
+             'rest.">AI Debugger</a>\n'
+             '      <a class="site-link" href="./" aria-current="page">Home</a>\n'
              '      <div class="site-folder">\n'
-             '        <a class="site-link" href="../charts/general/" title="What the games show: charts read off the CIVVIS '
-             'AI agents&#8217; games.">Charts/</a>\n'
+             '        <a class="site-link" href="../charts/general/" title="Charts read off the CIVVIS AI agents&#8217; '
+             'games, and the thought exercises played on the simulator.">Other</a>\n'
              '        <div class="site-menu">\n'
              '          <a class="site-link sub-link" href="../charts/general/" '),
-            ('now and over time.">ELO Rankings</a>\n'
+            ('track changes over time.">ELO Rankings</a>\n'
              '          <a class="site-link sub-link" href="../charts/tournaments/" title="Series of verification games '
              'against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>\n'
              '          <a class="site-link sub-link" href="../charts/win-analytics/" '),
@@ -92,12 +89,7 @@ class Home(Page):
              'milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>\n'
              '          <a class="site-link sub-link" href="../charts/unreviewed-gen-ai-charts/" title="Charts the AI agents '
              'added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>\n'
-             '        </div>\n'
-             '      </div>\n'
-             '      <div class="site-folder game-folder">\n'
-             '        <a class="site-link" href="../edge-of-tomorrow" title="Games to play on the simulator: with a jump '
-             'back, on two timelines, or by the numbers alone.">Thought exercises/</a>\n'
-             '        <div class="site-menu">\n'
+             '          <span class="site-group">Thought exercises</span>\n'
              '          <a class="site-link sub-link" href="../edge-of-tomorrow" title="You play one civilization, with a '
              'jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>\n'
              '          <a class="site-link sub-link" href="../doctor-strange" title="One world, two timelines: the same game '
@@ -110,13 +102,11 @@ class Home(Page):
         ))
 
     def test_the_row_is_drawn_as_the_operator_asked(self):
-        # The folder's own link does not wear the colours of the game it
-        # opens. The names are in capitals, and the page on screen is ringed
+        # The names are in capitals, and the page on screen is ringed
         # in white: gold is CIVVIS's (operator, 2026-11-24: "lets give civvis
         # a gold background on the button, rather than black"; again since
         # 2026-11-26, "return civvis to a gold highlight").
         self.holds(self.landing, (
-            '  .game-folder > .site-link { background: #050607; color: #c9cecb; box-shadow: inset 0 0 0 1px #30363a; }\n',
             ('    text-transform: uppercase;\n'
              '  }\n'
              '  .site-link:hover,'),
@@ -147,6 +137,27 @@ class Home(Page):
             '<ul class="utility-lists" aria-label="Top playlists">',
             '<script type="application/json" id="home-videos">null</script>',
         ))
+
+    def test_every_page_s_report_button_opens_the_form_that_needs_no_account(self):
+        # Until 2026-12-25 every other page's button opened GitHub's form,
+        # which asks for a GitHub account: few who play the game have one.
+        self.holds(self.landing, (
+            'if (location.hash !== "#report" || dialog.open',
+            'addEventListener("hashchange", byName);\n    byName();',
+            # GitHub's refusal reaches the page as a 502, not a 503.
+            'answer.status >= 500',
+        ))
+        linked = 0
+        for path in sorted(BETA.glob("*.html")):
+            text = path.read_text(encoding="utf-8")
+            address = re.search(r'<link rel="canonical" href="https://civvis\.ai/([^"]*)">', text)
+            if "Suggest Feature / Report Issue" not in text or path.name == "landing.html":
+                continue
+            with self.subTest(page=path.name):
+                self.assertIn(f'<a class="utility-link" href="{"../" * address[1].count("/")}home/#report">', text)
+                self.assertNotIn("issues/new", text)
+                linked += 1
+        self.assertEqual(linked, 10)
 
     def test_what_left_the_page_stays_away(self):
         # The speed timeline went to CIVVIS Performance on 2026-11-24, the
@@ -215,7 +226,7 @@ class Home(Page):
 
 
 class Charts(Page):
-    """The pages of Charts/, each with the list of them all."""
+    """The pages of charts, under Other, each with the list of them all."""
 
     @classmethod
     def setUpClass(cls):
@@ -225,16 +236,16 @@ class Charts(Page):
         # Operator, 2026-12-20: "lets move tournaments under charts/. please
         # reorder: general, elo rankings, tournaments, win analytics, civ
         # analytics, civvis ai interpretability, civvis performance, project
-        # chronology, less refined gen ai charts". Charts/ opens General.
+        # chronology, less refined gen ai charts". Other, as Charts/ is named
+        # since 2026-12-25, opens General.
         self.holds(self.performance, (
             ('      <div class="site-folder">\n'
-             '        <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI '
-             'agents&#8217; games.">Charts/</a>\n'
+             '        <a class="site-link" href="../general/" title="Charts read off the CIVVIS AI agents&#8217; games, '
+             'and the thought exercises played on the simulator.">Other</a>\n'
              '        <div class="site-menu">\n'
              '          <a class="site-link sub-link" href="../general/" title="How many games are played, over time: CIVVIS '
              'self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>\n'
-             '          <a class="site-link sub-link" href="../elo-rankings/" title="The Civ AI Agents and Civilization '
-             'VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>\n'
+             '          <a class="site-link sub-link" href="../elo-rankings/" title="Compare AI ratings by game setup and track changes over time.">ELO Rankings</a>\n'
              '          <a class="site-link sub-link" href="../tournaments/" title="Series of verification games against '
              'Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>\n'
              '          <a class="site-link sub-link" href="../win-analytics/" title="Who wins, how and when: the games '
@@ -249,7 +260,7 @@ class Charts(Page):
              'along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>\n'
              '          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts the AI agents added '
              'on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>\n'
-             '        </div>\n'),
+             '          <span class="site-group">Thought exercises</span>\n'),
         ))
         self.holds(page("research.html"), (
             ('          <a class="site-link sub-link" href="./" aria-current="page">Win Analytics</a>\n'
@@ -270,8 +281,8 @@ class Charts(Page):
                  'Interpretability</a>\n'),
             ))
         self.holds(self.interpretability, (
-            ('        <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI '
-             'agents&#8217; games.">Charts/</a>\n'
+            ('        <a class="site-link" href="../general/" title="Charts read off the CIVVIS AI agents&#8217; games, '
+             'and the thought exercises played on the simulator.">Other</a>\n'
              '        <div class="site-menu">\n'
              '          <a class="site-link sub-link" href="../general/" '),
         ))

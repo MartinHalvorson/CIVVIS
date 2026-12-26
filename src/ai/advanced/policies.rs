@@ -106,7 +106,7 @@ impl PolicyRulesTable {
     }
 
     #[inline]
-    fn is_obsolete(&self, card: Name, civics: &BTreeSet<Name>) -> bool {
+    fn is_obsolete(&self, card: Name, civics: &NameSet) -> bool {
         self.replaced_by
             .get(card.id() as usize)
             .is_some_and(|succs| {
@@ -154,6 +154,8 @@ impl PolicyRulesTable {
 
 mod bastions;
 mod deck;
+mod governor_placement;
+mod measured;
 #[path = "native_duel_limes.rs"]
 mod native_duel_limes;
 mod seats;
@@ -299,7 +301,7 @@ impl AdvancedAi {
     /// 2026-10-03T040354Z t206: Levée left the deck at 33 Gold and +2.9 a
     /// turn, the bill rose from 206 to 272, and the treasury hit zero.
     pub(super) fn maintenance_relief_held(&self, g: &Game, pid: usize) -> bool {
-        let relief = |deck: &BTreeSet<Name>| {
+        let relief = |deck: &NameSet| {
             deck.iter()
                 .any(|card| matches!(card.as_str(), "conscription" | "levee_en_masse"))
         };
@@ -457,7 +459,7 @@ impl AdvancedAi {
                     matches!(
                         item,
                         Item::Building { building }
-                            if g.rules.buildings.get(building).is_some_and(|b| b.outer_defense > 0)
+                            if g.rules.is_wall(*building)
                     ) && (held || {
                         let prod = g.city_yields(cid).production.max(0.1);
                         let rem = g.item_remaining_cost_for_city(pid, cid, item);
@@ -505,12 +507,7 @@ impl AdvancedAi {
                 for cid in g.player_city_ids(pid) {
                     let prod = g.city_yields(cid).production;
                     match g.cities[&cid].queue.first() {
-                        Some(Item::Building { building })
-                            if g.rules
-                                .buildings
-                                .get(building)
-                                .is_some_and(|b| b.outer_defense > 0) =>
-                        {
+                        Some(Item::Building { building }) if g.rules.is_wall(*building) => {
                             wall_gain += prod;
                         }
                         Some(Item::Unit { unit }) => {
@@ -645,19 +642,31 @@ impl AdvancedAi {
             .filter(|city| !occupied.contains(city))
             .collect();
         if governor == "amani" {
+            // Those she may be sent to: met, revealed and at peace with us.
             candidates.extend(
                 g.players
                     .iter()
-                    .filter(|player| {
-                        player.alive && player.is_city_state() && !g.is_at_war(pid, player.id)
-                    })
+                    .filter(|player| player.alive && player.is_city_state())
                     .flat_map(|player| g.player_city_ids(player.id))
-                    .filter(|city| !occupied.contains(city)),
+                    .filter(|city| !occupied.contains(city))
+                    .filter(|city| g.may_post_governor(pid, Name::new(governor), *city)),
             );
         }
         // `max_by` re-evaluates both sides of every comparison, so each city's
         // yields would otherwise be recomputed a logarithmic number of times.
         let _memo = g.query_memo();
+        let victor_vision =
+            (governor == "victor" && self.victory_planning && g.at_war_with_a_major(pid))
+                .then(|| g.player_vision_frame(pid));
+        let gov_promos = g.players[pid]
+            .governor_roster
+            .get(governor)
+            .map(|state| &state.promotions);
+        let has_curator = gov_promos.is_some_and(|p| p.contains("curator"));
+        let has_vi = gov_promos.is_some_and(|p| p.contains("vertical_integration"));
+        let has_puppeteer = gov_promos.is_some_and(|p| p.contains("puppeteer"));
+        let housed_works = (self.governor_payoff_placement_on() && governor == "pingala")
+            .then(|| g.housed_great_works(pid));
         candidates.into_iter().max_by(|left, right| {
             let value = |city_id: u32| {
                 let city = &g.cities[&city_id];
@@ -686,6 +695,13 @@ impl AdvancedAi {
                                 + yields.science * 9.0
                                 + yields.culture * 9.0
                                 + self.science_drive_governor_bonus(g, governor, city_id)
+                                + self.pingala_curator_placement_bonus(
+                                    g,
+                                    housed_works.as_deref(),
+                                    city_id,
+                                    has_curator,
+                                    plan.strategy,
+                                )
                         }
                         "magnus" => {
                             city.pop as f64 * 5.0
@@ -696,13 +712,27 @@ impl AdvancedAi {
                                     Some(Item::Unit { unit }) if unit == "settler"
                                 ) as i32 as f64
                                     * 180.0
+                                + self.magnus_vertical_integration_bonus(g, pid, city_id, has_vi)
                         }
                         "liang" => yields.production * 10.0 + city.owned_tiles.len() as f64 * 2.0,
                         "reyna" => city.pop as f64 * 8.0 + yields.gold * 13.0 + commercial * 150.0,
                         "victor" => {
+                            let hostiles = victor_vision.as_ref().map_or(0, |vision| {
+                                Self::victor_city_hostiles(g, pid, city_id, vision)
+                            });
+                            let attacked = if self.victory_planning
+                                && city.last_attacked > 0
+                                && g.turn.saturating_sub(city.last_attacked) <= 4
+                            {
+                                400.0
+                            } else {
+                                0.0
+                            };
                             plan.threatened_city.is_some_and(|target| target == city_id) as i32
                                 as f64
                                 * 600.0
+                                + attacked
+                                + hostiles as f64 * 150.0
                                 + city.wall_hp.max(0) as f64
                                 + city.pop as f64 * 5.0
                         }
@@ -711,7 +741,13 @@ impl AdvancedAi {
                                 + holy * 180.0
                                 + (g.players[pid].holy_city == Some(city_id)) as i32 as f64 * 220.0
                         }
-                        "amani" if !own => 600.0 + g.envoys_at(pid, city.owner) as f64 * 55.0,
+                        "amani" if !own => self.amani_city_state_placement_score(
+                            g,
+                            pid,
+                            city.owner,
+                            has_puppeteer,
+                            plan.strategy,
+                        ),
                         "amani" => (100.0 - city.loyalty).max(0.0) * 5.0,
                         _ => 0.0,
                     }
@@ -736,6 +772,32 @@ impl AdvancedAi {
             .iter()
             .find(|promotion| available.iter().any(|candidate| candidate == **promotion))
             .map(|promotion| (*promotion).to_string())
+    }
+
+    /// Visible non-embarked hostile major military units within 4 tiles of `cid`.
+    fn victor_city_hostiles(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        vision: &crate::world::TileBits,
+    ) -> usize {
+        let Some(city) = g.cities.get(&cid) else {
+            return 0;
+        };
+        g.units
+            .values()
+            .filter(|u| {
+                u.owner != pid
+                    && g.players[u.owner].alive
+                    && g.players[u.owner].is_major()
+                    && g.is_at_war(pid, u.owner)
+                    && g.wdist_capped(city.pos, u.pos, 4) <= 4
+                    && g.sees(vision, u.pos)
+                    && g.unit_visible_to(u.id, pid)
+                    && !g.is_embarked(u)
+                    && g.rules.units[u.kind].class == "military"
+            })
+            .count()
     }
 
     pub(super) fn strategic_governors(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
@@ -914,6 +976,8 @@ impl AdvancedAi {
             think!(self.journal(), Government, Decision, "Posting {} to {where_}", plain(&governor);
                    "the city the {} plan gets most from", plan.strategy.as_str());
         }
+
+        self.relocate_governors_for_payoff(g, pid, plan);
 
         // Firaxis appoints a Governor and assigns its city as two asynchronous
         // player operations. The control mod submits the assignment from the

@@ -43,6 +43,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import civ6_ability_values as ability_values  # noqa: E402
+import civ6_congress as congress  # noqa: E402
 import civ6_env  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -107,7 +109,10 @@ CROSS_EXPANSION = re.compile(r"_Expansion[12]\.xml$", re.IGNORECASE)
 TABLE_KEYS = {
     "Units": "UnitType",
     "Units_XP2": "UnitType",
+    "Buildings_XP2": "BuildingType",
     "UnitUpgrades": ("Unit", "UpgradeUnit"),
+    "Unit_BuildingPrereqs": ("Unit", "PrereqBuilding"),
+    "BuildingReplaces": "CivUniqueBuildingType",
     "Technologies": "TechnologyType",
     "Civics": "CivicType",
     "Technologies_XP2": "TechnologyType",
@@ -169,10 +174,13 @@ TABLE_KEYS = {
     "WMDs": "WeaponType",
     "Maps": "MapSizeType",
     "Happinesses": "HappinessType",
+    "Happinesses_XP1": "HappinessType",
     "Routes": "RouteType",
     "RandomEvents": "RandomEventType",
     "RandomEvent_Frequencies": ("RandomEventType", "RealismSettingType"),
     "RandomEvent_Damages": ("RandomEventType", "DamageType"),
+    "RandomEvent_Yields": ("RandomEventType", "YieldType", "FeatureType"),
+    "RandomEvent_PillagedImprovements": ("RandomEventType", "ImprovementType"),
     "Building_YieldChanges": ("BuildingType", "YieldType"),
     "Building_GreatPersonPoints": ("BuildingType", "GreatPersonClassType"),
     "Building_GreatWorks": ("BuildingType", "GreatWorkSlotType"),
@@ -203,6 +211,8 @@ TABLE_KEYS = {
     "StartingBuildings": ("Building", "Era", "District", "MinDifficulty"),
     "BarbarianAttackForces": "AttackForceType",
 }
+TABLE_KEYS.update(ability_values.TABLES)
+TABLE_KEYS.update(congress.TABLES)
 
 # Key columns the shipped schema leaves NULL on some rows. `_key` fills them
 # with "" rather than dropping the row: a `MajorStartingUnits` row with no
@@ -223,7 +233,9 @@ FILE_PATTERN = re.compile(
     r"(Units|Technologies|Civics|Buildings|Districts|Terrains|Features|Resources"
     r"|Improvements|Policies|Governments|Beliefs|UnitPromotions|Projects|GreatWorks"
     r"|GoodyHuts|Eras|GreatPeople(?:_[A-Za-z]+)?|GlobalParameters|WMDs|Maps"
-    r"|Happinesses|Routes|Alliances|Barbarians|Difficulties|Leaders|RandomEvents)"
+    r"|Happinesses|Happinesses_XP1|Routes|Alliances|Barbarians|Difficulties|Leaders|RandomEvents"
+    r"|Governors|UnitAbilities|Civilizations|CityStates|Moments|Emergencies"
+    r"|Congress|Modifiers)"
     r"(_Major)?\.xml$",
     re.IGNORECASE,
 )
@@ -284,7 +296,12 @@ class Database:
     def __init__(self) -> None:
         self.tables: dict[str, dict[tuple, dict]] = {}
         # Per table, each column's lower-case name -> the spelling in use.
-        self.columns: dict[str, dict[str, str]] = {"Units": {"domain": "Domain"}}
+        # The compiled database has ``BeliefModifiers.ModifierID``, the XML has
+        # ``ModifierId``.
+        self.columns: dict[str, dict[str, str]] = {
+            "Units": {"domain": "Domain"},
+            "BeliefModifiers": {"modifierid": "ModifierId"},
+        }
 
     def _key(self, table: str, row: dict) -> tuple | None:
         spec = TABLE_KEYS[table]
@@ -401,6 +418,10 @@ class Database:
                         del rows[key]
 
     def rows(self, table: str) -> list[dict]:
+        # Unlisted, a table is never loaded, and every comparison against it
+        # would pass on nothing.
+        if table not in TABLE_KEYS:
+            raise KeyError(f"{table} is not in TABLE_KEYS")
         return list(self.tables.get(table, {}).values())
 
 
@@ -540,6 +561,7 @@ def load_cache_database(path: Path, *, require_gathering_storm: bool = True) -> 
                     for column, value in dict(record).items()
                     if value is not None
                 }
+                row = database._spelled(table, row)
                 key = database._key(table, row)
                 if key is None:
                     continue
@@ -939,6 +961,9 @@ ALIASES = {
     "enhance_district_holy_site": "holy_site_prayers",
     "enhance_district_industrial_zone": "industrial_zone_logistics",
     "enhance_district_theater": "theater_square_festival",
+    # A Water Park runs the same project under a row of its own.
+    "water_bread_and_circuses": "bread_and_circuses",
+    "water_carnival": "carnival",
     "launch_exoplanet_expedition": "exoplanet_expedition",
     "launch_mars_base": "launch_mars_colony",
     "orbital_laser": "lagrange_laser_station",
@@ -967,12 +992,28 @@ def truthy(raw: str | None, default=False) -> bool:
     return default if raw is None else raw.strip().lower() in ("true", "1")
 
 
+def buildings_needed(database: Database) -> dict[str, str]:
+    """The building a city needs for each unit that asks for one. A unique building
+    counts as the one it replaces, and a wonder is left out."""
+    unique = {row["CivUniqueBuildingType"] for row in database.rows("BuildingReplaces")}
+    wonders = {
+        row["BuildingType"] for row in database.rows("Buildings") if truthy(row.get("IsWonder"))
+    }
+    needed: dict[str, set[str]] = {}
+    for row in database.rows("Unit_BuildingPrereqs"):
+        if (building := row["PrereqBuilding"]) not in unique | wonders:
+            name = slug(building, "BUILDING_")
+            needed.setdefault(row["Unit"], set()).add(BUILDING_ALIASES.get(name, name))
+    return {unit: " or ".join(sorted(names)) for unit, names in needed.items()}
+
+
 def project_units(database: Database) -> dict[str, dict]:
     upgrades = {
         slug(row["Unit"], "UNIT_"): slug(row["UpgradeUnit"], "UNIT_")
         for row in database.rows("UnitUpgrades")
     }
     materials = {row["UnitType"]: row for row in database.rows("Units_XP2")}
+    needed = buildings_needed(database)
     projected = {}
     for row in database.rows("Units"):
         # A `Units_XP2` row can name an amount for a unit that spends nothing
@@ -980,6 +1021,7 @@ def project_units(database: Database) -> dict[str, dict]:
         resource = slug(row.get("StrategicResource") or "", "RESOURCE_")
         material = materials.get(row["UnitType"], {}) if resource else {}
         entry = {
+            "major_civ_only": truthy(materials.get(row["UnitType"], {}).get("MajorCivOnly")),
             "requires_resource": resource,
             "resource_cost": number(material.get("ResourceCost")),
             "cost": number(row.get("Cost")),
@@ -990,13 +1032,15 @@ def project_units(database: Database) -> dict[str, dict]:
             "ranged_strength": number(row.get("RangedCombat")),
             "bombard_strength": number(row.get("Bombard")),
             "range": number(row.get("Range")),
-            # One CIVVIS field covers three game columns: builders spend build
+            # One CIVVIS field covers four game columns: builders spend build
             # charges, religious units spend spread charges, gurus spend heal
-            # charges. They are never combined on one unit.
+            # charges, Naturalists and Mounties park charges. They are never
+            # combined on one unit.
             "charges": max(
                 number(row.get("BuildCharges")),
                 number(row.get("SpreadCharges")),
                 number(row.get("ReligiousHealCharges")),
+                number(row.get("ParkCharges")),
             ),
             "zone_of_control": truthy(row.get("ZoneOfControl")),
             "wmd_capable": truthy(row.get("WMDCapable")),
@@ -1013,6 +1057,7 @@ def project_units(database: Database) -> dict[str, dict]:
             # UnitUpgrades is a separate table; MandatoryObsoleteTech is the
             # column that closes a unit's production menu for good.
             "upgrade_to": upgrades.get(slug(row["UnitType"], "UNIT_")),
+            "requires_building": needed.get(row["UnitType"]),
             "obsolete_tech": (
                 slug(row["MandatoryObsoleteTech"], "TECH_")
                 if row.get("MandatoryObsoleteTech")
@@ -1106,6 +1151,7 @@ def project_techs(database: Database) -> dict[str, dict]:
             "requires": set() if name in randomized else prereqs.get(name, set()),
             "random_prereqs": name in randomized,
             "random_costs": sorted(random_costs.get(name, [])) if name in future else [],
+            "barbarian_free": truthy(row.get("BarbarianFree")),
         }
     return projected
 
@@ -1477,11 +1523,14 @@ def project_improvements(database: Database) -> dict[str, dict]:
     for row in database.rows("Improvement_ValidBuildUnits"):
         if row.get("UnitType") == "UNIT_BUILDER":
             builder_built.add(slug(row["ImprovementType"], "IMPROVEMENT_"))
-    built_from_beside = {
-        slug(row["ImprovementType"], "IMPROVEMENT_")
-        for row in database.rows("Improvements_XP2")
-        if truthy(row.get("BuildOnAdjacentPlot"))
-    }
+    built_from_beside, disaster_resistant = (
+        {
+            slug(row["ImprovementType"], "IMPROVEMENT_")
+            for row in database.rows("Improvements_XP2")
+            if truthy(row.get(column))
+        }
+        for column in ("BuildOnAdjacentPlot", "DisasterResistant")
+    )
     civvis_features = set(load_ours("features"))
     projected = {}
     # Culture is every other improvement's source, and CIVVIS pays it for any
@@ -1515,6 +1564,7 @@ def project_improvements(database: Database) -> dict[str, dict]:
             "builder_buildable": name in builder_built,
             "can_build_outside_territory": truthy(row.get("CanBuildOutsideTerritory")),
             "build_on_adjacent_plot": name in built_from_beside,
+            "disaster_resistant": name in disaster_resistant,
             "requires_flat": flat_land and not hills and not mountain,
             "requires_hills": hills_only and not has_resources and not has_features,
             "hills_or_resource": hills_or_resource,
@@ -1646,9 +1696,8 @@ def boost_spec(row) -> dict | None:
             return {"trigger": f"great_person_of:{unit[len('great_'):]}"}
         return {"trigger": f"trained:{unit}"}
     if cls == "HAVE_GOVERNMENT_TIER":
-        # NumItems is total policy slots (Tier 2 = 6, Tier 3 = 8); the
-        # tierless Near Future Governance row means Tier 4 = 10.
-        return {"trigger": "government_slots", "count": n if row.get("NumItems") else 10}
+        # The library compares the government's tier and never reads NumItems.
+        return {"trigger": "government_tier", "count": int(row["GovernmentTierType"][len("Tier"):])}
     if cls == "DISTRICT_APPEAL_LEVEL_MINIMUM_X":
         return {
             "trigger": f"district_appeal:{named(row['DistrictType'], 'DISTRICT_', DISTRICT_ALIASES)}",
@@ -1790,6 +1839,8 @@ def project_great_works(database: Database) -> dict[str, dict]:
 
 # Global parameters the engine implements, next to the value its code uses.
 # Each mirrors a specific site in src/ — change one side, change the other.
+# The ones a rules mod may change are data, in data/parameters.json, and are
+# read from there.
 ENGINE_PARAMETERS = {
     "CITY_FOOD_CONSUMPTION_PER_POPULATION": 2,  # game.rs process_city
     "CITY_GROWTH_THRESHOLD": 15,  # game.rs growth_threshold
@@ -1802,16 +1853,13 @@ ENGINE_PARAMETERS = {
     "CITY_POPULATION_COAST": 3,
     "CITY_POPULATION_NO_WATER": 2,
     "CITY_POP_PER_AMENITY": 2,  # game.rs city_amenities_required
-    "CITY_AMENITIES_FOR_FREE": 0,  # ceil(pop/2), no free Amenity in GS
     "CITY_MIN_RANGE": 3,  # game.rs can_found_city (wdist < 4)
-    "COMBAT_BASE_DAMAGE": 24,  # game.rs BLOW_LOW
     "COMBAT_CORPS_STRENGTH_MODIFIER": 10,  # game.rs unit_formation_bonus
     "COMBAT_ARMY_STRENGTH_MODIFIER": 17,
     "COMBAT_AMPHIBIOUS_ATTACK_PENALTY": -10,  # attacks while embarked
     "COMBAT_RIVER_DEFENSE": 5,  # melee and encampment river crossings
     "EXPERIENCE_MAX_BARB_LEVEL": 2,  # award_unit_combat_xp
     "EXPERIENCE_BARB_SOFT_CAP": 1,
-    "EXPERIENCE_MAXIMUM_ONE_COMBAT": 8,
     "CULTURE_COST_FIRST_PLOT": 10,  # border growth: 10 + (6 * grown)^1.3
     "CULTURE_COST_LATER_PLOT_MULTIPLIER": 6,
     "CULTURE_COST_LATER_PLOT_EXPONENT": 1.3,
@@ -1819,7 +1867,6 @@ ENGINE_PARAMETERS = {
     "DIPLOMACY_ALLIANCE_TIME_LIMIT": 30,  # game.rs STANDARD_DEAL_TURNS
     "DIPLOMACY_DENOUNCE_TIME_LIMIT": 30,  # game.rs process_diplomacy
     "DIPLOMACY_DENOUNCE_WAR_DELAY": 5,
-    "DIPLOMACY_PEACE_MIN_TURNS": 10,  # game.rs PEACE_TREATY_TURNS
     "DIPLOMACY_WAR_MIN_TURNS": 10,  # game.rs WAR_MIN_TURNS
     "TRADE_ROUTE_BASE_RANGE": 15,  # game.rs can_establish_trade_route
     "TRADE_ROUTE_TURN_DURATION_BASE": 20,  # game.rs trade_route_duration
@@ -1844,12 +1891,7 @@ ENGINE_PARAMETERS = {
     "RELIGION_SPREAD_HOLY_CITY_PRESSURE_MULTIPLIER": 4,
     "RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP": 200,  # game.rs do_found_religion
     "RELIGION_SPREAD_ATHEISM_PRESSURE_PER_POP": 50,  # starting_atheist_pressure
-    # A Trade Route is directional: the city the Trader travels *to* takes
-    # twice the pressure it sends back.
-    "RELIGION_SPREAD_TRADE_ROUTE_PRESSURE_FOR_DESTINATION": 1.0,
-    "RELIGION_SPREAD_TRADE_ROUTE_PRESSURE_FOR_ORIGIN": 0.5,
     "RELIGION_SPREAD_COMBAT_VICTORY": 250,  # religious_combat_pressure
-    "RELIGION_SPREAD_UNIT_CAPTURE": 125,
     "RELIGION_SPREAD_RANGE_COMBAT_VICTORY": 6,
     "RELIGION_SPREAD_RANGE_UNIT_CAPTURE": 6,
     "RELIGION_PANTHEON_MIN_FAITH": 25,
@@ -1900,9 +1942,6 @@ ENGINE_PARAMETERS = {
     "TOURISM_TOURISM_TO_MOVE_CITIZEN": 200,  # game.rs TOURISM_PER_VISITOR
     "TOURISM_BASE_FROM_WONDER": 2,
     "TOURISM_FROM_HOLY_CITY": 8,
-    # game.rs `damage`: the base 24 and one of twelve whole extras, 0 to 11,
-    # times 1.04 for every point of strength difference, clamped.
-    "COMBAT_MAX_EXTRA_DAMAGE": 12,
     "COMBAT_MINIMUM_DAMAGE": 1,
     "COMBAT_MAX_HIT_POINTS": 100,
     "COMBAT_POWER_SCALING": 0.04,
@@ -1946,14 +1985,17 @@ ENGINE_PARAMETERS = {
 def project_parameters(database: Database) -> dict[str, dict]:
     rows = {row["Name"]: row.get("Value") for row in database.rows("GlobalParameters")}
     return {
-        name: {"value": number(rows[name])}
-        for name in ENGINE_PARAMETERS
-        if name in rows
+        name: {"value": number(rows[name])} for name in ours_parameters() if name in rows
     }
 
 
 def ours_parameters() -> dict[str, dict]:
-    return {name: {"value": value} for name, value in ENGINE_PARAMETERS.items()}
+    ours = {name: {"value": value} for name, value in ENGINE_PARAMETERS.items()}
+    for name, value in load_ours("parameters").items():
+        tables = ("happiness", "world_congress", *RANDOM_EVENT_PARAMETERS.values())
+        if name not in tables:
+            ours[name.upper()] = {"value": value}
+    return ours
 
 
 # The engine's six stock map profiles (src/setup.rs) next to the shipped
@@ -1967,19 +2009,6 @@ ENGINE_MAP_SIZES = {
     "large": {"width": 96, "height": 60, "players": 10, "natural_wonders": 6, "continents": 5},
     "huge": {"width": 106, "height": 66, "players": 12, "natural_wonders": 7, "continents": 6},
 }
-
-# The engine's amenity bands (game.rs amenity_yield_mult_for /
-# amenity_growth_mult), spelled the way the Happinesses table spells them.
-ENGINE_HAPPINESS = {
-    "ecstatic": {"growth": 20, "yields": 20},
-    "happy": {"growth": 10, "yields": 10},
-    "content": {"growth": 0, "yields": 0},
-    "displeased": {"growth": -15, "yields": -10},
-    "unhappy": {"growth": -30, "yields": -20},
-    "unrest": {"growth": -100, "yields": -30},
-    "revolt": {"growth": -100, "yields": -40},
-}
-
 
 def project_maps(database: Database) -> dict[str, dict]:
     projected = {}
@@ -2019,10 +2048,22 @@ def project_routes(database: Database) -> dict[str, dict]:
     return projected
 
 
+def ours_happiness() -> dict[str, dict]:
+    bands = load_ours("parameters")["happiness"]
+    return {name: {"from": None, **band} for name, band in bands.items()}
+
+
 def project_happiness(database: Database) -> dict[str, dict]:
+    loyalty = {
+        row["HappinessType"]: number(row.get("IdentityPerTurnChange"))
+        for row in database.rows("Happinesses_XP1")
+    }
     projected = {}
     for row in database.rows("Happinesses"):
+        floor = row.get("MinimumAmenityScore")
         projected[slug(row["HappinessType"], "HAPPINESS_")] = {
+            "from": None if floor in (None, "") else number(floor),
+            "loyalty": loyalty.get(row["HappinessType"], 0),
             "growth": number(row.get("GrowthModifier")),
             "yields": number(row.get("NonFoodYieldModifier")),
         }
@@ -2036,6 +2077,11 @@ RANDOM_EVENT_CLASSES = {
     "RANDOM_EVENT_VOLCANO_GENTLE": ("volcanic_eruption", 0),
     "RANDOM_EVENT_VOLCANO_CATASTROPHIC": ("volcanic_eruption", 1),
     "RANDOM_EVENT_VOLCANO_MEGACOLOSSAL": ("volcanic_eruption", 2),
+    "RANDOM_EVENT_KILIMANJARO_GENTLE": ("volcanic_eruption@kilimanjaro", 0),
+    "RANDOM_EVENT_KILIMANJARO_CATASTROPHIC": ("volcanic_eruption@kilimanjaro", 1),
+    "RANDOM_EVENT_VESUVIUS_MEGACOLOSSAL": ("volcanic_eruption@vesuvius", 2),
+    "RANDOM_EVENT_EYJAFJALLAJOKULL_CATASTROPHIC": ("volcanic_eruption@eyjafjallajokull", 1),
+    "RANDOM_EVENT_EYJAFJALLAJOKULL_MEGACOLOSSAL": ("volcanic_eruption@eyjafjallajokull", 2),
     "RANDOM_EVENT_FLOOD_MODERATE": ("river_flood", 0),
     "RANDOM_EVENT_FLOOD_MAJOR": ("river_flood", 1),
     "RANDOM_EVENT_FLOOD_1000_YEAR": ("river_flood", 2),
@@ -2049,9 +2095,29 @@ RANDOM_EVENT_CLASSES = {
     "RANDOM_EVENT_BLIZZARD_CRIPPLING": ("blizzard", 1),
     "RANDOM_EVENT_DUST_STORM_GRADIENT": ("dust_storm", 0),
     "RANDOM_EVENT_DUST_STORM_HABOOB": ("dust_storm", 1),
+    "RANDOM_EVENT_FOREST_FIRE": ("forest_fire", 0),
+    "RANDOM_EVENT_JUNGLE_FIRE": ("jungle_fire", 0),
+    "RANDOM_EVENT_METEOR_SHOWER": ("meteor_shower", 0),
+    "RANDOM_EVENT_NUCLEAR_ACCIDENT_MINOR": ("nuclear_accident", 0),
+    "RANDOM_EVENT_NUCLEAR_ACCIDENT_MAJOR": ("nuclear_accident", 1),
+    "RANDOM_EVENT_NUCLEAR_ACCIDENT_CATASTROPHIC": ("nuclear_accident", 2),
 }
-# `--disasters` settings 1..4 (0 is none) against the realism rows.
-RANDOM_EVENT_SETTINGS = ("LIGHT", "MODERATE", "HEAVY", "HYPERREAL")
+# What these do is written in the engine, so only how often they come is
+# compared. The rows of the last two are in data/parameters.json.
+RANDOM_EVENTS_BY_RATE = frozenset({"forest_fire", "jungle_fire", "meteor_shower", "nuclear_accident"})
+RANDOM_EVENT_PARAMETERS = {
+    "meteor_shower": "meteor_showers_per_game",
+    "nuclear_accident": "reactor_accidents_per_game",
+}
+RANDOM_EVENT_KEYS = {f"{name}:{severity + 1}" for name, severity in RANDOM_EVENT_CLASSES.values()}
+# `--disasters` settings 0..4 against the realism rows.
+RANDOM_EVENT_SETTINGS = ("MINIMAL", "LIGHT", "MODERATE", "HEAVY", "HYPERREAL")
+ERUPTION_YIELDS = {
+    "YIELD_FOOD": "fertility_chance",
+    "YIELD_PRODUCTION": "fertility_production_chance",
+    "YIELD_SCIENCE": "fertility_science_chance",
+    "YIELD_CULTURE": "fertility_culture_chance",
+}
 RANDOM_EVENT_DAMAGES = {
     "IMPROVEMENT_DESTROYED": "improvement_destroyed",
     "IMPROVEMENT_PILLAGED": "improvement_pillaged",
@@ -2080,23 +2146,30 @@ def project_random_events(database: Database) -> dict[str, dict]:
         key = random_event_key(row.get("RandomEventType", ""))
         setting = row.get("RealismSettingType", "").removeprefix("REALISM_SETTING_")
         if key and setting in RANDOM_EVENT_SETTINGS:
-            projected.setdefault(key, {})[f"per_game_{setting.lower()}"] = number(
+            # An event without a row for a setting never comes at it.
+            rates = {f"per_game_{name.lower()}": 0.0 for name in RANDOM_EVENT_SETTINGS}
+            projected.setdefault(key, rates)[f"per_game_{setting.lower()}"] = number(
                 row.get("OccurrencesPerGame")
             )
     damaged: dict[str, dict] = {}
     for row in database.rows("RandomEvent_Damages"):
         key = random_event_key(row.get("RandomEventType", ""))
-        if key is None or key.startswith("drought:"):
+        if key is None or key.partition(":")[0] in RANDOM_EVENTS_BY_RATE:
             continue
         fields = damaged.setdefault(
             key,
             {
                 **{field: 0.0 for field in RANDOM_EVENT_DAMAGES.values()},
                 "coastal_lowland_pillaged": 0.0,
+                "outer_ring": 0.0,
                 **{field: [0.0, 0.0, 0.0] for field in RANDOM_EVENT_WOUNDS.values()},
             },
         )
-        kind = row.get("DamageType", "")
+        fields["outer_ring"] = max(
+            fields["outer_ring"], number(row.get("ExtraRangePercentage")) / 100
+        )
+        # A drought's rows name the improvements it harms one by one.
+        kind = row.get("DamageType", "").removeprefix("SPECIFIC_")
         chance = number(row.get("Percentage")) / 100
         if kind in RANDOM_EVENT_DAMAGES:
             fields[RANDOM_EVENT_DAMAGES[kind]] = chance
@@ -2110,20 +2183,52 @@ def project_random_events(database: Database) -> dict[str, dict]:
             lowland = number(row.get("CoastalLowlandPercentage")) / 100
             fields["coastal_lowland_pillaged"] = max(fields["coastal_lowland_pillaged"], lowland)
     for key, fields in damaged.items():
-        projected.setdefault(key, {}).update(fields)
+        projected.setdefault(key, {}).update(fields, improvements=set())
+    for row in database.rows("RandomEvent_PillagedImprovements"):
+        key = random_event_key(row.get("RandomEventType", ""))
+        if key in projected:
+            projected[key]["improvements"].add(slug(row["ImprovementType"], "IMPROVEMENT_"))
+    # Volcanoes alone: every plot of theirs has the same row. A flood's and a
+    # storm's differ by feature.
+    volcanic = {key: fields for key, fields in projected.items() if "volcanic" in key}
+    for fields in volcanic.values():
+        fields.update({field: 0.0 for field in ERUPTION_YIELDS.values()})
+    for row in database.rows("RandomEvent_Yields"):
+        fields = volcanic.get(random_event_key(row.get("RandomEventType", "")))
+        if fields is not None:
+            fields[ERUPTION_YIELDS[row["YieldType"]]] = number(row.get("Percentage")) / 100
     return projected
 
 
 def ours_random_events() -> dict[str, dict]:
     out: dict[str, dict] = {}
     classes = {entry[0] for entry in RANDOM_EVENT_CLASSES.values()}
-    for name, entry in load_ours("disasters").items():
+    entries = dict(load_ours("disasters"))
+    volcano = entries["volcanic_eruption"]
+    for wonder, rows in volcano["wonder_rows"].items():
+        entries[f"volcanic_eruption@{wonder}"] = {
+            **rows,
+            "severities": volcano["severities"],
+            "per_intensity_tiers": volcano["natural_wonders"][wonder],
+        }
+    for name, parameter in RANDOM_EVENT_PARAMETERS.items():
+        severities = sum(entry[0] == name for entry in RANDOM_EVENT_CLASSES.values())
+        entries[name] = {
+            "severities": severities,
+            "per_intensity_tiers": [[rate] * severities for rate in load_ours("parameters")[parameter]],
+        }
+    at = lambda values, severity: values[min(severity, len(values) - 1)] if values else 0.0
+    for name, entry in entries.items():
         if name not in classes:
             continue
         tiers = entry.get("per_intensity_tiers", [])
         for severity in range(entry.get("severities", 1)):
+            if f"{name}:{severity + 1}" not in RANDOM_EVENT_KEYS:
+                continue  # Vesuvius has no gentle eruption
             row: dict = {}
-            for index, setting in enumerate(RANDOM_EVENT_SETTINGS, start=1):
+            if name not in RANDOM_EVENTS_BY_RATE:
+                row["improvements"] = set(entry.get("improvements", []))
+            for index, setting in enumerate(RANDOM_EVENT_SETTINGS):
                 if index < len(tiers) and severity < len(tiers[index]):
                     row[f"per_game_{setting.lower()}"] = tiers[index][severity]
             damage = entry.get("damage", [])
@@ -2132,8 +2237,13 @@ def ours_random_events() -> dict[str, dict]:
                     {field: damage[severity].get(field, 0.0) for field in RANDOM_EVENT_DAMAGES.values()}
                 )
                 row["coastal_lowland_pillaged"] = damage[severity].get("coastal_lowland_pillaged", 0.0)
+                row["outer_ring"] = at(entry.get("outer_ring"), severity)
                 for wounded in RANDOM_EVENT_WOUNDS.values():
                     row[wounded] = list(damage[severity].get(wounded, [0.0, 0.0, 0.0]))
+            if "volcanic" in name:
+                row.update(
+                    {field: at(entry.get(field), severity) for field in ERUPTION_YIELDS.values()}
+                )
             out[f"{name}:{severity + 1}"] = row
     return out
 
@@ -2332,6 +2442,11 @@ def project_buildings(database: Database) -> dict[str, dict]:
         slug(row["BuildingType"], "BUILDING_"): number(row.get("TourismBombValue"))
         for row in database.rows("Building_TourismBombs_XP2")
     }
+    spared = {
+        slug(row["BuildingType"], "BUILDING_")
+        for row in database.rows("Buildings_XP2")
+        if row.get("Pillage") is not None and not truthy(row["Pillage"])
+    }
     projected = {}
     for row in database.rows("Buildings"):
         if truthy(row.get("IsWonder")):
@@ -2348,6 +2463,7 @@ def project_buildings(database: Database) -> dict[str, dict]:
             "yields": yields.get(name, {}),
             "regional_range": number(row.get("RegionalRange")),
             "rock_concert_tourism": concerts.get(name, 0),
+            "not_pillaged": name in spared,
         }
         if row.get("PrereqTech"):
             entry["tech"] = slug(row["PrereqTech"], "TECH_")
@@ -2495,6 +2611,7 @@ def project_governments(database: Database) -> dict[str, dict]:
             "influence_per_turn": number(row.get("InfluencePointsPerTurn")),
             "influence_threshold": number(row.get("InfluencePointsThreshold")),
             "envoys_per_threshold": number(row.get("InfluenceTokensPerThreshold")),
+            "tourism_intolerance": -number(row.get("OtherGovernmentIntolerance")),
         }
         if row.get("PrereqCivic"):
             entry["civic"] = slug(row["PrereqCivic"], "CIVIC_")
@@ -2584,6 +2701,11 @@ def project_projects(database: Database) -> dict[str, dict]:
             entry["completion_gpp"] = gpp[name]
         if conversions.get(name):
             entry["ongoing_yields"] = conversions[name]
+        # Two rows may be one project of ours, open in either of two districts.
+        first = projected.get(name)
+        if first:
+            entry["alternate_districts"] = {entry["district"]}
+            entry["district"] = first["district"]
         projected[name] = entry
     return projected
 
@@ -2611,6 +2733,7 @@ def project_districts(database: Database) -> dict[str, dict]:
 
 
 UNIT_DEFAULTS = {
+    "major_civ_only": False,
     "cost": 0,
     "maintenance": 0,
     "moves": 0,
@@ -2623,6 +2746,7 @@ UNIT_DEFAULTS = {
     "zone_of_control": False,
     "wmd_capable": False,
     "upgrade_to": None,
+    "requires_building": None,
     "obsolete_tech": None,
     "cost_per_copy": 0,
     "cost_progression_max_pct": 0,
@@ -2639,7 +2763,7 @@ UNIT_DEFAULTS = {
 UNIT_COLUMNS_PROJECTED = {
     "UnitType", "Cost", "Maintenance", "BaseMoves", "BaseSightRange", "Combat",
     "RangedCombat", "Bombard", "Range", "BuildCharges", "SpreadCharges",
-    "ReligiousHealCharges", "ZoneOfControl", "WMDCapable", "ReligiousStrength",
+    "ReligiousHealCharges", "ParkCharges", "ZoneOfControl", "WMDCapable", "ReligiousStrength",
     "MandatoryObsoleteTech", "CostProgressionModel", "CostProgressionParam1",
     "PrereqTech", "PrereqCivic", "StrategicResource",
 }
@@ -2657,22 +2781,29 @@ UNIT_COLUMNS_NOT_AUDITED = {
     "ObsoleteCivic": "soft obsolescence; the Mandatory column closes the menu",
     "MandatoryObsoleteCivic": "no shipped unit sets it",
     "MustPurchase": "units.json buildable=false or class=religious",
-    # Gameplay columns this audit does not compare yet. Each is a known hole.
-    "PopulationCost": "not audited", "PrereqPopulation": "not audited",
-    "FoundCity": "not audited", "FoundReligion": "not audited",
-    "MakeTradeRoute": "not audited", "EvangelizeBelief": "not audited",
-    "LaunchInquisition": "not audited", "RequiresInquisition": "not audited",
-    "ReligionEvictPercent": "not audited", "ExtractsArtifacts": "not audited",
-    "CanCapture": "not audited", "CanRetreatWhenCaptured": "not audited",
-    "AllowBarbarians": "not audited", "InitialLevel": "not audited",
-    "NumRandomChoices": "not audited", "LeaderType": "not audited",
-    "CanTrain": "not audited", "PurchaseYield": "not audited",
-    "Stackable": "not audited", "AirSlots": "not audited",
-    "CanTargetAir": "not audited", "Spy": "not audited",
-    "ParkCharges": "not audited", "IgnoreMoves": "not audited",
-    "TeamVisibility": "not audited", "EnabledByReligion": "not audited",
-    "TrackReligion": "not audited", "DisasterCharges": "not audited",
-    "UseMaxMeleeTrainedStrength": "not audited",
+    # Read by hand on 2026-12-25 and found alike; the note says what the rows
+    # hold and where the engine has it.
+    "PopulationCost": "Settler 1; the Janissary's comes from its trait",
+    "PrereqPopulation": "Settler and Janissary 2: unit_needs_two_citizens",
+    "FoundCity": "the Settler", "FoundReligion": "the Great Prophet",
+    "MakeTradeRoute": "the Trader", "EvangelizeBelief": "the Apostle",
+    "LaunchInquisition": "the Apostle", "RequiresInquisition": "the Inquisitor",
+    "ReligionEvictPercent": "Missionary 10, Apostle 25, Inquisitor 75: religion.rs",
+    "ExtractsArtifacts": "the Archaeologist", "Spy": "the Spy",
+    "CanCapture": "false for civilians and most aircraft",
+    "CanRetreatWhenCaptured": "unit_retreats_when_captured",
+    "InitialLevel": "Apostle and Rock Band 2: a promotion at once",
+    "NumRandomChoices": "Apostle, Spy and Rock Band 3: available_promotions",
+    "AirSlots": "the Aircraft Carrier's 2",
+    "PurchaseYield": "Gold, Faith for religious units, Naturalist and Rock Band",
+    "CanTrain": "false for Great People and game-mode units",
+    "Stackable": "aircraft", "IgnoreMoves": "Trader, Spy, aircraft",
+    "TeamVisibility": "the Spy", "EnabledByReligion": "the Warrior Monk",
+    "TrackReligion": "the religious units",
+    "AllowBarbarians": "no shipped unit sets it", "LeaderType": "no shipped unit sets it",
+    "DisasterCharges": "a game mode's unit", "UseMaxMeleeTrainedStrength": "a game mode's unit",
+    # A known hole: what the flag changes is not written anywhere.
+    "CanTargetAir": "not audited",
     "CanEarnExperience": "units.json earns_xp",
 }
 
@@ -2966,7 +3097,8 @@ def ours_difficulties() -> dict[str, dict]:
 # `const NAME: T = n;` in the engine whose NAME is a shipped `GlobalParameters`
 # row is audited against that row without anyone copying it here, so a
 # constant added under the shipped name (`BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY`,
-# `BARBARIAN_CAMP_COASTAL_SPAWN_ROLL`) cannot drift from it in silence.
+# `BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`) cannot drift from it in
+# silence.
 ENGINE_SOURCES = ("src/game.rs",)
 ENGINE_CONSTANT = re.compile(
     r"^\s*(?:pub(?:\([a-z]+\))?\s+)?const\s+([A-Z][A-Z0-9_]+)\s*:\s*[a-z0-9]+\s*=\s*"
@@ -3029,6 +3161,8 @@ def ours_tree(name: str, key: str) -> dict[str, dict]:
             "random_prereqs": entry.get("random_prereqs", False),
             "random_costs": sorted(entry.get("random_costs", [])),
         }
+        if name == "techs":
+            out[entry_name]["barbarian_free"] = entry.get("barbarian_free", False)
     return out
 
 
@@ -3118,6 +3252,7 @@ def ours_improvements() -> dict[str, dict]:
             and not entry.get("unbuildable", False),
             "can_build_outside_territory": entry.get("can_build_outside_territory", False),
             "build_on_adjacent_plot": entry.get("build_on_adjacent_plot", False),
+            "disaster_resistant": entry.get("disaster_resistant", False),
             "requires_flat": entry.get("requires_flat", False),
             "requires_hills": entry.get("requires_hills", False),
             "hills_or_resource": entry.get("hills_or_resource", False),
@@ -3145,6 +3280,7 @@ def ours_buildings() -> dict[str, dict]:
             "yields": {k: v for k, v in entry.get("yields", {}).items() if v},
             "regional_range": entry.get("regional_range", 0),
             "rock_concert_tourism": entry.get("effects", {}).get("rock_concert_tourism", 0),
+            "not_pillaged": bool(entry.get("effects", {}).get("not_pillaged", 0)),
         }
         for key in (
             "tech",
@@ -3250,6 +3386,7 @@ def ours_governments() -> dict[str, dict]:
             "influence_per_turn": entry.get("influence_per_turn", 0),
             "influence_threshold": entry.get("influence_threshold", 0),
             "envoys_per_threshold": entry.get("envoys_per_threshold", 0),
+            "tourism_intolerance": entry.get("tourism_intolerance", 0),
         }
         if entry.get("civic"):
             row["civic"] = entry["civic"]
@@ -3288,6 +3425,8 @@ def ours_projects() -> dict[str, dict]:
         for key in ("district", "tech", "completion_gpp", "ongoing_yields"):
             if entry.get(key):
                 row[key] = entry[key]
+        if entry.get("alternate_districts"):
+            row["alternate_districts"] = set(entry["alternate_districts"])
         out[name] = row
     return out
 
@@ -3497,6 +3636,61 @@ def skip_notice() -> str:
     return f"::notice title=civ6_fidelity skipped::{SKIP_NOTICE} (looked in {looked})\n{SKIP_NOTICE}"
 
 
+def audits(database: Database) -> list[tuple[str, dict, dict]]:
+    """Every audited table: its name, CIVVIS's rows and the reference's."""
+    return [
+        ("Units", ours_units(), project_units(database)),
+        ("Technologies", ours_tree("techs", "tech"), project_techs(database)),
+        ("Civics", ours_tree("civics", "civic"), project_civics(database)),
+        ("Buildings", ours_buildings(), project_buildings(database)),
+        ("Districts", ours_districts(), project_districts(database)),
+        ("Adjacency", ours_adjacency(), project_adjacency(database)),
+        ("Boosts", ours_boosts(), project_boosts(database)),
+        ("GoodyHuts", ours_goody_huts(), project_goody_huts(database)),
+        ("Eras", ours_eras(), project_eras(database)),
+        ("GreatPeople", ours_great_people(), project_great_people(database)),
+        ("GlobalParameters", ours_parameters(), project_parameters(database)),
+        ("EngineConstants", *audit_engine_constants(database)),
+        ("Difficulties", ours_difficulties(), project_difficulties(database)),
+        ("Maps", dict(ENGINE_MAP_SIZES), project_maps(database)),
+        ("GreatWorkValues", dict(ENGINE_GREAT_WORKS), project_great_works(database)),
+        ("Happinesses", ours_happiness(), project_happiness(database)),
+        (
+            "WorldCongress",
+            congress.ours(load_ours("parameters")["world_congress"]),
+            congress.project(database.tables),
+        ),
+        ("Routes", dict(ENGINE_ROUTES), project_routes(database)),
+        ("WMDs", ours_wmds(), project_wmds(database)),
+        ("RandomEvents", ours_random_events(), project_random_events(database)),
+        ("Terrains", ours_terrains(), project_terrains(database)),
+        ("Features", ours_features(), project_features(database)),
+        ("Resources", ours_resources(), project_resources(database)),
+        ("Improvements", ours_improvements(), project_improvements(database)),
+        (
+            "ImprovementUpgrades",
+            ours_improvement_upgrades(),
+            project_improvement_upgrades(database),
+        ),
+        ("Wonders", ours_wonders(), project_wonders(database)),
+        ("Policies", ours_policies(), project_policies(database)),
+        ("Governments", ours_governments(), project_governments(database)),
+        ("Beliefs", ours_beliefs(), project_beliefs(database)),
+        ("Promotions", ours_promotions(), project_promotions(database)),
+        ("Projects", ours_projects(), project_projects(database)),
+        (
+            "Abilities",
+            ability_values.ours_abilities(load_ours),
+            ability_values.project_abilities(database.tables, ERAS, load_ours),
+        ),
+        (
+            "UnitProductionCards",
+            ability_values.ours_unit_production(load_ours),
+            ability_values.project_unit_production(database.tables, ERAS),
+        ),
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--civ6", help="path to the Civilization VI install")
@@ -3554,42 +3748,7 @@ def main() -> int:
         if (code := refuse_a_reference_from_another_ruleset(database, install)) != 0:
             return code
 
-    audits = [
-        ("Units", ours_units(), project_units(database)),
-        ("Technologies", ours_tree("techs", "tech"), project_techs(database)),
-        ("Civics", ours_tree("civics", "civic"), project_civics(database)),
-        ("Buildings", ours_buildings(), project_buildings(database)),
-        ("Districts", ours_districts(), project_districts(database)),
-        ("Adjacency", ours_adjacency(), project_adjacency(database)),
-        ("Boosts", ours_boosts(), project_boosts(database)),
-        ("GoodyHuts", ours_goody_huts(), project_goody_huts(database)),
-        ("Eras", ours_eras(), project_eras(database)),
-        ("GreatPeople", ours_great_people(), project_great_people(database)),
-        ("GlobalParameters", ours_parameters(), project_parameters(database)),
-        ("EngineConstants", *audit_engine_constants(database)),
-        ("Difficulties", ours_difficulties(), project_difficulties(database)),
-        ("Maps", dict(ENGINE_MAP_SIZES), project_maps(database)),
-        ("GreatWorkValues", dict(ENGINE_GREAT_WORKS), project_great_works(database)),
-        ("Happinesses", dict(ENGINE_HAPPINESS), project_happiness(database)),
-        ("Routes", dict(ENGINE_ROUTES), project_routes(database)),
-        ("WMDs", ours_wmds(), project_wmds(database)),
-        ("RandomEvents", ours_random_events(), project_random_events(database)),
-        ("Terrains", ours_terrains(), project_terrains(database)),
-        ("Features", ours_features(), project_features(database)),
-        ("Resources", ours_resources(), project_resources(database)),
-        ("Improvements", ours_improvements(), project_improvements(database)),
-        (
-            "ImprovementUpgrades",
-            ours_improvement_upgrades(),
-            project_improvement_upgrades(database),
-        ),
-        ("Wonders", ours_wonders(), project_wonders(database)),
-        ("Policies", ours_policies(), project_policies(database)),
-        ("Governments", ours_governments(), project_governments(database)),
-        ("Beliefs", ours_beliefs(), project_beliefs(database)),
-        ("Promotions", ours_promotions(), project_promotions(database)),
-        ("Projects", ours_projects(), project_projects(database)),
-    ]
+    pairs = audits(database)
     unaccounted = unaccounted_unit_columns(database.rows("Units"))
     if unaccounted:
         print(f"Units columns with no recorded answer: {unaccounted}", file=sys.stderr)
@@ -3597,9 +3756,9 @@ def main() -> int:
 
     if args.table:
         wanted = {name.lower() for name in args.table}
-        audits = [audit for audit in audits if audit[0].lower() in wanted]
+        pairs = [pair for pair in pairs if pair[0].lower() in wanted]
 
-    results = [compare(*audit) for audit in audits]
+    results = [compare(*pair) for pair in pairs]
     total = sum(len(result["divergences"]) for result in results)
 
     text = report(results, install)

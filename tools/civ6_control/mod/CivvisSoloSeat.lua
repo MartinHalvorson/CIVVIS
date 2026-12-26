@@ -16,14 +16,24 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- is a person reading an offer (single-20261224T091016Z t30 took one off their screen),
 	-- and what else is left open CivvisSoloMark.lua sees to.
 	CivvisControlConfig.OrphanSessionSeconds = math.huge;
+	-- While loading, this rival receives no ticks. Its first activated
+	-- turn can publish the board immediately. Survey the seat on that
+	-- same call so the first decision has the ruleset and player id.
+	CivvisControlConfig.StartAfterTicks = CivvisControlConfig.StartAfterTicks or 1;
 	CivvisSolo = { seat = tonumber(CivvisControlConfig.HotseatSeat), shipped = {
 		Game = Game, Events = Events, UI = UI, GameConfiguration = GameConfiguration,
 		DiplomacyManager = DiplomacyManager, DealManager = DealManager } };
-	-- Its turn is open for us: the gameplay side says so, on the core's clock
-	-- (the interface's own copy of `IsTurnActive` runs behind it).
-	function CivvisSolo.open()
+	-- The gameplay side reserves the seat on PlayerTurnStarted. The interface
+	-- can still be on the previous turn. On two openings a tick in this gap
+	-- spent the entire first turn on refused orders, including the Settler's.
+	function CivvisSolo.reserved()
 		local open = ExposedMembers.CivvisSoloOpen;
 		return type(open) == "table" and open.seat == CivvisSolo.seat;
+	end
+	-- Wait for the same activation the shipped UnitPanel hears (UnitPanel.lua:4251).
+	-- Keep checking the core as well. It can move on before deactivation arrives.
+	function CivvisSolo.open()
+		return CivvisSolo.played == true and CivvisSolo.reserved();
 	end
 	-- Whose seat this copy answers for: its own while its turn is open, and
 	-- while it hears that turn end (the news arrives after the close).
@@ -97,6 +107,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		return type(open) == "table" and open.person or CivvisSolo.shipped.Game.GetLocalPlayer();
 	end
 	function CivvisSolo.fellow(other)
+		-- The app installs a copy for every possible seat. A split game
+		-- gives only some of them to the engine.
+		local found = ExposedMembers.CivvisSoloSeats;
+		if type(found) == "table" and not found[other] then return false; end
 		for _, seat in ipairs(CivvisControlConfig.HotseatSeats or {}) do
 			if tonumber(seat) == other then return other ~= CivvisSolo.seat; end
 		end
@@ -107,25 +121,11 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	function CivvisSolo.mail(from, to)
 		local mail = ExposedMembers.CivvisSoloMail;
 		local offer = mail[from .. ":" .. to];
-		if offer ~= nil and math.abs(CivvisSolo.shipped.Game.GetCurrentGameTurn() - offer.turn) > 3 then
+		local age = offer and CivvisSolo.shipped.Game.GetCurrentGameTurn() - offer.turn;
+		if age and (age < 0 or age > 3) then
 			mail[from .. ":" .. to], offer = nil, nil;
 		end
 		return offer;
-	end
-	-- What our side of the table holds, as plain values: the agent prices its next deal
-	-- on the same table while this one waits.
-	function CivvisSolo.terms(to)
-		local items = {};
-		local deal = CivvisSolo.shipped.DealManager.GetWorkingDeal(DealDirection.OUTGOING, CivvisSolo.seat, to);
-		for item in deal:Items() do
-			local function read(name)
-				local ok, value = pcall(function() return item[name](item); end);
-				return ok and value or nil;
-			end
-			items[#items + 1] = { from = read("GetFromPlayerID"), kind = read("GetType"), sub = read("GetSubType"),
-				value = read("GetValueType"), amount = read("GetAmount"), duration = read("GetDuration") or 0 };
-		end
-		return items;
 	end
 	-- An offer from the mail, read like the game's own deal.
 	function CivvisSolo.deal(offer)
@@ -316,11 +316,14 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			if not CivvisSolo.fellow(to) then return; end
 			local mail, out, back = ExposedMembers.CivvisSoloMail, from .. ":" .. to, to .. ":" .. from;
 			if action == P.CLOSED then mail[out] = nil; end
-			if action == P.ACCEPTED and mail[back] ~= nil then CivvisSolo.say(to, "ACCEPTED"); end
+			if action == P.ACCEPTED then
+				local offer = CivvisSolo.mail(to, from);
+				if offer and offer.items then CivvisSolo.say(to, "ACCEPTED", offer.items); end
+			end
 			if action == P.ACCEPTED or action == P.REJECTED or action == P.REJECTED_PERMANENT or offers then
 				mail[back] = nil;
 			end
-			local items = offers and CivvisSolo.terms(to) or {};
+			local items = offers and ExposedMembers.CivvisSoloTerms(from, to) or {};
 			-- Gold for nothing warms a leader Civ VI plays; another engine it only pays.
 			local gift = true;
 			for _, term in ipairs(items) do
@@ -332,15 +335,17 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 		end,
 	});
-	function CivvisSolo.say(to, kind)
+	function CivvisSolo.say(to, kind, agreed)
+		local deal = kind == "MAKE_DEAL" or kind == "ACCEPTED";
+		local items = deal and ExposedMembers.CivvisSoloTerms(CivvisSolo.seat, to, agreed) or nil;
+		if deal and not items then return; end
 		local asks = ExposedMembers.CivvisSoloAsks;
 		if type(asks) ~= "table" then asks = {}; ExposedMembers.CivvisSoloAsks = asks; end
 		local mine = asks[CivvisSolo.seat] or {};
 		asks[CivvisSolo.seat] = mine;
-		local deal = kind == "MAKE_DEAL" or kind == "ACCEPTED";
 		-- An offer waits behind anything else.
 		table.insert(mine, deal and #mine + 1 or 1, { to = to, kind = kind,
-			turn = ExposedMembers.CivvisSoloOpen.turn, items = deal and CivvisSolo.terms(to) or nil });
+			turn = ExposedMembers.CivvisSoloOpen.turn, items = items });
 	end
 	-- Answer the agent in the game's place: its session is open, and once it has said
 	-- its piece, over.
@@ -368,7 +373,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		return CivvisSolo.events[key] or CivvisSolo.shipped.Events[key];
 	end });
 	CivvisSolo.shipped.Events.PlayerTurnActivated.Add(function(pid)
-		if pid ~= CivvisSolo.seat or not CivvisSolo.open() then return; end
+		if pid ~= CivvisSolo.seat or not CivvisSolo.reserved() then return; end
 		CivvisSolo.played = true;
 		pcall(CivvisSolo.court);
 		for _, f in ipairs(CivvisSolo.begin) do pcall(f); end

@@ -113,19 +113,8 @@ impl Game {
                 .any(|route| self.open_to_plunder(pid, route) == Some(unit.pos))
     }
 
-    /// All that this one route pays its origin.
-    fn whole_route_yields(&mut self, route: &TradeRoute) -> Yields {
-        let mut paid = Yields::default();
-        let all = std::mem::replace(&mut self.routes, vec![route.clone()]);
-        if let Some(city) = self.cities.get(&route.origin) {
-            self.add_trade_route_yields(route.origin, city, &mut paid, None);
-        }
-        self.routes = all;
-        paid
-    }
-
     /// The Gold `pid` is paid when `raider` plunders this route.
-    fn plunder_gold(&mut self, pid: usize, raider: &Unit, route: &TradeRoute) -> f64 {
+    fn plunder_gold(&self, pid: usize, raider: &Unit, route: &TradeRoute) -> f64 {
         let yields = self.whole_route_yields(route);
         let others =
             yields.food + yields.production + yields.science + yields.culture + yields.faith;

@@ -305,3 +305,156 @@ fn a_changed_owner_still_ends_the_plan_when_no_counter_objective_is_available() 
     assert!(ai.air_surge_plan.is_none());
     assert_eq!(ai.air_surge_census.aborts["objective changed owner"], 1);
 }
+
+#[test]
+fn an_elective_wing_ends_when_its_seat_is_back_in_a_race_of_its_own() {
+    for lane in [VictoryTarget::Science, VictoryTarget::Culture] {
+        for other_front in [false, true] {
+            let (mut g, mut ai) = fixture();
+            ready_wing(&mut g);
+            if other_front {
+                g.at_war.insert((0, 3));
+            }
+            ai.retarget(lane);
+            ai.maintain_air_surge(&g, 0);
+            assert!(ai.air_surge_plan.is_none(), "{lane:?} {other_front}");
+            assert_eq!(
+                ai.air_surge_census.aborts["the seat is back in its own race"],
+                1
+            );
+        }
+    }
+}
+
+#[test]
+fn a_seat_back_in_its_race_keeps_the_wing_that_is_at_war() {
+    let (mut g, mut ai) = fixture();
+    ready_wing(&mut g);
+    g.at_war.insert((0, 1));
+    ai.air_surge_plan.as_mut().unwrap().declared_turn = Some(145);
+    ai.retarget(VictoryTarget::Science);
+    ai.maintain_air_surge(&g, 0);
+    let surge = ai.air_surge_plan.as_ref().unwrap();
+    assert_eq!(surge.target_player, 1);
+    assert_eq!(surge.phase, AirSurgePhase::Exploit);
+}
+
+/// The fixture on the live clock, at the turn a stalled conquest is handed over.
+fn conquest_at_the_handover() -> (Game, AdvancedAi) {
+    let (mut g, mut ai) = fixture();
+    ready_wing(&mut g);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.max_turns = g.game_speed.turn_limit();
+    g.turn = 125;
+    ai.enable_stalled_conquest_takes_science();
+    ai.set_keeps_its_assignment();
+    let surge = ai.air_surge_plan.as_mut().unwrap();
+    surge.appointed_turn = 115;
+    surge.last_reviewed_turn = 125;
+    (g, ai)
+}
+
+#[test]
+fn a_conquest_handed_over_on_the_live_clock_finishes_its_surge() {
+    let (g, mut ai) = conquest_at_the_handover();
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
+    ai.maintain_air_surge(&g, 0);
+    let surge = ai.air_surge_plan.as_ref().expect("the surge goes on");
+    assert_eq!((surge.target_player, surge.appointed_turn), (1, 115));
+    assert!(ai.air_surge_census.aborts.is_empty());
+}
+
+#[test]
+fn a_surge_from_a_later_campaign_still_ends_after_the_handover() {
+    let (g, mut ai) = conquest_at_the_handover();
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    ai.air_surge_plan.as_mut().unwrap().appointed_turn = 124;
+    ai.maintain_air_surge(&g, 0);
+    assert!(ai.air_surge_plan.is_none());
+    assert_eq!(
+        ai.air_surge_census.aborts["the seat is back in its own race"],
+        1
+    );
+}
+
+#[test]
+fn off_the_live_clock_the_handover_ends_the_surge() {
+    let (g, mut ai) = conquest_at_the_handover();
+    ai.keeps_its_assignment = false;
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(ai.conquest_surge_appointed, None);
+    ai.maintain_air_surge(&g, 0);
+    assert!(ai.air_surge_plan.is_none());
+}
+
+#[test]
+fn a_surge_left_by_a_conquest_keeps_dominations_rules_until_it_ends() {
+    let (mut g, mut ai) = conquest_at_the_handover();
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(ai.active_victory_target(&g), Some(VictoryTarget::Science));
+    assert!(ai.surge_plays_domination(&g));
+    ai.air_surge_plan.as_mut().unwrap().opened_at_war = true;
+    g.players[1].alive = false;
+    ai.maintain_air_surge(&g, 0);
+    assert!(ai.air_surge_plan.is_none());
+    assert!(!ai.surge_plays_domination(&g), "nothing is left to finish");
+}
+
+#[test]
+fn a_surge_left_by_a_conquest_outlives_a_peace() {
+    for live_clock in [true, false] {
+        let (mut g, mut ai) = conquest_at_the_handover();
+        ai.keeps_its_assignment = live_clock;
+        ai.hand_over_a_stalled_conquest(&g, 0);
+        // Their war on us has just ended in a treaty.
+        ai.air_surge_plan.as_mut().unwrap().opened_at_war = true;
+        g.peace_treaties.insert((0, 1), g.turn + 10);
+        ai.maintain_air_surge(&g, 0);
+        let surge = ai.air_surge_plan.as_ref();
+        if live_clock {
+            let surge = surge.expect("the wing is kept for the next war");
+            assert_eq!(surge.appointed_turn, 115, "its clocks are carried over");
+            assert!(!surge.opened_at_war);
+        } else {
+            assert!(surge.is_none(), "peace closed the war");
+        }
+    }
+}
+
+/// A Domination seat with a plan, its home threatened at every review.
+#[test]
+fn a_threatened_home_cancels_no_plan_on_the_live_clock() {
+    for live_clock in [true, false] {
+        let (mut g, mut ai) = fixture();
+        ai.keeps_its_assignment = live_clock;
+        let barbarian = g.players.iter().find(|p| p.is_barbarian).unwrap().id;
+        g.at_war.insert((0, barbarian));
+        for _ in 0..5 {
+            g.spawn_test_unit("modern_armor", barbarian, (11, 12));
+        }
+        assert!(ai.threatened_city(&g, 0).is_some());
+        let review = g.standard_duration(AIR_SURGE_REVIEW_CADENCE);
+        for _ in 0..=AIR_SURGE_RECOVERY_LIMIT {
+            g.turn += review;
+            ai.maintain_air_surge(&g, 0);
+        }
+        assert_eq!(ai.air_surge_plan.is_some(), live_clock);
+        assert_eq!(ai.air_surge_census.aborts.is_empty(), live_clock);
+    }
+}
+
+#[test]
+fn the_wait_after_a_peace_stops_no_plan_on_the_live_clock() {
+    for live_clock in [true, false] {
+        let (mut g, mut ai) = fixture();
+        g.found_city_for(0, (6, 12), None);
+        // Two new towns: leave them the turns to research and build a wing.
+        g.max_turns = 50_000;
+        ai.air_surge_plan = None;
+        assert!(ai.air_surge_open(&g, 0));
+        ai.keeps_its_assignment = live_clock;
+        ai.peace_until = g.turn + 30;
+        assert_eq!(ai.air_surge_open(&g, 0), live_clock);
+    }
+}

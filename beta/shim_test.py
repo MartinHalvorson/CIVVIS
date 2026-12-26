@@ -81,18 +81,26 @@ window.releaseRuntime = () => {
 // by its address, or (`?patched`) it was made from the engine held.
 window.engineFromTold = [];
 window.engineHeldTold = [];
+window.engineHalvesTold = [];
 window.engineSays = new URL(location.href).searchParams.has("patched")
   ? { attempt: 0, done: true, patched: true } : { attempt: 0, done: true, held: true };
 // What an engine still arriving says of its download: the test reports how
 // many of its bytes are in, and each thread hears it as its own.
 window.workers = [];
-window.engineLoads = (bytes) => window.workers.forEach((worker) =>
-  worker.onmessage && worker.onmessage({ target: worker, data: { loading: { attempt: 0, bytes } } }));
+window.engineTells = (loading) => window.workers.forEach((worker) =>
+  worker.onmessage && worker.onmessage({ target: worker, data: { loading: { attempt: 0, ...loading } } }));
+window.engineLoads = (bytes) => window.engineTells({ bytes });
 window.Worker = class {
   constructor() { this.onmessage = null; this.onerror = null; window.workers.push(this); }
   postMessage(message) {
     if (message.engineFrom) { engineFromTold.push(message.engineFrom); return; }
     if (message.engineHeld) { engineHeldTold.push(message.engineHeld); return; }
+    if (message.engineHalves) {
+      // What the thread says when a world may play on the first part.
+      if (!message.engineHalves.held) window.engineSays = { attempt: 0, done: true };
+      engineHalvesTold.push(message.engineHalves);
+      return;
+    }
     askedInOrder.push(`engine ${message.path}`);
     workerCalls.push(message.path);
     workerBodies.push([message.path, message.body]);
@@ -436,7 +444,7 @@ BAKED_SEED = 424242
 
 
 #: What a visit leaves in the browser for the visit after it.
-KEPT_BY_A_VISIT = ("civvis-watch-pace", "civvis-between-game-countdown", "civvis-engine-seen")
+KEPT_BY_A_VISIT = ("civvis-watch-pace", "civvis-between-game-countdown", "civvis-engine-seen", "civvis-engine-parts")
 #: A page of this server that runs no shim (`main` writes it).
 NOTHING = "nothing.html"
 
@@ -519,6 +527,14 @@ def check_a_page_that_is_left_writes_nothing(dev, port: int) -> None:
     assert dev.evaluate(seen) is None, f"the page before left {dev.evaluate(seen)!r} for the visit after it"
 
 
+# The least globe there is, a cell a corner of the icosahedron, as a baked
+# file says it: which corners its cells share (`gridSeams`, bake_openings.mjs).
+LEAST_GLOBE = {"frequency": 1, "scale": 10000, "seams": [
+    [0, 0, 0, 0, 0], [0, 0, 6, 8, 0], [0, 0, 0, 0, 0], [0, 19, 16, 6, 8], [21, 17, 19, 0, 0], [10, 7, 4, 17, 13],
+    [9, 11, 32, 0, 0], [10, 7, 4, 33, 13], [9, 11, 40, 0, 0], [10, 7, 4, 44, 13], [9, 11, 53, 44, 46],
+    [10, 7, 4, 47, 13]]}
+
+
 def stage_a_baked_opening(stage: pathlib.Path) -> None:
     """A copy of the harness whose shim carries a bank of one baked opening,
     as `bake_openings.mjs` leaves a published lane."""
@@ -531,8 +547,9 @@ def stage_a_baked_opening(stage: pathlib.Path) -> None:
         shim.replace(placeholder, f"const OPENING_BANK = {json.dumps(bank)};"), encoding="utf-8")
     openings = stage / "assets" / "openings"
     openings.mkdir(parents=True, exist_ok=True)
-    opening = {"state": {"seed": BAKED_SEED, "turn": 1, "baked": "opening"},
-               "rules": {"baked": "rules"}, "gene_program": {"baked": "genes"}}
+    opening = {"state": {"seed": BAKED_SEED, "turn": 1, "baked": "opening",
+                         "map": {"tiles": [{}, {}], "planet": LEAST_GLOBE}},
+               "rules": {"baked": "rules"}}
     (openings / f"{BAKED_SEED}.json.gz").write_bytes(gzip.compress(json.dumps(opening).encode()))
     (stage / "baked.html").write_text(
         HARNESS.replace('<script src="shim.js">', '<script src="shim-baked.js">'), encoding="utf-8")
@@ -560,7 +577,9 @@ def engine_note(dev) -> dict | None:
 def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     """While the engine is still on its way, a first visit's opening reads are
     answered from the baked bank, on the bank's seed, and the engine is asked
-    them all the same; once this browser holds the engine, it is not."""
+    for its world all the same, which its first turn is a change to; once this
+    browser holds the engine, it is not. The rules are the file's alone: the
+    engine is not asked for what the page has."""
     forget_the_visits_before(dev, port)
     dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/baked.html?site=1&cold=1&visit=baked"})
     deadline = time.time() + 15
@@ -573,14 +592,20 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
         time.sleep(0.1)
     opening = dev.evaluate("fetch('/state?painted=&viewer=x&think=0&planet=1').then(r => r.json())")
     assert opening.get("baked") == "opening", opening
+    # Its globe is whole again: twelve cells of five corners, twenty corners,
+    # and nothing of how the file says them.
+    globe = opening["map"]["planet"]
+    assert sorted(globe) == ["cells", "corners", "frequency", "scale"], globe
+    assert globe["cells"][0] == [-1, 2, 0, 1, 2, 3, 4] and globe["cells"][-1] == [4, 1, 19, 18, 13, 10, 9], globe
+    assert len(globe["cells"]) == 12 and len(globe["corners"]) == 60, globe
+    assert globe["corners"][:6] == [9822, 0, -1876, 6071, 0, -7947], globe
     assert dev.evaluate("fetch('/rules').then(r => r.json())") == {"baked": "rules"}
     # The page is told that the world's file was on its way, and when it is
     # in: what it would ask for at the file's own priority waits for this
     # (`FIRST_FRAME_SHEETS` in web/assets/app.js).
     assert dev.evaluate("window.CIVVIS_WORLD_FILE.then((told) => told === undefined ? 'in' : 'told')") == "in"
-    assert dev.evaluate("fetch('/gene-program').then(r => r.json())") == {"baked": "genes"}
     calls = dev.evaluate("window.workerCalls")
-    assert "/state?painted=&viewer=x&think=0&planet=1" in calls and "/rules" in calls, calls
+    assert calls == ["/runtime", "/pace", "/state?painted=&viewer=x&think=0&planet=1"], calls
     seeds = set(dev.evaluate("window.workerSeeds"))
     assert seeds == {BAKED_SEED}, seeds
     assert dev.evaluate("window.__civvisBeta.opening && window.__civvisBeta.opening.baked") is True
@@ -620,6 +645,13 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     # The engine has loaded: the note is gone with it, and the world may turn.
     assert dev.evaluate("window.CIVVIS_ENGINE_LOADING") is False
     assert engine_note(dev) is None, engine_note(dev)
+    # Its answer for the world is the whole map the turns after it are changes
+    # to, and is counted so (`map_delivery_problems`, beta/verify.py). It is
+    # left packed: only `?opening=check` holds it against the baked one.
+    report = dev.evaluate("window.__civvisBeta")
+    assert "checked" not in report["opening"], report["opening"]
+    assert (report["fullMapFrames"], report["fullMapTiles"]) == (1, 2) and report["fullMapBytes"] > 0, report
+    assert dev.evaluate("window.workerCalls") == calls, dev.evaluate("window.workerCalls")
     seen = dev.evaluate("localStorage.getItem('civvis-engine-seen')") or ""
     assert seen.endswith("civvis.wasm"), seen
     # The next visit has the engine: a world of its own, from the engine.
@@ -651,6 +683,11 @@ MODE_SEED = 454545
 MODE_REQUEST = '{"spectate":false,"map_topology":"flat","force":true}'
 
 
+def unread(request: str) -> str:
+    """The request as the shim posts it: the answer's state is left unmade."""
+    return request[:-1] + ',"state":false}'
+
+
 def stage_a_modes_baked_world(stage: pathlib.Path) -> None:
     """A copy of the harness whose shim's bank holds the AI Debugger's world,
     as `bake_openings.mjs` leaves it: named by the request that makes it."""
@@ -663,7 +700,7 @@ def stage_a_modes_baked_world(stage: pathlib.Path) -> None:
     openings = stage / "assets" / "openings"
     openings.mkdir(parents=True, exist_ok=True)
     opening = {"state": {"seed": MODE_SEED, "turn": 1, "spectate": False, "baked": "mode"},
-               "rules": {"baked": "rules"}, "gene_program": {"baked": "genes"}}
+               "rules": {"baked": "rules"}}
     (openings / f"0a1b2c3d4e5f-{MODE_SEED}.json.gz").write_bytes(gzip.compress(json.dumps(opening).encode()))
     (stage / "mode.html").write_text(
         HARNESS.replace('<script src="shim.js">', '<script src="shim-mode.js">'), encoding="utf-8")
@@ -691,17 +728,18 @@ def check_a_mode_page_draws_its_baked_world(dev, port: int) -> None:
     read = ("Promise.race([fetch('/state?painted=&viewer=x&think=0&planet=1').then(r => r.json()), "
             "new Promise((resolve) => setTimeout(() => resolve(null), 400))])")
 
-    visit("mode=play", "mode")
+    visit("mode=play&opening=check", "mode")
     opening = dev.evaluate(read)
     assert opening and opening.get("baked") == "mode", opening
     assert dev.evaluate("fetch('/rules').then(r => r.json())") == {"baked": "rules"}
-    # Nothing has answered yet, and the engine has been asked all of it, the
-    # world first.
+    # Nothing has answered yet, and the engine has been asked for all it is
+    # needed for, the world first.
     assert not dev.evaluate("window.__civvisBeta.ready")
     bodies = dev.evaluate("window.workerBodies")
-    assert bodies[0] == ["/new", MODE_REQUEST], bodies[:3]
+    assert bodies[0] == ["/new", unread(MODE_REQUEST)], bodies[:3]
     asked = [path for path, _ in bodies]
-    assert asked[1] == "/pace" and "/state?painted=&viewer=x&think=0&planet=1" in asked and "/rules" in asked, asked
+    assert asked[1] == "/pace" and "/state?painted=&viewer=x&think=0&planet=1" in asked, asked
+    assert "/rules" not in asked, asked
     assert set(dev.evaluate("window.workerSeeds")) == {MODE_SEED}
     assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED") is True
     dev.evaluate("window.releaseRuntime(), true")
@@ -781,7 +819,7 @@ def stage_a_watched_world_ahead_of_its_engine(stage: pathlib.Path) -> None:
             harness.replace('<script src="shim.js">', f'<script src="shim-{name}.js">'), encoding="utf-8")
 
     def world(name: str, more: dict | None = None) -> None:
-        opening = {"state": {**state, **(more or {})}, "rules": {"baked": "rules"}, "gene_program": {"baked": "genes"}}
+        opening = {"state": {**state, **(more or {})}, "rules": {"baked": "rules"}}
         (openings / name).write_bytes(gzip.compress(json.dumps(opening).encode()))
 
     settings = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 500}
@@ -863,13 +901,23 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
     assert calls()[:1] == ["/runtime"], f"the engine waits on the world's file: {calls()}"
     order = dev.evaluate("window.askedInOrder")
     assert order.index(f"file {STILL_SEED}.json.gz high") < order.index("engine /runtime"), order
-    dev.evaluate("window.releaseFiles(), true")
+    # The rules are the file's to bring, and the engine is asked for them
+    # once it has answered and the file still is not in.
+    dev.evaluate("window.rulesRead = fetch('/rules').then(r => r.json()), true")
+    time.sleep(0.1)
+    assert "/rules" not in calls(), calls()
     dev.evaluate("window.releaseRuntime(), true")
+    assert dev.evaluate("window.rulesRead") == {}, "the rules waited for a file the engine had overtaken"
+    assert calls().count("/rules") == 1, calls()
+    dev.evaluate("window.releaseFiles(), true")
 
     # --- and a world whose own file failed leaves the engine the world to
-    # make, which it was asked for before anybody knew.
+    # make, which it was asked for before anybody knew, and the rules.
     open_page("still", "worldless", more=f"&lose={STILL_SEED}.json.gz", world=False)
     assert calls()[:1] == ["/runtime"], calls()
+    dev.evaluate("fetch('/rules'), true")
+    time.sleep(0.1)
+    assert "/rules" in calls(), calls()
     dev.evaluate("window.releaseRuntime(), true")
 
     # --- the world stands still. The page knows how large the engine is
@@ -969,7 +1017,7 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
     opening = dev.evaluate("fetch('/state?painted=&viewer=watch&think=0&planet=1').then(r => r.json())")
     assert opening.get("seed") == STILL_SEED and opening.get("turn") == 1 and opening.get("view_player") == 0, opening
     bodies = dev.evaluate("window.workerBodies")
-    assert bodies[0] == ["/new", EYES_REQUEST] and bodies[1] == ["/view", '{"player":0}'], bodies[:3]
+    assert bodies[:2] == [["/new", unread(EYES_REQUEST)], ["/view", unread('{"player":0}')]], bodies[:3]
     ask_frame(1)
     assert frame_within(1200) is None, "a frame reached the watched page that no engine had played"
     assert not dev.evaluate("window.__civvisBeta.ready")
@@ -1068,6 +1116,125 @@ def check_a_browser_holding_an_older_engine_patches_it(dev, port: int) -> None:
         assert (dev.evaluate("localStorage.getItem('civvis-engine-seen')") or "").endswith("/civvis.wasm"), name
         assert dev.evaluate("document.querySelector('link[rel=prefetch][as=fetch]')") is None, name
     print("a browser holding an older engine says so to the engine's thread; the whole engine is noted once it is in the cache.")
+
+
+#: This build's engine in two parts, and an older build's as a browser holds them.
+PARTS = {"first": "assets/engine-halves/0123456789abcdef.wasm?v=01", "second": "assets/engine-halves/fedcba9876543210.wasm?v=fe",
+         "bytes": [9_000_000, 6_000_000]}
+
+
+def stage_an_engine_in_two_parts(stage: pathlib.Path) -> None:
+    """The harness with the baked world and the difference from an older
+    engine, its shim carrying the engine in two parts as well, as
+    `engine_halves.mjs` leaves a published lane."""
+    shim = (stage / "shim-delta.js").read_text(encoding="utf-8")
+    placeholder = "const ENGINE_HALVES = null;"
+    assert shim.count(placeholder) == 1, "shim.js lost the placeholder engine_halves.mjs fills"
+    (stage / "shim-parts.js").write_text(
+        shim.replace(placeholder, f"const ENGINE_HALVES = {json.dumps(PARTS)};"), encoding="utf-8")
+    (stage / "parts.html").write_text(
+        HARNESS.replace('<script src="shim.js">', '<script src="shim-parts.js">'), encoding="utf-8")
+
+
+def check_a_browser_holding_no_engine_takes_it_in_two_parts(dev, port: int) -> None:
+    """A browser that holds no engine names the two parts to the engine's
+    thread, says how the first comes on, and plays on it with nothing said of
+    the second, unless something waits for that. Both in, they are what the
+    browser holds: the next visit takes them from its cache, and a later
+    build's engine is made from them."""
+    site = f"http://127.0.0.1:{port}"
+    first, second = (f"{site}/{PARTS[part]}" for part in ("first", "second"))
+    seen, kept = ("localStorage.getItem('civvis-engine-seen')", "JSON.parse(localStorage.getItem('civvis-engine-parts'))")
+    told = lambda: (dev.evaluate("window.engineHalvesTold"), dev.evaluate("window.engineFromTold"))
+
+    def visit(name: str, more: str = "") -> None:
+        dev.call("Page.navigate", {"url": f"{site}/parts.html?site=1&cold=1&visit={name}{more}"})
+        until(f"location.href.includes('visit={name}') && !!window.__civvisBeta", True, f"the {name} visit has loaded")
+
+    def until(expression: str, wanted, what: str) -> None:
+        deadline = time.time() + 15
+        got = None
+        while time.time() < deadline:
+            try:
+                got = dev.evaluate(expression)
+                if got == wanted:
+                    return
+            except Exception as error:
+                got = error
+            time.sleep(0.05)
+        raise AssertionError(f"{what}: {got!r}, not {wanted!r}")
+
+    note = "document.querySelector('#civvis-engine-note .civvis-engine-words')?.textContent ?? null"
+
+    forget_the_visits_before(dev, port)
+    visit("parts")
+    assert told() == ([{"first": first, "second": second, "bytes": PARTS["bytes"], "held": False}], []), told()
+    # Its world is drawn, and the engine is what it waits for. The share that
+    # is in is the first part's: the build's manifest says the whole engine's
+    # size.
+    dev.evaluate("fetch('/state?painted=&viewer=x&think=0&planet=1'), true")
+    until(note, "Loading the game engine", "the note under the drawn world")
+    dev.evaluate("window.engineTells({ bytes: 4500000, of: 9000000 }), true")
+    until(note, "Loading the game engine · 50%", "the note while the first part comes")
+    dev.evaluate("window.releaseRuntime(), true")
+    until("window.__civvisBeta.ready", True, "the engine answers on its first part")
+    assert dev.evaluate(note) is None and dev.evaluate(seen) is None and dev.evaluate(kept) is None
+    # The second comes on behind the playing world, and nothing is said of it.
+    dev.evaluate("window.engineTells({ behind: true, bytes: 1500000, of: 6000000 }), true")
+    time.sleep(1.2)
+    assert dev.evaluate(note) is None, dev.evaluate(note)
+    # Something the visitor did waits for it.
+    dev.evaluate("window.engineTells({ behind: true, wanted: true }), true")
+    until(note, "Loading the rest of the game engine · 25%", "the note while something waits for the second part")
+    dev.evaluate("window.engineTells({ behind: true, bytes: 3000000, of: 6000000 }), true")
+    assert dev.evaluate(note) == "Loading the rest of the game engine · 50%", dev.evaluate(note)
+    dev.evaluate("window.engineTells({ behind: true, held: true }), true")
+    assert dev.evaluate(note) is None, dev.evaluate(note)
+    assert dev.evaluate(kept) == {"whole": f"{site}/civvis.wasm", "first": first, "second": second}, dev.evaluate(kept)
+    assert dev.evaluate(seen) is None, dev.evaluate(seen)
+
+    # The next visit has both in its cache, and opens on a world of its own.
+    visit("partsagain")
+    assert [parts["held"] for parts in told()[0]] == [True] and told()[1] == [], told()
+    assert not (dev.evaluate("window.__civvisBeta.opening") or {}).get("baked"), dev.evaluate("window.__civvisBeta.opening")
+
+    # An older build's parts are the engine this build's is made from.
+    forget_the_visits_before(dev, port)
+    older = {"whole": f"{site}/test/civvis.wasm?v={OLDER_ENGINE}", "first": f"{site}/a.wasm", "second": f"{site}/b.wasm"}
+    dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(json.dumps(older))}), true")
+    visit("partsolder")
+    assert told()[1] == [{"held": [older["first"], older["second"]], "delta": f"{site}/{OLDER_DELTA}"}], told()
+    # Should that fail, this build's are taken as on a first visit.
+    assert [parts["held"] for parts in told()[0]] == [False], told()
+
+    # This engine cut for other worlds is two files this browser has not got.
+    forget_the_visits_before(dev, port)
+    other = {"whole": f"{site}/civvis.wasm", "first": f"{site}/a.wasm", "second": second}
+    dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(json.dumps(other))}), true")
+    visit("partscut")
+    assert [parts["held"] for parts in told()[0]] == [False] and told()[1] == [], told()
+    # A second part that was not to be had, and the whole engine in its place.
+    dev.evaluate("window.engineTells({ behind: true, held: true, whole: true }), true")
+    assert dev.evaluate(seen) == f"{site}/civvis.wasm", dev.evaluate(seen)
+
+    # A note this cannot read is no engine held.
+    forget_the_visits_before(dev, port)
+    dev.evaluate("localStorage.setItem('civvis-engine-parts', '{\"whole\": 7'), true")
+    visit("partsunread")
+    assert [parts["held"] for parts in told()[0]] == [False] and told()[1] == [], told()
+
+    # This build's engine whole in the cache, a visit on a world the first part
+    # was not made for, or a page that copies its engine before it shows
+    # anything: no parts.
+    for name, more in (("partsother", "&game=other"), ("partsmoneyball", "&mode=moneyball")):
+        forget_the_visits_before(dev, port)
+        visit(name, more)
+        assert told() == ([], []), (name, told())
+    dev.evaluate(f"localStorage.setItem('civvis-engine-seen', {json.dumps(site + '/civvis.wasm')}), true")
+    visit("partswhole")
+    assert told() == ([], []), told()
+    forget_the_visits_before(dev, port)
+    print("a browser holding no engine takes it in two parts, plays on the first, and holds the engine when it has both.")
 
 
 def check_no_answer_waits_for_the_build_manifest(dev, port: int, build: pathlib.Path) -> None:
@@ -1193,7 +1360,8 @@ def check_the_curtain_waits_for_the_page_s_own_scripts(dev, port: int) -> None:
 
     Until 2026-12-25 the curtain went with that answer, off a page that could
     not be used: a phone showed its menu for two and a half seconds, with
-    buttons that did nothing."""
+    buttons that did nothing. And until later that day it went as soon as the
+    page had its world, half a second before a slow computer had drawn it."""
     curtain = """(() => { const one = document.getElementById('civvis-beta-loading');
       return one ? (one.classList.contains('gone') ? 'going' : 'up') : 'gone'; })()"""
 
@@ -1219,7 +1387,20 @@ def check_the_curtain_waits_for_the_page_s_own_scripts(dev, port: int) -> None:
     finally:
         HOLD_PAGE.set()
     until("window.pageRan === true", True, "the page's script has run")
-    until(curtain, "gone", "and the curtain goes")
+    until("document.readyState !== 'loading'", True, "the page has arrived")
+    time.sleep(0.6)
+    assert dev.evaluate(curtain) == "up", "the curtain left a page that has not drawn its world"
+    dev.evaluate("document.documentElement.classList.add('seat-known'), true")
+    until(curtain, "gone", "and the curtain goes once the world is drawn")
+    # The exhibition keeps its own stage unseen until its world is in place, so
+    # its menu is not kept from anyone.
+    dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/?slow=1&site=1&late=3"})
+    until("location.search.includes('late=3') && !!window.heldRuntime", True, "the engine is asked")
+    until(curtain, "up", "the curtain is up")
+    dev.evaluate("document.documentElement.classList.add('exhibition-boot'), window.releaseRuntime(), true")
+    until(ready, True, "the engine has answered")
+    time.sleep(0.2)
+    assert dev.evaluate(curtain) != "up", "the exhibition's curtain waited for its world"
     # One that was never needed is not raised for them: a browser that holds
     # the engine is answered before the curtain's short grace is over.
     HOLD_PAGE.clear()
@@ -1249,6 +1430,7 @@ def main() -> int:
     stage_a_modes_baked_world(stage)
     stage_a_watched_world_ahead_of_its_engine(stage)
     stage_engine_differences(stage)
+    stage_an_engine_in_two_parts(stage)
 
     port = free_port()
     # One thread a request: a held build.json must not hold everything else.
@@ -1279,8 +1461,9 @@ def main() -> int:
             "window.__civvisBeta && window.__civvisBeta.ready"
         ):
             time.sleep(0.1)
-        # The notice fades for 450ms after `ready`, so wait for it to go rather
-        # than sleeping 500ms and trusting a loaded runner to keep that margin.
+        # This page never draws a world, and the notice gives it four seconds and
+        # then fades for 450ms, so wait for it to go rather than sleeping and
+        # trusting a loaded runner to keep that margin.
         deadline = time.time() + 10
         while time.time() < deadline and dev.evaluate(
             "!!document.getElementById('civvis-beta-loading')"
@@ -1297,7 +1480,7 @@ def main() -> int:
         assert opening_settings(dev) == [], opening_settings(dev)
         dev.evaluate("fetch('/machine-metrics').then(r => r.json())")
         assert opening_settings(dev) == [
-            {"ms": 0, "between_game_countdown_ms": 5000}
+            {"ms": 0, "between_game_countdown_ms": 5000, "state": False}
         ], opening_settings(dev)
         calls = dev.evaluate("window.workerCalls")
         assert calls.index("/pace") < calls.index("/machine-metrics"), calls
@@ -1381,7 +1564,7 @@ def main() -> int:
         armed = dev.evaluate("fetch('/state?have=2').then(r => r.json())")
         assert armed["restart_in"] == 3, armed
 
-        # One more turn can land while the count's last check is out on the
+        # Last civ standing can land while the count's last check is out on the
         # network. The world it answers for is live again, so it stays.
         dev.evaluate("window.statusFinished = false; window.fakeNow = 64000")
         kept = dev.evaluate("fetch('/state?have=2').then(r => r.json())")
@@ -1391,7 +1574,7 @@ def main() -> int:
         assert calls.count("/next-game") == 2, calls
         dev.evaluate("window.statusFinished = true; window.fakeNow = 0")
 
-        # One more turn left Always on: the count ends in the same world, and
+        # Last civ standing left Always on: the count ends in the same world, and
         # no new one is asked for. It is off until the page says otherwise,
         # and every state says which it is.
         assert armed["always_play_on"] is False, armed
@@ -1488,17 +1671,17 @@ def main() -> int:
         dev.evaluate("fetch('/machine-metrics').then(r => r.json())")
         dev.evaluate("fetch('/machine-metrics').then(r => r.json())")
         assert opening_settings(dev) == [
-            {"ms": 1000, "between_game_countdown_ms": 5000}
+            {"ms": 1000, "between_game_countdown_ms": 5000, "state": False}
         ], opening_settings(dev)
 
-        # One more turn left Always on by an earlier visit is sent with them,
+        # Last civ standing left Always on by an earlier visit is sent with them,
         # so the first result of this one already plays on.
         dev.evaluate("localStorage.setItem('civvis-always-one-more-turn', '1'), true")
         dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/?site=1&visit=always"})
         wait_for_harness(dev, "visit=always")
         dev.evaluate("fetch('/machine-metrics').then(r => r.json())")
         assert opening_settings(dev) == [
-            {"ms": 1000, "between_game_countdown_ms": 5000, "always_play_on": True}
+            {"ms": 1000, "between_game_countdown_ms": 5000, "always_play_on": True, "state": False}
         ], opening_settings(dev)
         dev.evaluate("localStorage.removeItem('civvis-always-one-more-turn'), true")
 
@@ -1516,7 +1699,7 @@ def main() -> int:
             "fetch('/state?painted=&viewer=watch&think=0').then(r => r.json())"
         )
         assert opening["turn"] == 1, opening
-        assert opening_settings(dev) == [{"between_game_countdown_ms": 5000}], opening_settings(dev)
+        assert opening_settings(dev) == [{"between_game_countdown_ms": 5000, "state": False}], opening_settings(dev)
         time.sleep(0.3)
         calls = dev.evaluate("window.workerCalls")
         assert calls[0] == "/new", calls
@@ -1527,6 +1710,7 @@ def main() -> int:
         check_a_mode_page_draws_its_baked_world(dev, port)
         check_a_world_stands_still_until_its_engine_plays_it(dev, port, build)
         check_a_browser_holding_an_older_engine_patches_it(dev, port)
+        check_a_browser_holding_no_engine_takes_it_in_two_parts(dev, port)
         check_no_answer_waits_for_the_build_manifest(dev, port, build)
         check_a_split_pane_asks_its_hosts_engine(dev)
         print(

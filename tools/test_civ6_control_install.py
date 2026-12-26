@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import shutil
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -593,6 +595,31 @@ class ProtectedInstallTest(unittest.TestCase):
         self.assertIn("OnHide();", congress)
         self.assertNotIn("ReleaseEventLock();", congress)
 
+    def test_unattended_leader_screen_survives_quick_deals_without_rival_seats(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        for config, raised in [
+            ({"Play": True, "CivvisDecides": True}, True),
+            ({"Play": True, "CivvisDecides": True, "SoloSeats": [2]}, True),
+            ({"Play": True, "CivvisDecides": True, "Hotseat": True, "HotseatSeats": [1]}, True),
+            ({"Play": True, "CivvisDecides": True, "Hotseat": True}, False),
+            ({"Play": True, "CivvisDecides": False}, False),
+            ({"Play": False, "CivvisDecides": True}, False),
+        ]:
+            with self.subTest(config=config), tempfile.TemporaryDirectory() as folder:
+                target = Path(folder)
+                install._write_mod(target, config)
+                manifest = ET.parse(target / "CivvisControl.modinfo")
+                screens = manifest.findall("InGameActions/ReplaceUIScript/Properties")
+                leader, = [row for row in screens if row.findtext("LuaContext") == "DiplomacyActionView"]
+                self.assertEqual(leader.findtext("LuaReplace"), "CivvisControlAutoClose.lua")
+                orders = [int(node.text) for node in leader.findall("LoadOrder")]
+                self.assertEqual(orders, [install.HOTSEAT_LOAD_ORDER] if raised else [])
+                if raised:
+                    self.assertGreater(orders[0], 99999)
+                    self.assertIn('include("diplomacyactionview_qd")',
+                                  (target / "CivvisControlAutoClose.lua").read_text())
+
     def test_diplomacy_popups_escalate_on_the_quick_clock(self) -> None:
         closer = (install.MOD_SOURCE / "CivvisControlAutoClose.lua").read_text()
 
@@ -1086,7 +1113,8 @@ class ProtectedInstallTest(unittest.TestCase):
         source = (install.MOD_SOURCE / "CivvisControlAgent.lua").read_text()
         exporter = source.split("local function exportState", 1)[1]
         block = exporter.split("emergencies = try(function()", 1)[1].split("end, nil),", 1)[0]
-        self.assertIn("Game.GetEmergencyManager():GetEmergencyInfoTable(pid)", block)
+        self.assertIn("local manager = Game.GetEmergencyManager and Game.GetEmergencyManager()", block)
+        self.assertIn("manager:GetEmergencyInfoTable(pid)", block)
         for field in ("crisis.EmergencyType", "crisis.TargetID", "crisis.TurnsLeft",
                       "crisis.HasBegun", "crisis.bSuccess", "crisis.MemberIDs",
                       "crisis.ScoresTables", "crisis.MemberTiers", "crisis.GoalsTable",
@@ -1348,7 +1376,8 @@ class ProtectedInstallTest(unittest.TestCase):
         self.assertIn("voteWorldCongress(pid, turn)", forfeit)
         self.assertIn('emit("wc_vote"', forfeit)
         # And the state now carries the points and the favor.
-        self.assertIn("dvp = try(function() return player:GetStats():GetDiplomaticVictoryPoints(); end, nil)", source)
+        self.assertIn("dvp = CivvisK.diplomaticPoints(player)", source)
+        self.assertIn("stats:GetDiplomaticVictoryPoints()", source)
 
     def test_the_ballot_claims_below_the_denial_floor_when_the_bank_is_large(self) -> None:
         """Keep the self-claim path below the configured denial threshold.
@@ -1418,8 +1447,8 @@ class ProtectedInstallTest(unittest.TestCase):
         self.assertLess(spend, probe)
         self.assertIn("n = (budget < 3) and budget or 3;", arm)
 
-        self.assertIn("favor = try(function() return player:GetFavor(); end, nil)", source)
-        self.assertIn("dvp = try(function() return other:GetStats():GetDiplomaticVictoryPoints(); end, nil)", source)
+        self.assertIn("favor = try(function() return player.GetFavor and player:GetFavor(); end, nil)", source)
+        self.assertIn("dvp = CivvisK.diplomaticPoints(other)", source)
 
     def test_controller_exports_the_strategic_stockpiles(self) -> None:
         # The board carried no strategic resources at all, so no resource unit
@@ -2095,6 +2124,7 @@ class UserModsFolderInstallTest(unittest.TestCase):
 
         for patcher in (
                 patch.object(install.env, "scanned_user_mods_dir", side_effect=lambda: self.mods),
+                patch.object(install.env, "windows_fallback_mods_dir", return_value=None),
                 patch.object(install.env, "assets_dir", return_value=self.root / "Assets"),
                 patch.object(install, "_write_mod", side_effect=write),
                 patch.object(install, "_drop_mod_index", self.drops),
@@ -2142,6 +2172,56 @@ class UserModsFolderInstallTest(unittest.TestCase):
         (self.user / "CivvisControl.modinfo").write_text("<Mod/>")
         self.assertTrue(install.uninstall())
         self.assertFalse(self.user.exists() or self.dlc.exists())
+
+    def test_a_read_only_mark_is_taken_off_before_windows_removes_the_mod(self) -> None:
+        self.assertEqual(install.install(self.PERSON), self.user)
+
+        def windows(folder: Path, *, onexc=None, onerror=None) -> None:
+            # Windows allows deleting the contents of a read-only folder.
+            for path in folder.iterdir():
+                path.unlink()
+            folder.chmod(0o555)
+            error = PermissionError(13, "Access is denied")
+            if onexc:
+                onexc(os.rmdir, str(folder), error)
+            else:
+                onerror(os.rmdir, str(folder), (type(error), error, None))
+
+        with patch.object(install.env, "on_windows", return_value=True), \
+                patch.object(install.shutil, "rmtree", side_effect=windows):
+            self.assertTrue(install.uninstall())
+        self.assertFalse(self.user.exists())
+
+    def test_only_the_failed_windows_deletion_gets_a_retry(self) -> None:
+        file = self.root / "part.sql"
+        file.write_text("data")
+        file.chmod(0o444)
+        error = PermissionError(13, "Access is denied")
+        with patch.object(install.env, "on_windows", return_value=True):
+            with self.assertRaises(PermissionError):
+                install._retry_readonly(os.scandir, self.root, error)
+            with self.assertRaises(FileNotFoundError):
+                install._retry_readonly(os.unlink, file, FileNotFoundError())
+            self.assertFalse(file.stat().st_mode & stat.S_IWUSR)
+            install._retry_readonly(os.unlink, file, error)
+            self.assertFalse(file.exists())
+            file.touch()
+            with self.assertRaises(PermissionError):
+                install._retry_readonly(os.unlink, file, error)
+            self.assertTrue(file.is_file())
+
+    def test_junctions_are_outside_the_mod_on_removal_and_replacement(self) -> None:
+        self.user.mkdir(parents=True)
+        foreign = self.user / "other.txt"
+        foreign.write_text("leave this alone")
+        with patch.object(install.env, "on_windows", return_value=True), \
+                patch.object(Path, "is_junction", lambda p: p == self.user, create=True):
+            with self.assertRaisesRegex(OSError, "linked"):
+                install._remove(self.user)
+            with self.assertRaisesRegex(OSError, "linked"):
+                install._replace_dir(self.dlc, self.user)
+            self.assertFalse(install.clear_readonly(self.user))
+        self.assertEqual(foreign.read_text(), "leave this alone")
 
     def test_a_copy_that_cannot_be_removed_stops_the_install(self) -> None:
         install.install(self.UNATTENDED)
@@ -3132,54 +3212,68 @@ class TheHaltHandsBackAVanillaApp(unittest.TestCase):
     `civ6_play` reinstalls at the next verification run.
     """
 
-    def test_halt_uninstalls_the_installed_mod(self) -> None:
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.game = self.root / "install"
+        self.game.mkdir()
+        self.index = self.root / "user" / "Mods.sqlite"
+        self.mods = self.index.parent / "Mods"
+        self.mods.mkdir(parents=True)
+        self.index.write_text("test index")
+
+    def _halt(self) -> str:
         import os
         import subprocess
 
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            planted = root / "install" / "DLC" / install.MOD_NAME
-            planted.mkdir(parents=True)
-            (planted / "config.json").write_text("{}\n")
-            halt_marker = root / "halt.json"
-            env = dict(
-                os.environ,
-                CIV6_INSTALL=str(root / "install"),
-                CIVVIS_OPERATOR_HALT_FILE=str(halt_marker),
-            )
-            done = subprocess.run(
-                [sys.executable,
-                 str(Path(__file__).resolve().parent / "civ6_control" / "gamelock.py"),
-                 "--halt", "--reason", "test"],
-                env=env, capture_output=True, text=True, timeout=60)
-            self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
-            self.assertTrue(halt_marker.is_file(), "the halt marker must persist")
-            self.assertFalse(
-                planted.is_dir(),
-                "the halt must remove the installed control mod: "
-                + done.stdout + done.stderr)
-            self.assertIn("vanilla", done.stdout)
+        # Uninstall also removes user copies and drops Mods.sqlite. Both
+        # locations resolve independently of the installation's DLC folder.
+        halt_marker = self.root / "halt.json"
+        env = dict(
+            os.environ,
+            CIV6_INSTALL=str(self.game),
+            CIV6_USER_DIR=str(self.index.parent),
+            CIV6_USER_MODS=str(self.mods),
+            CIVVIS_GAME_LOCK_DIR=str(self.root / "lock"),
+            CIVVIS_OPERATOR_HALT_FILE=str(halt_marker),
+        )
+        done = subprocess.run(
+            [sys.executable,
+             str(Path(__file__).resolve().parent / "civ6_control" / "gamelock.py"),
+             "--halt", "--reason", "test"],
+            env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
+        self.assertTrue(halt_marker.is_file(), "the halt marker must persist")
+        self.assertNotIn("uninstall failed", done.stdout)
+        return done.stdout
+
+    def test_halt_uninstalls_the_installed_mod(self) -> None:
+        planted = self.game / "DLC" / install.MOD_NAME
+        planted.mkdir(parents=True)
+        (planted / "config.json").write_text("{}\n")
+        user_copy = self.mods / install.MOD_NAME
+        user_copy.mkdir()
+        (user_copy / "CivvisControl.modinfo").write_text("<Mod/>")
+
+        # Simulate running the suite with a second, active profile.
+        other = self.root / "other"
+        mod = other / "Mods" / install.MOD_NAME / "CivvisControl.modinfo"
+        mod.parent.mkdir(parents=True)
+        mod.write_text("<Mod/>")
+        (other / "Mods.sqlite").write_text("other index")
+        with patch.dict("os.environ", CIV6_USER_DIR=str(other), CIV6_USER_MODS=str(other / "Mods")):
+            output = self._halt()
+        self.assertEqual((other / "Mods.sqlite").read_text(), "other index")
+        self.assertEqual(mod.read_text(), "<Mod/>")
+        self.assertFalse(planted.exists(), output)
+        self.assertFalse(user_copy.exists(), output)
+        self.assertFalse(self.index.exists(), "removing DLC must drop the test index")
+        self.assertIn("vanilla", output)
 
     def test_halt_stands_when_there_is_nothing_to_uninstall(self) -> None:
-        import os
-        import subprocess
-
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / "install").mkdir()
-            halt_marker = root / "halt.json"
-            env = dict(
-                os.environ,
-                CIV6_INSTALL=str(root / "install"),
-                CIVVIS_OPERATOR_HALT_FILE=str(halt_marker),
-            )
-            done = subprocess.run(
-                [sys.executable,
-                 str(Path(__file__).resolve().parent / "civ6_control" / "gamelock.py"),
-                 "--halt", "--reason", "test"],
-                env=env, capture_output=True, text=True, timeout=60)
-            self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
-            self.assertTrue(halt_marker.is_file())
+        self._halt()
+        self.assertEqual(self.index.read_text(), "test index")
 
 
 class HotseatWatchInstallTest(unittest.TestCase):

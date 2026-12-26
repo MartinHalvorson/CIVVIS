@@ -47,7 +47,6 @@ fn follow(game: &mut Game, cid: u32, religion: Option<&str>) {
         city.pressure.insert(religion.to_string(), 10_000.0);
     }
     // One query scope's list, which an applied action or a new turn drops.
-    // The two menu caches behind it must see the conversion by themselves.
     game.query_memo.producible.borrow_mut().clear();
 }
 
@@ -145,6 +144,46 @@ fn a_converted_city_keeps_the_one_it_has() {
             },
         )
         .is_err());
+}
+
+/// Civ sold a worship building 1,574 times in 989 logged games, each time to a city whose
+/// build menu held it.
+#[test]
+fn faith_buys_no_worship_house_the_city_could_not_build() {
+    let on_sale = |game: &Game, cid| {
+        let listed = sold(game, cid, "faith");
+        for house in [MOSQUE, WAT] {
+            let price = game.building_purchase_cost(0, cid, house, "faith");
+            let is_listed = listed.contains(&Name::new(house));
+            assert_eq!(price.is_some(), is_listed, "{house}");
+        }
+        listed
+    };
+    let (mut game, cid) = temple_city();
+    assert_eq!(on_sale(&game, cid), [Name::new(MOSQUE)]);
+
+    let mut pillaged = game.clone();
+    let holy_site = crate::name!("holy_site");
+    let site = *pillaged.cities[&cid].districts.get(holy_site).unwrap();
+    pillaged.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert!(produced(&pillaged, cid).is_empty());
+    assert!(on_sale(&pillaged, cid).is_empty());
+
+    // A live board's build menu names the one Civ lets the city have.
+    let wat = Item::Building {
+        building: Name::new(WAT),
+    };
+    let menu = BTreeMap::from([(Game::production_block_key(&wat), HostMenuEntry::default())]);
+    game.replace_host_menus(
+        BTreeMap::from([(cid, menu)]),
+        BTreeMap::new(),
+        BTreeMap::new(),
+    );
+    assert_eq!(on_sale(&game, cid), [Name::new(WAT)]);
+
+    let block = BTreeSet::from([Game::production_block_key(&wat)]);
+    game.replace_blocked_purchases(BTreeMap::from([(cid, block)]));
+    assert!(on_sale(&game, cid).is_empty());
 }
 
 #[test]

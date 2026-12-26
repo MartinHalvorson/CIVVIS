@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -86,7 +87,10 @@ class NoCheckoutFetchesEveryFile(unittest.TestCase):
         asked = 0
         for path in sorted(WORKFLOWS.glob("*.yml")):
             for given in checkouts(path.read_text(encoding="utf-8")):
-                if given.get("fetch-depth") != "0":
+                # An expression can select zero on one event (quality.yml
+                # does so on manual runs). Only a fixed positive depth
+                # guarantees a shallow checkout on every event.
+                if re.fullmatch(r"[1-9]\d*", given.get("fetch-depth", "1")):
                     continue
                 asked += 1
                 with self.subTest(workflow=path.name):
@@ -124,16 +128,22 @@ jobs:
 
 
 class WhatEachJobReads(unittest.TestCase):
-    def test_the_daily_release_asks_about_commits_and_reads_no_file(self):
-        pick = job("release-auto-daily.yml", "pick")
-        self.assertEqual(checkouts(pick), [{"fetch-depth": "0", "filter": "blob:none"}])
-        # Which commit a tag holds, whether one commit contains another. A
-        # command that reads a file's content (`show <rev>:<path>`, `diff`,
-        # `grep`, `blame`) would fetch it then, one request a file: give the
-        # checkout the files it needs before adding one here.
-        self.assertEqual(set(re.findall(r"\bgit ([a-z-]+)", pick)), {"cat-file", "merge-base", "tag", "rev-parse"})
-        self.assertNotIn("git cat-file -p", pick)
-        self.assertNotIn("git cat-file blob", pick)
+    def test_release_and_promotion_use_commits_and_tags_without_a_working_tree(self):
+        history = {"cat-file", "merge-base", "tag", "rev-parse"}
+        for workflow, name, commands in (
+                ("release-auto-daily.yml", "pick", history),
+                ("to-prod-auto-6h.yml", "move-the-tag", history | {"push"}),
+                ("to-prod-manual-only.yml", "move-the-tag", {"rev-parse", "tag", "push"})):
+            with self.subTest(workflow=workflow):
+                pick = job(workflow, name)
+                self.assertEqual(checkouts(pick), [{
+                    "fetch-depth": "0", "filter": "blob:none",
+                    "sparse-checkout-cone-mode": "false", "sparse-checkout": "'!/*'",
+                }])
+                # A command reading file contents would fetch them on demand.
+                self.assertEqual(set(re.findall(r"\bgit ([a-z-]+)", pick)), commands)
+                self.assertNotIn("git cat-file -p", pick)
+                self.assertNotIn("git cat-file blob", pick)
 
     def test_the_hotspot_check_asks_which_paths_merges_changed_and_reads_no_file(self):
         objective = job("census.yml", "objective")
@@ -287,18 +297,82 @@ class ACheckoutWithoutTheFiles(unittest.TestCase):
         self.assertEqual(self.at_first["limit"], {self.small, self.old_source})
         self.assertEqual(self.at_first["none"], set())
 
+    def test_daily_release_uses_the_site_even_when_a_promotion_is_in_flight(self):
+        """Execute the real picker with a site that can change between requests."""
+        pick = textwrap.dedent(job("release-auto-daily.yml", "pick").split("        run: |\n", 1)[1])
+        at = self.scratch / "daily"
+        self.git("clone", "--filter=blob:none", "--no-checkout", (self.scratch / "source").as_uri(),
+                 str(at), at=self.scratch)
+        outgoing = self.merges[1]
+        outputs, waits = self.scratch / "outputs", self.scratch / "waits"
+        # No network or waiting. The fake site switches after two recorded
+        # sleeps. The file works across curl's command substitutions.
+        stubs = r"""
+            curl() {
+              local n
+              n=$(wc -l < "$WAITS")
+              if (( n < 2 )); then echo "$FIRST"; else echo "$LATER"; fi
+            }
+            sleep() { echo "$1" >> "$WAITS"; }
+        """
+
+        def run(first, later, event="schedule"):
+            for path in (outputs, waits):
+                path.write_text("")
+            env = dict(self.env, GITHUB_OUTPUT=str(outputs), GITHUB_STEP_SUMMARY=os.devnull,
+                       GIT_NO_LAZY_FETCH="1", GITHUB_EVENT_NAME=event, WAITS=str(waits),
+                       FIRST='{"commit":"' + first + '"}', LATER='{"commit":"' + later + '"}')
+            result = subprocess.run(["bash", "-c", stubs + pick], cwd=at, env=env,
+                                    capture_output=True, text=True, timeout=PATIENCE)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            decision = dict(line.split("=", 1) for line in outputs.read_text().splitlines())
+            return decision, [int(n) for n in waits.read_text().split()]
+
+        old = {"go": "true", "tag": "v0.7.1", "sha": outgoing}
+        new = dict(old, sha=self.front)
+        self.git("tag", "-f", "site-stable", self.front, at=at, lazy=False)
+        self.assertEqual(run(outgoing, self.front), (new, [30, 30]))
+        self.assertEqual(run(self.first, self.front), (new, [30, 30]))
+        self.assertEqual(run(outgoing, self.front, "workflow_dispatch"), (old, []))
+        self.assertEqual(run(self.front, outgoing), (new, []))
+        # A tag alone must never be the source. A slow deploy leaves us with
+        # the actual front page. An unreadable or unrelated page stops us.
+        self.assertEqual(run(outgoing, outgoing), (old, [30] * 10))
+        ledger = self.git("rev-parse", "origin/ledger", at=at)
+        for unavailable in ("", "0" * 40, ledger):
+            self.assertEqual(run(outgoing, unavailable)[0], {"go": "false"})
+        for other in (self.first, ledger):
+            self.git("tag", "-f", "site-stable", other, at=at)
+            self.assertEqual(run(outgoing, self.front), (old, []))
+        self.git("tag", "-d", "site-stable", at=at, lazy=False)
+        self.assertEqual(run(outgoing, self.front), (old, []))
+        self.assertEqual(run(self.first, outgoing), ({"go": "false"}, []))
+        self.assertEqual(list(at.iterdir()), [at / ".git"])
+
     def test_what_the_release_asks_is_answered_from_the_commits(self):
-        """The `pick` step's own questions, with git told to fetch nothing."""
-        def asked(clone):
-            at = self.clones[clone]
+        """Select a release and move a tag against the local fixture with no file blobs."""
+        def asked(at):
             self.git("cat-file", "-e", f"{self.front}^{{commit}}", at=at, lazy=False)
             self.git("merge-base", "--is-ancestor", self.front, "origin/main", at=at, lazy=False)
             tags = self.git("tag", "--list", "v*", "--sort=-v:refname", at=at, lazy=False)
             held = self.git("rev-parse", "v0.7.0^{commit}", at=at, lazy=False)
             self.git("merge-base", "--is-ancestor", held, self.front, at=at, lazy=False)
             return tags, held
-        self.assertEqual(asked("none"), ("v0.7.0", self.first))
-        self.assertEqual(asked("none"), asked("full"))
+        source = self.scratch / "source"
+        at = self.scratch / "pick"
+        self.git("clone", "--filter=blob:none", "--no-checkout", source.as_uri(), str(at), at=self.scratch)
+        # checkout@v4 writes the non-cone patterns before the first checkout.
+        self.git("config", "core.sparseCheckout", "true", at=at)
+        (at / ".git/info/sparse-checkout").write_text("!/*\n", encoding="utf-8")
+        self.git("checkout", "--detach", "HEAD", at=at, lazy=False)
+        self.assertEqual(list(at.iterdir()), [at / ".git"])
+        self.assertEqual(asked(at), ("v0.7.0", self.first))
+        self.assertEqual(asked(at), asked(self.clones["full"]))
+        self.git("tag", "-f", "site-stable", self.front, at=at, lazy=False)
+        self.git("push", "-f", source.as_uri(), "refs/tags/site-stable", at=at, lazy=False)
+        self.assertEqual(self.git("rev-parse", "site-stable^{commit}", at=source), self.front)
+        kinds = self.git("cat-file", "--batch-all-objects", "--batch-check=%(objecttype)", at=at, lazy=False)
+        self.assertNotIn("blob", kinds.splitlines())
 
     def test_the_paths_a_merge_changed_are_read_from_its_directories(self):
         """`conflict_hotspots.touched` and `recent_merges`, as the tool asks."""

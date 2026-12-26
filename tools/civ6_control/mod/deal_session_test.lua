@@ -56,7 +56,7 @@ DealItemTypes = { RESOURCES = "resources", FAVOR = "favor", GOLD = "gold", AGREE
 DealAgreementTypes = { MAKE_PEACE = "make_peace", OPEN_BORDERS = "open_borders" }
 DealProposalAction = {
 	PENDING = "pending", PROPOSED = "proposed", ACCEPTED = "accepted", REJECTED = "rejected",
-	ADJUSTED = "adjusted", EQUALIZE = "equalize", EQUALIZE_FAILED = "equalize_failed",
+	ADJUSTED = "adjusted", EQUALIZE = "equalize", EQUALIZE_FAILED = "equalize_failed", INSPECT = "inspect",
 }
 local resourceRows = { RESOURCE_DYES = { ResourceType = "RESOURCE_DYES", Index = 12 } }
 GameInfo = {
@@ -847,6 +847,105 @@ check("an adjusted close has no synthetic peace result",
     check("failed peace submission does not invent a host result", eventField(lastEvent("peace_result"), "target"), "21")
 end)()
 
+-- Mac t62: two INSPECT replies arrived just after the question was
+-- sent. A reply to PROPOSED came third. The screen can also inspect
+-- while we are waiting for a counter from this same rival.
+;(function()
+	local function reply(other, action, response)
+		onStatement(other, 7, { StatementType = "MAKE_DEAL", SessionID = 900 + other,
+			DealAction = action, RespondingToDealAction = response })
+	end
+	local function open(other, cost)
+		local state, player
+		state, player = fixture({ atWar = true, gold = 240, onSend = function(action)
+			if action == "accepted" and cost then state.gold = state.gold - cost end
+		end })
+		if cost then
+			trade.noteAskMarker("peace", other, TURN - 12)
+			trade.restoreAskMarker("peace", other)
+		end
+		applyOrder(player, 7, { kind = "peace", subject = tostring(other), x = cost }, TURN)
+		onStatement(7, other, { StatementType = "MAKE_DEAL", SessionID = 900 + other })
+		return state
+	end
+	local before = lastEvent("peace_response")
+	local war = open(38)
+	reply(38, "rejected", "inspect")
+	reply(38, "rejected", "inspect")
+	check("inspections are neither a refusal nor a counter", #war.sends, 1)
+	check("no premature peace response", lastEvent("peace_response") == before, true)
+	reply(38, "rejected", "proposed")
+	check("a real refusal waits for a counter", trade.sessions[38] and trade.sessions[38].counter_wait ~= nil, true)
+	reply(38, "rejected", "inspect")
+	check("a late inspection cannot consume the counter", #war.sends, 1)
+	reply(38, "adjusted", "proposed")
+	check("an unpriced counter is answered", war.sends[2] and war.sends[2][1], "rejected")
+	check("the counter releases the session", trade.sessions[38], nil)
+
+	local peace = open(39)
+	reply(39, "accepted", "inspect")
+	check("inspection never accepts a peace", #peace.sends, 1)
+	reply(39, "accepted", "proposed")
+	check("their acceptance of our proposal ends the bidding", #peace.sends, 1)
+	check("a verdict is not a second submission", eventField(lastEvent("peace_response"), "submitted"), "false")
+	check("the response records who signed", eventField(lastEvent("peace_response"), "rival_signed"), "true")
+	check("wait for the host", trade.sessions[39] and trade.sessions[39].peace_pending ~= nil, true)
+	reply(39, "accepted", "proposed")
+	check("no payment on a duplicate verdict", #peace.sends, 1)
+	peace.atWar = false
+	trade.pollPeace()
+	check("the host confirms peace", eventField(lastEvent("peace_result"), "target"), "39")
+
+	-- T144, 192803Z. The first host frame already showed peace and
+	-- 240 -> 180 Gold before the response. A second ACCEPTED cost 60 more.
+	local paid = open(40, 60)
+	check("the proposal carries the concession", eventField(lastEvent("peace_request"), "concession"), "60")
+	paid.atWar, paid.gold = false, 180
+	reply(40, "accepted", "proposed")
+	check("pay a peace concession once", paid.gold, 180)
+	check("the already signed treaty closes", trade.sessions[40], nil)
+	check("record the host result", eventField(lastEvent("peace_result"), "target"), "40")
+
+	local untagged = open(98)
+	untagged.atWar, untagged.dealsEqual = false, false
+	reply(98, "accepted", nil)
+	check("no adjustment after confirmed peace even without a tag", #untagged.sends, 1)
+	check("an untagged peace is still confirmed", eventField(lastEvent("peace_result"), "target"), "98")
+
+	local pending = open(99)
+	reply(99, "accepted", "proposed")
+	onClosed(999)
+	check("a closed screen cannot prove a treaty", eventField(lastEvent("peace_result"), "enacted"), "false")
+	check("the host was checked for the right rival", eventField(lastEvent("peace_result"), "target"), "99")
+	check("closing did not resend", #pending.sends, 1)
+
+	-- Only a displayed refusal of the proposal gets the shorter wait.
+	-- The other screen may still have a deal to refuse.
+	local cfg = CivvisControlConfig
+	local decides, limit = cfg.CivvisDecides, cfg.PeaceCounterHoldSeconds
+	cfg.CivvisDecides = true
+	for i, case in ipairs({ "displayed", "not displayed", "pending", "override", "untagged",
+			"unknown", "other speaker", "other line" }) do
+		local id = 100 + i
+		local state = open(id)
+		if case ~= "not displayed" then trade.onDealDialogue(id, "MAKE_DEAL", "AI_REFUSE_DEAL") end
+		state.pending = case == "pending"
+		if case == "unknown" then state.pending = nil end
+		cfg.PeaceCounterHoldSeconds = case == "override" and 7 or nil
+		local proposal = case ~= "untagged" and "proposed" or nil
+		onStatement(id, 7, { StatementType = "MAKE_DEAL", SessionID = 900 + id,
+			Initiator = case == "other speaker" and id or 7, DealAction = "rejected",
+			StatementSubType = case == "other line" and "POSITIVE" or "AI_REFUSE_DEAL",
+			RespondingToDealAction = proposal })
+		local expected = case == "displayed" and 1.5 or cfg.PeaceCounterHoldSeconds or 3
+		check("peace counter hold " .. case, holds[#holds].seconds, expected)
+		check("no send at the refusal " .. case, #state.sends, 1)
+		reply(id, "adjusted", "proposed")
+		check("can still answer a counter " .. case, #state.sends, 2)
+	end
+	cfg.CivvisDecides, cfg.PeaceCounterHoldSeconds = decides, limit
+end)()
+
 TURN = 80
 local refused, refusedPlayer = fixture({ atWar = true })
 applyOrder(refusedPlayer, 7, { kind = "peace", subject = "6" }, TURN)
@@ -1438,6 +1537,7 @@ local realDeals = DealManager
 DealManager = setmetatable({
 	SendWorkingDeal = function(action, pid, other) rejected[#rejected + 1] = action .. ":" .. other end,
 }, { __index = realDeals })
+local orphanDeals = DealManager
 CivvisControlConfig.OrphanSessionSeconds = 10
 local function orphan() return lastEvent("orphan_session_answered") end
 
@@ -1499,6 +1599,7 @@ local slow, slowPlayer = fixture()
 applyOrder(slowPlayer, 7, { kind = "sell", subject = "3", verb = "RESOURCE_DYES=1", x = 60 }, TURN)
 onStatement(7, 3, { StatementType = "MAKE_DEAL", SessionID = 966 })
 onClosed(966)
+DealManager = orphanDeals
 local endsBefore = endTurns
 clock = clock + 50
 queue.requestEndTurn(TURN)
@@ -1545,6 +1646,43 @@ clock = clock + 12
 CivvisTrade.answerOrphanSessions(TURN)
 check("inside a deal hold the session is left alone", #answers, answersBefore)
 trade.turnHold, open = nil, {}
+
+-- Three luxury offers at t106. The first was dismissed. Of the remaining
+-- two, both were "open" but Civ delivered the higher player ID first.
+do
+	TURN = 271
+	local queued = true
+	DiplomacyManager.HasQueuedSession = function(pid) return pid == 7 and queued end
+	local before, refused = #answers, #rejected
+	open[975], open[976] = { with = 2, from = 2 }, { with = 3, from = 3 }
+	queue.requestEndTurn(TURN)
+	clock = clock + 10.5
+	trade.answerOrphanSessions(TURN)
+	check("a queued session is not ours to answer until its statement", #answers, before)
+	onStatement(3, 7, { StatementType = "MAKE_DEAL", SessionID = 976 })
+	onStatement(2, 1, { StatementType = "MAKE_DEAL", SessionID = 975 })
+	onClosed(974)
+	clock = clock + 1.1
+	trade.answerOrphanSessions(TURN)
+	check("only the delivered offer is refused", #rejected, refused + 1)
+	check("its rival spoke ahead of the lower player ID", rejected[refused + 1], "rejected:3")
+	check("the delivered session closes", answers[before + 1], "close:976")
+	check("the queued offer is intact", open[975] ~= nil, true)
+	onClosed(976)
+	open[976] = { with = 3, from = 3 }
+	clock = clock + 1.1
+	trade.answerOrphanSessions(TURN)
+	check("a reused ID is not proof of delivery", #answers, before + 1)
+	open[976] = nil
+	onStatement(2, 7, { StatementType = "MAKE_DEAL", SessionID = 975 })
+	queued = false
+	clock = clock + 1.1
+	trade.answerOrphanSessions(TURN)
+	check("the other offer gets its own refusal", rejected[refused + 2], "rejected:2")
+	check("waiting did not spend a retry", eventField(orphan(), "try"), "1")
+	check("both sessions closed in order", answers[before + 2], "close:975")
+	onClosed(975)
+end
 
 DiplomacyManager, DealManager, PlayerManager = realDiplomacy, realDeals, nil
 UI = nil  -- back to the stub for the sections below

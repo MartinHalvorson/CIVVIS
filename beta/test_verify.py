@@ -17,6 +17,7 @@ import unittest
 import urllib.request
 from unittest import mock
 
+import cache_bust
 import verify
 
 
@@ -76,7 +77,7 @@ class ShimTablesTests(unittest.TestCase):
     BANK = {
         "settings": {"ms": 0, "between_game_countdown_ms": 5000, "share": 0.5, "lean": -0.25},
         "engine_pace": 0,
-        "seeds": {"3319925984": "26f87e1ed9debe4c"},
+        "seeds": {"3319925984": "26f87e1ed9debe4c", "638006000": "0f1e2d3c4b5a6978"},
         "turns": {"3319925984": "61ba62850926f0de"},
         "modes": {"play": {
             "preset": '{"spectate":false,"map_topology":"flat","force":true}',
@@ -136,6 +137,14 @@ class ShimTablesTests(unittest.TestCase):
         self.assertIs(type(verify.read_js_literal("5e3", 0)[0]), int)
         self.assertIs(type(verify.read_js_literal("1.5e3", 0)[0]), int)
         self.assertIs(type(verify.read_js_literal(".5", 0)[0]), float)
+
+    def test_a_seed_that_ends_in_zeros_keeps_its_name(self) -> None:
+        # On 2026-12-25 a page's world had the seed 638006000. The publish
+        # printed it `638006e3`, the gate looked for a file of that name, and
+        # the promotion failed. A browser reads the same name in both.
+        printed = 'const OPENING_BANK={seeds:{638006e3:"26f87e1ed9debe4c",1e3:"a",976600211:"b",0:"c"}};'
+        self.assertEqual(verify.shim_constants(printed, "OPENING_BANK"), [
+            {"seeds": {"638006000": "26f87e1ed9debe4c", "1000": "a", "976600211": "b", "0": "c"}}])
 
     def test_what_is_not_a_table_written_out_is_refused(self) -> None:
         for printed in (
@@ -551,6 +560,57 @@ class LaneTests(unittest.TestCase):
         for asked in (b, a[:-1] + "x", "assets/a.webp", a.replace("a.webp", "gone.webp")):
             self.assertFalse(lane.holds_picture(asked), asked)
 
+    def test_home_prefetches_the_lanes_engine_but_still_needs_its_own_photographs(self):
+        def version(name, data):
+            return name + "?v=" + hashlib.sha256(data.encode()).hexdigest()
+
+        files = {"assets/a.webp": "atlas", "home/assets/b.webp": "photo"}
+        photo = version("assets/b.webp", "photo")
+        files["home/index.html"] = f'<img src="{photo}">'
+        parts = {}
+        for part in ("first", "second"):
+            data = "\0asm" + part
+            name = f"assets/engine-halves/{hashlib.sha256(data.encode()).hexdigest()[:16]}.wasm"
+            files[name] = data
+            parts[part] = version(name, data)
+        parts["bytes"] = [9, 10]
+        shim = files["shim.js"] = f"const ENGINE_HALVES = {json.dumps(parts)};"
+        lane = self.lane(page=f'"{version("assets/a.webp", "atlas")}"', shim=shim, pages=["home"], files=files)
+        self.assertEqual(cache_bust.prefetch_engine(lane.folder, "a" * 64), 1)
+        verify.check_engine_halves(lane)
+        verify.check_pictures(lane)
+
+        home = lane.folder / "home/index.html"
+        published = home.read_text(encoding="utf-8")
+        first = "../" + parts["first"]
+        self.assertIn(first, published)
+        for wrong in ("../" + parts["second"], parts["first"], "../" + first, "/test/" + first, "missing.wasm"):
+            with self.subTest(address=wrong):
+                home.write_text(published.replace(first, wrong), encoding="utf-8")
+                self.assertIn("engine", self.refused(verify.check_pictures, lane)[0])
+        home.write_text(published.replace("const parts = [", "const parts = [invalid,"), encoding="utf-8")
+        self.assertIn("unreadable engine parts", self.refused(verify.check_pictures, lane)[0])
+        # A previously built lane adds the prefix while the script runs.
+        old = published.replace('"../assets/', '"assets/').replace('new URL(part,', 'new URL("../" + part,')
+        home.write_text(old, encoding="utf-8")
+        verify.check_pictures(lane)
+        home.write_text(old.replace(parts["first"], parts["second"]), encoding="utf-8")
+        self.assertIn("engine", self.refused(verify.check_pictures, lane)[0])
+        for broken in ("assets/b.webp", version("assets/b.webp", "stale"), parts["first"]):
+            home.write_text(published.replace(photo, broken), encoding="utf-8")
+            self.assertIn("photograph", self.refused(verify.check_pictures, lane)[0])
+
+    def test_home_can_prefetch_a_whole_engine_from_a_lane_without_parts(self):
+        atlas = f'"assets/a.webp?v={hashlib.sha256(b"a").hexdigest()}"'
+        for shim in ("", "const ENGINE_HALVES = null;"):
+            with self.subTest(shim=shim):
+                lane = self.lane(page=atlas, shim=shim, pages=["home"], files={
+                    "assets/a.webp": "a", "home/index.html": "<body></body>", "shim.js": shim,
+                })
+                self.assertEqual(cache_bust.prefetch_engine(lane.folder, "a" * 64), 1)
+                verify.check_engine_halves(lane)
+                verify.check_pictures(lane)
+
     def test_a_table_the_shim_does_not_state_once_is_refused(self):
         self.assertEqual(self.lane(shim="const T = {a: 1};").shim_table("T", "no table"), {"a": 1})
         self.assertEqual(self.refused(self.lane(shim="").shim_table, "T", "no table"), ("no table",))
@@ -568,6 +628,33 @@ class LaneTests(unittest.TestCase):
                          ("the lane carries engine differences its shim does not name",))
         self.assertEqual(self.refused(verify.check_openings, left),
                          ("the lane carries baked openings its shim does not name",))
+
+    def test_an_engine_in_two_parts_is_the_two_files_the_shim_names(self):
+        parts = {name: b"\0asm\1\0\0\0" + name.encode() for name in ("first", "second")}
+        table = {name: "assets/engine-halves/{0:.16}.wasm?v={0}".format(hashlib.sha256(module).hexdigest())
+                 for name, module in parts.items()}
+
+        def lane(shim_table, *names):
+            made = self.lane(shim=f"const ENGINE_HALVES = {json.dumps(shim_table)};")
+            for name in names:
+                file = made.folder / table[name].split("?")[0]
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(parts[name])
+            return made
+
+        whole = {**table, "bytes": [len(parts["first"]), len(parts["second"])]}
+        verify.check_engine_halves(lane(whole, "first", "second"))
+        # The step failed, or the shim is from before it.
+        verify.check_engine_halves(lane(None))
+        verify.check_engine_halves(self.lane(shim="const ENGINE_DELTAS = null;"))
+        for shim_table, names, said in (
+                (whole, ("first",), "the engine's second part is not where the shim says"),
+                ({**whole, "bytes": [1, 2]}, ("first", "second"), "the engine's first part is not the file its address names"),
+                ({**whole, "first": whole["second"].replace("?v=", "?v=0")}, ("first", "second"),
+                 "the engine's first part is not where the shim says"),
+                (None, ("first",), "the lane carries parts of an engine its shim does not name"),
+                (table, ("first", "second"), "the lane carries parts of an engine its shim does not name")):
+            self.assertEqual(self.refused(verify.check_engine_halves, lane(shim_table, *names)), (said,))
 
     def test_every_download_the_page_links_that_no_job_builds_is_named(self):
         links = lambda *names: {"download/index.html": "".join(f'"releases/latest/download/{name}"' for name in names)}
@@ -604,7 +691,7 @@ class BankCopiesTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.bank = self.root / "assets" / "openings"
         self.bank.mkdir(parents=True)
-        self.text = json.dumps({"state": {"seed": 7}, "rules": {}, "gene_program": {}}).encode()
+        self.text = json.dumps({"state": {"seed": 7}, "rules": {}}).encode()
         (self.bank / "7.json.gz").write_bytes(gzip.compress(self.text))
 
     def ask(self, port: int, path: str, accepts: str):

@@ -239,6 +239,14 @@ impl AdvancedAi {
             // early survival / tier-2 government are secured, without
             // delaying an immediately available Ideology or Class Struggle.
             .or_else(|| self.science_enlightenment_civic_goal(g, pid, objective, plan, available))
+            // Once Communism (`class_struggle` / tier-3) is owned on a Science
+            // seat, finish `cold_war` -> `space_race` (Integrated Space Cell +
+            // Music Censorship) before tier-4 government filler.
+            .or_else(|| self.science_space_race_civic_goal(g, pid, objective, plan))
+            // Prioritize Cultural Heritage and Environmentalism ahead of
+            // tier-4 government filler once Cold War and a tier-3 government
+            // are held on a Culture seat.
+            .or_else(|| self.culture_post_cold_war_tourism_civic(g, pid, objective, plan))
     }
 
     /// The lane's own beeline.

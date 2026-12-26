@@ -46,11 +46,7 @@ impl AdvancedAi {
         if old_city.owner != pid
             || !state.promotions.contains("space_initiative")
             || state.disabled_until > g.turn
-            || self.governor_residence_age(g, pid, "pingala") < residence
-            || self
-                .remembered_governor_posts
-                .get("pingala")
-                .is_some_and(|post| post.last_request == Some(g.turn))
+            || !self.governor_can_move_after(g, pid, "pingala", residence)
             || !self.governor_dividend_safe_city(g, pid, old, plan)
             || old_city
                 .districts
@@ -110,11 +106,7 @@ impl AdvancedAi {
                 // Magnus is priced, including Industrialist/Vertical Integration.
                 if name != "magnus"
                     || other.disabled_until > g.turn
-                    || self.governor_residence_age(g, pid, name.as_str()) < residence
-                    || self
-                        .remembered_governor_posts
-                        .get(name.as_str())
-                        .is_some_and(|post| post.last_request == Some(g.turn))
+                    || !self.governor_can_move_after(g, pid, name.as_str(), residence)
                 {
                     continue;
                 }
@@ -224,9 +216,6 @@ impl AdvancedAi {
     ) -> bool {
         if !self.pingala_earns_the_launch {
             return false;
-        }
-        if self.live_governor_assignment_adapter {
-            self.observe_governor_posts(g, pid);
         }
         think!(self.journal(), Government, Detail,
             "Checking the earned launch policy";

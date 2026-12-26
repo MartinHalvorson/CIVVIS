@@ -1,5 +1,32 @@
 use super::*;
 
+#[test]
+fn reading_only_the_requested_seats_matches_the_whole_spectator_document() {
+    let mut game = Game::new_full(3, 22, 16, 81_005, 120, 1, false);
+    // Several cities, an unmet rival, a seat with no cities and a city-state.
+    for (owner, start) in [(0, 0), (1, 1), (0, 2)] {
+        let settler = game
+            .player_unit_ids(start)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.found_city_for(owner, game.units[&settler].pos, None);
+        game.remove_unit(settler);
+    }
+    game.players[0].met.clear();
+    game.players[0].bankruptcy_amenity_penalty = 2;
+    for pid in [0, 1] {
+        let mut rows = SpectatorRows::new(&game, pid);
+        let full = observation_spectator(&game, pid);
+        let players = full["players"].as_array().unwrap();
+        for (seat, player) in players.iter().enumerate().rev() {
+            assert_eq!(rows.get(seat), Some(player), "seat {seat} from {pid}");
+        }
+        assert_eq!(rows.get(0), Some(&players[0]));
+        assert_eq!(rows.get(players.len()), None);
+    }
+}
+
 /// The largest arrays of the document are built once and moved in. Named
 /// inside `json!` they are serialized a second time, element by element, which
 /// was an eighth of the worker's time on a spectated turn.
@@ -25,7 +52,7 @@ fn the_state_document_moves_its_largest_arrays_in_rather_than_copying_them() {
         "observation[\"units\"] = units.answer(\"units\");",
         "observation[\"cities\"] = cities.answer(\"cities\");",
         "observation[\"visible\"] = visible;",
-        "observation[\"turn_visible\"] = if",
+        "observation[\"turn_visible\"] = turn_visible;",
     ] {
         assert!(source.contains(assignment), "missing {assignment}");
     }
@@ -283,6 +310,38 @@ fn map_search_finds_rival_buildings_only_on_revealed_ground_of_met_empires() {
             "the frame sent to a seat must not carry a rival's {private}"
         );
     }
+
+    // `Visibilities_XP2`: Secret opens the Capital, Top Secret every city.
+    let details = |game: &Game| {
+        let sight = [centre].into_iter().collect();
+        let city = live_city_json(game, 0, &game.cities[&rival], false, &sight);
+        let told: Vec<bool> = ["buildings", "queue", "yields", "citizens"]
+            .into_iter()
+            .map(|field| city.get(field).is_some())
+            .collect();
+        told
+    };
+    for (level, capital, open) in [
+        (2.0, true, false),
+        (3.0, true, true),
+        (3.0, false, false),
+        (4.0, false, true),
+    ] {
+        let access = &mut game.players[0].observed_visibility;
+        access.insert(1, level);
+        game.cities.get_mut(&rival).unwrap().palace = Some(capital);
+        // How its owner has told the Citizens to work stays with the owner.
+        assert_eq!(
+            details(&game),
+            [open, open, open, false],
+            "{level} {capital}"
+        );
+    }
+    game.players[0].met.remove(&1);
+    assert_eq!(details(&game), [false; 4], "nobody unmet");
+    game.players[0].met.insert(1);
+    game.players[0].observed_visibility.clear();
+
     let seen_by_owner = live_city_json(
         &game,
         1,
@@ -307,6 +366,24 @@ fn map_search_finds_rival_buildings_only_on_revealed_ground_of_met_empires() {
         repaired.get("pillaged_buildings").is_none(),
         "an empty list costs every city every frame, so it is left out"
     );
+
+    // Access opens a city nobody of ours stands in sight of, as it is today.
+    for unit in game.player_unit_ids(0) {
+        game.remove_unit(unit);
+    }
+    let memory = game.remember_city(&game.cities[&rival]);
+    game.players[0].remembered_cities.insert(rival, memory);
+    game.cities.get_mut(&rival).unwrap().pop = 7;
+    let mut from_afar = |level: f64| {
+        game.players[0].observed_visibility.insert(1, level);
+        let frame = observation(&game, 0);
+        let cities = frame["cities"].as_array().unwrap();
+        let city = cities.iter().find(|city| city["id"] == json!(rival));
+        let city = city.expect("a remembered city");
+        (city["pop"].as_i64(), city.get("yields").is_some())
+    };
+    assert_eq!(from_afar(3.0), (Some(1), false));
+    assert_eq!(from_afar(4.0), (Some(7), true));
 }
 
 #[test]
@@ -2190,6 +2267,52 @@ fn a_tactics_draw_is_published_as_finished_without_a_winner() {
     assert_eq!(result["victory_type"], json!(crate::game::DRAW_RESULT));
     assert_eq!(result["victory_label"], json!(crate::game::DRAW_RESULT));
     assert_eq!(result["victory_turn"], json!(50));
+}
+
+/// The page works out how many turns its research has left from the seat's own
+/// `yields`, which left out what an arena pays each side: a battle's research
+/// never had a turn to finish on.
+#[test]
+fn an_arena_seat_reads_the_same_yields_as_the_standings_show_of_it() {
+    let game = Game::new_with(crate::game::GameOptions {
+        map_script: crate::setup::MapScript::Battlefield,
+        tactics: crate::setup::TacticsRules {
+            turns_per_tech: 5,
+            ..crate::setup::TacticsRules::default()
+        },
+        ..crate::game::GameOptions::new(2, 10, 10, 19_071, 50, 0)
+    });
+    let granted = game.arena_side_yields(0);
+    assert!(granted.science > 0.0, "the arena pays for research");
+
+    let view = observation(&game, 0);
+    assert_eq!(view["me"]["yields"], view["players"][0]["yields"]);
+    assert_eq!(
+        view["me"]["yields"]["science"],
+        json!(round1(granted.science))
+    );
+}
+
+/// A fighter on patrol is over the tile it patrols: a rival sees it there, and
+/// not by looking at its base.
+#[test]
+fn a_rivals_fighter_is_seen_where_it_patrols() {
+    let mut game = Game::new_full(2, 24, 16, 19_072, 100, 0, false);
+    for unit in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(unit);
+    }
+    let (base, patrolled) = ((4, 8), (16, 8));
+    let fighter = game.spawn_unit("biplane", 1, base);
+    game.units.get_mut(&fighter).unwrap().air_patrol_pos = Some(patrolled);
+    let sees_it_from = |watch: Pos| {
+        let mut game = game.clone();
+        game.spawn_unit("warrior", 0, watch);
+        let view = observation(&game, 0);
+        let mut units = view["units"].as_array().unwrap().iter();
+        units.any(|unit| unit["id"] == json!(fighter))
+    };
+    assert!(sees_it_from((17, 8)), "beside the tile it patrols");
+    assert!(!sees_it_from((3, 8)), "beside its base");
 }
 
 /// The Mercy Rule's notation is composed once, in the engine, so the

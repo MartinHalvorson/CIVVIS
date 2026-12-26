@@ -14,7 +14,7 @@
 //! No `preview` is asked of a city. The mod writes the host's reading beside
 //! each blow it does strike (`strike`), so the ones at a City Center are read
 //! from there and counted apart (`cities`): orders given earlier in the frame
-//! have moved that board a little.
+//! have moved that board a little. An aircraft over a unit is the same (`air`).
 
 use super::*;
 
@@ -148,6 +148,7 @@ pub(super) fn audit_previews(recording: &Recording) {
     let mut gap = [0.0f64; 2];
     let mut blows = [0usize; 2];
     let mut cities = (0usize, [0usize; 2], [0.0f64; 2]);
+    let mut air = (0usize, [0usize; 2], [0.0f64; 2]);
     let mut skipped: std::collections::BTreeMap<&str, usize> = Default::default();
     let mut end = 0;
     for line in raw.split_inclusive('\n') {
@@ -189,7 +190,7 @@ pub(super) fn audit_previews(recording: &Recording) {
                 number(&event, "y").ok_or("malformed")?,
             );
             let ranged = match event.get("verb").and_then(|verb| verb.as_str()) {
-                Some("RANGE_ATTACK") => true,
+                Some("RANGE_ATTACK" | "AIR_ATTACK") => true,
                 Some("ATTACK") => false,
                 _ => return Err("not_a_strike"),
             };
@@ -222,12 +223,15 @@ pub(super) fn audit_previews(recording: &Recording) {
                 [ours, theirs],
             ))
         };
+        let flown = event.get("verb").and_then(|verb| verb.as_str()) == Some("AIR_ATTACK");
         match read() {
             Err(_) if struck => {}
-            Ok((_, _, _, kind, ..)) if struck && kind != "city" => {}
+            Ok((_, _, _, kind, ..)) if struck && kind != "city" && !flown => {}
             Err(reason) => *skipped.entry(reason).or_default() += 1,
             Ok((host, uid, ranged, kind, (civs, hp, formation, stand), theirs, ours)) => {
-                let (count, same, gap) = if struck {
+                let (count, same, gap) = if struck && kind != "city" {
+                    (&mut air.0, &mut air.1, &mut air.2)
+                } else if struck {
                     (&mut cities.0, &mut cities.1, &mut cities.2)
                 } else {
                     (&mut compared, &mut same, &mut gap)
@@ -277,6 +281,7 @@ pub(super) fn audit_previews(recording: &Recording) {
             "gap": gap,
             "blows": blows,
             "cities": {"compared": cities.0, "same": cities.1, "gap": cities.2},
+            "air": {"compared": air.0, "same": air.1, "gap": air.2},
             "skipped": skipped,
         })
     );

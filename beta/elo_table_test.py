@@ -30,6 +30,7 @@ import unittest
 
 import elo_page
 import home_rankings
+import tournaments_page
 from headless import Chrome, chrome_installed
 
 BETA = pathlib.Path(__file__).resolve().parent
@@ -277,7 +278,7 @@ class OneTable(unittest.TestCase):
         # Its title (operator 2026-12-10: "change elo rankings to ELO
         # Leaderboard: Civ 6 no-cheat AI (and swaps to ...Civ 6 AI)").
         self.assertIn('<h2 class="res-side-title" id="home-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
-        self.assertIn('<p class="home-bench-more"><a href="../charts/elo-rankings/">Elo over time</a></p>', section)
+        self.assertIn('<p class="home-bench-more"><a href="../charts/elo-rankings/#elo-over-time">Elo over time</a></p>', section)
         self.assertIn(FAIR_MARKUP, section)
         self.assertEqual(section.count("<table "), 1)
         # Tournaments: the first thing in the left column, the same
@@ -289,7 +290,7 @@ class OneTable(unittest.TestCase):
         section = cut(tournaments, '<section class="tour-section" id="tour-elo" hidden', "</section>")
         self.assertIn('<h2 class="rank-title" id="tour-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
         self.assertIn('<p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>', section)
-        self.assertIn('<a href="../elo-rankings/" title="ELO Rankings: the ratings now and over time">Elo over time</a>', section)
+        self.assertIn('<a href="../elo-rankings/#elo-over-time" title="Elo history for the simulator and Civilization VI">Elo over time</a>', section)
         self.assertIn(FAIR_MARKUP, section)
         self.assertEqual((section.count("<table "), section.count("data-fair-title"), section.count("data-fair-scale")), (1, 1, 1))
         # ELO Rankings: the leaderboard at the top, under a head of its own,
@@ -372,6 +373,10 @@ class Drawn(unittest.TestCase):
         cls.chrome = None
         cls.pages = {}
         for name, page in PAGES.items():
+            # The tournament record reveals the parent of the scoreboard.
+            # Without it the rows exist but the whole section stays hidden.
+            if name == "tournaments":
+                page = tournaments_page.fill(page, {"finished": []})
             for kind, record in (("full", elo_record()), ("bare", elo_record(ledger=False)),
                                  ("early", elo_record(no_diplo=False)), ("dev_first", elo_record(dev_first=True)),
                                  ("floors", floors())):
@@ -405,6 +410,26 @@ class Drawn(unittest.TestCase):
                 pass
             time.sleep(0.1)
         self.fail(f"{page} never loaded")
+
+    def test_home_offers_the_same_destinations_before_ratings_even_without_game_data(self):
+        for kind in ("bare", "full"):
+            self.opened("home", kind)
+            links = self.dev.evaluate("""[...document.querySelectorAll('main .start-here a')].map(a => [
+              a.getAttribute('href'), a.offsetHeight > 0 && !!(a.compareDocumentPosition(document.querySelector('#elo'))
+                & Node.DOCUMENT_POSITION_FOLLOWING)])""")
+            self.assertEqual(links, [["../", True], ["../debugger", True], ["../battle-civvis-ai-in-civ-6/", True]])
+
+    def test_the_ratings_guide_stays_open_when_switching_games(self):
+        for page in PAGES:
+            self.scored(page=page, width=360)
+            read = self.dev.evaluate("""(() => {
+              const guide = document.querySelector('.fair-elo-guide');
+              const closed = !guide.open;
+              guide.querySelector('summary').click();
+              document.querySelector('[data-fair-play=self]').click();
+              return [closed, guide.open, guide.querySelector('p').offsetHeight > 0, guide.scrollWidth <= guide.clientWidth];
+            })()""")
+            self.assertEqual(read, [True] * 4, page)
 
     def test_home_with_no_record_of_the_games_shows_no_ranking(self):
         # A clone that never fetched the ledger has no verification games:
@@ -474,9 +499,9 @@ class Drawn(unittest.TestCase):
             self.pages[page, "four"] = path.as_uri()
             self.scored("four", 1280, page)
             for column, says in (
-                    ("continents6_no_diplo", "With Diplomatic off, JackOfAllTrades is clearly ahead of MoonshotMaven; SiegeTheDay and HolyRoller are too close to call."),
-                    ("continents6", "With every victory on, JackOfAllTrades leads the CIVVIS strategies, but all three others are too close to call."),
-                    ("pangaea2_domination", "In the 2P duel, JackOfAllTrades is clearly ahead of every other CIVVIS strategy.")):
+                    ("continents6_no_diplo", "With the Diplomatic victory off, JackOfAllTrades is clearly ahead of MoonshotMaven; SiegeTheDay and HolyRoller are too close to call."),
+                    ("continents6", "With every victory on, JackOfAllTrades leads the CIVVIS strategies, but the other three are too close to call."),
+                    ("pangaea2_domination", "In the two-player duel, JackOfAllTrades is clearly ahead of every other CIVVIS strategy.")):
                 self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
                 self.assertEqual(self.dev.evaluate("document.querySelector('[data-fair-sub] b').textContent"), says, page)
 
@@ -583,23 +608,23 @@ class Drawn(unittest.TestCase):
         self.assertEqual(read["titles"][1][3], "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 · 6P Continents, every victory on: 1590 ±160 (95% interval 1430–1750); "
                                                "won 20 of 260 official games in the last 30 days")
         self.assertEqual(read["titles"][4][4], "Lv 4 (Prince) Firaxis · 6P Continents, Diplomatic victory off: the baseline, held at 1000. "
-                                               "Our seats won 10 of 10 official games against it in the last 30 days")
+                                               "CIVVIS won 10 of 10 official games against it in the last 30 days")
         self.assertIn('? "placed from " + count(x.wins) + " of " + count(x.games) + " official games in other setups against these rivals"', FAIR_SCRIPT)
         self.assertIn("no official game leads to Lv 4 (Prince) yet", read["titles"][0][5])
         self.assertEqual(read["headTitles"][0], "6P Continents, every victory on: 100 official games in the last 30 days. Rank by this column")
         # The mods' games are among them, and it says so.
-        self.assertEqual(read["sub"], "With Diplomatic off, HolyRoller is clearly ahead of MoonshotMaven. "
-                                      "Lv 4 (Prince) is 1000 in every column. Rated from 270 games in Civilization VI over the last 30 days, "
-                                      "against the Firaxis AI and AI mods. Each level’s games help place its neighbors too.")
+        self.assertEqual(read["sub"], "With the Diplomatic victory off, HolyRoller is clearly ahead of MoonshotMaven. "
+                                      "The Firaxis AI at Lv 4 (Prince) is set at 1000. Ratings use 270 games in Civilization VI "
+                                      "against the built-in AI and AI mods across difficulty levels in the last 30 days.")
         # Before it, which strategy leads the column it is ranked by, and
         # whether the games can tell: the medals cannot say, nor can the ±,
         # which is measured from Prince.
         lead = "(() => { const b = document.querySelector('[data-fair-sub] b'); return b && b.textContent; })()"
-        self.assertEqual(self.dev.evaluate(lead), "With Diplomatic off, HolyRoller is clearly ahead of MoonshotMaven.")
+        self.assertEqual(self.dev.evaluate(lead), "With the Diplomatic victory off, HolyRoller is clearly ahead of MoonshotMaven.")
         self.assertTrue(read["titles"][1][4].endswith("\n170 behind HolyRoller: over the 150 that luck could make"), read["titles"][1][4])
         self.assertNotIn("behind", read["titles"][0][4])
         for column, says in (("continents6", "With every victory on, MoonshotMaven leads the CIVVIS strategies, but HolyRoller is too close to call."),
-                             ("pangaea2_domination", None), ("continents6_no_diplo", "With Diplomatic off, HolyRoller is clearly ahead of MoonshotMaven.")):
+                             ("pangaea2_domination", None), ("continents6_no_diplo", "With the Diplomatic victory off, HolyRoller is clearly ahead of MoonshotMaven.")):
             self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
             self.assertEqual(self.dev.evaluate(lead), says, column)
         # Not of self-play, whose error is its own, nor with no strategy listed.
@@ -610,7 +635,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual(self.dev.evaluate(self.FAIR_READ), read)
         # Under the table, the marks that are on it and no other: no figure
         # is a bound yet, and no player listed has a star.
-        margin, unrated = "± 95% margin of error, white over 200", "– not rated there"
+        margin, unrated = "± 95% margin of error, white if over 200", "– not rated there"
         self.assertEqual(read["key"], [margin, unrated])
         self.assertFalse(read["page_wide"])
         # Include centaur games checked: the centaur joins, named for Dev,
@@ -723,7 +748,7 @@ class Drawn(unittest.TestCase):
             self.assertEqual(read["rows"][0], ["is-agent", "1", "Lv 4 (Prince) CIVVIS HolyRoller 20261127 Religion", self.NONE, "1920 ±30", "≥1837 ±30", "≥1837 ±30", self.DASH])
             self.assertEqual(read["titles"][0][4], "Lv 4 (Prince) CIVVIS HolyRoller 20261127 · 6P Continents, Diplomatic victory off, CIVVIS self-play: ≥1837; won 250 of 400 "
                                                    "self-play tables; Lv 4 (Prince) won none there, so it could be far higher")
-            self.assertEqual(read["key"], ["± 95% margin of error, white over 200", "≥ Lv 4 (Prince) won no table there, so it could be far higher",
+            self.assertEqual(read["key"], ["± 95% margin of error, white if over 200", "≥ Lv 4 (Prince) won no table there, so it could be far higher",
                                            "– not rated there"])
             self.assertNotIn("beaten there", json.dumps(read["titles"], ensure_ascii=False))
 
@@ -776,11 +801,11 @@ class Drawn(unittest.TestCase):
             "6P Continents, Diplomatic and Religious victories off: CIVVIS self-play, 480 simulator tables of 6 players, read at the "
             "6P Continents, Diplomatic victory off fit, the nearest one played. Rank by this column",
             "2P Pangaea duel, Domination or Score only: no CIVVIS self-play fit yet"])
-        self.assertEqual(read["sub"], "Lv 4 (Prince) is 1000 in every column. Rated from 960 CIVVIS self-play tables in the simulator, where our "
-                                      "agent with a level’s handicap stands in for the Firaxis AI. Only the strategies Civilization VI can test "
-                                      "are listed. 6P Continents · No Diplo or Religion is read from the nearest kind played: 6P Continents, "
-                                      "Diplomatic victory off.")
-        self.assertEqual(read["key"], ["± 95% margin of error, white over 200", "– not rated there"])
+        self.assertEqual(read["sub"], "The stand-in for the Firaxis AI at Lv 4 (Prince) is set at 1000. Across 960 simulated games, "
+                                      "CIVVIS uses each difficulty’s bonuses to model the Firaxis AI. Only the strategies Civilization VI can test "
+                                      "are listed. 6P Continents · No Diplo or Religion uses ratings from the closest setup tested, "
+                                      "6P Continents, Diplomatic victory off.")
+        self.assertEqual(read["key"], ["± 95% margin of error, white if over 200", "– not rated there"])
         # The checks keep working in self-play: Cheating lists the levels
         # over Prince, none with a stand-in at these setups, and the title
         # swaps.

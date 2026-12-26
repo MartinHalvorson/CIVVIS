@@ -15,6 +15,14 @@ seat, and in the real game a CIVVIS seat or a row Civ VI's own AI plays.
 
 ## What each level hands an AI
 
+In [CIVVIS AI fix version 10](CIV6_WORKSHOP.md#choosing-an-ai-difficulty),
+**Lv 4 (Prince) - No bonuses** gives CIVVIS opponents no difficulty bonuses
+at all. The Prince row below describes Civ VI's own AI. Select **Prince with
+Firaxis bonuses** to reproduce that row independently of the game difficulty.
+Older Prince saves and the launcher's numeric native difficulty keep that row.
+The unit counts below are extras for an Ancient start. Later starts use
+the military unit specified by the active ruleset for that era.
+
 | Level | Name | Science, Culture, Faith | Production, Gold | Unit XP | Combat Strength | Extra Warriors | Builders | Extra Settlers |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | — | Lv 1–3 Settler to Warlord | none | none | none | 0 | 0 | 0 | 0 |
@@ -281,6 +289,10 @@ ask for an AI player, add to a yield only the AI reads, or set a marker for the
 mod's scripts. Farms on Hills and a few more placements move from a table to a
 modifier, which human players still have.
 
+RHAI v3.2.8 doubles Ibn Khaldun too. Happy and ecstatic cities that had his bonus
+read 14% and 28% in the six logged games with it, and 12% and 24% in the five
+without RHAI.
+
 Two of these were checked against the logs. The Trade Policy payment: in games
 without `rhai-5` the receiving city's Gold shows 4 a route and the sender's does
 not move; in games with it the receiver shows nothing and the sender's route
@@ -462,6 +474,41 @@ In Hot Seat our seats vote in the World Congress without seeing the rivals' vote
 | Votes moved | 31 | 5 | 4 | 0 | 160 |
 | **`--no-host-join`** | 3 | 24 | 10 | 3 | 173 |
 | Filmed (19 of 23 games that ended) | 0 | 5 | 10 | 4 | 175 |
+
+**Add `--no-measured-pacts` too (2026-12-25).** Our seats at a Hot Seat table were
+never declared friends or allies of each other: not on one turn of seven filmed games
+(12-24 and 12-25). Native seats are, most of the game, and a friend cannot declare
+war, so the Holy War a neighbour starts to kill our Missionaries on film was all but
+missing here. The same 150 tables (7300000+; one Prince Religion, Culture or
+Science seat drawn for each of our three chairs):
+
+| Tables won by | Us | Religious | Culture | Science | Mean last turn |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pacts between our seats | 136 | 58 | 43 | 35 | 179 |
+| **`--no-measured-pacts`** | 135 | 43 | 49 | 43 | 187 |
+
+**And `--assigned-lanes-stay` (2026-12-25).** A filmed seat plays the victory its
+strategy names to the end: `mirrored_board` keeps `adaptive_early_victory.rs` and
+`science_leaves_for_culture.rs` off a live board. A native Prince seat assigned Religion
+or Science leaves for Culture when that race looks better, so the screen measured
+another Religion and another Science seat than the one on film. The same 150 tables
+(8100000+, `--no-measured-pacts` in both rows), by the lane the winner was dealt and the
+victory it won by:
+
+| Tables | Us | Religion seat, Religious | Religion seat, Culture | Science seat, Science | Science seat, Culture | Culture seat, Culture |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Seats may leave | 132 | 11 | 30 | 22 | 18 | 42 |
+| **`--assigned-lanes-stay`** | 123 | 27 | 0 | 41 | 0 | 39 |
+
+Leaving wins no fewer tables; it is the filmed strategies that may not. Of the 35 of
+these tables with one seat of each lane, as in the films, ours won 33 with the option:
+12 by the Culture seat, 12 by the Science seat, 9 by the Religion seat.
+
+**The option covers Domination too (#10008).** A native Domination seat at peace that
+holds no city a major founded leaves conquest at turn 75, at Prince for Culture; a filmed
+one leaves at turn 119, for Science (`stalled_conquest_takes_science.rs`). In 240 tables
+without the option (540000000+) 56 of the 64 wins by Domination seats were Culture wins.
+With it such a seat keeps the live clock and the live lane.
 
 ⚠ Still off at Prince: the chairs won none of the 40 games, RHAI 4 of the 23. The war
 rates, `JOINS` and the +3 Combat Strength are Deity's at every level.

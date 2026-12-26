@@ -9,7 +9,13 @@ autobins = false
 
 [workspace]
 resolver = "2"
-members = [".", "crates/civvis-foundation", "crates/civvis-rules"]
+members = [
+    ".",
+    "crates/civvis-foundation",
+    "crates/civvis-rules",
+    "crates/civvis-world",
+    "crates/civvis-mapgen",
+]
 
 [lib]
 name = "civvis"
@@ -119,10 +125,17 @@ required-features = ["developer-tools"]
 [features]
 # Opt-in analysis and diagnostic executables under `src/bin/`.
 developer-tools = []
+# Only the downloadable simulator needs to pack the viewer it serves from disk.
+packed-viewer = ["dep:miniz_oxide"]
+
+[build-dependencies]
+miniz_oxide = { version = "0.8", optional = true, default-features = false, features = ["with-alloc"] }
 
 [dependencies]
 civvis-foundation = { path = "crates/civvis-foundation" }
 civvis-rules = { path = "crates/civvis-rules" }
+civvis-world = { path = "crates/civvis-world" }
+civvis-mapgen = { path = "crates/civvis-mapgen" }
 # Explicit soft-float transcendentals for world geometry. IEEE-754 does not pin
 # `sin`/`cos`/`asin`/`atan2`, and the platform math libraries round them
 # differently, so the same seed generated a different globe on wasm32 than on
@@ -168,6 +181,7 @@ memchr = "2"
 # (`.github/workflows/tests.yml`), and an unconditional dependency turns that
 # job red no matter how the `#[global_allocator]` in `src/lib.rs` is gated.
 mimalloc = "0.1"
+miniz_oxide = { version = "0.8", optional = true, default-features = false, features = ["with-alloc"] }
 
 [profile.release]
 lto = "thin"

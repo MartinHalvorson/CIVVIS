@@ -3,7 +3,7 @@ use crate::game::{Action, DealItems};
 use std::sync::Arc;
 
 fn board() -> Game {
-    let mut g = Game::new_full(3, 30, 20, 79_213, 250, 0, false);
+    let mut g = Game::new_full(3, 30, 20, 79_214, 250, 0, false);
     for pid in 0..3 {
         g.current = pid;
         let unit = g
@@ -142,7 +142,20 @@ fn cold_war_window_keeps_the_opening_and_resumes_the_culture_chain() {
     assert_eq!(ai.culture_civic_goal(&g, 0), Some("professional_sports"));
     g.victory_conditions.culture = true;
     g.players[0].civics.insert(crate::name!("cold_war"));
-    assert_eq!(ai.culture_civic_goal(&g, 0), Some("professional_sports"));
+    assert_eq!(ai.culture_civic_goal(&g, 0), Some("cultural_heritage"));
+    g.players[0]
+        .civics
+        .insert(crate::name!("cultural_heritage"));
+    assert_eq!(ai.culture_civic_goal(&g, 0), Some("environmentalism"));
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_culture_cold_war_window();
+    g.players[0]
+        .civics
+        .remove(&crate::name!("cultural_heritage"));
+    assert_eq!(
+        legacy.culture_civic_goal(&g, 0),
+        Some("professional_sports")
+    );
 }
 
 #[test]
@@ -588,6 +601,7 @@ fn a_ready_culture_museum_unlocks_archaeology_before_another_government() {
     g.players[0].government = Some("monarchy".to_string());
     g.players[0].civic = None;
     let cid = g.player_city_ids(0)[0];
+    crate::game::install_test_district(&mut g, cid, "theater_square");
     g.cities
         .get_mut(&cid)
         .unwrap()
@@ -691,7 +705,25 @@ fn heritage_priority_requires_usable_works_and_existing_policy_capacity() {
     assert_eq!(ai.culture_heritage_unlock_goal(&unhoused, 0), None);
     let mut early = ready.clone();
     early.players[0].government = Some("monarchy".into());
-    assert_eq!(ai.culture_heritage_unlock_goal(&early, 0), None);
+    assert_eq!(
+        ai.culture_heritage_unlock_goal(&early, 0),
+        Some("cultural_heritage"),
+        "active controller opens Heritage Tourism at 6-slot tier-2 governments"
+    );
+    let mut tier1 = ready.clone();
+    tier1.players[0].government = Some("classical_republic".into());
+    assert_eq!(
+        ai.culture_heritage_unlock_goal(&tier1, 0),
+        None,
+        "4-slot tier-1 governments stay below the policy capacity floor"
+    );
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_culture_cold_war_window();
+    assert_eq!(
+        legacy.culture_heritage_unlock_goal(&early, 0),
+        None,
+        "legacy keeps the 8-slot floor"
+    );
     let mut no_band_unlock = ready.clone();
     no_band_unlock.players[0]
         .civics
@@ -772,5 +804,193 @@ fn visible_rival_band_earns_censorship_without_private_civic_names() {
     assert_eq!(
         ai.culture_defense_cards(&visible, 0),
         vec!["future_counter_culture"]
+    );
+}
+
+#[test]
+fn atomic_censorship_slots_proactively_without_private_rival_civics() {
+    let mut world = board();
+    world.world_era = 6;
+    world.players[0].civics.insert(crate::name!("space_race"));
+    Arc::make_mut(&mut world.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .foreign_tourists = Some(70);
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let fog = world.player_decision_view(0);
+    assert!(!fog.players[1].civics.contains(&crate::name!("cold_war")));
+    assert_eq!(
+        ai.culture_defense_cards(&fog, 0),
+        vec!["future_counter_culture", "music_censorship"]
+    );
+
+    // At 55% pressure while holding International Space Agency, wait until 60%
+    // rather than sacrificing the Suzerain Science multiplier prematurely.
+    Arc::make_mut(&mut world.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .foreign_tourists = Some(55);
+    world.players[0]
+        .policies
+        .insert(crate::name!("international_space_agency"));
+    let fog_isa = world.player_decision_view(0);
+    assert_eq!(
+        ai.culture_defense_cards(&fog_isa, 0),
+        vec!["future_counter_culture"]
+    );
+
+    // Without International Space Agency and with healthy Amenities, 55% slots
+    // proactively in the Atomic era; legacy() stays completely unchanged.
+    world.players[0]
+        .policies
+        .remove(&crate::name!("international_space_agency"));
+    let fog_no_isa = world.player_decision_view(0);
+    assert_eq!(
+        ai.culture_defense_cards(&fog_no_isa, 0),
+        vec!["future_counter_culture", "music_censorship"]
+    );
+    assert!(AdvancedAi::legacy()
+        .culture_defense_cards(&fog_no_isa, 0)
+        .is_empty());
+}
+
+#[test]
+fn culture_open_borders_hygiene_follows_industrial_thresholds() {
+    let mut g = board();
+    g.world_era = 4;
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .foreign_tourists = Some(38);
+    let sci = AdvancedAi::targeting(VictoryTarget::Science);
+    let cult = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert_eq!(sci.culture_open_borders_threats(&g, 0), BTreeSet::from([1]));
+    assert!(sci.culture_trade_threats(&g, 0).is_empty());
+    assert!(AdvancedAi::legacy()
+        .culture_open_borders_threats(&g, 0)
+        .is_empty());
+
+    // Before Industrial era (world_era < 4), early low-denominator ratios do
+    // not block Open Borders.
+    g.world_era = 3;
+    assert!(sci.culture_open_borders_threats(&g, 0).is_empty());
+    g.world_era = 4;
+
+    // Below CULTURE_THREAT_MIN_TOURISTS (25), small early ratios do not block.
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .foreign_tourists = Some(20);
+    assert!(sci.culture_open_borders_threats(&g, 0).is_empty());
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .foreign_tourists = Some(38);
+
+    // At >= 35% pressure in Industrial+, incoming Open Borders is refused on
+    // non-Culture seats while Culture seats and legacy() stay open.
+    let deal = crate::game::DiplomaticDeal {
+        id: 1,
+        from: 1,
+        to: 0,
+        give_gold: 0.0,
+        give_gpt: 0.0,
+        request_gold: 0.0,
+        request_gpt: 0.0,
+        open_borders: true,
+        friendship: false,
+        peace: false,
+        alliance: None,
+        joint_war_target: None,
+        promise: None,
+        demand: false,
+        expires: g.turn + 5,
+    };
+    let sci_plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    let cult_plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        ..sci_plan.clone()
+    };
+    assert!(sci.incoming_deal_value(&g, 0, &deal, &sci_plan) <= -1_000.0);
+    assert!(cult.incoming_deal_value(&g, 0, &deal, &cult_plan) > 0.0);
+    assert!(AdvancedAi::legacy().incoming_deal_value(&g, 0, &deal, &sci_plan) > 0.0);
+
+    // At >= 50% pressure in Industrial+, international trade routes away from
+    // a Research Alliance are penalized on non-Culture seats while Culture
+    // seats and legacy() stay open.
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .foreign_tourists = Some(55);
+    assert!(sci.culture_route_bonus(&g, 0, 1, GrandStrategy::Science) < -50.0);
+    assert!(cult.culture_route_bonus(&g, 0, 1, GrandStrategy::Culture) >= 0.0);
+    assert_eq!(
+        AdvancedAi::legacy().culture_route_bonus(&g, 0, 1, GrandStrategy::Science),
+        0.0
+    );
+}
+
+#[test]
+fn post_cold_war_culture_civics_prioritize_heritage_and_environmentalism() {
+    let mut g = board();
+    g.players[0].civics.insert(crate::name!("humanism"));
+    g.players[0].civics.insert(crate::name!("conservation"));
+    g.players[0].civics.insert(crate::name!("cold_war"));
+    g.players[0].government = Some("democracy".into());
+
+    let mut cult = AdvancedAi::targeting(VictoryTarget::Culture);
+    cult.enable_culture_cold_war_window();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+
+    // Active controller routes Cultural Heritage -> Environmentalism ahead of
+    // Professional Sports and tier-4 government filler.
+    assert_eq!(cult.culture_civic_goal(&g, 0), Some("cultural_heritage"));
+    assert_eq!(
+        cult.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        Some("cultural_heritage")
+    );
+    g.players[0]
+        .civics
+        .insert(crate::name!("cultural_heritage"));
+    assert_eq!(cult.culture_civic_goal(&g, 0), Some("environmentalism"));
+    assert_eq!(
+        cult.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        Some("environmentalism")
+    );
+    g.players[0].civics.insert(crate::name!("environmentalism"));
+    assert_eq!(
+        cult.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        None
+    );
+
+    // Heritage Tourism goal opens at 6-slot tier-2 governments on active AI,
+    // while legacy() preserves the historical order and 8-slot floor.
+    g.players[0]
+        .civics
+        .remove(&crate::name!("cultural_heritage"));
+    g.players[0].government = Some("monarchy".into());
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_culture_cold_war_window();
+    assert_eq!(
+        legacy.culture_civic_goal(&g, 0),
+        Some("professional_sports")
+    );
+    assert_eq!(
+        legacy.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        None
     );
 }

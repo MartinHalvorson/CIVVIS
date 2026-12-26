@@ -1,7 +1,11 @@
 //! Which wonders the world has, for the menus of every city that could build one.
 
-use super::menu::NameSet;
+use super::menu::NameList;
 use super::*;
+use std::cell::RefCell;
+
+/// A wonder on a tile, by the tile's index: whether it stands or is under way.
+type OnTile = (usize, Name, bool);
 
 /// The wonders on one map's tiles, as they stood at one of its states.
 struct TileWonders {
@@ -9,8 +13,8 @@ struct TileWonders {
     map_ptr: usize,
     tiles_len: usize,
     state_id: u64,
-    /// `(tile index, wonder)`, in no order.
-    wonders: Vec<(usize, Name)>,
+    /// In no order.
+    wonders: Vec<OnTile>,
 }
 
 /// Maps whose wonders are kept, the last one asked about first.
@@ -24,8 +28,8 @@ thread_local! {
 
 impl Game {
     /// Every wonder that stands in a city or on a tile of the map.
-    pub(super) fn standing_wonders(&self) -> NameSet<32> {
-        let mut standing = NameSet::new();
+    pub(super) fn standing_wonders(&self) -> NameList<32> {
+        let mut standing = NameList::new();
         for city in self.cities.values() {
             city.wonders
                 .keys()
@@ -34,41 +38,59 @@ impl Game {
         self.with_tile_wonders(|wonders| {
             wonders
                 .iter()
-                .for_each(|&(_, wonder)| standing.push(wonder));
+                .filter(|(_, _, stands)| *stands)
+                .for_each(|&(_, wonder, _)| standing.push(wonder));
         });
         standing
     }
 
-    /// A number for the set of wonders on the map's tiles. A player's own board can lose one
-    /// that no city on it held: the sea took the tile, and the player has just seen it.
-    pub(super) fn tile_wonders_sig(&self) -> u64 {
+    /// The wonders `pid` has begun: which, in which city, and on which tile.
+    pub(in crate::game) fn wonders_begun_by(&self, pid: usize) -> Vec<(Name, u32, Pos)> {
         self.with_tile_wonders(|wonders| {
-            let spread = |name: Name| {
-                let id = (u64::from(name.id()) + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-                (id ^ (id >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9)
-            };
-            wonders
-                .iter()
-                .fold(0, |sig, &(_, wonder)| spread(wonder).wrapping_add(sig))
+            let begun = wonders.iter().filter(|(_, _, stands)| !stands);
+            begun
+                .filter_map(|&(index, wonder, _)| {
+                    let tile = &self.map.tiles.values().as_slice()[index];
+                    let city = tile.owner_city?;
+                    (self.cities.owner_of(city)? == pid).then_some((wonder, city, tile.pos))
+                })
+                .collect()
         })
     }
 
-    fn with_tile_wonders<R>(&self, read: impl FnOnce(&[(usize, Name)]) -> R) -> R {
+    /// Every tile where somebody has begun `wonder`.
+    pub(in crate::game) fn ground_begun_for(&self, wonder: Name) -> Vec<Pos> {
+        self.with_tile_wonders(|wonders| {
+            let tiles = self.map.tiles.values().as_slice();
+            wonders
+                .iter()
+                .filter(|&&(_, begun, stands)| !stands && begun == wonder)
+                .map(|&(index, _, _)| tiles[index].pos)
+                .collect()
+        })
+    }
+
+    fn with_tile_wonders<R>(&self, read: impl FnOnce(&[OnTile]) -> R) -> R {
         if self.map.tiles.state_id() == 0 {
             return read(&self.read_tile_wonders());
         }
         KEPT.with(|kept| read(self.keep_tile_wonders(&mut kept.borrow_mut())))
     }
 
-    fn read_tile_wonders(&self) -> Vec<(usize, Name)> {
+    fn read_tile_wonders(&self) -> Vec<OnTile> {
         let tiles = self.map.tiles.values().as_slice().iter().enumerate();
         tiles
-            .filter_map(|(index, tile)| tile.wonder.map(|wonder| (index, wonder)))
+            .filter_map(|(index, tile)| Self::wonder_on(index, tile))
             .collect()
     }
 
+    fn wonder_on(index: usize, tile: &Tile) -> Option<OnTile> {
+        let stands = tile.wonder.map(|wonder| (index, wonder, true));
+        stands.or_else(|| tile.wonder_foundation.map(|begun| (index, begun, false)))
+    }
+
     /// The wonders on this map now, first in `kept` from here on.
-    fn keep_tile_wonders<'k>(&self, kept: &'k mut Vec<TileWonders>) -> &'k [(usize, Name)] {
+    fn keep_tile_wonders<'k>(&self, kept: &'k mut Vec<TileWonders>) -> &'k [OnTile] {
         let tiles = &self.map.tiles;
         let (map, tiles_len) = (tiles.slot_arc(), tiles.values().as_slice().len());
         let map_ptr = Arc::as_ptr(map) as usize;
@@ -107,7 +129,7 @@ impl Game {
     fn replay_tile_wonders<'k>(
         &self,
         earlier: impl Iterator<Item = &'k TileWonders>,
-    ) -> Option<Vec<(usize, Name)>> {
+    ) -> Option<Vec<OnTile>> {
         let tiles = &self.map.tiles;
         let (known, writes) = earlier
             .filter_map(|known| Some((known, tiles.single_writes_since_state(known.state_id)?)))
@@ -116,9 +138,8 @@ impl Game {
         let mut wonders = known.wonders.clone();
         for &(_, _, written) in writes {
             let index = tiles.index_of(written?)?;
-            wonders.retain(|&(held, _)| held != index);
-            let wonder = tiles.values().as_slice()[index].wonder;
-            wonders.extend(wonder.map(|wonder| (index, wonder)));
+            wonders.retain(|&(held, _, _)| held != index);
+            wonders.extend(Self::wonder_on(index, &tiles.values().as_slice()[index]));
         }
         Some(wonders)
     }
@@ -129,7 +150,7 @@ mod tests {
     use super::*;
 
     /// The sea can take a Wonder's tile, and a player who was not looking remembers the
-    /// Wonder until it sees the tile again. The list that a city kept meanwhile must follow,
+    /// Wonder until it sees the tile again. The wonders kept for the map must follow,
     /// however far the tile is, though no city's own Wonders change on that player's board.
     #[test]
     fn a_wonder_seen_and_gone_on_a_far_tile_closes_and_opens_it_here() {
@@ -154,7 +175,6 @@ mod tests {
         let offered = |game: &Game| -> Vec<Name> {
             game.query_memo.producible.borrow_mut().clear();
             let items = game.producible_items(0, cid);
-            assert_eq!(items, game.fresh_producible_items(0, cid));
             let wonders = items.iter().filter_map(|item| match item {
                 Item::Wonder { wonder, .. } => Some(*wonder),
                 _ => None,

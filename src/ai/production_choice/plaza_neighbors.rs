@@ -74,7 +74,7 @@ pub(super) fn better_site(
             pos != first
                 && tile.owner_city == Some(cid)
                 && tile.district.is_none()
-                && tile.district_foundation.is_none()
+                && !tile.is_a_building_site()
                 && tile.improvement.is_none()
                 && tile.resource.is_none()
                 && tile.feature.is_none()
@@ -140,22 +140,9 @@ fn gains(g: &Game, pid: usize, plaza: Name, pos: Pos) -> Yields {
         {
             continue;
         }
-        let family = g.district_family(district);
-        let mut neighbors = [None; 6];
-        let mut slot = None;
-        for (index, near) in g.nbrs(at).into_iter().enumerate() {
-            neighbors[index] = g.map.get(near);
-            if near == pos {
-                slot = Some(index);
-            }
-        }
-        let Some(slot) = slot else { continue };
-        let read = |ring: &[Option<&crate::world::Tile>; 6]| {
-            g.district_adjacency_with_neighbors(district, at, Some(&plan), None, family, ring, None)
-        };
-        gain.add_scaled(read(&neighbors), -1.0);
-        neighbors[slot] = Some(&placed);
-        gain.add(read(&neighbors));
+        let before = g.district_adjacency_assuming(district, at, Some(&plan), None);
+        gain.add_scaled(before, -1.0);
+        gain.add(g.district_adjacency_beside(district, at, plan, None, &placed));
     }
     gain
 }

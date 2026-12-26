@@ -272,6 +272,33 @@ fn the_widened_request_favors_a_slow_small_city() {
     assert_eq!(orders_widened(&snapshot, &state, true).len(), 1);
 }
 
+/// Full map sweeps are 25 turns apart. Between them the city's own tiles, sent
+/// on the turn itself, are enough: for a stalled city as on a sweep, for a
+/// slow one if a citizen can move without a loss of Production.
+#[test]
+fn a_small_city_is_served_between_full_map_sweeps() {
+    let (mut snapshot, mut state) = observation();
+    state.turn += 1;
+    let mut slow = state.clone();
+    slow.cities[0].food_surplus = 1.0;
+    let ask = |snapshot: &Snapshot, state: &StateSnapshot| {
+        [false, true].map(|widened| orders_widened(snapshot, state, widened).len())
+    };
+    assert_eq!(ask(&snapshot, &state), [0, 0], "last turn's tiles");
+    let mut delta: TilesChunk = serde_json::from_value(serde_json::json!({
+        "turn":state.turn, "width":44, "height":26,
+        "plots":[{"x":12,"y":11,"oc":65536,"yl":[3,1,0,0,0,0]}]
+    }))
+    .unwrap();
+    snapshot.merge_delta(&delta);
+    assert!(snapshot.turn < state.turn);
+    assert_eq!(ask(&snapshot, &state), [1, 1], "stalled");
+    assert_eq!(ask(&snapshot, &slow), [0, 0], "it would cost Production");
+    delta.plots[0].yl = Some(vec![2.0, 2.0, 0.0, 0.0, 0.0, 0.0]);
+    snapshot.merge_delta(&delta);
+    assert_eq!(ask(&snapshot, &slow), [0, 1], "a free trade");
+}
+
 /// `food-focus-grows-the-small-city` v2: the settler pump keeps its
 /// Production. A slow small city training a Settler gets no widened request,
 /// and a growing focused city releases when a Settler starts; a stalled one

@@ -119,7 +119,7 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(margins["jack"], 78)
         self.assertEqual(margins["holy"], 50.0)
         self.assertEqual((ranking["runs"], ranking["latest_run"]), (2, "2026-11-23"))
-        self.assertIn('["±", "95% margin of error, white over " + UNSURE,', ELO)
+        self.assertIn('["±", "95% margin of error, white if over " + UNSURE,', ELO)
 
     def test_the_agents_are_ranked_by_published_elo_under_their_handles(self):
         published = json.loads((ROOT / "data" / "strategy_elo.json").read_text(encoding="utf-8"))
@@ -290,7 +290,7 @@ class HomeRankings(unittest.TestCase):
             'const item = civRow(i, c.name, c.wins, c.losses,',
             'card.querySelector(".rank-title").textContent = civs.level ? "Against " + levelName(civs.level) + " AI" : "Against Civilization VI\\u2019s AI";',
             'sub.textContent = "Win rate as each civ" + (civs.since ? ", since " : "");',
-            'if (civs.since) sub.append(el("span", "rank-day", civs.since));',
+            'if (civs.since) sub.append(el("span", "rank-day", day(civs.since)));',
         ):
             self.assertIn(line, CIVS)
 

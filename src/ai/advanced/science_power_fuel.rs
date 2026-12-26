@@ -27,6 +27,12 @@ impl AdvancedAi {
                 || g.strategic_stockpile(pid, Name::new(fuel)) >= 10.0
         };
         let coal_absent = !has_fuel("coal");
+        // An income is no supply while the plants burn more than it. Three Coal
+        // a turn lit three Labs of the science seat of filmed Hot Seat game 5
+        // and left four dark for sixty turns, beside 385 Gold.
+        let coal_short = coal_absent
+            || (g.strategic_stockpile(pid, crate::name!("coal")) < 10.0
+                && g.strategic_resource_rate(pid, "coal") < coal_burn(g, pid));
         let oil_absent = !has_fuel("oil");
         let has_refining = g.players[pid].techs.contains(&crate::name!("refining"));
 
@@ -59,7 +65,7 @@ impl AdvancedAi {
         };
         let mut wants = Vec::new();
 
-        if coal_absent && !self.diplomatic_lane_refuses_fossil_power("coal_power_plant") {
+        if coal_short && !self.diplomatic_lane_refuses_fossil_power("coal_power_plant") {
             let ready =
                 g.cities
                     .values()
@@ -76,7 +82,9 @@ impl AdvancedAi {
                         }
                         let has_coal_plant =
                             city.buildings.contains(&crate::name!("coal_power_plant"));
-                        if !has_coal_plant && !g.can_produce(pid, city.id, &coal_plant) {
+                        if !has_coal_plant
+                            && (!coal_absent || !g.can_produce(pid, city.id, &coal_plant))
+                        {
                             return false;
                         }
                         if !has_coal_plant
@@ -171,6 +179,25 @@ impl AdvancedAi {
 
         wants
     }
+}
+
+/// The Coal our standing Coal plants burn a turn to light every city within
+/// six tiles, in whole units of 4 Power.
+fn coal_burn(g: &Game, pid: usize) -> f64 {
+    let ours = || g.cities.values().filter(|city| city.owner == pid);
+    let plant = crate::name!("coal_power_plant");
+    let plants: Vec<Pos> = ours()
+        .filter(|city| {
+            city.buildings.contains(&plant)
+                && !city.pillaged_buildings.contains(&plant)
+                && active_district(g, city, crate::name!("industrial_zone"))
+        })
+        .filter_map(|city| g.city_district_family_position(city, crate::name!("industrial_zone")))
+        .collect();
+    ours()
+        .filter(|city| plants.iter().any(|site| g.wdist(*site, city.pos) <= 6))
+        .map(|city| (super::plant_reads_the_grid::power_short(g, city) / 4.0).ceil())
+        .sum()
 }
 
 // The Game helper is private to its module. These two non-Encampment

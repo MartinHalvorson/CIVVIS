@@ -19,12 +19,18 @@ kept selectable for verification.
 The operator's framing, 2026-07-31: *"a mix of single player and AI simulation
 in a way"*. That is exactly right, and it decides every question below.
 
-It is **single player** in the way that matters to the game: there is one human
-seat, it is ours, and the difficulty setting is real. Civilization VI hands its
-handicap bonuses to *human* seats only — which is why `docs/GROUNDING.md`'s
-autoplay measurements cannot say anything about difficulty at all, and why the
-ladder in `docs/CIV6_COMPUTER_CONTROL.md` is only climbable from a seat. Taking
-that seat is the entire point.
+Civilization VI runs a **Single Player** game with CIVVIS in the human seat.
+The browser's Difficulty setting supplies `--difficulty`. Firaxis opponents
+receive the AI bonuses for that level, and the controller keeps the usual
+human adjustments. In the earlier [autoplay trials](GROUNDING.md), Firaxis
+played every seat.
+
+The browser offers only the game difficulty. To set independent AI bonus
+levels from **1 (Settler)** to **8 (Deity)**, use the
+[controller commands](CIV6_COMPUTER_CONTROL.md#choosing-a-difficulty).
+`--civvis-difficulty` sets the controller's level and `--ai-fix-difficulty`
+sets the CIVVIS AI fix opponents' level. See
+[Single Player AI bonuses](CIV6_HOTSEAT_HANDICAP.md#in-a-single-player-game).
 
 It is an **AI simulation** in the way that matters to the person watching:
 nobody is at the keyboard. You do not end turns, choose production, or move a
@@ -53,17 +59,17 @@ Civilization VI's own tables.
 
 The map list is **replaced**, not filtered. Civilization VI's roster and ours
 overlap but neither contains the other: Grand Canals is a CIVVIS world with no
-counterpart in the other game, and Shuffle, Terra, Primordial, Splintered
-Fractal and Tilted Axis are Civilization VI worlds with no counterpart here. A
-choice that exists in both — Continents, Pangaea, Lakes, Inland Sea, Island
-Plates, Small Continents, Archipelago — survives switching modes; one that does
-not falls back to Continents, which is the game's own default and the first row
-of its list.
+counterpart in the other game, and Fractal, Shuffle, Terra and Splintered
+Fractal are Civilization VI worlds with no counterpart here. A choice that
+exists in both, such as Continents, Pangaea, Lakes or Highlands, survives
+switching modes; one that does not falls back to Continents, which is the
+game's own default and the first row of its list.
 
 The map roster is not read from the installation. It is the `Maps` rows of
 `Base/Assets/Configuration/Data/StandardMaps.xml` plus
 `DLC/Expansion1|2/Config/*_StandardMaps.xml`, transcribed with their
-`SortIndex` order into `src/civ6.rs`. Reading them live would make the lobby's
+`SortIndex` order into `src/civ6.rs`, and Highlands from the Byzantium & Gaul
+Pack. Reading them live would make the lobby's
 contents depend on a game being installed on whatever machine serves the page,
 which is exactly backwards: the verification-only mode is retained everywhere,
 then refused with a reason where it cannot run.

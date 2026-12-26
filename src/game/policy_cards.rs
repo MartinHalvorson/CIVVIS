@@ -18,8 +18,10 @@ use crate::rules::PolicySpec;
 /// The per-item production effects `Game::item_prod_mult` reads. A card all
 /// of whose effects are in this list is a queue card: the production it adds
 /// to the items being built is the whole of what it does.
-const QUEUE_CARD_EFFECTS: [&str; 18] = [
+const QUEUE_CARD_EFFECTS: [&str; 22] = [
     "infantry_production_pct",
+    "recon_production_pct",
+    "siege_production_pct",
     "cavalry_production_pct",
     "naval_production_pct",
     "air_production_pct",
@@ -31,12 +33,14 @@ const QUEUE_CARD_EFFECTS: [&str; 18] = [
     "settler_production_pct",
     "wall_production_pct",
     "military_port_production_pct",
+    "aerodrome_production_pct",
     "wonder_production_pct",
     "classical_wonder_production_pct",
     "renaissance_wonder_production_pct",
     "project_production_pct",
     "space_project_production_pct",
     "nuclear_project_production_pct",
+    "nuclear_device_production_pct",
 ];
 
 #[derive(Clone, Copy)]
@@ -244,7 +248,7 @@ impl Game {
             }
         }
         let names = PolicyCardNames::get();
-        if self.query_memo.wonder_effects.borrow().is_some() {
+        if self.memo.wonder_effects.is_open() {
             slots.military += self.empire_wonder_effect(pid, names.military_policy_slots) as i64;
             slots.economic += self.empire_wonder_effect(pid, names.economic_policy_slots) as i64;
             slots.diplomatic +=
@@ -348,7 +352,7 @@ impl Game {
         }
     }
 
-    pub(super) fn policies_fit(&self, pid: usize, cards: &BTreeSet<Name>) -> bool {
+    pub(super) fn policies_fit(&self, pid: usize, cards: &NameSet) -> bool {
         let slots = self.gov_slots(pid);
         let (mut m, mut e, mut d, mut w) = (0i64, 0i64, 0i64, 0i64);
         for c in cards {
@@ -417,11 +421,7 @@ impl Game {
         let Some(spec) = self.rules.policies.get_interned(card) else {
             return false;
         };
-        let bits = self.player_tech_civic_bits(pid);
-        if spec
-            .civic
-            .is_some_and(|c| !self.has_civic_with_bits(pid, bits, c))
-        {
+        if spec.civic.is_some_and(|c| !p.civics.contains(&c)) {
             return false;
         }
         let menu = (!self.host_policy_choices.is_empty())
@@ -434,7 +434,7 @@ impl Game {
             cat.replaced_by.get(&card).is_none_or(|successors| {
                 !successors
                     .iter()
-                    .any(|civic| civic.is_none_or(|c| self.has_civic_with_bits(pid, bits, c)))
+                    .any(|civic| civic.is_none_or(|c| p.civics.contains(&c)))
             })
         })
     }
@@ -468,7 +468,6 @@ impl Game {
         if p.is_minor {
             return vec![];
         }
-        let bits = self.player_tech_civic_bits(pid);
         let menu = (!self.host_policy_choices.is_empty())
             .then(|| self.host_policy_choices.get(&pid))
             .flatten();
@@ -501,10 +500,7 @@ impl Game {
             let mut any_obsolete = false;
             let mut offered: Vec<(u16, Name)> = Vec::with_capacity(32);
             for (idx, row) in cat.cards.iter().enumerate() {
-                if row
-                    .civic
-                    .is_some_and(|c| !self.has_civic_with_bits(pid, bits, c))
-                {
+                if row.civic.is_some_and(|c| !p.civics.contains(&c)) {
                     continue;
                 }
                 if row.replaces_len > 0 {

@@ -127,9 +127,11 @@ PRIORITIES = {
         "PseudoYields": {"UNIT_SETTLER": 55, "IMPROVEMENT": 20, "WONDER": -25},
         "Units": {"SETTLER": 1},
     },
+    # On the defensive (28 to 43% of all turns after turn 60) soldiers and walls took up to a third of all Production, and few
+    # wars end with a city taken.
     "GUARD": {
         "Yields": {"PRODUCTION": 30},
-        "PseudoYields": {"UNIT_COMBAT": 70, "STANDING_ARMY_VALUE": 35, "UNIT_SETTLER": -65, "WONDER": -70},
+        "PseudoYields": {"UNIT_COMBAT": 30, "STANDING_ARMY_VALUE": 15, "UNIT_SETTLER": -65, "WONDER": -70},
         "Buildings": ("WALLS", "CASTLE", "STAR_FORT"),
         "Technologies": ("ARCHERY", "MASONRY", "MACHINERY"),
         "UnitPromotionClasses": {"RANGED": 35},
@@ -239,6 +241,29 @@ PRIORITIES = {
     },
 }
 
+# What a rival dedicates itself to when an era begins. In our Deity test games nine rivals of ten entered the Classical Era in
+# a Golden Age and nearly all of them took Exodus of the Evangelists, which is no use without a religion; Monumentality, a
+# discount on Settlers and Builders bought with Gold or Faith, came next. For Science: Free Inquiry (a boost pays half of a
+# technology instead of two fifths, and counts for the next Golden Age), later Heartbeat of Steam (what the neighbors of a
+# Campus add in Science comes as Production too). For Culture: Pen, Brush and Voice, later Wish You Were Here. A rival on the
+# way of a religion keeps Civ VI's own choice, and so does every rival where neither is on offer.
+UNWANTED = {"RELIGIOUS": False, "INFRASTRUCTURE": False, "EXPLORATION": False}
+for _job in ("CAMPUS", "INDUSTRY", "PORT", "RESEARCH", "LAUNCH", "LASER", "ENVOYS", "CONGRESS", "STATUE", "MUSTER", "SIEGE", "AIR", "SCORE"):
+    PRIORITIES[_job]["Commemorations"] = {"SCIENTIFIC": 0, "INDUSTRIAL": 0, **UNWANTED}
+for _job in ("STAGE", "TOUR"):
+    PRIORITIES[_job]["Commemorations"] = {"CULTURAL": 0, "TOURISM": 0, **UNWANTED}
+
+# With no free place left Civ VI's AI still opens settling parties, and each of them orders a Settler.
+PRIORITIES["FULL"] = {"AiOperationTypes": {"OP_SETTLE": -1}, "PseudoYields": {"UNIT_SETTLER": -100}}
+
+# Soldiers, ships and walls took a quarter of what our rivals made from turn 30 to turn 110 in our Deity test games. With no
+# enemy near, a soldier for every city and no neighbor much stronger they are worth less. Of twelve levers dealt to random computer
+# seats the smaller army won 11 games of 14, and made easy prey of whoever had it: so only while it is safe (`calm` in Plan.lua).
+PRIORITIES["CALM"] = {"PseudoYields": {"UNIT_COMBAT": -50, "STANDING_ARMY_NUMBER": -50, "STANDING_ARMY_VALUE": -50}}
+
+# CivvisVotes.sql keeps these districts from every rival; a plan that needs one of them takes it back.
+PRIORITIES["STAGES"] = {"Districts": ["THEATER"]}
+
 # What a rival thinks of a leader who is about to win. Civ VI has the reason ("We
 # are winning. They fear us.", STANDARD_DIPLOMATIC_CLOSE_TO_VICTORY) but gives it
 # to nobody. One opinion for each leader, so a rival fears the right one; the game
@@ -268,7 +293,22 @@ PREFIXES = {
     "Civics": "CIVIC_", "Projects": "PROJECT_", "AiOperationTypes": "",
     "SettlementPreferences": "SETTLEMENT_", "TriggeredTrees": "TRIGGER_",
     "DiplomaticActions": "DIPLOACTION_",
+    "Commemorations": "COMMEMORATION_",
 }
+
+
+# What a person is told of a rival that comes close to winning (Warn.lua). The icons are borrowed from other notices:
+# ICON_NOTIFICATION_VICTORY_RELIGIOUS and _SCIENCE (Icons_Notifications.xml:112-113) are blank pictures in the game.
+NOTICES = """
+INSERT INTO Types (Type, Kind) VALUES
+('CIVVIS_NOTICE_RELIGION', 'KIND_NOTIFICATION'),
+('CIVVIS_NOTICE_SPACE', 'KIND_NOTIFICATION'),
+('CIVVIS_NOTICE_VOTES', 'KIND_NOTIFICATION');
+INSERT INTO Notifications (NotificationType, SeverityType, Icon) VALUES
+('CIVVIS_NOTICE_RELIGION', 'HIGH', 'ICON_NOTIFICATION_CHOOSE_RELIGION'),
+('CIVVIS_NOTICE_SPACE', 'HIGH', 'ICON_NOTIFICATION_SPY_DISRUPTED_ROCKETRY'),
+('CIVVIS_NOTICE_VOTES', 'HIGH', 'ICON_NOTIFICATION_WORLD_CONGRESS');
+""".strip()
 
 
 def sql() -> str:
@@ -330,4 +370,5 @@ DROP TABLE CivvisItems;""")
               "AND ListType NOT IN (SELECT ListType FROM AiFavoredItems);"
               for table in ("Strategy_Priorities", "AiLists", "AiListTypes")]
     parts.append(FEARS)
+    parts.append(NOTICES)
     return "\n\n".join(parts) + "\n"

@@ -67,10 +67,7 @@ impl AdvancedAi {
             }
         }
         if let Item::Building { building } = head {
-            let walls = g.rules.buildings.get(building).is_some_and(|spec| {
-                spec.outer_defense > 0 || spec.replaces.as_deref() == Some("walls")
-            });
-            if building.as_str() == "walls" || walls {
+            if g.rules.is_wall(*building) {
                 return false;
             }
         }

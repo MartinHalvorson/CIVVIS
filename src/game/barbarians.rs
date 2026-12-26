@@ -1,7 +1,7 @@
 //! Barbarians: their camps, raids and scouts.
 //!
-//! The barbarian spec and difficulty, camp placement and spawning
-//! (`spawn_camp`, `spawn_barbarian_camp_recon`/`_units`), the tribes and
+//! The barbarian spec and difficulty, seating a camp (`seat_barbarian_camp`;
+//! `camp_places` says where) and its first units, the tribes and
 //! their unit pools (guards, raid forces and their ranged share), the scout and
 //! raid phases (`barbarian_scout_phase`, `barbarian_phase`), and clearing or
 //! converting a camp.
@@ -12,13 +12,20 @@
 
 use super::*;
 
+mod camp_places;
 mod camp_recruits;
 mod raids;
-pub use raids::BarbRaidStage;
+mod scout_reports;
+mod scouting;
 use raids::RAID_SPAWN_RATE;
+pub use raids::{BarbCampPlans, BarbRaidStage};
 
 /// `TRIBE_CAVALRY`'s `ResourceRange` in `Barbarians.xml`.
 const BARBARIAN_CAVALRY_RESOURCE_RANGE: i32 = 3;
+
+/// A landmass of fewer tiles than this has only naval camps. The game's own
+/// code holds the number; no shipped table does.
+const BARBARIAN_NAVAL_ISLE: usize = 15;
 
 /// Shipped `BARBARIAN_TECH_PERCENT`
 /// (`Base/Assets/Gameplay/Data/GlobalParameters.xml:68`,
@@ -35,12 +42,14 @@ pub(crate) enum BarbarianTribe {
     Naval,
 }
 
-/// The tribe columns that name a unit class: `MeleeTag`, `RangedTag` and
-/// `ScoutTag`.
+/// The tribe columns that name a unit class: `MeleeTag`, `RangedTag`,
+/// `SiegeTag`, `SupportTag` and `ScoutTag`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BarbarianRole {
     Melee,
     Ranged,
+    Siege,
+    Support,
     Recon,
 }
 
@@ -118,63 +127,6 @@ impl Game {
         watched
     }
 
-    /// One more camp for a running world, on the open plot farthest from every
-    /// camp there has been, cleared ones included. From turn 2 the game rolls
-    /// for a region (`RandCalls.csv`), but 45 of 67 rolls had only one to choose
-    /// and none more than five. Of 32 logged camps the median stood on one of
-    /// the three farthest plots.
-    fn spawn_camp(&mut self, watched: &TileBits) {
-        let open: Vec<Pos> = self
-            .barbarian_camp_plots(watched)
-            .into_iter()
-            .filter(|pos| Self::barbarian_camp_can_stand_on(&self.map.tiles[pos]))
-            .collect();
-        let steps = self.steps_from_a_camp();
-        let far = |pos: &Pos| {
-            let index = self.map.tiles.index_of(*pos);
-            index.map_or(u32::MAX, |index| steps[index])
-        };
-        let Some(farthest) = open.iter().map(far).max() else {
-            return;
-        };
-        let best: Vec<Pos> = open
-            .into_iter()
-            .filter(|pos| far(pos) == farthest)
-            .collect();
-        let pos = best[self.rng.below(best.len())];
-        self.seat_barbarian_camp(pos);
-    }
-
-    /// Steps from every tile to the nearest plot a camp has ever stood on, by
-    /// tile index. One sweep of the map, because a globe answers a long
-    /// `wdist` with a path search.
-    fn steps_from_a_camp(&self) -> Vec<u32> {
-        let mut steps = vec![u32::MAX; self.map.tiles.len()];
-        let mut edge: Vec<Pos> = self.barb_camp_sites.keys().copied().collect();
-        for site in &edge {
-            if let Some(index) = self.map.tiles.index_of(*site) {
-                steps[index] = 0;
-            }
-        }
-        let mut step = 0;
-        while !edge.is_empty() {
-            step += 1;
-            let mut next = Vec::new();
-            for pos in edge {
-                for near in self.nbrs(pos) {
-                    if let Some(index) = self.map.tiles.index_of(near) {
-                        if steps[index] == u32::MAX {
-                            steps[index] = step;
-                            next.push(near);
-                        }
-                    }
-                }
-            }
-            edge = next;
-        }
-        steps
-    }
-
     /// `Improvement_ValidFeatures` for the camp, which has no
     /// `Improvement_ValidResources` row: none of 113 camps seen in live games
     /// sat on a resource.
@@ -194,41 +146,18 @@ impl Game {
             })
     }
 
-    /// Seat one camp at setup, given what the world can already see. Setup places a
-    /// third of the target in one go and nothing moves between those
-    /// placements, so it works the sight out once and passes it in rather
-    /// than re-sweeping the whole world per camp — the difference between one
-    /// visibility pass and twenty on a globe seating twenty-one civilizations.
-    pub(super) fn spawn_camp_unwatched(&mut self, watched: &TileBits) {
-        let cands = self.barbarian_camp_plots(watched);
-        if cands.is_empty() {
-            return;
-        }
-        // One draw over every open plot, then the first plot from there a camp
-        // can stand on. Filtering before the draw would change which index
-        // every camp rolls, and so move the camps of every seeded world.
-        let first = self.rng.below(cands.len());
-        let Some(pos) = (0..cands.len())
-            .map(|step| cands[(first + step) % cands.len()])
-            .find(|pos| Self::barbarian_camp_can_stand_on(&self.map.tiles[pos]))
-        else {
-            return;
-        };
-        self.seat_barbarian_camp(pos);
-    }
-
     /// Every plot that keeps the shipped floors and that nobody is looking at.
     /// What stands on the plot is `barbarian_camp_can_stand_on`'s question.
     fn barbarian_camp_plots(&self, watched: &TileBits) -> Vec<Pos> {
-        // The shipped placement floors: 4 tiles from any city, 7 from another
-        // camp. Both are clearance radii, so they are read off a disk around
+        // The shipped placement floors: 4 tiles from a city, more than 7 from
+        // another camp. Both are clearance radii, so they are read off a disk around
         // each city and camp rather than measured from every tile on the map.
         // The distinction is the whole cost of the routine on a globe: a flat
         // map answers `wdist` with arithmetic, but a sphere past its cached
         // ring answers with an A* search of the world, and asking that once
         // per land tile per city never finished. A land-heavy globe seating 30
         // civilizations hung in setup, before turn one, because a third of the
-        // camp target is placed there. A disk of radius 3 or 6 stays inside
+        // camp target is placed there. A disk of radius 6 or 7 stays inside
         // the sphere's precomputed rings, so it is a table lookup either way.
         let tiles = self.map.tiles.values().as_slice();
         let tile_count = tiles.len();
@@ -240,42 +169,20 @@ impl Game {
             .values()
             .filter(|city| self.players[city.owner].is_major())
         {
+            let clear = BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY + self.more_room_round(city.owner);
+            self.map.for_each_disk(city.pos, clear - 1, |pos| {
+                if let Some(idx) = self.map.tiles.index_of(pos) {
+                    blocked.insert(idx);
+                }
+            });
+        }
+        for &camp in self.barb_camps.keys() {
             self.map
-                .for_each_disk(city.pos, BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY - 1, |pos| {
+                .for_each_disk(camp, BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP, |pos| {
                     if let Some(idx) = self.map.tiles.index_of(pos) {
                         blocked.insert(idx);
                     }
                 });
-        }
-        // A civilization that has not founded yet is still a civilization. At
-        // setup every major is a Settler standing on the plot that becomes its
-        // capital next turn and only the city-states hold cities, so a floor
-        // measured from cities alone left the starts — the one place on the
-        // map a camp must never be — guarded by nothing but a Settler's own
-        // sight, and opening camps duly landed three tiles off them. A Settler
-        // in the field is a city that has not happened yet, and it clears the
-        // same four tiles.
-        let settler = crate::name!("settler");
-        for unit in self.units.values() {
-            if unit.kind == settler && !self.players[unit.owner].is_barbarian {
-                self.map
-                    .for_each_disk(unit.pos, BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY - 1, |pos| {
-                        if let Some(idx) = self.map.tiles.index_of(pos) {
-                            blocked.insert(idx);
-                        }
-                    });
-            }
-        }
-        for &camp in self.barb_camps.keys() {
-            self.map.for_each_disk(
-                camp,
-                BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP - 1,
-                |pos| {
-                    if let Some(idx) = self.map.tiles.index_of(pos) {
-                        blocked.insert(idx);
-                    }
-                },
-            );
         }
         // And the rule that decides where a camp may be at all: nowhere any
         // non-Barbarian unit or city is looking. A camp is seated in the fog
@@ -339,15 +246,16 @@ impl Game {
         cands
     }
 
-    fn seat_barbarian_camp(&mut self, pos: Pos) {
+    pub(super) fn seat_barbarian_camp(&mut self, pos: Pos) {
         self.map.tiles.get_mut(&pos).unwrap().improvement = Some(crate::name!("barbarian_camp"));
-        let coastal = self.nbrs(pos).into_iter().any(|neighbor| {
-            self.map
-                .get(neighbor)
-                .is_some_and(|tile| self.rules.is_water(tile))
-        });
-        if coastal && self.rng.below(BARBARIAN_CAMP_COASTAL_SPAWN_ROLL) == 0 {
-            self.barb_naval_camps.insert(pos);
+        match self.founding_tribe(pos) {
+            BarbarianTribe::Naval => {
+                self.barb_naval_camps.insert(pos);
+            }
+            BarbarianTribe::Melee if self.horses_near(pos).next().is_some() => {
+                self.barb_foot_camps.insert(pos);
+            }
+            _ => {}
         }
         self.barb_camps.insert(pos, self.turn + 2);
         self.barb_camp_sites.insert(pos, self.turn);
@@ -367,23 +275,6 @@ impl Game {
             .or_else(|| self.barb_raider_homes.get(&uid).copied())
     }
 
-    /// `BarbarianAttackForces` supplies one melee attacker below Warlord,
-    /// two melee plus one ranged unit through Emperor, and three melee plus
-    /// two ranged units at Immortal and Deity. The difficulty data carries
-    /// those three force bands as 0.5, 1.0, and 1.5 respectively — read from
-    /// the barbarian seat's own rung (`barbarian_spec`), not the majors'.
-    pub(super) fn barbarian_raid_force_size(&self) -> usize {
-        match self.barbarian_spec().barb_force_scale {
-            scale if scale <= 0.5 => 1,
-            scale if scale <= 1.0 => 3,
-            _ => 5,
-        }
-    }
-
-    pub(super) fn barbarian_raid_ranged_size(&self) -> usize {
-        self.barbarian_raid_force_size() / 2
-    }
-
     pub(super) fn barbarian_scout_phase(&mut self, bpid: usize) {
         self.barb_scout_homes.retain(|unit, camp| {
             self.units
@@ -400,8 +291,11 @@ impl Game {
         // Later-raised Scouts are ordinary raiders, while a naval camp's
         // Galley occupies this same role on water.
         let scouts: Vec<u32> = self.barb_scout_homes.keys().copied().collect();
+        let mut taken = Vec::new();
         for unit in scouts {
             let position = self.units[&unit].pos;
+            let moves = self.unit_max_moves(unit);
+            self.units.get_mut(&unit).unwrap().moves_left = moves;
             let Some(home) = self.barb_scout_homes.get(&unit).copied().or_else(|| {
                 self.barb_camps
                     .keys()
@@ -412,97 +306,39 @@ impl Game {
             };
             self.barb_scout_homes.insert(unit, home);
             if let Some(prize) = self.barbarian_scout_prize(unit) {
-                self.relocate(unit, prize);
+                self.barbarian_scout_steps(unit, prize);
                 self.resolve_entered_units(unit, prize);
                 continue;
             }
-            if !self.barb_scout_targets.contains_key(&unit) {
-                let visible = self.unit_visible_tiles(unit);
-                // ★★★★★ A SETTLER WALKING PAST A CAMP WAS NOT A SIGHTING, SO
-                // NOTHING A CAMP EVER DID WAS TRIGGERED BY THE THING WORTH
-                // RAIDING.
-                //
-                // Only a CITY could be reported, so a camp's entire raid
-                // throughput was one Scout's round trip to a settlement and
-                // back — and an empire's walkers, which is what a
-                // Civilization VI barbarian actually takes, were invisible to
-                // the pipeline that decides whether a camp raises anybody at
-                // all. MEASURED with the report as cities-only, `ai_eval`
-                // 72 seat-games an arm at 6p/150t/online: 0.47 civilians lost
-                // to barbarians per game, against 8 Settlers in 104 turns on
-                // the live Civilization VI seat — a seventeen-fold gap that
-                // no tuning value inside the alert window can close, because
-                // the window mostly never opens near an expanding empire.
-                //
-                // A Civilization VI Scout reports what it SEES. So does this
-                // one now: the nearest visible major settlement or unit,
-                // whichever is closer. Everything downstream is unchanged —
-                // the Scout still has to walk home before the camp is
-                // alerted, the alert still expires, and the party size still
-                // comes from the difficulty band.
-                let city = self
-                    .cities
-                    .values()
-                    .filter(|city| {
-                        let owner = &self.players[city.owner];
-                        owner.alive && !owner.is_minor && !owner.is_barbarian
-                    })
-                    .filter(|city| visible.contains(&city.pos))
-                    .map(|city| (self.wdist(position, city.pos), city.pos));
-                // A Scout that has to walk home before anything happens cannot
-                // chase; the sighting is a REPORT, and the position it carries
-                // is where our people were standing when it saw them.
-                let quarry = self
-                    .units
-                    .values()
-                    .filter(|other| {
-                        let owner = &self.players[other.owner];
-                        owner.alive && !owner.is_minor && !owner.is_barbarian
-                    })
-                    .filter(|other| visible.contains(&other.pos))
-                    .map(|other| (self.wdist(position, other.pos), other.pos));
-                if let Some((_, target)) = city.chain(quarry).min() {
-                    self.barb_scout_targets.insert(unit, target);
-                }
-            }
-            if let Some(target) = self.barb_scout_targets.get(&unit).copied() {
+            let news = self.what_the_scout_reports(unit);
+            let carried = self.barb_scout_targets.get(&unit).copied();
+            if let Some(city) = carried.or(news) {
+                self.barb_scout_targets.insert(unit, city);
                 if self.wdist(position, home) <= 1 {
-                    // A raid keeps the target it set out for. News that comes
-                    // in during one waits at the camp until it is over.
-                    if self.barb_alerted_until.contains_key(&home) {
-                        continue;
-                    }
-                    self.barb_camp_targets.insert(home, target);
                     self.barb_scout_targets.remove(&unit);
+                    self.hear_the_scout(home, city);
                     continue;
                 }
                 self.barbarian_scout_walks(unit, home, 1);
                 continue;
             }
 
-            // An unalerted Scout actively searches toward the nearest major
-            // settlement until it reaches sight range, then reports home.
-            let sight = self.unit_sight(unit);
-            let nearest = self
-                .cities
-                .values()
-                .filter(|city| {
-                    let owner = &self.players[city.owner];
-                    owner.alive && !owner.is_minor && !owner.is_barbarian
-                })
-                .min_by_key(|city| (self.wdist(position, city.pos), city.id))
-                .map(|city| city.pos);
-            if let Some(target) = nearest {
-                self.barbarian_scout_walks(unit, target, sight);
-            }
+            self.barbarian_scout_explores(unit, &mut taken);
         }
+    }
+
+    /// One tile of a Scout's own errand. A naval camp's Galley may have a
+    /// captured Settler in its charge, whom it leaves where it was.
+    fn barbarian_scout_steps(&mut self, scout: u32, to: Pos) {
+        self.unlink(scout);
+        self.relocate(scout, to);
     }
 
     /// A Scout walks toward `to` for its whole turn, not one tile of it: live
     /// Scouts cover two or three tiles on 39% of the turns they are watched.
     fn barbarian_scout_walks(&mut self, scout: u32, to: Pos, stop_range: i32) {
-        let mut left = self.unit_max_moves(scout);
-        let mut first = true;
+        let mut left = self.units[&scout].moves_left;
+        let mut first = left >= self.unit_max_moves(scout);
         while let Some(step) = self.route_step(scout, to, stop_range) {
             let cost = self.unit_step_cost(scout, self.units[&scout].pos, step);
             // The first step is always allowed, as for any unit with its full
@@ -510,7 +346,7 @@ impl Game {
             if !first && (cost > left || cost <= 0.0) {
                 return;
             }
-            self.relocate(scout, step);
+            self.barbarian_scout_steps(scout, step);
             // It takes a Builder or Settler it walks onto, and stops there.
             let owner = self.units[&scout].owner;
             let here = self.unit_ids_at(step).iter();
@@ -518,7 +354,8 @@ impl Game {
                 self.resolve_entered_units(scout, step);
                 return;
             }
-            left -= cost;
+            left = (left - cost).max(0.0);
+            self.units.get_mut(&scout).unwrap().moves_left = left;
             first = false;
         }
     }
@@ -591,24 +428,64 @@ impl Game {
             .map(|(_, tile)| tile)
     }
 
-    /// Which tribe a camp belongs to. A camp the coastal roll made naval is
-    /// `TRIBE_NAVAL`; otherwise `TRIBE_CAVALRY`'s `RequiredResource` decides:
-    /// Horses within `ResourceRange`. Live games bear it out: of the Barbarian
-    /// units first seen within 6 tiles of a camp, 27 of 29 horse units were by
-    /// a camp with Horses in range and 287 of 290 foot units by one without.
+    /// The tribe of a camp founded here now. The game asks the three
+    /// `BarbarianTribes` rows in turn and rolls nothing:
+    ///
+    /// * `TRIBE_NAVAL` takes the shore (`IsCoastal`): any ground of a landmass
+    ///   under [`BARBARIAN_NAVAL_ISLE`] tiles, and elsewhere a tile with more
+    ///   than three neighbours a ship can enter, not all of them lake;
+    /// * `TRIBE_CAVALRY` takes a place with Horses nobody owns within
+    ///   `ResourceRange`;
+    /// * `TRIBE_MELEE` takes the rest.
+    fn founding_tribe(&self, camp: Pos) -> BarbarianTribe {
+        if self.on_a_barbarian_shore(camp) {
+            BarbarianTribe::Naval
+        } else if self
+            .horses_near(camp)
+            .any(|horses| self.map.tiles[&horses].owner_city.is_none())
+        {
+            BarbarianTribe::Cavalry
+        } else {
+            BarbarianTribe::Melee
+        }
+    }
+
+    fn on_a_barbarian_shore(&self, camp: Pos) -> bool {
+        let areas = self.founding_land_areas();
+        if let Some(area) = self.map.tiles.index_of(camp).map(|slot| areas[slot]) {
+            let isle = areas.iter().filter(|other| **other == area);
+            if area != 0 && isle.take(BARBARIAN_NAVAL_ISLE).count() < BARBARIAN_NAVAL_ISLE {
+                return true;
+            }
+        }
+        let lake = crate::name!("lake");
+        let (mut open, mut sea) = (0, false);
+        for tile in self.nbrs(camp).into_iter().filter_map(|n| self.map.get(n)) {
+            if self.rules.is_water(tile) && self.rules.is_passable(tile) {
+                open += 1;
+                sea |= tile.terrain != lake;
+            }
+        }
+        open > 3 && sea
+    }
+
+    /// The Horses within `TRIBE_CAVALRY`'s `ResourceRange` of a camp.
+    fn horses_near(&self, camp: Pos) -> impl Iterator<Item = Pos> + '_ {
+        let horses = crate::name!("horses");
+        self.wdisk(camp, BARBARIAN_CAVALRY_RESOURCE_RANGE)
+            .into_iter()
+            .filter(move |position| {
+                let tile = self.map.get(*position);
+                tile.is_some_and(|tile| tile.resource == Some(horses))
+            })
+    }
+
+    /// Which tribe a camp belongs to, as it was founded
+    /// ([`Self::founding_tribe`]).
     pub(crate) fn barbarian_camp_tribe(&self, camp: Pos) -> BarbarianTribe {
         if self.barb_naval_camps.contains(&camp) {
-            return BarbarianTribe::Naval;
-        }
-        let horses = self
-            .wdisk(camp, BARBARIAN_CAVALRY_RESOURCE_RANGE)
-            .into_iter()
-            .any(|position| {
-                self.map
-                    .get(position)
-                    .is_some_and(|tile| tile.resource.as_deref() == Some("horses"))
-            });
-        if horses {
+            BarbarianTribe::Naval
+        } else if !self.barb_foot_camps.contains(&camp) && self.horses_near(camp).next().is_some() {
             BarbarianTribe::Cavalry
         } else {
             BarbarianTribe::Melee
@@ -628,10 +505,19 @@ impl Game {
         match (tribe, role) {
             // CLASS_RECON.
             (T::Melee | T::Cavalry, R::Recon) => promotion_class == "recon",
+            // CLASS_SIEGE.
+            (T::Melee, R::Siege) => promotion_class == "siege",
+            // CLASS_HEAVY_CAVALRY.
+            (T::Cavalry, R::Siege) => promotion_class == "heavy_cavalry",
+            // CLASS_BATTERING_RAM, which only the Melee tribe names.
+            (T::Melee, R::Support) => name == "battering_ram",
+            (T::Cavalry | T::Naval, R::Support) => false,
             // CLASS_NAVAL_MELEE is the Naval tribe's ScoutTag and MeleeTag.
             (T::Naval, R::Recon | R::Melee) => promotion_class == "naval_melee",
             // CLASS_NAVAL_RANGED tags the raiders as well as the Quadrireme line.
-            (T::Naval, R::Ranged) => matches!(promotion_class, "naval_ranged" | "naval_raider"),
+            (T::Naval, R::Ranged | R::Siege) => {
+                matches!(promotion_class, "naval_ranged" | "naval_raider")
+            }
             // CLASS_MELEE.
             (T::Melee, R::Melee) => promotion_class == "melee",
             // CLASS_RANGED, which the Ranger also carries. The horse archer's
@@ -647,6 +533,14 @@ impl Game {
                 matches!(name, "barbarian_horse_archer" | "skirmisher" | "ranger")
             }
         }
+    }
+
+    /// Whether `unit` can take a place of `role` in a party of `tribe`.
+    fn barbarian_unit_fills(&self, tribe: BarbarianTribe, role: BarbarianRole, unit: u32) -> bool {
+        self.units.get(&unit).is_some_and(|soldier| {
+            let class = &self.rules.units[soldier.kind].promotion_class;
+            Self::barbarian_role_admits(tribe, role, soldier.kind.as_str(), class)
+        })
     }
 
     /// The technologies the Barbarians fight with.
@@ -673,6 +567,9 @@ impl Game {
     /// know what half of five Deity AIs know by that turn, whoever sits at
     /// this board. The clock is in Online turns; a slower speed reaches each
     /// entry proportionally later (`GameSpeed::cost_percent`).
+    ///
+    /// Sailing, Bronze Working and Shipbuilding are theirs from the start
+    /// (`TechSpec::barbarian_free`): live camps sail Quadriremes from turn 15.
     pub(crate) fn barbarian_known_techs(&self) -> BTreeSet<&'static str> {
         let majors: Vec<&Player> = self
             .players
@@ -684,9 +581,10 @@ impl Game {
         self.rules
             .techs
             .iter()
-            .filter(|(name, _)| {
+            .filter(|(name, spec)| {
                 let knowers = majors.iter().filter(|p| p.techs.contains(*name)).count();
-                (knowers > 0 && knowers * 100 >= majors.len() * BARBARIAN_TECH_PERCENT)
+                spec.barbarian_free
+                    || (knowers > 0 && knowers * 100 >= majors.len() * BARBARIAN_TECH_PERCENT)
                     || field
                         .get(name.as_str())
                         .is_some_and(|turn| *turn <= online_turn)
@@ -709,7 +607,7 @@ impl Game {
             .units
             .iter()
             .filter(|(name, spec)| {
-                spec.class == "military"
+                (spec.class == "military" || role == BarbarianRole::Support)
                     && (spec.buildable || name.as_str().starts_with("barbarian_"))
                     && spec.unique_to.is_none()
                     && spec.civic.is_none()
@@ -811,7 +709,9 @@ impl Game {
 
     fn spawn_barbarian_camp_recon(&mut self, kind: &str, owner: usize, camp: Pos) -> Option<u32> {
         let want_sea = self.rules.units[kind].domain.as_deref() == Some("sea");
-        self.nbrs(camp).into_iter().find_map(|position| {
+        // A soldier starts beside the camp, a Scout up to two tiles from it.
+        let near = self.nbrs(camp).into_iter().chain(self.wring(camp, 2));
+        near.into_iter().find_map(|position| {
             let tile = self.map.get(position)?;
             if !self.rules.is_passable(tile) || self.rules.is_water(tile) != want_sea {
                 return None;
@@ -864,8 +764,10 @@ impl Game {
             None => return,
         };
         self.advance_barbarian_raids();
-        self.barbarian_camps_recruit(bpid);
+        let mut busy = self.barbarian_camps_recruit(bpid);
         self.barb_naval_camps
+            .retain(|camp| self.barb_camps.contains_key(camp));
+        self.barb_foot_camps
             .retain(|camp| self.barb_camps.contains_key(camp));
         self.barb_camp_guards.retain(|camp, guard| {
             self.barb_camps.contains_key(camp)
@@ -882,77 +784,33 @@ impl Game {
                     .is_some_and(|raider| raider.owner == bpid)
         });
         self.barbarian_scout_phase(bpid);
-        // Setup puts a third of what the world wants on the map before turn one
-        // (BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD). From there it
-        // gets one more on every turn that finds it short.
-        if self.barb_camps.len() < self.barbarian_camp_target() {
-            let watched = self.watched_by_the_majors();
-            if self.barb_camps.len() < self.barbarian_camps_wanted(&watched) {
-                self.spawn_camp(&watched);
-            }
-        }
-        // A reported camp raises exactly its own party. The old global cap
-        // let distant, unrelated camps consume the slots that a Scout had just
-        // earned for this target, then let the successful camp continue adding
-        // units after the party was already complete.
-        let force_size = self.barbarian_raid_force_size();
-        let ranged_size = self.barbarian_raid_ranged_size();
+        self.found_barbarian_camps();
         // The "Raid City" tree sets a spawn rate of 2 turns at every level, and
         // the game's speed shortens it: a unit a turn on Online.
         let rate = (RAID_SPAWN_RATE * self.game_speed.cost_percent() / 100).max(1);
         let camps: Vec<(Pos, u32)> = self.barb_camps.iter().map(|(p, n)| (*p, *n)).collect();
-        self.replace_barbarian_scouts(bpid, &camps);
         for (pos, nxt) in camps {
             if self.turn < nxt || !self.barbarian_raid_gathers(pos) {
                 continue;
             }
-            let party: Vec<u32> = self
-                .barb_raider_homes
-                .iter()
-                .filter_map(|(unit, home)| (*home == pos).then_some(*unit))
-                .collect();
-            if party.len() >= force_size {
-                continue;
-            }
-            let ranged = party
-                .iter()
-                .filter(|unit| {
-                    self.units
-                        .get(unit)
-                        .is_some_and(|raider| self.rules.units[raider.kind].has_ranged_attack())
-                })
-                .count();
-            let melee = party.len().saturating_sub(ranged);
-            let want_ranged = ranged < ranged_size && melee >= force_size - ranged_size;
-            let tribe = self.barbarian_camp_tribe(pos);
-            let Some(utype) = self.choose_barbarian_raid_unit(tribe, want_ranged) else {
+            busy.insert(pos);
+            // A camp raises exactly what its party lacks: a spare soldier in
+            // hand takes the place his class fills.
+            let (_, Some(role)) = self.muster_the_party(pos) else {
                 continue;
             };
-            if let Some(unit) = self.place_new_unit(utype.as_str(), bpid, pos) {
+            let pool = self.barbarian_tribe_pool(self.barbarian_camp_tribe(pos), role);
+            let Some(kind) = self.choose_barbarian_unit(&pool) else {
+                continue;
+            };
+            if let Some(unit) = self.place_new_unit(kind.as_str(), bpid, pos) {
                 self.barb_raider_homes.insert(unit, pos);
                 self.barb_camps.insert(pos, self.turn + rate);
                 // The camp's own clock starts again after each of them.
                 self.wind_the_recruit_clock(pos);
             }
         }
-    }
-
-    /// A camp whose Scout is gone raises another, one turn in
-    /// `BARBARIAN_SCOUT_REPLACEMENT_ODDS`. Without it a camp that lost its
-    /// Scout never raided again: our seat met 1.1 different Scouts a King game
-    /// by turn 80 where the live seat meets 3.2 (2.4 with this).
-    fn replace_barbarian_scouts(&mut self, bpid: usize, camps: &[(Pos, u32)]) {
-        for (pos, _) in camps {
-            if self.barb_scout_homes.values().any(|home| home == pos)
-                || self.rng.below(BARBARIAN_SCOUT_REPLACEMENT_ODDS) != 0
-            {
-                continue;
-            }
-            let kind = self.barbarian_recon_unit(self.barbarian_camp_tribe(*pos));
-            if let Some(unit) = self.spawn_barbarian_camp_recon(kind.as_str(), bpid, *pos) {
-                self.barb_scout_homes.insert(unit, *pos);
-            }
-        }
+        self.raise_missing_scouts(bpid, &busy);
     }
 
     pub(super) fn maybe_clear_camp(&mut self, uid: u32) {
@@ -964,9 +822,12 @@ impl Game {
     pub(super) fn remove_barbarian_camp(&mut self, pos: Pos) {
         self.barb_camps.remove(&pos);
         self.barb_naval_camps.remove(&pos);
+        self.barb_foot_camps.remove(&pos);
         self.barb_camp_guards.remove(&pos);
         self.barb_alerted_until.remove(&pos);
         self.barb_camp_targets.remove(&pos);
+        self.barb_raid_stages.remove(&pos);
+        self.barb_plans.remove(&pos);
         self.barb_scout_homes.retain(|_, camp| *camp != pos);
         self.barb_raider_homes.retain(|_, camp| *camp != pos);
         let tile = self.map.tiles.get_mut(&pos).unwrap();
@@ -1071,6 +932,9 @@ impl Game {
 
 #[cfg(test)]
 mod scout_prize_tests;
+
+#[cfg(test)]
+mod tribes_tests;
 
 #[cfg(test)]
 #[path = "barbarians/camp_tests.rs"]

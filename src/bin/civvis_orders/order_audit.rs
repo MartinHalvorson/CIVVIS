@@ -4,8 +4,8 @@
 //! (`turn`, `kind`, `subject`, `verb`, `x`, `y`, and `frame` if there is one), and the
 //! run's own `events.jsonl`. The one line it prints compares our verdicts with the mod's
 //! `orders_reported` for the same turns, also for a run from before the checks existed.
-//! It replays no tiles, so failures that only the tile could disprove are counted apart
-//! as `plot_bound`.
+//! It reads same-turn tile deltas for raids, but does not reconstruct the full map.
+//! Failures that may need that map are counted apart as `plot_bound`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -92,6 +92,7 @@ impl RunLog {
     fn read(raw: &str, turns: &BTreeSet<u32>) -> Self {
         let mut log = RunLog::default();
         let mut seat: Option<Seat> = None;
+        let mut unseen = BTreeSet::new();
         for line in raw.lines() {
             let Ok(event) = serde_json::from_str::<Value>(line) else {
                 continue;
@@ -100,6 +101,14 @@ impl RunLog {
             let turn = event["turn"].as_u64().map(|turn| turn as u32);
             if turn.is_some_and(|turn| turns.contains(&turn)) {
                 log.arrivals.note(&event, kind, seat.as_ref());
+            }
+            // Match the live reader's first_sign. This reader keeps a whole
+            // game, so remember the turns instead of scanning it per move.
+            if unseen_fights::is_unseen_move(&event)
+                && turn.is_some_and(|t| turns.contains(&t) && unseen.insert(t))
+            {
+                log.evidence.push(event);
+                continue;
             }
             match kind {
                 "seat" => {
@@ -145,6 +154,30 @@ impl RunLog {
     fn board(&self, turn: u32, frame: u32) -> Option<&StateSnapshot> {
         Some(&self.states[*self.boards.get(&(turn, frame))?])
     }
+}
+
+#[test]
+fn the_audit_keeps_one_out_of_view_move_per_requested_turn() {
+    let moves = [
+        (5, false),
+        (6, true),
+        (6, false),
+        (6, false),
+        (7, false),
+        (8, true),
+    ]
+    .iter()
+    .enumerate()
+    .map(|(unit, (turn, visible))| {
+        serde_json::json!({"kind":"host_move", "unit":unit, "turn":turn, "locally_visible":visible})
+            .to_string()
+    })
+    .collect::<Vec<_>>()
+    .join("\n");
+    let log = RunLog::read(&moves, &BTreeSet::from([6, 7, 8]));
+    assert_eq!(log.evidence.len(), 2);
+    assert_eq!(log.evidence[0]["unit"], 2);
+    assert_eq!(log.evidence[1]["unit"], 4);
 }
 
 #[derive(Default)]

@@ -11,6 +11,27 @@ end
 -- the CIVVIS program is away, and those CIVVIS has no agent for while it is here.
 -- (rivals/Observe.lua, `inTest`, reads it.)
 local rest = nil;
+-- Read the actual worker assignments once per load, after the app has
+-- answered the announcement. A stale reply must not seed another game.
+local planLoad = nil;
+local function plans()
+	if not planLoad or X.CivvisSoloPlans then return; end
+	if type(CivvisStatic) ~= "table" or type(CivvisStatic.attach) ~= "function" then return; end
+	local path = string.gsub(tostring(cfg.OrdersDb or ""), "['\\]", "");
+	if not CivvisStatic.attach(path, "civvisplans") then return; end
+	local ok, rows = pcall(function()
+		return DB.Query("SELECT seat, plan FROM civvisplans.solo_plans WHERE load_key = '" .. planLoad .. "'");
+	end);
+	pcall(function() DB.Query("DETACH DATABASE civvisplans"); end);
+	if not ok or type(rows) ~= "table" or not rows[1] then return; end
+	local found = {};
+	local valid = { holy = true, tourist = true, moonshot = true, swing = true, siege = true };
+	for _, row in ipairs(rows) do
+		local seat = tonumber(row.seat);
+		if seat and valid[row.plan] then found[seat] = row.plan; end
+	end
+	X.CivvisSoloPlans = found;
+end
 local function standIn()
 	if rest == nil then return; end
 	X.CivvisAiFixRest = CivvisSoloLive() and rest or nil;
@@ -18,6 +39,7 @@ end
 local function mark(pid, human)
 	standIn();
 	if human and not CivvisSoloLive() then return; end
+	if human then pcall(plans); end
 	PlayerConfigurations[pid]:SetSlotStatus(human and SlotStatus.SS_TAKEN or SlotStatus.SS_COMPUTER);
 	Network.BroadcastPlayerInfo(pid);
 end
@@ -178,8 +200,6 @@ local function closeSessions(open)
 	end
 	return closed;
 end
--- Sessions the game has closed so far.
-local closings = 0;
 -- An offer or an answer can also be left waiting with no session to close (the person
 -- put an offer's screen away, or Civ VI's own code asked something), and it holds the
 -- open seat's turn for good: closing or withdrawing it only files it again. Turned
@@ -330,12 +350,57 @@ local function nextAsk(open)
 		if list[i].turn ~= open.turn then table.remove(list, i); end
 	end
 	for i, ask in ipairs(list) do
-		if ask.to ~= person() then return table.remove(list, i); end
+		if ask.kind == "ACCEPTED" and ask.to ~= person() and (X.CivvisSoloSeats or listed)[ask.to] then
+			return table.remove(list, i);
+		end
 	end
 	return nil;
 end
 
--- Put a deal's terms (CivvisSoloSeat.lua `terms`) on the open seat's side of the table,
+-- The proposal, the other engine's answer and the deal the game validated must
+-- describe the same exchange. Civ VI can reorder items. Match each only once.
+local function sameTerms(a, b)
+	if #a ~= #b then return false; end
+	local used = {};
+	for _, item in ipairs(a) do
+		local found;
+		for i, term in ipairs(b) do
+			if not used[i] and item.from == term.from and item.kind == term.kind
+					and item.sub == term.sub and item.value == term.value
+					and item.amount == term.amount and item.duration == term.duration then
+				used[i], found = true, true;
+				break;
+			end
+		end
+		if not found then return false; end
+	end
+	return true;
+end
+
+-- Both the seat and this context read the same fields. Keep only plain values:
+-- the agent will use the working deal again while this one waits.
+local function readTerms(from, to, expected)
+	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, from, to);
+	local items = {};
+	for item in deal:Items() do
+		local owner, kind = item:GetFromPlayerID(), item:GetType();
+		if (owner ~= from and owner ~= to) or kind == nil then return nil; end
+		local term = { from = owner, kind = kind, amount = item:GetAmount(), duration = item:GetDuration() or 0 };
+		if kind ~= DealItemTypes.GOLD and kind ~= DealItemTypes.FAVOR then
+			term.sub, term.value = item:GetSubType(), item:GetValueType();
+		end
+		items[#items + 1] = term;
+	end
+	if #items == 0 or #items ~= deal:GetItemCount() then return nil; end
+	if expected ~= nil and not sameTerms(items, expected) then return nil; end
+	return items;
+end
+X.CivvisSoloTerms = function(from, to, expected)
+	local ok, items = pcall(readTerms, from, to, expected);
+	if ok then return items; end
+end
+
+-- Put the agreed terms on the open seat's side of the table,
 -- item by item as the trade screen does (DiplomacyDealView.lua:870-879, :1336-1342).
 -- False when it cannot be had as agreed: the goods are gone, or the Gold is spent.
 local function lay(from, to, items)
@@ -355,7 +420,7 @@ local function lay(from, to, items)
 		end
 	end
 	deal:Validate();
-	return deal:IsValid() == true and deal:GetItemCount() > 0;
+	return deal:IsValid() == true and X.CivvisSoloTerms(from, to, items) ~= nil;
 end
 
 -- A deal both engines have agreed to is made: the ACCEPTED alone, in a session with the
@@ -369,13 +434,25 @@ end
 -- rest of its turn (solo-20261224T082256Z t55, t58), so each step waits for the game to
 -- say the one before is done, and goes on without that after `LATE` seconds.
 local deal = nil;
-local made = nil;
 pcall(function()
-	Events.DiplomacyDealEnacted.Add(function(from, to) made = tostring(from) .. ":" .. tostring(to); end);
-	Events.DiplomacySessionClosed.Add(function() closings = closings + 1; end);
+	-- Other pairs trade and close their own screens while our requests wait
+	-- in the core. Only the matching event can finish either wait.
+	Events.DiplomacyDealEnacted.Add(function(from, to)
+		if deal ~= nil and deal.step == 2 and
+			((from == deal.seat and to == deal.to) or (from == deal.to and to == deal.seat)) then
+			deal.made = tostring(from) .. ":" .. tostring(to);
+		end
+	end);
+	Events.DiplomacySessionClosed.Add(function(session)
+		if session == nil then return; end
+		if deal ~= nil and deal.closing == session then deal.closed = true; end
+		local open = X.CivvisSoloOpen;
+		if type(open) == "table" and open.heldSession == session then open.heldClosed = true; end
+	end);
 end);
 local function shut()
 	local session = DiplomacyManager.FindOpenSessionID(deal.seat, deal.to);
+	deal.closing = session;
 	if session ~= nil then DiplomacyManager.CloseSession(session); end
 	return session ~= nil;
 end
@@ -389,21 +466,22 @@ local function trade(open, dt)
 	end
 	deal.wait = deal.wait + dt;
 	if deal.step == 0 and deal.wait >= 0.15 then
-		deal.step, deal.wait, made = 1, 0, nil;
+		deal.step, deal.wait = 1, 0;
 		DiplomacyManager.RequestSession(deal.seat, deal.to, "MAKE_DEAL");
 	elseif deal.step == 1 and (deal.wait > 0.5 or DiplomacyManager.FindOpenSessionID(deal.seat, deal.to) ~= nil) then
-		deal.sent = deal.wait <= 0.5 and lay(deal.seat, deal.to, deal.items);
-		if deal.sent then DealManager.SendWorkingDeal(DealProposalAction.ACCEPTED, deal.seat, deal.to); end
+		local ok, laid = false, false;
+		if deal.wait <= 0.5 then ok, laid = pcall(lay, deal.seat, deal.to, deal.items); end
+		-- The game may confirm the deal inside SendWorkingDeal itself.
 		deal.step, deal.wait = 2, 0;
-	elseif deal.step == 2 and deal.wait >= 0.05 and (made ~= nil or not deal.sent or deal.wait >= LATE) then
-		deal.closings = closings;
+		deal.sent = ok and laid and pcall(DealManager.SendWorkingDeal, DealProposalAction.ACCEPTED, deal.seat, deal.to);
+	elseif deal.step == 2 and deal.wait >= 0.05 and (deal.made ~= nil or not deal.sent or deal.wait >= LATE) then
 		deal.step, deal.wait = shut() and 3 or 4, 0;
-	elseif deal.step == 3 and (closings ~= deal.closings or deal.wait >= LATE) then
+	elseif deal.step == 3 and (deal.closed or deal.wait >= LATE) then
 		deal.step, deal.wait = 4, 0;
 	elseif deal.step == 4 and deal.wait >= 0.1 then
 		pcall(function()
 			Automation.Log("CIVVIS_SOLO deal seat=" .. deal.seat .. " to=" .. deal.to .. " turn=" .. deal.turn
-				.. " sent=" .. tostring(deal.sent) .. " made=" .. tostring(made)
+				.. " sent=" .. tostring(deal.sent) .. " made=" .. tostring(deal.made)
 				.. " waits=" .. tostring(DealManager.HasPendingDeal(deal.to, deal.seat)) .. "\n");
 		end);
 		deal = nil;
@@ -615,16 +693,15 @@ end
 -- Civ VI has something to say for it) ends that turn when it closes, and the seats
 -- after it were not ready (solo-20261224T081825Z t35). A marked seat's turn goes on.
 local function hold(open, dt)
-	local talks = open.marked == nil
-		and DiplomacyManager.FindOpenSessionID(open.seat, person()) ~= nil;
-	if talks then
-		open.held, open.closings, open.gone = 0, open.closings or closings, nil;
+	local session = open.marked == nil and DiplomacyManager.FindOpenSessionID(open.seat, person());
+	if session then
+		if open.heldSession ~= session or open.gone ~= nil then open.heldClosed = nil; end
+		open.held, open.heldSession, open.gone = 0, session, nil;
 	elseif open.held ~= nil then
 		open.held = open.held + dt;
-		if open.gone == nil and (closings ~= open.closings or open.held >= LATE) then open.gone = open.held; end
+		if open.gone == nil and (open.heldClosed or open.held >= LATE) then open.gone = open.held; end
 		if open.gone ~= nil and open.held - open.gone >= 0.2 then
-			open.closings = nil;
-			open.held = nil;
+			open.held, open.heldSession, open.heldClosed = nil, nil, nil;
 		end
 	end
 	return open.held ~= nil;
@@ -684,18 +761,36 @@ ContextPtr:SetUpdate(function(dt)
 		X.CivvisSoloClose(open.seat, "timeout");
 	end
 end);
--- The person has ended their turn and the next player's has not begun: the last
--- moment the next seat can be marked (measured, solo-20261224T062024Z t37).
-Events.LocalPlayerTurnEnd.Add(function()
-	local me = home();
-	if me == nil then return; end
+local function afterPerson(me)
 	-- This one's turn is the very next, with nobody's in between.
 	local nextSeat = X.CivvisSoloAfter(me);
 	if nextSeat ~= nil then mark(nextSeat, true); end
+end
+-- The person has ended their turn and the next player's has not begun: the last
+-- moment the next seat can be marked (measured, solo-20261224T062024Z t37).
+Events.LocalPlayerTurnEnd.Add(function()
+	if X.CivvisSoloMark ~= thisMark then return; end
+	local me = home();
+	if me == nil then return; end
+	local loading = X.CivvisSoloLoading;
+	if cfg.RequireHarness == true and loading then
+		-- On a fast reload the human turn can end before either load event
+		-- identifies the rivals. Wait for the current lineup and a visible
+		-- controller. PlayerTurnStarted cancels this if the core moves on.
+		if (loading.active == nil or loading.active == me) and not GameConfiguration.IsAnyMultiplayer()
+			and Players[me] and Players[me]:IsHuman() then
+			loading.ended = me;
+		end
+		return;
+	end
+	afterPerson(me);
 end);
 -- Civ VI can refuse, when a trade has just opened for one, and hands the person their
 -- turn back. Still marked, that seat would answer none of their deals.
 Events.LocalPlayerTurnBegin.Add(function()
+	if X.CivvisSoloMark ~= thisMark then return; end
+	local loading = X.CivvisSoloLoading;
+	if cfg.RequireHarness == true and loading then loading.ended = nil; return; end
 	local me = home();
 	if me == nil then return; end
 	local nextSeat = X.CivvisSoloAfter(me);
@@ -754,11 +849,44 @@ local function prophetExclusions()
 	return leaders, civs;
 end
 
+-- Keep every original rival in the lineup for the opening rotation and
+-- possible liberation. Only living rivals can take a turn to confirm bonuses.
+local function aliveSeats(list)
+	local alive = {};
+	for _, id in ipairs(list) do
+		if Players[id] and Players[id]:IsAlive() then alive[#alive + 1] = id; end
+	end
+	return table.concat(alive, ",");
+end
+
 -- One line for the CIVVIS program: which seats it is to play in this game, and what it
 -- needs to share the races out between them (civ6_solo.py, `share_out`). The seed names
 -- the game, so a save goes on with the goals it had. Without these the seats still play.
-local function announce(list, lineup)
-	local races = "";
+local function announce(list, lineup, agents)
+	local races = agents or "";
+	if lineup == "mixed" or lineup == "strong" or lineup == "split" then
+		pcall(function()
+			local saved = {};
+			for _, id in ipairs(list) do
+				local player = Players[id];
+				local memory = player and player.GetProperty and player:GetProperty("CivvisRivalsMemory1");
+				local lane = type(memory) == "string" and memory:match("^%a+|(%a+)|%d+|%d+$");
+				if lane then saved[#saved + 1] = string.format('"%d":"%s"', id, lane); end
+			end
+			if #saved > 0 then races = ',"saved_plans":{' .. table.concat(saved, ",") .. '}'; end
+			if cfg.SoloRoster then planLoad = X.CivvisSoloLoad; end
+		end);
+	end
+	-- In brackets: a save from before the setting has no value at all for it, not nil,
+	-- and `tostring()` of that is an error (single-20261225T164154Z t64).
+	local bonuses = tostring((GameConfiguration.GetValue("CIVVIS_BONUSES")));
+	-- Announce the request separately. Each rival reports what the game
+	-- actually gave it when it takes its turn.
+	local requested = bonuses == "fair4" and 4 or tonumber((bonuses:match("^ai([1-8])$") or bonuses:match("^lv(%d+)$")));
+	if requested and requested >= 1 and requested <= 10 then
+		races = races .. string.format(',"requested_difficulty":%d', requested);
+		if bonuses == "fair4" then races = races .. ',"fair_prince":true'; end
+	end
 	pcall(function()
 		local open, barred = {}, {};
 		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST" }) do
@@ -777,19 +905,40 @@ local function announce(list, lineup)
 				barred[#barred + 1] = id;
 			end
 		end
-		races = string.format(',"seed":"%s","open":[%s],"no_religion":[%s]',
+		races = races .. string.format(',"seed":"%s","open":[%s],"no_religion":[%s]',
 			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(barred, ","));
 	end);
 	pcall(function()
-		Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_game","run":"%s","turn":%d,"seats":[%s],'
+		if X.CivvisSoloLoad then
+			races = races .. ',"load_id":"' .. X.CivvisSoloLoad .. '"';
+		end
+		local ok, alive = pcall(aliveSeats, list);
+		if not ok then alive = table.concat(list, ","); end
+		Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_game","run":"%s","turn":%d,"alive_seats":[%s],"seats":[%s],'
 			.. '"lineup":"%s","person":%d,"max_turns":%d%s}\n', tostring(cfg.RunTag), Game.GetCurrentGameTurn(),
-			table.concat(list, ","), tostring(lineup or ""), Game.GetLocalPlayer(), Game.GetMaxGameTurns() or 0, races));
+			alive, table.concat(list, ","), tostring(lineup or ""), Game.GetLocalPlayer(), Game.GetMaxGameTurns() or 0, races));
 		Automation.Log("CIVVIS_SOLO .\n");
+		if #list == 0 then return; end
+		-- DiplomacyRibbon.lua:938-939 rebuilds the living roster on both
+		-- events. A new solo_game here would restart the decision workers.
+		local function changed()
+			if X.CivvisSoloMark ~= thisMark then return; end
+			local read, current = pcall(aliveSeats, list);
+			if not read or current == alive then return; end
+			alive = current;
+			Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_alive","run":"%s","alive_seats":[%s]}\n',
+				tostring(cfg.RunTag), alive));
+			Automation.Log("CIVVIS_SOLO .\n");
+		end
+		Events.PlayerDefeat.Add(changed);
+		Events.PlayerRestored.Add(changed);
 	end);
 end
 local function start()
+	planLoad, X.CivvisSoloPlans = nil, nil;
 	-- An earlier game may have been left in the middle of a rival's turn.
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
+	X.CivvisSoloLoad = nil;
 	X.CivvisSoloAsks, X.CivvisSoloMail, X.CivvisSoloFights = nil, {}, nil;
 	X.CivvisSoloWelcome, X.CivvisSoloWooed = nil, nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
@@ -798,16 +947,64 @@ local function start()
 	-- was not there when this game loaded, so no seat has one: Civ VI and the mod's
 	-- own AI play them all until the game is loaded again.
 	if not CivvisSoloLive() then return; end
+	-- Take the mod's deal, including the plans saved before a Workshop
+	-- update. A partial read must leave *all* rivals with the mod.
+	local agents;
+	local deal;
+	if lineup == "site" or (not lineup and X.CivvisRivalsSite) then
+		local ok, read = pcall(X.CivvisRivalsSite);
+		if not ok then return; end
+		if type(read) == "string" then lineup, deal = "site", read; end
+	end
+	if lineup == "site" then
+		if not cfg.SoloNamed or not deal then return; end
+		local bySeat, rows = {}, {};
+		for id, name in deal:gmatch("(%d+)=(%a+)") do bySeat[tonumber(id)] = name; end
+		for i, id in ipairs(list) do
+			if not bySeat[id] then return; end
+			rows[i] = string.format('"%d":"%s"', id, bySeat[id]);
+		end
+		agents = ',"site_agents":{' .. table.concat(rows, ",") .. '}';
+	end
+	-- Identify this load without using the game's random stream. A failed
+	-- read leaves the rivals with the game until the next load callback.
+	if cfg.SoloLoadCheck == true and #list > 0 then
+		local rows = DB.Query("SELECT hex(randomblob(16)) AS load_id");
+		local id = rows and rows[1] and rows[1].load_id;
+		if type(id) ~= "string" or #id ~= 32 or not id:match("^[0-9A-F]+$") then
+			error("could not identify this Single Player load");
+		end
+		X.CivvisSoloLoad = id;
+	end
 	X.CivvisSoloSeats, rest = found, others;
 	standIn();
-	announce(list, lineup);
+	announce(list, lineup, agents);
 	return #list > 0;
 end
 -- Our own trial games name their seats beforehand; a person's game is looked at once.
+--
+-- Should the look fail, the seats are nobody's: Civ VI and the mod's own AI play them,
+-- and the next event looks again. Named already, they were marked with this context
+-- still hidden, and the first rival's turn never ended (single-20261225T164154Z t64).
 local playing = nil;
 local function show()
-	if playing == nil then playing = cfg.RequireHarness ~= true or start() == true; end
+	if X.CivvisSoloMark ~= thisMark then return; end
+	if playing == nil and cfg.RequireHarness ~= true then playing = true; end
+	if playing == nil then
+		local ok, found = pcall(start);
+		if ok then
+			playing = found == true;
+		else
+			X.CivvisSoloSeats, X.CivvisAiFixRest, rest = {}, nil, nil;
+			pcall(function() Automation.Log("CIVVIS_SOLO start failed: " .. tostring(found) .. "\n"); Automation.Log("CIVVIS_SOLO .\n"); end);
+		end
+	end
 	if playing then ContextPtr:SetHide(false); end
+	if playing == nil then return; end
+	local loading = X.CivvisSoloLoading;
+	X.CivvisSoloLoading = nil;
+	local ended = loading and loading.ended;
+	if playing and ended ~= nil and home() == ended then afterPerson(ended); end
 end
 Events.LoadGameViewStateDone.Add(show);
 Events.LoadScreenClose.Add(show);

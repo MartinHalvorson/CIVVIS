@@ -149,14 +149,14 @@ impl Game {
     /// The cheapest technology (or civic) `pid` could study now that at least
     /// `CITY_STATE_LEARNS_PERCENT` of the living majors already know.
     fn next_common_node(&self, pid: usize, technologies: bool) -> Option<Name> {
-        fn known(player: &Player, technologies: bool) -> &BTreeSet<Name> {
+        fn known(player: &Player, technologies: bool) -> &NameSet {
             if technologies {
                 &player.techs
             } else {
                 &player.civics
             }
         }
-        let majors: Vec<&BTreeSet<Name>> = self
+        let majors: Vec<&NameSet> = self
             .players
             .iter()
             .filter(|player| player.alive && player.is_major())
@@ -681,7 +681,7 @@ impl Game {
             let h2 = mid.wrapping_mul(17) ^ first.wrapping_add(len.wrapping_mul(7));
             (1_u64.wrapping_shl(h1)) | (1_u64.wrapping_shl(h2))
         };
-        let held = &self.query_memo.city_state_names;
+        let held = &self.memo.city_state_names;
         let names = match held.get() {
             Some(names) => names,
             None => {
@@ -702,7 +702,7 @@ impl Game {
                         bits
                     }
                 };
-                if self.query_memo.yields.borrow().is_some() {
+                if self.memo.yields.is_open() {
                     held.set(Some(bits));
                 }
                 bits
@@ -1092,22 +1092,18 @@ impl Game {
                 continue;
             }
             self.transfer_unit_owner(unit_id, minor);
-            let current_pos = {
-                let unit = self.units.get_mut(&unit_id).unwrap();
-                unit.levied_from = None;
-                unit.levied_until = 0;
-                unit.moves_left = 0.0;
-                unit.acted = true;
-                unit.pos
-            };
-            let kind = self.units[&unit_id].kind;
-            let occupied = self.rules.units[kind].domain.as_deref() != Some("air")
-                && self.unit_ids_at(current_pos).iter().any(|other| {
-                    *other != unit_id
-                        && self.units[other].owner == minor
-                        && self.shares_stacking_layer(kind, self.units[other].kind)
-                });
-            if occupied {
+            let unit = self.units.get_mut(&unit_id).unwrap();
+            unit.levied_from = None;
+            unit.levied_until = 0;
+            unit.moves_left = 0.0;
+            unit.acted = true;
+            // The unit can lose the right to garrison its former employer's
+            // city. If it stays there, a rival can levy that same soldier
+            // and march a second one onto it when taking the city. Check the
+            // tile as the returning owner, just as when a city changes hands.
+            if self.rules.units[unit.kind].domain.as_deref() != Some("air")
+                && !self.may_stay_put(unit_id)
+            {
                 // To the nearest tile it may stand on, as a unit that closing
                 // borders turn out.
                 match self.border_displacement_destination(unit_id, None) {
@@ -1541,9 +1537,6 @@ impl Game {
             }
             masks
         };
-        if Arc::strong_count(&self.rules) <= 1 {
-            return (minor_alive_mask, compute());
-        }
         let rules_ptr = Arc::as_ptr(&self.rules);
         let kind_masks = CS_KIND_MASKS_TLS.with(|cell| {
             let mut slots = cell.borrow_mut();

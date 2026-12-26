@@ -14,7 +14,7 @@ CIVVIS has won on Deity (Lv 8) across all six victory types ([Lv 8 Wins Playlist
 [**CIVVIS AI fix on the Steam Workshop**](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) ([docs](docs/CIV6_WORKSHOP.md)) packages five
 CIVVIS strategies as normal single-player computer opponents inside Civ VI (public beta).
 
-**Desktop Hot Seat** runs the full CIVVIS engine and plays individual turns.
+**The CIVVIS app** runs the full CIVVIS engine beside Civ 6 and plays every turn itself. It needs the Steam version of the game, on 64-bit Windows or an Apple silicon Mac (M1 or later). Choose **Single Player** to have it play your computer opponents in a normal game, or play against it in **Hot Seat**. It has played whole games on a Mac. Windows support is newer: the longest game so far ran to turn 57.
 
 It's not a polished process yet but roughly:
 1. Buy or make sure you already own Civ 6 with Gathering Storm (to support the original team).
@@ -33,6 +33,10 @@ Watch & design Civ 6 AI simulations yourself at [civvis.ai](https://civvis.ai).
 Or try the [AI Debugger](https://civvis.ai/debugger) to walk forward and backwards through time, study the AI decision-making and explore alternative paths.
 
 Additionally, the site has some thought exercises / minigames to play around with to explore some of the new possibilities unlocked by faster and stronger Civ AI.
+
+## Get the code
+
+A plain `git clone` also downloads the log of every game CIVVIS has played, about 40 GB. [These steps](https://civvis.ai/download/#build) get the code alone, about 80 MB, and build it.
 
 ## License and trademarks
 

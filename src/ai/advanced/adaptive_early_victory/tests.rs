@@ -206,6 +206,27 @@ fn computer_seats_split_the_scarce_races_and_the_rest_play_for_culture() {
 }
 
 #[test]
+fn a_bench_seat_that_plays_as_a_live_one_opens_as_the_live_seat_does() {
+    for rung in ["prince", "deity"] {
+        let mut g = opening(6);
+        for player in g.players.iter_mut().take(6) {
+            player.civ = "Rome".into();
+        }
+        g.difficulty = rung.to_string();
+        assert_eq!(openings(&g, 6)[5], Some(VictoryTarget::Diplomacy));
+        let mut live = g.clone();
+        Arc::make_mut(&mut live.host_observed).insert((4, 8));
+        let filmed = choice(&live);
+        for pid in 0..6 {
+            let mut ai = adaptive();
+            ai.set_keeps_its_assignment();
+            ai.choose_early_victory(&g, pid);
+            assert_eq!(ai.victory_target(), filmed, "seat {pid} at {rung}");
+        }
+    }
+}
+
+#[test]
 fn a_small_table_far_above_level_terms_leaves_the_congress_alone() {
     use VictoryTarget::{Culture, Diplomacy, Religion, Science};
     let mut g = opening(4);
@@ -273,16 +294,30 @@ fn a_lone_computer_seat_takes_the_race_its_table_is_won_by() {
 }
 
 #[test]
-fn the_prophet_race_requires_a_usable_exit() {
+fn three_players_race_for_a_prophet_with_conquest_or_the_tally_beside_it() {
     let mut g = opening(3);
     lobby(&mut g, "religious,domination");
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
     lobby(&mut g, "religious,score");
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
-    lobby(&mut g, "religious");
-    assert_eq!(choice(&g), None);
-    g.players[0].prophet_pending = true;
-    assert_eq!(choice(&g), Some(VictoryTarget::Religion));
+}
+
+#[test]
+fn a_lobby_that_only_religion_wins_is_played_for_religion() {
+    for players in [2, 3, 4, 6, 8] {
+        for rung in ["prince", "immortal"] {
+            let mut g = opening(players);
+            for player in g.players.iter_mut().take(players) {
+                player.civ = "Rome".into();
+            }
+            g.difficulty = rung.to_string();
+            lobby(&mut g, "religious");
+            let plan = vec![Some(VictoryTarget::Religion); players];
+            assert_eq!(openings(&g, players), plan, "{players} at {rung}");
+            g.players[0].civ = "Kongo".into();
+            assert_eq!(choice(&g), None);
+        }
+    }
 }
 
 #[test]
@@ -362,7 +397,7 @@ fn a_contested_live_duel_is_left_for_culture_at_any_difficulty() {
 }
 
 #[test]
-fn an_assigned_crusade_is_left_for_culture_or_in_a_duel_diplomacy() {
+fn an_assigned_crusade_is_left_when_lost_or_contested_among_few() {
     let table = |players: usize, difficulty: &str| {
         let mut g = opening(players);
         g.difficulty = difficulty.to_string();
@@ -377,26 +412,53 @@ fn an_assigned_crusade_is_left_for_culture_or_in_a_duel_diplomacy() {
         ai.choose_early_victory(g, 0);
         ai.victory_target().unwrap()
     };
+    // Among four or more a seat with a religion plays a contested race out. One
+    // that can no longer found any leaves, once that has read so on two turns.
+    let no_prophet_left = |players: usize, rung: &str| {
+        let mut g = table(players, rung);
+        g.players[0].religion = None;
+        g.players[0].live_great_person_exhausted =
+            Some(["prophet".to_string()].into_iter().collect());
+        g
+    };
+    let two_turns_on = |g: &Game, mut ai: AdvancedAi| {
+        let mut g = g.clone();
+        ai.retarget(VictoryTarget::Religion);
+        ai.choose_early_victory(&g, 0);
+        assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+        g.turn += 1;
+        ai.choose_early_victory(&g, 0);
+        ai.victory_target().unwrap()
+    };
     for players in [3, 4, 5, 6, 8] {
-        let mut g = table(players, "prince");
-        assert_eq!(after(&g), VictoryTarget::Culture, "{players} players");
-        g.turn = 49;
-        assert_eq!(after(&g), VictoryTarget::Religion, "too early");
-        // Against a bonus only at the larger tables, and with Diplomacy open too.
+        let mut contested = table(players, "prince");
+        let lane = if players == 3 {
+            VictoryTarget::Culture
+        } else {
+            VictoryTarget::Religion
+        };
+        assert_eq!(after(&contested), lane, "contested by {players}");
+        contested.turn = 49;
+        assert_eq!(after(&contested), VictoryTarget::Religion, "too early");
+        let mut g = no_prophet_left(players, "prince");
+        let left = two_turns_on(&g, adaptive());
+        assert_eq!(left, VictoryTarget::Culture, "{players} players");
+        let mut kept = adaptive();
+        kept.set_keeps_its_assignment();
+        assert_eq!(two_turns_on(&g, kept), VictoryTarget::Religion);
         for rung in ["king", "deity"] {
-            let mut g = table(players, rung);
-            let left = [VictoryTarget::Religion, VictoryTarget::Culture][usize::from(players > 4)];
-            assert_eq!(after(&g), left, "{players} players at {rung}");
-            g.victory_conditions.diplomatic = false;
-            assert_eq!(after(&g), VictoryTarget::Religion, "Diplomacy is closed");
+            let g = no_prophet_left(players, rung);
+            let stays = two_turns_on(&g, adaptive());
+            assert_eq!(stays, VictoryTarget::Religion, "{players} at {rung}");
         }
         // Never a second seat in the race for Diplomatic points.
-        let mut g = table(players, "prince");
         g.victory_conditions.culture = false;
-        assert_eq!(after(&g), VictoryTarget::Religion, "Culture is closed");
-        let mut g = table(players, "prince");
+        let stays = two_turns_on(&g, adaptive());
+        assert_eq!(stays, VictoryTarget::Religion, "Culture is closed");
+        g.victory_conditions.culture = true;
         g.host_observed = Arc::new([(0, 0)].into());
-        assert_eq!(after(&g), VictoryTarget::Religion, "a live board");
+        let stays = two_turns_on(&g, adaptive());
+        assert_eq!(stays, VictoryTarget::Religion, "a live board");
     }
     // A duel is left for Diplomacy, on level terms and with that open.
     let mut g = table(2, "prince");
@@ -893,7 +955,7 @@ fn a_live_seat_above_prince_keeps_a_contested_religion() {
     g.host_observed = Arc::new([(0, 0)].into());
     assert_eq!(choice(&g), None);
 
-    assert!(AdvancedAi::strangers_at_a_bonus(&table(true), 0, 6));
-    assert!(!AdvancedAi::strangers_at_a_bonus(&table(false), 0, 6));
-    assert!(!AdvancedAi::strangers_at_a_bonus(&table(true), 0, 3));
+    assert!(adaptive().strangers_at_a_bonus(&table(true), 0, 6));
+    assert!(!adaptive().strangers_at_a_bonus(&table(false), 0, 6));
+    assert!(!adaptive().strangers_at_a_bonus(&table(true), 0, 3));
 }

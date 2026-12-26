@@ -425,6 +425,8 @@ class TheWiring(unittest.TestCase):
         callers = {
             path.name for path in WORKFLOWS.glob("*.yml")
             if "uses: ./.github/workflows/to-test-auto-30.yml" in path.read_text(encoding="utf-8")
+            # A rehearsal sends nothing, so it spends nothing.
+            and "      deploy: false\n      rehearsal: true\n" not in path.read_text(encoding="utf-8")
         }
         self.assertEqual(callers, {AUTO.name, MANUAL.name})
         self.assertLessEqual(callers | {PUBLISH.name}, counted)

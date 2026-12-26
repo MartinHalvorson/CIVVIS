@@ -240,6 +240,10 @@ To play the games on GitHub's runners, put `python3 tools/hosted_games.py play
 --` before the flags instead of `gene_screen` (docs/VERSION_CONTROL.md, "A
 strategy test's games on idle runners").
 
+A gene's own test says nothing about the sum. `python3 tools/old_ai_seat.py`
+seats the AI of some days ago in the measured chair of today's game, with the
+same maps, rules and rivals, and says whether all merges since then win more.
+
 Read the gene on the `legacy` games only (the third of the batch whose rival
 rows say `rival_mix: "legacy"`). `--max-miss PP` makes the second command
 exit 1 when any level's engine games miss live by more than PP points. That
@@ -3533,25 +3537,53 @@ Duel, only Conquest and Score on) had no screen, while the live seat stood at
 
 ```
 gene_screen --players 2 --width 44 --height 26 --city-states 3 --map pangaea \
-  --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace \
-  --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 \
-  --victories domination,score --target-mix domination,civvis \
-  --difficulty-rotate prince:1,king:1 --out rows.jsonl
+  --turns 250 --victories domination,score --target-mix domination \
+  --rivals firaxis-faithful --handicap rivals --rival-chairs 1 \
+  --rival-mod rhai-5-live --rival-live-yields --rival-host-tactics \
+  --rival-luxury-sales 60 --rival-peace-rate 65 --rival-war-pace 120 \
+  --difficulty king --trace --out rows.jsonl
 ```
 
-With `--deployment-genome`, 30 games a level (seeds 61000000+), against the 40
-live RHAI v5 duels that ended 2026-12-20 to 2026-12-21:
+**Corrected on 2026-12-25.** The recipe here before had neither
+`--rival-live-yields` nor the live army, and its rival made about twice what a
+real one does. Medians at Emperor, 40 games a column against the 28 live RHAI
+duels of December (these screen games had the goal `civvis`):
 
-| Level | Screen wins | Live wins | Screen: lost to Domination | Live: lost to Conquest |
-|---|---|---|---|---|
-| Deity | 0 of 30 | 0 of 16 | 25 of 30 | 13 of 16 |
-| Emperor | 0 of 30 | 0 of 7 | 25 of 30 | 6 of 7 |
-| Prince | 14 of 30 | 2 of 5 | 1 of 16 losses | 3 of 3 losses (one recorded as an elimination) |
+| Emperor | Live | Before | Now |
+|---|---:|---:|---:|
+| The rival's Science, turn 50 / 100 | 31 / 94 | 66 / 193 | 38 / 111 |
+| The rival's Production, turn 50 / 100 | 77 / 250 | 182 / 689 | 92 / 298 |
+| The rival's military strength, turn 100 | 1,070 | not read | 1,014 |
+| First war, turn | 86 | 58 | 76 |
+| Our wins | 0 of 28 | 0 of 40 | 1 of 40 |
 
-The seat never won at Emperor or above, so screen wins at Prince and King.
-⚠ At Prince the ending differs: the screen's rival mostly wins on Score, the
-live one by taking the capital, so a gene that only defends the capital reads
-weaker here than it would live.
+**The rival's army and wonders (2026-12-26).** In a two-player game
+`rhai-5-live` now keeps the army of a live duel's rival and races for wonders as
+it does (`rival_army`'s `DUEL_ARMY`, `rival_wonders`). It read its army off the
+six-player tables before, and at King it hardly built a wonder, so the seat won
+most of the games that went to the tally. King, against 15 live duels:
+
+| King | Live | Before | Now |
+|---|---:|---:|---:|
+| The rival's wonders, turn 100 / 150 / 200 | 4.3 / 9.1 / 13.8 | 0.2 / 1.5 / 4.8 | 5.0 / 10.9 / 17.2 |
+| The rival's army, turn 50 / 100 / 150 | 220 / 583 / 901 | 316 / 785 / 1,197 | 239 / 669 / 1,042 |
+| Our wins | 5 of 15 (33%) | 189 of 300 (63%) | 54 of 150 (36%) |
+
+**Screen at King.** The seat won 0 of 60 at Emperor and 0 of 60 at Deity, as
+live (0 of 28 and 0 of 45). A game costs about 4.5 core-seconds. Growth moved
+the wins at once in the field before this one: on the same 100 maps, goal
+`civvis`, 61 as the seat is, 77 with one free Settler at turn 10, 92 with 20%
+more Production.
+
+⚠ Still off:
+
+- At Prince the seat wins 50 of 60, live 9 of 15.
+- At King 69 of its 96 losses are conquests, live 2 of 10. The chair goes for
+  the capital, where the live RHAI takes the outer cities and leaves it. Do not
+  judge a rule that defends the capital here.
+- Give the goal `domination`, as the live duels had. `civvis` and `science`
+  turn into Score here, and a Score seat orders 2.2 Holy Sites by turn 60,
+  where 105 live duels for Domination had 0.01.
 
 **`--trace`** writes every major's economy at turns 10–100 by tens, 125, 150,
 175, 200 and 225 onto its row as `trace` (cities, population, the five yields

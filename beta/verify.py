@@ -533,7 +533,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return super().send_head()
 
     def copyfile(self, source, outputfile):
-        if "civvis.wasm" not in self.path:
+        if not re.search(r"civvis\.wasm|/engine-halves/", self.path):
             super().copyfile(source, outputfile)
             return
         step = 65536
@@ -961,10 +961,16 @@ def read_js_literal(text: str, at: int) -> tuple:
                     if text[i:i + 1] and text[i] in "\"'`":
                         key, i = string(i)
                     else:
-                        name = _JS_NAME.match(text, i) or _JS_NUMBER.match(text, i)
-                        if not name:
+                        name = _JS_NAME.match(text, i)
+                        if name:
+                            key, i = name.group(), name.end()
+                        elif _JS_NUMBER.match(text, i):
+                            # The seed "638006000" is printed `638006e3`, and a
+                            # browser names the value by the number that is.
+                            number, i = value(i)
+                            key = str(number)
+                        else:
                             refuse(i, "no name for a value")
-                        key, i = name.group(), name.end()
                     i = skip(i)
                     if text[i:i + 1] != ":":
                         refuse(i, "a name with no value")
@@ -1230,6 +1236,31 @@ def check_engine_deltas(lane: Lane) -> None:
             raise Refused("the engine differences' index is not this lane's")
 
 
+def check_engine_halves(lane: Lane) -> None:
+    """The engine in two parts (beta/engine_halves.mjs): the shim's two
+    addresses, and two modules at them that are the files the addresses name.
+    A lane published without them (the step failed) has the slot still `null`,
+    and no files. That the two are the engine, and answer as it does, is
+    proved where they are made."""
+    if "ENGINE_HALVES" not in lane.shim:
+        return
+    parts = lane.shim_table("ENGINE_HALVES", "the published shim does not state its engine's two parts once") or {}
+    folder = lane.folder / "assets" / "engine-halves"
+    named = []
+    for part, size in zip(("first", "second"), parts.get("bytes", ())):
+        found = re.fullmatch(r"assets/engine-halves/(([0-9a-f]{16})\.wasm)\?v=([0-9a-f]{64})", str(parts.get(part)))
+        file = folder / found.group(1) if found else None
+        if file is None or not file.is_file():
+            raise Refused(f"the engine's {part} part is not where the shim says")
+        module = file.read_bytes()
+        if (module[:4] != b"\0asm" or len(module) != size or hashlib.sha256(module).hexdigest() != found.group(3)
+                or not found.group(3).startswith(found.group(2))):
+            raise Refused(f"the engine's {part} part is not the file its address names")
+        named.append(file.name)
+    if (parts and len(named) != 2) or set(named) != {path.name for path in folder.glob("*.wasm")}:
+        raise Refused("the lane carries parts of an engine its shim does not name")
+
+
 @dataclasses.dataclass(frozen=True)
 class Openings:
     """The worlds a lane has baked for a page to draw while its engine is on
@@ -1261,7 +1292,7 @@ def check_world(file: pathlib.Path, seed: str, version: str, view: int | None) -
     if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest()[:16] != version:
         raise Refused(f"the baked {file.name} is not the file the shim asks for")
     baked = json.loads(gzip.decompress(file.read_bytes()))
-    if not (all(isinstance(baked.get(part), dict) for part in ("state", "rules", "gene_program"))
+    if not (all(isinstance(baked.get(part), dict) for part in ("state", "rules"))
             and baked["state"].get("seed") == int(seed)
             and (view is None or baked["state"].get("view_player") == view)):
         raise Refused(f"the baked {file.name} is not what the shim reads")
@@ -1314,7 +1345,8 @@ def check_openings(lane: Lane) -> Openings:
 def check_pictures(lane: Lane) -> None:
     """Every picture the viewer and the landing page ask for ships beside
     them, by its version, and every file a chart page keeps figures in."""
-    asset_urls = re.findall(r'''["'](assets/[^"']+)["']''', lane.page)
+    asset = re.compile(r'''["'](assets/[^"']+)["']''')
+    asset_urls = asset.findall(lane.page)
     if not asset_urls:
         raise Refused("the published viewer contains no atlas references")
     for asset_url in asset_urls:
@@ -1325,7 +1357,25 @@ def check_pictures(lane: Lane) -> None:
     # atlases. Reference-driven rather than a pinned filename list, because
     # each lane carries its own revision's art.
     home_page = lane.read("home/index.html") if "home" in lane.pages else ""
-    for asset_url in re.findall(r'''["'](assets/[^"']+)["']''', home_page):
+    # Home sits one level below the lane root. Older prefetch scripts
+    # prepend that step in JS, newer ones include it in both addresses.
+    # In either case the shim names the exact pair, in fetch order.
+    prefetch = re.search(r"<script data-engine-prefetch>(.*?)</script>", home_page, re.DOTALL)
+    if prefetch:
+        script = prefetch.group(1)
+        try:
+            hints = shim_constants(script, "parts")
+        except ValueError as error:
+            raise Refused("the landing page has unreadable engine parts") from error
+        if hints:
+            parts = (lane.shim_table("ENGINE_HALVES", "the landing page expects an engine in two parts")
+                     if "ENGINE_HALVES" in lane.shim else None)
+            up = "" if 'new URL("../" + part,' in script else "../"
+            expected = [up + parts[name] for name in ("first", "second")] if parts else []
+            if hints != [expected]:
+                raise Refused("the landing page prefetches different engine parts from its shim")
+        home_page = home_page[:prefetch.start()] + home_page[prefetch.end():]
+    for asset_url in asset.findall(home_page):
         if not lane.holds_picture(asset_url, "home/"):
             raise Refused(f"the landing page has a missing, unversioned, or mismatched photograph: {asset_url}")
     problem = rest_problem(lane.folder, lane.pages)
@@ -1450,7 +1500,8 @@ class HeldBack:
         # doing when it was left.
         if openings.first_visit or openings.mode:
             self.dev.call("Page.addScriptToEvaluateOnNewDocument", {
-                "source": "try { localStorage.removeItem('civvis-engine-seen'); } catch (_) {}"})
+                "source": "try { for (const key of ['civvis-engine-seen', 'civvis-engine-parts']) "
+                          "localStorage.removeItem(key); } catch (_) {}"})
         try:
             problem = None
             if openings.first_visit:
@@ -1706,6 +1757,7 @@ def check(dist: pathlib.Path, args: argparse.Namespace) -> list[str]:
     lane = open_lane(dist, args.mount)
     check_scripts(lane)
     check_engine_deltas(lane)
+    check_engine_halves(lane)
     openings = check_openings(lane)
     check_pictures(lane)
     print(f"    the viewer is relative-pathed for /{lane.at}; JS, WASM, and atlases are content-versioned")

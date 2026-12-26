@@ -5,7 +5,7 @@
 use super::*;
 
 /// One capital with a flat, bare plain tile of its own beside it.
-fn capital() -> (Game, u32, Pos) {
+pub(super) fn capital() -> (Game, u32, Pos) {
     let mut game = Game::new_full(1, 24, 16, 91_986, 120, 0, false);
     let settler = game
         .player_unit_ids(0)
@@ -42,7 +42,7 @@ fn unit(name: &str) -> Item {
 
 /// The single question and the whole menu, asked of a copy so that nothing kept
 /// from before an edit answers. The two are different code and have to agree.
-fn on_offer(game: &Game, city: u32, item: &Item) -> bool {
+pub(super) fn on_offer(game: &Game, city: u32, item: &Item) -> bool {
     let game = game.clone();
     let alone = game.can_produce(0, city, item);
     let listed = game.producible_items(0, city).contains(item);
@@ -143,6 +143,153 @@ fn a_canal_joins_two_separate_waters() {
     assert!(!on(&[2, 4]), "a junction of three");
 }
 
+/// The coast straight across from the city, with nothing but Masonry known.
+#[test]
+fn qin_is_offered_a_canal_before_steam_power() {
+    let offered = |civ: &str| {
+        let (mut game, city, pos) = capital();
+        game.players[0].civ = civ.to_string();
+        game.players[0].techs.remove(&crate::name!("steam_power"));
+        game.players[0].techs.insert(crate::name!("masonry"));
+        let center = game.cities[&city].pos;
+        let around = game.map.around(pos);
+        let home = around.iter().position(|&side| side == center).unwrap();
+        for (side, at) in around.iter().enumerate().filter(|(side, _)| *side != home) {
+            let tile = game.map.tiles.get_mut(at).unwrap();
+            let owner_city = tile.owner_city;
+            *tile = Tile::new(*at);
+            tile.owner_city = owner_city;
+            let across = (side + around.len() - home) % around.len() == 3;
+            tile.terrain = Name::new(if across { "coast" } else { "plains" });
+        }
+        let district = crate::name!("canal");
+        on_offer(&game, city, &Item::District { district, pos })
+    };
+    assert!(offered("China"));
+    assert!(!offered("Rome"));
+}
+
+/// The wonder beside its city: the tile across from the city carries the
+/// passage on to the coast behind it, and gets the Canal when the wonder stands.
+#[test]
+fn the_panama_canal_cuts_a_canal_on_its_own_line() {
+    let (mut game, city, pos) = capital();
+    let center = game.cities[&city].pos;
+    game.players[0].techs.insert(crate::name!("steam_power"));
+    for at in game.wdisk(pos, 3) {
+        if at != center {
+            let tile = game.map.tiles.get_mut(&at).unwrap();
+            *tile = Tile::new(at);
+            tile.terrain = crate::name!("plains");
+        }
+    }
+    let across = |game: &Game, middle: Pos, from: Pos| {
+        let around = game.map.around(middle);
+        let side = around.iter().position(|&at| at == from).unwrap();
+        around[(side + around.len() / 2) % around.len()]
+    };
+    let far = across(&game, pos, center);
+    let coast = across(&game, far, pos);
+    game.map.tiles.get_mut(&pos).unwrap().owner_city = Some(city);
+    game.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
+    let wonder = Item::Wonder {
+        wonder: crate::name!("panama_canal"),
+        pos,
+    };
+    assert!(
+        !on_offer(&game, city, &wonder),
+        "nobody's land takes no Canal"
+    );
+
+    let tile = game.map.tiles.get_mut(&far).unwrap();
+    tile.owner_city = Some(city);
+    tile.feature = Some(crate::name!("forest"));
+    tile.improvement = Some(crate::name!("lumber_mill"));
+    game.players[0].techs.insert(crate::name!("mining"));
+    assert!(on_offer(&game, city, &wonder));
+    let canal = crate::name!("canal");
+    assert!(!game.district_sites(city, canal).contains(&far));
+
+    // Laid out with the wonder, given back with it, and no work of the city's.
+    let item = wonder.clone();
+    game.apply(0, &Action::Produce { city, item }).unwrap();
+    let mut beaten = game.clone();
+    for (at, begun) in [(pos, crate::name!("panama_canal")), (far, canal)] {
+        assert_eq!(game.map.tiles[&at].wonder_foundation, Some(begun));
+    }
+    assert!(!game.district_sites(city, canal).contains(&far));
+    beaten.free_ground_of_the_beaten(crate::name!("panama_canal"));
+    assert_eq!(beaten.map.tiles[&far].wonder_foundation, None);
+
+    assert!(game.complete_item(0, city, &wonder));
+    assert_eq!(game.map.tiles[&far].wonder_foundation, None);
+    let canals: Vec<Pos> = game
+        .map
+        .tiles
+        .iter()
+        .filter(|(_, tile)| tile.district == Some(canal))
+        .map(|(at, _)| *at)
+        .collect();
+    assert_eq!(canals, [far], "one Canal, across from the city");
+    assert!(game.cities[&city]
+        .districts
+        .iter()
+        .any(|(name, at)| *name == canal && *at == far));
+    assert_eq!(game.map.tiles[&far].improvement, None);
+    assert_eq!(
+        game.map.tiles[&far].feature,
+        Some(crate::name!("forest")),
+        "these Canals clear no Woods"
+    );
+}
+
+/// What stands on the plot when a district is laid out or a wonder goes up. The
+/// Bonus resource goes with the improvement on it; Iron stays for its owner.
+#[test]
+fn a_bonus_resource_goes_under_a_district_and_a_wonder() {
+    let left = |resource: &str, build: &dyn Fn(&mut Game, u32, Pos)| {
+        let (mut game, city, pos) = capital();
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.resource = Some(Name::new(resource));
+        tile.improvement = Some(crate::name!("farm"));
+        build(&mut game, city, pos);
+        let tile = &game.map.tiles[&pos];
+        assert_eq!(tile.improvement, None, "{resource}");
+        tile.resource
+    };
+    let campus = |game: &mut Game, city: u32, pos: Pos| {
+        let item = Item::District {
+            district: crate::name!("campus"),
+            pos,
+        };
+        game.apply(0, &Action::Produce { city, item }).unwrap();
+        assert!(game.map.tiles[&pos].district_foundation.is_some());
+    };
+    let petra = |game: &mut Game, city: u32, pos: Pos| {
+        let wonder = crate::name!("petra");
+        assert!(game.complete_item(0, city, &Item::Wonder { wonder, pos }));
+    };
+    for resource in ["wheat", "maize"] {
+        assert_eq!(left(resource, &campus), None, "{resource}");
+        assert_eq!(left(resource, &petra), None, "{resource}");
+    }
+    let etemenanki = |game: &mut Game, city: u32, pos: Pos| {
+        let marsh = Some(crate::name!("marsh"));
+        game.map.tiles.get_mut(&pos).unwrap().feature = marsh;
+        let wonder = crate::name!("etemenanki");
+        assert!(game.complete_item(0, city, &Item::Wonder { wonder, pos }));
+        assert_eq!(
+            game.map.tiles[&pos].feature, marsh,
+            "it stands in the Marsh"
+        );
+    };
+    assert_eq!(left("rice", &etemenanki), None);
+    // Nobody here knows of the Iron, so it cannot keep the plot free.
+    let iron = Some(crate::name!("iron"));
+    assert_eq!(left("iron", &campus), iron);
+    assert_eq!(left("iron", &petra), iron);
+}
+
 #[test]
 fn civil_engineering_retires_the_ram_and_the_tower() {
     let (mut game, city, _) = capital();
@@ -158,6 +305,19 @@ fn civil_engineering_retires_the_ram_and_the_tower() {
         assert!(!on_offer(&later, city, &unit(name)), "{name}");
         assert!(!for_sale(&later, city, name), "{name}");
     }
+}
+
+#[test]
+fn no_city_state_builds_a_giant_death_robot() {
+    let (mut game, city, _) = capital();
+    let player = &mut game.players[0];
+    player.techs.insert(crate::name!("robotics"));
+    let uranium = crate::name!("uranium");
+    player.strategic_resources.insert(uranium, 50.0);
+    let robot = unit("giant_death_robot");
+    assert!(on_offer(&game, city, &robot));
+    game.players[0].is_minor = true;
+    assert!(!on_offer(&game, city, &robot));
 }
 
 #[test]

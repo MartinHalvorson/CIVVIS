@@ -244,17 +244,16 @@ RHAI_LIVE_ARGS = (
     "--rival-host-tactics",
     "--rival-mod", "rhai-5-live",
     "--rival-war-pace", "560",
-)
-
-
-#: Whole games: the yields live RHAI makes from first turn to last, peace no
-#: sooner than it makes it, and space projects dear enough that its launch comes
-#: when a live one does.
-RHAI_WHOLE_GAME_ARGS = (
-    *RHAI_LIVE_ARGS,
     "--rival-luxury-sales", "60",
     "--rival-live-yields",
     "--rival-peace-rate", "65",
+)
+
+
+#: Whole games: the same calibrated RHAI chairs, plus space projects dear enough
+#: that their launch comes when a live one does.
+RHAI_WHOLE_GAME_ARGS = (
+    *RHAI_LIVE_ARGS,
     "--rival-victory-pace", "480",
     "--turns", "250",
     "--trace",
@@ -291,8 +290,8 @@ PROFILES: dict[str, Profile] = {
         ),
         default_turns=120,
         reference_note=(
-            "War and friendship rates refitted 2026-12-24 to 36 live games against RHAI v5.222 "
-            "(docs/CHEAT_SCALE.md)."
+            "War, friendship, live-yield contact, and peace rates refitted 2026-12-24..26 "
+            "to 36 live games against RHAI v5.222 (docs/CHEAT_SCALE.md)."
         ),
         live_reference=RHAI_LIVE_MARKS,
     ),
@@ -1986,7 +1985,7 @@ def discover_gene_screen_binary(explicit: Path | None = None) -> Path:
     if not candidates:
         raise FileNotFoundError(
             "no built `gene_screen` binary found; build with "
-            "`nice -n 10 cargo build --release --features developer-tools --bin gene_screen --jobs 4` "
+            "`nice -n 10 cargo build --profile ci --features developer-tools --bin gene_screen --jobs 4` "
             "or pass --binary PATH"
         )
     candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)

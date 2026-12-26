@@ -275,6 +275,12 @@ impl AdvancedAi {
         if self.campaign_bars_pact(g, pid, other) {
             return Some("an active city campaign targets them");
         }
+        if self.only_opposing_team(g, pid, other) {
+            return Some("a pact would bar the entire team from attacking our only known opponent");
+        }
+        if self.conquest_bars_pacts(g, pid) {
+            return Some("only conquest wins this game, and a friend cannot be attacked");
+        }
         // `friendship-only-with-the-stronger`: a weaker rival is a conquest to
         // make, not a war to forestall.
         if self.friendship_only_with_the_stronger
@@ -291,6 +297,10 @@ impl AdvancedAi {
         }
         if self.faith_war_v2_bars_pact(g, pid, other) {
             return Some("faith-war-at-match-point-2: their faith threatens our religious veto");
+        }
+        // See `advanced/culture_leader_war.rs`.
+        if self.culture_leader_bars_pact(g, pid, other) {
+            return Some("they have more bonuses than we do and tourists have begun to visit them");
         }
         if g.pending_deals.iter().any(|deal| {
             ((deal.from == pid && deal.to == other) || (deal.from == other && deal.to == pid))
@@ -428,6 +438,7 @@ impl AdvancedAi {
                     give_gold: 0.0,
                     give_gpt: 0.0,
                     request_gold: 0.0,
+                    request_gpt: 0.0,
                     open_borders: false,
                     friendship: true,
                     peace: false,

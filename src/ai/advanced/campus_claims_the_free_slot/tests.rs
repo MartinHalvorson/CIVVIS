@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 #[test]
 fn culture_releases_first_campus_claims_after_its_tourism_technologies() {
-    let (mut game, ranked) = campus_less_empire(95_120, 1);
+    let (mut game, ranked) = campus_less_empire(95_121, 1);
     all_queue(&mut game, &ranked, &unit("knight"));
     for tech in ["flight", "radio", "computers"] {
         game.players[0].techs.insert(Name::new(tech));

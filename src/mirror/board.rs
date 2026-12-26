@@ -116,18 +116,22 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
                 tile.district = None;
                 tile.district_foundation = None;
                 tile.wonder = None;
+                tile.wonder_foundation = None;
                 tile.owner_city = None;
                 tile.build_road(0);
                 tile.continent = None;
                 tile.coastal_lowland = 0;
                 tile.flooded = false;
                 tile.submerged = false;
+                tile.still_walked = false;
                 tile.drought = false;
                 tile.storm = None;
                 tile.fallout_until = 0;
                 tile.disaster_faith = 0.0;
                 tile.disaster_food = 0.0;
                 tile.disaster_production = 0.0;
+                tile.disaster_science = 0;
+                tile.disaster_culture = 0;
                 continue;
             };
             tile.assumed_traversable = false;
@@ -217,12 +221,15 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
             // generated value rather than to keep it.
             tile.flooded = false;
             tile.submerged = false;
+            tile.still_walked = false;
             tile.drought = false;
             tile.storm = None;
             tile.fallout_until = 0;
             tile.disaster_faith = 0.0;
             tile.disaster_food = 0.0;
             tile.disaster_production = 0.0;
+            tile.disaster_science = 0;
+            tile.disaster_culture = 0;
         }
     }
     // `place_city` initially claims its complete first ring. When part of that
@@ -737,6 +744,7 @@ pub(super) fn apply_territory(
             .get(seat)
             .is_some_and(|p| seat != 0 && p.is_major())
     };
+    let mut improved_abroad: Vec<crate::Pos> = Vec::new();
     for y in 0..snapshot.height.max(1) {
         for x in 0..snapshot.width.max(1) {
             let Some(plot) = snapshot.plot((x, y)) else {
@@ -749,6 +757,13 @@ pub(super) fn apply_territory(
             let improvement_owner = plot.io.and_then(|owner| seat_of.get(&owner)).copied();
             if let Some(tile) = game.map.tiles.get_mut(&pos) {
                 tile.improvement_owner = tile.improvement.and(improvement_owner);
+            }
+            // What this seat's Builders made in a city-state it leads or led.
+            let in_a_city_state = seat_of
+                .get(&plot.o)
+                .is_some_and(|&holder| game.players[holder].is_city_state());
+            if improvement_owner == Some(0) && in_a_city_state {
+                improved_abroad.push(pos);
             }
             let Some(&seat) = seat_of.get(&plot.o) else {
                 // `o = -1` is nobody, and Civilization VI is authoritative about that
@@ -946,6 +961,7 @@ pub(super) fn apply_territory(
     game.unseen_major_borders = unseen_major;
     game.sealed_border_owners = sealed_by;
     game.observed_foreign_spaceport_parents = Arc::new(observed_spaceport_parents);
+    game.players[0].improved_abroad = improved_abroad;
     for (pos, owner) in assign {
         let previous = game.map.tiles.get(&pos).and_then(|tile| tile.owner_city);
         if previous == owner {
@@ -1013,9 +1029,7 @@ mod improvement_translation_tests {
         assert_eq!(lookup(&game, 3), (resort, true));
         assert_eq!(lookup(&game, 4).0, None);
         assert_eq!(lookup(&game, 5).0, None);
-        std::sync::Arc::make_mut(&mut game.rules)
-            .improvements
-            .remove("seaside_resort");
+        game.edit_rules().improvements.remove("seaside_resort");
         apply_terrain(&mut game, &snapshot);
         assert_eq!(lookup(&game, 2).0, None);
         assert_eq!(lookup(&game, 3).0, None);

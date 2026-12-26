@@ -55,6 +55,72 @@ class FakeChild:
         return self.exit
 
 
+class AReportEverybodyCanRead(unittest.TestCase):
+    """The site files a report as a public issue."""
+
+    @staticmethod
+    def at(text: str) -> str:
+        """No file here spells somebody's home (`test_no_personal_information.py`)."""
+        return text.replace("HOMES", "Users")
+
+    def test_no_folder_names_a_person(self):
+        jane, neil = Path(self.at("/HOMES/jane")), Path(self.at("/HOMES/O'Neil Li"))
+        for home, said, want in (
+            (jane, "runs: /HOMES/jane/civvis-civ6-runs/hotseat", "runs: /HOMES/(you)/civvis-civ6-runs/hotseat"),
+            (jane, r"C:\HOMES\Jane\Documents", r"C:\HOMES\(you)\Documents"),
+            (jane, r'{"path": "C:\\HOMES\\Jane\\AppData"}', r'{"path": "C:\\HOMES\\(you)\\AppData"}'),
+            (jane, "/home/jane: no such folder", "/home/(you): no such folder"),
+            (jane, r"C:\HOMES\Jane\OneDrive - Contoso Ltd\Documents", r"C:\HOMES\(you)\OneDrive\Documents"),
+            (jane, "saved as Jane_2.Civ6Save by JANE", "saved as (you)_2.Civ6Save by (you)"),
+            (jane, "janet and trajane stay", "janet and trajane stay"),
+            (neil, r"D:\HOMES\O'Neil Li\Saved Games", r"D:\HOMES\(you)\Saved Games"),
+            (jane, "/HOMES/somebody else/x", "/HOMES/(you)/x"),
+            (Path(self.at("/HOMES/al")), "/HOMES/al/x: also al", "/HOMES/(you)/x: also al"),
+            (jane, "turn 12: 5 of 5 rivals", "turn 12: 5 of 5 rivals"),
+        ):
+            with self.subTest(said=said):
+                self.assertEqual(window.without_names(self.at(said), home), self.at(want))
+
+    def test_it_fits_the_form_and_keeps_the_end_of_the_log(self):
+        page = (HERE.parent / "beta" / "landing.html").read_text(encoding="utf-8")
+        takes = int(re.search(r'<textarea id="report-details" maxlength="(\d+)"', page)[1])
+        self.assertLess(window.REPORT_LIMIT, takes, "no room left to say what happened")
+        self.assertIn('location.hash !== "#report"', page)
+        self.assertTrue(window.REPORT_URL.endswith("/home/?kind=issue#report"))
+        self.assertIn('.get("kind") === "issue") form.querySelector(\'[data-kind="issue"]\').click();', page)
+        self.assertIn('data-kind="issue" aria-pressed="false">Report an issue<', page)
+        home = Path(self.at("/HOMES/jane"))
+        lines = [f"line {number} in {home}/x" for number in range(900)] + ["the fault"]
+        view = window.View(phase="failed", title="CIVVIS stopped", body=f"See {home}/x")
+        said = window.report_text("CIVVIS bundle (rev 1234)", view, window.Snapshot(), "quick", lines, home)
+        self.assertLessEqual(len(said), window.REPORT_LIMIT)
+        self.assertTrue(said.startswith("CIVVIS bundle (rev 1234)\n"))
+        self.assertIn(self.at("On screen: CIVVIS stopped See /HOMES/(you)/x"), said)
+        self.assertTrue(said.endswith("\nthe fault"))
+        self.assertRegex(said, r"\n\nLog:\nline \d+ in ")
+        self.assertNotIn("jane", said)
+        empty = window.report_text("b", None, window.Snapshot(), "quick", [], home)
+        self.assertTrue(empty.endswith("Log:\nnone yet"))
+
+    def test_the_link_copies_it_and_opens_the_form(self):
+        app_window = mock.Mock(spec=["note", "session", "bundle_line", "view", "vars", "root"])
+        app_window.session.snapshot = window.Snapshot(log_tail=["what went wrong"])
+        app_window.bundle_line, app_window.view = "CIVVIS bundle", None
+        app_window.vars = {"setup": mock.Mock(get=lambda: "quick")}
+        for broken in (False, True):
+            with self.subTest(clipboard_broken=broken), mock.patch.object(window, "open_url") as opened:
+                app_window.root.clipboard_append.reset_mock()
+                app_window.root.clipboard_clear.side_effect = RuntimeError if broken else None
+                window.App.act(app_window, "report")
+                opened.assert_called_once_with(window.REPORT_URL)
+                self.assertEqual("copied" in app_window.note, not broken)
+                self.assertEqual(app_window.root.clipboard_append.called, not broken)
+                if not broken:
+                    self.assertIn("what went wrong", app_window.root.clipboard_append.call_args.args[0])
+                    self.assertIn("Anybody can read", app_window.note)
+        self.assertIn('("Report a problem", "report")', SOURCE)
+
+
 class ScreensTest(unittest.TestCase):
     def test_every_screen_derive_can_return_has_a_sample_that_reaches_it(self):
         """Discovered from the source, so a screen added later without a
@@ -89,6 +155,55 @@ class ScreensTest(unittest.TestCase):
         self.assertIn("Turn 12. CIVVIS plays 2 opponents", screens["your_turn"].body)
         self.assertIn("Turn 12, opponent 2 of 2", screens["civvis_turn"].body)
         self.assertEqual(screens["lobby"].steps, window.LOBBY_STEPS)
+
+    def test_single_player_explains_the_default_override_and_saved_choice(self):
+        for phrase in ("Play", "Gathering Storm", "game difficulty", "CIVVIS bonuses"):
+            self.assertIn(phrase, window.SINGLE_NOTE)
+        steps = " ".join(window.SINGLE_STEPS)
+        for phrase in ("Choose AI", "Ancient Era", "Advanced Setup", "CIVVIS bonuses",
+                       "Match game difficulty", "Lv 4 with no bonuses", "Saves keep"):
+            self.assertIn(phrase, steps)
+
+    def test_single_player_checks_each_living_rival_against_the_chosen_level(self):
+        def show(levels, requested=8, **extra):
+            state = dict(phase="playing", turn=40, seats=[1, 3], requested=requested,
+                         levels=levels, **extra)
+            return window.single_screen(window.Snapshot(civ_running=True, single=state),
+                                        window.Want(), ("Stop", "stop"))
+
+        for level, name in enumerate(window.ai_bonuses.PICKER_NAMES, 1):
+            self.assertIn("Checking " + name, show({"1": level}, level).body)
+            self.assertIn("bonus level confirmed at " + name,
+                          show({"1": level, "3": level, "5": 2}, level).body)
+        self.assertNotIn("Checking", show({}, None).body)
+        both = {"1": 4, "3": 4}
+        self.assertIn("with Firaxis bonuses", show(both, 4).body)
+        self.assertIn("with no bonuses", show(both, 4, fair_prince=True).body)
+        unverified = show(both, 4, fair_prince=True, bonus_error=True)
+        self.assertEqual(unverified.tone, "warn")
+        self.assertNotIn("confirmed", unverified.body)
+        for flagged in (False, True):
+            different = show({"1": 1, "3": 1}, bonus_error=flagged)
+            self.assertEqual(different.tone, "warn")
+            self.assertIn("Lv 8 (Deity)", different.body)
+            self.assertIn("Lv 1 (Settler)", different.body)
+            self.assertNotIn("confirmed", different.body)
+        for requested in (8, None):
+            mixed = show({"1": 1, "3": 8}, requested)
+            self.assertEqual(mixed.tone, "warn")
+            self.assertIn("different", mixed.body)
+            self.assertNotIn("Checking", mixed.body)
+
+    def test_the_foot_names_the_add_on_of_the_game_that_is_played(self):
+        """Windows, 2026-12-25: "CIVVIS mod not added yet" stood there through ten turns
+        that CIVVIS played, because it asked for the Hot Seat mod."""
+        found = dict(install=Path("Civ VI"), steam=True, mod_installed=False)
+        playing = window.Snapshot(**found, child_running=True, single={"phase": "playing", "turn": 10})
+        self.assertIn("added for Single Player", window.checks_text(playing, True))
+        for snapshot in (playing, window.Snapshot(**found)):
+            self.assertNotIn("not added", window.checks_text(snapshot, True))
+            self.assertIn("mod not added yet", window.checks_text(snapshot, False))
+        self.assertEqual(window.checks_text(window.Snapshot(), True), "")
 
     def test_the_lobby_steps_are_the_harness_own(self):
         """The window's four steps are the terminal's (`MANUAL_STEPS`), which
@@ -808,10 +923,10 @@ class SeatPickerTest(unittest.TestCase):
         self.assertEqual(choices[-1], (window.FIRAXIS, "Firaxis, at the game's level"))
         self.assertEqual(sorted(window.FIRAXIS_CROWDED_LABELS.values()), ["Lv 4 (Prince) Firaxis", "Lv 8 (Deity) Firaxis"])
         self.assertEqual(len(choices), len(window.AGENTS) + 1)
-        # A computer rival of a Single Player game keeps the bonuses of the
-        # difficulty chosen in Civ VI, whoever plays it.
+        # The Single Player level is chosen in Civ VI, possibly separately
+        # from the game difficulty.
         self.assertEqual(window.seat_text(choices[0][1], window.SINGLE_SETUP),
-                         "CIVVIS HolyRoller · religion · Elo 1559, at the game's level")
+                         "CIVVIS HolyRoller · religion · Elo 1559, level set in Civ VI")
         for setup in [key for key, *_ in window.SETUPS if key != window.SINGLE_SETUP]:
             self.assertEqual(window.seat_text(choices[0][1], setup), choices[0][1])
         self.assertEqual(window.seat_text(choices[-1][1], window.SINGLE_SETUP), choices[-1][1])
@@ -918,6 +1033,30 @@ class ReaderTest(unittest.TestCase):
             handle.writelines(json.dumps(event) + "\n" for event in events)
         with (run_dir / "hotseat.log").open("a") as handle:
             handle.writelines(line + "\n" for line in log)
+
+    def test_single_player_history_cannot_say_added_after_removal(self):
+        """On Windows the previous session still said 'added' after Remove succeeded."""
+        reader = window.Reader()
+        reader.game_running = lambda: False
+        child = FakeChild()
+        reader.set_child(child, self.root)
+        (self.root / "config.json").write_text("{}")
+        status = self.root / window.SINGLE_STATUS
+        for phase in ("restart", "ready", "playing", "ended"):
+            status.write_text(json.dumps({"phase": phase}))
+            self.assertEqual("added for Single Player" in window.checks_text(reader.read(), True),
+                             phase != "ended", phase)
+        # An interrupted session can also leave its last playing record on disk.
+        status.write_text(json.dumps({"phase": "playing"}))
+        child.exit = 1
+        self.assertNotIn("added", window.checks_text(reader.read(), True))
+        reader.clear_child()
+        with mock.patch.object(hotseat, "read_current", return_value=None):
+            for phase in ("playing", "ended"):
+                status.write_text(json.dumps({"phase": phase}))
+                snapshot = reader.read()
+                self.assertEqual(snapshot.single["phase"], phase)
+                self.assertNotIn("added", window.checks_text(snapshot, True))
 
     def test_a_run_folder_is_read_as_the_game_and_whose_turn_it_is(self):
         run_dir = self.root / "runs" / "hotseat-1"
@@ -1292,13 +1431,43 @@ class SessionTest(unittest.TestCase):
         said = self.session.view()
         self.assertEqual(said.phase, "single_playing")
         self.assertIn("Turn 7. CIVVIS plays your 3 computer rivals", said.body)
+        for levels, shown in (({"1": 8}, False), ({"1": 8, "2": 8, "3": 8}, True)):
+            current = dict(phase="playing", seats=[1, 2, 3], turn=7, levels=levels, requested=8)
+            self.session.take(self.reading(**up, single=current))
+            self.assertEqual("confirmed at Lv 8 (Deity)" in self.session.view().body, shown)
+            self.assertEqual("Checking Lv 8 (Deity)" in self.session.view().body, not shown)
+        self.session.take(self.reading(**up, single=dict(current, pending_units=["1/1"])))
+        self.assertIn("retry", self.session.view().body)
+        self.assertNotIn("confirmed", self.session.view().body)
+        self.session.take(self.reading(**up, single=dict(current, bonus_error=True)))
+        self.assertEqual(self.session.view().tone, "warn")
+        self.assertNotIn("confirmed", self.session.view().body)
         self.session.take(self.reading(**up, single={"phase": "playing", "seats": [], "turn": 1}))
         self.assertEqual(self.session.view().phase, "single_none")
+        self.session.take(self.reading(**up, single=dict(current, seats=[], all_defeated=True)))
+        self.assertIn("defeated", self.session.view().title)
+        self.assertNotIn("Choose AI", self.session.view().body)
         self.child.exit = 0
         self.session.take(self.reading(harness_installed=True, ended_reason="Civ VI closed"))
         said = self.session.view()
         self.assertEqual(said.phase, "stopped")
         self.assertIn("was closed", said.body)
+
+    def test_a_single_player_game_given_up_says_why_and_how_to_go_on(self):
+        self.session.options = window.Options(setup=window.SINGLE_SETUP)
+        self.session.play()
+        up = dict(civ_running=True, harness_installed=True, menu_ready=True)
+        self.take(**up, single={"phase": "playing", "seats": [1, 2, 3], "turn": 31})
+        self.child.exit = 1
+        why = "CIVVIS could not prepare the rivals' turns. [WinError 5] Access is denied"
+        self.session.take(self.reading(**up, ended_reason=why, log_tail=[why, "stopped: Civ VI plays"]))
+        said = self.session.view()
+        self.assertEqual((said.phase, said.title, said.tone), ("gave_up", "CIVVIS stopped playing", "warn"))
+        self.assertIn(why + ". Civilization VI's own AI plays your rivals from here", said.body)
+        self.assertIn("load your game again", said.body)
+        self.assertEqual(said.primary, ("Play again", "play"))
+        self.session.play()
+        self.assertNotEqual(self.session.view().phase, "gave_up")
 
     def test_a_game_that_was_open_before_play_stays_closed_once_it_is_quit(self):
         self.session.options = window.Options(setup=window.SINGLE_SETUP)
@@ -1324,6 +1493,45 @@ class SessionTest(unittest.TestCase):
         self.take(**up, single={"phase": "ready"})  # the game went during this reading
         self.take(harness_installed=True, single={"phase": "ready"})
         self.assertIsNotNone(self.session.want.launched_at)
+
+    def test_a_second_start_goes_past_a_steam_that_started_nothing(self):
+        said, here = [], ["direct"]
+        self.session.start_game = lambda run_dir: said.append("steam") or "steam"
+        self.session.start_here = lambda: said.append("here") or here[0]
+
+        def press() -> None:
+            before = len(said)
+            self.session.launch()
+            deadline = time.monotonic() + 10
+            while len(said) == before and time.monotonic() < deadline:
+                time.sleep(0.01)
+            time.sleep(0.05)
+
+        press()
+        self.assertEqual(said, ["steam"], "Play asks Steam")
+        press()
+        self.assertEqual(said, ["steam", "here"])
+        press()
+        self.assertEqual(said, ["steam", "here", "steam"], "nor did that: Steam again")
+        here[0] = None
+        press()
+        self.assertEqual(said[3:], ["here", "steam"], "where it cannot, Steam is asked")
+
+    def test_only_windows_starts_the_games_own_program_past_steam(self):
+        with mock.patch.object(window.sys, "platform", "darwin"):
+            self.assertIsNone(window.start_here())
+        started = []
+        env = mock.Mock()
+        env.windows_game_exe.return_value = Path("CivilizationVI.exe")
+        env.start_windows_game.side_effect = started.append
+        env.game_pids.return_value = []
+        with mock.patch.object(window.sys, "platform", "win32"), \
+                mock.patch.object(window, "backend", return_value=(env, None, None, None)), \
+                mock.patch.object(window, "_windows_steam_running", side_effect=lambda env: steam):
+            for steam, running, expected in ((True, [], "direct"), (False, [], None), (True, [7], None)):
+                env.game_pids.return_value = running
+                self.assertEqual(window.start_here(), expected)
+        self.assertEqual(started, [Path("CivilizationVI.exe")])
 
     def test_an_engine_that_started_with_the_game_is_not_called_another_window(self):
         said = self.reading(other_harness="single-20261224T190000Z")
@@ -1372,6 +1580,31 @@ class SessionTest(unittest.TestCase):
                               window.remove_mod(closing=True) if closing else window.remove_mod())
                 self.assertEqual((switch.called, single.called), (goes, goes))
                 hot_seat.assert_called_once()
+
+    def test_closing_keeps_the_version_8_bonus_files_for_loading_saves(self):
+        from civ6_control import solo
+        env, hotseat, _, modinstall = window.backend()
+        folder = self.runs / solo.MOD_NAME
+        with mock.patch.object(env, "game_pids", return_value=[]), \
+                mock.patch.object(hotseat, "read_current", return_value=None), \
+                mock.patch.object(window.start_with_civ, "agent", return_value=self.runs / "off"), \
+                mock.patch.object(window.start_with_civ, "turn_off"), \
+                mock.patch.object(solo, "own_folder", return_value=folder), \
+                mock.patch.object(modinstall, "uninstall", return_value=False) as hot_seat:
+            solo.build(folder, supplement=True)
+            files = {p.name: p.read_bytes() for p in folder.iterdir()}
+            self.assertIn(solo.OPTIONS, files)
+            window.remove_mod(closing=True)
+            hot_seat.assert_called_once()
+            self.assertTrue(folder.is_dir())
+            self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, files)
+            self.assertIn("is removed", window.remove_mod())
+            self.assertFalse(folder.exists())
+
+            # The ordinary engine helper has no bonus rules of its own.
+            solo.build(folder)
+            window.remove_mod(closing=True)
+            self.assertFalse(folder.exists())
 
     def test_the_window_that_closes_asks_and_tidies_so(self):
         """`App.close` on a stand-in for the window, with no display."""

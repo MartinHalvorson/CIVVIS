@@ -535,7 +535,14 @@ impl AdvancedAi {
         /// Opt-in gene `faith-war-at-match-point-2`; see
         /// `advanced/faith_war_at_match_point_2.rs`.
         faith_war_at_match_point_2 => enable_faith_war_at_match_point_2, disable_faith_war_at_match_point_2;
+        /// Three visible soldiers of one peaceful rival within six tiles of a
+        /// city start its Walls at any power ratio. See
+        /// `advanced/frontier_walls_before_the_surprise.rs`.
+        frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
         // ---- append: g-k --------------------------------------------
+        /// Opt-in `idle-army-takes-the-open-city`; see
+        /// `advanced/score_takes_what_pays.rs`.
+        idle_army_takes_the_open_city => enable_idle_army_takes_the_open_city, disable_idle_army_takes_the_open_city;
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.
         heritage_tourism_takes_the_held_art => enable_heritage_tourism_takes_the_held_art, disable_heritage_tourism_takes_the_held_art;
@@ -881,6 +888,10 @@ impl AdvancedAi {
         /// soonest, counted in Production, and research the workshops first;
         /// then play for Science. See `advanced/production_first.rs`.
         production_first => enable_production_first, disable_production_first;
+        /// A coastal Religion founder with a rival still to meet researches
+        /// Cartography first. See
+        /// `advanced/religion_founder_heads_for_the_ocean.rs`.
+        religion_founder_heads_for_the_ocean => enable_religion_founder_heads_for_the_ocean, disable_religion_founder_heads_for_the_ocean;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
@@ -1086,6 +1097,10 @@ impl AdvancedAi {
         /// `spare-charges-hold-the-majority`: see
         /// `advanced/spare_charges_hold_the_majority.rs`.
         spare_charges_hold_the_majority => enable_spare_charges_hold_the_majority, disable_spare_charges_hold_the_majority;
+        /// A Settler three Online turns out goes straight to the best known
+        /// site near our cities. See
+        /// `advanced/settler_founds_close_to_home.rs`.
+        settler_founds_close_to_home => enable_settler_founds_close_to_home, disable_settler_founds_close_to_home;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

@@ -32,10 +32,19 @@ impl Game {
                 .is_some_and(|leader| leader == "LEADER_TOKUGAWA")
     }
 
+    /// `TRAIT_TOKUGAWA_LOYALTY_NEAR_CAPITAL`: his cities within six tiles of the
+    /// Capital, and the Capital, are always loyal.
+    pub(in crate::game) fn bakuhan_holds(&self, pid: usize, at: Pos) -> bool {
+        self.is_tokugawa(pid)
+            && self.home_capital(pid).is_none_or(|capital| {
+                self.wdist_capped(capital.pos, at, BAKUHAN_REACH) <= BAKUHAN_REACH
+            })
+    }
+
     /// `TOKUGAWA_TOURISM_DISTRICTS`: with Flight, every district within six
     /// tiles of the Capital pays 1, a City Center and a Wonder as much as any
-    /// other, pillaged or not. Lists the tiles that pay.
-    pub(super) fn bakuhan_tourism_sites(&self, pid: usize) -> Vec<Pos> {
+    /// other, pillaged or not. Lists the tiles that pay, each with its city.
+    pub(super) fn bakuhan_tourism_sites(&self, pid: usize) -> Vec<(u32, Pos)> {
         if !self.is_tokugawa(pid) || !self.players[pid].techs.contains(&crate::name!("flight")) {
             return Vec::new();
         }
@@ -51,8 +60,9 @@ impl Game {
                     .chain(city.wonders.values().copied())
                     .filter(|&at| at != city.pos)
                     .chain(std::iter::once(city.pos))
+                    .map(|at| (city.id, at))
             })
-            .filter(|&at| self.wdist_capped(capital.pos, at, BAKUHAN_REACH) <= BAKUHAN_REACH)
+            .filter(|&(_, at)| self.wdist_capped(capital.pos, at, BAKUHAN_REACH) <= BAKUHAN_REACH)
             .collect()
     }
 

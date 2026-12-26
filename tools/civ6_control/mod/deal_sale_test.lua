@@ -35,7 +35,7 @@ CivvisControlConfig = { TradeRetryTurns = 3, TradeResponseTurns = 2, DealSession
 local events = {}
 local realPrint = print
 print = function(line)
-	if type(line) == "string" and line:find('"kind":"deal_', 1, true) then
+	if type(line) == "string" and (line:find('"kind":"deal_', 1, true) or line:find('"kind":"orders"', 1, true)) then
 		events[#events + 1] = line
 	end
 end
@@ -470,6 +470,39 @@ local function reset()
 	for k in pairs(trade.pending) do trade.pending[k] = nil end
 	for k in pairs(trade.asked) do trade.asked[k] = nil end
 	SESSION_OPENED = nil
+end
+
+-- A second activation inside the same turn is for Congress. The direct
+-- favor market falls back to a single EQUALIZE when sessions are off.
+do
+	local segment, previous = nil, DB
+	DB = { MakeHash = function(name) return name end }
+	Game.GetCurrentTurnSegment = function() return segment end
+	local request = { kind = "favor_market", subject = 3, verb = "sell:FAVOR=150;1,2,4", x = 250 }
+	for _, phase in ipairs({ "TURNSEG_WORLDCONGRESS_1", "TURNSEG_WORLDCONGRESS_2",
+			"TURNSEG_WORLDCONGRESS_RESOLUTION" }) do
+		segment = phase
+		for _, kind in ipairs({ "favor_market", "luxury_market", "sell", "buy" }) do
+			reset()
+			local draft, player = fixture()
+			local prior = { turn = 66 }
+			trade.pending[3] = prior
+			local row = kind == "favor_market" and request or { kind = kind, subject = 3, verb = "FAVOR=20", x = 75 }
+			local done, why = applyOrder(player, 7, row, 81)
+			assert(not done and why == "trade_during_congress", phase .. " " .. kind .. " " .. tostring(why))
+			assert(#draft.calls == 0 and trade.pending[3] == prior and trade.asked[3] == nil)
+		end
+	end
+	for _, normal in ipairs({ "TURNSEG_GAMEPLAY", false }) do
+		reset()
+		segment = normal
+		if not normal then Game.GetCurrentTurnSegment = function() error("no segment API") end end
+		local draft, player = fixture()
+		assert(applyOrder(player, 7, request, 81))
+		assert(#draft.sends == 1 and draft.sends[1][1] == DealProposalAction.EQUALIZE)
+		assert(trade.pending[3].gave.FAVOR == 150 and trade.pending[3].floor == 250)
+	end
+	Game.GetCurrentTurnSegment, DB = nil, previous
 end
 
 -- ─── the ask ────────────────────────────────────────────────────────────────
@@ -1788,6 +1821,182 @@ end)()
 	check("no room is explained", why, "buy_no_great_work")
 	check("no room submits no deal", full.sends, nil)
 	CivvisGreatWorks.survey = originalSurvey
+end)()
+
+-- civvis-20261223T052403Z turn 82. A friendship and a purchase were
+-- both accepted for leader 3. Only the friendship reached the screen.
+;(function()
+	local cfg = CivvisControlConfig
+	local turn, now, active, screens, player, state, opts, localPlayer
+	local function setup()
+		reset()
+		turn, now, active, screens, localPlayer = (turn or 210) + 10, 3, true, {}, 7
+		cfg.CivvisDecides, cfg.DealSessions, cfg.DealAskOnTick, cfg.Hotseat = true, true, true, false
+		cfg.DealAnswerHoldSeconds = nil
+		trade.sessions, trade.visits, trade.disabled, trade.waitingForVisit = {}, {}, false, false
+		opts = { theirPossible = { RESOURCE_AMBER = 1 }, possible = { RESOURCE_DYES = 2 } }
+		state, player = fixture(opts)
+		player.IsTurnActive = function() return active end
+		player.GetTreasury = function() return { GetGoldBalance = function() return 200 end } end
+		Players[7] = player
+		Game.GetLocalPlayer = function() return localPlayer end
+		Game.GetCurrentGameTurn = function() return turn end
+		CivvisClock.now = function() return now end
+		DiplomacyManager.GetKeyName = function(k) return k end
+		DiplomacyManager.RequestSession = function(pid, other, statement)
+			screens[#screens + 1] = other .. ":" .. statement
+		end
+	end
+	local function begin(kind, other)
+		local verb = kind == "friendship" and "DECLARE_FRIEND" or "DIPLOMATIC_DELEGATION"
+		local ok, why = applyOrder(player, 7, {kind = kind, subject = other or 3, verb = verb}, turn)
+		check("the visit was sent " .. tostring(why), ok, true)
+	end
+	local function shown(statement, id, other)
+		CivvisOnDiplomacyStatement(other or 3, 7, { SessionID = id, StatementType = statement, Initiator = 7 })
+	end
+	setup()
+	begin("friendship")
+	local ok, why = luxuryOrder(7, 3, player, turn, 200)
+	check("the purchase waits for the friendship", why, "trade_after_visit")
+	local _, repeatWhy = luxuryOrder(7, 3, player, turn, 500)
+	check("a repeat cannot replace the price", repeatWhy, "buy_pending")
+	check("the visit has the only session", #screens, 1)
+	check("no working deal before the visit finishes", #state.items, 0)
+	check("no offer to expire", trade.pending[3], nil)
+	check("a queued purchase holds the turn", trade.holdsEndTurn(turn), true)
+	shown("DECLARE_FRIEND", 11, 2)
+	CivvisOnDealSessionClosed(11)
+	-- Civ VI can reuse the session ID as soon as a leader speaks again.
+	CivvisOnDiplomacyStatement(3, 7, { SessionID = 15, StatementType = "DECLARE_FRIEND", Initiator = 3 })
+	CivvisOnDealSessionClosed(15)
+	trade.askDeferred()
+	check("their visit does not finish ours", #screens, 1)
+	shown("DECLARE_FRIEND", 15)
+	CivvisOnDealSessionClosed(12)
+	trade.askDeferred()
+	check("no other session releases it", #screens, 1)
+	CivvisOnDealSessionClosed(15)
+	check("no nested request in the close callback", #screens, 1)
+	now = now + 0.1
+	trade.askDeferred()
+	trade.askDeferred()
+	check("a single purchase on the tick", table.concat(screens, ","), "3:DECLARE_FRIEND,3:MAKE_DEAL")
+	check("the price survived the wait", trade.pending[3] and trade.pending[3].ceiling, 200)
+	check("wait for MAKE_DEAL to send", state.sends, nil)
+	shown("MAKE_DEAL", 16)
+	check("the screen puts the question once", state.sends and #state.sends, 1)
+
+	setup()
+	cfg.DealSessions = "trade"
+	begin("delegation")
+	shown("DIPLOMATIC_DELEGATION", 30)
+	ok, why = sellOrder(7, 3, player, turn, "RESOURCE_DYES=1", 40)
+	check("a live delegation holds the sale too", why, "trade_after_visit")
+	check("no second session for the ambassador", #screens, 1)
+	CivvisOnDealSessionClosed(30)
+	trade.askDeferred()
+	check("the sale opens after the mission", screens[2], "3:MAKE_DEAL")
+
+	setup()
+	begin("friendship")
+	luxuryOrder(7, 3, player, turn, 200)
+	shown("DECLARE_FRIEND", 19)
+	now = now + 2
+	CivvisOnDealSessionClosed(19)
+	trade.askDeferred()
+	now = now + 1.1
+	check("the visit and the trade share one opening window", trade.holdsEndTurn(turn), false)
+	setup()
+	cfg.DealAnswerHoldSeconds = 1
+	begin("delegation")
+	luxuryOrder(7, 3, player, turn, 200)
+	now = now + 1.1
+	check("the seat may have a shorter opening window", trade.holdsEndTurn(turn), false)
+	setup()
+	begin("friendship")
+	luxuryOrder(7, 3, player, turn, 200)
+	for i = 1, 800 do trade.askDeferred() end
+	check("a stopped UI clock cannot pin the turn", trade.holdsEndTurn(turn), false)
+	setup()
+	local request = DiplomacyManager.RequestSession
+	DiplomacyManager.RequestSession = function(pid, other, statement)
+		request(pid, other, statement)
+		if statement == "DECLARE_FRIEND" then
+			shown(statement, 22)
+			CivvisOnDealSessionClosed(22)
+		end
+	end
+	begin("friendship")
+	luxuryOrder(7, 3, player, turn, 200)
+	check("a synchronous reply has already cleared the screen", screens[2], "3:MAKE_DEAL")
+	setup()
+	DiplomacyManager.RequestSession = function() error("visitor not available") end
+	local sent = applyOrder(player, 7, {kind = "friendship", subject = 3, verb = "DECLARE_FRIEND"}, turn)
+	check("a throwing visit is refused", sent, false)
+	DiplomacyManager.RequestSession = function(pid, other, statement) screens[1] = statement end
+	luxuryOrder(7, 3, player, turn, 200)
+	check("no wait for a failed visit", screens[1], "MAKE_DEAL")
+
+	for _, change in ipairs({"war", "later", "inactive", "another seat", "overdue", "already own",
+			"sessions off", "disabled", "manual", "tick off", "clock reversed", "clock missing"}) do
+		setup()
+		begin("friendship")
+		luxuryOrder(7, 3, player, turn, 200)
+		shown("DECLARE_FRIEND", 21)
+		if change == "war" then opts.atWar = true
+		elseif change == "later" then turn = turn + 1
+		elseif change == "inactive" then active = false
+		elseif change == "another seat" then localPlayer = 0
+		elseif change == "overdue" then now = now + 4
+		elseif change == "sessions off" then cfg.DealSessions = false
+		elseif change == "disabled" then trade.disabled = true
+		elseif change == "manual" then cfg.CivvisDecides = false
+		elseif change == "tick off" then cfg.DealAskOnTick = false
+		elseif change == "clock reversed" then now = 0
+		elseif change == "clock missing" then now = nil
+		else opts.own = { RESOURCE_AMBER = 1 } end
+		CivvisOnDealSessionClosed(21)
+		trade.askDeferred()
+		check("drop a stale ask: " .. change, #screens, 1)
+		check("never switch a queued item to direct send: " .. change, state.sends, nil)
+		check("the turn is free: " .. change, trade.holdsEndTurn(turn), false)
+	end
+	setup()
+	begin("friendship")
+	luxuryOrder(7, 3, player, turn, 200)
+	now = now + 4
+	check("a missing close never holds the turn for good", trade.holdsEndTurn(turn), false)
+	shown("DECLARE_FRIEND", 22)
+	CivvisOnDealSessionClosed(22)
+	trade.askDeferred()
+	check("a late acknowledgement cannot restart the order", #screens, 1)
+	setup()
+	begin("friendship", 2)
+	luxuryOrder(7, 3, player, turn, 200)
+	check("an unrelated leader need not wait", screens[2], "3:MAKE_DEAL")
+	for _, key in ipairs({"Hotseat", "CivvisDecides", "DealAskOnTick"}) do
+		setup()
+		cfg[key] = not cfg[key]
+		begin("friendship")
+		local _, detail = luxuryOrder(7, 3, player, turn, 200)
+		if key == "Hotseat" then check("a human seat stays protected", detail, "deal_human_seat")
+		else check("other modes stay in order " .. key, screens[2], "3:MAKE_DEAL") end
+	end
+	setup()
+	cfg.DealSessions = false
+	begin("friendship")
+	luxuryOrder(7, 3, player, turn, 200)
+	check("direct sales and purchases need no screen", state.sends and #state.sends, 1)
+
+	setup()
+	local reported = CivvisApplyOrders(player, 7, turn, {
+		{kind = "friendship", subject = "3", verb = "DECLARE_FRIEND"},
+		{kind = "buy", subject = "3", verb = "LUXURY_ANY", x = 200, y = 0},
+	})
+	check("the visit alone was applied", reported, 1)
+	check("the trade stays out of the applied rate", eventField(lastEvent("orders"), "seen"), "1")
+	check("the trade counts as deferred", eventField(lastEvent("orders"), "deferred"), "1")
 end)()
 
 if failures > 0 then

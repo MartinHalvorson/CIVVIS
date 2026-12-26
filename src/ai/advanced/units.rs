@@ -15,6 +15,7 @@
 use super::last_orders::OrderStep;
 use super::*;
 
+mod capital_column;
 mod military_turn;
 mod native_frontier_prewar;
 mod native_holdout_missionary;
@@ -78,9 +79,12 @@ impl AdvancedAi {
         // wonder when a route from there is worth more. The live bridge asks
         // `native_wonder_trade_origin` instead. `None` with the gene off. See
         // `advanced/statue_city_starts_the_routes.rs`.
-        if let Some(city) =
-            origin.and_then(|from| self.trader_transfers_to_the_wonder(g, pid, uid, from, strategy))
-        {
+        if let Some(city) = origin.and_then(|from| {
+            self.trader_transfers_to_the_wonder(g, pid, uid, from, strategy)
+                .or_else(|| {
+                    self.trader_transfers_to_spaceport_or_wonder(g, pid, uid, from, strategy)
+                })
+        }) {
             if g.apply(pid, &Action::TransferTrader { unit: uid, city })
                 .is_ok()
             {
@@ -596,9 +600,8 @@ impl AdvancedAi {
                 Action::TheologicalAttack { unit, target } if *unit == uid => {
                     // `theology-fights-only-to-win`: a fight the mean roll loses
                     // is not taken (see `theology_fight_is_winnable`).
-                    if self.theology_fights_only_to_win
-                        && !self.theology_fight_is_winnable(g, uid, *target)
-                    {
+                    let tf_on = self.theology_fights_only_to_win || self.victory_planning;
+                    if tf_on && !self.theology_fight_is_winnable(g, uid, *target) {
                         return None;
                     }
                     let defender_hp = g
@@ -1118,7 +1121,9 @@ impl AdvancedAi {
                     self.score_seat_founds_early_step(g, pid, uid)
                         .unwrap_or_else(|| self.advanced_settler_step(g, pid, uid))
                 }
-                "builder" => self.advanced_builder_step(g, pid, uid, plan.strategy),
+                "builder" => self
+                    .final_war_builder_step(g, pid, uid)
+                    .unwrap_or_else(|| self.advanced_builder_step(g, pid, uid, plan.strategy)),
                 "military_engineer" => self
                     .clean_the_city_center_step(g, pid, uid)
                     .or_else(|| self.final_war_engineer_step(g, pid, uid))
@@ -1135,7 +1140,12 @@ impl AdvancedAi {
                     self.advanced_missionary_step(g, pid, uid, religious_offensive)
                 }
                 "missionary" => self.base.missionary_step(g, pid, uid),
-                "rock_band" => self.base.rock_band_step(g, pid, uid),
+                "rock_band" => self.base.rock_band_step_with_reachable(
+                    g,
+                    pid,
+                    uid,
+                    self.base.band_plays_what_it_can_reach || self.victory_planning,
+                ),
                 _ if is_religious => self.advanced_religious_step(g, pid, uid, religious_offensive),
                 _ => self.credited_military_step(g, pid, uid, plan, decline_settlers),
             };
@@ -1569,6 +1579,43 @@ impl AdvancedAi {
         // take, before the planner's positions plan. Nothing with the version
         // off. See `advanced/defend_force_holds_the_city.rs`.
         self.preview_hold_members(g, pid);
+        // Give the existing attack solvers the common objective first.
+        // No civilian task or empire-wide commitment is rewritten.
+        let empire_plan = plan;
+        let column = self.capital_column(g, pid, plan);
+        let plan = column.as_ref().map_or(plan, |force| &force.orders);
+        // Last turn's approach earned a real capture. Check the new frame
+        // before the kill plan or a rotation spends the finishing blow.
+        let (early_taker, volley_taker) =
+            if self.breach_assault && self.breach_assault_closes_in && self.battle_planner_on() {
+                let taken = self.owned_pass(g, OrderStep::SiegeDoctrine, |ai, g| {
+                    ai.close_breach_window(g, pid, plan, None)
+                });
+                let waiting = if taken.is_none() {
+                    self.volley_taker(g, pid, plan)
+                } else {
+                    None
+                };
+                let waiting = waiting.and_then(|uid| {
+                    let u = g.units.get_mut(&uid)?;
+                    let readiness = (uid, u.moves_left, u.attacks_left);
+                    u.moves_left = 0.0;
+                    u.attacks_left = 0;
+                    Some(readiness)
+                });
+                (taken, waiting)
+            } else {
+                (None, None)
+            };
+        if let Some(uid) = early_taker {
+            if let Some(unit) = g.units.get_mut(&uid) {
+                held_readiness.push((uid, unit.moves_left, unit.attacks_left));
+                unit.moves_left = 0.0;
+                unit.attacks_left = 0;
+            }
+            self.rebuild_force_groups(g, pid, plan);
+            self.force_groups_dirty = false;
+        }
         if self.battle_planner_on() {
             if self.owned_pass(g, OrderStep::Positions, |ai, g| {
                 ai.plan_battle(g, pid, plan)
@@ -1604,15 +1651,34 @@ impl AdvancedAi {
         } else {
             self.credit_orders(g, OrderStep::GunsOutOfReach);
         }
+        // Recheck both the volley and the capture after the field
+        // battle. When the opportunity is gone, the unit is free.
+        if let Some((uid, moves, attacks)) = volley_taker {
+            if let Some(u) = g.units.get_mut(&uid) {
+                u.moves_left = moves;
+                u.attacks_left = attacks;
+            }
+        }
         let mut air_assault_units = self.owned_pass(g, OrderStep::Air, |ai, g| {
             ai.plan_air_city_assault(g, pid, plan)
         });
+        air_assault_units.extend(early_taker);
         air_assault_units.extend(manning.iter().copied());
         air_assault_units.extend(frontier_post);
         // The early pass zeros readiness only until it is restored below.
         // A keeper must also skip the later tactical claims and unit loop:
         // even a melee attack can empty the centre if it kills its target.
         air_assault_units.extend(breached_keepers);
+        if let Some(force) = &column {
+            let advance = self.owned_pass(g, OrderStep::Reinforcement, |ai, g| {
+                ai.advance_column(g, pid, force, &air_assault_units)
+            });
+            air_assault_units.extend(advance);
+            let rebase = self.owned_pass(g, OrderStep::Air, |ai, g| {
+                ai.rebase_column(g, pid, force, &air_assault_units)
+            });
+            air_assault_units.extend(rebase);
+        }
         for (uid, moves, attacks) in held_readiness {
             if let Some(unit) = g.units.get_mut(&uid) {
                 unit.moves_left = moves;
@@ -1625,6 +1691,10 @@ impl AdvancedAi {
         // A final war walks into every city standing open. Nothing outside
         // one. See `last_civ_standing/takers.rs`.
         if last_civ_standing::fights_the_final_war(g, pid) {
+            let bombing = self.owned_pass(g, OrderStep::Air, |ai, g| {
+                ai.final_war_bombing(g, pid, &air_assault_units)
+            });
+            air_assault_units.extend(bombing);
             let walking_in = self.owned_pass(g, OrderStep::FallingCity, |ai, g| {
                 ai.final_war_walk_in(g, pid, &air_assault_units)
             });
@@ -1646,6 +1716,17 @@ impl AdvancedAi {
             BTreeSet::new()
         };
         air_assault_units.extend(falling_takers);
+        // The volley can open the objective before the rest of the train
+        // forms up. Give one free melee unit the walk that earns a capture.
+        if self.breach_assault && self.breach_assault_closes_in {
+            let taker = self.owned_pass(g, OrderStep::SiegeDoctrine, |ai, g| {
+                ai.close_breach_window(g, pid, plan, Some(&air_assault_units))
+            });
+            air_assault_units.extend(taker);
+        }
+        // A local assault should not change the orders of the raiders,
+        // the home guard, or the rest of the army and civilians.
+        let plan = empire_plan;
         // `air-surge-2` raiders: spare surge cavalry pillage behind the wing.
         // Nothing is read outside a Domination surge at war. See
         // `advanced/air_surge/raids.rs`.

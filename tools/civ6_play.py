@@ -1449,6 +1449,9 @@ def build_config(args: argparse.Namespace) -> dict:
         # the mod or the turn limit, and sometimes takes the process down.
         "Rehost": False,
         "Survey": args.survey,
+        # Even an omitted bonus flag matters on reload. It changes which
+        # human trait rules and unit hooks are installed for seat zero.
+        **({"CheckSavedController": True} if getattr(args, "load_save", None) else {}),
         # The enum dump is a one-off: it costs ten very long log lines and the
         # answer does not change between runs on the same install.
         "SurveyEnums": args.survey_enums,
@@ -6331,6 +6334,26 @@ def play(args: argparse.Namespace) -> int:
                 gamelock.release()
 
 
+_INSTALLED_BONUS_FIELDS = (
+    "CheckSavedController", "HandicapSinglePlayer", "HandicapExact", "HandicapHumanDifficulty",
+    "HotseatAgentCheatLevels", "HotseatAgentCheatNewGame", "HotseatFiraxisCheatLevels",
+    "HotseatFiraxisBaseLevel", "AiFixBonuses", "AiFixExactDifficulty", "AiFixLineup",
+    "AiFixStockBonuses",
+)
+
+
+def _preinstalled_matches(installed: dict | None, config: dict) -> bool:
+    """A preinstalled recovery starts a game with the requested rules.
+
+    Unlike attaching to an already running game, it must reject stale
+    settings before launching. The installed mod supplies the SQL as well
+    as the controller that reads the save.
+    """
+    return (installed is not None
+            and all(installed.get(key) == config[key] for key in ("RunTag", "DealSessions", "OrdersDb"))
+            and all(installed.get(key) == config.get(key) for key in _INSTALLED_BONUS_FIELDS))
+
+
 def _attach_running_game(args: argparse.Namespace) -> int:
     """Attach the log relay and CIVVIS brain to an already-loaded save.
 
@@ -6363,9 +6386,7 @@ def _attach_running_game(args: argparse.Namespace) -> int:
     args.victories_off = config["VictoriesOff"] = installed.get("VictoriesOff") or []
     args.rival_mods = config["RivalMods"] = installed.get("RivalMods") or []
     # The running mod owns the levels even when the attaching command omits them.
-    for key in ("HandicapSinglePlayer", "HandicapExact", "HotseatAgentCheatLevels", "HotseatFiraxisCheatLevels",
-                "AiFixBonuses", "AiFixExactDifficulty", "AiFixLineup", "AiFixStockBonuses",
-                "HandicapHumanDifficulty"):
+    for key in _INSTALLED_BONUS_FIELDS:
         if key in installed:
             config[key] = installed[key]
         else:
@@ -6440,6 +6461,7 @@ def _attach_running_game(args: argparse.Namespace) -> int:
             state["bonuses"].append(event)
         elif kind == "seat":
             state["seat"] = event
+            record_saved_bonus_refusal(event, run_dir)
             configured, modes_match, ruleset_match = seat_matches_requested(event, args)
             state["configured"] = configured
             state["victory_switch_drift"] = record_victory_switches(event, args)
@@ -6501,6 +6523,9 @@ def _attach_running_game(args: argparse.Namespace) -> int:
             pass
     bridge.pump()
     process_new_events()
+    if (state.get("seat") or {}).get("saved_bonus_error"):
+        write_attached_summary(args, config, state, run_dir, "wrong_game_configuration")
+        return 3
     if terminal:
         reason = ("operator_retired" if state.get("operator_retired")
                   else "completed")
@@ -6564,6 +6589,9 @@ def _attach_running_game(args: argparse.Namespace) -> int:
             copied = bridge.pump()
             if copied:
                 process_new_events()
+                if (state.get("seat") or {}).get("saved_bonus_error"):
+                    write_attached_summary(args, config, state, run_dir, "wrong_game_configuration")
+                    return 3
             retirement.pass_on(state["turn"])
             if brain.poll() is not None:
                 code = brain.returncode
@@ -6864,6 +6892,20 @@ def seat_with_opening_roster(seat: dict | None, tag: str, runs: Path | None = No
     return {**seat, "players": opening["players"], "alive_players": seat["players"]}
 
 
+def record_saved_bonus_refusal(event: dict, run_dir: Path) -> None:
+    """An omitted override has no pre-launch bonus marker. Keep the refusal off the ladder."""
+    problem = event.get("saved_bonus_error")
+    if not problem:
+        return
+    print(f"[bonuses] Cannot continue this save. {problem}", file=sys.stderr, flush=True)
+    try:
+        with (run_dir / ai_bonuses.MARK).open("x") as marker:
+            json.dump({"kind": ai_bonuses.KIND, "label": "saved controller bonus mismatch",
+                       "reason": problem}, marker)
+    except FileExistsError:
+        pass  # Keep an explicit diagnostic label or the requested levels.
+
+
 def seat_matches_requested(
     event: dict, args: argparse.Namespace
 ) -> tuple[bool, bool, bool | None]:
@@ -6911,7 +6953,8 @@ def seat_matches_requested(
         else reported_ruleset == args.ruleset
     )
     return (
-        event.get("difficulty") == args.difficulty
+        not event.get("saved_bonus_error")
+        and event.get("difficulty") == args.difficulty
         and event.get("size") == args.map_size
         and event.get("speed") == args.speed
         and event.get("map") == args.map
@@ -7511,6 +7554,13 @@ def _play(args: argparse.Namespace,
     # identity and inbound channel that make a stale control mod dangerous.
     preinstalled_mod = os.environ.get("CIVVIS_PREINSTALLED_CONTROL_MOD") == "1"
 
+    if preinstalled_mod:
+        target = modinstall.install_dir()
+        if not target.is_dir() or not _preinstalled_matches(modinstall.installed_config(), config):
+            print("preinstalled control mod does not match this recovery run. "
+                  "Reinstall it with the same save and bonus flags.", file=sys.stderr)
+            return 3
+
     # ★ NEW GAME BY RESTART: the run before this one may have left Civilization
     # VI up with its game parked for us (`civ6_control.restart_handoff`). Taken
     # or not, the handoff is gone after this; a refusal says why and the game
@@ -7538,15 +7588,6 @@ def _play(args: argparse.Namespace,
         # back: an attached SQLite handle would keep reading the old inode.
         reset_orders_db(orders_db)
     if preinstalled_mod:
-        target = modinstall.install_dir()
-        installed = modinstall.installed_config()
-        if (not target.is_dir() or installed is None
-                or installed.get("RunTag") != config["RunTag"]
-                or installed.get("DealSessions") != config["DealSessions"]
-                or installed.get("OrdersDb") != config["OrdersDb"]):
-            print("preinstalled control mod does not match this recovery run",
-                  file=sys.stderr)
-            return 3
         print(f"using preinstalled {target}")
     else:
         target = modinstall.install(config, drop_index=handoff is None)
@@ -7792,6 +7833,7 @@ def _play(args: argparse.Namespace,
             print(f"[agent] unavailable actions: {event['missing']}")
         elif kind == "seat":
             state["seat"] = event
+            record_saved_bonus_refusal(event, run_dir)
             # "Configured" means the game that is being played is the game this
             # run asked for -- read back from inside it, not from the command
             # line. Without this a misclick on the setup screen records a
@@ -8681,8 +8723,8 @@ def build_parser() -> argparse.ArgumentParser:
     #
     # Civilization VI derives majors and city-states from the size — Duel 2, Tiny 4,
     # Small 6, Standard 8 — and the competitive lobby CIVVIS aims at pins "Firaxis
-    # default map size and city-states for the player count" (docs/COMPETITIVE.md,
-    # from cpl.gg/rules/in-game-rules). So a size IS a player count, and Duel was
+    # default map size and city-states for the player count" (docs/COMPETITIVE.md).
+    # So a size IS a player count, and Duel was
     # measuring a two-player game against rules written for six.
     #
     # Small is the six-player default. The `seat` event reads the size and the

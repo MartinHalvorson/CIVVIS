@@ -3717,3 +3717,279 @@ The engine before this change measures **16,427 decisions /
 `0xbae0_1915_3fa8_c958`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v128 (2026-12-25) — a wonder takes its tile the day it is begun
+
+The tile a wonder stands on is the wonder's from the turn a city begins it: the
+improvement and the Bonus resource go at once, no citizen works it, and no
+district, improvement or second city takes it. Before, all that waited for the
+finished wonder. The Panama Canal's own Canals are laid out the same day. The
+numbers are in `FIDELITY.md`, "A wonder takes its tile the day it is begun". The
+two reference players lose a few worked tiles while they build and take seven
+fewer decisions between them.
+
+The engine before this change measures **16,430 decisions /
+`0xbae0_1915_3fa8_c958`**. The corrected engine measures
+**16,423 decisions /
+`0x6d5c_f745_635d_0381`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v129 (2026-12-25) — the shipped columns nobody had read
+
+Barbarians know Sailing, Bronze Working and Shipbuilding from the first turn, so
+their camps by the sea send Quadriremes long before half the majors could. A
+disaster leaves a Ski Resort, a Mountain Tunnel and a Qhapaq Nan alone and only
+pillages a Great Wall; a drought harms nine kinds of improvement and destroys
+some; a storm at the equator has two winds; no city-state builds a Giant Death
+Robot. The numbers are in `FIDELITY.md`, "Shipped columns nobody read". The two
+reference players take 67 more decisions between them.
+
+The engine before this change measures **16,423 decisions /
+`0x6d5c_f745_635d_0381`**. The corrected engine measures
+**16,490 decisions /
+`0xa055_9511_bc4b_32fd`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v130 (2026-12-25) — each volcano by its own rows
+
+A Catastrophic or Megacolossal eruption now also rolls for Science, so every roll
+after it falls differently, and Science in the soil raises what the plot is worth.
+Vesuvius, Kilimanjaro and Eyjafjallajokull have their own damage and yields. The
+numbers are in `FIDELITY.md`, "Every volcano by its own rows". The two reference
+players take 188 more decisions between them.
+
+The engine before this change measures **16,490 decisions /
+`0xa055_9511_bc4b_32fd`**. The corrected engine measures
+**16,678 decisions /
+`0xe1c3_8569_d7fd_cd5a`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v131 (2026-12-25) — Quests, the Congress and random boosts follow the game's draws
+
+Engine rules, not an AI change. City-states now ask for other things in every
+game, because the draw has the game's seed in it. The World Congress draws three
+resolutions and drops the first if the last session had it. The Great Library and
+Macedon's conquests boost something of the earliest era with a boost left. The
+anchor answers other quests and other resolutions, and plays on from there.
+
+The engine before this change measures **16,678 decisions /
+`0xe1c3_8569_d7fd_cd5a`**. The corrected engine measures **16,657 decisions /
+`0x081c_e2af_721b_f4e5`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v132 (2026-12-25) — a city keeps what it has when it changes hands
+
+A city that rebels, joins or is handed over keeps its Walls, and any city keeps the
+districts and improvements its new owner cannot build yet. The wall damage goes over
+to an owner with Steel; for any other the Walls are whole. The engine took all of
+that away. The numbers are in `FIDELITY.md`, "What a city keeps when it changes
+hands". The two reference players take as many decisions as before and choose
+differently in some of them.
+
+The engine before this change measures **16,657 decisions /
+`0x081c_e2af_721b_f4e5`**. The corrected engine measures
+**16,657 decisions /
+`0xa549_a2ae_8655_22bd`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v133 (2026-12-25) — a conquest rounds down, a land unit at sea heals 15
+
+A conquered city keeps three quarters of its Citizens rounded down, where the engine
+rounded up. A land unit at sea heals 15 a turn in friendly waters, not a ship's 20.
+Founding a city counts the player's districts again for the discount. The numbers are
+in `FIDELITY.md`, "Three rules from a reader's list". The two reference players lose
+Citizens with a city, foresee that loss when they choose to keep one, and see other
+district prices, and play on from there.
+
+The engine before this change measures **16,657 decisions /
+`0xa549_a2ae_8655_22bd`**. The corrected engine measures **16,707 decisions /
+`0xdc27_a079_da6a_6e2c`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v134 (2026-12-25) — who presses on a city, and how hard
+
+Citizens of a civilization a city's owner has not met no longer press on its Loyalty,
+those of a culturally dominant one press a quarter harder, and the balance of the two
+sides loses the half that was added to the lesser. The numbers are in `FIDELITY.md`,
+"Who presses on a city, and how hard". The two reference players find other sites safe
+to settle, and play on from there.
+
+The engine before this change measures **16,707 decisions /
+`0xdc27_a079_da6a_6e2c`**. The corrected engine measures **16,637 decisions /
+`0x9be8_c74e_ac89_5cd3`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v135 (2026-12-25) — a Barbarian camp's tribe follows from its ground
+
+Whether a camp is naval, mounted or on foot is read from the land it is founded on,
+as the game's own library does it, where the engine rolled one in six for a camp
+beside water and counted Horses that had an owner. The rows and the 831 logged camps
+are in `FIDELITY.md`, "Barbarian camps belong to their tribes". No die is rolled for
+it, so every later roll of the shared stream moves, and the two reference players
+meet other Barbarians.
+
+The engine before this change measures **16,637 decisions /
+`0x9be8_c74e_ac89_5cd3`**. The corrected engine measures **16,910 decisions /
+`0xce3f_7e65_109b_cded`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v136 (2026-12-25) — a Barbarian camp acts on what its Scout reports
+
+A Scout reports land that a full civilization's city works, and its camp raids that
+city with the party the shipped table names, brings it home, and assaults the city
+once it is bold enough. The engine raided whatever the Scout had seen first, with
+every soldier the camp had, and never assaulted. The rules are in `FIDELITY.md`,
+"What a Barbarian camp does with a report".
+
+The engine before this change measures **16,910 decisions /
+`0xce3f_7e65_109b_cded`**. The corrected engine measures **16,604 decisions /
+`0xa1c7_a862_9f9b_01ba`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v137 (2026-12-25) — a Barbarian camp stands where the game puts it
+
+The game scores every plot that may hold a camp by how far it stands from the other
+camps and from the cities, and takes the best. A third of the camps come in the
+Barbarians' first turn. The engine drew any allowed plot, and seated the first camps
+during setup. The rules are in `FIDELITY.md`, "Where a Barbarian camp stands". Setup
+no longer rolls for camps, so every later roll of the shared stream moves too.
+
+The engine before this change measures **16,604 decisions /
+`0xa1c7_a862_9f9b_01ba`**. The corrected engine measures **15,951 decisions /
+`0xf942_4e18_e30e_8f77`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v138 (2026-12-25) — land becomes continents as the game splits it
+
+The game shares the continents out among the large stretches of land by size, splits a
+stretch that gets several from its middles outward, and gives every island to the
+nearest. The engine grew them from random seeds. Mountains, Volcanoes and Hills follow
+the seams between continents, and resources are dealt out by continent, so a rolled
+world has other ground. The rules are in `FIDELITY.md`, "How land becomes continents".
+
+The engine before this change measures **15,951 decisions /
+`0xf942_4e18_e30e_8f77`**. The corrected engine measures **16,191 decisions /
+`0xb20a_cbdc_15df_e146`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v139 (2026-12-25) — a Barbarian Scout has to find the cities
+
+A Barbarian Scout went straight to the nearest city of a full civilization. The
+game's does not know where cities are: it moves by the exploring every computer
+player's units share, towards what no Barbarian has seen, and keeps off owned land and
+out of reach of units. Raids start later and elsewhere. The rules are in
+`FIDELITY.md`, "How a Barbarian Scout looks for cities".
+
+The engine before this change measures **16,191 decisions /
+`0xb20a_cbdc_15df_e146`**. The corrected engine measures **16,068 decisions /
+`0xda48_41ea_acc7_cd8b`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v140 (2026-12-25) — a lost Capital's Palace goes to the largest city
+
+The Palace went to the oldest city left and came back with the first Capital. The
+game gives it to the most populous city that is not occupied, and leaves it there. So
+the yields, Loyalty and combat rules that ask for "the Capital" ask another city once a
+Capital has fallen, and the home continent no longer follows it. The rules are in
+`FIDELITY.md`, "Where the Palace goes when a Capital falls".
+
+The engine before this change measures **16,068 decisions /
+`0xda48_41ea_acc7_cd8b`**. The corrected engine measures **15,838 decisions /
+`0x5c9a_7baa_63e6_8ceb`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v141 (2026-12-25) — starts are dealt out as the game deals them
+
+The game adds the land up by continent, cuts it across by a fixed table, and gives each
+civilization the plot of its part that is worth most. The engine grew one region a seat
+out of each landmass and drew the plot by odds. Every generated world therefore has
+other starts, and the city-states go where the land is worth most rather than to each
+civilization in turn. The rules are in `FIDELITY.md`, "How the land is dealt among the
+starts".
+
+The engine before this change measures **15,838 decisions /
+`0x5c9a_7baa_63e6_8ceb`**. The corrected engine measures **15,814 decisions /
+`0x5c55_4d92_9025_c534`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v142 (2026-12-25) — lakes count as coast, and homes gain Housing when the game says
+
+A Lighthouse gives a lakeside city its 2 further Housing, and a city founded by a lake no
+longer earns the Eureka for Sailing. Stepwells, Golf Courses and Kampungs house one more
+from Sanitation, Globalization and Mass Production. A Neighborhood at Appeal -1 or -3 houses
+one more. The rules are in `FIDELITY.md`, "What a lake counts for", "Improvements that house
+more later" and "Where Appeal's steps lie for a home".
+
+The engine before this change measures **15,814 decisions /
+`0x5c55_4d92_9025_c534`**. The corrected engine measures **15,889 decisions /
+`0xdc59_a516_5639_cd44`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v143 (2026-12-25) — a resource improvement's Eureka is judged when it goes up
+
+A Farm, Quarry, Mine or Pasture brings Irrigation, Masonry, The Wheel or Horseback Riding,
+and Fishing Boats bring Celestial Navigation, only if the resource was in sight as the
+improvement went up. A Mine that turns out years later to stand on a resource brings
+nothing. The Eurekas for one named resource wait until it is revealed. The rules are in
+`FIDELITY.md`, "When a Mine brings a Eureka".
+
+The engine before this change measures **15,889 decisions /
+`0xdc59_a516_5639_cd44`**. The corrected engine measures **16,075 decisions /
+`0x4869_b978_5bf6_872d`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v144 (2026-12-25) — water under Sea Ice is no coast
+
+A city between Sea Ice and dry land has the Housing of a dry one and launches no ship
+without a Harbor. Seaside Resorts and Kilwa Kisiwani stand by the sea or by a Natural Wonder
+that is a lake, and such a lake makes a city coastal. The rules are in `FIDELITY.md`, "What
+a lake counts for".
+
+The engine before this change measures **16,075 decisions /
+`0x4869_b978_5bf6_872d`**. The corrected engine measures **15,759 decisions /
+`0xe29b_583d_305b_f82e`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v145 (2026-12-26) — a village's unit comes to the nearest city, and free units count
+
+A Builder, Trader or Scout from a village appears in the nearest city, and the Scout's reward
+is the strongest unit of its class. A Builder or Settler a city is given makes the next one
+dearer, as a trained one does. The rules are in `FIDELITY.md`, "Units nobody trained".
+
+The engine before this change measures **15,759 decisions /
+`0xe29b_583d_305b_f82e`**. The corrected engine measures **15,666 decisions /
+`0x8a0a_96be_63c3_9cce`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v146 (2026-12-26) — a tile added up in the game's order, and where disasters fall
+
+A City Center is raised to 2 Food and 1 Production before its city's bonuses come on top. A
+drought takes a City Center's Food too, starts on seven open plots away from rivers and the
+sea, and stops the building and repair of Farms. Meteors come off the one disaster roll a
+turn by the size of the map, and the largest storms start on two plots together. A Preserve
+pays every city of its empire, and Buttress and Flight count a Wonder's era as the game
+does. The rules are in `FIDELITY.md`, "one disaster roll a turn" and "What one plot pays".
+
+The engine before this change measures **15,666 decisions /
+`0x8a0a_96be_63c3_9cce`**. The corrected engine measures **15,544 decisions /
+`0x5c2f_74e3_522f_c2ac`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

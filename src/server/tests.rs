@@ -2511,37 +2511,46 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
 /// them down in that order and opens the first of them itself, and each
 /// keeps the address it had. The same day AI Debugger, named CIVVIS AI
 /// Debugger since 2026-11-26, took its shorter name back (operator: "change
-/// civvis ai debugger to AI Debugger"). Since 2026-12-22 the list reads
-/// Home, CIVVIS, AI Debugger, Battle CIVVIS AI in Civ 6, Civ 6, Charts/,
-/// Thought exercises/ (operator: "lets reorder to: home, civvis, ai
-/// debugger, battle civvis..., civ 6, charts/, thought exercises/").
+/// civvis ai debugger to AI Debugger"). Since 2026-12-25 the list reads
+/// Battle CIVVIS AI in Civ 6, CIVVIS, AI Debugger, Home, Other (operator:
+/// "first lets have battle civvis... then civvis, then ai debugger, then
+/// home, then other"). Other is what Charts/ was: the same folder on the
+/// pages and here, the charts and, at its foot, the thought exercises, and
+/// the link to Civ 6 on Steam is gone (operator: "lets change charts/ to
+/// Other and lets move thought exercises to the bottom of other. lets
+/// remove civ 6 link too").
 #[test]
 fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains(concat!(
         "<nav class=\"head-links\" id=\"headlinks\" aria-label=\"CIVVIS sites\" hidden>\n",
-        "        <a class=\"home-link\" id=\"homelink\" href=\"/home\" target=\"_top\">Home</a>\n",
-        // The order asked on 2026-12-22 (operator: "lets reorder to: home,
-        // civvis, ai debugger, battle civvis..., civ 6, charts/, thought
-        // exercises/").
-        "        <a class=\"home-link\" id=\"watchlink\" href=\"./\" target=\"_top\">CIVVIS</a>\n",
-        "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\">AI Debugger</a>\n",
+        // The order asked on 2026-12-25 (operator: "first lets have battle
+        // civvis... then civvis, then ai debugger, then home, then other").
         "        <a class=\"home-link\" id=\"civ6betalink\" ",
         "href=\"/battle-civvis-ai-in-civ-6\" ",
         "target=\"_top\" title=\"Get CIVVIS AI fix from the Steam Workshop for Single Player or ",
         "set up the desktop app for Hot Seat.\" ",
         "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\n",
         "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
-        "        <a class=\"home-link\" id=\"civ6link\" ",
-        "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
-        "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
-        // Tournaments is a page of Charts/ since 2026-12-20 (operator: "lets
-        // move tournaments under charts/"), so it is not in this list, and
-        // Charts/ opens General, its first page now.
-        "        <a class=\"home-link\" id=\"chartslink\" href=\"/charts/general\" target=\"_top\">Charts/</a>\n",
-        "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
-        "          <a class=\"home-link\" id=\"gameslink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
-        "title=\"Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.\">Thought exercises/</a>\n",
+        "        <a class=\"home-link\" id=\"watchlink\" href=\"./\" target=\"_top\">CIVVIS</a>\n",
+        "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\">AI Debugger</a>\n",
+        "        <a class=\"home-link\" id=\"homelink\" href=\"/home\" target=\"_top\">Home</a>\n",
+        // Other opens General, the first page of charts, and has them all,
+        // Tournaments among them since 2026-12-20 (operator: "lets move
+        // tournaments under charts/").
+        "        <div class=\"home-folder\" id=\"otherfolder\">\n",
+        "          <a class=\"home-link\" id=\"otherlink\" href=\"/charts/general\" target=\"_top\" ",
+        "title=\"Charts read off the CIVVIS AI agents' games, and the thought exercises played on the simulator.\">Other</a>\n",
         "          <div class=\"home-menu\">\n",
+        "            <a class=\"home-link\" href=\"/charts/general\" target=\"_top\">General</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/elo-rankings\" target=\"_top\">ELO Rankings</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/tournaments\" target=\"_top\">Tournaments</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/win-analytics\" target=\"_top\">Win Analytics</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/civ-analytics\" target=\"_top\">Civ Analytics</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/civ-ai-interpretability\" target=\"_top\">Civ AI Interpretability</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/civvis-performance\" target=\"_top\">CIVVIS Performance</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/project-chronology\" target=\"_top\">Project Chronology</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/unreviewed-gen-ai-charts\" target=\"_top\">Unreviewed Gen AI Charts</a>\n",
+        "            <span class=\"home-group\">Thought exercises</span>\n",
         "            <a class=\"home-link\" id=\"tomorrowlink\" href=\"edge-of-tomorrow\" target=\"_top\">CIVVIS: Edge of Tomorrow</a>\n",
         "            <a class=\"home-link\" id=\"strangelink\" href=\"doctor-strange\" target=\"_top\">Doctor Strange's CIVVIS</a>\n",
         "            <a class=\"home-link\" id=\"moneyballlink\" href=\"moneyball\" target=\"_top\">CIVVIS: Moneyball</a>\n",
@@ -2561,7 +2570,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     ] {
         assert!(!EMBEDDED_INDEX.contains(gone), "the list still has {gone}");
     }
-    // The games' list is shut until the folder is pointed at, tabbed to or,
+    // The folder's list is shut until the folder is pointed at, tabbed to or,
     // on a touch screen, tapped (the script after the list), and the
     // masthead is lifted over the sections under it, which otherwise lie
     // over it, for as long as the list is down.
@@ -2574,20 +2583,20 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains("  #side > .side-scroll { position: relative; z-index: 4; }\n"));
     assert!(EMBEDDED_INDEX.contains(concat!(
         "      <script data-home-folder>\n",
-        "      // Thought exercises/ on a touch screen, where nothing points at it: the first\n",
+        "      // Other on a touch screen, where nothing points at it: the first tap\n",
     )));
-    assert!(EMBEDDED_INDEX.contains("const folder = document.getElementById(\"gamesfolder\");"));
+    assert!(EMBEDDED_INDEX.contains("const folder = document.getElementById(\"otherfolder\");"));
     // A game on screen rings its folder as well as itself.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #gameslink ",
+        "  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #otherlink ",
         "{ border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }\n",
     )));
     assert!(!EMBEDDED_INDEX.contains("CIVVIS AI Debugger"));
     // Wizard Chess stood last in the list, at /wizard-chess, from 2026-11-23
     // and was set aside on 2026-11-24 (operator: "lets set aside wizard
     // chess right now. please remove from civvis.ai"). The list ends at
-    // Thought exercises/ and its three games, and nothing of Wizard Chess's link or
-    // its name is left in the viewer.
+    // the three thought exercises, and nothing of Wizard Chess's link or its
+    // name is left in the viewer.
     for gone in [
         "chesslink",
         "wizard-chess",
@@ -2765,8 +2774,8 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // CIVVIS has no branch now, so nothing of the machinery that showed
     // one under it from the first paint is left: no Performance link, no
     // rule that unfolds it, and no head script reading the address for it.
-    // The pages of Charts/ are listed in the list Charts/ drops down on
-    // the site's pages (operator, 2026-11-24: "charts/ can drop down folder
+    // The pages of charts are in the list Other drops down, here as on the
+    // site's pages (operator, 2026-11-24: "charts/ can drop down folder
     // style and the user can pick the right chart").
     for gone in [
         "perflink",
@@ -2793,52 +2802,37 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains(".head-links[hidden] { display: none; }"));
     assert!(EMBEDDED_INDEX
         .contains("#side[data-type-size=\"compact\"] .head-links {\n    grid-column: 1 / -1;"));
-    // Two by two, a link is half its row, except on the second row: there
-    // EXPERIMENTS takes six tenths and CIVVIS four, the room AUTO-TOURNEYS (its
-    // name from 2026-11-22 to 2026-11-24) needed. Measured in Chrome in
-    // the system face, AUTO-TOURNEYS is 91.3px in this type and half a row
-    // holds 84px at its narrowest (a 195px band), six tenths 103.8px;
-    // CIVVIS is 36px in the 64.2px left to it.
-    // From 2026-11-28 Tournaments stood before Charts/ and CIVVIS just
-    // above AI Debugger (operator: "move tournaments above charts in the
-    // ordering", "move civvis above the civvis ai debugger in the
-    // ordering"): HOME took four tenths beside TOURNAMENTS' six, and
-    // CHARTS/ and CIVVIS whole rows. Since 2026-12-20 Tournaments is a
-    // page of Charts/ and not in this list ("lets move tournaments under
-    // charts/"). Since 2026-12-22 HOME and CIVVIS share the first row, half
-    // each, and CIV 6 and CHARTS/ the fourth, after AI DEBUGGER and Battle
-    // CIVVIS AI (operator: "lets reorder to: home, civvis, ai debugger,
-    // battle civvis..., civ 6, charts/, thought exercises/").
-    assert!(EMBEDDED_INDEX.contains("  .head-links > .home-link { grid-column: span 5; }\n"));
+    // Two by two, Battle CIVVIS AI has the first row, CIVVIS and AI DEBUGGER
+    // the second and HOME and OTHER the third (operator, 2026-12-25). A link
+    // is half its row, except on the second: there AI DEBUGGER and its bug
+    // take six tenths and CIVVIS four. In this type half a row holds 84px at
+    // its narrowest (a 195px band) and six tenths 103.8px; CIVVIS is 36px in
+    // the 64.2px left to it.
+    assert!(EMBEDDED_INDEX.contains(concat!(
+        "  .head-links > .home-link, .head-links > .home-folder { grid-column: span 5; }\n",
+        "  .head-links > #watchlink { grid-column: span 4; }\n",
+        "  .head-links > #playlink { grid-column: span 6; }\n",
+    )));
     for gone in [
         "tourlink",
-        ">Tournaments</a>",
+        "civ6link",
+        "chartslink",
+        "gameslink",
+        "store.steampowered.com/app/289070",
         ".head-links > #homelink",
-        ".head-links > #chartslink",
-        ".head-links > #watchlink",
-        ".head-links > #civ6link",
     ] {
         assert!(
             !EMBEDDED_INDEX.contains(gone),
             "the masthead's list still carries {gone}"
         );
     }
-    // AI Debugger keeps the row of its own it had beside
-    // Doctor Strange's CIVVIS, the one name longer than half a row, and the
-    // folder the three games went into on 2026-11-28, Thought exercises/, has a row
-    // of its own after them.
-    assert!(EMBEDDED_INDEX.contains(
-        "  .head-links > #playlink, .head-links > .home-folder { grid-column: 1 / -1; }\n"
-    ));
-    for gone in [
-        ".head-links > :last-child:nth-child(odd)",
-        ".head-links > #playlink { grid-column: span 6; }",
-    ] {
-        assert!(
-            !EMBEDDED_INDEX.contains(gone),
-            "the masthead's list still carries {gone}"
-        );
-    }
+    // The list Other drops hangs under the whole of the links, whose last row
+    // the folder is in: from half a row it would run past the panel's edge.
+    assert!(EMBEDDED_INDEX.contains(concat!(
+        "    display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); flex: 0 0 100%; gap: 3px; margin-top: 8px;\n",
+        "    position: relative;\n",
+    )));
+    assert!(EMBEDDED_INDEX.contains("  .home-folder { display: grid; min-width: 0; }\n"));
     // With room beside the lockup the list is a column on its left
     // (operator, 2026-11-21: the list goes "to the left side" of the
     // civvis.ai title, as it is on Home): the first track of the lockup's
@@ -2892,7 +2886,9 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains(concat!(
         "    #side .brand:has(> .head-links:not([hidden])) .home-link {\n",
         "      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;\n",
-        "    }\n  }\n",
+        "    }\n",
+        "    #side .brand:has(> .head-links:not([hidden])) .home-folder { grid-column: auto; }\n",
+        "  }\n",
     )));
     assert!(!EMBEDDED_INDEX.contains("--site-rail: 88px"));
     assert!(!EMBEDDED_INDEX.contains("--site-rail: 92px"));
@@ -3343,7 +3339,7 @@ fn no_between_game_countdown_starts_the_successor_without_a_result_hold() {
     }
 }
 
-/// One more turn left "Always on" (operator, 2026-12-24: "default off but can
+/// Last civ standing left "Always on" (operator, 2026-12-24: "default off but can
 /// be turned on"): the count under a result ends in the same world, playing on
 /// to its last civilization, and no new world is started.
 #[test]
@@ -4128,7 +4124,7 @@ fn browser_keeps_ai_strategy_and_its_decision_factors_together() {
     assert!(EMBEDDED_INDEX.contains("function strategyShiftOrigins(player)"));
     assert!(EMBEDDED_INDEX.contains("const match = /^Grand strategy:\\s*(.+)$/.exec("));
     assert!(EMBEDDED_INDEX.contains("strategyShiftFrom"));
-    assert!(EMBEDDED_INDEX.contains("Shift from ${reasonEscape(thought.strategyShiftFrom)}"));
+    assert!(EMBEDDED_INDEX.contains("Shift from ${from}</span>"));
     assert!(EMBEDDED_INDEX.contains("saved[\"ai-reasoning\"]"));
     assert!(EMBEDDED_INDEX.contains("<option value=\"all\">All topics</option>"));
     // Depth is a floor, not an equality — a decision read without the plan
@@ -4605,7 +4601,7 @@ fn the_reasoning_written_as_text_is_the_same_document() {
 /// What a browser's frame leaves out of its units and cities. The pages are held
 /// to this list by the site's own `unsent_fields_test.py`, which runs for a change
 /// to a page as well.
-const UNSENT: [&str; 26] = [
+const UNSENT: [&str; 27] = [
     "air_patrol_pos",
     "album_sales",
     "attacks_left",
@@ -4620,6 +4616,7 @@ const UNSENT: [&str; 26] = [
     "fortify_turns",
     "free_city",
     "free_upkeep",
+    "home_museum",
     "host_embarked",
     "levied_from",
     "levied_until",
@@ -4918,6 +4915,38 @@ fn the_lobbys_map_settings_travel_from_the_request_to_the_save_and_back() {
     let saved = serde_json::to_value(&standard).unwrap();
     assert!(saved.get("start_position").is_none());
     assert!(saved.get("world_age").is_none());
+}
+
+/// Disaster Intensity and Barbarians reach the world as asked, from the lobby
+/// and from the command line (both make a `Session` of `Params`), and a loaded
+/// save asks for them again. `civvis play` used to drop both: a game asked for
+/// with `--disasters 0 --barbarians off` had Barbarians in it, at 2.
+#[test]
+fn the_lobbys_disasters_and_barbarians_are_the_ones_the_world_is_made_with() {
+    let stock = new_game_params(&current(), &json!({"disasters": 5, "barbarians": "off"}));
+    assert_eq!((stock.disaster_intensity, stock.barbarians), (2, true));
+    let ordinary = Session::new(stock);
+    assert!(ordinary.game.barb_pid.is_some());
+    assert_eq!(ordinary.state()["barbarians"], true);
+    assert_eq!(ordinary.state()["disaster_intensity"], 2);
+
+    let asked = json!({"disasters": 0, "barbarians": false});
+    let params = new_game_params(&current(), &asked);
+    let settings = simulation_settings(&params);
+    assert_eq!(settings["disasters"], 0);
+    assert_eq!(settings["barbarians"], false);
+    let league = Session::new(params);
+    assert_eq!(league.game.disaster_intensity, 0);
+    assert_eq!(league.game.barb_pid, None);
+    assert!(league.game.barb_camps.is_empty());
+    assert_eq!(league.state()["barbarians"], false);
+    assert_eq!(league.state()["disaster_intensity"], 0);
+
+    let saved = serde_json::to_value(&league.game).unwrap();
+    let loaded: Game = serde_json::from_value(saved).unwrap();
+    let resumed = Session::from_game(current(), loaded);
+    assert_eq!(resumed.params.disaster_intensity, 0);
+    assert!(!resumed.params.barbarians);
 }
 
 /// The Möbius Strip world is a strip whatever shape the request names, sized
@@ -5585,6 +5614,8 @@ fn current() -> Params {
         map_poles: MapPoles::Poles,
         start_position: StartPosition::Standard,
         world_age: WorldAge::Standard,
+        disaster_intensity: crate::game::DEFAULT_DISASTER_INTENSITY,
+        barbarians: true,
         mercy_rule: None,
         required_victory_types: 1,
         tactics: TacticsRules::default(),
@@ -5927,11 +5958,11 @@ fn planetary_future_era_world_is_supported() {
     assert_eq!(session.game.world_era, start_era_from_id("future").unwrap());
 }
 
-/// The first question the lobby asks. One ruleset is modeled, so the
-/// setting has exactly one legal answer, and an id from some other game
-/// leaves it on Civilization VI rather than being taken at face value.
+/// The first question the lobby asks. An id from some other game leaves it on
+/// Civilization VI rather than being taken at face value, and the league's
+/// rules are the rules of that one game: the next is stock again.
 #[test]
-fn the_base_ruleset_setting_accepts_only_the_game_this_models() {
+fn the_base_ruleset_setting_accepts_only_the_games_this_models() {
     let stock = current();
     assert_eq!(stock.base_ruleset, BaseRuleset::Civ6);
     assert_eq!(
@@ -5942,6 +5973,22 @@ fn the_base_ruleset_setting_accepts_only_the_game_this_models() {
     assert_eq!(asked.base_ruleset, BaseRuleset::Civ6);
     assert_eq!(simulation_settings(&asked)["base_ruleset"], "civ6");
     assert_eq!(Session::new(asked).game.base_ruleset, BaseRuleset::Civ6);
+
+    let asked = new_game_params(&stock, &json!({"base_ruleset": "bbg"}));
+    assert_eq!(simulation_settings(&asked)["base_ruleset"], "bbg");
+    let league = Session::new(asked);
+    assert_eq!(league.game.base_ruleset, BaseRuleset::Bbg);
+    assert_eq!(league.state()["base_ruleset"], "bbg");
+    // The page's costs and strengths come from the game it shows.
+    let strength = |session: &Session| {
+        crate::routes::rules(session, false)["units"]["warrior"]["strength"].clone()
+    };
+    assert_eq!(strength(&league), 24.0);
+    let saved = serde_json::to_string(&league.game).unwrap();
+    let restored: Game = serde_json::from_str(&saved).unwrap();
+    assert_eq!(restored.base_ruleset, BaseRuleset::Bbg);
+    assert_eq!(restored.rules.units["warrior"].strength, 24.0);
+    assert_eq!(strength(&Session::new(stock)), 20.0);
 }
 
 /// A rung that is declared but not built is refused, not substituted: a
@@ -6903,6 +6950,19 @@ fn the_gene_program_route_reports_the_ledger_and_vouches_for_armed_tags() {
             gene["tag"]
         );
     }
+    // What a visitor is told a gene does is the sentence written for one, not
+    // the first line of its code's comment ("Opt-in gene `x`; see `Self::x`").
+    let words: Value = serde_json::from_str(include_str!("../../beta/rule_words.json")).unwrap();
+    let listed = crate::routes::gene_switches("jack").unwrap();
+    let mut said = 0;
+    for gene in listed["genes"].as_array().unwrap() {
+        let sentence = &words["words"][gene["tag"].as_str().unwrap()];
+        if gene["rank"].is_u64() && sentence.is_string() {
+            assert_eq!(&gene["description"], sentence, "{gene}");
+            said += 1;
+        }
+    }
+    assert!(said > 500, "only {said} genes are described in words");
     // Every deployed treatment reads as on, and an armed tag is on nowhere
     // else: armed means the ledger itself still holds it out of deployment.
     let on_tags: Vec<&str> = genes
@@ -7733,7 +7793,7 @@ fn browser_key_bindings_match_the_requested_set() {
     assert!(EMBEDDED_INDEX.contains("function isSecondaryMapButton(ev)"));
     assert!(EMBEDDED_INDEX.contains("function issueSelectedUnitOrder(pos)"));
     assert!(EMBEDDED_INDEX.contains("issueSelectedUnitOrder(pos);"));
-    assert!(EMBEDDED_INDEX.contains("for (const p of (sel.reachable || [])) hl[key(p)] = 1;"));
+    assert!(EMBEDDED_INDEX.contains("for (const p of reachTiles()) hl[key(p)] = 1;"));
     let ordinary_click = EMBEDDED_INDEX
         .split_once("cv.addEventListener(\"click\", ev => {")
         .expect("the map must have an ordinary click handler")
@@ -10436,6 +10496,8 @@ fn selected_settings_wait_for_the_next_automatic_game() {
             "poles": "poles",
             "start_position": "standard",
             "world_age": "standard",
+            "disasters": 2,
+            "barbarians": true,
             "speed": "quick",
             "leader_pool": "historical",
             "teams": [],
@@ -10681,6 +10743,8 @@ fn supervised_new_game_request_normalizes_settings_without_replacing_the_live_ga
             "poles": "poles",
             "start_position": "standard",
             "world_age": "standard",
+            "disasters": 2,
+            "barbarians": true,
             "speed": "quick",
             "leader_pool": "historical",
             "teams": [],
@@ -11955,7 +12019,7 @@ fn the_civ6_endpoints_answer_on_any_host() {
     for piece in [
         "id=\"livepause\" hidden",
         "await fetchJSON(\"/live-pause\", {}, 3000)",
-        "button.textContent = asked ? \"▶ Resume game\" : \"⏸ Pause game\";",
+        "button.textContent = asked ? \"▶ Resume game\" : \"⏸\\uFE0E Pause game\";",
         "document.getElementById(\"livepause-button\").onclick = toggleLivePause;",
         "<button id=\"livenewgame-button\" type=\"button\">↻ New game</button>",
         "postLiveControl(\"/live-new-game\", {confirm: true}, 20000)",
@@ -11988,7 +12052,7 @@ fn no_has_selector_is_anchored_on_the_body_or_the_map_area() {
         );
     }
     for piece in [
-        "#livepause:has(~ #empire.open, ~ #diplomacy.open, ~ #cityscreen.open, ~ #pedia.open, ~ #tree.open, ~ #trade.open) {\n    z-index: 14;",
+        "#livepause:has(~ #empire.open, ~ #diplomacy.open, ~ #cityscreen.open, ~ #pedia.open, ~ #tree.open, ~ #trade.open, ~ #winner.visible) {\n    z-index: 14;",
         ":where(body.overlay-players-hidden) #victoryhud, #victoryhud:where(:has(~ #playerhud.standings-collapsed)) {",
     ] {
         assert!(
@@ -12341,10 +12405,10 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
     assert!(EMBEDDED_INDEX.contains("const winnerActions = SPEC"));
     assert!(EMBEDDED_INDEX.contains("winner-actions-sim"));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-one-more-turn\""));
-    // One more turn says under itself that the game goes on (operator
+    // Last civ standing says under itself that the game goes on (operator
     // 2026-12-23), and the title that it does to its last civilization.
     assert!(EMBEDDED_INDEX.contains(
-        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n      title=\"Keep this world playing until only one civilization remains.\">One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>"
+        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n      title=\"Keep this world playing until only one civilization remains.\">Last civ standing<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>"
     ));
     assert!(!EMBEDDED_INDEX.contains("winner-again-note"));
     assert!(!EMBEDDED_INDEX.contains("(play until only one Civ remains)"));
@@ -12353,7 +12417,7 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
     // Pause is the simulation's own pause, which already holds a result and
     // its countdown. It is always gold (operator 2026-12-24: "pause can always
     // be gold as that is always an option for us"), beside whichever of New
-    // game and One more turn comes next if nobody chooses.
+    // game and Last civ standing comes next if nobody chooses.
     assert!(EMBEDDED_INDEX.contains(
         "class=\"primary winner-again\" id=\"finale-pause\" onclick=\"toggleSpecPause()\"\n      title=\"Keep this result on screen. Nothing happens next until you unpause.\">Pause</button>"
     ));
@@ -16231,7 +16295,7 @@ fn the_leaders_a_player_has_met_ride_the_top_of_the_map() {
     assert!(EMBEDDED_INDEX.contains("fill: var(--civ-trim); clip-path: circle(50%);"));
     assert!(EMBEDDED_APP_JS
         .contains("const kind = held && typeof held === \"object\" ? held.kind : held;"));
-    assert_eq!(EMBEDDED_APP_JS.matches("allianceWord(player)").count(), 3);
+    assert_eq!(EMBEDDED_APP_JS.matches("allianceWord(player)").count(), 4);
     assert!(!EMBEDDED_APP_JS.contains("titleCase(player.alliance"));
     assert!(EMBEDDED_APP_JS.contains("`data-seat=\"${player.id}\">` +"));
     assert_eq!(
@@ -16253,10 +16317,15 @@ fn continue_goes_back_to_the_game_on_the_table() {
     let saves = refresh.find("\"/saves\"").unwrap();
     assert!(on_the_table < saves);
     assert!(refresh.contains("delete button.dataset.save;"));
-    // The engine's identifiers stay out of what a player reads. They live in
-    // the note, whose file the ruleset fingerprint covers, so the screen strips
-    // them rather than the data.
-    assert!(include_str!("../../data/civs.json").contains("(TRAIT_FREE_TRADING_POSTS"));
+    // The engine's identifiers stay out of what a player reads. A note keeps
+    // them beside it, under `source`, which `/rules` does not send; the screen
+    // still strips one that a mod's note carries.
+    let rules = crate::rules::Rules::shipped();
+    let notes = (rules.civs.values().map(|civ| &civ.note))
+        .chain(rules.policies.values().map(|policy| &policy.note));
+    for note in notes {
+        assert!(!note.contains('_') && !note.contains(".rs"), "{note}");
+    }
     assert!(
         EMBEDDED_APP_FRONTDOOR_JS.contains(".replace(/\\s*\\((?=[^)]*_)[A-Z0-9_ +]+\\)/g, \"\")")
     );

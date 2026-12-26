@@ -189,6 +189,30 @@ fn each_belief_scores_five_and_future_nodes_score_again() {
     assert_eq!(after[0] - before[0], 3, "one repeat at 3");
 }
 
+/// `ScoringLineItems.TieBreakerPriority`: buildings come first, civics fourth.
+#[test]
+fn a_tied_score_goes_to_the_side_with_more_buildings() {
+    let (mut game, home, away) = two_cities(88_108);
+    for city in [home, away] {
+        let city = game.cities.get_mut(&city).unwrap();
+        (city.pop, city.buildings) = (1, vec![crate::name!("palace")]);
+    }
+    for player in game.players.iter_mut() {
+        player.civics.clear();
+        player.era_score = 0;
+    }
+    assert_eq!(game.score_rank_key(0), game.score_rank_key(1));
+    game.players[0].civics.insert(crate::name!("early_empire"));
+    for building in ["monument", "granary", "water_mill"] {
+        let city = game.cities.get_mut(&away).unwrap();
+        city.buildings.push(Name::new(building));
+    }
+    assert_eq!(game.score(0), game.score(1));
+    assert!(game.score_rank_key(1) > game.score_rank_key(0));
+    assert!(game.team_score_rank_key(1) > game.team_score_rank_key(0));
+    assert_eq!(game.score_parts(0).iter().sum::<i64>(), game.score(0));
+}
+
 #[test]
 fn pilgrim_pays_beside_its_first_natural_wonder() {
     let (mut game, home, _) = two_cities(88_109);

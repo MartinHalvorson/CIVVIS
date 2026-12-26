@@ -318,12 +318,17 @@ fn named_scientists_grant_exact_buildings_science_and_era_boosts() {
     skip_to_great_person(&mut game, "omar_khayyam");
     assert_eq!(recruit_current_scientist(&mut game), "omar_khayyam");
     let after_khayyam = game.players[0].boosted_techs.clone();
-    let mut techs = after_khayyam.difference(&initial_boosts);
-    let mut civics = game.players[0].boosted_civics.difference(&before_civics);
-    assert_eq!(techs.clone().count(), 2);
-    assert_eq!(civics.clone().count(), 1);
-    assert!(techs.all(|t| (2..=3).contains(&game.rules.techs[t].era)));
-    assert!(civics.all(|c| (2..=3).contains(&game.rules.civics[c].era)));
+    let techs: Vec<Name> = after_khayyam.difference(&initial_boosts).copied().collect();
+    let civics = &game.players[0].boosted_civics;
+    let civics: Vec<Name> = civics.difference(&before_civics).copied().collect();
+    assert_eq!(techs.len(), 2);
+    assert_eq!(civics.len(), 1);
+    assert!(techs
+        .iter()
+        .all(|t| (2..=3).contains(&game.rules.techs[t].era)));
+    assert!(civics
+        .iter()
+        .all(|c| (2..=3).contains(&game.rules.civics[c].era)));
     assert_close(game.city_yields(city).science, before_khayyam);
 
     let before_newton = game.city_yields(city).science;
@@ -775,6 +780,10 @@ fn named_merchants_annex_tiles_and_apply_exact_trade_and_oil_effects() {
         ends: game.turn + 30,
     });
     game.players[0].techs.insert(crate::name!("refining"));
+    // A route finds what the far city's owner can see.
+    for tech in ["bronze_working", "animal_husbandry"] {
+        game.players[1].techs.insert(Name::new(tech));
+    }
     // The Renaissance and Industrial Merchants the roster had no entry for.
     // `gold` pays once per charge, as Crassus' 60 x 3 shows above, and these
     // two carry one charge each.
@@ -800,10 +809,11 @@ fn named_merchants_annex_tiles_and_apply_exact_trade_and_oil_effects() {
         game.trade_route_yields(0, foreign_city).gold - game.route_yields(foreign_city, false).gold,
         4.0
     );
+    // Improved or not, a source in reach counts.
     game.map.tiles.get_mut(&resource_tiles[0]).unwrap().pillaged = true;
     assert_eq!(
         game.trade_route_yields(0, foreign_city).gold - game.route_yields(foreign_city, false).gold,
-        2.0
+        4.0
     );
     game.map.tiles.get_mut(&resource_tiles[0]).unwrap().pillaged = false;
     assert_eq!(game.strategic_resource_rate(0, "oil"), 3.0);
@@ -846,6 +856,8 @@ fn named_generals_promote_or_form_exactly_one_land_unit() {
     // the chain no longer jumps an era from Classical to Industrial. She
     // promotes rather than forms: `land_unit_formation` names the level to
     // reach, not a step, so a second level-one General is a no-op.
+    // Her Relic wants a slot, which the Palace has.
+    game.found_city_for(0, position, None);
     skip_to_great_person(&mut game, "joan_of_arc");
     assert_eq!(
         recruit_current_military_person(&mut game, "general"),
@@ -1229,6 +1241,10 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "space_race_production_pct",
         "strategic_destination_trade_gold",
         "tech_boosts",
+        "artifact_tourism_pct",
+        "domestic_route_gold_per_specialty_pct",
+        "land_unit_heal",
+        "plot_luxury",
         "trade_capacity",
         "trade_partner_tourism_pct",
         "universities_science",
@@ -1505,7 +1521,8 @@ fn added_merchants_generals_and_admirals_fire_their_exact_effects() {
     );
     assert_eq!(game.strategic_resource_rate(0, "oil") - oil, 1.0);
 
-    // Ferdinand Magellan's 300 Gold and Ching Shih's 500.
+    // Ferdinand Magellan's 300 Gold, at a Harbor, and Ching Shih's 500.
+    install_test_district(&mut game, home, "harbor");
     for (id, gold) in [("ferdinand_magellan", 300.0), ("ching_shih", 500.0)] {
         let before = game.players[0].gold;
         skip_to_great_person(&mut game, id);
@@ -1555,9 +1572,9 @@ fn the_opening_offer_of_every_class_is_pinned() {
     }
 }
 
-/// The class lists built at load name, at every step, the person the walk
-/// over the whole ruleset names: for every class, retiring its people one at
-/// a time in the order offered, and with a ruleset that has no lists at all.
+/// The class lists name, at every step, the person the walk over the whole
+/// ruleset names: for every class, retiring its people one at a time in the
+/// order offered, and after the rules were edited.
 #[test]
 fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     let (mut game, _, _) = scientist_game(7);
@@ -1579,7 +1596,6 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
         .map(|spec| spec.kind.clone())
         .collect();
     assert!(kinds.len() >= 9, "{kinds:?}");
-    assert!(!game.rules.great_people_by_kind.is_empty());
     let mut offered = 0;
     for kind in kinds.iter().map(String::as_str).chain(["no_such_class"]) {
         loop {
@@ -1594,9 +1610,8 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     }
     assert_eq!(offered, game.rules.great_people.len());
 
-    // A ruleset edited after load no longer matches its lists, and walks:
-    // trimmed, added to, and with one person swapped for another (the
-    // totals agree, a listed person is gone).
+    // Edited rules list the people they have: trimmed, added to, and with one
+    // person swapped for another.
     game.retired_great_people.clear();
     game.great_person_offer_costs.clear();
     let loaded = game.rules.clone();
@@ -1604,7 +1619,7 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     let scientist = first(&game, "scientist");
     let removed = scientist.clone();
     let swapped = scientist.clone();
-    type Edit = Box<dyn Fn(&mut crate::rules::Rules)>;
+    type Edit = Box<dyn Fn(&mut crate::rules::RuleSheet)>;
     let edits: Vec<Edit> = vec![
         Box::new(move |rules| rules.great_people.retain(|id, _| id != removed.as_str())),
         Box::new(|rules| {
@@ -1626,24 +1641,13 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     ];
     for (index, edit) in edits.iter().enumerate() {
         game.rules = loaded.clone();
-        edit(std::sync::Arc::make_mut(&mut game.rules));
+        edit(game.edit_rules());
         for kind in &kinds {
             let asked = game
                 .current_great_person(kind)
                 .map(|(id, _)| id.to_string());
             assert_eq!(asked, walk(&game, kind), "edit {index}, {kind}");
         }
-    }
-
-    // A ruleset put together without the loader carries no lists, and walks.
-    game.rules = loaded;
-    std::sync::Arc::make_mut(&mut game.rules).great_people_by_kind = Default::default();
-    for kind in &kinds {
-        let walked = game
-            .current_great_person(kind)
-            .map(|(id, _)| id.to_string());
-        assert_eq!(walked, walk(&game, kind), "{kind}");
-        assert!(walked.is_some(), "{kind}");
     }
 }
 

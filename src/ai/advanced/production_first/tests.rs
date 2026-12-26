@@ -221,7 +221,7 @@ fn only_what_teaches_moves_with_learning() {
 /// charges in training already cover them.
 #[test]
 fn a_builder_is_trained_for_the_bare_tiles_citizens_work() {
-    let (mut game, ranked) = producer_empire("PRODUCTIONFIRST", 4, 1);
+    let (mut game, ranked) = producer_empire("PRODUCTIONFIRST", 5, 1);
     let ai = armed();
     let plan = ai.assess(&game, 0);
     assert!(
@@ -535,4 +535,63 @@ fn a_seat_assigned_diplomacy_stands_aside() {
     let mut religious = AdvancedAi::targeting(VictoryTarget::Religion);
     religious.enable_production_first();
     assert!(religious.production_first_open(&game));
+}
+
+/// The search leaves runs out that cannot win. Every run, tried here one by one,
+/// must open with the same job, whether gains differ much, little or not at all.
+#[test]
+fn no_run_left_out_would_have_won() {
+    let mut draw = 72_113_u64;
+    let mut next = |below: u64| {
+        draw = draw.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (draw >> 33) % below
+    };
+    for case in 0..600 {
+        let kinds = [2, 5, 1000][case % 3];
+        let jobs = next(13) as i32;
+        let open: Vec<(f64, crews::Job)> = (0..jobs)
+            .map(|at| {
+                let job = crews::Job {
+                    at: (at, 0),
+                    lay: crate::name!("mine"),
+                    gain: (1 + next(kinds)) as f64 * 0.37,
+                };
+                ((1 + next(6)) as f64, job)
+            })
+            .collect();
+        let mut walks = BTreeMap::new();
+        for a in 0..12 {
+            for b in 0..a {
+                let turns = (1 + next(7)) as f64;
+                walks.insert((a, b), turns);
+                walks.insert((b, a), turns);
+            }
+        }
+        for more in 0..3 {
+            let mut best: Option<(f64, usize)> = None;
+            let mut runs: Vec<(Vec<usize>, f64, f64)> = (0..open.len())
+                .map(|first| (vec![first], open[first].0, open[first].1.gain))
+                .collect();
+            while let Some((run, turns, gain)) = runs.pop() {
+                let (rate, first) = (gain / turns, run[0]);
+                if best.is_none_or(|(most, at)| rate > most || (rate == most && first < at)) {
+                    best = Some((rate, first));
+                }
+                for next in (0..open.len()).filter(|next| run.len() <= more && !run.contains(next))
+                {
+                    let walk = walks[&(run[run.len() - 1], next)];
+                    let longer = run.iter().copied().chain([next]).collect();
+                    runs.push((longer, turns + walk + 1.0, gain + open[next].1.gain));
+                }
+            }
+            let walk = |a: Pos, b: Pos| walks[&(a.0 as usize, b.0 as usize)];
+            assert_eq!(
+                crews::Runs::new(&open, more, walk)
+                    .opener()
+                    .map(|job| job.at),
+                best.map(|(_, first)| open[first].1.at),
+                "case {case}, {more} more"
+            );
+        }
+    }
 }

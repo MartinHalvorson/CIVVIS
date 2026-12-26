@@ -57,46 +57,6 @@ impl Game {
         }
     }
 
-    pub(in crate::game) fn research_alliance_boost_candidate(
-        &self,
-        recipient: usize,
-        source: usize,
-    ) -> Option<Name> {
-        self.players[source]
-            .techs
-            .iter()
-            .chain(self.players[source].boosted_techs.iter())
-            .filter(|tech| {
-                !self.players[recipient].techs.contains(*tech)
-                    && !self.players[recipient].boosted_techs.contains(*tech)
-            })
-            .min_by(|left, right| {
-                let left_spec = &self.rules.techs[*left];
-                let right_spec = &self.rules.techs[*right];
-                left_spec
-                    .era
-                    .cmp(&right_spec.era)
-                    .then_with(|| left_spec.cost.partial_cmp(&right_spec.cost).unwrap())
-                    .then_with(|| left.cmp(right))
-            })
-            .cloned()
-    }
-
-    pub(in crate::game) fn share_research_alliance_boosts(&mut self, first: usize, second: usize) {
-        let first_boost = self.research_alliance_boost_candidate(first, second);
-        let second_boost = self.research_alliance_boost_candidate(second, first);
-        if let Some(technology) = first_boost {
-            self.players[first]
-                .boosted_techs
-                .insert(Name::new(&technology));
-        }
-        if let Some(technology) = second_boost {
-            self.players[second]
-                .boosted_techs
-                .insert(Name::new(&technology));
-        }
-    }
-
     /// Declaring on a city-state has its own witnesses in Gathering Storm:
     /// the Suzerain receives 100 grievances, while every other major with an
     /// Envoy there receives 50. These are explicitly enumerated rather than
@@ -145,7 +105,7 @@ impl Game {
     /// stutter of one-turn wars nobody fought.
     pub fn peace_available_at(&self, a: usize, b: usize) -> Option<u32> {
         // Nothing settles the war a world plays out to its last civilization.
-        if self.plays_to_the_last_civ() && self.major_diplomatic_counterpart(a, b) {
+        if self.fight_to_the_last(a, b) {
             return Some(u32::MAX);
         }
         let (first, second) = self.war_sides(a, b)?;
@@ -167,17 +127,7 @@ impl Game {
     }
 
     pub(in crate::game) fn government_tier(&self, pid: usize) -> Option<u8> {
-        Self::tier_of_government(self.players.get(pid)?.government.as_deref()?)
-    }
-
-    fn tier_of_government(government: &str) -> Option<u8> {
-        match government {
-            "autocracy" | "oligarchy" | "classical_republic" => Some(1),
-            "monarchy" | "merchant_republic" | "theocracy" => Some(2),
-            "communism" | "democracy" | "fascism" => Some(3),
-            "corporate_libertarianism" | "digital_democracy" | "synthetic_technocracy" => Some(4),
-            _ => None,
-        }
+        crate::rules::government_tier(self.players.get(pid)?.government.as_deref()?)
     }
 
     /// The highest government tier `pid` has held, now or before; 0 for none.
@@ -185,7 +135,7 @@ impl Game {
         let past = &self.players[pid].past_governments;
         self.government_tier(pid)
             .into_iter()
-            .chain(past.iter().filter_map(|g| Self::tier_of_government(g)))
+            .chain(past.iter().filter_map(|g| crate::rules::government_tier(g)))
             .max()
             .unwrap_or(0)
     }
@@ -300,7 +250,7 @@ impl Game {
             "liberation_war" => {
                 self.players[pid]
                     .civics
-                    .contains(&crate::name!("diplomatic_service"))
+                    .contains(&self.liberation_war_civic(pid))
                     && waited
                     && self.cities.values().any(|city| {
                         city.owner == other
@@ -420,6 +370,32 @@ impl Game {
             && !self.are_allied(attacker, ally)
     }
 
+    /// Whether a friendship or an alliance keeps `pid` from declaring war on
+    /// `other`. A team goes to war as one, so a pact between any two of the two
+    /// sides does: "Some member of your team is a friend or ally of a member of
+    /// this player's team"
+    /// (`LOC_DIPLOMACY_ACTION_FAILURE_REASON_FRIENDLY_TEAM_MEMBERS`).
+    pub(crate) fn pact_bars_war(&self, pid: usize, other: usize) -> bool {
+        let bound = |first: usize, second: usize| {
+            self.are_friends(first, second) || self.are_allied(first, second)
+        };
+        if bound(pid, other) {
+            return true;
+        }
+        if self.players[pid].team.is_none() && self.players[other].team.is_none() {
+            return false;
+        }
+        let side = |of: usize| {
+            self.players
+                .iter()
+                .filter(move |member| {
+                    member.id == of || (member.alive && self.same_team(of, member.id))
+                })
+                .map(|member| member.id)
+        };
+        side(pid).any(|first| side(other).any(|second| bound(first, second)))
+    }
+
     pub(in crate::game) fn start_war(
         &mut self,
         pid: usize,
@@ -442,7 +418,7 @@ impl Game {
         if self.is_at_war(pid, other) {
             return Err("already at war".into());
         }
-        if self.are_allied(pid, other) || self.are_friends(pid, other) {
+        if self.pact_bars_war(pid, other) {
             return Err("friendship and alliance declarations must expire before war".into());
         }
         if self.emergency_coalition_pair(pid, other) {
@@ -463,8 +439,7 @@ impl Game {
                 || !self.players[partner].is_major()
                 || !self.has_met(partner, other)
                 || self.is_at_war(partner, other)
-                || self.are_friends(partner, other)
-                || self.are_allied(partner, other)
+                || self.pact_bars_war(partner, other)
                 || self.emergency_coalition_pair(partner, other)
                 || self.peace_treaty_until(partner, other).is_some()
             {
@@ -511,12 +486,17 @@ impl Game {
                 }
             }
         }
-        for declarer in &declared_principals {
+        let answerable: Vec<usize> = declared_principals
+            .iter()
+            .copied()
+            .filter(|declarer| !self.joins_an_allys_war(*declarer, other))
+            .collect();
+        for declarer in &answerable {
             let charged = self.war_profile_of(*declarer, profile);
             self.add_grievances(other, *declarer, charged.declaration_grievances());
         }
         if self.players[other].is_minor {
-            self.city_state_declaration_grievances(other, &declared_principals);
+            self.city_state_declaration_grievances(other, &answerable);
         }
         // Eureka bookkeeping: Defensive Tactics wants a war declared on you,
         // Nationalism a war declared with a named justification.
@@ -757,6 +737,10 @@ impl Game {
     /// earlier on this same turn (prior-turn contracts are already included in
     /// `players[pid].gold_per_turn` by `settle_gold_budget`).
     pub(crate) fn available_deal_gpt(&self, pid: usize) -> f64 {
+        // Both sides of an offer must be payable without instalments.
+        if self.league_trade_limits(self.current) {
+            return 0.0;
+        }
         let Some(player) = self.players.get(pid) else {
             return 0.0;
         };
@@ -793,6 +777,7 @@ impl Game {
         give_gold: f64,
         give_gpt: f64,
         request_gold: f64,
+        request_gpt: f64,
         open_borders: bool,
         friendship: bool,
         peace: bool,
@@ -809,27 +794,27 @@ impl Game {
             || !give_gold.is_finite()
             || !give_gpt.is_finite()
             || !request_gold.is_finite()
+            || !request_gpt.is_finite()
             || give_gold < 0.0
             || give_gpt < 0.0
             || request_gold < 0.0
+            || request_gpt < 0.0
+            || (give_gpt > 0.0 && request_gpt > 0.0)
             || give_gold + give_gpt > self.players[pid].gold
             || (give_gpt > 0.0 && give_gpt > self.available_deal_gpt(pid) + 1e-9)
-            || request_gold > self.players[other].gold
+            || request_gold + request_gpt > self.players[other].gold
+            || (request_gpt > 0.0 && request_gpt > self.available_deal_gpt(other) + 1e-9)
             || (peace && !self.is_at_war(pid, other))
-            || (peace && self.emergency_war_pair(pid, other))
+            || (peace && self.emergency_bars_peace(pid, other))
             || (peace && self.peace_available_at(pid, other).is_some())
-            || ((friendship || open_borders || alliance.is_some() || (give_gpt > 0.0 && !peace))
+            || ((friendship
+                || open_borders
+                || alliance.is_some()
+                || ((give_gpt > 0.0 || request_gpt > 0.0) && !peace))
                 && self.is_at_war(pid, other))
             || (open_borders && !self.can_open_borders(pid, other))
-            || (friendship
-                && (self.players[pid]
-                    .denounced_until
-                    .get(&other)
-                    .is_some_and(|until| *until > self.turn)
-                    || self.players[other]
-                        .denounced_until
-                        .get(&pid)
-                        .is_some_and(|until| *until > self.turn)))
+            || (alliance.is_some() && !self.pacts_open(pid, other))
+            || (friendship && !self.friendship_open(pid, other))
         {
             return Err("invalid diplomatic deal".into());
         }
@@ -839,6 +824,7 @@ impl Game {
                 "research" | "cultural" | "economic" | "military" | "religious"
             ) || !(friendship || self.are_friends(pid, other))
                 || !self.can_ally(pid, other)
+                || self.alliance_with(pid, other).is_some()
                 || self.alliance_kind_taken(pid, pid, kind)
                 || self.alliance_kind_taken(pid, other, kind)
             {
@@ -849,7 +835,7 @@ impl Game {
         // nothing here — see `validate_trade`); one that only asks is a demand
         // and goes through `Action::DemandGold`; an exchange goes through the trade
         // lane, where both sides must gain.
-        let gift = (give_gold > 0.0 || give_gpt > 0.0) && request_gold <= 0.0;
+        let gift = (give_gold > 0.0 || give_gpt > 0.0) && request_gold <= 0.0 && request_gpt <= 0.0;
         if !open_borders && !friendship && !peace && alliance.is_none() && !gift {
             return Err("economic exchanges must use mutually favorable trade terms".into());
         }
@@ -862,6 +848,7 @@ impl Game {
             give_gold,
             give_gpt,
             request_gold,
+            request_gpt,
             open_borders,
             friendship,
             peace,
@@ -875,12 +862,14 @@ impl Game {
     }
 
     /// Whether the alliance `deal` offers, if any, can still be signed: a player
-    /// has one of each kind at a time.
+    /// has one of each kind at a time, and two players one between them
+    /// (`GetAllianceType` answers with a single kind).
     pub(in crate::game) fn alliance_still_open(&self, deal: &DiplomaticDeal) -> bool {
         deal.alliance.as_deref().is_none_or(|kind| {
-            [deal.from, deal.to]
-                .into_iter()
-                .all(|side| !self.alliance_kind_taken(deal.to, side, kind))
+            self.alliance_with(deal.from, deal.to).is_none()
+                && [deal.from, deal.to]
+                    .into_iter()
+                    .all(|side| !self.alliance_kind_taken(deal.to, side, kind))
         })
     }
 
@@ -902,12 +891,17 @@ impl Game {
             || !deal.give_gold.is_finite()
             || !deal.give_gpt.is_finite()
             || !deal.request_gold.is_finite()
+            || !deal.request_gpt.is_finite()
             || deal.give_gold < 0.0
             || deal.give_gpt < 0.0
             || deal.request_gold < 0.0
+            || deal.request_gpt < 0.0
+            || (deal.give_gpt > 0.0 && deal.request_gpt > 0.0)
             || self.players[deal.from].gold < deal.give_gold + deal.give_gpt
             || (deal.give_gpt > 0.0 && deal.give_gpt > self.available_deal_gpt(deal.from) + 1e-9)
-            || self.players[deal.to].gold < deal.request_gold
+            || self.players[deal.to].gold < deal.request_gold + deal.request_gpt
+            || (deal.request_gpt > 0.0
+                && deal.request_gpt > self.available_deal_gpt(deal.to) + 1e-9)
         {
             return Err("deal can no longer be fulfilled".into());
         }
@@ -934,7 +928,7 @@ impl Game {
         if deal.demand && !self.demand_available(deal.from, deal.to) {
             return Err("that demand is no longer available".into());
         }
-        if deal.peace && self.emergency_war_pair(deal.from, deal.to) {
+        if deal.peace && self.emergency_bars_peace(deal.from, deal.to) {
             return Err("active Emergency members cannot make peace with its target".into());
         }
         // An offer outlives the war it was written for. The sides can settle,
@@ -955,7 +949,7 @@ impl Game {
         // closes the other: "You already have an Alliance of this type with
         // another civilization."
         if !self.alliance_still_open(&deal) {
-            return Err("an alliance of this kind is already in force".into());
+            return Err("an alliance already in force leaves no room for this one".into());
         }
         self.pending_deals.remove(index);
         let mut peace_terms = Vec::new();
@@ -984,6 +978,15 @@ impl Game {
                 self.civ_name(deal.from)
             ));
         }
+        if deal.request_gpt > 0.0 {
+            peace_terms.push(format!(
+                "{} paid {} Gold/turn for {} turns to {}",
+                self.civ_name(deal.to),
+                deal.request_gpt.round() as i64,
+                self.diplomatic_deal_turns(),
+                self.civ_name(deal.from)
+            ));
+        }
         if deal.open_borders {
             peace_terms.push(format!(
                 "{} granted Open Borders to {}",
@@ -999,13 +1002,18 @@ impl Game {
         }
         self.players[deal.from].gold += deal.request_gold - deal.give_gold;
         self.players[deal.to].gold += deal.give_gold - deal.request_gold;
-        if deal.give_gpt > 0.0 {
+        if deal.give_gpt > 0.0 || deal.request_gpt > 0.0 {
             // Mirror `do_trade`: settle the first installment immediately on
             // signing and track the remaining installments through
             // `active_trade_deals` for `diplomatic_deal_turns()` total turns,
             // so war declaration (`cancel_trade_deals_with`) and elimination
             // cancel the recurring stream automatically.
-            self.transfer_gold(deal.from, deal.to, deal.give_gpt);
+            if deal.give_gpt > 0.0 {
+                self.transfer_gold(deal.from, deal.to, deal.give_gpt);
+            }
+            if deal.request_gpt > 0.0 {
+                self.transfer_gold(deal.to, deal.from, deal.request_gpt);
+            }
             let id = self.next_deal_id;
             self.next_deal_id = self.next_deal_id.saturating_add(1);
             self.active_trade_deals.push(ActiveTradeDeal {
@@ -1016,7 +1024,10 @@ impl Game {
                     gold_per_turn: deal.give_gpt,
                     ..DealItems::default()
                 },
-                request: DealItems::default(),
+                request: DealItems {
+                    gold_per_turn: deal.request_gpt,
+                    ..DealItems::default()
+                },
                 started: self.turn,
                 ends: self.turn + self.diplomatic_deal_turns(),
             });
@@ -1162,6 +1173,7 @@ impl Game {
     pub(in crate::game) fn diplomatic_deal_is_gift(deal: &DiplomaticDeal) -> bool {
         (deal.give_gold > 0.0 || deal.give_gpt > 0.0)
             && deal.request_gold <= 0.0
+            && deal.request_gpt <= 0.0
             && !deal.open_borders
             && !deal.friendship
             && !deal.peace
@@ -1208,10 +1220,11 @@ impl Game {
             .clamp(0.0, 20.0)
     }
 
-    /// Favor a turn the grievances held against `pid` cost: nothing up to 200,
-    /// then 1 for each 50 more, at most 10 (`FAVOR_GRIEVANCES_START`,
-    /// `_DIVISOR` and `_MINIMUM` of `GlobalParameters`). The live host's
-    /// "Excess Grievances Penalty" reads 6 at 540, 10 at 781 and none at 217.
+    /// Favor a turn the grievances held against `pid` cost, less those `pid`
+    /// holds against other civilizations: nothing up to 200, then 1 for each 50
+    /// more, at most 10 (`FAVOR_GRIEVANCES_START`, `_DIVISOR` and `_MINIMUM` of
+    /// `GlobalParameters`). The live host's "Excess Grievances Penalty" reads 6
+    /// at 540, 10 at 781, and none at 561 held against us with 343 of our own.
     pub(in crate::game) fn grievance_favor_penalty(&self, pid: usize) -> f64 {
         let held = self
             .players
@@ -1219,7 +1232,20 @@ impl Game {
             .filter(|observer| observer.id != pid)
             .map(|observer| observer.grievances.get(&pid).copied().unwrap_or(0.0))
             .sum::<f64>();
-        ((held - 200.0) / 50.0).floor().clamp(0.0, 10.0)
+        let owed = self.players[pid]
+            .grievances
+            .iter()
+            .filter(|(offender, _)| {
+                self.players
+                    .get(**offender)
+                    .is_some_and(|player| player.is_major())
+            })
+            .map(|(_, amount)| *amount)
+            .sum::<f64>();
+        let most = -self.rules.parameters.favor_grievances_minimum;
+        ((held - owed - 200.0) / 50.0)
+            .floor()
+            .clamp(0.0, most.max(0.0))
     }
 
     /// Favor a turn `pid`'s Diplomatic Quarter earns: 1 for each foreign
@@ -1311,8 +1337,11 @@ impl Game {
             // term of the same change, `GRIEVANCES_POSSESS_CAPITAL_PER_TURN` 3
             // for its first Capital or `_NON_CAPITAL_` 1 for any other, and it
             // can outweigh the fading. The other way round it adds to it.
-            let change =
-                held(pid, offender) - held(offender, pid) - (10.0 - self.world_era.min(8) as f64);
+            // Capou Agha, posted in the Capital of the aggrieved, takes one more.
+            let change = held(pid, offender)
+                - held(offender, pid)
+                - (10.0 - self.world_era.min(8) as f64)
+                - self.vizier_effect_on(offender, pid, crate::name!("host_grievance_fade"));
             if let Some(amount) = self.players[pid].grievances.get_mut(&offender) {
                 *amount += change;
             }
@@ -1343,14 +1372,21 @@ impl Game {
                 continue;
             };
             let partnership_bonus = |member: usize| {
-                if self.players[member].government.as_deref() == Some("democracy")
-                    || self.has_policy(member, "gov_democracy")
+                if self.government_sum(member, |effects| effects.alliance_points) > 0.0
                     || self.has_policy(member, "wisselbanken")
                 {
                     0.25
                 } else {
                     0.0
                 }
+            };
+            // Prosperity Pact, a card of the league's rules. The game keeps
+            // quarters of a point, and the card's row says 20.
+            let pact = |member: usize| {
+                self.policy_effect(member, crate::name!("alliance_points_per_turn"))
+            };
+            let khass_oda_bashi = |member: usize, host: usize| {
+                self.vizier_effect_on(member, host, crate::name!("host_alliance_points"))
             };
             let same_society = self.players[pid].secret_society.is_some()
                 && self.players[pid].secret_society == self.players[partner].secret_society;
@@ -1368,6 +1404,10 @@ impl Game {
                 + trade * self.alliance_trade_multiplier(pid, partner)
                 + partnership_bonus(pid)
                 + partnership_bonus(partner)
+                + pact(pid)
+                + pact(partner)
+                + khass_oda_bashi(pid, partner)
+                + khass_oda_bashi(partner, pid)
                 + if same_society { 0.5 } else { 0.0 }
                 + if sumerian_joint_war { 0.5 } else { 0.0 };
             alliance.level = self.alliance_level(alliance.points);
@@ -1386,12 +1426,11 @@ impl Game {
                 .insert(second_key, stored_points);
             if alliance.kind == "research"
                 && alliance.level >= 2
-                && turn > 0
-                && turn.is_multiple_of(self.standard_duration(30))
+                && self.shares_a_eureka_now(alliance.ends)
             {
                 self.share_research_alliance_boosts(pid, partner);
             }
-            if alliance.kind == "military" && alliance.level >= 2 {
+            if self.alliance_shares_sight(pid, partner, &alliance) {
                 self.share_visibility_memories(&[pid, partner]);
             }
         }
@@ -1443,7 +1482,7 @@ impl Game {
             .filter(|city| !self.players[city.original_owner].is_minor)
             .count() as f64;
         let diplomatic_penalty = self.grievance_favor_penalty(pid)
-            + 5.0 * occupied_original_capitals
+            - self.rules.parameters.favor_per_owned_original_capital * occupied_original_capitals
             + self.carbon_favor_penalty(pid);
         // MONARCHY_STARFORT_FAVOR is a PLAYER_CITIES modifier gated on
         // REQUIREMENT_CITY_HAS_BUILDING BUILDING_STAR_FORT, so it pays per
@@ -1498,20 +1537,40 @@ impl Game {
         });
     }
 
+    /// Whether an Emergency holds the war between the two: a peace binds both teams whole, and
+    /// one of either side is still sworn to the other's defeat.
+    pub(in crate::game) fn emergency_bars_peace(&self, pid: usize, other: usize) -> bool {
+        let theirs = self.team_members(other);
+        self.team_members(pid).iter().any(|ours| {
+            theirs
+                .iter()
+                .any(|theirs| self.emergency_war_pair(*ours, *theirs))
+        })
+    }
+
+    /// Whether the game's setup lets the two sign a friendship or an alliance.
+    pub(in crate::game) fn pacts_open(&self, pid: usize, other: usize) -> bool {
+        let barred = |seat| self.seats_without_pacts.contains(&seat);
+        !(barred(pid) && barred(other))
+    }
+
+    /// Whether the two may declare friendship: neither has denounced the other.
+    pub(in crate::game) fn friendship_open(&self, pid: usize, other: usize) -> bool {
+        self.pacts_open(pid, other)
+            && !self.denounced_active(pid, other)
+            && !self.denounced_active(other, pid)
+    }
+
     pub(in crate::game) fn do_make_peace(
         &mut self,
         pid: usize,
         other: usize,
     ) -> Result<(), String> {
-        let first_side = self.team_members(pid);
-        let second_side = self.team_members(other);
-        if first_side.iter().any(|first| {
-            second_side
-                .iter()
-                .any(|second| self.emergency_war_pair(*first, *second))
-        }) {
+        if self.emergency_bars_peace(pid, other) {
             return Err("active Emergency members cannot make peace with its target".into());
         }
+        let first_side = self.team_members(pid);
+        let second_side = self.team_members(other);
         if !self.is_at_war(pid, other) {
             return Err("not at war".into());
         }
@@ -1553,7 +1612,8 @@ impl Game {
         // pair the treaty covers. Without it the two sides can re-declare the
         // turn after signing, which is not a war — it is the same war, and it
         // reads in the log as a dozen of them.
-        let holds_until = self.turn + self.standard_duration(PEACE_TREATY_TURNS);
+        let holds_until =
+            self.turn + self.standard_duration(self.rules.parameters.diplomacy_peace_min_turns);
         // WAR_WEARINESS_DECAY_PEACE_DECLARED: signing forgives a large block
         // of weariness outright, for both sides of the treaty.
         for &one in &first_side {

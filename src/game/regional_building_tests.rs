@@ -178,8 +178,8 @@ fn regional_prefilter_preserves_scope_expiry_after_pillage_and_repair() {
                 }
             }
         }
-        assert!(game.query_memo.regional.borrow().is_none());
-        assert!(game.query_memo.regional_slots.borrow().is_none());
+        assert!(!game.memo.regional.is_open());
+        assert!(!game.memo.regional_slots.is_open());
     }
 }
 
@@ -305,4 +305,80 @@ fn england_draws_four_more_from_every_yield_power_adds() {
         (england / rome - 9.0 / 5.0).abs() < 1e-9,
         "{england} {rome}"
     );
+}
+
+/// 330 live games: a Coal Power Plant's city was never paid for another plant
+/// too, unless Magnus was there with Vertical Integration, and then it always
+/// was. Tervanna's paid 2 of Magnus's Industrialist on turn 233 of
+/// `civvis-t12-20261215T025820Z` and an Oil Power Plant's 3 on turn 234.
+#[test]
+fn a_city_is_paid_for_one_power_plant_the_better() {
+    let (mut game, source, district, targets) = board();
+    let target = targets[1];
+    let zone = crate::name!("industrial_zone");
+    let coal = crate::name!("coal_power_plant");
+    let city = game.cities.get_mut(&source).unwrap();
+    city.districts.clear();
+    city.districts.insert(zone, district);
+    game.map.tiles.get_mut(&district).unwrap().district = Some(zone);
+    let at = crate::game::install_test_district(&mut game, target, "industrial_zone");
+    game.cities.get_mut(&target).unwrap().buildings = vec![coal];
+    let ring: Vec<Pos> = game.nbrs(at).into_iter().collect();
+    for pos in &ring {
+        let tile = game.map.tiles.get_mut(pos).unwrap();
+        (tile.feature, tile.resource, tile.improvement) = (None, None, None);
+    }
+    let free: Vec<Pos> = (ring.into_iter())
+        .filter(|pos| game.map.tiles[pos].district.is_none() && game.city_at(*pos).is_none())
+        .collect();
+    let magnus = |game: &mut Game, promotions: &[&str]| {
+        game.turn = 10;
+        game.players[0].governor_roster.insert(
+            "magnus".to_string(),
+            GovernorState {
+                city: Some(target),
+                assigned_turn: 0,
+                disabled_until: 0,
+                promotions: promotions.iter().map(|name| name.to_string()).collect(),
+            },
+        );
+        game.sync_governor_cities(0);
+    };
+    // What the plants pay the city: its own, and what comes from the other.
+    let paid = |game: &Game| {
+        let city = &game.cities[&target];
+        let reaching = game.regional_building_effects_uncached(city).0.production;
+        (game.own_power_plant_production(city), reaching)
+    };
+    let mut seen = BTreeSet::new();
+    for (plant, makes) in [("oil_power_plant", 3.0), ("nuclear_power_plant", 4.0)] {
+        game.cities.get_mut(&source).unwrap().buildings = vec![Name::new(plant)];
+        for quarries in 0..=free.len() {
+            for (index, pos) in free.iter().enumerate() {
+                game.map.tiles.get_mut(pos).unwrap().improvement =
+                    (index < quarries).then(|| crate::name!("quarry"));
+            }
+            game.players[0].governor_roster.clear();
+            game.sync_governor_cities(0);
+            let (own, reaching) = paid(&game);
+            assert_eq!(own + reaching, own.max(makes), "{plant}, {own} of its own");
+            seen.insert(own as i64);
+
+            magnus(&mut game, &["industrialist"]);
+            let (with_two, reaching) = paid(&game);
+            assert_eq!(with_two, own + 2.0);
+            assert_eq!(with_two + reaching, with_two.max(makes));
+
+            magnus(&mut game, &["industrialist", "vertical_integration"]);
+            assert_eq!(paid(&game), (own + 2.0, makes), "every one in reach");
+        }
+    }
+    assert!(seen.iter().any(|own| *own < 3) && seen.iter().any(|own| *own > 4));
+
+    // A plant that stands idle leaves room for the other.
+    game.players[0].governor_roster.clear();
+    game.sync_governor_cities(0);
+    let city = game.cities.get_mut(&target).unwrap();
+    city.pillaged_buildings.insert(coal);
+    assert_eq!(paid(&game), (0.0, 4.0));
 }

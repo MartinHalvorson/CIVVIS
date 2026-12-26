@@ -225,6 +225,10 @@ pub struct StateClimate {
     /// exported: `climate_history` reads it off two boards.
     #[serde(skip)]
     pub co2_rivals_per_turn: Option<f64>,
+    /// The highest `level` of the game so far, read off the same log. The level
+    /// falls again when carbon is recaptured, and the sea does not.
+    #[serde(skip)]
+    pub peak_level: Option<i64>,
     #[serde(default)]
     pub sea_level_turns: Option<i64>,
     #[serde(default)]
@@ -286,7 +290,8 @@ pub struct StateEmergencyOurs {
 }
 
 /// A World Congress emergency or scored competition as Firaxis's tracker
-/// reports it. The mirror needs only the active member's score race; native
+/// reports it. The mirror reads the active member's score race and, for an
+/// Emergency against somebody, who joined it (`mirror/emergencies.rs`); native
 /// CIVVIS emergencies retain their separate city-capture representation.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateEmergency {
@@ -303,6 +308,9 @@ pub struct StateEmergency {
     pub turns_left: i64,
     #[serde(default)]
     pub begun: bool,
+    /// Host player ids of everyone who joined against `target`.
+    #[serde(default)]
+    pub members: Vec<i64>,
     #[serde(default)]
     pub scores: Vec<StateEmergencyScore>,
     #[serde(default)]
@@ -760,7 +768,7 @@ pub struct StateCity {
     /// happiness picture was derived from its own rules on the reconstructed board
     /// and never once checked against the host.
     ///
-    /// That derived number is not decoration: [`crate::game::Game::amenity_yield_mult_for`] bands
+    /// That derived number is not decoration: `Parameters::happiness_at` bands
     /// it straight onto science, production, gold, **culture** and faith — `+5` →
     /// 1.20, `0` → 1.00, `-4` → 0.80, `-6` → 0.70. CIVVIS's model puts the live
     /// empires at `-4/-5`, i.e. paying a **25-30% tax on every yield**, which would
@@ -1093,7 +1101,7 @@ pub struct StateUnit {
     pub rock_band_name: Option<String>,
     #[serde(default)]
     pub promotions: Option<Vec<String>>,
-    /// Current native Rock Band menu; empty is an observed lack of choices.
+    /// Current native promotion menu. Empty means the host offered no choices.
     #[serde(default)]
     pub offered_promotions: Option<Vec<String>>,
     /// Civilization VI separates builder and religious charges. CIVVIS has one
@@ -2269,6 +2277,13 @@ pub struct StateSnapshot {
     /// an older control mod could not say, which keeps the old blanket block.
     #[serde(default)]
     pub spy_capacity: Option<i64>,
+    /// Our Spies the unit list leaves out, as the Espionage Overview counts them:
+    /// those on their way to another city, and those a rival has caught. Both
+    /// keep their slots. `None` from a control mod that did not say.
+    #[serde(default)]
+    pub spies_travelling: Option<i64>,
+    #[serde(default)]
+    pub spies_captured: Option<i64>,
     /// Our own culture-victory counters, same accessors as each rival's
     /// (`GetTouristsTo`/`GetStaycationers`): OUR staycationers are the bar
     /// every rival's visiting tourists must clear. `-1` when the host could
@@ -2574,6 +2589,10 @@ pub struct StateSnapshot {
     /// their gift in one city.
     #[serde(default)]
     pub great_people_used_at: Vec<(String, crate::Pos)>,
+    /// Which of them each city of ours came too late for, by its place, AXIAL:
+    /// a city taken after Newton was used never gets his Science.
+    #[serde(default)]
+    pub great_people_missed: Vec<(crate::Pos, std::collections::BTreeSet<String>)>,
     /// The policy cards a preview last showed each host player to hold, under
     /// the government it still has, from the run's `preview` events. Merged in
     /// by [`state_from_events`].

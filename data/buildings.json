@@ -97,7 +97,8 @@
     "maintenance": 1,
     "effects": {
       "protect_coastal_lowlands": 1,
-      "cost_per_coastal_lowland": 80
+      "cost_per_coastal_lowland": 80,
+      "not_pillaged": 1
     }
   },
   "palgum": {
@@ -342,7 +343,7 @@
     "effects": {
       "culture_per_population": 0.5,
       "population_10_tourism_after_flight": 10,
-      "population_20_tourism_after_flight": 20
+      "population_20_tourism_after_flight": 10
     }
   },
   "cathedral": {
@@ -373,7 +374,7 @@
     "worship_belief": "dar_e_mehr",
     "effects": {
       "faith_per_era_since_built": 1,
-      "immune_to_disasters": 1
+      "not_pillaged": 1
     }
   },
   "gurdwara": {

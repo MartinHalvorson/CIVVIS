@@ -16,6 +16,8 @@ use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
 use std::rc::Rc;
 
+/// Taking an action. See `game/actions/apply.rs`.
+mod apply;
 /// Combat actions: attack, ranged, air, WMD and city strikes, pillage. See
 /// `game/actions/combat.rs`.
 mod combat;
@@ -25,6 +27,12 @@ mod diplomacy;
 /// Legal actions: every action a seat may take, and the deal and payment
 /// quotes enumeration needs. See `game/actions/legal.rs`.
 mod legal;
+/// Whose yields an action leaves standing. See `game/actions/reach.rs`.
+mod reach;
+/// What a city sells its owner, and at what price. See `game/actions/shop.rs`.
+mod shop;
+pub(in crate::game) use shop::Currency;
+use shop::{Buyer, Shop};
 
 pub(crate) struct BuildingDistrictLookup {
     /// `building.id()` -> `Some(Some(district))` for non-`city_center` hosts,
@@ -146,33 +154,6 @@ const ROCK_BAND_STAGE_FUTURE: [[(f64, f64); 4]; 4] = [
 /// venue is a mix of a thousand-Tourism wonder and 250-750 Tourism buildings.
 const ROCK_BAND_STAGE_FUTURE_BASE: f64 = 700.0;
 
-/// Precomputed per-city / per-empire terms shared across every unit, formation,
-/// and currency quote in `legal_purchase_actions_for_city_with_price_memo`.
-struct UnitPurchaseFastCtx {
-    district_discount: f64,
-    gold_gov_discount: f64,
-    faith_gov_discount: f64,
-    /// `None` when policy read tracing is active so `policy_effect` still runs
-    /// on the exact unit quotes that read it.
-    unit_purchase_cost_pct: Option<f64>,
-    monumentality: bool,
-    ngazargamu_discount: f64,
-    merc_gold_mult: f64,
-    merc_faith_mult: f64,
-    has_faith_land_combat: bool,
-    has_lahore: bool,
-    has_warrior_monks: bool,
-    has_holy_site: bool,
-    has_city_religion: bool,
-    religious_unit_faith_discount_pct: f64,
-    guru_wonder_discount: f64,
-    slots: completion::training::PurchaseSlots,
-    has_inquisition: bool,
-    tech_civic_bits: Option<(u128, u128)>,
-    host_purchasable_empty: bool,
-    has_no_attachments: bool,
-}
-
 impl Game {
     // ------------------------------------------------------- action layer
 
@@ -276,6 +257,33 @@ impl Game {
         // `ABILITY_BYPASS_COMBAT_UNIT`: `CLASS_AIRCRAFT` and `CLASS_SNIPER`.
         unit.kind == crate::name!("spec_ops")
             || self.rules.units[unit.kind].domain.as_deref() == Some("air")
+    }
+
+    /// CPL Premier League, Banned Exploits, "Priority targeting anti-air
+    /// units". An aircraft cannot know before combat how much interception
+    /// damage it will take. Never select the anti-air support directly.
+    /// Ordinary air strikes on the escort and ground Spec Ops are legal.
+    pub(crate) fn league_air_priority_blocked(
+        &self,
+        pid: usize,
+        attacker: u32,
+        defender: u32,
+    ) -> bool {
+        self.league_team_seat(pid)
+            && self.units.get(&attacker).is_some_and(|u| {
+                u.owner == pid && self.rules.units[u.kind].domain.as_deref() == Some("air")
+            })
+            && self.rules.units[self.units[&defender].kind].anti_air_strength > 0.0
+    }
+
+    /// Preserve the game's choice of support unit. Skipping a forbidden
+    /// defender and picking a different one would change the order.
+    fn priority_target_for(&self, pid: usize, uid: u32, pos: Pos) -> Option<u32> {
+        self.priority_support_target_at(pid, pos)
+            .filter(|&defender| {
+                self.planning_role != PlanningRole::Seat
+                    || !self.league_air_priority_blocked(pid, uid, defender)
+            })
     }
 
     pub(crate) fn priority_support_target_at(&self, pid: usize, pos: Pos) -> Option<u32> {
@@ -437,8 +445,13 @@ impl Game {
     /// turn. See `Game::blocked_strikes`: one refusal is enough — the host has
     /// already answered this (unit, target) pair for this turn, and asking it
     /// again in a later frame can only be refused again.
+    /// A simultaneous BBG team planner also spares city-states after its
+    /// first conquest. This never restricts the authoritative game.
     pub fn strike_blocked(&self, uid: u32, target: Pos) -> bool {
-        !self.blocked_strikes.is_empty() && self.blocked_strikes.contains(&(uid, target))
+        (!self.blocked_strikes.is_empty() && self.blocked_strikes.contains(&(uid, target)))
+            || (self.planning_role == PlanningRole::Seat
+                && self.base_ruleset == BaseRuleset::Bbg
+                && self.league_city_state_strike_spent(uid, target))
     }
 
     /// The host's own simulation of `uid` striking `target` this turn, if a
@@ -461,15 +474,18 @@ impl Game {
     }
 
     fn ranged_defender_strength(&self, defender: &Unit, target: Pos, shooter: &Unit) -> f64 {
+        if let Some(afloat) = self.struck_afloat(defender) {
+            return afloat;
+        }
         let def_base = self.unit_strength(defender, true)
             + self.matchup_bonus(defender.id, shooter, false)
-            + self.ranged_defense_bonus(defender, false)
+            + self.shot_defense_bonus(defender, shooter)
             + if self.rules.units[defender.kind].domain.as_deref() == Some("air") {
                 0.0
             } else {
                 self.tile_defense_bonus(target)
             }
-            + self.vs_bonus(defender.owner, shooter.owner);
+            + self.vs_bonus(defender, shooter.owner);
         effective_strength(def_base, defender.hp)
     }
 
@@ -524,1271 +540,6 @@ impl Game {
                 .any(|viewer| self.unit_visible_to(uid, *viewer))
     }
 
-    pub fn apply(&mut self, pid: usize, action: &Action) -> Result<(), String> {
-        let result = self.apply_bracketed(pid, action);
-        if self.query_memo.audits_rival_yields.get() {
-            self.audit_kept_after(action);
-        }
-        result
-    }
-
-    fn apply_bracketed(&mut self, pid: usize, action: &Action) -> Result<(), String> {
-        // Bracketed rather than cleared on success: a refused action has
-        // usually changed nothing, but "usually" is the word every stale
-        // cache in this file's history was built on. See
-        // `Game::keep_rival_yields`.
-        //
-        // One action is known not to reach another seat's cities, and it is
-        // the one a seat issues most while it plans. `do_produce` writes the
-        // named city's queue and banked progress, the seat's own strategic
-        // resource commitments, and for a district a foundation tile — which
-        // the tile grid's epoch reports by itself. A city's own yields do read
-        // its queue (the citizen plan, a running project, the envoy bonus),
-        // so the acting seat's own cities are dropped as for any action.
-        // Everything else drops everything: nothing here reasons about what a
-        // purchase, a move, an envoy or a deal can touch.
-        //
-        // ★★ AN ORDINARY MOVE KEEPS EVERYTHING, UNLESS IT DID ONE OF THE FEW
-        // THINGS A MOVE CAN DO TO A CITY. A seat moves units far more often
-        // than it does anything else (a 150-turn site game: 35,303 major
-        // actions, 27,000 of them `Move` or `MoveTo`), and every one of them
-        // threw away every yield kept for every city, so a Builder's next step
-        // re-derived its whole empire's yields to price its next job. What a
-        // move can reach in a city's yields, read off `do_move_step`:
-        //
-        // * tiles: a tribal village, a barbarian camp, a pillage on entry. Each
-        //   writes the tile, and the tile grid's epoch drops what is kept on
-        //   the next read (`Game::kept_derivations_for`), as for any action;
-        // * a garrison: city yields and amenities read the units on the city's
-        //   own centre, and nothing else of any unit. So a move that starts or
-        //   ends on a city centre drops everything;
-        // * first contact (`record_contacts_in_sight`): a meeting can hand out
-        //   an envoy and with it a suzerain's bonuses, so a move after which
-        //   any seat has met anyone new drops everything;
-        // * a capture (`resolve_entered_units`) or a unit leaving the board,
-        //   and, belt and braces, a city changing hands: either drops
-        //   everything.
-        //
-        // The unit roster's epoch, the city roster's generation and the seats'
-        // epoch beyond sight are read before and after for those three, with
-        // the city centre at both ends; anything
-        // else a move writes (the unit itself, sight, trails, zone-of-control
-        // flags) no city yield reads. `Fortify` writes only the unit.
-        // Fast single dispatch over `action` instead of repeated `matches!` checks.
-        let no_host_gate = self.host_gate.is_none();
-        match action {
-            Action::Move { unit, .. }
-            | Action::MoveTo { unit, .. }
-            | Action::AirRebase { unit, .. }
-            | Action::AirPatrol { unit, .. } => {
-                let uid = *unit;
-                let before_on_city = self
-                    .units
-                    .get(&uid)
-                    .is_some_and(|u| self.city_at(u.pos).is_some());
-                let units_epoch = self.units.roster_epoch();
-                let cities_gen = self.cities.generation();
-                let players_epoch = self.players.epoch_beyond_sight();
-                self.query_memo.action_begins(ActionReach::UnitOnly);
-                let result = self.apply_unbracketed(pid, action);
-                let reached = if before_on_city
-                    || self.units.roster_epoch() != units_epoch
-                    || self.cities.generation() != cities_gen
-                    || self.players.epoch_beyond_sight() != players_epoch
-                    || self
-                        .units
-                        .get(&uid)
-                        .is_some_and(|u| self.city_at(u.pos).is_some())
-                {
-                    ActionReach::Board
-                } else {
-                    ActionReach::UnitOnly
-                };
-                self.query_memo.action_ends(reached);
-                return result;
-            }
-            Action::Swap { unit, other } => {
-                let (uid, oid) = (*unit, *other);
-                let before_on_city = self
-                    .units
-                    .get(&uid)
-                    .is_some_and(|u| self.city_at(u.pos).is_some())
-                    || self
-                        .units
-                        .get(&oid)
-                        .is_some_and(|u| self.city_at(u.pos).is_some());
-                let units_epoch = self.units.roster_epoch();
-                let cities_gen = self.cities.generation();
-                let players_epoch = self.players.epoch_beyond_sight();
-                self.query_memo.action_begins(ActionReach::UnitOnly);
-                let result = self.apply_unbracketed(pid, action);
-                let reached = if before_on_city
-                    || self.units.roster_epoch() != units_epoch
-                    || self.cities.generation() != cities_gen
-                    || self.players.epoch_beyond_sight() != players_epoch
-                    || self
-                        .units
-                        .get(&uid)
-                        .is_some_and(|u| self.city_at(u.pos).is_some())
-                    || self
-                        .units
-                        .get(&oid)
-                        .is_some_and(|u| self.city_at(u.pos).is_some())
-                {
-                    ActionReach::Board
-                } else {
-                    ActionReach::UnitOnly
-                };
-                self.query_memo.action_ends(reached);
-                return result;
-            }
-            Action::SlotPolicy { .. } | Action::UnslotPolicy { .. } if no_host_gate => {
-                self.query_memo.action_begins(ActionReach::UnitOnly);
-                let result = self.apply_unbracketed(pid, action);
-                let reached = if result.is_err() {
-                    ActionReach::UnitOnly
-                } else {
-                    ActionReach::Board
-                };
-                self.query_memo.action_ends(reached);
-                return result;
-            }
-            Action::Produce { city, item } => {
-                let single_city = !matches!(item, Item::District { .. } | Item::Project { .. })
-                    && !matches!(
-                        self.cities.get(city).and_then(|held| held.queue.first()),
-                        Some(Item::Project { .. })
-                    );
-                if single_city {
-                    let cid = *city;
-                    let before = self.produce_watch(pid);
-                    self.query_memo.action_begins(ActionReach::OwnCity(cid));
-                    let result = self.apply_unbracketed(pid, action);
-                    let reached = if self.produce_watch(pid) == before {
-                        ActionReach::OwnCity(cid)
-                    } else {
-                        ActionReach::OwnCities
-                    };
-                    self.query_memo.action_ends(reached);
-                    return result;
-                }
-                self.query_memo.action_begins(ActionReach::OwnCities);
-                let result = self.apply_unbracketed(pid, action);
-                self.own_cities_action_ends(pid);
-                return result;
-            }
-            Action::Fortify { .. }
-            | Action::Research { .. }
-            | Action::Civic { .. }
-            | Action::LinkUnits { .. }
-            | Action::UnlinkUnits { .. }
-            | Action::Promote { .. }
-            | Action::CongressVote { .. }
-            | Action::CallSpecialSession { .. }
-            | Action::AssignSpy { .. }
-            | Action::PromoteSpy { .. }
-            | Action::RejectDeal { .. }
-            | Action::ProposeDeal { .. }
-            | Action::Denounce { .. }
-            | Action::RequestPromise { .. }
-                if no_host_gate =>
-            {
-                self.query_memo.action_begins(ActionReach::UnitOnly);
-                let result = self.apply_unbracketed(pid, action);
-                self.query_memo.action_ends(ActionReach::UnitOnly);
-                return result;
-            }
-            Action::Government { .. }
-            | Action::ChooseDedication { .. }
-            | Action::Upgrade { .. }
-            | Action::UpgradeUnit { .. }
-            | Action::Buy { .. }
-            | Action::BuyBuilding { .. }
-            | Action::SendDelegation { .. }
-            | Action::SendEmbassy { .. }
-                if no_host_gate =>
-            {
-                self.query_memo.action_begins(ActionReach::OwnCities);
-                let result = self.apply_unbracketed(pid, action);
-                self.own_cities_action_ends(pid);
-                return result;
-            }
-            Action::AppointGovernor { governor, .. }
-            | Action::ReassignGovernor { governor, .. }
-            | Action::PromoteGovernor { governor, .. }
-                if no_host_gate && governor != "amani" =>
-            {
-                self.query_memo.action_begins(ActionReach::OwnCities);
-                let result = self.apply_unbracketed(pid, action);
-                self.own_cities_action_ends(pid);
-                return result;
-            }
-            Action::EndTurn
-                if self.query_memo.keeps_rival_yields.get()
-                    && self.planning_role != PlanningRole::Seat
-                    && !self.is_finished() =>
-            {
-                let n = self.players.len();
-                let nxt = (1..=n)
-                    .map(|i| (self.current + i) % n)
-                    .find(|&cand| self.players[cand].alive);
-                if let Some(nxt) = nxt.filter(|&nxt| nxt > self.current) {
-                    let ending = self.current;
-                    let turn_before = self.turn;
-                    let ending_own_stamp = self.own_settings_stamp_for(ending);
-                    let epoch_before = self.map.tiles.epoch();
-                    let chain_before = self.map.tiles.write_chain();
-                    let before_watch = self.end_turn_rival_watch(nxt, Some(ending));
-                    self.query_memo.action_begins(ActionReach::UnitOnly);
-                    let result = self.apply_unbracketed(pid, action);
-                    let epoch_after = self.map.tiles.epoch();
-                    if result.is_ok()
-                        && !self.is_finished()
-                        && self.current == nxt
-                        && self.turn == turn_before
-                        && self.end_turn_rival_watch(nxt, Some(ending)) == before_watch
-                        && (epoch_after == epoch_before
-                            || self.tiles_written_only_for_owner(nxt, chain_before))
-                    {
-                        self.query_memo.finish_end_turn_transition(
-                            nxt,
-                            &self.cities,
-                            ending_own_stamp,
-                            epoch_before,
-                            epoch_after,
-                        );
-                        // `nxt` may have learned something as its turn began.
-                        self.forget_route_partners(nxt);
-                    } else {
-                        self.query_memo.action_ends(ActionReach::Board);
-                    }
-                    return result;
-                }
-            }
-            Action::Attack { .. }
-            | Action::Ranged { .. }
-            | Action::CityStrike { .. }
-            | Action::EncampmentStrike { .. }
-            | Action::DistrictStrike { .. }
-            | Action::AirStrike { .. }
-            | Action::PriorityTarget { .. }
-                if no_host_gate && self.query_memo.keeps_rival_yields.get() =>
-            {
-                let (before_rival, before_own) = self.combat_yield_watch(pid);
-                self.query_memo.action_begins(ActionReach::UnitOnly);
-                let result = self.apply_unbracketed(pid, action);
-                let reached = if result.is_err() {
-                    ActionReach::Board
-                } else {
-                    let (after_rival, after_own) = self.combat_yield_watch(pid);
-                    if after_rival == before_rival && after_own == before_own {
-                        ActionReach::UnitOnly
-                    } else if after_rival == before_rival {
-                        ActionReach::OwnCities
-                    } else {
-                        ActionReach::Board
-                    }
-                };
-                self.query_memo.action_ends(reached);
-                return result;
-            }
-            Action::BuildRailroad { .. }
-                if no_host_gate
-                    && self.query_memo.keeps_rival_yields.get()
-                    && self.players.get(pid).is_some_and(|p| !p.is_minor) =>
-            {
-                let epoch_before = self.map.tiles.epoch();
-                let before_watch = self.end_turn_rival_watch(pid, None);
-                self.query_memo.action_begins(ActionReach::OwnCities);
-                let result = self.apply_unbracketed(pid, action);
-                let epoch_after = self.map.tiles.epoch();
-                if result.is_ok() && self.end_turn_rival_watch(pid, None) == before_watch {
-                    self.query_memo
-                        .finish_local_tile_action(epoch_before, epoch_after);
-                } else {
-                    self.query_memo.action_ends(ActionReach::Board);
-                }
-                return result;
-            }
-            Action::Improve { unit, .. } | Action::RepairImprovement { unit }
-                if no_host_gate
-                    && self.query_memo.keeps_rival_yields.get()
-                    && self.players.get(pid).is_some_and(|p| !p.is_minor)
-                    && self
-                        .units
-                        .get(unit)
-                        .and_then(|u| self.map.tiles.get(&u.pos))
-                        .is_some_and(Self::tile_safe_for_rival_yields) =>
-            {
-                let epoch_before = self.map.tiles.epoch();
-                let chain_before = self.map.tiles.write_chain();
-                let before_watch = self.end_turn_rival_watch(pid, None);
-                self.query_memo.action_begins(ActionReach::OwnCities);
-                let result = self.apply_unbracketed(pid, action);
-                let epoch_after = self.map.tiles.epoch();
-                if result.is_ok()
-                    && self.end_turn_rival_watch(pid, None) == before_watch
-                    && (epoch_after == epoch_before
-                        || self.tiles_written_only_for_owner(pid, chain_before))
-                {
-                    self.query_memo
-                        .finish_local_tile_action(epoch_before, epoch_after);
-                } else {
-                    self.query_memo.action_ends(ActionReach::Board);
-                }
-                return result;
-            }
-            Action::BuyPlot { pos, .. }
-                if no_host_gate
-                    && self.query_memo.keeps_rival_yields.get()
-                    && self.players.get(pid).is_some_and(|p| !p.is_minor)
-                    && self
-                        .map
-                        .tiles
-                        .get(pos)
-                        .is_some_and(Self::tile_safe_for_rival_yields) =>
-            {
-                let epoch_before = self.map.tiles.epoch();
-                let chain_before = self.map.tiles.write_chain();
-                let before_watch = self.end_turn_rival_watch(pid, None);
-                self.query_memo.action_begins(ActionReach::OwnCities);
-                let result = self.apply_unbracketed(pid, action);
-                let epoch_after = self.map.tiles.epoch();
-                if result.is_ok()
-                    && self.end_turn_rival_watch(pid, None) == before_watch
-                    && (epoch_after == epoch_before
-                        || self.tiles_written_only_for_owner(pid, chain_before))
-                {
-                    self.query_memo
-                        .finish_local_tile_action(epoch_before, epoch_after);
-                } else {
-                    self.query_memo.action_ends(ActionReach::Board);
-                }
-                return result;
-            }
-            _ => {}
-        }
-        self.query_memo.action_begins(ActionReach::Board);
-        let result = self.apply_unbracketed(pid, action);
-        self.query_memo.action_ends(ActionReach::Board);
-        result
-    }
-
-    #[inline]
-    fn tile_safe_for_rival_yields(tile: &crate::world::Tile) -> bool {
-        tile.wonder.is_none()
-            && tile.district.is_none()
-            && tile.resource.is_none()
-            && tile.improvement != Some(crate::name!("feitoria"))
-    }
-
-    /// An action that reached no city but `pid`'s own is over.
-    fn own_cities_action_ends(&self, pid: usize) {
-        self.query_memo.action_ends(ActionReach::OwnCities);
-        self.forget_route_partners(pid);
-    }
-
-    /// Drop what is kept about the cities of others that a Trade Route joins to
-    /// one of `pid`'s. A route is how one empire's affairs reach another's city:
-    /// Democracy feeds the ally's city it trades with, and Peter's Grand Embassy
-    /// pays by how far the other side's technologies are ahead.
-    fn forget_route_partners(&self, pid: usize) {
-        if !self.query_memo.keeps_rival_yields.get() {
-            return;
-        }
-        for route in &self.routes {
-            let theirs = |cid: u32| self.cities.owner_of(cid) != Some(pid);
-            match (theirs(route.origin), theirs(route.dest)) {
-                (true, false) => self.query_memo.forget_kept_city(route.origin),
-                (false, true) => self.query_memo.forget_kept_city(route.dest),
-                _ => {}
-            }
-        }
-    }
-
-    /// True when every tile written since `chain_before` leaves every other
-    /// player's `city_yields`, citizen plans, and luxury splits untouched:
-    /// owned by `owner` (or unowned), carrying no wonder/district/resource/
-    /// feitoria, and strictly beyond distance 4 (worked ring 3 + neighbor
-    /// appeal/adjacency ring 1) of every city owned by another seat.
-    fn tiles_written_only_for_owner(&self, owner: usize, chain_before: u64) -> bool {
-        if self.players.get(owner).is_none_or(|p| p.is_minor) {
-            return false;
-        }
-        let Some(written) = self.map.tiles.writes_since(chain_before) else {
-            return false;
-        };
-        for pos in written {
-            let Some(tile) = self.map.tiles.get(&pos) else {
-                return false;
-            };
-            if !Self::tile_safe_for_rival_yields(tile) {
-                return false;
-            }
-            if let Some(cid) = tile.owner_city {
-                if !self.cities.get(&cid).is_some_and(|c| c.owner == owner) {
-                    return false;
-                }
-            }
-            if self
-                .cities
-                .values()
-                .any(|c| c.owner != owner && self.wdist(pos, c.pos) <= 4)
-            {
-                return false;
-            }
-        }
-        true
-    }
-
-    /// Split `(rival_hash, own_hash)` snapshot around combat actions so field
-    /// skirmishes that touch no tiles, cities, garrisons, religious pressure,
-    /// war weariness, contacts, or counters preserve kept city yields.
-    fn combat_yield_watch(&self, pid: usize) -> (u64, u64) {
-        const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-        let mix = |hash: u64, value: u64| {
-            let state = (hash ^ value).wrapping_mul(SEED);
-            state ^ (state >> 29)
-        };
-        let mut rh = self.map.tiles.epoch();
-        rh = mix(rh, self.cities.len() as u64);
-        rh = mix(rh, self.at_war.len() as u64);
-        let mut oh = rh;
-        let mut met_sum = 0usize;
-        for p in &self.players {
-            met_sum += p.met.len();
-            let entry = mix(
-                mix(
-                    mix(
-                        mix(
-                            mix(
-                                mix(u64::from(p.alive), self.war_weariness_stamp(p.id)),
-                                u64::from(p.gold < 0.0),
-                            ),
-                            p.counters.len() as u64,
-                        ),
-                        p.envoys.len() as u64,
-                    ),
-                    ((p.techs.len() as u64) << 16) | (p.civics.len() as u64),
-                ),
-                p.era_score as u64,
-            );
-            rh = mix(rh, u64::from(p.alive));
-            rh = mix(rh, p.envoys.len() as u64);
-            if p.id == pid {
-                oh = mix(oh, entry);
-            } else {
-                rh = mix(rh, entry);
-            }
-        }
-        rh = mix(rh, met_sum as u64);
-        oh = mix(oh, met_sum as u64);
-        let dense_cyl = self.map.sphere().is_none()
-            && self.map.tiles.is_complete_dense()
-            && self.map.topology == crate::world::Topology::Cylinder;
-        let map_width = self.map.width;
-        let map_height = self.map.height;
-        let slot_slice = self.map.tiles.slot_slice();
-        for c in self.cities.values() {
-            let mut ch = mix(u64::from(c.id), c.owner as u64);
-            ch = mix(ch, c.pop as u64);
-            ch = mix(ch, c.loyalty.to_bits());
-            ch = mix(ch, c.occupied_from.unwrap_or(usize::MAX) as u64);
-            ch = mix(ch, c.pillaged_buildings.len() as u64);
-            if !c.ruined.is_empty() {
-                ch = mix(ch, c.ruined.len() as u64);
-            }
-            ch = mix(
-                ch,
-                u64::from(c.encampment_pillaged) | (u64::from(c.center_pillaged) << 1),
-            );
-            // Byzantium's Taxis: a kill presses its Religion on the cities about.
-            for &val in c.pressure.values() {
-                ch = mix(ch, val.to_bits());
-            }
-            let occ = if dense_cyl && c.pos.1 >= 0 && c.pos.1 < map_height {
-                let mut col = c.pos.0 + (c.pos.1 >> 1);
-                if col < 0 {
-                    col += map_width;
-                    if col < 0 {
-                        col = col.rem_euclid(map_width);
-                    }
-                } else if col >= map_width {
-                    col -= map_width;
-                    if col >= map_width {
-                        col = col.rem_euclid(map_width);
-                    }
-                }
-                self.occ
-                    .get_index(slot_slice[(c.pos.1 * map_width + col) as usize] as usize)
-            } else {
-                self.unit_ids_at(c.pos)
-            };
-            ch = mix(ch, occ.len() as u64);
-            for &uid in occ {
-                ch = mix(ch, u64::from(uid));
-            }
-            if c.owner == pid {
-                oh = mix(oh, ch);
-            } else {
-                rh = mix(rh, ch);
-            }
-        }
-        (rh, oh)
-    }
-
-    /// Mirrors `Game::own_settings_stamp` for an explicit player id so
-    /// `EndTurn` can check whether `ending`'s `own_yields` are still valid
-    /// before promoting them into `rival_yields`.
-    fn own_settings_stamp_for(&self, pid: usize) -> u64 {
-        let Some(seat) = self.players.get(pid) else {
-            return 0;
-        };
-        let mut stamp = 0xcbf2_9ce4_8422_2325_u64;
-        let mut fold = |value: u64| {
-            stamp = (stamp ^ value).wrapping_mul(0x0000_0100_0000_01b3);
-        };
-        for card in &seat.policies {
-            fold(u64::from(card.id()));
-        }
-        fold(seat.policies.len() as u64);
-        fold(seat.citizen_food_bias.to_bits());
-        fold(seat.city_directives.len() as u64);
-        stamp
-    }
-
-    /// Snapshot of every board and diplomatic field read by `city_yields`,
-    /// citizen plans, and luxury splits for seats other than `skip_pid`.
-    /// Checked before and after a non-wrapping `do_end_turn()` or local tile
-    /// action. For seats neither `skip_pid` nor `exact_pid`, folds the per-seat
-    /// non-sight write epoch (`seat_epoch`) and `cities.owner_generation`,
-    /// avoiding `Arc<Player>` dereferences and envoy/governor/alliance scans.
-    fn end_turn_rival_watch(&self, skip_pid: usize, exact_pid: Option<usize>) -> u64 {
-        const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-        let mix = |hash: u64, value: u64| {
-            let state = (hash ^ value).wrapping_mul(SEED);
-            state ^ (state >> 29)
-        };
-        let mut h = self.turn as u64;
-        h = mix(h, self.cities.len() as u64);
-        h = mix(h, self.at_war.len() as u64);
-        for &(a, b) in &self.at_war {
-            h = mix(h, ((a as u64) << 16) | b as u64);
-        }
-        h = mix(h, self.active_trade_deals.len() as u64);
-        for deal in &self.active_trade_deals {
-            h = mix(h, u64::from(deal.id));
-        }
-        h = mix(h, self.routes.len() as u64);
-        for route in &self.routes {
-            h = mix(
-                h,
-                ((route.owner as u64) << 40)
-                    | ((u64::from(route.origin)) << 20)
-                    | u64::from(route.dest),
-            );
-        }
-        h = mix(h, self.active_congress_effects.len() as u64);
-        h = mix(h, self.active_emergencies.len() as u64);
-        let n_players = self.players.len();
-        if n_players > 32 {
-            return self.end_turn_rival_watch_large(skip_pid, h);
-        }
-        let fold_cross_player = |mut acc: u64, p: &Player| -> u64 {
-            acc = mix(acc, u64::from(p.alive));
-            acc = mix(acc, p.envoys.len() as u64);
-            if !p.envoys.is_empty() {
-                for &(cs, count) in &p.envoys {
-                    acc = mix(acc, ((cs as u64) << 32) ^ (count as u64));
-                }
-            }
-            acc = mix(acc, p.governor_roster.len() as u64);
-            if !p.governor_roster.is_empty() {
-                for (gname, gstate) in &p.governor_roster {
-                    acc = mix(acc, u64::from(gname.id()));
-                    acc = mix(acc, u64::from(gstate.city.unwrap_or(u32::MAX)));
-                    acc = mix(acc, gstate.promotions.len() as u64);
-                    acc = mix(acc, u64::from(gstate.disabled_until));
-                }
-            }
-            acc = mix(acc, p.alliances.len() as u64);
-            if !p.alliances.is_empty() {
-                for (&partner, state) in &p.alliances {
-                    acc = mix(acc, ((partner as u64) << 32) | (state.level as u64));
-                }
-            }
-            acc = mix(acc, u64::from(p.religion.is_some()));
-            mix(acc, p.religion_beliefs.len() as u64)
-        };
-        for pid in 0..n_players {
-            if pid == skip_pid {
-                h = fold_cross_player(h, &self.players[pid]);
-            } else if exact_pid == Some(pid) {
-                let p = &self.players[pid];
-                h = fold_cross_player(h, p);
-                h = mix(h, self.cities.owner_generation(pid));
-                h = mix(h, self.war_weariness_stamp(p.id));
-                h = mix(h, u64::from(p.gold < 0.0));
-                h = mix(h, p.policies.len() as u64);
-                h = mix(h, u64::from(p.pantheon.is_some()));
-                h = mix(h, p.techs.len() as u64);
-                h = mix(h, p.civics.len() as u64);
-                h = mix(h, p.counters.len() as u64);
-                h = mix(h, p.open_borders_until.len() as u64);
-                h = mix(h, p.age.len() as u64);
-                h = mix(h, u64::from(p.anarchy_turns));
-            } else {
-                h = mix(h, self.players.seat_epoch(pid).unwrap_or(0));
-                h = mix(h, self.cities.owner_generation(pid));
-            }
-        }
-        let dense_cyl = self.map.sphere().is_none()
-            && self.map.tiles.is_complete_dense()
-            && self.map.topology == crate::world::Topology::Cylinder;
-        let map_width = self.map.width;
-        let map_height = self.map.height;
-        let slot_slice = self.map.tiles.slot_slice();
-        for c in self.cities.values() {
-            if c.owner != skip_pid {
-                let occ = if dense_cyl && c.pos.1 >= 0 && c.pos.1 < map_height {
-                    let mut col = c.pos.0 + (c.pos.1 >> 1);
-                    if col < 0 {
-                        col += map_width;
-                        if col < 0 {
-                            col = col.rem_euclid(map_width);
-                        }
-                    } else if col >= map_width {
-                        col -= map_width;
-                        if col >= map_width {
-                            col = col.rem_euclid(map_width);
-                        }
-                    }
-                    self.occ
-                        .get_index(slot_slice[(c.pos.1 * map_width + col) as usize] as usize)
-                } else {
-                    self.unit_ids_at(c.pos)
-                };
-                if !occ.is_empty() {
-                    h = mix(h, (u64::from(c.id) << 32) | (occ.len() as u64));
-                    for &uid in occ {
-                        h = mix(h, u64::from(uid));
-                    }
-                }
-            } else {
-                h = mix(h, c.great_person_foreign_route_gold.to_bits());
-            }
-        }
-        h
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn end_turn_rival_watch_large(&self, skip_pid: usize, mut h: u64) -> u64 {
-        const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-        let mix = |hash: u64, value: u64| {
-            let state = (hash ^ value).wrapping_mul(SEED);
-            state ^ (state >> 29)
-        };
-        for p in &self.players {
-            h = mix(h, u64::from(p.alive));
-            h = mix(h, p.envoys.len() as u64);
-            for &(cs, count) in &p.envoys {
-                h = mix(h, ((cs as u64) << 32) ^ (count as u64));
-            }
-            h = mix(h, p.governor_roster.len() as u64);
-            for (gname, gstate) in &p.governor_roster {
-                h = mix(h, u64::from(gname.id()));
-                h = mix(h, u64::from(gstate.city.unwrap_or(u32::MAX)));
-                h = mix(h, gstate.promotions.len() as u64);
-                h = mix(h, u64::from(gstate.disabled_until));
-            }
-            h = mix(h, p.alliances.len() as u64);
-            for (&partner, state) in &p.alliances {
-                h = mix(h, ((partner as u64) << 32) | (state.level as u64));
-            }
-            h = mix(h, u64::from(p.religion.is_some()));
-            h = mix(h, p.religion_beliefs.len() as u64);
-            if p.id != skip_pid {
-                h = mix(h, self.war_weariness_stamp(p.id));
-                h = mix(h, u64::from(p.gold < 0.0));
-                h = mix(h, p.policies.len() as u64);
-                h = mix(h, u64::from(p.pantheon.is_some()));
-                h = mix(h, p.techs.len() as u64);
-                h = mix(h, p.civics.len() as u64);
-                h = mix(h, p.counters.len() as u64);
-                h = mix(h, p.open_borders_until.len() as u64);
-                h = mix(h, p.age.len() as u64);
-                h = mix(h, u64::from(p.anarchy_turns));
-            }
-        }
-        for c in self.cities.values() {
-            if c.owner != skip_pid {
-                h = mix(h, u64::from(c.id));
-                h = mix(h, c.owner as u64);
-                h = mix(h, c.pop as u64);
-                h = mix(h, c.owned_tiles.len() as u64);
-                h = mix(h, c.loyalty.to_bits());
-                h = mix(h, c.buildings.len() as u64);
-                h = mix(h, c.districts.len() as u64);
-                h = mix(h, c.pillaged_buildings.len() as u64);
-                if !c.ruined.is_empty() {
-                    h = mix(h, c.ruined.len() as u64);
-                }
-                h = mix(
-                    h,
-                    u64::from(c.encampment_pillaged) | (u64::from(c.center_pillaged) << 1),
-                );
-                h = mix(h, c.pressure.len() as u64);
-                for (rel, &val) in &c.pressure {
-                    h = mix(h, rel.len() as u64);
-                    h = mix(h, val.to_bits());
-                }
-                h = mix(h, c.atheist_pressure.to_bits());
-                h = mix(h, c.occupied_from.unwrap_or(usize::MAX) as u64);
-                let occ = self.unit_ids_at(c.pos);
-                h = mix(h, occ.len() as u64);
-                for &uid in occ {
-                    h = mix(h, u64::from(uid));
-                }
-            } else {
-                h = mix(h, c.great_person_foreign_route_gold.to_bits());
-            }
-        }
-        h
-    }
-
-    /// What a `Produce` must leave alone for its seat's other cities' kept
-    /// yields to stand: the seat's strategic stockpile and its counters,
-    /// folded. See the `Produce` note in [`Game::apply`].
-    fn produce_watch(&self, pid: usize) -> u64 {
-        const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-        let mix = |hash: u64, value: u64| {
-            let state = (hash ^ value).wrapping_mul(SEED);
-            state ^ (state >> 29)
-        };
-        let Some(seat) = self.players.get(pid) else {
-            return 0;
-        };
-        let stockpile = seat.strategic_resources.iter().fold(
-            seat.strategic_resources.len() as u64,
-            |hash, (resource, amount)| mix(mix(hash, u64::from(resource.id())), amount.to_bits()),
-        );
-        mix(
-            mix(stockpile, seat.counters.len() as u64),
-            seat.era_score as u64,
-        )
-    }
-
-    fn apply_unbracketed(&mut self, pid: usize, action: &Action) -> Result<(), String> {
-        if self.is_finished() {
-            return Err("game over".into());
-        }
-        if self.current != pid {
-            return Err("not your turn".into());
-        }
-        // Its last city can revolt as its own turn begins. What is left of that
-        // turn is nobody's: one such civilization offered an Alliance, and a
-        // rival signed it.
-        if !self.players[pid].alive && *action != Action::EndTurn {
-            return Err("this civilization is out of the game".into());
-        }
-        // ⭐ `--rival-host-tactics` (`host_tactics.rs`): set only while a
-        // harness-governed rival chair plays its turn; never otherwise.
-        if self.host_gate.is_some() {
-            if let Some(reason) = crate::host_tactics::gate_refuses(self, pid, action) {
-                return Err(reason.into());
-            }
-        }
-        let has_pending_capture = self.cities.with_ids_for_owner(pid, |cids| {
-            cids.iter()
-                .any(|cid| self.cities[cid].captured_from.is_some())
-        });
-        if has_pending_capture {
-            let capture_actions = self.pending_city_capture_actions(pid);
-            if !capture_actions.is_empty() && !capture_actions.contains(action) {
-                return Err("resolve the captured city's fate first".into());
-            }
-        }
-        // The empire game is off on a battlefield, for every seat alike —
-        // refused here as well as left out of `legal_actions`, so an AI that
-        // picks its own research or sues for its own peace gets the same
-        // answer a player would. See `Action::off_the_battlefield`.
-        if self.is_arena() && action.off_the_battlefield() {
-            return Err("not on a battlefield: an arena is decided by the fighting".into());
-        }
-        // An ordinary unit step cannot alter connected resources, ownership,
-        // resource-reveal prerequisites, or Suzerain status. A tribal village
-        // is the exception: its reward may complete a technology and reveal a
-        // luxury. Epic Quest makes a cleared Barbarian Outpost grant the same
-        // reward, so remember either site before `do_move` removes it.
-        let monopoly_control_may_change = self.game_mode("monopolies")
-            && match action {
-                Action::Move { to, .. } => {
-                    (!self.barb_camps.is_empty() && self.barb_camps.contains_key(to))
-                        || self.map.get(*to).is_some_and(|tile| {
-                            tile.improvement.is_some_and(|imp| {
-                                imp == crate::name!("goody_hut")
-                                    || imp == crate::name!("meteor_goody")
-                                    || imp == crate::name!("barbarian_camp")
-                            })
-                        })
-                }
-                _ => true,
-            };
-        // The first-monopoly detector still runs after actions that can alter
-        // research visibility, but its expensive census only needs rebuilding
-        // when the connected/world holdings or suzerainty can change. In a
-        // long game most successful actions are ordinary unit orders.
-        let monopoly_context_may_change = !matches!(
-            action,
-            Action::Move { .. }
-                | Action::MoveTo { .. }
-                | Action::Ranged { .. }
-                | Action::AirRebase { .. }
-                | Action::AirStrike { .. }
-                | Action::AirPatrol { .. }
-                | Action::ContributeProject { .. }
-                | Action::PerformConcert { .. }
-                | Action::UpgradeUnit { .. }
-                | Action::Fortify { .. }
-                | Action::Promote { .. }
-                | Action::Upgrade { .. }
-                | Action::CombineUnits { .. }
-                | Action::LinkUnits { .. }
-                | Action::UnlinkUnits { .. }
-                | Action::TradeRoute { .. }
-                | Action::TransferTrader { .. }
-                | Action::BuildRailroad { .. }
-                | Action::Spread { .. }
-                | Action::TheologicalAttack { .. }
-                | Action::CondemnHeretic { .. }
-                | Action::HealReligious { .. }
-                | Action::RemoveHeresy { .. }
-                | Action::LaunchInquisition { .. }
-                | Action::EvangelizeBelief { .. }
-                | Action::ConvertBarbarians { .. }
-                | Action::CityStrike { .. }
-                | Action::EncampmentStrike { .. }
-                | Action::DistrictStrike { .. }
-        );
-        if monopoly_context_may_change {
-            self.query_memo.monopoly_context.borrow_mut().take();
-        }
-        let blocked_unit = match action {
-            Action::Move { unit, .. }
-            | Action::MoveTo { unit, .. }
-            | Action::Attack { unit, .. }
-            | Action::Ranged { unit, .. }
-            | Action::FoundCity { unit }
-            | Action::Improve { unit, .. }
-            | Action::ImproveBeside { unit, .. }
-            | Action::ContributeProject { unit, .. }
-            | Action::ContributeDistrict { unit, .. }
-            | Action::PerformConcert { unit }
-            | Action::Pillage { unit }
-            | Action::RepairImprovement { unit }
-            | Action::ClearContamination { unit }
-            | Action::CoastalRaid { unit, .. }
-            | Action::AirRebase { unit, .. }
-            | Action::AirStrike { unit, .. }
-            | Action::AirPillage { unit, .. }
-            | Action::PriorityTarget { unit, .. }
-            | Action::AirPatrol { unit, .. }
-            | Action::Fortify { unit }
-            | Action::UpgradeUnit { unit }
-            | Action::Promote { unit, .. }
-            | Action::Upgrade { unit, .. }
-            | Action::UnlinkUnits { unit }
-            | Action::TradeRoute { unit, .. }
-            | Action::TransferTrader { unit, .. }
-            | Action::Spread { unit }
-            | Action::TheologicalAttack { unit, .. }
-            | Action::CondemnHeretic { unit, .. }
-            | Action::PlunderTradeRoute { unit }
-            | Action::HealReligious { unit }
-            | Action::RemoveHeresy { unit }
-            | Action::LaunchInquisition { unit }
-            | Action::EvangelizeBelief { unit, .. }
-            | Action::ConvertBarbarians { unit } => self.noncombat_action_blocked_by_zoc(*unit),
-            Action::CombineUnits { unit, with } | Action::LinkUnits { unit, with } => {
-                self.noncombat_action_blocked_by_zoc(*unit)
-                    || self.noncombat_action_blocked_by_zoc(*with)
-            }
-            _ => false,
-        };
-        if blocked_unit {
-            return Err("non-combat unit cannot act after entering zone of control".into());
-        }
-        // Take the position before spending a last charge or playing a
-        // concert that breaks up the band. Only successful actions keep it.
-        let work_site = if self.log.tracks_work_sites() {
-            match action {
-                Action::PerformConcert { unit } => self.units.get(unit).map(|unit| unit.pos),
-                Action::Improve { unit, .. }
-                | Action::ImproveBeside { unit, .. }
-                | Action::RepairImprovement { unit } => self
-                    .units
-                    .get(unit)
-                    .filter(|unit| {
-                        matches!(
-                            unit.kind.as_str(),
-                            "builder" | "archaeologist" | "naturalist"
-                        )
-                    })
-                    .map(|unit| unit.pos),
-                _ => None,
-            }
-        } else {
-            None
-        };
-        // A city-local `Action::Produce` (non-wonder building, unit other than
-        // a Spy or a Trader and without strategic resource cost, project, or
-        // repair) cannot alter
-        // any other city's producible catalog; record before `do_produce`
-        // mutates the queue so we only evict that city's cached catalog.
-        let produce_invalidation = match action {
-            Action::Produce { city, item } => {
-                // The empire has only so many of these, the ones in its queues
-                // included.
-                let is_counted =
-                    |unit: Name| unit == crate::name!("spy") || unit == crate::name!("trader");
-                let old_is_counted = self.cities.get(city).is_some_and(|c| {
-                    c.queue
-                        .iter()
-                        .any(|q| matches!(q, Item::Unit { unit } if is_counted(*unit)))
-                });
-                let item_is_global = match item {
-                    Item::District { .. } | Item::Wonder { .. } | Item::Product { .. } => true,
-                    Item::Building { building } => self
-                        .rules
-                        .buildings
-                        .get_interned(*building)
-                        .is_none_or(|spec| spec.wonder),
-                    Item::Unit { unit } | Item::Formation { unit, .. } => {
-                        is_counted(*unit)
-                            || self
-                                .rules
-                                .units
-                                .get_interned(*unit)
-                                .is_none_or(|spec| spec.requires_resource.is_some())
-                    }
-                    Item::Project { .. } | Item::Repair { .. } => false,
-                };
-                Some((*city, old_is_counted || item_is_global))
-            }
-            _ => None,
-        };
-        let r = match action {
-            Action::Move { unit, to } => self.do_move(pid, *unit, *to),
-            Action::MoveTo { unit, to } => self.do_move_to(pid, *unit, *to),
-            Action::Swap { unit, other } => self.do_swap(pid, *unit, *other),
-            Action::Attack { unit, target } => {
-                let blow = self.blow_at(pid, *target);
-                self.do_attack(pid, *unit, *target)
-                    .inspect(|()| self.weary_of_blow(pid, *unit, blow))
-            }
-            Action::Ranged { unit, target } => {
-                let blow = self.blow_at(pid, *target);
-                self.do_ranged(pid, *unit, *target)
-                    .inspect(|()| self.weary_of_blow(pid, *unit, blow))
-            }
-            Action::FoundCity { unit } => self.do_found_city(pid, *unit),
-            Action::Improve { unit, improvement } => self.do_improve(pid, *unit, improvement),
-            Action::ImproveBeside {
-                unit,
-                improvement,
-                pos,
-            } => self.do_improve_beside(pid, *unit, *improvement, *pos),
-            Action::FoundCorporation { pos } => self.do_found_corporation(pid, *pos),
-            Action::MoveProduct { from, to, product } => {
-                self.do_move_product(pid, *from, *to, product)
-            }
-            Action::ContributeProject { unit, city } => {
-                self.do_contribute_project(pid, *unit, *city)
-            }
-            Action::ContributeDistrict { unit, city } => {
-                self.do_contribute_district(pid, *unit, *city)
-            }
-            Action::PerformConcert { unit } => self.do_perform_concert(pid, *unit),
-            Action::Pillage { unit } => self.do_pillage(pid, *unit),
-            Action::RepairImprovement { unit } => self.do_repair_improvement(pid, *unit),
-            Action::ClearContamination { unit } => self.do_clear_contamination(pid, *unit),
-            Action::CoastalRaid { unit, target } => self.do_coastal_raid(pid, *unit, *target),
-            Action::AirRebase { unit, to } => self.do_air_rebase(pid, *unit, *to),
-            Action::AirStrike { unit, target } => {
-                let blow = self.blow_at(pid, *target);
-                self.do_air_strike(pid, *unit, *target)
-                    .inspect(|()| self.weary_of_blow(pid, *unit, blow))
-            }
-            Action::AirPillage { unit, target } => self.do_air_pillage(pid, *unit, *target),
-            Action::PriorityTarget { unit, target } => self.do_priority_target(pid, *unit, *target),
-            Action::AirPatrol { unit, to } => self.do_air_patrol(pid, *unit, *to),
-            Action::Produce { city, item } => self.do_produce(pid, *city, item),
-            Action::Buy {
-                city,
-                unit,
-                formation,
-                currency,
-            } => self.do_buy_formation(pid, *city, unit, *formation, currency),
-            Action::BuyBuilding {
-                city,
-                building,
-                currency,
-            } => self.do_buy_building(pid, *city, building, currency),
-            Action::BuyDistrict {
-                city,
-                district,
-                pos,
-                currency,
-            } => self.do_buy_district(pid, *city, district, *pos, currency),
-            Action::BuyPlot { city, pos, .. } => self.do_buy_plot(pid, *city, *pos),
-            Action::Research { tech } => self.do_research(pid, tech),
-            Action::Civic { civic } => self.do_civic(pid, civic),
-            Action::DeclareWar { player } => self.do_declare_war(pid, *player),
-            Action::DeclareWarWithCasusBelli {
-                player,
-                casus_belli,
-            } => self.do_declare_war_with_casus_belli(pid, *player, casus_belli),
-            Action::MakePeace { player } => self.do_make_peace(pid, *player),
-            Action::Denounce { player } => self.do_denounce(pid, *player),
-            Action::SendDelegation { player } => self.do_send_delegation(pid, *player),
-            Action::SendEmbassy { player } => self.do_send_embassy(pid, *player),
-            Action::ProposeDefensivePact { .. } => {
-                Err("an Alliance is the only Defensive Pact there is".into())
-            }
-            Action::ProposeJointWar { player, target } => {
-                self.do_propose_joint_war(pid, *player, *target)
-            }
-            Action::RequestPromise { player, promise } => {
-                self.do_request_promise(pid, *player, promise)
-            }
-            Action::DemandGold { player, gold } => self.do_demand_gold(pid, *player, *gold),
-            Action::ProposeDeal {
-                player,
-                give_gold,
-                give_gpt,
-                request_gold,
-                open_borders,
-                friendship,
-                peace,
-                alliance,
-            } => self.do_propose_deal(
-                pid,
-                *player,
-                *give_gold,
-                *give_gpt,
-                *request_gold,
-                *open_borders,
-                *friendship,
-                *peace,
-                alliance.as_deref(),
-            ),
-            Action::AcceptDeal { deal } => self.do_accept_deal(pid, *deal),
-            Action::RejectDeal { deal } => self.do_reject_deal(pid, *deal),
-            Action::Trade {
-                player,
-                offer,
-                request,
-            } => self.do_trade(pid, *player, offer, request),
-            Action::CongressVote {
-                resolution,
-                choice,
-                votes,
-            } => self.do_congress_vote(pid, resolution, choice, *votes),
-            Action::CallSpecialSession { request } => self.do_call_special_session(pid, *request),
-            Action::AssignSpy { spy, city } => self.do_assign_spy(pid, *spy, *city),
-            Action::SpyMission {
-                spy,
-                mission,
-                target,
-            } => self.do_spy_mission(pid, *spy, mission, *target),
-            Action::PromoteSpy { spy, promotion } => self.do_promote_spy(pid, *spy, promotion),
-            Action::ChooseDedication { dedication } => self.do_choose_dedication(pid, dedication),
-            Action::Fortify { unit } => self.do_fortify(pid, *unit),
-            Action::UpgradeUnit { unit } => self.do_upgrade_unit(pid, *unit),
-            Action::DisbandUnit { unit } => self.do_disband_unit(pid, *unit),
-            Action::Promote { unit, promotion } => self.do_promote(pid, *unit, promotion),
-            Action::Upgrade { unit, to } => self.do_upgrade(pid, *unit, to),
-            Action::CombineUnits { unit, with } => self.do_combine_units(pid, *unit, *with),
-            Action::LinkUnits { unit, with } => self.do_link_units(pid, *unit, *with),
-            Action::UnlinkUnits { unit } => self.do_unlink_units(pid, *unit),
-            Action::Government { government } => self.do_government(pid, government),
-            Action::SlotPolicy { policy } => self.do_slot_policy(pid, *policy),
-            Action::UnslotPolicy { policy } => self.do_unslot_policy(pid, policy),
-            Action::TradeRoute { unit, city } => self.do_trade_route(pid, *unit, *city),
-            Action::TransferTrader { unit, city } => self.do_transfer_trader(pid, *unit, *city),
-            Action::SendEnvoy { player } => self.do_send_envoy(pid, *player),
-            Action::LevyMilitary { player } => self.do_levy_military(pid, *player),
-            Action::RecruitGreatPerson { kind } => self.do_recruit_great_person(pid, kind),
-            Action::PatronizeGreatPerson { kind, currency } => {
-                self.do_patronize_great_person(pid, kind, currency)
-            }
-            Action::ChoosePantheon { belief } => self.do_choose_pantheon(pid, belief),
-            Action::ChooseSecretSociety { society } => self.do_choose_secret_society(pid, society),
-            Action::AssignGovernor { city } => self.do_assign_governor(pid, *city),
-            Action::AppointGovernor { governor, city } => {
-                self.do_appoint_governor(pid, governor, *city)
-            }
-            Action::ReassignGovernor { governor, city } => {
-                self.do_reassign_governor(pid, governor, *city)
-            }
-            Action::PromoteGovernor {
-                governor,
-                promotion,
-            } => self.do_promote_governor(pid, governor, promotion),
-            Action::FoundReligion {
-                follower,
-                founder,
-                city,
-            } => self.do_found_religion(pid, follower, founder, *city),
-            Action::Spread { unit } => self.do_spread(pid, *unit),
-            Action::TheologicalAttack { unit, target } => {
-                self.do_theological_attack(pid, *unit, *target)
-            }
-            Action::CondemnHeretic { unit, target_unit } => {
-                self.do_condemn_heretic(pid, *unit, *target_unit)
-            }
-            Action::PlunderTradeRoute { unit } => self.do_plunder_trade_route(pid, *unit),
-            Action::HealReligious { unit } => self.do_heal_religious(pid, *unit),
-            Action::RemoveHeresy { unit } => self.do_remove_heresy(pid, *unit),
-            Action::LaunchInquisition { unit } => self.do_launch_inquisition(pid, *unit),
-            Action::EvangelizeBelief { unit, belief } => {
-                self.do_evangelize_belief(pid, *unit, belief)
-            }
-            Action::ConvertBarbarians { unit } => self.do_convert_barbarians(pid, *unit),
-            Action::CityStrike { city, target } => {
-                let blow = self.blow_at(pid, *target);
-                self.do_city_strike(pid, *city, *target)
-                    .inspect(|()| self.weary_of_city_shot(pid, blow))
-            }
-            Action::WmdStrike {
-                city,
-                target,
-                thermonuclear,
-            } => {
-                let blow = self.blow_at(pid, *target);
-                self.do_wmd_strike(pid, *city, *target, *thermonuclear)
-                    // Launching is the single most expensive thing you can do
-                    // to your own people.
-                    .inspect(|()| self.weary_of_launch(pid, blow))
-            }
-            Action::AimMassDriver { site, ore } => self.do_aim_mass_driver(pid, *site, *ore),
-            Action::MassDriverStrike { target } => self.do_mass_driver_strike(pid, *target),
-            Action::BuildRailroad { unit } => self.do_build_railroad(pid, *unit),
-            Action::EncampmentStrike { city, target } => {
-                let blow = self.blow_at(pid, *target);
-                self.do_encampment_strike(pid, *city, *target)
-                    .inspect(|()| self.weary_of_city_shot(pid, blow))
-            }
-            Action::DistrictStrike {
-                city,
-                source,
-                target,
-            } => {
-                let blow = self.blow_at(pid, *target);
-                self.do_defending_district_strike(pid, *city, *source, *target)
-                    .inspect(|()| self.weary_of_city_shot(pid, blow))
-            }
-            Action::KeepCity { city } => self.do_keep_city(pid, *city),
-            Action::RazeCity { city } => self.do_raze_city(pid, *city),
-            Action::LiberateCity { city } => self.do_liberate_city(pid, *city),
-            Action::RestoreCity { city } => self.do_restore_city(pid, *city),
-            Action::EndTurn => {
-                self.do_end_turn();
-                Ok(())
-            }
-        };
-        if r.is_ok() {
-            // `producible_items` is intentionally retained across short
-            // read-only decision helpers, rather than only one `QueryMemo`.
-            // Once an action succeeds any one of its prerequisites may have
-            // changed, so the next helper must derive a fresh catalog — except
-            // a city-local `Action::Produce`, which only invalidates that city.
-            match produce_invalidation {
-                Some((cid, false)) => {
-                    self.query_memo
-                        .producible
-                        .borrow_mut()
-                        .retain(|&(_, entry_cid), _| entry_cid != cid);
-                }
-                _ => {
-                    self.query_memo.producible.borrow_mut().clear();
-                }
-            }
-            // A planning world's EndTurn keeps only what planning reads.
-            // On a seat's private copy the close is the last thing the world
-            // ever does: the plan harvest reads the actions logged before it,
-            // so the monopoly census and the every-seat visibility sweep
-            // below would be for nobody. On the rolling prepare world the
-            // walk is an upkeep-only forward: with fog memory off the sweep's
-            // one gameplay product is contact recording, and the authoritative
-            // commit runs the very same sweep on the real world; a contact
-            // that would first arise from mid-walk upkeep reaches the next
-            // cycle's planning worlds one cycle later instead. Mid-turn
-            // actions keep everything — the planning agent still reads its
-            // own world while deliberating.
-            let discarded_close =
-                matches!(action, Action::EndTurn) && self.planning_role != PlanningRole::Off;
-            if monopoly_control_may_change && !discarded_close {
-                self.note_first_monopoly_moments();
-            }
-            // The war infobox is live during a turn, not only after End Turn.
-            // Refresh after actions that can damage, create, transfer, upgrade,
-            // or otherwise change the unit-only military total.
-            if matches!(
-                action,
-                Action::Attack { .. }
-                    | Action::Ranged { .. }
-                    | Action::Pillage { .. }
-                    | Action::CoastalRaid { .. }
-                    | Action::AirStrike { .. }
-                    | Action::AirPillage { .. }
-                    | Action::PriorityTarget { .. }
-                    | Action::Buy { .. }
-                    | Action::BuyBuilding { .. }
-                    | Action::BuyDistrict { .. }
-                    | Action::UpgradeUnit { .. }
-                    | Action::Upgrade { .. }
-                    | Action::CombineUnits { .. }
-                    | Action::Government { .. }
-                    | Action::SlotPolicy { .. }
-                    | Action::UnslotPolicy { .. }
-                    | Action::SendEnvoy { .. }
-                    | Action::LevyMilitary { .. }
-                    | Action::AssignGovernor { .. }
-                    | Action::AppointGovernor { .. }
-                    | Action::ReassignGovernor { .. }
-                    | Action::PromoteGovernor { .. }
-                    | Action::ConvertBarbarians { .. }
-                    | Action::CityStrike { .. }
-                    | Action::WmdStrike { .. }
-                    | Action::MassDriverStrike { .. }
-                    | Action::EncampmentStrike { .. }
-                    | Action::DistrictStrike { .. }
-                    | Action::KeepCity { .. }
-                    | Action::RazeCity { .. }
-                    | Action::LiberateCity { .. }
-                    | Action::RestoreCity { .. }
-            ) {
-                // Mid-turn freshness for the spectator's war infobox only;
-                // headless rollouts switch it off and rely on the
-                // unconditional syncs at declarations, peaces, and turn
-                // boundaries.
-                if self.track_war_ledger {
-                    self.sync_war_log();
-                }
-            }
-            if !discarded_close {
-                self.defer_or_refresh_visibility(pid, matches!(action, Action::EndTurn));
-            }
-            if let Some(position) = work_site {
-                self.log.record_work_site(position);
-            }
-            self.log.push(pid, action.clone());
-        }
-        r
-    }
-
     #[inline]
     pub(super) fn own_unit_ref(&self, pid: usize, uid: u32) -> Result<&Unit, String> {
         match self.units.get(&uid) {
@@ -1799,57 +550,6 @@ impl Game {
 
     pub(super) fn own_unit(&self, pid: usize, uid: u32) -> Result<Unit, String> {
         self.own_unit_ref(pid, uid).cloned()
-    }
-
-    pub(super) fn airlift_destinations(&self, pid: usize, uid: u32) -> Vec<Pos> {
-        let Some(unit) = self.units.get(&uid) else {
-            return vec![];
-        };
-        if unit.owner != pid || unit.moves_left <= 0.0 || unit.linked_to.is_some() {
-            return vec![];
-        }
-        let Some(origin_tile) = self.map.get(unit.pos) else {
-            return vec![];
-        };
-        let Some(origin_district) = origin_tile.district else {
-            return vec![];
-        };
-        let Some(origin) = origin_tile
-            .owner_city
-            .and_then(|city| self.cities.get(&city))
-        else {
-            return vec![];
-        };
-        let spec = &self.rules.units[unit.kind];
-        if spec
-            .domain
-            .as_deref()
-            .is_some_and(|domain| domain != "land")
-            || self.tree_effect(pid, "airport_transfer") <= 0.0
-            || !self.district_is_family(origin_district, crate::name!("aerodrome"))
-            || !self.district_is_active(origin, origin_district, unit.pos)
-            || self.city_building_effect(origin, crate::name!("airlift")) <= 0.0
-        {
-            return vec![];
-        }
-        self.cities
-            .values()
-            .filter_map(|city| {
-                if city.owner != pid
-                    || city.id == origin.id
-                    || self.city_building_effect(city, crate::name!("airlift")) <= 0.0
-                {
-                    return None;
-                }
-                let destination =
-                    self.city_active_district_family_position(city, crate::name!("aerodrome"))?;
-                (!self.unit_ids_at(destination).iter().any(|other| {
-                    let other = &self.units[other];
-                    other.owner != pid || self.rules.units[other.kind].class == spec.class
-                }))
-                .then_some(destination)
-            })
-            .collect()
     }
 
     pub(super) fn do_move(&mut self, pid: usize, uid: u32, to: Pos) -> Result<(), String> {
@@ -1877,22 +577,11 @@ impl Game {
         if self.formation_movement_locked_by_zoc(uid) {
             return Err("stopped by zone of control".into());
         }
-        if linked_to.is_none()
-            && self.map.get(from).is_some_and(|tile| {
-                tile.district.is_some_and(|district| {
-                    self.district_is_family(district, crate::name!("aerodrome"))
-                })
-            })
+        if self.wdist(from, to) > 1
+            && !self.tunnels_join(&self.units[&uid], from, to)
             && self.airlift_destinations(pid, uid).contains(&to)
         {
-            self.relocate(uid, to);
-            self.units.update_in_place(&uid, |unit| {
-                unit.moves_left = 0.0;
-                unit.acted = true;
-                unit.moved = true;
-                unit.fortified = false;
-                unit.fortify_turns = 0;
-            });
+            self.do_airlift(uid, to);
             return Ok(());
         }
         let Some(step_cost) = self.can_move_step_with_cost(uid, to, stopping, true) else {
@@ -2563,254 +1252,6 @@ impl Game {
         Ok(())
     }
 
-    /// Place a city for `pid` at `pos`.
-    ///
-    /// Public so a mirrored game can be given the empire it is mirroring.
-    /// `mirror::rebuild_game` rebuilds the MAP; without the cities, every score
-    /// that reads spacing or owned territory is evaluated against an empty world —
-    /// which made CIVVIS's settle ranking recommend plots two tiles from the real
-    /// capital, illegal at Civilization VI's own `CITY_MIN_RANGE` of 3.
-    pub fn place_city(&mut self, pid: usize, pos: Pos, name: Option<String>) -> u32 {
-        self.found_city_for(pid, pos, name)
-    }
-
-    /// The City Center replaces improvements and clears removable features
-    /// (GameplayDB.Features.Removable). Floodplains, fissures, volcanic soil,
-    /// hills and resources stay. Site forecasts use the same rule on a copy.
-    pub(crate) fn prepare_city_center(tile: &mut Tile) {
-        if matches!(tile.feature.as_deref(), Some("forest" | "jungle" | "marsh")) {
-            tile.feature = None;
-        }
-        tile.improvement = None;
-        tile.improvement_owner = None;
-    }
-
-    pub(crate) fn found_city_for(&mut self, pid: usize, pos: Pos, name: Option<String>) -> u32 {
-        let p_civ = self.players[pid].civ.clone();
-        let is_minor = self.players[pid].is_minor;
-        let name = name.unwrap_or_else(|| {
-            let names = city_names(&p_civ);
-            let n_mine = self
-                .cities
-                .values()
-                .filter(|c| c.original_owner == pid)
-                .count();
-            if n_mine < names.len() {
-                names[n_mine].to_string()
-            } else {
-                format!("{} {}", p_civ, n_mine + 1)
-            }
-        });
-        let is_capital = !is_minor
-            && !self
-                .cities
-                .values()
-                .any(|c| c.original_owner == pid && c.is_capital);
-        let cid = self.next_id;
-        self.next_id += 1;
-        let mut city = City {
-            id: cid,
-            name,
-            owner: pid,
-            pos,
-            pop: 1,
-            food: 0.0,
-            production: 0.0,
-            production_progress: BTreeMap::new(),
-            leftover_production: 0.0,
-            strategic_resource_commitments: BTreeMap::new(),
-            border_culture: 0.0,
-            border_tiles_grown: 0,
-            hp: 200,
-            buildings: Vec::new(),
-            products: Vec::new(),
-            building_eras: BTreeMap::new(),
-            pillaged_buildings: BTreeSet::new(),
-            ruined: BTreeSet::new(),
-            atheist_pressure: starting_atheist_pressure(),
-            districts: Districts::default(),
-            wonders: BTreeMap::new(),
-            owned_tiles: Vec::new(),
-            queue: Vec::new(),
-            original_owner: pid,
-            is_capital,
-            struck: false,
-            extra_strikes_used: 0,
-            wall_hp: 0,
-            encampment_hp: 0,
-            encampment_wall_hp: 0,
-            encampment_struck: false,
-            encampment_extra_strikes_used: 0,
-            encampment_last_attacked: 0,
-            encampment_pillaged: false,
-            center_pillaged: false,
-            defending_districts: Vec::new(),
-            last_attacked: 0,
-            pressure: BTreeMap::new(),
-            loyalty: 100.0,
-            free_city_pressure: BTreeMap::new(),
-            captured_from: None,
-            religion_next_seen: None,
-            occupied_from: None,
-            occupation_grievance: None,
-            won_in_war: false,
-            held_before: None,
-            freed_by: None,
-            reactor_age: 0,
-            great_person_foreign_route_gold: 0.0,
-            keepsakes: Default::default(),
-        };
-        // A newly founded city receives any Urban Defenses already unlocked.
-        city.wall_hp = self.city_max_wall_hp(&city);
-        if !is_minor
-            && self.dedication_active(pid, "hic_sunt_dracones")
-            && self.on_foreign_continent(pid, pos)
-        {
-            city.pop = 3;
-        }
-        if let Some(religion) = self.players[pid].religion.clone() {
-            if self.religion_belief_effect(&religion, crate::name!("new_city_religion")) > 0.0 {
-                city.pressure.insert(religion, 1000.0);
-            }
-        }
-        Self::prepare_city_center(self.map.tiles.get_mut(&pos).unwrap());
-        // Every city opens owning its centre and the whole first ring, a
-        // city-state included. `CivilizationLevels.StartingTilesForCity` is 6
-        // for a full civilization and 5 for a city-state — calibrated by
-        // Russia's `MODIFIER_PLAYER_ADJUST_CITY_TILES` Amount 5, which reads
-        // as "+5 tiles beyond the ring", so 6 is the ring and the shipped
-        // minor really does open one tile short. CIVVIS diverges here on
-        // purpose: a deliberately neutral hole inside a city's own first ring
-        // is unreadable on the map, and which of the six it should be is not
-        // in the database anyway. The rule that keeps a city-state small is
-        // the annexation gate, not this one tile — a minor still never takes
-        // ground with its own Culture or Gold and grows only on Envoys.
-        let mut claim = vec![pos];
-        claim.extend(self.nbrs(pos));
-        for tpos in claim {
-            if let Some(t) = self.map.tiles.get_mut(&tpos) {
-                if t.owner_city.is_none() {
-                    t.owner_city = Some(cid);
-                    city.owned_tiles.push(tpos);
-                }
-            }
-        }
-        if !is_minor && self.founds_with_a_monument(pid) {
-            city.buildings.push(crate::name!("monument")); // Trajan's Column
-            city.building_eras
-                .insert(crate::name!("monument"), self.world_era);
-        }
-        self.city_by_pos.insert(&self.map.tiles, pos, cid);
-        let founded = city.name.clone();
-        self.cities.insert(cid, city);
-        self.claim_mother_russia_tiles(cid);
-        let opening = self.cities[&cid].owned_tiles.clone();
-        self.take_sites_inside(cid, &opening);
-        if is_capital {
-            if let Some(continent) = self.map.tiles[&pos].continent {
-                self.players[pid]
-                    .counters
-                    .insert(format!("discovered_continent:{continent}"), 1);
-                self.first_historic_moment(pid, &format!("continent:{continent}"), None, None);
-            }
-            self.phoenicia_knows_writing(pid);
-        }
-        self.reveal(pid, pos, 3);
-        self.note(pid, "Cities", format!("founded {founded}"), Some(pos));
-        if !is_minor {
-            self.note_city_founding_moments(pid, pos);
-            self.settle_for_pax_britannica(pid, pos);
-        }
-        cid
-    }
-
-    pub(super) fn note_city_founding_moments(&mut self, pid: usize, pos: Pos) {
-        let Some(tile) = self.map.get(pos) else {
-            return;
-        };
-        let terrain = tile.terrain;
-        if terrain.starts_with("desert") {
-            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_ON_DESERT");
-        } else if terrain.starts_with("snow") {
-            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_ON_SNOW");
-        } else if terrain.starts_with("tundra") {
-            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_ON_TUNDRA");
-        }
-        let (floodable_river, volcano, natural_wonders) = {
-            // The ball itself rather than a filter over the world: on a
-            // 57,762-tile globe that filter ran a path search per tile, about
-            // ten seconds for every city founded.
-            let nearby: Vec<&crate::world::Tile> = self
-                .map
-                .disk(pos, 2)
-                .into_iter()
-                .filter_map(|near| self.map.tiles.get(&near))
-                .collect();
-            (
-                nearby.iter().any(|near| {
-                    near.has_river()
-                        && matches!(
-                            near.feature.as_deref(),
-                            Some("floodplains" | "grassland_floodplains" | "plains_floodplains")
-                        )
-                }),
-                nearby.iter().any(|near| self.rules.is_volcano(near)),
-                nearby
-                    .iter()
-                    .filter(|near| self.tile_is_natural_wonder(near))
-                    .filter_map(|near| near.feature)
-                    .collect::<BTreeSet<Name>>(),
-            )
-        };
-        // The logged games pay these for the first city beside such a river,
-        // such a volcano and each Natural Wonder, and for none after it.
-        if floodable_river {
-            let first = "MOMENT_CITY_BUILT_NEAR_FLOODABLE_RIVER";
-            self.first_historic_moment(pid, "city_near_floodable_river", Some(first), None);
-        }
-        if volcano {
-            let first = "MOMENT_CITY_BUILT_NEAR_VOLCANO";
-            self.first_historic_moment(pid, "city_near_volcano", Some(first), None);
-        }
-        for wonder in natural_wonders {
-            let first = "MOMENT_CITY_BUILT_NEAR_NATURAL_WONDER";
-            self.first_historic_moment(pid, &format!("city_near:{wonder}"), Some(first), None);
-        }
-        if self.cities.values().any(|other| {
-            other.owner != pid
-                && self.players[other.owner].is_major()
-                && self.wdist(other.pos, pos) <= 5
-        }) {
-            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_NEAR_OTHER_CIV_CITY");
-        }
-        if self.on_foreign_continent(pid, pos) {
-            if let Some(continent) = self.map.tiles[&pos].continent {
-                self.first_historic_moment(
-                    pid,
-                    &format!("settlement_on_continent:{continent}"),
-                    Some("MOMENT_CITY_BUILT_NEW_CONTINENT"),
-                    None,
-                );
-            }
-        }
-        let city_count = self.player_city_ids(pid).len();
-        let largest_other = self
-            .players
-            .iter()
-            .filter(|player| player.id != pid && player.alive && player.is_major())
-            .map(|player| self.player_city_ids(player.id).len())
-            .max()
-            .unwrap_or(0);
-        if city_count >= largest_other.saturating_add(3) {
-            self.first_historic_moment(
-                pid,
-                "largest_civilization_by_three_cities",
-                Some("MOMENT_CITY_BUILT_BECAME_LARGEST_CIV_BY_MARGIN"),
-                None,
-            );
-        }
-    }
-
     pub(super) fn feature_removal_unlocked(&self, pid: usize, feature: &str) -> bool {
         match feature {
             "forest" => self.tree_effect(pid, "chop_woods") > 0.0,
@@ -2832,7 +1273,7 @@ impl Game {
             .and_then(|cid| self.cities.get(&cid))
             .is_none_or(|city| city.owner != pid)
             || tile.district.is_some()
-            || tile.district_foundation.is_some()
+            || tile.is_a_building_site()
             || tile.wonder.is_some()
             || self.city_at(pos).is_some()
             // The host will not clear or harvest under an improvement. Across
@@ -3168,8 +1609,11 @@ impl Game {
         let removes = self.rules.improvements[imp].removes_feature;
         let excavates_artifact = matches!(imp, "archaeological_dig" | "shipwreck_excavation");
         let improvement_position = at;
-        let improved_disaster_fertility = self.map.tiles[&improvement_position].disaster_food > 0.0
-            || self.map.tiles[&improvement_position].disaster_production > 0.0;
+        let ground = &self.map.tiles[&improvement_position];
+        let improved_disaster_fertility = ground.disaster_food > 0.0
+            || ground.disaster_production > 0.0
+            || ground.disaster_science > 0
+            || ground.disaster_culture > 0;
         if let Some(positions) = national_park {
             for position in positions {
                 let tile = self.map.tiles.get_mut(&position).unwrap();
@@ -3199,12 +1643,15 @@ impl Game {
             if removes {
                 t.feature = None;
             }
+            if !excavates_artifact {
+                self.note_improved_abroad(pid, at);
+            }
+            self.note_built_on_resource(pid, Name::new(imp), at);
         }
         let mu = self.units.get_mut(&uid).unwrap();
         mu.charges -= 1;
         mu.moves_left = 0.0;
         mu.acted = true;
-        bump(&mut self.players[pid], "improvements");
         if self.leader_claims_land_around(pid, imp) {
             let city = self.map.tiles[&improvement_position].owner_city;
             if let Some(cid) = city.filter(|cid| self.cities[cid].owner == pid) {
@@ -3400,21 +1847,26 @@ impl Game {
     }
 
     /// Tile on which a Military Engineer may accelerate the city's current
-    /// engineering district. District foundations are represented by the
-    /// queued item until completion, so the position comes from that item.
+    /// work: an engineering district (`District_BuildChargeProductions`), or
+    /// its Flood Barrier (`Building_BuildChargeProductions`) from the City
+    /// Center. District foundations are represented by the queued item until
+    /// completion, so the position comes from that item.
     pub(crate) fn district_contribution_target(&self, pid: usize, cid: u32) -> Option<Pos> {
         let city = self.cities.get(&cid)?;
         if city.owner != pid {
             return None;
         }
-        let Some(Item::District { district, pos }) = city.queue.first() else {
-            return None;
-        };
-        matches!(
-            self.district_family(*district).as_str(),
-            "aqueduct" | "canal" | "dam"
-        )
-        .then_some(*pos)
+        match city.queue.first()? {
+            Item::District { district, pos } => matches!(
+                self.district_family(*district).as_str(),
+                "aqueduct" | "canal" | "dam"
+            )
+            .then_some(*pos),
+            Item::Building { building } => {
+                (*building == crate::name!("flood_barrier")).then_some(city.pos)
+            }
+            _ => None,
+        }
     }
 
     /// Legend of the Five Suns applies to the active district foundation,
@@ -3528,10 +1980,9 @@ impl Game {
     }
 
     /// One Builder charge adds 20% to an active Aztec district, or 15% to an
-    /// early Wonder of Qin's (`first_emperor_site`). The existing
-    /// Military Engineer contribution remains limited to engineering districts
-    /// and supplies 40% for England. An eligible contribution can complete
-    /// the district immediately.
+    /// early Wonder of Qin's (`first_emperor_site`). A Military Engineer's adds
+    /// 20% to an engineering district or a Flood Barrier. An eligible
+    /// contribution can complete the work immediately.
     pub(super) fn do_contribute_district(
         &mut self,
         pid: usize,
@@ -3545,7 +1996,8 @@ impl Game {
         let cost = self.item_cost_for_city(pid, cid, &item);
         let percent = match item {
             Item::Wonder { .. } => leader_remainders::FIRST_EMPEROR_PCT,
-            // District_BuildChargeProductions: 20 for every district and builder.
+            // District_BuildChargeProductions and Building_BuildChargeProductions:
+            // 20 for every district, building and unit they name.
             _ => 20.0,
         };
         self.cities.get_mut(&cid).unwrap().production += cost * percent / 100.0;
@@ -3638,6 +2090,20 @@ impl Game {
             return None;
         }
         let effect = |name: &str| band.map_or(0.0, |unit| self.promotion_effect(unit, name));
+        // `effect` of `prefix` and `place` together. A band looks at every
+        // farm and mine abroad and has a handful of effects, so they are
+        // compared as they stand and no key is written out to look up.
+        let effect_on = |prefix: &str, place: &str| -> f64 {
+            band.map_or(0.0, |unit| {
+                unit.promotions
+                    .iter()
+                    .filter_map(|&held| self.rules.promotions.get_interned(held))
+                    .flat_map(|spec| spec.effects.iter())
+                    .filter(|(key, _)| key.strip_prefix(prefix) == Some(place))
+                    .map(|(_, &value)| value)
+                    .sum()
+            })
+        };
         // ★ A band plays a venue once. Resolve whether the tile is even a valid
         // venue before checking the seat's per-venue counter: most foreign city
         // tiles hold no wonder, resort, park, or concert district at all, so
@@ -3647,7 +2113,7 @@ impl Game {
         let venue = if tile.wonder.is_some() {
             (
                 1_000.0,
-                effect(&crate::rules::rock_band_level_district_effect_key("wonder")) as i32,
+                effect_on(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX, "wonder") as i32,
                 city.id,
             )
         } else {
@@ -3661,14 +2127,15 @@ impl Game {
                 .improvement
                 .filter(|_| !tile.pillaged)
                 .and_then(|improvement| {
-                    let imp_bomb = effect(&crate::rules::tourism_bomb_improvement_effect_key(
+                    let imp_bomb = effect_on(
+                        crate::rules::TOURISM_BOMB_IMPROVEMENT_PREFIX,
                         improvement.as_str(),
-                    ));
+                    );
                     (imp_bomb > 0.0).then(|| {
-                        let imp_levels =
-                            effect(&crate::rules::rock_band_level_improvement_effect_key(
-                                improvement.as_str(),
-                            )) as i32;
+                        let imp_levels = effect_on(
+                            crate::rules::ROCK_BAND_LEVEL_IMPROVEMENT_PREFIX,
+                            improvement.as_str(),
+                        ) as i32;
                         (imp_bomb, imp_levels, city.id)
                     })
                 });
@@ -3713,16 +2180,16 @@ impl Game {
                 // (e.g. Entertainment Complex, Street Carnival, Hippodrome), so
                 // read the exact district first and fall back to its family
                 // only when the exact key is absent.
-                let district_bonus = |key_fn: fn(&str) -> String| {
-                    let exact = effect(&key_fn(district.as_str()));
+                let district_bonus = |prefix: &str| {
+                    let exact = effect_on(prefix, district.as_str());
                     if exact != 0.0 || district == family {
                         exact
                     } else {
-                        effect(&key_fn(family.as_str()))
+                        effect_on(prefix, family.as_str())
                     }
                 };
-                let bomb_bonus = district_bonus(crate::rules::tourism_bomb_district_effect_key);
-                let level_bonus = district_bonus(crate::rules::rock_band_level_district_effect_key);
+                let bomb_bonus = district_bonus(crate::rules::TOURISM_BOMB_DISTRICT_PREFIX);
+                let level_bonus = district_bonus(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX);
                 let (base, level_bonus) = if bomb_bonus > 0.0 {
                     (bomb_bonus + building_tourism, level_bonus)
                 } else {
@@ -4132,34 +2599,7 @@ impl Game {
             self.promotion_effect(&band, crate::name!("rock_convert_city")) > 0.0;
         if converts_religion {
             if let Some(religion) = self.players[pid].religion.clone() {
-                // The promotion converts the host city outright, so the
-                // religion must clear every rival faith and the city's
-                // atheists put together rather than only the largest rival.
-                let city = &self.cities[&host_city];
-                let competing = city
-                    .pressure
-                    .iter()
-                    .filter(|(faith, _)| **faith != religion)
-                    .map(|(_, pressure)| pressure.max(0.0))
-                    .sum::<f64>()
-                    + city.atheist_pressure.max(0.0);
-                self.cities
-                    .get_mut(&host_city)
-                    .unwrap()
-                    .pressure
-                    .insert(religion.clone(), competing + 1.0);
-                // Followers are whole Citizens, so one point past the rest
-                // can still seat fewer than half of them when the rest is
-                // split over several rows. Out-press them by the city's size
-                // and every split leaves this faith at least half.
-                if self.city_religion(&self.cities[&host_city]) != Some(religion.as_str()) {
-                    let size = f64::from(self.cities[&host_city].pop.max(1));
-                    self.cities
-                        .get_mut(&host_city)
-                        .unwrap()
-                        .pressure
-                        .insert(religion, competing * size + 1.0);
-                }
+                self.convert_city_outright(host_city, &religion, 1);
             }
         }
         if converts_religion {
@@ -4279,19 +2719,49 @@ impl Game {
         base: f64,
     ) {
         let amount = self.scaled_pillage_amount(pid, yield_type, base);
-        match yield_type {
-            "" | "none" => {}
-            "heal" => {
-                if let Some(unit) = self.units.get_mut(&uid) {
-                    unit.hp = (unit.hp + amount.round() as i32).min(100);
-                }
+        if yield_type == "heal" {
+            if let Some(unit) = self.units.get_mut(&uid) {
+                unit.hp = (unit.hp + amount.round() as i32).min(100);
             }
+        } else {
+            self.credit_plunder(pid, yield_type, amount);
+        }
+    }
+
+    /// What was pillaged goes to `pid`. Healing is the pillaging unit's alone.
+    pub(super) fn credit_plunder(&mut self, pid: usize, yield_type: &str, amount: f64) {
+        match yield_type {
+            "" | "none" | "heal" => {}
             "science" => self.players[pid].research_overflow += amount,
             "faith" => self.players[pid].faith += amount,
             "culture" => self.players[pid].civic_overflow += amount,
             "gold" => self.players[pid].gold += amount,
             unknown => panic!("unknown pillage yield {unknown:?}"),
         }
+    }
+
+    /// The yield and the amount of it that pillaging this improvement or
+    /// district pays.
+    fn plunder_of(&self, source: &str, improvement: bool) -> (String, f64) {
+        if improvement {
+            let spec = &self.rules.improvements[source];
+            return (
+                spec.plunder_type.clone().unwrap_or_default(),
+                spec.plunder_amount,
+            );
+        }
+        // An Oppidum pays nothing where its Industrial Zone would.
+        let source = Name::new(source);
+        let own = &self.rules.districts[source];
+        let spec = if own.plunder_type.is_some() {
+            own
+        } else {
+            &self.rules.districts[self.district_family(source)]
+        };
+        (
+            spec.plunder_type.clone().unwrap_or_default(),
+            spec.plunder_amount,
+        )
     }
 
     pub(super) fn grant_pillage_reward(
@@ -4302,27 +2772,11 @@ impl Game {
         improvement: bool,
         coastal: bool,
     ) {
-        let (yield_type, base, bonuses) = if improvement {
-            let spec = &self.rules.improvements[source];
-            (
-                spec.plunder_type.clone().unwrap_or_default(),
-                spec.plunder_amount,
-                spec.bonus_pillage.clone(),
-            )
+        let (yield_type, base) = self.plunder_of(source, improvement);
+        let bonuses = if improvement {
+            self.rules.improvements[source].bonus_pillage.clone()
         } else {
-            // An Oppidum pays nothing where its Industrial Zone would.
-            let source = Name::new(source);
-            let own = &self.rules.districts[source];
-            let spec = if own.plunder_type.is_some() {
-                own
-            } else {
-                &self.rules.districts[self.district_family(source)]
-            };
-            (
-                spec.plunder_type.clone().unwrap_or_default(),
-                spec.plunder_amount,
-                BTreeMap::new(),
-            )
+            BTreeMap::new()
         };
         self.grant_pillage_yield(pid, uid, &yield_type, base);
         for (ability, bonus) in bonuses {
@@ -4426,6 +2880,11 @@ impl Game {
         self.scatter_aircraft_from(pos);
         if award_spoils {
             self.grant_pillage_reward(pid, uid, &source, improvement, coastal);
+            if let Some(enemy) = enemy {
+                let (yield_type, base) = self.plunder_of(&source, improvement);
+                let amount = self.scaled_pillage_amount(pid, &yield_type, base);
+                self.share_plunder(pid, enemy, &yield_type, amount);
+            }
         }
         Ok(())
     }
@@ -4435,7 +2894,14 @@ impl Game {
         // Coastal inundation is separate from ordinary pillage. A Builder
         // cannot repair the improvement while the lowland is still flooded.
         // A later fishery on submerged coast is not itself flooded.
-        if !tile.pillaged || tile.improvement.is_none() || tile.flooded {
+        let improvement = tile.improvement?;
+        if !tile.pillaged || tile.flooded {
+            return None;
+        }
+        // "This improvement cannot be repaired while a drought is in progress."
+        if tile.drought
+            && (self.what_a_drought_plunders()).is_some_and(|names| names.contains(&improvement))
+        {
             return None;
         }
         self.cities.get(&tile.owner_city?).map(|city| city.owner)
@@ -4458,6 +2924,7 @@ impl Game {
         }
         let position = self.units[&uid].pos;
         self.map.tiles.get_mut(&position).unwrap().pillaged = false;
+        self.forget_the_temple_of_artemis(position);
         let builder = self.units.get_mut(&uid).unwrap();
         builder.moves_left = 0.0;
         builder.acted = true;
@@ -4522,10 +2989,26 @@ impl Game {
             .unwrap_or(0.0);
         let movement = if advanced > 0.0 { 0.0 } else { 3.0 };
         self.pillage_tile(pid, uid, target, true, true)?;
+        self.note_barbarian_pillage(uid);
         let unit = self.units.get_mut(&uid).unwrap();
         unit.moves_left = (unit.moves_left - movement).max(0.0);
         unit.acted = true;
         Ok(())
+    }
+
+    /// The tiles `unit` may raid from where it is. A Coastal Raid plunders the land; an
+    /// improvement at sea is pillaged by the ship that stands on it.
+    pub(super) fn coastal_raid_targets(&self, pid: usize, unit: &Unit) -> Vec<Pos> {
+        if !self.can_coastal_raid(pid, unit) || unit.moves_left <= 0.0 {
+            return Vec::new();
+        }
+        let on_land = |target: &Pos| {
+            let tile = self.map.get(*target);
+            tile.is_some_and(|tile| !self.rules.is_water(tile))
+        };
+        let mut targets = self.nbrs(unit.pos).to_vec();
+        targets.retain(|target| on_land(target) && self.pillageable_at(pid, *target));
+        targets
     }
 
     pub(super) fn can_coastal_raid(&self, pid: usize, unit: &Unit) -> bool {
@@ -4661,6 +3144,19 @@ impl Game {
     }
 
     pub(super) fn unit_anti_air_strength(&self, unit: &Unit) -> f64 {
+        self.anti_air_guns(unit)
+            + self.unpaid_fuel_strength(unit)
+            + if self.rules.units[unit.kind].class == "military" {
+                // Intercepting an incoming strike is defending.
+                self.government_combat_bonus(unit, false)
+                    + self.congress_military_strength_bonus(unit)
+            } else {
+                0.0
+            }
+    }
+
+    /// Anti-Air Strength itself, before what a unit has of its player.
+    pub(super) fn anti_air_guns(&self, unit: &Unit) -> f64 {
         let spec = &self.rules.units[unit.kind];
         let governor = if spec.class == "support" {
             self.map.tiles[&unit.pos]
@@ -4681,13 +3177,6 @@ impl Game {
         // flat +7 Anti-Air Strength rather than their +10/+17 combat bonus.
         spec.anti_air_strength
             + if unit.formation > 0 { 7.0 } else { 0.0 }
-            + if spec.class == "military" {
-                // Intercepting an incoming strike is defending.
-                self.government_combat_bonus(unit, false)
-                    + self.congress_military_strength_bonus(unit)
-            } else {
-                0.0
-            }
             + if unit.kind == "giant_death_robot"
                 && self.tree_effect(unit.owner, "gdr_air_defense") > 0.0
                 && self.unit_modifier_grants_promotion(unit, "gdr_aa_defense")
@@ -4731,7 +3220,7 @@ impl Game {
                         .is_some_and(|patrol| self.wdist(patrol, target) <= 1)
                 {
                     Some(
-                        self.unit_unembarked_strength(unit)
+                        self.air_fight_strength(unit, target)
                             + self.air_matchup_bonus(unit, attacker),
                     )
                 } else if spec.domain.as_deref() != Some("air")
@@ -4794,7 +3283,7 @@ impl Game {
         if !self.combat_target_visible_at(pid, target, visible.as_ref(), &viewers) {
             return Err("unit cannot priority target there".into());
         }
-        let Some(defender_id) = self.priority_support_target_at(pid, target) else {
+        let Some(defender_id) = self.priority_target_for(pid, uid, target) else {
             return Err("no escorted support unit to priority target".into());
         };
 
@@ -4834,6 +3323,26 @@ impl Game {
             .is_some_and(|spec| spec.stays_under_districts)
     }
 
+    /// Clears `pos` for a district or a wonder: the improvement goes, a feature
+    /// that neither stays under buildings nor is `kept`, and a Bonus resource,
+    /// which `Resource_Harvests` has a row for. Any other resource stays.
+    pub(super) fn clear_for_building(&mut self, pos: Pos, kept: bool) {
+        let keeps_feature = kept || self.feature_stays_under_districts(pos);
+        let harvested = self.map.tiles[&pos]
+            .resource
+            .and_then(|resource| self.rules.resources.get_interned(resource))
+            .is_some_and(|resource| resource.harvest.is_some());
+        let tile = self.map.tiles.get_mut(&pos).unwrap();
+        tile.improvement = None;
+        tile.pillaged = false;
+        if !keeps_feature {
+            tile.feature = None;
+        }
+        if harvested {
+            tile.resource = None;
+        }
+    }
+
     pub(super) fn place_district_foundation(
         &mut self,
         pid: usize,
@@ -4856,14 +3365,13 @@ impl Game {
         // mirror the host may already be offering a different discount.
         let cost = self.item_cost_for_city(pid, cid, &Item::District { district, pos });
         let spec = &self.rules.districts[district];
-        let preserve_feature = (self.players[pid].civ == "Vietnam" && spec.specialty)
-            || self.feature_stays_under_districts(pos);
+        let specialty = spec.specialty;
+        let kept = self.players[pid].civ == "Vietnam" && specialty;
+        self.clear_for_building(pos, kept);
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district_foundation = Some(DistrictFoundation { district, cost });
-        tile.improvement = None;
-        tile.pillaged = false;
-        if !preserve_feature {
-            tile.feature = None;
+        if specialty {
+            self.compare_district_family(pid, self.district_family(district));
         }
         true
     }
@@ -4879,6 +3387,11 @@ impl Game {
         if let Item::District { district, pos } = item {
             if !self.place_district_foundation(pid, cid, district, *pos) {
                 return Err("district placement failed".into());
+            }
+        }
+        if let Item::Wonder { wonder, pos } = item {
+            if !self.begin_wonder(cid, *wonder, *pos) {
+                return Err("wonder placement failed".into());
             }
         }
         let old = self.cities[&cid].queue.first().cloned();
@@ -4955,21 +3468,9 @@ impl Game {
             })
     }
 
-    /// Memoized front door for [`Game::unit_purchase_cost_for_formation_uncached`],
-    /// scoped like [`Game::tile_appeal`] rather than like `producible_items`:
-    /// cached only for the life of one [`QueryMemo`] guard (see
-    /// `QueryCache::purchase_price`), because the price reads live unit
-    /// occupancy and the production queue head, and a `QueryMemo` guard is
-    /// the one span the codebase already guarantees nothing mutates those
-    /// out from under a `&self` query. Outside any guard every call still
-    /// derives fresh, exactly as before this cache existed.
-    ///
-    /// `legal_purchase_actions_for_city` calls the uncached derivation six
-    /// times per unit kind per city (three formations, two currencies), and
-    /// `legal_actions_within`'s purchase family repeats the identical sweep
-    /// under its own guard — sharing one answer per
-    /// `(pid, cid, unit, formation, currency)` removes the duplication
-    /// between call sites that both run inside the same decision's guard.
+    /// What the city asks its owner for the unit, or `None` where it does not sell it so.
+    /// Kept for the life of one [`QueryMemo`] guard, the span in which nothing the price
+    /// reads (units on their tiles, the head of the queue) can change.
     pub(super) fn unit_purchase_cost_for_formation(
         &self,
         pid: usize,
@@ -4978,33 +3479,13 @@ impl Game {
         formation: u8,
         currency: &str,
     ) -> Option<f64> {
-        let currency_is_gold = match currency {
-            "gold" => true,
-            "faith" => false,
-            // The uncached path also refuses any other currency; skip the
-            // lookups and the memo entirely rather than cache a key no real
-            // caller asks for.
-            _ => return None,
-        };
-        // Rules already own the canonical name. Avoid the global interner lock
-        // on every quote, retaining the existing key behavior for unknown units.
-        let unit_name = self
-            .rules
-            .units
-            .get_key_value(unit)
-            .map_or_else(|| Name::new(unit), |(name, _)| *name);
-        let key = (pid, cid, unit_name, formation, currency_is_gold);
-        if let Some(memo) = self.query_memo.purchase_price.borrow().as_ref() {
-            if let Some(cached) = memo.get(&key) {
-                return *cached;
-            }
-        }
-        let cost =
-            self.unit_purchase_cost_for_formation_uncached(pid, cid, unit, formation, currency);
-        if let Some(memo) = self.query_memo.purchase_price.borrow_mut().as_mut() {
-            memo.insert(key, cost);
-        }
-        cost
+        let currency = Currency::named(currency)?;
+        let (&unit, _) = self.rules.units.get_key_value(unit)?;
+        let key = (pid, cid, unit, formation, currency);
+        self.memo.purchase_price.remembered(key, || {
+            self.players.get(pid)?;
+            Shop::of(&Buyer::of(self, pid), cid)?.unit_price(unit, formation, currency)
+        })
     }
 
     /// Gitarja (Indonesia's only leader): every naval military unit may be
@@ -5030,174 +3511,6 @@ impl Game {
         player.civ == "Ethiopia"
     }
 
-    // COMMEMORATION_INFRASTRUCTURE_GA_PURCHASE_CIVILIAN covers the
-    // trainable CLASS_LANDCIVILIAN units. Only the Settler and Builder
-    // receive the additional 30% discount.
-    fn monumentality_purchase(&self, pid: usize, unit: &str) -> bool {
-        matches!(unit, "builder" | "settler" | "trader" | "archaeologist")
-            && self.dedication_active(pid, "monumentality")
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn unit_purchase_cost_for_formation_with_ctx(
-        &self,
-        pid: usize,
-        cid: u32,
-        city: &City,
-        unit_name: Name,
-        spec: &crate::rules::UnitSpec,
-        formation: u8,
-        currency: &str,
-        verified_unit_producible: bool,
-        has_mod_discount: bool,
-        ctx: &UnitPurchaseFastCtx,
-    ) -> Option<f64> {
-        let player = self.players.get(pid)?;
-        if city.owner != pid {
-            return None;
-        }
-        let unit = unit_name.as_str();
-        if unit == "spy" || formation > 2 || !matches!(currency, "gold" | "faith") {
-            return None;
-        }
-        if formation == 0 && !ctx.host_purchasable_empty {
-            let plain = Item::Unit { unit: unit_name };
-            if let Some(host) = self.host_purchase_price(cid, &plain, currency) {
-                return host.filter(|_| !self.purchase_is_blocked(cid, &plain));
-            }
-        }
-        if (unit == "settler" && self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
-            || (city.pop < 2 && self.unit_needs_two_citizens(unit_name))
-        {
-            return None;
-        }
-
-        let religious = spec.class == "religious";
-        let warrior_monk = unit == "warrior_monk";
-        let rock_band = unit == "rock_band";
-        let naturalist = unit == "naturalist";
-        let nihang = unit == "nihang" && formation == 0 && currency == "faith" && ctx.has_lahore;
-        if formation > 0 && (religious || warrior_monk || rock_band || naturalist) {
-            return None;
-        }
-        let is_land_military =
-            spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"));
-        if !nihang && !self.slot_open(&ctx.slots, city, unit_name, spec) {
-            return None;
-        }
-        if rock_band || naturalist {
-            if currency != "faith"
-                || !self.unlocked_with_bits(pid, ctx.tech_civic_bits, &spec.tech, &spec.civic)
-            {
-                return None;
-            }
-        } else if warrior_monk {
-            if currency != "faith"
-                || !ctx.has_warrior_monks
-                || !self.unlocked_with_bits(pid, ctx.tech_civic_bits, &spec.tech, &spec.civic)
-                || spec
-                    .requires_building
-                    .is_some_and(|building| !self.city_has_building_family(city, building))
-            {
-                return None;
-            }
-        } else if religious {
-            if currency != "faith"
-                || !ctx.has_holy_site
-                || !ctx.has_city_religion
-                || !self.unlocked_with_bits(pid, ctx.tech_civic_bits, &spec.tech, &spec.civic)
-                || spec
-                    .requires_building
-                    .is_some_and(|building| !self.city_has_building_family(city, building))
-                || (unit == "inquisitor" && !ctx.has_inquisition)
-            {
-                return None;
-            }
-        } else {
-            if !nihang {
-                if formation == 0 {
-                    if !verified_unit_producible
-                        && !self.can_supply(pid, cid, &Item::Unit { unit: unit_name })
-                    {
-                        return None;
-                    }
-                } else {
-                    let item = Item::Formation {
-                        unit: unit_name,
-                        formation,
-                    };
-                    if !self.can_produce(pid, cid, &item) {
-                        return None;
-                    }
-                }
-            }
-            if currency == "faith" && !nihang {
-                let monumentality = ctx.monumentality
-                    && matches!(unit, "builder" | "settler" | "trader" | "archaeologist");
-                let faith_land_combat =
-                    is_land_military && spec.faith_purchasable && ctx.has_faith_land_combat;
-                let exalted_goddess = Self::exalted_goddess_naval(player, spec);
-                let aksumite = Self::aksumite_archaeologist(player, unit);
-                if !monumentality && !faith_land_combat && !exalted_goddess && !aksumite {
-                    return None;
-                }
-            }
-        }
-
-        let mod_discount = if !has_mod_discount && ctx.has_no_attachments {
-            0.0
-        } else {
-            self.unit_purchase_modifier_discount(city, unit)
-        };
-        let mut purchase_discount = ctx.district_discount + mod_discount;
-        if currency == "gold" {
-            purchase_discount += ctx.gold_gov_discount;
-        } else {
-            purchase_discount += ctx.faith_gov_discount;
-        }
-        if unit != "rock_band" {
-            purchase_discount -= ctx
-                .unit_purchase_cost_pct
-                .unwrap_or_else(|| self.policy_effect(pid, crate::name!("unit_purchase_cost_pct")));
-        }
-        if religious && currency == "faith" {
-            if matches!(unit, "missionary" | "apostle") {
-                purchase_discount += ctx.religious_unit_faith_discount_pct;
-            }
-            if unit == "guru" {
-                purchase_discount += ctx.guru_wonder_discount;
-            }
-        }
-        if matches!(unit, "builder" | "settler") && ctx.monumentality {
-            purchase_discount += 30.0;
-        }
-        if ctx.ngazargamu_discount > 0.0 && (spec.class == "support" || is_land_military) {
-            purchase_discount += ctx.ngazargamu_discount;
-        }
-
-        let item = Item::Unit { unit: unit_name };
-        let base_cost = self.item_cost_for(pid, &item);
-        let multiplier = if currency == "gold" { 4.0 } else { 2.0 };
-        let formation_multiplier = match formation {
-            1 => 2.0,
-            2.. => 3.0,
-            _ => 1.0,
-        };
-        let mut cost = base_cost
-            * multiplier
-            * formation_multiplier
-            * (1.0 - purchase_discount / 100.0).max(0.0);
-        if Self::mercenary_companies_price(spec) {
-            cost *= if currency == "gold" {
-                ctx.merc_gold_mult
-            } else {
-                ctx.merc_faith_mult
-            };
-        }
-        cost = Self::round_purchase_cost(cost);
-        Some(cost)
-    }
-
     /// Whether `pid` may buy land soldiers with Faith. In Gathering Storm that
     /// is the Grand Master's Chapel's alone: `GOV_FAITH_PURCHASE_*` hang on
     /// `BUILDING_GOV_FAITH`, and `Expansion2_RemoveData.xml` deletes the
@@ -5208,195 +3521,6 @@ impl Game {
         self.cities
             .values()
             .any(|city| city.owner == pid && self.city_building_effect(city, source) > 0.0)
-    }
-
-    pub(super) fn unit_purchase_cost_for_formation_uncached(
-        &self,
-        pid: usize,
-        cid: u32,
-        unit: &str,
-        formation: u8,
-        currency: &str,
-    ) -> Option<f64> {
-        let player = self.players.get(pid)?;
-        let city = self.cities.get(&cid).filter(|city| city.owner == pid)?;
-        let (unit_name, spec) = self.rules.units.get_key_value(unit)?;
-        if unit == "spy" || formation > 2 || !matches!(currency, "gold" | "faith") {
-            return None;
-        }
-        // ★ The host's own answer first, for the standard formation the menu
-        // prices (`StateCity::purchasable`). Corps and Army purchases are not
-        // exported and keep the model's arithmetic below.
-        if formation == 0 {
-            let plain = Item::Unit { unit: *unit_name };
-            if let Some(host) = self.host_purchase_price(cid, &plain, currency) {
-                return host.filter(|_| !self.purchase_is_blocked(cid, &plain));
-            }
-        }
-        if (unit == "settler" && self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
-            || (city.pop < 2 && self.unit_needs_two_citizens(*unit_name))
-        {
-            return None;
-        }
-
-        let religious = spec.class == "religious";
-        let warrior_monk = unit == "warrior_monk";
-        let rock_band = unit == "rock_band";
-        let naturalist = unit == "naturalist";
-        let nihang = unit == "nihang"
-            && formation == 0
-            && currency == "faith"
-            && self.grants_city_state_unique_bonus(pid, "Lahore");
-        if formation > 0 && (religious || warrior_monk || rock_band || naturalist) {
-            return None;
-        }
-        if !nihang && !self.purchase_slot_open(city, *unit_name) {
-            return None;
-        }
-        if rock_band || naturalist {
-            if currency != "faith" || !self.unlocked(pid, &spec.tech, &spec.civic) {
-                return None;
-            }
-        } else if warrior_monk {
-            if currency != "faith"
-                || !self.player_has_warrior_monks_belief(pid)
-                || !self.unlocked(pid, &spec.tech, &spec.civic)
-                || spec
-                    .requires_building
-                    .is_some_and(|building| !self.city_has_building_family(city, building))
-            {
-                return None;
-            }
-        } else if religious {
-            if currency != "faith"
-                || !self.city_has_district_family(city, crate::name!("holy_site"))
-                || self.city_religion(city).is_none()
-                || !self.unlocked(pid, &spec.tech, &spec.civic)
-                || spec
-                    .requires_building
-                    .is_some_and(|building| !self.city_has_building_family(city, building))
-                || (unit == "inquisitor"
-                    && player.counters.get("inquisition").copied().unwrap_or(0) == 0)
-            {
-                return None;
-            }
-        } else {
-            let item = if formation == 0 {
-                Item::Unit { unit: *unit_name }
-            } else {
-                Item::Formation {
-                    unit: *unit_name,
-                    formation,
-                }
-            };
-            if !nihang && !self.can_supply(pid, cid, &item) {
-                return None;
-            }
-            if currency == "faith" && !nihang {
-                let monumentality = self.monumentality_purchase(pid, unit);
-                let faith_land_combat = spec.class == "military"
-                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    && spec.faith_purchasable
-                    && self.faith_buys_land_soldiers(pid);
-                // Gitarja's Exalted Goddess of the Three Worlds: naval units
-                // can be purchased with Faith (`Indonesia_Khmer_GameplayData.xml`,
-                // `TRAIT_LEADER_EXALTED_GODDESS`; the live host quotes them).
-                let exalted_goddess = Self::exalted_goddess_naval(player, spec);
-                let aksumite = Self::aksumite_archaeologist(player, unit);
-                if !monumentality && !faith_land_combat && !exalted_goddess && !aksumite {
-                    return None;
-                }
-            }
-        }
-
-        let mut purchase_discount = self
-            .city_district_effect(city, "gold_faith_purchase_discount_pct")
-            + self.unit_purchase_modifier_discount(city, unit);
-        if currency == "gold" {
-            purchase_discount += self.gov_effects(pid).gold_purchase_discount_pct;
-        } else {
-            purchase_discount += self.gov_effects(pid).faith_purchase_discount_pct;
-        }
-        // Flower Power: every unit costs +100% to buy (ADJUST_UNITS_PURCHASE_COST
-        // -100 with IncludeCivilian) except a Rock Band, which keeps its
-        // normal price: live civvis-20261110T192354Z held the card t171-185
-        // and the band's Faith quote kept its +50 step (450 to 650).
-        if unit != "rock_band" {
-            purchase_discount -= self.policy_effect(pid, crate::name!("unit_purchase_cost_pct"));
-        }
-        if religious && currency == "faith" {
-            // `HOLY_ORDER_MISSIONARY_DISCOUNT_MODIFIER` and
-            // `HOLY_ORDER_APOSTLE_DISCOUNT_MODIFIER` target only Missionaries
-            // and Apostles, not Inquisitors or Gurus.
-            if matches!(unit, "missionary" | "apostle") {
-                purchase_discount += self
-                    .own_religion_effect(pid, crate::name!("religious_unit_faith_discount_pct"));
-            }
-            if unit == "guru" && self.cities.player_has_any_wonder(pid) {
-                purchase_discount +=
-                    self.empire_wonder_effect(pid, crate::name!("guru_purchase_discount_pct"));
-            }
-        }
-        // `COMMEMORATION_INFRASTRUCTURE_BUILDER_DISCOUNT_MODIFIER` and
-        // `COMMEMORATION_INFRASTRUCTURE_SETTLER_DISCOUNT_MODIFIER` use
-        // `MODIFIER_PLAYER_CITIES_ADJUST_UNIT_PURCHASE_COST` (Amount = 30),
-        // discounting both Gold and Faith purchases.
-        if matches!(unit, "builder" | "settler") && self.dedication_active(pid, "monumentality") {
-            purchase_discount += 30.0;
-        }
-        if self.grants_city_state_unique_bonus(pid, "Ngazargamu")
-            && (spec.class == "support"
-                || (spec.class == "military"
-                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))))
-        {
-            let encampment_buildings = city
-                .buildings
-                .iter()
-                .filter(|building| {
-                    !city.pillaged_buildings.contains(*building)
-                        && self.building_district_is_active(city, building)
-                        && self
-                            .rules
-                            .buildings
-                            .get(building)
-                            .is_some_and(|building_spec| {
-                                building_spec.district.is_some_and(|district| {
-                                    self.district_is_family(district, crate::name!("encampment"))
-                                })
-                            })
-                })
-                .count() as f64;
-            purchase_discount += 20.0 * encampment_buildings;
-        }
-
-        let item = Item::Unit { unit: *unit_name };
-        let base_cost = self.item_cost_for(pid, &item);
-        let multiplier = if currency == "gold" { 4.0 } else { 2.0 };
-        // Buying a formation pays for every constituent. Direct Production
-        // instead uses the separate 150%/200% formation cost.
-        let formation_multiplier = match formation {
-            1 => 2.0,
-            2.. => 3.0,
-            _ => 1.0,
-        };
-        let mut cost = base_cost
-            * multiplier
-            * formation_multiplier
-            * (1.0 - purchase_discount / 100.0).max(0.0);
-        if Self::mercenary_companies_price(spec) && !self.active_congress_effects.is_empty() {
-            if self.congress_effect_active("mercenary_companies", "A", currency) {
-                cost *= 2.0;
-            } else if self.congress_effect_active("mercenary_companies", "B", currency) {
-                cost *= 0.5;
-            }
-        }
-        // `GlobalParameters.PURCHASE_DIVISOR = 5`: the purchase menu rounds
-        // every converted and discounted unit price down to a multiple of
-        // five (e.g. Online Builders 100/105/115/120/130, Online Missionaries
-        // 70/80/85, Online Slinger 65, Online Trader 47 Prod -> 185 Gold). A
-        // native purchase quote has already returned above.
-        cost = Self::round_purchase_cost(cost);
-        Some(cost)
     }
 
     /// What a purchase would be charged this moment, for a client to print
@@ -5414,19 +3538,13 @@ impl Game {
                 city,
                 building,
                 currency,
-            } => {
-                if currency.as_str() == "faith" {
-                    self.building_faith_purchase_cost(pid, *city, building)
-                } else {
-                    self.building_gold_purchase_cost(pid, *city, building)
-                }
-            }
+            } => self.building_price(pid, *city, building, Currency::named(currency)?),
             Action::BuyDistrict {
                 city,
                 district,
+                pos,
                 currency,
-                ..
-            } => Some(self.district_purchase_cost(pid, *city, district, currency)),
+            } => self.district_price(pid, *city, *district, *pos, Currency::named(currency)?),
             Action::BuyPlot { cost, .. } => Some(*cost),
             _ => None,
         }
@@ -5443,6 +3561,9 @@ impl Game {
         self.do_buy_formation(pid, cid, unit, 0, currency)
     }
 
+    /// Buy a unit where the city sells it ([`Shop::unit_price`]). A purchase the host refused
+    /// lately has no price either: live run civvis-20260811T230324Z sent one refused
+    /// `UNIT_MISSIONARY` purchase on 177 turns in a row.
     pub(super) fn do_buy_formation(
         &mut self,
         pid: usize,
@@ -5451,266 +3572,118 @@ impl Game {
         formation: u8,
         currency: &str,
     ) -> Result<(), String> {
-        match self.cities.get(&cid) {
-            Some(city) if city.owner == pid => {}
-            _ => return Err("not your city".into()),
+        if self.cities.get(&cid).is_none_or(|city| city.owner != pid) {
+            return Err("not your city".into());
         }
-        // ★★★★★ THE GATE BELONGS HERE, IN THE ONE FUNCTION EVERY BUYER REACHES.
-        //
-        // `purchase_is_blocked` already says this in its own doc — "the missionary
-        // buyer [and the gold buyers] all build an `Action::Buy*` themselves and
-        // call `apply` directly, so a gate that lives only in the enumeration
-        // never runs for them" — and the gate was still only in the enumeration
-        // (`purchases.retain`, `acts.retain`). So it never ran for them.
-        //
-        // Measured on live run civvis-20260811T230324Z: **181 refused
-        // `UNIT_MISSIONARY` faith purchases in one game**, in one city, on 177
-        // CONSECUTIVE turns — from turn 58 to the end, against a cooldown of
-        // eight. That single item was 60% of every refusal the run recorded, and
-        // the run's total refusal rate (119.6 per 100 turns) was five times the
-        // day's median because of it.
-        //
-        // ⚠ This is the identical repair `do_improve` carries a few thousand
-        // lines above, for the identical reason: `builder_step` computed its own
-        // options and called `apply` directly, so the rule added to
-        // `legal_actions_within` never fired.
-        //
-        // ⚠ Safe in an ordinary CIVVIS game: `blocked_purchases` is populated
-        // only by the live mirror and is empty otherwise, so simulated play is
-        // unchanged. And the block is a TTL cooldown, not a verdict — the worst
-        // a wrong entry costs is an eight-turn delay.
-        let item = if formation == 0 {
-            Item::Unit {
-                unit: Name::new(unit),
-            }
-        } else {
-            Item::Formation {
-                unit: Name::new(unit),
-                formation,
-            }
+        let price = self.unit_purchase_cost_for_formation(pid, cid, unit, formation, currency);
+        let Some((currency, cost)) = Currency::named(currency).zip(price) else {
+            return Err("unit cannot be purchased that way".into());
         };
-        if self.purchase_is_blocked(cid, &item) {
-            return Err("the host refused this purchase recently".into());
-        }
-        let Some(spec) = self.rules.units.get(unit) else {
-            return Err("no such unit".into());
-        };
-        let religious = spec.class == "religious";
-        let warrior_monk = unit == "warrior_monk";
-        let rock_band = unit == "rock_band";
-        let naturalist = unit == "naturalist";
-        let nihang = unit == "nihang"
-            && formation == 0
-            && currency == "faith"
-            && self.grants_city_state_unique_bonus(pid, "Lahore");
-        if !matches!(currency, "gold" | "faith") {
-            return Err("unknown purchase currency".into());
-        }
-        if formation > 2 {
-            return Err("unknown formation tier".into());
-        }
-        if unit == "spy" {
-            return Err("Spies cannot be purchased with Gold or Faith".into());
-        }
-        if formation > 0 && (rock_band || naturalist || religious || warrior_monk) {
-            return Err("that unit cannot be purchased as a formation".into());
-        }
-        // Isolationism closes the frontier to Gold and Faith as well as to
-        // Production, which is what makes it a real cost rather than a detour.
-        if unit == "settler" && self.policy_effect(pid, crate::name!("no_settling")) > 0.0 {
-            return Err("Isolationism forbids buying Settlers".into());
-        }
-        if rock_band || naturalist {
-            if currency != "faith" || !self.unlocked(pid, &spec.tech, &spec.civic) {
-                return Err(format!("{unit} is unlocked and purchased with faith"));
-            }
-        } else if warrior_monk {
-            if currency != "faith" {
-                return Err("Warrior Monks are bought with faith".into());
-            }
-            if !self.player_has_warrior_monks_belief(pid) {
-                return Err("Warrior Monks require the founded religion's belief".into());
-            }
-            if !self.unlocked(pid, &spec.tech, &spec.civic) {
-                return Err("not unlocked".into());
-            }
-            if spec.requires_building.as_ref().is_some_and(|building| {
-                !self.city_has_building_family(&self.cities[&cid], Name::new(building))
-            }) {
-                return Err("required religious building is missing".into());
-            }
-        } else if religious {
-            if currency != "faith" {
-                return Err("religious units are bought with faith".into());
-            }
-            if !self.city_has_district_family(&self.cities[&cid], crate::name!("holy_site")) {
-                return Err("needs a holy site".into());
-            }
-            if self.city_religion(&self.cities[&cid]).is_none() {
-                return Err("city has no majority religion".into());
-            }
-            if !self.unlocked(pid, &spec.tech, &spec.civic) {
-                return Err("not unlocked".into());
-            }
-            if spec.requires_building.as_ref().is_some_and(|building| {
-                !self.city_has_building_family(&self.cities[&cid], Name::new(building))
-            }) {
-                return Err("required religious building is missing".into());
-            }
-            if unit == "inquisitor"
-                && self.players[pid]
-                    .counters
-                    .get("inquisition")
-                    .copied()
-                    .unwrap_or(0)
-                    == 0
-            {
-                return Err("inquisition has not been launched".into());
-            }
-        } else {
-            let item = if formation == 0 {
-                Item::Unit {
-                    unit: Name::new(unit),
-                }
-            } else {
-                Item::Formation {
-                    unit: Name::new(unit),
-                    formation,
-                }
-            };
-            if !nihang && !self.can_supply(pid, cid, &item) {
-                return Err("cannot buy that".into());
-            }
-            if currency == "faith" && !nihang {
-                let monumentality = self.monumentality_purchase(pid, unit);
-                let faith_land_combat = spec.class == "military"
-                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    && spec.faith_purchasable
-                    && self.faith_buys_land_soldiers(pid);
-                // See `unit_purchase_cost_for_formation_uncached`.
-                let exalted_goddess = Self::exalted_goddess_naval(&self.players[pid], spec);
-                let aksumite = Self::aksumite_archaeologist(&self.players[pid], unit);
-                if !monumentality && !faith_land_combat && !exalted_goddess && !aksumite {
-                    return Err("faith cannot purchase that unit".into());
-                }
-            }
-        }
-        if self.cities[&cid].pop < 2 && self.unit_needs_two_citizens(Name::new(unit)) {
-            return Err(format!("city too small for {unit}"));
-        }
-        let item = if formation == 0 {
-            Item::Unit {
-                unit: Name::new(unit),
-            }
-        } else {
-            Item::Formation {
-                unit: Name::new(unit),
-                formation,
-            }
-        };
-        let cost = self
-            .unit_purchase_cost_for_formation(pid, cid, unit, formation, currency)
-            .ok_or_else(|| "unit cannot be purchased that way".to_string())?;
-        let bank = if currency == "gold" {
-            self.players[pid].gold
-        } else {
-            self.players[pid].faith
-        };
-        if bank + f64::EPSILON < cost {
+        if currency.held_by(&self.players[pid]) + f64::EPSILON < cost {
             return Err("cannot afford".into());
         }
-        let strategic_payment = self.rules.units[unit]
-            .requires_resource
-            .as_ref()
-            .map(|resource| (*resource, self.unit_resource_cost(cid, &item)))
-            .filter(|(_, amount)| *amount > 0.0);
-        if strategic_payment
-            .as_ref()
-            .is_some_and(|(resource, amount)| {
-                self.strategic_stockpile(pid, resource) + f64::EPSILON < *amount
-            })
-        {
+        let unit = Name::new(unit);
+        let strategic_payment = self.purchase_resource(cid, unit, formation);
+        if !self.has_purchase_resource(cid, unit, formation) {
             return Err("insufficient strategic resources".into());
         }
-        // Native purchases prefer the Holy Site itself; an occupied site
-        // falls back to the city center, not to the site's neighboring tiles.
-        let religious_site = if religious {
-            let city = &self.cities[&cid];
-            city.districts.iter().find_map(|(district, position)| {
-                (self.district_is_family(district, crate::name!("holy_site"))
-                    && self.district_is_active(city, district, *position)
-                    && self.map.get(*position).is_some_and(|tile| {
-                        self.rules.is_passable(tile) && !self.rules.is_water(tile)
-                    })
-                    && self.unit_ids_at(*position).iter().all(|uid| {
-                        let other = &self.units[uid];
-                        other.owner == pid && self.rules.units[other.kind].class != "religious"
-                    }))
-                .then_some(*position)
-            })
-        } else {
-            None
-        };
-        let placed = religious_site
-            .map(|site| self.spawn_unit(unit, pid, site))
-            .or_else(|| self.place_city_unit(cid, Name::new(unit)))
+        let placed = self
+            .place_bought_unit(cid, unit)
             .ok_or_else(|| "no space to place unit".to_string())?;
-        if religious && units::carries_spread_charges(&self.rules.units[unit], unit) {
-            // spawn_unit applies a building bonus only at a city center.
-            // A purchase always takes that bonus from its source city,
-            // including when district placement or overflow moves it away.
-            let source_bonus = self.city_building_effect(
-                &self.cities[&cid],
-                crate::name!("religious_unit_spread_charges"),
-            ) as i32;
-            let spawned_bonus = self
-                .city_at(self.units[&placed].pos)
-                .filter(|city| self.cities[city].owner == pid)
-                .map_or(0, |city| {
-                    self.city_building_effect(
-                        &self.cities[&city],
-                        crate::name!("religious_unit_spread_charges"),
-                    ) as i32
-                });
-            self.units.get_mut(&placed).unwrap().charges += source_bonus - spawned_bonus;
-        }
-        self.set_unit_formation(placed, formation);
-        self.apply_training_district_effects(cid, placed);
-        if unit == "builder" {
-            self.units.get_mut(&placed).unwrap().charges +=
-                self.governor_effect(pid, cid, crate::name!("builder_charges")) as i32;
-        }
-        if religious || warrior_monk {
+
+        self.finish_new_unit(pid, cid, placed, formation);
+        if self.rules.units[unit].class == "religious" || unit == crate::name!("warrior_monk") {
             self.units.get_mut(&placed).unwrap().religion =
                 self.city_religion(&self.cities[&cid]).map(str::to_string);
         }
-        if currency == "gold" {
-            self.players[pid].gold -= cost;
-        } else {
-            self.players[pid].faith -= cost;
-        }
+
+        *currency.purse_of(&mut self.players[pid]) -= cost;
         if let Some((resource, amount)) = strategic_payment {
-            let stock = self.strategic_stockpile(pid, resource);
-            self.players[pid]
-                .strategic_resources
-                .insert(Name::new(&resource), stock - amount);
+            let left = self.strategic_stockpile(pid, resource) - amount;
+            self.players[pid].strategic_resources.insert(resource, left);
         }
-        if unit == "settler" && self.settler_consumes_population(pid, cid) {
-            self.cities.get_mut(&cid).unwrap().pop -= 1;
-        }
-        self.janissary_takes_a_citizen(pid, cid, unit);
-        bump(&mut self.players[pid], &format!("trained:{unit}"));
-        if formation == 1 {
-            bump(&mut self.players[pid], "corps");
-        }
-        self.note_formation_moment(pid, placed);
-        if rock_band {
-            bump(&mut self.players[pid], "purchased:rock_band");
-        }
-        if naturalist {
-            bump(&mut self.players[pid], "purchased:naturalist");
+        if unit == crate::name!("rock_band") || unit == crate::name!("naturalist") {
+            bump(&mut self.players[pid], &format!("purchased:{unit}"));
         }
         Ok(())
+    }
+
+    /// The strategic resource that `cid` charges for a bought unit beside its price, and how
+    /// much of it.
+    fn purchase_resource(&self, cid: u32, unit: Name, formation: u8) -> Option<(Name, f64)> {
+        let item = match formation {
+            0 => Item::Unit { unit },
+            _ => Item::Formation { unit, formation },
+        };
+        self.rules.units[unit]
+            .requires_resource
+            .map(|resource| (resource, self.unit_resource_cost(cid, &item)))
+            .filter(|(_, amount)| *amount > 0.0)
+    }
+
+    /// Whether the owner of `cid` holds the resource it charges for the unit. What a paused
+    /// build of the same unit has set aside pays for that build alone.
+    pub(super) fn has_purchase_resource(&self, cid: u32, unit: Name, formation: u8) -> bool {
+        let owner = self.cities[&cid].owner;
+        self.purchase_resource(cid, unit, formation)
+            .is_none_or(|(resource, amount)| {
+                self.strategic_stockpile(owner, resource) + f64::EPSILON >= amount
+            })
+    }
+
+    /// Whether a unit bought in `cid` finds a tile to stand on.
+    pub(super) fn has_room_for_purchase(&self, cid: u32, unit: Name) -> bool {
+        let religious = self.rules.units[unit].class == "religious";
+        (religious && self.open_holy_site(cid).is_some())
+            || self.city_unit_start(&self.cities[&cid], unit).is_some()
+    }
+
+    /// Put a bought unit on the map: a religious one on the city's Holy Site while that has
+    /// room, anything else where the city starts its kind.
+    fn place_bought_unit(&mut self, cid: u32, unit: Name) -> Option<u32> {
+        if self.rules.units[unit].class != "religious" {
+            return self.place_city_unit(cid, unit);
+        }
+        let owner = self.cities[&cid].owner;
+        let placed = match self.open_holy_site(cid) {
+            Some(site) => self.spawn_unit(unit.as_str(), owner, site),
+            None => self.place_city_unit(cid, unit)?,
+        };
+        self.give_spread_charges_of(cid, placed);
+        Some(placed)
+    }
+
+    /// The city's working Holy Site, unless a religious or a foreign unit stands on it.
+    fn open_holy_site(&self, cid: u32) -> Option<Pos> {
+        let city = &self.cities[&cid];
+        city.districts.iter().find_map(|(district, position)| {
+            (self.district_is_family(district, crate::name!("holy_site"))
+                && self.district_is_active(city, district, *position)
+                && self
+                    .map
+                    .get(*position)
+                    .is_some_and(|tile| self.rules.is_passable(tile) && !self.rules.is_water(tile))
+                && self.unit_ids_at(*position).iter().all(|uid| {
+                    let other = &self.units[uid];
+                    other.owner == city.owner && self.rules.units[other.kind].class != "religious"
+                }))
+            .then_some(*position)
+        })
+    }
+
+    /// The spread charges that `cid`'s buildings add go with the unit it sold. `spawn_unit`
+    /// has given it those of the city it stands in, which may be another of its owner's or none.
+    fn give_spread_charges_of(&mut self, cid: u32, uid: u32) {
+        let unit = &self.units[&uid];
+        if !units::carries_spread_charges(&self.rules.units[unit.kind], unit.kind.as_str()) {
+            return;
+        }
+        let bonus = |cid: u32| {
+            let effect = crate::name!("religious_unit_spread_charges");
+            self.city_building_effect(&self.cities[&cid], effect) as i32
+        };
+        let change = bonus(cid) - self.city_at(unit.pos).map_or(0, bonus);
+        self.units.get_mut(&uid).unwrap().charges += change;
     }
 
     pub(super) fn do_buy_building(
@@ -5726,22 +3699,11 @@ impl Game {
         let item = Item::Building {
             building: Name::new(building),
         };
-        let spec = self
-            .rules
-            .buildings
-            .get(building)
-            .cloned()
-            .ok_or_else(|| "no such building".to_string())?;
-        let congress_district = spec
-            .district
-            .map(|district| self.district_family(district))
-            .unwrap_or(crate::name!("city_center"));
-        if self.congress_effect_active("urban_development_treaty", "B", congress_district.as_str())
-        {
-            return Err("World Congress prohibits buildings in that district".into());
+        if !self.rules.buildings.contains_key(building) {
+            return Err("no such building".into());
         }
-        if self.congress_effect_active("global_energy_treaty", "A", building) {
-            return Err("World Congress prohibits that power plant".into());
+        if self.congress_forbids_building(Name::new(building)) {
+            return Err("World Congress prohibits that building".into());
         }
         if self.cities[&cid]
             .buildings
@@ -5750,200 +3712,46 @@ impl Game {
         {
             return Err("building cannot be purchased that way".into());
         }
-        if currency == "gold" {
-            let cost = self
-                .building_gold_purchase_cost(pid, cid, building)
-                .ok_or_else(|| "building cannot be purchased with Gold".to_string())?;
-            if self.players[pid].gold + f64::EPSILON < cost {
-                return Err("cannot afford".into());
-            }
-            if !self.complete_item(pid, cid, &item) {
-                return Err("building purchase failed".into());
-            }
-            self.players[pid].gold -= cost;
-            self.finish_purchased_building(cid, &item);
-            return Ok(());
-        }
-        if currency != "faith" {
+        let Some(currency) = Currency::named(currency) else {
             return Err("building cannot be purchased that way".into());
-        }
-        let cost = self
-            .building_faith_purchase_cost(pid, cid, building)
-            .ok_or_else(|| "building cannot be purchased with Faith".to_string())?;
-        if self.players[pid].faith < cost {
+        };
+        let price = self.building_price(pid, cid, building, currency);
+        let cost = price.ok_or_else(|| match currency {
+            Currency::Gold => "building cannot be purchased with Gold".to_string(),
+            Currency::Faith => "building cannot be purchased with Faith".to_string(),
+        })?;
+        if currency.held_by(&self.players[pid]) + f64::EPSILON < cost {
             return Err("cannot afford".into());
         }
         if !self.complete_item(pid, cid, &item) {
             return Err("building purchase failed".into());
         }
-        self.players[pid].faith -= cost;
+        *currency.purse_of(&mut self.players[pid]) -= cost;
         self.finish_purchased_building(cid, &item);
         Ok(())
     }
 
-    /// The half of a building purchase gate that does not depend on the
-    /// currency.
-    ///
-    /// ⚠ One engine, two purchase paths. `building_faith_purchase_cost` and
-    /// `building_gold_purchase_cost` asked the same three questions in two
-    /// hand-copied preambles, and the last time those drifted the Faith path
-    /// sold a city defence the Gold path had always refused — 99 purchases the
-    /// live host rejected, recorded in the comment below. They now ask them
-    /// once.
-    ///
-    /// `Err` is an answer the gate has already settled: the host's own price
-    /// (or its refusal), or a building the shipped ruleset sells for no
-    /// currency at all. `Ok` hands back the item and its district family for
-    /// the currency's own rules to price.
-    pub(super) fn building_purchase_gate(
+    /// What the city asks its owner for the building, or `None` where it does not sell it
+    /// so ([`Shop::building_price`]).
+    fn building_price(
         &self,
+        pid: usize,
         cid: u32,
         building: &str,
-        spec: &crate::rules::BuildingSpec,
-        currency: &str,
-    ) -> Result<(Item, Name), Option<f64>> {
-        let item = Item::Building {
-            building: self
-                .rules
-                .buildings
-                .get_key_value(building)
-                .map_or_else(|| Name::new(building), |(name, _)| *name),
-        };
-        // ★ The host's own answer first. When the export carried this city's
-        // purchase menu (`StateCity::purchasable`) the price is the engine's
-        // `GetPurchaseCost` and an item off the menu is not for sale; the
-        // model's rules below are what the board falls back on without it.
-        if let Some(host) = self.host_purchase_price(cid, &item, currency) {
-            return Err(host.filter(|_| !self.purchase_is_blocked(cid, &item)));
-        }
-        let district = spec
-            .district
-            .map(|district| self.district_family(district))
-            .unwrap_or(crate::name!("city_center"));
-        // ★★★ CIVILIZATION VI SELLS A CITY DEFENCE FOR NO CURRENCY AT ALL.
-        //
-        // Every purchasable building in the shipped ruleset declares a
-        // `PurchaseYield` -- Monument, Barracks, Granary, Library, Shrine, all
-        // of them. `BUILDING_WALLS`, `BUILDING_CASTLE`, `BUILDING_STAR_FORT`
-        // and Georgia's `BUILDING_TSIKHE` declare none, in any base or
-        // expansion file, so no currency can buy them. Valletta's suzerain
-        // bonus is `MODIFIER_PLAYER_CITIES_ENABLE_BUILDING_FAITH_PURCHASE` with
-        // `DistrictType = DISTRICT_CITY_CENTER`: it changes which currency a
-        // purchasable building takes, not whether an unpurchasable one becomes
-        // buyable. The three `..._PURCHASE_CHEAPER_WALLS/CASTLE/STAR_BONUS`
-        // cost modifiers beside it are vestigial -- they discount a purchase
-        // the game never offers.
-        //
-        // The Faith path granted the opposite until 2026-08-18, while the Gold
-        // path had always refused the same buildings for the same reason. The
-        // live seat paid for it: runs `civvis-20260818T113115Z` and `104654Z`,
-        // the two whose minors list carries Valletta with this seat as
-        // suzerain, issued 99 Faith purchases of `BUILDING_CASTLE` (53),
-        // `BUILDING_STAR_FORT` (32) and `BUILDING_WALLS` (14). The host refused
-        // every one, with no reason text and with all four of the mod's probed
-        // parameter shapes answering `can = false`. The other six runs, which
-        // have no Valletta, refused none. Two copies of a gate is how that
-        // happens; this is the copy that is left.
-        if spec.outer_defense > 0 {
-            return Err(None);
-        }
-        Ok((item, district))
+        currency: Currency,
+    ) -> Option<f64> {
+        self.players.get(pid)?;
+        let (&building, _) = self.rules.buildings.get_key_value(building)?;
+        Shop::of(&Buyer::of(self, pid), cid)?.building_price(building, currency)
     }
 
-    /// Faith price for a building unlocked by a Worship belief, Jesuit
-    /// Education, Valletta, or Mali. A host purchase menu takes precedence.
-    /// On an ordinary board, the latter three allow a different currency for
-    /// a building this city can produce. Worship has its own prerequisites.
     pub(crate) fn building_faith_purchase_cost(
         &self,
         pid: usize,
         cid: u32,
         building: &str,
     ) -> Option<f64> {
-        let city = self.cities.get(&cid).filter(|city| city.owner == pid)?;
-        let spec = self.rules.buildings.get(building)?;
-        if city.buildings.iter().any(|owned| owned == building) {
-            return None;
-        }
-        let (item, district) = match self.building_purchase_gate(cid, building, spec, "faith") {
-            Ok(gate) => gate,
-            Err(settled) => return settled,
-        };
-        let valletta = self.grants_city_state_unique_bonus(pid, "Valletta")
-            && matches!(district.as_str(), "city_center" | "encampment")
-            && self.can_produce(pid, cid, &item);
-        let mali = district == "commercial_hub"
-            && self.buys_commercial_buildings_with_faith(pid)
-            && self.can_produce(pid, cid, &item);
-        let religion = self.city_religion(city);
-        let worship = matches!(item, Item::Building { building }
-            if spec.worship_belief.is_some() && self.worship_house_is_open(cid, city, building));
-        // Jesuit Education used to bypass the technology, civilization,
-        // society and exclusion checks. Georgia could buy both a Madrasa
-        // and an Alchemical Society in the same Campus.
-        let jesuit = matches!(district.as_str(), "campus" | "theater_square")
-            && {
-                let effect = crate::name!("faith_purchase_science_culture_buildings");
-                religion.is_some_and(|religion| self.religion_belief_effect(religion, effect) > 0.0)
-                    || self.minority_follower_belief_effect(city, effect) > 0.0
-            }
-            && self.can_produce(pid, cid, &item);
-        let worship = worship
-            && spec
-                .district
-                .is_none_or(|required| self.city_has_district_family(city, required))
-            && spec
-                .requires
-                .iter()
-                .all(|required| self.city_has_building_family(city, *required));
-        let aksumite = building == "archaeological_museum"
-            && Self::aksumite_museums(&self.players[pid])
-            && self.can_produce(pid, cid, &item);
-        if !valletta && !mali && !aksumite && !jesuit && !worship {
-            return None;
-        }
-        // The halved conversion existed only for the wall tiers above, which
-        // are now refused outright; every remaining Faith purchase pays the
-        // stock two-for-one.
-        let conversion = 2.0;
-        // Theocracy's 15% covers buildings as well: 190 Faith for a Mosque
-        // becomes 160 and 80 for a Water Mill 65, rounded down to a five.
-        let government = self.gov_effects(pid).faith_purchase_discount_pct;
-        let discount = (self.city_district_effect(city, "gold_faith_purchase_discount_pct")
-            + government)
-            .clamp(0.0, 100.0);
-        let price = self.building_price_basis(pid, cid, &item) * conversion;
-        let left = if worship {
-            self.worship_price_left(religion)
-        } else {
-            1.0
-        };
-        let price = price * (1.0 - discount / 100.0) * left;
-        Some(Self::round_purchase_cost(price))
-    }
-
-    /// Stock Gold purchase price for an ordinary building. City defenses,
-    /// Flood Barriers, Government Plaza buildings, and wonders remain
-    /// Production-only; all normal unlock, district, prerequisite, unique,
-    /// and Congress gates are inherited from `can_produce`.
-    #[inline]
-    pub(super) fn building_gold_purchase_cost_prefiltered(
-        &self,
-        pid: usize,
-        cid: u32,
-        building: Name,
-        discount_factor: f64,
-        blocked_purchases_empty: bool,
-    ) -> Option<f64> {
-        let item = Item::Building { building };
-        if !self.can_produce(pid, cid, &item)
-            || (!blocked_purchases_empty && self.purchase_is_blocked(cid, &item))
-        {
-            return None;
-        }
-        Some(Self::round_purchase_cost(
-            self.building_price_basis(pid, cid, &item) * 4.0 * discount_factor,
-        ))
+        self.building_price(pid, cid, building, Currency::Faith)
     }
 
     pub(crate) fn building_gold_purchase_cost(
@@ -5952,39 +3760,7 @@ impl Game {
         cid: u32,
         building: &str,
     ) -> Option<f64> {
-        let spec = self.rules.buildings.get(building)?;
-        let (item, district) = match self.building_purchase_gate(cid, building, spec, "gold") {
-            Ok(gate) => gate,
-            Err(settled) => return settled,
-        };
-        if spec.wonder
-            // The nine worship buildings are the only ones the game sells for
-            // Faith and not for Gold (`PurchaseYield="YIELD_FAITH"`).
-            || spec.worship_belief.is_some()
-            || district == "government_plaza"
-            || spec
-                .effects
-                .get("protect_coastal_lowlands")
-                .copied()
-                .unwrap_or(0.0)
-                > 0.0
-            || !self.can_produce(pid, cid, &item)
-            // ⚠ `can_produce` reads `blocked_production`; a PURCHASE refusal lands
-            // in `blocked_purchases`, a different set with a different meaning —
-            // "the host will not sell this here right now" rather than "this city
-            // cannot build it". Without this the two never met and a refused
-            // purchase was re-offered every turn.
-            || self.purchase_is_blocked(cid, &item)
-        {
-            return None;
-        }
-        let discount = (self
-            .city_district_effect(&self.cities[&cid], "gold_faith_purchase_discount_pct")
-            + self.gov_effects(pid).gold_purchase_discount_pct)
-            .clamp(0.0, 100.0);
-        Some(Self::round_purchase_cost(
-            self.building_price_basis(pid, cid, &item) * 4.0 * (1.0 - discount / 100.0),
-        ))
+        self.building_price(pid, cid, building, Currency::Gold)
     }
 
     pub(super) fn finish_purchased_building(&mut self, cid: u32, item: &Item) {
@@ -5998,31 +3774,18 @@ impl Game {
         }
     }
 
-    /// What a whole district costs in `currency`, the same for the menu, the
-    /// quote and the purchase. `GOLD_PURCHASE_MULTIPLIER` is Gold's alone, as
-    /// for a unit, and `GetDistrictPurchaseCost` ends on a multiple of
-    /// `PURCHASE_DIVISOR`. A Suguba takes a fifth off here too
-    /// (`SUGUBA_CHEAPER_DISTRICT_PURCHASE`).
-    pub(super) fn district_purchase_cost(
+    /// What the city asks its owner for the district on `pos`, or `None` where it does not
+    /// sell it so ([`Shop::district_price`]).
+    fn district_price(
         &self,
         pid: usize,
         cid: u32,
-        district: &str,
-        currency: &str,
-    ) -> f64 {
-        let (per_production, government) = if currency == "faith" {
-            (2.0, 0.0)
-        } else {
-            (4.0, self.gov_effects(pid).gold_purchase_discount_pct)
-        };
-        let discount = government
-            + self.city_district_effect(&self.cities[&cid], "gold_faith_purchase_discount_pct");
-        Self::round_purchase_cost(
-            self.game_speed
-                .scale(self.district_cost_for_placement(pid, district, true))
-                * per_production
-                * (1.0 - discount / 100.0).max(0.0),
-        )
+        district: Name,
+        pos: Pos,
+        currency: Currency,
+    ) -> Option<f64> {
+        self.players.get(pid)?;
+        Shop::of(&Buyer::of(self, pid), cid)?.district_price(district, pos, currency)
     }
 
     pub(super) fn do_buy_district(
@@ -6036,43 +3799,21 @@ impl Game {
         if self.cities.get(&cid).is_none_or(|city| city.owner != pid) {
             return Err("not your city".into());
         }
-        let allowed = match currency {
-            "faith" => {
-                self.governor_effect(pid, cid, crate::name!("faith_purchase_districts")) > 0.0
-            }
-            "gold" => self.governor_effect(pid, cid, crate::name!("gold_purchase_districts")) > 0.0,
-            _ => false,
-        };
-        if !allowed {
+        let district = Name::new(district);
+        let price = Currency::named(currency).and_then(|currency| {
+            let price = self.district_price(pid, cid, district, pos, currency)?;
+            Some((currency, price))
+        });
+        let Some((currency, cost)) = price else {
             return Err("district cannot be purchased that way".into());
-        }
-        let item = Item::District {
-            district: Name::new(district),
-            pos,
         };
-        if !self.can_produce(pid, cid, &item) {
-            return Err("cannot purchase that district".into());
-        }
-        if self.map.tiles[&pos].district_foundation.is_some() {
-            return Err("a placed district must be completed with production".into());
-        }
-        let cost = self.district_purchase_cost(pid, cid, district, currency);
-        let bank = if currency == "faith" {
-            self.players[pid].faith
-        } else {
-            self.players[pid].gold
-        };
-        if bank + f64::EPSILON < cost {
+        if currency.held_by(&self.players[pid]) + f64::EPSILON < cost {
             return Err("cannot afford".into());
         }
-        if !self.complete_item(pid, cid, &item) {
+        if !self.complete_item(pid, cid, &Item::District { district, pos }) {
             return Err("district placement failed".into());
         }
-        if currency == "faith" {
-            self.players[pid].faith -= cost;
-        } else {
-            self.players[pid].gold -= cost;
-        }
+        *currency.purse_of(&mut self.players[pid]) -= cost;
         Ok(())
     }
 
@@ -6084,7 +3825,8 @@ impl Game {
             return Err("cannot afford".into());
         }
         self.players[pid].gold -= cost;
-        self.map.tiles.get_mut(&pos).unwrap().owner_city = Some(cid);
+        let bought = self.map.tiles.get_mut(&pos).unwrap();
+        bought.change_hands(Some(cid));
         let city = self.cities.get_mut(&cid).unwrap();
         if !city.owned_tiles.contains(&pos) {
             city.owned_tiles.push(pos);
@@ -6307,6 +4049,7 @@ impl Game {
                 | Action::CondemnHeretic { unit, .. }
                 | Action::PlunderTradeRoute { unit }
                 | Action::AirRebase { unit, .. }
+                | Action::Paradrop { unit, .. }
                 | Action::AirPatrol { unit, .. } => {
                     sim_moves.insert(*unit, 0.0);
                 }
@@ -6351,6 +4094,12 @@ impl Game {
         let rock_band = unit_kind == crate::name!("rock_band");
         let promotion_keeps_moves =
             self.civ_effect(pid, crate::name!("promote_no_finish_moves")) > 0.0;
+        let class = self.rules.units[unit_kind].promotion_class.as_str();
+        if matches!(class, "rock_band" | "religious_apostle") {
+            self.players[pid]
+                .promotions_taken
+                .insert(Name::new(promotion));
+        }
         let distinguished = {
             let unit = self.units.get_mut(&uid).unwrap();
             let extra_first_promotion = unit.extra_first_promotion;
@@ -6700,11 +4449,13 @@ impl Game {
             .ok_or_else(|| "no enemy military target".to_string())?;
         let defender = self.units[&defender_id].clone();
         self.record_war_unit_participation(&defender, pid);
-        let defense = effective_strength(
-            self.unit_strength(&defender, true) + self.ranged_defense_bonus(&defender, false)
-                - self.enemy_beside_penalty(&defender),
-            defender.hp,
-        ) + self.tile_defense_bonus(target);
+        let defense = self.struck_afloat(&defender).unwrap_or_else(|| {
+            effective_strength(
+                self.unit_strength(&defender, true) + self.ranged_defense_bonus(&defender, false)
+                    - self.enemy_beside_penalty(&defender),
+                defender.hp,
+            ) + self.tile_defense_bonus(target)
+        });
         let emergency_bonus = self.players[pid]
             .counters
             .get(&format!("emergency_city_strike_vs:{}", defender.owner))
@@ -6713,7 +4464,7 @@ impl Game {
         // The Encampment strikes by its own wounds and not by the city's.
         let wounds = super::city::district_wounds(district.hp, 100);
         let attack = (self.city_printed_ranged_strength(cid) - wounds).max(0.0) + emergency_bonus;
-        let dealt = damage(attack, defense, &mut self.rng);
+        let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
         self.units.get_mut(&defender_id).unwrap().hp -= dealt;
         let defender_dead = self.units[&defender_id].hp <= 0;
         self.record_emergency_combat(pid, defender.owner, defender_dead);
@@ -7293,6 +5044,7 @@ impl Game {
             give_gold: 0.0,
             give_gpt: 0.0,
             request_gold: demand_gold.unwrap_or(0.0),
+            request_gpt: 0.0,
             open_borders: false,
             friendship: false,
             peace: false,
@@ -7409,10 +5161,8 @@ impl Game {
             && !self.denounced_active(first, second)
             && !self.denounced_active(second, first)
             && !(self.is_at_war(first, target) && self.is_at_war(second, target))
-            && !self.are_friends(first, target)
-            && !self.are_friends(second, target)
-            && !self.are_allied(first, target)
-            && !self.are_allied(second, target)
+            && !self.pact_bars_war(first, target)
+            && !self.pact_bars_war(second, target)
             && !self.emergency_coalition_pair(first, target)
             && !self.emergency_coalition_pair(second, target)
             && self.peace_treaty_until(first, target).is_none()
@@ -8245,7 +5995,8 @@ impl Game {
 
     /// Whether the receiver can house the post-trade inventory. Typed slots
     /// are exclusive except that Art and Religious Art share museum slots;
-    /// universal slots absorb only the remaining overflow.
+    /// universal slots absorb only the remaining overflow, artifacts excepted
+    /// (`GreatWork_ValidSubTypes`).
     pub(super) fn great_work_receipts_fit(
         &self,
         receiver: usize,
@@ -8278,7 +6029,11 @@ impl Game {
             if count < 0 {
                 return false;
             }
-            overflow += (count - typed.get(kind).copied().unwrap_or(0)).max(0);
+            let over = (count - typed.get(kind).copied().unwrap_or(0)).max(0);
+            if kind == "artifact" && over > 0 {
+                return false;
+            }
+            overflow += over;
         }
         overflow <= any
     }
@@ -8440,6 +6195,17 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(f64, f64), String> {
+        // Recheck even a stored price. A fogged planning board may have
+        // received that quote before the planner chose its payment terms.
+        if self.league_trade_limits(from)
+            && [offer, request].iter().any(|side| {
+                side.gold_per_turn > 0.0
+                    || !side.cities.is_empty()
+                    || (self.turn < 20 && side.great_works.contains_key("relic"))
+            })
+        {
+            return Err("trade outside league team terms".into());
+        }
         if let Some(quoted) = self.quoted_trade_utilities(from, to, offer, request) {
             // The view cannot check the rival's side of the exchange; the
             // board that quoted it has.
@@ -8673,13 +6439,24 @@ impl Game {
                 *unit,
             )
         });
-        for unit_id in units {
+        for &unit_id in &units {
             if let Some(destination) = self.peaceful_city_transfer_destination(unit_id, city_id) {
                 self.relocate(unit_id, destination);
             } else {
                 // A malformed scenario with no legal remaining base must not
                 // hand the seller's unit to the buyer.
                 self.remove_unit(unit_id);
+            }
+        }
+        // Each goes to the nearest tile that takes it, which need not be the
+        // same one for a soldier and the unit linked to it.
+        for unit_id in units {
+            let parted = self.units.get(&unit_id).is_some_and(|unit| {
+                let peer = unit.linked_to.and_then(|peer| self.units.get(&peer));
+                peer.is_some_and(|peer| peer.pos != unit.pos)
+            });
+            if parted {
+                self.unlink(unit_id);
             }
         }
     }
@@ -8916,7 +6693,10 @@ impl Game {
     /// buyer's whole spendable treasury and this empire's whole uncommitted
     /// income. Execute one, then ask again.
     pub fn war_eve_deals(&self, viewer: usize, target: usize) -> Vec<QuickDeal> {
+        // These sales deliberately count on a declaration cancelling the
+        // goods and future payments. Use the ordinary market in league play.
         if viewer >= self.players.len()
+            || self.league_trade_limits(viewer)
             || target >= self.players.len()
             || viewer == target
             || !self.players[viewer].alive
@@ -9048,6 +6828,11 @@ impl Game {
         let mut influence = (base_influence
             + economic_alliance_influence
             + self.policy_effect(pid, crate::name!("influence_per_turn"))
+            + self
+                .rules
+                .abilities
+                .bbg_sumer_influence_point_per_alliance_level
+                * self.gilgamesh_alliance_level(pid)
             + building_effect("influence_points"))
             * (1.0 + self.gov_effects(pid).influence_pct / 100.0);
         // Rogue State: ROGUESTATE_DISABLE_INFLUENCE — no points, no Envoys.

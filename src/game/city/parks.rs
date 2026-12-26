@@ -110,9 +110,9 @@ impl Game {
     /// under. Outside a scope this computes as it always did, so a caller that
     /// is mutating between reads cannot see a stale figure.
     pub fn tile_appeal(&self, position: Pos) -> i32 {
-        crate::game::remembered(&self.query_memo.appeal, position, || {
-            self.tile_appeal_uncached(position)
-        })
+        self.memo
+            .appeal
+            .remembered(position, || self.tile_appeal_uncached(position))
     }
 
     /// An unowned tile has no city, governor or empire modifiers. On a
@@ -122,8 +122,7 @@ impl Game {
         if !self.observed_appeal.is_empty() {
             return;
         }
-        let mut memo = self.query_memo.appeal.borrow_mut();
-        let Some(cache) = memo.as_mut() else {
+        let Some(mut cache) = self.memo.appeal.entries() else {
             return;
         };
         if !cache.is_empty() {
@@ -151,7 +150,7 @@ impl Game {
                 }
                 None => {}
             }
-            let mut appeal = i32::from(tile.has_river());
+            let mut appeal = i32::from(tile.has_river()) - i32::from(tile.pillaged);
             for &ni in self.map.neighbor_indices(index).as_slice() {
                 appeal += edge[ni as usize];
             }
@@ -267,7 +266,8 @@ impl Game {
         if let Some(SetAppeal::Base(base)) = set {
             appeal += base;
         } else {
-            appeal += i32::from(tile.has_river());
+            // Pillage takes 1 from the tile itself as it does from each beside it.
+            appeal += i32::from(tile.has_river()) - i32::from(tile.pillaged);
             for &ni in self.map.neighbor_indices(index).as_slice() {
                 appeal = self.add_neighbor_appeal(
                     appeal,
@@ -373,7 +373,7 @@ impl Game {
                 || tile.submerged
                 || tile.improvement.is_some()
                 || tile.district.is_some()
-                || tile.district_foundation.is_some()
+                || tile.is_a_building_site()
                 || tile.wonder.is_some()
                 || self.city_at(pos).is_some()
             {
@@ -459,7 +459,7 @@ impl Game {
                 || first_tile.submerged
                 || first_tile.improvement.is_some()
                 || first_tile.district.is_some()
-                || first_tile.district_foundation.is_some()
+                || first_tile.is_a_building_site()
                 || first_tile.wonder.is_some()
             {
                 continue;
@@ -502,9 +502,9 @@ impl Game {
     }
 
     pub(in crate::game) fn established_national_parks(&self, pid: usize) -> Vec<(u32, [Pos; 4])> {
-        crate::game::remembered(&self.query_memo.national_parks, pid, || {
-            self.established_national_parks_uncached(pid)
-        })
+        self.memo
+            .national_parks
+            .remembered(pid, || self.established_national_parks_uncached(pid))
     }
 
     pub(in crate::game) fn established_national_parks_uncached(

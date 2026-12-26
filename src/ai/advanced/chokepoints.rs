@@ -112,6 +112,19 @@ const PASS_ENCAMPMENT_MAX_TURNS: f64 = 12.0;
 const PASS_BUYOUT_MAX_TURNS: f64 = 15.0;
 /// Maximum Standard-speed Gold price for a ring-2/3 frontier pass tile buyout.
 const PASS_BUYOUT_MAX_BASE_COST: f64 = 200.0;
+/// Minimum detour steps for the targeted wartime ring-2/3 chokepoint tile
+/// buyout window (major mountain corridors only).
+pub(crate) const WARTIME_MAJOR_PASS_MIN_DETOUR: f64 = 10.0;
+/// Minimum friendly land military defenders near a frontier city (`<= 5` hexes)
+/// before the strictly-safe wartime buyout window may fire.
+const WARTIME_BUYOUT_MIN_LOCAL_DEFENDERS: usize = 2;
+const WARTIME_BUYOUT_DEFENDER_RADIUS: i32 = 5;
+/// Remaining build turns within which a placed pass-sealing Encampment is held
+/// to completion while hostile/overwhelming troops remain visible or at war.
+const PASS_PERSIST_FINISH_TURNS: f64 = 3.0;
+/// Recent attack window (turns) within which a city yields its queue to
+/// immediate defense rather than resuming a pass-sealing Encampment.
+const PASS_PERSIST_ATTACK_MEMORY: u32 = 4;
 
 #[derive(Clone, Copy)]
 struct CachedNarrows {
@@ -784,8 +797,8 @@ impl AdvancedAi {
     }
 
     /// Whether an explored foreign city/camp OR a visible non-recon military
-    /// unit of a threatening pre-war major sits near `city_pos`. Cheap early
-    /// exit for interior cities.
+    /// unit of a threatening pre-war or at-war major sits near `city_pos`.
+    /// Cheap early exit for interior cities.
     fn city_has_pass_threat_nearby(g: &Game, pid: usize, city_pos: Pos) -> bool {
         if Self::city_has_rival_near_pass(g, pid, city_pos) {
             return true;
@@ -798,7 +811,8 @@ impl AdvancedAi {
                 && spec.class == "military"
                 && spec.promotion_class != "recon"
                 && spec.domain.as_deref().is_none_or(|d| d == "land")
-                && Self::is_threatening_prewar_major(g, pid, unit.owner)
+                && ((g.players[unit.owner].is_major() && g.is_at_war(pid, unit.owner))
+                    || Self::is_threatening_prewar_major(g, pid, unit.owner))
                 && g.unit_visible_to(unit.id, pid)
                 && g.wdist(unit.pos, city_pos) <= max_troop_dist
         })
@@ -829,7 +843,7 @@ impl AdvancedAi {
         }
         if tile.flooded
             || tile.district.is_some()
-            || tile.district_foundation.is_some()
+            || tile.is_a_building_site()
             || tile.wonder.is_some()
             || tile.improvement == Some(crate::name!("national_park"))
             || !g.rules.is_passable(tile)
@@ -1131,9 +1145,9 @@ impl AdvancedAi {
     /// Peacetime wrapper for [`Self::chokepoint_pass_tile_buyout`] run inside
     /// `take_turn_inner`'s early purchase pass ahead of generic production
     /// tiles and backlog builders. Strict no-op during any active major war
-    /// (where buyouts wait for `advanced_gold_spending` after wartime upgrades)
-    /// and preserves full emergency defender, upkeep, watched-capital, and
-    /// opening Builder Gold reserves.
+    /// (where buyouts wait for wartime upgrades and the strictly-safe wartime
+    /// buyout window) and preserves full emergency defender, upkeep,
+    /// watched-capital, and opening Builder Gold reserves.
     pub(super) fn peacetime_chokepoint_pass_tile_buyout(
         &self,
         g: &mut Game,
@@ -1152,6 +1166,348 @@ impl AdvancedAi {
             .max(self.watched_capital_defender_reserve(g, pid).max(0.0))
             + self.opening_builder_reserve(g, pid, plan);
         self.chokepoint_pass_tile_buyout(g, pid, reserve)
+    }
+
+    /// Cheapest legal land military defender Gold price for emergency garrison
+    /// readiness (non-recon, land domain) across `pid`'s cities.
+    fn cheapest_emergency_garrison_price(&self, g: &Game, pid: usize) -> f64 {
+        let player = &g.players[pid];
+        let cities = g.player_city_ids(pid);
+        let mut cheapest: Option<f64> = None;
+        for (name, spec) in &g.rules.units {
+            if spec.class != "military"
+                || spec.promotion_class == "recon"
+                || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                || spec.tech.is_some_and(|t| !player.techs.contains(&t))
+                || spec.civic.is_some_and(|c| !player.civics.contains(&c))
+                || spec
+                    .obsolete_tech
+                    .is_some_and(|t| player.techs.contains(&t))
+            {
+                continue;
+            }
+            let item = crate::game::Item::Unit { unit: *name };
+            if !cities.iter().any(|&cid| g.can_produce(pid, cid, &item)) {
+                continue;
+            }
+            let price = g.item_cost_for(pid, &item) * 4.0;
+            if cheapest.is_none_or(|old| price < old) {
+                cheapest = Some(price);
+            }
+        }
+        cheapest.unwrap_or_else(|| {
+            self.emergency_defender_price(g, pid).unwrap_or_else(|| {
+                g.game_speed
+                    .scale(super::gold_and_cards::FALLBACK_DEFENDER_PRICE)
+            })
+        })
+    }
+
+    /// Minimum Gold cost of any still-pending legal land military upgrade across
+    /// `pid`'s standing army (0 if no land unit awaits an upgrade), so the
+    /// wartime chokepoint buyout never cannibalizes a waiting unit upgrade
+    /// while not letting a single expensive late-era upgrade lock out a cheap
+    /// chokepoint tile.
+    fn pending_land_upgrade_reserve(g: &Game, pid: usize) -> f64 {
+        g.player_unit_ids(pid)
+            .into_iter()
+            .filter_map(|uid| {
+                let unit = g.units.get(&uid)?;
+                let spec = &g.rules.units[unit.kind];
+                if spec.class != "military"
+                    || spec.promotion_class == "recon"
+                    || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                {
+                    return None;
+                }
+                let (_target, gold_cost, _res) = g.unit_gold_upgrade_offer(pid, uid)?;
+                Some(gold_cost)
+            })
+            .reduce(f64::min)
+            .unwrap_or(0.0)
+    }
+
+    /// Emergency-garrison + unit-upgrade Gold floor preserved by
+    /// [`Self::wartime_chokepoint_pass_tile_buyout`] when evaluating `cid`:
+    /// preserves full `threatened_city_gold_floor` whenever another city is
+    /// threatened (or any city is bleeding), watched-capital garrison reserve,
+    /// upkeep floor, held upgrade bills, any pending land upgrade, deficit
+    /// cover, and at least half the cheapest emergency garrison price (capped
+    /// at 120 Standard-speed Gold) even when every city is healthy and defended.
+    fn wartime_buyout_gold_floor(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &super::StrategicPlan,
+        cid: u32,
+    ) -> f64 {
+        let upgrade_floor = self
+            .upgrade_treasury_floor(g, pid, super::WARTIME_UPGRADE_FLOOR)
+            .max(self.purchase_upkeep_floor(g, pid, 0.0))
+            .max(Self::pending_land_upgrade_reserve(g, pid));
+        let quiet_garrison_buffer =
+            (0.5 * self.cheapest_emergency_garrison_price(g, pid)).min(g.game_speed.scale(120.0));
+        let other_city_threatened = plan.threatened_city.is_some_and(|other| other != cid);
+        let threatened_floor = if other_city_threatened {
+            self.threatened_city_gold_floor(g, pid, plan)
+        } else {
+            0.0
+        };
+        let garrison_floor = threatened_floor
+            .max(self.watched_capital_defender_reserve(g, pid).max(0.0))
+            .max(quiet_garrison_buffer);
+        let deficit_cover =
+            super::gold_and_cards::DEFICIT_COVER_TURNS * (-g.players[pid].gold_per_turn).max(0.0);
+        upgrade_floor.max(garrison_floor) + deficit_cover
+    }
+
+    /// Friendly land military units within `radius` of `city_pos`.
+    fn local_land_defender_count(g: &Game, pid: usize, city_pos: Pos, radius: i32) -> usize {
+        g.units
+            .values()
+            .filter(|unit| {
+                let spec = &g.rules.units[unit.kind];
+                unit.owner == pid
+                    && unit.hp > 0
+                    && spec.class == "military"
+                    && spec.promotion_class != "recon"
+                    && spec.domain.as_deref().is_none_or(|d| d == "land")
+                    && g.wdist(unit.pos, city_pos) <= radius
+            })
+            .count()
+    }
+
+    /// Strictly-safe wartime ring-2/3 chokepoint tile buyout window, run inside
+    /// `spend_on_the_plan` right after `modernize_before_the_purchase_pass` and
+    /// before discretionary spending (`buy_culture_shrine` / `advanced_gold_spending`
+    /// / `base.spend_gold`). Fires ONLY when:
+    /// - we are at war with a major rival and no city is actively bleeding;
+    /// - the frontier city already has **full walls**, full HP, **`>= 2` nearby
+    ///   land defenders**, clear doorstep (`> 3`), an **open district slot**,
+    ///   and no Encampment queued/placed/already owning a major pass;
+    /// - an unowned ring-2/3 **major pass (`>= 10.0`-step detour)** faces the
+    ///   war enemy (explored war city `<= 12` or visible war troops `<= 8`);
+    /// - unit-upgrade reserves (upkeep floor, held upgrade bills, any pending
+    ///   land upgrade) AND emergency-garrison Gold reserves (full threatened-city
+    ///   floor if any city is threatened, watched-capital reserve, cheapest
+    ///   emergency garrison price, plus deficit cover) remain strictly intact.
+    pub(super) fn wartime_chokepoint_pass_tile_buyout(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &super::StrategicPlan,
+    ) -> bool {
+        if !self.encampment_seals_the_pass
+            || self.base.minor
+            || self.base.barb
+            || !g.annexes_tiles_with_own_yields(pid)
+            || !g.at_war_with_a_major(pid)
+        {
+            return false;
+        }
+        let district = crate::ai::BasicAi::civ_district(g, pid, "encampment");
+        let Some(spec) = g.rules.districts.get(district) else {
+            return false;
+        };
+        let unlocked = spec
+            .tech
+            .as_ref()
+            .is_none_or(|t| g.players[pid].techs.contains(t))
+            && spec
+                .civic
+                .as_ref()
+                .is_none_or(|c| g.players[pid].civics.contains(c));
+        if !unlocked {
+            return false;
+        }
+        let city_ids = g.player_city_ids(pid);
+        let city_count = city_ids.len();
+        if self.counts(g, pid).military < city_count.max(2) {
+            return false;
+        }
+        // Never spend wartime Gold on a tile while any city is actively bleeding.
+        if city_ids
+            .iter()
+            .any(|&cid| self.native_city_emergency_on(g, pid, cid))
+        {
+            return false;
+        }
+        let bank = g.players[pid].gold;
+        let visible = g.player_vision_frame(pid);
+        let max_price = g.game_speed.scale(PASS_BUYOUT_MAX_BASE_COST);
+        struct WarBuyoutPick {
+            pass: f64,
+            rival_dist: std::cmp::Reverse<i32>,
+            cost_centis: std::cmp::Reverse<i64>,
+            cid_key: std::cmp::Reverse<u32>,
+            pos_key: std::cmp::Reverse<Pos>,
+            cid: u32,
+            pos: Pos,
+            cost: f64,
+            floor: f64,
+            ring: i32,
+            local_defenders: usize,
+        }
+        impl WarBuyoutPick {
+            fn score_cmp(&self, other: &Self) -> std::cmp::Ordering {
+                self.pass
+                    .total_cmp(&other.pass)
+                    .then_with(|| self.rival_dist.cmp(&other.rival_dist))
+                    .then_with(|| self.cost_centis.cmp(&other.cost_centis))
+                    .then_with(|| self.cid_key.cmp(&other.cid_key))
+                    .then_with(|| self.pos_key.cmp(&other.pos_key))
+            }
+        }
+        let mut best: Option<WarBuyoutPick> = None;
+        for cid in city_ids {
+            let Some(city) = g.cities.get(&cid) else {
+                continue;
+            };
+            let max_wall = g.city_max_wall_hp(city);
+            if city.hp < super::CITY_MAX_HP
+                || max_wall <= 0
+                || city.wall_hp < max_wall
+                || Self::imminent_city_attack(g, pid, cid, &visible)
+                || !g.city_accepts_new_district_site(city, district)
+                || !Self::city_has_pass_threat_nearby(g, pid, city.pos)
+            {
+                continue;
+            }
+            let floor = self.wartime_buyout_gold_floor(g, pid, plan, cid);
+            if bank + f64::EPSILON <= floor {
+                continue;
+            }
+            let has_encampment_in_progress = city.queue.iter().any(|item| {
+                matches!(
+                    item,
+                    crate::game::Item::District { district: d, .. }
+                        if g.district_family(*d) == crate::name!("encampment")
+                )
+            }) || city.owned_tiles.iter().any(|pos| {
+                g.map
+                    .tiles
+                    .get(pos)
+                    .and_then(|t| t.district_foundation.as_ref())
+                    .is_some_and(|f| g.district_family(f.district) == crate::name!("encampment"))
+            });
+            if has_encampment_in_progress {
+                continue;
+            }
+            let city_pos = city.pos;
+            let local_defenders =
+                Self::local_land_defender_count(g, pid, city_pos, WARTIME_BUYOUT_DEFENDER_RADIUS);
+            if local_defenders < WARTIME_BUYOUT_MIN_LOCAL_DEFENDERS {
+                continue;
+            }
+            let enemy_at_doorstep = g.units.values().any(|enemy| {
+                let espec = &g.rules.units[enemy.kind];
+                enemy.owner != pid
+                    && enemy.hp > 0
+                    && g.is_at_war(pid, enemy.owner)
+                    && espec.class == "military"
+                    && g.unit_visible_to(enemy.id, pid)
+                    && g.wdist(enemy.pos, city_pos) <= 3
+            });
+            if enemy_at_doorstep {
+                continue;
+            }
+            let prod = g.city_yields(cid).production.max(1.0);
+            let dummy_item = crate::game::Item::District {
+                district,
+                pos: city_pos,
+            };
+            let est_turns = g.item_remaining_cost_for_city(pid, cid, &dummy_item) / prod;
+            if est_turns > PASS_BUYOUT_MAX_TURNS {
+                continue;
+            }
+            // Do not buy if this city already owns a legal major pass site facing the war enemy.
+            let already_owns_major_pass = g.district_sites(cid, district).into_iter().any(|pos| {
+                self.narrows_land_sea_at(g, pid, pos).0 >= WARTIME_MAJOR_PASS_MIN_DETOUR
+                    && Self::war_major_threat_for_pass(g, pid, pos).is_some()
+            });
+            if already_owns_major_pass {
+                continue;
+            }
+            for pos in g.wdisk(city_pos, 3) {
+                let ring = g.wdist(city_pos, pos);
+                if !(2..=3).contains(&ring) {
+                    continue;
+                }
+                let Some(cost) = g.plot_purchase_cost(pid, cid, pos) else {
+                    continue;
+                };
+                if cost > max_price + f64::EPSILON || bank + f64::EPSILON < floor + cost {
+                    continue;
+                }
+                let pass = self.narrows_land_sea_at(g, pid, pos).0;
+                if pass < WARTIME_MAJOR_PASS_MIN_DETOUR {
+                    continue;
+                }
+                let Some(rival_dist) = Self::war_major_threat_for_pass(g, pid, pos) else {
+                    continue;
+                };
+                if !Self::unowned_plot_can_place_encampment(g, pid, cid, district, pos) {
+                    continue;
+                }
+                let cost_centis = (cost * 100.0).round() as i64;
+                let cand = WarBuyoutPick {
+                    pass,
+                    rival_dist: std::cmp::Reverse(rival_dist),
+                    cost_centis: std::cmp::Reverse(cost_centis),
+                    cid_key: std::cmp::Reverse(cid),
+                    pos_key: std::cmp::Reverse(pos),
+                    cid,
+                    pos,
+                    cost,
+                    floor,
+                    ring,
+                    local_defenders,
+                };
+                if best.as_ref().is_none_or(|old| cand.score_cmp(old).is_gt()) {
+                    best = Some(cand);
+                }
+            }
+        }
+        let Some(WarBuyoutPick {
+            pass,
+            cid,
+            pos,
+            cost,
+            floor,
+            ring,
+            local_defenders,
+            ..
+        }) = best
+        else {
+            return false;
+        };
+        if g.apply(
+            pid,
+            &crate::game::Action::BuyPlot {
+                city: cid,
+                pos,
+                cost,
+            },
+        )
+        .is_err()
+        {
+            return false;
+        }
+        if self.journal().wants(crate::reasoning::Level::Decision) {
+            let city_name = g
+                .cities
+                .get(&cid)
+                .map(|c| c.name.clone())
+                .unwrap_or_else(|| "the frontier".to_string());
+            think!(self.journal(), Military, Decision,
+                "{} wartime-buys ring-{} major pass tile {:?} for {:.0} Gold", city_name, ring, pos, cost;
+                "chokepoint-claim (wartime-safe) / encampment-seals-the-pass: {:.1}-step major pass, {} local defenders, full walls ({:.0} Gold left above {:.0} reserve)",
+                pass,
+                local_defenders,
+                g.players[pid].gold,
+                floor; pos);
+        }
+        true
     }
 
     // ------------------------------------------------------------------
@@ -1216,6 +1572,7 @@ impl AdvancedAi {
             let item = crate::game::Item::District { district, pos };
             if items.contains(&item)
                 || !(Self::a_rival_can_use(g, pid, pos)
+                    || Self::war_major_threat_for_pass(g, pid, pos).is_some()
                     || Self::prewar_major_threat_for_pass(g, pid, pos).is_some())
                 || self.narrows_land_sea_at(g, pid, pos).0 < MIN_DETOUR
                 || !g.can_produce(pid, cid, &item)
@@ -1226,17 +1583,52 @@ impl AdvancedAi {
         }
     }
 
-    /// Whether an explored city belonging to a major civilization we are
-    /// actively at war with lies within [`CLAIM_RIVAL_RANGE`] of `pos`.
-    fn a_war_major_can_use(g: &Game, pid: usize, pos: Pos) -> bool {
+    /// Nearest active-war major threat distance (`explored city <= 12` or
+    /// `visible non-recon land military <= 8`) able to march through `pos`.
+    /// Fog-honest.
+    fn war_major_threat_for_pass(g: &Game, pid: usize, pos: Pos) -> Option<i32> {
         let explored = &g.players[pid].explored;
-        g.cities.values().any(|city| {
-            city.owner != pid
-                && g.players[city.owner].is_major()
-                && g.is_at_war(pid, city.owner)
-                && explored.contains(&city.pos)
-                && g.wdist(city.pos, pos) <= CLAIM_RIVAL_RANGE
-        })
+        let city_dist = g
+            .cities
+            .values()
+            .filter(|city| {
+                city.owner != pid
+                    && g.players[city.owner].is_major()
+                    && g.is_at_war(pid, city.owner)
+                    && explored.contains(&city.pos)
+                    && g.wdist(city.pos, pos) <= CLAIM_RIVAL_RANGE
+            })
+            .map(|city| g.wdist(city.pos, pos))
+            .min();
+        let troop_dist = g
+            .units
+            .values()
+            .filter(|unit| {
+                let spec = &g.rules.units[unit.kind];
+                unit.owner != pid
+                    && unit.hp > 0
+                    && g.players[unit.owner].is_major()
+                    && g.is_at_war(pid, unit.owner)
+                    && spec.class == "military"
+                    && spec.promotion_class != "recon"
+                    && spec.domain.as_deref().is_none_or(|d| d == "land")
+                    && g.unit_visible_to(unit.id, pid)
+                    && g.wdist(unit.pos, pos) <= PREWAR_PASS_TROOP_RANGE
+            })
+            .map(|unit| g.wdist(unit.pos, pos))
+            .min();
+        match (city_dist, troop_dist) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        }
+    }
+
+    /// Whether an explored city or visible army belonging to a major
+    /// civilization we are actively at war with threatens `pos`.
+    fn a_war_major_can_use(g: &Game, pid: usize, pos: Pos) -> bool {
+        Self::war_major_threat_for_pass(g, pid, pos).is_some()
     }
 
     /// Idle-queue claim for `encampment-seals-the-pass`: during delegated turns
@@ -1322,9 +1714,7 @@ impl AdvancedAi {
             let best_pass = sites
                 .into_iter()
                 .filter_map(|pos| {
-                    if !Self::a_war_major_can_use(g, pid, pos) {
-                        return None;
-                    }
+                    let rival_dist = Self::war_major_threat_for_pass(g, pid, pos)?;
                     let pass = self.narrows_land_sea_at(g, pid, pos).0;
                     if pass < min_pass {
                         return None;
@@ -1333,18 +1723,6 @@ impl AdvancedAi {
                     if !g.can_produce(pid, cid, &item) {
                         return None;
                     }
-                    let rival_dist = g
-                        .cities
-                        .values()
-                        .filter(|other| {
-                            other.owner != pid
-                                && g.players[other.owner].is_major()
-                                && g.is_at_war(pid, other.owner)
-                                && g.players[pid].explored.contains(&other.pos)
-                        })
-                        .map(|other| g.wdist(other.pos, pos))
-                        .min()
-                        .unwrap_or(i32::MAX);
                     Some((
                         pass,
                         std::cmp::Reverse(rival_dist),
@@ -1510,6 +1888,228 @@ impl AdvancedAi {
         }
     }
 
+    /// Queue persistence for `encampment-seals-the-pass`: protects an
+    /// already-placed pass-sealing Encampment foundation (or one with `<= 3`
+    /// turns remaining while hostile/overwhelming troops remain visible or at
+    /// war) from being pushed down a slot by routine mid-game economy writers
+    /// (Monuments, Granaries, Builders, Traders, routine districts/buildings,
+    /// or fresh 0-invested peacetime deterrence when the army meets readiness).
+    /// Runs in `finish_what_was_begun` BEFORE `keep_the_lane_builds`,
+    /// `guard_the_cities`, and `hand_queues_to_the_defense`, so emergency walls,
+    /// surprise mobilization, and last-gasp city defenders always retain final
+    /// authority.
+    pub(super) fn persist_pass_sealing_encampment(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &super::StrategicPlan,
+    ) {
+        if !self.encampment_seals_the_pass || self.base.minor || self.base.barb {
+            return;
+        }
+        let at_war = g.at_war_with_a_major(pid);
+        let city_ids = g.player_city_ids(pid);
+        let city_count = city_ids.len();
+        let military = self.counts(g, pid).military;
+        let visible = g.player_vision_frame(pid);
+        for cid in city_ids {
+            let Some(city) = g.cities.get(&cid) else {
+                continue;
+            };
+            let max_wall = g.city_max_wall_hp(city);
+            let attacked = city.last_attacked > 0
+                && g.turn.saturating_sub(city.last_attacked) <= PASS_PERSIST_ATTACK_MEMORY;
+            if plan.threatened_city == Some(cid)
+                || attacked
+                || city.hp < super::CITY_MAX_HP
+                || max_wall <= 0
+                || city.wall_hp < max_wall
+                || Self::imminent_city_attack(g, pid, cid, &visible)
+            {
+                continue;
+            }
+            let city_pos = city.pos;
+            let enemy_at_doorstep = g.units.values().any(|enemy| {
+                let espec = &g.rules.units[enemy.kind];
+                enemy.owner != pid
+                    && enemy.hp > 0
+                    && g.is_at_war(pid, enemy.owner)
+                    && espec.class == "military"
+                    && g.unit_visible_to(enemy.id, pid)
+                    && g.wdist(enemy.pos, city_pos) <= 3
+            });
+            if enemy_at_doorstep {
+                continue;
+            }
+            let Some((item, pos, pass, turns)) = city.owned_tiles.iter().find_map(|&pos| {
+                let foundation = g.map.tiles.get(&pos)?.district_foundation.as_ref()?;
+                if g.district_family(foundation.district) != crate::name!("encampment") {
+                    return None;
+                }
+                let item = crate::game::Item::District {
+                    district: foundation.district,
+                    pos,
+                };
+                if !g.can_produce(pid, cid, &item) {
+                    return None;
+                }
+                let pass = self.narrows_land_sea_at(g, pid, pos).0;
+                if pass < MIN_DETOUR {
+                    return None;
+                }
+                let turns = self.production_build_turns(g, pid, cid, &item);
+                if !turns.is_finite() || turns > PASS_ENCAMPMENT_MAX_TURNS {
+                    return None;
+                }
+                let war_pass = at_war
+                    && pass >= WAR_PASS_MIN_DETOUR
+                    && Self::war_major_threat_for_pass(g, pid, pos).is_some();
+                let prewar_troops_visible = !city.is_capital
+                    && pass >= PREWAR_PASS_MIN_DETOUR
+                    && g.units.values().any(|unit| {
+                        let spec = &g.rules.units[unit.kind];
+                        unit.owner != pid
+                            && unit.hp > 0
+                            && spec.class == "military"
+                            && spec.promotion_class != "recon"
+                            && spec.domain.as_deref().is_none_or(|d| d == "land")
+                            && Self::is_threatening_prewar_major(g, pid, unit.owner)
+                            && g.unit_visible_to(unit.id, pid)
+                            && g.wdist(unit.pos, pos) <= PREWAR_PASS_TROOP_RANGE
+                    });
+                let near_complete = turns <= PASS_PERSIST_FINISH_TURNS
+                    && ((at_war && Self::war_major_threat_for_pass(g, pid, pos).is_some())
+                        || Self::prewar_major_threat_for_pass(g, pid, pos).is_some());
+                (war_pass || prewar_troops_visible || near_complete)
+                    .then_some((item, pos, pass, turns))
+            }) else {
+                continue;
+            };
+            let current = city.queue.first().cloned();
+            if current.as_ref() == Some(&item) {
+                continue;
+            }
+            // Never displace emergency walls, urgent deadlines, finishing banked
+            // work, Government Plaza tier buildings, core victory-lane buildings
+            // or districts, or needed military defenders.
+            if let Some(ref head) = current {
+                let head_invested = g.item_invested_production(cid, head);
+                let head_turns = self.production_build_turns(g, pid, cid, head);
+                if head_invested > 0.0 && head_turns.is_finite() && head_turns <= 1.0 {
+                    continue;
+                }
+                let active_target = self.active_victory_target(g);
+                let may_reclaim = match head {
+                    crate::game::Item::Building { building } => {
+                        !g.rules.is_wall(*building)
+                            && !matches!(
+                                building.as_str(),
+                                "shrine"
+                                    | "ancestral_hall"
+                                    | "audience_chamber"
+                                    | "warlords_throne"
+                                    | "intelligence_agency"
+                                    | "foreign_ministry"
+                                    | "grand_masters_chapel"
+                                    | "royal_society"
+                                    | "war_department"
+                                    | "national_history_museum"
+                                    | "university"
+                                    | "research_lab"
+                                    | "factory"
+                                    | "coal_power_plant"
+                                    | "oil_power_plant"
+                                    | "nuclear_power_plant"
+                                    | "art_museum"
+                                    | "archaeological_museum"
+                                    | "broadcast_center"
+                                    | "stock_exchange"
+                                    | "seaport"
+                            )
+                    }
+                    crate::game::Item::District { district, .. } => {
+                        let fam = g.district_family(*district);
+                        let lane_core = (fam == crate::name!("campus")
+                            && active_target == Some(super::VictoryTarget::Science))
+                            || (fam == crate::name!("theater_square")
+                                && active_target == Some(super::VictoryTarget::Culture));
+                        fam != crate::name!("spaceport")
+                            && fam != crate::name!("holy_site")
+                            && fam != crate::name!("government_plaza")
+                            && !lane_core
+                    }
+                    crate::game::Item::Unit { unit } => {
+                        if *unit == "settler" {
+                            false
+                        } else if g
+                            .rules
+                            .units
+                            .get(unit)
+                            .is_some_and(|spec| spec.class == "military")
+                        {
+                            // At peace, protect an already-placed pass-sealing
+                            // Encampment from a brand-new 0-invested deterrence
+                            // unit when the standing army meets the readiness
+                            // floor and either another city can train or the
+                            // Encampment is within 3 turns / has work banked.
+                            let enc_invested = g.item_invested_production(cid, &item);
+                            let safe_peacetime = !at_war
+                                && military >= city_count.max(2)
+                                && head_invested <= 0.0
+                                && (city_count >= 2
+                                    || turns <= PASS_PERSIST_FINISH_TURNS
+                                    || enc_invested > 0.0);
+                            // At war, only hold a <=3-turn near-complete pass
+                            // seal ahead of a brand-new 0-invested unit when
+                            // the city already has >= 2 local defenders and
+                            // we are not in Recovery.
+                            let safe_wartime_finish = at_war
+                                && plan.strategy != super::GrandStrategy::Recovery
+                                && turns <= PASS_PERSIST_FINISH_TURNS
+                                && head_invested <= 0.0
+                                && military >= city_count.max(2)
+                                && Self::local_land_defender_count(
+                                    g,
+                                    pid,
+                                    city_pos,
+                                    WARTIME_BUYOUT_DEFENDER_RADIUS,
+                                ) >= WARTIME_BUYOUT_MIN_LOCAL_DEFENDERS;
+                            safe_peacetime || safe_wartime_finish
+                        } else {
+                            // Routine civilian (Builder, Trader).
+                            true
+                        }
+                    }
+                    // Never displace formations, wonders, or projects.
+                    _ => false,
+                };
+                if !may_reclaim {
+                    continue;
+                }
+            }
+            if g.apply(
+                pid,
+                &crate::game::Action::Produce {
+                    city: cid,
+                    item: item.clone(),
+                },
+            )
+            .is_ok()
+                && self.journal().wants(crate::reasoning::Level::Decision)
+            {
+                let city_name = g.cities[&cid].name.clone();
+                let waits = current.map_or_else(
+                    || "an empty queue".to_string(),
+                    |head| Self::plain_item(&head),
+                );
+                think!(self.journal(), Military, Decision,
+                    "{} keeps its pass-sealing {} at the head", city_name, Self::plain_item(&item);
+                    "encampment-seals-the-pass (persist): {:.1}-step pass ({:.1} turns left); {} waits",
+                    pass, turns, waits; pos);
+            }
+        }
+    }
+
     /// What an Encampment on this plot is worth as a permanent wall. Zero
     /// with the gene off and for every other district family.
     pub(super) fn encampment_seal_bonus(
@@ -1523,9 +2123,12 @@ impl AdvancedAi {
             return 0.0;
         }
         let pass = self.narrows_land_sea_at(g, pid, pos).0;
+        let war_threat =
+            pass >= WAR_PASS_MIN_DETOUR && Self::war_major_threat_for_pass(g, pid, pos).is_some();
         let prewar_threat = pass >= PREWAR_PASS_MIN_DETOUR
             && Self::prewar_major_threat_for_pass(g, pid, pos).is_some();
-        if pass < MIN_DETOUR || !(Self::a_rival_can_use(g, pid, pos) || prewar_threat) {
+        if pass < MIN_DETOUR || !(Self::a_rival_can_use(g, pid, pos) || war_threat || prewar_threat)
+        {
             return 0.0;
         }
         let scale = (pass / CUT_DETOUR).min(1.0);
@@ -1537,7 +2140,7 @@ impl AdvancedAi {
         let city_walled =
             owner_city.is_some_and(|city| city.wall_hp > 0 || g.city_max_wall_hp(city) > 0);
         let is_capital = owner_city.is_some_and(|city| city.is_capital);
-        if pass >= WAR_PASS_MIN_DETOUR && city_walled && Self::a_war_major_can_use(g, pid, pos) {
+        if war_threat && city_walled {
             WAR_ENCAMPMENT_SEAL_VALUE * scale
         } else if prewar_threat && city_walled && !is_capital {
             PREWAR_ENCAMPMENT_SEAL_VALUE * scale
@@ -2075,6 +2678,334 @@ mod tests {
                 pos: pass,
             }),
             "same-turn pre-war claim must immediately seal the newly purchased ring-2 pass tile"
+        );
+    }
+
+    #[test]
+    fn prewar_encampment_queue_persistence() {
+        let (mut g, _cap_id, front_id, pass) = prewar_frontier_fixture(true);
+        // Overwhelming (>= 2x) neighbor with visible troops massing outside the pass.
+        for pos in [at(16, 10), at(17, 10), at(18, 9), at(19, 9)] {
+            g.spawn_unit("swordsman", 1, pos);
+        }
+        g.spawn_unit("scout", 0, at(14, 10));
+        let pass_enc = Item::District {
+            district: crate::name!("encampment"),
+            pos: pass,
+        };
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Expansion,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+
+        let mut treated = AdvancedAi::new();
+        treated.enable_encampment_seals_the_pass();
+        treated.claim_prewar_encampment_seals_the_pass(&mut g, 0);
+        assert_eq!(
+            g.cities[&front_id].queue.first(),
+            Some(&pass_enc),
+            "pre-war claim places the pass-sealing Encampment foundation"
+        );
+        assert!(
+            g.map.tiles[&pass].district_foundation.is_some(),
+            "placed Encampment creates a district foundation on the pass tile"
+        );
+
+        // 1. Gene off / legacy: strict no-op when bumped by a routine Builder.
+        {
+            let mut off_board = g.clone();
+            let builder = Item::Unit {
+                unit: crate::name!("builder"),
+            };
+            off_board
+                .apply(
+                    0,
+                    &crate::game::Action::Produce {
+                        city: front_id,
+                        item: builder.clone(),
+                    },
+                )
+                .unwrap();
+            let legacy = AdvancedAi::legacy();
+            legacy.persist_pass_sealing_encampment(&mut off_board, 0, &plan);
+            assert_eq!(
+                off_board.cities[&front_id].queue.first(),
+                Some(&builder),
+                "legacy controller with gene off must leave the queue untouched"
+            );
+        }
+
+        // 2. Routine mid-game economy writers (Builder, Trader, Library)
+        // bumping the freshly placed Encampment must be reversed by persistence.
+        g.players[0].civics.insert(crate::name!("foreign_trade"));
+        g.players[0].techs.insert(crate::name!("writing"));
+        for routine in [
+            Item::Unit {
+                unit: crate::name!("builder"),
+            },
+            Item::Unit {
+                unit: crate::name!("trader"),
+            },
+            Item::Building {
+                building: crate::name!("library"),
+            },
+        ] {
+            let mut board = g.clone();
+            if matches!(routine, Item::Building { building } if building == "library") {
+                crate::game::install_test_district(&mut board, front_id, "campus");
+            }
+            board
+                .apply(
+                    0,
+                    &crate::game::Action::Produce {
+                        city: front_id,
+                        item: routine.clone(),
+                    },
+                )
+                .unwrap();
+            assert_eq!(board.cities[&front_id].queue.first(), Some(&routine));
+            treated.persist_pass_sealing_encampment(&mut board, 0, &plan);
+            assert_eq!(
+                board.cities[&front_id].queue.first(),
+                Some(&pass_enc),
+                "routine mid-game item {routine:?} must not bump a placed pass-sealing Encampment"
+            );
+        }
+
+        // 3. A brand-new 0-invested peacetime deterrence Archer on the frontier
+        // city must yield back to the placed pass-sealing Encampment when the
+        // standing army meets readiness and another city can train units.
+        g.players[0].techs.insert(crate::name!("archery"));
+        {
+            let mut board = g.clone();
+            let archer = Item::Unit {
+                unit: crate::name!("archer"),
+            };
+            board
+                .apply(
+                    0,
+                    &crate::game::Action::Produce {
+                        city: front_id,
+                        item: archer,
+                    },
+                )
+                .unwrap();
+            treated.persist_pass_sealing_encampment(&mut board, 0, &plan);
+            assert_eq!(
+                board.cities[&front_id].queue.first(),
+                Some(&pass_enc),
+                "brand-new 0-invested peacetime deterrence unit must yield to placed pass-sealing Encampment"
+            );
+        }
+
+        // 4. Emergency walls (medieval_walls), Settlers, threatened city, or
+        // enemy at doorstep must NEVER be overridden by Encampment persistence.
+        {
+            let mut board = g.clone();
+            board.players[0].techs.insert(crate::name!("castles"));
+            let med_walls = Item::Building {
+                building: crate::name!("medieval_walls"),
+            };
+            board
+                .apply(
+                    0,
+                    &crate::game::Action::Produce {
+                        city: front_id,
+                        item: med_walls.clone(),
+                    },
+                )
+                .unwrap();
+            treated.persist_pass_sealing_encampment(&mut board, 0, &plan);
+            assert_eq!(
+                board.cities[&front_id].queue.first(),
+                Some(&med_walls),
+                "persistence must never override emergency/upgraded walls"
+            );
+        }
+        {
+            let mut board = g.clone();
+            let settler = Item::Unit {
+                unit: crate::name!("settler"),
+            };
+            board
+                .apply(
+                    0,
+                    &crate::game::Action::Produce {
+                        city: front_id,
+                        item: settler.clone(),
+                    },
+                )
+                .unwrap();
+            treated.persist_pass_sealing_encampment(&mut board, 0, &plan);
+            assert_eq!(
+                board.cities[&front_id].queue.first(),
+                Some(&settler),
+                "persistence must never override a Settler"
+            );
+        }
+        {
+            let mut board = g.clone();
+            let builder = Item::Unit {
+                unit: crate::name!("builder"),
+            };
+            board
+                .apply(
+                    0,
+                    &crate::game::Action::Produce {
+                        city: front_id,
+                        item: builder.clone(),
+                    },
+                )
+                .unwrap();
+            let threatened_plan = StrategicPlan {
+                threatened_city: Some(front_id),
+                ..plan.clone()
+            };
+            treated.persist_pass_sealing_encampment(&mut board, 0, &threatened_plan);
+            assert_eq!(
+                board.cities[&front_id].queue.first(),
+                Some(&builder),
+                "persistence must yield when the frontier city is the plan's threatened city"
+            );
+        }
+    }
+
+    #[test]
+    fn wartime_chokepoint_buyout_safe_window() {
+        let (mut g, _cap_id, front_id, pass) = prewar_frontier_fixture(false);
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        // Add a second friendly land defender within 4 hexes of the frontier city
+        // (total 2 local defenders at frontier_pos and at(12, 10)).
+        let local_def2 = g.spawn_unit("spearman", 0, at(12, 10));
+        // War enemy troops approaching east of the mountain wall (past doorstep > 3).
+        g.spawn_unit("swordsman", 1, at(18, 10));
+        g.spawn_unit("scout", 0, at(14, 10));
+
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 3,
+            assessed_turn: g.turn,
+        };
+        let mut treated = AdvancedAi::new();
+        treated.enable_encampment_seals_the_pass();
+        assert!(
+            treated.narrows_land_sea_at(&g, 0, pass).0 >= WARTIME_MAJOR_PASS_MIN_DETOUR,
+            "vertical mountain wall pass must qualify as a >= 10.0-step major pass"
+        );
+        let cost = g
+            .plot_purchase_cost(0, front_id, pass)
+            .expect("ring-2 pass tile is purchasable");
+        let base_floor = treated.wartime_buyout_gold_floor(&g, 0, &plan, front_id);
+
+        // 1. Gene off: strict no-op.
+        g.players[0].gold = base_floor + cost + 100.0;
+        assert!(
+            !AdvancedAi::legacy().wartime_chokepoint_pass_tile_buyout(&mut g, 0, &plan),
+            "legacy controller must never wartime-buy a chokepoint tile"
+        );
+
+        // 2. Damaged walls (< full max_wall_hp): refused.
+        {
+            let mut board = g.clone();
+            board.cities.get_mut(&front_id).unwrap().wall_hp = 80;
+            assert!(
+                !treated.wartime_chokepoint_pass_tile_buyout(&mut board, 0, &plan),
+                "wartime buyout requires full walls"
+            );
+        }
+
+        // 3. Fewer than 2 nearby defenders: refused.
+        {
+            let mut board = g.clone();
+            board.remove_unit(local_def2);
+            assert!(
+                !treated.wartime_chokepoint_pass_tile_buyout(&mut board, 0, &plan),
+                "wartime buyout requires >= 2 nearby land defenders"
+            );
+        }
+
+        // 4. No open district slot: refused.
+        {
+            let mut board = g.clone();
+            board.cities.get_mut(&front_id).unwrap().pop = 1;
+            crate::game::install_test_district(&mut board, front_id, "campus");
+            assert!(
+                !treated.wartime_chokepoint_pass_tile_buyout(&mut board, 0, &plan),
+                "wartime buyout requires an open district slot"
+            );
+        }
+
+        // 5. Treasury below emergency-garrison floor + tile cost: refused.
+        {
+            let mut board = g.clone();
+            board.players[0].gold = base_floor + cost - 1.0;
+            assert!(
+                !treated.wartime_chokepoint_pass_tile_buyout(&mut board, 0, &plan),
+                "wartime buyout must preserve emergency-garrison Gold reserve"
+            );
+        }
+
+        // 6. Pending unit upgrade cost higher than remaining Gold after tile buy: refused.
+        {
+            let mut board = g.clone();
+            board.players[0].techs.insert(crate::name!("archery"));
+            board.spawn_unit("slinger", 0, at(13, 9));
+            let pending = AdvancedAi::pending_land_upgrade_reserve(&board, 0);
+            if pending > 0.0 {
+                board.players[0].gold = pending.max(base_floor) + cost - 1.0;
+                assert!(
+                    !treated.wartime_chokepoint_pass_tile_buyout(&mut board, 0, &plan),
+                    "wartime buyout must preserve pending unit-upgrade Gold reserve"
+                );
+            }
+        }
+
+        // 7. Shallow pass (< 10.0 detour) by punching a second gap 2 rows away: refused.
+        {
+            let mut board = g.clone();
+            board.map.tiles.get_mut(&at(15, 8)).unwrap().terrain = crate::name!("grassland");
+            let mut shallow_ai = AdvancedAi::new();
+            shallow_ai.enable_encampment_seals_the_pass();
+            let detour = shallow_ai.narrows_land_sea_at(&board, 0, pass).0;
+            assert!(
+                detour < WARTIME_MAJOR_PASS_MIN_DETOUR,
+                "fixture needs a < 10.0-step pass, got {detour}"
+            );
+            assert!(
+                !shallow_ai.wartime_chokepoint_pass_tile_buyout(&mut board, 0, &plan),
+                "wartime buyout must require a >= 10.0-step major pass"
+            );
+        }
+
+        // 8. All strict safety conditions met: buys the ring-2 major pass tile,
+        // preserves unit-upgrade & emergency-garrison Gold reserves, and lets
+        // same-turn `claim_encampment_seals_the_pass` seal the pass!
+        g.players[0].gold = base_floor + cost + 40.0;
+        assert!(
+            treated.wartime_chokepoint_pass_tile_buyout(&mut g, 0, &plan),
+            "safe wartime window must buy the unowned ring-2 major pass tile"
+        );
+        assert_eq!(g.map.tiles[&pass].owner_city, Some(front_id));
+        assert!(
+            g.players[0].gold + f64::EPSILON >= base_floor,
+            "unit-upgrade and emergency-garrison Gold reserves must remain intact"
+        );
+        treated.claim_encampment_seals_the_pass(&mut g, 0);
+        assert_eq!(
+            g.cities[&front_id].queue.first(),
+            Some(&Item::District {
+                district: crate::name!("encampment"),
+                pos: pass,
+            }),
+            "same-turn wartime claim immediately seals the newly bought ring-2 major pass"
         );
     }
 }

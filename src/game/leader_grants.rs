@@ -13,16 +13,24 @@
 //!   Standard speed for a Great Person.
 //! - **Byzantium**, `BYZANTIUM_GREATPROPHETPOINTS`: a Great Prophet point from a
 //!   Holy Site.
-//! - **Lincoln**: 3 Loyalty in a city with an Industrial Zone, and a melee unit
-//!   with the Industrial Zone and with each building in it, which has 5 Combat
-//!   Strength more and needs no strategic resource to maintain.
+//! - **Lincoln**: 3 Loyalty in a city with an Industrial Zone, 2 less for each
+//!   Plantation, and a melee unit with the Industrial Zone and with each building
+//!   in it, which has 5 Combat Strength more and needs no strategic resource to
+//!   maintain.
 //! - **Catherine de Medici**, `FLYING_SQUADRON_TRAIT`: one level of visibility
 //!   more with everybody she has met, a Spy and a place for it with Castles,
 //!   and a promotion for every new Spy.
 //! - **Canada**, `TRAIT_EMERGENCY_FAVOR_MODIFIER`: twice the Favor of an
 //!   Emergency or a scored competition.
+//! - **Poundmaker**, `TRAIT_ALLIANCE_SHARED_VIS`: he and whoever is allied with
+//!   him see what the other sees, whatever the Alliance and its level.
+//! - **Qin**, `TRAIT_CANAL_UNLOCK_MASONRY`: a Canal needs Masonry alone.
+//! - **Kupe**, `TRAIT_LEADER_KUPES_VOYAGE`: 2 Science and 2 Culture a turn while
+//!   he has no city, and a second citizen and a Builder in his first.
 //!
-//! `docs/FIDELITY.md`, "What five more civilizations are given".
+//! `docs/FIDELITY.md`, "What five more civilizations are given", "What Kupe,
+//! Bolívar and Laurier were never given" and "What Poundmaker, Qin, Jadwiga and
+//! Gilgamesh were never given".
 
 use super::*;
 
@@ -30,9 +38,13 @@ use super::*;
 const NOBEL_FAVOR: f64 = 50.0;
 /// `TRAIT_LINCOLN_INDUSTRIAL_ZONE_LOYALTY`.
 const INDUSTRIAL_ZONE_LOYALTY: f64 = 3.0;
+/// `PLANTATION_NEGATIVE_LOYALTY`.
+const PLANTATION_LOYALTY: f64 = -2.0;
 /// `LINCOLN_MELEE_BUFF`.
 const EMANCIPATED_STRENGTH: f64 = 5.0;
 
+/// `SCIENCE_PRESETTLEMENT` and `CULTURE_PRESETTLEMENT`.
+const KUPES_VOYAGE: f64 = 2.0;
 /// `REQUIRES_OBJECT_6_TILES_FROM_CAPITAL_NOT_CAPITAL`.
 const SIX_SKY_TILES: i32 = 6;
 
@@ -62,6 +74,19 @@ impl Game {
                 .observed_leader_types
                 .get(&pid)
                 .is_none_or(|observed| observed == leader)
+    }
+
+    pub(super) fn shares_sight_with_allies(&self, pid: usize) -> bool {
+        self.led_by_default(pid, "Cree", "LEADER_POUNDMAKER")
+    }
+
+    /// Qin may build this district without its own technology: a Canal, once he
+    /// has Masonry. His other persona, `LEADER_QIN_ALT`, may not.
+    #[inline]
+    pub(super) fn digs_early(&self, pid: usize, district: Name) -> bool {
+        district == crate::name!("canal")
+            && self.led_by_default(pid, "China", "LEADER_QIN")
+            && self.players[pid].techs.contains(&crate::name!("masonry"))
     }
 
     /// Catherine de Medici leads `pid`: neither Eleanor's France nor the
@@ -104,8 +129,11 @@ impl Game {
     pub(super) fn wonder_teaches_china(&mut self, pid: usize, wonder: &str) {
         if self.owns_civ_unique(pid, "China") && !self.host_gives_to(pid) {
             let era = self.wonder_era(wonder);
-            self.grant_boosts_in_eras(pid, 1, true, [era, era]);
-            self.grant_boosts_in_eras(pid, 1, false, [era, era]);
+            let amounts = &self.rules.abilities;
+            let eurekas = amounts.trait_technology_boost_wonder_era as usize;
+            let inspirations = amounts.trait_civic_boost_wonder_era as usize;
+            self.grant_boosts_in_eras(pid, eurekas, true, [era, era]);
+            self.grant_boosts_in_eras(pid, inspirations, false, [era, era]);
         }
     }
 
@@ -120,16 +148,18 @@ impl Game {
             return;
         }
         let at = self.cities[&cid].pos;
+        self.kupe_makes_landfall(pid, cid);
         let Some(capital) = self.home_capital(pid).map(|city| city.pos) else {
             return;
         };
         if capital == at {
             return;
         }
-        let near = self.led_by_default(pid, "Maya", "LEADER_LADY_SIX_SKY")
+        let near = self.rules.abilities.trait_leader_nearby_cities_gain_builder > 0.0
+            && self.led_by_default(pid, "Maya", "LEADER_LADY_SIX_SKY")
             && self.wdist(at, capital) <= SIX_SKY_TILES;
         let overseas = self.led_by_default(pid, "Spain", "LEADER_PHILIP_II")
-            && !self.same_continent(capital, at);
+            && self.on_foreign_continent(pid, at);
         if near || overseas {
             self.place_new_unit("builder", pid, at);
         }
@@ -144,6 +174,33 @@ impl Game {
         }
     }
 
+    fn led_by_kupe_with_cities(&self, pid: usize, cities: usize) -> bool {
+        self.cities
+            .with_ids_for_owner(pid, |held| held.len() == cities)
+            && self.led_by_default(pid, "Maori", "LEADER_KUPE")
+    }
+
+    /// `SCIENCE_PRESETTLEMENT` and `CULTURE_PRESETTLEMENT`: what Kupe has of
+    /// each a turn while he holds no city.
+    pub(super) fn kupes_voyage_yield(&self, pid: usize) -> f64 {
+        if self.led_by_kupe_with_cities(pid, 0) {
+            KUPES_VOYAGE
+        } else {
+            0.0
+        }
+    }
+
+    /// `POPULATION_PRESETTLEMENT` and `BUILDER_PRESETTLEMENT`: a second citizen
+    /// and a Builder in the city that is his only one.
+    fn kupe_makes_landfall(&mut self, pid: usize, cid: u32) {
+        if self.led_by_kupe_with_cities(pid, 1) {
+            let city = self.cities.get_mut(&cid).unwrap();
+            city.pop += 1;
+            let at = city.pos;
+            self.place_new_unit("builder", pid, at);
+        }
+    }
+
     /// With the capital, before which nothing is researched.
     pub(super) fn phoenicia_knows_writing(&mut self, pid: usize) {
         if self.owns_civ_unique(pid, "Phoenicia") && !self.host_gives_to(pid) {
@@ -155,9 +212,7 @@ impl Game {
     pub(super) fn is_loyal_colony(&self, pid: usize, founder: usize, at: Pos) -> bool {
         founder == pid
             && self.owns_civ_unique(pid, "Phoenicia")
-            && self
-                .home_capital(pid)
-                .is_none_or(|capital| capital.pos == at || self.same_continent(capital.pos, at))
+            && (self.home_continent(pid).is_none() || self.on_home_continent(pid, at))
             && self.nbrs(at).into_iter().any(|near| {
                 self.map
                     .get(near)
@@ -216,15 +271,26 @@ impl Game {
         }
     }
 
-    pub(super) fn industrial_zone_loyalty(&self, pid: usize, city: &City) -> f64 {
+    /// What Lincoln's city has for its Industrial Zone and loses to each of its
+    /// Plantations that is not pillaged.
+    pub(super) fn lincolns_loyalty(&self, pid: usize, city: &City) -> f64 {
+        if !self.led_by_default(pid, "America", "LEADER_ABRAHAM_LINCOLN") {
+            return 0.0;
+        }
+        let plantation = Some(crate::name!("plantation"));
+        let plantations = city
+            .owned_tiles
+            .iter()
+            .filter_map(|pos| self.map.get(*pos))
+            .filter(|tile| tile.improvement == plantation && !tile.pillaged)
+            .count();
         let zone = crate::name!("industrial_zone");
-        if self.led_by_default(pid, "America", "LEADER_ABRAHAM_LINCOLN")
-            && self.city_has_active_district_family(city, zone)
-        {
+        let zone = if self.city_has_active_district_family(city, zone) {
             INDUSTRIAL_ZONE_LOYALTY
         } else {
             0.0
-        }
+        };
+        zone + PLANTATION_LOYALTY * plantations as f64
     }
 
     /// `pid` has just finished `district`, or a building in it, in `cid`.

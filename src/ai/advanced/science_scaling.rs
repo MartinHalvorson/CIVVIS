@@ -128,7 +128,7 @@ mod tests {
         // Below the threshold the model pays nothing for the adjacency half,
         // and neither does the gene: a low-adjacency Campus is priced as it
         // always was.
-        assert!(raw(&game) < super::super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD);
+        assert!(raw(&game) < game.rules.abilities.requires_campus_has_high_adjacency);
         let before = game.city_yields(city).science;
         let mut ai = AdvancedAi::new();
         ai.enable_campus_adjacency_threshold();
@@ -164,7 +164,7 @@ mod tests {
         let now = raw(&game);
         let paid_more = game.city_yields(city).science > before;
         assert_eq!(
-            now >= super::super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD,
+            now >= game.rules.abilities.requires_campus_has_high_adjacency,
             paid_more,
             "raw adjacency {now}: the constant and the engine must agree on the gate"
         );
@@ -388,7 +388,7 @@ mod tests {
         // percentages happen to be on this map.
         game.cities.get_mut(&city).unwrap().pop = 15;
         let card_payment = |game: &mut Game, rating: f64| -> f64 {
-            std::sync::Arc::make_mut(&mut game.rules)
+            game.edit_rules()
                 .policies
                 .get_mut("rationalism")
                 .unwrap()
@@ -400,7 +400,7 @@ mod tests {
             with_card - game.city_yields(city).science
         };
         let credit = |game: &mut Game, rating: f64| -> f64 {
-            std::sync::Arc::make_mut(&mut game.rules)
+            game.edit_rules()
                 .policies
                 .get_mut("rationalism")
                 .unwrap()

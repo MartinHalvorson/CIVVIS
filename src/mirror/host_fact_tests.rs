@@ -164,6 +164,20 @@ fn civ6_production_names_become_civvis_queue_items() {
         }),
         "the host's active World Games queue must remain visibly committed"
     );
+    for (host, ours) in [
+        ("PROJECT_BREAD_AND_CIRCUSES", "bread_and_circuses"),
+        ("PROJECT_WATER_BREAD_AND_CIRCUSES", "bread_and_circuses"),
+        ("PROJECT_CARNIVAL", "carnival"),
+        ("PROJECT_WATER_CARNIVAL", "carnival"),
+    ] {
+        assert_eq!(
+            civvis_production_item(&rules, Some(host), &[], None),
+            Some(crate::game::Item::Project {
+                project: crate::name::Name::new(ours),
+            }),
+            "{host}"
+        );
+    }
 
     // ⚠ Refusing to guess is the point. A wrong item tells CIVVIS a city is busy
     // with something it is not, which SUPPRESSES a real production decision —
@@ -333,11 +347,11 @@ fn the_eureka_reaches_the_planner_from_the_host() {
     let local = &mirror.game.players[0];
     assert_eq!(
         local.boosted_techs,
-        BTreeSet::from([crate::name!("writing"), crate::name!("masonry")])
+        NameSet::from([crate::name!("writing"), crate::name!("masonry")])
     );
     assert_eq!(
         local.boosted_civics,
-        BTreeSet::from([crate::name!("craftsmanship")])
+        NameSet::from([crate::name!("craftsmanship")])
     );
     assert!(mirror.game.players[1].boosted_techs.is_empty());
     assert!(mirror.game.players[1].boosted_civics.is_empty());
@@ -366,10 +380,10 @@ fn the_eureka_reaches_the_planner_from_the_host() {
     let fresh = rebuild_from_state(&snapshot, &next, 2, 1, 250, 0);
     for game in [&fresh.game, &mirror.game] {
         let local = &game.players[0];
-        assert_eq!(local.boosted_techs, BTreeSet::from([crate::name!("wheel")]));
+        assert_eq!(local.boosted_techs, NameSet::from([crate::name!("wheel")]));
         assert_eq!(
             local.boosted_civics,
-            BTreeSet::from([
+            NameSet::from([
                 crate::name!("craftsmanship"),
                 crate::name!("feudalism"),
                 crate::name!("foreign_trade"),
@@ -2429,6 +2443,82 @@ fn host_amenity_deficit_calibrates_planning_without_freezing_arena_gain() {
             .contains_key(&cid),
         "a later unavailable host query must clear rather than preserve a stale deficit"
     );
+}
+
+/// Silk grows on our own Plantation, Wine came by a deal, and the only copy of
+/// our Tea is out on one: the plots show Silk and Tea, the host counts Silk and
+/// Wine. A Plantation the seat plans on a second Silk still adds a copy.
+#[test]
+fn the_board_holds_the_luxuries_the_host_counts() {
+    let luxury = |x: i32, resource: &str| {
+        serde_json::from_value::<Plot>(serde_json::json!({
+            "x": x, "y": 7, "t": "TERRAIN_GRASS", "o": 0,
+            "r": resource, "im": "IMPROVEMENT_PLANTATION",
+        }))
+        .expect("a plot parses")
+    };
+    let mut plots: Vec<Plot> = (0..16)
+        .flat_map(|x| (0..16).map(move |y| host_grass(x, y)))
+        .filter(|plot| !(plot.y == 7 && (plot.x == 6 || plot.x == 8)))
+        .collect();
+    plots.push(luxury(6, "RESOURCE_SILK"));
+    plots.push(luxury(8, "RESOURCE_TEA"));
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 84,
+        width: 16,
+        height: 16,
+        chunk: 1,
+        plots,
+    }]);
+    let mut state = StateSnapshot {
+        turn: 84,
+        techs: vec!["TECH_IRRIGATION".to_string()],
+        cities: vec![StateCity {
+            id: 65_536,
+            name: "Roma".to_string(),
+            x: 7,
+            y: 7,
+            pop: 12,
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let held = |state: &StateSnapshot| {
+        let game = rebuild_from_state(&snapshot, state, 2, 91_001, 250, 0).game;
+        let copies = ["silk", "tea", "wine"].map(|luxury| game.resource_access_count(0, luxury));
+        (copies, game.empire_luxuries(0), game)
+    };
+    let (copies, kinds, _) = held(&state);
+    assert_eq!(
+        (copies, kinds),
+        ([1, 1, 0], 2),
+        "an older export: the plots"
+    );
+
+    state.luxury_counts = Some(
+        [("RESOURCE_SILK", 1.0), ("RESOURCE_WINE", 1.0)]
+            .map(|(name, copies)| (name.to_string(), copies))
+            .into(),
+    );
+    let (copies, kinds, mut game) = held(&state);
+    assert_eq!((copies, kinds), ([1, 0, 1], 2));
+    let saved = serde_json::to_string(&game).expect("the board is saved");
+    let read: crate::game::Game = serde_json::from_str(&saved).expect("and read back");
+    assert_eq!(read.resource_access_count(0, "wine"), 1);
+
+    let cid = game
+        .city_at(crate::hex::offset_to_axial(7, 7))
+        .expect("the city stands");
+    let site = game.cities[&cid]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|at| *at != game.cities[&cid].pos && game.map.tiles[at].resource.is_none())
+        .expect("a bare plot");
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.resource = Some(crate::name!("silk"));
+    tile.improvement = Some(crate::name!("plantation"));
+    assert_eq!(game.resource_access_count(0, "silk"), 2);
 }
 
 #[test]

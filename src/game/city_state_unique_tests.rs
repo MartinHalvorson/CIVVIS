@@ -521,9 +521,9 @@ fn a_query_can_rule_out_absent_city_states_but_a_name_bit_never_grants_a_bonus()
         let _memo = game.query_memo();
         assert!(!game.grants_city_state_unique_bonus(0, "Geneva"));
         assert!(!game.grants_city_state_unique_bonus(0, "Kabul"));
-        assert!(game.query_memo.city_state_names.get().is_some());
+        assert!(game.memo.city_state_names.get().is_some());
     }
-    assert_eq!(game.query_memo.city_state_names.get(), None);
+    assert_eq!(game.memo.city_state_names.get(), None);
     let kabul = add_city_state(&mut game, "Kabul");
     make_suzerain(&mut game, 1, kabul);
     install_alliance(&mut game, 0, 1, "economic", 3);
@@ -543,7 +543,7 @@ fn a_query_can_rule_out_absent_city_states_but_a_name_bit_never_grants_a_bonus()
     };
     let unguarded = read();
     assert!(unguarded.contains(&true));
-    assert_eq!(game.query_memo.city_state_names.get(), None);
+    assert_eq!(game.memo.city_state_names.get(), None);
     {
         let _memo = game.query_memo();
         assert!(game.grants_city_state_unique_bonus(0, "Kabul"));
@@ -551,8 +551,8 @@ fn a_query_can_rule_out_absent_city_states_but_a_name_bit_never_grants_a_bonus()
             let _nested = game.query_memo();
             assert_eq!(read(), unguarded);
         }
-        assert!(game.query_memo.city_state_names.get().is_some());
-        assert_eq!(game.clone().query_memo.city_state_names.get(), None);
+        assert!(game.memo.city_state_names.get().is_some());
+        assert_eq!(game.clone().memo.city_state_names.get(), None);
     }
     game.players[kabul].alive = false;
     let _memo = game.query_memo();
@@ -955,6 +955,7 @@ fn suzerains_improve_repair_and_accumulate_city_state_resources() {
     )
     .unwrap();
     assert_close(game.strategic_resource_rate(0, "iron"), 2.0);
+    assert_eq!(game.players[0].improved_abroad, vec![resource]);
 
     game.map.tiles.get_mut(&resource).unwrap().pillaged = true;
     game.units.get_mut(&builder).unwrap().moves_left = 2.0;
@@ -1150,70 +1151,65 @@ fn no_city_state_seat_claims_a_suzerain_bonus_the_engine_does_not_have() {
     }
 }
 
-/// Valletta sells the city centre for Faith. It does not sell the walls.
-///
-/// This test used to assert `walls` cost 80 Faith and then buy them. The
-/// shipped ruleset disagrees: no base or expansion file gives any wall tier a
-/// `PurchaseYield`, so Civilization VI offers them for no currency, and
-/// Valletta's `ENABLE_BUILDING_FAITH_PURCHASE` changes the currency of a
-/// purchasable building rather than making an unpurchasable one buyable. The
-/// live seat issued 99 such purchases across the two Valletta runs and the host
-/// refused every one.
+/// Valletta sells every building of the City Center and the Encampment for
+/// Faith, the Walls at half price, and none of the Walls for Gold.
 #[test]
-fn valletta_purchases_city_center_and_encampment_buildings_but_never_the_walls() {
+fn valletta_sells_city_center_and_encampment_buildings_and_the_walls() {
     let (mut game, cities) = game_with_capitals(2, 89_006);
     let city = cities[0];
     let valletta = add_city_state(&mut game, "Valletta");
     make_suzerain(&mut game, 1, valletta);
     install_alliance(&mut game, 0, 1, "economic", 3);
     game.players[0].techs.extend(
-        ["pottery", "masonry", "bronze_working"]
+        ["pottery", "masonry", "bronze_working", "computers"]
             .into_iter()
             .map(Name::new),
     );
     game.players[0].faith = 1_000.0;
 
-    assert_eq!(
-        game.building_faith_purchase_cost(0, city, "granary"),
-        Some(130.0)
-    );
-    assert_eq!(game.building_faith_purchase_cost(0, city, "library"), None);
+    let price = |game: &Game, building| game.building_faith_purchase_cost(0, city, building);
+    assert_eq!(price(&game, "granary"), Some(130.0));
+    assert_eq!(price(&game, "library"), None);
+    assert_eq!(price(&game, "walls"), Some(80.0));
+    assert_eq!(price(&game, "medieval_walls"), None, "no Walls yet");
     // Theocracy takes 15% off and the price falls to a multiple of five:
-    // 110.5 here, and 65 for a Water Mill of 80 in the logged games.
+    // 110.5 here, and 65 for a Water Mill of 80 in the logged games. For the
+    // Walls it adds to the half: 56 of 160, and not 68.
     let government = game.players[0].government.replace("theocracy".to_string());
-    assert_eq!(
-        game.building_faith_purchase_cost(0, city, "granary"),
-        Some(110.0)
-    );
+    assert_eq!(price(&game, "granary"), Some(110.0));
+    assert_eq!(price(&game, "walls"), Some(55.0));
     game.players[0].government = government;
-    // A city defence is Production-only in both currencies, which is what
-    // `building_gold_purchase_cost` has always said and what this path used to
-    // contradict.
     for defence in ["walls", "medieval_walls", "renaissance_walls", "tsikhe"] {
-        assert_eq!(
-            game.building_faith_purchase_cost(0, city, defence),
-            None,
-            "{defence} has no PurchaseYield in the shipped ruleset, so no \
-             currency buys it -- not even a Valletta suzerain's Faith"
-        );
-        assert_eq!(
-            game.building_gold_purchase_cost(0, city, defence),
-            None,
-            "{defence} must stay Production-only for Gold too"
-        );
+        let gold = game.building_gold_purchase_cost(0, city, defence);
+        assert_eq!(gold, None, "{defence}");
     }
+    // A Flood Barrier over three lowland tiles, at the price of one.
+    let shore = game.cities[&city].owned_tiles.clone();
+    for tile in shore
+        .iter()
+        .filter(|tile| **tile != game.cities[&city].pos)
+        .take(3)
+    {
+        game.map.tiles.get_mut(tile).unwrap().coastal_lowland = 1;
+    }
+    let barrier = Item::Building {
+        building: crate::name!("flood_barrier"),
+    };
+    assert_eq!(game.item_cost_for_city(0, city, &barrier), 240.0);
+    assert_eq!(price(&game, "flood_barrier"), Some(160.0));
+
     let purchase = Action::BuyBuilding {
         city,
         building: crate::name!("walls"),
         currency: "faith".to_string(),
     };
-    assert!(
-        !game.legal_actions(0).contains(&purchase),
-        "buying walls with Faith must not be offered as a legal action"
-    );
-    assert!(!game.cities[&city]
+    assert!(game.legal_actions(0).contains(&purchase));
+    game.apply(0, &purchase).unwrap();
+    assert!(game.cities[&city]
         .buildings
         .contains(&crate::name!("walls")));
+    assert_eq!(game.players[0].faith, 920.0);
+    assert_eq!(price(&game, "walls"), None, "one is enough");
 
     install_district(&mut game, city, "encampment");
     assert_eq!(
@@ -1702,6 +1698,7 @@ fn preslav_pays_loyalty_for_each_line_of_encampment_building() {
     let (mut game, cities) = game_with_capitals(2, 89_011);
     let city = cities[0];
     let preslav = add_city_state(&mut game, "Preslav");
+    install_district(&mut game, city, "encampment");
     let build = |game: &mut Game, building: Name| {
         game.cities.get_mut(&city).unwrap().buildings.push(building);
     };
@@ -2150,6 +2147,10 @@ fn mitla_grows_campus_cities_and_taruga_counts_resource_kinds_not_tiles() {
     // fresh Mine is enough to move one — off the Campus, onto the ore — which
     // changes the Science being multiplied and swamps the step.
     game.cities.get_mut(&city).unwrap().pop = 0;
+    for resource in ["iron", "niter"] {
+        let tech = game.rules.resources[resource].tech.unwrap();
+        game.players[0].techs.insert(tech);
+    }
     let base = game.city_yields(city).science;
 
     // Two mined Iron is one kind, so one 5% step.
@@ -2172,6 +2173,83 @@ fn mitla_grows_campus_cities_and_taruga_counts_resource_kinds_not_tiles() {
     );
     // The second step is the same size as the first: 5% of the pre-bonus total.
     assert_close(two_kinds - one_kind, one_kind - base);
+    // Any improvement will do, but not a pillaged one, and not on a resource its
+    // player cannot see.
+    let science = |edit: &dyn Fn(&mut Game)| {
+        let mut game = game.clone();
+        edit(&mut game);
+        game.city_yields(city).science
+    };
+    let tile = |game: &mut Game, edit: &dyn Fn(&mut Tile)| {
+        edit(game.map.tiles.get_mut(&third).unwrap());
+    };
+    let farm = crate::name!("farm");
+    let farmed = science(&|game| tile(game, &|tile| tile.improvement = Some(farm)));
+    assert_close(farmed, two_kinds);
+    let pillaged = science(&|game| tile(game, &|tile| tile.pillaged = true));
+    assert_close(pillaged, one_kind);
+    let unseen = science(&|game| {
+        let tech = game.rules.resources["niter"].tech.unwrap();
+        game.players[0].techs.remove(&tech);
+    });
+    assert_close(unseen, one_kind);
+}
+
+/// Hattusa pays for a resource its Suzerain has none *improved* of. A City Center
+/// and a district leave it standing, and so does a pillaged improvement.
+#[test]
+fn hattusa_pays_until_an_improvement_stands_on_the_resource() {
+    let (mut game, cities) = game_with_capitals(1, 89_004);
+    let city = cities[0];
+    let minor = add_city_state(&mut game, "Hattusa");
+    make_suzerain(&mut game, 0, minor);
+    game.players[0].techs.insert(crate::name!("bronze_working"));
+    for position in game.cities[&city].owned_tiles.clone() {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        (tile.resource, tile.improvement) = (None, None);
+    }
+    let center = game.cities[&city].pos;
+    let site = owned_non_center_site(&game, city);
+    let iron = |at: Pos, improvement: Option<&str>, pillaged: bool| {
+        let mut game = game.clone();
+        let tile = game.map.tiles.get_mut(&at).unwrap();
+        tile.resource = Some(crate::name!("iron"));
+        tile.improvement = improvement.map(Name::new);
+        tile.pillaged = pillaged;
+        game.strategic_resource_rate(0, "iron")
+    };
+    assert_close(iron(site, None, false), 2.0);
+    // Two for the source the city stands on, and two from Hattusa.
+    assert_close(iron(center, None, false), 4.0);
+    assert_close(iron(site, Some("mine"), false), 2.0);
+    assert_close(iron(site, Some("mine"), true), 2.0);
+    assert_close(iron(site, Some("farm"), false), 0.0);
+}
+
+/// `REQUIREMENT_PLOT_ADJACENT_TO_WONDER` asks for a wonder of the Sphinx's own
+/// player.
+#[test]
+fn a_sphinx_has_its_faith_from_its_own_players_wonder() {
+    let (mut game, cities) = game_with_capitals(2, 89_004);
+    let site = owned_non_center_site(&game, cities[0]);
+    prepare_improvement_site(&mut game, site, "desert", false);
+    game.map.tiles.get_mut(&site).unwrap().improvement = Some(crate::name!("sphinx"));
+    let beside = game.nbrs(site);
+    let beside = beside
+        .into_iter()
+        .find(|pos| *pos != game.cities[&cities[0]].pos);
+    let beside = beside.unwrap();
+    let faith = |wonder: bool, holder: u32| {
+        let mut game = game.clone();
+        let tile = game.map.tiles.get_mut(&beside).unwrap();
+        tile.wonder = wonder.then(|| crate::name!("pyramids"));
+        tile.owner_city = Some(holder);
+        let tile = &game.map.tiles[&site];
+        game.player_tile_yields(0, site, tile).faith
+    };
+    let bare = faith(false, cities[0]);
+    assert_close(faith(true, cities[0]), bare + 2.0);
+    assert_close(faith(true, cities[1]), bare);
 }
 
 /// Nan Madol's `MODIFIER_PLAYER_DISTRICTS_ADJUST_YIELD_CHANGE` reaches every

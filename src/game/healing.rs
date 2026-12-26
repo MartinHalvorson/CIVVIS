@@ -117,6 +117,16 @@ impl Game {
     /// damage each turn" in contaminated tiles).
     pub const FALLOUT_UNIT_DAMAGE: i32 = 50;
 
+    /// God of Healing: `GOD_OF_HEALING_UNIT_HEALING_MODIFIER`,
+    /// `MODIFIER_PLAYER_UNITS_ADJUST_HEAL_PER_TURN` with `Amount 30` and
+    /// `Type ALL`, over `PLOT_ADJACENT_INCLUDE_HOLY_SITE`
+    /// (`REQUIREMENT_PLOT_ADJACENT_DISTRICT_TYPE_MATCHES`, `DISTRICT_HOLY_SITE`,
+    /// `MinRange 0`): the Holy Site's own plot counts as well as the ring around
+    /// it, and every class heals, religious units included.
+    ///
+    /// The text says "in your Holy Site district". The test itself, read in the
+    /// game's library, wants a finished Holy Site that is not pillaged and does
+    /// not ask whose it is.
     fn pantheon_holy_site_heal_at(&self, owner: usize, pos: Pos) -> i32 {
         let names = HealingNames::get();
         let amount = self.pantheon_effect(owner, names.holy_site_heal);
@@ -125,12 +135,8 @@ impl Game {
         }
         let beside_a_holy_site = std::iter::once(pos).chain(self.nbrs(pos)).any(|position| {
             self.map.get(position).is_some_and(|tile| {
-                tile.district
+                tile.working_district()
                     .is_some_and(|district| self.district_is_family(district, names.holy_site))
-                    && tile
-                        .owner_city
-                        .and_then(|city_id| self.cities.get(&city_id))
-                        .is_some_and(|city| city.owner == owner)
             })
         });
         if beside_a_holy_site {
@@ -169,6 +175,21 @@ impl Game {
             });
         if beside_a_qualifying_holy_site {
             amount.round() as i32
+        } else {
+            0
+        }
+    }
+
+    /// The league's Holy Waters: what a unit of the religion's founder heals on the
+    /// land of any city that follows it (`REQUIREMENT_NEAR_RELIGIOUS_CITY`, as Just
+    /// War's, and whoever owns the city).
+    fn holy_ground_heal(&self, owner: usize, city: Option<&City>) -> i32 {
+        let Some(religion) = self.players[owner].religion.as_deref() else {
+            return 0;
+        };
+        let heal = self.religion_belief_effect(religion, crate::name!("holy_waters_unit_heal"));
+        if heal != 0.0 && city.is_some_and(|city| self.city_religion(city) == Some(religion)) {
+            heal as i32
         } else {
             0
         }
@@ -257,16 +278,13 @@ impl Game {
         // barbarian, an arena, fallout, a grounded aircraft — because a
         // healing modifier lifts a rate, it does not create one.
         let names = HealingNames::get();
-        let holy_site_heal = if pos == unit.pos {
-            self.pantheon_holy_site_heal(unit)
-        } else {
-            self.pantheon_holy_site_heal_at(owner, pos)
-        };
+        let holy_site_heal = self.pantheon_holy_site_heal_at(unit.owner, pos);
         let holy_waters_heal = self.holy_waters_heal_at(unit, pos);
         let tile = self.map.get(pos);
         let owner_city = tile
             .and_then(|tile| tile.owner_city)
             .and_then(|city_id| self.cities.get(&city_id));
+        let holy_ground_heal = self.holy_ground_heal(owner, owner_city);
         // Twilight Valor: nothing its owner has heals outside the owner's own
         // territory, not even beside a Medic.
         if owner_city.is_none_or(|city| city.owner != owner)
@@ -336,7 +354,7 @@ impl Game {
                 .map(|other| self.promotion_effect(&self.units[&other], names.adjacent_heal))
                 .fold(0.0, f64::max);
             best = best.max(chaplain);
-            return best.round() as i32 + holy_site_heal + holy_waters_heal;
+            return best.round() as i32 + holy_site_heal + holy_waters_heal + holy_ground_heal;
         }
         if domain == Some("sea")
             && owner_city.is_some_and(|city| {
@@ -369,10 +387,35 @@ impl Game {
         } else {
             0
         };
+        // Abu al-Qasim al-Zahrawi: 5 for every wounded land unit, anywhere.
+        let physician = if domain.is_none() && player.counters.has_healer_rules() {
+            self.great_person_bonus(owner, "great_person:land_unit_heal") as i32
+        } else {
+            0
+        };
+        // Battlefield Medicine, a card of the league's rules: its two rows name
+        // enemy and neutral ground, as a ship's promotions do.
+        let abroad = matches!(
+            location,
+            HealingLocation::EnemyTerritory | HealingLocation::NeutralTerritory
+        );
+        let field_medicine = if abroad {
+            self.policy_effect(owner, crate::name!("foreign_land_heal")) as i32
+        } else {
+            0
+        };
+        let support_heal = support_heal + physician + field_medicine + holy_ground_heal;
         if naval_or_embarked {
             let friendly = owner_city.is_some_and(|city| self.heals_as_at_home(owner, city.owner));
             if friendly {
-                20 + emergency_heal + support_heal + holy_site_heal + unit.water_of_life()
+                // A land unit at sea heals as on land, on a Harbor too: 15 in
+                // 1,254 logged turns at home, and 20 in 94 with al-Zahrawi's 5.
+                let rate = if domain == Some("sea") {
+                    20
+                } else {
+                    HealingLocation::FriendlyTerritory.rate()
+                };
+                rate + emergency_heal + support_heal + holy_site_heal + unit.water_of_life()
             } else {
                 // Auxiliary Ships, Supply Fleet and Supercarrier do not heal a
                 // ship as if it were home: they pay 5 in enemy territory and

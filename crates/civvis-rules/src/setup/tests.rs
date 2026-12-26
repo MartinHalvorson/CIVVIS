@@ -7,12 +7,12 @@ use super::{
     CIV6_MAP_SIZES, MAP_POLES, MAP_TOPOLOGIES, START_ERAS, TACTICS_GLOBE_DIAMETERS,
 };
 
-/// One ruleset is offered, and the setting still has to behave like a
-/// setting: it resolves by id, it round-trips, and an id from some other
-/// game is refused rather than quietly played as Civilization VI.
+/// Civilization VI, as shipped or with the league's rules mod. Each resolves
+/// by id and round-trips, and an id from some other game is refused rather
+/// than quietly played as Civilization VI.
 #[test]
-fn the_base_ruleset_is_civ6_and_nothing_else_resolves() {
-    assert_eq!(BASE_RULESETS.len(), 1);
+fn the_base_ruleset_is_civ6_or_the_leagues_and_nothing_else_resolves() {
+    assert_eq!(BASE_RULESETS.map(|spec| spec.id), ["civ6", "bbg"]);
     for spec in BASE_RULESETS {
         assert_eq!(BaseRuleset::from_id(spec.id), Some(spec.ruleset));
         assert_eq!(spec.ruleset.id(), spec.id);
@@ -114,6 +114,7 @@ fn the_world_types_follow_the_requested_menu_order() {
             MapScript::LandOnly,
             MapScript::Lakes,
             MapScript::InlandSea,
+            MapScript::SevenSeas,
             MapScript::TeninsBall,
             MapScript::GrandCanals,
             MapScript::GrandCanalsTwo,
@@ -121,7 +122,11 @@ fn the_world_types_follow_the_requested_menu_order() {
             MapScript::Earth,
             MapScript::TrueStartEarth,
             MapScript::Continents,
+            MapScript::ContinentsIslands,
             MapScript::SmallContinents,
+            MapScript::Primordial,
+            MapScript::TiltedAxis,
+            MapScript::Highlands,
             MapScript::Fjords,
             MapScript::Islands,
             MapScript::WaterWorld,
@@ -677,6 +682,11 @@ fn the_world_shape_and_its_poles_are_asked_for_separately_from_the_world_type() 
         Some(MapTopology::Mobius)
     );
     assert!(MapScript::MobiusStrip.scatters_climate());
+    // Tilted Axis is flat whatever is asked for: tipped over, a globe is the
+    // globe it was.
+    for shape in [MapTopology::Planet, MapTopology::Mobius, MapTopology::Flat] {
+        assert_eq!(MapScript::TiltedAxis.shape_built(shape), MapTopology::Flat);
+    }
     // Portals is a shape any rolled map is laid out on. A world with a shape
     // of its own keeps it, and so does the one Earth of the homelands.
     for spec in CIV6_MAP_SCRIPTS {

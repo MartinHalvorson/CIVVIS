@@ -68,6 +68,23 @@ pub fn rules(session: &Session, include_civ6: bool) -> Value {
         "civ6_leaders": CIV6_LEADER_POOL.as_slice(),
         "leader_pools": crate::leader_roster::browser_pools(),
         "great_people": r.great_people, "governors": r.governors,
+        // What each Dedication gives, which Era Progress shows under its name.
+        "dedications": r.dedications,
+        // The names whose ids do not read as them (`titleCase` on the page).
+        "names": crate::shown_names::SHOWN_NAMES.iter().copied()
+            .collect::<std::collections::BTreeMap<_, _>>(),
+        // What each Great Person does, a line for each thing.
+        "great_people_words": r.great_people.iter()
+            .map(|(id, person)| (id.as_str(), crate::great_person_words::great_person_words(person)))
+            .collect::<std::collections::BTreeMap<_, _>>(),
+        // What each side of a World Congress resolution does.
+        "congress_words": crate::game::congress_words(r),
+        // What a Governor, a city project, a city-state and a node of either
+        // tree does: the Civilopedia's own lines, for the screens that offer them.
+        "governor_words": crate::pedia::governor_words(r),
+        "project_words": crate::pedia::project_words(r),
+        "city_state_words": crate::pedia::city_state_words(r),
+        "tree_words": crate::pedia::tree_words(r),
         "map_sizes": CIV6_MAP_SIZES,
         "difficulties": r.difficulties, "speeds": r.speeds,
         "base_rulesets": BASE_RULESETS,
@@ -99,7 +116,8 @@ const GENE_RANKING_COMPACT: &str =
 
 /// One gene's row of the committed ranking, as the strategy panel reads it.
 struct RankingRow {
-    /// The gene's own sentence, when it has one.
+    /// What the gene does, in a visitor's words (`beta/rule_words.json`),
+    /// else its own sentence, when it has one.
     description: Option<String>,
     rank: Option<u32>,
     /// `P(>0)`: the estimated chance the gene helps, in percent.
@@ -392,13 +410,7 @@ pub fn save(session: &Session, out: &mut Vec<u8>) -> bool {
 /// state. The live fog and pause flags, response shape, and validation belong
 /// to the protocol and therefore happen once here.
 pub fn pace(session: &mut Session, parsed: &Value) -> Value {
-    if let Some(paused) = parsed["paused"].as_bool() {
-        session.set_spectator_paused(paused);
-    }
-    if let Some(on) = parsed["tactics_fog"].as_bool() {
-        session.game.tactics.fog = on;
-        session.params.tactics.fog = on;
-    }
+    set_pace(session, parsed);
     let mut out = session.state();
     let invalid_countdown = parsed["between_game_countdown_ms"]
         .as_u64()
@@ -407,6 +419,17 @@ pub fn pace(session: &mut Session, parsed: &Value) -> Value {
         out["error"] = json!(COUNTDOWN_ERROR);
     }
     out
+}
+
+/// What [`pace`] changes in the world, without the state it answers with.
+pub fn set_pace(session: &mut Session, parsed: &Value) {
+    if let Some(paused) = parsed["paused"].as_bool() {
+        session.set_spectator_paused(paused);
+    }
+    if let Some(on) = parsed["tactics_fog"].as_bool() {
+        session.game.tactics.fog = on;
+        session.params.tactics.fog = on;
+    }
 }
 
 /// `POST /fog-honest` — `{"on": true}` makes every Civ AI at the table plan
@@ -859,9 +882,7 @@ pub fn city_citizen(session: &mut Session, parsed: &Value) -> Value {
         let (workable, citizens) = {
             let held = &session.game.cities[&city];
             let open_ground = session.game.map.get(pos).is_some_and(|tile| {
-                tile.district.is_none()
-                    && tile.district_foundation.is_none()
-                    && tile.wonder.is_none()
+                tile.district.is_none() && !tile.is_a_building_site() && tile.wonder.is_none()
             });
             (
                 pos != held.pos && held.owned_tiles.contains(&pos) && open_ground,
@@ -912,8 +933,10 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
     let Some(blow) = session.game.combat_forecast(0, unit, target, ranged) else {
         return json!({"forecast": Value::Null, "error": Value::Null});
     };
-    let (dealt_low, dealt_high) = crate::game::CombatForecast::roll_range(blow.damage_dealt);
-    let (taken_low, taken_high) = crate::game::CombatForecast::roll_range(blow.damage_taken);
+    let parameters = &session.game.rules.parameters;
+    let range = |mean| crate::game::CombatForecast::roll_range(mean, parameters);
+    let (dealt_low, dealt_high) = range(blow.damage_dealt);
+    let (taken_low, taken_high) = range(blow.damage_taken);
     json!({
         "forecast": {
             "ranged": blow.ranged,
@@ -940,6 +963,15 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
 /// already produced. The browser decorates the result afterwards; that is its
 /// business, not the protocol's.
 pub fn view(session: &mut Session, parsed: &Value) -> Value {
+    let error = set_view(session, parsed);
+    let mut out = session.state();
+    out["error"] = error;
+    out
+}
+
+/// What [`view`] changes, without the state it answers with: the error, or
+/// null.
+pub fn set_view(session: &mut Session, parsed: &Value) -> Value {
     let result = match parsed.get("player") {
         Some(Value::Null) => session.set_view_player(None),
         Some(value) => value
@@ -948,12 +980,10 @@ pub fn view(session: &mut Session, parsed: &Value) -> Value {
             .and_then(|pid| session.set_view_player(Some(pid as usize))),
         None => Err("missing player".to_string()),
     };
-    let mut out = session.state();
-    out["error"] = match result {
+    match result {
         Ok(()) => Value::Null,
         Err(error) => Value::String(error),
-    };
-    out
+    }
 }
 
 /// What `POST /action` produced, and the two facts its callers act on.
