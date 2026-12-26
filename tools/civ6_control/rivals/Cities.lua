@@ -128,7 +128,7 @@ local function districtOrder(player, city, row, yield, fits)
     local best, highest, most
     for _, index in pairs(offer and offer[CityOperationResults.PLOTS] or {}) do
         local plot = Map.GetPlotByIndex(index)
-        if plot and (not fits or fits(plot)) then
+        if plot and (not fits or fits(plot, player)) then
             local worth = yieldRow and read(plot, "GetAdjacencyYield", 0, player:GetID(), city:GetID(), row.Index, yieldRow.Index)
                 or row.DistrictType == "DISTRICT_GOVERNMENT" and plazaWorth(plot) or 0
             local height = row.DistrictType == "DISTRICT_SPACEPORT" and lowland(plot) or math.huge
@@ -579,13 +579,33 @@ local function votesLeft(player, diplo)
     return goal - most, goal - points(player)
 end
 
+-- GetResourceType includes unrevealed Oil. As in the companion's
+-- visibleResourceName, check both the database unlock and this seat's
+-- visibility. IsResourceVisible alone can be true before Refining.
+local function knownResource(plot, player)
+    local index = plot:GetResourceType()
+    if not index or index < 0 then return false end
+    local row = GameInfo.Resources and GameInfo.Resources[index]
+    if not row then return false end
+    if row.PrereqTech then
+        local tech = GameInfo.Technologies[row.PrereqTech]
+        if not tech or not player:GetTechs():HasTech(tech.Index) then return false end
+    end
+    if row.PrereqCivic then
+        local civic = GameInfo.Civics[row.PrereqCivic]
+        if not civic or not player:GetCulture():HasCivic(civic.Index) then return false end
+    end
+    local resources = read(player, "GetResources")
+    return read(resources, "IsResourceVisible", false, row.Hash) == true
+end
+
 -- Open coast next to a tile: with a Harbor there, the Statue of Liberty has a place.
-local function besideCoast(plot)
+local function besideCoast(plot, player)
     local coast = GameInfo.Terrains.TERRAIN_COAST
     for direction = 0, DirectionTypes.NUM_DIRECTION_TYPES - 1 do
         local side = Map.GetAdjacentPlot(plot:GetX(), plot:GetY(), direction)
-        if side and coast and side:GetTerrainType() == coast.Index and side:GetOwner() == plot:GetOwner()
-            and side:GetDistrictType() < 0 and side:GetFeatureType() < 0 and side:GetResourceType() < 0 then return true end
+        if side and coast and side:GetOwner() == plot:GetOwner() and side:GetTerrainType() == coast.Index
+            and side:GetDistrictType() < 0 and side:GetFeatureType() < 0 and not knownResource(side, player) then return true end
     end
     return false
 end
