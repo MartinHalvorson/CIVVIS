@@ -255,6 +255,7 @@ async function inHalves(wasmUrl, { first, second, bytes, held }) {
 // where that one was; `answer` is of the last thing it was asked.
 async function askedAgain({ asked }, heard = () => {}) {
   engine = await instanceOf(compiled);
+  stopped = false;
   let answer = null;
   for (const one of asked) answer = request(...one);
   heard(answer);
@@ -589,8 +590,24 @@ function adopt(module, memory) {
     new Uint8Array(fresh.memory.buffer).set(new Uint8Array(memory));
     compiled = module;
     engine = fresh;
+    stopped = false;
     return engine;
   });
+  return ready;
+}
+
+// The same engine from its beginning, with no world in it: what a page asks
+// for when the one it had has stopped. Nothing is downloaded or compiled.
+function afresh() {
+  ready = (async () => {
+    if (behind) {
+      behind.waiting = true;
+      await behind.rest.catch(() => {});
+    }
+    engine = await instanceOf(compiled);
+    stopped = false;
+    return engine;
+  })();
   return ready;
 }
 
@@ -616,22 +633,34 @@ function lastPanic() {
   }
 }
 
+// An error in the engine ends it: what it was doing is half done, and it holds
+// on to what it had in hand, so nothing it is asked after that is answered.
+// The page is told so with the refusal (`stopped`) and asks for another engine
+// (`fork: "fresh"`; `shim.js`, "an engine that has stopped").
+let stopped = false;
+
 function request(method, path, body, seed) {
+  if (stopped) throw new Error("the engine has stopped");
   const began = performance.now();
   const encoded = UTF8_ENCODER.encode(
     JSON.stringify({ method, path, body: body || "", seed }),
   );
-  const inPtr = engine.civvis_alloc(encoded.length);
-  // Every view is taken *after* the call that might have grown the module's
-  // memory: growth detaches the old ArrayBuffer, and a view built before it
-  // reads zeroes.
-  memoryViews().bytes.set(encoded, inPtr);
+  try {
+    const inPtr = engine.civvis_alloc(encoded.length);
+    // Every view is taken *after* the call that might have grown the module's
+    // memory: growth detaches the old ArrayBuffer, and a view built before it
+    // reads zeroes.
+    memoryViews().bytes.set(encoded, inPtr);
 
-  // Copied out of the module's memory before it is freed, and sent on as a
-  // transferable so the answer crosses to the page without a second copy.
-  const answer = take(engine.civvis_request(inPtr, encoded.length));
-  busyMs += performance.now() - began;
-  return answer;
+    // Copied out of the module's memory before it is freed, and sent on as a
+    // transferable so the answer crosses to the page without a second copy.
+    const answer = take(engine.civvis_request(inPtr, encoded.length));
+    busyMs += performance.now() - began;
+    return answer;
+  } catch (error) {
+    stopped = true;
+    throw error;
+  }
 }
 
 // How long the engine has spent answering, since it began.
@@ -674,6 +703,11 @@ self.onmessage = async (event) => {
       self.postMessage({ id, ok: true, answer: null });
       return;
     }
+    if (fork === "fresh") {
+      await afresh();
+      self.postMessage({ id, ok: true, answer: null });
+      return;
+    }
     // `ready` is another engine after a request that needed the second part:
     // whatever was waiting for the one before it waits for that one.
     let waited;
@@ -700,6 +734,7 @@ self.onmessage = async (event) => {
       id,
       ok: false,
       error: panic ? `${panic} (${reported})` : reported,
+      stopped,
     });
   }
 };

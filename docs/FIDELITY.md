@@ -1393,6 +1393,16 @@ Gold, envoys) are not repeated: the host's own readings already hold them.
 James Watt (+2 Production on every Factory), used in 4 of those 65 games, and
 the Coal of Yi Sun-sin and Franz von Hipper joined them in #8788.
 
+**The row says an order was given, not that it was carried out** (2026-12-26). In 400
+logged games, after 2,623 of 10,022 such rows the person still stood on the map on the
+next turn with every charge. 1,037 people had such a row, and 444 of them have rows in
+more than one place. The board gave their bonus too early, or to a city that never had
+it: Jane Drew's Housing and Amenities went to (31, 15), and she was used in Ankara. A
+row counts now unless the state rows after it still show the person with as many
+charges as before. The first row of a later turn settles it; one of the same turn can
+be written before the person goes: of 1,880 rows of the same turn that still showed them
+unused, in 300 games, 495 were wrong by the next turn.
+
 ### A city taken later gets nothing from Newton (2026-12-25)
 
 Hypatia, Newton, Einstein, Leonardo and Watt give something to every Library,
@@ -4331,7 +4341,7 @@ to 176 and not 181, 190 to 232 and not 237, 60 to 73.
 | an improvement, `2dc7b8` | within three tiles of the City Center | any tile of the city |
 | a Seaside Resort | its tile's Appeal, pillaged too | nothing while pillaged |
 | a National Park, `63cbb8` | nothing if its four tiles come to 0 or less; Wish You Were Here's 100% and then the Golden Gate Bridge's of the result, four times in all | below 0 as well; three times |
-| Kenzo Tange's city | each yield of a district's adjacency in whole numbers, with the card that doubles it | fractions, no card |
+| Kenzo Tange's city | each yield of a district's adjacency in whole numbers, with the card that doubles it; both charges in one city pay twice (14 Tourism each time in Aduatuca on T174 and T175, and in Ancyra on T183 and T184) | fractions, no card; the second charge paid nothing until 2026-12-26 |
 | a Marae, `2dc9f0` | each tile with a feature within three tiles | no impassable feature, any distance |
 
 **A Wonder in ruins pays no Tourism** (`2a28cc`). In one logged game nuclear strikes
@@ -11399,6 +11409,15 @@ any other Hills (32% v 47%). The engine had it the other way round: a Harbor
 opened its edge, and a ship built in a Hills city could not cross its cliff.
 Commando units and the Golden Gate Bridge still cross, as before.
 `embarkation_facility_at`, the shore's Movement cost, is unchanged.
+
+**A planned road stops at a cliff too (2026-12-26).** Every route search of ours
+asked about cliffs on a unit's next step and on no later one, so a Settler or an
+army was sent to a shore it could not climb, was turned down there, asked again
+and was led to the same shore: in logged games of our own, Settlers moved between
+two plots of water for 4 to 9 turns beside the site they were sent to. The
+searches in `pathfinding.rs` and `route_avoidance.rs` ask on every step now
+(`cliff_ends_road`), and so do the choice of a new city's site, the count of
+ground left to settle and the choice of a landing shore.
 
 ## City yields read on the same turn (2026-12-24)
 

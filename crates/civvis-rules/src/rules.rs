@@ -4239,10 +4239,8 @@ fn expand_modifier_attachments(
 /// until a mod overlay is installed, which can only happen once, before a
 /// game exists. Keeping it here rather than threading a ruleset through every
 /// call site is what lets a save deserialize without knowing about mods.
-static ACTIVE: OnceLock<Rules> = OnceLock::new();
-
-/// The same ruleset behind a handle, so games can share one copy.
-static SHARED: OnceLock<Arc<Rules>> = OnceLock::new();
+/// Behind a handle, so that games share this one copy.
+static ACTIVE: OnceLock<Arc<Rules>> = OnceLock::new();
 
 /// The JSON the active ruleset was built from, kept so a per-game overlay can
 /// merge onto the same data a mod already changed instead of onto the shipped
@@ -4509,7 +4507,7 @@ impl RuleSheet {
 impl Rules {
     /// The active ruleset — shipped data unless mods were installed.
     pub fn embedded() -> Rules {
-        Rules::from(ACTIVE.get_or_init(Rules::shipped).sheet.clone())
+        Rules::from(Rules::shared().sheet.clone())
     }
 
     /// The active ruleset, shared rather than copied.
@@ -4519,7 +4517,7 @@ impl Rules {
     /// each with its own strings and lists — for a search that never writes
     /// to any of them was the largest single cost in a simulated turn.
     pub fn shared() -> Arc<Rules> {
-        SHARED.get_or_init(|| Arc::new(Rules::embedded())).clone()
+        ACTIVE.get_or_init(|| Arc::new(Rules::shipped())).clone()
     }
 
     /// Record the JSON an installed ruleset was built from. Called once by
@@ -4732,7 +4730,7 @@ impl Rules {
     /// another is not a state worth supporting.
     pub fn install(rules: Rules) -> Result<(), String> {
         ACTIVE
-            .set(rules)
+            .set(Arc::new(rules))
             .map_err(|_| "the ruleset is already in use and cannot be replaced".to_string())
     }
 
