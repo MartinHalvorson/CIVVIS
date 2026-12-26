@@ -114,7 +114,7 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ),
     (
         "incoming_foreign_trade_gold",
-        "+{} Gold from each foreign Trade Route to the city",
+        "+{} Gold from each foreign Trade Route that passes through the city or ends there",
     ),
     (
         "incoming_trade_food",

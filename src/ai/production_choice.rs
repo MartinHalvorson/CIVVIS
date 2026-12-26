@@ -549,6 +549,8 @@ impl BasicAi {
                             | "terrestrial_laser_station"
                             | "cothon_capital_move"
                     )
+                    // Nobody has priced a leader's own project.
+                    && spec.leader.is_none()
             })
             .filter(|(project, _)| !self.nuclear_project_barred(project.as_str()))
             .filter_map(|(project, spec)| {
@@ -732,6 +734,8 @@ impl BasicAi {
                             | "terrestrial_laser_station"
                             | "cothon_capital_move"
                     )
+                    // Nobody has priced a leader's own project.
+                    && spec.leader.is_none()
             })
             .filter(|(project, _)| !self.nuclear_project_barred(project.as_str()))
             .map(|(project, _)| (*project, Item::Project { project: *project }))

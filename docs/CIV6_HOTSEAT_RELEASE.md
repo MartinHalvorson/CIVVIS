@@ -339,8 +339,11 @@ the game: Civ VI and your game stay up, and within seconds every seat is a
 person's again (the mod acts only while it hears the harness). Along the bottom
 of the window: **Remove CIVVIS from Civ VI** (with the game closed), **Game
 records** (the folder below), **Details** (bundle build version and what the
-harness is saying), **Help** (this document) and **Open CIVVIS.ai** (the site, in
-your default browser).
+harness is saying), **Help** (this document), **Report a problem** and **Open
+CIVVIS.ai** (the site, in your default browser). **Report a problem** copies the
+build, the kind of computer, what the window says and the end of the log, with
+the names in its folders taken out, and opens the site's report form to paste
+them into. It sends nothing by itself.
 
 ### From a terminal instead
 

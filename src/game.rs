@@ -557,7 +557,6 @@ pub(crate) use route_avoidance::RouteReach;
 /// Amenities: luxuries, required and local amenities, war weariness. See
 /// `game/amenities.rs`.
 mod amenities;
-pub(crate) use amenities::AmenityRuleTables;
 /// Barbarians: camps, raids, scouts, and clearing a camp. See
 /// `game/barbarians.rs`.
 mod barbarians;
@@ -630,6 +629,9 @@ mod leader_spoils;
 mod leader_wars;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
+/// What a project turns into yields, Catherine's Court Festival and Yongle's
+/// Lijia. See `game/project_work.rs`.
+mod project_work;
 pub use combat_forecast::CombatForecast;
 pub use previewed_cards::PreviewedCard;
 /// Combat ledger: units each player killed and lost in combat, civilians it

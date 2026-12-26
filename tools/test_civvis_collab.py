@@ -5598,6 +5598,58 @@ class EveryManagedServiceIsRepairedOnEveryTask(unittest.TestCase):
                 self.assertNotIn(f"{function}(root)", boot)
 
 
+class APullRequestFromOutside(unittest.TestCase):
+    """Anybody can open one on a public repository. The owner takes no code
+    from outside (CONTRIBUTING.md), and until 2026-12-26 nothing here asked
+    whose branch it was."""
+
+    @staticmethod
+    def pull(copy, number=7, **more):
+        return {"number": number, "body": "", "head": {"ref": "main", "sha": "a", "repo": copy and {"full_name": copy}},
+                "base": {"sha": "b", "repo": {"full_name": "o/r"}}, **more}
+
+    def test_it_is_known_by_either_of_githubs_two_answers(self):
+        self.assertFalse(collab.from_outside(self.pull("o/r")))
+        self.assertTrue(collab.from_outside(self.pull("stranger/r")))
+        self.assertTrue(collab.from_outside(self.pull(None)), "a copy deleted since")
+        self.assertTrue(collab.from_outside({"isCrossRepository": True}))
+        self.assertFalse(collab.from_outside({"isCrossRepository": False}))
+
+    def test_the_policy_check_refuses_it_and_asks_nothing_more(self):
+        with tempfile.TemporaryDirectory() as raw:
+            event = Path(raw) / "event.json"
+            event.write_text(json.dumps({"pull_request": self.pull("stranger/r")}), encoding="utf-8")
+            said = io.StringIO()
+            with mock.patch.object(collab, "github_json", side_effect=AssertionError("a request")), \
+                    contextlib.redirect_stdout(said):
+                self.assertEqual(collab.check_pr_action(event, "token", "o/r"), 1)
+        self.assertIn(f"::error::{collab.FROM_OUTSIDE}", said.getvalue())
+
+    def test_ship_refuses_it(self):
+        self.assertIn(collab.FROM_OUTSIDE, collab.ship_pr_errors({"isCrossRepository": True}, "main"))
+        self.assertNotIn(collab.FROM_OUTSIDE, collab.ship_pr_errors({"isCrossRepository": False}, "main"))
+        with mock.patch.object(collab, "git", return_value="main"), \
+                mock.patch.object(collab, "gh_json", return_value={}) as asked:
+            collab.current_pr(Path("."))
+        self.assertIn("isCrossRepository", asked.call_args.args[0][-1].split(","))
+
+    def test_its_lines_hold_up_none_of_ours(self):
+        ours, theirs = self.pull("o/r", 8), self.pull("stranger/r", 9)
+        rows = [{"filename": "docs/X.md", "patch": "@@ -1 +1 @@\n-a\n+b"}]
+        with mock.patch.object(collab, "github_pages", return_value=[ours, theirs]), \
+                mock.patch.object(collab, "prs_that_may_share_a_path", side_effect=lambda _r, numbers, *_: numbers), \
+                mock.patch.object(collab, "other_pr_file_rows", side_effect=lambda _r, numbers, _t: {n: rows for n in numbers}):
+            ranges, _ = collab.edits_of_other_prs("o/r", 1, ["docs/X.md"], "token")
+        self.assertEqual(list(ranges), [8])
+
+    def test_the_agents_are_told_and_the_owners_word_still_stands(self):
+        root = Path(collab.__file__).resolve().parent.parent
+        self.assertIn("## What comes from outside", (root / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertIn("hold off on accepting code contributions",
+                      (root / "CONTRIBUTING.md").read_text(encoding="utf-8"),
+                      "the owner takes code from outside now: AGENTS.md and FROM_OUTSIDE say otherwise")
+
+
 class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
     """There is no branch protection on this repository, so `REQUIRED_CHECKS`
     is the only thing that makes a check binding.
