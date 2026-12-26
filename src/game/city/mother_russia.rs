@@ -19,8 +19,8 @@
 //!   prices lowest (`Game::border_influence_cost`), and no third-ring resource
 //!   was taken though it prices lower.
 //!
-//! The Blizzard rows of Gathering Storm are not modelled. Peter's own trait is
-//! in `trade_routes/leader_routes.rs`.
+//! The Blizzard rows of Gathering Storm are in `Game::storm_harm`. Peter's own
+//! trait is in `trade_routes/leader_routes.rs`.
 
 use super::*;
 
@@ -44,6 +44,27 @@ impl Game {
         yields.faith += 1.0;
     }
 
+    /// How many tiles beyond its first ring a new city of `owner` opens with.
+    fn opening_tiles(&self, owner: usize) -> usize {
+        let settlements = self.pantheon_effect(owner, crate::name!("new_city_tiles")) as usize;
+        let russian = if self.has_mother_russia(owner) {
+            RUSSIAN_TILES
+        } else {
+            0
+        };
+        settlements + russian
+    }
+
+    /// The tiles `city` holds that its Culture cannot have taken, for a board
+    /// read from the host, which does not say how a tile came: its center and
+    /// first ring, what it opened with, and what its Wonders brought. Bought
+    /// tiles cannot be told apart.
+    pub(crate) fn tiles_that_came_free(&self, city: &City) -> usize {
+        1 + FOUNDING_TILES
+            + self.opening_tiles(city.owner)
+            + city.wonders.len() * crate::game::completion::WONDER_FREE_TILES
+    }
+
     /// The second-ring tiles a new city opens with: five for Russia, and two for
     /// the league's Religious Settlements, by the same kind of row
     /// (`BBG_RELIGIOUS_SETTLEMENT_TILE_GRAB_MODIFIER`). Ties go to the lower position: the stock draw is
@@ -54,10 +75,7 @@ impl Game {
             return;
         };
         let (center, owner) = (city.pos, city.owner);
-        let mut extra = self.pantheon_effect(owner, crate::name!("new_city_tiles")) as usize;
-        if self.has_mother_russia(owner) {
-            extra += RUSSIAN_TILES;
-        }
+        let extra = self.opening_tiles(owner);
         if extra == 0 {
             return;
         }

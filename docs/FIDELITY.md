@@ -8475,6 +8475,18 @@ charged 10.
 - **Bought tiles do not count.** 154 tiles were taken by cities that had also
   bought some. Their cost is 0.99 of the price with the bought tiles left out
   (quartiles 0.96 and 1.04) and 0.60 of the price with them counted.
+- **Free tiles do not count** (2026-12-26). The prices cities paid afterwards, in
+  tiles above or below the price that leaves the free ones out:
+
+  | Came free | Readings | Median | It would be, if they counted |
+  |---|---:|---:|---:|
+  | Russia's five opening tiles, at the first tile priced after them | 573 | -0.1 | +5 |
+  | One Wonder's two tiles | 296 | -0.2 | +2 |
+  | Two Wonders' four | 69 | -0.3 | +4 |
+  | A Lavra's tile, one Great Person used up | 179 | -0.1 | +1 |
+
+  Of the 296 only 4 were nearest +2. Ours counted a Wonder's and a Lavra's, so the
+  sixth tile of a city with one Wonder cost 69 Culture where the game asks 46.
 - **What is left over carries to the next tile**, and the price is rounded
   down: of the forms tried on the openings, that one explains the most turns.
 - **Religious Settlements** made borders 0.89 of the price over 126 tiles,
@@ -8482,7 +8494,15 @@ charged 10.
 
 `City::border_tiles_grown` counts the tiles; `game/border_price.rs` has the
 price. The live board cannot tell a bought tile from a grown one, so there every
-tile past the founding seven counts, and its prices can be too high.
+tile counts past the founding seven, Russia's five and two for each Wonder in the
+city, and its prices can still be too high.
+
+**A Lavra's tile goes to the city where the Great Person is used up**, one for each
+person, Prophets included. In 90 logged games of Russia a city with a whole Lavra
+and free land on its border took one in 261 of 282 cases, and one without free land
+in 0 of 116. Here a person acts the moment they are recruited, so ours picks the
+place: the largest city with a Lavra that has a tile to take. It used to be the
+largest of all, and the tile was lost when that city had no land left.
 
 ## Which tile a city's borders take next (2026-12-24)
 

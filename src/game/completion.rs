@@ -60,7 +60,7 @@ impl TrainingClass {
 }
 
 /// `WONDER_FREE_TILES_UPON_COMPLETION`.
-const WONDER_FREE_TILES: usize = 2;
+pub(in crate::game) const WONDER_FREE_TILES: usize = 2;
 
 impl Game {
     pub(super) fn apply_wonder_completion_effects(
