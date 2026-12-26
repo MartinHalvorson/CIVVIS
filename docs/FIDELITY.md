@@ -11595,3 +11595,14 @@ a Spy on the same turn. The game took one, and 13 cities in those 40 games built
 The mod now sends both counts, as the game's own Espionage Overview makes them
 (`GetNthOffMapSpy`, `GetNthCapturedSpy`). A Spy on its way counts as held. A captured one is
 taken off the limit, so that a seat which wants two working Spies still trains the second.
+
+Those games replayed, 32 of them, with both counts rebuilt from their own events:
+
+| City readings of "may train a Spy" | Both | Ours alone | The game alone |
+|---|---|---|---|
+| as logged | 759 | 6,401 | 8 |
+| travelling counted | 759 | 3,735 | 8 |
+| travelling and captured counted | 502 | 1,276 | 265 |
+
+The last row's 265 are Spies the rebuilt count keeps in prison for good, as the log does
+not say when one comes home. The game's own list does.
