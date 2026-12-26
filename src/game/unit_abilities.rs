@@ -284,7 +284,7 @@ impl Game {
             }
             // `HETAIROI_GREAT_GENERAL_COMBAT_BONUS`: a friendly
             // `UNIT_GREAT_GENERAL` of any era, and not a Comandante, on the tile
-            // under attack or beside it. Only a live board has any standing.
+            // under attack or beside it.
             UnitAbility::Hetairoi
                 if self.great_commanders.iter().any(|commander| {
                     matches!(commander.leads, Leads::Land(_))

@@ -22,6 +22,7 @@ pub fn kind_name(action: &Action) -> &'static str {
         Action::ContributeProject { .. } => "contribute_project",
         Action::ContributeDistrict { .. } => "contribute_district",
         Action::PerformConcert { .. } => "perform_concert",
+        Action::RetireGreatPerson { .. } => "retire_great_person",
         Action::Pillage { .. } => "pillage",
         Action::RepairImprovement { .. } => "repair_improvement",
         Action::ClearContamination { .. } => "clear_contamination",

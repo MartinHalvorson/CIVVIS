@@ -741,9 +741,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-26: a Garde Impériale's and a Hetairoi's kills earn Great General
     // points, a Malón Raider pillages for 1 Movement, a Jong shares its Movement.
     // 2026-12-26, words only: Kongo's note says what its cities' religion gives it.
+    // 2026-12-26: Great Generals and Great Admirals are units, and `retires` says where
+    // each may be used; Military Organization gives Generals their 2 Movement.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:81666a870f921494"
+        "fnv1a64:2d825463475073b5"
     );
 }
 
@@ -1782,7 +1784,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     let rules = Rules::embedded();
     assert_eq!(rules.techs.len(), 77);
     assert_eq!(rules.civics.len(), 61);
-    assert_eq!(rules.units.len(), 134);
+    assert_eq!(rules.units.len(), 136);
     assert_eq!(rules.buildings.len(), 85);
     assert_eq!(rules.districts.len(), 35);
     assert_eq!(rules.wonders.len(), 53);

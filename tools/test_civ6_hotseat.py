@@ -1542,6 +1542,125 @@ class DifficultyCellTest(unittest.TestCase):
         self.assertEqual([(p["x"], p["y"]) for p in picks], [(527, 528)])
 
 
+class RivalDifficultyTest(unittest.TestCase):
+    """`--rival-difficulty`: Prince CIVVIS seats against Emperor rivals."""
+    PRINCE, EMPEROR = "DIFFICULTY_PRINCE", "DIFFICULTY_EMPEROR"
+    YS = (440, 466, 492, 517, 543, 569)
+
+    def table(self, **overrides) -> argparse.Namespace:
+        return game_args(**dict(dict(players=6, civvis_seats=3, difficulty=self.PRINCE,
+                                     rival_difficulty=self.EMPEROR), **overrides))
+
+    def room(self, words: list[str | None], opened: int | None = None) -> list[dict]:
+        rows = [("STAGING ROOM", 720, 300), ("Players", 191, 415), ("ADD PLAYER", 432, 600)]
+        rows += [("Host" if i == 0 else "Player" if i < 3 else "Computer", 200, y + 4)
+                 for i, y in enumerate(self.YS)]
+        rows += [(word, 526, y) for word, y in zip(words, self.YS) if word]
+        if opened is not None:
+            y = self.YS[opened]
+            rows += [(word, 527, y + 12 * i) for i, word in enumerate(
+                ("Settler", "Chieftain", "Warlord", "Prince", "King", "Emperor"), 1)]
+        return ocr(*rows)
+
+    def play_room(self, words: list[str | None], unread: int = 0):
+        """The staging room under `set_difficulties`: a click on a cell opens
+        its list, a click on a list entry sets that row."""
+        state = dict(words=list(words), opened=None, unread=unread)
+        lines: list[str] = []
+
+        def read(run_dir, name, fallback=None):
+            shown = list(state["words"])
+            if state["unread"]:
+                state["unread"] -= 1
+                shown[1] = None  # row 2's word was not read this time
+            return BOUNDS, self.room(shown, state["opened"])
+
+        def click(log, at):
+            x, y = at
+            if state["opened"] is None:
+                state["opened"] = min(range(6), key=lambda i: abs(self.YS[i] - y))
+                return
+            word = round((y - self.YS[state["opened"]]) / 12)
+            state["words"][state["opened"]] = (None, "Settler", "Chieftain", "Warlord", "Prince",
+                                               "King", "Emperor")[word]
+            state["opened"] = None
+
+        with patch.object(hotseat, "read_screen", side_effect=read), \
+                patch.object(hotseat, "click", side_effect=click), \
+                patch.object(hotseat.play.macos_input, "press_key",
+                             side_effect=lambda key: state.update(opened=None)), \
+                patch.object(hotseat.time, "sleep"):
+            done = hotseat.set_difficulties(Path("/tmp/r"), BOUNDS,
+                                            hotseat.row_difficulties(self.table()), lines.append)
+        return done, state["words"], lines
+
+    def test_only_the_rivals_rows_get_the_rivals_difficulty(self) -> None:
+        self.assertEqual(hotseat.row_difficulties(self.table()), [self.PRINCE] * 3 + [self.EMPEROR] * 3)
+        self.assertEqual(hotseat.row_difficulties(self.table(rival_difficulty=None)), [self.PRINCE] * 6)
+        # A person's table: the last `--firaxis-seats` rows are Civ VI's own AI's.
+        self.assertEqual(hotseat.row_difficulties(game_args(
+            players=4, firaxis_seats=1, difficulty=self.PRINCE, rival_difficulty=self.EMPEROR)),
+            [self.PRINCE] * 3 + [self.EMPEROR])
+
+    def test_the_staging_room_is_set_row_by_row_and_read_back(self) -> None:
+        done, words, lines = self.play_room(["Prince"] * 6)
+        self.assertTrue(done, lines)
+        self.assertEqual(words, ["Prince"] * 3 + ["Emperor"] * 3)
+        self.assertIn("each seat at its own Difficulty, verified: Prince, Prince, Prince, Emperor, "
+                      "Emperor, Emperor", lines[-1])
+        # The room left the other way round by an earlier table.
+        self.assertEqual(self.play_room(["Emperor"] * 3 + ["Prince"] * 3)[1],
+                         ["Prince"] * 3 + ["Emperor"] * 3)
+
+    def test_an_unread_row_never_passes_its_word_to_its_neighbour(self) -> None:
+        # Row 2 unread twice: rows 3 to 6 would each be held to the row above's word.
+        done, words, lines = self.play_room(["Prince"] * 3 + ["Emperor"] * 3, unread=2)
+        self.assertTrue(done, lines)
+        self.assertEqual(words, ["Prince"] * 3 + ["Emperor"] * 3)
+        rows = self.room(["Prince", None, "Prince", "Emperor", "Emperor", "Emperor"])
+        self.assertIsNone(hotseat.wrong_difficulties(
+            rows, BOUNDS, ["prince"] * 3 + ["emperor"] * 3, hotseat.difficulty_cells(rows, BOUNDS)))
+
+    def test_the_table_keeps_both_difficulties_for_a_resume(self) -> None:
+        args = self.table(agents=["holy", "tourist", "moonshot"])
+        config = hotseat.hotseat_config(args, Path("/tmp/hs"), Path("/tmp/hs/o.sqlite"))
+        self.assertEqual((config["PlayerDifficulty"], config["HotseatRivalDifficulty"]),
+                         (self.PRINCE, self.EMPEROR))
+        for kept in (hotseat.settings_from_config(config), hotseat.table_settings(args, {})):
+            self.assertEqual((kept["difficulty"], kept["rival_difficulty"]), (self.PRINCE, self.EMPEROR))
+        self.assertIn("rival_difficulty", hotseat.SAVE_OWN)
+        self.assertIn("Prince, Prince, Prince, Emperor, Emperor, Emperor",
+                      hotseat.setup_help({"step": "difficulty"}, args)[0])
+        # A Firaxis row is raised over its own Difficulty's level, not the CIVVIS seats'.
+        with self.assertRaisesRegex(ValueError, "DIFFICULTY_EMPEROR already plays at level 2"):
+            hotseat.firaxis_cheat_levels(self.table(firaxis_cheat_level=[2]))
+
+    def test_a_running_game_at_other_difficulties_stops_the_table(self) -> None:
+        def fault(args, read):
+            with tempfile.TemporaryDirectory() as tmp:
+                monitor = hotseat.Monitor(Path(tmp), "hs", [0, 1, 2], args, lambda m: None)
+                monitor.read_back_difficulties(0, {"player_difficulties": read} if read else {})
+                monitor.close()
+                return monitor.setup_fault, monitor.difficulties
+        asked = [self.PRINCE] * 3 + [self.EMPEROR] * 3
+        self.assertEqual(fault(self.table(), asked), (None, asked))
+        self.assertIn("asked for DIFFICULTY_PRINCE", fault(self.table(), [self.PRINCE] * 6)[0])
+        self.assertIn("unread", fault(self.table(), None)[0])
+        # A table with one difficulty is recorded, never stopped over it.
+        self.assertEqual(fault(self.table(rival_difficulty=None), asked), (None, asked))
+
+    def test_it_needs_a_row_civ_vis_own_ai_plays(self) -> None:
+        for command in (["--players", "4", "--civvis-seats", "4"], ["--players", "4"]):
+            with patch.object(hotseat, "run") as run, patch.object(hotseat, "read_current", return_value=None), \
+                    patch("builtins.print"), patch("sys.stderr"):
+                try:
+                    code = hotseat.main([*command, "--rival-difficulty", self.EMPEROR])
+                except SystemExit as stopped:
+                    code = stopped.code
+                self.assertTrue(code)
+                run.assert_not_called()
+
+
 class MonitorTest(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
