@@ -350,6 +350,9 @@ impl Game {
                 }
             }
             self.occ.remove(&self.map.tiles, u.pos, uid);
+            if !self.great_commanders.is_empty() {
+                self.commander_stands_at(uid, None);
+            }
         }
         for aircraft in carried_aircraft {
             self.remove_unit(aircraft);
@@ -489,6 +492,9 @@ impl Game {
             .unwrap();
         self.occ.remove(&self.map.tiles, old, uid);
         self.occ.push(&self.map.tiles, pos, uid);
+        if !self.great_commanders.is_empty() {
+            self.commander_stands_at(uid, Some(pos));
+        }
         self.visit_wonders(uid);
         if !self.visibility_suppressed {
             let sight = self.unit_sight(uid);

@@ -740,9 +740,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-26: Communications Office pays for each title of a city's Governor.
     // 2026-12-26: a Garde Impériale's and a Hetairoi's kills earn Great General
     // points, a Malón Raider pillages for 1 Movement, a Jong shares its Movement.
+    // 2026-12-26: Great Generals and Great Admirals are units, and `retires` says where
+    // each may be used; Military Organization gives Generals their 2 Movement.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:1ab69d57852c3b7d"
+        "fnv1a64:3b5eb28b1707d78a"
     );
 }
 

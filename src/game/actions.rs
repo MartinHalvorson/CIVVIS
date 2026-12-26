@@ -993,7 +993,10 @@ impl Game {
     /// than being captured or destroyed when a hostile military unit enters
     /// their tile.
     fn unit_retreats_when_captured(kind: &str) -> bool {
-        matches!(kind, "rock_band" | "archaeologist" | "naturalist")
+        matches!(
+            kind,
+            "rock_band" | "archaeologist" | "naturalist" | "great_general" | "great_admiral"
+        )
     }
 
     /// Nearest friendly city center (or open adjacent plot around a friendly

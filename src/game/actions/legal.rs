@@ -1172,6 +1172,9 @@ impl Game {
             if self.rock_concert_tourism(pid, uid).is_some() {
                 acts.push(Action::PerformConcert { unit: uid });
             }
+            if self.can_retire_commander(pid, uid) {
+                acts.push(Action::RetireGreatPerson { unit: uid });
+            }
             if self.can_repair_improvement(pid, uid) {
                 acts.push(Action::RepairImprovement { unit: uid });
             }

@@ -99,7 +99,12 @@ impl Game {
     }
 
     /// Put a new `kind` in the first of `places` that has room, or else beside them.
-    pub(super) fn start_near(&mut self, kind: Name, owner: usize, places: &[Pos]) -> Option<u32> {
+    pub(in crate::game) fn start_near(
+        &mut self,
+        kind: Name,
+        owner: usize,
+        places: &[Pos],
+    ) -> Option<u32> {
         let start = self.open_place_near(kind, owner, places)?;
         Some(self.spawn_unit(kind.as_str(), owner, start))
     }
