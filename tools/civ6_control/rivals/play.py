@@ -227,10 +227,14 @@ def _table(lua, source: Rules, name: str):
     key = next((column[1] for column in info if column[5] == 1), None)
     flags = {column[1] for column in info if "BOOL" in (column[2] or "").upper()}
     rows, names, hashes = lua.table(), lua.table(), lua.table()
-    for index, found in enumerate(source.db.execute(f'SELECT * FROM "{name}" ORDER BY rowid')):
-        values = {k: (found[k] not in (0, "0", "false") if k in flags else found[k])
-                  for k in found.keys() if found[k] is not None}
-        kind = found[key] if key and isinstance(found[key], str) else None
+    # Looking up every cell by name scans the row for each column.
+    cursor = source.db.execute(f'SELECT * FROM "{name}" ORDER BY rowid')
+    columns = [column[0] for column in cursor.description]
+    primary = columns.index(key) if key else None
+    for index, found in enumerate(cursor):
+        values = {k: (v not in (0, "0", "false") if k in flags else v)
+                  for k, v in zip(columns, found) if v is not None}
+        kind = found[primary] if primary is not None and isinstance(found[primary], str) else None
         values["Index"] = index
         if kind:
             values["Hash"] = source.hash(kind)
@@ -394,7 +398,15 @@ def _difference(job: dict) -> tuple[dict, int, str | None]:
     return job, len(ours["orders"]), first
 
 
-def same(content: Path, other: Path, assets: Path | None = None) -> dict:
+def _workers(limit: int | None) -> int:
+    if limit is None:
+        return max(1, (os.cpu_count() or 2) // 2)
+    if limit < 1:
+        raise ValueError("Workshop replay workers must be positive")
+    return limit
+
+
+def same(content: Path, other: Path, assets: Path | None = None, *, workers: int | None = None) -> dict:
     """Raise ValueError at the first order the two builds do not both give, in any game.
 
     For an edit that should change nothing. It sees what the scripts do and not the
@@ -403,7 +415,7 @@ def same(content: Path, other: Path, assets: Path | None = None) -> dict:
 
     assets, content, other = assets or env.assets_dir(), content.resolve(), other.resolve()
     jobs = [{**job, "other": other} for job in games(assets, content)]
-    with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
+    with ProcessPoolExecutor(_workers(workers)) as pool:
         played = list(pool.map(_difference, jobs, chunksize=8))
     if found := [(job, first) for job, _, first in played if first]:
         job, first = found[0]
@@ -416,7 +428,7 @@ def same(content: Path, other: Path, assets: Path | None = None) -> dict:
                                        for build in (content, other)}) > 1)}
 
 
-def play(content: Path, assets: Path | None = None, before: Path | None = None) -> dict:
+def play(content: Path, assets: Path | None = None, before: Path | None = None, *, workers: int | None = None) -> dict:
     """Raise ValueError with the first faults, or say what was played."""
     import civ6_env as env
 
@@ -429,7 +441,7 @@ def play(content: Path, assets: Path | None = None, before: Path | None = None) 
         key = job["ruleset"], job.get("dlc"), job["modes"]
         job["check_openings"] = key not in checked
         checked.add(key)
-    with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
+    with ProcessPoolExecutor(_workers(workers)) as pool:
         for job, result in pool.map(_game, jobs, chunksize=8):
             counts[job["ruleset"]].update(result["counts"])
             for problem in result["problems"]:

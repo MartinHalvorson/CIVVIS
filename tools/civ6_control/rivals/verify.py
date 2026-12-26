@@ -486,7 +486,7 @@ def _autoplay_build(logs: Path, modding: str, script: str) -> str | None:
 
 def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *,
            expect_ai: str = "civvis", play: bool = False, after: Path | None = None,
-           same: Path | None = None) -> dict:
+           same: Path | None = None, workers: int | None = None) -> dict:
     if not logs and expect_ai != "civvis":
         raise ValueError("An AI selection requires a fresh game log")
     payload = release()
@@ -515,8 +515,8 @@ def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *
                 raise ValueError(f"CIVVIS bonuses {choice} disagrees with the exact opening in the gameplay cache")
     if play:
         from .play import play as play_build
-        result["played"] = play_build(content, before=after)
+        result["played"] = play_build(content, before=after, workers=workers)
     if same:
         from .play import same as same_orders
-        result["same_orders"] = same_orders(content, same)
+        result["same_orders"] = same_orders(content, same, workers=workers)
     return result

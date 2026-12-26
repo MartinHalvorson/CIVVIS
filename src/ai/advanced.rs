@@ -21765,7 +21765,7 @@ impl AdvancedAi {
             return false;
         }
         let needed = if stand.is_finite() && stand > 0.0 {
-            stand * per_turn * (turns as f64).powf(1.5)
+            stand * per_turn * crate::math::powf(turns as f64, 1.5)
         } else {
             0.0
         };

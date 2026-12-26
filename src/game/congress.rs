@@ -199,16 +199,15 @@ impl Game {
         choice.split_once(':').unwrap_or(("A", choice))
     }
 
-    /// The host's Online-speed ballot table is (2k(k + 1)), where (k)
-    /// counts paid votes: a thirteen-vote ballot costs 312 Favor. That is
-    /// deliberately not the generic 50%-of-Standard curve (which would be
-    /// 390), so keep the observed live rule explicit rather than silently
-    /// treating it as ordinary production scaling.
-    fn congress_paid_vote_cost_factor(&self) -> f64 {
-        match self.game_speed {
-            GameSpeed::Online => 2.0,
-            _ => 5.0,
-        }
+    /// What the ladder of bought votes is multiplied by: `k` of them cost
+    /// `factor * k * (k + 1)` Favor. It is Standard's 5 scaled and cut to a
+    /// whole number as the game's `AdjustForGameSpeed` does, not the finished
+    /// price scaled. The real game was asked at two speeds: 0, 4, 12, 24, 40
+    /// and 60 on Online, where thirteen votes are 312 Favor and not 390, and
+    /// 0, 6, 18, 36, 60 and 90 on Quick (18 ballots, 2026-12-26). Epic and
+    /// Marathon follow the same rule and have not been read from a game.
+    pub(crate) fn congress_paid_vote_cost_factor(&self) -> f64 {
+        f64::from(self.game_speed.scale_whole(5))
     }
 
     pub(crate) fn congress_vote_cost(&self, votes: u32) -> f64 {

@@ -134,9 +134,11 @@ if [ "$OVERLAP" = yes ]; then
     }
     case "$*" in
         *workshop_planner.py*)
+            [ "$CIVVIS_WORKSHOP_CARGO_DIR" = target/workshop-ci ] || exit 6
             rendezvous replay publishing ;;
         *--symbols-out*)
             [ "$2" = "output folder" ] || exit 8
+            [ "$CARGO_TARGET_DIR" = restored-site-target ] || exit 6
             rendezvous publishing replay
             echo finished >> calls ;;
     esac
@@ -148,6 +150,7 @@ echo '{}'
 """)
                 tool.chmod(0o755)
             env = dict(os.environ, PATH=temp + os.pathsep + os.environ["PATH"], FAIL=fail, WORKSHOP_JOBS="2",
+                       CARGO_TARGET_DIR="restored-site-target",
                        OVERLAP="yes" if publish else "no")
             build = ["publisher", "--symbols-out", "output folder"] if publish else []
             result = subprocess.run(["bash", script, site, *build], cwd=root, env=env, capture_output=True,
@@ -168,6 +171,7 @@ echo '{}'
                         self.assertNotIn("workshop_parity.mjs", calls)
                     else:
                         check = calls.index("workshop_parity.mjs")
+                        self.assertIn(" target/workshop-ci/release/civvis_orders ", calls[check:])
                         self.assertLess(calls.index("finished"), check)
                         self.assertLess(calls.index("workshop.py verify "), check)
                         if site == "--build-browser":
