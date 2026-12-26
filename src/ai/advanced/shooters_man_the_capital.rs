@@ -189,12 +189,6 @@ impl AdvancedAi {
         if g.is_at_war(pid, other) {
             return true;
         }
-        // Default victory-planning seats only recall shooters during active
-        // wars; explicit `shooters-man-the-capital` also watches peacetime
-        // parties and siege engines approaching the capital.
-        if !self.shooters_man_the_capital {
-            return false;
-        }
         !player.is_minor
             && g.has_met(pid, other)
             && !g.are_friends(pid, other)
@@ -202,17 +196,10 @@ impl AdvancedAi {
             && !self.four_faces_spares(g, pid, other)
     }
 
-    /// Whether `shooters-man-the-capital` is active on this seat: full
-    /// peacetime+wartime watch when explicitly enabled, wartime-only watch by
-    /// default on victory-planning seats, and off on `AdvancedAi::legacy()`.
-    pub(super) fn shooters_man_the_capital_active(&self) -> bool {
-        self.shooters_man_the_capital || self.victory_planning
-    }
-
     /// The watch: see the module. `None` with the gene off, without the
     /// original capital, or with nothing watched in sight.
     pub(super) fn shooters_man_reading(&self, g: &Game, pid: usize) -> Option<ManReading> {
-        if !self.shooters_man_the_capital_active() || self.base.minor || self.base.barb {
+        if !self.shooters_man_the_capital || self.base.minor || self.base.barb {
             return None;
         }
         let capital = Self::capital_watch_city(g, pid)?;

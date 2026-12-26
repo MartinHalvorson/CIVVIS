@@ -181,50 +181,11 @@ fn off_reads_nothing_and_leaves_the_board() {
     spawn_east(&mut g, "catapult", 1, home, 2);
     spawn_east(&mut g, "swordsman", 1, home, 3);
     spawn_west(&mut g, "archer", 0, home, 4);
-    let mut ai = AdvancedAi::legacy();
+    let mut ai = AdvancedAi::new();
     let before = board_print(&g);
     assert_eq!(ai.shooters_man_reading(&g, 0), None);
     assert!(ai.plan_shooters_man_the_capital(&mut g, 0).is_empty());
-    assert_eq!(board_print(&g), before, "legacy leaves the board untouched");
-}
-
-#[test]
-fn victory_planning_defends_at_war_only_and_legacy_stays_off() {
-    let (mut g, home) = watch_board();
-    spawn_east(&mut g, "catapult", 1, home, 2);
-    spawn_east(&mut g, "swordsman", 1, home, 3);
-    let archer = spawn(&mut g, "archer", 0, home);
-
-    // At peace, default victory-planning seats do not pull shooters home,
-    // while explicit `shooters-man-the-capital` still watches the engine.
-    let mut vp = AdvancedAi::new();
-    let mut legacy = AdvancedAi::legacy();
-    let before_peace = board_print(&g);
-    assert_eq!(vp.shooters_man_reading(&g, 0), None);
-    assert!(vp.plan_shooters_man_the_capital(&mut g, 0).is_empty());
-    assert_eq!(board_print(&g), before_peace);
-    assert!(gene_on().shooters_man_reading(&g, 0).is_some());
-
-    // At war, default victory-planning seats read the siege gun and fire on
-    // it, while legacy stays completely off.
-    war(&mut g, 0, 1);
-    let before_war = board_print(&g);
-    assert_eq!(legacy.shooters_man_reading(&g, 0), None);
-    assert!(legacy.plan_shooters_man_the_capital(&mut g, 0).is_empty());
-    assert_eq!(board_print(&g), before_war);
-
-    let reading = vp
-        .shooters_man_reading(&g, 0)
-        .expect("victory-planning reads hostile siege gun at war");
-    assert!(reading.war);
-    assert_eq!(reading.guns.len(), 1);
-    let gun = reading.guns[0];
-    let held = vp.plan_shooters_man_the_capital(&mut g, 0);
-    assert!(held.contains(&archer));
-    assert!(
-        g.units[&gun].hp < 100,
-        "victory-planning shoots the siege gun at war"
-    );
+    assert_eq!(board_print(&g), before, "the gene off touches nothing");
 }
 
 #[test]
@@ -567,14 +528,11 @@ fn a_turn(on: bool) -> (Vec<i32>, i32, Vec<String>) {
         spawn_ring(&mut g, "archer", 0, home, 3, far_side, 5),
         spawn_ring(&mut g, "archer", 0, home, 3, far_side, 5),
     ];
-    let mut ai = if on {
-        let mut ai = AdvancedAi::new();
-        ai.enable_shooters_man_the_capital();
-        ai
-    } else {
-        AdvancedAi::legacy()
-    };
+    let mut ai = AdvancedAi::new();
     ai.enable_battle_planner_2();
+    if on {
+        ai.enable_shooters_man_the_capital();
+    }
     ai.base.journal = crate::reasoning::Journal::recording();
     ai.take_turn(&mut g, 0);
     let mut notes: Vec<String> = ai

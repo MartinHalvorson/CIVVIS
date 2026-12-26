@@ -56,20 +56,12 @@
 //! Off, nothing changes. Grep the journal for `science-road-builds-its-eurekas:`.
 
 use super::science_road_eurekas::SCIENCE_ROAD_HORIZON;
-use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
+use super::{AdvancedAi, StrategicPlan, VictoryTarget};
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::reasoning::plain;
 use crate::think;
 use crate::Pos;
-
-const SCIENCE_LAUNCH_GOALS: [&str; 5] = [
-    "rocketry",
-    "satellites",
-    "nanotechnology",
-    "smart_materials",
-    "offworld_mission",
-];
 
 /// The premium on a Builder job that lays a near road technology's counted
 /// improvement: above any ordinary tile improvement and a luxury connection
@@ -129,47 +121,6 @@ fn with_science_road_boost_cache<R>(
 }
 
 impl AdvancedAi {
-    fn science_road_builds_lane_ok(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: Option<&StrategicPlan>,
-    ) -> bool {
-        if self.lane_lost || !g.victory_conditions.science {
-            return false;
-        }
-        self.active_victory_target(g) == Some(VictoryTarget::Science)
-            || self.science_endgame_lane_committed(g, pid)
-            || (self.active_victory_target(g).is_none()
-                && plan
-                    .or(self.plan.as_ref())
-                    .is_some_and(|p| p.strategy == GrandStrategy::Science))
-    }
-
-    fn science_launch_road_tech(&self, g: &Game, tech: &str) -> bool {
-        g.rules.techs.contains_key(tech)
-            && SCIENCE_LAUNCH_GOALS
-                .iter()
-                .any(|goal| g.rules.techs.contains_key(*goal) && self.tech_leads_to(g, tech, goal))
-    }
-
-    fn science_launch_road_tech_near(&self, g: &Game, pid: usize, tech: &str) -> bool {
-        let player = &g.players[pid];
-        let Some(spec) = g.rules.techs.get(tech) else {
-            return false;
-        };
-        if player.techs.contains(&Name::new(tech))
-            || Self::boost_in_hand(g, pid, tech, true)
-            || !self.science_launch_road_tech(g, tech)
-        {
-            return false;
-        }
-        player.research.as_deref() == Some(tech)
-            || spec.requires.iter().all(|req| {
-                player.techs.contains(req) || player.research.as_deref() == Some(req.as_str())
-            })
-    }
-
     /// On, an active Science target, the lane still open, Rocketry unknown.
     pub(super) fn science_road_builds_active(&self, g: &Game, pid: usize) -> bool {
         self.science_road_builds_its_eurekas
@@ -184,7 +135,6 @@ impl AdvancedAi {
         &self,
         g: &Game,
         pid: usize,
-        extended_launch: bool,
         wanted: impl Fn(&str) -> bool,
     ) -> Vec<(Name, String, i64)> {
         g.rules
@@ -192,15 +142,9 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(tech, spec)| {
                 let boost = spec.boost.as_ref()?;
-                if !wanted(boost.trigger.as_str()) {
-                    return None;
-                }
-                let near = if extended_launch {
-                    self.science_launch_road_tech_near(g, pid, tech.as_str())
-                } else {
-                    self.science_road_tech_near(g, pid, tech.as_str())
-                };
-                if !near {
+                if !wanted(boost.trigger.as_str())
+                    || !self.science_road_tech_near(g, pid, tech.as_str())
+                {
                     return None;
                 }
                 let (have, need) = g.boost_progress(pid, boost);
@@ -211,14 +155,14 @@ impl AdvancedAi {
     }
 
     /// Part 1: the premium on a Builder job laying `improvement` at `pos`.
-    /// Zero with the gene off on the legacy controller.
+    /// Zero with the gene off.
     pub(super) fn science_road_builder_premium(
         &self,
         g: &Game,
         pos: Pos,
         improvement: &str,
     ) -> f64 {
-        if !self.science_road_builds_its_eurekas && !self.victory_planning {
+        if !self.science_road_builds_its_eurekas {
             return 0.0;
         }
         let Some(tile) = g.map.get(pos) else {
@@ -231,10 +175,7 @@ impl AdvancedAi {
         else {
             return 0.0;
         };
-        let ext = self.victory_planning;
-        if !self.science_road_builds_active(g, pid)
-            && !(ext && self.science_road_builds_lane_ok(g, pid, None))
-        {
+        if !self.science_road_builds_active(g, pid) {
             return 0.0;
         }
         let resource = tile.resource;
@@ -254,12 +195,7 @@ impl AdvancedAi {
                                 && Self::improvement_connects(g, improvement, wanted.as_str())
                         }
                     };
-                    let near = if ext {
-                        self.science_launch_road_tech_near(g, pid, entry.tech.as_str())
-                    } else {
-                        self.science_road_tech_near(g, pid, entry.tech.as_str())
-                    };
-                    if !matched || !near {
+                    if !matched || !self.science_road_tech_near(g, pid, entry.tech.as_str()) {
                         continue;
                     }
                     let Some(boost) = g
@@ -291,12 +227,7 @@ impl AdvancedAi {
                     } else {
                         false
                     };
-                    let near = if ext {
-                        self.science_launch_road_tech_near(g, pid, tech.as_str())
-                    } else {
-                        self.science_road_tech_near(g, pid, tech.as_str())
-                    };
-                    if !matched || !near {
+                    if !matched || !self.science_road_tech_near(g, pid, tech.as_str()) {
                         continue;
                     }
                     let (have, need) = g.boost_progress(pid, boost);
@@ -324,8 +255,7 @@ impl AdvancedAi {
     }
 
     /// A queue head part 2 never displaces: what the Theater claim would keep,
-    /// and anything of the Campus, Spaceport, Government Plaza, or Power Plant
-    /// chain.
+    /// and anything of the Campus (the Campus lane's).
     fn science_road_head_may_defer(
         g: &Game,
         pid: usize,
@@ -333,37 +263,24 @@ impl AdvancedAi {
         head: &Item,
         at_major_war: bool,
     ) -> bool {
-        let protected_family = |family: Name| {
-            family == crate::name!("campus")
-                || family == crate::name!("spaceport")
-                || family == crate::name!("government_plaza")
-        };
-        let protected = match head {
-            Item::District { district, .. } => protected_family(g.district_family(*district)),
-            Item::Building { building } => {
-                building.as_str().contains("power_plant")
-                    || g.rules
-                        .buildings
-                        .get(building)
-                        .and_then(|spec| spec.district)
-                        .is_some_and(|district| protected_family(g.district_family(district)))
-            }
-            Item::Project { project } => g.rules.projects.get(project).is_some_and(|spec| {
-                spec.district
-                    .is_some_and(|district| g.district_family(district) == "spaceport")
-            }),
+        let campus = crate::name!("campus");
+        let of_the_campus = match head {
+            Item::District { district, .. } => g.district_family(*district) == campus,
+            Item::Building { building } => g
+                .rules
+                .buildings
+                .get(building)
+                .and_then(|spec| spec.district)
+                .is_some_and(|district| g.district_family(district) == campus),
             _ => false,
         };
-        !protected && Self::culture_theater_may_defer(g, pid, cid, head, at_major_war)
+        !of_the_campus && Self::culture_theater_may_defer(g, pid, cid, head, at_major_war)
     }
 
     /// Part 2: a near road technology one building or unit short claims the
-    /// fastest city's. Exact no-op with the gene off on the legacy controller.
+    /// fastest city's. Exact no-op with the gene off or for another target.
     pub(super) fn claim_science_road_builds(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let ext = self.victory_planning;
-        if !self.science_road_builds_active(g, pid)
-            && !(ext && self.science_road_builds_lane_ok(g, pid, Some(plan)))
-        {
+        if !self.science_road_builds_active(g, pid) {
             return;
         }
         let at_major_war = g.players.iter().any(|other| {
@@ -374,7 +291,7 @@ impl AdvancedAi {
                 && g.is_at_war(pid, other.id)
         });
         let horizon = g.standard_duration(SCIENCE_ROAD_HORIZON) as f64;
-        let wants = self.science_road_build_shortfall(g, pid, ext, |trigger| {
+        let wants = self.science_road_build_shortfall(g, pid, |trigger| {
             trigger.starts_with("building:") || trigger.starts_with("units_of:")
         });
         for (tech, trigger, short) in wants {

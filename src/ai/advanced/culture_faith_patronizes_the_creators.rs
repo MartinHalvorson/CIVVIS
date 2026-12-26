@@ -111,46 +111,16 @@ impl AdvancedAi {
         })
     }
 
-    /// See the module. Exact no-op on the legacy controller with the gene off.
+    /// See the module. Exact no-op with the gene off.
     pub(super) fn culture_faith_patronizes_the_creators(&self, g: &mut Game, pid: usize) {
-        let ext = self.victory_planning;
-        let culture_active = self.active_victory_target(g) == Some(VictoryTarget::Culture)
-            || (ext
-                && g.victory_conditions.culture
-                && self.active_victory_target(g).is_none()
-                && self
-                    .plan
-                    .as_ref()
-                    .is_some_and(|p| p.strategy == GrandStrategy::Culture));
-        if (!self.culture_faith_patronizes_the_creators && !ext)
+        if !self.culture_faith_patronizes_the_creators
             || self.lane_lost
-            || !culture_active
+            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || g.players[pid].religion.is_some()
         {
             return;
         }
-        let has_religion = g.players[pid].religion.is_some();
-        if has_religion && !ext {
-            return;
-        }
-        if has_religion
-            && g.victory_conditions.religious
-            && self.home_conversion_threat(g, pid).is_some()
-        {
-            return;
-        }
-        let base_reserve = if has_religion {
-            Self::culture_patronage_reserve(g, pid).max(CULTURE_PATRONAGE_BAND_RESERVE)
-                + self.counterweight_faith_reserve(g, pid)
-                + self.inquisition_faith_reserve(g, pid)
-                + self.counterweight_bank_held(g, pid)
-        } else {
-            Self::culture_patronage_reserve(g, pid)
-        };
-        let reserve = if ext {
-            base_reserve.max(self.culture_band_bank_for_people(g, pid))
-        } else {
-            base_reserve
-        };
+        let reserve = Self::culture_patronage_reserve(g, pid);
         let mut bought: Vec<&str> = Vec::new();
         loop {
             let bank = g.players[pid].faith;
