@@ -120,6 +120,7 @@ import hashlib
 import json
 import math
 import os
+import random
 import re
 import shlex
 import shutil
@@ -240,13 +241,29 @@ def apply_person_options(log: Log) -> dict:
     return applied
 
 
-def jack_seats(players: int, civvis_seats: int | None = None, firaxis: int = 0) -> list[int]:
+def civvis_slots_of(args) -> list[int] | None:
+    """Explicit 0-indexed player numbers CIVVIS plays (`--civvis-slots`), in
+    `--agents` order, or None for the default `0..N-1`."""
+    slots = getattr(args, "civvis_slots", None)
+    if slots is None:
+        return None
+    if isinstance(slots, str):
+        parts = [part.strip() for part in slots.split(",") if part.strip()]
+        return [int(part) for part in parts] if parts else None
+    return [int(seat) for seat in slots] if slots else None
+
+
+def jack_seats(players: int, civvis_seats: int | None = None, firaxis: int = 0,
+               civvis_slots: list[int] | None = None) -> list[int]:
     """The seats CIVVIS plays. Unattended (`--civvis-seats N`, operator
-    2026-11-21: "2 civvis agents and 4 deity ais"): seats 0..N-1, no person at
-    the Mac, and the rest of the table Firaxis AI. A person's table: every seat
-    but theirs, except the last `firaxis` (`--firaxis-seats`, operator
-    2026-11-30: "me, 2 civvis strategies and 1 firaxis deity ai")."""
+    2026-11-21: "2 civvis agents and 4 deity ais"): seats 0..N-1 (or
+    `--civvis-slots` in `--agents` order), no person at the Mac, and the rest
+    of the table Firaxis AI. A person's table: every seat but theirs, except
+    the last `firaxis` (`--firaxis-seats`, operator 2026-11-30: "me, 2 civvis
+    strategies and 1 firaxis deity ai")."""
     if civvis_seats:
+        if civvis_slots is not None:
+            return list(civvis_slots)
         return list(range(civvis_seats))
     return [seat for seat in range(players - (firaxis or 0)) if seat != HUMAN_SEAT]
 
@@ -278,11 +295,13 @@ def stock_cheat_level(difficulty: str) -> int:
 
 
 def firaxis_rows(args: argparse.Namespace) -> list[int]:
-    """The seats Civ VI's own AI plays: an unattended table's seats after its
-    CIVVIS seats (`--civvis-seats`), a person's table's last `--firaxis-seats`."""
+    """The seats Civ VI's own AI plays: an unattended table's seats outside its
+    CIVVIS seats (`--civvis-seats` / `--civvis-slots`), or a person's table's
+    last `--firaxis-seats`."""
     civvis = getattr(args, "civvis_seats", None)
     if civvis:
-        return list(range(civvis, args.players))
+        ours = set(jack_seats(args.players, civvis, 0, civvis_slots_of(args)))
+        return [seat for seat in range(args.players) if seat not in ours]
     return list(range(args.players - firaxis_of(args), args.players))
 
 
@@ -385,6 +404,16 @@ def human_slots(args) -> int | None:
         return civvis
     firaxis = firaxis_of(args)
     return int(args.players) - firaxis if firaxis else None
+
+
+def wanted_human_slots(args) -> list[int] | int | None:
+    """Staging-room rows that should be Human: explicit `--civvis-slots` when
+    given on an unattended table, else the count from `human_slots`."""
+    if getattr(args, "civvis_seats", None):
+        slots = civvis_slots_of(args)
+        if slots is not None:
+            return sorted(slots)
+    return human_slots(args)
 
 
 #: A CIVVIS seat's order queue is given up after this many controller ticks
@@ -771,13 +800,15 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
     settings.rival_mods = list(getattr(args, "rival_mods", None) or [])
     config = play.build_config(settings)
     civvis_seats = getattr(args, "civvis_seats", None)
-    seats = jack_seats(args.players, civvis_seats, firaxis_of(args))
+    slots = civvis_slots_of(args) if civvis_seats else None
+    seats = jack_seats(args.players, civvis_seats, firaxis_of(args), slots)
     # A person plays seat 0 (or `--auto-human gated` stands in for them): their
     # game plays like single player unless they ask otherwise.
     person = not civvis_seats and args.auto_human != "stub"
     config.update({
         "Hotseat": True,
-        "HotseatSeats": seats,
+        "HotseatSeats": sorted(seats),
+        **({"HotseatCivvisSlots": list(seats)} if slots is not None else {}),
         # `--auto-human gated` keeps seat 0 the operator's in every gate, with
         # the stub playing it once its hand-over is pressed: the operator path,
         # testable without a person. Unattended, no seat is a person's.
@@ -2101,16 +2132,24 @@ def choose_from_dropdown(run_dir: Path, log: Log, row: dict, option: str,
     return True
 
 
-def wanted_slots(players: int, humans: int | None = None) -> list[str]:
-    """The staging room's seat column as asked: the host, then hotseat humans
-    up to `humans` (every seat by default), then Firaxis AI ("Computer")."""
+def wanted_slots(players: int, humans: int | list[int] | None = None) -> list[str]:
+    """The staging room's seat column as asked: when `humans` is a seat list,
+    those 0-indexed rows are Human (row 0 reads "Host") and every other row is
+    Firaxis AI ("Computer"); when `humans` is a count (or None for all), rows
+    0..humans-1 are Human and the rest Computer."""
+    if isinstance(humans, (list, tuple, set)):
+        human_set = {int(seat) for seat in humans}
+        return [("host" if i == 0 else "player") if i in human_set else "computer"
+                for i in range(players)]
     humans = players if humans is None else humans
     return ["host"] + ["player"] * (humans - 1) + ["computer"] * (players - humans)
 
 
 def slots_match(kinds: list[str], want: list[str]) -> bool:
-    return (len(kinds) == len(want) and kinds[0] in ("host", "player")
-            and kinds[1:] == want[1:])
+    if len(kinds) != len(want):
+        return False
+    row0_ok = (kinds[0] in ("host", "player")) if want[0] in ("host", "player") else (kinds[0] == want[0])
+    return row0_ok and kinds[1:] == want[1:]
 
 
 #: The staging room's seat column as `seat_the_players` last read it: what a
@@ -2145,9 +2184,14 @@ def with_unread_host(rows: list[dict], seats: list[dict]) -> list[dict]:
 
 
 def seat_the_players(run_dir: Path, bounds: tuple, players: int, log: Log,
-                     humans: int | None = None, steps: int = 29, first: int = 1) -> bool:
-    """Make rows 1..humans-1 hotseat humans, the rest up to `players` Firaxis
-    AI, and close every row after them (every seat human by default)."""
+                     humans: int | list[int] | None = None, steps: int = 29, first: int = 1) -> bool:
+    """Make the requested rows hotseat humans, the rest up to `players` Firaxis
+    AI, and close every row after them (every seat human by default).
+
+    When row 0 must become Computer (`StagingRoom.lua:1420-1463, 1650-1657,
+    2070-2090`), Civ VI requires at least one Human row to remain at all times
+    (`g_hotseatNumHumanPlayers >= 1`), so desired Human rows in 1..players-1
+    are set before row 0 is switched from Host to Computer."""
     want = wanted_slots(players, humans)
     short = 0
     said_unread = False
@@ -2166,7 +2210,8 @@ def seat_the_players(run_dir: Path, bounds: tuple, players: int, log: Log,
                 "its row is counted from where the rows under it stand")
         LAST_ROOM["kinds"] = kinds
         if slots_match(kinds, want):
-            log(f"[setup] staging room: {want.count('player') + 1} hotseat seats and "
+            human_count = sum(1 for slot in want if slot in ("host", "player"))
+            log(f"[setup] staging room: {human_count} hotseat seats and "
                 f"{want.count('computer')} Firaxis AI, verified")
             return True
         if len(seats) > players:
@@ -2190,13 +2235,20 @@ def seat_the_players(run_dir: Path, bounds: tuple, players: int, log: Log,
             time.sleep(1.5)
             continue
         short = 0
-        index = next((i for i in range(1, len(want)) if kinds[i] != want[i]), None)
+        # Set desired Human rows in 1..players-1 first so row 0 can safely be
+        # switched to Computer if requested without emptying Human rows.
+        index = next((i for i in range(1, len(want)) if want[i] == "player" and kinds[i] != "player"), None)
         if index is None:
-            # Every row after the first is as wanted and the first is no host:
-            # a misread top row, not a seat to change. Read the room again.
-            time.sleep(1.5)
-            continue
-        if want[index] == "player":
+            index = next((i for i in range(1, len(want)) if kinds[i] != want[i]), None)
+        if index is None:
+            if want[0] == "computer" and kinds[0] != "computer":
+                index = 0
+            else:
+                # Every row after the first is as wanted and the first is no host:
+                # a misread top row, not a seat to change. Read the room again.
+                time.sleep(1.5)
+                continue
+        if want[index] in ("host", "player"):
             choose_from_dropdown(run_dir, log, seats[index], "Human", bounds, step)
         elif not choose_from_dropdown(run_dir, log, seats[index], "Computer", bounds, step):
             choose_from_dropdown(run_dir, log, seats[index], "AI", bounds, step)
@@ -2214,18 +2266,32 @@ def seat_fixes(kinds: list[str] | None, want: list[str]) -> list[str]:
     read) into `want`, one step a line, rows numbered as the room shows them.
     A row's type is its list under its name: Human makes a hotseat seat (it
     then reads "Player"), Computer one of Civ VI's own AI, Closed removes it."""
-    choose = {"player": "Human", "computer": "Computer"}
+    choose = {"host": "Human", "player": "Human", "computer": "Computer"}
     if not kinds:
-        humans = want.count("player") + 1
-        fixes = [f"rows 2-{humans}: open each row's list and choose Human"] if humans > 1 else []
-        if want.count("computer"):
-            fixes.append(f"rows {humans + 1}-{len(want)}: choose Computer")
+        contiguous = want[0] == "host" and want == (
+            ["host"] + ["player"] * want.count("player") + ["computer"] * want.count("computer"))
+        if contiguous:
+            humans = want.count("player") + 1
+            fixes = [f"rows 2-{humans}: open each row's list and choose Human"] if humans > 1 else []
+            if want.count("computer"):
+                fixes.append(f"rows {humans + 1}-{len(want)}: choose Computer")
+            return fixes + [f"any row after row {len(want)}: choose Closed"]
+        human_rows = [i + 1 for i, slot in enumerate(want) if slot in ("host", "player")]
+        comp_rows = [i + 1 for i, slot in enumerate(want) if slot == "computer"]
+        fixes = []
+        if human_rows:
+            fixes.append("rows " + ", ".join(map(str, human_rows)) + ": open each row's list and choose Human")
+        if comp_rows:
+            fixes.append("rows " + ", ".join(map(str, comp_rows)) + ": choose Computer")
         return fixes + [f"any row after row {len(want)}: choose Closed"]
     fixes = []
     for i, kind in enumerate(kinds):
         if i >= len(want):
             fixes.append(f"row {i + 1} ({SLOT_SHOWN.get(kind, kind)}): open its list and choose Closed")
-        elif i and kind != want[i]:
+        elif i == 0:
+            if want[0] == "computer" and kind != "computer":
+                fixes.append(f"row 1 ({SLOT_SHOWN.get(kind, kind)}): open its list and choose Computer")
+        elif kind != want[i]:
             fixes.append(f"row {i + 1} ({SLOT_SHOWN.get(kind, kind)}): open its list and choose "
                          f"{choose[want[i]]}")
     for i in range(len(kinds), len(want)):
@@ -2236,7 +2302,7 @@ def seat_fixes(kinds: list[str] | None, want: list[str]) -> list[str]:
 def setup_help(failed: dict, args: argparse.Namespace) -> list[str]:
     """What the person does to finish a setup that stopped at `failed["step"]`,
     each line one thing to do in Civ VI, ending with START GAME."""
-    want = wanted_slots(args.players, human_slots(args))
+    want = wanted_slots(args.players, wanted_human_slots(args))
     rows = row_difficulties(args)
     labels = [play._setup_option_label(row) for row in rows]
     said = (f"every row's Difficulty: {labels[0]}" if len(set(rows)) == 1 else
@@ -2410,7 +2476,7 @@ def not_started_advice(run_dir: Path, args: argparse.Namespace, waited_s: float)
     if operator_presence.operator_active(5.0):
         return f"the game has not started after {waited}; the screen was not read (the Mac is in use)"
     bounds, rows = read_screen(run_dir, "not-started")
-    want = wanted_slots(args.players, human_slots(args))
+    want = wanted_slots(args.players, wanted_human_slots(args))
     if bounds is None:
         return (f"the game has not started after {waited} and Civ VI's window was not found: is it "
                 "still running? `civ6-hotseat.sh --stop --quit-game` and the same command again "
@@ -2491,7 +2557,8 @@ TABLE = "table.json"
 #: person's games passes `--players 2 --map-size MAPSIZE_DUEL` before every
 #: command, `--resume` too, so a flag here is not always a person's choice.
 SAVE_OWN = ("players", "map", "map_size", "speed", "difficulty", "rival_difficulty", "leader",
-            "victories_off", "agent_cheat_level", "firaxis_cheat_level", "rival_mods", "free_for_all")
+            "victories_off", "agent_cheat_level", "firaxis_cheat_level", "rival_mods",
+            "free_for_all", "civvis_slots")
 #: What the first run chose for the game: brought back unless asked again.
 CHOICES = ("name", "agents", "civvis_seats", "firaxis_seats", "auto_human", "victory", "max_turns",
            "save_every", "no_cover", "keep_handover", "cover_sound", "no_cover_timer",
@@ -2512,10 +2579,13 @@ def firaxis_levels_from_config(config: dict, players: int, civvis_seats: int | N
     raised = config.get("HotseatFiraxisCheatLevels") or {}
     if not raised:
         return None
-    # The Firaxis rows are the table's last: after an unattended table's CIVVIS
-    # seats, or after a person's seat and their CIVVIS seats (`firaxis_rows`).
-    first = civvis_seats if civvis_seats else len(config.get("HotseatSeats") or []) + 1
-    return [raised.get(str(seat), 0) for seat in range(first, players)]
+    if civvis_seats:
+        ours = {int(seat) for seat in config.get("HotseatSeats") or range(civvis_seats)}
+        rows = [seat for seat in range(players) if seat not in ours]
+    else:
+        first = len(config.get("HotseatSeats") or []) + 1
+        rows = list(range(first, players))
+    return [raised.get(str(seat), 0) for seat in rows]
 
 
 def settings_from_config(config: dict) -> dict:
@@ -2523,9 +2593,18 @@ def settings_from_config(config: dict) -> dict:
     a run from before `table.json`. Only what the config holds is returned."""
     players, civvis_seats = attached_table(config)
     agents = config.get("HotseatSeatAgents") or {}
+    raw_slots = config.get("HotseatCivvisSlots")
+    slots = ([int(s) for s in raw_slots] if isinstance(raw_slots, list) and raw_slots
+             else ([int(s) for s in config.get("HotseatSeats") or []] if civvis_seats else None))
+    ordered_agent_seats = (
+        [str(s) for s in slots if str(s) in agents] if slots is not None
+        else sorted(agents, key=int)
+    )
+    cheat_seats = slots if slots is not None else list(config.get("HotseatSeats", []))
     settings = {
         "tag": config.get("RunTag"),
         "players": players, "civvis_seats": civvis_seats,
+        "civvis_slots": slots,
         "auto_human": (None if not config.get("HotseatStubSeats")
                        else "gated" if config.get("HotseatHumanSeats") else "stub"),
         "map": config.get("MapScript"), "map_size": config.get("MapSize"),
@@ -2536,14 +2615,14 @@ def settings_from_config(config: dict) -> dict:
         # carries: nothing to ask for again.
         "agent_cheat_level": [level if isinstance(level, int) else 0 for level in (
             (config.get("HotseatAgentCheatLevels") or {}).get(str(seat), 0)
-            for seat in config.get("HotseatSeats", []))],
+            for seat in cheat_seats)],
         "firaxis_cheat_level": firaxis_levels_from_config(config, players, civvis_seats),
         "leader": config.get("Leader") or None,
         "victories_off": list(config.get("VictoriesOff") or []),
         "rival_mods": list(config.get("RivalMods") or []),
         "free_for_all": bool(config.get("HotseatFreeForAll")),
         "name": config.get("HotseatPersonName") or None,
-        "agents": [agents[seat] for seat in sorted(agents, key=int)] or None,
+        "agents": [agents[seat] for seat in ordered_agent_seats] or None,
         "victory": config.get("VictoryLane"),
         "max_turns": config.get("MaxTurns"),
         "save_every": config.get("HotseatSaveEvery"),
@@ -2567,7 +2646,10 @@ def table_settings(args: argparse.Namespace, began: dict, resumed: dict | None =
     names in the game (how a save is told to be this run's), and when the
     game began."""
     settings = {key: getattr(args, key, None) for key in SAVE_OWN + CHOICES}
-    seats = jack_seats(args.players, getattr(args, "civvis_seats", None), firaxis_of(args))
+    civvis_seats = getattr(args, "civvis_seats", None)
+    seats = jack_seats(args.players, civvis_seats, firaxis_of(args), civvis_slots_of(args))
+    if civvis_seats:
+        settings["civvis_slots"] = list(seats)
     settings.update({
         "tag": args.tag, "started": began.get("started"),
         "names": {str(seat): seat_name(i, getattr(args, "agents", None) and agent)
@@ -2817,7 +2899,7 @@ def restore_resumed(args: argparse.Namespace, typed: set[str], save: Path,
         unused.append(f"--duel (the game has {args.players} players on {args.map_size})")
     args.duel = False
     args.resumed = {"from": run_dir.name, "started": settings.get("started"), "save": str(save)}
-    seats = jack_seats(int(args.players), args.civvis_seats, firaxis_of(args))
+    seats = jack_seats(int(args.players), args.civvis_seats, firaxis_of(args), civvis_slots_of(args))
     agents = normalised("agents", args.agents) or []
     table = ", ".join(f"seat {seat} {agents[i] if i < len(agents) else STRATEGY}"
                       for i, seat in enumerate(seats))
@@ -2847,6 +2929,11 @@ def normalised(key: str, value):
         return [part.strip().upper() for part in value.split(",") if part.strip()]
     if key == "rival_mods" and isinstance(value, str):
         return sorted({part.strip() for part in value.split(",") if part.strip()})
+    if key == "civvis_slots" and isinstance(value, str):
+        try:
+            return [int(part.strip()) for part in value.split(",") if part.strip()] or None
+        except ValueError:
+            return value
     if key == "leader" and isinstance(value, str) and value.lower() == play.RANDOM_LEADER:
         return None
     return value
@@ -2856,6 +2943,8 @@ def raw(key: str, value):
     """A kept value as the command line gives it, for `main` to read on."""
     if key in ("agents", "victories_off", "rival_mods") and isinstance(value, list):
         return ",".join(value) or (None if key == "agents" else "")
+    if key == "civvis_slots" and isinstance(value, list):
+        return ",".join(str(v) for v in value) or None
     return value
 
 
@@ -2992,7 +3081,7 @@ def set_up_game(run_dir: Path, args: argparse.Namespace, log: Log) -> bool:
     confirm = find(rows, "Confirm Settings")
     click(log, (confirm[0]["x"], confirm[0]["y"]))
     time.sleep(4.0)
-    humans = human_slots(args)
+    humans = wanted_human_slots(args)
     if not seat_the_players(run_dir, bounds, args.players, log, humans=humans):
         # Once more, shorter, from where the room now is (each step reads it
         # again), with the pointer off the rows: tonight's room sat on one row
@@ -3821,7 +3910,8 @@ class Monitor:
                      "set the game up again with that row set to Computer.")
         self.round_seats.setdefault(turn, set()).add(player)
         whole = self.round_seats.get(turn - 1)
-        if player != 0 or self.seats_checked or not whole or 0 not in whole:
+        first_seat = min(self.seats) if (self.unattended and self.seats) else HUMAN_SEAT
+        if player != first_seat or self.seats_checked or not whole or first_seat not in whole:
             return
         self.seats_checked = True
         self.check_handicap(turn - 1)
@@ -4386,7 +4476,7 @@ def describe_table(run_dir: Path) -> str | None:
     if not settings:
         return None
     seats = jack_seats(int(settings.get("players") or 0), settings.get("civvis_seats"),
-                       int(settings.get("firaxis_seats") or 0))
+                       int(settings.get("firaxis_seats") or 0), settings.get("civvis_slots"))
     agents = settings.get("agents") or []
     table = ", ".join(f"seat {seat} {agents[i] if i < len(agents) else STRATEGY}"
                       for i, seat in enumerate(seats))
@@ -5918,6 +6008,8 @@ def ready_manual_lobby(args: argparse.Namespace, argv: list[str] | None) -> None
     clash = [flag for flag, given in (("--attach", args.attach),
                                       ("--resume", args.resume is not None),
                                       ("--civvis-seats", args.civvis_seats is not None),
+                                      ("--civvis-slots", getattr(args, "civvis_slots", None) is not None),
+                                      ("--randomize-seats", bool(getattr(args, "randomize_seats", False))),
                                       ("--firaxis-seats", bool(args.firaxis_seats)),
                                       ("--victories-off", bool(args.victories_off)),
                                       ("--rival-mods", bool(args.rival_mods)))
@@ -6030,6 +6122,37 @@ def seat_the_table(args: argparse.Namespace) -> None:
     if args.civvis_seats and args.name:
         raise Refused("--name is a person's, and an unattended table has nobody at it: a game "
                       "CIVVIS played must not stand on the people's record")
+    raw_slots = getattr(args, "civvis_slots", None)
+    randomize = bool(getattr(args, "randomize_seats", False))
+    if args.attach and (raw_slots is not None or randomize):
+        raise Refused("seat positions are fixed when a game starts; omit --civvis-slots and "
+                      "--randomize-seats on --attach")
+    if raw_slots is not None and randomize and not getattr(args, "resume_save", None):
+        raise Refused("choose either --civvis-slots or --randomize-seats, not both")
+    if (raw_slots is not None or randomize) and not args.civvis_seats:
+        raise Refused("--civvis-slots and --randomize-seats require an unattended table "
+                      "(--civvis-seats or --self-play)")
+    if raw_slots is not None:
+        if isinstance(raw_slots, str):
+            parts = [part.strip() for part in raw_slots.split(",") if part.strip()]
+            try:
+                parsed = [int(part) for part in parts]
+            except ValueError as error:
+                raise Refused(
+                    f"--civvis-slots: {raw_slots!r} must be comma-separated seat numbers "
+                    f"from 0 to {args.players - 1}"
+                ) from error
+        else:
+            parsed = [int(seat) for seat in raw_slots]
+        if (len(parsed) != args.civvis_seats or len(set(parsed)) != len(parsed)
+                or any(not (0 <= seat < args.players) for seat in parsed)):
+            raise Refused(
+                f"--civvis-slots needs {args.civvis_seats} distinct seat numbers in "
+                f"0..{args.players - 1}, got {raw_slots!r}"
+            )
+        args.civvis_slots = parsed
+    elif randomize:
+        args.civvis_slots = random.SystemRandom().sample(range(args.players), args.civvis_seats)
 
 
 def check_cheat_levels(args: argparse.Namespace) -> None:
@@ -6044,7 +6167,8 @@ def check_cheat_levels(args: argparse.Namespace) -> None:
         raise Refused("AI bonus levels are fixed when a game starts; omit --agent-cheat-level and "
                       "--firaxis-cheat-level on --attach")
     try:
-        seat_cheat_levels(args, jack_seats(args.players, args.civvis_seats, firaxis_of(args)))
+        seat_cheat_levels(args, jack_seats(args.players, args.civvis_seats, firaxis_of(args),
+                                           civvis_slots_of(args)))
         firaxis_cheat_levels(args)
     except ValueError as error:
         raise Refused(str(error)) from error
@@ -6125,7 +6249,8 @@ class ScriptedTable(HotseatRun):
         #: Civ VI is this run's to close.
         self.launched = self.attached and launched_here(run_dir)
         self.nobody_there = bool(args.auto_human or getattr(args, "civvis_seats", None))
-        self.seats = jack_seats(args.players, getattr(args, "civvis_seats", None), firaxis_of(args))
+        self.seats = jack_seats(args.players, getattr(args, "civvis_seats", None), firaxis_of(args),
+                                civvis_slots_of(args))
         # When the game began and at which revision: a re-attached harness keeps
         # the first one's answer (the installed config carries both).
         # A resumed game began when the run that started it did.
@@ -6384,12 +6509,16 @@ def follow_installed_game(args: argparse.Namespace, config: dict) -> None:
     # so the person's comes from the run's own record of its table.
     kept = run_settings(RUN_ROOT / args.tag) or {}
     args.leader = kept.get("leader") or config.get("Leader") or None
+    settings = settings_from_config(config)
+    args.civvis_slots = kept.get("civvis_slots") or settings.get("civvis_slots")
     seat_agent_map = config.get("HotseatSeatAgents") or {}
-    args.agents = [seat_agent_map[k] for k in sorted(seat_agent_map, key=int)] or None
+    if args.civvis_slots and seat_agent_map:
+        args.agents = [seat_agent_map[str(s)] for s in args.civvis_slots if str(s) in seat_agent_map] or None
+    else:
+        args.agents = [seat_agent_map[k] for k in sorted(seat_agent_map, key=int)] or None
     args.victories_off = list(config.get("VictoriesOff") or [])
     args.rival_mods = list(config.get("RivalMods") or [])
     args.free_for_all = bool(config.get("HotseatFreeForAll"))
-    settings = settings_from_config(config)
     args.agent_cheat_level = settings["agent_cheat_level"]
     args.firaxis_cheat_level = settings.get("firaxis_cheat_level")
     args.rival_difficulty = settings.get("rival_difficulty")
