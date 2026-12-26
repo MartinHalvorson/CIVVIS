@@ -1182,6 +1182,8 @@ impl AdvancedAi {
                 }
                 // Nobody has priced a new seat for the Capital.
                 "cothon_capital_move" => -10_000.0,
+                // Nor a leader's own project.
+                _ if spec.leader.is_some() => -10_000.0,
                 "recommission_reactor" => {
                     if city.reactor_age <= 12 {
                         -10_000.0

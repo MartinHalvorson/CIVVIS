@@ -693,9 +693,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: words only: the 50 civilizations' notes, one line for their own
     // ability and one for their leader's.
     // 2026-12-25, words only: the policy cards say what they pay, and to whom.
+    // 2026-12-25: Catherine's Court Festival and Yongle's three Lijia projects.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:25b13865742ace1e"
+        "fnv1a64:417a359ac3268d74"
     );
 }
 
