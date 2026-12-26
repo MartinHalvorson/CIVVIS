@@ -1027,6 +1027,9 @@ impl Game {
         self.scratch_annex(pid);
         self.scratch_doomed_city_sale(pid);
         self.scratch_favor_sale(pid);
+        if self.planning_role == PlanningRole::Off {
+            self.scratch_know_capital(pid);
+        }
         self.scratch_last_copy_sale(pid);
         self.scratch_luxury_round(pid);
         self.forget_districts_finished(pid);

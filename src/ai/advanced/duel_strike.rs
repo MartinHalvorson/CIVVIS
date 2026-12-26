@@ -44,6 +44,7 @@ pub(crate) struct Strike {
     rival: usize,
     target: u32,
     rally: Pos,
+    centre: Pos,
     since: u32,
     half_since: Option<u32>,
     launched: bool,
@@ -79,6 +80,11 @@ fn owner_of(g: &Game, pos: Pos) -> Option<usize> {
         .map(|city| city.owner)
 }
 
+fn wall_of(g: &Game, pid: usize, cid: u32) -> i32 {
+    let seen = g.players[pid].remembered_cities.get(&cid).map(|c| c.wall_hp);
+    g.cities.get(&cid).map(|c| c.wall_hp).or(seen).unwrap_or(100)
+}
+
 /// No soldier of ours (other than `uid`) and no foreigner stands on `pos`.
 fn free(g: &Game, pid: usize, uid: u32, pos: Pos) -> bool {
     g.unit_ids_at(pos).iter().all(|other| {
@@ -108,18 +114,62 @@ impl AdvancedAi {
             .filter(|p| p.id != pid && p.alive && p.is_major())
             .map(|p| p.id)
             .collect();
-        let [rival] = rivals[..] else { return };
+        let [rival] = rivals[..] else {
+            if g.turn.is_multiple_of(5) {
+                eprintln!("STRIKEWAIT {} t={} rivals {}", g.seed, g.turn, rivals.len());
+            }
+            return;
+        };
         let target = g
             .cities
             .values()
-            .find(|c| c.is_capital && c.original_owner == rival && c.owner == rival)
-            .map(|c| c.id);
-        let Some(target) = target else {
-            self.duel_strike = None;
+            .find(|c| c.is_capital && c.original_owner == rival)
+            .map(|c| (c.id, c.pos, c.owner))
+            .or_else(|| {
+                g.players[pid]
+                    .remembered_cities
+                    .values()
+                    .find(|c| c.is_capital && c.original_owner == rival)
+                    .map(|c| (c.id, c.pos, c.owner))
+            });
+        if g.turn.is_multiple_of(5) {
+            let known: BTreeSet<u32> = g
+                .cities
+                .values()
+                .filter(|c| c.owner == rival)
+                .map(|c| c.id)
+                .chain(
+                    g.players[pid]
+                        .remembered_cities
+                        .values()
+                        .filter(|c| c.owner == rival)
+                        .map(|c| c.id),
+                )
+                .collect();
+            eprintln!(
+                "STRIKESEE {} v {} t={} cities {} capital {} met {} war {} open {}",
+                g.players[pid].civ,
+                g.players[rival].civ,
+                g.turn,
+                known.len(),
+                target.is_some(),
+                g.has_met(pid, rival),
+                g.is_at_war(pid, rival),
+                g.has_open_borders(pid, rival)
+            );
+        }
+        let Some((target, centre, owner)) = target else {
             return;
         };
-        let centre = g.cities[&target].pos;
+        if owner == pid {
+            self.duel_strike = None;
+            return;
+        }
+        let say = self.duel_strike.is_none() && g.turn % 5 == 0;
         if !g.has_met(pid, rival) || !g.players[pid].explored.contains(&centre) {
+            if say {
+                eprintln!("STRIKEWAIT {} t={} capital unseen, met {}", g.seed, g.turn, g.has_met(pid, rival));
+            }
             return;
         }
         let (ours, theirs) = (g.military_power(pid), g.military_power(rival).max(1.0));
@@ -129,14 +179,20 @@ impl AdvancedAi {
             dial.set_out
         };
         if ours < need * theirs {
+            if say {
+                eprintln!("STRIKEWAIT {} t={} weak {ours:.0} v {theirs:.0}", g.seed, g.turn);
+            }
             if self.duel_strike.take().is_some() {
-                eprintln!("STRIKE t={} gives up {ours:.0} v {theirs:.0}", g.turn);
+                eprintln!("STRIKE {} t={} gives up {ours:.0} v {theirs:.0}", g.seed, g.turn);
             }
             return;
         }
         let force = self.duel_strike_force(g, pid);
         let bodies = force.iter().filter(|uid| soldier(g, **uid)).count();
         if bodies < 6 {
+            if say {
+                eprintln!("STRIKEWAIT {} t={} bodies {bodies}", g.seed, g.turn);
+            }
             return;
         }
         if self
@@ -145,10 +201,14 @@ impl AdvancedAi {
             .is_none_or(|s| s.target != target || s.rival != rival)
         {
             let Some(rally) = self.duel_strike_rally(g, pid, rival, centre, &force) else {
+                if say {
+                    eprintln!("STRIKEWAIT {} t={} no rally, {bodies} soldiers", g.seed, g.turn);
+                }
                 return;
             };
             eprintln!(
-                "STRIKE t={} sets out: {bodies} soldiers {ours:.0} v {theirs:.0}, rally {rally:?} {} tiles from the capital",
+                "STRIKE {} t={} sets out: {bodies} soldiers {ours:.0} v {theirs:.0}, rally {rally:?} {} tiles from the capital",
+                g.seed,
                 g.turn,
                 g.wdist(rally, centre)
             );
@@ -156,6 +216,7 @@ impl AdvancedAi {
                 rival,
                 target,
                 rally,
+                centre,
                 since: g.turn,
                 half_since: None,
                 launched: false,
@@ -175,7 +236,7 @@ impl AdvancedAi {
                     .sum::<f64>()
             };
             let (near, all) = (weight(&there), weight(&force).max(1.0));
-            let walls = g.cities[&target].wall_hp > 0;
+            let walls = wall_of(g, pid, target) > 0;
             let opener = !walls
                 || there.iter().any(|uid| ram(g, *uid))
                 || there
@@ -198,10 +259,11 @@ impl AdvancedAi {
                 if g.is_at_war(pid, rival) {
                     strike.launched = true;
                     eprintln!(
-                        "STRIKE t={} goes: {near:.0} of {all:.0} there after {} turns, v {theirs:.0}, walls {} opener {opener}",
+                        "STRIKE {} t={} goes: {near:.0} of {all:.0} there after {} turns, v {theirs:.0}, walls {} opener {opener}",
+                        g.seed,
                         g.turn,
                         g.turn - strike.since,
-                        g.cities[&target].wall_hp
+                        wall_of(g, pid, target)
                     );
                 }
             }
@@ -416,9 +478,10 @@ impl AdvancedAi {
 
     fn duel_strike_assault(&mut self, g: &mut Game, pid: usize, strike: &Strike, force: &[u32]) {
         let cid = strike.target;
-        let centre = g.cities[&cid].pos;
-        let held = |g: &Game| g.winner.is_none() && g.cities.get(&cid).is_some_and(|c| c.owner != pid);
-        let (hp0, walls0, turn) = (g.cities[&cid].hp, g.cities[&cid].wall_hp, g.turn);
+        let centre = strike.centre;
+        let held = |g: &Game| g.winner.is_none() && g.cities.get(&cid).is_none_or(|c| c.owner != pid);
+        let state = |g: &Game| g.cities.get(&cid).map_or((200, 999), |c| (c.hp, c.wall_hp));
+        let ((hp0, walls0), turn) = (state(g), g.turn);
         let near = |g: &Game, uid: &u32| g.units.get(uid).map_or(99, |u| g.wdist(u.pos, centre));
         let mut shooters: Vec<u32> = Vec::new();
         let mut takers: Vec<u32> = Vec::new();
@@ -472,7 +535,7 @@ impl AdvancedAi {
             self.duel_strike_walk(g, pid, uid, &goals);
         }
         let opened = |g: &Game| {
-            g.cities[&cid].wall_hp <= 20
+            state(g).1 <= 20
                 || rams.iter().any(|uid| {
                     g.units.get(uid).is_some_and(|u| {
                         g.wdist(u.pos, centre) <= 1
@@ -514,7 +577,7 @@ impl AdvancedAi {
                 let Some(unit) = g.units.get(&uid) else {
                     continue;
                 };
-                let last = g.cities[&cid].hp <= 40;
+                let last = state(g).0 <= 40;
                 if unit.moves_left > 0.0
                     && g.wdist(unit.pos, centre) == 1
                     && (unit.hp >= STRIKE_HP || last)
@@ -540,13 +603,14 @@ impl AdvancedAi {
             let _ = g.apply(pid, &Action::Fortify { unit: uid });
         }
         let ring = force.iter().filter(|uid| near(g, uid) <= 2).count();
-        let city = &g.cities[&cid];
+        let (hp1, walls1) = state(g);
         eprintln!(
-            "STRIKE t={turn} at the capital: {ring} of {} within 2, blows {blows}, city {hp0}/{walls0} -> {}/{}{}",
+            "STRIKE {} t={turn} at the capital: {ring} of {} within 2, blows {blows}, city {hp0}/{walls0} -> {}/{}{}",
+            g.seed,
             force.len(),
-            city.hp,
-            city.wall_hp,
-            if city.owner == pid { " TAKEN" } else { "" }
+            hp1,
+            walls1,
+            if held(g) { "" } else { " TAKEN" }
         );
     }
 }

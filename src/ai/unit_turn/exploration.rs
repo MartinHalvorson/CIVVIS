@@ -454,6 +454,9 @@ impl BasicAi {
                 return Some(goal);
             }
         }
+        if let Some(goal) = self.scratch_find_capital(g, pid, uid, dry_only, &dead, home) {
+            return Some(goal);
+        }
         let spoiled = |goal: Pos| {
             dead.contains(&goal)
                 || any_within(g, dist, &threats, goal, EXPLORE_COMMIT_THREAT_RADIUS)
@@ -538,6 +541,88 @@ impl BasicAi {
                        goal);
             }
         }
+        Some(goal)
+    }
+
+    /// SCRATCH (`CIVVIS_FIND=columns:row:cost of the walk`, e.g. `16:14:0.5`): in
+    /// a duel our first land scout looks for the rival's original capital where
+    /// it most likely stands, that many columns toward the other side of the
+    /// map, and from there outward.
+    fn scratch_find_capital(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        dry_only: bool,
+        dead: &HashSet<Pos>,
+        home: Option<Pos>,
+    ) -> Option<Pos> {
+        static DIAL: std::sync::OnceLock<Option<(i32, i32, f64)>> = std::sync::OnceLock::new();
+        let (columns, row, walk) = (*DIAL.get_or_init(|| {
+            let word = std::env::var("CIVVIS_FIND").ok()?;
+            let mut part = word.split(':');
+            Some((
+                part.next()?.parse().ok()?,
+                part.next()?.parse().ok()?,
+                part.next()?.parse().ok()?,
+            ))
+        }))?;
+        if !g.handicap_exempt.contains(&pid)
+            || g.rules.units[g.units[&uid].kind].promotion_class != "recon"
+        {
+            return None;
+        }
+        let mut majors = g.players.iter().filter(|p| p.id != pid && p.is_major());
+        let (rival, None) = (majors.next()?.id, majors.next()) else {
+            return None;
+        };
+        let theirs = |capital: bool, owner: usize| capital && owner == rival;
+        if g.cities.values().any(|c| theirs(c.is_capital, c.original_owner))
+            || g.players[pid]
+                .remembered_cities
+                .values()
+                .any(|c| theirs(c.is_capital, c.original_owner))
+        {
+            return None;
+        }
+        let lead = g.player_unit_ids(pid).into_iter().find(|other| {
+            g.rules.units[g.units[other].kind].promotion_class == "recon"
+        });
+        if lead != Some(uid) {
+            return None;
+        }
+        let home = home.or_else(|| {
+            let cid = g.player_city_ids(pid).into_iter().min()?;
+            Some(g.cities[&cid].pos)
+        })?;
+        let width = g.map.width;
+        let (col, _) = crate::hex::axial_to_offset(home.0, home.1);
+        let side = if col.rem_euclid(width) * 2 < width { 1 } else { -1 };
+        let guess = crate::hex::offset_to_axial((col + side * columns).rem_euclid(width), row);
+        let origin = g.units[&uid].pos;
+        let seen = &g.players[pid].explored;
+        let class = g.unit_traversal(uid)?;
+        let tables = g.movement_tables();
+        let mut goals: Vec<(i64, Pos)> = Vec::new();
+        for (index, tile) in g.map.tiles.values().enumerate() {
+            if seen.contains(&tile.pos)
+                || dead.contains(&tile.pos)
+                || !g.class_can_enter_index(tables, class, index, tile)
+                || (dry_only && tables.is_water(tile))
+            {
+                continue;
+            }
+            let off = g.wdist(guess, tile.pos);
+            let price = f64::from(off) + walk * f64::from(g.wdist(origin, tile.pos));
+            goals.push(((price * 10.0) as i64, tile.pos));
+        }
+        goals.sort_unstable();
+        let mut unreachable = None;
+        let goal = goals.iter().take(16).map(|(_, pos)| *pos).find(|pos| {
+            g.route_step_with_unreachable(uid, *pos, 0, &mut unreachable)
+                .is_some()
+        })?;
+        self.commit_to_explore(g, uid, goal);
         Some(goal)
     }
 

@@ -6453,6 +6453,33 @@ impl Game {
         });
     }
 
+    /// SCRATCH: from turn `CIVVIS_KNOW` on our seat knows where the original
+    /// capital of every major it has met stands, as if a Scout had been there.
+    pub(super) fn scratch_know_capital(&mut self, pid: usize) {
+        static FROM: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+        let Some(from) = *FROM.get_or_init(|| std::env::var("CIVVIS_KNOW").ok()?.parse().ok()) else {
+            return;
+        };
+        if self.turn < from || !self.handicap_exempt.contains(&pid) || !self.players[pid].alive {
+            return;
+        }
+        let new: Vec<(u32, Pos)> = self
+            .cities
+            .values()
+            .filter(|city| city.is_capital && city.original_owner != pid && city.owner != pid)
+            .filter(|city| self.players[city.original_owner].is_major() && self.has_met(pid, city.owner))
+            .filter(|city| !self.players[pid].remembered_cities.contains_key(&city.id))
+            .map(|city| (city.id, city.pos))
+            .collect();
+        for (_, pos) in new {
+            for tile in self.wdisk(pos, 2) {
+                self.players[pid].explored.insert(tile);
+            }
+            self.backfill_visibility_memory();
+            self.forget_last_snapshots();
+        }
+    }
+
     pub(super) fn backfill_visibility_memory(&mut self) {
         for pid in 0..self.players.len() {
             let visible = self.player_visibility(pid);
