@@ -25,7 +25,7 @@ pub(super) fn native_duel(state: &StateSnapshot) -> bool {
 
 #[derive(Default)]
 pub(super) struct AluminumBarterHistory {
-    offset: u64,
+    pub(super) offset: u64,
     // One captured session only. Retain the turn as a key so a one-turn
     // replay over a finished log cannot use the host's future responses.
     rejected: BTreeMap<u32, Vec<(i64, String)>>,
@@ -33,10 +33,10 @@ pub(super) struct AluminumBarterHistory {
 
 impl AluminumBarterHistory {
     pub(super) fn refresh(&mut self, events: &Path) {
-        let Ok(mut file) = std::fs::File::open(events) else {
+        let Ok((mut file, length)) = super::host_log::open_events(events) else {
             return;
         };
-        if file.metadata().is_ok_and(|meta| meta.len() < self.offset) {
+        if length.is_some_and(|size| size < self.offset) {
             *self = Self::default();
         }
         if file.seek(SeekFrom::Start(self.offset)).is_err() {

@@ -10,7 +10,11 @@ import random
 import shutil
 import struct
 import subprocess
+import sys
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from civ6_control.planner.lower import numeric  # noqa: E402
 
 
 SOURCE = Path(__file__).parent / "civ6_control" / "planner" / "Numbers.lua"
@@ -195,6 +199,38 @@ def compare(trials=64):
 
 
 class PlannerNumbersTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_byte_search_matches_the_original_word_expression(self):
+        high = str(0x80808080)
+        difference = numeric("i32_sub", [str(0x01010100), "v3"])
+        combined = numeric("i32_or", [difference, "v3"])
+        masked = numeric("i32_and", [combined, high])
+        eq = numeric("i32_eq", [masked, high])
+        ne = numeric("i32_ne", [masked, high])
+        self.assertNotIn("N.", eq)
+        # A different register in the OR must take the general path.
+        other = numeric("i32_or", [difference, "v2"])
+        alternate = numeric("i32_and", [other, high])
+        self.assertIn("N.", numeric("i32_eq", [alternate, high]))
+        values = []
+        for shift in range(0, 32, 8):
+            for fill in (0, 1, 2, 127, 128, 129, 254, 255):
+                for byte in range(256):
+                    x = (fill * 0x01010101) ^ ((fill ^ byte) << shift)
+                    match = (((0x01010100 - x) | x) & 0x80808080) == 0x80808080
+                    values.append(f"{x} {int(match)} {x & 0x22222222} {x & 0x80808080}")
+        program = "local N={}\n" + SOURCE.read_text(encoding="utf-8") + f"""
+for row in io.lines() do
+    local v3, expected, quote, high = row:match("(%d+) (%d+) (%d+) (%d+)")
+    v3, expected = tonumber(v3), tonumber(expected)
+    assert({eq} == expected)
+    assert({ne} == 1-expected)
+    assert(N.i32_and(v3,572662306) == tonumber(quote))
+    assert(N.i32_and(v3,2155905152) == tonumber(high))
+end
+"""
+        subprocess.run(["lua5.1", "-e", program], input="\n".join(values), text=True, check=True)
+
     @unittest.skipUnless(shutil.which("lua5.1") and shutil.which("node"), "requires Lua 5.1 and Node")
     def test_every_numeric_instruction_against_webassembly(self):
         self.assertEqual(len(list(instructions())), 136)

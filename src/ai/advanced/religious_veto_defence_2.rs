@@ -169,7 +169,7 @@ impl AdvancedAi {
             .get(&uid)
             .is_some_and(|u| u.moves_left > 0.0 && g.wdist(u.pos, target_pos) == 1);
         if now_adjacent {
-            let tf_on = self.theology_fights_only_to_win || self.victory_planning;
+            let tf_on = self.theology_fights_only_to_win || self.plays_planning_rules();
             let can_win = !tf_on || self.theology_fight_is_winnable(g, uid, target_pos);
             if can_win
                 && g.apply(

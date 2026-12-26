@@ -507,7 +507,7 @@ impl AdvancedAi {
     /// won on Culture at 181 with 102 foreign tourists against our 52
     /// domestic, at peace with us all game.
     pub(crate) fn culture_counter_due(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        (self.culture_counter_declares || self.victory_planning)
+        (self.culture_counter_declares || self.plays_planning_rules())
             && self.urgent_victory_threat(g, rival)
             && self.culture_lane_threat(g, rival)
             && g.military_power(pid) >= CULTURE_COUNTER_RATIO * g.military_power(rival).max(1.0)
@@ -523,7 +523,7 @@ impl AdvancedAi {
     /// on Culture at 175 at peace with us. In game 61 Norway's Tourism rose
     /// from 266 to 404 within six turns of a peace.
     pub(crate) fn culture_embargo_target(&self, g: &Game, pid: usize) -> Option<usize> {
-        if !self.culture_counter_declares && !self.victory_planning {
+        if !self.culture_counter_declares && !self.plays_planning_rules() {
             return None;
         }
         g.players
@@ -595,7 +595,7 @@ impl AdvancedAi {
     /// peace, and it won on Culture at 234.
     pub(crate) fn culture_lane_threat(&self, g: &Game, rival: usize) -> bool {
         let pid = g.current;
-        let on = self.culture_counter_declares || self.victory_planning;
+        let on = self.culture_counter_declares || self.plays_planning_rules();
         let is_dom = self.active_victory_target(g) == Some(VictoryTarget::Domination);
         // On non-Domination victory-planning seats, only counter a rival's
         // Culture lane when we hold at least military parity (avoiding losing

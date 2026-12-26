@@ -53,6 +53,7 @@ fn speculative_loyalty_audit_enabled() -> bool {
 
 struct LoyaltyNames {
     governor_loyalty: Name,
+    governor_loyalty_per_title: Name,
     no_governor_loyalty: Name,
     victor: Name,
     nearby_city_loyalty: Name,
@@ -75,6 +76,7 @@ fn loyalty_names() -> &'static LoyaltyNames {
     static NAMES: OnceLock<LoyaltyNames> = OnceLock::new();
     NAMES.get_or_init(|| LoyaltyNames {
         governor_loyalty: Name::new("governor_loyalty"),
+        governor_loyalty_per_title: Name::new("governor_loyalty_per_title"),
         no_governor_loyalty: Name::new("no_governor_loyalty"),
         victor: Name::new("victor"),
         nearby_city_loyalty: Name::new("nearby_city_loyalty"),
@@ -111,6 +113,7 @@ pub(crate) struct LoyaltyEmpireCtx {
     has_policy_effects: bool,
     trace_policy_reads: bool,
     governor_loyalty_policy: f64,
+    governor_title_loyalty_policy: f64,
     garrison_loyalty_policy: f64,
     foreign_continent_city_loyalty_policy: f64,
     city_loyalty_policy: f64,
@@ -561,18 +564,20 @@ impl Game {
             .any(|emergency| emergency.ends > self.turn && emergency.target == pid);
         let (
             governor_loyalty_policy,
+            governor_title_loyalty_policy,
             garrison_loyalty_policy,
             foreign_continent_city_loyalty_policy,
             city_loyalty_policy,
         ) = if has_policy_effects && !trace_policy_reads {
             (
                 self.policy_effect(pid, names.governor_loyalty),
+                self.policy_effect(pid, names.governor_loyalty_per_title),
                 self.policy_effect(pid, names.garrison_loyalty),
                 self.policy_effect(pid, names.foreign_continent_city_loyalty),
                 self.policy_effect(pid, names.city_loyalty),
             )
         } else {
-            (0.0, 0.0, 0.0, 0.0)
+            (0.0, 0.0, 0.0, 0.0, 0.0)
         };
         let garrison_loyalty_civ = self.civ_effect(pid, names.garrison_loyalty);
         let formation_garrison_loyalty_civ = self.civ_effect(pid, names.formation_garrison_loyalty);
@@ -590,6 +595,7 @@ impl Game {
             has_policy_effects,
             trace_policy_reads,
             governor_loyalty_policy,
+            governor_title_loyalty_policy,
             garrison_loyalty_policy,
             foreign_continent_city_loyalty_policy,
             city_loyalty_policy,
@@ -656,14 +662,28 @@ impl Game {
                 || trace_policy_reads
         });
         if !player.governor_roster.is_empty() && self.city_governor_active(pid, cid) {
-            let gov_policy = if !has_policy_effects {
-                0.0
+            let (gov_policy, title_policy) = if !has_policy_effects {
+                (0.0, 0.0)
             } else if let Some(c) = ctx.filter(|_| !trace_policy_reads) {
-                c.governor_loyalty_policy
+                (c.governor_loyalty_policy, c.governor_title_loyalty_policy)
             } else {
-                self.policy_effect(pid, names.governor_loyalty)
+                (
+                    self.policy_effect(pid, names.governor_loyalty),
+                    self.policy_effect(pid, names.governor_loyalty_per_title),
+                )
             };
             delta += 8.0 + gov_policy;
+            if title_policy != 0.0 {
+                // The library adds the card to the 8 once for each promotion held,
+                // the one a Governor starts with included (`7099e0`).
+                let titles: usize = player
+                    .governor_roster
+                    .values()
+                    .filter(|state| state.city == Some(cid))
+                    .map(|state| 1 + state.promotions.len())
+                    .sum();
+                delta += title_policy * titles as f64;
+            }
         }
         // `GOV_TALL_LOYALTY_DEBUFF` asks for a Governor who is established. The 8
         // above is there from the turn they arrive.

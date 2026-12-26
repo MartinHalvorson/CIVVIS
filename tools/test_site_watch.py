@@ -89,7 +89,7 @@ class TheWord(Site):
     WRONG = {"The home page": "answers 503"}
 
     def issue(self, state, body=None):
-        return {"number": 7, "title": watch.TITLE, "state": state, "body": body or watch.compose(self.WRONG)}
+        return {"number": 7, "title": watch.TITLE, "state": state, "body": body or watch.compose("owner/repo", self.WRONG)}
 
     def test_the_first_time_an_issue_opens_and_names_the_owner(self):
         watch.update("owner/repo", self.WRONG)
@@ -97,6 +97,13 @@ class TheWord(Site):
         self.assertIn("- **The home page** answers 503", opened["body"])
         self.assertEqual(where, "/7/comments")
         self.assertTrue(word["body"].startswith("@owner: The home page."), word)
+
+    def test_it_says_how_to_put_the_build_before_back(self):
+        button = "https://github.com/owner/repo/actions/workflows/site-back-manual-only.yml"
+        self.assertIn(button, watch.compose("owner/repo", self.WRONG))
+        self.assertNotIn(button, watch.compose("owner/repo", {"The app's files": "answers 404"}))
+        self.assertTrue((ROOT / ".github/workflows/site-back-manual-only.yml").is_file())
+        self.assertLessEqual({"The app's files"}, set(watch.CHECKS))
 
     def test_while_it_lasts_nothing_more_is_said(self):
         self.issues = [self.issue("open")]

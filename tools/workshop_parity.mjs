@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Check three locally supplied release artifacts. A common source checkout
+// Check locally supplied, trusted site and Workshop releases, optionally
+// including the matching desktop app. A common source checkout
 // can't show that the player actually downloaded the matching versions.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {mkdtempSync, readFileSync, realpathSync, rmSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, realpathSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -30,8 +31,8 @@ function website(bytes) {
   };
 }
 
-function run(command, args, input = '') {
-  const proc = spawnSync(command, args, {input, encoding: 'utf8', timeout: 15000, windowsHide: true});
+function run(command, args, input = '', timeout = 15000) {
+  const proc = spawnSync(command, args, {input, encoding: 'utf8', timeout, windowsHide: true});
   if (proc.error) throw proc.error;
   if (proc.status !== 0) throw new Error(command + ' failed. ' + proc.stderr.slice(-600));
   return proc;
@@ -43,6 +44,52 @@ function companion(binary, mirror, name) {
     .map(line => JSON.parse(line)).filter(r => r.kind === 'genome');
   assert.equal(receipts.length, 1, name + ' needs one planner receipt');
   return receipts[0];
+}
+
+// Load the actual text pages once per check. Each request uses a fresh
+// seat and no board; this exercises the same constructor as the first turn.
+const embedded = String.raw`
+local path = arg[1] .. "/"
+local env = {assert=assert, error=error, math=math, table=table, string=string,
+  pairs=pairs, ipairs=ipairs, next=next, type=type, tonumber=tonumber, tostring=tostring,
+  select=select, unpack=unpack, setmetatable=setmetatable, getmetatable=getmetatable,
+  rawset=rawset, rawget=rawget}
+function env.include(name)
+  assert(name=="CivvisPlanner" or name:match("^CivvisPlanner%d%d%d%d$"))
+  setfenv(assert(loadfile(path..name..".lua")),env)()
+end
+env.include("CivvisPlanner")
+local planner = assert(env.CivvisPlanner)
+assert(planner.version == 1)
+print(planner.module)
+for i=2,#arg do
+  local seat = planner.new(0)
+  print(seat:decide(arg[i].."\n"))
+end
+`;
+
+function builtIn(content, roster, hasApp) {
+  const loader = join(content, 'CivvisPlanner.lua');
+  if (!existsSync(loader) && hasApp) {
+    const info = join(content, 'CivvisRivals.modinfo');
+    if (existsSync(info)) {
+      const version = Number(readFileSync(info, 'utf8').match(/<Mod\b[^>]*\bversion="(\d+)"/)?.[1]);
+      assert.ok(version > 0 && version < 13, 'this Workshop version requires a built-in planner');
+    }
+    return null;
+  }
+  assert.ok(existsSync(loader), 'no built-in planner in this Workshop release');
+  const request = (format, plan) => JSON.stringify({seat: 0, turn: 0, frame: 0, plan, format});
+  const requests = [request('roster', 'civvis'), ...roster.map(r => request('genome', 'workshop:' + r.name))];
+  const output = run('lua5.1', ['-', content, ...requests], embedded, 120000).stdout.trim().split(/\r?\n/);
+  assert.equal(output.length, requests.length + 1, 'incomplete built-in planner replies');
+  const module = output.shift();
+  assert.match(module, /^[a-f0-9]{64}$/, 'missing planner module ID');
+  const names = JSON.parse(output.shift());
+  assert.deepEqual(names, Object.fromEntries(roster.map(row => [row.name, row.username])),
+    'built-in planner roster differs from the site');
+  const plans = new Map(roster.map(({name}, i) => [name, JSON.parse(output[i])]));
+  return {module, plans};
 }
 
 // Run only the shipped assignment functions. Anchor on the deal's own
@@ -81,9 +128,15 @@ export function check(content, ask, probe) {
   // The debugger needs a playable seat, even when asking about a named strategy.
   ask('/new', {spectate: false, force: true, state: false, seed: 781, num_players: 4,
     num_city_states: 3, width: 44, height: 28, map_script: 'continents', paused: true});
-  const agents = [];
+  const agents = [], differences = [];
+  const planner = builtIn(content, roster, Boolean(probe));
   for (const {name} of roster) {
-    const reply = probe(name);
+    const reply = planner ? planner.plans.get(name) : probe(name);
+    if (planner && probe) {
+      const {revision: appRevision, ...app} = probe(name);
+      const {revision: luaRevision, ...mod} = reply;
+      assert.deepEqual(mod, app, name + ' built-in and desktop planners differ');
+    }
     assert.equal(reply.source, 'strategies::planner_named', name + ' used another planner');
     assert.equal(reply.strategy, name);
     assert.deepEqual(reply.forced, [], name + ' has extra experiment settings');
@@ -93,14 +146,16 @@ export function check(content, ask, probe) {
     assert.ok(on.length && new Set(on).size === on.length && on.every(Boolean), name + ' needs distinct settings');
     assert.equal(on.length, genes.on, name + ' incomplete site reply');
     const actual = [...reply.production_on, ...reply.treatments].sort();
-    const native = new Set(actual);
-    assert.equal(native.size, actual.length, name + ' has duplicate settings');
+    const enabled = new Set(actual);
+    assert.equal(enabled.size, actual.length, name + ' has duplicate settings');
     const site = new Set(on);
-    const missing = on.filter(tag => !native.has(tag));
+    const missing = on.filter(tag => !enabled.has(tag));
     const extra = actual.filter(tag => !site.has(tag));
-    assert.deepEqual({missing, extra}, {missing: [], extra: []}, name + ' settings differ');
+    if (missing.length || extra.length) differences.push({name, missing, extra});
     agents.push({name, settings: on.length, sha256: digest(on.join('\n') + '\n')});
   }
+
+  assert.deepEqual(differences, [], 'Workshop and site settings differ');
 
   // ForwardSettle currently plays JackOfAllTrades. The next seats on
   // the website include calibration opponents, intentionally absent here.
@@ -121,20 +176,23 @@ export function check(content, ask, probe) {
     assert.equal(seats.length, n);
     assert.deepEqual(hands[i].split(','), seats, 'Workshop deal differs for ' + n + ' seats on seed ' + seed);
   }
-  return {agents, deals: trials.length, setup_sha256: digest(sql), rivals_sha256: digest(readFileSync(rivals))};
+  return {agents, planner_sha256: planner?.module, deals: trials.length, setup_sha256: digest(sql), rivals_sha256: digest(readFileSync(rivals))};
 }
 
 if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
-  if (process.argv.length !== 5) {
-    console.error('Usage: node tools/workshop_parity.mjs civvis.wasm civvis_orders content');
+  if (![4, 5].includes(process.argv.length)) {
+    console.error('Usage: node tools/workshop_parity.mjs civvis.wasm [civvis_orders] content');
     process.exit(2);
   }
-  const [wasm, binary, content] = process.argv.slice(2).map(p => resolve(p));
+  const [wasm, ...args] = process.argv.slice(2).map(p => resolve(p));
+  const content = args.pop(), [binary] = args;
+  assert.ok(existsSync(join(content, 'CivvisRivals.modinfo')), 'missing Workshop manifest');
   const mirror = mkdtempSync(join(tmpdir(), 'civvis-parity-'));
   try {
     const bytes = readFileSync(wasm);
-    const result = check(content, website(bytes), name => companion(binary, mirror, name));
-    console.log(JSON.stringify({...result, wasm_sha256: digest(bytes), orders_sha256: digest(readFileSync(binary))}, null, 2));
+    const result = check(content, website(bytes), binary && (name => companion(binary, mirror, name)));
+    console.log(JSON.stringify({...result, wasm_sha256: digest(bytes),
+      orders_sha256: binary && digest(readFileSync(binary))}, null, 2));
   } finally {
     rmSync(mirror, {recursive: true, force: true});
   }

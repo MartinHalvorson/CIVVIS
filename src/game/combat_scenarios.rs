@@ -325,6 +325,46 @@ fn formation_upgrade_applies_policy_and_resource_costs() {
     assert!(game.strategic_stockpile(0, crate::name!("iron")).abs() < 1e-9);
 }
 
+/// 268 of 2,903 logged upgrades were of land units at sea. The cities rose to
+/// ten below the new unit after all 823 checked on land, and not after 47 of
+/// the 53 checked at sea.
+#[test]
+fn a_unit_upgrades_at_sea_and_lends_its_cities_only_its_embarked_strength() {
+    let (mut game, center, _) = controlled_game(41_003);
+    game.players[0].civ = "Greece".to_string();
+    let (city, home) = found_controlled_home(&mut game, center);
+    let shore = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|tile| *tile != center && *tile != home)
+        .expect("a new city owns its ring");
+    game.map.tiles.get_mut(&shore).unwrap().terrain = crate::name!("coast");
+    for tech in ["iron_working", "shipbuilding"] {
+        game.players[0].techs.insert(Name::new(tech));
+    }
+    game.players[0].gold = 1_000.0;
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("iron"), 100.0);
+    let at_sea = game.spawn_test_unit("warrior", 0, home);
+    game.relocate(at_sea, shore);
+    assert!(game.is_embarked(&game.units[&at_sea]));
+    let ashore = game.spawn_test_unit("warrior", 0, home);
+    assert_eq!(game.players[0].counters["strongest_unit_built"], 20);
+
+    game.apply(0, &Action::UpgradeUnit { unit: at_sea })
+        .unwrap();
+    assert_eq!(game.units[&at_sea].kind, "swordsman");
+    assert_eq!(
+        game.players[0].counters["strongest_unit_built"], 20,
+        "a unit afloat counts with its era's embarked strength"
+    );
+    game.apply(0, &Action::UpgradeUnit { unit: ashore })
+        .unwrap();
+    assert_eq!(game.players[0].counters["strongest_unit_built"], 35);
+}
+
 #[test]
 fn upgrades_resolve_the_owners_unique_replacement() {
     let (mut game, center, _) = controlled_game(41_003);

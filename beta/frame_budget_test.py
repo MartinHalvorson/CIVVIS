@@ -2704,6 +2704,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const escapeAttr = s => String(s), compactStat = v => String(v), pcol = () => '#f00';\n"
             "const isBattlefieldMapScript = () => false, SPEC = false, autoplaying = false, debuggerView = () => false;\n"
             "const RULES = { techs: { pottery: { unlocks: [{id: 'granary'}] }, writing: { unlocks: [{id: 'campus'}] } } };\n"
+            "const state = { players: [] };\n"
             "const tipEl = { hidden: true, style: {}, offsetWidth: 100, offsetHeight: 40,\n"
             "  set innerHTML(v) { tipWrites++; } };\n"
             "const cursorEl = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };\n"

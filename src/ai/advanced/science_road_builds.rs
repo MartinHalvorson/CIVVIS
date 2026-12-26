@@ -218,7 +218,7 @@ impl AdvancedAi {
         pos: Pos,
         improvement: &str,
     ) -> f64 {
-        if !self.science_road_builds_its_eurekas && !self.victory_planning {
+        if !self.science_road_builds_its_eurekas && !self.plays_planning_rules() {
             return 0.0;
         }
         let Some(tile) = g.map.get(pos) else {
@@ -231,7 +231,7 @@ impl AdvancedAi {
         else {
             return 0.0;
         };
-        let ext = self.victory_planning;
+        let ext = self.plays_planning_rules();
         if !self.science_road_builds_active(g, pid)
             && !(ext && self.science_road_builds_lane_ok(g, pid, None))
         {
@@ -360,7 +360,7 @@ impl AdvancedAi {
     /// Part 2: a near road technology one building or unit short claims the
     /// fastest city's. Exact no-op with the gene off on the legacy controller.
     pub(super) fn claim_science_road_builds(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let ext = self.victory_planning;
+        let ext = self.plays_planning_rules();
         if !self.science_road_builds_active(g, pid)
             && !(ext && self.science_road_builds_lane_ok(g, pid, Some(plan)))
         {
