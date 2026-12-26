@@ -197,6 +197,7 @@ local function world(lines, more)
         Units = {GetUnitsInPlotLayerID = function(x, y) return on(x, y) end, GetUnitsInPlot = function(plot) return on(plot.x, plot.y) end},
         Map = {GetPlotCount = constant(h.wide * #lines), GetPlotByIndex = function(index) return h.plots[index] end, GetPlot = function(x, y) return at(x, y) end, GetPlotDistance = apart,
             GetPlotXYWithRangeCheck = function(x, y, dx, dy, range)
+                if range == 4 then h.looks = (h.looks or 0) + 1 end
                 local q, r = axial(x, y)
                 q, r = q + dx, r + dy
                 local col = q + math.floor(r / 2)
@@ -393,6 +394,11 @@ if escorts then
     end
     local spot, w = lost(1)
     assert(w.peril(w.players[1], spot) == 0.5, "it may be there yet")
+    local looks = w.looks
+    assert(w.peril(w.players[1], spot, true) == 0.12, "the escort can change")
+    assert(looks > 0 and w.looks == looks, "the same center adds no more tiles this turn")
+    w.turn = w.turn + 1
+    assert(w.peril(w.players[1], spot) == 0 and w.looks > looks, "look again next turn")
     spot, w = lost(2)
     assert(w.peril(w.players[1], spot) == 0)
     -- What a soldier on the tile is worth, and that ships threaten only who is at sea.
@@ -475,6 +481,19 @@ for turn = 1, 8 do poor[turn] = h.settle(1)[1] and h.settle(1)[1].goal or false 
 assert(not poor[1] and not poor[6] and poor[7], "the third look takes it")
 
 -- Free places: how many more cities there is room for, less the Settlers that have none yet.
+do
+    local w = world(plain(24, 11, "P"), {cities = {{1, 3, 5}}, silk = {["7,5"] = true}})
+    local player, asks = w.players[1], 0
+    player:GetResources().GetResourceAmount = function() asks = asks + 1 return 0 end
+    w.places(player, 3)
+    assert(asks == 1, "overlapping sites ask about the same silk once")
+    w.at(7, 5).seen, w.turn = false, w.turn + 4
+    w.places(player, 3)
+    assert(asks == 1, "no resource from an unrevealed plot")
+    w.at(7, 5).seen, w.turn = true, w.turn + 4
+    w.places(player, 3)
+    assert(asks == 2, "a new search checks the stock again")
+end
 h = world(plain(24, 11, "P"), {cities = {{1, 3, 5}}})
 assert(h.places(h.players[1], 3) == 3, "room for as many as it is asked about")
 h = world(plain(12, 9, "P"), {cities = {{1, 3, 4}}})

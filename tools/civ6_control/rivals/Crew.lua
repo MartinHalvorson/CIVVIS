@@ -107,16 +107,17 @@ end
 local peril, holds, refuge
 do
 local watch = {}
-local function look(id, own, at)
-    if own.tiles[at:GetIndex()] then return end
-    own.tiles[at:GetIndex()] = true
-    local sight, diplo = PlayersVisibility[id], Players[id]:GetDiplomacy()
-    for _, unit in ipairs(sight:IsVisible(at:GetX(), at:GetY()) and Units.GetUnitsInPlotLayerID(at:GetX(), at:GetY(), MapLayers.ANY) or {}) do
+local function look(id, own, at, sight, diplo)
+    local x, y = at:GetX(), at:GetY()
+    if not sight:IsVisible(x, y) then return end
+    local units = Units.GetUnitsInPlotLayerID(x, y, MapLayers.ANY)
+    if not units or not units[1] then return end
+    for _, unit in ipairs(units) do
         local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
         local wild = owner ~= id and Players[owner]:IsBarbarian()
         if (wild and kind.PromotionClass ~= "PROMOTION_CLASS_RECON" or owner ~= id and diplo:IsAtWarWith(owner)) and sight:IsUnitVisible(unit)
             and (kind.Combat > 0 or kind.RangedCombat > 0) then
-            own.last[owner .. "," .. unit:GetID()] = {x = at:GetX(), y = at:GetY(), field = kind.Domain, turn = own.turn}
+            own.last[owner .. "," .. unit:GetID()] = {x = x, y = y, field = kind.Domain, turn = own.turn}
         end
     end
 end
@@ -136,15 +137,27 @@ function peril(player, plot, guarded)
     local own = watch[id] or {last = {}}
     if own.turn ~= turn then
         for key, foe in pairs(own.last) do if turn - foe.turn > 1 then own.last[key] = nil end end
-        own.turn, own.tiles, watch[id] = turn, {}, own
+        own.turn, own.tiles, own.checked, watch[id] = turn, {}, {}, own
     end
-    for dx = -4, 4 do
-        for dy = -4, 4 do
-            local at = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, 4)
-            if at then look(id, own, at) end
+    -- Each tile is already examined at most once this turn. A second
+    -- route through the same center cannot add a tile, but it can have a
+    -- different escort or new sightings from a search elsewhere.
+    local center = plot:GetIndex()
+    if not own.checked[center] then
+        local sight, diplo = PlayersVisibility[id], player:GetDiplomacy()
+        for dx = -4, 4 do
+            for dy = -4, 4 do
+                local at = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, 4)
+                local index = at and at:GetIndex()
+                if index and not own.tiles[index] then
+                    own.tiles[index] = true
+                    look(id, own, at, sight, diplo)
+                end
+            end
         end
+        own.checked[center] = true
     end
-    if plot:IsCity() and plot:GetOwner() == id then return 0 end
+    if not next(own.last) or plot:IsCity() and plot:GetOwner() == id then return 0 end
     local field, chance = plot:IsWater() and "DOMAIN_SEA" or "DOMAIN_LAND", 0
     guarded = guarded or holds(player, plot)
     for _, foe in pairs(own.last) do

@@ -20,19 +20,50 @@ local function knownCities(player)
 end
 
 local function canSettle(player, plot, cities, taken)
-    if spoiled[plot:GetIndex()] or plot:IsWater() or plot:IsImpassable() or plot:GetOwner() ~= -1 and plot:GetOwner() ~= player:GetID()
-        or plot:GetDistrictType() >= 0 or not PlayersVisibility[player:GetID()]:IsRevealed(plot:GetX(), plot:GetY()) then return false end
+    if spoiled[plot:GetIndex()] or plot:IsWater() or plot:IsImpassable() then return false end
+    local owner, id = plot:GetOwner(), player:GetID()
+    if owner ~= -1 and owner ~= id or plot:GetDistrictType() >= 0 then return false end
+    local x, y = plot:GetX(), plot:GetY()
+    if not PlayersVisibility[id]:IsRevealed(x, y) then return false end
     for _, city in ipairs(cities) do
-        if Map.GetPlotDistance(plot:GetX(), plot:GetY(), city.x, city.y) <= 3 then return false end
+        if Map.GetPlotDistance(x, y, city.x, city.y) <= 3 then return false end
     end
     for _, index in pairs(taken) do
         local other = Map.GetPlotByIndex(index)
-        if Map.GetPlotDistance(plot:GetX(), plot:GetY(), other:GetX(), other:GetY()) <= 3 then return false end
+        if Map.GetPlotDistance(x, y, other:GetX(), other:GetY()) <= 3 then return false end
     end
     return true
 end
 
 local tileYields = {YIELD_FOOD = 1, YIELD_PRODUCTION = 1.2, YIELD_GOLD = 0.4, YIELD_SCIENCE = 1, YIELD_CULTURE = 1}
+-- Neighboring sites share much of their land. Within this one search,
+-- only the distance from the proposed city changes. A new search checks
+-- ownership, discovery, yields and the rival's stock of luxuries again.
+local function landValue(player, id, at)
+    local owner = at:GetOwner()
+    if owner ~= -1 and owner ~= id then return false end
+    local x, y = at:GetX(), at:GetY()
+    if not PlayersVisibility[id]:IsRevealed(x, y) then return false end
+    local value = 0
+    if at:IsImpassable() then value = -1
+    else
+        for name, weight in pairs(tileYields) do value = value + weight * at:GetYield(GameInfo.Yields[name].Index) end
+        value = math.max(0, value - 1)
+    end
+    local tile = {x = x, y = y, value = value, share = owner == id and 0.3 or 1}
+    if owner == -1 then
+        local resource = at:GetResourceType()
+        local kind = resource >= 0 and GameInfo.Resources[resource]
+        if kind and player:GetResources():IsResourceVisible(kind.Hash) then
+            if kind.ResourceClassType == "RESOURCECLASS_LUXURY" then
+                if read(player:GetResources(), "GetResourceAmount", 1, kind.Index) == 0 then tile.gain = 5 end
+            elseif kind.ResourceClassType == "RESOURCECLASS_STRATEGIC" then tile.gain = 1.5 end
+            if tile.gain then tile.resource = kind.Index end
+        end
+    end
+    return tile
+end
+
 local function placeWorth(player, plot, cities, seen, any)
     local id, x, y = player:GetID(), plot:GetX(), plot:GetY()
     local own, foreign, home, stranger = 1, 0, 99, 99
@@ -51,35 +82,26 @@ local function placeWorth(player, plot, cities, seen, any)
     for dx = -3, 3 do
         for dy = -3, 3 do
             local at = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, 3)
-            local owner = at and at:GetOwner()
-            if at and (owner == -1 or owner == id) and PlayersVisibility[id]:IsRevealed(at:GetX(), at:GetY()) then
-                local index, ring = at:GetIndex(), Map.GetPlotDistance(x, y, at:GetX(), at:GetY())
-                if not seen[index] then
-                    local value = 0
-                    if at:IsImpassable() then value = -1
-                    else
-                        for name, weight in pairs(tileYields) do value = value + weight * at:GetYield(GameInfo.Yields[name].Index) end
-                        value = math.max(0, value - 1)
-                    end
-                    local kind = at:GetResourceType() >= 0 and GameInfo.Resources[at:GetResourceType()]
-                    if kind and not player:GetResources():IsResourceVisible(kind.Hash) then kind = nil end
-                    seen[index] = {value = value, kind = kind}
-                end
+            if at then
+                local index = at:GetIndex()
                 local tile = seen[index]
-                if tile.value < 0 then peaks = peaks + (ring < 3 and 0.5 or 0)
-                elseif ring > 0 then
-                    tiles[#tiles+1] = tile.value * (ring == 1 and 1.2 or ring == 2 and 1 or 0.6) * (owner == id and 0.3 or 1)
+                if tile == nil then
+                    tile = landValue(player, id, at)
+                    seen[index] = tile
                 end
-                if tile.kind and owner == -1 then
-                    if tile.kind.ResourceClassType == "RESOURCECLASS_LUXURY" then
-                        if read(player:GetResources(), "GetResourceAmount", 1, tile.kind.Index) == 0 then fresh[tile.kind.Index] = 5 end
-                    elseif tile.kind.ResourceClassType == "RESOURCECLASS_STRATEGIC" then fresh[tile.kind.Index] = 1.5 end
+                if tile then
+                    local ring = Map.GetPlotDistance(x, y, tile.x, tile.y)
+                    if tile.value < 0 then peaks = peaks + (ring < 3 and 0.5 or 0)
+                    elseif ring > 0 then
+                        tiles[#tiles+1] = tile.value * (ring == 1 and 1.2 or ring == 2 and 1 or 0.6) * tile.share
+                    end
+                    if tile.gain then fresh[tile.resource] = tile.gain end
                 end
             end
         end
     end
-    table.sort(tiles, function(a, b) return a > b end)
-    for i = 1, math.min(10, #tiles) do worth = worth + tiles[i] end
+    table.sort(tiles)
+    for i = #tiles, math.max(1, #tiles - 9), -1 do worth = worth + tiles[i] end
     for _, gain in pairs(fresh) do worth = worth + gain end
     local terrain = GameInfo.Terrains[plot:GetTerrainType()]
     return worth + math.min(2, peaks) + (plot:IsFreshWater() and 8 or plot:IsCoastalLand() and 3 or 0)
@@ -119,15 +141,18 @@ end
 -- `any`: a Settler that has found no good place for some turns takes a poor one, for a small city is worth more than none.
 local function bestPlace(player, unit, cities, taken, reach, any, guarded)
     local uid, turn = unit:GetID(), Game.GetCurrentGameTurn()
+    local x, y = unit:GetX(), unit:GetY()
     local seen, list, tried, best = {}, {}, {}, nil
     local shun = shunned[player:GetID()] and shunned[player:GetID()][uid] or {}
     for dx = -reach, reach do
         for dy = -reach, reach do
-            local plot = Map.GetPlotXYWithRangeCheck(unit:GetX(), unit:GetY(), dx, dy, reach)
+            local plot = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, reach)
             if plot and (shun[plot:GetIndex()] or 0) <= turn and canSettle(player, plot, cities, taken) then
                 local worth = placeWorth(player, plot, cities, seen, any)
-                local far = Map.GetPlotDistance(unit:GetX(), unit:GetY(), plot:GetX(), plot:GetY())
-                if worth and worth >= (any and 3 or 10) then list[#list+1] = {plot = plot, index = plot:GetIndex(), worth = worth, far = far} end
+                if worth and worth >= (any and 3 or 10) then
+                    local far = Map.GetPlotDistance(x, y, plot:GetX(), plot:GetY())
+                    list[#list+1] = {plot = plot, index = plot:GetIndex(), worth = worth, far = far}
+                end
             end
         end
     end
@@ -187,8 +212,9 @@ function openPlaces(player, most)
         first = first + 1
         local worth = canSettle(player, plot, cities, taken) and placeWorth(player, plot, cities, seen)
         if worth and worth >= 14 then list[#list+1] = {index = index, worth = worth} end
+        local x, y = plot:GetX(), plot:GetY()
         for dir = 0, far[index] < 12 and 5 or -1 do
-            local step = Map.GetAdjacentPlot(plot:GetX(), plot:GetY(), dir)
+            local step = Map.GetAdjacentPlot(x, y, dir)
             local at = step and step:GetIndex()
             if at and not far[at] and sight:IsRevealed(at) and not step:IsImpassable() and (step:GetOwner() == -1 or step:GetOwner() == id)
                 and (not step:IsWater() or sea and (ocean or GameInfo.Terrains[step:GetTerrainType()].TerrainType ~= "TERRAIN_OCEAN")) then
@@ -202,7 +228,8 @@ function openPlaces(player, most)
     end)
     local count = 0
     for _, place in ipairs(list) do
-        if count < most + waiting and canSettle(player, Map.GetPlotByIndex(place.index), cities, taken) then
+        if count >= most + waiting then break end
+        if canSettle(player, Map.GetPlotByIndex(place.index), cities, taken) then
             count, taken[#taken+1] = count + 1, place.index
         end
     end
