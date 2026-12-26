@@ -2983,6 +2983,11 @@ def check_a_gene_flipped_branch(bar: Bar) -> None:
     # The ranking's best first, each with its state and what pressing it does.
     assert bar.ev(listed) == [["founder-temple", "Off", "switch on"], ["war-reinforcement", "On", "switch off"],
                               ["no-city-limit", "Off", "switch on"]], bar.ev(listed)
+    # Each is named and described in words, not by its tag and the code it is in.
+    assert bar.ev("document.querySelector('#dbg-ask [data-dbg-ask=\"flip\"] span').textContent") == "Founder Temple"
+    assert bar.ev("""[geneBlurb('Opt-in gene `a-b`; see `Self::a_b`.'), geneBlurb('Turn on `a-b`.'),
+                      geneBlurb('Version two of the family, so version one is turned off.'),
+                      geneBlurb("Version two's voyage holds one heading")]""") == ["", "", "", "The voyage holds one heading"]
     # Each row holds what it says, its words under its name and over the
     # next row, also when the list is shorter than its rows and scrolls.
     rows_hold = """(() => { const list = document.querySelector('#dbg-ask .dbg-gene-list'); list.style.maxHeight = '40px';
@@ -3025,8 +3030,8 @@ def check_a_gene_flipped_branch(bar: Bar) -> None:
     assert (ops("a"), ops("b")) == (["branch"], ["branch"]), (ops("a"), ops("b"))
     assert bar.ev("['a', 'b'].map(letter => debugLanes[letter].agent.value)") == ["jack", "jack!war-reinforcement"]
     named = "debugLanes.b.agent.selectedOptions[0].textContent"
-    assert bar.ev(named) == "Jack −war-reinforcement", bar.ev(named)
-    assert bar.ev(parted) == "B: war-reinforcement off · Play both on to see the turn the gene first changes a move.", bar.ev(parted)
+    assert bar.ev(named) == "Jack without War Reinforcement", bar.ev(named)
+    assert bar.ev(parted) == "B: War Reinforcement off · Play both on to see the turn the gene first changes a move.", bar.ev(parted)
 
     # Played on, the two are one game until the gene first makes another
     # move (the toy's gene does on every fourth turn), and head to head says
@@ -3038,7 +3043,7 @@ def check_a_gene_flipped_branch(bar: Bar) -> None:
               f"debugSplit.panes.a.marks.turns.includes({until}) && debugSplit.panes.b.marks.turns.includes({until})",
               "both halves are played on")
     assert bar.ev("debugSplitParted()") == {"same": fires - 1, "parted": fires}, bar.ev("debugSplitParted()")
-    assert bar.ev(parted) == (f"B: war-reinforcement off · The same game through turn {fires - 1}: the gene first changed a move "
+    assert bar.ev(parted) == (f"B: War Reinforcement off · The same game through turn {fires - 1}: the gene first changed a move "
                               f"on turn {fires - 1}. Turn {fires - 1}"), bar.ev(parted)
     bar.click('[data-dbg-split="parted"]')
     bar.until(f"{both(fires - 1)} && {deck_idle}", "both halves stand on the last turn they share")
