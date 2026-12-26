@@ -741,7 +741,7 @@ impl Game {
         // read-only scope around this menu. Otherwise each ordinary quote is
         // unique to this one enumeration, and the BTreeMap key plus insertion
         // is pure overhead.
-        let cache_unit_prices = !memo.outermost;
+        let cache_unit_prices = !memo.is_outermost();
         let mut actions = Vec::new();
         let mut empire_actions = Vec::new();
         for cid in city_ids {

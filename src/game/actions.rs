@@ -1643,13 +1643,15 @@ impl Game {
             if removes {
                 t.feature = None;
             }
+            if !excavates_artifact {
+                self.note_improved_abroad(pid, at);
+            }
             self.note_built_on_resource(pid, Name::new(imp), at);
         }
         let mu = self.units.get_mut(&uid).unwrap();
         mu.charges -= 1;
         mu.moves_left = 0.0;
         mu.acted = true;
-        bump(&mut self.players[pid], "improvements");
         if self.leader_claims_land_around(pid, imp) {
             let city = self.map.tiles[&improvement_position].owner_city;
             if let Some(cid) = city.filter(|cid| self.cities[cid].owner == pid) {
@@ -2892,7 +2894,14 @@ impl Game {
         // Coastal inundation is separate from ordinary pillage. A Builder
         // cannot repair the improvement while the lowland is still flooded.
         // A later fishery on submerged coast is not itself flooded.
-        if !tile.pillaged || tile.improvement.is_none() || tile.flooded {
+        let improvement = tile.improvement?;
+        if !tile.pillaged || tile.flooded {
+            return None;
+        }
+        // "This improvement cannot be repaired while a drought is in progress."
+        if tile.drought
+            && (self.what_a_drought_plunders()).is_some_and(|names| names.contains(&improvement))
+        {
             return None;
         }
         self.cities.get(&tile.owner_city?).map(|city| city.owner)
@@ -2915,6 +2924,7 @@ impl Game {
         }
         let position = self.units[&uid].pos;
         self.map.tiles.get_mut(&position).unwrap().pillaged = false;
+        self.forget_the_temple_of_artemis(position);
         let builder = self.units.get_mut(&uid).unwrap();
         builder.moves_left = 0.0;
         builder.acted = true;
@@ -3472,7 +3482,7 @@ impl Game {
         let currency = Currency::named(currency)?;
         let (&unit, _) = self.rules.units.get_key_value(unit)?;
         let key = (pid, cid, unit, formation, currency);
-        remembered(&self.query_memo.purchase_price, key, || {
+        self.memo.purchase_price.remembered(key, || {
             self.players.get(pid)?;
             Shop::of(&Buyer::of(self, pid), cid)?.unit_price(unit, formation, currency)
         })

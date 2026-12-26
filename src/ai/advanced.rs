@@ -1695,6 +1695,9 @@ struct SettlementInputs {
     granary: Option<Option<bool>>,
     mohenjo_daro: bool,
     can_annex: bool,
+    /// The hidden resources the seat can see: a district pays for one beside
+    /// it from the turn its technology is known, with no tile written.
+    deposits: u64,
     coastal: bool,
     coastal_resources: bool,
     fresh_water: bool,
@@ -2111,6 +2114,9 @@ struct SettlementAtlas {
     /// one immutable board can reuse its validation until the next restart.
     revision: u64,
     values: TileScoreMap,
+    /// The part of each value that a city's growth there makes up. Fewer
+    /// things change it, so it outlives the value it was part of.
+    growth: TileScoreMap,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
     ground: Option<SettlementGround>,
@@ -8875,6 +8881,12 @@ pub struct AdvancedAi {
     /// on one city, and the charges to spare widen the majorities already won.
     /// See `advanced/spare_charges_hold_the_majority.rs`. Off by default.
     spare_charges_hold_the_majority: bool,
+    /// `settler-founds-close-to-home`: a Settler three Online turns out goes
+    /// straight to the best known site near our cities. See
+    /// `advanced/settler_founds_close_to_home.rs`. Off by default.
+    settler_founds_close_to_home: bool,
+    /// The site each Settler holds under `settler-founds-close-to-home`.
+    settler_home_sites: BTreeMap<u32, Pos>,
     // ---- append: t-z ------------------------------------------------
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
@@ -10827,6 +10839,10 @@ pub(super) mod rapid_city_expansion;
 /// The exhaustion fallback takes seen ground before the fog. One opt-in
 /// gene; see `advanced/settler_fallback_takes_seen_ground.rs`.
 mod settler_fallback_takes_seen_ground;
+/// `settler-founds-close-to-home`: a Settler three Online turns out goes
+/// straight to the best known site near our cities. One opt-in gene; see
+/// `advanced/settler_founds_close_to_home.rs`.
+mod settler_founds_close_to_home;
 /// A Settler is sent only to a site it can keep, and every change of its
 /// destination is journalled. One opt-in gene; see
 /// `advanced/settler_keeps_its_named_site.rs`.
@@ -11373,6 +11389,7 @@ impl AdvancedAi {
         self.settler_walk_plans.clear();
         self.stalled_settler_locks.clear();
         self.overdue_settler_sites.clear();
+        self.settler_home_sites.clear();
         self.founding_raider_holds.clear();
         self.spy_orders_until.clear();
         self.spy_order_turns.clear();
@@ -11584,6 +11601,10 @@ impl AdvancedAi {
             .overdue_settler_sites
             .iter()
             .filter_map(|(uid, held)| map.get(uid).map(|new| (*new, *held)))
+            .collect();
+        self.settler_home_sites = std::mem::take(&mut self.settler_home_sites)
+            .into_iter()
+            .filter_map(|(uid, site)| map.get(&uid).map(|new| (*new, site)))
             .collect();
         self.founding_raider_holds = std::mem::take(&mut self.founding_raider_holds)
             .into_iter()

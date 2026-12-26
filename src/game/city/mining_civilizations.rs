@@ -18,7 +18,7 @@ impl Game {
             return self.city_yields(cid).production;
         }
         // The other class is unique for the life of this read-only scope.
-        let memo = &self.query_memo.alternate_production;
+        let memo = &self.memo.alternate_production;
         if let Some((id, rate)) = memo.get() {
             if id == cid {
                 return rate;

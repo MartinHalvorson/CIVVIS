@@ -86,7 +86,9 @@ class AReportEverybodyCanRead(unittest.TestCase):
         takes = int(re.search(r'<textarea id="report-details" maxlength="(\d+)"', page)[1])
         self.assertLess(window.REPORT_LIMIT, takes, "no room left to say what happened")
         self.assertIn('location.hash !== "#report"', page)
-        self.assertTrue(window.REPORT_URL.endswith("/home/#report"))
+        self.assertTrue(window.REPORT_URL.endswith("/home/?kind=issue#report"))
+        self.assertIn('.get("kind") === "issue") form.querySelector(\'[data-kind="issue"]\').click();', page)
+        self.assertIn('data-kind="issue" aria-pressed="false">Report an issue<', page)
         home = Path(self.at("/HOMES/jane"))
         lines = [f"line {number} in {home}/x" for number in range(900)] + ["the fault"]
         view = window.View(phase="failed", title="CIVVIS stopped", body=f"See {home}/x")

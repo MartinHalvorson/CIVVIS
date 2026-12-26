@@ -91,12 +91,6 @@ impl Game {
         {
             paid.faith += ground.charming_appeal_faith;
         }
-        // On top of the City Center's minimum, as Russia's Tundra is
-        // (`add_mother_russia_plot`).
-        if pos == center && paid != Yields::default() {
-            yields.food = yields.food.max(2.0);
-            yields.production = yields.production.max(1.0);
-        }
         yields.add(paid);
     }
 

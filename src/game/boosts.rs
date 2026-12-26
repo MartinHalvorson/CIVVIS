@@ -33,7 +33,7 @@ enum ParsedBoostTrigger {
     TradeRoutes,
     Wonders,
     WonderEra,
-    GovernmentSlots,
+    GovernmentTier,
     NaturalWonder,
     MetCiv,
     MetCityStates,
@@ -41,21 +41,23 @@ enum ParsedBoostTrigger {
     AirbaseForeignContinent,
     UnitsOf(Name),
     District(Name),
-    Building(Name),
+    /// A building, and the ones civilizations build in its place.
+    Building(Name, Vec<Name>),
     Tech(Name),
     Civic(Name),
+    ImprovedTiles,
     Improvement(Name),
     ImprovementOnResource(Name),
     ImproveResource {
         resource: Name,
         req_imp: Name,
-        alt_imps: Vec<Name>,
     },
     GreatPersonOf(Box<str>),
     ThemedBuildings,
     DistrictAppeal(Name),
     BuildingNearMountain {
         building: Name,
+        uniques: Vec<Name>,
         host: Name,
     },
     UnitAndImprove {
@@ -88,12 +90,21 @@ thread_local! {
         std::cell::RefCell::new(BoostTurnCache::new());
 }
 
+/// The buildings a civilization of its own builds in place of `building`.
+fn replacing(rules: &crate::rules::Rules, building: Name) -> Vec<Name> {
+    rules
+        .buildings
+        .iter()
+        .filter(|(_, spec)| spec.replaces == Some(building))
+        .map(|(&name, _)| name)
+        .collect()
+}
+
 fn parse_boost_trigger(rules: &crate::rules::Rules, trig: &str) -> ParsedBoostTrigger {
     match trig {
-        "kills" | "improvements" | "camps" | "captures" | "barbs_killed" | "received_dow"
-        | "casus_belli" | "national_park" | "great_people" => {
-            ParsedBoostTrigger::Counter(trig.into())
-        }
+        "kills" | "camps" | "captures" | "barbs_killed" | "received_dow" | "casus_belli"
+        | "national_park" | "great_people" => ParsedBoostTrigger::Counter(trig.into()),
+        "improvements" => ParsedBoostTrigger::ImprovedTiles,
         "artifacts" => ParsedBoostTrigger::Artifacts,
         "cities" => ParsedBoostTrigger::Cities,
         "districts" => ParsedBoostTrigger::Districts,
@@ -114,7 +125,7 @@ fn parse_boost_trigger(rules: &crate::rules::Rules, trig: &str) -> ParsedBoostTr
         "trade_routes" => ParsedBoostTrigger::TradeRoutes,
         "wonders" => ParsedBoostTrigger::Wonders,
         "wonder_era" => ParsedBoostTrigger::WonderEra,
-        "government_slots" => ParsedBoostTrigger::GovernmentSlots,
+        "government_tier" => ParsedBoostTrigger::GovernmentTier,
         "natural_wonder" => ParsedBoostTrigger::NaturalWonder,
         "met_civ" => ParsedBoostTrigger::MetCiv,
         "met_city_states" => ParsedBoostTrigger::MetCityStates,
@@ -127,7 +138,8 @@ fn parse_boost_trigger(rules: &crate::rules::Rules, trig: &str) -> ParsedBoostTr
             } else if let Some(d) = trig.strip_prefix("district:") {
                 ParsedBoostTrigger::District(Name::new(d))
             } else if let Some(bn) = trig.strip_prefix("building:") {
-                ParsedBoostTrigger::Building(Name::new(bn))
+                let name = Name::new(bn);
+                ParsedBoostTrigger::Building(name, replacing(rules, name))
             } else if let Some(t) = trig.strip_prefix("tech:") {
                 ParsedBoostTrigger::Tech(Name::new(t))
             } else if let Some(c) = trig.strip_prefix("civic:") {
@@ -143,16 +155,9 @@ fn parse_boost_trigger(rules: &crate::rules::Rules, trig: &str) -> ParsedBoostTr
                     .get(r)
                     .map(|spec| Name::new(&spec.improvement))
                     .unwrap_or_else(|| crate::name!(""));
-                let alt_imps: Vec<Name> = rules
-                    .improvements
-                    .iter()
-                    .filter(|(&imp, spec)| imp != req_imp && spec.resources.iter().any(|c| c == r))
-                    .map(|(&imp, _)| imp)
-                    .collect();
                 ParsedBoostTrigger::ImproveResource {
                     resource: res_name,
                     req_imp,
-                    alt_imps,
                 }
             } else if let Some(kind) = trig.strip_prefix("great_person_of:") {
                 ParsedBoostTrigger::GreatPersonOf(kind.into())
@@ -172,6 +177,7 @@ fn parse_boost_trigger(rules: &crate::rules::Rules, trig: &str) -> ParsedBoostTr
                     .unwrap_or_else(|| crate::name!(""));
                 ParsedBoostTrigger::BuildingNearMountain {
                     building: b_name,
+                    uniques: replacing(rules, b_name),
                     host,
                 }
             } else if let Some(spec) = trig.strip_prefix("unit_and_improve:") {
@@ -316,15 +322,23 @@ struct BoostTurnCache {
     unit_kind_counts: Vec<(Name, i64)>,
 
     tiles_ready: bool,
+    improved_tiles: i64,
     imp_counts: Vec<(Name, i64)>,
     res_imp_tiles: Vec<(Name, Name)>,
     airbase_continents: Vec<usize>,
 
-    gov_slots_total: Option<i64>,
     trade_routes: Option<i64>,
 }
 
 impl BoostTurnCache {
+    /// How many of `building`, or of what a civilization builds in its place.
+    fn buildings_like(&self, building: Name, uniques: &[Name]) -> i64 {
+        std::iter::once(&building)
+            .chain(uniques)
+            .map(|&name| get_name_count(&self.building_counts, name))
+            .sum()
+    }
+
     fn new() -> Self {
         Self {
             cities_ready: false,
@@ -345,10 +359,10 @@ impl BoostTurnCache {
             armies: 0,
             unit_kind_counts: Vec::new(),
             tiles_ready: false,
+            improved_tiles: 0,
             imp_counts: Vec::new(),
             res_imp_tiles: Vec::new(),
             airbase_continents: Vec::new(),
-            gov_slots_total: None,
             trade_routes: None,
         }
     }
@@ -360,10 +374,10 @@ impl BoostTurnCache {
         self.units_ready = false;
         self.unit_kind_counts.clear();
         self.tiles_ready = false;
+        self.improved_tiles = 0;
         self.imp_counts.clear();
         self.res_imp_tiles.clear();
         self.airbase_continents.clear();
-        self.gov_slots_total = None;
         self.trade_routes = None;
     }
 
@@ -414,7 +428,7 @@ impl BoostTurnCache {
                 if !c.wonders.is_empty() {
                     self.wonder_count += c.wonders.len() as i64;
                     for &w in c.wonders.keys() {
-                        let era = g.wonder_era(w.as_str()) as i64;
+                        let era = g.wonder_boost_era(w.as_str());
                         if era > self.max_wonder_era {
                             self.max_wonder_era = era;
                         }
@@ -444,11 +458,11 @@ impl BoostTurnCache {
                         self.land_military_units += 1;
                     }
                 }
-                if u.formation >= 1 {
+                if u.formation == 1 && (uf & UF_LAND_MILITARY) != 0 {
                     self.corps += 1;
-                    if u.formation >= 2 {
-                        self.armies += 1;
-                    }
+                }
+                if u.formation >= 2 {
+                    self.armies += 1;
                 }
                 bump_name_count(&mut self.unit_kind_counts, u.kind);
             }
@@ -472,6 +486,7 @@ impl BoostTurnCache {
                             continue;
                         }
                         if let Some(imp) = tile.improvement {
+                            self.improved_tiles += 1;
                             bump_name_count(&mut self.imp_counts, imp);
                             if let Some(res) = tile.resource {
                                 if g.resource_visible_to(pid, res) {
@@ -505,6 +520,8 @@ mod inspiration_tests;
 mod random_node_tests;
 #[cfg(test)]
 mod study_switch_tests;
+#[cfg(test)]
+mod unique_tests;
 
 impl Game {
     /// Pay a Eureka at the price in force when the trigger fires.
@@ -1060,13 +1077,7 @@ impl Game {
                 cache.ensure_cities(self, pid);
                 (cache.max_wonder_era, n)
             }
-            ParsedBoostTrigger::GovernmentSlots => {
-                let total = *cache.gov_slots_total.get_or_insert_with(|| {
-                    let slots = self.gov_slots(pid);
-                    slots.military + slots.economic + slots.diplomatic + slots.wildcard
-                });
-                (total, n)
-            }
+            ParsedBoostTrigger::GovernmentTier => flag(self.governs_at_tier(pid, n)),
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
             ParsedBoostTrigger::MetCiv => flag(self.players.iter().any(|other| {
                 other.id != pid && other.alive && other.is_major() && p.met.contains(&other.id)
@@ -1089,18 +1100,23 @@ impl Game {
             }
             ParsedBoostTrigger::UnitsOf(kind) => {
                 cache.ensure_units(self, pid, unit_flags);
-                (get_name_count(&cache.unit_kind_counts, *kind), n)
+                let own = self.player_unit_replacement(pid, *kind);
+                (get_name_count(&cache.unit_kind_counts, own), n)
             }
             ParsedBoostTrigger::District(fam) => {
                 cache.ensure_cities(self, pid);
                 (get_name_count(&cache.district_family_counts, *fam), n)
             }
-            ParsedBoostTrigger::Building(b_name) => {
+            ParsedBoostTrigger::Building(b_name, uniques) => {
                 cache.ensure_cities(self, pid);
-                (get_name_count(&cache.building_counts, *b_name), n)
+                (cache.buildings_like(*b_name, uniques), n)
             }
             ParsedBoostTrigger::Tech(t) => flag(p.techs.contains(t)),
             ParsedBoostTrigger::Civic(c) => flag(p.civics.contains(c)),
+            ParsedBoostTrigger::ImprovedTiles => {
+                cache.ensure_tiles(self, pid);
+                (cache.improved_tiles, n)
+            }
             ParsedBoostTrigger::Improvement(imp_name) => {
                 cache.ensure_tiles(self, pid);
                 (get_name_count(&cache.imp_counts, *imp_name), n)
@@ -1108,18 +1124,12 @@ impl Game {
             ParsedBoostTrigger::ImprovementOnResource(imp_name) => {
                 (self.built_on_resource(pid, *imp_name), n)
             }
-            ParsedBoostTrigger::ImproveResource {
-                resource,
-                req_imp,
-                alt_imps,
-            } => {
+            ParsedBoostTrigger::ImproveResource { resource, req_imp } => {
                 cache.ensure_tiles(self, pid);
                 let count = cache
                     .res_imp_tiles
                     .iter()
-                    .filter(|&&(res, imp)| {
-                        res == *resource && (imp == *req_imp || alt_imps.contains(&imp))
-                    })
+                    .filter(|&&(res, imp)| res == *resource && imp == *req_imp)
                     .count() as i64;
                 (count, 1)
             }
@@ -1153,12 +1163,16 @@ impl Game {
                 }),
                 n,
             ),
-            ParsedBoostTrigger::BuildingNearMountain { building, host } => {
+            ParsedBoostTrigger::BuildingNearMountain {
+                building,
+                uniques,
+                host,
+            } => {
                 cache.ensure_cities(self, pid);
-                if get_name_count(&cache.building_counts, *building) == 0 {
+                if cache.buildings_like(*building, uniques) == 0 {
                     (0, 1)
                 } else {
-                    flag(self.boost_building_near_mountain(pid, *building, *host))
+                    flag(self.boost_building_near_mountain(pid, *building, uniques, *host))
                 }
             }
             ParsedBoostTrigger::UnitAndImprove {
@@ -1167,7 +1181,8 @@ impl Game {
                 req_imp,
             } => {
                 cache.ensure_units(self, pid, unit_flags);
-                if get_name_count(&cache.unit_kind_counts, *unit) == 0 {
+                let own = self.player_unit_replacement(pid, *unit);
+                if get_name_count(&cache.unit_kind_counts, own) == 0 {
                     (0, 1)
                 } else {
                     cache.ensure_tiles(self, pid);
@@ -1204,6 +1219,57 @@ impl Game {
             }
             seen.len() as i64
         })
+    }
+
+    /// `BOOST_TRIGGER_HAVE_GOVERNMENT_TIER` compares the tier of the government
+    /// just adopted with the row's own and reads no count of slots, whatever
+    /// its text says: with a slot more from the Alhambra or the Forbidden City,
+    /// 8 under a Monarchy never brought Computers in the logged games.
+    fn governs_at_tier(&self, pid: usize, tier: i64) -> bool {
+        !self.in_anarchy(pid)
+            && (self.players[pid].government.as_deref())
+                .and_then(crate::rules::government_tier)
+                .is_some_and(|held| i64::from(held) == tier)
+    }
+
+    /// The unit `kind` is a civilization's own version of.
+    pub(super) fn replaced_unit(&self, kind: &str) -> Option<&'static str> {
+        let base = self.rules.units.get(kind)?.replaces?;
+        Some(base.as_str())
+    }
+
+    /// `pid` won a fight with a `weapon`: it brought down a unit, or a city or
+    /// an Encampment (`BOOST_TRIGGER_KILL_WITH` asks for either). A Hoplite's
+    /// victory is a Spearman's too.
+    pub(super) fn tally_kill_with(&mut self, pid: usize, weapon: &str) {
+        let base = self.replaced_unit(weapon);
+        if !self.visibility_suppressed {
+            for name in std::iter::once(weapon).chain(base) {
+                bump(&mut self.players[pid], &format!("kill_with:{name}"));
+            }
+            return;
+        }
+        // A search branch keeps only the count a pending boost still reads.
+        if !self.players[pid].is_major() {
+            return;
+        }
+        let kind = base.unwrap_or(weapon);
+        let player = &self.players[pid];
+        let tech =
+            |name: Name| !player.techs.contains(&name) && !player.boosted_techs.contains(&name);
+        let civic =
+            |name: Name| !player.civics.contains(&name) && !player.boosted_civics.contains(&name);
+        let pending = match kind {
+            "slinger" => tech(crate::name!("archery")),
+            "spearman" => tech(crate::name!("military_tactics")),
+            "musketman" => tech(crate::name!("square_rigging")),
+            "knight" => tech(crate::name!("military_science")),
+            "quadrireme" => civic(crate::name!("naval_tradition")),
+            _ => false,
+        };
+        if pending {
+            bump(&mut self.players[pid], &format!("kill_with:{kind}"));
+        }
     }
 
     /// Sailing asks for a city on the sea: of the first cities in the logged
@@ -1303,14 +1369,22 @@ impl Game {
         }
     }
 
-    fn boost_building_near_mountain(&self, pid: usize, b_name: Name, host: Name) -> bool {
+    fn boost_building_near_mountain(
+        &self,
+        pid: usize,
+        b_name: Name,
+        uniques: &[Name],
+        host: Name,
+    ) -> bool {
         let mountain = crate::name!("mountain");
         let tiles = self.map.tiles.values().as_slice();
         let cached_nbs = self.map.cached_neighbor_indices();
         self.cities.with_ids_for_owner(pid, |cids| {
             cids.iter().any(|cid| {
                 let c = &self.cities[cid];
-                c.buildings.contains(&b_name)
+                c.buildings
+                    .iter()
+                    .any(|have| *have == b_name || uniques.contains(have))
                     && c.districts.iter().any(|(have, pos)| {
                         self.district_family(*have) == host
                             && if let Some(idx) = self.map.tiles.index_of(*pos) {
@@ -1416,7 +1490,7 @@ impl Game {
     ///
     /// Live, `player.counters` is never populated by the mirror, so every
     /// counter-backed arm (`kills`, `barbs_killed`, `kill_with:*`, `camps`,
-    /// `captures`, `improvements`, `trained:*`) reads `have = 0` on the host
+    /// `captures`, `trained:*`) reads `have = 0` on the host
     /// seat. That is the truthful answer for a chase table: the host itself
     /// says when such a boost fires (`boosted_techs` / `boosted_civics`
     /// arrive already-fired), and until then the chase stays open.
@@ -1548,7 +1622,12 @@ impl Game {
             ParsedBoostTrigger::Corps => (
                 self.units.with_owner_ids(pid, |uids| {
                     uids.iter()
-                        .filter(|uid| self.units[uid].formation >= 1)
+                        .filter(|uid| {
+                            let unit = &self.units[uid];
+                            let flags = unit_flags.get(unit.kind.id() as usize);
+                            unit.formation == 1
+                                && flags.is_some_and(|flags| flags & UF_LAND_MILITARY != 0)
+                        })
                         .count() as i64
                 }),
                 n,
@@ -1616,19 +1695,13 @@ impl Game {
                 self.cities.with_ids_for_owner(pid, |cids| {
                     cids.iter()
                         .flat_map(|cid| self.cities[cid].wonders.keys())
-                        .map(|wonder| self.wonder_era(wonder) as i64)
+                        .map(|wonder| self.wonder_boost_era(wonder))
                         .max()
                         .unwrap_or(i64::MIN)
                 }),
                 n,
             ),
-            ParsedBoostTrigger::GovernmentSlots => {
-                let slots = self.gov_slots(pid);
-                (
-                    slots.military + slots.economic + slots.diplomatic + slots.wildcard,
-                    n,
-                )
-            }
+            ParsedBoostTrigger::GovernmentTier => flag(self.governs_at_tier(pid, n)),
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
             ParsedBoostTrigger::MetCiv => flag(self.players.iter().any(|other| {
                 other.id != pid && other.alive && other.is_major() && p.met.contains(&other.id)
@@ -1650,14 +1723,15 @@ impl Game {
                 };
                 (have, 1)
             }
-            ParsedBoostTrigger::UnitsOf(kind) => (
-                self.units.with_owner_ids(pid, |uids| {
+            ParsedBoostTrigger::UnitsOf(kind) => {
+                let own = self.player_unit_replacement(pid, *kind);
+                let held = self.units.with_owner_ids(pid, |uids| {
                     uids.iter()
-                        .filter(|uid| self.units[uid].kind == *kind)
+                        .filter(|uid| self.units[uid].kind == own)
                         .count() as i64
-                }),
-                n,
-            ),
+                });
+                (held, n)
+            }
             ParsedBoostTrigger::District(fam) => (
                 self.cities.with_ids_for_owner(pid, |cids| {
                     cids.iter()
@@ -1667,16 +1741,21 @@ impl Game {
                 }),
                 n,
             ),
-            ParsedBoostTrigger::Building(b_name) => (
+            ParsedBoostTrigger::Building(b_name, uniques) => (
                 self.cities.with_ids_for_owner(pid, |cids| {
                     cids.iter()
-                        .filter(|cid| self.cities[cid].buildings.contains(b_name))
+                        .flat_map(|cid| self.cities[cid].buildings.iter())
+                        .filter(|have| *have == b_name || uniques.contains(have))
                         .count() as i64
                 }),
                 n,
             ),
             ParsedBoostTrigger::Tech(t) => flag(p.techs.contains(t)),
             ParsedBoostTrigger::Civic(c) => flag(p.civics.contains(c)),
+            ParsedBoostTrigger::ImprovedTiles => (
+                self.boost_owned_tiles_where(pid, |tile| tile.improvement.is_some()),
+                n,
+            ),
             ParsedBoostTrigger::Improvement(imp_name) => (
                 self.boost_owned_tiles_where(pid, |tile| tile.improvement == Some(*imp_name)),
                 n,
@@ -1684,17 +1763,11 @@ impl Game {
             ParsedBoostTrigger::ImprovementOnResource(imp_name) => {
                 (self.built_on_resource(pid, *imp_name), n)
             }
-            ParsedBoostTrigger::ImproveResource {
-                resource,
-                req_imp,
-                alt_imps,
-            } => (
+            ParsedBoostTrigger::ImproveResource { resource, req_imp } => (
                 self.boost_owned_tiles_where(pid, |tile| {
                     tile.resource == Some(*resource)
                         && self.resource_visible_to(pid, *resource)
-                        && tile
-                            .improvement
-                            .is_some_and(|imp| imp == *req_imp || alt_imps.contains(&imp))
+                        && tile.improvement == Some(*req_imp)
                 }),
                 1,
             ),
@@ -1735,16 +1808,19 @@ impl Game {
                 }),
                 n,
             ),
-            ParsedBoostTrigger::BuildingNearMountain { building, host } => {
-                flag(self.boost_building_near_mountain(pid, *building, *host))
-            }
+            ParsedBoostTrigger::BuildingNearMountain {
+                building,
+                uniques,
+                host,
+            } => flag(self.boost_building_near_mountain(pid, *building, uniques, *host)),
             ParsedBoostTrigger::UnitAndImprove {
                 unit,
                 resource,
                 req_imp,
             } => flag(
                 self.units.with_owner_ids(pid, |uids| {
-                    uids.iter().any(|uid| self.units[uid].kind == *unit)
+                    let own = self.player_unit_replacement(pid, *unit);
+                    uids.iter().any(|uid| self.units[uid].kind == own)
                 }) && self.boost_owned_tiles_where(pid, |tile| {
                     tile.resource == Some(*resource) && tile.improvement == Some(*req_imp)
                 }) >= 1,

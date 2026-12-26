@@ -96,3 +96,29 @@ fn the_tile_comes_back_when_somebody_else_finishes_the_wonder() {
         .contains(&pos));
     assert!(game.wonder_sites(city, PETRA).is_empty());
 }
+
+/// `civvis-t12-20261206T100951Z`: Etemenanki went under the sea on turn 169. Its
+/// plot was plain coast and no city was offered it on the 83 turns that followed.
+#[test]
+fn a_drowned_wonder_is_gone_for_good() {
+    let (mut game, center, ring) = crate::game::combat_scenarios::controlled_game(727_833);
+    let city = game.found_city_for(0, center, None);
+    let pyramids = crate::name!("pyramids");
+    let tile = game.map.tiles.get_mut(&ring[0]).unwrap();
+    tile.coastal_lowland = 1;
+    tile.wonder = Some(pyramids);
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .wonders
+        .insert(pyramids, ring[0]);
+    game.apply_climate_phase(2);
+    game.apply_climate_phase(4);
+
+    assert!(game.map.tiles[&ring[0]].submerged);
+    assert_eq!(game.map.tiles[&ring[0]].wonder, None);
+    assert!(!game.cities[&city].wonders.contains_key(&pyramids));
+    assert!(game.wonder_built("pyramids"));
+    let kept: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert!(kept.wonder_built("pyramids"), "a saved game remembers it");
+}

@@ -90,10 +90,13 @@ struct BuilderCandsTlsKey {
     cs_sig: u64,
 }
 
+/// The improvements a Builder may build, each with its place in the ruleset.
+pub(in crate::game) type BuilderImprovements = std::sync::Arc<Vec<(Name, usize)>>;
+
 struct BuilderCandsTlsEntry {
     key: BuilderCandsTlsKey,
     rules_weak: std::sync::Weak<crate::rules::Rules>,
-    cands: std::sync::Arc<Vec<(Name, usize)>>,
+    cands: BuilderImprovements,
 }
 
 struct BuilderCandsTlsSet {
@@ -418,6 +421,11 @@ impl CityYieldNames {
 /// Amenities over a city's need at which it is Euphoric, a level the league's
 /// rules add over Ecstatic. Its yields are Ecstatic's.
 const EUPHORIC_AMENITIES: i64 = 8;
+
+/// `YIELD_FOOD_CITY_TERRAIN_REPLACE` and `YIELD_PRODUCTION_CITY_TERRAIN_REPLACE`: the
+/// least the ground under a City Center pays.
+const CITY_CENTER_FOOD: f64 = 2.0;
+const CITY_CENTER_PRODUCTION: f64 = 1.0;
 
 const WYT_T_WATER: u8 = 1;
 const WYT_T_PASSABLE: u8 = 2;
@@ -1584,6 +1592,7 @@ struct AdjYieldMaskData {
     has_any_hacienda: bool,
     has_any_outback: bool,
     has_any_seastead: bool,
+    has_any_preserve: bool,
     bits: Vec<u64>,
     triggers: Vec<u32>,
 }
@@ -1651,6 +1660,11 @@ impl AdjYieldNeighborMask {
     #[inline]
     fn has_any_seastead(&self) -> bool {
         self.data.has_any_seastead
+    }
+
+    #[inline]
+    fn has_any_preserve(&self) -> bool {
+        self.data.has_any_preserve
     }
 }
 
@@ -1992,7 +2006,20 @@ impl Game {
             return Yields::default();
         }
         with_worked_yield_tables(&self.rules, |tables| {
-            self.paying_tile_yields_with_tables(tables, pos, None, tile, false, None, |_| {})
+            let mut yields = self.paying_tile_yields_with_tables(
+                tables,
+                pos,
+                None,
+                tile,
+                false,
+                false,
+                None,
+                |_| {},
+            );
+            if tile.drought {
+                self.apply_drought_food_penalty(tile, &mut yields);
+            }
+            yields
         })
     }
 
@@ -2009,6 +2036,12 @@ impl Game {
                 .copied()
                 .unwrap_or(false)
         })) || tile.improvement == Some(nazca_line)
+    }
+
+    #[inline]
+    fn is_a_preserve(&self, tile: &crate::world::Tile, names: &CityYieldNames) -> bool {
+        tile.district
+            .is_some_and(|district| self.district_is_family(district, names.preserve))
     }
 
     fn adj_yield_neighbor_mask(&self, tables: &WorkedYieldTables) -> Arc<AdjYieldNeighborMask> {
@@ -2037,6 +2070,7 @@ impl Game {
                         || (!data.has_any_hacienda && imp == Some(hacienda))
                         || (!data.has_any_outback && imp == Some(outback))
                         || (!data.has_any_seastead && imp == Some(seastead))
+                        || (!data.has_any_preserve && self.is_a_preserve(tile, names))
                     {
                         return false;
                     }
@@ -2055,8 +2089,8 @@ impl Game {
                     }
                     // When only a small set of tiles was written since `cached`,
                     // inspect only those tiles; if none toggled `feature_has_adj`,
-                    // `nazca_line`, `hacienda`, `outback_station`, or `seastead`,
-                    // reuse the existing bitset without scanning the whole map.
+                    // `nazca_line`, `hacienda`, `outback_station`, `seastead` or a
+                    // Preserve, reuse the existing bitset without scanning the whole map.
                     if let Some(written) =
                         self.map.tiles.single_writes_since_chain(cached.write_chain)
                     {
@@ -2169,6 +2203,7 @@ impl Game {
         let mut has_any_hacienda = false;
         let mut has_any_outback = false;
         let mut has_any_seastead = false;
+        let mut has_any_preserve = false;
         for (idx, tile) in tiles.iter().enumerate() {
             if let Some(imp) = tile.improvement {
                 if imp == names.hacienda {
@@ -2179,6 +2214,7 @@ impl Game {
                     has_any_seastead = true;
                 }
             }
+            has_any_preserve |= self.is_a_preserve(tile, names);
             let is_trigger = match tile.feature {
                 Some(f) if has_adj.get(f.id() as usize).copied().unwrap_or(false) => true,
                 _ => tile.improvement == Some(names.nazca_line),
@@ -2212,6 +2248,7 @@ impl Game {
             has_any_hacienda,
             has_any_outback,
             has_any_seastead,
+            has_any_preserve,
             bits,
             triggers,
         })
@@ -2220,24 +2257,17 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn apply_drought_food_penalty(&self, tile: &crate::world::Tile, yields: &mut Yields) {
-        let drought_food_protected = tile
-            .owner_city
-            .and_then(|city| self.cities.get(&city))
-            .is_some_and(|city| self.city_disaster_protected(city, "drought_protection"))
-            || (!tile.pillaged
-                && tile.improvement.is_some_and(|improvement| {
-                    self.rules.improvements[improvement]
-                        .effects
-                        .get("drought_food_protection")
-                        .copied()
-                        .unwrap_or(0.0)
-                        > 0.0
-                }));
-        if !drought_food_protected {
+        let city = tile.owner_city.and_then(|city| self.cities.get(&city));
+        if city.is_none_or(|city| !self.keeps_its_food_in_a_drought(city)) {
             yields.food = (yields.food - 1.0).max(0.0);
         }
     }
 
+    /// What the plot pays anybody but for a drought, which comes last
+    /// ([`Self::apply_drought_food_penalty`]). In the game's order (`af53b4` in its
+    /// library): the plot's own ground, feature, silt, resource and improvement, then the
+    /// least a City Center has, and only then what its neighbours and its owner add. So a
+    /// city in the Desert beside Yosemite has 3 Food, and one with Petra 4.
     #[allow(clippy::too_many_arguments)]
     #[inline]
     fn paying_tile_yields_with_tables(
@@ -2246,6 +2276,7 @@ impl Game {
         pos: Pos,
         tile_index: Option<usize>,
         tile: &crate::world::Tile,
+        city_center: bool,
         need_visit: bool,
         adj_mask: Option<&AdjYieldNeighborMask>,
         mut visit: impl FnMut(&crate::world::Tile),
@@ -2253,12 +2284,13 @@ impl Game {
         let mut yields = tables.worked_tile_yields(&self.rules, tile);
         self.add_age_wonder_yields(tile, &mut yields);
         let mut ground_doubled = false;
+        let mut from_neighbors = Yields::default();
         let mut adjacent = |neighbor: &crate::world::Tile| {
             if let Some(feature) = neighbor.feature {
                 let id = feature.id() as usize;
                 if tables.feature_has_adj.get(id).copied().unwrap_or(false) {
                     if let Some(info) = tables.feature_info_ref(feature) {
-                        yields.add(info.adjacent_yields);
+                        from_neighbors.add(info.adjacent_yields);
                         ground_doubled |= info.doubles_adjacent_ground;
                     }
                 }
@@ -2301,9 +2333,11 @@ impl Game {
         yields.production += tile.disaster_production;
         yields.science += f64::from(tile.disaster_science);
         yields.culture += f64::from(tile.disaster_culture);
-        if tile.drought {
-            self.apply_drought_food_penalty(tile, &mut yields);
+        if city_center {
+            yields.food = yields.food.max(CITY_CENTER_FOOD);
+            yields.production = yields.production.max(CITY_CENTER_PRODUCTION);
         }
+        yields.add(from_neighbors);
         yields
     }
 
@@ -3246,7 +3280,7 @@ impl Game {
     /// [`Self::workable_tile_yields`] pays on a native game, and the number the
     /// mirror measures the host's per-plot export against.
     pub fn modeled_tile_yields(&self, pos: Pos) -> Yields {
-        crate::game::remembered(&self.query_memo.tile_yields, pos, || {
+        self.memo.tile_yields.remembered(pos, || {
             self.modeled_tile_yields_uncached(&self.map.tiles[&pos])
         })
     }
@@ -3264,246 +3298,11 @@ impl Game {
     /// map. Reserve the active yield memo once and batch the appeal queries
     /// that do not need city or player modifiers.
     pub(crate) fn prepare_map_tile_queries(&self) {
-        if let Some(yields) = self.query_memo.tile_yields.borrow_mut().as_mut() {
-            yields.reserve(self.map.tiles.len().saturating_sub(yields.len()));
+        if let Some(mut yields) = self.memo.tile_yields.entries() {
+            let more = self.map.tiles.len().saturating_sub(yields.len());
+            yields.reserve(more);
         }
         self.prepare_unowned_appeal();
-    }
-
-    /// Open a memo scope for the expensive read-only queries.
-    ///
-    /// A candidate loop that scores dozens of purchases asks the same handful
-    /// of cities for their yields over and over, and a route search asks the
-    /// same unit how it moves once per tile it considers. Both answers cost
-    /// tens of microseconds to derive. While the returned guard is alive the
-    /// game cannot be mutated, so both can simply be reused.
-    #[inline(never)]
-    fn enter_query_memo_outermost(&self) {
-        #[inline(always)]
-        fn take_masked<K, V>(
-            spare: &mut crate::fast_map::FastMap<K, V>,
-            mask: u32,
-            bit: u32,
-        ) -> Option<crate::fast_map::FastMap<K, V>> {
-            if (mask & (1u32 << bit)) != 0 {
-                Some(std::mem::take(spare))
-            } else {
-                Some(crate::fast_map::FastMap::default())
-            }
-        }
-        let q = &self.query_memo;
-        q.memo_active
-            .set(q.memo_active.get() | MEMO_ACTIVE_YIELDS | MEMO_ACTIVE_MOVEMENT);
-        QUERY_MEMO_SPARES.with(|cell| {
-            let mut spares = cell.borrow_mut();
-            let s = &mut *spares;
-            let mask = s.populated_mask;
-            if mask == 0 {
-                *q.yields.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.appeal.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.tile_yields.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.district_yields.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.traversal.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.movement.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.amenities.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.housing.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.unit_territory_access.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.lux_alloc.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.lux_names.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.suzerain.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.regional.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.builder_candidates.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.purchase_price.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.worked_backlog.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.production_backlog.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.housed_works.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.housed_pieces.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.gw_slots.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.gw_housing.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.powered.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.national_parks.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.regional_slots.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.wonder_effects.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.tourism.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.domestic_tourists.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.yield_extras.borrow_mut() = Some(crate::fast_map::FastMap::default());
-            } else {
-                s.populated_mask = 0;
-                *q.yields.borrow_mut() = take_masked(&mut s.yields, mask, 0);
-                *q.appeal.borrow_mut() = take_masked(&mut s.appeal, mask, 1);
-                *q.tile_yields.borrow_mut() = take_masked(&mut s.tile_yields, mask, 2);
-                *q.district_yields.borrow_mut() = take_masked(&mut s.district_yields, mask, 3);
-                *q.traversal.borrow_mut() = take_masked(&mut s.traversal, mask, 4);
-                *q.movement.borrow_mut() = take_masked(&mut s.movement, mask, 5);
-                *q.amenities.borrow_mut() = take_masked(&mut s.amenities, mask, 6);
-                *q.housing.borrow_mut() = take_masked(&mut s.housing, mask, 7);
-                *q.unit_territory_access.borrow_mut() =
-                    take_masked(&mut s.unit_territory_access, mask, 8);
-                *q.lux_alloc.borrow_mut() = take_masked(&mut s.lux_alloc, mask, 9);
-                *q.lux_names.borrow_mut() = take_masked(&mut s.lux_names, mask, 10);
-                *q.suzerain.borrow_mut() = take_masked(&mut s.suzerain, mask, 11);
-                *q.regional.borrow_mut() = take_masked(&mut s.regional, mask, 12);
-                *q.builder_candidates.borrow_mut() =
-                    take_masked(&mut s.builder_candidates, mask, 14);
-                *q.purchase_price.borrow_mut() = take_masked(&mut s.purchase_price, mask, 15);
-                *q.worked_backlog.borrow_mut() = take_masked(&mut s.worked_backlog, mask, 16);
-                *q.production_backlog.borrow_mut() =
-                    take_masked(&mut s.production_backlog, mask, 17);
-                *q.housed_works.borrow_mut() = take_masked(&mut s.housed_works, mask, 18);
-                *q.housed_pieces.borrow_mut() = take_masked(&mut s.housed_pieces, mask, 19);
-                *q.gw_slots.borrow_mut() = take_masked(&mut s.gw_slots, mask, 20);
-                *q.gw_housing.borrow_mut() = take_masked(&mut s.gw_housing, mask, 21);
-                *q.powered.borrow_mut() = take_masked(&mut s.powered, mask, 22);
-                *q.national_parks.borrow_mut() = take_masked(&mut s.national_parks, mask, 23);
-                *q.regional_slots.borrow_mut() = take_masked(&mut s.regional_slots, mask, 24);
-                *q.wonder_effects.borrow_mut() = take_masked(&mut s.wonder_effects, mask, 25);
-                *q.tourism.borrow_mut() = take_masked(&mut s.tourism, mask, 26);
-                *q.domestic_tourists.borrow_mut() = take_masked(&mut s.domestic_tourists, mask, 27);
-                *q.yield_extras.borrow_mut() = take_masked(&mut s.yield_extras, mask, 28);
-            }
-        });
-        *q.air_patrols.borrow_mut() = None;
-    }
-
-    #[inline(never)]
-    fn enter_movement_query_memo_outermost(&self) {
-        let q = &self.query_memo;
-        q.memo_active
-            .set(q.memo_active.get() | MEMO_ACTIVE_MOVEMENT);
-        QUERY_MEMO_SPARES.with(|cell| {
-            let mut spares = cell.borrow_mut();
-            let s = &mut *spares;
-            *q.traversal.borrow_mut() =
-                take_query_spare(&mut s.traversal, &mut s.populated_mask, 4);
-            *q.movement.borrow_mut() = take_query_spare(&mut s.movement, &mut s.populated_mask, 5);
-            *q.unit_territory_access.borrow_mut() =
-                take_query_spare(&mut s.unit_territory_access, &mut s.populated_mask, 8);
-            *q.suzerain.borrow_mut() = take_query_spare(&mut s.suzerain, &mut s.populated_mask, 11);
-        });
-    }
-
-    #[inline(never)]
-    fn enter_city_yields_query_memo_outermost(&self) {
-        #[inline(always)]
-        fn take_masked<K, V>(
-            spare: &mut crate::fast_map::FastMap<K, V>,
-            mask: u32,
-            bit: u32,
-        ) -> Option<crate::fast_map::FastMap<K, V>> {
-            if (mask & (1u32 << bit)) != 0 {
-                Some(std::mem::take(spare))
-            } else {
-                Some(crate::fast_map::FastMap::default())
-            }
-        }
-        const CITY_YIELDS_MASK: u32 = (1 << 0)
-            | (1 << 1)
-            | (1 << 3)
-            | (1 << 6)
-            | (1 << 7)
-            | (1 << 9)
-            | (1 << 10)
-            | (1 << 11)
-            | (1 << 12)
-            | (1 << 18)
-            | (1 << 19)
-            | (1 << 20)
-            | (1 << 21)
-            | (1 << 22)
-            | (1 << 23)
-            | (1 << 24)
-            | (1 << 25);
-        let q = &self.query_memo;
-        q.memo_active.set(q.memo_active.get() | MEMO_ACTIVE_YIELDS);
-        QUERY_MEMO_SPARES.with(|cell| {
-            let mut spares = cell.borrow_mut();
-            let s = &mut *spares;
-            let mask = s.populated_mask;
-            if (mask & CITY_YIELDS_MASK) == 0 {
-                *q.yields.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.appeal.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.district_yields.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.amenities.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.housing.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.lux_alloc.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.lux_names.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.suzerain.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.regional.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.housed_works.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.housed_pieces.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.gw_slots.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.gw_housing.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.powered.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.national_parks.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.regional_slots.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.wonder_effects.borrow_mut() = Some(crate::fast_map::FastMap::default());
-            } else {
-                s.populated_mask = mask & !CITY_YIELDS_MASK;
-                *q.yields.borrow_mut() = take_masked(&mut s.yields, mask, 0);
-                *q.appeal.borrow_mut() = take_masked(&mut s.appeal, mask, 1);
-                *q.district_yields.borrow_mut() = take_masked(&mut s.district_yields, mask, 3);
-                *q.amenities.borrow_mut() = take_masked(&mut s.amenities, mask, 6);
-                *q.housing.borrow_mut() = take_masked(&mut s.housing, mask, 7);
-                *q.lux_alloc.borrow_mut() = take_masked(&mut s.lux_alloc, mask, 9);
-                *q.lux_names.borrow_mut() = take_masked(&mut s.lux_names, mask, 10);
-                *q.suzerain.borrow_mut() = take_masked(&mut s.suzerain, mask, 11);
-                *q.regional.borrow_mut() = take_masked(&mut s.regional, mask, 12);
-                *q.housed_works.borrow_mut() = take_masked(&mut s.housed_works, mask, 18);
-                *q.housed_pieces.borrow_mut() = take_masked(&mut s.housed_pieces, mask, 19);
-                *q.gw_slots.borrow_mut() = take_masked(&mut s.gw_slots, mask, 20);
-                *q.gw_housing.borrow_mut() = take_masked(&mut s.gw_housing, mask, 21);
-                *q.powered.borrow_mut() = take_masked(&mut s.powered, mask, 22);
-                *q.national_parks.borrow_mut() = take_masked(&mut s.national_parks, mask, 23);
-                *q.regional_slots.borrow_mut() = take_masked(&mut s.regional_slots, mask, 24);
-                *q.wonder_effects.borrow_mut() = take_masked(&mut s.wonder_effects, mask, 25);
-            }
-        });
-    }
-
-    #[inline]
-    pub fn query_memo(&self) -> QueryMemo<'_> {
-        let outermost = (self.query_memo.memo_active.get() & MEMO_ACTIVE_YIELDS) == 0;
-        if outermost {
-            self.enter_query_memo_outermost();
-        }
-        QueryMemo {
-            game: self,
-            outermost,
-            kind: QueryMemoKind::Full,
-        }
-    }
-
-    /// Lightweight query memo for pathfinding scopes that only read traversal,
-    /// movement, territory access, suzerainty, and tech/civic tree effects.
-    /// Avoids installing and tearing down the 23 city/yield/tourism/great-work
-    /// maps on every standalone route search.
-    #[inline]
-    pub(crate) fn movement_query_memo(&self) -> QueryMemo<'_> {
-        let outermost = (self.query_memo.memo_active.get() & MEMO_ACTIVE_MOVEMENT) == 0;
-        if outermost {
-            self.enter_movement_query_memo_outermost();
-        }
-        QueryMemo {
-            game: self,
-            outermost,
-            kind: QueryMemoKind::Movement,
-        }
-    }
-
-    /// Lightweight query memo for standalone single-city yield derivations.
-    /// Leaves `tile_yields` disabled (avoiding one-shot map inserts/parks) and
-    /// skips the 9 movement/production/tourism maps never read by `city_yields_inner`.
-    #[inline]
-    pub(super) fn city_yields_query_memo(&self) -> QueryMemo<'_> {
-        let outermost = (self.query_memo.memo_active.get() & MEMO_ACTIVE_YIELDS) == 0;
-        if outermost {
-            self.enter_city_yields_query_memo_outermost();
-        }
-        QueryMemo {
-            game: self,
-            outermost,
-            kind: QueryMemoKind::CityYields,
-        }
     }
 
     /// Epoch-validated fold of every non-barbarian minor city-state's id and
@@ -3676,10 +3475,8 @@ impl Game {
     }
 
     pub fn city_yields(&self, cid: u32) -> Yields {
-        if let Some(memo) = self.query_memo.yields.borrow().as_ref() {
-            if let Some(yields) = memo.get(&cid) {
-                return *yields;
-            }
+        if let Some(yields) = self.memo.yields.get(&cid) {
+            return yields;
         }
         let kept = self.kept_yields_for(cid);
         if let Some(kept) = kept {
@@ -3693,9 +3490,7 @@ impl Game {
                 yields.add(*adjustment);
             }
         }
-        if let Some(memo) = self.query_memo.yields.borrow_mut().as_mut() {
-            memo.insert(cid, yields);
-        }
+        self.memo.yields.keep(cid, yields);
         if let Some(kept) = kept {
             kept.borrow_mut().yields.insert(cid, yields);
         }
@@ -4313,9 +4108,7 @@ impl Game {
     pub fn city_yield_ledger(&self, cid: u32) -> CityYieldLedger {
         let city = &self.cities[&cid];
         let _memo = self.query_memo();
-        let mut center = self.modeled_tile_yields(city.pos);
-        center.food = center.food.max(2.0);
-        center.production = center.production.max(1.0);
+        let center = self.modeled_tile_yields(city.pos);
         let plan = self.city_citizen_plan(cid);
         let tiles = plan
             .worked_tiles
@@ -4446,8 +4239,8 @@ impl Game {
             Some(idx) => &self.map.tiles.values().as_slice()[idx],
             None => &self.map.tiles[&city.pos],
         };
-        let mut center = {
-            let mut memo_guard = self.query_memo.tile_yields.borrow_mut();
+        let center = {
+            let mut kept_yields = self.memo.tile_yields.entries();
             self.workable_tile_yields_for_city_with_memo(
                 city,
                 city.pos,
@@ -4455,13 +4248,11 @@ impl Game {
                 center_tile,
                 tables,
                 &mut tile_bonuses,
-                memo_guard.as_mut(),
+                kept_yields.as_deref_mut(),
                 !self.observed_tile_yield_adjustments.is_empty(),
                 cs_mask,
             )
         };
-        center.food = center.food.max(2.0);
-        center.production = center.production.max(1.0);
         ys.add(center);
         if is_major {
             ys.add(self.desert_center_yields(city.owner, city.pos));
@@ -4720,11 +4511,9 @@ impl Game {
         ys: &mut Yields,
     ) {
         let known_no_works = self
-            .query_memo
+            .memo
             .housed_works
-            .borrow()
-            .as_ref()
-            .and_then(|memo| memo.get(&city.owner))
+            .peek(&city.owner)
             .is_some_and(|by_city| !by_city.contains_key(&cid));
         if known_no_works {
             return;
@@ -4846,11 +4635,9 @@ impl Game {
         }
         self.add_building_yields(city, &mut ys);
         let skip_regional = self
-            .query_memo
+            .memo
             .regional_slots
-            .borrow()
-            .as_ref()
-            .and_then(|memo| memo.get(&city.owner))
+            .peek(&city.owner)
             .is_some_and(|slots| slots.is_empty());
         if !skip_regional {
             ys.add(self.regional_building_effects(city).0);
@@ -6293,20 +6080,9 @@ impl Game {
         pid: usize,
         water: bool,
         tables: &WorkedYieldTables,
-    ) -> Option<std::sync::Arc<Vec<(Name, usize)>>> {
-        let has_memo = {
-            let guard = self.query_memo.builder_candidates.borrow();
-            match guard.as_ref() {
-                Some(memo) => {
-                    if let Some(cached) = memo.get(&(pid, water)) {
-                        return Some(std::sync::Arc::clone(cached));
-                    }
-                    true
-                }
-                None => false,
-            }
-        };
-        self.builder_improvement_candidates_memo_slow(pid, water, tables, has_memo)
+    ) -> Option<BuilderImprovements> {
+        let kept = self.memo.builder_candidates.get(&(pid, water));
+        kept.or_else(|| self.builder_improvement_candidates_memo_slow(pid, water, tables))
     }
 
     #[cold]
@@ -6316,8 +6092,8 @@ impl Game {
         pid: usize,
         water: bool,
         tables: &WorkedYieldTables,
-        has_memo: bool,
-    ) -> Option<std::sync::Arc<Vec<(Name, usize)>>> {
+    ) -> Option<BuilderImprovements> {
+        let kept = &self.memo.builder_candidates;
         let tls_key = self.builder_cands_tls_key(pid, water);
         if let Some(key) = tls_key {
             let set_idx = builder_cands_set_index(&key);
@@ -6346,15 +6122,11 @@ impl Game {
                         "builder_improvement_candidates TLS mismatch for pid={pid} water={water}"
                     );
                 }
-                if has_memo {
-                    if let Some(memo) = self.query_memo.builder_candidates.borrow_mut().as_mut() {
-                        memo.insert((pid, water), std::sync::Arc::clone(&cached));
-                    }
-                }
+                kept.keep((pid, water), std::sync::Arc::clone(&cached));
                 return Some(cached);
             }
         }
-        if !has_memo && tls_key.is_none() {
+        if !kept.is_open() && tls_key.is_none() {
             return None;
         }
         let mut list = Vec::new();
@@ -6377,11 +6149,7 @@ impl Game {
                 set.mru = victim as u8;
             });
         }
-        if has_memo {
-            if let Some(memo) = self.query_memo.builder_candidates.borrow_mut().as_mut() {
-                memo.insert((pid, water), std::sync::Arc::clone(&built));
-            }
-        }
+        kept.keep((pid, water), std::sync::Arc::clone(&built));
         Some(built)
     }
 
@@ -6490,7 +6258,13 @@ impl Game {
         let refused = (!self.blocked_improvements.is_empty())
             .then(|| self.blocked_improvements.get(&pos))
             .flatten();
-        let host_refused = |name: &Name| refused.is_some_and(|names| names.contains(name));
+        // "This improvement cannot be built while a drought is in progress": those a
+        // drought plunders, and they alone.
+        let parched = t.drought.then(|| self.what_a_drought_plunders()).flatten();
+        let host_refused = |name: &Name| {
+            refused.is_some_and(|names| names.contains(name))
+                || parched.is_some_and(|names| names.contains(name))
+        };
         if !natural_wonder
             && t.resource
                 .is_some_and(|r| r == names.antiquity_site || r == names.shipwreck)
@@ -7132,32 +6906,12 @@ impl Game {
                 return base;
             }
         }
-        let owned = |name: &Name| {
-            self.rules.units[*name]
-                .unique_to
-                .as_deref()
-                .is_some_and(|owner| self.owns_civ_unique(pid, owner))
+        let is_theirs = |unique: &&Name| {
+            let owner = self.rules.units[**unique].unique_to.as_deref();
+            owner.is_some_and(|owner| self.owns_civ_unique(pid, owner))
         };
-        let replacement = self
-            .rules
-            .unit_replacements
-            .get_interned(unit)
-            .into_iter()
-            .flatten()
-            .find(|name| owned(name))
-            .copied()
-            .unwrap_or(unit);
-        debug_assert_eq!(
-            replacement,
-            self.rules
-                .units
-                .iter()
-                .find(|(name, spec)| spec.replaces == Some(unit) && owned(name))
-                .map(|(name, _)| *name)
-                .unwrap_or(unit),
-            "Rules::unit_replacements is built at load; a unit added after load is missing"
-        );
-        replacement
+        let replacements = self.rules.replacements_of(unit);
+        replacements.iter().find(is_theirs).copied().unwrap_or(unit)
     }
 
     /// Direct, currently unlocked successor for one unit kind. Upgrade

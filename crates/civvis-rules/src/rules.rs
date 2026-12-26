@@ -1289,6 +1289,20 @@ pub struct CityKeepsakes {
     /// kind when this city came to them from somebody else. It never gets it.
     #[serde(skip_serializing_if = "GreatPersonBuildingYields::is_none")]
     pub missed: GreatPersonBuildingYields,
+    /// The game asks whether a city is on the coast once, when it hands a bonus
+    /// out. 1 where the rising sea reached the City Center later than that: its
+    /// owner had it while no sea was beside it, or while no lake was either, or
+    /// its Lighthouse stood first.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub sea_came_late: i16,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub water_came_late: i16,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub lighthouse_came_first: i16,
+}
+
+fn is_zero(count: &i16) -> bool {
+    *count == 0
 }
 
 /// What Great People give every building of a kind in an empire: Hypatia 1
@@ -1316,7 +1330,7 @@ fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 24] {
+    fn fields(&self) -> [i16; 27] {
         [
             self.housing,
             self.amenities,
@@ -1342,6 +1356,9 @@ impl CityKeepsakes {
             self.missed.research_lab_science,
             self.missed.workshop_culture,
             self.missed.factory_production,
+            self.sea_came_late,
+            self.water_came_late,
+            self.lighthouse_came_first,
         ]
     }
 
@@ -1369,7 +1386,8 @@ impl CityKeepsakes {
         *self == Self::default()
     }
 
-    /// `missed` is a city's own past, and no Great Person's gift.
+    /// `missed` and the late coast are a city's own past, and no Great Person's
+    /// gift.
     #[inline]
     pub fn add(&mut self, other: &Self) {
         self.housing += other.housing;
@@ -2739,6 +2757,7 @@ impl DerivedAnyCache {
 pub struct Rules {
     sheet: RuleSheet,
     id: u64,
+    replacements: std::sync::OnceLock<SpecMap<Vec<Name>>>,
     pub movement_tables: DerivedAnyCache,
     pub zoc_tables: DerivedAnyCache,
     pub embark_tables: DerivedAnyCache,
@@ -2756,7 +2775,7 @@ pub struct Rules {
     pub belief_effect_table: DerivedAnyCache,
     pub tourism_rule_tables: DerivedAnyCache,
     pub building_district_lookup: DerivedAnyCache,
-    pub production_rule_tables: DerivedAnyCache,
+    pub production_tables: DerivedAnyCache,
     pub imp_fortification_table: DerivedAnyCache,
     pub turn_unit_land_military: DerivedAnyCache,
     pub envelope_unit_flags: DerivedAnyCache,
@@ -2862,11 +2881,6 @@ pub struct RuleSheet {
     pub civic_ancestors: SpecMap<BTreeSet<String>>,
     /// Which effect keys each family of specs declares at all.
     pub effect_index: EffectIndex,
-    /// For each unit, the units that declare they replace it, in
-    /// `Rules::units` order. `Game::player_unit_replacement` read every unit
-    /// spec to find a civilization's replacement, once per unit kind per
-    /// city whenever production was listed; `replaces` is fixed at load.
-    pub unit_replacements: SpecMap<Vec<Name>>,
 }
 
 /// The effect keys each family of specs actually grants something towards.
@@ -4349,6 +4363,7 @@ impl From<RuleSheet> for Rules {
         Self {
             sheet,
             id: MADE.fetch_add(1, Ordering::Relaxed),
+            replacements: std::sync::OnceLock::new(),
             movement_tables: DerivedAnyCache::default(),
             zoc_tables: DerivedAnyCache::default(),
             embark_tables: DerivedAnyCache::default(),
@@ -4366,7 +4381,7 @@ impl From<RuleSheet> for Rules {
             belief_effect_table: DerivedAnyCache::default(),
             tourism_rule_tables: DerivedAnyCache::default(),
             building_district_lookup: DerivedAnyCache::default(),
-            production_rule_tables: DerivedAnyCache::default(),
+            production_tables: DerivedAnyCache::default(),
             imp_fortification_table: DerivedAnyCache::default(),
             turn_unit_land_military: DerivedAnyCache::default(),
             envelope_unit_flags: DerivedAnyCache::default(),
@@ -4400,6 +4415,22 @@ impl Rules {
     #[inline]
     pub fn id(&self) -> u64 {
         self.id
+    }
+
+    /// The units that some civilization or leader fields in place of `unit`, in
+    /// the order of `units`.
+    #[inline]
+    pub fn replacements_of(&self, unit: Name) -> &[Name] {
+        let replacements = self.replacements.get_or_init(|| {
+            let mut replacements: BTreeMap<Name, Vec<Name>> = BTreeMap::new();
+            for (&name, spec) in &self.units {
+                if let Some(base) = spec.replaces {
+                    replacements.entry(base).or_default().push(name);
+                }
+            }
+            replacements.into_iter().collect()
+        });
+        replacements.get_interned(unit).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -4744,7 +4775,6 @@ impl Rules {
             rocketry_path: Vec::new(),
             civic_ancestors: SpecMap::default(),
             effect_index: EffectIndex::default(),
-            unit_replacements: SpecMap::default(),
         };
         for (civ, spec) in &rules.civs {
             for name in &spec.contextual_modifiers {
@@ -4836,27 +4866,11 @@ impl Rules {
         rules.index_tech_ancestors();
         rules.civic_ancestors = ancestry(&rules.civics);
         rules.effect_index = rules.build_effect_index();
-        rules.unit_replacements = rules.build_unit_replacements();
         Ok(rules.into())
     }
 }
 
 impl RuleSheet {
-    /// [`Rules::unit_replacements`].
-    fn build_unit_replacements(&self) -> SpecMap<Vec<Name>> {
-        let mut replacements: SpecMap<Vec<Name>> = SpecMap::new();
-        for (name, spec) in self.units.iter() {
-            let Some(base) = spec.replaces else { continue };
-            match replacements.get_interned_mut(base) {
-                Some(list) => list.push(*name),
-                None => {
-                    replacements.insert(base.to_string(), vec![*name]);
-                }
-            }
-        }
-        replacements
-    }
-
     /// Each Great Person class's people, earliest era first and by id within
     /// an era: the order in which they come on offer. Worked out anew by each
     /// call: a game asks `Game::great_people_of`.

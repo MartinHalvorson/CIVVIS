@@ -772,6 +772,7 @@ impl Game {
         }
         if self.defending_district_state(cid, target).unwrap().hp <= 0 {
             self.award_initiated_combat_xp(uid, 10.0);
+            self.tally_kill_with(pid, attacker.kind.as_str());
             self.pillage_encampment(uid, cid, target);
         } else {
             self.award_initiated_combat_xp(uid, 3.0);
@@ -1127,6 +1128,7 @@ impl Game {
                         self.cities.get_mut(&cid).unwrap().hp = 1;
                     } else {
                         self.award_initiated_combat_xp(uid, 10.0);
+                        self.tally_kill_with(pid, attacker.kind.as_str());
                         self.capture_city(cid, pid);
                         self.apply_capture_formation_upgrade(pid, uid);
                         self.enter_tile(uid, target);

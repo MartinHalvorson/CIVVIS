@@ -6950,6 +6950,19 @@ fn the_gene_program_route_reports_the_ledger_and_vouches_for_armed_tags() {
             gene["tag"]
         );
     }
+    // What a visitor is told a gene does is the sentence written for one, not
+    // the first line of its code's comment ("Opt-in gene `x`; see `Self::x`").
+    let words: Value = serde_json::from_str(include_str!("../../beta/rule_words.json")).unwrap();
+    let listed = crate::routes::gene_switches("jack").unwrap();
+    let mut said = 0;
+    for gene in listed["genes"].as_array().unwrap() {
+        let sentence = &words["words"][gene["tag"].as_str().unwrap()];
+        if gene["rank"].is_u64() && sentence.is_string() {
+            assert_eq!(&gene["description"], sentence, "{gene}");
+            said += 1;
+        }
+    }
+    assert!(said > 500, "only {said} genes are described in words");
     // Every deployed treatment reads as on, and an armed tag is on nowhere
     // else: armed means the ledger itself still holds it out of deployment.
     let on_tags: Vec<&str> = genes
@@ -12006,7 +12019,7 @@ fn the_civ6_endpoints_answer_on_any_host() {
     for piece in [
         "id=\"livepause\" hidden",
         "await fetchJSON(\"/live-pause\", {}, 3000)",
-        "button.textContent = asked ? \"▶ Resume game\" : \"⏸ Pause game\";",
+        "button.textContent = asked ? \"▶ Resume game\" : \"⏸\\uFE0E Pause game\";",
         "document.getElementById(\"livepause-button\").onclick = toggleLivePause;",
         "<button id=\"livenewgame-button\" type=\"button\">↻ New game</button>",
         "postLiveControl(\"/live-new-game\", {confirm: true}, 20000)",
@@ -12039,7 +12052,7 @@ fn no_has_selector_is_anchored_on_the_body_or_the_map_area() {
         );
     }
     for piece in [
-        "#livepause:has(~ #empire.open, ~ #diplomacy.open, ~ #cityscreen.open, ~ #pedia.open, ~ #tree.open, ~ #trade.open) {\n    z-index: 14;",
+        "#livepause:has(~ #empire.open, ~ #diplomacy.open, ~ #cityscreen.open, ~ #pedia.open, ~ #tree.open, ~ #trade.open, ~ #winner.visible) {\n    z-index: 14;",
         ":where(body.overlay-players-hidden) #victoryhud, #victoryhud:where(:has(~ #playerhud.standings-collapsed)) {",
     ] {
         assert!(

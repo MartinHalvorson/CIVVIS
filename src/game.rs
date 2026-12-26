@@ -517,6 +517,11 @@ pub(crate) fn vacate_land_combat_purchase_slot(game: &mut Game, player: usize, c
 pub mod adjacency;
 pub mod quests;
 
+mod query_tables;
+pub use query_tables::QueryMemo;
+pub(crate) use query_tables::QueryTables;
+use query_tables::NEXT_CITY;
+
 mod actions;
 mod airborne;
 use actions::Currency;
@@ -2206,18 +2211,7 @@ struct MonopolyInputs {
     cities: u64,
 }
 
-/// Memoized answers to expensive read-only queries.
-///
-/// Most entries live only while a [`QueryMemo`] guard is held. The production
-/// catalog and monopoly census are deliberately retained between those short
-/// read-only scopes and are invalidated at their respective mutation
-/// boundaries.
-///
-/// For the guard-scoped entries, the guard borrows the game immutably, so the
-/// borrow checker — not a hand-written stamp over the citizen plan, worked
-/// tiles, districts, buildings, techs, policies, religion and wonders — is
-/// what guarantees the cache cannot go stale. Nothing can reach a `&mut Game`
-/// while one of those entries is live.
+/// By city, then by kind of work.
 type GreatWorksByCity = BTreeMap<u32, BTreeMap<String, usize>>;
 const GREAT_WORK_COUNTERS: [(&str, &str); 6] = [
     ("writing", "great_work:writing"),
@@ -2227,17 +2221,7 @@ const GREAT_WORK_COUNTERS: [(&str, &str); 6] = [
     ("music", "great_work:music"),
     ("relic", "great_work:relic"),
 ];
-type TourismByPlayer = crate::fast_map::FastMap<usize, Arc<[tourism::CityTourism]>>;
-type HousedWorksByPlayer = crate::fast_map::FastMap<usize, Arc<GreatWorksByCity>>;
 type GreatWorkPiecesByCity = BTreeMap<u32, Vec<GreatWorkPiece>>;
-type HousedPiecesByPlayer = crate::fast_map::FastMap<usize, Arc<GreatWorkPiecesByCity>>;
-type GreatWorkSlotsByPlayer = crate::fast_map::FastMap<usize, Vec<(u32, String)>>;
-type GreatWorkHousing = crate::fast_map::FastMap<(usize, String, usize), bool>;
-type WonderEffectsByPlayer =
-    crate::fast_map::FastMap<usize, crate::fast_map::FastMap<crate::name::Name, f64>>;
-type NationalParksByPlayer = crate::fast_map::FastMap<usize, Vec<(u32, [Pos; 4])>>;
-type RegionalSlotsByPlayer = crate::fast_map::FastMap<usize, Arc<Vec<RegionalSlot>>>;
-type TerritoryAccessByClass = crate::fast_map::FastMap<(usize, u8), Arc<Vec<bool>>>;
 
 /// One active regional building of an empire and the ground it reaches, in
 /// the empire's city then building order. What it sends is still read per
@@ -2253,63 +2237,6 @@ struct RegionalSlot {
     amenity: f64,
     /// James Watt's 2 on a Factory. Only the city that has it is paid them.
     at_home: f64,
-}
-
-/// Memoized `unit_purchase_cost_for_formation` answers for one `QueryMemo`
-/// guard: keyed on (player, city, unit kind, formation, gold?) → price.
-/// Only keyed lookups read this cache; action order comes from the ruleset
-/// sweep. Hashing the interned name avoids ordering it by ruleset text.
-/// Hashed with the crate's fast hasher: a lookup is asked for every price a
-/// purchase loop quotes, and SipHash was most of the lookup.
-type PurchasePriceMemo = crate::fast_map::FastMap<(usize, u32, Name, u8, Currency), Option<f64>>;
-
-/// Answer `key` from one query-memo slot, or compute it and keep it there.
-///
-/// Every slot of [`QueryCache`] is `None` outside a [`Game::query_memo`]
-/// scope, when every ask computes afresh, and a table inside one, filled by
-/// the first ask for each key. No borrow of the slot is held while `compute`
-/// runs, so it may consult this slot or any other. This is the lookup the
-/// engine's memoised reads used to write out one by one.
-#[inline]
-pub(crate) fn remembered<K, V: Clone, M: MemoMap<K, V>>(
-    slot: &std::cell::RefCell<Option<M>>,
-    key: K,
-    compute: impl FnOnce() -> V,
-) -> V {
-    if let Some(value) = slot.borrow().as_ref().and_then(|memo| memo.recall(&key)) {
-        return value.clone();
-    }
-    let value = compute();
-    if let Some(memo) = slot.borrow_mut().as_mut() {
-        memo.keep(key, value.clone());
-    }
-    value
-}
-
-/// A map a memo scope keeps its answers in: asked by key, never walked.
-pub(crate) trait MemoMap<K, V> {
-    fn recall(&self, key: &K) -> Option<&V>;
-    fn keep(&mut self, key: K, value: V);
-}
-
-impl<K: Ord, V> MemoMap<K, V> for BTreeMap<K, V> {
-    fn recall(&self, key: &K) -> Option<&V> {
-        self.get(key)
-    }
-
-    fn keep(&mut self, key: K, value: V) {
-        self.insert(key, value);
-    }
-}
-
-impl<K: std::hash::Hash + Eq, V> MemoMap<K, V> for crate::fast_map::FastMap<K, V> {
-    fn recall(&self, key: &K) -> Option<&V> {
-        self.get(key)
-    }
-
-    fn keep(&mut self, key: K, value: V) {
-        self.insert(key, value);
-    }
 }
 
 /// The movement floods [`Game::threat_reach`] has already answered, and the
@@ -2712,158 +2639,19 @@ impl UnitPowerTable {
     }
 }
 
-pub(in crate::game) const MEMO_ACTIVE_YIELDS: u8 = 1 << 0;
-pub(in crate::game) const MEMO_ACTIVE_MOVEMENT: u8 = 1 << 1;
-
+/// Answers to read-only queries that are kept from one query to the next, each
+/// until something it was read from changes. Those kept only while a
+/// [`QueryMemo`] lives are in [`QueryTables`].
 #[derive(Default)]
 pub struct QueryCache {
-    pub(in crate::game) memo_active: std::cell::Cell<u8>,
-    yields: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Yields>>>,
-    // Mali alone can change its city Production by switching between units
-    // and other items. A menu sweep prices many items in the same city.
-    alternate_production: std::cell::Cell<Option<(u32, f64)>>,
-    // Appeal is read far more often than anything else in this cache: the
-    // settle and district planners sweep whole regions of the map, and every
-    // sweep asks the same tiles again. Measured over a 150-turn six-player
-    // game, `tile_appeal` was called 1,240,472 times and 97.1% of those calls
-    // recomputed an answer the engine had already produced for that tile that
-    // turn -- 34 evaluations per tile per turn, of which one was new.
-    appeal: std::cell::RefCell<Option<crate::fast_map::FastMap<Pos, i32>>>,
-    /// `modeled_tile_yields` per plot.
-    ///
-    /// ★★★★ THE SAME PLOT PRICED TWICE PER CITY, EVERY TIME. One city-yield
-    /// derivation asks every owned plot for its yields to plan the citizens,
-    /// then asks the worked plots again to sum them; the 2026-09-26 profile
-    /// put `modeled_tile_yields` at 7.6% of a ladder game's CPU, 2.2% of it
-    /// that second ask. A plot's modeled yields read the map, its owner's
-    /// techs, civics and policies and its neighbours — nothing a `&self`
-    /// query can change — so the answer is kept for the memo scope, exactly
-    /// like `appeal`.
-    tile_yields: std::cell::RefCell<Option<crate::fast_map::FastMap<Pos, Yields>>>,
-    /// `district_yields` per standing district. One city-yield derivation
-    /// asks each of its districts three times — the citizen strategy, the
-    /// citizen plan's fixed food, then the sum — and a district's yields
-    /// read only the board, so the answer is kept for the memo scope like
-    /// `tile_yields`.
-    district_yields: std::cell::RefCell<Option<crate::fast_map::FastMap<(Name, Pos), Yields>>>,
-    /// Includes the domain check, so a repeated terrain query need only read the memo.
-    traversal: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Option<TraversalClass>>>>,
-    /// Every unit currently flying a patrol, as `(owner, tile)`.
-    ///
-    /// ★★★★ A WHOLE-BOARD FACT ASKED ONCE PER NEIGHBOUR. `can_enter_past`
-    /// walked `units` in full to find out whether an enemy fighter was
-    /// patrolling the tile being stepped onto — and `flow_past` asks it for
-    /// every neighbour of every tile it expands, so a single unit's movement
-    /// flood scanned the world hundreds of times. The answer cannot change
-    /// inside a `&self` query, so it is computed once per memo scope. Almost
-    /// always empty: a patrol needs a fighter, and Flight is deep enough
-    /// that most games never see one.
-    air_patrols: std::cell::RefCell<Option<AirPatrols>>,
-    /// What each unit's movement costs before the tile is even named.
-    ///
-    /// ★★★★ A UNIT-WIDE FACT ASKED PER NEIGHBOUR, BY STRING. `flow_past`
-    /// reaches `unit_step_cost`, `unit_max_moves_at` and
-    /// `formation_enters_enemy_zoc` once for every neighbour of every tile it
-    /// expands, and each of those descended a `BTreeMap<String, f64>` — one
-    /// `memcmp` per level — for `woods_move_cost`, `hills_move_cost`,
-    /// `amphibious`, `movement` and the rest, plus a seven-tile occupancy
-    /// sweep for the support aura. None of it depends on the tile, so a flood
-    /// over three hundred tiles asked the same questions three hundred times.
-    /// The answers are computed once per unit per memo scope instead.
-    movement: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, MovementProfile>>>,
-    /// Per-player pre-filtered unlocked & owned builder-buildable improvements
-    /// split by water/land, shared across tile scans within a `QueryMemo`.
-    builder_candidates: std::cell::RefCell<Option<BuilderCandidatesByPlayer>>,
     /// `Game::threat_reach` per unit, kept across scopes while nothing it
     /// reads has changed. See [`ThreatReaches`].
     threat_reaches: std::cell::RefCell<ThreatReaches>,
-    amenities: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, i64>>>,
-    /// The city's modeled housing in this immutable query. Keep the
-    /// observed host adjustment separate, as in `Game::city_housing`.
-    housing: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, HousingSources>>>,
-    // `legal_purchase_actions_for_city` asks `unit_purchase_cost_for_formation`
-    // for every unit kind in the ruleset, at all three formations and both
-    // currencies, and `legal_actions_within`'s purchase family repeats the
-    // same sweep, none of the asks sharing an answer. The price reads live
-    // unit occupancy (`purchase_slot_open`), which a caller can change without
-    // going through `Game::apply` — `relocate` is `pub(crate)`, and
-    // `a_soldier_is_bought_into_a_city_with_room_for_one` exercises exactly
-    // that from a test. So this is scoped like `appeal` and
-    // `movement`, not like `producible`: cached only for the life of one
-    // `QueryMemo` guard, which is also the only span the codebase already
-    // guarantees nothing mutates the world out from under a `&self` query.
-    purchase_price: std::cell::RefCell<Option<PurchasePriceMemo>>,
-    /// Per-player Builder work count within one immutable decision. Several
-    /// production gates ask for the same empire census; keep the integer
-    /// rather than copying citizen plans. Policy tracing bypasses it.
-    worked_backlog: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, usize>>>,
-    /// Per player, the production-ground census the Builder quota reads
-    /// (`BasicAi::production_tile_backlog`: worked and idle tiles a production
-    /// improvement fits), within one immutable decision. A pass over the
-    /// cities asks it once per city of the same empire. Policy tracing
-    /// bypasses it, as it does `worked_backlog`.
-    production_backlog: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, (usize, usize)>>>,
-    // Territory access depends only on `(unit.owner, access_class)` (normal,
-    // ignores-closed-borders, or Rock Band), not on `unit.id`. Sharing one
-    // entry per equivalence class avoids rebuilding identical access tables
-    // for every unit of the same seat within a query scope.
-    unit_territory_access: std::cell::RefCell<Option<TerritoryAccessByClass>>,
-    // Four empire-wide derivations that callers reach for one city at a
-    // time. Each is keyed by player, because that is the scope it is
-    // computed over, not the scope it is read at.
-    lux_alloc: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, BTreeMap<u32, i64>>>>,
-    lux_names: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, BTreeSet<Name>>>>,
-    housed_works: std::cell::RefCell<Option<HousedWorksByPlayer>>,
-    housed_pieces: std::cell::RefCell<Option<HousedPiecesByPlayer>>,
-    // A city-state's patron, which is a poll of every major's effective envoy
-    // count. Deciding whether a step crosses a hostile border asks it, so a
-    // route search asks it of the same city-state at every tile it considers.
-    suzerain: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, Option<usize>>>>,
-    /// Names that might be living city-states. Used only to rule out a
-    /// unique bonus while the query guard holds the roster immutable.
-    city_state_names: std::cell::Cell<Option<u64>>,
-    /// Epoch-validated copy of `city_state_names` for queries outside a memo.
+    /// `QueryTables::city_state_names`, for as long as the players' epoch it was
+    /// read at stands.
     city_state_names_stable: std::cell::Cell<Option<(u64, u64)>>,
-    /// Last computed `(owner, war_mask)` within the active `QueryMemo` scope
-    /// (cleared when the outermost `QueryMemo` drops; immutable `&self` scope).
-    war_mask_last: std::cell::Cell<Option<(usize, u64)>>,
     /// Shared with the boards copied from this one until either writes to its own.
     player_facts: std::cell::RefCell<Vec<Option<Arc<PlayerFacts>>>>,
-    // Every Great Work slot the empire owns, and whether one more work of a
-    // kind would find a home. Deciding what a Builder or an Archaeologist may
-    // do on a tile asks the second of these, and the answer is the same at
-    // every tile.
-    gw_slots: std::cell::RefCell<Option<GreatWorkSlotsByPlayer>>,
-    gw_housing: std::cell::RefCell<Option<GreatWorkHousing>>,
-    // What every regional building in the empire sends this city. Both its
-    // yields and its Amenities are read through it, so a single valuation of
-    // one city walks the whole empire's buildings twice.
-    regional: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, (Yields, f64)>>>,
-    // Two facts the luxury allocation asks of every city while it values
-    // the whole empire's Amenities. Each city's regional sources ask whether
-    // every source city is powered, and each city's own Amenities walk every
-    // owned tile of the empire looking for National Parks, so one allocation
-    // repeated both empire-wide answers once per city.
-    powered: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, bool>>>,
-    national_parks: std::cell::RefCell<Option<NationalParksByPlayer>>,
-    // Where each empire's regional buildings stand and how far they reach.
-    // Every city's regional effects walked every building of every city of
-    // its owner to find them, so one luxury allocation walked them once per
-    // city.
-    regional_slots: std::cell::RefCell<Option<RegionalSlotsByPlayer>>,
-    // Wonders are an empire-wide source, but city yields and rule gates ask
-    // for one named effect at a time. Aggregate every effect for a player on
-    // the first lookup in a memo scope so the same wonder set is not walked
-    // once per effect key. The scope is what makes this safe: callers cannot
-    // mutate a city or transfer a wonder while the guard is alive.
-    wonder_effects: std::cell::RefCell<Option<WonderEffectsByPlayer>>,
-    /// `city_tourism` per player. A Culture seat's Trader prices
-    /// every origin and destination pair, and each pair asks for the whole
-    /// empire's Tourism.
-    tourism: std::cell::RefCell<Option<TourismByPlayer>>,
-    /// `player_yield_extras` per player. The standings read every rival's
-    /// income for each seat, from two forecasts.
-    yield_extras: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, Yields>>>,
     /// The air-patrol list from the last unit-roster epoch it was built on.
     /// Every route search is its own memo scope, and on a 250-seat world each
     /// one walked every unit in the game to learn that nobody is patrolling.
@@ -2875,10 +2663,6 @@ pub struct QueryCache {
     /// Per-owner class-0 territory access table kept across queries while
     /// players/cities/turn/open-borders deals have not moved.
     unit_territory_access_stable: std::cell::RefCell<Option<TerritoryAccessStable>>,
-    /// `domestic_tourists` per player. Each seat's victory tracker reads every
-    /// rival's count and each count walks every player, which made one frame
-    /// cubic in the number of civilizations.
-    domestic_tourists: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, i64>>>,
     // `note_first_monopoly_moments` runs after successful actions. Its answer
     // is player-independent until a connected resource, city owner, world
     // resource, or suzerainty changes, so retain the expensive census across
@@ -3386,9 +3170,6 @@ impl Clone for QueryCache {
     }
 }
 
-/// Scope over which `Game::city_yields`, `Game::traversal_class`, and the
-/// empire-wide read aggregates answer from a cache. Dropping the outermost
-/// guard clears it.
 /// Every unit flying a patrol, as `(owner, tile)` — see `Game::air_patrols`.
 type AirPatrols = Arc<Vec<(usize, Pos)>>;
 
@@ -3408,10 +3189,6 @@ impl YieldsCsBonusMaskEntry {
         mask: 0,
     };
 }
-
-/// Per-`(pid, water)` pre-filtered builder improvements — see
-/// `Game::builder_improvement_candidates`.
-type BuilderCandidatesByPlayer = crate::fast_map::FastMap<(usize, bool), Arc<Vec<(Name, usize)>>>;
 
 /// What a movement flood asks about one unit and gets the same answer for at
 /// every tile it considers — see [`Game::step_terms`], [`Game::move_terms`]
@@ -3510,348 +3287,6 @@ struct TerritoryAccessStamp {
 struct TerritoryAccessStable {
     stamp: TerritoryAccessStamp,
     by_mover: Vec<Option<(u64, Arc<Vec<bool>>)>>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum QueryMemoKind {
-    Full,
-    Movement,
-    CityYields,
-}
-
-pub struct QueryMemo<'a> {
-    game: &'a Game,
-    outermost: bool,
-    kind: QueryMemoKind,
-}
-
-impl QueryMemo<'_> {
-    #[inline]
-    pub(crate) fn is_outermost(&self) -> bool {
-        self.outermost
-    }
-}
-
-/// Strictly policy-independent `QueryCache` maps shared (moved in/out without
-/// cloning) across candidate policy counterfactuals on an otherwise immutable
-/// board. Every field here has zero dependency on any player's policy deck.
-#[derive(Default)]
-pub(crate) struct PolicyMemoReusable {
-    appeal: crate::fast_map::FastMap<Pos, i32>,
-    lux_names: crate::fast_map::FastMap<usize, BTreeSet<Name>>,
-    national_parks: NationalParksByPlayer,
-    regional_slots: RegionalSlotsByPlayer,
-    wonder_effects: WonderEffectsByPlayer,
-}
-
-/// `shared_reads`-guarded `QueryCache` maps captured right after the
-/// empire-shared pre-warm in `ReadingParts::build`. Cloned into a candidate's
-/// `QueryMemo` only when `shared_inert == true` (proving the candidate card
-/// cannot alter any entry recorded here).
-#[derive(Clone, Default)]
-pub(crate) struct PolicyMemoShared {
-    lux_alloc: crate::fast_map::FastMap<usize, BTreeMap<u32, i64>>,
-    powered: crate::fast_map::FastMap<u32, bool>,
-    regional: crate::fast_map::FastMap<u32, (Yields, f64)>,
-    amenities: crate::fast_map::FastMap<u32, i64>,
-}
-
-pub(crate) struct PolicyMemoReusableGuard<'a> {
-    game: &'a Game,
-    reusable: &'a mut PolicyMemoReusable,
-    active: bool,
-}
-
-impl Drop for PolicyMemoReusableGuard<'_> {
-    fn drop(&mut self) {
-        if !self.active {
-            return;
-        }
-        let memo = &self.game.query_memo;
-        if let Some(map) = memo.appeal.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.reusable.appeal);
-        }
-        if let Some(map) = memo.lux_names.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.reusable.lux_names);
-        }
-        if let Some(map) = memo.national_parks.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.reusable.national_parks);
-        }
-        if let Some(map) = memo.regional_slots.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.reusable.regional_slots);
-        }
-        if let Some(map) = memo.wonder_effects.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.reusable.wonder_effects);
-        }
-    }
-}
-
-#[derive(Default)]
-struct QueryMemoSpares {
-    populated_mask: u32,
-    yields: crate::fast_map::FastMap<u32, Yields>,
-    appeal: crate::fast_map::FastMap<Pos, i32>,
-    tile_yields: crate::fast_map::FastMap<Pos, Yields>,
-    district_yields: crate::fast_map::FastMap<(Name, Pos), Yields>,
-    traversal: crate::fast_map::FastMap<u32, Option<TraversalClass>>,
-    movement: crate::fast_map::FastMap<u32, MovementProfile>,
-    amenities: crate::fast_map::FastMap<u32, i64>,
-    housing: crate::fast_map::FastMap<u32, HousingSources>,
-    unit_territory_access: TerritoryAccessByClass,
-    lux_alloc: crate::fast_map::FastMap<usize, BTreeMap<u32, i64>>,
-    lux_names: crate::fast_map::FastMap<usize, BTreeSet<Name>>,
-    suzerain: crate::fast_map::FastMap<usize, Option<usize>>,
-    regional: crate::fast_map::FastMap<u32, (Yields, f64)>,
-    builder_candidates: BuilderCandidatesByPlayer,
-    purchase_price: PurchasePriceMemo,
-    worked_backlog: crate::fast_map::FastMap<usize, usize>,
-    production_backlog: crate::fast_map::FastMap<usize, (usize, usize)>,
-    housed_works: HousedWorksByPlayer,
-    housed_pieces: HousedPiecesByPlayer,
-    gw_slots: GreatWorkSlotsByPlayer,
-    gw_housing: GreatWorkHousing,
-    powered: crate::fast_map::FastMap<u32, bool>,
-    national_parks: NationalParksByPlayer,
-    regional_slots: RegionalSlotsByPlayer,
-    wonder_effects: WonderEffectsByPlayer,
-    tourism: TourismByPlayer,
-    domestic_tourists: crate::fast_map::FastMap<usize, i64>,
-    yield_extras: crate::fast_map::FastMap<usize, Yields>,
-}
-
-thread_local! {
-    static QUERY_MEMO_SPARES: std::cell::RefCell<QueryMemoSpares> =
-        std::cell::RefCell::new(QueryMemoSpares::default());
-}
-
-const QUERY_MEMO_SPARE_MAX_CAP: usize = 256;
-
-#[inline]
-pub(in crate::game) fn take_query_spare<K, V>(
-    spare: &mut crate::fast_map::FastMap<K, V>,
-    mask: &mut u32,
-    bit: u32,
-) -> Option<crate::fast_map::FastMap<K, V>> {
-    if (*mask & (1u32 << bit)) != 0 {
-        *mask &= !(1u32 << bit);
-        Some(std::mem::take(spare))
-    } else {
-        Some(crate::fast_map::FastMap::default())
-    }
-}
-
-#[inline]
-fn recycle_query_map<K, V>(
-    slot: &std::cell::RefCell<Option<crate::fast_map::FastMap<K, V>>>,
-    spare: &mut crate::fast_map::FastMap<K, V>,
-    mask: &mut u32,
-    bit: u32,
-) {
-    if let Some(mut map) = slot.borrow_mut().take() {
-        let cap = map.capacity();
-        if cap > 0 && cap <= QUERY_MEMO_SPARE_MAX_CAP {
-            if !map.is_empty() {
-                map.clear();
-            }
-            *spare = map;
-            *mask |= 1u32 << bit;
-        }
-    }
-}
-
-impl QueryMemo<'_> {
-    #[inline(never)]
-    fn drop_outermost(&mut self) {
-        let q = &self.game.query_memo;
-        if self.kind == QueryMemoKind::Movement {
-            q.memo_active
-                .set(q.memo_active.get() & !MEMO_ACTIVE_MOVEMENT);
-            QUERY_MEMO_SPARES.with(|cell| {
-                let mut spares = cell.borrow_mut();
-                let s = &mut *spares;
-                recycle_query_map(&q.traversal, &mut s.traversal, &mut s.populated_mask, 4);
-                recycle_query_map(&q.movement, &mut s.movement, &mut s.populated_mask, 5);
-                recycle_query_map(
-                    &q.unit_territory_access,
-                    &mut s.unit_territory_access,
-                    &mut s.populated_mask,
-                    8,
-                );
-                recycle_query_map(&q.suzerain, &mut s.suzerain, &mut s.populated_mask, 11);
-            });
-            q.war_mask_last.set(None);
-            return;
-        }
-        if self.kind == QueryMemoKind::CityYields {
-            q.memo_active.set(q.memo_active.get() & !MEMO_ACTIVE_YIELDS);
-            QUERY_MEMO_SPARES.with(|cell| {
-                let mut spares = cell.borrow_mut();
-                let s = &mut *spares;
-                recycle_query_map(&q.yields, &mut s.yields, &mut s.populated_mask, 0);
-                recycle_query_map(&q.appeal, &mut s.appeal, &mut s.populated_mask, 1);
-                recycle_query_map(
-                    &q.district_yields,
-                    &mut s.district_yields,
-                    &mut s.populated_mask,
-                    3,
-                );
-                recycle_query_map(&q.amenities, &mut s.amenities, &mut s.populated_mask, 6);
-                recycle_query_map(&q.housing, &mut s.housing, &mut s.populated_mask, 7);
-                recycle_query_map(&q.lux_alloc, &mut s.lux_alloc, &mut s.populated_mask, 9);
-                recycle_query_map(&q.lux_names, &mut s.lux_names, &mut s.populated_mask, 10);
-                recycle_query_map(&q.suzerain, &mut s.suzerain, &mut s.populated_mask, 11);
-                recycle_query_map(&q.regional, &mut s.regional, &mut s.populated_mask, 12);
-                recycle_query_map(
-                    &q.housed_works,
-                    &mut s.housed_works,
-                    &mut s.populated_mask,
-                    18,
-                );
-                recycle_query_map(
-                    &q.housed_pieces,
-                    &mut s.housed_pieces,
-                    &mut s.populated_mask,
-                    19,
-                );
-                recycle_query_map(&q.gw_slots, &mut s.gw_slots, &mut s.populated_mask, 20);
-                recycle_query_map(&q.gw_housing, &mut s.gw_housing, &mut s.populated_mask, 21);
-                recycle_query_map(&q.powered, &mut s.powered, &mut s.populated_mask, 22);
-                recycle_query_map(
-                    &q.national_parks,
-                    &mut s.national_parks,
-                    &mut s.populated_mask,
-                    23,
-                );
-                recycle_query_map(
-                    &q.regional_slots,
-                    &mut s.regional_slots,
-                    &mut s.populated_mask,
-                    24,
-                );
-                recycle_query_map(
-                    &q.wonder_effects,
-                    &mut s.wonder_effects,
-                    &mut s.populated_mask,
-                    25,
-                );
-            });
-            q.alternate_production.set(None);
-            q.city_state_names.set(None);
-            q.war_mask_last.set(None);
-            return;
-        }
-        q.memo_active.set(0);
-        QUERY_MEMO_SPARES.with(|cell| {
-            let mut spares = cell.borrow_mut();
-            let s = &mut *spares;
-            recycle_query_map(&q.yields, &mut s.yields, &mut s.populated_mask, 0);
-            recycle_query_map(&q.appeal, &mut s.appeal, &mut s.populated_mask, 1);
-            recycle_query_map(&q.tile_yields, &mut s.tile_yields, &mut s.populated_mask, 2);
-            recycle_query_map(
-                &q.district_yields,
-                &mut s.district_yields,
-                &mut s.populated_mask,
-                3,
-            );
-            recycle_query_map(&q.traversal, &mut s.traversal, &mut s.populated_mask, 4);
-            recycle_query_map(&q.movement, &mut s.movement, &mut s.populated_mask, 5);
-            recycle_query_map(&q.amenities, &mut s.amenities, &mut s.populated_mask, 6);
-            recycle_query_map(&q.housing, &mut s.housing, &mut s.populated_mask, 7);
-            recycle_query_map(
-                &q.unit_territory_access,
-                &mut s.unit_territory_access,
-                &mut s.populated_mask,
-                8,
-            );
-            recycle_query_map(&q.lux_alloc, &mut s.lux_alloc, &mut s.populated_mask, 9);
-            recycle_query_map(&q.lux_names, &mut s.lux_names, &mut s.populated_mask, 10);
-            recycle_query_map(&q.suzerain, &mut s.suzerain, &mut s.populated_mask, 11);
-            recycle_query_map(&q.regional, &mut s.regional, &mut s.populated_mask, 12);
-            recycle_query_map(
-                &q.builder_candidates,
-                &mut s.builder_candidates,
-                &mut s.populated_mask,
-                14,
-            );
-            recycle_query_map(
-                &q.purchase_price,
-                &mut s.purchase_price,
-                &mut s.populated_mask,
-                15,
-            );
-            recycle_query_map(
-                &q.worked_backlog,
-                &mut s.worked_backlog,
-                &mut s.populated_mask,
-                16,
-            );
-            recycle_query_map(
-                &q.production_backlog,
-                &mut s.production_backlog,
-                &mut s.populated_mask,
-                17,
-            );
-            recycle_query_map(
-                &q.housed_works,
-                &mut s.housed_works,
-                &mut s.populated_mask,
-                18,
-            );
-            recycle_query_map(
-                &q.housed_pieces,
-                &mut s.housed_pieces,
-                &mut s.populated_mask,
-                19,
-            );
-            recycle_query_map(&q.gw_slots, &mut s.gw_slots, &mut s.populated_mask, 20);
-            recycle_query_map(&q.gw_housing, &mut s.gw_housing, &mut s.populated_mask, 21);
-            recycle_query_map(&q.powered, &mut s.powered, &mut s.populated_mask, 22);
-            recycle_query_map(
-                &q.national_parks,
-                &mut s.national_parks,
-                &mut s.populated_mask,
-                23,
-            );
-            recycle_query_map(
-                &q.regional_slots,
-                &mut s.regional_slots,
-                &mut s.populated_mask,
-                24,
-            );
-            recycle_query_map(
-                &q.wonder_effects,
-                &mut s.wonder_effects,
-                &mut s.populated_mask,
-                25,
-            );
-            recycle_query_map(&q.tourism, &mut s.tourism, &mut s.populated_mask, 26);
-            recycle_query_map(
-                &q.domestic_tourists,
-                &mut s.domestic_tourists,
-                &mut s.populated_mask,
-                27,
-            );
-            recycle_query_map(
-                &q.yield_extras,
-                &mut s.yield_extras,
-                &mut s.populated_mask,
-                28,
-            );
-        });
-        q.alternate_production.set(None);
-        *q.air_patrols.borrow_mut() = None;
-        q.city_state_names.set(None);
-        q.war_mask_last.set(None);
-    }
-}
-
-impl Drop for QueryMemo<'_> {
-    #[inline]
-    fn drop(&mut self) {
-        if self.outermost {
-            self.drop_outermost();
-        }
-    }
 }
 
 impl VisionCache {
@@ -9827,6 +9262,17 @@ pub struct Player {
     /// razed has left empty, the last one last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub empty_roster_places: Vec<u16>,
+    /// The plots of other players' land this player's Builders have improved,
+    /// which a Suzerain may do in its city-state. The Amenity of a Mound or a
+    /// Ski Resort there goes to the builder's Capital
+    /// (`Game::amenities_built_abroad`). A plot stays listed; whether it still
+    /// counts is asked of the plot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub improved_abroad: Vec<Pos>,
+    /// The improved plots that had an Amenity of the Temple of Artemis when it
+    /// was razed or drowned. They keep it; an improvement made later has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artemis_outlived: Vec<Pos>,
     #[serde(default)]
     pub era_score: i64,
     #[serde(default)]
@@ -10097,6 +9543,8 @@ impl Player {
             underbuilt_districts: None,
             district_families_finished_now: Vec::new(),
             empty_roster_places: Vec::new(),
+            improved_abroad: Vec::new(),
+            artemis_outlived: Vec::new(),
             era_score: 0,
             era_score_baseline: 0,
             normal_age_threshold: 12,
@@ -12276,10 +11724,10 @@ pub struct Game {
     /// rebuilt on demand whenever the world moves under it.
     routing: std::cell::RefCell<RoutingCache>,
     route_scratch: std::cell::RefCell<RouteScratch>,
-    /// Memoized read-only answers; see [`QueryCache`]. Never saved, with
-    /// short-lived entries cleared by their guard, production catalogs cleared
-    /// by a successful action, and the monopoly census cleared by actions that
-    /// can change its inputs; empty in any clone.
+    /// What a [`QueryMemo`] keeps while it lives. Never saved, and empty in any
+    /// clone.
+    memo: QueryTables,
+    /// Answers kept from one query to the next. Never saved.
     query_memo: QueryCache,
     /// `rules` plus the synthetic unknown terrain, shared by every decision
     /// view, beside the ruleset it was built from. Never saved.
@@ -12559,9 +12007,6 @@ pub struct Game {
     /// given on.
     pub deforestation_points: i32,
     pub deforestation_turns: u32,
-    /// Meteor showers landed so far - the Apocalypse pack budgets a fixed
-    /// number per game.
-    pub meteor_strikes: u32,
     /// The lobby's disaster-intensity setting, 0 (none) to 4 (hyperreal).
     pub disaster_intensity: u8,
     /// Chaos Monkey's dial: how many times a turn the disaster wheel spins
@@ -12584,6 +12029,9 @@ pub struct Game {
     /// what of each is still going on (`game/black_swan.rs`). Empty in every
     /// game nobody struck one on.
     pub black_swans: Vec<BlackSwan>,
+    /// World Wonders razed with their city or drowned by the rising sea. Their
+    /// ground is bare and nobody may build them again.
+    pub lost_wonders: CowSet<Name>,
     /// Retired named Great People leave the global market permanently.
     pub retired_great_people: CowSet<String>,
     /// Recruitment price fixed when each named person enters the market.
@@ -13835,14 +13283,8 @@ impl Game {
     fn unit_territory_access(&self, unit: &Unit) -> Arc<Vec<bool>> {
         let mover = unit.owner;
         let key = (mover, self.unit_territory_access_class(unit));
-        if let Some(access) = self
-            .query_memo
-            .unit_territory_access
-            .borrow()
-            .as_ref()
-            .and_then(|memo| memo.get(&key))
-        {
-            return access.clone();
+        if let Some(access) = self.memo.unit_territory_access.peek(&key) {
+            return Arc::clone(&access);
         }
         let n = self.players.len();
         let use_stable = key.1 == 0 && mover < n && !self.query_memo.policy_reads_on.get();
@@ -13867,11 +13309,7 @@ impl Game {
                             for (owner, &ok) in hit.iter().enumerate() {
                                 debug_assert_eq!(ok, self.unit_has_territory_access(unit, owner));
                             }
-                            if let Some(memo) =
-                                self.query_memo.unit_territory_access.borrow_mut().as_mut()
-                            {
-                                memo.insert(key, Arc::clone(&hit));
-                            }
+                            self.memo.unit_territory_access.keep(key, Arc::clone(&hit));
                             return hit;
                         }
                     }
@@ -13988,9 +13426,7 @@ impl Game {
             };
             entry.by_mover[mover] = Some((policy_sig, Arc::clone(&access)));
         }
-        if let Some(memo) = self.query_memo.unit_territory_access.borrow_mut().as_mut() {
-            memo.insert(key, access.clone());
-        }
+        self.memo.unit_territory_access.keep(key, access.clone());
         access
     }
 
@@ -14086,14 +13522,14 @@ impl Game {
         if n > 64 || owner >= n {
             return None;
         }
-        if let Some((cached, mask)) = self.query_memo.war_mask_last.get() {
+        if let Some((cached, mask)) = self.memo.war_mask_last.get() {
             if cached == owner {
                 return Some(mask);
             }
         }
         let mask = self.war_mask_for(owner)?;
-        if self.query_memo.memo_active.get() != 0 {
-            self.query_memo.war_mask_last.set(Some((owner, mask)));
+        if self.memo.any_open() {
+            self.memo.war_mask_last.set(Some((owner, mask)));
         }
         Some(mask)
     }
@@ -14111,7 +13547,7 @@ impl Game {
         if a == b {
             return false;
         }
-        if let Some((cached, mask)) = self.query_memo.war_mask_last.get() {
+        if let Some((cached, mask)) = self.memo.war_mask_last.get() {
             let n = self.players.len();
             if cached == a && b < n {
                 return (mask & (1u64 << b)) != 0;
@@ -14393,108 +13829,6 @@ impl Game {
                 .is_none_or(|leader| row.leaders.contains(&leader.as_str()))
         };
         (!fields_it).then(|| (Name::new(row.replaces), Name::new(row.unit)))
-    }
-
-    /// Snapshot the `shared_reads`-guarded `QueryCache` maps from an active
-    /// `QueryMemo` right after the empire-shared pre-warm completes.
-    pub(crate) fn snapshot_policy_memo_shared(&self) -> PolicyMemoShared {
-        let memo = &self.query_memo;
-        PolicyMemoShared {
-            lux_alloc: memo.lux_alloc.borrow().clone().unwrap_or_default(),
-            powered: memo.powered.borrow().clone().unwrap_or_default(),
-            regional: memo.regional.borrow().clone().unwrap_or_default(),
-            amenities: memo.amenities.borrow().clone().unwrap_or_default(),
-        }
-    }
-
-    /// Take the strictly policy-independent `QueryCache` maps out of an active
-    /// `QueryMemo` before it drops so subsequent candidate counterfactuals can
-    /// reuse them without cloning.
-    pub(crate) fn take_policy_memo_reusable(&self) -> PolicyMemoReusable {
-        let memo = &self.query_memo;
-        PolicyMemoReusable {
-            appeal: memo
-                .appeal
-                .borrow_mut()
-                .as_mut()
-                .map(std::mem::take)
-                .unwrap_or_default(),
-            lux_names: memo
-                .lux_names
-                .borrow_mut()
-                .as_mut()
-                .map(std::mem::take)
-                .unwrap_or_default(),
-            national_parks: memo
-                .national_parks
-                .borrow_mut()
-                .as_mut()
-                .map(std::mem::take)
-                .unwrap_or_default(),
-            regional_slots: memo
-                .regional_slots
-                .borrow_mut()
-                .as_mut()
-                .map(std::mem::take)
-                .unwrap_or_default(),
-            wonder_effects: memo
-                .wonder_effects
-                .borrow_mut()
-                .as_mut()
-                .map(std::mem::take)
-                .unwrap_or_default(),
-        }
-    }
-
-    /// Seed the active `QueryMemo` with the `shared_reads`-guarded maps when
-    /// the candidate card is proven inert against `shared_reads`.
-    pub(crate) fn seed_policy_memo_shared(&self, shared: &PolicyMemoShared) {
-        let memo = &self.query_memo;
-        if let Some(map) = memo.lux_alloc.borrow_mut().as_mut() {
-            map.clone_from(&shared.lux_alloc);
-        }
-        if let Some(map) = memo.powered.borrow_mut().as_mut() {
-            map.clone_from(&shared.powered);
-        }
-        if let Some(map) = memo.regional.borrow_mut().as_mut() {
-            map.clone_from(&shared.regional);
-        }
-        if let Some(map) = memo.amenities.borrow_mut().as_mut() {
-            map.clone_from(&shared.amenities);
-        }
-    }
-
-    /// Temporarily move `reusable`'s strictly policy-independent maps into the
-    /// active outermost `QueryMemo` and swap them back out when the returned
-    /// guard drops (before the `QueryMemo` itself drops).
-    pub(crate) fn attach_policy_memo_reusable<'a>(
-        &'a self,
-        reusable: &'a mut PolicyMemoReusable,
-        active: bool,
-    ) -> PolicyMemoReusableGuard<'a> {
-        if active {
-            let memo = &self.query_memo;
-            if let Some(map) = memo.appeal.borrow_mut().as_mut() {
-                std::mem::swap(map, &mut reusable.appeal);
-            }
-            if let Some(map) = memo.lux_names.borrow_mut().as_mut() {
-                std::mem::swap(map, &mut reusable.lux_names);
-            }
-            if let Some(map) = memo.national_parks.borrow_mut().as_mut() {
-                std::mem::swap(map, &mut reusable.national_parks);
-            }
-            if let Some(map) = memo.regional_slots.borrow_mut().as_mut() {
-                std::mem::swap(map, &mut reusable.regional_slots);
-            }
-            if let Some(map) = memo.wonder_effects.borrow_mut().as_mut() {
-                std::mem::swap(map, &mut reusable.wonder_effects);
-            }
-        }
-        PolicyMemoReusableGuard {
-            game: self,
-            reusable,
-            active,
-        }
     }
 
     /// Temporarily toggle one policy card on `pid`, run read-only `what_if`,
@@ -15040,7 +14374,7 @@ impl Game {
         if self.query_memo.policy_reads_on.get() {
             return paid();
         }
-        remembered(&self.query_memo.yield_extras, pid, paid)
+        self.memo.yield_extras.remembered(pid, paid)
     }
 
     /// The income paid to the player before the percentages on the whole
@@ -15309,7 +14643,7 @@ impl Game {
         let mut cache = self.vision.borrow_mut();
         cache
             .wonders(stamp, || {
-                let mut built: BTreeSet<Name> = BTreeSet::new();
+                let mut built: BTreeSet<Name> = self.lost_wonders.iter().copied().collect();
                 for city in self.cities.values() {
                     built.extend(city.wonders.keys().cloned());
                 }
@@ -15328,7 +14662,7 @@ impl Game {
         let mut cache = self.vision.borrow_mut();
         cache
             .wonders(stamp, || {
-                let mut built: BTreeSet<Name> = BTreeSet::new();
+                let mut built: BTreeSet<Name> = self.lost_wonders.iter().copied().collect();
                 for city in self.cities.values() {
                     built.extend(city.wonders.keys().cloned());
                 }
@@ -15412,29 +14746,23 @@ impl Game {
         // completion, capture, or raze and become stale. Outside a memo
         // scope, retain the old scalar path: one-off callers should not pay
         // to allocate a table for an answer they will read once.
-        {
-            let memo = self.query_memo.wonder_effects.borrow();
-            match memo.as_ref() {
-                None => {
-                    return self
-                        .cities
-                        .values()
-                        .filter(|city| city.owner == pid && !city.wonders.is_empty())
-                        .flat_map(|city| city.working_wonders())
-                        .map(|(wonder, _)| {
-                            self.rules.wonders[wonder]
-                                .effects
-                                .get_name(effect_name)
-                                .unwrap_or(0.0)
-                        })
-                        .sum();
-                }
-                Some(all) => {
-                    if let Some(aggregate) = all.get(&pid) {
-                        return aggregate.get(&effect_name).copied().unwrap_or(0.0);
-                    }
-                }
-            }
+        let aggregates = &self.memo.wonder_effects;
+        if !aggregates.is_open() {
+            return self
+                .cities
+                .values()
+                .filter(|city| city.owner == pid && !city.wonders.is_empty())
+                .flat_map(|city| city.working_wonders())
+                .map(|(wonder, _)| {
+                    self.rules.wonders[wonder]
+                        .effects
+                        .get_name(effect_name)
+                        .unwrap_or(0.0)
+                })
+                .sum();
+        }
+        if let Some(aggregate) = aggregates.peek(&pid) {
+            return aggregate.get(&effect_name).copied().unwrap_or(0.0);
         }
 
         // Keyed by interned name: every later read in the scope is a hash of
@@ -15453,12 +14781,7 @@ impl Game {
             }
         }
         let value = aggregate.get(&effect_name).copied().unwrap_or(0.0);
-        self.query_memo
-            .wonder_effects
-            .borrow_mut()
-            .as_mut()
-            .expect("a wonder aggregate is built only inside a memo scope")
-            .insert(pid, aggregate);
+        aggregates.keep(pid, aggregate);
         value
     }
 
@@ -17334,7 +16657,6 @@ impl Game {
             let phase = self.climate_phase;
             self.process_climate();
             self.process_disasters(self.climate_phase != phase);
-            self.process_meteors();
             self.process_black_swans();
             self.barbarian_phase();
             self.process_eras();
@@ -17491,26 +16813,9 @@ impl Game {
         self.tally_combat_removal(pid, victim.owner, victim.kind);
         if !self.visibility_suppressed {
             bump(&mut self.players[pid], "kills");
-            if let Some(kind) = weapon {
-                let mut key = String::with_capacity("kill_with:".len() + kind.len());
-                key.push_str("kill_with:");
-                key.push_str(kind);
-                if let Some(v) = self.players[pid].counters.get_mut(&key) {
-                    *v += 1;
-                } else {
-                    self.players[pid].counters.insert(key, 1);
-                }
-            }
-            {
-                let vkind = victim.kind.as_str();
-                let mut key = String::with_capacity("kill_kind:".len() + vkind.len());
-                key.push_str("kill_kind:");
-                key.push_str(vkind);
-                if let Some(v) = self.players[pid].counters.get_mut(&key) {
-                    *v += 1;
-                } else {
-                    self.players[pid].counters.insert(key, 1);
-                }
+            let fallen = victim.kind.as_str();
+            for name in std::iter::once(fallen).chain(self.replaced_unit(fallen)) {
+                bump(&mut self.players[pid], &format!("kill_kind:{name}"));
             }
             // The loss side of the same ledger. Only `kills` and `barbs_killed`
             // existed, so a game could say what an empire took from the
@@ -17525,40 +16830,9 @@ impl Game {
             // pure telemetry counters so hypothetical kills do not trigger
             // copy-on-write `Arc<Player>` / `Arc<BTreeMap>` clones; only keep
             // the kill triggers that can unlock a pending boost.
-            if let Some(kind) = weapon {
-                let pending = match kind {
-                    "slinger" => {
-                        let t = crate::name!("archery");
-                        !self.players[pid].techs.contains(&t)
-                            && !self.players[pid].boosted_techs.contains(&t)
-                    }
-                    "spearman" => {
-                        let t = crate::name!("military_tactics");
-                        !self.players[pid].techs.contains(&t)
-                            && !self.players[pid].boosted_techs.contains(&t)
-                    }
-                    "musketman" => {
-                        let t = crate::name!("square_rigging");
-                        !self.players[pid].techs.contains(&t)
-                            && !self.players[pid].boosted_techs.contains(&t)
-                    }
-                    "knight" => {
-                        let t = crate::name!("military_science");
-                        !self.players[pid].techs.contains(&t)
-                            && !self.players[pid].boosted_techs.contains(&t)
-                    }
-                    "quadrireme" => {
-                        let c = crate::name!("naval_tradition");
-                        !self.players[pid].civics.contains(&c)
-                            && !self.players[pid].boosted_civics.contains(&c)
-                    }
-                    _ => false,
-                };
-                if pending {
-                    bump(&mut self.players[pid], &format!("kill_with:{kind}"));
-                }
-            }
-            if victim.kind == crate::name!("fighter") {
+            if victim.kind == crate::name!("fighter")
+                || self.replaced_unit(victim.kind.as_str()) == Some("fighter")
+            {
                 let t = crate::name!("guidance_systems");
                 if !self.players[pid].techs.contains(&t)
                     && !self.players[pid].boosted_techs.contains(&t)
@@ -17566,6 +16840,9 @@ impl Game {
                     bump(&mut self.players[pid], "kill_kind:fighter");
                 }
             }
+        }
+        if let Some(kind) = weapon {
+            self.tally_kill_with(pid, kind);
         }
         if self.players[victim.owner].is_barbarian {
             let need_barbs = !self.visibility_suppressed || {

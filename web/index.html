@@ -2006,6 +2006,7 @@
   .dossier-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 1px 0; font-size: var(--type-secondary); line-height: 1.35; }
   .dossier-row > span { flex: none; color: #8ba098; white-space: nowrap; }
   .dossier-row > b { flex: 1; min-width: 0; overflow: hidden; color: #e7efea; text-align: right; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #strategyplan .dossier-row > b { white-space: normal; }
   .dossier-row.dossier-chips { align-items: flex-start; }
   .dossier-row.dossier-chips > b { overflow: visible; white-space: normal; }
   .dossier-row.dossier-chips .force-chip { margin: 0 0 2px 3px; }
@@ -2033,7 +2034,7 @@
   .gene-foot { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 5px; color: #708379; font-size: var(--type-label); }
   .gene-foot:empty { display: none; }
   .gene-chip { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: #d5e0da; font-size: var(--type-small); font-weight: 650; line-height: 1.5; }
-  .gene-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gene-chip > span { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
   .gene-chip small { flex: none; color: #93a79f; font-size: 100%; font-weight: 750; font-variant-numeric: tabular-nums; }
   .gene-chip.helps small { color: #86d0a0; }
   .gene-chip.hurts { color: #f2a09b; }
@@ -2502,7 +2503,7 @@
      descendant, so on the body that was the whole page restyled at each
      layout read after any HUD number changed: six 2-3 ms recalcs of ~900
      elements per rendered turn, measured on /test. */
-  #livepause:has(~ #empire.open, ~ #diplomacy.open, ~ #cityscreen.open, ~ #pedia.open, ~ #tree.open, ~ #trade.open) {
+  #livepause:has(~ #empire.open, ~ #diplomacy.open, ~ #cityscreen.open, ~ #pedia.open, ~ #tree.open, ~ #trade.open, ~ #winner.visible) {
     z-index: 14;
   }
   .livepause-buttons {
@@ -3351,8 +3352,10 @@
   @container final-standings (max-width: 300px) {
     .final-standings :is(th, td).elo { display: none; }
   }
+  /* Each figure takes its word's own width: five equal shares of a phone ran
+     two of them together, "PopulationTechnologies". */
   .reign {
-    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: 100%;
+    display: grid; grid-template-columns: repeat(5, auto); gap: 6px; width: 100%;
     margin-top: 14px; padding: 10px 6px; border-block: 1px solid #d7b66a33;
   }
   .reign-stat { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
@@ -3662,7 +3665,7 @@
   .reason-item.strategy-shift { border-left-color: var(--gold-bright); box-shadow: inset 0 0 0 1px #d7b66a55, 0 0 12px #d7b66a1a; }
   .reason-item.level-detail { background: #091210; opacity: .92; }
   .reason-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .reason-head > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .reason-head > span:first-child { min-width: 0; }
   .reason-civ { min-width: 0; color: var(--reason-tint, #9fb3aa); font-size: var(--type-label); font-weight: 850; letter-spacing: .07em; text-transform: uppercase; overflow: hidden; text-overflow: clip; white-space: nowrap; }
   .reason-turn { flex: 0 0 auto; color: var(--faint); font-size: var(--type-label); letter-spacing: .06em; text-transform: uppercase; }
   .reason-headline { margin-top: 2px; color: #d3ded8; font-size: var(--type-secondary); }
@@ -7461,7 +7464,7 @@
     <button id="phone-standing" type="button" data-phone-sheet="players" aria-controls="playerhud" aria-expanded="false" title="Player standings">
       <span id="phone-turn"></span><i id="phone-leader-mark" aria-hidden="true"></i><span id="phone-leader"></span><span id="phone-odds"></span><span id="phone-odds-word">to win</span>
     </button>
-    <button id="phone-pause" type="button" aria-label="Pause simulation">⏸</button>
+    <button id="phone-pause" type="button" aria-label="Pause simulation">⏸&#xFE0E;</button>
   </div>
   <p id="phone-name"><b>CIVVIS<small>.ai</small></b><span>A <i>Civilization VI</i> Simulator</span><span>for fixing the Civ AI</span><span class="tagline-note">(fan project, open source, free)</span></p>
   <div id="map-controls-dock">
@@ -7475,7 +7478,7 @@
     <div id="zoomctl">
       <div id="zoomctl-main">
         <button id="paneltoggle" class="icon" data-phone-label="Menu" title="Hide command deck" aria-label="Hide command deck">&lt;</button>
-        <button id="collapsepause" hidden title="Pause simulation" aria-label="Pause simulation">⏸</button>
+        <button id="collapsepause" hidden title="Pause simulation" aria-label="Pause simulation">⏸&#xFE0E;</button>
         <button class="phone-button" type="button" data-phone-sheet="players" data-phone-label="Standings" aria-controls="playerhud" aria-expanded="false" aria-label="Player standings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h10M3 15h6"/></svg></button>
         <button class="phone-button" type="button" data-phone-sheet="victory" data-phone-label="Victory" aria-controls="victoryhud" aria-expanded="false" aria-label="Victory tracker"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3h8v5a4 4 0 0 1-8 0zM6 4H3v1a3 3 0 0 0 3 3M14 4h3v1a3 3 0 0 1-3 3M10 12v4M7 17h6"/></svg></button>
         <button class="phone-button" type="button" data-phone-sheet="minimap" data-phone-label="Minimap" aria-expanded="false" aria-label="World minimap"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5l5-2 4 2 5-2v12l-5 2-4-2-5 2zM8 3v12M12 5v12"/></svg></button>
@@ -7563,7 +7566,7 @@
     </div>
     <span id="livepause-note" aria-live="polite" hidden></span>
     <div class="livepause-buttons">
-      <button id="livepause-button" type="button" aria-pressed="false">⏸ Pause game</button>
+      <button id="livepause-button" type="button" aria-pressed="false">⏸&#xFE0E; Pause game</button>
       <button id="livenewgame-button" type="button">↻ New game</button>
     </div>
   </div>
@@ -7854,7 +7857,7 @@
           <button type="button" id="league-game" title="Start a new game in the league's 4v4 lobby: eight civilizations in two teams on a flat Standard map from the league's pool, Online speed, Balanced starts, a New world, no Barbarians, disasters at Minimal and the numbers of Better Balanced Game. Your leader and the rivals' strategy stay as they are"><span class="lbl">8P League 4v4</span> <span class="sub">New Game</span></button>
         </div>
         <div class="spec-controls">
-          <button class="primary" id="specpause">⏸ Pause</button>
+          <button class="primary" id="specpause">⏸&#xFE0E; Pause</button>
           <button id="restart-sim" title="Start a new game with the same settings, on a fresh map"><span class="lbl">Restart sim</span><span class="sub">same settings</span></button>
         </div>
         <script>
@@ -7866,7 +7869,7 @@
               (sessionStorage.getItem("civvis-restart-paused-v1") === "1" ? true : null);
             if (paused !== null)
               document.getElementById("specpause").textContent =
-                paused ? "▶ Resume" : "⏸ Pause";
+                paused ? "▶ Resume" : "⏸\uFE0E Pause";
           } catch (e) {}
         </script>
       </div>
@@ -8245,7 +8248,7 @@
              VI's own levels (docs/ELO.md). -->
         <label class="small human-setting civ6-hidden">Rival Civ AI Agent<select id="rivalstrategy" style="margin-top:4px" title="Which of our Civ AI Agents plays every rival. CIVVIS default is our standard AI, the same one for each of them"><option value="">CIVVIS default</option></select><small id="rivalstrategy-note" style="display:block;margin-top:3px;opacity:.75"></small></label>
         <details class="advanced-settings" id="game-advanced-settings" data-advanced-settings="game">
-          <summary><span class="advanced-settings-summary">Advanced Settings<small id="game-advanced-summary">Base ruleset, teams, leader pool, selection, climate, wraparound &amp; seed</small></span></summary>
+          <summary><span class="advanced-settings-summary">Advanced Settings<small id="game-advanced-summary">Rules, teams, leaders, climate, seed</small></span></summary>
           <div class="advanced-settings-body" id="game-advanced-settings-body"></div>
         </details>
         <details class="advanced-settings civ6-hidden" id="game-mod-settings" data-advanced-settings="mods">

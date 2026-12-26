@@ -190,28 +190,48 @@ end
 local expensiveTech = 120
 local activeLane, activeFounding, activeFull
 
+-- A forecast can look fourteen technologies ahead. The same unimproved plots
+-- serve every step, but a resource can come into sight partway through.
+-- Keep these facts only until coming returns. The next call surveys anew.
+local function survey(id)
+    local land, seen = {}, {}
+    for _, city in Players[id]:GetCities():Members() do
+        local x, y = city:GetX(), city:GetY()
+        for dx = -3, 3 do
+            for dy = -3, 3 do
+                local plot = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, 3)
+                if plot and plot:GetOwner() == id then
+                    local index = plot:GetIndex()
+                    if not seen[index] and plot:GetImprovementType() < 0 and plot:GetDistrictType() < 0 then
+                        seen[index] = true
+                        local resource, feature = plot:GetResourceType(), plot:GetFeatureType()
+                        local hill = feature < 0 and plot:IsHills()
+                        if resource >= 0 or feature >= 0 or hill then
+                            land[#land+1] = {resource = resource, feature = feature, hill = hill}
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return land
+end
+
 -- Timber. A Lumber Mill gives a forest two Production, twice what a Mine gives a hill, and asks for no more than
 -- Construction. The way to space passes that only before Chemistry, around turn 95 at Online speed, so that until then one
 -- worked tile in seven was a forest that no Builder could improve. A rival with three such forests learns it early: once it
 -- knows Writing, for its schools come first. Only one that is behind: on Deity it lost more by the delay than it won.
-local function timber(id, techs)
+local function timber(techs, land)
     local mill, writing = GameInfo.Improvements.IMPROVEMENT_LUMBER_MILL, GameInfo.Technologies.TECH_WRITING
     local goal = mill and mill.PrereqTech and GameInfo.Technologies[mill.PrereqTech]
-    if not goal or techs:HasTech(goal.Index) or writing and not techs:HasTech(writing.Index) or not behind(Players[id]) then return end
-    local fits, seen, count = {}, {}, 0
+    if not goal or techs:HasTech(goal.Index) or writing and not techs:HasTech(writing.Index) then return end
+    local fits, count = {}, 0
     for row in GameInfo.Improvement_ValidFeatures() do
         if row.ImprovementType == mill.ImprovementType and not row.PrereqTech and not row.PrereqCivic then fits[row.FeatureType] = true end
     end
-    for _, city in Players[id]:GetCities():Members() do
-        for dx = -3, 3 do
-            for dy = -3, 3 do
-                local plot = Map.GetPlotXYWithRangeCheck(city:GetX(), city:GetY(), dx, dy, 3)
-                local grows = plot and plot:GetOwner() == id and not seen[plot:GetIndex()] and GameInfo.Features[plot:GetFeatureType()]
-                if grows and fits[grows.FeatureType] and plot:GetResourceType() < 0 and plot:GetImprovementType() < 0 and plot:GetDistrictType() < 0 then
-                    seen[plot:GetIndex()], count = true, count + 1
-                end
-            end
-        end
+    for _, tile in ipairs(land) do
+        local grows = tile.resource < 0 and GameInfo.Features[tile.feature]
+        if grows and fits[grows.FeatureType] then count = count + 1 end
     end
     if count < 3 then return end
     local found = {}
@@ -240,8 +260,7 @@ local function missing(techs, name, found)
     return left
 end
 
-local function firstStep(id, techs)
-    if not behind(Players[id]) then return end
+local function firstStep(techs, land)
     if not landTechs then
         landTechs = {}
         for row in GameInfo.Improvement_ValidResources() do
@@ -250,22 +269,14 @@ local function firstStep(id, techs)
             if tech and tech.EraType == "ERA_ANCIENT" then landTechs[row.ResourceType] = tech.TechnologyType end
         end
     end
-    local worth, seen, hills = {}, {}, 0
+    local worth, hills = {}, 0
     for name, value in pairs(firstWorth) do worth[name] = value end
-    for _, city in Players[id]:GetCities():Members() do
-        for dx = -3, 3 do
-            for dy = -3, 3 do
-                local plot = Map.GetPlotXYWithRangeCheck(city:GetX(), city:GetY(), dx, dy, 3)
-                if plot and plot:GetOwner() == id and not seen[plot:GetIndex()] and plot:GetImprovementType() < 0 and plot:GetDistrictType() < 0 then
-                    seen[plot:GetIndex()] = true
-                    local kind = GameInfo.Resources[plot:GetResourceType()]
-                    if kind and kind.PrereqTech and not techs:HasTech(GameInfo.Technologies[kind.PrereqTech].Index) then kind = nil end
-                    local tech = kind and landTechs[kind.ResourceType]
-                    if tech then worth[tech] = (worth[tech] or 0) + (resourceClass[kind.ResourceClassType] or 0)
-                    elseif not kind and plot:IsHills() and plot:GetFeatureType() < 0 then hills = hills + 1 end
-                end
-            end
-        end
+    for _, tile in ipairs(land) do
+        local kind = GameInfo.Resources[tile.resource]
+        if kind and kind.PrereqTech and not techs:HasTech(GameInfo.Technologies[kind.PrereqTech].Index) then kind = nil end
+        local tech = kind and landTechs[kind.ResourceType]
+        if tech then worth[tech] = (worth[tech] or 0) + (resourceClass[kind.ResourceClassType] or 0)
+        elseif not kind and tile.hill then hills = hills + 1 end
     end
     worth.TECH_MINING = (worth.TECH_MINING or 0) + 0.5 * math.min(6, hills)
     local best, most
@@ -280,7 +291,7 @@ local function firstStep(id, techs)
     return best and best.found
 end
 
-local function nextGoal(id, techs)
+local function nextGoal(id, techs, forecast)
     local lane = activeLane or "moonshot"
     if activeFounding then
         local astrology = GameInfo.Technologies.TECH_ASTROLOGY
@@ -289,10 +300,14 @@ local function nextGoal(id, techs)
         end
     end
     local stages, slow = techPath(lane), behind(Players[id])
-    local first = firstStep(id, techs)
-    if first then return first, 0 end
-    local wood = timber(id, techs)
-    if wood then return wood, 0 end
+    if slow then
+        local land = forecast and forecast.land or survey(id)
+        if forecast then forecast.land = land end
+        local first = firstStep(techs, land)
+        if first then return first, 0 end
+        local wood = timber(techs, land)
+        if wood then return wood, 0 end
+    end
     for _, stage in ipairs(stages) do
         local ship, school = GameInfo.Technologies.TECH_SHIPBUILDING, GameInfo.Technologies.TECH_EDUCATION
         local later = slow and ship and school and stage[ship.Index] and not stage[school.Index] and not activeFull and not techs:HasTech(school.Index)
@@ -309,7 +324,7 @@ end
 -- The same rule as below, followed for up to fourteen technologies; it ends where the Future Era still hides what comes next.
 local function coming(id)
     local techs, known, plan = Players[id]:GetTechs(), {}, {}
-    local ahead = {}
+    local ahead, forecast = {}, {}
     function ahead:HasTech(index) return known[index] or techs:HasTech(index) end
     function ahead:GetResearchCost(index) return techs:GetResearchCost(index) end
     function ahead:GetResearchProgress(index) return techs:GetResearchProgress(index) end
@@ -324,7 +339,7 @@ local function coming(id)
     if now and now >= 0 then plan[1], known[now] = now, true end
     while #plan < 14 do
         local best
-        for index, info in pairs((nextGoal(id, ahead))) do
+        for index, info in pairs((nextGoal(id, ahead, forecast))) do
             if ahead:CanResearch(index) and (not best or info.Cost < best.Cost or info.Cost == best.Cost and index < best.Index) then best = info end
         end
         if not best then break end

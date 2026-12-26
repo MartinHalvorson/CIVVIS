@@ -600,9 +600,8 @@ impl AdvancedAi {
                 Action::TheologicalAttack { unit, target } if *unit == uid => {
                     // `theology-fights-only-to-win`: a fight the mean roll loses
                     // is not taken (see `theology_fight_is_winnable`).
-                    if self.theology_fights_only_to_win
-                        && !self.theology_fight_is_winnable(g, uid, *target)
-                    {
+                    let tf_on = self.theology_fights_only_to_win || self.victory_planning;
+                    if tf_on && !self.theology_fight_is_winnable(g, uid, *target) {
                         return None;
                     }
                     let defender_hp = g
@@ -1141,7 +1140,12 @@ impl AdvancedAi {
                     self.advanced_missionary_step(g, pid, uid, religious_offensive)
                 }
                 "missionary" => self.base.missionary_step(g, pid, uid),
-                "rock_band" => self.base.rock_band_step(g, pid, uid),
+                "rock_band" => self.base.rock_band_step_with_reachable(
+                    g,
+                    pid,
+                    uid,
+                    self.base.band_plays_what_it_can_reach || self.victory_planning,
+                ),
                 _ if is_religious => self.advanced_religious_step(g, pid, uid, religious_offensive),
                 _ => self.credited_military_step(g, pid, uid, plan, decline_settlers),
             };
