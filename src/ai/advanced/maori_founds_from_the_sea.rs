@@ -108,6 +108,7 @@
 //!
 //! **A simulated game that opens Kupe at sea** (2026-12-25) plays version three
 //! whatever the genes say: nothing else in the controller looks for land there.
+//! Ashore, it founds by the rules of `capital-founds-before-it-flees`.
 //!
 //! A globe, where the plane does not hold, plays version one's goal. A
 //! Settler on land, a seat with a city and every board with the gene off are
@@ -173,7 +174,7 @@ impl AdvancedAi {
 
     /// Whether `pid` began this native game at sea, as Kupe does. Without the
     /// voyage nothing brings such a seat to land, so it is not a gene's choice.
-    fn opened_at_sea(g: &Game, pid: usize) -> bool {
+    pub(super) fn opened_at_sea(g: &Game, pid: usize) -> bool {
         g.host_observed.is_empty() && crate::mapgen::starts_at_sea(&g.rules, &g.players[pid].civ)
     }
 
