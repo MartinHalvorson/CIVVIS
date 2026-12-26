@@ -201,7 +201,7 @@ impl AdvancedAi {
     /// Whether the card in the seat gives it up to the one that asks.
     fn gives_way(&self, g: &Game, now: &Outlook, deck: &Deck, pass: &Pass, claim: &Claim) -> bool {
         if Self::outearns_the_claim(now, deck, claim.card, claim.current) {
-            crate::scratch::note(g.seed, format!("DCK t{} {} keeps {} {:.1} v {:.1}", g.turn, now.objective.as_str(), claim.current, deck.measured[&claim.current], deck.measured.get(&Name::new(claim.card)).copied().unwrap_or(0.0)) + " " + claim.card);
+            eprintln!("{}", format!("DCK t{} {} keeps {} {:.1} v {:.1}", g.turn, now.objective.as_str(), claim.current, deck.measured[&claim.current], deck.measured.get(&Name::new(claim.card)).copied().unwrap_or(0.0)) + " " + claim.card);
             return false;
         }
         Self::rule_of_legacy_and_walls(g, now, deck, pass, claim)
