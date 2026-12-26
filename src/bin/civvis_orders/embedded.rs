@@ -35,6 +35,7 @@ enum Output {
     Json,
     Tsv,
     Genome,
+    Roster,
 }
 
 fn tags(text: &str) -> impl Iterator<Item = &str> {
@@ -140,6 +141,15 @@ impl Worker {
         let (header, lines) = text.split_once('\n').unwrap_or((text, ""));
         let request: Request = serde_json::from_str(header).map_err(|err| err.to_string())?;
         let stamp = (request.turn, request.frame);
+        if matches!(request.format, Output::Roster) {
+            use civvis::strategies::{Chassis, ROSTER};
+            let players: std::collections::BTreeMap<_, _> = ROSTER
+                .iter()
+                .filter(|row| row.chassis == Chassis::Deployment)
+                .map(|row| (row.id, row.handle))
+                .collect();
+            return serde_json::to_string(&players).map_err(|err| err.to_string());
+        }
         if matches!(request.format, Output::Genome) {
             let opts = options(&request)?;
             return Ok(genome_line(&opts, &live_agent(&opts)?).to_string());

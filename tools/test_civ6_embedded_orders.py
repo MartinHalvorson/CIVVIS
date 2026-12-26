@@ -84,6 +84,15 @@ class RealWorker(unittest.TestCase):
     def setUp(self):
         self.wasm = Path(os.environ["CIVVIS_EMBEDDED_WASM"])
 
+    def test_roster_is_deployment_only_and_does_not_allocate_a_seat(self):
+        with worker.Instance(self.wasm) as vm:
+            roster = vm.roster()
+            self.assertEqual(roster["foundry"], "ProdMaxxer")
+            self.assertNotIn("stock", roster)
+            stamp, data = next(worker.frames(worker.FIXTURE, 1))
+            vm.ask(dict(stamp, plan="workshop:foundry", format="tsv"), data)
+            self.assertEqual(vm.roster(), roster)
+
     def test_full_roster_matches_native_genomes_and_orders(self):
         native = Path(os.environ.get("CIVVIS_NATIVE_ORDERS", worker.NATIVE))
         compared = worker.verify(self.wasm, native, worker.FIXTURE, [], 0, "tsv")

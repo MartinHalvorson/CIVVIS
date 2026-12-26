@@ -211,6 +211,14 @@ class Instance:
     def reset(self):
         self.proc.stdin.write(bytes(4))
 
+    def roster(self) -> dict[str, str]:
+        """Deployment strategy IDs and handles compiled into this exact worker."""
+        result = json.loads(self.ask(dict(format="roster", seat=0, turn=0, plan="civvis")))
+        if not isinstance(result, dict) or not result or not all(
+                k and isinstance(v, str) and v for k, v in result.items()):
+            raise ValueError("invalid deployment roster")
+        return result
+
     def ask(self, header: dict, events: bytes = b"") -> bytes:
         message = json.dumps(header, separators=(",", ":")).encode() + b"\n" + events
         self.proc.stdin.write(len(message).to_bytes(4, "little"))
@@ -281,12 +289,12 @@ def verify(wasm: Path, native: Path, events: Path, plans: list[str], limit: int,
     import civ6_brain
     import civ6_hotseat
     import civ6_solo
-    if not plans:
-        plans = ["workshop:" + name for name in (*civ6_solo.hotseat_options.AGENT_LANES, "forward", "foundry")]
     results = {}
     native = native.resolve()
     with Instance(wasm) as instance, tempfile.TemporaryDirectory() as tmp:
         run = Path(tmp)
+        if not plans:
+            plans = ["workshop:" + name for name in instance.roster()]
         if any(not p.startswith("workshop:") for p in plans):
             table = argparse.Namespace(genome="live")
             civ6_hotseat.live_genome(table, native, run, lambda _: None, roster=civ6_solo.ROSTER_GENES)
