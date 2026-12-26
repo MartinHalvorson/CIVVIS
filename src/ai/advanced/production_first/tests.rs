@@ -179,7 +179,7 @@ fn learning_counts_for_more_as_the_game_goes_on() {
     let mut ai = armed();
     let mut at = |ai: &AdvancedAi, turn: u32| {
         game.turn = turn;
-        ai.production_first_learning(&game)
+        ai.production_first_learning(&game, 0)
     };
     assert_eq!(at(&ai, 49), Some(EARLY_LEARNING));
     assert_eq!(at(&ai, 50), Some(returns::LEARNING));
@@ -376,25 +376,25 @@ fn the_citizens_lean_until_the_opening_closes() {
 fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
     let (mut game, _) = producer_empire("PRODUCTIONFIRST", 7, 1);
     let mut ai = armed();
-    ai.production_first_names_its_victory(&game);
+    ai.production_first_names_its_victory(&game, 0);
     assert_eq!(ai.victory_target, None, "open");
 
     game.turn = 120;
     let mut closed = game.clone();
     closed.victory_conditions.science = false;
-    ai.production_first_names_its_victory(&closed);
+    ai.production_first_names_its_victory(&closed, 0);
     assert_eq!(ai.victory_target, None);
 
-    ai.production_first_names_its_victory(&game);
+    ai.production_first_names_its_victory(&game, 0);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
     // Named once: a later hand-over is not undone.
     ai.retarget(VictoryTarget::Culture);
-    ai.production_first_names_its_victory(&game);
+    ai.production_first_names_its_victory(&game, 0);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Culture));
 
     let mut assigned = AdvancedAi::targeting(VictoryTarget::Religion);
     assigned.enable_production_first();
-    assigned.production_first_names_its_victory(&game);
+    assigned.production_first_names_its_victory(&game, 0);
     assert_eq!(assigned.victory_target, Some(VictoryTarget::Religion));
 
     // The lane a seat opened on is its own and already paid for.
@@ -406,7 +406,7 @@ fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
         let mut opened = armed();
         opened.retarget(lane);
         opened.chose_its_lane = true;
-        opened.production_first_names_its_victory(&game);
+        opened.production_first_names_its_victory(&game, 0);
         assert_eq!(opened.victory_target, Some(lane));
         assert!(opened.chose_its_lane, "it may still leave a contested race");
     }
@@ -434,7 +434,7 @@ fn the_plan_opens_on_no_race_and_names_its_victory_late() {
     let (mut game, ranked) = producer_empire("PRODUCTIONFIRST", 7, 1);
     planned.production_first_citizens(&mut game, 0);
     assert_eq!(game.players[0].city_directives.len(), ranked.len());
-    planned.production_first_names_its_victory(&game);
+    planned.production_first_names_its_victory(&game, 0);
     assert_eq!(planned.victory_target, None, "open");
     game.turn = 120;
     for (closed, victory) in [
@@ -450,9 +450,68 @@ fn the_plan_opens_on_no_race_and_names_its_victory_late() {
             _ => {}
         }
         let mut late = planned.clone();
-        late.production_first_names_its_victory(&game);
+        late.production_first_names_its_victory(&game, 0);
         assert_eq!(late.victory_target, Some(victory), "without {closed}");
     }
+}
+
+/// At Prince, among three or four civilizations, ProdMaxxer names Culture at
+/// turn 75 and its opening goes on; everywhere else it waits for turn 120.
+#[test]
+fn prodmaxxer_plays_for_culture_beside_its_industry_at_prince() {
+    let table = |players: usize, rung: &str| {
+        let mut game = Game::new_full(players, 60, 40, 420_120, 250, 0, false);
+        game.game_speed = crate::setup::GameSpeed::Online;
+        game.difficulty = rung.to_string();
+        game.turn = 75;
+        game
+    };
+    let named = |game: &Game| {
+        let mut ai = AdvancedAi::new();
+        ai.play_industry_first();
+        ai.production_first_names_its_victory(game, 0);
+        ai
+    };
+    for players in [3, 4] {
+        let mut game = table(players, "prince");
+        let ai = named(&game);
+        assert_eq!(ai.victory_target, Some(VictoryTarget::Culture));
+        assert!(ai.production_first_open(&game), "the industry goes on");
+        assert_eq!(
+            ai.production_first_learning(&game, 0),
+            Some(returns::LEARNING)
+        );
+        game.turn = 120;
+        assert!(!ai.production_first_open(&game));
+        assert_eq!(ai.production_first_learning(&game, 0), Some(LATE_LEARNING));
+        assert!(ai.industry_outlives_the_opening(&game, 0), "and on");
+        game.turn = 74;
+        assert_eq!(named(&game).victory_target, None, "too early");
+    }
+
+    let mut closed = table(4, "prince");
+    closed.victory_conditions.culture = false;
+    let mut live = table(4, "prince");
+    live.host_observed = std::sync::Arc::new([(0, 0)].into());
+    for (mut game, why) in [
+        (table(6, "prince"), "six players"),
+        (table(4, "king"), "above Prince"),
+        (closed, "Culture is closed"),
+        (live, "a live board"),
+    ] {
+        assert_eq!(named(&game).victory_target, None, "{why}");
+        game.turn = 120;
+        let late = named(&game).victory_target;
+        assert_eq!(late, Some(VictoryTarget::Science), "{why}");
+        let mut assigned = AdvancedAi::targeting(VictoryTarget::Culture);
+        assigned.play_industry_first();
+        assert!(!assigned.industry_outlives_the_opening(&game, 0), "{why}");
+    }
+
+    // The gene without the plan still turns to Science, on turn 120.
+    let mut gene = armed();
+    gene.production_first_names_its_victory(&table(4, "prince"), 0);
+    assert_eq!(gene.victory_target, None);
 }
 
 /// A seat assigned Diplomacy plays as if the rule were off; one that chose
@@ -463,7 +522,7 @@ fn a_seat_assigned_diplomacy_stands_aside() {
     let mut assigned = AdvancedAi::targeting(VictoryTarget::Diplomacy);
     assigned.enable_production_first();
     assert!(!assigned.production_first_open(&game));
-    assert_eq!(assigned.production_first_learning(&game), None);
+    assert_eq!(assigned.production_first_learning(&game, 0), None);
     let mut taught = game.clone();
     taught.players[0].techs.insert(crate::name!("construction"));
     assert_eq!(assigned.production_first_tech_goal(&taught, 0), None);
