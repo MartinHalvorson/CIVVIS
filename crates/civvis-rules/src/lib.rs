@@ -10,10 +10,12 @@ pub const COMPILED_IN: &str = env!("CARGO_MANIFEST_DIR");
 
 pub mod city_states;
 pub mod civ6;
+pub mod great_person_words;
 pub mod historical_scenarios;
 pub mod leader_roster;
 pub mod mods;
 pub mod pedia;
 pub mod rules;
 pub mod setup;
+pub mod shown_names;
 pub mod validate;

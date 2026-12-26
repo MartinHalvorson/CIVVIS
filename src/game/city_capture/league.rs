@@ -1,0 +1,95 @@
+//! City-state and Special Session restrictions for a simultaneous BBG team game.
+//!
+//! The CPL Premier League lets each player keep one conquered city-state
+//! for the entire match. Extra conquests must be razed, which the native
+//! rules forbid for city-states. The planner therefore leaves those cities
+//! alone and sends its army after major civilizations. Human orders and the
+//! ordinary combat and capture rules stay unchanged.
+
+use super::*;
+
+const KEPT: &str = "city_states_kept";
+
+impl Game {
+    pub(in crate::game) fn league_team_seat(&self, pid: usize) -> bool {
+        self.base_ruleset == BaseRuleset::Bbg
+            && self.turn_structure == TurnStructure::Simultaneous
+            && self.players[pid].team.is_some()
+            && self.players[pid].is_major()
+    }
+
+    /// CPL Premier League bars aid and emergency missions. A vote for a
+    /// proposal can enroll its voter even if another player called it.
+    /// Leave regular Congress ballots and human orders alone.
+    pub(in crate::game) fn league_skips_special_session(&self, pid: usize) -> bool {
+        self.planning_role == PlanningRole::Seat && self.league_team_seat(pid)
+    }
+
+    /// The league bars reviving a dead civilization. Requiring a known
+    /// surviving city covers the interval before elimination is finalized.
+    /// Only liberate from the opposing team, so a repeated liberation of
+    /// the same city is also safe.
+    pub(crate) fn league_allows_liberation(&self, pid: usize, cid: u32) -> bool {
+        if !self.league_team_seat(pid) {
+            return true;
+        }
+        let c = &self.cities[&cid];
+        c.captured_from
+            .is_some_and(|holder| self.players[holder].is_major() && !self.same_team(pid, holder))
+            && self.players[c.original_owner].alive
+            && !self.player_city_ids(c.original_owner).is_empty()
+    }
+
+    /// CPL Premier League requires an immediate repair when a recipient
+    /// of per-turn Gold goes into deficit. A simultaneous seat cannot
+    /// guarantee another player's next budget or arrange that repair.
+    /// Price trades and peace in cash and leave the option of declining.
+    pub(in crate::game) fn league_trade_limits(&self, pid: usize) -> bool {
+        self.planning_role == PlanningRole::Seat
+            && pid < self.players.len()
+            && self.league_team_seat(pid)
+    }
+
+    /// Count the actual Keep decision. Loyalty, peaceful absorption, and
+    /// taking a former city-state from another empire on a later turn do
+    /// not spend the allowance. Losing the city never resets it.
+    pub(super) fn note_league_city_state_keep(&mut self, pid: usize, cid: u32, defeated: usize) {
+        if !self.league_team_seat(pid) {
+            return;
+        }
+        // In simultaneous play an opposing army can arrive first. Carry
+        // the turn of the original conquest through that same-turn handoff.
+        let stamp = format!("city_state_kept_turn:{cid}");
+        if self.players[defeated].is_city_state()
+            || self.players[defeated].counters.get(&stamp) == Some(&i64::from(self.turn))
+        {
+            bump(&mut self.players[pid], KEPT);
+            self.players[pid]
+                .counters
+                .insert(stamp, i64::from(self.turn));
+        }
+    }
+
+    pub(crate) fn league_city_state_kept(&self, pid: usize) -> bool {
+        self.league_team_seat(pid) && self.players[pid].counters.get(KEPT).is_some()
+    }
+
+    /// Read only our own receipt on the player's planning board. A melee
+    /// blow can capture even when the expected damage falls short.
+    pub(in crate::game) fn league_city_state_strike_spent(&self, uid: u32, target: Pos) -> bool {
+        self.turn_structure == TurnStructure::Simultaneous
+            && self
+                .city_at(target)
+                .is_some_and(|id| self.players[self.cities[&id].owner].is_city_state())
+            && self
+                .units
+                .get(&uid)
+                .is_some_and(|u| self.league_city_state_kept(u.owner))
+    }
+}
+
+#[cfg(test)]
+mod cash_tests;
+
+#[cfg(test)]
+mod tests;

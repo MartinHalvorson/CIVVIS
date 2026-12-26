@@ -266,10 +266,10 @@ fn a_harbor_site_without_room_for_the_statue_is_passed_over() {
     assert!(!AdvancedAi::statue_room(&game, &game.cities[&cid], pos));
 }
 
-/// A reef takes no wonder: a Harbor with nothing but reefs beside it leaves
-/// the Statue no site, and the Statue itself is offered none there.
+/// Neither a reef nor ice takes a wonder: a Harbor with nothing else beside it
+/// leaves the Statue no site, and the Statue itself is offered none there.
 #[test]
-fn a_reef_is_no_site_for_the_statue() {
+fn a_reef_or_ice_is_no_site_for_the_statue() {
     let (mut game, ranked) = coastal_empire();
     let cid = *ranked
         .iter()
@@ -285,11 +285,13 @@ fn a_reef_is_no_site_for_the_statue() {
     game.map.tiles.get_mut(&pos).unwrap().district = Some(district);
     let open = game.wonder_sites(cid, "statue_of_liberty");
     assert!(!open.is_empty(), "a plain coast tile beside the Harbor");
-    for site in open {
-        game.map.tiles.get_mut(&site).unwrap().feature = Some(crate::name!("reef"));
+    for feature in [crate::name!("reef"), crate::name!("ice")] {
+        for site in &open {
+            game.map.tiles.get_mut(site).unwrap().feature = Some(feature);
+        }
+        assert!(game.wonder_sites(cid, "statue_of_liberty").is_empty());
+        assert!(!AdvancedAi::statue_room(&game, &game.cities[&cid], pos));
     }
-    assert!(game.wonder_sites(cid, "statue_of_liberty").is_empty());
-    assert!(!AdvancedAi::statue_room(&game, &game.cities[&cid], pos));
 }
 
 #[test]

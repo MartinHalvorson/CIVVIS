@@ -74,6 +74,20 @@ local function yields(pid, when)
 	end);
 end
 
+-- All scripts of the game share one memory, and it is not cleared fast enough for a
+-- board per rival and turn: 663 MB at t27 of which 130 were in use, and Civ VI held
+-- 21.6 GB at t140 (single-20261224T140811Z, single-20261224T124449Z). Cleared after a
+-- rival's turn it stays there. But a clearing reads all of it, also what stays: 0.02 to
+-- 0.06 s on a Mac, 0.4 s on a Windows laptop short of memory, which with five rivals was
+-- 2 s of every round for 8 MB a rival (hotseat-20261225T211759Z t15-t21). So it waits
+-- until there is enough to clear.
+local CLEAR_KB, kept = 64 * 1024, 0;
+local function clear()
+	if collectgarbage("count") - kept < CLEAR_KB then return; end
+	collectgarbage("collect");
+	kept = collectgarbage("count");
+end
+
 -- The seat's turn is over, and only now does its mark come off.
 X.CivvisSoloRelease = function(expected)
 	local open = X.CivvisSoloOpen;
@@ -83,11 +97,7 @@ X.CivvisSoloRelease = function(expected)
 	X.CivvisSoloMark(open.seat, false);
 	say("close", "human=" .. tostring(Players[open.seat]:IsHuman()) .. " seat=" .. open.seat .. " turn=" .. open.turn .. " why=" .. tostring(open.close)
 		.. " presses=" .. tostring(open.presses or 0));
-	-- All scripts of the game share one memory, and it is not cleared fast enough for a
-	-- board per rival and turn: 663 MB at t27 of which 130 were in use, and Civ VI held
-	-- 21.6 GB at t140 (single-20261224T140811Z, single-20261224T124449Z). Cleared here it
-	-- stays there, for 0.02 to 0.06 s a rival.
-	collectgarbage("collect");
+	clear();
 end
 
 GameEvents.PlayerTurnStarted.Add(function(pid)

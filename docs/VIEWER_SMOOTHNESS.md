@@ -1706,6 +1706,13 @@ record was made of), the middle difference:
 | module, before `wasm-opt` | 23.7 MB | 20.6 MB |
 | same games | | yes, all six |
 
+⚠ And on 2026-12-25, when #10034 split two crates off the engine. The compiler puts what a crate
+depends on into the names of its functions, so all 27,000 had another name and the day's record said
+nothing about any of them. The same revision built with the record of before and with one made after
+the split, 12 pairs of whole games on GitHub's Macs, all the same games: the second takes 15% less
+processor time (the middle one; they read from 41% less to 19% more). Records are now kept under the
+compiler and `Cargo.lock`, so a publish that finds none for its crates makes one.
+
 A record need not be fresh. One made of a revision 118 engine commits newer
 than the engine compiled from it (three days, 13,000 lines) still gave -5.3% of
 the engine's time and -2.4% of all cycles, in the same six pairs.
@@ -4846,6 +4853,37 @@ ends beside its panels.
 - What still differs is the seam between two batches of 48 tiles: half of the drawings differ in fewer than
   160 of some 40,000 pixels. With all tiles in one batch it is 11 at most, by 16 of 255 or less.
 
+## The opening card left before the world was drawn (2026-12-25)
+
+The card a first visit opens on (CIVVIS, "Starting a new world") began to fade when the page was handed
+its world. The page had still to draw it: a quarter of a second to a whole one of work in these visits.
+For that long a visitor saw the page without its world, with an empty map and a menu in the wrong
+place, and then everything moved at once. The front page and Three Fronts keep their stage unseen until
+their world is in place (`exhibition-boot`) and did not move; the AI Debugger, Doctor Strange, Edge of
+Tomorrow, Moneyball and At World's End did.
+
+A card that is up now stays until the page has drawn (`seat-known`), goes with the frame that shows the
+world, and fades in 120 ms where it took 400. It waits four seconds at the most, and an engine that
+failed drops it at once. A card that is not up yet is not raised for this, so a quick visit sees none.
+
+First visits to the published pages on a `windows-11-arm` runner, as published and with this change by
+turns, two each: a laptop at 10 Mbit/s with its processor held to a half, and a phone at 1.6 Mbit/s and
+a quarter. "Moved in sight" is the browser's measure of movement (0.1 is a page that needs work),
+counted from when the card began to go.
+
+| | an undrawn page in sight | moved in sight | world clear of the card, after its drawing |
+|---|---:|---:|---:|
+| AI Debugger, laptop | 322 -> 0 ms | .231 -> 0 | 43 -> 137 ms |
+| Edge of Tomorrow, laptop | 406 -> 0 ms | .185 -> 0 | 42 -> 145 ms |
+| Moneyball, laptop | 262 -> 0 ms | .193 -> 0 | 85 -> 149 ms |
+| AI Debugger, phone | 483 -> 0 ms | .380 -> 0 | 37 -> 129 ms |
+| Edge of Tomorrow, phone | 550 -> 0 ms | .529 -> 0 | 36 -> 130 ms |
+| Moneyball, phone | 496 -> 0 ms | .314 -> 0 | 43 -> 145 ms |
+
+The world is therefore seen whole about a tenth of a second later than it was. The first version waited
+two frames and kept the old fade, which cost half a second; it was measured on Doctor Strange and At
+World's End too, and nothing moved in sight there either. `beta/shim_test.py` holds the card to this.
+
 ## The AIs' notes come when their panel is open (2026-12-24)
 
 Every turn's document carried what the AIs had noted since the last one (`ai_reasoning`), for the
@@ -5296,3 +5334,30 @@ attributes a turn writes, cost nothing that could be measured. Nor does sealing 
 of the standings (`contain: strict`) save any layout.
 
 Not measured: the whole site with and without this, and a computer that is not lean.
+
+## The unknown's drawings and the engine (2026-12-25)
+
+Moneyball, Edge of Tomorrow and Doctor Strange open on a world that was drawn ahead, while the 4 MB
+engine that will play it is still on its way. The chart of that world has blank reaches, so its first
+drawing asked for the 190 KB of sea monsters and tales that stand on them, and the two shared the line.
+They are painted at a fifth of full strength, and on Moneyball the board covers the whole map.
+
+First visits to the published pages through one line that every file shares, with the drawings let
+through and with them refused, by turns, two visits each (`windows-11-arm` runner). The line is this
+bench's own and sends without priorities; a server that honours them may have lost less.
+
+| | engine there | Moneyball's first figure |
+|---|---:|---:|
+| Moneyball, phone, 1.6 Mbit/s | 28.2 -> 26.6 s | 29.9 -> 28.3 s |
+| Edge of Tomorrow, phone, 1.6 Mbit/s | 28.7 -> 27.3 s | |
+| Moneyball, laptop, 5 Mbit/s | 11.0 -> 10.5 s | 12.8 -> 11.6 s |
+
+`hiddenMapMonstersReady` now asks when the engine has answered (`civvis-engine-ready`). A chart whose
+engine is already there asks at once, as before, and so does a fast line, where the engine comes first.
+The front page never asks: a world watched whole has no blank reaches.
+
+Seen on the way and not changed here: these three pages move their map down once while they load (.25
+to .53 in the browser's measure of movement). In Doctor Strange, and in Moneyball on a phone, it
+happens under the opening card. In Moneyball on a laptop the card is gone too soon: an empty map and a
+bare menu are seen for about a third of a second, then the menu moves down by 295 pixels and the board
+comes. Edge of Tomorrow was not looked at.

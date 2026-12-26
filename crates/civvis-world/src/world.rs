@@ -130,6 +130,10 @@ pub struct Tile {
     /// Submerged lowlands are permanently converted to Coast.
     #[serde(default)]
     pub submerged: bool,
+    /// Submerged, and land units still walk here without embarking, as they do
+    /// until it changes hands (docs/FIDELITY.md, "Sunk land is still walked").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub still_walked: bool,
     /// Turn through which a nuclear accident's fallout makes the tile yieldless.
     #[serde(default)]
     pub fallout_until: u32,
@@ -149,10 +153,23 @@ fn is_zero(count: &u8) -> bool {
 }
 
 impl Tile {
+    /// The finished district here, unless it is pillaged: what the game means by
+    /// a district "beside" a tile. A pillaged one counts for nothing there.
+    pub fn working_district(&self) -> Option<Name> {
+        self.district.filter(|_| !self.pillaged)
+    }
+
     /// A district or a wonder is laid out here and not finished.
     #[inline]
     pub fn is_a_building_site(&self) -> bool {
         self.district_foundation.is_some() || self.wonder_foundation.is_some()
+    }
+
+    /// The tile passes to `city`, or to nobody. The game works out afresh who
+    /// may enter it, so sunk land that was walked is sea from then on.
+    pub fn change_hands(&mut self, city: Option<u32>) {
+        self.still_walked &= self.owner_city == city;
+        self.owner_city = city;
     }
 
     /// Its road is pillaged, if it has one.
@@ -206,6 +223,7 @@ impl Tile {
             coastal_lowland,
             flooded,
             submerged,
+            still_walked,
             fallout_until,
             storm,
         } = self;
@@ -244,6 +262,7 @@ impl Tile {
             | u64::from(*drought ^ other.drought)
             | u64::from(*flooded ^ other.flooded)
             | u64::from(*submerged ^ other.submerged)
+            | u64::from(*still_walked ^ other.still_walked)
             | u64::from(*assumed_traversable ^ other.assumed_traversable)
             | u64::from(*assumed_navigable ^ other.assumed_navigable);
         if diff != 0 || *river_edges != other.river_edges || *cliff_edges != other.cliff_edges {
@@ -682,6 +701,13 @@ impl TileMemory {
         for &(pos, turn) in updates {
             stamps.insert(pos, turn);
         }
+    }
+
+    /// Restamp remembered tiles, in map order, that look as they did.
+    pub fn mark_seen_on(&mut self, sightings: &[(Pos, u32)]) {
+        debug_assert!(sightings.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        debug_assert!(sightings.iter().all(|(pos, _)| self.contains_key(pos)));
+        self.apply_sorted_stamp_updates(sightings);
     }
 
     /// The turn a tile was last seen on, or zero for one never seen.
@@ -1150,6 +1176,7 @@ impl Tile {
             coastal_lowland: 0,
             flooded: false,
             submerged: false,
+            still_walked: false,
             fallout_until: 0,
             storm: None,
         }

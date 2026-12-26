@@ -188,7 +188,11 @@ local function game(refuse, set, X0)
 		DealDirection = { OUTGOING = "out", INCOMING = "in" }, DealItemTypes = { GOLD = "gold", FAVOR = "favor", RESOURCES = "resource" },
 		DealProposalAction = { PROPOSED = "proposed", ADJUSTED = "adjusted", CLOSED = "closed", ACCEPTED = "accepted",
 			REJECTED = "rejected", REJECTED_PERMANENT = "never", INSPECT = "inspect" },
-		collectgarbage = function(what) assert(what == "collect"); g.cleared = (g.cleared or 0) + 1 end,
+		-- `memory`: what the scripts hold, in MB. 130 of it stay in use.
+		collectgarbage = function(what)
+			if what == "count" then return (g.memory or 663) * 1024 end
+			assert(what == "collect"); g.cleared, g.memory = (g.cleared or 0) + 1, 130
+		end,
 		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
 		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end,
 			IsVictoryEnabled = function(name) assert(not g.odd); return name ~= "VICTORY_CULTURE" end, GetLocalPlayer = function() return g.localPlayer end,
@@ -307,7 +311,11 @@ assert(#g.hooks.plays == 1 and g.hooks.plays[1](1) == true and g.hooks.plays[1](
 	"only the engine's seats are let off")
 do
 	local h = game(); h.toFirst(); assert(h.cleared == nil)
-	h.close(1); h.open(2); h.close(2); h.open(3); assert(h.cleared == 1, "what the scripts threw away is cleared once a rival")
+	h.close(1); h.open(2); h.close(2); h.open(3); assert(h.cleared == 1, "what the scripts threw away is cleared after a rival")
+	h.memory = 190; h.close(3); h.open(0); h.close(0); h.open(1)
+	assert(h.cleared == 1, "60 MB can wait: a clearing reads all 190")
+	h.memory = 200; h.close(1); h.open(2)
+	assert(h.cleared == 2 and h.memory == 130, "70 MB cannot")
 end
 
 -- Civ VI refuses to end the person's turn, and gives it back to them: the seat after it
@@ -445,6 +453,34 @@ for _, quit in ipairs({ false, true }) do
 	end
 	assert(not h.cover and not details and h.alpha == 0.7 and not h.input(0, 4))
 	assert(table.concat(inputs) == "map", "the person's shortcuts work again")
+end
+
+-- The gameplay clock can open the seat before the interface can operate
+-- its units. A controller tick in between must not play or end that turn.
+do
+	local h = game()
+	h.open(0); h.close(0)
+	h.active, h.human[1] = 1, true
+	fire(h.hooks.started, 1)
+	local a, begun = h.agent, 0
+	a.Events.LocalPlayerTurnBegin.Add(function()
+		assert(a.Game.GetLocalPlayer() == 1 and a.UI.CanEndTurn())
+		begun = begun + 1
+	end)
+	assert(h.X.CivvisSoloOpen.seat == 1)
+	assert(a.Game.GetLocalPlayer() ~= 1, "the core alone cannot open the agent's turn")
+	fire(h.hooks.complete, 1)
+	fire(h.hooks.activated, 2)
+	fire(h.hooks.peek)
+	assert(a.Game.GetLocalObserver() ~= 1 and not a.UI.CanEndTurn())
+	a.UI.RequestAction("end")
+	assert(begun == 0 and h.X.CivvisSoloOpen.close == nil)
+	fire(h.hooks.activated, 1)
+	assert(begun == 1)
+	a.UI.RequestAction("end")
+	assert(h.X.CivvisSoloOpen.close == "agent")
+	h.close(1)
+	assert(a.Game.GetLocalPlayer() ~= 1 and not a.UI.CanEndTurn())
 end
 
 -- A local human can have the same number as an installed agent. Only a turn

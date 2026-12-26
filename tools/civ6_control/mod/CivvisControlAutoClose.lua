@@ -145,41 +145,55 @@ end
 function CivvisHarness.dormant()
 	return cfg.RequireHarness == true and not CivvisHarness.hotseat();
 end
--- UI contexts share the connection. Check its actual file once before an
--- ATTACH. SQLite reports an absolute path with native separators on Windows.
--- A stale alias cannot prove a new session is ready.
+-- UI contexts share the connection. SQLite resolves CiVVis as civvis,
+-- even though the list preserves the spelling used by the first opener.
+-- A result of nil, true means the list is readable and the name is free.
 function CivvisHarness.channel(path)
-	if CivvisHarness.attached then return true; end
 	local ok, rows = pcall(function() return DB.Query("PRAGMA database_list"); end);
+	local listed = false;
 	if ok and type(rows) == "table" then
 		for _, row in ipairs(rows) do
-			if row.name == "civvis" then
+			if type(row) ~= "table" then return false; end
+			if string.lower(tostring(row.name)) == "civvis" then
 				local file = string.gsub(tostring(row.file or ""), "\\", "/");
+				if path:match("^%a:/") then return file:lower() == path:lower(); end
 				return file == path;
 			end
+			if row.name == "main" then listed = true; end
 		end
 	end
-	return nil;
+	if not listed and CivvisHarness.unlisted == path then return true; end
+	return nil, listed;
+end
+-- Return permission to probe the table, whether a seat is sharing the
+-- connection, and whether a host without a list needs a successful read
+-- to remember this attachment.
+function CivvisHarness.open(path, attempt, share)
+	local existing, listed = CivvisHarness.channel(path);
+	if existing ~= nil then return existing, existing; end
+	local ok = attempt(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis"); end);
+	-- ATTACH can fail quietly. Check who actually has the name before
+	-- reading any rows, even when another seat opened it in the meantime.
+	if listed then return CivvisHarness.channel(path) == true, false; end
+	-- Hosts without a list still have to supply a real row below.
+	return ok or share, not ok and share, true;
 end
 function CivvisHarness.read()
 	if not CivvisHarness.hotseat() then return false; end
 	local path = string.gsub(tostring(cfg.OrdersDb or ""), "['\\]", "");
 	local run = string.gsub(tostring(cfg.HarnessRun or ""), "['\\]", "");
 	if path == "" or run == "" then return false; end
-	local attached = CivvisHarness.channel(path);
-	if attached == false then return false; end
-	if not attached then
-		pcall(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis"); end);
-	end
+	local attached, _, unlisted = CivvisHarness.open(path, pcall, true);
+	if not attached then return false; end
 	local fresh = tonumber(cfg.HarnessFreshSeconds) or 20;
 	local live = false;
 	local rows = DB.Query("SELECT CAST(strftime('%s','now') AS INTEGER) - beat AS age"
 			.. " FROM civvis.harness WHERE run = '" .. run .. "'");
 	-- Try again on the next reading if the database did not answer.
 	if type(rows) ~= "table" then return false; end
-	CivvisHarness.attached = true;
 	for _, row in ipairs(rows) do
 		local age = tonumber(row.age);
+		if age ~= nil and unlisted then CivvisHarness.unlisted = path; end
 		if age ~= nil and age >= -5 and age <= fresh then live = true; end
 	end
 	return live;
@@ -199,7 +213,7 @@ function CivvisHarness.live()
 	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
 		local cache = nil;
 		pcall(function() cache = ExposedMembers.CivvisHarnessCache; end);
-		if type(cache) == "table" and cache.run == run and type(cache.at) == "number"
+		if type(cache) == "table" and cache.run == run and cache.path == cfg.OrdersDb and type(cache.at) == "number"
 				and now >= cache.at and now - cache.at < 3 then
 			h.ok, h.at = cache.ok == true, cache.at;
 			return h.ok;
@@ -209,7 +223,7 @@ function CivvisHarness.live()
 	local ok, live = pcall(h.read);
 	h.ok, h.checking = ok and live == true, false;
 	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
-		pcall(function() ExposedMembers.CivvisHarnessCache = { run = run, at = now, ok = h.ok }; end);
+		pcall(function() ExposedMembers.CivvisHarnessCache = { run = run, path = cfg.OrdersDb, at = now, ok = h.ok }; end);
 	end
 	return h.ok;
 end
@@ -882,46 +896,26 @@ if NAME == "DiplomacyActionView" and type(DefaultHandlers) == "table" then
             dialogueCallback = handler.OnSelectionButtonClicked;
             return;
         end
-        -- Every lane trades capitals on neutral ground. A rival we know only
-        -- by a unit is a rival we cannot plan against: the settle model, the
-        -- border walls, the pickets and the lead scout all read its CITIES.
-        -- 42 live games (12-10..12-12, 162 first meetings): where we took
-        -- their hospitality we knew a city of theirs a turn later (median, 49
-        -- meetings); where the exchange was declined the first city came 19.5
-        -- turns later and the capital 40 (34 meetings, the capital still
-        -- unseen at t140 in 11) -- a rival's borders close with Early Empire
-        -- and a capital three tiles inside them is seen from no border tile
-        -- (live Macedon met a same-land rival at t30 and first saw its
-        -- capital, 24 tiles away, at t97). The one exchange a Domination seat
-        -- took live (civvis-t12-20261212T022540Z, t35) charted the capital on
-        -- t36. DiplomacySelections FIRST_MEET_NO_MANS answers the greeting
-        -- with CHOICE_POSITIVE LOC_DIPLO_CHOICE_NO_MANS_POSITIVE;
-        -- FIRST_MEET_NO_MANS_INFO_EXCHANGE then offers CHOICE_POSITIVE
-        -- LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO ("Exchanging information on
-        -- our capitals"). What it costs is our capital's position, told to a
-        -- rival that has already met one of our units.
+        -- Our location stays a secret (operator, 2026-12-25): no lane tells a
+        -- rival where we live, and every lane goes to see where it lives.
+        -- Taken: their hospitality (VISIT_RECIPIENT, NEAR_RECIPIENT), which
+        -- shows us their city and them nothing, and the greeting on neutral
+        -- ground (FIRST_MEET_NO_MANS), which shows neither side anything.
+        -- Declined: the exchange that follows that greeting
+        -- (FIRST_MEET_NO_MANS_INFO_EXCHANGE, "Exchanging information on our
+        -- capitals") and our own invitation (NEAR_INITIATOR, "Would you like
+        -- to visit our nearby city").
         --
-        -- Our own invitation (NEAR_INITIATOR, "Would you like to visit our
-        -- nearby city") is made too. It shows us nothing, but the rival is
-        -- already beside that city, and the game scores a friendly meeting
-        -- (Leaders.xml STANDARD_DIPLOMATIC_HAD_FRIENDLY_MEETING, +2 for ten
-        -- turns, then +1) on the one turn a point counts most: in 102 live
-        -- games against RHAI v5 a rival met at -8 or worse, our Delegation
-        -- counted, was our friend within 20 turns 7 times in 131, at -7 or -6
-        -- 14 in 48, at -5 to -3 21 in 39. The exchange above earned the +2 in
-        -- 19 of 52 meetings; an invitation was never sent, so what it earns is
-        -- read from the "Friendly meeting" row of `rivals[].opinion_modifiers`.
+        -- What the two paid while they were taken (#7098, #9992): an exchange
+        -- showed us the rival's capital a turn later and earned the game's
+        -- "friendly meeting" (+2 opinion for ten turns) in 19 of 52 meetings
+        -- against RHAI v5. Embassies are still accepted: rivals ask for one at
+        -- a median turn 90 (56 asks in 37 games), when a neighbour knows us.
         for _, selection in ipairs(parsed.Selections or {}) do
             if not selection.IsDisabled then
-                -- Greeting their nearby scout reveals nothing; the follow-up
-                -- invitation is accepted, and so is the exchange on neutral
-                -- ground. A rival met near our city is invited in; its reply
-                -- offers CHOICE_EXIT alone.
                 local safePositive = selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_VISIT"
                     or selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_NEAR_RECIPIENT_POSITIVE"
-                    or selection.Text == "LOC_DIPLO_CHOICE_NO_MANS_POSITIVE"
-                    or selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO"
-                    or selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_NEAR_INITIATOR_POSITIVE";
+                    or selection.Text == "LOC_DIPLO_CHOICE_NO_MANS_POSITIVE";
                 if selection.Key == "CHOICE_EXIT" and firstMeetChoice == nil then
                     firstMeetChoice, firstMeetText = selection.Key, selection.Text;
                 elseif selection.Key == "CHOICE_POSITIVE" and safePositive then

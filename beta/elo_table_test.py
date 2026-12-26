@@ -30,6 +30,7 @@ import unittest
 
 import elo_page
 import home_rankings
+import tournaments_page
 from headless import Chrome, chrome_installed
 
 BETA = pathlib.Path(__file__).resolve().parent
@@ -277,7 +278,7 @@ class OneTable(unittest.TestCase):
         # Its title (operator 2026-12-10: "change elo rankings to ELO
         # Leaderboard: Civ 6 no-cheat AI (and swaps to ...Civ 6 AI)").
         self.assertIn('<h2 class="res-side-title" id="home-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
-        self.assertIn('<p class="home-bench-more"><a href="../charts/elo-rankings/">Elo over time</a></p>', section)
+        self.assertIn('<p class="home-bench-more"><a href="../charts/elo-rankings/#elo-over-time">Elo over time</a></p>', section)
         self.assertIn(FAIR_MARKUP, section)
         self.assertEqual(section.count("<table "), 1)
         # Tournaments: the first thing in the left column, the same
@@ -289,7 +290,7 @@ class OneTable(unittest.TestCase):
         section = cut(tournaments, '<section class="tour-section" id="tour-elo" hidden', "</section>")
         self.assertIn('<h2 class="rank-title" id="tour-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
         self.assertIn('<p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>', section)
-        self.assertIn('<a href="../elo-rankings/" title="ELO Rankings: the ratings now and over time">Elo over time</a>', section)
+        self.assertIn('<a href="../elo-rankings/#elo-over-time" title="Elo history for the simulator and Civilization VI">Elo over time</a>', section)
         self.assertIn(FAIR_MARKUP, section)
         self.assertEqual((section.count("<table "), section.count("data-fair-title"), section.count("data-fair-scale")), (1, 1, 1))
         # ELO Rankings: the leaderboard at the top, under a head of its own,
@@ -372,6 +373,10 @@ class Drawn(unittest.TestCase):
         cls.chrome = None
         cls.pages = {}
         for name, page in PAGES.items():
+            # The tournament record reveals the parent of the scoreboard.
+            # Without it the rows exist but the whole section stays hidden.
+            if name == "tournaments":
+                page = tournaments_page.fill(page, {"finished": []})
             for kind, record in (("full", elo_record()), ("bare", elo_record(ledger=False)),
                                  ("early", elo_record(no_diplo=False)), ("dev_first", elo_record(dev_first=True)),
                                  ("floors", floors())):
@@ -405,6 +410,26 @@ class Drawn(unittest.TestCase):
                 pass
             time.sleep(0.1)
         self.fail(f"{page} never loaded")
+
+    def test_home_offers_the_same_destinations_before_ratings_even_without_game_data(self):
+        for kind in ("bare", "full"):
+            self.opened("home", kind)
+            links = self.dev.evaluate("""[...document.querySelectorAll('main .start-here a')].map(a => [
+              a.getAttribute('href'), a.offsetHeight > 0 && !!(a.compareDocumentPosition(document.querySelector('#elo'))
+                & Node.DOCUMENT_POSITION_FOLLOWING)])""")
+            self.assertEqual(links, [["../", True], ["../debugger", True], ["../battle-civvis-ai-in-civ-6/", True]])
+
+    def test_the_ratings_guide_stays_open_when_switching_games(self):
+        for page in PAGES:
+            self.scored(page=page, width=360)
+            read = self.dev.evaluate("""(() => {
+              const guide = document.querySelector('.fair-elo-guide');
+              const closed = !guide.open;
+              guide.querySelector('summary').click();
+              document.querySelector('[data-fair-play=self]').click();
+              return [closed, guide.open, guide.querySelector('p').offsetHeight > 0, guide.scrollWidth <= guide.clientWidth];
+            })()""")
+            self.assertEqual(read, [True] * 4, page)
 
     def test_home_with_no_record_of_the_games_shows_no_ranking(self):
         # A clone that never fetched the ledger has no verification games:
@@ -589,8 +614,8 @@ class Drawn(unittest.TestCase):
         self.assertEqual(read["headTitles"][0], "6P Continents, every victory on: 100 official games in the last 30 days. Rank by this column")
         # The mods' games are among them, and it says so.
         self.assertEqual(read["sub"], "With the Diplomatic victory off, HolyRoller is clearly ahead of MoonshotMaven. "
-                                      "The Firaxis AI at Lv 4 (Prince) is set at 1000. Rated from 270 games in Civilization VI over the last 30 days, "
-                                      "against the Firaxis AI and AI mods. A level’s games also help place the others.")
+                                      "The Firaxis AI at Lv 4 (Prince) is set at 1000. Ratings use 270 games in Civilization VI "
+                                      "against the built-in AI and AI mods across difficulty levels in the last 30 days.")
         # Before it, which strategy leads the column it is ranked by, and
         # whether the games can tell: the medals cannot say, nor can the ±,
         # which is measured from Prince.
@@ -776,10 +801,10 @@ class Drawn(unittest.TestCase):
             "6P Continents, Diplomatic and Religious victories off: CIVVIS self-play, 480 simulator tables of 6 players, read at the "
             "6P Continents, Diplomatic victory off fit, the nearest one played. Rank by this column",
             "2P Pangaea duel, Domination or Score only: no CIVVIS self-play fit yet"])
-        self.assertEqual(read["sub"], "The stand-in for the Firaxis AI at Lv 4 (Prince) is set at 1000. Rated from 960 CIVVIS self-play tables in the simulator, where our "
-                                      "agent with a level’s handicap stands in for the Firaxis AI. Only the strategies Civilization VI can test "
-                                      "are listed. 6P Continents · No Diplo or Religion is read from the nearest kind played: 6P Continents, "
-                                      "Diplomatic victory off.")
+        self.assertEqual(read["sub"], "The stand-in for the Firaxis AI at Lv 4 (Prince) is set at 1000. Across 960 simulated games, "
+                                      "CIVVIS uses each difficulty’s bonuses to model the Firaxis AI. Only the strategies Civilization VI can test "
+                                      "are listed. 6P Continents · No Diplo or Religion uses ratings from the closest setup tested, "
+                                      "6P Continents, Diplomatic victory off.")
         self.assertEqual(read["key"], ["± 95% margin of error, white if over 200", "– not rated there"])
         # The checks keep working in self-play: Cheating lists the levels
         # over Prince, none with a stand-in at these setups, and the title

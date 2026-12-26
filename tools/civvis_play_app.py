@@ -1042,7 +1042,8 @@ class Want:
     game_behind: bool = False
     #: Stop was pressed and the harness has not ended yet.
     stopping: bool = False
-    #: A finished Play: how it ended, in the harness's words, or a failure.
+    #: A finished Play: how it ended, in the harness's words, or a failure. Both
+    #: when a failure ended a Single Player game that CIVVIS was playing.
     ended: str | None = None
     failure: str | None = None
     now: float = 0.0
@@ -1478,6 +1479,12 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
                     primary=("Look again", "refresh"),
                     secondary=("Locate Civilization VI...", "locate"), tone="warn")
     if want.failure is not None:
+        if want.ended is not None:
+            return View("gave_up", "CIVVIS stopped playing",
+                        f"{want.ended.rstrip('.')}. {ended_text(want.ended, False, True, True)} If this "
+                        "computer is short of memory, close other programs first.",
+                        primary=("Play again", "play"), secondary=("Show details", "details"),
+                        tone="warn")
         kind = failure_kind(want.failure)
         if kind == "permission" and sys.platform == "darwin":
             return View("permission", "macOS needs your permission",
@@ -2511,7 +2518,10 @@ class Session:
             self.want = Want(ended="stopped", single=single)
         elif failed:
             said = "\n".join(self.own_output() + snapshot.log_tail)
-            self.want = Want(failure=said or "it ended without saying why", single=single)
+            # `civ6_solo.keep_going` gave up a game CIVVIS had been playing.
+            gave_up = single and (snapshot.ended_reason or "").startswith("CIVVIS could not prepare")
+            self.want = Want(failure=said or "it ended without saying why", single=single,
+                             ended=snapshot.ended_reason if gave_up else None)
         else:
             self.want = Want(ended=snapshot.ended_reason or "stopped", single=single)
         self.reader.clear_child()
@@ -3901,6 +3911,8 @@ def sample_screens() -> list[tuple[str, Snapshot, Want]]:
          Want(failure="PermissionError: [Errno 1] Operation not permitted")),
         ("busy", Snapshot(install=here), Want(failure="another run holds Civ VI: ladder-7")),
         ("broken", Snapshot(install=here), Want(failure="no civvis_orders binary found")),
+        ("gave_up", Snapshot(install=here),
+         Want(failure="stopped", ended="CIVVIS could not prepare the rivals' turns. Disk full", single=True)),
         ("failed", Snapshot(install=here), Want(failure="Traceback\nValueError: something else")),
     ]
 
