@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Not for merge. Builds the planner's module from three commits, with the
+# Not for merge. Builds the planner's module from two commits, with the
 # function names the translator needs, and leaves them in the artifact.
 set -uo pipefail
 main() {
   cd "$(dirname "$0")/../.."
   mkdir -p workshop-reports
   local pair name sha
-  for pair in both:HEAD base:a4744f380fe6183e48f337b2d05b3cb5acb82ee2 speed:01eb42ce98ade613b2940bd7b7cf617b3c775748; do
+  for pair in both2:HEAD speed2:bf3f12f7b3b5b648605006428d571076c1c15b1f; do
     name=${pair%%:*}
     sha=${pair#*:}
     if [[ "$sha" != HEAD ]]; then
