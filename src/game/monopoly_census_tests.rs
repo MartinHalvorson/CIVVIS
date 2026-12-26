@@ -162,3 +162,20 @@ fn a_kept_monopoly_census_answers_as_a_fresh_one_through_a_played_game() {
     assert!(patrons > 0, "some city-state found a Suzerain");
     assert!(held > 0, "some seat held a Monopoly");
 }
+
+/// A Builder stopped by a zone of control is refused before anything is forgotten.
+#[test]
+fn a_refused_action_keeps_the_census() {
+    let mut game = Game::new_full(2, 24, 16, 91_702, 200, 0, false);
+    let home = game.units[&game.player_unit_ids(0)[0]].pos;
+    let builder = game.spawn_unit("builder", 0, home);
+    game.units.get_mut(&builder).unwrap().zoc_stopped = true;
+    game.monopoly_context();
+    let farm = Action::Improve {
+        unit: builder,
+        improvement: crate::name!("farm"),
+    };
+    let refusal = game.apply(0, &farm).unwrap_err();
+    assert!(refusal.contains("zone of control"), "{refusal}");
+    assert!(game.query_memo.monopoly_context.borrow().is_some());
+}

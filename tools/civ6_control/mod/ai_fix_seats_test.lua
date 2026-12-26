@@ -137,7 +137,7 @@ local function screen(dealt, info, techs, nodes)
 	end
 	context(publish, { "IsTechRevealed", "CanResearch" },
 		{ Game = { GetTechs = function() return { GetActiveTechNodes = function() return nodes end } end } })
-	return context(script, { "HasTech", "CanResearch", "GetResearchingTech", "SetResearchingTech" }), saved
+	return context(script, { "HasTech", "CanResearch", "GetResearchingTech", "SetResearchingTech", "GetScienceYield" }), saved
 end
 local env, saved = screen(";1=ac;2=;11=b;")
 assert(env.ExposedMembers.CivvisAiFixOnly == ",,", "the published copy sits out a lever screen")
@@ -186,6 +186,7 @@ local function player(now, has)
 	for _, i in ipairs(has) do own[i] = true end
 	return { now = now, has = own, HasTech = function(p, i) return p.has[i] == true end,
 		GetResearchingTech = function(p) return p.now end,
+		GetScienceYield = function() return 1000 end, -- none is so far behind that it goes its own way first
 		IsTechRevealed = function(p, i) return i < SMART or i == CYBER or p.has[before[i]] == true or p.has[also[i]] == true end,
 		CanResearch = function(p, i) return not p.has[i] and (not before[i] or p.has[before[i]] == true)
 			and (not also[i] or p.has[also[i]] == true) end,
@@ -199,7 +200,8 @@ local seats = { player(CASTLES, { MINING, IRON }), player(CASTLES, { MINING, IRO
 	player(LASERS, { MINING, WRITING }), player(IRON, { MINING }), player(MINING, {}), player(CYBER, toMars),
 	player(LASERS, { MINING }), player(-1, { MINING, WRITING }) }
 env, saved = screen(";1=a;2=b;3=;5=c;6=;7=c;9=;", info, seats, nodes)
-env.GameConfiguration = { GetValue = function() return nil end }
+env.GameConfiguration = { GetValue = function() return nil end, GetStartTurn = function() return 1 end, GetGameSpeedType = function() return 0 end }
+env.Game, info.GameSpeeds, info.Improvements = { GetCurrentGameTurn = function() return 60 end }, { [0] = { CostMultiplier = 100 } }, {}
 local function turn(id) env.GameEvents.PlayerTurnStartComplete.call(id); return (saved[id] or {}).CivvisTrialOrders end
 assert(turn(1) == "set 1 kept 0 lost 0" and seats[1].now == WRITING, "off Castles, to the University's first step")
 assert(saved[1].CivvisTrialPath == 1, "Iron Working is not on the way to Mars, Mining is")
