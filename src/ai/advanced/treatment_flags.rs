@@ -888,6 +888,10 @@ impl AdvancedAi {
         /// soonest, counted in Production, and research the workshops first;
         /// then play for Science. See `advanced/production_first.rs`.
         production_first => enable_production_first, disable_production_first;
+        /// A coastal Religion founder with a rival still to meet researches
+        /// Cartography first. See
+        /// `advanced/religion_founder_heads_for_the_ocean.rs`.
+        religion_founder_heads_for_the_ocean => enable_religion_founder_heads_for_the_ocean, disable_religion_founder_heads_for_the_ocean;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.

@@ -1,7 +1,8 @@
 //! What four leaders gain for the ten turns after a war of theirs begins.
 //!
 //! - **Cyrus**, `TRAIT_FALLBABYLON_SURPRISE_MOVEMENT`: 2 Movement for every
-//!   unit after he declares a Surprise War.
+//!   unit after he declares a Surprise War. In the league his units have 3
+//!   Strength when they attack instead, in any war.
 //! - **Chandragupta**, `TRAIT_TERRITORIAL_WAR_MOVEMENT` and `_COMBAT`: 2
 //!   Movement and 5 Strength after he declares a War of Territorial Expansion.
 //! - **Robert the Bruce**, `TRAIT_LIBERATION_WAR_MOVEMENT` and `_PRODUCTION`:
@@ -156,13 +157,11 @@ impl Game {
     #[inline]
     pub(super) fn leader_war_movement(&self, pid: usize) -> f64 {
         match self.leader_war_turns(pid) {
-            Some(since) if since < i64::from(self.turn) => {
-                if self.war_leader(pid) == Some(WarLeader::Curtin) {
-                    0.0
-                } else {
-                    MOVEMENT
-                }
-            }
+            Some(since) if since < i64::from(self.turn) => match self.war_leader(pid) {
+                Some(WarLeader::Curtin) => 0.0,
+                Some(WarLeader::Cyrus) => self.rules.abilities.trait_fallbabylon_surprise_movement,
+                _ => MOVEMENT,
+            },
             _ => 0.0,
         }
     }
@@ -179,6 +178,17 @@ impl Game {
                     .trait_citadelcivilization_liberation_production_xp2
             }
             _ => 0.0,
+        }
+    }
+
+    /// What Cyrus's units have for an attack, on a unit or a district.
+    #[inline]
+    pub(super) fn cyrus_attack_strength(&self, pid: usize) -> f64 {
+        let strength = self.rules.abilities.trait_fallbabylon_combat_bonus;
+        if strength > 0.0 && self.war_leader(pid) == Some(WarLeader::Cyrus) {
+            strength
+        } else {
+            0.0
         }
     }
 

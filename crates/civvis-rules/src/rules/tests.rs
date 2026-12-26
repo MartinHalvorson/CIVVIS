@@ -678,9 +678,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // own cities'.
     // 2026-12-25: words only: Corporate Libertarianism pays a Commercial Hub and an
     // Encampment 10% each.
+    // 2026-12-25: Kupe opens at sea (`Leaders_XP2.OceanStart`).
+    // 2026-12-25: the Combat Strength of a dozen leaders stands in
+    // `data/abilities.json`, at the amounts it had in code.
+    // 2026-12-25: Stepwells house 1 more at Sanitation, Golf Courses at
+    // Globalization, and Kampungs at Mass Production, not Civil Engineering.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:7e30ae597186edab"
+        "fnv1a64:baeeced0eee2fbcc"
     );
 }
 
@@ -1811,7 +1816,10 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
         check_gate("wonder", id, &spec.tech, &spec.civic);
     }
     for (id, spec) in &rules.improvements {
-        check_gate("improvement", id, &spec.tech, &spec.civic);
+        // The tree promises only what a game can have.
+        if spec.is_in_play(id) {
+            check_gate("improvement", id, &spec.tech, &spec.civic);
+        }
         for resource in &spec.resources {
             assert!(
                 rules.resources.contains_key(resource),

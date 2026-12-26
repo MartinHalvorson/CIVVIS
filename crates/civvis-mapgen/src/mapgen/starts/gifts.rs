@@ -8,10 +8,8 @@
 //!
 //! **Balanced adds no luxury and no bonus resource**, though the script has
 //! loops for both. They run while the start's own `GetPlotFertility` is at
-//! least 250 or 75 (`START_FERTILITY_WEIGHT_LUXURY`, `_BONUS`). That function
-//! is compiled, but every sign puts one plot far below 75: its shipped terms
-//! are 1 for a river or a Mountain, 2 for fresh water and 5 for a luxury, and
-//! `Continents.lua` asks 150 of a major's whole region.
+//! least 250 or 75 (`START_FERTILITY_WEIGHT_LUXURY`, `_BONUS`), and a plot is
+//! worth twice its yields and at most 15 more ([`super::regions`]).
 
 use super::*;
 use crate::mapgen::resources::{can_have, shuffled};

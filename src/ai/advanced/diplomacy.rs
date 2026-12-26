@@ -232,10 +232,12 @@ impl AdvancedAi {
         // `faith-war-at-match-point-2`: never lock out a defensive faith war
         // behind a friendship or alliance with an imminent religious victor.
         // Likewise, never accept a friendship or alliance with a rival an
-        // active `city_campaign` plan already targets, nor with anybody where
-        // only conquest wins.
+        // active `city_campaign` plan already targets, nor with a stronger
+        // rival tourists have begun to visit, nor with anybody where only
+        // conquest wins.
         if (deal.friendship || deal.alliance.is_some())
             && (self.faith_war_v2_bars_pact(g, pid, partner)
+                || self.culture_leader_bars_pact(g, pid, partner)
                 || self.campaign_bars_pact(g, pid, partner)
                 || self.only_opposing_team(g, pid, partner)
                 || self.conquest_bars_pacts(g, pid))
@@ -321,8 +323,12 @@ impl AdvancedAi {
     /// Favor, and missing Luxuries (while any own city is below Ecstatic, `< 3`
     /// Amenity surplus) through mutually profitable `quick_deals`.
     ///
-    /// Live frames hold static host deal quotes for a single exchange per frame,
-    /// so the loop stops after closing one deal whenever `host_observed` is populated.
+    /// The live seat has no such cycle. Its lots of ten went out at the book's
+    /// 200 Gold, which 3% of 77 real quotes for Horses reach, and a turn has
+    /// room for one deal: 14 replayed games had 117 more of these offers and 43
+    /// fewer asks for a luxury. The live seat's own market turns are in
+    /// `civvis_orders/luxury_market.rs`, at prices rivals have paid.
+    ///
     /// Guarded on `self.victory_planning` so `AdvancedAi::legacy()` stays unchanged.
     fn clear_surplus_market_deals(
         &self,
@@ -333,7 +339,8 @@ impl AdvancedAi {
         culture_threats: &BTreeSet<usize>,
         science_threats: &BTreeSet<usize>,
     ) {
-        if !self.victory_planning || self.base.minor || self.base.barb {
+        let live = !g.host_observed.is_empty();
+        if !self.victory_planning || self.base.minor || self.base.barb || live {
             return;
         }
         let need_luxury = g
@@ -377,10 +384,6 @@ impl AdvancedAi {
             if !self.base.close_quick_deal(g, pid, deal) {
                 break;
             }
-            // Live frames hold static deal quotes for one exchange per turn.
-            if !g.host_observed.is_empty() {
-                break;
-            }
         }
     }
 
@@ -399,6 +402,7 @@ impl AdvancedAi {
         let surplus_turn = self.victory_planning
             && !self.base.minor
             && !self.base.barb
+            && g.host_observed.is_empty()
             && g.turn % 2 == pid as u32 % 2;
         let can_keep_borders_open = objective == GrandStrategy::Culture
             && (self.culture_keeps_every_border_open || self.culture_keeps_every_border_open_2)
@@ -445,7 +449,7 @@ impl AdvancedAi {
                 &science_threats,
             ) > 0
         {
-            if (trade_turn || surplus_turn) && g.host_observed.is_empty() {
+            if trade_turn || surplus_turn {
                 self.clear_surplus_market_deals(
                     g,
                     pid,
@@ -539,19 +543,17 @@ impl AdvancedAi {
                             .unwrap()
                     });
                 if let Some(deal) = best {
-                    closed = self.base.close_quick_deal(g, pid, deal);
+                    self.base.close_quick_deal(g, pid, deal);
                 }
             }
-            if !closed || g.host_observed.is_empty() {
-                self.clear_surplus_market_deals(
-                    g,
-                    pid,
-                    excluded_partner,
-                    objective,
-                    &culture_threats,
-                    &science_threats,
-                );
-            }
+            self.clear_surplus_market_deals(
+                g,
+                pid,
+                excluded_partner,
+                objective,
+                &culture_threats,
+                &science_threats,
+            );
             return;
         }
         if !self.base.minor && !self.base.barb && trade_turn {
@@ -587,19 +589,19 @@ impl AdvancedAi {
                         .deal_objective(left)
                         .total_cmp(&self.base.deal_objective(right))
                 });
-            let closed = best
-                .filter(|deal| deal.my_value >= 2.0 && deal.partner_value >= 2.0)
-                .is_some_and(|deal| self.base.close_quick_deal(g, pid, deal));
-            if !closed || g.host_observed.is_empty() {
-                self.clear_surplus_market_deals(
-                    g,
-                    pid,
-                    excluded_partner,
-                    objective,
-                    &culture_threats,
-                    &science_threats,
-                );
+            if let Some(deal) =
+                best.filter(|deal| deal.my_value >= 2.0 && deal.partner_value >= 2.0)
+            {
+                self.base.close_quick_deal(g, pid, deal);
             }
+            self.clear_surplus_market_deals(
+                g,
+                pid,
+                excluded_partner,
+                objective,
+                &culture_threats,
+                &science_threats,
+            );
             return;
         }
         if surplus_turn {
@@ -725,6 +727,9 @@ impl AdvancedAi {
                     // `faith-war-at-match-point-2`: nor a founder whose faith
                     // threatens our religious veto. Never off.
                     && !self.faith_war_v2_bars_pact(g, pid, other.id)
+                    // Nor a stronger rival tourists have begun to visit. See
+                    // `advanced/culture_leader_war.rs`.
+                    && !self.culture_leader_bars_pact(g, pid, other.id)
             })
             .max_by(|left, right| {
                 let score = |other: usize| {
@@ -1834,6 +1839,9 @@ impl AdvancedAi {
                             // `advanced/faith_war_before_the_flip.rs`.
                             || (deal.peace
                                 && self.faith_war_keeps_the_war(g, pid, deal.from))
+                            // See `advanced/culture_leader_war.rs`.
+                            || (deal.peace
+                                && self.culture_leader_war_is_kept(g, pid, deal.from))
                             // `open-city-is-the-objective`: see
                             // `advanced/open_city_objective.rs`.
                             || (deal.peace
@@ -2028,6 +2036,7 @@ impl AdvancedAi {
         // `faith-war-before-the-flip`: see
         // `advanced/faith_war_before_the_flip.rs`.
         self.faith_war_track(g, pid);
+        self.culture_leader_war_track(g, pid);
         for other in &rivals {
             // Nothing ends the war a world plays out to its last
             // civilization, so nobody asks.
@@ -2169,6 +2178,10 @@ impl AdvancedAi {
                 // `advanced/faith_war_before_the_flip.rs`.
                 if self.faith_war_keeps_the_war(g, pid, *other) {
                     self.journal_faith_war_keeps(g, pid, *other, false);
+                    continue;
+                }
+                // See `advanced/culture_leader_war.rs`.
+                if self.culture_leader_war_is_kept(g, pid, *other) {
                     continue;
                 }
                 // `open-city-is-the-objective`: no peace while an open city
@@ -2361,6 +2374,11 @@ impl AdvancedAi {
         // turn several of its spreaders can be condemned at once. The turn's
         // one declaration. See `advanced/faith_strike.rs`.
         if self.faith_strike_opening(g, pid) {
+            return;
+        }
+        // The war on a stronger rival that is winning by Culture. The turn's one
+        // declaration. See `advanced/culture_leader_war.rs`.
+        if self.culture_leader_war_opening(g, pid) {
             return;
         }
         // `faith-war-before-the-flip`: a defensive war on a founder whose

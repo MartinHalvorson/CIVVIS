@@ -1612,6 +1612,34 @@ not taken, because it leaves no strategy that plays Diplomacy there.
 With Religion open, at larger tables, in teams and on a live Civilization VI board
 nothing changes.
 
+### A Culture seat that trails leaves a duel for Diplomacy (2026-12-25)
+
+At Prince, with every victory open, a rival's Diplomacy victory is what beats an
+assigned Culture seat in most duels. Such a seat now leaves for Diplomacy from turn 75
+to turn 125 of an Online game, on the first turn it does not make more culture than
+the rival (`culture_leaves_for_congress.rs`). Ahead, it plays for Culture to the end.
+
+Duels on Pangaea at Prince, every victory open, wins of assigned Culture seats against
+other strategies. Each seat drew one of the three at random:
+
+| Culture a turn at turn 75 | Stays | Leaves unless it makes more | Leaves at turn 75 | z, second against first |
+|---|---:|---:|---:|---:|
+| No more than the rival | 24 of 111 | **45 of 98** | 46 of 108 | +3.7 |
+| More than the rival | 97 of 229 | 89 of 197 | 108 of 231 | +0.6 |
+| All duels | 123 of 345 | 135 of 303 | 156 of 344 | +2.3 |
+
+The gain is in the duels where the seat is behind, which are the ones the rule changes
+at turn 75. It held on the first maps (22 of 47 against 13 of 57) and again on new ones (23 of 51 against 10 of 46). Over all
+duels it is smaller and, by itself, not proven.
+
+A seat plans on what it can see, and a rival's unseen cities are missing from a plain
+sum over its cities. The first trial made that mistake and never saw itself behind.
+What they make is in `observed_yield_adjustments`, which has to be added.
+
+With Religion or Diplomacy closed, above Prince, at larger tables, in teams and on a
+live Civilization VI board an assigned Culture seat keeps playing for Culture. Only
+these duels were measured.
+
 ### The same rules, counted against other strategies only (2026-12-25)
 
 **The tables of duels and of three civilizations above make most of these rules look
@@ -1729,7 +1757,19 @@ Three limits, each played:
   0.6 fewer cities: they fought each other over faith. A Religion seat with no
   bonus over ours wins 3 of 67 as it is.
 - **Not in duels.** At King our seat won 18 of 100 with it and 20 of 100 without.
-- **Not at five or more players**, which was not played.
+- **Not alone.** One default seat among three King rivals held 7.6 cities with it
+  and 9.2 without, and won 22 of 105 games against 31 of 113. So a third
+  civilization without the bonuses must be there. The first version did not ask
+  for one; asking brought that seat from 27 to 45 of 150 games.
+
+At five or more players it was left out at first, and one King rival on Religion
+still converted everybody. There a founder with more bonuses is now answered the
+same way, and nobody else's faith is:
+
+| Players | Games | Before | Now | Lost to Religion, before | Now |
+|---|---:|---:|---:|---:|---:|
+| 5 | 110 | 56 | **102** | 51 | 0 |
+| 6 | 50 | 35 | **48** | 14 | 0 |
 
 Against a King rival on another plan it changes little: our seats won 60 of 80
 before and 56 after when it played for Diplomacy, 25 and 32 when it played for
@@ -1737,7 +1777,69 @@ Science. They held about one city fewer in the first case, since they also fight
 a founder that is not playing for Religion.
 
 A Deity rival that is kept from winning by Religion mostly wins by Culture
-instead, around turn 114. That is the next thing to answer.
+instead, around turn 114.
+
+### And a stronger Culture rival gets no friendship, then war (2026-12-25)
+
+One King rival assigned Culture, against default seats without bonuses, won 67 of
+80 four-player games around turn 129. From turn 105 nearly all of us gave it an
+alliance or Open Borders and had a trade route with it. Those are worth +25%
+Tourism each, so it earned about 1.4 times what it would have alone. The seats
+read its race in time and could not act: 38 of their 40 warnings ended "barred:
+we are declared friends".
+
+Now, where a third civilization has no more bonuses than we do, a rival with more
+gets no new friendship or alliance once the first tourists visit it, and war once
+it has a quarter of the visitors it needs. War cancels the Open Borders and the
+routes. No siege is sent, and there is no peace while its race stands that far
+along (`advanced/culture_leader_war.rs`).
+
+Games the default seats won, the same maps with the old rule and the new one, 250
+turns:
+
+| Players | Its bonuses | Games | Old rule | New rule | Its win, old | New |
+|---|---|---:|---:|---:|---:|---:|
+| 3 | King | 80 | 5 | **32** | t130 | t140 |
+| 4 | King | 80 | 13 | **46** | t128 | t142 |
+| 6 | King | 60 | 5 | **41** | t135 | t156 |
+| 4 | Immortal | 60 | 2 | 2 | t100 | t110 |
+
+The parts, on the four-player King maps:
+
+| What the rival loses | Won of 80 |
+|---|---:|
+| Nothing | 13 |
+| Friendships and alliances | 9 |
+| Those, and the Tourism from Open Borders and routes | 24 |
+| Those, by war at a quarter of its race | 44 |
+
+At Immortal it wins about ten turns later and still wins. Our own victory there
+would have to come before turn 110, and Diplomacy comes at 162.
+
+Three limits:
+
+- **Not alone.** One default seat among three King rivals won 27 of 150 games
+  with the war and 27 without, and held a city fewer (6.6 against 7.6): the other
+  rivals stay the leader's friends. So a third civilization without the bonuses
+  must be there. With three of each at a table of six our seats won 11 of 80 games
+  and 8 without it, and the rivals' Culture wins fell from 24 to 16.
+- **Not in duels**, where nobody else is there. Not played.
+- **Not on level terms.** 64 four-player seat records at Prince, none different.
+
+Against a King rival on another plan it costs no games. Against Diplomacy our
+seats hold about 0.8 fewer cities. Games won by us; the old rule here, and at
+Immortal above, was played on a build 13 commits older:
+
+| Players | Its plan | Games | Old rule | New rule |
+|---|---|---:|---:|---:|
+| 4 | Diplomacy | 80 | 47 | 58 |
+| 4 | Science | 80 | 31 | 28 |
+| 4 | Religion | 80 | 73 | 74 |
+| 6 | Diplomacy | 60 | 36 | 42 |
+| 6 | Science | 60 | 19 | 25 |
+
+What is left at King is Science: that rival wins about 60% of the games around
+turn 150, twelve turns before our Diplomatic Victory.
 
 ### So a duel opens on Diplomacy (2026-12-24)
 

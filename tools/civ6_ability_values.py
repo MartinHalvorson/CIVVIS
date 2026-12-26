@@ -52,6 +52,7 @@ TABLES = {
         )
     },
     "RequirementSets": "RequirementSetId",
+    "TypeTags": ("Type", "Tag"),
 }
 
 
@@ -67,15 +68,27 @@ class Ability:
     where two of our keys are one modifier under different conditions: the
     values of the requirements' arguments, or nothing.
 
+    ``scale`` has one part for each modifier where each is worth something else:
+    1 a level is 1, 2 and 3. ``whom`` is a requirement, or what one asks for, that
+    the modifier has to have: a number for that condition alone. ``given_by`` is
+    the modifier that hands out the ability this one is part of: a ruleset can
+    take the first away and leave the second. ``owner`` is who has to have it, where
+    a ruleset gives it to somebody else. ``tagged`` is a class of unit, and
+    the names are abilities then: 1 for those that reach it.
+
     A number of a policy card counts only the modifiers that card has.
     """
 
     modifiers: tuple[str, ...]
     argument: str = "Amount"
-    scale: float = 1
+    scale: float | tuple[float, ...] = 1
     add: bool = False
     requirement: bool = False
     asks: tuple[str, ...] | None = None
+    whom: str | None = None
+    given_by: str | None = None
+    owner: str | None = None
+    tagged: str | None = None
 
 
 def by(*modifiers: str, **how) -> Ability:
@@ -352,8 +365,71 @@ KEYED: dict[str, Ability] = {
         by("TRAIT_LAND_ARMIES_COMBAT_STRENGTH", "TRAIT_LAND_CORPS_COMBAT_STRENGTH"),
 }
 
+KILL = "PercentDefeatedStrength"
 # ``data/abilities.json`` names a modifier outright. These say more than that.
 NAMED: dict[str, Ability] = {
+    # Leaders' own Combat Strength.
+    "ambiorix_ranged": by("ABILITY_AMBIORIX_NEIGHBOR_COMBAT_BONUS", tagged="CLASS_RANGED"),
+    "barbarossa_combat_bonus_vs_unique_units":
+        by(
+            "BARBAROSSA_COMBAT_BONUS_VS_CITY_STATES",
+            whom="REQUIREMENT_OPPONENT_UNIT_TAG_MATCHES",
+        ),
+    "bbg_science_on_kills": by("BBG_SCIENCE_ON_KILLS", argument=KILL),
+    "bbg_sumer_influence_point_per_alliance_level":
+        by(
+            *(f"BBG_SUMER_INFLUENCE_POINT_PER_ALLIANCE_LEVEL_{level}" for level in (1, 2, 3)),
+            scale=(1, 1 / 2, 1 / 3),
+        ),
+    "bbg_summer_combat_ally":
+        by(
+            *(f"BBG_SUMMER_COMBAT_ALLY_{level}" for level in (1, 2, 3)),
+            scale=(1, 1 / 2, 1 / 3),
+        ),
+    "genghis_khan_heavy_cavalry":
+        by(
+            "TRAIT_CAVALRY_CAPTURE_CAVALRY", "TRAIT_COMBAT_BONUS_FOR_CAVALRY",
+            argument=THERE, whom="PROMOTION_CLASS_HEAVY_CAVALRY",
+        ),
+    "hojo_tokimune_combat_bonus":
+        by("HOJO_TOKIMUNE_COASTAL_COMBAT_BONUS", "HOJO_TOKIMUNE_SHALLOW_WATER_COMBAT_BONUS"),
+    "leader_all_combat_units":
+        by(
+            "ABILITY_PHILIP_II_COMBAT_BONUS_OTHER_RELIGION",
+            "ABILITY_TOMYRIS_BONUS_VS_WOUNDED_UNITS",
+            tagged="CLASS_ALL_COMBAT_UNITS",
+        ),
+    "leader_warrior_monk":
+        by(
+            "ABILITY_AMBIORIX_NEIGHBOR_COMBAT_BONUS",
+            "ABILITY_HOJO_TOKIMUNE_COASTAL_COMBAT_BONUS",
+            "ABILITY_MUTAL_COMBAT_STRENGTH_NEAR_CAPITAL",
+            tagged="CLASS_WARRIOR_MONK",
+        ),
+    "menelik_hills_combat": by("MENELIK_HILLS_COMBAT", given_by="TRAIT_HILLS_COMBAT"),
+    "montezuma_aircraft":
+        by("ABILITY_MONTEZUMA_COMBAT_BONUS_PER_LUXURY", tagged="CLASS_AIRCRAFT"),
+    "nihang_strength":
+        by(*(f"NIHANG_{name}_STRENGTH" for name in ("ACADEMY", "ARMORY", "BARRACKS"))),
+    "trait_adjust_jointwar_experience":
+        by("TRAIT_ADJUST_JOINTWAR_EXPERIENCE", argument="Range"),
+    "trait_adjust_jointwar_plunder":
+        by("TRAIT_ADJUST_JOINTWAR_PLUNDER", argument="Multiplier"),
+    "trait_faith_into_science_hills":
+        by("TRAIT_FAITH_INTO_CULTURE_HILLS", "TRAIT_FAITH_INTO_SCIENCE_HILLS"),
+    "trait_faith_into_science_resource":
+        by(
+            "TRAIT_FAITH_INTO_CULTURE_HILLS", "TRAIT_FAITH_INTO_SCIENCE_HILLS",
+            whom="REQUIREMENT_PLOT_RESOURCE_VISIBLE",
+        ),
+    "trait_grant_culture_unit_trained_bronze_working":
+        by("TRAIT_GRANT_CULTURE_UNIT_TRAINED", argument=THERE, whom="TECH_BRONZE_WORKING"),
+    "trait_leader_faith_kills": by("TRAIT_LEADER_FAITH_KILLS", argument=KILL),
+    "trieu_unfriendly_movement":
+        by("TRIEU_UNFRIENDLY_MOVEMENT", owner="ABILITY_TRIEU_FEATURES"),
+    "voi_chien_unfriendly_movement":
+        by("TRIEU_UNFRIENDLY_MOVEMENT", owner="ABILITY_VOI_CHIEN"),
+    "trieu_features_robot": by("ABILITY_TRIEU_FEATURES", tagged="CLASS_GIANT_DEATH_ROBOT"),
     # The league's colonies are far away and not overseas.
     "colony_distance_from_capital":
         by(
@@ -457,18 +533,49 @@ def asked(tables: dict, modifier: str) -> tuple[str, ...]:
     ))
 
 
+def has_condition(tables: dict, modifier: str, what: str) -> bool:
+    """Whether a modifier has a requirement of this type, or one that names this."""
+    row = tables["Modifiers"].get((modifier,), {})
+    sets = {row.get("OwnerRequirementSetId"), row.get("SubjectRequirementSetId")} - {None, ""}
+    wanted = {
+        row["RequirementId"]
+        for row in tables["RequirementSetRequirements"].values()
+        if row["RequirementSetId"] in sets
+    }
+    return any(
+        tables["Requirements"].get((name,), {}).get("RequirementType") == what for name in wanted
+    ) or any(
+        key[0] in wanted and row["Value"] == what
+        for key, row in tables["RequirementArguments"].items()
+    )
+
+
 def holds(tables: dict, held: dict, ability: Ability, card: str | None, modifier: str) -> bool:
     """Whether somebody has the modifier, in the way the number of ours means."""
     owners = held.get(modifier, set())
     if not (("PolicyModifiers", card) in owners if card else owners):
+        return False
+    if ability.owner and ability.owner not in {name for _, name in owners}:
+        return False
+    if ability.given_by and not held.get(ability.given_by):
+        return False
+    if ability.whom and not has_condition(tables, modifier, ability.whom):
         return False
     return ability.asks is None or asked(tables, modifier) == ability.asks
 
 
 def worth(tables: dict, held: dict, ability: Ability, eras: list[str], card: str | None = None):
     """The number the database gives one ability: 0 when nobody has it."""
+    if ability.tagged:
+        reached = {(name, ability.tagged) in tables["TypeTags"] for name in ability.modifiers}
+        if len(reached) != 1:
+            raise ValueError(f"{', '.join(ability.modifiers)} differ about {ability.tagged}")
+        return int(reached.pop())
     found = []
-    for modifier in ability.modifiers:
+    scales = ability.scale
+    if not isinstance(scales, tuple):
+        scales = (scales,) * len(ability.modifiers)
+    for modifier, scale in zip(ability.modifiers, scales, strict=True):
         if ability.requirement:
             row = tables["RequirementArguments"].get((modifier, ability.argument))
             if row is None and (modifier,) not in tables["Requirements"]:
@@ -485,7 +592,7 @@ def worth(tables: dict, held: dict, ability: Ability, eras: list[str], card: str
         if row is None:
             raise KeyError(f"{modifier} has no {ability.argument}")
         value = value_of(row["Value"], eras)
-        found.append(value if isinstance(value, str) else round(value * ability.scale, 6))
+        found.append(value if isinstance(value, str) else round(value * scale, 6))
     if ability.add:
         return sum(found)
     if len(set(found)) != 1:
@@ -536,24 +643,38 @@ def circumstances(tables: dict, modifier: str, own: set) -> dict[str, object]:
     }
 
 
+# A modifier under another condition than in the game, where another number of
+# ours has the rest.
+CONDITIONS_TOLD = {
+    "TOMYRIS_BONUS_VS_WOUNDED_UNITS": "bbg_tomyris_bonus_vs_wounded_units_medieval_modifier",
+}
+
+
 def told_apart(before: dict, after: dict, load) -> dict[str, list[str]]:
     """The numbers whose modifiers two databases do not merely value differently,
     with what differs. One that nobody has any more is a 0 and is left out."""
     pairs = abilities(load)
     own = {(name, pair.argument) for pair in pairs.values() for name in pair.modifiers}
     had, held = attachments(before), attachments(after)
+    conditions = {*CONDITIONS_TOLD, *(
+        name for pair in pairs.values() if pair.whom for name in pair.modifiers
+    )}
     found: dict[str, list[str]] = {}
     for path, pair in pairs.items():
         card = card_of(path)
         for modifier in pair.modifiers:
-            if pair.requirement or not holds(after, held, pair, card, modifier):
+            if pair.requirement or pair.tagged or not holds(after, held, pair, card, modifier):
                 continue
             # What one ruleset adds has nothing to be compared with.
             if not holds(before, had, pair, card, modifier):
                 continue
             was, now = circumstances(before, modifier, own), circumstances(after, modifier, own)
-            unlike = [part for part in was if was[part] != now[part]]
-            if card is None and had.get(modifier) != held[modifier]:
+            unlike = [
+                part for part in was
+                if was[part] != now[part]
+                and not (modifier in conditions and part in ("for whom", "to what"))
+            ]
+            if card is None and pair.owner is None and had.get(modifier) != held[modifier]:
                 unlike.append("owner")
             if unlike:
                 found.setdefault(path, []).append(f"{modifier}: {', '.join(unlike)}")

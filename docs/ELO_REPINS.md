@@ -3910,3 +3910,32 @@ The engine before this change measures **16,068 decisions /
 `0x5c9a_7baa_63e6_8ceb`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v141 (2026-12-25) — starts are dealt out as the game deals them
+
+The game adds the land up by continent, cuts it across by a fixed table, and gives each
+civilization the plot of its part that is worth most. The engine grew one region a seat
+out of each landmass and drew the plot by odds. Every generated world therefore has
+other starts, and the city-states go where the land is worth most rather than to each
+civilization in turn. The rules are in `FIDELITY.md`, "How the land is dealt among the
+starts".
+
+The engine before this change measures **15,838 decisions /
+`0x5c9a_7baa_63e6_8ceb`**. The corrected engine measures **15,814 decisions /
+`0x5c55_4d92_9025_c534`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v142 (2026-12-25) — lakes count as coast, and homes gain Housing when the game says
+
+A Lighthouse gives a lakeside city its 2 further Housing, and a city founded by a lake no
+longer earns the Eureka for Sailing. Stepwells, Golf Courses and Kampungs house one more
+from Sanitation, Globalization and Mass Production. A Neighborhood at Appeal -1 or -3 houses
+one more. The rules are in `FIDELITY.md`, "What a lake counts for", "Improvements that house
+more later" and "Where Appeal's steps lie for a home".
+
+The engine before this change measures **15,814 decisions /
+`0x5c55_4d92_9025_c534`**. The corrected engine measures **15,889 decisions /
+`0xdc59_a516_5639_cd44`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

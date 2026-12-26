@@ -3,6 +3,7 @@
     "effects": {
       "governor_production_per_pop": 1
     },
+    "note": "+1 Production for each Citizen in cities with a Governor. +10% Science.",
     "slots": {
       "military": 2,
       "wildcard": 2
