@@ -657,6 +657,7 @@ mod enkidu;
 /// The follower beliefs India gains from religions that are not a city's
 /// majority. See `game/follower_beliefs.rs`.
 mod follower_beliefs;
+mod research_alliance;
 pub use emergencies::EmergencyMarks;
 pub(crate) use emergencies::{emergency_is_a_war, emergency_is_aid};
 /// What a nuclear detonation does to one tile of ground. See
