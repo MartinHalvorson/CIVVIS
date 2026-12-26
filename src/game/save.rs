@@ -278,8 +278,6 @@ pub(super) struct GameSer {
     deforestation_points: i32,
     #[serde(default)]
     deforestation_turns: u32,
-    #[serde(default)]
-    meteor_strikes: u32,
     #[serde(default = "default_disaster_intensity")]
     disaster_intensity: u8,
     #[serde(
@@ -459,7 +457,6 @@ impl From<GameSer> for Game {
             forest_at_start: s.forest_at_start,
             deforestation_points: s.deforestation_points,
             deforestation_turns: s.deforestation_turns,
-            meteor_strikes: s.meteor_strikes,
             disaster_intensity: s.disaster_intensity,
             disaster_frequency: s.disaster_frequency,
             game_modes: s.game_modes.into(),
@@ -864,7 +861,6 @@ impl From<Game> for GameSer {
             forest_at_start: g.forest_at_start,
             deforestation_points: g.deforestation_points,
             deforestation_turns: g.deforestation_turns,
-            meteor_strikes: g.meteor_strikes,
             disaster_intensity: g.disaster_intensity,
             disaster_frequency: g.disaster_frequency,
             game_modes: g.game_modes.into_inner(),

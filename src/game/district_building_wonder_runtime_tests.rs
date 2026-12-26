@@ -349,15 +349,10 @@ fn stonehenge_is_a_holy_site_for_founding_and_alhambra_is_a_fort() {
 #[test]
 fn meteors_pepper_open_land_and_grant_advanced_heavy_cavalry() {
     let (mut game, city, _) = one_city(90_4441);
-    // Showers fall with every game mode off. At the turn limit every remaining
-    // strike is forced in, and the default intensity's budget is six per game.
-    game.turn = game.max_turns;
-    for expected in 1..=6u32 {
-        game.process_meteors();
-        assert_eq!(game.meteor_strikes, expected);
+    let mut rng = crate::rng::Rng::new(90_4441);
+    for _ in 0..6 {
+        game.meteor_falls(&mut rng);
     }
-    game.process_meteors();
-    assert_eq!(game.meteor_strikes, 6);
     let sites: Vec<Pos> = game
         .map
         .tiles

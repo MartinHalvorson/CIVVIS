@@ -52,8 +52,9 @@ class TreeWords(unittest.TestCase):
 
     def test_a_number_that_is_no_count_is_not_read_as_one(self):
         asks = self.said["asks"]
-        self.assertRegex(asks["buttress"], r"^Build an? \w+ era or later wonder$")
-        self.assertRegex(asks["flight"], r"^Build an? \w+ era or later wonder$")
+        # The row's number counts eras from 1, Ancient (`Boosts.NumItems`).
+        self.assertEqual(asks["buttress"], "Build a Classical era or later wonder")
+        self.assertEqual(asks["flight"], "Build an Industrial era or later wonder")
         self.assertEqual(asks["conservation"], "Have a Neighborhood district with Breathtaking Appeal")
         self.assertEqual(asks["chemistry"], "Have a level 2 alliance")
 
