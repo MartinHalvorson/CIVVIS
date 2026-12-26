@@ -18073,6 +18073,7 @@ impl Game {
             .collect();
         let era_name = ERA_NAMES.get(era).copied().unwrap_or("a new");
         for pid in majors.clone() {
+            let era_name = pretty(era_name);
             self.note(pid, "General", format!("entered the {era_name} era"), None);
             self.a_comandante_joins(pid);
         }
