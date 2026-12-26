@@ -3494,11 +3494,13 @@ fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
         building: crate::name!("coal_power_plant"),
     };
     let normal_plant_cost = g.item_cost_for_city(0, city, &plant);
+    let normal_plant_mult = g.item_prod_mult(0, city, Some(&plant));
     g.active_congress_effects
         .push(effect("global_energy_treaty", "B", "coal_power_plant"));
+    assert_eq!(g.item_cost_for_city(0, city, &plant), normal_plant_cost);
     assert_eq!(
-        g.item_cost_for_city(0, city, &plant),
-        normal_plant_cost * 0.5
+        g.item_prod_mult(0, city, Some(&plant)),
+        normal_plant_mult + 1.0
     );
     g.active_congress_effects.clear();
     g.active_congress_effects

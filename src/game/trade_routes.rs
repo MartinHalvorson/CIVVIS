@@ -359,6 +359,32 @@ impl Game {
         yields
     }
 
+    /// What Sovereignty's first option adds to a Trade Route to a city-state of its type.
+    ///
+    /// `MINOR_CIV_*_SEND_TRADE_ROUTE_BONUS` gives every such route 1 of the type's yield, or
+    /// 2 Gold. `GameCore_XP2.dll` (`b5d6e0`) adds the row only while the resolution is in
+    /// force for the type, and doubles it then; without it a route gets nothing of the kind.
+    fn sovereignty_route_yields(&self, host: usize) -> Yields {
+        let mut paid = Yields::default();
+        let host = &self.players[host];
+        if !host.is_city_state() {
+            return paid;
+        }
+        let kind = self.cs_type(&host.civ);
+        if host.civ == "Free Cities" || !self.congress_effect_active("sovereignty", "A", kind) {
+            return paid;
+        }
+        match kind {
+            "scientific" => paid.science = 2.0,
+            "cultural" => paid.culture = 2.0,
+            "religious" => paid.faith = 2.0,
+            "industrial" | "militaristic" => paid.production = 2.0,
+            "trade" => paid.gold = 4.0,
+            _ => {}
+        }
+        paid
+    }
+
     pub(super) fn trade_route_yields_for_city(
         &self,
         owner: usize,
@@ -369,10 +395,9 @@ impl Game {
         let mut yields = self.route_yields_for_city(city, domestic);
         let player = &self.players[owner];
         if !domestic {
-            // Gathering Storm ships city-state `SEND_TRADE_ROUTE_BONUS` rows,
-            // but the host does not apply those rows to origin route yields.
-            // Keep this absent for host parity; Sovereignty A consequently has
-            // no route-yield change in the installed game either.
+            if !self.active_congress_effects.is_empty() {
+                yields.add(self.sovereignty_route_yields(city.owner));
+            }
             yields.gold += city.great_person_foreign_route_gold;
             // The league's Trade Policy, which may take more than there is.
             if let Some(policy) = self.congress_side_on("trade_policy", city.owner) {
