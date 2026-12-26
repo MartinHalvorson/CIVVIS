@@ -1923,13 +1923,35 @@ do
 		(lastEvent("queue_move_departure_released") or ""):find('"grace":true', 1, true) ~= nil, true)
 	check("t114: queue drains", queue.pendingCount(), 0)
 
+	-- civvis-t12-20261224T191127Z t107. The original Archer's walk
+	-- and shot both disappeared at 1.247 s. Its blocker left at 1.803 s.
+	column()
+	applyOrders(player, PID, 7, {follow(), row(BEHIND, "RANGE_ATTACK", 7, 5), lead()})
+	firstSix()
+	tickAt(1.247)
+	check("t107: retain the Archer's orders while the blocker leaves", queue.pending[BEHIND] ~= nil, true)
+	check("t107: neither action fires through the blocker", ops(BEHIND), "")
+	host.arrive(AHEAD)
+	tickAt(1.803)
+	check("t107: dispatch the walk only", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+	host.arrive(BEHIND)
+	tickAt(1.9)
+	check("t107: shoot once from the new position", ops(BEHIND), "UNITOPERATION_MOVE_TO,UNITOPERATION_RANGE_ATTACK")
+	check("t107: queue drains", queue.pendingCount(), 0)
+
 	-- A genuinely stuck departure still fails within the bounded grace.
 	column()
 	applyOrders(player, PID, 7, {follow(), lead()})
 	firstSix()
-	tickAt(1.14)
-	check("timed out: accepted unit did not clear within a real second", queue.pending[BEHIND], nil)
+	tickAt(1.84)
+	check("timed out: accepted unit did not clear within the grace period", queue.pending[BEHIND], nil)
 	check("timed out: follower has no speculative move", ops(BEHIND), "")
+
+	column()
+	applyOrders(player, PID, 7, {follow(), lead()})
+	for _ = 1, 6 do tickAt(0.08) end
+	check("frozen clock: no grace beyond six callbacks", queue.pending[BEHIND], nil)
+	check("frozen clock: no speculative move", ops(BEHIND), "")
 
 	-- A high-frequency callback burst cannot outrun the hard total cap.
 	column()
