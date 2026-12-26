@@ -1407,7 +1407,13 @@ impl Game {
     /// nuclear strikes, the Moon, Great People, governors and the rest of
     /// `EMPIRE`.
     fn push_empire_actions(&self, pid: usize, p: &Player, acts: &mut Vec<Action>) {
+        let may_change_government = self
+            .government_change_cost(pid)
+            .is_some_and(|price| price <= p.gold);
         for (g, spec) in &self.rules.governments {
+            if !may_change_government {
+                break;
+            }
             let ok = spec
                 .civic
                 .as_ref()

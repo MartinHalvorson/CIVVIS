@@ -20,6 +20,7 @@ fn political_philosophy(gene: bool) -> (Game, AdvancedAi) {
 #[test]
 fn without_the_gene_the_conquest_lane_takes_oligarchy() {
     let (mut g, ai) = political_philosophy(false);
+    g.open_government(0);
     ai.strategic_government(&mut g, 0, GrandStrategy::Conquest);
     assert_eq!(g.players[0].government.as_deref(), Some("oligarchy"));
 }
@@ -27,6 +28,7 @@ fn without_the_gene_the_conquest_lane_takes_oligarchy() {
 #[test]
 fn at_peace_the_gene_takes_the_classical_republic() {
     let (mut g, ai) = political_philosophy(true);
+    g.open_government(0);
     ai.strategic_government(&mut g, 0, GrandStrategy::Conquest);
     assert_eq!(
         g.players[0].government.as_deref(),
@@ -38,6 +40,7 @@ fn at_peace_the_gene_takes_the_classical_republic() {
 fn at_war_with_a_major_the_gene_keeps_oligarchy() {
     let (mut g, ai) = political_philosophy(true);
     g.at_war.insert((0, 1));
+    g.open_government(0);
     ai.strategic_government(&mut g, 0, GrandStrategy::Conquest);
     assert_eq!(g.players[0].government.as_deref(), Some("oligarchy"));
 }
@@ -45,17 +48,20 @@ fn at_war_with_a_major_the_gene_keeps_oligarchy() {
 #[test]
 fn a_republic_at_war_switches_to_oligarchy_and_stays_there() {
     let (mut g, ai) = political_philosophy(true);
+    g.open_government(0);
     ai.strategic_government(&mut g, 0, GrandStrategy::Conquest);
     assert_eq!(
         g.players[0].government.as_deref(),
         Some("classical_republic")
     );
     g.at_war.insert((0, 1));
+    g.open_government(0);
     ai.strategic_government(&mut g, 0, GrandStrategy::Conquest);
     assert_eq!(g.players[0].government.as_deref(), Some("oligarchy"));
     // Peace again: Oligarchy is already ours, and a return to the Republic
     // would be an equal-capacity repeat.
     g.at_war.clear();
+    g.open_government(0);
     ai.strategic_government(&mut g, 0, GrandStrategy::Conquest);
     assert_eq!(g.players[0].government.as_deref(), Some("oligarchy"));
 }
@@ -63,8 +69,10 @@ fn a_republic_at_war_switches_to_oligarchy_and_stays_there() {
 #[test]
 fn divine_right_still_takes_monarchy_over_the_republic() {
     let (mut g, ai) = political_philosophy(true);
+    g.open_government(0);
     ai.strategic_government(&mut g, 0, GrandStrategy::Conquest);
     g.players[0].civics.insert(crate::name!("divine_right"));
+    g.open_government(0);
     ai.strategic_government(&mut g, 0, GrandStrategy::Conquest);
     assert_eq!(g.players[0].government.as_deref(), Some("monarchy"));
 }

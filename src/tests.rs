@@ -457,6 +457,7 @@ fn returning_to_a_former_government_costs_anarchy() {
 
     // First adoptions are free: the government takes power at once.
     for government in ["chiefdom", "autocracy"] {
+        g.open_government(0);
         g.apply(
             0,
             &Action::Government {
@@ -478,6 +479,7 @@ fn returning_to_a_former_government_costs_anarchy() {
 
     // Going back to Chiefdom is a return, so the empire falls apart for
     // two turns first.
+    g.open_government(0);
     g.apply(
         0,
         &Action::Government {
@@ -1604,6 +1606,7 @@ fn policy_cards() {
     g.players[0]
         .civics
         .insert(crate::name!("political_philosophy"));
+    g.open_government(0);
     g.apply(
         0,
         &Action::Government {
@@ -1621,6 +1624,7 @@ fn policy_cards() {
     assert_eq!(g.players[0].policies.len(), 3);
     // Going back to a government already lived under costs Anarchy, and
     // the layout is trimmed when the old government retakes power.
+    g.open_government(0);
     g.apply(
         0,
         &Action::Government {

@@ -16975,6 +16975,8 @@ mod visibility_tests;
 
 #[cfg(test)]
 mod combat_scenarios;
+#[cfg(test)]
+mod fortify_order_tests;
 
 #[cfg(test)]
 mod combat_row_rules_tests;

@@ -30814,6 +30814,10 @@ function empireGovernment() {
     ? `Anarchy — ${titleCase(me.pending_government || "")} takes power in ${anarchy} turn${anarchy === 1 ? "" : "s"}`
     : [titleCase(me.government || "No government yet"), ((RULES.governments || {})[me.government] || {}).note]
       .filter(Boolean).join(" · ");
+  // Free on the turn a civic is finished; at other times the price of opening
+  // the deck, which opens the government with it.
+  const govPrice = me.government_change_cost
+    ? ` · ${Math.round(me.government_change_cost)} Gold` : "";
   const govs = legalFor("government").map(a => {
     const spec = (RULES.governments || {})[a.government] || {};
     const slots = spec.slots
@@ -30824,7 +30828,7 @@ function empireGovernment() {
       note: [spec.note, slots, tried.has(a.government)
         ? "You have held it before, so taking it up again brings 2 turns of Anarchy."
         : "New to you: no Anarchy."].filter(Boolean).join("<br>"),
-      actions: [empireAct(a, tried.has(a.government) ? "Adopt ⚠ Anarchy" : "Adopt",
+      actions: [empireAct(a, (tried.has(a.government) ? "Adopt ⚠ Anarchy" : "Adopt") + govPrice,
         tried.has(a.government) ? "" : "primary")],
     });
   });
@@ -30887,7 +30891,7 @@ function empireGovernment() {
     .filter(([id, spec]) => id !== me.government && spec.civic && known.has(spec.civic)).length;
   const inHand = (me.available_policies || []).filter(id => !(me.policies || []).includes(id)).length;
   return empireGroup("Government", current, empireGrid(govs, over ||
-      (others ? "The government cannot be changed right now." : "No other government is unlocked yet."))) +
+      (others ? "You can change government on a turn you finish a civic." : "No other government is unlocked yet."))) +
     empireGroup("Policy slots", `${emptyPolicySlots()} empty of ${frames.length}` +
         (ledger && (me.policies || []).length
           ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "nothing measurable"}` : "") + deckNote,
