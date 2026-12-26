@@ -87,8 +87,11 @@ integers, no bit operators and no `goto`. Three rules keep the result fast:
 * A seat's memory is one array with a number for every four bytes. An aligned
   word is read in place as `m[a/4]`. Smaller and unaligned accesses call the
   functions in `Memory.lua`.
-* `Natives.lua` replaces three library searches with Lua written by hand, when
-  the build kept its function names and the signatures match.
+* The release build keeps Wasm function names on the build machine so the
+  translator can select the `memchr`, `memcmp` and `skip_to_escape` routines
+  in `Natives.lua`. A missing name or a changed signature leaves that search
+  in ordinary translated Lua. Check `search_helpers` in the build receipt to
+  see which routines were selected. Only the generated scripts go into the mod.
 
 Each rule rests on an argument about values, and a wrong one shows up only for
 rare numbers. `tools/test_workshop_planner.py` therefore writes random
