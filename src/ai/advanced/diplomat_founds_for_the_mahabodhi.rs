@@ -43,15 +43,19 @@
 //! (40 of 54 in the first set, 17 of 32 without); a seat that misses that
 //! session is mostly conquered on turns 160 to 200.
 //!
-//! **Those games had too little of a race for the Temple** (2026-12-26). The
-//! seat finished 59 of the 67 Temples it started (88%). Live, of 35 games in
-//! which it was offered to our seat, we built it in 12 (34%) and the offer
-//! was withdrawn in 20, on turns 62 to 116. With one more rival taking it in
-//! 80% of games on a turn drawn evenly from 62 to 116, the seat finishes 34
-//! of 55 (62%), and on the first 96 maps 35 won without the rule, 46 with (22
-//! gained, 11 lost, z 1.9). The builds lost are the ones that finish after
-//! turn 80. Read any figure above as at least twice what the live race
-//! leaves.
+//! **The race for the Temple** (2026-12-26, read from the real board, never
+//! from a seat's view). On the first 96 maps the seat built it first in 59
+//! games, at a median turn 79, and a rival in 32, at a median turn 109. With
+//! our builds taken out, a rival holds it by turn 100 in 21% of games and by
+//! turn 120 in 42%. Where our seat founds no religion those are 30% and 55%
+//! on the same maps and 39% and 61% in 200 games of every lane; in 14 live
+//! offers, 14% and 63% (#10672, `tools/mahabodhi_race.py`). So the simulated
+//! rivals race at about the live pace. What no live game has shown yet is
+//! our own pace: live seats, on rules older than this one, built it on turns
+//! 68 to 122, in 12 of 35 games where it was offered. With a second rival
+//! race laid on top of the first (80% of games, a turn drawn evenly from 62
+//! to 116) the same maps give 35 won without the rule and 46 with (22 gained,
+//! 11 lost, z 1.9): the floor, should a live seat prove that slow.
 //!
 //! **Live** (86 finished six-player Deity games with the Diplomatic victory
 //! on, 2026-12-08..26): a seat that built a Diplomatic-point wonder won 17 of
