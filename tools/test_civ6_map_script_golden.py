@@ -2,7 +2,7 @@
 """`civ6_map_script_golden.py` throws the crate's dice, builds the crate's
 fractal, and has written a fixture for every world it says it writes.
 
-The fixtures are what `src/mapgen/shipped/tests.rs` holds the Rust port to, so
+The fixtures are what `crates/civvis-mapgen/src/mapgen/shipped/tests.rs` holds the Rust port to, so
 the two sides have to start from the same numbers. The values pinned here are
 pinned again in that file (`the_fixture_tool_and_the_port_share_their_dice_and
 _their_fractal`); changing either implementation alone turns one of them red.
@@ -16,6 +16,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -81,6 +82,14 @@ class AWorldIsWrittenAsText(unittest.TestCase):
         terrain = {0: 9, 1: 16, 2: 16}
         self.assertEqual(golden.render(plots, terrain, 3, 1), "t\n")
 
+    def test_the_rivers_under_a_world(self):
+        # By plot index from the south-west: a river on the east side, on both
+        # southern sides, on every side a plot answers for, and none.
+        side = SimpleNamespace
+        rivers = {0: side(e=True, se=None, sw=None), 1: side(e=None, se=True, sw=True),
+                  2: side(e=True, se=True, sw=True), 3: side(e=None, se=None, sw=None)}
+        self.assertEqual(golden.render_rivers(rivers, 2, 2), "7.\n16\n")
+
 
 class EveryFixtureIsOnDisk(unittest.TestCase):
     def test_each_script_has_each_size_and_seed(self):
@@ -111,6 +120,12 @@ class EveryFixtureIsOnDisk(unittest.TestCase):
                 width, height, seed, age = fixture
                 with self.subTest(name=name, size=(width, height), seed=seed, age=age):
                     lines = golden.fixture_path(name, *fixture).read_text().splitlines()
+                    if golden.SCRIPTS[name] in golden.RIVERS_FROM_THE_SEA:
+                        lines, blank, rivers = lines[:height], lines[height], lines[height + 1:]
+                        self.assertEqual(blank, "")
+                        self.assertEqual(len(rivers), height)
+                        self.assertTrue(all(len(row) == width for row in rivers))
+                        self.assertTrue(set("".join(rivers)) - {"."}, "no rivers")
                     self.assertEqual(len(lines), height)
                     self.assertTrue(all(len(line) <= 2 * width for line in lines))
                     self.assertTrue(any(line.strip() for line in lines), "an empty world")

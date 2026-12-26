@@ -486,54 +486,64 @@ pub struct Gate {
     valves: u32,
 }
 
-/// Whether the gate refuses `action`; called by `Game::apply` only while a
-/// gate is set. Counts the refusal and spends a unit's moves at [`VALVE`].
-pub(crate) fn gate_refuses(g: &mut Game, pid: usize, action: &Action) -> Option<&'static str> {
-    let refused = {
-        let gate = g.host_gate.as_deref()?;
-        if pid != gate.player {
+/// Whether the gate refuses `action`; called by `Game::apply` through
+/// [`crate::game::ActionGate`] only while a gate is set. Counts the refusal
+/// and spends a unit's moves at [`VALVE`].
+impl crate::game::ActionGate for Gate {
+    fn refuses(&mut self, g: &mut Game, pid: usize, action: &Action) -> Option<&'static str> {
+        if pid != self.player {
             return None;
         }
-        match action {
+        let (uid, reason) = match action {
             Action::Attack { unit, target } | Action::Ranged { unit, target } => {
-                let on_a_unit = gate.no_unit_strike.contains(unit)
+                let on_a_unit = self.no_unit_strike.contains(unit)
                     && g.city_at(*target).is_none()
                     && g.unit_ids_at(*target).iter().any(|id| {
                         g.units
                             .get(id)
-                            .is_some_and(|u| gate.victims.contains(&u.owner))
+                            .is_some_and(|u| self.victims.contains(&u.owner))
                     });
                 on_a_unit.then_some((*unit, "host tactics: this unit holds its blow this turn"))
             }
-            Action::Move { unit, .. } | Action::MoveTo { unit, .. } => gate
+            Action::Move { unit, .. } | Action::MoveTo { unit, .. } => self
                 .hold
                 .contains(unit)
                 .then_some((*unit, "host tactics: this unit's move is the harness's")),
-            Action::Swap { unit, .. } => gate
+            Action::Swap { unit, .. } => self
                 .hold
                 .contains(unit)
                 .then_some((*unit, "host tactics: this unit's move is the harness's")),
             _ => None,
-        }
-    };
-    let (uid, reason) = refused?;
-    let spend = {
-        let gate = g.host_gate.as_deref_mut()?;
-        gate.refusals += 1;
-        let count = gate.refused.entry(uid).or_insert(0);
+        }?;
+        self.refusals += 1;
+        let count = self.refused.entry(uid).or_insert(0);
         *count += 1;
         if *count == VALVE {
-            gate.valves += 1;
+            self.valves += 1;
+            if let Some(unit) = g.units.get_mut(&uid) {
+                unit.moves_left = 0.0;
+                unit.attacks_left = 0;
+            }
         }
-        *count == VALVE
-    };
-    if spend {
-        if let Some(unit) = g.units.get_mut(&uid) {
-            unit.moves_left = 0.0;
-            unit.attacks_left = 0;
-        }
+        Some(reason)
     }
-    Some(reason)
+
+    fn clone_box(&self) -> Box<dyn crate::game::ActionGate> {
+        Box::new(self.clone())
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+        self
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn gate_refuses(g: &mut Game, pid: usize, action: &Action) -> Option<&'static str> {
+    g.check_host_gate(pid, action)
 }
 
 fn gap(g: &Game, from: Pos, plots: &[Pos]) -> i32 {
@@ -1614,7 +1624,11 @@ impl<A: Ai> Ai for HostTacticsSeat<A> {
             train_siege(g, pid, &host, &mut self.census.gate);
         }
         self.inner.take_turn(g, pid);
-        if let Some(gate) = g.host_gate.take() {
+        if let Some(gate) = g
+            .host_gate
+            .take()
+            .and_then(|gate| gate.into_any().downcast::<Gate>().ok())
+        {
             self.census.gate.refusals += gate.refusals;
             self.census.gate.valves += gate.valves;
         }

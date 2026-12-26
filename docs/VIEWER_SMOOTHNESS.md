@@ -200,7 +200,7 @@ every panel again as fast as it could ask. Of 87 such paints read field by
 field, 86 brought the count and nothing else.
 
 - `heldFinishedWorld` lets such an answer move the count and nothing more. One
-  that brings anything else (a pause, One more turn, another seat to watch as,
+  that brings anything else (a pause, Last civ standing, another seat to watch as,
   a tile, a thought) is painted as before.
 - The page then waits 200 ms before it asks again, or to the end of the count
   if that is sooner, so the next game opens when it always did.
@@ -1705,6 +1705,13 @@ record was made of), the middle difference:
 | processor cycles of everything, the browser's compiling included | | -4.8% |
 | module, before `wasm-opt` | 23.7 MB | 20.6 MB |
 | same games | | yes, all six |
+
+⚠ And on 2026-12-25, when #10034 split two crates off the engine. The compiler puts what a crate
+depends on into the names of its functions, so all 27,000 had another name and the day's record said
+nothing about any of them. The same revision built with the record of before and with one made after
+the split, 12 pairs of whole games on GitHub's Macs, all the same games: the second takes 15% less
+processor time (the middle one; they read from 41% less to 19% more). Records are now kept under the
+compiler and `Cargo.lock`, so a publish that finds none for its crates makes one.
 
 A record need not be fresh. One made of a revision 118 engine commits newer
 than the engine compiled from it (three days, 13,000 lines) still gave -5.3% of
@@ -3562,8 +3569,9 @@ a time. The minimap's ground was looked up the same way, and is now on every pag
 - What the canvas costs goes by tiles, and this by pixels. The home globe always
   shows about 1,670 tiles. "Watch as" shows 200 to 900 on bare parchment, and
   looked up it took 187 ms a turn where the canvas took 158. So a view of fewer
-  than 1,000 known tiles is the canvas's still, and so is one closer than the
-  largest square (1,536 texels a side) serves.
+  than 1,000 known tiles was the canvas's still, until the pixels were filled with
+  vector instructions ("However few tiles are known", below). One closer than the
+  largest square (1,536 texels a side) serves is the canvas's yet.
 - On a large screen the looking up is most of what is left: 45 ms a picture at
   2560×1440 on this machine, before any slowing.
 - Each unit's flag is kept on a small canvas of its own, since one large sheet is
@@ -3634,6 +3642,127 @@ strips to keep the painted squares at hand (24.4 against 22.2). By stage, at
 1920x1080: placing the pixels 1.0 ms, their tiles' colours 0.9, the lines 2.7,
 the marks 2.6. At 2560x1440 the six faces are 56 MB, and reading them is most of
 what is left; a face of 1024 instead of 1536 there is untried.
+
+### However few tiles are known (2026-12-25)
+
+A view of fewer than 1,000 known tiles was left to the canvas, by a measurement
+from the day before the vector instructions. It is what somebody sees who plays,
+or watches as one civilization, for the first hundred turns, and what Three Fronts
+always opens on: there half of the frames came 33 ms apart, and the front page's
+17, on one hosted Windows on ARM runner without graphics.
+
+Both ways by turns, a fresh game for each stretch of 2 seconds, four processors:
+
+| known tiles facing | window | frames a second, painted | looked up | more in |
+| --- | --- | --- | --- | --- |
+| from turn 4, 200 to 300 | 1366x720 | 27.3 | 35.7 | 10 of 12 pairs |
+| from turn 4, under 200, page slowed threefold | 1366x720 | 7.9 | 9.3 | 9 of 9 |
+| from turn 30, 200 to 450 | 1366x720 | 33.0 | 34.2 | 7 of 10 |
+| from turn 4, 100 to 300 | 1920x1080 | 13.8 | 17.9 | 12 of 12 |
+| from turn 30, 100 to 450 | 1920x1080 | 11.3 | 14.2 | 8 of 8 |
+| from turn 4, 100 to 200 | 2560x1440 | 10.4 | 15.9 | 11 of 11 |
+| from turn 30, 200 to 300 | 2560x1440 | 8.7 | 13.0 | 7 of 7 |
+
+So every such view is looked up now. Two things come before that where few tiles are
+known (`planetSoftFew`), for the ground has to be painted first, and all of it at
+once was a frame of 100 to 170 ms:
+
+- The page's first pictures are the canvas's, and the ground is begun a frame after
+  the stage has been seen (`planetSoftWaits`). Begun at once, the first world of
+  Three Fronts was seen 130 to 150 ms later. The front page keeps its way: one
+  picture of 1,670 tiles on the canvas costs what the ground does.
+- It waits for the engine as well. Begun while that was starting, turn 2 came 193 ms
+  later with two processors, and 63 with four.
+- The ground is painted beside the canvas, a square or two a frame, and takes over
+  when it is there (`beside` in `planetGpuMapBakeLines`). A new game, and "Watch as",
+  go the same way.
+
+| first visits to Three Fronts, 9 each, ms | first world seen | turn 2 | turn 5 | turn 10 | frames over 50 ms apart, in all | longest |
+| --- | --- | --- | --- | --- | --- | --- |
+| four processors, before | 418 | 659 | 914 | 1,117 | 350 | 67 |
+| after | 387 | 665 | 921 | 1,108 | 383 | 133 |
+| two processors, before | 671 | 989 | 1,294 | 1,684 | 967 | 100 |
+| after | 633 | 1,002 | 1,410 | 1,731 | 333 | 100 |
+
+The first world is no later, and with two processors a third of the long waits are
+left; there the ground's painting falls in turns 3 to 5. The one long frame is the
+one in which the ground takes over: 45 ms of the page's own script, and the first
+picture the browser is handed whole. Every run is in #9971.
+
+The vector fill takes 9 to 11 ms a picture here and about 1.2 on the front page. That
+is no slow start, as this section first said: the globe of Three Fronts covers 527,000
+pixels of that window and the front page's 56,000, and a pixel costs the same 17 to 23
+billionths of a second on both, from the second picture on. A small fill at load, to
+have the browser compile it earlier, changed nothing.
+
+### The grain over the page (2026-12-25)
+
+Asked layer by layer and style by style what the browser's own thread spends on putting
+a frame together (`viz`, headless Edge on the same runner, 1366x720), the front page
+answered 10 to 12 ms a frame, and 2.9 without `mix-blend-mode`. There was one: the film
+grain, `body::after`, noise at 3.5% in soft light over the whole window. A blend has the
+window composed apart and then blended, for every picture of the map.
+
+A standing page was photographed with the grain and without. One pixel in twenty to
+twenty-five differed, by one step of 255. The same page photographed twice did not
+differ. So it is gone from every page, not from the lean one alone. The launch buttons
+and the build tag, which always stand over the map too, have a denser ground instead of
+their blur, as the other panels have had since the day before.
+
+By turns inside one game, 4 seconds each, `?fx=full` on both sides:
+
+| page, window | processors | frames a second, before | after | graphics process, share of one processor, before | after |
+| --- | --- | --- | --- | --- | --- |
+| front page, 1920x1080 | 4 | 21.1 | 38.2 | 79% | 16% |
+| front page, 1920x1080 | 2 | 19.1 | 32.5 | 78% | 16% |
+| Three Fronts, 1920x1080 | 4 | 30.0 | 37.8 | 41% | 12% |
+| Three Fronts, 1920x1080 | 2 | 23.3 | 35.7 | 49% | 12% |
+| front page, 1366x720 | 4 | 57.8 | 59.3 | 71% | 18% |
+| front page, 1366x720 | 2 | 44.4 | 56.4 | 56% | 17% |
+| Three Fronts, 1366x720 | 4 | 51.9 | 56.0 | 45% | 10% |
+| Three Fronts, 1366x720 | 2 | 50.0 | 56.5 | 47% | 12% |
+
+(8 stretches each way in the large window, 6 in the small one, where "after" had no blur
+anywhere.) That is without a graphics processor. With one the same pass is drawn by it;
+how much of a frame that is on a computer that was not on the lean page already has not
+been measured. Every run is in #9971.
+### Four pixels at a time to the end (2026-12-25)
+
+In a full-HD window the fill was the largest single part of the page's thread, and it
+decides how often the globe is drawn: a turning world may use three quarters of the
+thread (`MAX_SPINNING_PAINT_SHARE`), so the front page ticked 37 times a second there and
+drew its globe 19.
+
+Frames of the published page were copied out and filled by several builds in turn, with
+one part of the work left out at a time. Of 13.7 ms, finding where each pixel lies took 2,
+its tile about 3, and the blending of lines and marks more than 8. Three groups of four
+pixels in four are of one tile, and two in three have no line on them. So four pixels that
+one face has are now placed, looked up, blended and written together (`together` in
+tools/globe_fill.rs), and a pixel's colour stays in a vector all the way. The sums are the
+same: no pixel of any frame differed.
+
+| frame | pixels | before, ms | after |
+| --- | --- | --- | --- |
+| front page, 1920x1080, turn 8 | 398,620 | 13.0 | 9.7 |
+| Three Fronts, 1920x1080, turn 8 | 1,293,252 | 17.4 | 12.7 |
+| Three Fronts, 1920x1080, turn 60 | 739,824 | 25.2 | 17.8 |
+| Three Fronts, 1366x720, turn 8 | 526,900 | 9.1 | 6.1 |
+| front page, 1366x720, turn 8 | 56,292 | 1.05 | 0.95 |
+
+In the page itself, five games each way by turns in a 1920x1080 window, a fill beside
+everything else that runs:
+
+| page | processors | a fill, ms, before | after | globe drawn a second, before | after |
+| --- | --- | --- | --- | --- | --- |
+| front page | 4 | 15.7 | 12.6 | 18.9 | 20.9 |
+| front page | 2 | 17.1 | 13.4 | 19.9 | 22.8 |
+| Three Fronts | 4 | 27.7 | 19.8 | 16.8 | 17.4 |
+| Three Fronts | 2 | 30.2 | 21.2 | 12.6 | 14.9 |
+
+It costs every visitor 2 kilobytes more of a compressed script. Tried and left out: a map
+of the blocks of eight by eight texels that are of one tile and bare (no faster), the stage
+filled in columns 96 pixels wide so that a row's texels are still at hand for the next (no
+faster), and builds for size (10 to 15% slower for 0.2 kilobytes). Every run is in #10062.
 
 ## Safari copies the whole canvas (2026-12-23)
 

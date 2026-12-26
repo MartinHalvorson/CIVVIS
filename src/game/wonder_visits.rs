@@ -5,7 +5,7 @@
 //!   cost no extra Movement.
 //! - **Mount Everest**, `ABILITY_ALTITUDE_TRAINING`: Hills cost a religious unit
 //!   no extra Movement.
-//! - **Giant's Causeway**, `ABILITY_SPEAR_OF_FIONN`: 5 Strength.
+//! - **Giant's Causeway**, `ABILITY_SPEAR_OF_FIONN`: Strength.
 //! - **Fountain of Youth**, `ABILITY_WATER_OF_LIFE`: a unit that enters it heals
 //!   10 more a turn, wherever it rests.
 //! - **Lysefjord**, `LYSEFJORDEN_GRANT_NAVAL_UNIT_EXPERIENCE`: a ship has the
@@ -22,14 +22,14 @@ use std::sync::OnceLock;
 
 use super::*;
 
-/// The bits of [`Unit::wonder_lore`].
+/// The bits of [`Unit::wonder_lore`]. The upper three are Comandante Generals'
+/// (`game/comandantes.rs`).
 const ALPINE: u8 = 1 << 0;
 const ALTITUDE: u8 = 1 << 1;
 const FIONN: u8 = 1 << 2;
 const WATER_OF_LIFE: u8 = 1 << 3;
 const LYSEFJORD: u8 = 1 << 4;
 
-const FIONN_STRENGTH: f64 = 5.0;
 const ALPINE_STRENGTH: f64 = 3.0;
 const WATER_OF_LIFE_HEAL: i32 = 10;
 
@@ -126,13 +126,19 @@ impl Game {
         }
     }
 
-    /// What `u` has of the Giant's Causeway, wherever it fights.
+    /// What `u` has of the Giant's Causeway, and of a Comandante General,
+    /// wherever it fights.
     #[inline]
     pub(super) fn wonder_strength(&self, u: &Unit) -> f64 {
-        if u.wonder_lore & FIONN != 0 {
-            FIONN_STRENGTH
+        let fionn = if u.wonder_lore & FIONN != 0 {
+            self.rules.abilities.spear_of_fionn_adjust_combat_strength
         } else {
             0.0
+        };
+        if u.wonder_lore & comandantes::ANYWHERE != 0 {
+            fionn + Self::comandante_strength(u)
+        } else {
+            fionn
         }
     }
 

@@ -12,14 +12,31 @@
 //! Snow Hills pays 4 Production before any upgrade, and a Camp on Tundra Deer
 //! 4 Food. `docs/FIDELITY.md`, "Canada's Tundra", has the counts.
 //!
-//! The half price of Tundra and Snow plots and the doubled strategic resources
-//! under them are not modelled. The live seat reads both from the host.
+//! - `{TUNDRA,SNOW}[_HILLS]_PLOT_COST`, -50 percent: 12 Gold where another plot
+//!   costs 25, 27 where it costs 55;
+//! - `{TUNDRA,SNOW}[_HILLS]_RESOURCE_EXTRACTION`, +100 percent: a source under
+//!   them yields 4 Iron or Niter a turn and 6 Coal or Oil. No logged game shows
+//!   a policy card's extra unit on one, so only the source's own is doubled.
 
 use super::*;
 
 impl Game {
-    pub(super) fn has_last_best_west(&self, pid: usize) -> bool {
+    pub(in crate::game) fn has_last_best_west(&self, pid: usize) -> bool {
         self.owns_civ_unique(pid, "Canada")
+    }
+
+    /// What a plot of `terrain` costs Canada where any other costs `price`. A
+    /// live seat has its prices from the host's own menu.
+    pub(in crate::game) fn last_best_west_plot_price(price: f64, terrain: Name) -> f64 {
+        if Self::is_last_best_west(terrain) {
+            (price / 2.0 + 1e-9).floor()
+        } else {
+            price
+        }
+    }
+
+    pub(in crate::game) fn is_last_best_west(terrain: Name) -> bool {
+        terrain == crate::name!("tundra") || terrain == crate::name!("snow")
     }
 
     /// Whether `pid` may farm the ground of `tile` that the Farm's own terrain
@@ -46,7 +63,7 @@ impl Game {
     /// civilization.
     pub(super) fn last_best_west_plot(terrain: Name, improvement: Name) -> Yields {
         let mut yields = Yields::default();
-        if terrain != crate::name!("tundra") && terrain != crate::name!("snow") {
+        if !Self::is_last_best_west(terrain) {
             return yields;
         }
         if improvement == crate::name!("farm") || improvement == crate::name!("camp") {

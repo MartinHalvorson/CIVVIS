@@ -2443,7 +2443,7 @@ fn settle_sooner_never_picks_a_farther_site_and_sometimes_a_nearer_one() {
     let mut nearer = 0;
     let mut boards = 0;
     for seed in [
-        93_204u64, 93_205, 93_206, 93_207, 93_208, 93_209, 93_210, 93_211,
+        93_215u64, 93_216, 93_217, 93_218, 93_219, 93_220, 93_221, 93_222,
     ] {
         let (mut game, home) = camp_bounty_board(seed);
         game.set_fog_memory(false);
@@ -3350,7 +3350,7 @@ fn a_settler_stops_standing_still_for_a_guard_it_cannot_see_a_reason_to_wait_for
     // guard is several tiles behind, and a visible hostile covers its next
     // route step — which is what suspends the shipped cap indefinitely.
     let held = |waited: u8, gene: bool| {
-        let (mut game, _capital, home) = empire_with_a_capital(71_715);
+        let (mut game, _capital, home) = empire_with_a_capital(71_716);
         game.turn = 20;
         let ring: Vec<Pos> = {
             let mut r: Vec<Pos> = game

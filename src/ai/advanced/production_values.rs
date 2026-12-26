@@ -21,6 +21,7 @@ use crate::shared_sort::SharedSort;
 mod capital_sortie;
 mod garrison_firepower;
 mod native_paid_garrison;
+mod strategic_wonders;
 
 impl AdvancedAi {
     pub(super) fn culture_preserves_resort_site(
@@ -192,6 +193,7 @@ impl AdvancedAi {
                 scaled("empire_production_pct", &mut equivalent.production, &|| {
                     empire_yield(|yields| yields.production)
                 });
+                Self::add_science_tile_wonder_yields(g, pid, cid, spec, &mut equivalent);
                 equivalent.science += effect("incoming_route_city_science");
                 direct += effect("free_random_techs") * tech;
                 // The Great Library boosts every unresearched ancient and
@@ -239,7 +241,6 @@ impl AdvancedAi {
                         * 0.25;
                 }
                 direct += effect("free_random_civics") * civic;
-                direct += effect("wildcard_policy_slots") * STRATEGIC_WONDER_POLICY_SLOT;
             }
             // ──────────────────────────────────────────────────────────────
             // Religion. The win is converted cities; converted cities are
@@ -306,6 +307,16 @@ impl AdvancedAi {
             // priced by the tally itself; Recovery never opens the lane.
             GrandStrategy::Expansion | GrandStrategy::Recovery => {}
         }
+
+        Self::add_cross_lane_strategic_wonder_effects(
+            g,
+            pid,
+            cid,
+            spec,
+            lane,
+            &mut equivalent,
+            &mut direct,
+        );
 
         self.yield_value(equivalent, lane) * 45.0 + direct
     }
@@ -767,62 +778,63 @@ impl AdvancedAi {
         }
         candidates.sort_by_key_shared(|candidate| std::cmp::Reverse(candidate.0));
         let purchases = self.legal_purchase_actions(g, pid);
-        let Some((rank, action, city_name, defence)) = candidates.into_iter().find_map(
-            |(rank, city_id, city_name, defence)| {
-                // Walls are the right production answer, but the live Gold
-                // menu can exclude them.  A bleeding unwalled city must then
-                // buy the local land defender rather than abandon its only
-                // immediate rescue because the preferred queue item is not a
-                // purchase action.
-                let fallback_defender = matches!(
-                    &defence,
-                    Item::Building { building }
-                        if matches!(building.as_str(), "walls" | "medieval_walls" | "renaissance_walls")
-                )
-                .then(|| {
-                    self.base
-                        .best_military(g, pid, city_id, Some(false))
-                        .map(|unit| Item::Unit {
-                            unit: Name::new(&unit),
-                        })
-                })
-                .flatten();
-                for selected in std::iter::once(defence).chain(fallback_defender) {
-                    let action = purchases
-                        .iter()
-                        .find(|action| match (action, &selected) {
-                            (
-                                Action::Buy {
-                                    city,
-                                    unit,
-                                    formation,
-                                    currency,
-                                },
-                                Item::Unit { unit: wanted },
-                            ) => {
-                                *city == city_id
-                                    && *formation == 0
-                                    && currency == "gold"
-                                    && unit == wanted
-                            }
-                            (
-                                Action::BuyBuilding {
-                                    city,
-                                    building,
-                                    currency,
-                                },
-                                Item::Building { building: wanted },
-                            ) => *city == city_id && currency == "gold" && building == wanted,
-                            _ => false,
-                        })
-                        .cloned();
-                    if let Some(action) = action {
-                        return Some((rank, action, city_name, selected));
+        let Some((rank, action, city_name, defence)) =
+            candidates
+                .into_iter()
+                .find_map(|(rank, city_id, city_name, defence)| {
+                    // Walls are the right production answer, but the live Gold
+                    // menu can exclude them.  A bleeding unwalled city must then
+                    // buy the local land defender rather than abandon its only
+                    // immediate rescue because the preferred queue item is not a
+                    // purchase action.
+                    let fallback_defender = matches!(
+                        &defence,
+                        Item::Building { building }
+                            if g.rules.is_wall(*building)
+                    )
+                    .then(|| {
+                        self.base
+                            .best_military(g, pid, city_id, Some(false))
+                            .map(|unit| Item::Unit {
+                                unit: Name::new(&unit),
+                            })
+                    })
+                    .flatten();
+                    for selected in std::iter::once(defence).chain(fallback_defender) {
+                        let action = purchases
+                            .iter()
+                            .find(|action| match (action, &selected) {
+                                (
+                                    Action::Buy {
+                                        city,
+                                        unit,
+                                        formation,
+                                        currency,
+                                    },
+                                    Item::Unit { unit: wanted },
+                                ) => {
+                                    *city == city_id
+                                        && *formation == 0
+                                        && currency == "gold"
+                                        && unit == wanted
+                                }
+                                (
+                                    Action::BuyBuilding {
+                                        city,
+                                        building,
+                                        currency,
+                                    },
+                                    Item::Building { building: wanted },
+                                ) => *city == city_id && currency == "gold" && building == wanted,
+                                _ => false,
+                            })
+                            .cloned();
+                        if let Some(action) = action {
+                            return Some((rank, action, city_name, selected));
+                        }
                     }
-                }
-                None
-            },
-        )
+                    None
+                })
         else {
             return false;
         };
@@ -1095,13 +1107,8 @@ impl AdvancedAi {
                 return Some(defender);
             }
         }
-        for building in ["walls", "medieval_walls", "renaissance_walls"] {
-            let wall = Item::Building {
-                building: Name::new(building),
-            };
-            if g.can_produce(pid, city, &wall) {
-                return Some(wall);
-            }
+        if let Some(wall) = g.next_wall(pid, city) {
+            return Some(wall);
         }
         self.base
             .best_military(g, pid, city, Some(false))
@@ -2156,3 +2163,5 @@ mod loyalty_project_tests;
 mod paid_host_defender_tests;
 #[cfg(test)]
 mod regional_amenities_tests;
+#[cfg(test)]
+mod strategic_wonders_tests;

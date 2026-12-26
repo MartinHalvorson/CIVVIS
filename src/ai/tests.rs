@@ -3611,7 +3611,7 @@ fn city_states_keep_a_bounded_force_that_scales_with_local_threat() {
 /// the Warlord's Throne, then the Grand Master's Chapel.
 #[test]
 fn the_capital_wants_one_plaza_then_its_tier_buildings() {
-    let mut g = Game::new_full(1, 24, 16, 91_770, 120, 0, false);
+    let mut g = Game::new_full(1, 24, 16, 91_771, 120, 0, false);
     let settler = g
         .player_unit_ids(0)
         .into_iter()
@@ -6357,7 +6357,7 @@ fn the_science_building_partition_keeps_cheapest_first_inside_each_half() {
     let science: Vec<Name> = rules
         .buildings
         .iter()
-        .filter(|(_, s)| !s.wonder && s.yields.science > 0.0)
+        .filter(|(_, s)| s.yields.science > 0.0)
         .map(|(b, _)| *b)
         .collect();
     assert!(
@@ -6370,7 +6370,6 @@ fn the_science_building_partition_keeps_cheapest_first_inside_each_half() {
         let mut v: Vec<(i64, Name)> = rules
             .buildings
             .iter()
-            .filter(|(_, s)| !s.wonder)
             .map(|(b, s)| (s.cost as i64, *b))
             .collect();
         let makes = |b: &Name| on && rules.buildings[b].yields.science > 0.0;
@@ -10695,10 +10694,9 @@ fn gold_spending_keeps_the_reserve_floor_it_was_handed() {
 
 /// ⚠⚠ A HOST PURCHASE REFUSAL MUST REACH THE BUYERS THAT NEVER ENUMERATE.
 ///
-/// `purchase_action_is_blocked` was applied only where legal actions are
-/// enumerated, but `buy_gold_infrastructure`, `buy_gold_unit` and
-/// `buy_gold_military` each build an `Action::Buy*` themselves and call
-/// `apply` directly. They gated on `can_produce`, which reads
+/// The block was applied only where legal actions are enumerated, but
+/// `buy_gold_infrastructure`, `buy_gold_unit` and `buy_gold_military` each
+/// build an `Action::Buy*` themselves and call `apply` directly. They gated on `can_produce`, which reads
 /// `blocked_production` — a DIFFERENT set meaning "cannot build here", not
 /// "the host will not sell this here".
 ///

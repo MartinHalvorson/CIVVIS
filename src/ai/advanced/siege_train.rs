@@ -5419,6 +5419,8 @@ mod capture_tests;
 #[cfg(test)]
 mod breach_tests;
 
+mod breach_window;
+
 /// `siege-guns-take-a-reachable-post`: a gun that cannot close on its post
 /// takes one it can reach. See `siege_train/reachable_post.rs`.
 mod reachable_post;
@@ -5576,7 +5578,7 @@ mod tests {
     /// `the_storming`'s board with its army removed: a 200-hit-point city
     /// of player 1 behind 100 points of wall, and nothing else.
     pub(super) fn walled_city() -> (Game, u32) {
-        let mut g = build(position("the_storming").expect("known"), 4).expect("buildable");
+        let mut g = build(position("the_storming").expect("known"), 9).expect("buildable");
         let seeded: Vec<u32> = (0..2).flat_map(|pid| g.player_unit_ids(pid)).collect();
         for uid in seeded {
             g.remove_unit(uid);

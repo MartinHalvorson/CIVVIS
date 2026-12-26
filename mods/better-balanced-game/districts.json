@@ -1,0 +1,234 @@
+{
+  "acropolis": {
+    "adjacency": {
+      "district": {
+        "production": 0.5
+      },
+      "neighborhood": {
+        "culture": 1
+      },
+      "wonder": {
+        "production": 1
+      }
+    },
+    "cost": 30,
+    "plunder_amount": 20
+  },
+  "aerodrome": {
+    "plunder_amount": 40
+  },
+  "aqueduct": {
+    "plunder_amount": 40
+  },
+  "bath": {
+    "adjacency": {
+      "district": {
+        "culture": 1
+      }
+    },
+    "cost": 20,
+    "plunder_amount": 40
+  },
+  "campus": {
+    "adjacency": {
+      "neighborhood": {
+        "science": 1
+      }
+    },
+    "plunder_amount": 20
+  },
+  "canal": {
+    "cost": 36,
+    "plunder_amount": 40
+  },
+  "commercial_hub": {
+    "adjacency": {
+      "city_center": {
+        "gold": 2
+      },
+      "neighborhood": {
+        "gold": 1
+      },
+      "river": {
+        "gold": 1
+      }
+    },
+    "plunder_amount": 40
+  },
+  "copacabana": {
+    "cost": 30
+  },
+  "cothon": {
+    "adjacency": {
+      "neighborhood": {
+        "gold": 1
+      }
+    },
+    "cost": 30,
+    "effects": {
+      "naval_heal_full": null,
+      "naval_settler_production_pct": 25
+    },
+    "plunder_amount": 40
+  },
+  "dam": {
+    "cost": 36
+  },
+  "diplomatic_quarter": {
+    "plunder_amount": 20
+  },
+  "government_plaza": {
+    "plunder_amount": 20
+  },
+  "hansa": {
+    "adjacency": {
+      "commercial_hub": null,
+      "encampment": {
+        "production": 2
+      },
+      "neighborhood": {
+        "production": 1
+      }
+    },
+    "cost": 30,
+    "plunder_amount": 20
+  },
+  "harbor": {
+    "adjacency": {
+      "neighborhood": {
+        "gold": 1
+      }
+    },
+    "plunder_amount": 40
+  },
+  "hippodrome": {
+    "cost": 30
+  },
+  "holy_site": {
+    "adjacency": {
+      "neighborhood": {
+        "faith": 1
+      }
+    },
+    "plunder_amount": 20
+  },
+  "ikanda": {
+    "cost": 30
+  },
+  "industrial_zone": {
+    "adjacency": {
+      "neighborhood": {
+        "production": 1
+      }
+    },
+    "plunder_amount": 20
+  },
+  "lavra": {
+    "adjacency": {
+      "neighborhood": {
+        "faith": 1
+      }
+    },
+    "cost": 30,
+    "plunder_amount": 20
+  },
+  "mbanza": {
+    "cost": 30,
+    "plunder_amount": 40
+  },
+  "neighborhood": {
+    "cost": 40,
+    "plunder_amount": 40
+  },
+  "observatory": {
+    "adjacency": {
+      "geothermal_fissure": {
+        "science": 2
+      },
+      "neighborhood": {
+        "science": 1
+      },
+      "plantation": {
+        "science": 1
+      }
+    },
+    "cost": 30,
+    "plunder_amount": 20
+  },
+  "oppidum": {
+    "adjacency": {
+      "neighborhood": {
+        "production": 1
+      }
+    },
+    "cost": 30
+  },
+  "preserve": {
+    "plunder_amount": 40
+  },
+  "royal_navy_dockyard": {
+    "adjacency": {
+      "neighborhood": {
+        "gold": 1
+      }
+    },
+    "cost": 30,
+    "plunder_amount": 40
+  },
+  "seowon": {
+    "adjacency": {
+      "district": {
+        "science": 0.5
+      },
+      "geothermal_fissure": {
+        "science": 2
+      },
+      "mine": {
+        "science": 0.5
+      },
+      "neighborhood": {
+        "science": 1
+      },
+      "self": {
+        "science": 1
+      }
+    },
+    "cost": 30,
+    "plunder_amount": 20
+  },
+  "spaceport": {
+    "plunder_amount": 20
+  },
+  "street_carnival": {
+    "cost": 30
+  },
+  "suguba": {
+    "adjacency": {
+      "city_center": {
+        "gold": 1
+      },
+      "neighborhood": {
+        "gold": 1
+      },
+      "river": {
+        "gold": 1
+      }
+    },
+    "cost": 30,
+    "effects": {
+      "gold_faith_purchase_discount_pct": 10
+    },
+    "plunder_amount": 40
+  },
+  "thanh": {
+    "cost": 30
+  },
+  "theater_square": {
+    "adjacency": {
+      "neighborhood": {
+        "culture": 1
+      }
+    },
+    "plunder_amount": 20
+  }
+}

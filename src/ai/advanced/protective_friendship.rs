@@ -275,6 +275,9 @@ impl AdvancedAi {
         if self.campaign_bars_pact(g, pid, other) {
             return Some("an active city campaign targets them");
         }
+        if self.only_opposing_team(g, pid, other) {
+            return Some("a pact would bar the entire team from attacking our only known opponent");
+        }
         if self.conquest_bars_pacts(g, pid) {
             return Some("only conquest wins this game, and a friend cannot be attacked");
         }
@@ -431,6 +434,7 @@ impl AdvancedAi {
                     give_gold: 0.0,
                     give_gpt: 0.0,
                     request_gold: 0.0,
+                    request_gpt: 0.0,
                     open_borders: false,
                     friendship: true,
                     peace: false,

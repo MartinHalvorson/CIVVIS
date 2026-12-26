@@ -62,6 +62,8 @@ struct DisasterSlice {
     severity: u8,
     /// `None` for a class that strikes anywhere on the map.
     place: Option<DisasterPlace>,
+    /// The city whose Nuclear Power Plant this accident would strike.
+    plant: Option<u32>,
     /// Its width: occurrences a game.
     per_game: f64,
 }
@@ -126,14 +128,20 @@ impl Game {
 
     /// One tile under one severity's `RandomEvent_Damages` rows, each rolled
     /// on its own: the improvement is destroyed or pillaged, the district
-    /// pillaged, each building pillaged, each civilian drowned and each land
-    /// unit or ship wounded, as the rows say.
+    /// pillaged with its buildings, one building pillaged, each civilian
+    /// drowned and each land unit or ship wounded, as the rows say.
     pub(super) fn strike_tile_by_rows(
         &mut self,
         position: Pos,
         rows: DisasterDamage,
         rng: &mut Rng,
     ) {
+        self.strike_tile_in("", position, rows, rng);
+    }
+
+    /// [`Self::strike_tile_by_rows`] in a disaster of the class `kind`, which
+    /// some leaders' units weather ([`Self::storm_harm`]).
+    fn strike_tile_in(&mut self, kind: &str, position: Pos, rows: DisasterDamage, rng: &mut Rng) {
         let Some(tile) = self.map.get(position) else {
             return;
         };
@@ -157,42 +165,34 @@ impl Game {
             None
         };
         let mut struck = false;
+        let mut district_falls = false;
         if can_go && rng.chance(rows.improvement_destroyed) {
             let tile = self.map.tiles.get_mut(&position).unwrap();
             tile.improvement = None;
             tile.pillaged = false;
             struck = true;
-        } else if (improvement && rng.chance(rows.improvement_pillaged.max(lowland)))
-            || (district.is_some() && rng.chance(rows.district_pillaged.max(lowland)))
-        {
-            self.map.tiles.get_mut(&position).unwrap().pillaged = true;
-            struck = true;
+        } else {
+            district_falls = district.is_some() && rng.chance(rows.district_pillaged.max(lowland));
+            if district_falls || (improvement && rng.chance(rows.improvement_pillaged.max(lowland)))
+            {
+                self.map.tiles.get_mut(&position).unwrap().pillaged = true;
+                struck = true;
+            }
         }
         if struck && !was_pillaged {
             self.tally_disaster_tile(position);
         }
         if let (Some(city_id), Some(district)) = (owner_city, district) {
-            if rows.building_pillaged > 0.0 {
-                let standing: Vec<Name> = self.cities[&city_id]
-                    .buildings
-                    .iter()
-                    .filter(|building| {
-                        let spec = &self.rules.buildings[building];
-                        spec.district
-                            .is_some_and(|family| self.district_is_family(district, family))
-                            && !spec.not_pillaged()
-                    })
-                    .cloned()
-                    .collect();
-                let pillaged: Vec<Name> = standing
-                    .into_iter()
-                    .filter(|_| rng.chance(rows.building_pillaged))
-                    .collect();
-                self.cities
-                    .get_mut(&city_id)
-                    .unwrap()
-                    .pillaged_buildings
-                    .extend(pillaged);
+            // One roll takes one building.
+            let building_falls = rng.chance(rows.building_pillaged);
+            if district_falls {
+                if let Some(mut state) = self.defending_district_state(city_id, position) {
+                    state.pillaged = true;
+                    self.set_defending_district_state(city_id, state);
+                }
+                self.pillage_every_building(city_id, district);
+            } else if building_falls {
+                self.pillage_dearest_building(city_id, district);
             }
         }
         let units = self.units_at(position);
@@ -201,6 +201,10 @@ impl Game {
             let Some(unit) = self.units.get(&unit_id) else {
                 continue;
             };
+            let harm = self.storm_harm(kind, unit.owner, position);
+            if harm == 0 {
+                continue;
+            }
             let spec = &self.rules.units[unit.kind];
             let [chance, least, most] = match spec.domain.as_deref() {
                 Some("air") => continue,
@@ -214,7 +218,8 @@ impl Game {
                 _ => rows.land_units,
             };
             if chance > 0.0 && rng.chance(chance) {
-                self.hurt_by_disaster(unit_id, rng.randint(least as i32, most as i32));
+                let damage = rng.randint(least as i32, most as i32);
+                self.hurt_by_disaster(unit_id, damage * harm);
             }
         }
         if struck {
@@ -228,6 +233,50 @@ impl Game {
             if rng.chance(rows.citizen_killed) {
                 self.disaster_population_loss(city_id, 1);
             }
+        }
+    }
+
+    /// The buildings of this district that still stand, the dearest last. A
+    /// building nothing pillages is among them.
+    fn standing_buildings(&self, city_id: u32, district: Name) -> Vec<Name> {
+        let city = &self.cities[&city_id];
+        let mut standing: Vec<Name> = city
+            .buildings
+            .iter()
+            .filter(|building| !city.pillaged_buildings.contains(*building))
+            .filter(|building| {
+                self.rules.buildings[building]
+                    .district
+                    .is_some_and(|family| self.district_is_family(district, family))
+            })
+            .copied()
+            .collect();
+        standing.sort_by_key_shared(|building| {
+            (self.rules.buildings[building].cost.to_bits(), *building)
+        });
+        standing
+    }
+
+    /// A district that falls at one blow, to a disaster or to the unit that
+    /// storms an Encampment, takes every building in it.
+    pub(in crate::game) fn pillage_every_building(&mut self, city_id: u32, district: Name) {
+        let mut fallen = self.standing_buildings(city_id, district);
+        fallen.retain(|building| !self.rules.buildings[building].not_pillaged());
+        let city = self.cities.get_mut(&city_id).unwrap();
+        city.pillaged_buildings.extend(fallen);
+    }
+
+    /// `BUILDING_PILLAGED` takes one building, the dearest that stands. Where
+    /// that is one nothing pillages, the blow is spent, and so it is on a
+    /// district with hit points of its own.
+    fn pillage_dearest_building(&mut self, city_id: u32, district: Name) {
+        if self.district_has_defenses(district) {
+            return;
+        }
+        let dearest = self.standing_buildings(city_id, district).pop();
+        if let Some(building) = dearest.filter(|b| !self.rules.buildings[b].not_pillaged()) {
+            let city = self.cities.get_mut(&city_id).unwrap();
+            city.pillaged_buildings.insert(building);
         }
     }
 
@@ -267,6 +316,28 @@ impl Game {
         city.hp = (city.hp - garrison).max(0);
         if city.wall_hp > 0 {
             city.wall_hp = (city.wall_hp - walls).max(0);
+        }
+    }
+
+    /// How many times over a storm of the class `kind` hurts a unit of `owner`
+    /// at `position`. `TRAIT_BLIZZARD_PREVENTION_*` keeps Russia's units whole in
+    /// a blizzard and `TRAIT_HURRICANE_PREVENTION_*` Hojo's in a hurricane. The
+    /// `_DOUBLE_DAMAGE_*` rows of the two double it for whoever is at war with
+    /// them in their territory.
+    pub(crate) fn storm_harm(&self, kind: &str, owner: usize, position: Pos) -> i32 {
+        let weathers = |pid: usize| match kind {
+            "blizzard" => self.owns_civ_unique(pid, "Russia"),
+            "hurricane" => self.led_by_default(pid, "Japan", "LEADER_HOJO"),
+            _ => false,
+        };
+        if weathers(owner) {
+            return 0;
+        }
+        let land = self.map.get(position).and_then(|tile| tile.owner_city);
+        let landlord = land.and_then(|city| self.cities.get(&city));
+        match landlord.map(|city| city.owner) {
+            Some(pid) if weathers(pid) && self.is_at_war(owner, pid) => 2,
+            _ => 1,
         }
     }
 
@@ -378,6 +449,7 @@ impl Game {
     /// settles exactly where the fertility did.
     pub(super) fn strike_disaster_tile(
         &mut self,
+        kind: &str,
         position: Pos,
         spec: &DisasterSpec,
         severity: u8,
@@ -387,7 +459,7 @@ impl Game {
         if self.disaster_immune(position, protection) {
             return false;
         }
-        self.strike_tile_by_rows(position, spec.damage(severity), rng);
+        self.strike_tile_in(kind, position, spec.damage(severity), rng);
         // ⚠ TWO ROLLS, NOT ONE. `RandomEvent_Yields` rates each yield type
         // apart — a Catastrophic eruption leaves Food half the time and
         // Production a quarter of the time, independently — and this used to
@@ -461,9 +533,17 @@ impl Game {
                 continue;
             }
             if self.water_and_wind_leave_fertility() {
-                self.strike_disaster_tile(position, spec, storm.severity, None, &mut rng);
+                self.strike_disaster_tile(
+                    &storm.kind,
+                    position,
+                    spec,
+                    storm.severity,
+                    None,
+                    &mut rng,
+                );
             } else if !self.disaster_immune(position, None) {
-                self.strike_tile_by_rows(position, spec.damage(storm.severity), &mut rng);
+                let rows = spec.damage(storm.severity);
+                self.strike_tile_in(&storm.kind, position, rows, &mut rng);
             }
         }
     }
@@ -717,7 +797,7 @@ impl Game {
 
     /// The occurrences a game of each severity, mildest first, that the
     /// intensity setting asks of a class before places and warming count.
-    fn shipped_occurrences(&self, spec: &DisasterSpec) -> Vec<f64> {
+    pub(super) fn shipped_occurrences(&self, spec: &DisasterSpec) -> Vec<f64> {
         let setting = self.disaster_intensity() as usize;
         let tiers = spec.severities.max(1);
         if let Some(row) = spec
@@ -819,10 +899,7 @@ impl Game {
     /// three recorded games from the roll alone, and none on 145 turns that
     /// had none (2026-12-24; the runs are all on Small maps).
     fn disaster_wheel(&self) -> Vec<DisasterSlice> {
-        let mut wheel = Vec::new();
-        if self.disaster_intensity() == 0 {
-            return wheel;
-        }
+        let mut wheel = self.reactor_slices();
         let setting = self.disaster_intensity() as usize;
         let degrees = self.degrees_of_warming();
         let map_size = self.map.tiles.len() as f64 / STANDARD_MAP_TILES;
@@ -851,6 +928,7 @@ impl Game {
                             class: *class,
                             severity,
                             place: place.cloned(),
+                            plant: None,
                             per_game,
                         });
                     }
@@ -868,6 +946,14 @@ impl Game {
             }
         }
         wheel
+    }
+
+    /// How wide the wheel is. One turn of it is a game's worth of turns. What
+    /// the slices leave over is a turn without a disaster; a wheel they fill,
+    /// late in a warm world, is as wide as they are.
+    fn wheel_rim(&self, wheel: &[DisasterSlice]) -> f64 {
+        let filled = wheel.iter().map(|slice| slice.per_game).sum::<f64>();
+        filled.max(f64::from(self.max_turns))
     }
 
     /// Expected occurrences of one disaster class over a whole game played in
@@ -899,14 +985,24 @@ impl Game {
     ///
     /// The test is the shipped `Features_XP2.Volcano` flag.
     pub fn volcano_active(&self, position: Pos) -> bool {
-        self.disaster_intensity() > 0
-            && self.map.get(position).is_some_and(|tile| {
-                self.rules.is_volcano(tile)
-                    && (self.disaster_sites.awake.contains(&position)
-                        || tile
-                            .feature
-                            .is_some_and(|feature| self.rules.features[&feature].natural_wonder))
-            })
+        self.map.get(position).is_some_and(|tile| {
+            self.rules.is_volcano(tile)
+                && (self.disaster_sites.awake.contains(&position)
+                    || tile
+                        .feature
+                        .is_some_and(|feature| self.rules.features[&feature].natural_wonder))
+        })
+    }
+
+    /// Whether the volcanoes of this game, the Natural Wonders apart, ever
+    /// erupt. The league's rules stop them at the lowest setting.
+    pub fn volcanoes_erupt(&self) -> bool {
+        self.disaster_frequency() > 0.0
+            && self
+                .rules
+                .disasters
+                .get("volcanic_eruption")
+                .is_some_and(|spec| self.shipped_occurrences(spec).iter().any(|row| *row > 0.0))
     }
 
     /// One cone wakes, or one falls asleep. The game rolls once a turn, and
@@ -1032,7 +1128,9 @@ impl Game {
             told.insert(self.units[unit_id].owner);
         }
         for pid in told {
-            self.note(pid, "World", text.clone(), Some(position));
+            // Weather is not the civilization's doing: "Arabia: a drought ended".
+            let text = format!("{}: {text}", self.civ_name(pid));
+            self.note(pid, "World", text, Some(position));
         }
     }
 
@@ -1112,7 +1210,14 @@ impl Game {
             });
             let can_leave_soil = volcanic_soil_valid_terrain(tile) && replaceable_feature;
             let immune = self.disaster_immune(position, None);
-            let fertilized = self.strike_disaster_tile(position, &spec, severity, None, &mut rng);
+            let fertilized = self.strike_disaster_tile(
+                "volcanic_eruption",
+                position,
+                &spec,
+                severity,
+                None,
+                &mut rng,
+            );
             if immune {
                 continue;
             }
@@ -1203,7 +1308,7 @@ impl Game {
         for drought in expired {
             self.clear_drought(&drought.tiles);
             if let Some(position) = drought.tiles.first().copied() {
-                self.note_disaster(position, "a drought broke".to_string());
+                self.note_disaster(position, "a drought ended".to_string());
             }
         }
     }
@@ -1491,19 +1596,16 @@ impl Game {
         self.advance_storms();
         self.lift_expired_droughts();
         self.advance_fires();
-        if self.disaster_intensity() == 0 || self.max_turns == 0 || climate_changed {
+        self.age_reactors();
+        if self.max_turns == 0 || climate_changed {
             return;
         }
         self.stir_volcanoes();
         let wheel = self.disaster_wheel();
-        // One turn of the wheel is a game's worth of turns. What the slices
-        // leave over is a turn without a disaster; a wheel they fill, late in
-        // a warm world, is as wide as they are.
-        let rim = wheel
-            .iter()
-            .map(|slice| slice.per_game)
-            .sum::<f64>()
-            .max(f64::from(self.max_turns));
+        if wheel.is_empty() {
+            return;
+        }
+        let rim = self.wheel_rim(&wheel);
         // Chaos Monkey's dial spins it more often, or not every turn. At one,
         // the shipped game, it is one spin.
         let frequency = self.disaster_frequency();
@@ -1527,6 +1629,10 @@ impl Game {
     /// The disaster the wheel stopped on happens.
     fn strike(&mut self, slice: &DisasterSlice, rng: &mut Rng) {
         let severity = slice.severity;
+        if let Some(city) = slice.plant {
+            self.resolve_reactor_accident(city, severity);
+            return;
+        }
         if let Some(place) = &slice.place {
             self.disaster_sites.strike(place.site, severity);
             if slice.class == "river_flood" {
@@ -1745,12 +1851,6 @@ impl Game {
             if self.lowland_has_barrier(position) {
                 continue;
             }
-            let units = self.units_at(position);
-            let stood = self.owners_of(&units);
-            for unit in units {
-                self.remove_unit(unit);
-            }
-            self.lost_among(stood);
             let owner_city = self.map.tiles[&position].owner_city;
             let district = self.map.tiles[&position].district;
             let wonder = self.map.tiles[&position].wonder;
@@ -1807,6 +1907,11 @@ impl Game {
             tile.coastal_lowland = 0;
             tile.flooded = false;
             tile.submerged = true;
+            // Who may enter was settled while it was still land.
+            tile.still_walked = true;
+            // Whoever stood there stands there still, unhurt. Aircraft lost
+            // their base.
+            self.scatter_aircraft_from(position);
         }
     }
 
@@ -1887,7 +1992,12 @@ mod eruption_tests;
 mod flood_fertility_tests;
 
 #[cfg(test)]
+mod pillage_rolls_tests;
+#[cfg(test)]
 mod resistant_tests;
+
+#[cfg(test)]
+mod storm_harm_tests;
 
 #[cfg(test)]
 mod wheel_tests;

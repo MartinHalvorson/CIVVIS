@@ -18,6 +18,7 @@ mod closing_ballot;
 mod home_front_truce;
 mod host_world_leader;
 mod match_point;
+mod team_front;
 #[cfg(test)]
 mod tournament_ballots;
 
@@ -178,10 +179,11 @@ impl AdvancedAi {
 
         let deal_turns = g.diplomatic_deal_turns() as f64;
         let offered_gold = deal.give_gold + deal.give_gpt * deal_turns;
-        let mut value = offered_gold - deal.request_gold;
+        let requested_gold = deal.request_gold + deal.request_gpt * deal_turns;
+        let mut value = offered_gold - requested_gold;
         if deal.peace {
             let active_conquest_hold = !self.battlefront_observation
-                || offered_gold <= deal.request_gold
+                || offered_gold <= requested_gold
                 || self.active_victory_target(g) == Some(VictoryTarget::Domination)
                 || self.rival_victory_pressure(g, partner).progress >= 78
                 || self.domination_front_crushed(g, pid, partner)
@@ -235,6 +237,7 @@ impl AdvancedAi {
         if (deal.friendship || deal.alliance.is_some())
             && (self.faith_war_v2_bars_pact(g, pid, partner)
                 || self.campaign_bars_pact(g, pid, partner)
+                || self.only_opposing_team(g, pid, partner)
                 || self.conquest_bars_pacts(g, pid))
         {
             return -1_000.0;
@@ -296,6 +299,7 @@ impl AdvancedAi {
             give_gold: 0.0,
             give_gpt: 0.0,
             request_gold: 0.0,
+            request_gpt: 0.0,
             open_borders: false,
             friendship: true,
             peace: false,
@@ -310,6 +314,76 @@ impl AdvancedAi {
             && !self.edge_rush_refuses_deal(g, from, true, false)
     }
 
+    /// Maximum mutually profitable surplus exchanges closed in one market cycle.
+    const MAX_SURPLUS_DEALS_PER_CYCLE: usize = 3;
+
+    /// Clears surplus duplicate Luxuries, surplus Strategic stockpiles, non-Diplomatic
+    /// Favor, and missing Luxuries (while any own city is below Ecstatic, `< 3`
+    /// Amenity surplus) through mutually profitable `quick_deals`.
+    ///
+    /// Live frames hold static host deal quotes for a single exchange per frame,
+    /// so the loop stops after closing one deal whenever `host_observed` is populated.
+    /// Guarded on `self.victory_planning` so `AdvancedAi::legacy()` stays unchanged.
+    fn clear_surplus_market_deals(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        excluded_partner: Option<usize>,
+        objective: GrandStrategy,
+        culture_threats: &BTreeSet<usize>,
+        science_threats: &BTreeSet<usize>,
+    ) {
+        if !self.victory_planning || self.base.minor || self.base.barb {
+            return;
+        }
+        let need_luxury = g
+            .player_city_ids(pid)
+            .into_iter()
+            .any(|cid| g.city_amenity_surplus(&g.cities[&cid]) < 3);
+        let protect_favor = objective == GrandStrategy::Diplomacy
+            || self.active_victory_target(g) == Some(VictoryTarget::Diplomacy);
+        for _ in 0..Self::MAX_SURPLUS_DEALS_PER_CYCLE {
+            let best = g
+                .quick_deals(pid)
+                .into_iter()
+                .filter(|deal| Some(deal.partner) != excluded_partner)
+                .filter(|deal| {
+                    let sell_surplus = deal.direction == "sell"
+                        && match deal.category.as_str() {
+                            "luxury" | "strategic" => true,
+                            "favor" => !protect_favor,
+                            _ => false,
+                        };
+                    let buy_amenity =
+                        need_luxury && deal.direction == "buy" && deal.category == "luxury";
+                    sell_surplus || buy_amenity
+                })
+                .filter(|deal| {
+                    self.culture_deal_allowed(deal, culture_threats)
+                        && self.science_denial_deal_allowed(deal, science_threats)
+                        && self.military_strategic_deal_allowed(g, pid, deal)
+                })
+                .filter(|deal| deal.my_value >= 2.0 && deal.partner_value >= 2.0)
+                .max_by(|left, right| {
+                    self.base
+                        .deal_objective(left)
+                        .total_cmp(&self.base.deal_objective(right))
+                        .then_with(|| right.partner.cmp(&left.partner))
+                        .then_with(|| right.item.cmp(&left.item))
+                });
+            let Some(deal) = best else {
+                break;
+            };
+            if !self.base.close_quick_deal(g, pid, deal) {
+                break;
+            }
+            // Live frames hold static deal quotes for one exchange per turn.
+            if !g.host_observed.is_empty() {
+                break;
+            }
+        }
+    }
+
     pub(super) fn strategic_bilateral_trade(
         &self,
         g: &mut Game,
@@ -322,6 +396,10 @@ impl AdvancedAi {
             .map(VictoryTarget::strategy)
             .unwrap_or(strategy);
         let trade_turn = g.turn % 6 == pid as u32 % 6;
+        let surplus_turn = self.victory_planning
+            && !self.base.minor
+            && !self.base.barb
+            && g.turn % 2 == pid as u32 % 2;
         let can_keep_borders_open = objective == GrandStrategy::Culture
             && (self.culture_keeps_every_border_open || self.culture_keeps_every_border_open_2)
             && !self.lane_lost;
@@ -332,6 +410,7 @@ impl AdvancedAi {
         if !can_keep_borders_open
             && !self.foreign_site_buys_the_open_border
             && !can_regular_trade
+            && !surplus_turn
             && !wants_passage_journal
         {
             return;
@@ -366,6 +445,16 @@ impl AdvancedAi {
                 &science_threats,
             ) > 0
         {
+            if (trade_turn || surplus_turn) && g.host_observed.is_empty() {
+                self.clear_surplus_market_deals(
+                    g,
+                    pid,
+                    excluded_partner,
+                    objective,
+                    &culture_threats,
+                    &science_threats,
+                );
+            }
             return;
         }
         // `foreign-site-buys-the-open-border`: a held Margaret Mead or
@@ -397,6 +486,7 @@ impl AdvancedAi {
                 })
                 .filter(|deal| deal.my_value >= 2.0 && deal.partner_value >= 2.0)
                 .collect();
+            let mut closed = false;
             let best = deals
                 .iter()
                 .filter(|deal| deal.item == "open_borders" && deal.direction == "buy")
@@ -413,26 +503,24 @@ impl AdvancedAi {
                 })
                 .cloned();
             if let Some(deal) = best {
-                if self.base.close_quick_deal(g, pid, deal) {
-                    return;
-                }
+                closed = self.base.close_quick_deal(g, pid, deal);
             }
 
-            let best = deals
-                .iter()
-                .filter(|deal| deal.category == "great_work" && deal.direction == "buy")
-                .max_by(|left, right| {
-                    self.base
-                        .deal_objective(left)
-                        .partial_cmp(&self.base.deal_objective(right))
-                        .unwrap()
-                        .then_with(|| right.partner.cmp(&left.partner))
-                        .then_with(|| right.item.cmp(&left.item))
-                })
-                .cloned();
-            if let Some(deal) = best {
-                if self.base.close_quick_deal(g, pid, deal) {
-                    return;
+            if !closed {
+                let best = deals
+                    .iter()
+                    .filter(|deal| deal.category == "great_work" && deal.direction == "buy")
+                    .max_by(|left, right| {
+                        self.base
+                            .deal_objective(left)
+                            .partial_cmp(&self.base.deal_objective(right))
+                            .unwrap()
+                            .then_with(|| right.partner.cmp(&left.partner))
+                            .then_with(|| right.item.cmp(&left.item))
+                    })
+                    .cloned();
+                if let Some(deal) = best {
+                    closed = self.base.close_quick_deal(g, pid, deal);
                 }
             }
 
@@ -440,21 +528,36 @@ impl AdvancedAi {
             // the strategically useful Open Borders direction nor a housed
             // purchase is available, it may still take the best ordinary
             // mutually beneficial quote.
-            let best = deals
-                .into_iter()
-                .filter(|deal| !(deal.category == "great_work" && deal.direction == "sell"))
-                .max_by(|left, right| {
-                    self.base
-                        .deal_objective(left)
-                        .partial_cmp(&self.base.deal_objective(right))
-                        .unwrap()
-                });
-            if let Some(deal) = best {
-                self.base.close_quick_deal(g, pid, deal);
+            if !closed {
+                let best = deals
+                    .into_iter()
+                    .filter(|deal| !(deal.category == "great_work" && deal.direction == "sell"))
+                    .max_by(|left, right| {
+                        self.base
+                            .deal_objective(left)
+                            .partial_cmp(&self.base.deal_objective(right))
+                            .unwrap()
+                    });
+                if let Some(deal) = best {
+                    closed = self.base.close_quick_deal(g, pid, deal);
+                }
+            }
+            if !closed || g.host_observed.is_empty() {
+                self.clear_surplus_market_deals(
+                    g,
+                    pid,
+                    excluded_partner,
+                    objective,
+                    &culture_threats,
+                    &science_threats,
+                );
             }
             return;
         }
         if !self.base.minor && !self.base.barb && trade_turn {
+            let protect_favor = self.victory_planning
+                && (objective == GrandStrategy::Diplomacy
+                    || self.active_victory_target(g) == Some(VictoryTarget::Diplomacy));
             let best = g
                 .quick_deals(pid)
                 .into_iter()
@@ -466,6 +569,9 @@ impl AdvancedAi {
                     !g.has_deal_quotes(pid)
                         || deal.direction == "sell"
                         || !matches!(deal.category.as_str(), "great_work" | "agreement" | "favor")
+                })
+                .filter(|deal| {
+                    !(protect_favor && deal.direction == "sell" && deal.category == "favor")
                 })
                 .filter(|deal| {
                     self.culture_deal_allowed(deal, &culture_threats)
@@ -481,11 +587,30 @@ impl AdvancedAi {
                         .deal_objective(left)
                         .total_cmp(&self.base.deal_objective(right))
                 });
-            if let Some(deal) =
-                best.filter(|deal| deal.my_value >= 2.0 && deal.partner_value >= 2.0)
-            {
-                self.base.close_quick_deal(g, pid, deal);
+            let closed = best
+                .filter(|deal| deal.my_value >= 2.0 && deal.partner_value >= 2.0)
+                .is_some_and(|deal| self.base.close_quick_deal(g, pid, deal));
+            if !closed || g.host_observed.is_empty() {
+                self.clear_surplus_market_deals(
+                    g,
+                    pid,
+                    excluded_partner,
+                    objective,
+                    &culture_threats,
+                    &science_threats,
+                );
             }
+            return;
+        }
+        if surplus_turn {
+            self.clear_surplus_market_deals(
+                g,
+                pid,
+                excluded_partner,
+                objective,
+                &culture_threats,
+                &science_threats,
+            );
         }
     }
 
@@ -596,6 +721,7 @@ impl AdvancedAi {
                     // `alliance-remembers-the-refusal`: nor a partner asked
                     // within thirty turns that did not ally. Never off.
                     && !self.alliance_refusal_barred(g, pid, other.id)
+                    && !self.only_opposing_team(g, pid, other.id)
                     // `faith-war-at-match-point-2`: nor a founder whose faith
                     // threatens our religious veto. Never off.
                     && !self.faith_war_v2_bars_pact(g, pid, other.id)
@@ -671,6 +797,7 @@ impl AdvancedAi {
                         give_gold: 0.0,
                         give_gpt: 0.0,
                         request_gold: 0.0,
+                        request_gpt: 0.0,
                         // `no_free_passage`: passage is sold, not bundled.
                         open_borders: g.players[pid]
                             .civics
@@ -1676,7 +1803,10 @@ impl AdvancedAi {
         } else {
             crate::ai::choose_dedications(g, pid, self.base.w.dedication_choice);
         }
-        self.propose_protective_friendship(g, pid);
+        // Nobody is left to befriend in a final war. See `last_civ_standing`.
+        if !last_civ_standing::fights_the_final_war(g, pid) {
+            self.propose_protective_friendship(g, pid);
+        }
         let incoming: Vec<u32> = g
             .pending_deals
             .iter()
@@ -1711,6 +1841,7 @@ impl AdvancedAi {
                             // See `advanced/landing_siege_keeps_the_war.rs`.
                             || (deal.peace
                                 && self.landing_siege_keeps_the_war(g, pid, deal.from))
+                            || self.team_siege_keeps_the_war(g, pid, deal.from)
                         );
                     // `edge-unit-rushes-from-the-capital`: the rush takes no
                     // friendship from the owner of its target (any major
@@ -1719,8 +1850,11 @@ impl AdvancedAi {
                     // `advanced/edge_unit_takes_the_soft_city.rs`.
                     let rush_refuses =
                         self.edge_rush_refuses_deal(g, deal.from, deal.friendship, deal.peace);
+                    let affordable = g.players[pid].gold >= deal.request_gold + deal.request_gpt
+                        && (deal.request_gpt <= 0.0
+                            || deal.request_gpt <= g.available_deal_gpt(pid) + 1e-9);
                     (
-                        worth >= 0.0 && !pins_objective && !rush_refuses,
+                        affordable && worth >= 0.0 && !pins_objective && !rush_refuses,
                         deal.peace,
                         worth,
                         deal.from,
@@ -1895,6 +2029,11 @@ impl AdvancedAi {
         // `advanced/faith_war_before_the_flip.rs`.
         self.faith_war_track(g, pid);
         for other in &rivals {
+            // Nothing ends the war a world plays out to its last
+            // civilization, so nobody asks.
+            if g.fight_to_the_last(pid, *other) {
+                continue;
+            }
             // `air-surge-2`: the Domination wing's own front. See
             // `AdvancedAi::air_surge_holds_front`.
             // `stalled-surge-takes-the-peace`: a surge war that has stalled
@@ -2008,6 +2147,7 @@ impl AdvancedAi {
                     || score_take_peace
                     || home_front_truce.is_some()
                     || stalled_surge.is_some())
+                && !self.team_siege_keeps_the_war(g, pid, *other)
             {
                 // `peace-waits-for-the-host-minimum`: no offer to a war
                 // declared on us before the host signs any; the bridge's
@@ -2161,7 +2301,7 @@ impl AdvancedAi {
                 // even turn, extract gold reparations from the defeated
                 // rival's treasury; odd turns fall back to white peace so
                 // wars never stall if reparations are declined.
-                let request_gold = self.peace_reparations_ask(
+                let (request_gold, request_gpt) = self.peace_reparations_ask(
                     g,
                     pid,
                     *other,
@@ -2169,19 +2309,34 @@ impl AdvancedAi {
                     home_front_truce.is_some(),
                 );
                 let (give_gold, give_gpt) = self.peace_tribute_offer(g, pid, *other);
-                let _ = g.apply(
+                if g.apply(
                     pid,
                     &Action::ProposeDeal {
                         player: *other,
                         give_gold,
                         give_gpt,
                         request_gold,
+                        request_gpt,
                         open_borders: false,
                         friendship: false,
                         peace: true,
                         alliance: None,
                     },
-                );
+                )
+                .is_ok()
+                    && request_gpt > 0.0
+                {
+                    think!(
+                        self.journal(),
+                        Diplomacy,
+                        Decision,
+                        "Requesting {request_gold:.0} Gold + {request_gpt:.0} GPT reparations from {}",
+                        g.players[*other].civ;
+                        "peace-request-gpt: {my_power:.0} power vs their {:.0}; extracting recurring Gold over {} turns",
+                        g.military_power(*other),
+                        g.diplomatic_deal_turns()
+                    );
+                }
             }
         }
         // The host can keep an eliminated major alive and at war. That war
@@ -3602,14 +3757,15 @@ impl AdvancedAi {
                 .and_then(|city| g.cities.get(&city))
                 .is_some_and(|city| city.owner != pid);
             if offensive {
-                // `seen-pad-starts-the-denial`: in a racer's seen pad city,
-                // Disrupt Rocketry before the training step and the steal, from
-                // the first seen pad on. `None` with the gene off.
-                let seen_pad_disrupt = if self.disrupt_held_for_the_match_point(g, spy_id) {
-                    None
-                } else {
-                    Self::seen_pad_disrupt(g, pid, spy_id, &seen_pad_racers)
-                };
+                // A seen Spaceport normally triggers disruption before the
+                // training step. Both routes must honor the same preparation.
+                let prepare = self.spy_prepares_before_mars(g, spy_id, &legal);
+                let seen_pad_disrupt =
+                    if prepare || self.disrupt_held_for_the_match_point(g, spy_id) {
+                        None
+                    } else {
+                        Self::seen_pad_disrupt(g, pid, spy_id, &seen_pad_racers)
+                    };
                 if let Some(action) = seen_pad_disrupt {
                     if g.apply(pid, &action).is_ok() {
                         *g.players[pid]
@@ -3632,6 +3788,7 @@ impl AdvancedAi {
                 // `disrupt-before-the-sources`: in a racer's city an offered
                 // Disrupt Rocketry comes before the training step.
                 let training_yields = g.spies[&spy_id].level < 2
+                    && !prepare
                     && self.training_yields_to_the_disrupt(
                         g,
                         spy_id,
@@ -3919,11 +4076,17 @@ impl AdvancedAi {
         self.note_spy_order_turns(g, &patience_before);
     }
 
-    /// Gold reparations requested when offering peace to `other` from clear
-    /// military superiority. Returns `0.0` when routed, exiting an unchosen
-    /// war or home-front truce, on odd turns (so a declined reparations offer
-    /// falls back cleanly to white peace on the very next turn), or when the
-    /// rival's treasury cannot yield at least 25 Gold.
+    /// `(request_gold, request_gpt)` reparations requested when offering peace
+    /// to `other` from clear military superiority. Returns `(0.0, 0.0)` when
+    /// routed, exiting an unchosen war or home-front truce, on odd turns (so a
+    /// declined reparations offer falls back cleanly to white peace on the very
+    /// next turn), or when we do not hold at least `1.25x` military power.
+    ///
+    /// Modern controllers (`battlefront_observation`) complement lump Gold with
+    /// affordable 30-turn `request_gpt` (`DiplomacyDealView.lua:84,940-944`) up
+    /// to the 240 Gold equivalent cap so beaten low-treasury rivals pay
+    /// recurring reparations instead of leaving cash on the table. Frozen
+    /// `legacy()` retains its lump-only `>= 25` Gold ask and never asks GPT.
     pub(crate) fn peace_reparations_ask(
         &self,
         g: &Game,
@@ -3931,21 +4094,62 @@ impl AdvancedAi {
         other: usize,
         unchosen: bool,
         home_truce: bool,
-    ) -> f64 {
+    ) -> (f64, f64) {
         if self.peace_routed.contains(&other) || unchosen || home_truce || !g.turn.is_multiple_of(2)
         {
-            return 0.0;
+            return (0.0, 0.0);
         }
         let my_power = g.military_power(pid);
         let their_power = g.military_power(other);
         if my_power < their_power * 1.25 {
-            return 0.0;
+            return (0.0, 0.0);
         }
-        let ask = (g.players[other].gold * 0.60).min(240.0).floor();
-        if ask >= 25.0 {
-            ask
+        let their_gold = g.players[other].gold.max(0.0);
+        let raw_lump = (their_gold * 0.60).min(240.0).floor();
+        if !self.battlefront_observation {
+            return if raw_lump >= 25.0 {
+                (raw_lump, 0.0)
+            } else {
+                (0.0, 0.0)
+            };
+        }
+        let deal_turns = g.diplomatic_deal_turns().max(1) as f64;
+        let avail_gpt = g.available_deal_gpt(other).floor().max(0.0);
+        // Prefer lump Gold when the rival holds a healthy treasury (immediate
+        // and cancellation-proof). When cash alone falls below the 180 Gold
+        // grievance-safe ceiling, top up with conservative affordable 30-turn
+        // GPT (up to 35% of available GPT) so beaten low-treasury rivals
+        // actually accept recurring reparations instead of refusing peace.
+        let gpt_cap = 180.0;
+        let desired_gpt = if avail_gpt >= 1.0 {
+            (avail_gpt * 0.35).floor().max(1.0).min(avail_gpt)
         } else {
             0.0
+        };
+        if raw_lump >= gpt_cap {
+            return (raw_lump, 0.0);
+        }
+        let lump = if raw_lump >= 25.0 {
+            raw_lump
+        } else if desired_gpt >= 1.0 {
+            let max_gpt_by_cap = (gpt_cap / deal_turns).floor();
+            let reserved_cash = desired_gpt.min(max_gpt_by_cap).min(their_gold.floor());
+            raw_lump.min((their_gold - reserved_cash).floor().max(0.0))
+        } else {
+            0.0
+        };
+        let remaining_cap = (gpt_cap - lump).max(0.0);
+        let max_gpt_by_cap = (remaining_cap / deal_turns).floor();
+        let max_gpt_by_cash = (their_gold - lump).floor().max(0.0);
+        let gpt = desired_gpt
+            .min(max_gpt_by_cap)
+            .min(max_gpt_by_cash)
+            .max(0.0);
+        let total = lump + gpt * deal_turns;
+        if total >= 25.0 {
+            (lump, gpt)
+        } else {
+            (0.0, 0.0)
         }
     }
 

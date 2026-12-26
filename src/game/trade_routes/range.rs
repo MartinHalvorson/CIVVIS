@@ -61,8 +61,7 @@ const FAST_TILE: u32 = 2;
 /// `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_PORTAL_USE`, for those two and
 /// for each trip through a mountain range.
 const PORTAL_USE: u32 = 15;
-/// The bonus is kept in 256ths, as the host cuts it, and
-/// `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_MAX_RATIO` 1 is the most it can be.
+/// The bonus is kept in 256ths, as the host cuts it.
 const WHOLE: u32 = 256;
 
 /// The way of a route on the road, fixed when its Trader leaves.
@@ -106,11 +105,23 @@ pub(in crate::game) struct TradeReaches {
     trips: Trips,
     /// By tile index, the fewest steps to a city; empty until asked for.
     to_a_city: Vec<u8>,
+    /// [`Game::least_of_use`] of these; empty until asked for.
+    least: Vec<[u8; 2]>,
     /// By player and origin: the range it was worked out for, and the cities.
     kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, TradeWays)>,
 }
 
 impl Game {
+    /// The most a way can add to a route's Gold, in 256ths
+    /// (`TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_MAX_RATIO`).
+    fn most_of_a_way(&self) -> u32 {
+        let ratio = self
+            .rules
+            .parameters
+            .trade_route_transportation_efficiency_max_ratio;
+        (ratio * f64::from(WHOLE)) as u32
+    }
+
     /// Whether a Trade Route of `pid`'s from `origin` gets as far as `dest`.
     pub(super) fn trade_route_reaches(&self, pid: usize, origin: Pos, dest: Pos) -> bool {
         self.trade_route_way(pid, origin, dest).is_some()
@@ -144,6 +155,7 @@ impl Game {
             ground,
             trips,
             to_a_city,
+            least,
             kept,
             ..
         } = &mut *reaches;
@@ -155,7 +167,10 @@ impl Game {
         if to_a_city.is_empty() {
             *to_a_city = self.steps_to_a_city(ground, trips);
         }
-        let cities = self.cities_a_trader_reaches(ground, trips, to_a_city, origin, &range);
+        if least.is_empty() {
+            *least = Self::least_of_use(ground, to_a_city);
+        }
+        let cities = self.cities_a_trader_reaches(ground, trips, least, origin, &range);
         let cities = Arc::new(cities);
         kept.insert((pid, origin), (range, Arc::clone(&cities)));
         cities
@@ -260,6 +275,7 @@ impl Game {
                 .index_of(pos)
                 .map_or(0, |index| tile_score(reaches.ground[index]))
         };
+        let most = self.most_of_a_way();
         let shares: Vec<(usize, u16)> = self
             .route_ways
             .iter()
@@ -276,7 +292,7 @@ impl Game {
                     score += worth(pos);
                     stood = pos;
                 }
-                (index, share_of(score, way.tiles.len() as u32))
+                (index, share_of(score, way.tiles.len() as u32, most))
             })
             .collect();
         drop(reaches);
@@ -299,6 +315,7 @@ impl Game {
             tunnels,
             trips,
             to_a_city,
+            least,
             kept,
         } = reaches;
         let written = tiles.single_writes_since_state(*state);
@@ -312,6 +329,7 @@ impl Game {
                     to_a_city.clear();
                 }
                 ground[index] = found;
+                least.clear();
                 kept.clear();
             }
         };
@@ -337,6 +355,7 @@ impl Game {
             if *trips != lead {
                 *trips = lead;
                 to_a_city.clear();
+                least.clear();
                 kept.clear();
             }
             *tunnels = now;
@@ -431,6 +450,23 @@ impl Game {
         steps
     }
 
+    /// By tile, the tiles a Trader must have left to be of use there, by land
+    /// and by water: enough to get to a city still, and more than any has where
+    /// that way of travel does not go.
+    fn least_of_use(ground: &[u8], to_a_city: &[u8]) -> Vec<[u8; 2]> {
+        let least = |(&ground, &to_a_city): (&u8, &u8)| {
+            [BY_LAND, BY_WATER].map(|by| {
+                let its_own = (ground & WATER != 0) == (by == BY_WATER) && ground & OPEN != 0;
+                if its_own || ground & (MEETS | PORTAL) != 0 {
+                    to_a_city
+                } else {
+                    u8::MAX
+                }
+            })
+        };
+        ground.iter().zip(to_a_city).map(least).collect()
+    }
+
     /// Every city within the range of a route from `origin`, with the way a
     /// Trader takes there, which is the one that costs least to walk. A tile
     /// costs what its ground does, or 1 under a road, on water and in a city;
@@ -439,31 +475,22 @@ impl Game {
     /// one with less land that has neither road nor city, then the one through
     /// more cities, then the shorter.
     ///
-    /// A Trader is let go where `to_a_city` is more than it has left. It would
-    /// find nothing, and nor would any it kept from the tile, which has less.
+    /// A Trader is let go where it has fewer tiles left than are of use. It
+    /// would find nothing, and nor would any it kept from the tile, which has
+    /// less. Where one has been, only one with more left is of use after it.
     fn cities_a_trader_reaches(
         &self,
         ground: &[u8],
         trips: &Trips,
-        to_a_city: &[u8],
+        least: &[[u8; 2]],
         origin: Pos,
         range: &TraderRange,
     ) -> BTreeMap<Pos, Way> {
         let tiles = &self.map.tiles;
         let index_of = |pos: Pos| tiles.index_of(pos).expect("a city stands on the map");
-        let mut spots: Vec<Spot> = ground
-            .iter()
-            .zip(to_a_city)
-            .map(|(&ground, &to_a_city)| Spot {
-                ground,
-                to_a_city,
-                post: false,
-                most: [0; 2],
-            })
-            .collect();
-        for id in &range.posts {
-            spots[index_of(self.cities[id].pos)].post = true;
-        }
+        let posts = range.posts.iter().map(|id| index_of(self.cities[id].pos));
+        let posts: Vec<usize> = posts.collect();
+        let mut least = least.to_vec();
         let origin = index_of(origin);
         let neighbors = self.map.cached_neighbor_indices();
         let mut cities = BTreeMap::new();
@@ -474,16 +501,26 @@ impl Game {
         let mut piles: [Vec<Trader>; DEAREST + 1] = Default::default();
         for (by, left) in full_range(range) {
             let Some(left) = left else { continue };
-            spots[origin].most[by] = left + 1;
+            least[origin][by] = left + 1;
             piles[0].push(Trader::sets_out(origin, ground[origin], by, left));
         }
+        let most = self.most_of_a_way();
         let mut here = Vec::new();
+        let mut in_turn: Vec<u64> = Vec::new();
         let mut spent = 0;
         while piles.iter().any(|pile| !pile.is_empty()) {
             here.clear();
             std::mem::swap(&mut here, &mut piles[spent % (DEAREST + 1)]);
-            here.sort_by_key_shared(Trader::order);
-            for trader in &here {
+            // Of two alike the first to come goes first.
+            in_turn.clear();
+            in_turn.extend(
+                (0..)
+                    .zip(&here)
+                    .map(|(n, one): (u64, _)| one.order() << 16 | n),
+            );
+            in_turn.sort_unstable();
+            for &next in &in_turn {
+                let trader = &here[usize::from(next as u16)];
                 let stood = trail.len() as u32;
                 let stands = trader.at as usize;
                 trail.push((trader.at, trader.from));
@@ -494,7 +531,7 @@ impl Game {
                             let steps = way_back(&trail, stood);
                             let pos = |&at: &u32| tiles.values().as_slice()[at as usize].pos;
                             Way {
-                                share: share_of(trader.score, trader.steps.into()),
+                                share: share_of(trader.score, trader.steps.into(), most),
                                 tiles: steps.iter().rev().map(pos).collect(),
                             }
                         });
@@ -504,73 +541,53 @@ impl Game {
                 }
                 let by = usize::from(trader.by);
                 let left = trader.left - 1;
-                let turned = range.water.map(|_| match by {
-                    BY_WATER => left.min(LAND_RANGE),
-                    _ => left,
-                });
+                let mut step = |at: usize, trip: u32| {
+                    // Who changes here between land and water has no more left
+                    // than who does not, so this answers for both.
+                    if left < least[at][by] {
+                        return;
+                    }
+                    let found = ground[at];
+                    let pile = &mut piles[(spent + step_cost(found)) % (DEAREST + 1)];
+                    // The better way comes first, as a step costs the same
+                    // from every side, so a later one to the same tile is of
+                    // use only with more tiles left.
+                    let mut goes_on = |by: usize, left: u8| {
+                        if left >= least[at][by] {
+                            least[at][by] = left + 1;
+                            pile.push(trader.steps_onto(at, found, trip, stood, by, left));
+                        }
+                    };
+                    if found & MEETS == 0 {
+                        goes_on(by, left);
+                    } else if posts.contains(&at) {
+                        for (by, left) in full_range(range) {
+                            left.into_iter().for_each(|left| goes_on(by, left));
+                        }
+                    } else {
+                        goes_on(by, left);
+                        if range.water.is_some() {
+                            let ashore = by == BY_WATER;
+                            goes_on(1 - by, if ashore { left.min(LAND_RANGE) } else { left });
+                        }
+                    }
+                };
                 let beside = match neighbors {
                     Some(neighbors) => &neighbors[stands],
                     None => &self.map.neighbor_indices(stands),
                 };
-                let beside = beside.as_slice().iter().map(|&at| (at as usize, 0));
-                let through = match by {
-                    BY_LAND => trips_from(trips, stands),
-                    _ => &[],
-                };
-                let through = through.iter().map(|&at| (at, PORTAL_USE));
-                for (at, trip) in beside.chain(through) {
-                    let spot = &mut spots[at];
-                    let found = spot.ground;
-                    let meets = found & MEETS != 0;
-                    let is_water = found & WATER != 0;
-                    if !meets
-                        && found & PORTAL == 0
-                        && (is_water != (by == BY_WATER) || found & OPEN == 0)
-                    {
-                        continue;
-                    }
-                    let goes_on = if spot.post {
-                        full_range(range)
-                    } else {
-                        [(by, Some(left)), (1 - by, turned.filter(|_| meets))]
-                    };
-                    for (by, left) in goes_on {
-                        let Some(left) = left.filter(|&left| spot.takes(by, left)) else {
-                            continue;
-                        };
-                        spot.most[by] = left + 1;
-                        // The better way comes first, as a step costs the same
-                        // from every side, so a later one to the same tile is
-                        // of use only with more tiles left.
-                        piles[(spent + step_cost(found)) % (DEAREST + 1)]
-                            .push(trader.steps_onto(at, found, trip, stood, by, left));
+                for &at in beside.as_slice() {
+                    step(at as usize, 0);
+                }
+                if by == BY_LAND {
+                    for &at in trips_from(trips, stands) {
+                        step(at, PORTAL_USE);
                     }
                 }
             }
             spent += 1;
         }
         cities
-    }
-}
-
-/// What the search knows of a tile.
-#[derive(Clone, Copy)]
-struct Spot {
-    ground: u8,
-    /// The fewest steps from here to a city.
-    to_a_city: u8,
-    /// A Trading Post of the player's stands here.
-    post: bool,
-    /// The most tiles a Trader had left here, by land and by water, one more
-    /// than that: 0 is a tile not reached.
-    most: [u8; 2],
-}
-
-impl Spot {
-    /// Whether a Trader with so many tiles left is of use here: it can get to
-    /// a city still, and none that came before it had as many.
-    fn takes(&self, by: usize, left: u8) -> bool {
-        left >= self.to_a_city && left >= self.most[by]
     }
 }
 
@@ -604,9 +621,9 @@ fn tile_score(ground: u8) -> u32 {
 }
 
 /// The part that `score` is of a way `steps` tiles long, the city it leaves
-/// from counted as well.
-fn share_of(score: u32, steps: u32) -> u16 {
-    (score * WHOLE / (steps + 1)).min(WHOLE) as u16
+/// from counted as well, and `most` at the most.
+fn share_of(score: u32, steps: u32, most: u32) -> u16 {
+    (score * WHOLE / (steps + 1)).min(most) as u16
 }
 
 /// The tiles from `stood` back to the first step, the last one first.
@@ -690,7 +707,7 @@ impl Trader {
     }
 
     /// Of two that spent as much, the one to follow first: less bare land,
-    /// then more cities, then fewer steps.
+    /// then more cities, then fewer steps. 48 bits.
     fn order(&self) -> u64 {
         u64::from(self.bare) << 32 | u64::from(!self.cities) << 16 | u64::from(self.steps)
     }

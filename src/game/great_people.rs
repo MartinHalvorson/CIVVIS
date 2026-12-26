@@ -147,7 +147,6 @@ struct GpBuildingInfo {
 struct GpDistrictInfo {
     gpp_start: u16,
     gpp_len: u8,
-    stockholm_mask: u16,
     family: Name,
 }
 
@@ -297,16 +296,6 @@ impl GpKindIndex {
         let mut districts = Vec::with_capacity(rules.districts.len());
         for (&d, spec) in &rules.districts {
             let fam = district_family_of(d);
-            let stockholm_mask = match fam.as_str() {
-                "encampment" => 1u16 << 3,
-                "harbor" => 1u16 << 0,
-                "campus" => 1u16 << 7,
-                "holy_site" => 1u16 << 6,
-                "theater_square" => (1u16 << 8) | (1u16 << 1) | (1u16 << 5),
-                "industrial_zone" => 1u16 << 2,
-                "commercial_hub" => 1u16 << 4,
-                _ => 0,
-            };
             let (gpp_start, gpp_len) = if !spec.great_person_points.is_empty() {
                 push_gpp(&spec.great_person_points)
             } else {
@@ -315,7 +304,6 @@ impl GpKindIndex {
             districts.push(GpDistrictInfo {
                 gpp_start,
                 gpp_len: gpp_len as u8,
-                stockholm_mask,
                 family: fam,
             });
             district_slot[d.id() as usize] = districts.len() as u16;
@@ -1204,6 +1192,17 @@ impl Game {
                 pid,
                 super::city::CS_BONUS_STOCKHOLM | super::city::CS_BONUS_BOLOGNA,
             ) != 0;
+        // `MINOR_CIV_{STOCKHOLM,BOLOGNA}_GREAT_*_POINTS_BONUS`: each row asks for
+        // the district's first building, at work.
+        let first_buildings: [(&[Name], &[usize]); 7] = [
+            (&[crate::name!("lighthouse")], &[0]),
+            (&[crate::name!("workshop")], &[2]),
+            (&[crate::name!("barracks"), crate::name!("stable")], &[3]),
+            (&[crate::name!("market")], &[4]),
+            (&[crate::name!("shrine")], &[6]),
+            (&[crate::name!("library")], &[7]),
+            (&[crate::name!("amphitheater")], &[1, 5, 8]),
+        ];
         let has_cultural_alliance = !self.routes.is_empty()
             && !player.alliances.is_empty()
             && player.alliances.values().any(|alliance| {
@@ -1323,6 +1322,18 @@ impl Game {
                         }
                     }
                 }
+                if has_stockholm_or_bologna && !c.buildings.is_empty() {
+                    for (buildings, slots) in &first_buildings {
+                        if buildings
+                            .iter()
+                            .any(|building| self.city_has_active_building_family(c, *building))
+                        {
+                            for &slot in *slots {
+                                add_empire(slot, 1.0);
+                            }
+                        }
+                    }
+                }
                 let scottish_happiness = if has_scottish && !c.districts.is_empty() {
                     self.scottish_enlightenment_happiness_scale(c)
                 } else {
@@ -1418,52 +1429,6 @@ impl Game {
                                 add_city(Some(2), "", scottish_happiness * scottish_eng)
                             }
                             _ => {}
-                        }
-                    }
-                    if has_stockholm_or_bologna && !c.buildings.is_empty() {
-                        let has_pillaged = !c.pillaged_buildings.is_empty();
-                        let has_active_building = if let Some(idx) = gp_idx {
-                            let dfam =
-                                dinfo_opt.map_or_else(|| self.district_family(*d), |di| di.family);
-                            c.buildings.iter().any(|&building| {
-                                !(has_pillaged && c.pillaged_buildings.contains(&building))
-                                    && idx.building(building).and_then(|bi| bi.district_family)
-                                        == Some(dfam)
-                            })
-                        } else {
-                            c.buildings.iter().any(|building| {
-                                !(has_pillaged && c.pillaged_buildings.contains(building))
-                                    && self.rules.buildings.get(building).is_some_and(|spec| {
-                                        spec.district.is_some_and(|family| {
-                                            self.district_is_family(d, family)
-                                        })
-                                    })
-                            })
-                        };
-                        if has_active_building {
-                            if let Some(dinfo) = dinfo_opt {
-                                let mut mask = dinfo.stockholm_mask;
-                                while mask != 0 {
-                                    let slot = mask.trailing_zeros() as usize;
-                                    mask &= mask - 1;
-                                    add_empire(slot, 1.0);
-                                }
-                            } else {
-                                let dfam = self.district_family(*d);
-                                let kinds: &[usize] = match dfam.as_str() {
-                                    "encampment" => &[3],
-                                    "harbor" => &[0],
-                                    "campus" => &[7],
-                                    "holy_site" => &[6],
-                                    "theater_square" => &[8, 1, 5],
-                                    "industrial_zone" => &[2],
-                                    "commercial_hub" => &[4],
-                                    _ => &[],
-                                };
-                                for &slot in kinds {
-                                    add_empire(slot, 1.0);
-                                }
-                            }
                         }
                     }
                     if *d == lavra_name {
@@ -1761,6 +1726,7 @@ impl Game {
             return;
         }
         self.send_waiting_great_people(pid);
+        self.comandantes_retire(pid);
         let earn = self.great_person_points_per_turn(pid);
         let anarchy = self.in_anarchy(pid);
         // The World's Fair scores the points as they are generated, not the
@@ -2203,7 +2169,6 @@ impl Game {
             .cities
             .values()
             .filter(|city| self.wdist(source_pos, city.pos) <= 10)
-            .filter(|city| !self.city_ignores_foreign_religion(city, &religion))
             .map(|city| city.id)
             .collect();
         for cid in targets {
@@ -2686,15 +2651,7 @@ impl Game {
     // -------------------------------------------------- city-state envoys
 
     pub fn city_happiness(&self, city: &City) -> &'static str {
-        match self.city_amenity_surplus(city) {
-            5.. => "ecstatic",
-            3..=4 => "happy",
-            0..=2 => "content",
-            -2..=-1 => "displeased",
-            -4..=-3 => "unhappy",
-            -6..=-5 => "unrest",
-            _ => "revolt",
-        }
+        self.happiness_band(city).name.as_str()
     }
 
     /// Scottish Enlightenment has four city-local happiness modifiers. Its

@@ -66,6 +66,17 @@ impl Emergency {
         emergency_is_a_war(&self.kind)
     }
 
+    /// Whether its members see now what the others see (`ShareVis`).
+    #[inline]
+    pub(super) fn shares_sight(&self, turn: u32) -> bool {
+        self.ends > turn && self.is_a_war()
+    }
+
+    #[inline]
+    pub(super) fn shares_sight_with(&self, pid: usize, turn: u32) -> bool {
+        self.shares_sight(turn) && self.members.contains(&pid)
+    }
+
     /// Whether the crisis gives its members Movement in the target's land and
     /// takes Combat Strength off the target. `EmergencyBuffs` has the
     /// `*_MEMBER_MOVEMENT_BUFF` and `*_MEMBER_COMBAT_STRENGTH_*` rows for the
@@ -119,9 +130,16 @@ pub(super) fn emergency_title(kind: &str) -> &'static str {
 
 impl Game {
     /// Whether the world can be asked to answer `target`: no Congress sits on
-    /// a battlefield or before the Medieval Era.
+    /// a battlefield or before the Medieval Era. Nor does it answer anybody in
+    /// a world played to its last civilization: the members of an Emergency
+    /// make peace with one another and open their borders, and there every
+    /// civilization stays at war with every other. Each nuclear strike on a
+    /// city used to call one.
     pub(super) fn emergencies_are_heard_against(&self, target: usize) -> bool {
-        !self.is_arena() && self.world_era >= 2 && self.players[target].is_major()
+        !self.is_arena()
+            && !self.plays_to_the_last_civ()
+            && self.world_era >= 2
+            && self.players[target].is_major()
     }
 
     /// `REQUIRES_EMERGENCY_TARGET_IS_WINNING`, a Military Emergency's test of
@@ -282,11 +300,15 @@ impl Game {
     /// hostile one anybody's who is asked to join. A call opens the session at
     /// the turn's end. In live games calls are blocked from the last special
     /// session's result until 15 turns later (`WC_PROPOSAL_BLOCKER_CONGRESS_LOCKOUT`),
-    /// and until then a request waits.
+    /// and until then a request waits. A seat in [`Game::congress_host_joiners`]
+    /// calls none, as the live one.
     pub fn requests_open_to(&self, pid: usize) -> Vec<&EmergencyProposal> {
         let blocked = self.last_special_session > 0
             && self.turn + 1 < self.last_special_session + SPECIAL_SESSION_SPACING;
-        if blocked || self.players[pid].diplomatic_favor + f64::EPSILON < SPECIAL_SESSION_FAVOR {
+        if blocked
+            || self.congress_host_joiners.contains(&pid)
+            || self.players[pid].diplomatic_favor + f64::EPSILON < SPECIAL_SESSION_FAVOR
+        {
             return Vec::new();
         }
         self.pending_emergencies
@@ -323,7 +345,8 @@ impl Game {
 
     /// `VotingBlockers`: the target of a hostile request may only vote against
     /// it, the one that asks for aid only for it, and nobody votes who was not
-    /// asked or has not met the target.
+    /// asked or has not met the target. A seat in
+    /// [`Game::congress_host_joiners`] votes on aid alone, as the live one.
     pub(super) fn emergency_vote_open_to(
         &self,
         pid: usize,
@@ -332,6 +355,9 @@ impl Game {
     ) -> bool {
         let choice = Self::congress_choice_parts(choice);
         let (support, oppose) = (choice == ("A", "support"), choice == ("B", "oppose"));
+        if !emergency_is_aid(&proposal.kind) && self.congress_host_joiners.contains(&pid) {
+            return false;
+        }
         if pid == proposal.target {
             return if emergency_is_aid(&proposal.kind) {
                 support
@@ -450,7 +476,6 @@ impl Game {
             .values()
             .filter(|city| self.wdist(city.pos, center) <= PRESSURE_BURST_RANGE)
             .filter(|city| !self.observed_city_religion_markers.contains(&city.id))
-            .filter(|city| !self.city_ignores_foreign_religion(city, religion))
             .map(|city| city.id)
             .collect();
         for cid in reached {

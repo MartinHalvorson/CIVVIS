@@ -4343,9 +4343,9 @@ class KeepableGateTests(unittest.TestCase):
                 rows[name] = value
         return list(rows.values())
 
-    def ask(self, tested, *, rollup=None, head=None, merge_state="CLEAN"):
+    def ask(self, tested, *, rollup=None, head=None, merge_state="CLEAN", draft=False):
         """What `keepable_gate` says when the gate run names `tested`."""
-        request = {"headRefOid": head or self.head, "mergeStateStatus": merge_state,
+        request = {"headRefOid": head or self.head, "mergeStateStatus": merge_state, "isDraft": draft,
                    "statusCheckRollup": self.rollup() if rollup is None else rollup}
         with mock.patch.object(collab, "gate_tested_main",
                                return_value=tested) as self.asked:
@@ -4433,6 +4433,19 @@ class KeepableGateTests(unittest.TestCase):
         rows = self.rollup(cargo_test=None) + [
             dict(old, conclusion="SUCCESS"), dict(new, conclusion="FAILURE")]
         self.assertIsNone(self.ask(self.back(0), rollup=rows))
+
+    def test_a_draft_lacks_nothing_that_begins_when_it_is_ready(self):
+        """`speed.yml` measures no draft. Without this every ship of one would
+        start its gate again for a check that marking it ready starts."""
+        without = self.rollup(paired_cost=None)
+        self.assertEqual(self.ask(self.back(0), rollup=without, draft=True),
+                         "its gate passed against the main that is still current")
+        self.assertIsNone(self.ask(self.back(0), rollup=without))
+        # One it does have, as an experiment does, is read like any other,
+        # and nothing else may be missing.
+        failed = self.rollup(paired_cost=self.row("paired-cost", "FAILURE"))
+        self.assertIsNone(self.ask(self.back(0), rollup=failed, draft=True))
+        self.assertIsNone(self.ask(self.back(0), rollup=self.rollup(paired_cost=None, rust_quality=None), draft=True))
 
     def test_another_required_check_failing_or_missing_is_not_kept(self):
         for name in ("paired-cost", "rust-quality"):

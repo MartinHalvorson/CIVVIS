@@ -48,7 +48,7 @@ fn plain_search(
             let steps = way_back(&trail, stood);
             let pos = |&at: &u32| tiles.values().as_slice()[at as usize].pos;
             let way = Way {
-                share: share_of(trader.score, steps.len() as u32),
+                share: share_of(trader.score, steps.len() as u32, WHOLE),
                 tiles: steps.iter().rev().map(pos).collect(),
             };
             cities.entry(pos(&trader.at)).or_insert(way);
@@ -146,6 +146,7 @@ fn the_search_finds_what_following_every_trader_finds() {
             }
         }
         let to_a_city = game.steps_to_a_city(&ground, &trips);
+        let least = Game::least_of_use(&ground, &to_a_city);
         for water in [None, Some(WATER_RANGE), Some(45)] {
             let posts: Vec<u32> = homes
                 .iter()
@@ -158,8 +159,7 @@ fn the_search_finds_what_following_every_trader_finds() {
             };
             let range = TraderRange { water, posts };
             for (_, origin) in &homes {
-                let found =
-                    game.cities_a_trader_reaches(&ground, &trips, &to_a_city, *origin, &range);
+                let found = game.cities_a_trader_reaches(&ground, &trips, &least, *origin, &range);
                 let plain = plain_search(&game, &ground, &trips, *origin, &range);
                 assert_eq!(found, plain, "board {board}, {water:?}, {origin:?}");
                 paid += found.values().filter(|way| way.share > 0).count();
@@ -168,12 +168,10 @@ fn the_search_finds_what_following_every_trader_finds() {
                     .filter(|(dest, way)| way.tiles.len() as i32 > game.wdist(*origin, **dest))
                     .count();
                 out_of_reach += homes.len() - 1 - found.len();
-                let bare =
-                    game.cities_a_trader_reaches(&ground, &trips, &to_a_city, *origin, &without);
+                let bare = game.cities_a_trader_reaches(&ground, &trips, &least, *origin, &without);
                 past_a_post += usize::from(bare != found);
                 let round = Trips::new();
-                let round =
-                    game.cities_a_trader_reaches(&ground, &round, &to_a_city, *origin, &range);
+                let round = game.cities_a_trader_reaches(&ground, &round, &least, *origin, &range);
                 through += usize::from(round != found);
             }
         }

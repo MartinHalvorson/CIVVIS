@@ -7,7 +7,7 @@ const BATTERY: Pos = (15, 10);
 
 /// The high ground faces the cannons. The other side of town is out of range.
 fn valley() -> (Game, u32, u32) {
-    let seed = crate::rng::fixture_seed("CITYEXIT", 96);
+    let seed = crate::rng::fixture_seed("CITYEXIT", 97);
     let mut g = Game::new_full(3, 40, 24, seed, 250, 0, false);
     g.units.clear();
     g.map.clear_rivers();

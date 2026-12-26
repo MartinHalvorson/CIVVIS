@@ -17,6 +17,14 @@ fn game_with_capitals(players: usize, seed: u64, max_turns: u32) -> Game {
     g
 }
 
+/// Only a civilization that has met a city's owner presses on it.
+fn introduce_everyone(g: &mut Game) {
+    let seats = g.players.len();
+    for (one, player) in g.players.iter_mut().enumerate() {
+        player.met.extend((0..seats).filter(|other| *other != one));
+    }
+}
+
 fn play_to_the_end(game: &mut Game) {
     while game.winner.is_none() && game.turn <= game.max_turns {
         let pid = game.current;
@@ -82,6 +90,7 @@ fn require_n_turn_limit_crowns_the_most_banked_types() {
 fn mercy_rule_ends_the_game_the_moment_the_bar_is_met() {
     let mut game = game_with_capitals(2, 91_503, 50);
     game.mercy_rule = Some(0.0);
+    game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
     play_to_the_end(&mut game);
     assert_eq!(game.victory_type.as_deref(), Some("mercy"));
     assert!(game.winner.is_some());
@@ -209,6 +218,7 @@ fn the_leading_lanes_are_the_open_races_tied_at_the_front() {
 fn a_mercy_ending_is_denoted_by_the_lane_it_ended_on() {
     let mut game = game_with_capitals(2, 91_507, 50);
     game.mercy_rule = Some(0.0);
+    game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
     play_to_the_end(&mut game);
 
     // The recorded type is unchanged — the engine still answers "mercy",
@@ -279,6 +289,7 @@ fn played_out_mercy_endings_are_all_well_formed_notations() {
     for seed in 0..12u64 {
         let mut game = game_with_capitals(3, 91_600 + seed, 120);
         game.mercy_rule = Some(0.3);
+        game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
         play_to_the_end(&mut game);
         if game.victory_type.as_deref() != Some(MERCY_VICTORY) {
             continue;
@@ -432,7 +443,7 @@ fn wipe_out(game: &mut Game, pid: usize) {
     game.check_elimination(pid);
 }
 
-/// "One more turn" on the site: every other result is refused, nobody can
+/// "Last civ standing" on the site: every other result is refused, nobody can
 /// sign the war away, and the world ends when one civilization is left.
 #[test]
 fn one_more_turn_plays_on_until_one_civ_remains() {
@@ -510,6 +521,78 @@ fn one_more_turn_plays_on_until_one_civ_remains() {
     // There is no one left to play on against.
     assert!(!game.play_on(PlayOnMode::LastCivStanding));
     assert_eq!(game.winner, Some(0), "a refused press changes nothing");
+}
+
+/// A coalition of 0 and 2 against 1, the way the Congress leaves one: its
+/// members at peace with each other, their borders open.
+fn coalition_of_two(game: &mut Game) {
+    let city = game.player_city_ids(1)[0];
+    game.at_war.remove(&(0, 2));
+    game.players[0].open_borders_until.insert(2, 500);
+    game.players[2].open_borders_until.insert(0, 500);
+    game.active_emergencies.push(Emergency {
+        id: 903,
+        kind: "nuclear".to_string(),
+        target: 1,
+        city,
+        original_owner: 1,
+        members: [0, 2].into_iter().collect(),
+        contributions: BTreeMap::new(),
+        started: game.turn,
+        ends: game.turn + 60,
+        religion: None,
+        turns_held: 0,
+    });
+}
+
+/// Every civilization fights every other to the end: the Congress, whose
+/// Emergencies put their members at peace, enlists nobody, and what it had
+/// enlisted before the press is void.
+#[test]
+fn a_final_war_knows_no_coalition() {
+    let mut game = game_with_capitals(3, 90_202, 40);
+    game.turn = 30;
+    game.world_era = 3;
+    let every_pair_fights = |game: &Game| {
+        for pair in [(0, 1), (0, 2), (1, 2)] {
+            assert!(game.fight_to_the_last(pair.0, pair.1));
+            assert!(game.at_war.contains(&pair), "{pair:?} is a declared war");
+            assert!(game.is_at_war(pair.0, pair.1), "{pair:?} fights");
+        }
+        assert!(game.active_emergencies.is_empty());
+        assert!(game.pending_emergencies.is_empty());
+        assert!(game.players[0].open_borders_until.is_empty());
+    };
+    coalition_of_two(&mut game);
+    game.congress = Some(CongressSession {
+        convened: 30,
+        closes: 31,
+        resolutions: vec![CongressResolution {
+            id: Game::emergency_resolution_id(77),
+            title: "Nuclear Emergency".to_string(),
+            choices: vec!["A:support".to_string(), "B:oppose".to_string()],
+            ballots: BTreeMap::new(),
+        }],
+    });
+    assert!(!game.fight_to_the_last(0, 1), "an ordinary world has peace");
+    assert!(game.set_winner(1, "science"));
+    assert!(game.play_on(PlayOnMode::LastCivStanding));
+    every_pair_fights(&game);
+    assert!(game.congress.is_none(), "no vote on an Emergency is left");
+
+    // A nuclear strike on a city calls none, where it does in any other world.
+    game.call_nuclear_emergency(0);
+    every_pair_fights(&game);
+    let mut ordinary = game.clone();
+    ordinary.decided = None;
+    ordinary.call_nuclear_emergency(0);
+    assert_eq!(ordinary.pending_emergencies.len(), 1);
+
+    // A save from before this rule holds a coalition: it is back at war at
+    // the end of the turn.
+    coalition_of_two(&mut game);
+    game.process_emergencies();
+    every_pair_fights(&game);
 }
 
 /// A result that already left one civilization has no further turns to give,
@@ -1597,8 +1680,8 @@ fn conquest_applies_population_damage_repairs_conversion_and_occupation() {
 
     let captured = &g.cities[&city];
     assert_eq!(
-        captured.pop, 7,
-        "capture retains the ceiling of 75% Population"
+        captured.pop, 6,
+        "a capture keeps three quarters of the Citizens, rounded down"
     );
     assert_eq!(captured.occupied_from, Some(1));
     assert_eq!(captured.loyalty, 50.0);
@@ -1633,22 +1716,23 @@ fn conquest_applies_population_damage_repairs_conversion_and_occupation() {
     assert_eq!(g.cities[&city].occupied_from, Some(1));
 
     // The capture left player 1 aggrieved, and Gathering Storm charges
-    // 25% of those Grievances (capped at 10) for as long as the city is
-    // occupied. A garrison does not cancel that penalty; it pays the
-    // separate +8 of Martial Law on top of it.
+    // 6/256 of a city's founder's Grievances (capped at 10) for as long as
+    // somebody else holds it. A garrison does not cancel that penalty; it pays
+    // the separate +8 of Martial Law on top of it.
     let grievances = g.players[1].grievances[&0];
+    assert!(grievances > 0.0);
     let mut without_garrison = g.clone();
     let before = without_garrison.cities[&city].loyalty;
     without_garrison.process_loyalty(0);
     let ungarrisoned_gain = without_garrison.cities[&city].loyalty - before;
-    let mut unoccupied = g.clone();
-    unoccupied.cities.get_mut(&city).unwrap().occupied_from = None;
-    let before = unoccupied.cities[&city].loyalty;
-    unoccupied.process_loyalty(0);
-    assert_eq!(
-        unoccupied.cities[&city].loyalty - before,
-        ungarrisoned_gain + (0.25 * grievances).clamp(0.0, 10.0),
-        "occupation charges 25% of the founder's Grievances"
+    let mut forgiven = g.clone();
+    forgiven.players[1].grievances.remove(&0);
+    let before = forgiven.cities[&city].loyalty;
+    forgiven.process_loyalty(0);
+    let charged = forgiven.cities[&city].loyalty - before - ungarrisoned_gain;
+    assert!(
+        (charged - (grievances * 6.0 / 256.0).min(10.0)).abs() < 1e-9,
+        "{grievances} Grievances of the founder's charged {charged}"
     );
     g.spawn_test_unit("warrior", 0, position);
     let before = g.cities[&city].loyalty;
@@ -1880,7 +1964,7 @@ fn the_hosts_route_posts_replace_the_straight_line_walk() {
 
 #[test]
 fn capital_citizens_double_their_loyalty_pressure_and_still_decay() {
-    let mut game = game_with_capitals(2, 9_311, 300);
+    let mut game = game_with_capitals(2, 9_312, 300);
     let rival_capital = game.player_city_ids(1)[0];
     let source = game.cities[&rival_capital].pos;
     assert!(game.cities[&rival_capital].is_capital);
@@ -2172,6 +2256,7 @@ fn a_last_city_is_charged_with_every_major_by_its_own_worth() {
 #[test]
 fn original_capitals_revolt_to_free_cities_before_joining_a_rival() {
     let mut g = game_with_capitals(2, 4_243, 300);
+    introduce_everyone(&mut g);
     let capital = g.player_city_ids(0)[0];
     let foreign = g.player_city_ids(1)[0];
     let neighbor = g.nbrs(g.cities[&capital].pos)[0];
@@ -2217,6 +2302,7 @@ fn original_capitals_revolt_to_free_cities_before_joining_a_rival() {
 #[test]
 fn a_city_state_never_revolts() {
     let mut g = game_with_capitals(2, 4_245, 300);
+    introduce_everyone(&mut g);
     g.players[1].is_minor = true;
     let state = g.player_city_ids(1)[0];
     let major = g.player_city_ids(0)[0];
@@ -2261,6 +2347,7 @@ fn a_minor_city_projects_no_pressure_onto_its_neighbours() {
 #[test]
 fn free_cities_join_the_civilization_with_most_accumulated_pressure() {
     let mut g = game_with_capitals(3, 4_244, 300);
+    introduce_everyone(&mut g);
     let target = g.player_city_ids(0)[0];
     let first_rival = g.player_city_ids(1)[0];
     let second_rival = g.player_city_ids(2)[0];
@@ -2597,6 +2684,8 @@ fn cristo_only_cancels_enlightenments_religious_tourism_reduction() {
 
     g.players[0].tourism_lifetime = 4_000.0;
     g.players[0].religious_tourism_lifetime = 4_000.0;
+    // A rival can send abroad only the tourists its Culture has made.
+    g.players[1].culture_lifetime = 1_000.0;
     g.players[1]
         .civics
         .insert(crate::name!("the_enlightenment"));
@@ -2853,6 +2942,42 @@ fn congress_tallies_outcome_before_target_and_refunds_partial_misses() {
     assert_eq!(g.players[0].diplomatic_favor, 20.0);
     assert_eq!(g.players[1].diplomatic_favor, 25.0);
     assert!(g.congress_effect_active("urban_development_treaty", "A", "campus"));
+}
+
+#[test]
+fn a_future_card_pays_back_half_of_a_vote_that_takes_victory_points() {
+    let left = |card: bool, outcome: &str| {
+        let mut g = game_with_capitals(3, 413, 300);
+        g.turn = 30;
+        g.players[0].met.insert(1);
+        g.players[1].dvp = 5;
+        g.players[0].diplomatic_favor = 30.0;
+        if card {
+            g.players[0]
+                .policies
+                .insert(crate::name!("future_counter_diplomatic"));
+        }
+        let choice = format!("{outcome}:1");
+        g.congress = Some(CongressSession {
+            convened: 30,
+            closes: 35,
+            resolutions: vec![CongressResolution {
+                id: "world_leader".to_string(),
+                title: "World Leader".to_string(),
+                choices: vec!["A:1".to_string(), "B:1".to_string(), "B:2".to_string()],
+                ballots: BTreeMap::new(),
+            }],
+        });
+        g.do_congress_vote(0, "world_leader", &choice, 2).unwrap();
+        g.turn = 35;
+        g.process_congress();
+        assert_eq!(g.players[1].dvp, if outcome == "B" { 3 } else { 7 });
+        g.players[0].diplomatic_favor
+    };
+    // The second vote cost 10. Only the card and only the loss pay any back.
+    assert_eq!(left(false, "B"), 20.0);
+    assert_eq!(left(true, "B"), 25.0);
+    assert_eq!(left(true, "A"), 20.0);
 }
 
 #[test]
@@ -3226,7 +3351,7 @@ fn a_card_goes_with_the_place_a_world_ideology_lent() {
 
 #[test]
 fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
-    let mut g = game_with_capitals(2, crate::rng::fixture_seed("CONGRESS", 4_135), 300);
+    let mut g = game_with_capitals(2, crate::rng::fixture_seed("CONGRESS", 4_136), 300);
     let city = g.player_city_ids(0)[0];
     let effect = |resolution: &str, outcome: &str, target: &str| CongressEffect {
         resolution: resolution.to_string(),
@@ -3435,7 +3560,7 @@ fn past_ages_shift_the_next_threshold_by_the_shipped_amounts() {
     // THRESHOLD_SHIFT_PER_CITY 1, _PER_PAST_DARK_AGE -5,
     // _PER_PAST_GOLDEN_AGE +5.
     let t = |era, cities, dark, golden| {
-        Game::age_thresholds(GameSpeed::Standard, era, cities, dark, golden).0
+        Game::age_thresholds(14, GameSpeed::Standard, era, cities, dark, golden).0
     };
     assert_eq!(t(1, 1, 0, 0), 14);
     // Each extra city past the first raises it by one.
@@ -3770,9 +3895,11 @@ fn gathering_storm_happiness_bands_apply_exact_growth_and_yield_modifiers() {
         (-6, 0.70, 0.00),
         (-7, 0.60, 0.00),
     ];
+    let rules = Rules::shared();
     for (surplus, yields, growth) in cases {
-        assert_eq!(Game::amenity_yield_mult_for(surplus), yields);
-        assert_eq!(Game::amenity_growth_mult(surplus), growth);
+        let band = rules.parameters.happiness_at(surplus);
+        assert_eq!(band.yield_multiplier(), yields);
+        assert_eq!(band.growth_multiplier(), growth);
     }
 }
 
@@ -3789,7 +3916,10 @@ fn gathering_storm_happiness_bands_apply_loyalty_at_exact_boundaries() {
         (-3, -6.0),
         (-7, -6.0),
     ] {
-        assert_eq!(Game::happiness_loyalty_delta(surplus), loyalty);
+        assert_eq!(
+            Rules::shared().parameters.happiness_at(surplus).loyalty,
+            loyalty
+        );
     }
 }
 

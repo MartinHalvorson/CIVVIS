@@ -115,3 +115,60 @@ fn a_canadian_city_feeds_itself_from_tundra_farms() {
     assert_eq!(g.cities[&id].pop, 1);
     assert_eq!(g.city_yields(id).food, before + 3.0);
 }
+
+#[test]
+fn canada_pays_half_for_tundra_and_snow() {
+    let price = |civ: &str, terrain: &str, hills: bool| {
+        let (mut g, _) = on(civ, terrain);
+        g.game_speed = crate::game::GameSpeed::Online;
+        g.turn = 1;
+        g.players[0].techs.clear();
+        let (city, home) = {
+            let city = g.cities.values().next().unwrap();
+            (city.id, city.pos)
+        };
+        let plot = g
+            .wdisk(home, 2)
+            .into_iter()
+            .find(|pos| g.map.tiles[pos].owner_city.is_none())
+            .unwrap();
+        g.map.tiles.get_mut(&plot).unwrap().hills = hills;
+        let seen = g.wdisk(home, 4);
+        g.players[0].explored.extend(seen);
+        g.players[0].gold = 12.0;
+        let cost = g.plot_purchase_cost(0, city, plot).unwrap();
+        // What the menu lists, and whether twelve Gold reach it.
+        let listed = g.legal_plot_purchases(0).iter().any(|action| {
+            matches!(action, Action::BuyPlot { pos, cost: asked, .. }
+                if *pos == plot && *asked == cost)
+        });
+        assert_eq!(listed, cost <= 12.0, "{civ} {terrain}");
+        cost
+    };
+    assert_eq!(price("Canada", "grassland", false), 25.0);
+    assert_eq!(price("Canada", "tundra", false), 12.0);
+    assert_eq!(price("Canada", "tundra", true), 12.0);
+    assert_eq!(price("Canada", "snow", false), 12.0);
+    assert_eq!(price("Rome", "tundra", false), 25.0);
+}
+
+#[test]
+fn canadas_cold_sources_pay_twice_what_the_source_pays() {
+    let rate = |civ: &str, terrain: &str, resource: &str| {
+        let (mut g, plot) = on(civ, terrain);
+        for tech in ["bronze_working", "industrialization"] {
+            g.players[0].techs.insert(Name::new(tech));
+        }
+        let tile = g.map.tiles.get_mut(&plot).unwrap();
+        tile.resource = Some(Name::new(resource));
+        tile.improvement = Some(crate::name!("mine"));
+        let alone = g.modeled_strategic_resource_rate(0, resource);
+        let batch = g.modeled_strategic_resource_rates_batch(0, &[Name::new(resource)]);
+        assert_eq!(batch, vec![(Name::new(resource), alone)]);
+        alone
+    };
+    assert_eq!(rate("Canada", "grassland", "iron"), 2.0);
+    assert_eq!(rate("Canada", "tundra", "iron"), 4.0);
+    assert_eq!(rate("Canada", "snow", "coal"), 6.0);
+    assert_eq!(rate("Rome", "tundra", "iron"), 2.0);
+}

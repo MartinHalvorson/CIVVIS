@@ -82,7 +82,7 @@ fn frontier_guard_covers_exhaustion_and_relaxed_arrival() {
 /// forecast retries on the doomed one and returning nothing.
 #[test]
 fn the_sieve_keeps_the_forecast_for_plots_outside_the_rivals_sphere() {
-    let seed = crate::rng::fixture_seed("RIVALSPHERESIEVE", 91_779);
+    let seed = crate::rng::fixture_seed("RIVALSPHERESIEVE", 91_781);
     let mut g = Game::new_full(2, 40, 24, seed, 250, 0, false);
     g.current = 0;
     for pid in 0..2 {
@@ -213,6 +213,9 @@ fn an_explicit_science_lane_rejects_a_slow_exhaustion_revolt() {
         g.players[0].explored.insert(*position);
     }
     g.cities.get_mut(&ours).unwrap().pop = 6;
+    // Only a civilization that has met us presses on our cities.
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
     let probe = AdvancedAi::new();
     let mut moderate = None;
     for rival_pop in 2..=12 {

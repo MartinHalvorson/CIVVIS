@@ -809,7 +809,7 @@ fn digital_democracy_applies_city_bonuses_and_unit_penalty() {
     );
     // The two government Amenities can lift the city a happiness band, so
     // compare the yields with each side's own band factored out.
-    let band = |g: &Game| Game::amenity_yield_mult_for(g.city_amenity_surplus(&g.cities[&city]));
+    let band = |g: &Game| g.amenity_yield_mult(&g.cities[&city]);
     assert!(
         (game.city_yields(city).culture / band(&game)
             - baseline.city_yields(city).culture / band(&baseline))

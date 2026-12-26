@@ -190,6 +190,9 @@ mod tests {
         let rival = game.place_city(1, (22, 10), None);
         game.cities.get_mut(&home).unwrap().pop = 8;
         game.cities.get_mut(&rival).unwrap().pop = 5;
+        // Only a civilization that has met us presses on our cities.
+        game.players[0].met.insert(1);
+        game.players[1].met.insert(0);
         game.turn = 62;
         game.game_speed = crate::setup::GameSpeed::Online;
         game.victory_conditions =

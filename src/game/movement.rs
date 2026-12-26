@@ -767,6 +767,13 @@ impl MovementTables {
         total
     }
 
+    /// Water that land units cross on foot: the Golden Gate Bridge, and sunk
+    /// land that has not changed hands.
+    #[inline]
+    fn is_walked_water(&self, tile: &Tile) -> bool {
+        tile.still_walked || tile.wonder == Some(self.golden_gate_bridge)
+    }
+
     #[inline]
     fn is_embarked_on(&self, unit: &Unit, tile: &Tile) -> bool {
         if let Some((observed_at, embarked)) = unit.host_embarked {
@@ -776,7 +783,7 @@ impl MovementTables {
         }
         (self.unit_flags(unit.kind) & MOV_U_EMBARKS) != 0
             && self.is_water(tile)
-            && tile.wonder != Some(self.golden_gate_bridge)
+            && !self.is_walked_water(tile)
     }
 
     #[inline]
@@ -875,7 +882,7 @@ impl MovementTables {
                         .unwrap_or(false)
                 })
         } else {
-            !water || class.embark || tile.wonder == Some(self.golden_gate_bridge)
+            !water || class.embark || self.is_walked_water(tile)
         }
     }
 
@@ -906,7 +913,7 @@ impl MovementTables {
                 return tile.assumed_traversable;
             }
             if (tf & MOV_T_WATER) != 0 {
-                if !class.embark && tile.wonder != Some(self.golden_gate_bridge) {
+                if !class.embark && !self.is_walked_water(tile) {
                     return false;
                 }
                 if (tf & MOV_T_OCEAN) != 0 && !class.ocean {
@@ -999,10 +1006,9 @@ impl MovementTables {
             const LAND_UNKNOWN: u8 = 1;
             const LAND_PASSABLE: u8 = 2;
             const LAND_IMPASSABLE: u8 = 3;
-            const LAND_WATER_GGB: u8 = 4;
+            const LAND_WALKED_WATER: u8 = 4;
 
             let can_embark = class.embark;
-            let ggb = Some(self.golden_gate_bridge);
             let mut mode_stack = [LAND_IMPASSABLE; 64];
             let mut mode_heap = Vec::new();
             let modes: &mut [u8] = if terrain_flags.len() <= mode_stack.len() {
@@ -1018,7 +1024,7 @@ impl MovementTables {
                     if (tf & MOV_T_OCEAN) != 0 && !can_ocean {
                         LAND_NEVER
                     } else if !can_embark {
-                        LAND_WATER_GGB
+                        LAND_WALKED_WATER
                     } else if (tf & MOV_T_PASSABLE) != 0 {
                         LAND_PASSABLE
                     } else {
@@ -1048,8 +1054,8 @@ impl MovementTables {
                         });
                         passable
                     }
-                    LAND_WATER_GGB => {
-                        if tile.wonder != ggb {
+                    LAND_WALKED_WATER => {
+                        if !self.is_walked_water(tile) {
                             false
                         } else {
                             let tf = terrain_flags
@@ -2106,12 +2112,10 @@ impl Game {
                 if observed_at == tile.pos {
                     flag
                 } else {
-                    embarks
-                        && tables.is_water(tile)
-                        && tile.wonder != Some(tables.golden_gate_bridge)
+                    embarks && tables.is_water(tile) && !tables.is_walked_water(tile)
                 }
             } else {
-                embarks && tables.is_water(tile) && tile.wonder != Some(tables.golden_gate_bridge)
+                embarks && tables.is_water(tile) && !tables.is_walked_water(tile)
             };
             StepPosition { tile, embarked }
         }
@@ -2229,15 +2233,18 @@ impl Game {
             && terms.amphibious <= 0.0
             && !terms.ignores_shores
             && !self.embarkation_facility_at(from)
+            && !(!source.embarked && self.land_district_embarks_free_into_harbor(origin, tile))
             && !(source.embarked && self.embarkation_facility_at(to))
         {
             // Civ VI (`Base/Assets/Gameplay/Data/GlobalParameters.xml:402`
             // `MOVEMENT_EMBARK_COST = 2`) adds a two-point embark/disembark
             // surcharge to the destination terrain cost. `FreeEmbark="true"`
-            // (`Districts.xml:43,47,63`) waives it when embarking FROM a
-            // coastal City Center or Harbor, or disembarking from a Harbor /
-            // into a coastal City Center (not embarking from open land into a
-            // water Harbor). A full-movement unit can still take one
+            // (`Districts.xml:43,47,63`, `Expansion2_Districts_Major.xml:12`,
+            // arm64 `GameCore_XP2.dll` `0xaec760..0xaec7cc`) waives it when
+            // embarking FROM a coastal City Center or Harbor, embarking from a
+            // complete land district into a Harbor, or disembarking from owned
+            // water / a Harbor / into a coastal City Center (open land ->
+            // Harbor still pays `+2`). A full-movement unit can still take one
             // otherwise-unaffordable step, as with other rough terrain.
             cost += 2.0;
         }
@@ -2341,7 +2348,11 @@ impl Game {
             return 0.0;
         }
         if !source.embarked {
-            return 2.0;
+            return if self.land_district_embarks_free_into_harbor(origin, tile) {
+                0.0
+            } else {
+                2.0
+            };
         }
         let to_fac = (tile.district.is_some()
             || pos_map::CityIndex::names_a_city(city_slots.get(dest_index)))
@@ -2856,7 +2867,7 @@ impl Game {
     /// movement field is a remaining-movement observation, not a fresh-turn
     /// allowance.
     #[inline]
-    pub(crate) fn unit_max_moves(&self, uid: u32) -> f64 {
+    pub fn unit_max_moves(&self, uid: u32) -> f64 {
         // `Unit:GetMaxMoves()` (`UnitPanel.lua:2242`) when the host exported
         // it: the allowance with every road, promotion, Great General, policy
         // and embarkation effect the host applies, in place of the board's
@@ -3214,6 +3225,7 @@ impl Game {
                 && MovementTables::promo_sum(&tables.promo_ignore_shores, &unit.promotions) <= 0.0
                 && !self.unit_ignores_shores(unit, tables)
                 && !self.embarkation_facility_at(origin.pos)
+                && !(!source_embarked && self.land_district_embarks_free_into_harbor(origin, tile))
                 && !(source_embarked && self.embarkation_facility_at(tile.pos))
             {
                 cost += 2.0;
@@ -3486,9 +3498,7 @@ impl Game {
                     if p_team.is_some() && p_team == op.team {
                         continue;
                     }
-                    if op.is_free_city
-                        || (last_civ && self.major_diplomatic_counterpart(pid, other))
-                    {
+                    if op.is_free_city || (last_civ && self.fight_to_the_last(pid, other)) {
                         mask |= 1u64 << other;
                     }
                 }
@@ -3561,7 +3571,7 @@ impl Game {
             }
             let at_war = self.barb_pid == Some(other)
                 || op.is_free_city
-                || (last_civ && self.major_diplomatic_counterpart(pid, other))
+                || (last_civ && self.fight_to_the_last(pid, other))
                 || (direct_mask & (1u64 << other)) != 0
                 || (ctrl_mask != 0 && {
                     let other_client = op.is_city_state();

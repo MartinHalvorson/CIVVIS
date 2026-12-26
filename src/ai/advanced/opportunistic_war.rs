@@ -689,7 +689,11 @@ impl AdvancedAi {
                     || (deal.from == raid.target && deal.to == pid))
                 && deal.expires >= g.turn
         });
-        if peace_pending || self.peace_offers.contains(&raid.target) {
+        if peace_pending
+            || self.peace_offers.contains(&raid.target)
+            || g.fight_to_the_last(pid, raid.target)
+            || self.team_siege_keeps_the_war(g, pid, raid.target)
+        {
             return;
         }
         think!(self.journal(), Diplomacy, Decision,
@@ -708,6 +712,7 @@ impl AdvancedAi {
                 give_gold: 0.0,
                 give_gpt: 0.0,
                 request_gold: 0.0,
+                request_gpt: 0.0,
                 open_borders: false,
                 friendship: false,
                 peace: true,

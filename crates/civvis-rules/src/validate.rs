@@ -788,6 +788,28 @@ fn politics(check: &mut Check) {
         if spec.effects.is_empty() {
             check.warn(&subject, "has no effects, so slotting it does nothing");
         }
+        // Two effects name what they pay for in the key, where a misspelled
+        // name would only pay nothing.
+        for effect in spec.effects.keys() {
+            let key: &str = effect.as_ref();
+            let (paid_for, known) = if let Some(rest) =
+                key.strip_prefix(crate::rules::DISTRICT_CITY_YIELD_PREFIX)
+            {
+                let district = |name: &str| check.rules.districts.contains_key(name);
+                (rest, rest.split_once(':').map(|(name, _)| district(name)))
+            } else if let Some(rest) = key.strip_prefix(crate::rules::BUILDING_YIELD_EFFECT_PREFIX)
+            {
+                let building = |name: &str| name == "*" || check.rules.buildings.contains_key(name);
+                (rest, rest.split_once(':').map(|(name, _)| building(name)))
+            } else {
+                continue;
+            };
+            let yields = ["food", "production", "gold", "science", "culture", "faith"];
+            let paid = paid_for.rsplit_once(':').map_or("", |(_, paid)| paid);
+            if known != Some(true) || !yields.contains(&paid) {
+                check.error(&subject, format!("effect {key:?} names nothing there is"));
+            }
+        }
     }
 
     let governments = check.rules.governments.clone();
@@ -1169,6 +1191,33 @@ mod tests {
                     "city-state improvement {id} should be reachable through suzerainty"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn an_effect_that_names_what_it_pays_for_has_to_name_something() {
+        let mut rules = Rules::embedded();
+        let effects = &mut rules.policies.get_mut("agoge").unwrap().effects;
+        let good = ["city_yield_with:campus:science", "building_yield:*:gold"];
+        let bad = [
+            "city_yield_with:campuss:science",
+            "city_yield_with:campus:sience",
+            "building_yield:armoury:science",
+        ];
+        for key in good.iter().chain(&bad) {
+            effects.insert((*key).into(), 1.0);
+        }
+        let errors: Vec<String> = validate(&rules)
+            .iter()
+            .filter(|finding| finding.severity == Severity::Error)
+            .map(|finding| finding.to_string())
+            .collect();
+        assert_eq!(errors.len(), bad.len(), "{errors:?}");
+        for key in bad {
+            assert!(
+                errors.iter().any(|error| error.contains(key)),
+                "{key}: {errors:?}"
+            );
         }
     }
 

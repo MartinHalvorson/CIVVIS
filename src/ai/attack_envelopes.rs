@@ -561,10 +561,13 @@ impl ReachRuler {
                         && crate::hex::wdistance(e.origin, center, width) <= limit))
                     && wanted(e)
             }),
-            Self::Globe => units.iter().any(|e| {
-                let limit = e.bound.saturating_add(margin);
-                (e.bound == i32::MAX || self.within(g, e.origin, center, limit)) && wanted(e)
-            }),
+            Self::Globe => {
+                let ruler = g.map.ruler(center);
+                units.iter().any(|e| {
+                    let limit = e.bound.saturating_add(margin);
+                    (e.bound == i32::MAX || ruler.reaches(e.origin, limit)) && wanted(e)
+                })
+            }
         }
     }
 }

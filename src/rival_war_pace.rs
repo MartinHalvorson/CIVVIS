@@ -491,6 +491,7 @@ impl PacedSeat {
                 give_gold: 0.0,
                 give_gpt: 0.0,
                 request_gold: 0.0,
+                request_gpt: 0.0,
                 open_borders: false,
                 friendship: true,
                 peace: false,
@@ -801,7 +802,7 @@ pub fn veto_walls(g: &mut Game, pid: usize, seed: u64, walls_pct: u32) -> u32 {
     let mut vetoed = 0;
     for cid in g.player_city_ids(pid) {
         let walling = g.cities.get(&cid).is_some_and(|city| {
-            matches!(city.queue.first(), Some(Item::Building { building }) if is_wall(building.as_str()))
+            matches!(city.queue.first(), Some(Item::Building { building }) if g.rules.is_wall(*building))
         });
         if !walling || city_roll(seed, cid) < share {
             continue;
@@ -833,11 +834,16 @@ pub fn veto_walls(g: &mut Game, pid: usize, seed: u64, walls_pct: u32) -> u32 {
                 // re-picks walls on its own turn and resumes it. Move the
                 // banked wall progress into the soldier instead: the city
                 // loses no production, and the wall never stands.
+                let rules = g.rules.clone();
+                let is_wall = |key: &str| {
+                    key.strip_prefix("building:")
+                        .is_some_and(|name| rules.is_wall(crate::name::Name::new(name)))
+                };
                 if let Some(city) = g.cities.get_mut(&cid) {
                     let banked: Vec<String> = city
                         .production_progress
                         .keys()
-                        .filter(|key| key.starts_with("building:") && is_wall(&key[9..]))
+                        .filter(|key| is_wall(key))
                         .cloned()
                         .collect();
                     for key in banked {
@@ -851,10 +857,6 @@ pub fn veto_walls(g: &mut Game, pid: usize, seed: u64, walls_pct: u32) -> u32 {
         }
     }
     vetoed
-}
-
-fn is_wall(building: &str) -> bool {
-    matches!(building, "walls" | "medieval_walls" | "renaissance_walls")
 }
 
 /// A uniform draw in `[0, 1)` per city for `--rival-walls`.
@@ -1148,9 +1150,7 @@ mod tests {
     }
 
     #[test]
-    fn every_wall_tier_is_a_wall_and_the_city_draw_is_spread() {
-        assert!(is_wall("walls") && is_wall("medieval_walls") && is_wall("renaissance_walls"));
-        assert!(!is_wall("walls_of_benin") && !is_wall("monument"));
+    fn the_city_draw_is_spread() {
         let under = (0..10_000u32)
             .filter(|city| city_roll(44_700_000, *city) < 0.55)
             .count();
@@ -1205,6 +1205,7 @@ mod tests {
                 give_gold: 0.0,
                 give_gpt: 0.0,
                 request_gold: 0.0,
+                request_gpt: 0.0,
                 open_borders: false,
                 friendship: true,
                 peace: false,
@@ -1233,6 +1234,7 @@ mod tests {
                     give_gold: 0.0,
                     give_gpt: 0.0,
                     request_gold: 0.0,
+                    request_gpt: 0.0,
                     open_borders: false,
                     friendship: false,
                     peace: true,
@@ -1459,6 +1461,7 @@ mod tests {
             give_gold: 0.0,
             give_gpt: 0.0,
             request_gold: 0.0,
+            request_gpt: 0.0,
             open_borders: false,
             friendship: true,
             peace: false,

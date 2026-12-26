@@ -1,0 +1,415 @@
+{
+  "aircraft_carrier": {
+    "moves": 5,
+    "strength": 80
+  },
+  "anti_air_gun": {
+    "moves": 4,
+    "tech": "steel"
+  },
+  "at_crew": {
+    "cost": 460,
+    "maintenance": 6,
+    "moves": 3,
+    "strength": 84,
+    "tech": "advanced_ballistics"
+  },
+  "battering_ram": {
+    "obsolete_tech": "military_science"
+  },
+  "battleship": {
+    "ranged_strength": 75,
+    "strength": 65
+  },
+  "berserker": {
+    "civic": "feudalism",
+    "obsolete_tech": "military_science",
+    "strength": 44,
+    "tech": null
+  },
+  "biplane": {
+    "ranged_strength": 70,
+    "strength": 75
+  },
+  "bomber": {
+    "bombard_strength": 105,
+    "strength": 80
+  },
+  "caravel": {
+    "strength": 59
+  },
+  "carolean": {
+    "strength": 59
+  },
+  "cavalry": {
+    "cost": 310
+  },
+  "conquistador": {
+    "obsolete_tech": "refining",
+    "strength": 62
+  },
+  "cossack": {
+    "strength": 62
+  },
+  "courser": {
+    "cost": 180
+  },
+  "crouching_tiger": {
+    "cost": 170,
+    "range": 2,
+    "ranged_strength": 40
+  },
+  "destroyer": {
+    "moves": 6,
+    "strength": 94
+  },
+  "digger": {
+    "moves": 3,
+    "requires_resource": "niter",
+    "resource_cost": 1,
+    "resource_maintenance": 1,
+    "strength": 87,
+    "tech": "refining"
+  },
+  "domrey": {
+    "obsolete_tech": "steel"
+  },
+  "eagle_warrior": {
+    "obsolete_tech": "military_tactics",
+    "strength": 32
+  },
+  "fighter": {
+    "ranged_strength": 95,
+    "strength": 95
+  },
+  "gaesatae": {
+    "obsolete_tech": "military_tactics",
+    "strength": 24
+  },
+  "galley": {
+    "strength": 34
+  },
+  "garde_imperiale": {
+    "obsolete_tech": "guidance_systems",
+    "strength": 74
+  },
+  "giant_death_robot": {
+    "resource_maintenance": 2,
+    "strength": 140
+  },
+  "heavy_chariot": {
+    "cost": 90,
+    "obsolete_tech": "ballistics",
+    "requires_resource": "iron",
+    "resource_cost": 20,
+    "strength": 36
+  },
+  "helicopter": {
+    "moves": 5,
+    "requires_resource": "oil"
+  },
+  "hetairoi": {
+    "cost": 110,
+    "obsolete_tech": "ballistics"
+  },
+  "highlander": {
+    "ranged_strength": 70,
+    "sight": 3,
+    "strength": 65
+  },
+  "hoplite": {
+    "strength": 32
+  },
+  "huszar": {
+    "strength": 63
+  },
+  "hypaspist": {
+    "obsolete_tech": "gunpowder",
+    "resource_cost": 10,
+    "strength": 42
+  },
+  "immortal": {
+    "obsolete_tech": "gunpowder",
+    "range": 1,
+    "ranged_strength": 29,
+    "strength": 40
+  },
+  "impi": {
+    "strength": 49
+  },
+  "infantry": {
+    "moves": 3,
+    "requires_resource": "niter",
+    "strength": 84,
+    "tech": "refining"
+  },
+  "ironclad": {
+    "strength": 74
+  },
+  "janissary": {
+    "obsolete_tech": "refining",
+    "strength": 64
+  },
+  "jet_bomber": {
+    "bombard_strength": 115,
+    "strength": 85
+  },
+  "jet_fighter": {
+    "ranged_strength": 105,
+    "strength": 105
+  },
+  "jong": {
+    "civic": "exploration",
+    "cost": 345
+  },
+  "keshig": {
+    "cost": 180,
+    "ranged_strength": 40
+  },
+  "khevsureti": {
+    "obsolete_tech": "military_science",
+    "strength": 52
+  },
+  "knight": {
+    "cost": 200,
+    "obsolete_tech": "combustion"
+  },
+  "kongo_shield_bearer": {
+    "obsolete_tech": "gunpowder",
+    "resource_cost": 10,
+    "strength": 42
+  },
+  "legion": {
+    "obsolete_tech": "gunpowder",
+    "strength": 42
+  },
+  "line_infantry": {
+    "cost": 330,
+    "obsolete_tech": "guidance_systems",
+    "resource_cost": 15,
+    "strength": 69
+  },
+  "machine_gun": {
+    "cost": 600,
+    "moves": 3,
+    "ranged_strength": 80
+  },
+  "malon_raider": {
+    "maintenance": 3,
+    "moves": 5,
+    "obsolete_tech": "synthetic_materials",
+    "requires_resource": "horses",
+    "resource_cost": 20,
+    "strength": 48,
+    "tech": "castles"
+  },
+  "mamluk": {
+    "obsolete_tech": "combustion"
+  },
+  "man_at_arms": {
+    "obsolete_tech": "military_science",
+    "resource_cost": 15,
+    "strength": 50,
+    "tech": "military_tactics"
+  },
+  "mandekalu_cavalry": {
+    "obsolete_tech": "combustion",
+    "strength": 53
+  },
+  "maryannu_chariot_archer": {
+    "requires_resource": "horses",
+    "resource_cost": 10,
+    "tech": "masonry"
+  },
+  "mechanized_infantry": {
+    "strength": 94,
+    "tech": "guidance_systems"
+  },
+  "medic": {
+    "cost": 300,
+    "tech": "military_science"
+  },
+  "military_engineer": {
+    "charges": 3,
+    "moves": 3,
+    "tech": "engineering"
+  },
+  "minas_geraes": {
+    "ranged_strength": 70,
+    "strength": 60
+  },
+  "missile_cruiser": {
+    "range": 4
+  },
+  "mobile_sam": {
+    "moves": 5,
+    "tech": "satellites"
+  },
+  "modern_armor": {
+    "moves": 5,
+    "strength": 100
+  },
+  "modern_at": {
+    "moves": 4,
+    "strength": 94
+  },
+  "mountie": {
+    "cost": 360,
+    "strength": 70
+  },
+  "musketman": {
+    "cost": 220,
+    "obsolete_tech": "refining",
+    "resource_cost": 15,
+    "strength": 59
+  },
+  "nau": {
+    "strength": 59
+  },
+  "nihang": {
+    "strength": 32
+  },
+  "okihtcitaw": {
+    "strength": 15
+  },
+  "p51_mustang": {
+    "ranged_strength": 95,
+    "strength": 95
+  },
+  "pike_and_shot": {
+    "cost": 290,
+    "obsolete_tech": "composites",
+    "strength": 59
+  },
+  "pikeman": {
+    "cost": 200,
+    "obsolete_tech": "advanced_ballistics",
+    "strength": 49
+  },
+  "privateer": {
+    "civic": "exploration"
+  },
+  "quadrireme": {
+    "cost": 160,
+    "obsolete_tech": "refining",
+    "range": 2,
+    "ranged_strength": 23
+  },
+  "ranger": {
+    "ranged_strength": 65,
+    "sight": 4,
+    "strength": 60
+  },
+  "redcoat": {
+    "obsolete_tech": "guidance_systems",
+    "strength": 74
+  },
+  "rock_band": {
+    "civic": "space_race",
+    "moves": 2
+  },
+  "rough_rider": {
+    "requires_resource": "horses",
+    "resource_cost": 10,
+    "strength": 64
+  },
+  "sabum_kibittum": {
+    "obsolete_tech": "military_tactics",
+    "strength": 21
+  },
+  "saka_horse_archer": {
+    "cost": 70,
+    "range": 2,
+    "requires_resource": "horses",
+    "resource_cost": 10
+  },
+  "samurai": {
+    "civic": "mercenaries",
+    "obsolete_tech": "military_science",
+    "strength": 52
+  },
+  "sea_dog": {
+    "civic": "exploration",
+    "ranged_strength": 53
+  },
+  "siege_tower": {
+    "obsolete_tech": "military_science"
+  },
+  "skirmisher": {
+    "cost": 120,
+    "ranged_strength": 35,
+    "sight": 3,
+    "strength": 30
+  },
+  "spearman": {
+    "strength": 29
+  },
+  "spec_ops": {
+    "ranged_strength": 75,
+    "sight": 4,
+    "strength": 70
+  },
+  "spy": {
+    "cost": 120,
+    "cost_per_copy": 0,
+    "cost_progression_max_pct": 500
+  },
+  "submarine": {
+    "moves": 4,
+    "requires_resource": null,
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "swordsman": {
+    "obsolete_tech": "gunpowder",
+    "resource_cost": 15,
+    "strength": 40
+  },
+  "tagma": {
+    "effects": {
+      "adjacent_combat_strength": 2,
+      "adjacent_religious_strength": 2
+    },
+    "obsolete_tech": "combustion"
+  },
+  "toa": {
+    "obsolete_tech": "gunpowder",
+    "strength": 42
+  },
+  "u_boat": {
+    "moves": 4
+  },
+  "varu": {
+    "cost": 110,
+    "obsolete_tech": "ballistics",
+    "requires_resource": "horses",
+    "resource_cost": 10
+  },
+  "viking_longship": {
+    "strength": 34
+  },
+  "voi_chien": {
+    "moves": 2
+  },
+  "war_cart": {
+    "cost": 40,
+    "strength": 20
+  },
+  "warakaq": {
+    "sight": 3,
+    "strength": 30
+  },
+  "warrior": {
+    "obsolete_tech": "military_tactics",
+    "strength": 24
+  },
+  "warrior_monk": {
+    "cost": 60,
+    "cost_progression_max_pct": 1000,
+    "strength": 32
+  },
+  "winged_hussar": {
+    "civic": "reformed_church",
+    "strength": 62
+  }
+}

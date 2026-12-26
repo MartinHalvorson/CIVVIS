@@ -5993,11 +5993,12 @@ const STRANGE_STYLE = `
     display: block; color: #ffe2a0; font: 700 clamp(17px, 2.5vw, 25px)/1.2 Georgia, serif; letter-spacing: .01em;
     text-shadow: 0 1px 2px #000c; white-space: nowrap;
   }
-  /* Home, Charts/ and CIVVIS over the title (operator 2026-11-27: "make the
+  /* Home, Other and CIVVIS over the title (operator 2026-11-27: "make the
      top buttons Home, Charts/, and CIVVIS and color code them appropriately
      ... maybe make the buttons above it a bit different section"): the
      site's own colours for them, as every page's list has them (Home and
-     Charts/ blue, CIVVIS gold), in a strip of their own over a rule. They
+     Other blue, CIVVIS gold), in a strip of their own over a rule. Other was
+     named Charts/ until 2026-12-25 ("lets change charts/ to Other"). They
      were Home, CIVVIS and a gold New game (2026-11-26); the new games are
      under the title now. */
   #strange-hud .strange-title .strange-top {
@@ -9046,7 +9047,7 @@ function strangeMount() {
   hud.innerHTML = `
     <div class="strange-title strange-card">
       <nav class="strange-top" aria-label="Pages">
-        <a href="home" target="_top">Home</a><a href="charts/general/" target="_top">Charts/</a><a class="strange-civvis" href="./" target="_top">CIVVIS</a>
+        <a href="home" target="_top">Home</a><a href="charts/general/" target="_top">Other</a><a class="strange-civvis" href="./" target="_top">CIVVIS</a>
       </nav>
       <b title="One world, many timelines. Forward in time is up: the line across the window is the open turn, what was played runs down from it and each world's future is played out ahead">Doctor Strange's CIVVIS</b>
       <div class="strange-news" role="group" aria-label="New game">
@@ -11252,7 +11253,7 @@ function tomorrowDraw(measure = true) {
     said = `Seen in loop ${ahead[0].loop}: <b>turn ${ahead[0].turn}</b>, ${escapeAttr(ahead[0].text)}` +
       (ahead.length > 1 ? ` · and ${ahead.length - 1} more ahead` : "");
   } else if (last) said = escapeAttr(`Loop ${last.loop} ended on turn ${last.turn}: ${last.words}`);
-  else said = `Jump back returns the world to turn ${wake}, as it stood. What you saw of it stays on this line`;
+  else said = `Going badly? Jump back to turn ${wake}. What you saw stays marked here`;
   debugDrawn(bar.querySelector("#tmr-said"), said);
   const jump = bar.querySelector("#tmr-jump");
   debugDrawn(jump, `<span>↺ Jump back</span><small>to turn ${wake}</small>`);
@@ -11497,6 +11498,8 @@ const MONEYBALL_STYLE = `
     padding: 8px 10px; background: #0d2017; border: 1px solid #2f6a43; border-radius: 6px; box-shadow: 0 8px 24px #000a;
   }
   .mb-row-list label { color: #e9f1e6; }
+  .mb-how { margin: 0; color: #e8f4e2; font-size: 14px; }
+  .mb-how:empty { display: none; }
   .mb-estimate { margin: 0; color: #cfe6c4; font-size: 13px; }
   .mb-estimate b { color: #fff; font-variant-numeric: tabular-nums; }
   .mb-said { margin: 0; min-height: 1.3em; color: #ffd27a; font-size: 12.5px; }
@@ -11718,6 +11721,13 @@ function moneyballNumber(value) {
   const whole = Math.abs(value) >= 100 || Number.isInteger(value);
   return whole ? STRANGE_WHOLE.format(Math.round(value)) : (Math.round(value * 10) / 10).toFixed(1);
 }
+// How it is played, for whoever has not picked twice yet.
+function moneyballHow(dealt) {
+  if (moneyball.picks.length > 1) return "";
+  return `Each column is an AI player strategy, ${moneyball.set.names ? "named at its head" : "its name hidden"}, and shows your empire ` +
+    `after it has played your next ${dealt.turns} turns. Pick one to play those turns for real, then pick again, until somebody wins.` +
+    (moneyballGroups(dealt.columns).some(group => group.letters.length > 1) ? " Letters joined by = came out the same." : "");
+}
 // How long the game will likely go: where the columns' futures end, the
 // middle of them, and how many picks that leaves.
 function moneyballEstimate(dealt) {
@@ -11728,8 +11738,8 @@ function moneyballEstimate(dealt) {
   const left = Math.max(0, Math.ceil((middle - dealt.turn) / dealt.turns));
   const spread = ends[0] === ends[ends.length - 1] ? `turn ${ends[0]}` : `turns ${ends[0]}–${ends[ends.length - 1]}`;
   return {middle, left, ends,
-    words: `The game looks set to end around turn ${middle} (${spread} if a column played on${waiting ? ", still working" : ""}): ` +
-      `about ${left} more ${left === 1 ? "pick" : "picks"} at ${dealt.turns} turns a pick, ${moneyball.picks.length} made so far.`};
+    words: `The game should end around turn ${middle}, about ${left} more ${left === 1 ? "pick" : "picks"} from now` +
+      `${spread === `turn ${middle}` ? "" : ` (${spread}, depending on the column)`}${waiting ? ", still working it out" : ""}.`};
 }
 
 function moneyballMount() {
@@ -11754,6 +11764,7 @@ function moneyballMount() {
       </div>
     </div>
     <div class="mb-body">
+      <p class="mb-how" id="mb-how"></p>
       <p class="mb-estimate" id="mb-estimate"></p>
       <p class="mb-said" id="mb-said" role="status"></p>
       <div id="mb-over"></div>
@@ -11838,6 +11849,7 @@ function moneyballDraw() {
   }
   const estimate = dealt ? moneyballEstimate(dealt) : {words: ""};
   board.querySelector("#mb-estimate").textContent = estimate.words;
+  board.querySelector("#mb-how").textContent = dealt && !gameFinished(state) ? moneyballHow(dealt) : "";
   const table = board.querySelector("#mb-table");
   table.textContent = "";
   if (dealt) {

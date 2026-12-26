@@ -68,6 +68,19 @@ pub fn rules(session: &Session, include_civ6: bool) -> Value {
         "civ6_leaders": CIV6_LEADER_POOL.as_slice(),
         "leader_pools": crate::leader_roster::browser_pools(),
         "great_people": r.great_people, "governors": r.governors,
+        // What each Dedication gives, which Era Progress shows under its name.
+        "dedications": r.dedications,
+        // The names whose ids do not read as them (`titleCase` on the page).
+        "names": crate::shown_names::SHOWN_NAMES.iter().copied()
+            .collect::<std::collections::BTreeMap<_, _>>(),
+        // What each Great Person does, a line for each thing.
+        "great_people_words": r.great_people.iter()
+            .map(|(id, person)| (id.as_str(), crate::great_person_words::great_person_words(person)))
+            .collect::<std::collections::BTreeMap<_, _>>(),
+        // What each side of a World Congress resolution does.
+        "congress_words": crate::game::CONGRESS_WORDS.iter()
+            .map(|(id, a, b)| (*id, [*a, *b]))
+            .collect::<std::collections::BTreeMap<_, _>>(),
         "map_sizes": CIV6_MAP_SIZES,
         "difficulties": r.difficulties, "speeds": r.speeds,
         "base_rulesets": BASE_RULESETS,
@@ -915,8 +928,10 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
     let Some(blow) = session.game.combat_forecast(0, unit, target, ranged) else {
         return json!({"forecast": Value::Null, "error": Value::Null});
     };
-    let (dealt_low, dealt_high) = crate::game::CombatForecast::roll_range(blow.damage_dealt);
-    let (taken_low, taken_high) = crate::game::CombatForecast::roll_range(blow.damage_taken);
+    let parameters = &session.game.rules.parameters;
+    let range = |mean| crate::game::CombatForecast::roll_range(mean, parameters);
+    let (dealt_low, dealt_high) = range(blow.damage_dealt);
+    let (taken_low, taken_high) = range(blow.damage_taken);
     json!({
         "forecast": {
             "ranged": blow.ranged,

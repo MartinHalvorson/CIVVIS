@@ -1,0 +1,41 @@
+{
+  "Australia": {
+    "note": "Land Down Under: a Campus, Commercial Hub, Holy Site or Theater Square earns 1 on a Charming tile and 3 on a Breathtaking one, a coastal city has 3 more Housing, and a Pasture claims the land around it. Citadel of Civilization (Curtin): half as much Production again for 10 turns after he liberates a city"
+  },
+  "Byzantium": {
+    "effects": {
+      "holy_city_combat_strength": 2
+    },
+    "note": "Taxis: +2 combat and religious strength per Holy City following Byzantium's religion; unit kills spread it; a Great Prophet point from each Holy Site"
+  },
+  "China": {
+    "note": "Dynastic Cycle: eurekas and inspirations give 45% (vs 40%), and a finished Wonder brings a random one of each of its era; First Emperor: builders get +1 charge"
+  },
+  "Cree": {
+    "note": "Nihithaw: Pottery brings one more Trade Route, and a route claims the unowned land it crosses within 3 tiles of a Cree city; the Mekewap is modelled"
+  },
+  "England": {
+    "effects": {
+      "industrial_zone_building_production_pct": null
+    },
+    "note": "Workshop of the World: powered buildings pay 3 more of each yield Power adds, +2 Iron and Coal a source, and Military Engineers twice as fast and with 2 more charges. Pax Britannica (Victoria): the first city on each foreign continent brings a melee unit and a Trade Route, and a Royal Navy Dockyard the strongest ship"
+  },
+  "Hungary": {
+    "effects": {
+      "levied_unit_combat_strength": null,
+      "levied_unit_movement": 1
+    },
+    "note": "Pearl of the Danube: +50% production toward districts across a river from the City Center and the buildings in them. Raven King: levied units gain +1 movement and cost 75% less to upgrade, and a levy brings an Envoy."
+  },
+  "Khmer": {
+    "note": "Baray: Aqueducts give +1 Amenity, Holy Sites on a river +2 Housing, and Farms +2 Food beside an Aqueduct and +1 Faith beside a Holy Site; a Holy Site claims the land around it; the Prasat is modelled"
+  },
+  "Ottomans": {
+    "note": "Great Turkish Bombard: siege units +3 combat strength against districts and +50% production toward them. Cities the Ottomans did not found get +1 Amenity and +4 Loyalty a turn, and lose nobody when conquered. Suleiman: the Governor Ibrahim, a Governor title with Gunpowder, and a Janissary costs the city that trains it a citizen"
+  },
+  "Zulu": {
+    "effects": {
+      "formation_combat_strength": 2
+    }
+  }
+}

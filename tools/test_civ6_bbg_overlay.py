@@ -1,0 +1,346 @@
+"""The overlay tool on small databases of its own, and the committed overlay."""
+
+import json
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import civ6_bbg_overlay as overlay  # noqa: E402
+
+MANIFEST = """<?xml version="1.0"?>
+<Mod id="x" version="1"><InGameActions>
+  <UpdateDatabase id="late"><Properties><LoadOrder>20</LoadOrder></Properties>
+    <File>late.sql</File></UpdateDatabase>
+  <UpdateDatabase id="early"><Criteria>XP2</Criteria>
+    <Properties><LoadOrder>10</LoadOrder></Properties>
+    <File>early.sql</File><File>gone.sql</File></UpdateDatabase>
+  <UpdateDatabase id="option"><Criteria>SVSetting_2</Criteria>
+    <Properties><LoadOrder>30</LoadOrder></Properties>
+    <File>option.sql</File></UpdateDatabase>
+  <UpdateText id="words"><File>words.xml</File></UpdateText>
+</InGameActions></Mod>
+"""
+
+
+class TheModsOwnSteps(unittest.TestCase):
+    def test_run_in_load_order_without_the_optional_ones(self):
+        with tempfile.TemporaryDirectory() as folder:
+            mod = Path(folder)
+            (mod / overlay.MANIFEST).write_text(MANIFEST)
+            (mod / "early.sql").write_text("UPDATE Units SET Cost = 50;\n")
+            (mod / "late.sql").write_text(
+                "-- a comment; with a semicolon\nUPDATE Units\nSET Cost = Cost + 1;"
+            )
+            (mod / "option.sql").write_text("DELETE FROM Units;")
+            stock, out = mod / "stock.sqlite", mod / "out.sqlite"
+            with sqlite3.connect(stock) as database:
+                database.execute("create table Units (UnitType text, Cost int)")
+                database.execute("insert into Units values ('UNIT_WARRIOR', 40)")
+            database.close()
+
+            self.assertEqual([name for name, _ in overlay.steps(mod)], ["early", "late"])
+            self.assertEqual(overlay.run_mod(mod, stock, out), 2)
+            cost = lambda path: sqlite3.connect(path).execute("select Cost from Units").fetchall()
+            self.assertEqual(cost(out), [(51,)])
+            self.assertEqual(cost(stock), [(40,)], "the game's own file is only read")
+
+            (mod / "late.sql").write_text("UPDATE Nowhere SET Cost = 1;")
+            with self.assertRaisesRegex(SystemExit, "late.sql: no such table"):
+                overlay.run_mod(mod, stock, out)
+
+
+class WhatChanged(unittest.TestCase):
+    def test_only_the_mods_own_changes_count(self):
+        before = {"a": {"cost": 10, "tech": "x"}, "b": {"cost": 5}, "gone": {"cost": 1}}
+        after = {"a": {"cost": 12.0}, "b": {"cost": 5}, "new": {"cost": 2}}
+        self.assertEqual(
+            list(overlay.changes(before, after)), [("a", "cost", 12), ("a", "tech", None)]
+        )
+        self.assertIn(("gone", "cost", None), list(overlay.changes(before, after, True)))
+        self.assertIn(("new", "cost", 2), list(overlay.changes(before, after, True)))
+
+    def test_the_mods_own_cards_are_named_like_the_games(self):
+        database = overlay.fidelity.Database()
+        database.tables.update({
+            "Policies": {1: {"PolicyType": "BBG_MODERN_DRILL"}, 2: {"PolicyType": "POLICY_AGOGE"}},
+            "PolicyModifiers": {1: {"PolicyType": "BBG_POLICY_SIEGE", "ModifierId": "BBG_X"}},
+            "ObsoletePolicies": {
+                1: {"PolicyType": "POLICY_AGOGE", "ObsoletePolicy": "BBG_POLICY_SIEGE"},
+                2: {"PolicyType": "BBG_POLICY_SIEGE"},
+            },
+        })
+        overlay.name_new_cards(database)
+        self.assertEqual(
+            [list(rows.values()) for rows in database.tables.values() if rows],
+            [
+                [{"PolicyType": "POLICY_MODERN_DRILL"}, {"PolicyType": "POLICY_AGOGE"}],
+                [{"PolicyType": "POLICY_SIEGE", "ModifierId": "BBG_X"}],
+                [{"PolicyType": "POLICY_AGOGE", "ObsoletePolicy": "POLICY_SIEGE"},
+                 {"PolicyType": "POLICY_SIEGE"}],
+            ],
+        )
+
+
+class WhoseRuleItIs(unittest.TestCase):
+    """CIVVIS seats Pericles for Greece and Frederick Barbarossa for Germany."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "game.sqlite"
+        leaders = {
+            "PERICLES": "GREECE", "GORGO": "GREECE", "BARBAROSSA": "GERMANY",
+            "LUDWIG": "GERMANY", "PETER_GREAT": "RUSSIA", "HOJO": "JAPAN",
+        }
+        with sqlite3.connect(self.path) as database:
+            database.executescript(
+                "create table CivilizationLeaders (LeaderType, CivilizationType);"
+                "create table LeaderTraits (LeaderType, TraitType);"
+                "create table CivilizationTraits (CivilizationType, TraitType);"
+                "create table ExcludedAdjacencies (YieldChangeId, TraitType);"
+                "insert into CivilizationTraits values ('CIVILIZATION_JAPAN', 'JAPAN');"
+            )
+            for leader, civ in leaders.items():
+                database.execute(
+                    "insert into CivilizationLeaders values (?, ?)",
+                    (f"LEADER_{leader}", f"CIVILIZATION_{civ}"),
+                )
+                database.execute(
+                    "insert into LeaderTraits values (?, ?)", (f"LEADER_{leader}", leader)
+                )
+            excluded = {
+                "Not_Gorgo": ["GORGO"], "Not_Pericles": ["PERICLES"], "Not_Japan": ["JAPAN"],
+                "Only_Hojo": ["PERICLES", "GORGO", "BARBAROSSA", "LUDWIG", "PETER_GREAT"],
+            }
+            for rule, traits in excluded.items():
+                database.executemany(
+                    "insert into ExcludedAdjacencies values (?, ?)",
+                    [(rule, trait) for trait in traits],
+                )
+        database.close()
+
+    def test_a_leaders_own_bonus_goes_to_the_leader_who_is_seated(self):
+        rules = [
+            ("DISTRICT_ACROPOLIS", "Not_Gorgo"), ("DISTRICT_ACROPOLIS", "Not_Pericles"),
+            ("DISTRICT_CAMPUS", "Not_Japan"), ("DISTRICT_CAMPUS", "Only_Hojo"),
+            ("DISTRICT_CAMPUS", "Everybody"),
+        ]
+        database = overlay.fidelity.Database()
+        database.tables["District_Adjacencies"] = {
+            rule: {"DistrictType": rule[0], "YieldChangeId": rule[1]} for rule in rules
+        }
+        overlay.drop_rules_for_others(database, self.path, overlay.Ours())
+        self.assertEqual(
+            sorted(database.tables["District_Adjacencies"]),
+            [("DISTRICT_ACROPOLIS", "Not_Gorgo"), ("DISTRICT_CAMPUS", "Everybody"),
+             ("DISTRICT_CAMPUS", "Not_Japan")],
+        )
+
+    def test_an_ability_the_mod_moves_to_another_leader_goes(self):
+        def database(*rows):
+            made = overlay.fidelity.Database()
+            made.tables["TraitModifiers"] = {
+                row: {"TraitType": row[0], "ModifierId": row[1]} for row in rows
+            }
+            return made
+
+        # Gorgo has something in the game itself, and the mod gives each of
+        # these leaders one thing more. Pericles has the seat.
+        had = [("GORGO", "KILLS"), ("JAPAN", "HALF_PRICE")]
+        moved = [("GORGO", "MOVED"), ("PERICLES", "MOVED"), ("PETER_GREAT", "OWN"),
+                 ("JAPAN", "OWN"), ("NOBODYS_TRAIT", "OWN")]
+        modded = database(*had, *moved)
+        overlay.drop_abilities_moved_to_others(
+            modded, database(*had), self.path, overlay.Ours()
+        )
+        self.assertEqual(set(modded.tables["TraitModifiers"]), {*had, *moved[1:]})
+
+    def test_names_are_matched_whichever_is_longer(self):
+        with sqlite3.connect(self.path) as database:
+            find = lambda civ, name: overlay.seated_leader(database, civ, name)
+            self.assertEqual(find("Germany", "Frederick Barbarossa"), "LEADER_BARBAROSSA")
+            self.assertEqual(find("Russia", "Peter"), "LEADER_PETER_GREAT")
+            with self.assertRaisesRegex(SystemExit, "which leader is Otto"):
+                find("Germany", "Otto")
+        database.close()
+
+
+class HappinessLevels(unittest.TestCase):
+    def levels(self, unhappy):
+        database = overlay.fidelity.Database()
+        rows = {"ECSTATIC": (5, 16), "REVOLT": (None, -40), "UNHAPPY": unhappy}
+        database.tables["Happinesses"] = {
+            (name,): {
+                "HappinessType": f"HAPPINESS_{name}", "MinimumAmenityScore": floor,
+                "GrowthModifier": rate, "NonFoodYieldModifier": rate,
+            }
+            for name, (floor, rate) in rows.items()
+        }
+        overlay.drop_level_above_ecstatic(database)
+        return sorted(name for name, in database.tables["Happinesses"])
+
+    def test_a_level_over_ecstatic_with_its_rates_goes(self):
+        self.assertEqual(self.levels((8, 16)), ["ECSTATIC", "REVOLT"])
+        self.assertEqual(self.levels((-4, -20)), ["ECSTATIC", "REVOLT", "UNHAPPY"])
+
+    def test_one_with_rates_of_its_own_does_not_go_quietly(self):
+        with self.assertRaisesRegex(SystemExit, "HAPPINESS_UNHAPPY has rates of its own"):
+            self.levels((8, 25))
+
+    def test_the_constants_and_the_levels_have_a_file(self):
+        ours = overlay.Ours()
+        self.assertTrue(ours.write("GlobalParameters", "COMBAT_BASE_DAMAGE", "value", 30))
+        self.assertFalse(ours.write("GlobalParameters", "CITY_GROWTH_THRESHOLD", "value", 9))
+        self.assertTrue(ours.write("Happinesses", "happy", "yields", 8))
+        self.assertTrue(ours.remove("Happinesses", "unhappy"))
+        self.assertFalse(ours.remove("Maps", "duel"))
+        self.assertEqual(
+            overlay.overlay_of(ours.shipped["parameters"], ours.files["parameters"]),
+            {"combat_base_damage": 30, "happiness": {"happy": {"yields": 8}, "unhappy": None}},
+        )
+
+
+class WrittenOurWay(unittest.TestCase):
+    def overlay_after(self, *changes):
+        ours = overlay.Ours()
+        for table, entry, field, value in changes:
+            self.assertTrue(ours.write(table, entry, field, value), (table, entry, field))
+        return {
+            name: part for name in ours.files
+            if (part := overlay.overlay_of(ours.shipped[name], ours.files[name]))
+        }
+
+    def test_each_table_goes_to_its_own_place(self):
+        # The game counts an improvement's Housing in halves; a Farm has one.
+        self.assertEqual(
+            self.overlay_after(
+                ("Units", "warrior", "strength", 24),
+                ("Adjacency", "campus", "neighborhood_science", 1),
+                ("Adjacency", "commercial_hub", "river_gold", 1),
+                ("Districts", "campus", "plunder", ["science", 20]),
+                ("Improvements", "farm", "housing", 2),
+                ("Boosts", "craftsmanship", "count", 2),
+                ("Wonders", "oxford_university", "flat_only", None),
+                ("GoodyHuts", "survivors/add_pop", "min_turn", 20),
+            ),
+            {
+                "units": {"warrior": {"strength": 24}},
+                "districts": {
+                    "campus": {
+                        "adjacency": {"neighborhood": {"science": 1}}, "plunder_amount": 20,
+                    },
+                    "commercial_hub": {"adjacency": {"river": {"gold": 1}}},
+                },
+                "improvements": {"farm": {"housing": 1}},
+                "civics": {"craftsmanship": {"boost": {"count": 2}}},
+                "wonders": {"oxford_university": {"hills": None}},
+                "goody_huts": {"survivors": {"add_pop": {"min_turn": 20}}},
+            },
+        )
+
+    def test_an_ability_is_written_where_it_is_and_goes_when_nobody_has_it(self):
+        self.assertEqual(
+            self.overlay_after(
+                ("Abilities", "abilities/anti_spear", "value", 10),
+                ("Abilities", "abilities/unit_weak_when_defending", "value", 0),
+                ("Abilities", "policies/bastions/effects/city_ranged", "value", 0),
+                ("Abilities", "great_people/tupac_amaru/gifts/unit", "value", "infantry"),
+            ),
+            {
+                "abilities": {"anti_spear": 10, "unit_weak_when_defending": 0},
+                "policies": {"bastions": {"effects": {"city_ranged": None}}},
+                "great_people": {"tupac_amaru": {"gifts": {"unit": "infantry"}}},
+            },
+        )
+
+    def noted(self):
+        """Ours with the mod's own cards, which a run has before the notes."""
+        ours = overlay.Ours()
+        for path in overlay.NOTES:
+            if path.startswith("policies/"):
+                ours.file("policies").setdefault(path.rpartition("/")[2], {"effects": {}})
+        return ours
+
+    def test_a_new_card_needs_words_of_its_own(self):
+        ours = self.noted()
+        ours.file("policies")["brand_new"] = {"effects": {}}
+        self.assertEqual(
+            overlay.rewrite_notes(ours, {"policies/siege/new", "policies/brand_new/new"}),
+            ["policies/brand_new"],
+        )
+
+    def test_a_note_does_not_keep_the_games_number(self):
+        ours = self.noted()
+        limes = "policies/limes/effects/wall_production_pct"
+        strategos = "policies/strategos/effects/great_general_points"
+        self.assertEqual(overlay.rewrite_notes(ours, {limes}), [])
+        self.assertIn("+50%", ours.file("policies")["limes"]["note"])
+        self.assertRegex(ours.file("policies")["strategos"]["note"], r"\d")
+        self.assertEqual(
+            overlay.rewrite_notes(self.noted(), {limes, strategos}), ["policies/strategos"]
+        )
+
+    def test_a_grant_can_move_to_another_technology(self):
+        moved = self.overlay_after(
+            ("ImprovementUpgrades", "steel", "lumber_mill_production", None),
+            ("ImprovementUpgrades", "ballistics", "lumber_mill_production", 1),
+        )["tree_effects"]["techs"]
+        self.assertEqual(moved["steel"]["lumber_mill_production"], None)
+        self.assertEqual(moved["ballistics"], {"lumber_mill_production": 1})
+
+    def test_what_the_engine_cannot_say_is_refused(self):
+        ours = overlay.Ours()
+        self.assertFalse(ours.write("Adjacency", "campus", "matterhorn_science", 1))
+        self.assertFalse(ours.write("Boosts", "nationalism", "trigger", "?land_unit_level"))
+        self.assertFalse(ours.models("Units", "phoenicia_bireme"))
+        self.assertIsNotNone(overlay.reason("Technologies", "seasteads", "cost"))
+        self.assertIsNone(overlay.reason("Units", "warrior", "strength"))
+        self.assertIsNone(overlay.reason("Happinesses", "happy", "growth"))
+
+    def test_an_overlay_is_what_the_engine_merges(self):
+        shipped = {"a": {"x": 1, "y": {"p": 1, "q": 2}}, "b": 3, "same": [1]}
+        changed = {"a": {"x": 1, "y": {"p": 5}}, "c": 4, "same": [1]}
+        part = overlay.overlay_of(shipped, changed)
+        self.assertEqual(part, {"a": {"y": {"p": 5, "q": None}}, "b": None, "c": 4})
+        self.assertEqual(merged(shipped, part), changed)
+
+
+def merged(base: dict, part: dict) -> dict:
+    out = dict(base)
+    for key, value in part.items():
+        if value is None:
+            out.pop(key, None)
+        elif isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = merged(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+class TheCommittedOverlay(unittest.TestCase):
+    def test_changes_only_rows_civvis_has(self):
+        """A row renamed in ``data/`` would leave its overlay adding a stub."""
+        files = sorted(path for path in overlay.OUT.glob("*.json") if path.stem != "mod")
+        self.assertGreater(len(files), 10)
+        for path in files:
+            shipped = json.loads((overlay.fidelity.REPO / "data" / path.name).read_text())
+            part = json.loads(path.read_text())
+            added = set(part) - set(shipped)
+            if path.stem == "policies":
+                # The mod's own cards: whole entries, not stubs of ours.
+                self.assertEqual(len(added), 14)
+                added = {
+                    name for name in added
+                    if not {"slot", "civic", "note", "effects"} <= part[name].keys()
+                }
+            self.assertEqual(sorted(added), [], path.name)
+            self.assertNotEqual(merged(shipped, part), shipped, path.name)
+            again = overlay.overlay_of(shipped, merged(shipped, part))
+            self.assertEqual(overlay.text(again), path.read_text(), f"{path.name} says more than it changes")
+
+
+if __name__ == "__main__":
+    unittest.main()

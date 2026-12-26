@@ -468,7 +468,12 @@ fn the_damage_curve_is_the_one_the_parameters_describe() {
     let mut lowest = i32::MAX;
     let mut highest = 0;
     for _ in 0..20_000 {
-        let rolled = damage(50.0, 50.0, &mut rng);
+        let rolled = damage(
+            50.0,
+            50.0,
+            &crate::rules::Rules::shared().parameters,
+            &mut rng,
+        );
         lowest = lowest.min(rolled);
         highest = highest.max(rolled);
     }
@@ -480,8 +485,18 @@ fn the_damage_curve_is_the_one_the_parameters_describe() {
     let mut even = 0.0;
     let mut ahead = 0.0;
     for _ in 0..20_000 {
-        even += f64::from(damage(50.0, 50.0, &mut rng));
-        ahead += f64::from(damage(75.0, 50.0, &mut rng));
+        even += f64::from(damage(
+            50.0,
+            50.0,
+            &crate::rules::Rules::shared().parameters,
+            &mut rng,
+        ));
+        ahead += f64::from(damage(
+            75.0,
+            50.0,
+            &crate::rules::Rules::shared().parameters,
+            &mut rng,
+        ));
     }
     assert!(
         (ahead / even - 1.04_f64.powi(25)).abs() < 0.02,
@@ -491,8 +506,24 @@ fn the_damage_curve_is_the_one_the_parameters_describe() {
 
     // The clamp holds at both ends: nothing does less than 1, and a
     // hopeless mismatch still cannot exceed a full health bar.
-    assert_eq!(damage(1.0, 500.0, &mut rng), 1);
-    assert_eq!(damage(500.0, 1.0, &mut rng), 100);
+    assert_eq!(
+        damage(
+            1.0,
+            500.0,
+            &crate::rules::Rules::shared().parameters,
+            &mut rng
+        ),
+        1
+    );
+    assert_eq!(
+        damage(
+            500.0,
+            1.0,
+            &crate::rules::Rules::shared().parameters,
+            &mut rng
+        ),
+        100
+    );
 }
 
 #[test]
@@ -503,8 +534,8 @@ fn a_blow_on_a_city_runs_to_its_whole_health() {
     let mut a = crate::rng::Rng::new(4_166);
     let mut b = crate::rng::Rng::new(4_166);
     for (att, def) in [(50.0, 50.0), (60.0, 40.0), (70.0, 30.0), (90.0, 20.0)] {
-        let unit = damage(att, def, &mut a);
-        let city = damage_to_city(att, def, &mut b);
+        let unit = damage(att, def, &crate::rules::Rules::shared().parameters, &mut a);
+        let city = damage_to_city(att, def, &crate::rules::Rules::shared().parameters, &mut b);
         if unit < 100 {
             assert_eq!(city, unit, "below a unit's cap the blows are one roll");
         } else {
@@ -514,12 +545,35 @@ fn a_blow_on_a_city_runs_to_its_whole_health() {
     // A Knight (48) on a city of strength 13 rolls past 100 (mean 122).
     let mut rng = crate::rng::Rng::new(4_167);
     let rolls: Vec<i32> = (0..200)
-        .map(|_| damage_to_city(48.0, 13.0, &mut rng))
+        .map(|_| {
+            damage_to_city(
+                48.0,
+                13.0,
+                &crate::rules::Rules::shared().parameters,
+                &mut rng,
+            )
+        })
         .collect();
     assert!(rolls.iter().any(|&roll| roll > 100), "{rolls:?}");
     assert!(rolls.iter().all(|&roll| roll <= CITY_BLOW_CAP));
-    assert_eq!(damage_to_city(500.0, 1.0, &mut rng), CITY_BLOW_CAP);
-    assert_eq!(damage_to_city(1.0, 500.0, &mut rng), 1);
+    assert_eq!(
+        damage_to_city(
+            500.0,
+            1.0,
+            &crate::rules::Rules::shared().parameters,
+            &mut rng
+        ),
+        CITY_BLOW_CAP
+    );
+    assert_eq!(
+        damage_to_city(
+            1.0,
+            500.0,
+            &crate::rules::Rules::shared().parameters,
+            &mut rng
+        ),
+        1
+    );
 }
 
 #[test]
@@ -1152,7 +1206,7 @@ fn naval_and_embarked_units_only_heal_in_friendly_territory() {
     let galley_away = g.spawn_unit("galley", 0, neutral);
     let embarked = g.spawn_unit("warrior", 0, friendly);
     assert_eq!(g.unit_heal_rate(galley_home), 20);
-    assert_eq!(g.unit_heal_rate(embarked), 20);
+    assert_eq!(g.unit_heal_rate(embarked), 15);
     assert_eq!(g.unit_heal_rate(galley_away), 0);
 }
 
@@ -1164,8 +1218,18 @@ fn unit_class_matchups_feed_the_real_melee_damage_roll() {
 
     assert_eq!(g.matchup_bonus(attacker, &g.units[&defender], true), 10.0);
     let mut expected_rng = g.rng.clone();
-    let expected_out = damage(35.0, 36.0, &mut expected_rng);
-    let expected_in = damage(36.0, 35.0, &mut expected_rng);
+    let expected_out = damage(
+        35.0,
+        36.0,
+        &crate::rules::Rules::shared().parameters,
+        &mut expected_rng,
+    );
+    let expected_in = damage(
+        36.0,
+        35.0,
+        &crate::rules::Rules::shared().parameters,
+        &mut expected_rng,
+    );
     g.apply(
         0,
         &Action::Attack {
@@ -1237,7 +1301,7 @@ fn barbarians_and_city_states_have_support_with_half_the_known_civilizations() {
     let (mut g, target, ring) = controlled_game_of(5, 303);
     let defender = g.spawn_unit("warrior", 4, target);
     g.spawn_unit("archer", 4, ring[2]);
-    let civic = |name: &str| BTreeSet::from([crate::name::Name::new(name)]);
+    let civic = |name: &str| NameSet::from([crate::name::Name::new(name)]);
     // Seat 3 has not been met: a live board knows none of its civics.
     for (barbarian, minor) in [(true, false), (false, true)] {
         g.players[4].is_barbarian = barbarian;
@@ -2466,7 +2530,12 @@ fn ranged_and_bombard_city_final_blows_and_scythia_healing_follow_civ6() {
     let defender = g.spawn_unit("warrior", 1, target);
     g.units.get_mut(&defender).unwrap().hp = 50;
     let mut expected_rng = g.rng.clone();
-    let expected_damage = damage(10.0, 15.0, &mut expected_rng);
+    let expected_damage = damage(
+        10.0,
+        15.0,
+        &crate::rules::Rules::shared().parameters,
+        &mut expected_rng,
+    );
     g.apply(
         0,
         &Action::Attack {
@@ -3068,8 +3137,14 @@ fn air_promotions_apply_exact_target_bonuses_and_patrol_healing() {
         game.air_strike_unit_bonus(&game.units[&fighter], &game.units[&infantry]),
         17.0
     );
+    // Tank Buster names its opponent as any other promotion does.
     assert_eq!(
         game.air_strike_unit_bonus(&game.units[&fighter], &game.units[&cavalry]),
+        0.0
+    );
+    assert_eq!(
+        game.matchup_bonus(fighter, &game.units[&cavalry], true)
+            - game.matchup_bonus(fighter, &game.units[&infantry], true),
         17.0
     );
 
@@ -5798,8 +5873,10 @@ fn a_forecast_brackets_the_blow_the_engine_then_strikes() {
             .combat_forecast(0, attacker, target, false)
             .expect("a legal attack has a forecast");
         assert_eq!(forecast.defender_hp, 100);
-        let (dealt_low, dealt_high) = CombatForecast::roll_range(forecast.damage_dealt);
-        let (taken_low, taken_high) = CombatForecast::roll_range(forecast.damage_taken);
+        let (dealt_low, dealt_high) =
+            CombatForecast::roll_range(forecast.damage_dealt, &g.rules.parameters);
+        let (taken_low, taken_high) =
+            CombatForecast::roll_range(forecast.damage_taken, &g.rules.parameters);
         g.apply(
             0,
             &Action::Attack {

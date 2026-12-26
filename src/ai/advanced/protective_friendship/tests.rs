@@ -397,6 +397,7 @@ fn a_pending_alliance_proposal_does_not_block_the_renewal() {
                 give_gold: 0.0,
                 give_gpt: 0.0,
                 request_gold: 0.0,
+                request_gpt: 0.0,
                 // An alliance proposal bundles the friendship, as the
                 // alliance desk's does; the other pending deal is a
                 // passage sale, which carries neither.
@@ -487,6 +488,7 @@ fn an_active_city_campaign_bars_friendship_offers_and_accepts() {
         give_gold: 0.0,
         give_gpt: 0.0,
         request_gold: 0.0,
+        request_gpt: 0.0,
         open_borders: false,
         friendship: true,
         peace: false,
@@ -532,6 +534,7 @@ fn nobody_is_befriended_where_only_conquest_wins() {
             give_gold: 0.0,
             give_gpt: 0.0,
             request_gold: 0.0,
+            request_gpt: 0.0,
             open_borders: false,
             friendship: true,
             peace: false,
@@ -544,4 +547,93 @@ fn nobody_is_befriended_where_only_conquest_wins() {
         assert!(ai.incoming_deal_value(&open, 0, &offer, &plan) > 0.0);
         assert!(ai.incoming_deal_value(&conquest, 0, &offer, &plan) < 0.0);
     }
+}
+
+/// Signing with just one member of the opposing team would bind both
+/// armies, including the one at the other end of the front.
+#[test]
+fn a_friendship_must_leave_the_team_a_front_to_fight_on() {
+    let mut g = three_majors();
+    g.players[0].team = Some(7);
+    g.players[1].team = Some(7);
+    g.players[2].team = Some(9);
+    let mut ai = AdvancedAi::new();
+    ai.enable_befriend_the_strongest();
+    assert_eq!(first_offer(&ai, &g), Some(2));
+
+    let mut bound = g.clone();
+    ai.propose_protective_friendship(&mut bound, 0);
+    let deal = bound.pending_deals[0].id;
+    bound.current = 2;
+    bound.apply(2, &Action::AcceptDeal { deal }).unwrap();
+    bound.current = 1;
+    assert!(bound.apply(1, &Action::DeclareWar { player: 2 }).is_err());
+
+    ai.enable_adaptive_early_victory();
+    assert_eq!(first_offer(&ai, &g.player_decision_view(0)), None);
+    assert!(!ai.only_opposing_team(&g, 0, 1));
+    let mut war = g.clone();
+    war.current = 1;
+    war.apply(1, &Action::DeclareWar { player: 2 }).unwrap();
+    assert!(war.is_at_war(0, 2));
+
+    g.victory_conditions.domination = false;
+    assert_eq!(first_offer(&ai, &g), Some(2));
+    g.victory_conditions.domination = true;
+    g.players[1].team = Some(8);
+    assert_eq!(first_offer(&ai, &g), Some(2));
+}
+
+#[test]
+fn the_other_team_cannot_buy_a_pact_but_can_still_trade() {
+    use crate::ai::advanced::{GrandStrategy, StrategicPlan};
+    use crate::game::DiplomaticDeal;
+
+    let mut g = Game::new_full(5, 44, 26, 7_931, 250, 0, false);
+    for (pid, team) in [3, 3, 6, 6, 9].into_iter().enumerate() {
+        g.players[pid].team = Some(team);
+    }
+    for other in [1, 2, 3] {
+        g.record_contact(0, other);
+    }
+    let mut ai = AdvancedAi::new();
+    ai.enable_adaptive_early_victory();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+    let mut offer = DiplomaticDeal {
+        id: 0,
+        from: 2,
+        to: 0,
+        give_gold: 50.0,
+        give_gpt: 0.0,
+        request_gold: 0.0,
+        request_gpt: 0.0,
+        open_borders: false,
+        friendship: false,
+        peace: false,
+        alliance: None,
+        joint_war_target: None,
+        promise: None,
+        demand: false,
+        expires: g.turn + 10,
+    };
+    let value = |game: &Game, deal: &DiplomaticDeal| ai.incoming_deal_value(game, 0, deal, &plan);
+    assert!(value(&g, &offer) > 0.0);
+    offer.friendship = true;
+    assert!(value(&g, &offer) < 0.0);
+    offer.alliance = Some("military".into());
+    assert!(value(&g, &offer) < 0.0);
+    offer.from = 1;
+    assert!(value(&g, &offer) > 0.0);
+
+    offer.from = 3;
+    assert!(value(&g, &offer) < 0.0);
+    g.record_contact(0, 4);
+    assert!(value(&g, &offer) > 0.0, "a second front is possible");
 }

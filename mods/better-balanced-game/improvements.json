@@ -1,0 +1,218 @@
+{
+  "alcazar": {
+    "plunder_amount": 20,
+    "yields": {
+      "production": 1
+    }
+  },
+  "batey": {
+    "plunder_amount": 20,
+    "requires_flat": null
+  },
+  "camp": {
+    "plunder_amount": 20
+  },
+  "chateau": {
+    "civic": "feudalism",
+    "housing": 1,
+    "plunder_amount": 20,
+    "yields": {
+      "culture": 1,
+      "food": 1
+    }
+  },
+  "chemamull": {
+    "feature": [
+      "volcanic_soil"
+    ],
+    "plunder_amount": 20
+  },
+  "city_park": {
+    "requires_flat": true,
+    "yields": {
+      "culture": 2,
+      "science": 3
+    }
+  },
+  "colossal_head": {
+    "housing": 0.5,
+    "plunder_amount": 20,
+    "yields": {
+      "food": 1
+    }
+  },
+  "feitoria": {
+    "effects": {
+      "foreign_route_gold": 2
+    }
+  },
+  "fishery": {
+    "housing": 1,
+    "tech": "celestial_navigation"
+  },
+  "fishing_boats": {
+    "yields": {
+      "production": 1
+    }
+  },
+  "fort": {
+    "tech": "military_engineering",
+    "yields": {
+      "gold": 1,
+      "production": 1
+    }
+  },
+  "geothermal_plant": {
+    "plunder_amount": 35,
+    "plunder_type": "science",
+    "tech": "chemistry"
+  },
+  "golf_course": {
+    "civic": "games_recreation",
+    "yields": {
+      "culture": 1
+    }
+  },
+  "great_wall": {
+    "plunder_amount": 35,
+    "yields": {
+      "gold": null,
+      "production": 1
+    }
+  },
+  "hacienda": {
+    "civic": "medieval_faires",
+    "requires_flat": true
+  },
+  "ice_hockey_rink": {
+    "civic": "diplomatic_service"
+  },
+  "kurgan": {
+    "plunder_amount": 20,
+    "requires_flat": null
+  },
+  "lumber_mill": {
+    "plunder_amount": 35
+  },
+  "mahavihara": {
+    "plunder_amount": 20
+  },
+  "maori_pa": {
+    "yields": {
+      "gold": 1,
+      "production": 1
+    }
+  },
+  "mine": {
+    "plunder_amount": 35
+  },
+  "mission": {
+    "civic": "theology",
+    "plunder_amount": 20,
+    "tech": null
+  },
+  "moai": {
+    "plunder_amount": 20
+  },
+  "monastery": {
+    "effects": {
+      "faith_tourism_after_flight": 1
+    },
+    "plunder_amount": 20,
+    "yields": {
+      "faith": 3,
+      "food": 1
+    }
+  },
+  "mountain_tunnel": {
+    "tech": "military_engineering"
+  },
+  "nazca_line": {
+    "plunder_amount": 20
+  },
+  "nubian_pyramid": {
+    "civic": "craftsmanship",
+    "feature": [
+      "floodplains",
+      "grassland_floodplains",
+      "plains_floodplains"
+    ],
+    "plunder_amount": 20,
+    "tech": null,
+    "terrain": [
+      "desert",
+      "grassland",
+      "plains"
+    ]
+  },
+  "offshore_oil_rig": {
+    "plunder_amount": 35,
+    "tech": "refining"
+  },
+  "offshore_wind_farm": {
+    "plunder_amount": 35
+  },
+  "oil_well": {
+    "plunder_amount": 35
+  },
+  "open_air_museum": {
+    "civic": "diplomatic_service",
+    "plunder_amount": 20
+  },
+  "pairidaeza": {
+    "housing": 1,
+    "plunder_amount": 20
+  },
+  "pasture": {
+    "plunder_amount": 20
+  },
+  "plantation": {
+    "plunder_amount": 20
+  },
+  "polder": {
+    "civic": "feudalism",
+    "plunder_amount": 20
+  },
+  "quarry": {
+    "plunder_amount": 20
+  },
+  "rock_hewn_church": {
+    "plunder_amount": 20,
+    "yields": null
+  },
+  "roman_fort": {
+    "yields": {
+      "gold": 1,
+      "production": 1
+    }
+  },
+  "seaside_resort": {
+    "plunder_amount": 35,
+    "requires_flat": null
+  },
+  "solar_farm": {
+    "plunder_amount": 35
+  },
+  "sphinx": {
+    "plunder_amount": 20,
+    "yields": {
+      "faith": 2
+    }
+  },
+  "stepwell": {
+    "yields": {
+      "faith": 1
+    }
+  },
+  "trading_dome": {
+    "plunder_amount": 35
+  },
+  "wind_farm": {
+    "plunder_amount": 35
+  },
+  "ziggurat": {
+    "disaster_resistant": true,
+    "housing": 1,
+    "plunder_amount": 35
+  }
+}

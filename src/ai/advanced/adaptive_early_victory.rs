@@ -99,6 +99,7 @@ impl AdvancedAi {
             if !self.play_for_the_next_victory(g, pid) {
                 self.leave_a_contested_religion(g, pid);
                 self.leave_a_trailing_science_race(g, pid);
+                self.leave_a_trailing_congress_race(g, pid);
             }
             return;
         }
@@ -467,8 +468,9 @@ impl AdvancedAi {
     /// such rival by turn 60 went on to win 18 of 29, one that did 1 of 13.
     fn leave_a_contested_religion(&mut self, g: &Game, pid: usize) {
         let for_the_congress = Self::duel_crusade_takes_the_congress(g, pid);
+        let may_end = for_the_congress || Self::assigned_crusade_may_end(g, pid);
         if self.victory_target != Some(VictoryTarget::Religion)
-            || !(self.chose_its_lane || for_the_congress || Self::assigned_crusade_may_end(g, pid))
+            || !(self.chose_its_lane || may_end && !self.keeps_its_assignment)
         {
             return;
         }

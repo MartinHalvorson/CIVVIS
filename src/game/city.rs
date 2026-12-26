@@ -47,7 +47,6 @@ mod passages;
 /// blocks it. See `game/city/production.rs`.
 mod production;
 pub(in crate::game) use production::Menu;
-pub(crate) use production::ProductionRuleTables;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
@@ -142,7 +141,7 @@ fn cs_bonus_bit_for_civ(civ: &str) -> u16 {
 #[inline]
 fn policy_city_yield_effects_sum(
     tables: &WorkedYieldTables,
-    policies: &BTreeSet<Name>,
+    policies: &NameSet,
 ) -> PolicyCityYieldEffects {
     let mut sum = PolicyCityYieldEffects::default();
     for &card in policies {
@@ -230,6 +229,8 @@ struct CityYieldNames {
     empire_production_pct: Name,
     foreign_continent_gold_pct: Name,
     foreign_continent_production_pct: Name,
+    conquered_city_production_pct: Name,
+    improved_strategic_production: Name,
     happy_science_pct: Name,
     happy_production_pct: Name,
     university_of_sankore: Name,
@@ -392,6 +393,8 @@ impl CityYieldNames {
             empire_production_pct: Name::new("empire_production_pct"),
             foreign_continent_gold_pct: Name::new("foreign_continent_gold_pct"),
             foreign_continent_production_pct: Name::new("foreign_continent_production_pct"),
+            conquered_city_production_pct: Name::new("conquered_city_production_pct"),
+            improved_strategic_production: Name::new("improved_strategic_production"),
             happy_science_pct: Name::new("happy_science_pct"),
             happy_production_pct: Name::new("happy_production_pct"),
             university_of_sankore: Name::new("university_of_sankore"),
@@ -593,6 +596,42 @@ struct FeatureYieldInfo {
     doubles_adjacent_ground: bool,
 }
 
+/// One of the six yields a city makes, by its name in an effect key.
+#[derive(Clone, Copy, Debug)]
+enum CityYieldKind {
+    Food,
+    Production,
+    Gold,
+    Science,
+    Culture,
+    Faith,
+}
+
+impl CityYieldKind {
+    fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "food" => Self::Food,
+            "production" => Self::Production,
+            "gold" => Self::Gold,
+            "science" => Self::Science,
+            "culture" => Self::Culture,
+            "faith" => Self::Faith,
+            _ => return None,
+        })
+    }
+
+    fn of(self, yields: &mut Yields) -> &mut f64 {
+        match self {
+            Self::Food => &mut yields.food,
+            Self::Production => &mut yields.production,
+            Self::Gold => &mut yields.gold,
+            Self::Science => &mut yields.science,
+            Self::Culture => &mut yields.culture,
+            Self::Faith => &mut yields.faith,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct PolicyCityYieldEffects {
     capital_gold: f64,
@@ -605,6 +644,7 @@ struct PolicyCityYieldEffects {
     factory_city_production_pct: f64,
     foreign_continent_gold_pct: f64,
     foreign_continent_production_pct: f64,
+    conquered_city_production_pct: f64,
     has_neighborhood_policy: bool,
     neighborhood_gold: f64,
     neighborhood_food: f64,
@@ -626,6 +666,7 @@ impl PolicyCityYieldEffects {
         self.factory_city_production_pct += other.factory_city_production_pct;
         self.foreign_continent_gold_pct += other.foreign_continent_gold_pct;
         self.foreign_continent_production_pct += other.foreign_continent_production_pct;
+        self.conquered_city_production_pct += other.conquered_city_production_pct;
         if other.has_neighborhood_policy {
             self.has_neighborhood_policy = true;
             self.neighborhood_gold += other.neighborhood_gold;
@@ -1040,6 +1081,9 @@ pub(crate) struct WorkedYieldTables {
     wonder_local_pct_entries: Vec<[f64; 4]>,
     policy_city_yield_slot: Vec<u16>,
     policy_city_yield_entries: Vec<PolicyCityYieldEffects>,
+    /// What cards pay a city for having a district: the effect, the district
+    /// and which yield. Empty in the shipped rules.
+    policy_district_yields: Vec<(Name, Name, CityYieldKind)>,
     /// Indexed by `belief.id()`: slot into `belief_city_yield_entries`.
     belief_city_yield_slot: Vec<u16>,
     /// Dense `[holy_building_culture, shrine_food, temple_food, wonder_faith, work_ethic]`.
@@ -1554,6 +1598,9 @@ impl WorkedYieldTables {
                 } else if key == names.foreign_continent_production_pct {
                     e.foreign_continent_production_pct = value;
                     any = true;
+                } else if key == names.conquered_city_production_pct {
+                    e.conquered_city_production_pct = value;
+                    any = true;
                 } else if key == names.neighborhood_gold {
                     e.neighborhood_gold = value;
                     e.has_neighborhood_policy = true;
@@ -1589,6 +1636,22 @@ impl WorkedYieldTables {
                 }
             }
         }
+
+        let policy_district_yields = rules
+            .effect_index
+            .policies
+            .keys()
+            .filter_map(|key| {
+                let (district, kind) = key
+                    .strip_prefix(crate::rules::DISTRICT_CITY_YIELD_PREFIX)?
+                    .split_once(':')?;
+                Some((
+                    Name::new(key),
+                    Name::new(district),
+                    CityYieldKind::named(kind)?,
+                ))
+            })
+            .collect();
 
         let mut belief_city_yield_slot: Vec<u16> = Vec::new();
         let mut belief_city_yield_entries: Vec<[f64; 5]> = Vec::new();
@@ -1844,6 +1907,7 @@ impl WorkedYieldTables {
             wonder_local_pct_entries,
             policy_city_yield_slot,
             policy_city_yield_entries,
+            policy_district_yields,
             belief_city_yield_slot,
             belief_city_yield_entries,
             pantheon_city_yields,
@@ -2337,7 +2401,7 @@ impl Game {
         }
         let built = self.city_built_wall_hp(city);
         if self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0 {
-            built.max(400)
+            built.max(self.rules.abilities.steel_unlock_urban_defenses as i32)
         } else {
             built
         }
@@ -2442,7 +2506,7 @@ impl Game {
                 * city
                     .buildings
                     .iter()
-                    .filter(|building| self.rules.buildings[building].outer_defense > 0)
+                    .filter(|building| self.rules.is_wall(**building))
                     .count() as f64;
         }
         s += 2.0 * self.city_defense_district_count(city) as f64;
@@ -2507,28 +2571,6 @@ impl Game {
             && self.district_under_siege(city.owner, city.pos)
     }
 
-    /// The city that holds `pid`'s Palace.
-    pub(super) fn home_capital(&self, pid: usize) -> Option<&City> {
-        self.observed_city_palaces
-            .iter()
-            .filter(|(_, current)| **current)
-            .filter_map(|(id, _)| self.cities.get(id))
-            .find(|city| city.owner == pid)
-            .or_else(|| {
-                self.cities.values().find(|city| {
-                    !self.observed_city_palaces.contains_key(&city.id)
-                        && city.is_capital
-                        && city.original_owner == pid
-                })
-            })
-    }
-
-    pub(super) fn home_continent(&self, pid: usize) -> Option<usize> {
-        self.home_capital(pid)
-            .and_then(|city| self.map.get(city.pos))
-            .and_then(|tile| tile.continent)
-    }
-
     /// Whether two plots share a continent (both known and equal); water and
     /// unknown ground are on no continent and never match.
     pub(super) fn same_continent(&self, a: Pos, b: Pos) -> bool {
@@ -2548,6 +2590,18 @@ impl Game {
                 .and_then(|tile| tile.continent)
                 .is_some_and(|continent| continent != home)
         })
+    }
+
+    /// Whether a city here is a colony to Colonial Offices and Colonial Taxes:
+    /// on another continent than the Capital, or, where a ruleset gives a
+    /// distance, that many tiles from it.
+    pub(super) fn is_colony_ground(&self, pid: usize, position: Pos) -> bool {
+        let least = self.rules.abilities.colony_distance_from_capital as i32;
+        if least == 0 {
+            return self.on_foreign_continent(pid, position);
+        }
+        self.home_capital(pid)
+            .is_some_and(|capital| self.wdist(capital.pos, position) >= least)
     }
 
     pub(super) fn city_has_building_family(&self, city: &City, family: impl AsName) -> bool {
@@ -3042,6 +3096,7 @@ impl Game {
                 out.pantheon_plots = self.player_pantheon_plots(pid, tables);
             }
         }
+        out.pantheon_plots = self.with_card_plots(pid, out.pantheon_plots, names);
         if has_auckland {
             let era = fast_ctx.map_or_else(|| self.player_era(pid), |(_, _, _, _, e, _)| e);
             out.auckland_production = if era >= 4 { 2.0 } else { 1.0 };
@@ -4185,7 +4240,8 @@ impl Game {
         let is_floodplain = (ff & WYT_F_FLOODPLAIN) != 0;
 
         if let (false, Some(imp)) = (tile.pillaged, tile.improvement) {
-            if let Some(p) = self.player_pantheon_plots(pid, tables) {
+            let plots = self.player_pantheon_plots(pid, tables);
+            if let Some(p) = self.with_card_plots(pid, plots, names) {
                 add_pantheon_plot_yields(&p, imp, tile.resource, tables, names, &mut yields);
             }
         }
@@ -4349,7 +4405,7 @@ impl Game {
                             .copied()
                             .unwrap_or(0.0);
                     }
-                    if let Some(district) = adjacent.district {
+                    if let Some(district) = adjacent.working_district() {
                         if self.district_is_family(district, crate::name!("commercial_hub")) {
                             yields.gold += effects
                                 .get("adjacent_commercial_hub_gold")
@@ -4427,7 +4483,7 @@ impl Game {
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].district.is_some()
+                        self.map.tiles[neighbor].working_district().is_some()
                             || self.city_at(**neighbor).is_some()
                     })
                     .count() as f64;
@@ -4457,7 +4513,7 @@ impl Game {
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].district.is_some()
+                        self.map.tiles[neighbor].working_district().is_some()
                             || self.city_at(**neighbor).is_some()
                     })
                     .count() as f64;
@@ -4498,18 +4554,22 @@ impl Game {
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].district.is_some_and(|district| {
-                            self.district_is_family(district, crate::name!("campus"))
-                        })
+                        self.map.tiles[neighbor]
+                            .working_district()
+                            .is_some_and(|district| {
+                                self.district_is_family(district, crate::name!("campus"))
+                            })
                     })
                     .count() as f64;
                 let holy_site_count = self
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].district.is_some_and(|district| {
-                            self.district_is_family(district, crate::name!("holy_site"))
-                        })
+                        self.map.tiles[neighbor]
+                            .working_district()
+                            .is_some_and(|district| {
+                                self.district_is_family(district, crate::name!("holy_site"))
+                            })
                     })
                     .count() as f64;
                 let campus_key = if self.players[pid]
@@ -4673,9 +4733,14 @@ impl Game {
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].district.is_some_and(|district| {
-                            self.district_is_family(district, crate::name!("entertainment_complex"))
-                        })
+                        self.map.tiles[neighbor]
+                            .working_district()
+                            .is_some_and(|district| {
+                                self.district_is_family(
+                                    district,
+                                    crate::name!("entertainment_complex"),
+                                )
+                            })
                     })
                     .count() as f64;
                 let bonus_key = if late {
@@ -4761,7 +4826,7 @@ impl Game {
                             .copied()
                             .unwrap_or(0.0);
                     }
-                    if adjacent.district.is_some_and(|district| {
+                    if adjacent.working_district().is_some_and(|district| {
                         self.district_is_family(district, crate::name!("entertainment_complex"))
                     }) {
                         yields.culture += effects
@@ -4841,7 +4906,7 @@ impl Game {
                     .iter()
                     .filter(|neighbor| {
                         let adjacent = &self.map.tiles[neighbor];
-                        adjacent.district.is_some_and(|district| {
+                        adjacent.working_district().is_some_and(|district| {
                             self.district_is_family(district, crate::name!("entertainment_complex"))
                         }) && adjacent
                             .owner_city
@@ -4915,10 +4980,12 @@ impl Game {
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].district.is_some_and(|district| {
-                            self.district_is_family(district, crate::name!("campus"))
-                                || self.district_is_family(district, crate::name!("holy_site"))
-                        })
+                        self.map.tiles[neighbor]
+                            .working_district()
+                            .is_some_and(|district| {
+                                self.district_is_family(district, crate::name!("campus"))
+                                    || self.district_is_family(district, crate::name!("holy_site"))
+                            })
                     })
                     .count() as f64;
                 yields.science += adjacent_religious_science
@@ -5038,7 +5105,7 @@ impl Game {
                 let effects = &self.rules.improvements["stepwell"].effects;
                 for neighbor in self.nbrs(pos) {
                     let adjacent = &self.map.tiles[&neighbor];
-                    if adjacent.district.is_some_and(|district| {
+                    if adjacent.working_district().is_some_and(|district| {
                         self.district_is_family(district, crate::name!("holy_site"))
                     }) {
                         yields.faith += effects
@@ -5082,9 +5149,11 @@ impl Game {
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].district.is_some_and(|district| {
-                            self.district_is_family(district, crate::name!("aqueduct"))
-                        })
+                        self.map.tiles[neighbor]
+                            .working_district()
+                            .is_some_and(|district| {
+                                self.district_is_family(district, crate::name!("aqueduct"))
+                            })
                     })
                     .count() as f64;
                 if adjacent_aqueducts > 0.0 {
@@ -5139,6 +5208,23 @@ impl Game {
     }
 
     /// The seat's pantheon improvement bonuses, if it has any.
+    /// The pantheon's plot bonuses with what a policy card pays for a plot
+    /// (Resource Management in the league's rules) added to them.
+    fn with_card_plots(
+        &self,
+        pid: usize,
+        plots: Option<PantheonCityYields>,
+        names: &CityYieldNames,
+    ) -> Option<PantheonCityYields> {
+        let production = self.policy_effect(pid, names.improved_strategic_production);
+        if production == 0.0 {
+            return plots;
+        }
+        let mut plots = plots.unwrap_or_default();
+        plots.strategic_production += production;
+        Some(plots)
+    }
+
     fn player_pantheon_plots(
         &self,
         pid: usize,
@@ -7013,9 +7099,12 @@ impl Game {
                     .great_work_pieces
                     .iter()
                     .any(|piece| piece.doubles_tourism)
+                || self.themes_its_own_halls(city.owner)
             {
                 if let Some(pieces) = self.housed_great_work_pieces(city.owner).get(&cid) {
-                    ys.culture += self.great_work_extras(city.owner, cid, pieces).culture;
+                    let extras = self.great_work_extras(city.owner, cid, pieces);
+                    ys.culture += extras.culture;
+                    ys.faith += extras.faith;
                 }
             }
             ys.add(self.leader_great_work_yields(city.owner, cid, works));
@@ -7622,6 +7711,9 @@ impl Game {
     ) {
         pct.science += self.policy_effect(city.owner, names.city_science_pct);
         pct.culture += self.policy_effect(city.owner, names.city_culture_pct);
+        if city.original_owner != city.owner {
+            pct.production += self.policy_effect(city.owner, names.conquered_city_production_pct);
+        }
         // Monasticism
         if !city.districts.is_empty() {
             if trace_policy_reads {
@@ -7712,18 +7804,15 @@ impl Game {
         let mut science_pct = self.empire_wonder_effect(city.owner, names.empire_science_pct);
         let mut production_pct = self.empire_wonder_effect(city.owner, names.empire_production_pct);
         if science_pct != 0.0 || production_pct != 0.0 {
-            // `AMUNDSEN_SNOW_*`: doubled in a city with five Snow plots of its
-            // own, wherever the station stands. Snow Hills count.
+            // `AMUNDSEN_SNOW_*`: doubled in a city with five Snow plots about
+            // it, wherever the station stands. Snow Hills count.
             let required = self.rules.wonders[names.amundsen_scott_research_station]
                 .effects
                 .get_name(names.snow_condition_double)
                 .unwrap_or(0.0) as usize;
-            let snow = |position: &&Pos| {
-                self.map
-                    .get(**position)
-                    .is_some_and(|tile| tile.terrain == names.snow)
-            };
-            if required > 0 && city.owned_tiles.iter().filter(snow).count() >= required {
+            if required > 0
+                && self.held_plots_about(city, |tile| tile.terrain == names.snow) >= required
+            {
                 science_pct *= 2.0;
                 production_pct *= 2.0;
             }
@@ -7755,8 +7844,7 @@ impl Game {
         pct: &mut Yields,
     ) {
         if trace_policy_reads {
-            if *foreign_continent
-                .get_or_insert_with(|| self.on_foreign_continent(city.owner, city.pos))
+            if *foreign_continent.get_or_insert_with(|| self.is_colony_ground(city.owner, city.pos))
             {
                 pct.gold += self.policy_effect(city.owner, names.foreign_continent_gold_pct);
                 pct.production +=
@@ -7767,7 +7855,7 @@ impl Game {
             let fp_v = self.policy_effect(city.owner, names.foreign_continent_production_pct);
             if (fg != 0.0 || fp_v != 0.0)
                 && *foreign_continent
-                    .get_or_insert_with(|| self.on_foreign_continent(city.owner, city.pos))
+                    .get_or_insert_with(|| self.is_colony_ground(city.owner, city.pos))
             {
                 pct.gold += fg;
                 pct.production += fp_v;
@@ -7915,6 +8003,12 @@ impl Game {
                 ys.production += fp.city_production;
             } else {
                 ys.production += self.policy_effect(city.owner, names.city_production);
+            }
+            for &(effect, district, kind) in &tables.policy_district_yields {
+                let amount = self.policy_effect(city.owner, effect);
+                if amount != 0.0 && self.city_has_active_district_family(city, district) {
+                    *kind.of(&mut ys) += amount;
+                }
             }
         }
         // A civilization whose signature ability is a flat yield in every city
@@ -8125,6 +8219,9 @@ impl Game {
             if let Some(fp) = fast_policies {
                 pct.science += fp.city_science_pct;
                 pct.culture += fp.city_culture_pct;
+                if city.original_owner != city.owner {
+                    pct.production += fp.conquered_city_production_pct;
+                }
                 if !city.districts.is_empty()
                     && fp.holy_site_city_science_pct != 0.0
                     && self.city_has_active_district_family(city, names.holy_site)
@@ -8184,7 +8281,7 @@ impl Game {
             };
             if (foreign_gold != 0.0 || foreign_prod != 0.0)
                 && *foreign_continent
-                    .get_or_insert_with(|| self.on_foreign_continent(city.owner, city.pos))
+                    .get_or_insert_with(|| self.is_colony_ground(city.owner, city.pos))
             {
                 pct.gold += foreign_gold;
                 pct.production += foreign_prod;
@@ -8309,55 +8406,6 @@ impl Game {
             }
         }
         ys
-    }
-
-    pub(super) fn forget_observed_palaces(&mut self, old: usize, new: usize) {
-        Arc::make_mut(&mut Arc::make_mut(&mut self.host).observed_city_palaces).retain(|id, _| {
-            self.cities
-                .get(id)
-                .is_some_and(|city| city.owner != old && city.owner != new)
-        });
-    }
-
-    /// The host's current-capital flag for location-based rules. Without an
-    /// observation, preserve the engine's existing capital-flag behavior.
-    /// Domination and original-capital rules read `City::is_capital` directly.
-    pub(super) fn city_capital_flag(&self, city: &City) -> bool {
-        if !self.observed_city_palaces.is_empty() {
-            if let Some(&has_palace) = self.observed_city_palaces.get(&city.id) {
-                return has_palace;
-            }
-        }
-        city.is_capital
-    }
-
-    /// The Palace occupies the original capital while it is controlled;
-    /// after that city is captured it moves to another owned city. City-states
-    /// likewise have a Palace even though their city is not an original
-    /// capital for Domination Victory purposes.
-    /// Whether `city` has the Palace and a nuclear strike has not ruined it.
-    #[inline]
-    pub(super) fn palace_works(&self, city: &City) -> bool {
-        self.city_has_palace(city) && !city.ruined.contains(&crate::name!("palace"))
-    }
-
-    pub(crate) fn city_has_palace(&self, city: &City) -> bool {
-        if !self.observed_city_palaces.is_empty() {
-            if let Some(&has_palace) = self.observed_city_palaces.get(&city.id) {
-                return has_palace;
-            }
-        }
-        if city.is_capital
-            && city.original_owner == city.owner
-            && self.cities.get(&city.id).is_some_and(|candidate| {
-                candidate.owner == city.owner
-                    && candidate.original_owner == city.owner
-                    && candidate.is_capital
-            })
-        {
-            return true;
-        }
-        self.cities.palace_city_id(city.owner) == Some(city.id)
     }
 
     pub(super) fn can_establish_industry(&self, pid: usize, pos: Pos) -> bool {

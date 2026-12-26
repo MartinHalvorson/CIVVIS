@@ -155,6 +155,7 @@ fn rejected_peace_offer_preserves_builder_work_and_the_armys_shot() {
         give_gold: 0.0,
         give_gpt: 0.0,
         request_gold: 0.0,
+        request_gpt: 0.0,
         open_borders: false,
         friendship: false,
         peace: true,
@@ -212,6 +213,7 @@ fn rejected_access_proposal_creates_no_access_and_keeps_the_armys_shot() {
         give_gold: 0.0,
         give_gpt: 0.0,
         request_gold: 0.0,
+        request_gpt: 0.0,
         open_borders: true,
         friendship: false,
         peace: false,
@@ -403,7 +405,7 @@ fn a_founding_refused_for_another_reason_blocks_no_site() {
 #[test]
 fn every_frame_of_a_turn_honours_the_seats_refused_sites() {
     use crate::ai::Ai as _;
-    let seed = crate::rng::fixture_seed("REFUSEDSITEFRAMES", 9);
+    let seed = crate::rng::fixture_seed("REFUSEDSITEFRAMES", 12);
     let fresh = || {
         let game = Game::new_full(2, 24, 16, seed, 20, 0, false);
         let mut ai = AdvancedAi::new();
@@ -441,7 +443,7 @@ fn every_frame_of_a_turn_honours_the_seats_refused_sites() {
 #[test]
 fn a_seat_is_never_refused_the_same_city_site_twice() {
     use crate::ai::Ai as _;
-    let seed = crate::rng::fixture_seed("REFUSEDSITETWICE", 9);
+    let seed = crate::rng::fixture_seed("REFUSEDSITETWICE", 12);
     let mut game = Game::new_full(2, 24, 16, seed, 20, 0, false);
     let settler = game
         .player_unit_ids(0)

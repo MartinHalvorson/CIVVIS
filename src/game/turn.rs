@@ -260,6 +260,7 @@ impl Game {
 
     #[inline(never)]
     pub(super) fn reset_player_units_for_turn(&mut self, pid: usize) {
+        let fortify_turn_max = self.rules.parameters.fortify_turn_max;
         let mut updates = UNIT_RESET_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
         updates.clear();
         {
@@ -353,7 +354,7 @@ impl Game {
                         };
                         let new_hp = (u.hp + heal).min(100);
                         let mut new_fortify = if land_military && (u.fortified || !acted) {
-                            (u.fortify_turns + 1).min(2)
+                            (u.fortify_turns + 1).min(fortify_turn_max)
                         } else if acted {
                             0
                         } else {
@@ -394,7 +395,7 @@ impl Game {
                 u.started_turn_in_zoc = upd.started_in_zoc;
                 u.hp = (u.hp + upd.heal).min(100);
                 if upd.land_military && (u.fortified || !upd.acted) {
-                    u.fortify_turns = (u.fortify_turns + 1).min(2);
+                    u.fortify_turns = (u.fortify_turns + 1).min(fortify_turn_max);
                 } else if upd.acted {
                     u.fortify_turns = 0;
                 }
@@ -510,7 +511,6 @@ impl Game {
         // What this turn's upkeep and power plants emitted: the Climate
         // Accords score every member against the biggest polluter's.
         self.players[pid].co2_this_turn = (self.players[pid].co2_emissions - co2_before).max(0.0);
-        self.process_reactors(pid);
         self.process_diplomacy(pid);
         self.reconcile_closed_border_units(Some(pid));
         self.process_routes(pid);
@@ -698,7 +698,15 @@ impl Game {
         }
         let civic_finished = completed_civic.is_some();
         if let Some((node, first)) = completed_civic {
-            self.note(pid, "Culture", format!("adopted {}", pretty(&node)), None);
+            self.note(
+                pid,
+                "Culture",
+                match crate::pedia::title_in("civics", &node) {
+                    name if name.starts_with("The ") => format!("completed {name} civic"),
+                    name => format!("completed the {name} civic"),
+                },
+                None,
+            );
             self.apply_tree_completion(pid, false, &node, first);
         }
         if self.players[pid].is_city_state() {

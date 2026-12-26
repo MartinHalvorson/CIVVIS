@@ -125,7 +125,7 @@ impl Game {
         }
         let beside_a_holy_site = std::iter::once(pos).chain(self.nbrs(pos)).any(|position| {
             self.map.get(position).is_some_and(|tile| {
-                tile.district
+                tile.working_district()
                     .is_some_and(|district| self.district_is_family(district, names.holy_site))
                     && tile
                         .owner_city
@@ -375,11 +375,29 @@ impl Game {
         } else {
             0
         };
-        let support_heal = support_heal + physician;
+        // Battlefield Medicine, a card of the league's rules: its two rows name
+        // enemy and neutral ground, as a ship's promotions do.
+        let abroad = matches!(
+            location,
+            HealingLocation::EnemyTerritory | HealingLocation::NeutralTerritory
+        );
+        let field_medicine = if abroad {
+            self.policy_effect(owner, crate::name!("foreign_land_heal")) as i32
+        } else {
+            0
+        };
+        let support_heal = support_heal + physician + field_medicine;
         if naval_or_embarked {
             let friendly = owner_city.is_some_and(|city| self.heals_as_at_home(owner, city.owner));
             if friendly {
-                20 + emergency_heal + support_heal + holy_site_heal + unit.water_of_life()
+                // A land unit at sea heals as on land, on a Harbor too: 15 in
+                // 1,254 logged turns at home, and 20 in 94 with al-Zahrawi's 5.
+                let rate = if domain == Some("sea") {
+                    20
+                } else {
+                    HealingLocation::FriendlyTerritory.rate()
+                };
+                rate + emergency_heal + support_heal + holy_site_heal + unit.water_of_life()
             } else {
                 // Auxiliary Ships, Supply Fleet and Supercarrier do not heal a
                 // ship as if it were home: they pay 5 in enemy territory and

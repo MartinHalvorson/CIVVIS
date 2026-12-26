@@ -31,10 +31,9 @@ impl AdvancedAi {
         let mut best_score = self.production_value(g, pid, cid, &research, plan, &counts);
         let mut best = research;
         for (building, spec) in &g.rules.buildings {
-            if spec.wonder
-                || !spec
-                    .district
-                    .is_some_and(|d| g.district_family(d) == "industrial_zone")
+            if !spec
+                .district
+                .is_some_and(|d| g.district_family(d) == "industrial_zone")
             {
                 continue;
             }
@@ -75,8 +74,7 @@ impl AdvancedAi {
         let counts = self.counts(g, pid);
         let mut best: Option<(f64, Item)> = None;
         for (building, spec) in &g.rules.buildings {
-            if spec.wonder
-                || spec.yields.production <= 0.0
+            if spec.yields.production <= 0.0
                 || !spec
                     .district
                     .is_some_and(|d| g.district_family(d) == "industrial_zone")

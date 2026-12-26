@@ -34,6 +34,8 @@ const DATA_JSON_FILES: &[&str] = &[
     "dedications",
     "historic_moments",
     "city_states",
+    "parameters",
+    "abilities",
 ];
 
 /// Strip insignificant JSON whitespace outside quoted strings without changing

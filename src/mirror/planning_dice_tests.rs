@@ -34,9 +34,26 @@ fn planning_board(seed: u64) -> Game {
 fn a_planned_blow_is_the_mean_one_every_time() {
     let mut game = planning_board(1);
     let even = BLOW_MEAN.round() as i32;
-    let blows: Vec<i32> = (0..24).map(|_| damage(40.0, 40.0, &mut game.rng)).collect();
+    let blows: Vec<i32> = (0..24)
+        .map(|_| {
+            damage(
+                40.0,
+                40.0,
+                &crate::rules::Rules::shared().parameters,
+                &mut game.rng,
+            )
+        })
+        .collect();
     assert_eq!(blows, vec![even; 24]);
-    assert_eq!(damage_to_city(40.0, 40.0, &mut game.rng), even);
+    assert_eq!(
+        damage_to_city(
+            40.0,
+            40.0,
+            &crate::rules::Rules::shared().parameters,
+            &mut game.rng
+        ),
+        even
+    );
 }
 
 /// Neither the seed nor what map making drew decides a planned blow, and a
@@ -61,7 +78,14 @@ fn a_played_game_still_rolls() {
     replayed.rng = Rng::new(5);
     for game in [&mut played, &mut replayed] {
         let faces: std::collections::BTreeSet<i32> = (0..200)
-            .map(|_| damage(40.0, 40.0, &mut game.rng))
+            .map(|_| {
+                damage(
+                    40.0,
+                    40.0,
+                    &crate::rules::Rules::shared().parameters,
+                    &mut game.rng,
+                )
+            })
             .collect();
         assert_eq!(faces, (24..=35).collect());
     }

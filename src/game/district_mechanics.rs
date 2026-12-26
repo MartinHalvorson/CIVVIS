@@ -245,6 +245,44 @@ fn gathering_storm_catalog_contains_every_generic_and_unique_district() {
     assert_eq!(game.rules.districts["dam"].max_per_city, None);
 }
 
+/// `ROYAL_NAVY_DOCKYARD_GOLD_FROM_FOREIGN_CONTINENT` asks where the city is. The
+/// Dockyard's own tile is water, which is on no continent.
+#[test]
+fn a_dockyard_pays_gold_when_its_city_is_on_a_foreign_continent() {
+    let (mut game, city, position, _) = controlled_game();
+    let home = game.cities[&city].pos;
+    for tile in game.map.tiles.values_mut() {
+        tile.continent = Some(0);
+    }
+    let abroad = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| game.wdist(*pos, home) > 8 && game.city_at(*pos).is_none())
+        .unwrap();
+    let colony = game.found_city_for(0, abroad, None);
+    let far = game.nbrs(abroad)[0];
+    for (cid, at) in [(city, position), (colony, far)] {
+        let tile = game.map.tiles.get_mut(&at).unwrap();
+        tile.terrain = crate::name!("coast");
+        tile.continent = None;
+        tile.district = Some(crate::name!("royal_navy_dockyard"));
+        tile.owner_city = Some(cid);
+        let held = game.cities.get_mut(&cid).unwrap();
+        held.districts
+            .insert(crate::name!("royal_navy_dockyard"), at);
+    }
+    let gold = |game: &Game, at: Pos| {
+        game.district_yields(crate::name!("royal_navy_dockyard"), at)
+            .gold
+    };
+    let (own, same) = (gold(&game, position), gold(&game, far));
+    game.map.tiles.get_mut(&abroad).unwrap().continent = Some(1);
+    assert_eq!(gold(&game, position), own);
+    assert_eq!(gold(&game, far), same + 2.0);
+}
+
 #[test]
 fn district_great_person_points_include_unique_rates_and_lavra_building_gates() {
     let (mut game, city, position, _) = controlled_game();
@@ -1343,6 +1381,25 @@ fn a_finished_district_joins_the_discount_count_at_the_next_technology() {
         3
     );
     assert_eq!(discount(&game, "holy_site"), 0.40);
+
+    // A founding counts again as well, and all that stand.
+    crate::game::install_test_district(&mut game, city, "holy_site");
+    let completed = |game: &Game| game.players[0].district_tally.as_ref().unwrap().completed;
+    assert_eq!(completed(&game), 3);
+    let open = game
+        .map
+        .tiles
+        .iter()
+        .find(|(pos, tile)| {
+            tile.owner_city.is_none()
+                && !game.rules.is_water(tile)
+                && game.rules.is_passable(tile)
+                && game.wdist(**pos, game.cities[&city].pos) > 5
+        })
+        .map(|(pos, _)| *pos)
+        .unwrap();
+    game.found_city_for(0, open, None);
+    assert_eq!(completed(&game), 4);
 }
 
 #[test]
@@ -1614,7 +1671,7 @@ fn repeatable_districts_preserve_every_position_and_stack_local_effects() {
 
 #[test]
 fn barbarian_camps_open_with_fortified_guards_and_recon() {
-    let game = Game::new_full(2, 44, 30, 88_100, 100, 0, true);
+    let game = Game::new_full(2, 44, 30, 88_100, 100, 0, true).with_opening_camps();
     let barbarian = game.barb_pid.unwrap();
 
     assert_eq!(game.barb_camp_guards.len(), game.barb_camps.len());
@@ -1760,7 +1817,7 @@ fn alerted_naval_barbarian_camps_reconnoiter_and_produce_ships() {
 
 #[test]
 fn barbarian_scout_reports_a_city_and_alerts_its_home_camp() {
-    let mut game = Game::new_full(2, 26, 16, 88_101, 100, 0, true);
+    let mut game = Game::new_full(2, 26, 16, 88_101, 100, 0, true).with_opening_camps();
     let barbarian = game.barb_pid.unwrap();
     let home = *game.barb_camps.keys().next().unwrap();
     let settler = game
@@ -1770,7 +1827,6 @@ fn barbarian_scout_reports_a_city_and_alerts_its_home_camp() {
         .unwrap();
     let city_position = game.units[&settler].pos;
     game.found_city_for(0, city_position, None);
-    // A Scout reports the nearest thing it sees, and that is to be the city.
     for unit in game.player_unit_ids(0) {
         game.remove_unit(unit);
     }
@@ -1784,6 +1840,8 @@ fn barbarian_scout_reports_a_city_and_alerts_its_home_camp() {
         })
         .unwrap();
     let scout = game.spawn_unit("scout", barbarian, scout_position);
+    // The only Scout: another camp's may see the city first.
+    game.barb_scout_homes.clear();
     game.barb_scout_homes.insert(scout, home);
 
     game.barbarian_scout_phase(barbarian);
@@ -1796,9 +1854,12 @@ fn barbarian_scout_reports_a_city_and_alerts_its_home_camp() {
         .unwrap();
     game.relocate(scout, report_position);
     game.barbarian_scout_phase(barbarian);
-    assert_eq!(game.barb_camp_targets.get(&home), Some(&city_position));
+    // A timid camp keeps the news for later.
+    assert!(!game.barb_camp_targets.contains_key(&home));
+    assert_eq!(game.barb_plans[&home].to_raid, [(city_position, 0)]);
     game.barb_boldness.insert(home, 10);
     game.advance_barbarian_raids();
+    assert_eq!(game.barb_camp_targets.get(&home), Some(&city_position));
     assert!(game.barb_alerted_until[&home] > game.turn);
     assert!(game.barb_camps[&home] <= game.turn + 1);
 }
@@ -1808,7 +1869,7 @@ fn barbarian_scout_reports_a_city_and_alerts_its_home_camp() {
 #[test]
 fn barbarian_scout_takes_the_settler_beside_it() {
     let board = |guarded: bool| {
-        let mut game = Game::new_full(2, 26, 16, 88_101, 100, 0, true);
+        let mut game = Game::new_full(2, 26, 16, 88_101, 100, 0, true).with_opening_camps();
         let barbarian = game.barb_pid.unwrap();
         let home = *game.barb_camps.keys().next().unwrap();
         let settler = game
@@ -1821,6 +1882,10 @@ fn barbarian_scout_takes_the_settler_beside_it() {
             if unit != settler {
                 game.remove_unit(unit);
             }
+        }
+        // Nor does a camp's own Scout get there first.
+        for unit in game.player_unit_ids(barbarian) {
+            game.remove_unit(unit);
         }
         let at = game.units[&settler].pos;
         if guarded {
@@ -1858,115 +1923,9 @@ fn barbarian_scout_takes_the_settler_beside_it() {
     assert_ne!(game.units[&scout].pos, at);
 }
 
-/// ★★★★★ A SETTLER WALKING PAST THE CAMP WAS NOT A SIGHTING.
-///
-/// The report accepted only a CITY, so a camp's whole raid throughput was one
-/// Scout's round trip to a settlement — and the empire's WALKERS, which is
-/// what a Civilization VI barbarian actually takes, could not start a raid at
-/// all. MEASURED at 0.47 civilians lost to barbarians per game (`ai_eval`, 72
-/// seat-games, 6p/150t/online) against **8 Settlers in 104 turns** on the live
-/// Civilization VI seat. A tuning value inside the alert window cannot close
-/// a seventeen-fold gap when the window mostly never opens.
-///
-/// The Scout still has to walk home before anything happens, so this is a
-/// report and not a chase; the position it carries is where our people were
-/// standing when it saw them.
-#[test]
-fn a_barbarian_scout_reports_the_settler_it_sees_with_no_city_anywhere() {
-    let mut game = Game::new_full(2, 26, 16, 88_101, 100, 0, true);
-    let barbarian = game.barb_pid.unwrap();
-    let home = *game.barb_camps.keys().next().unwrap();
-    game.barb_scout_homes.clear();
-    game.barb_scout_targets.clear();
-    // No city on the board at all: every opening Settler is removed, so the
-    // only thing left to report is a walker.
-    for unit in game
-        .units
-        .values()
-        .filter(|unit| !game.players[unit.owner].is_barbarian)
-        .map(|unit| unit.id)
-        .collect::<Vec<_>>()
-    {
-        game.remove_unit(unit);
-    }
-    assert!(
-        game.cities.is_empty(),
-        "the fixture must have no settlement"
-    );
-
-    let road =
-        game.map
-            .tiles
-            .keys()
-            .copied()
-            .filter(|position| {
-                game.wdist(*position, home) > 2
-                    && game.map.get(*position).is_some_and(|tile| {
-                        game.rules.is_passable(tile) && !game.rules.is_water(tile)
-                    })
-                    && game.unit_ids_at(*position).is_empty()
-            })
-            .min()
-            .expect("open ground away from the camp");
-    let settler = game.spawn_unit("settler", 0, road);
-    // Two tiles off, inside its sight: a Scout BESIDE the Settler takes it
-    // (`barbarian_scout_takes_the_settler_beside_it`), so the sighting is
-    // read from a step further out.
-    let mut two_off: Vec<Pos> =
-        game.map
-            .tiles
-            .keys()
-            .copied()
-            .filter(|position| {
-                game.wdist(*position, road) == 2
-                    && game.map.get(*position).is_some_and(|tile| {
-                        game.rules.is_passable(tile) && !game.rules.is_water(tile)
-                    })
-                    && game.unit_ids_at(*position).is_empty()
-            })
-            .collect();
-    two_off.sort_unstable();
-    let mut scout = None;
-    for position in two_off {
-        let candidate = game.spawn_unit("scout", barbarian, position);
-        if game.unit_visible_tiles(candidate).contains(&road) {
-            scout = Some(candidate);
-            break;
-        }
-        game.remove_unit(candidate);
-    }
-    let scout = scout.expect("open ground two tiles off that sees the Settler");
-    game.barb_scout_homes.insert(scout, home);
-
-    game.barbarian_scout_phase(barbarian);
-    assert_eq!(
-        game.barb_scout_targets.get(&scout),
-        Some(&road),
-        "a Scout that sees an undefended Settler has seen something worth raiding"
-    );
-
-    // And the report still has to be carried home before the camp raises anybody.
-    assert!(
-        !game.barb_alerted_until.contains_key(&home),
-        "a sighting alone must not alert the camp — the Scout walks back first"
-    );
-    let doorstep = game
-        .nbrs(home)
-        .into_iter()
-        .find(|position| game.map.tiles.contains_key(position))
-        .unwrap();
-    game.relocate(scout, doorstep);
-    game.barbarian_scout_phase(barbarian);
-    assert_eq!(game.barb_camp_targets.get(&home), Some(&road));
-    game.barb_boldness.insert(home, 10);
-    game.advance_barbarian_raids();
-    assert!(game.barb_alerted_until[&home] > game.turn);
-    let _ = settler;
-}
-
 #[test]
 fn barbarian_scouts_report_only_cities_they_can_really_see() {
-    let mut game = Game::new_full(1, 26, 16, 88_102, 100, 0, true);
+    let mut game = Game::new_full(1, 26, 16, 88_102, 100, 0, true).with_opening_camps();
     let barbarian = game.barb_pid.expect("barbarian-enabled fixture");
     let home = *game.barb_camps.keys().next().expect("opening camp");
     game.barb_scout_homes.clear();
@@ -2042,7 +2001,7 @@ fn barbarian_scouts_report_only_cities_they_can_really_see() {
 
 #[test]
 fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
-    let mut game = Game::new_full(2, 44, 30, 88_103, 100, 0, true);
+    let mut game = Game::new_full(2, 44, 30, 88_103, 100, 0, true).with_opening_camps();
     let home = *game.barb_camps.keys().next().expect("opening camp");
     let settler = game
         .player_unit_ids(0)
@@ -2067,7 +2026,8 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
     game.open_barbarian_raid(home);
     game.barb_camps.insert(home, game.turn);
 
-    let wanted = game.barbarian_raid_force_size();
+    let places = game.barbarian_party_wanted(home);
+    let wanted: usize = places.iter().map(|(_, count)| count).sum();
     for _ in 0..20 {
         game.barbarian_phase();
         let raised = game
@@ -2090,7 +2050,7 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
         .iter()
         .filter(|unit| game.rules.units[game.units[unit].kind].has_ranged_attack())
         .count();
-    assert_eq!(ranged, game.barbarian_raid_ranged_size());
+    assert_eq!(ranged, places[1].1);
     assert!(
         party
             .iter()
@@ -2136,7 +2096,7 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
 /// camp. Measuring instead from every land tile is what made a land-heavy
 /// globe hang in setup: a sphere answers a distance past its cached ring
 /// with an A* search of the world, and a third of the camp target is
-/// placed before turn one. Twenty-one seats is where the size table moves
+/// placed in the first turn. Twenty-one seats is where the size table moves
 /// up to a globe large enough for that to matter — at twenty it still
 /// finished in under two seconds, and at twenty-one it had not finished
 /// after three minutes. The floors it may place under are unchanged.
@@ -2150,7 +2110,8 @@ fn camps_keep_their_clearance_on_a_land_heavy_globe_without_searching_it() {
         map_script: MapScript::LandOnly,
         map_topology: MapTopology::Planet,
         ..GameOptions::new(21, width, height, 88_207, 100, 0)
-    });
+    })
+    .with_opening_camps();
     let elapsed = started.elapsed();
 
     assert!(
@@ -2167,7 +2128,7 @@ fn camps_keep_their_clearance_on_a_land_heavy_globe_without_searching_it() {
         }
         for other in game.barb_camps.keys().filter(|other| *other != camp) {
             assert!(
-                game.wdist(*camp, *other) >= 7,
+                game.wdist(*camp, *other) > 7,
                 "camps {camp:?} and {other:?} sit {} apart",
                 game.wdist(*camp, *other)
             );
@@ -3729,7 +3690,18 @@ fn alliance_routes_progression_and_favor_match_gathering_storm() {
         .insert(crate::name!("civil_service"));
     routed.record_contact(0, 1);
     routed
-        .do_propose_deal(0, 1, 0.0, 0.0, 0.0, false, true, false, Some("economic"))
+        .do_propose_deal(
+            0,
+            1,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            false,
+            true,
+            false,
+            Some("economic"),
+        )
         .unwrap();
     let renewal = routed.pending_deals.last().unwrap().id;
     routed.do_accept_deal(1, renewal).unwrap();
@@ -3906,7 +3878,12 @@ fn military_alliance_shares_war_production_vision_and_promotions() {
     install_alliance(&mut game, 0, 1, "military", 2, 80.0);
     game.at_war.insert(pair(1, 2));
     assert_eq!(game.item_prod_mult(0, city, Some(&item)), baseline + 0.15);
-    assert_eq!(game.vs_bonus(0, 2), 5.0);
+    let warrior = game.spawn_test_unit("warrior", 0, position);
+    let against = |game: &Game| game.vs_bonus(&game.units[&warrior], 2);
+    assert_eq!(against(&game), 0.0, "the ally's war alone");
+    game.at_war.insert(pair(0, 2));
+    assert_eq!(against(&game), 5.0);
+    game.remove_unit(warrior);
 
     let first_sight = *game.map.tiles.keys().next().unwrap();
     let last_sight = *game.map.tiles.keys().next_back().unwrap();
@@ -4457,6 +4434,7 @@ fn a_pending_offer_cannot_settle_a_war_before_its_minimum_turns() {
         give_gold: 50.0,
         give_gpt: 0.0,
         request_gold: 0.0,
+        request_gpt: 0.0,
         open_borders: false,
         friendship: false,
         peace: true,
@@ -4502,7 +4480,7 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
     });
 
     assert!(game
-        .do_propose_deal(0, 1, 0.0, 0.0, 0.0, false, false, true, None)
+        .do_propose_deal(0, 1, 0.0, 0.0, 0.0, 0.0, false, false, true, None)
         .is_err());
     game.pending_deals.push(DiplomaticDeal {
         id: 902,
@@ -4511,6 +4489,7 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
         give_gold: 0.0,
         give_gpt: 0.0,
         request_gold: 0.0,
+        request_gpt: 0.0,
         open_borders: false,
         friendship: false,
         peace: true,

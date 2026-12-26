@@ -57,11 +57,11 @@ impl Game {
         housing: f64,
         amenities: i64,
     ) -> f64 {
-        let mut growth_bonus = self.empire_building_sum(pid, |b| b.growth_pct);
-        growth_bonus += self.empire_wonder_effect(pid, crate::name!("empire_growth_pct"));
+        let mut growth_bonus = self.empire_wonder_effect(pid, crate::name!("empire_growth_pct"));
         growth_bonus += self.governor_effect(pid, cid, crate::name!("growth_pct"));
-        if self.on_foreign_continent(pid, self.cities[&cid].pos) {
-            growth_bonus += self.policy_effect(pid, crate::name!("foreign_continent_growth_pct"));
+        let colonial = self.policy_effect(pid, crate::name!("foreign_continent_growth_pct"));
+        if colonial != 0.0 && self.is_colony_ground(pid, self.cities[&cid].pos) {
+            growth_bonus += colonial;
         }
         growth_bonus += self.pantheon_effect(pid, crate::name!("growth_pct"));
         if self.grants_city_state_unique_bonus(pid, "Mitla")
@@ -90,7 +90,11 @@ impl Game {
         if surplus > 0.0 {
             let headroom = housing - city.pop as f64;
             let hf = Self::housing_growth_mult(headroom);
-            let af = Self::amenity_growth_mult(amenities);
+            let af = self
+                .rules
+                .parameters
+                .happiness_at(amenities)
+                .growth_multiplier();
             let lf = Self::loyalty_growth_mult(city.loyalty);
             // The host adds Happiness and city bonuses in 1/256 steps.
             // At -15% with Fertility Rites, GetOverallGrowthModifier

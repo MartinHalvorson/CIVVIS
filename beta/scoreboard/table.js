@@ -185,13 +185,13 @@
     // 2026-12-22 it said "against the Firaxis AI alone", of 2,128 games with
     // some 800 against the mods.
     const modded = board.rows.some((r) => r.kind === "mod" && columns.some((key) => ratedIn("firaxis", r, key)));
-    const sub = () => "Lv 4 (Prince) is 1000 in every column. " + (state.play === "self"
-      ? "Rated from " + count(tables) + " CIVVIS self-play tables in the simulator, where our agent with a level’s handicap stands in for the Firaxis AI. "
+    const sub = () => (state.play === "self" ? "The stand-in for the Firaxis AI" : "The Firaxis AI") + " at Lv 4 (Prince) is set at 1000. " + (state.play === "self"
+      ? "Across " + count(tables) + " simulated games, CIVVIS uses each difficulty’s bonuses to model the Firaxis AI. "
         + "Only the strategies Civilization VI can test are listed."
         + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
-          .map((c) => " " + nameOf(c.key) + " is read from the nearest kind played: " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
-      : "Rated from " + count(total) + " games in Civilization VI over the last " + days + " days, against the Firaxis AI" + (modded ? " and AI mods." : ".")
-        + " Each level’s games help place its neighbors too.");
+          .map((c) => " " + nameOf(c.key) + " uses ratings from the closest setup tested, " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
+      : "Ratings use " + count(total) + " games in Civilization VI against the built-in AI" + (modded ? " and AI mods" : "")
+        + " across difficulty levels in the last " + days + " days.");
     // Which strategy leads the column it is ranked by, and which others the
     // games cannot tell from it. Every ± on the table is measured from
     // Prince; how far two strategies stand apart is known better than that,
@@ -206,8 +206,8 @@
     };
     // The order can turn round from column to column, so the line opens with
     // the one it speaks of.
-    const WITHIN = { continents6: "With every victory on", continents6_no_diplo: "With Diplomatic off",
-      continents6_no_diplo_religion: "With Diplomatic and Religious off", pangaea2_domination: "In the 2P duel" };
+    const WITHIN = { continents6: "With every victory on", continents6_no_diplo: "With the Diplomatic victory off",
+      continents6_no_diplo_religion: "With the Diplomatic and Religious victories off", pangaea2_domination: "In the two-player duel" };
     const NUMBER = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
     const listOf = (names) => names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
     const leads = () => {
@@ -217,18 +217,18 @@
       const group = state.cheat ? "no-cheat CIVVIS" : "CIVVIS";
       const first = (WITHIN[state.sort] || "In " + nameOf(state.sort)) + ", " + gaps[0].first + (clear.length ? " is clearly ahead of " : " leads the " + group + " strategies, but ");
       if (!open.length) return first + (clear.length > 2 ? "every other " + group + " strategy" : listOf(clear)) + ".";
-      if (!clear.length) return first + (open.length > 2 ? "all " + (NUMBER[open.length] || open.length) + " others are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
+      if (!clear.length) return first + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
       return first + listOf(clear) + "; " + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " " + group + " strategies are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
     };
     // What each mark on the table says, and whether it is on it.
     const marks = (listed) => {
       const shown = listed.flatMap((r) => columns.map((key) => rated(r, key)));
       return [
-        ["±", "95% margin of error, white over " + UNSURE, shown.some((x) => x && !x.baseline && x.margin)],
+        ["±", "95% margin of error, white if over " + UNSURE, shown.some((x) => x && !x.baseline && x.margin)],
         ["≥", (shown.some((x) => x && floored(x)) ? "Lv 4 (Prince) won no table there" : "unbeaten there") + HIGHER,
           shown.some((x) => x && x.bound === "lower")],
         ["≤", "no win there yet" + LOWER, shown.some((x) => x && x.bound === "upper")],
-        ["↗", "placed from other kinds of game", state.play !== "self" && shown.some((x) => x && x.cross)],
+        ["↗", "no games of this kind yet: placed from others", state.play !== "self" && shown.some((x) => x && x.cross)],
         ["–", "not rated there", shown.some((x) => !x)],
         ["★", "one step of AI bonuses; the Firaxis AI has " + stars(4) + " at Deity", listed.some((r) => r.cheat > 0)],
       ].filter((mark) => mark[2]);
@@ -302,6 +302,8 @@
         name.title = fullName(r) + (r.note ? " · " + r.note : "") + "\n" + (KINDS[r.kind] || "") + " · Scale of Cheating " + r.cheat
           + (r.cheat_note ? ": " + r.cheat_note
             : r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
+            // The game pays any AI of its own a little at Prince (`PRINCE_AI`).
+            : r.kind === "level" || r.kind === "mod" ? ": plays with only the small bonus Civilization VI gives an AI at Prince"
             : ": plays with no bonus") + handed(r);
         row.append(name);
         // Its place on the scale in stars, a star a step: none is no star,

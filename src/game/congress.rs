@@ -19,6 +19,9 @@ mod competition_win_tests;
 #[cfg(test)]
 mod join_the_cast_tests;
 mod online;
+mod words;
+
+pub use words::CONGRESS_WORDS;
 
 /// The most votes [`Game::join_the_cast`] prices a Diplomatic Victory claim
 /// at: far past any bank (40 votes cost 3,120 Favor at Online).
@@ -210,7 +213,7 @@ impl Game {
         }
     }
 
-    pub(super) fn congress_vote_cost(&self, votes: u32) -> f64 {
+    pub(crate) fn congress_vote_cost(&self, votes: u32) -> f64 {
         let paid_votes = votes.saturating_sub(1) as f64;
         self.congress_paid_vote_cost_factor() * paid_votes * (paid_votes + 1.0)
     }
@@ -656,9 +659,18 @@ impl Game {
                     self.players[*voter].diplomatic_favor += cost;
                 } else if target != winning_target {
                     self.players[*voter].diplomatic_favor += cost * 0.5;
-                } else if self.victory_eligible(*voter) {
-                    self.players[*voter].dvp += 1;
-                    self.tally_dvp(*voter, "congress_prediction", 1);
+                } else {
+                    // `FUTURE_COUNTER_DIPLOMATIC_REFUND_VP_RESOLUTION`: half
+                    // back for a vote that took a player's Victory Points.
+                    if resolution.id == "world_leader" && outcome == "B" {
+                        let back = crate::name!("victory_point_loss_refund_pct");
+                        let share = self.policy_effect(*voter, back) / 100.0;
+                        self.players[*voter].diplomatic_favor += cost * share;
+                    }
+                    if self.victory_eligible(*voter) {
+                        self.players[*voter].dvp += 1;
+                        self.tally_dvp(*voter, "congress_prediction", 1);
+                    }
                 }
             }
 
@@ -668,6 +680,12 @@ impl Game {
                         if winning_outcome == "A" {
                             self.players[target].dvp += 2;
                             self.tally_dvp(target, "world_leader", 2);
+                            self.note(
+                                target,
+                                "Diplomacy",
+                                "gained 2 Diplomatic Victory Points from the World Congress",
+                                None,
+                            );
                             self.add_historic_moment(
                                 target,
                                 "MOMENT_PLAYER_EARNED_DIPLOMATIC_VICTORY_POINT",
@@ -677,6 +695,17 @@ impl Game {
                             self.players[target].dvp = before.saturating_sub(2);
                             let lost = before - self.players[target].dvp;
                             self.tally_dvp(target, "world_leader", -lost);
+                            if lost > 0 {
+                                self.note(
+                                    target,
+                                    "Diplomacy",
+                                    format!(
+                                        "lost {lost} Diplomatic Victory Point{} to the World Congress",
+                                        if lost == 1 { "" } else { "s" }
+                                    ),
+                                    None,
+                                );
+                            }
                         }
                     }
                 }
@@ -1331,6 +1360,20 @@ impl Game {
         // Testing the queue instead cost the world its Congress for a full
         // thirty turns over an emergency that never happened.
         self.open_congress_if_due();
+    }
+
+    /// Take every Emergency off the ballot, and close a session that votes on
+    /// nothing else.
+    pub(super) fn drop_emergency_ballots(&mut self) {
+        let Some(session) = &mut self.congress else {
+            return;
+        };
+        session
+            .resolutions
+            .retain(|resolution| Self::emergency_id_from_resolution(&resolution.id).is_none());
+        if session.resolutions.is_empty() {
+            self.congress = None;
+        }
     }
 
     fn resolve_emergency_session(&mut self, resolution: &CongressResolution) {

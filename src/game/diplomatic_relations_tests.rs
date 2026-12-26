@@ -140,6 +140,7 @@ fn deals_run_thirty_turns_and_friendships_run_by_the_speed() {
                 give_gold: 0.0,
                 give_gpt: 0.0,
                 request_gold: 0.0,
+                request_gpt: 0.0,
                 open_borders: true,
                 friendship: true,
                 peace: false,
@@ -679,6 +680,7 @@ fn an_alliance_is_offered_to_a_declared_friend() {
         give_gold: 0.0,
         give_gpt: 0.0,
         request_gold: 0.0,
+        request_gpt: 0.0,
         open_borders: false,
         friendship,
         peace: false,
@@ -709,6 +711,7 @@ fn seats_without_pacts_sign_none_with_each_other() {
         give_gold: 0.0,
         give_gpt: 0.0,
         request_gold: 0.0,
+        request_gpt: 0.0,
         open_borders: false,
         friendship,
         peace: false,
@@ -731,6 +734,7 @@ fn seats_without_pacts_sign_none_with_each_other() {
         give_gold: 0.0,
         give_gpt: 0.0,
         request_gold: 0.0,
+        request_gpt: 0.0,
         open_borders: false,
         friendship: false,
         peace: true,
@@ -760,6 +764,7 @@ fn the_second_of_two_offers_of_one_alliance_lapses() {
             give_gold: 0.0,
             give_gpt: 0.0,
             request_gold: 0.0,
+            request_gpt: 0.0,
             open_borders: false,
             friendship: false,
             peace: false,
@@ -1115,7 +1120,7 @@ fn a_card_goes_with_the_wonder_of_a_captured_city_given_up() {
     // Classical Republic has one Diplomatic place and one wildcard.
     game.players[0].government = Some("classical_republic".to_string());
     let deck = |game: &Game| {
-        let mut deck: BTreeSet<Name> = BTreeSet::new();
+        let mut deck = NameSet::new();
         for card in game.rules.policies.keys() {
             deck.insert(*card);
             if !game.policies_fit(0, &deck) {

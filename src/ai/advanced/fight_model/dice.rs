@@ -159,7 +159,12 @@ mod tests {
         let mut counts = std::collections::BTreeMap::<i32, f64>::new();
         let n = 400_000;
         for _ in 0..n {
-            let dmg = crate::game::damage(a as f64, d as f64, &mut rng);
+            let dmg = crate::game::damage(
+                a as f64,
+                d as f64,
+                &crate::rules::Rules::shared().parameters,
+                &mut rng,
+            );
             *counts.entry(dmg).or_insert(0.0) += 1.0 / n as f64;
         }
         assert_eq!(counts.len(), pmf.len());

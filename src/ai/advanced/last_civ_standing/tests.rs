@@ -6,7 +6,7 @@ use crate::game::{install_test_district, PlayOnMode};
 
 /// Two founded capitals, every unit removed, seat 0 to move, at war.
 fn two_capitals_at_war() -> Game {
-    let mut game = Game::new_full(2, 30, 18, 7_220, 300, 0, false);
+    let mut game = Game::new_full(2, 30, 18, 7_221, 300, 0, false);
     for pid in 0..2 {
         game.current = pid;
         let settler = game
@@ -26,7 +26,7 @@ fn two_capitals_at_war() -> Game {
     game
 }
 
-/// "One more turn" on a decided world: only the survivor can win now.
+/// "Last civ standing" on a decided world: only the survivor can win now.
 fn play_to_the_last_civ(game: &mut Game) {
     game.winner = Some(1);
     game.victory_type = Some("score".to_string());
@@ -555,9 +555,10 @@ fn the_final_war_builds_the_bomb_and_then_devices_it_can_launch() {
     game.players[0]
         .science_projects
         .insert("operation_ivy".to_string());
-    game.players[0]
-        .counters
-        .insert("project_effect:nuclear_devices".to_string(), 3);
+    game.players[0].counters.insert(
+        "project_effect:nuclear_devices".to_string(),
+        arsenal::FINAL_WAR_STOCKPILE,
+    );
     ai.final_war_has_the_last_word(&mut game, 0, &plan);
     assert!(
         matches!(game.cities[&home].queue.first(), Some(Item::Unit { unit })
@@ -585,18 +586,217 @@ fn a_device_the_treasury_cannot_carry_is_not_built() {
 }
 
 #[test]
-fn the_final_war_researches_the_bomb_first() {
+fn the_final_war_researches_the_bomber_and_the_bomb_first() {
     let mut game = two_capitals_at_war();
     let ai = AdvancedAi::new();
-    assert_eq!(ai.final_war_tech_bonus(&game, 0, "nuclear_fission"), 0.0);
+    assert_eq!(ai.final_war_tech_bonus(&game, 0, "advanced_flight"), 0.0);
     play_to_the_last_civ(&mut game);
-    assert!(ai.final_war_tech_bonus(&game, 0, "nuclear_fission") > 0.0);
-    assert_eq!(
-        ai.final_war_tech_bonus(&game, 0, "nuclear_fusion"),
-        0.0,
-        "the first bomb comes before the second"
+    let order = [
+        "advanced_flight",
+        "nuclear_fission",
+        "stealth_technology",
+        "telecommunications",
+        "nuclear_fusion",
+    ];
+    for (at, tech) in order.iter().enumerate() {
+        assert!(
+            ai.final_war_tech_bonus(&game, 0, tech) > 0.0,
+            "{tech} is next"
+        );
+        if at + 1 < order.len() {
+            assert_eq!(
+                ai.final_war_tech_bonus(&game, 0, "nuclear_fusion"),
+                0.0,
+                "the first bomb comes before the second"
+            );
+        }
+        let tech = Name::new(tech);
+        game.players[0].techs.insert(tech);
+    }
+}
+
+/// Uranium under a tile of the capital's, dug when `mined`, and the tile.
+fn uranium_at_home(game: &mut Game, home: u32, mined: bool) -> Pos {
+    let center = game.cities[&home].pos;
+    let pos = game
+        .nbrs(center)
+        .into_iter()
+        .find(|pos| game.cities[&home].owned_tiles.contains(pos))
+        .unwrap();
+    let tile = game.map.tiles.get_mut(&pos).unwrap();
+    tile.terrain = crate::name!("grassland");
+    tile.feature = None;
+    tile.hills = false;
+    tile.district = None;
+    tile.resource = Some(crate::name!("uranium"));
+    tile.improvement = mined.then(|| crate::name!("mine"));
+    tile.pillaged = false;
+    pos
+}
+
+#[test]
+fn nobody_leaves_the_final_war() {
+    let mut game = two_capitals_at_war();
+    besiege_the_capital(&mut game);
+    play_to_the_last_civ(&mut game);
+    let mut ais = [AdvancedAi::new(), AdvancedAi::new()];
+    for _ in 0..12 {
+        if game.is_finished() {
+            break;
+        }
+        let pid = game.current;
+        ais[pid].take_turn(&mut game, pid);
+        assert!(game.is_at_war(0, 1));
+        assert!(
+            game.pending_deals.is_empty(),
+            "nothing is offered to a rival only one of us outlives"
+        );
+        assert_eq!(
+            ais[pid].victory_target,
+            Some(VictoryTarget::Domination),
+            "no lane but conquest is left"
+        );
+        if !game.is_finished() && game.current == pid {
+            game.apply(pid, &Action::EndTurn).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_robot_that_eats_the_bomb_is_neither_built_nor_kept() {
+    let (mut game, home, ai) = nuclear_capital();
+    uranium_at_home(&mut game, home, true);
+    let robot = Item::Unit {
+        unit: crate::name!("giant_death_robot"),
+    };
+    let income = game.strategic_resource_rate(0, "uranium");
+    assert!(income > 0.0, "the mine is worked");
+    assert!(ai.final_war_keeps_the_uranium(&game, 0, &robot));
+
+    let center = game.cities[&home].pos;
+    let standing = game.spawn_test_unit("giant_death_robot", 0, center);
+    game.players[0]
+        .science_projects
+        .insert("manhattan_project".to_string());
+    ai.final_war_scraps_the_robots(&mut game, 0);
+    assert!(
+        game.units.contains_key(&standing),
+        "it fights while the stock lasts"
     );
-    let fission = crate::name!("nuclear_fission");
-    game.players[0].techs.insert(fission);
-    assert!(ai.final_war_tech_bonus(&game, 0, "telecommunications") > 0.0);
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("uranium"), 0.0);
+    ai.final_war_scraps_the_robots(&mut game, 0);
+    assert!(!game.units.contains_key(&standing));
+}
+
+#[test]
+fn a_few_submarines_launch_every_device() {
+    let (mut game, home, ai) = nuclear_capital();
+    let boat = Item::Unit {
+        unit: crate::name!("nuclear_submarine"),
+    };
+    assert!(!ai.final_war_keeps_the_uranium(&game, 0, &boat));
+    let center = game.cities[&home].pos;
+    for _ in 0..arsenal::FINAL_WAR_CARRIERS {
+        game.spawn_test_unit("nuclear_submarine", 0, center);
+    }
+    assert!(ai.final_war_keeps_the_uranium(&game, 0, &boat));
+}
+
+#[test]
+fn a_builder_digs_the_uranium_first() {
+    let (mut game, home, ai) = nuclear_capital();
+    let deposit = uranium_at_home(&mut game, home, false);
+    assert_eq!(AdvancedAi::final_war_builder_city(&game, 0), Some(home));
+    let builder = game.spawn_test_unit("builder", 0, deposit);
+    game.units.get_mut(&builder).unwrap().moves_left = 2.0;
+    assert_eq!(
+        AdvancedAi::final_war_builder_city(&game, 0),
+        None,
+        "one Builder is enough for one deposit"
+    );
+    assert_eq!(ai.final_war_builder_step(&mut game, 0, builder), Some(true));
+    assert_eq!(
+        game.map.tiles[&deposit].improvement,
+        Some(crate::name!("mine"))
+    );
+}
+
+#[test]
+fn a_device_waits_for_soldiers_who_can_follow_it() {
+    let (mut game, near_city, tank) = armed_beside_a_rival(3);
+    let home = game.cities[&game.player_city_ids(0)[0]].pos;
+    let near = game.cities[&near_city].pos;
+    let away = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| {
+            game.wdist(*pos, near) >= 18
+                && game.wdist(*pos, home) >= 2
+                && game.city_at(*pos).is_none()
+        })
+        .unwrap();
+    game.remove_unit(tank);
+    game.spawn_test_unit("modern_armor", 0, away);
+    let mut ai = AdvancedAi::new();
+    ai.plays_for_the_last_civ(&game, 0);
+    let plan = ai.assess(&game, 0);
+    ai.advanced_wmd_strikes(&mut game, 0, &plan);
+    assert_eq!(
+        game.players[0].counters["project_effect:nuclear_devices"], 1,
+        "the city would heal before anybody came"
+    );
+}
+
+#[test]
+fn the_wing_strikes_one_city_together() {
+    let (mut game, near_city, _) = armed_beside_a_rival(3);
+    let home_city = game.player_city_ids(0)[0];
+    let home = game.cities[&home_city].pos;
+    let near = game.cities[&near_city].pos;
+    let beside = game.nbrs(near)[0];
+    game.spawn_test_unit("scout", 0, beside);
+    let mut wing = Vec::new();
+    for _ in 0..2 {
+        let plane = game.spawn_test_unit("bomber", 0, home);
+        let unit = game.units.get_mut(&plane).unwrap();
+        unit.moves_left = 4.0;
+        wing.push(plane);
+    }
+    let before = game.cities[&near_city].wall_hp + game.cities[&near_city].hp;
+    let mut ai = AdvancedAi::new();
+    ai.plays_for_the_last_civ(&game, 0);
+    let ordered = ai.final_war_bombing(&mut game, 0, &BTreeSet::new());
+    assert_eq!(ordered, wing.into_iter().collect::<BTreeSet<_>>());
+    let after = game.cities[&near_city].wall_hp + game.cities[&near_city].hp;
+    assert!(after < before, "{before} health before and {after} after");
+}
+
+#[test]
+fn a_seat_with_metal_builds_the_wing() {
+    let (mut game, home, ai) = nuclear_capital();
+    let offered = [
+        Item::Unit {
+            unit: crate::name!("bomber"),
+        },
+        Item::Building {
+            building: crate::name!("hangar"),
+        },
+    ];
+    install_test_district(&mut game, home, "aerodrome");
+    assert_eq!(
+        ai.final_war_wing_item(&game, 0, home, &offered),
+        None,
+        "no metal, no wing"
+    );
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("aluminum"), 60.0);
+    assert_eq!(
+        ai.final_war_wing_item(&game, 0, home, &offered).as_ref(),
+        Some(&offered[0])
+    );
 }

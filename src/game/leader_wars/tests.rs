@@ -265,6 +265,23 @@ fn a_city_curtin_frees_starts_the_ten_turns() {
     assert_eq!(g.leader_war_production_pct(0), 100.0);
 }
 
+/// Better Balanced Game takes the turns after an attack from him and halves
+/// what a liberation is worth.
+#[test]
+fn in_the_league_curtin_has_only_a_liberation_and_half_of_it() {
+    let (mut g, [_, _, city]) = board("Australia", None);
+    g.rules = Rules::better_balanced_game();
+    g.place_city(2, (46, 12), None);
+    g.capture_city(city, 1);
+    g.do_keep_city(1, city).unwrap();
+    war(&mut g, 1, 0, "surprise_war");
+    g.turn += 1;
+    assert_eq!(g.leader_war_production_pct(0), 0.0);
+    g.capture_city(city, 0);
+    g.do_liberate_city(0, city).unwrap();
+    assert_eq!(g.leader_war_production_pct(0), 50.0);
+}
+
 #[test]
 fn a_save_keeps_the_ten_turns() {
     let (mut g, _) = board("Persia", None);
@@ -274,4 +291,29 @@ fn a_save_keeps_the_ten_turns() {
     let saved = serde_json::to_string(&g).unwrap();
     let restored: Game = serde_json::from_str(&saved).unwrap();
     assert_eq!(restored.unit_max_moves(warrior), 4.0);
+}
+
+#[test]
+fn robert_can_liberate_with_defensive_tactics() {
+    for (civ, civic, open) in [
+        ("Scotland", "defensive_tactics", true),
+        ("Scotland", "diplomatic_service", false),
+        ("Rome", "defensive_tactics", false),
+        ("Rome", "diplomatic_service", true),
+    ] {
+        let (mut g, _) = board(civ, None);
+        // Egypt holds a city of Sumeria, a friend of seat 0.
+        let taken = g.place_city(2, (30, 12), None);
+        g.cities.get_mut(&taken).unwrap().owner = 1;
+        g.players[0].friends_until.insert(2, 200);
+        g.do_denounce(0, 1).unwrap();
+        g.turn += 6;
+        assert!(!g.casus_belli_available(0, 1, "liberation_war"));
+        g.players[0].civics.insert(Name::new(civic));
+        assert_eq!(
+            g.casus_belli_available(0, 1, "liberation_war"),
+            open,
+            "{civ} with {civic}"
+        );
+    }
 }

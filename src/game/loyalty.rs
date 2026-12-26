@@ -143,6 +143,23 @@ pub(super) fn citizen_pressure_at(pop: i32, distance: i32, per_citizen: f64) -> 
     pop as f64 * (10.0 - distance as f64) * per_citizen
 }
 
+/// The Loyalty a turn that two sides' Citizen pressures come to: ten for each
+/// time over the greater outweighs the lesser, at most twenty.
+pub(super) fn pressure_balance(domestic: f64, foreign: f64) -> f64 {
+    let (more, less, sign) = if domestic >= foreign {
+        (domestic, foreign, 1.0)
+    } else {
+        (foreign, domestic, -1.0)
+    };
+    if more <= less {
+        0.0
+    } else if less <= 0.0 {
+        20.0 * sign
+    } else {
+        (10.0 * (more / less - 1.0)).min(20.0) * sign
+    }
+}
+
 impl Game {
     pub(super) fn ensure_free_city_player(&mut self) -> usize {
         if let Some(player) = self.players.iter().find(|player| player.is_free_city) {
@@ -209,18 +226,8 @@ impl Game {
     /// Happiness is a direct Loyalty source in Rise & Fall / Gathering
     /// Storm: Happy/Ecstatic add +3/+6; Displeased and every worse state
     /// subtract -3/-6 respectively.
-    pub(super) fn happiness_loyalty_delta(surplus: i64) -> f64 {
-        if surplus >= 5 {
-            6.0
-        } else if surplus >= 3 {
-            3.0
-        } else if surplus >= 0 {
-            0.0
-        } else if surplus >= -2 {
-            -3.0
-        } else {
-            -6.0
-        }
+    pub(super) fn happiness_loyalty_delta(&self, surplus: i64) -> f64 {
+        self.rules.parameters.happiness_at(surplus).loyalty
     }
 
     /// Rise & Fall / Gathering Storm loyalty yield band, taken from the
@@ -285,6 +292,23 @@ impl Game {
         }
     }
 
+    /// The Loyalty a turn a city of `holder`'s loses for the Grievances its
+    /// founder holds against them: `IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER`
+    /// 25 thousandths of each, which the host keeps in 256ths and so counts as
+    /// 6, from `_MIN` 0 to `_MAX` 10. It is the founder's Grievances, not those
+    /// of whom the city was taken from, however the city was gained and in peace
+    /// as in war: `docs/FIDELITY.md`, "What a city's founder still charges".
+    fn founder_grievance_loyalty(&self, holder: usize, founder: usize) -> f64 {
+        if founder == holder {
+            return 0.0;
+        }
+        self.players
+            .get(founder)
+            .filter(|player| player.alive && player.is_major())
+            .and_then(|player| player.grievances.get(&holder))
+            .map_or(0.0, |held| (held * 6.0 / 256.0).clamp(0.0, 10.0))
+    }
+
     /// The domestic and foreign Citizen pressure on a city of `pid` at `cpos`
     /// from every city within nine tiles, and the foreign pressure by
     /// civilization. `own` is the city itself, whose own Citizens count even
@@ -309,11 +333,6 @@ impl Game {
         let mut domestic_pressure = 0.0;
         let mut foreign_pressure = 0.0;
         let mut pressure_by_civ: BTreeMap<usize, f64> = BTreeMap::new();
-        let flat_row_filter = matches!(
-            self.map.topology,
-            crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-        ) && self.map.sphere().is_none()
-            && self.map.folded(cpos) == cpos;
         // "This city will be immune to Loyalty pressure from your cities and
         // governors" (`LOC_RAZE_CITY_LIBERATE_EXPLANATION`), as one they
         // refused is.
@@ -322,6 +341,7 @@ impl Game {
         let refused_by = pressed
             .map(|city| &city.refused_by)
             .filter(|refused| !refused.is_empty());
+        let ruler = self.map.ruler(cpos);
         for source in self.cities.values() {
             if Some(source.id) != own {
                 let owner = &self.players[source.owner];
@@ -332,13 +352,9 @@ impl Game {
                     continue;
                 }
             }
-            if flat_row_filter && (source.pos.1 - cpos.1).abs() > 9 {
+            let Some(distance) = ruler.within(source.pos, 9) else {
                 continue;
-            }
-            let distance = self.wdist_capped(source.pos, cpos, 9);
-            if distance > 9 {
-                continue;
-            }
+            };
             let Some((pressure_per_citizen, side)) = self.citizen_pressure_source(pid, source, own)
             else {
                 continue;
@@ -385,28 +401,7 @@ impl Game {
         if (owner.is_minor || owner.is_free_city) && Some(source.id) != own {
             return None;
         }
-        let side = if source.owner == pid {
-            PressureSide::Domestic
-        } else if self.same_team(pid, source.owner) {
-            // Team cities are neutral rather than one population-pressure
-            // empire, matching their permanent-alliance semantics.
-            return None;
-        } else if self
-            .alliance_with(pid, source.owner)
-            .is_some_and(|alliance| alliance.kind == "cultural")
-        {
-            return None;
-        } else if self.vizier_effect_on(
-            pid,
-            source.owner,
-            crate::name!("host_loyalty_pressure_ignored"),
-        ) > 0.0
-        {
-            // `GRAND_VIZIER_ADJUST_IGNORE_CULTURAL_IDENTITY`.
-            return None;
-        } else {
-            PressureSide::Foreign
-        };
+        let (side, weight) = self.who_presses(pid, source.owner)?;
         // "Each Citizen exerts a base pressure of 1, but it can be
         // modified. For example, Citizens in a Capital city exert an
         // additional 1 pressure." Every per-citizen modifier stacks onto
@@ -417,14 +412,50 @@ impl Game {
             0.0
         };
         let mut pressure_per_citizen = self.citizen_age_factor(source.owner) + project_pressure;
-        // The Capital is where the Palace is, and that moves when the first one
-        // falls. A city-state's seat has never been read as one here.
-        if !owner.is_minor && self.city_has_palace(source) {
+        if self.presses_as_a_capital(source) {
             pressure_per_citizen += 1.0;
         }
         // `NUCLEAR_EMERGENCY_TARGET_CULTURAL_IDENTITY_REWARD`.
         pressure_per_citizen -= owner.emergency_marks.loyalty_pressure_lost as f64;
-        Some((pressure_per_citizen.max(0.0), side))
+        Some((pressure_per_citizen.max(0.0) * weight, side))
+    }
+
+    /// On which side of a city of `pid`'s balance the Citizens of `owner`'s
+    /// cities weigh, and how many times their usual weight; `None` when they
+    /// weigh nothing there: a team mate's, a cultural ally's, those a Grand
+    /// Vizier keeps out, and those of a civilization that has not met `pid`.
+    ///
+    /// `CITIZEN_IDENTITY_PRESSURE_MOD_CULTURAL_DOMINANCE` is 25 percent.
+    pub(super) fn who_presses(&self, pid: usize, owner: usize) -> Option<(PressureSide, f64)> {
+        if owner == pid {
+            return Some((PressureSide::Domestic, 1.0));
+        }
+        // Team cities are neutral rather than one population-pressure empire,
+        // matching their permanent-alliance semantics.
+        if self.same_team(pid, owner)
+            || self
+                .alliance_with(pid, owner)
+                .is_some_and(|alliance| alliance.kind == "cultural")
+            // `GRAND_VIZIER_ADJUST_IGNORE_CULTURAL_IDENTITY`.
+            || self.vizier_effect_on(pid, owner, crate::name!("host_loyalty_pressure_ignored"))
+                > 0.0
+            || self.known_strangers(owner, pid)
+        {
+            return None;
+        }
+        let weight = if self.culturally_dominates(owner, pid) {
+            1.25
+        } else {
+            1.0
+        };
+        Some((PressureSide::Foreign, weight))
+    }
+
+    /// Whether `one` is known not to have met `other`. A live board hears only
+    /// whom its own seat has met, so two rivals on it pass for acquainted.
+    fn known_strangers(&self, one: usize, other: usize) -> bool {
+        !self.has_met(one, other)
+            && (self.observed_leader_types.is_empty() || one == 0 || other == 0)
     }
 
     pub(super) fn loyalty_change_for_city(&self, pid: usize, cid: u32) -> LoyaltyChange {
@@ -633,16 +664,21 @@ impl Game {
                 self.policy_effect(pid, names.governor_loyalty)
             };
             delta += 8.0 + gov_policy;
-        } else if let Some(c) = ctx {
-            delta += c.no_gov_loyalty;
-        } else {
-            delta += self.cities.with_ids_for_owner(pid, |cids| {
+        }
+        // `GOV_TALL_LOYALTY_DEBUFF` asks for a Governor who is established. The 8
+        // above is there from the turn they arrive.
+        let without_governor = match ctx {
+            Some(c) => c.no_gov_loyalty,
+            None => self.cities.with_ids_for_owner(pid, |cids| {
                 cids.iter()
                     .map(|cid| &self.cities[cid])
                     .filter(|source| !source.buildings.is_empty())
                     .map(|source| self.city_building_effect(source, names.no_governor_loyalty))
                     .sum::<f64>()
-            });
+            }),
+        };
+        if without_governor != 0.0 && !self.city_has_established_governor(pid, cid) {
+            delta += without_governor;
         }
         if let Some(c) = ctx {
             if let Some((victor_pos, bonus)) = c.victor {
@@ -676,24 +712,7 @@ impl Game {
         let garrison_formation = if !need_garrison {
             None
         } else {
-            let tile_units = self.unit_ids_at(cpos);
-            if tile_units.is_empty() {
-                None
-            } else {
-                tile_units
-                    .iter()
-                    .filter(|uid| {
-                        let u = &self.units[uid];
-                        u.owner == pid
-                            && tf_table
-                                .unit_is_military
-                                .get(u.kind.id() as usize)
-                                .copied()
-                                .unwrap_or(false)
-                    })
-                    .map(|uid| self.units[uid].formation)
-                    .max()
-            }
+            self.garrison_formation(city)
         };
         let garrisoned = garrison_formation.is_some();
         if let Some(formation) = garrison_formation {
@@ -712,27 +731,13 @@ impl Game {
                     .unwrap_or_else(|| self.civ_effect(pid, names.garrison_loyalty))
             };
         }
-        // Occupation. Rise & Fall charged a flat -1 to -5; Gathering Storm
-        // rescaled it to "Loyalty penalties based on the conqueror's
-        // Grievances caused against the city's original owner" —
-        // `IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER` 25 percent of those
-        // Grievances, held between `_MIN` 0 and `_MAX` 10. The penalty is
-        // charged whether or not a garrison stands there; what a garrison buys
-        // is `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8 (+5 for a person at
-        // Emperor and above, `extra_martial_law`), which is why holding a
-        // fresh conquest down with troops raises its Loyalty rather than
-        // merely stopping the bleed.
-        if let Some(former) = occupier {
-            let grievances = self.players[former]
-                .grievances
-                .get(&pid)
-                .copied()
-                .unwrap_or(0.0);
-            delta -= (0.25 * grievances).clamp(0.0, 10.0);
-            if garrisoned {
-                delta += 8.0 + self.extra_martial_law(pid);
-            }
+        // What a garrison buys in a conquest is
+        // `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8 (+5 for a person at Emperor
+        // and above, `extra_martial_law`).
+        if occupier.is_some() && garrisoned {
+            delta += 8.0 + self.extra_martial_law(pid);
         }
+        delta -= self.founder_grievance_loyalty(pid, city.original_owner);
         delta += match ctx {
             Some(c) => self.court_loyalty(&c.courts, cpos),
             None => self.court_loyalty(&self.courts_against(pid), cpos),
@@ -783,7 +788,7 @@ impl Game {
         };
         delta += self.captured_city_loyalty(pid, city);
         delta += self.radio_oranje_loyalty(pid, cid);
-        delta += self.industrial_zone_loyalty(pid, city);
+        delta += self.lincolns_loyalty(pid, city);
         if !city.districts.is_empty() {
             delta += city
                 .districts
@@ -835,10 +840,10 @@ impl Game {
             });
         if has_preslav {
             let held = usize::from(
-                self.city_has_building_family(city, names.barracks)
-                    || self.city_has_building_family(city, names.stable),
-            ) + usize::from(self.city_has_building_family(city, names.armory))
-                + usize::from(self.city_has_building_family(city, names.military_academy));
+                self.city_has_active_building_family(city, names.barracks)
+                    || self.city_has_active_building_family(city, names.stable),
+            ) + usize::from(self.city_has_active_building_family(city, names.armory))
+                + usize::from(self.city_has_active_building_family(city, names.military_academy));
             delta += 2.0 * held as f64;
         }
         // Improvement loyalty is city-scoped even when the tile is not being
@@ -888,12 +893,15 @@ impl Game {
                     delta += per_mission;
                 }
             }
-            if has_policy_effects {
-                delta += if let Some(c) = ctx.filter(|_| !trace_policy_reads) {
-                    c.foreign_continent_city_loyalty_policy
-                } else {
-                    self.policy_effect(pid, names.foreign_continent_city_loyalty)
-                };
+        }
+        if has_policy_effects {
+            let colonial = if let Some(c) = ctx.filter(|_| !trace_policy_reads) {
+                c.foreign_continent_city_loyalty_policy
+            } else {
+                self.policy_effect(pid, names.foreign_continent_city_loyalty)
+            };
+            if colonial != 0.0 && self.is_colony_ground(pid, cpos) {
+                delta += colonial;
             }
         }
         // Automated Workforce's ADJUST_IDENTITY_PER_TURN (-5), every city.
@@ -1034,11 +1042,8 @@ impl Game {
             } else {
                 let (domestic_pressure, foreign_pressure, pressure_by_civ) =
                     self.citizen_pressures_inner(pid, cpos, Some(cid), need_foreign_pressure);
-                let pop_delta = population_pressure.unwrap_or(
-                    (10.0 * (domestic_pressure - foreign_pressure)
-                        / (domestic_pressure.min(foreign_pressure) + 0.5))
-                        .clamp(-20.0, 20.0),
-                );
+                let pop_delta = population_pressure
+                    .unwrap_or(pressure_balance(domestic_pressure, foreign_pressure));
                 (pop_delta, pressure_by_civ)
             };
         // `IDENTITY_PER_TURN_FROM_FREE_CITIES`: a Free City's desire for
@@ -1046,7 +1051,7 @@ impl Game {
         if self.players[pid].is_free_city {
             delta += 10.0;
         }
-        delta += Self::happiness_loyalty_delta(self.city_amenity_surplus(city));
+        delta += self.happiness_loyalty_delta(self.city_amenity_surplus(city));
         let cannot_starve = city.pop <= 1 && self.a_lone_citizen_is_fed(pid, cpos);
         if !cannot_starve && self.city_yields(cid).food + f64::EPSILON < 2.0 * city.pop as f64 {
             delta -= 4.0;
@@ -1101,9 +1106,7 @@ impl Game {
         }
         let (domestic_pressure, foreign_pressure, _) =
             self.citizen_pressures_inner(pid, cpos, Some(cid), false);
-        let pop_delta = (10.0 * (domestic_pressure - foreign_pressure)
-            / (domestic_pressure.min(foreign_pressure) + 0.5))
-            .clamp(-20.0, 20.0);
+        let pop_delta = pressure_balance(domestic_pressure, foreign_pressure);
         let cheap_total = self.loyalty_post_starvation_terms(pid, cid, city, cpos, pop_delta, ctx);
         if cheap_total >= 10.1 {
             return LoyaltyChange {
@@ -1112,7 +1115,7 @@ impl Game {
             };
         }
         if cheap_total >= -1.9 {
-            let happiness = Self::happiness_loyalty_delta(self.city_amenity_surplus(city));
+            let happiness = self.happiness_loyalty_delta(self.city_amenity_surplus(city));
             if cheap_total + happiness >= 4.1 {
                 return LoyaltyChange {
                     delta: 0.0,
@@ -1213,20 +1216,17 @@ impl Game {
                     1
                 };
                 let mut per_citizen = self.citizen_age_factor(pid);
-                let is_palace = if !self.observed_city_palaces.is_empty() {
-                    self.observed_city_palaces
-                        .get(&next_id)
-                        .copied()
-                        .unwrap_or(is_capital)
-                } else {
-                    is_capital
-                };
-                if is_palace {
+                let first = !is_minor
+                    && self
+                        .cities
+                        .with_ids_for_owner(pid, |cities| cities.is_empty());
+                let is_palace = self.observed_city_palaces.get(&next_id).copied();
+                if is_palace.unwrap_or(is_capital || first) {
                     per_citizen += 1.0;
                 }
                 domestic += citizen_pressure_at(pop, 0, per_citizen);
             }
-            (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5)).clamp(-20.0, 20.0)
+            pressure_balance(domestic, foreign)
         };
 
         if is_free_city {
@@ -1375,9 +1375,12 @@ impl Game {
                     delta += per_mission;
                 }
             }
-            if ctx.has_policy_effects {
-                delta += ctx.foreign_continent_city_loyalty_policy;
-            }
+        }
+        if ctx.has_policy_effects
+            && ctx.foreign_continent_city_loyalty_policy != 0.0
+            && self.is_colony_ground(pid, site)
+        {
+            delta += ctx.foreign_continent_city_loyalty_policy;
         }
         if ctx.has_policy_effects {
             delta += ctx.city_loyalty_policy;
@@ -1539,7 +1542,7 @@ impl Game {
             has_trajan_monument,
             next_id,
         )?;
-        let happiness = Self::happiness_loyalty_delta(surplus);
+        let happiness = self.happiness_loyalty_delta(surplus);
         match self.speculative_settlement_loyalty_eval(pid, site, ctx, Some(happiness)) {
             SpeculativeLoyaltyBounds::LockedZero => Some(0.0),
             SpeculativeLoyaltyBounds::Range { base } => Some(base),
@@ -1603,6 +1606,7 @@ impl Game {
             free_city_pressure: BTreeMap::new(),
             captured_from: None,
             religion_next_seen: None,
+            palace: self.palace_passes_by_a_new_city(pid).then_some(false),
             occupied_from: None,
             occupation_grievance: None,
             won_in_war: false,
@@ -1633,7 +1637,7 @@ impl Game {
         for tpos in claim {
             if let Some(t) = self.map.tiles.get_mut(&tpos) {
                 if t.owner_city.is_none() {
-                    t.owner_city = Some(cid);
+                    t.change_hands(Some(cid));
                     city.owned_tiles.push(tpos);
                 }
             }
@@ -1849,6 +1853,11 @@ impl Game {
 
     // -------------------------------------------------- world congress
 }
+
+#[cfg(test)]
+mod founder_grievances_tests;
+#[cfg(test)]
+mod who_presses_tests;
 
 #[cfg(test)]
 mod speculative_loyalty_tests {

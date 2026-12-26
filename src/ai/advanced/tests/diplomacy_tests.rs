@@ -683,6 +683,7 @@ fn strategic_diplomacy_prices_incoming_deals_and_rejects_victory_leaders() {
         give_gold,
         give_gpt: 0.0,
         request_gold,
+        request_gpt: 0.0,
         open_borders: false,
         friendship,
         peace,
@@ -2513,22 +2514,102 @@ fn peace_reparations_extracts_gold_from_strength_and_falls_back_on_odd_turns() {
     g.spawn_test_unit("swordsman", 0, g.nbrs(home)[0]);
     g.spawn_test_unit("warrior", 1, g.cities[&g.player_city_ids(1)[0]].pos);
     g.players[1].gold = 300.0;
+    g.players[1].gold_per_turn = 10.0;
     g.turn = 40;
     let mut ai = AdvancedAi::new();
     assert_eq!(
         ai.peace_reparations_ask(&g, 0, 1, false, false),
-        180.0,
-        "dominant seat asks 60% of rival treasury (up to 240 Gold) on even turns"
+        (180.0, 0.0),
+        "dominant seat takes 60% cash when lump alone clears the 180 Gold grievance-safe ceiling"
     );
+    // Medium-treasury beaten rival combines lump Gold with affordable 30-turn GPT.
+    g.players[1].gold = 100.0;
+    g.players[1].gold_per_turn = 10.0;
+    assert_eq!(
+        ai.peace_reparations_ask(&g, 0, 1, false, false),
+        (60.0, 3.0),
+        "medium-treasury rival pays lump Gold + 35% of GPT up to 180 Gold equiv"
+    );
+    // Low-treasury beaten rival pays recurring GPT reparations instead of leaving cash on the table.
+    g.players[1].gold = 15.0;
+    g.players[1].gold_per_turn = 8.0;
+    assert_eq!(
+        ai.peace_reparations_ask(&g, 0, 1, false, false),
+        (9.0, 2.0),
+        "low-treasury rival pays lump + affordable 30-turn GPT reparations"
+    );
+    // Broke-treasury rival reserves cash liquidity for the 1st GPT installment.
+    g.players[1].gold = 4.0;
+    g.players[1].gold_per_turn = 8.0;
+    assert_eq!(
+        ai.peace_reparations_ask(&g, 0, 1, false, false),
+        (2.0, 2.0),
+        "thin cash treasury reserves 1st GPT installment (2 + 2 * 30 = 62 Gold)"
+    );
+    // Frozen legacy() stays lump-only and never asks GPT.
+    let legacy = AdvancedAi::legacy();
+    g.players[1].gold = 300.0;
+    assert_eq!(
+        legacy.peace_reparations_ask(&g, 0, 1, false, false),
+        (180.0, 0.0)
+    );
+    g.players[1].gold = 15.0;
+    assert_eq!(
+        legacy.peace_reparations_ask(&g, 0, 1, false, false),
+        (0.0, 0.0)
+    );
+    // Incoming deal valuation prices `request_gpt * deal_turns` cleanly.
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    let beaten = AdvancedAi::new();
+    let beaten_plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: g.turn,
+    };
+    let affordable_deal = DiplomaticDeal {
+        id: 50,
+        from: 0,
+        to: 1,
+        give_gold: 0.0,
+        give_gpt: 0.0,
+        request_gold: 9.0,
+        request_gpt: 4.0,
+        open_borders: false,
+        friendship: false,
+        peace: true,
+        alliance: None,
+        joint_war_target: None,
+        promise: None,
+        demand: false,
+        expires: g.turn + 5,
+    };
+    assert!(
+        beaten.incoming_deal_value(&g, 1, &affordable_deal, &beaten_plan) > 0.0,
+        "beaten rival accepts peace with affordable 9 lump + 4 GPT (129 Gold vs 320 peace value)"
+    );
+    let excessive_deal = DiplomaticDeal {
+        request_gpt: 12.0,
+        ..affordable_deal
+    };
+    assert!(
+        beaten.incoming_deal_value(&g, 1, &excessive_deal, &beaten_plan) < 0.0,
+        "beaten rival rejects peace whose request_gpt * 30 exceeds peace value"
+    );
+    g.at_war.clear();
+    g.players[1].gold = 300.0;
     // Odd turn falls back to white peace so wars never stall.
     g.turn = 41;
-    assert_eq!(ai.peace_reparations_ask(&g, 0, 1, false, false), 0.0);
+    assert_eq!(ai.peace_reparations_ask(&g, 0, 1, false, false), (0.0, 0.0));
     // Routed, unchosen-war exit, or home-front truce never asks reparations.
     g.turn = 40;
-    assert_eq!(ai.peace_reparations_ask(&g, 0, 1, true, false), 0.0);
-    assert_eq!(ai.peace_reparations_ask(&g, 0, 1, false, true), 0.0);
+    assert_eq!(ai.peace_reparations_ask(&g, 0, 1, true, false), (0.0, 0.0));
+    assert_eq!(ai.peace_reparations_ask(&g, 0, 1, false, true), (0.0, 0.0));
     ai.peace_routed.insert(1);
-    assert_eq!(ai.peace_reparations_ask(&g, 0, 1, false, false), 0.0);
+    assert_eq!(ai.peace_reparations_ask(&g, 0, 1, false, false), (0.0, 0.0));
 }
 
 #[test]
@@ -2638,6 +2719,7 @@ fn calibrated_denied_partner_peace_tribute_accepts_realistic_offers_while_holdin
         give_gold,
         give_gpt: 0.0,
         request_gold: 0.0,
+        request_gpt: 0.0,
         open_borders: false,
         friendship: false,
         peace: true,
@@ -2814,4 +2896,161 @@ fn low_treasury_routed_seat_offers_and_prices_peace_gpt_tribute() {
         ) < 0.0,
         "Domination seat still refuses GPT tribute from its campaign target"
     );
+}
+
+fn surplus_market_board(turn: u32) -> Game {
+    let mut game = Game::new_full(2, 24, 16, 77_911, 200, 0, false);
+    game.record_contact(0, 1);
+    game.turn = turn;
+    for pid in 0..2 {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.found_city_for(pid, game.units[&settler].pos, None);
+        game.players[pid].gold = 500.0;
+        game.players[pid].diplomatic_favor = 100.0;
+        for cid in game.player_city_ids(pid) {
+            game.cities.get_mut(&cid).unwrap().pop = 6;
+            for pos in game.cities[&cid].owned_tiles.clone() {
+                let tile = game.map.tiles.get_mut(&pos).unwrap();
+                tile.resource = None;
+                tile.improvement = None;
+                tile.pillaged = false;
+            }
+        }
+    }
+    for (pid, resource) in [(0, "silk"), (1, "wine")] {
+        let plots: Vec<Pos> = game
+            .player_city_ids(pid)
+            .into_iter()
+            .flat_map(|cid| game.cities[&cid].owned_tiles.clone())
+            .filter(|pos| game.city_at(*pos).is_none())
+            .take(2)
+            .collect();
+        assert_eq!(plots.len(), 2);
+        for pos in plots {
+            let tile = game.map.tiles.get_mut(&pos).unwrap();
+            tile.resource = Some(Name::new(resource));
+            tile.improvement = Some(crate::name!("plantation"));
+        }
+    }
+    game
+}
+
+#[test]
+fn surplus_market_clears_multiple_deals_every_two_turns_and_preserves_legacy() {
+    let base = surplus_market_board(2);
+    assert!(
+        base.quick_deals(0).len() >= 2,
+        "fixture must expose multiple surplus quick deals"
+    );
+
+    // Frozen legacy AI stays inactive off the 6-turn cadence.
+    let mut legacy_game = base.clone();
+    AdvancedAi::legacy().strategic_bilateral_trade(
+        &mut legacy_game,
+        0,
+        None,
+        GrandStrategy::Science,
+    );
+    assert!(
+        legacy_game.active_trade_deals.is_empty()
+            && legacy_game.players[0].diplomatic_favor == 100.0,
+        "legacy AI must not trade off the 6-turn cadence"
+    );
+
+    // Modern AI clears multiple surplus deals on a 2-turn cadence (duplicate luxury,
+    // missing amenity luxury, and non-Diplomatic Favor).
+    let mut modern_game = base.clone();
+    AdvancedAi::targeting(VictoryTarget::Science).strategic_bilateral_trade(
+        &mut modern_game,
+        0,
+        None,
+        GrandStrategy::Science,
+    );
+    let deals_closed = modern_game.active_trade_deals.len()
+        + usize::from(modern_game.players[0].diplomatic_favor < 100.0);
+    assert!(
+        deals_closed >= 2,
+        "modern seat should clear multiple surplus deals in one cycle, closed {deals_closed}"
+    );
+
+    // Live frames hold static host deal quotes for a single exchange per turn.
+    let mut live_game = base;
+    let observed_pos = live_game.cities[&live_game.player_city_ids(0)[0]].pos;
+    std::sync::Arc::make_mut(&mut live_game.host_observed).insert(observed_pos);
+    let logged_before = live_game
+        .log
+        .iter()
+        .filter(|(_, act)| matches!(act, Action::Trade { .. }))
+        .count();
+    AdvancedAi::targeting(VictoryTarget::Science).strategic_bilateral_trade(
+        &mut live_game,
+        0,
+        None,
+        GrandStrategy::Science,
+    );
+    let logged_after = live_game
+        .log
+        .iter()
+        .filter(|(_, act)| matches!(act, Action::Trade { .. }))
+        .count();
+    assert_eq!(
+        logged_after - logged_before,
+        1,
+        "live frames must cap surplus clearing at one exported Trade per frame"
+    );
+}
+
+#[test]
+fn diplomacy_seat_protects_favor_from_bilateral_sales() {
+    for turn in [2, 6] {
+        let mut base = surplus_market_board(turn);
+        // Seat 1 values Diplomatic Favor higher (higher DVP), creating a genuine
+        // mutually profitable Favor quote (`>= 2.0` utility each) while duplicate
+        // luxuries are absent.
+        base.players[1].dvp = 14;
+        for pid in 0..2 {
+            for cid in base.player_city_ids(pid) {
+                for pos in base.cities[&cid].owned_tiles.clone() {
+                    let tile = base.map.tiles.get_mut(&pos).unwrap();
+                    tile.resource = None;
+                    tile.improvement = None;
+                }
+            }
+        }
+        assert!(
+            base.quick_deals(0).iter().any(|d| d.direction == "sell"
+                && d.category == "favor"
+                && d.my_value >= 2.0
+                && d.partner_value >= 2.0),
+            "fixture must offer a mutually beneficial favor sale at turn {turn}"
+        );
+
+        let mut diplo_game = base.clone();
+        AdvancedAi::targeting(VictoryTarget::Diplomacy).strategic_bilateral_trade(
+            &mut diplo_game,
+            0,
+            None,
+            GrandStrategy::Diplomacy,
+        );
+        assert_eq!(
+            diplo_game.players[0].diplomatic_favor, 100.0,
+            "Diplomacy seat must protect Diplomatic Favor from bilateral sales at turn {turn}"
+        );
+
+        let mut sci_game = base;
+        AdvancedAi::targeting(VictoryTarget::Science).strategic_bilateral_trade(
+            &mut sci_game,
+            0,
+            None,
+            GrandStrategy::Science,
+        );
+        assert!(
+            sci_game.players[0].diplomatic_favor < 100.0,
+            "non-Diplomacy seat should sell surplus Favor at turn {turn}"
+        );
+    }
 }

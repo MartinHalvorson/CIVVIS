@@ -718,7 +718,7 @@ impl Game {
         let slot_slice = self.map.tiles.slot_slice();
         let adj = self.map.cached_neighbor_indices();
         let city_slots = self.city_by_pos.slots().as_slice();
-        let city_is_capital = self.city_capital_flag(city);
+        let city_is_capital = self.city_has_palace(city);
 
         with_site_rule_tables(&self.rules, |stables| {
             for &pos in &city.owned_tiles {
@@ -960,7 +960,7 @@ impl Game {
                                 flags |= SITE_ADJ_OWN_CAPITAL;
                             }
                         } else if self.cities.owner_of(adj_cid) == Some(city.owner)
-                            && self.city_capital_flag(&self.cities[&adj_cid])
+                            && self.city_has_palace(&self.cities[&adj_cid])
                         {
                             flags |= SITE_ADJ_OWN_CAPITAL;
                         }
@@ -2087,7 +2087,7 @@ impl Game {
                             .get_index(ni as usize)
                             .is_some_and(|candidate| {
                                 self.cities[&candidate].owner == city.owner
-                                    && self.city_capital_flag(&self.cities[&candidate])
+                                    && self.city_has_palace(&self.cities[&candidate])
                             })
                     }),
                     WonderPlacement::LakeAdjacentLand => nbrs_slice
@@ -2175,7 +2175,7 @@ impl Game {
                 WonderPlacement::AdjacentCapital => neighbors.iter().any(|neighbor| {
                     self.city_at(*neighbor).is_some_and(|candidate| {
                         self.cities[&candidate].owner == city.owner
-                            && self.city_capital_flag(&self.cities[&candidate])
+                            && self.city_has_palace(&self.cities[&candidate])
                     })
                 }),
                 WonderPlacement::PanamaCanal => {
@@ -2244,7 +2244,8 @@ impl Game {
     /// (A), then discounts an underbuilt family T when C(T) < B / A.
     ///
     /// Completed districts are counted when a technology or a civic completes
-    /// (`refresh_district_tally`), and districts under construction at once.
+    /// (`refresh_district_tally`) and when a city is founded
+    /// (`recount_districts_at_a_founding`), and districts under construction at once.
     /// So a Harbor that finishes makes the next one cheap again until the
     /// next technology. Of 10,953 prices offered in 14 logged games
     /// (2026-12-24), 169 disagreed when every district counted on the turn it
@@ -2380,6 +2381,17 @@ impl Game {
             .completed
             .saturating_sub(self.players[pid].districts_finished_now);
         self.players[pid].district_tally = Some(tally);
+    }
+
+    /// The founding of a city counts the districts again too, those finished
+    /// this turn with them. Where that and the count before it priced a district
+    /// differently, the logged menus followed the new count 370 times of 418
+    /// (2026-12-25).
+    pub(in crate::game) fn recount_districts_at_a_founding(&mut self, pid: usize) {
+        if self.players[pid].district_tally.is_some() {
+            let available = self.available_district_families(pid);
+            self.players[pid].district_tally = Some(self.count_districts(pid, &available));
+        }
     }
 
     pub(in crate::game) fn district_cost_for_placement(

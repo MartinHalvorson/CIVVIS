@@ -922,7 +922,7 @@ impl AdvancedAi {
                     .map(|src| src.yields.science)
                     .sum();
                 SCIENCE_DRIVE_ASSIGNED_CAMPUS_BONUS
-                    + if raw_adj >= super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD {
+                    + if raw_adj >= g.rules.abilities.requires_campus_has_high_adjacency {
                         SCIENCE_DRIVE_ASSIGNED_CAMPUS_ADJ4_BONUS
                     } else {
                         0.0
