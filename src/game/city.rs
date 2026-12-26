@@ -208,6 +208,12 @@ struct CityYieldNames {
     quarry: Name,
     plantation_culture: Name,
     resource_mine_faith: Name,
+    resource_mine_gold: Name,
+    fishing_boats_culture: Name,
+    shrine_production: Name,
+    temple_production: Name,
+    shrine_gold: Name,
+    temple_gold: Name,
     mine: Name,
     strategic_improved_production: Name,
     strategic_improved_faith: Name,
@@ -372,6 +378,12 @@ impl CityYieldNames {
             quarry: Name::new("quarry"),
             plantation_culture: Name::new("plantation_culture"),
             resource_mine_faith: Name::new("resource_mine_faith"),
+            resource_mine_gold: Name::new("resource_mine_gold"),
+            fishing_boats_culture: Name::new("fishing_boats_culture"),
+            shrine_production: Name::new("shrine_production"),
+            temple_production: Name::new("temple_production"),
+            shrine_gold: Name::new("shrine_gold"),
+            temple_gold: Name::new("temple_gold"),
             mine: Name::new("mine"),
             strategic_improved_production: Name::new("strategic_improved_production"),
             strategic_improved_faith: Name::new("strategic_improved_faith"),
@@ -913,11 +925,14 @@ fn add_pantheon_plot_yields(
         ys.culture += p.pasture_culture;
     } else if improvement == names.fishing_boats {
         ys.production += p.fishing_boats_production;
+        ys.culture += p.fishing_boats_culture;
     } else if improvement == names.camp {
         ys.food += p.camp_food;
         ys.production += p.camp_production;
+        ys.gold += p.camp_gold;
     } else if improvement == names.quarry {
         ys.faith += p.quarry_faith;
+        ys.production += p.quarry_production;
     } else if improvement == names.plantation {
         ys.culture += p.plantation_culture;
     }
@@ -927,6 +942,7 @@ fn add_pantheon_plot_yields(
     // Religious Idols: a Mine over a bonus or luxury resource.
     if improvement == names.mine && (class == 1 || class == 2) {
         ys.faith += p.resource_mine_faith;
+        ys.gold += p.resource_mine_gold;
     }
     // God of Craftsmen: any improved strategic resource.
     if class == 3 {
@@ -941,9 +957,13 @@ struct PantheonCityYields {
     fishing_boats_production: f64,
     camp_food: f64,
     camp_production: f64,
+    camp_gold: f64,
+    fishing_boats_culture: f64,
     quarry_faith: f64,
+    quarry_production: f64,
     plantation_culture: f64,
     resource_mine_faith: f64,
+    resource_mine_gold: f64,
     strategic_production: f64,
     strategic_faith: f64,
 }
@@ -1091,13 +1111,16 @@ pub(crate) struct WorkedYieldTables {
     policy_district_yields: Vec<(Name, Name, CityYieldKind)>,
     /// Indexed by `belief.id()`: slot into `belief_city_yield_entries`.
     belief_city_yield_slot: Vec<u16>,
-    /// Dense `[holy_building_culture, shrine_food, temple_food, wonder_faith, work_ethic]`.
-    belief_city_yield_entries: Vec<[f64; 5]>,
+    /// Dense `[holy_building_culture, shrine_food, temple_food, wonder_faith, work_ethic,
+    /// shrine_production, temple_production, shrine_gold, temple_gold]`.
+    belief_city_yield_entries: Vec<[f64; 9]>,
     /// Indexed by `rules.beliefs.pantheon` position (`player_fast.pantheon_idx`).
     pantheon_city_yields: Vec<Option<PantheonCityYields>>,
     /// Indexed by `rules.beliefs.pantheon` position (`player_fast.pantheon_idx`):
     /// `[reeds_production, volcanic_geothermal_faith, breathtaking_appeal_faith]`.
     pantheon_tile_yields: Vec<Option<[f64; 3]>>,
+    /// The same for the plot tests of the league's pantheons.
+    pantheon_ground: Vec<Option<PantheonGround>>,
     /// Indexed by `rules.civs` position (`player_fast.civ_idx`).
     civ_city_yields: Vec<Option<CivCityYields>>,
     /// Indexed by governor `Name::id()` (`u16::MAX` = absent).
@@ -1659,7 +1682,7 @@ impl WorkedYieldTables {
             .collect();
 
         let mut belief_city_yield_slot: Vec<u16> = Vec::new();
-        let mut belief_city_yield_entries: Vec<[f64; 5]> = Vec::new();
+        let mut belief_city_yield_entries: Vec<[f64; 9]> = Vec::new();
         for belief_map in [
             &rules.beliefs.founder,
             &rules.beliefs.follower,
@@ -1684,6 +1707,14 @@ impl WorkedYieldTables {
                     spec.effects
                         .get_name(names.holy_site_production_from_adjacency)
                         .unwrap_or(0.0),
+                    spec.effects
+                        .get_name(names.shrine_production)
+                        .unwrap_or(0.0),
+                    spec.effects
+                        .get_name(names.temple_production)
+                        .unwrap_or(0.0),
+                    spec.effects.get_name(names.shrine_gold).unwrap_or(0.0),
+                    spec.effects.get_name(names.temple_gold).unwrap_or(0.0),
                 ];
                 if row.iter().any(|&v| v != 0.0) {
                     if let Ok(slot) = u16::try_from(belief_city_yield_entries.len()) {
@@ -1700,7 +1731,9 @@ impl WorkedYieldTables {
             Vec::with_capacity(rules.beliefs.pantheon.len());
         let mut pantheon_tile_yields: Vec<Option<[f64; 3]>> =
             Vec::with_capacity(rules.beliefs.pantheon.len());
+        let mut pantheon_ground = Vec::with_capacity(rules.beliefs.pantheon.len());
         for (_, spec) in &rules.beliefs.pantheon {
+            pantheon_ground.push(PantheonGround::of(&spec.effects));
             if spec.effects.is_empty() {
                 pantheon_city_yields.push(None);
                 pantheon_tile_yields.push(None);
@@ -1725,6 +1758,18 @@ impl WorkedYieldTables {
                     any = true;
                 } else if key == names.quarry_faith {
                     p.quarry_faith = value;
+                    any = true;
+                } else if key == names.quarry_production {
+                    p.quarry_production = value;
+                    any = true;
+                } else if key == names.camp_gold {
+                    p.camp_gold = value;
+                    any = true;
+                } else if key == names.fishing_boats_culture {
+                    p.fishing_boats_culture = value;
+                    any = true;
+                } else if key == names.resource_mine_gold {
+                    p.resource_mine_gold = value;
                     any = true;
                 } else if key == names.plantation_culture {
                     p.plantation_culture = value;
@@ -1917,6 +1962,7 @@ impl WorkedYieldTables {
             belief_city_yield_entries,
             pantheon_city_yields,
             pantheon_tile_yields,
+            pantheon_ground,
             civ_city_yields,
             governor_yield_slot,
             governor_yield_entries,
@@ -2255,6 +2301,7 @@ struct OwnerTileYieldCtx {
     reeds_production: f64,
     volcanic_geothermal_faith: f64,
     breathtaking_faith: f64,
+    pantheon_ground: Option<PantheonGround>,
     pantheon_plots: Option<PantheonCityYields>,
     auckland_production: f64,
     has_empire_marsh_or_lake_wonder: bool,
@@ -2273,6 +2320,7 @@ pub(super) struct CityTileYieldContext {
     reeds_production: f64,
     volcanic_geothermal_faith: f64,
     breathtaking_faith: f64,
+    pantheon_ground: Option<PantheonGround>,
     /// The pantheon's improvement bonuses, paid per worked plot.
     pantheon_plots: Option<PantheonCityYields>,
     auckland_production: f64,
@@ -3027,6 +3075,7 @@ impl Game {
             reeds_production: 0.0,
             volcanic_geothermal_faith: 0.0,
             breathtaking_faith: 0.0,
+            pantheon_ground: None,
             pantheon_plots: None,
             auckland_production: 0.0,
             has_empire_marsh_or_lake_wonder: false,
@@ -3083,6 +3132,7 @@ impl Game {
                     out.volcanic_geothermal_faith = pt[1];
                     out.breathtaking_faith = pt[2];
                 }
+                out.pantheon_ground = tables.pantheon_ground.get(p_idx).copied().flatten();
                 out.pantheon_plots = tables.pantheon_city_yields.get(p_idx).copied().flatten();
             } else if let Some(effects) = self
                 .player_pantheon_spec(pid)
@@ -3098,6 +3148,7 @@ impl Game {
                         out.breathtaking_faith = value;
                     }
                 }
+                out.pantheon_ground = PantheonGround::of(effects);
                 out.pantheon_plots = self.player_pantheon_plots(pid, tables);
             }
         }
@@ -3133,6 +3184,7 @@ impl Game {
             ctx.reeds_production = o.reeds_production;
             ctx.volcanic_geothermal_faith = o.volcanic_geothermal_faith;
             ctx.breathtaking_faith = o.breathtaking_faith;
+            ctx.pantheon_ground = o.pantheon_ground;
             ctx.pantheon_plots = o.pantheon_plots;
             ctx.auckland_production = o.auckland_production;
             ctx.has_empire_marsh_or_lake_wonder = o.has_empire_marsh_or_lake_wonder;
@@ -3290,6 +3342,7 @@ impl Game {
             || ctx.great_mountains
             || ctx.leader_land.is_some()
             || ctx.pantheon_plots.is_some()
+            || ctx.pantheon_ground.is_some()
             || ctx.volcanic_geothermal_faith != 0.0
             || ctx.breathtaking_faith.to_bits() != 0
             || ctx.auckland_production != 0.0
@@ -3298,6 +3351,7 @@ impl Game {
             || ctx.has_empire_marsh_or_lake_wonder
             || ctx.has_wonder_tile_effects;
         ctx.plain_land_has_bonus = ctx.breathtaking_faith.to_bits() != 0
+            || ctx.pantheon_ground.is_some()
             || ctx.mother_russia
             || ctx.great_mountains
             || ctx.fresh_water_tile_food != 0.0
@@ -4083,6 +4137,9 @@ impl Game {
                 } else {
                     0.0
                 };
+            }
+            if let Some(ground) = &ctx.pantheon_ground {
+                self.add_pantheon_ground(ground, city.pos, pos, tile, &mut yields);
             }
             if let (Some(p), false, Some(imp)) =
                 (ctx.pantheon_plots, tile.pillaged, tile.improvement)
@@ -5308,6 +5365,9 @@ impl Game {
                 } else {
                     0.0
                 };
+                if let Some(ground) = PantheonGround::of(effects) {
+                    self.add_pantheon_ground(&ground, city.pos, pos, tile, yields);
+                }
             }
         }
 
@@ -7490,16 +7550,20 @@ impl Game {
         let need_wonders = !city.wonders.is_empty();
         let need_districts = !city.districts.is_empty();
         let mut choral_music = 0.0;
-        let mut shrine_food = 0.0;
-        let mut temple_food = 0.0;
+        let mut shrine = Yields::default();
+        let mut temple = Yields::default();
         let mut wonder_faith = 0.0;
         let mut work_ethic = 0.0;
         let mut add = |belief: Name| {
             if let Some(row) = tables.belief_city_yield(belief) {
                 if need_buildings {
                     choral_music += row[0];
-                    shrine_food += row[1];
-                    temple_food += row[2];
+                    shrine.food += row[1];
+                    temple.food += row[2];
+                    shrine.production += row[5];
+                    temple.production += row[6];
+                    shrine.gold += row[7];
+                    temple.gold += row[8];
                 }
                 if need_wonders {
                     wonder_faith += row[3];
@@ -7515,7 +7579,8 @@ impl Game {
         if dharma {
             self.each_minority_follower_belief(city, |belief, _| add(belief));
         }
-        if need_buildings && (choral_music != 0.0 || shrine_food != 0.0 || temple_food != 0.0) {
+        let pays = |building: &Yields| *building != Yields::default();
+        if need_buildings && (choral_music != 0.0 || pays(&shrine) || pays(&temple)) {
             for building in &city.buildings {
                 let is_shrine = self.building_is_family(building, names.shrine);
                 let is_temple = !is_shrine && self.building_is_family(building, names.temple);
@@ -7527,13 +7592,13 @@ impl Game {
                 }
                 // Choral Music pays a flat 2 for a Shrine and 4 for a Temple,
                 // so a Prasat's 6 Faith earns the Temple's 4.
-                let (family, food) = if is_shrine {
-                    (names.shrine, shrine_food)
+                let (family, paid) = if is_shrine {
+                    (names.shrine, shrine)
                 } else {
-                    (names.temple, temple_food)
+                    (names.temple, temple)
                 };
                 ys.culture += self.rules.buildings[&family].yields.faith * choral_music;
-                ys.food += food;
+                ys.add(paid);
             }
         }
         if need_wonders && wonder_faith > 0.0 {
