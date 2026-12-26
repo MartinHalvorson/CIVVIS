@@ -5,6 +5,7 @@ if not civvisGame then
         ExposedMembers.CivvisRivalsObserve = nil
         ExposedMembers.CivvisRivalsBeyond = nil
         ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = nil, nil
+        ExposedMembers.CivvisRivalsShortGovernment = nil
         ExposedMembers.CivvisRivalsWars = nil
         ExposedMembers.CivvisRivalsCards = nil
         ExposedMembers.CivvisRivalsCities = nil
@@ -57,6 +58,39 @@ local function modern(id)
     local row = GameInfo.Governments[Players[id]:GetCulture():GetCurrentGovernment()]
     return row ~= nil and (row.Tier == "Tier3" or row.Tier == "Tier4")
 end
+-- Price only choices on the rival's own screen (Base/Assets/UI/Choosers/
+-- CivicsChooser.lua:68 and Base/Assets/UI/Screens/CivicsTree.lua:1276-1289).
+-- Wait out free changes between early governments. A rival with Oligarchy
+-- still to try can take it even on the turn Monarchy becomes available,
+-- then going back would mean Anarchy (GovernmentScreen.lua:859-930).
+local function shortGovernment(id, now)
+    local culture = Players[id]:GetCulture()
+    local current = culture:GetCurrentGovernment()
+    if governmentTier(GameInfo.Governments[current]) ~= 1 then return end
+    local ideology = GameInfo.Civics.CIVIC_IDEOLOGY
+    if now == ideology.Index or civicOpen(id, ideology.Index) then return end
+    local best, turns
+    for row in GameInfo.Governments() do
+        local tier = governmentTier(row)
+        if tier == 1 and row.Index ~= current and read(culture, "GetAnarchyTurns", 0, row.Index) == 0 then
+            return
+        elseif tier == 2 and row.PrereqCivic then
+            local info = GameInfo.Civics[row.PrereqCivic]
+            if info then
+                local i = info.Index
+                if now == i or culture:HasCivic(i) then return end
+                if civicOpen(id, i) then
+                    local cost = read(culture, "GetTurnsToProgressCivic", nil, i)
+                    if type(cost) == "number" and cost >= 1 and cost <= 3
+                        and (not best or cost < turns or cost == turns and i < best) then
+                        best, turns = i, cost
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
 -- The war one rival may declare on another player now, by the check behind the
 -- buttons of the diplomacy screen (DiplomacyStatementSupport.lua:167). The ones
 -- that cost least in the eyes of the world come first.
@@ -73,6 +107,7 @@ if ExposedMembers then
     ExposedMembers.CivvisRivalsObserve = observe
     ExposedMembers.CivvisRivalsBeyond = beyond
     ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = civicOpen, modern
+    ExposedMembers.CivvisRivalsShortGovernment = shortGovernment
     ExposedMembers.CivvisRivalsCards = chooseCards
     ExposedMembers.CivvisRivalsCities = directCities
     ExposedMembers.CivvisRivalsWarnings = warnings

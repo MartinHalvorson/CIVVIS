@@ -10,7 +10,8 @@
 -- all the same, and going back to one it has had costs three turns of Anarchy. Then
 -- it is free to take the next modern one. A rival that lives by war keeps its own
 -- choices. A list of earlier goals cost our test rivals 13% of their Culture.
--- Before Ideology there is only one exception, for a founder under pressure.
+-- Before Ideology a founder under pressure can seek Theology. Otherwise
+-- take a first six-slot government only when its civic is already cheap.
 --
 -- This is the choice a player makes on the civics screen: only a civic the chooser
 -- offers this rival now (`CanProgress`), and nothing is given. That question exists
@@ -55,8 +56,15 @@ local function civicTree()
     end
 end
 
-local function civicOrder(id, culture, space, lastPoint, theology)
+local function civicOrder(id, culture, space, lastPoint, theology, early)
     local now = culture:GetProgressingCivic()
+    if early and not theology then
+        local ask = ExposedMembers and ExposedMembers.CivvisRivalsShortGovernment
+        if not ask or read(culture, "CivicCompletedThisTurn") ~= true then return end
+        if now and now >= 0 and not culture:HasCivic(now)
+            and read(culture, "GetTurnsLeftOnCurrentCivic", 0) <= 1 then return end
+        return ask(id, now)
+    end
     -- Finish what is a turn away. Never guess how much work is left.
     if theology and now and now >= 0 and read(culture, "GetTurnsLeftOnCurrentCivic", 0) <= 1 then return nil end
     -- CIVIC_MITIGATION_GRANT_DIPLOVP gives one point on completion.
@@ -102,12 +110,15 @@ local function directCivics(player, choice)
     local lane = choice and choice.lane
     if not lane or lane == "siege" then return end
     local theology
-    if not culture:HasCivic(ideology.Index) then
-        if not choice.needsTheology then return end
+    local early = not culture:HasCivic(ideology.Index)
+    if early then
         local feudalism = GameInfo.Civics.CIVIC_FEUDALISM
-        theology = GameInfo.Civics.CIVIC_THEOLOGY
-        if not (feudalism and culture:HasCivic(feudalism.Index) and theology and not culture:HasCivic(theology.Index)) then return end
+        if not (feudalism and culture:HasCivic(feudalism.Index)) then return end
+        if choice.needsTheology then
+            theology = GameInfo.Civics.CIVIC_THEOLOGY
+            if not theology or culture:HasCivic(theology.Index) then return end
+        end
     end
-    local order = civicOrder(player:GetID(), culture, lane == "moonshot", choice.lastPoint, theology)
+    local order = civicOrder(player:GetID(), culture, lane == "moonshot", choice.lastPoint, theology, early)
     if order then culture:SetProgressingCivic(order) end
 end

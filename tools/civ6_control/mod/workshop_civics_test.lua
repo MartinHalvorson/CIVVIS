@@ -155,6 +155,8 @@ local function turn(now, has, options)
     end
     for _, name in ipairs(GOVERNS) do governments[#governments+1] = {PrereqCivic = "CIVIC_" .. name,
         Tier = "Tier" .. tiers[name], Index = #governments} governments[name] = #governments - 1 end
+    governments[#governments+1] = {GovernmentType = "GOVERNMENT_OLIGARCHY", Index = #governments,
+        PrereqCivic = "CIVIC_POLITICAL_PHILOSOPHY"}
     h.info.Civics = setmetatable({}, {__index = rows, __call = function()
         local i = 0
         return function() repeat i = i + 1 until rows[i] or i > #specs return rows[i] end
@@ -166,12 +168,21 @@ local function turn(now, has, options)
     function culture:HasCivic(i) return has[i] == true end
     function culture:GetProgressingCivic() return self.now end
     function culture:GetTurnsLeftOnCurrentCivic() return options.turns or 4 end
+    function culture:CivicCompletedThisTurn() return options.completed == true end
     -- The interface's object: the same rival, with the chooser's own question.
     local seen = setmetatable({CanProgress = function(_, i)
         if has[i] or (options.closed or {})[NAME[i]] then return false end
         for _, name in ipairs(BEFORE[i]) do if not has[name] then return false end end
         return true
-    end, GetCurrentGovernment = function() return governments[options.under or "CLASS_STRUGGLE"] or 0 end}, {__index = culture})
+    end, GetCurrentGovernment = function() return governments[options.under or "CLASS_STRUGGLE"] or 0 end,
+        GetAnarchyTurns = function(_, index)
+            if index == #governments - 1 then return options.otherFree and 0 or 3 end
+            return 0
+        end,
+        GetTurnsToProgressCivic = function(self, i)
+            assert(self:CanProgress(i), "only price a choice this rival can see")
+            return (options.prices or {})[NAME[i]]
+        end}, {__index = culture})
     function culture:SetProgressingCivic(i)
         assert(seen:CanProgress(i), "not on offer: " .. tostring(NAME[i]))
         self.now, self.orders = i, self.orders + 1
@@ -183,12 +194,15 @@ local function turn(now, has, options)
     local seat = options.seat or 1
     h.players[seat].culture = options.missing ~= "culture" and culture or nil
     if options.missing ~= "report" then
-        local run = assert(loadstring(assert(report:match("(local function civicOpen%(id, index%).-\nend\n)%-%- The war one rival"),
-            "the report's own answers") .. "return civicOpen, modern"))
+        local read = assert(report:match("(local function read%(object, method, fallback, %.%.%.%).-\nend\n)"))
+        local tiers = assert(report:match("(local governmentTiers =.-local function governmentTier%(row%).-\nend\n)"))
+        local run = assert(loadstring(read .. tiers .. assert(report:match("(local function civicOpen%(id, index%).-\nend\n)%-%- The war one rival"),
+            "the report's own answers") .. "return civicOpen, modern, shortGovernment"))
         setfenv(run, setmetatable({Players = {[seat] = {GetCulture = constant(seen)}},
             GameInfo = h.info}, {__index = h.env}))
         assert(report:find("CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = civicOpen, modern", 1, true))
-        h.env.ExposedMembers.CivvisRivalsCivicOpen, h.env.ExposedMembers.CivvisRivalsModern = run()
+        local ui = h.env.ExposedMembers
+        ui.CivvisRivalsCivicOpen, ui.CivvisRivalsModern, ui.CivvisRivalsShortGovernment = run()
     end
     h:load()
     h:start(seat)
@@ -251,7 +265,35 @@ do
     end
 end
 
--- Without such a threat the game's own order stands up to Ideology.
+-- A first six-slot government without chasing its prerequisites. The chooser
+-- may price Divine Right as one turn even when the listed base cost is 340.
+do
+    local ready = known("FEUDALISM", "CIVIL_SERVICE", "THEOLOGY")
+    local options = {completed = true, under = "POLITICAL_PHILOSOPHY", prices = {DIVINE_RIGHT = 3}}
+    local function selectCivic(overrides, has, now, want)
+        local args = {}
+        for k, v in pairs(options) do args[k] = v end
+        for k, v in pairs(overrides) do args[k] = v end
+        takes(now or "GUILDS", has or ready, want or now or "GUILDS", args)
+    end
+    selectCivic({}, ready, "GUILDS", "DIVINE_RIGHT")
+    selectCivic({turns = 0}, ready, "THEOLOGY", "DIVINE_RIGHT")
+    selectCivic({}, ready, "DIVINE_RIGHT")
+    selectCivic({}, known("CIVIL_SERVICE", "THEOLOGY"))
+    selectCivic({}, known("MERCENARIES", "MEDIEVAL_FAIRES"))
+    local both = known("MERCENARIES", "MEDIEVAL_FAIRES", "CIVIL_SERVICE", "THEOLOGY")
+    selectCivic({prices = {EXPLORATION = 1, DIVINE_RIGHT = 2}}, both, "GUILDS", "EXPLORATION")
+    selectCivic({prices = {EXPLORATION = 1}}, both, "DIVINE_RIGHT")
+    selectCivic({prices = {EXPLORATION = 1}}, known("MERCENARIES", "MEDIEVAL_FAIRES", "DIVINE_RIGHT"))
+    for _, args in ipairs({{turns = 1}, {completed = false}, {otherFree = true}, {prices = {}}, {prices = {DIVINE_RIGHT = 4}},
+        {prices = {DIVINE_RIGHT = 0}}, {prices = {DIVINE_RIGHT = -1}}, {prices = {DIVINE_RIGHT = "2"}},
+        {under = "none"}, {under = "DIVINE_RIGHT"}, {under = "CLASS_STRUGGLE"}, {shuffled = true},
+        {closed = {DIVINE_RIGHT = true}}, {mode = "siege"}, {mode = "firaxis"}, {seat = 0},
+        {mode = "split", seat = 2}, {missing = "report"}, {missing = "CivicCompletedThisTurn"},
+        {missing = "GetTurnsLeftOnCurrentCivic"}}) do selectCivic(args) end
+end
+
+-- With no cheap government on offer the game's own order stands up to Ideology.
 for _, mode in ipairs({"moonshot", "tourist", "holy", "swing", "siege"}) do
     takes("MYSTICISM", known("FOREIGN_TRADE"), "MYSTICISM", {mode = mode})
     takes("OPERA_BALLET", known("THE_ENLIGHTENMENT"), "OPERA_BALLET", {mode = mode})

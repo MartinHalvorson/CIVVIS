@@ -120,6 +120,7 @@
 "GetTrade": "brg",
 "GetTreasury": "brg",
 "GetTurnsLeftOnCurrentCivic": "brg",
+"GetTurnsToProgressCivic": "brg",
 "GetType": "brga",
 "GetTypeName": "brg",
 "GetUnitCost": "brg",
