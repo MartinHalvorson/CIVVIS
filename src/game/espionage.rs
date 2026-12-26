@@ -589,7 +589,7 @@ impl Game {
     /// Whether the police wait at the City Center, the way out every Spy of ours takes.
     /// They pick one finished exit of the city, each as often as 5 less its
     /// `Districts.TravelTime` (`ae7d54` in the shipped library, "Police Exit Covered").
-    fn police_cover_the_center(&mut self, city: u32) -> bool {
+    pub(super) fn police_cover_the_center(&mut self, city: u32) -> bool {
         let city = &self.cities[&city];
         let others: usize = [("aerodrome", 4), ("harbor", 3), ("commercial_hub", 2)]
             .into_iter()
