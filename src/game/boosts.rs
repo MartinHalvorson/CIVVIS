@@ -317,7 +317,6 @@ struct BoostTurnCache {
 
     tiles_ready: bool,
     imp_counts: Vec<(Name, i64)>,
-    imp_on_res_counts: Vec<(Name, i64)>,
     res_imp_tiles: Vec<(Name, Name)>,
     airbase_continents: Vec<usize>,
 
@@ -347,7 +346,6 @@ impl BoostTurnCache {
             unit_kind_counts: Vec::new(),
             tiles_ready: false,
             imp_counts: Vec::new(),
-            imp_on_res_counts: Vec::new(),
             res_imp_tiles: Vec::new(),
             airbase_continents: Vec::new(),
             gov_slots_total: None,
@@ -363,7 +361,6 @@ impl BoostTurnCache {
         self.unit_kind_counts.clear();
         self.tiles_ready = false;
         self.imp_counts.clear();
-        self.imp_on_res_counts.clear();
         self.res_imp_tiles.clear();
         self.airbase_continents.clear();
         self.gov_slots_total = None;
@@ -478,8 +475,9 @@ impl BoostTurnCache {
                         if let Some(imp) = tile.improvement {
                             bump_name_count(&mut self.imp_counts, imp);
                             if let Some(res) = tile.resource {
-                                bump_name_count(&mut self.imp_on_res_counts, imp);
-                                self.res_imp_tiles.push((res, imp));
+                                if g.resource_visible_to(pid, res) {
+                                    self.res_imp_tiles.push((res, imp));
+                                }
                             }
                         }
                         if tile.improvement == Some(airstrip)
@@ -1109,8 +1107,7 @@ impl Game {
                 (get_name_count(&cache.imp_counts, *imp_name), n)
             }
             ParsedBoostTrigger::ImprovementOnResource(imp_name) => {
-                cache.ensure_tiles(self, pid);
-                (get_name_count(&cache.imp_on_res_counts, *imp_name), n)
+                (self.built_on_resource(pid, *imp_name), n)
             }
             ParsedBoostTrigger::ImproveResource {
                 resource,
@@ -1210,33 +1207,16 @@ impl Game {
         })
     }
 
+    /// Sailing asks for a city on the sea: of the first cities in the logged
+    /// games that had water beside them, 117 of 117 by the sea brought the
+    /// Eureka and 2 of 49 by a lake did.
     fn boost_has_coastal_city(&self, pid: usize) -> bool {
-        let tiles = self.map.tiles.values().as_slice();
-        let cached_nbs = self.map.cached_neighbor_indices();
+        let sea = [crate::name!("coast"), crate::name!("ocean")];
         self.cities.with_ids_for_owner(pid, |cids| {
             cids.iter().any(|cid| {
-                let c = &self.cities[cid];
-                if let Some(idx) = self.map.tiles.index_of(c.pos) {
-                    if let Some(all_nbs) = cached_nbs {
-                        all_nbs[idx]
-                            .as_slice()
-                            .iter()
-                            .any(|&nb| self.rules.is_water(&tiles[nb as usize]))
-                    } else {
-                        self.map
-                            .neighbor_indices(idx)
-                            .as_slice()
-                            .iter()
-                            .any(|&nb| self.rules.is_water(&tiles[nb as usize]))
-                    }
-                } else {
-                    self.nbrs(c.pos).iter().any(|nb| {
-                        self.map
-                            .get(*nb)
-                            .map(|t| self.rules.is_water(t))
-                            .unwrap_or(false)
-                    })
-                }
+                self.nbrs(self.cities[cid].pos)
+                    .into_iter()
+                    .any(|beside| (self.map.get(beside)).is_some_and(|t| sea.contains(&t.terrain)))
             })
         })
     }
@@ -1359,6 +1339,61 @@ impl Game {
                     })
             })
         })
+    }
+
+    /// How often `pid` has built `improvement` on a resource then in sight.
+    fn built_on_resource(&self, pid: usize, improvement: Name) -> i64 {
+        (self.players[pid].resource_builds.get(&improvement)).map_or(0, |&built| i64::from(built))
+    }
+
+    /// Count `improvement`, just built by `pid` at `pos`, for the Eurekas that
+    /// ask for one on a resource (`RequiresResource`). The host looks once, as
+    /// the improvement goes up. A Mine that stood on Iron before Bronze Working
+    /// found it never brings the Wheel's, and neither does a Mine built later on
+    /// bare ground.
+    pub(super) fn note_built_on_resource(&mut self, pid: usize, improvement: Name, pos: Pos) {
+        let in_sight = (self.map.get(pos))
+            .and_then(|tile| tile.resource)
+            .is_some_and(|resource| self.resource_visible_to(pid, resource));
+        if in_sight {
+            *(self.players[pid].resource_builds)
+                .entry(improvement)
+                .or_default() += 1;
+        }
+    }
+
+    /// Nobody saw the improvements of a board rebuilt from a live game go up.
+    /// Take those standing on a resource in sight for built there, but stay one
+    /// short of a Eureka the host has not given: one of them was there first.
+    pub(crate) fn recall_resource_builds(&mut self, pid: usize) {
+        let mut built: BTreeMap<Name, u32> = BTreeMap::new();
+        for city in self.player_city_ids(pid) {
+            for pos in &self.cities[&city].owned_tiles {
+                let Some(tile) = self.map.get(*pos) else {
+                    continue;
+                };
+                if let (Some(improvement), Some(resource)) = (tile.improvement, tile.resource) {
+                    if self.resource_visible_to(pid, resource) {
+                        *built.entry(improvement).or_default() += 1;
+                    }
+                }
+            }
+        }
+        let rules = Arc::clone(&self.rules);
+        let player = &mut self.players[pid];
+        for entry in &cached_boost_rules(&rules).techs {
+            let ParsedBoostTrigger::ImprovementOnResource(improvement) = &entry.trigger else {
+                continue;
+            };
+            if player.techs.contains(&entry.node) || player.boosted_techs.contains(&entry.node) {
+                continue;
+            }
+            if let Some(standing) = built.get_mut(improvement) {
+                *standing = (*standing).min((entry.count - 1).max(0) as u32);
+            }
+        }
+        built.retain(|_, standing| *standing > 0);
+        player.resource_builds = built;
     }
 
     #[cfg(test)]
@@ -1651,12 +1686,9 @@ impl Game {
                 self.boost_owned_tiles_where(pid, |tile| tile.improvement == Some(*imp_name)),
                 n,
             ),
-            ParsedBoostTrigger::ImprovementOnResource(imp_name) => (
-                self.boost_owned_tiles_where(pid, |tile| {
-                    tile.improvement == Some(*imp_name) && tile.resource.is_some()
-                }),
-                n,
-            ),
+            ParsedBoostTrigger::ImprovementOnResource(imp_name) => {
+                (self.built_on_resource(pid, *imp_name), n)
+            }
             ParsedBoostTrigger::ImproveResource {
                 resource,
                 req_imp,
@@ -1664,6 +1696,7 @@ impl Game {
             } => (
                 self.boost_owned_tiles_where(pid, |tile| {
                     tile.resource == Some(*resource)
+                        && self.resource_visible_to(pid, *resource)
                         && tile
                             .improvement
                             .is_some_and(|imp| imp == *req_imp || alt_imps.contains(&imp))

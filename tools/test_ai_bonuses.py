@@ -622,6 +622,42 @@ class RecordTest(unittest.TestCase):
         self.assertTrue(ai_bonuses.readback([dict(seat=1, level=4, status="carried"), second],
                                             config)["took"])
 
+    def test_a_different_reload_request_reports_the_saved_level_and_its_own_grants(self):
+        for saved, requested in ((4, -3), (-1, 4), (0, 1)):
+            config = play.build_config(game("--civvis-difficulty", str(requested + 4)))
+            reports = [dict(seat=0, status="kept", saved=saved, requested=requested)]
+            if saved == 4:
+                reports.extend([dict(seat=0, status="warriors", added=1, pending=0),
+                                dict(seat=0, status="city_units", city=2, settlers=1, builders=1)])
+            result = ai_bonuses.readback(reports, config)
+            self.assertFalse(result["took"])
+            self.assertEqual(result["given"], {"0": saved})
+            self.assertEqual(result["asked"], {"0": requested})
+            self.assertEqual(len(result["problems"]), 1)
+            self.assertIn(f"kept Lv {saved + 4}", result["problems"][0])
+            self.assertIn(f"requested Lv {requested + 4}", result["problems"][0])
+
+    def test_equal_difficulty_still_checks_the_saved_lineup(self):
+        flags = ("--players", "3", "--rival-mods", "civvis-ai-fix", "--ai-fix-difficulty", "8")
+        for lineup in ("mixed", "split"):
+            config = play.build_config(game(*flags, "--ai-fix-lineup", lineup))
+            for status in ("applied", "carried"):
+                with self.subTest(lineup=lineup, status=status):
+                    reports = [dict(seat=seat, status=status, level=4) for seat in (1, 2)]
+                    if status == "applied":
+                        reports.extend(dict(seat=seat, status="warriors", added=4, pending=0) for seat in (1, 2))
+                    # Older versions have level-only reports.
+                    self.assertTrue(ai_bonuses.readback(reports, config)["took"])
+                    reports[0]["stock"] = False
+                    reports[1]["stock"] = lineup == "split"
+                    self.assertTrue(ai_bonuses.readback(reports, config)["took"])
+                    reports[1]["stock"] = lineup != "split"
+                    result = ai_bonuses.readback(reports, config)
+                    self.assertFalse(result["took"])
+                    self.assertIn("seat 2", result["problems"][0])
+                    self.assertEqual(result.get("firaxis", {}), {"2": 4} if lineup == "mixed" else {})
+                    self.assertEqual(config.get("AiFixStockBonuses", {}), {"2": 4} if lineup == "split" else {})
+
     def test_reload_checks_the_units_it_sees_without_requiring_the_opening_again(self):
         # At turn four the human and restored Deity seats had already
         # founded their capitals. Only their second grants came after reload.
@@ -761,9 +797,11 @@ local reports = ExposedMembers.CivvisHandicapReports
 assert(reports[#reports].status == "refused" and reports[#reports].why:find("Difficulty"))
 assert(#attached == 0 and next(saved) == nil)
 PlayerConfigurations = { [1] = { GetHandicapTypeID = function() return 1 end } }
+local first = #reports + 1
 turn(1)
 turn(1)
-assert(reports[#reports].status == "applied")
+assert(reports[first].status == "applied")
+assert(reports[#reports].status == "warriors" and reports[#reports].pending == 1)
 assert(#attached == 9 and attached[1] == "CIVVIS_HANDICAP_1_HIGH_DIFFICULTY_SCIENCE_SCALING")
 """)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)

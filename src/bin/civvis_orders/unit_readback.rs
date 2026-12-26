@@ -331,7 +331,8 @@ impl<'a> UnitReadback<'a> {
         }
         // The host kept the blow in reserve, or logged an air fight without its target.
         let unsaid = (by_land && strike_reserve_released(evidence, turn, id, verb, pos))
-            || (by_air && anonymous_air_combat(evidence, turn, id));
+            || (by_air
+                && (anonymous_air_combat(evidence, turn, id) || self.spent_terrain_sortie()));
         // Another unit of ours had killed the target.
         let overkill = by_land
             && matches!(refusal.as_deref(), None | Some("host_refused_strike"))
@@ -350,6 +351,56 @@ impl<'a> UnitReadback<'a> {
             };
             why.to_string()
         }))
+    }
+
+    /// AirPillage and AirStrike both cross as AIR_ATTACK. A raid may take
+    /// out a building without pillaging its district. With no defender's HP
+    /// to check, spending the attack proves neither damage nor refusal.
+    fn spent_terrain_sortie(&self) -> bool {
+        let Readback {
+            order,
+            turn,
+            before,
+            evidence,
+            later,
+            ..
+        } = *self.all;
+        let (Some(pos), Some(plane)) = (order.pos, self.was) else {
+            return false;
+        };
+        let Some(attacks) = plane.attacks_remaining.filter(|&n| n > 0) else {
+            return false;
+        };
+        if foreign_city_at(before, pos).is_some()
+            || foreign_units(before).any(|unit| hex(unit) == pos)
+        {
+            return false;
+        }
+        // Two launches cannot share the evidence of one spent attack.
+        let mut launches = evidence.iter().filter(|event| {
+            event["kind"] == "strike" && event["turn"] == turn && event["unit"] == self.id
+        });
+        let Some(sent) = launches.next() else {
+            return false;
+        };
+        if launches.next().is_some()
+            || sent["verb"] != "AIR_ATTACK"
+            || sent["x"] != pos.0
+            || sent["y"] != pos.1
+        {
+            return false;
+        }
+        later.states.iter().any(|state| {
+            state.turn == turn
+                && state.frame > before.frame
+                && host_move_postconditions::same_seat(&state.seat, &before.seat)
+                && own_unit(state, self.id).is_some_and(|now| {
+                    now.kind == plane.kind
+                        && now
+                            .attacks_remaining
+                            .is_some_and(|n| (0..attacks).contains(&n))
+                })
+        })
     }
 
     fn exit_formation(&self) -> Verdict {

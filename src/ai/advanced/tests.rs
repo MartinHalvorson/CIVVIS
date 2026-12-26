@@ -7935,7 +7935,7 @@ fn district_project_search_extends_only_concrete_great_person_races() {
         game.current_great_person("scientist").map(|(id, _)| id),
         Some("euclid")
     );
-    let award = game.project_completion_gpp_awards(0, city, "campus_research_grants")["scientist"];
+    let award = game.project_completion_gpp_awards(0, "campus_research_grants")["scientist"];
     let cost = game.gp_cost(0, "scientist");
     game.players[0]
         .gpp
@@ -8055,7 +8055,7 @@ fn opening_gpp_projects_wait_except_for_prophets_and_exceptional_scientists() {
 
     let aryabhata_cost = game.great_person_market_cost(&game.rules.great_people["aryabhata"]);
     game.name_great_person_offer("scientist", Some("aryabhata"), aryabhata_cost);
-    let award = game.project_completion_gpp_awards(0, city, "campus_research_grants")["scientist"];
+    let award = game.project_completion_gpp_awards(0, "campus_research_grants")["scientist"];
     assert_eq!(
         game.current_great_person("scientist").map(|(id, _)| id),
         Some("aryabhata"),

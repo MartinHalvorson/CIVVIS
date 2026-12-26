@@ -87,6 +87,16 @@ end
 -- JackOfAllTrades compares the opening prior to investments that can still
 -- pay. A faith bank is no longer evidence for religion once founding closes.
 local function choose(s, old)
+    -- ProdMaxxer (production_first.rs) spends the first 48% of the
+    -- shorter of the game clock and the speed clock building industry.
+    -- Choose by time even when loading a save played by the companion.
+    if s.mode == "foundry" then
+        if 100 * s.age < 48 * math.min(s.turnLimit, 500) then return "foundry", "foundry" end
+        for _, lane in ipairs({"moonshot", "tourist", "swing"}) do
+            if s.enabled[lane] then return lane, "foundry" end
+        end
+        return "score", "foundry"
+    end
     local elo = ratings[reference(s.duel, s.enabled)]
     local known = proven(s)
     local opening = old.opening
@@ -122,11 +132,14 @@ local function choose(s, old)
     if score.swing and s.statueReady and s.statueOpen and s.dvp >= s.goal - 4 then
         return "swing", opening
     end
+    -- A named specialist keeps its assignment despite a rival plan's
+    -- higher score. Keep the two immediate finishes above, and adapt if
+    -- the chosen victory is disabled or the Prophet race has closed.
+    if score[s.mode] then return s.mode, opening end
     -- Every win of these rivals in our recorded Deity games was a space win. The
     -- game's own AI orders a Spaceport one to three turns after Rocketry whatever
     -- the plan, but under another plan nothing hurries it: the seat with the most
     -- Science changed its plan twenty turns later and lost to one with half as much.
-    -- Opponents the player picked for one kind of victory keep the rule below.
     if score.moonshot and s.rocketry and not pressure[s.mode] and not finishing(s, old.lane) then
         return "moonshot", opening
     end
@@ -137,6 +150,7 @@ local function choose(s, old)
 end
 
 local function objective(s, lane)
+    if lane == "foundry" then return "INDUSTRY" end
     if lane == "holy" then
         if not s.founded and not s.prophet then return "FOUND" end
         if not s.founded then return "TEMPLE" end
@@ -318,11 +332,13 @@ local function plan(s, old)
     return {
         fears = rival, urgent = now, attacks = now and attacks(s, rival, support) and rival or nil,
         lane = lane, opening = opening, job = job, support = support, guardUntil = guardUntil,
-        settling = settling,
+        -- The expansion operation must run even beyond the opening
+        -- city target when the payback test asked for another Settler.
+        settling = settling or support == "EXPAND",
         -- A single discovery can win without changing the plan for cities or
         -- troops. Respect a player's choice of a different specialist.
         lastPoint = s.enabled.swing and s.goal > 1 and s.dvp == s.goal - 1
-            and (s.mode == "swing" or not victories[s.mode]),
+            and (s.mode == "swing" or not victories[s.mode] and (s.mode ~= "foundry" or lane == "swing")),
         since = lane == old.lane and old.since or s.age,
     }
 end

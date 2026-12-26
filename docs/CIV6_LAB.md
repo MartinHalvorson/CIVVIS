@@ -41,6 +41,47 @@ measured this way.
 
 Builds, saves, logs and results are in `~/civvis-civ6-lab` (`CIVVIS_CIV6_LAB`).
 
+## Play one CIVVIS seat against the original AI
+
+To test a change to the Rust player on a Mac, keep this checkout and its
+deployment files fixed and give the lab two builds of `civvis_orders`.
+Run `cargo build --release --bin civvis_orders` in each checkout first.
+The example uses a baseline checkout in `../base`.
+
+```sh
+python3 tools/civ6_lab_seat.py d1 --bin ../base/target/release/civvis_orders --label base
+python3 tools/civ6_lab_seat.py d1 --bin ./target/release/civvis_orders --label change
+```
+
+The name of the start sets both seeds. Each game starts on turn one with
+CIVVIS in seat zero and five original opponents on Deity, Small Continents,
+Online speed, Gathering Storm. The defaults are Trajan and the adaptive
+`civvis` victory choice. Keep `--leader` and `--victory` the same for a pair.
+Use `--until 60` to stop after turn 60 without shortening the game's clock.
+Use `--home 2` if another lab job already has the first scratch home.
+
+The lab takes deal sessions, trade and voting switches from the launching
+checkout's `deploy/live-policy.txt`. It ignores environment and host overrides
+for these switches. Launch both workers from the same checkout to compare
+binaries. In `seat.json`, compare `policy` (requested) with `policy_loaded`
+(what the game's controller read). The lab rejects a missing or different
+report.
+
+The worker runs a private copy of the executable and stays on it throughout
+the game. The lab checks the requested seat and seeds against the game's
+report, including an empty list of active rival AI mods. A missing or
+different setup, fallback orders, an unanswered batch, a reply the host
+never received on a completed turn or a stopped worker invalidates a game.
+Read `out/seats/d1/base/seat.json` for the binary digest, forced genes,
+host readback, orders applied, verification counts and outcome.
+The host can verify orders on a later turn and verifies standing combat
+policy separately. The counts by order kind include both, so dividing the
+total verified by the total applied gives a misleading rate.
+A partial game has no winner. Compare the two games only when both are
+valid. Matching seeds cannot guarantee identical play. Check for early
+order failures in the journal beside the report, `events.jsonl.gz`.
+These experiments stay in the lab and never enter the ladder.
+
 ## How it works
 
 - Every game has a **home of its own** (`HOME` and `CFFIXED_USER_HOME`): its own
