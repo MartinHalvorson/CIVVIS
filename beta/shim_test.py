@@ -49,6 +49,11 @@ window.fetch = (input, init) => {
     const end = new URL(location.href).searchParams.get(how);
     return !!end && name.endsWith(end);
   };
+  // The site's own report form, where the test has it answer.
+  if (name === "report" && window.reportAnswer) {
+    window.reported = JSON.parse(init.body);
+    return Promise.resolve(new Response(JSON.stringify(window.reportAnswer)));
+  }
   if (named("lose")) return Promise.reject(new TypeError(`${name} was lost`));
   if (named("hold")) return new Promise((send) => window.heldFiles.push(() => send(harnessFetch(input, init))));
   return harnessFetch(input, init);
@@ -99,6 +104,21 @@ window.Worker = class {
       // What the thread says when a world may play on the first part.
       if (!message.engineHalves.held) window.engineSays = { attempt: 0, done: true };
       engineHalvesTold.push(message.engineHalves);
+      return;
+    }
+    // An error in the engine (`stopOn`: the path it happens on, once) ends it:
+    // nothing is answered after it until the page asks for it afresh.
+    if (message.fork === "fresh") {
+      this.stopped = false;
+      workerCalls.push("fresh");
+      setTimeout(() => this.onmessage({ target: this, data: { id: message.id, ok: true, answer: null } }), 0);
+      return;
+    }
+    if (window.stopOn && message.path.startsWith(window.stopOn)) { window.stopOn = null; this.stopped = true; }
+    if (this.stopped) {
+      workerCalls.push(`${message.path} refused`);
+      setTimeout(() => this.onmessage({ target: this, data: { id: message.id, ok: false,
+        error: "panicked at src/game.rs:1:\\nno entry", stopped: true } }), 0);
       return;
     }
     askedInOrder.push(`engine ${message.path}`);
@@ -1273,6 +1293,66 @@ def check_no_answer_waits_for_the_build_manifest(dev, port: int, build: pathlib.
     print("no answer waits for the build manifest; the first one after it carries the build's size and hour.")
 
 
+def check_a_world_goes_on_past_an_engine_that_stopped(dev, port: int) -> None:
+    """An error in the engine ends it. A played game goes back to its last
+    save, a watched one goes on to another world on its settings, and the page
+    says which; stopped over and over, it says so and stops trying."""
+    dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/?visit=stops"})
+    wait_for_harness(dev, "visit=stops")
+    card = "(document.getElementById('civvis-stopped') || {}).innerText || ''"
+    ask = "const ask = (path, body) => fetch(path, body && {method: 'POST', body: JSON.stringify(body)}).then((r) => r.json());"
+    dev.evaluate("window.drawn = []; window.adoptTiles = (state) => state; window.render = (state) => drawn.push(state.turn); true")
+
+    def after(steps: str) -> dict:
+        return dev.evaluate(
+            "(async () => {" + ask + "const from = workerCalls.length;" + steps +
+            "await new Promise((done) => setTimeout(done, 100));"
+            "return {answer, calls: workerCalls.slice(from), bodies: workerBodies.slice(-6), drawn,"
+            f" card: {card}}};}})()")
+
+    # A played game, saved on turn 42: the order that met the error is answered
+    # with the game as it was saved.
+    dev.evaluate("(async () => {" + ask + "await ask('/state?seat=1'); return ask('/save', {name: 'autosave'}); })()")
+    seen = after("stopOn = '/action'; const answer = await ask('/action', {action: {type: 'end_turn'}});")
+    assert seen["calls"][:4] == ["/action refused", "fresh", "/load", "/pace"], seen["calls"]
+    assert set(seen["calls"][4:]) == {"/state"} and seen["answer"]["turn"] == 227, seen
+    assert "You are back at its last save, turn 42." in seen["card"], seen["card"]
+    # And where the engine stopped behind the player's back, the page is
+    # drawn the game it is back in.
+    assert seen["drawn"] == [227], seen["drawn"]
+
+    # The report is the site's own to file, and GitHub's form where it cannot.
+    press = "[...document.querySelectorAll('#civvis-stopped button')].find((one) => one.textContent === 'Report the error').click();"
+    link = "const answer = document.querySelector('#civvis-stopped a').href;"
+    seen = after("await ask('/state?seat=1');" + press + "await new Promise((done) => setTimeout(done, 300));" + link)
+    assert seen["answer"].startswith("https://civvis.ai/github/issues/new?title=The+engine+stopped"), seen["answer"]
+
+    # A watched world on settings of its own: another world on them, not the
+    # one that would come to the same error, and at the pace it was watched at.
+    seen = after(
+        "await ask('/new', {seed: 11, num_players: 4, spectate: true}); await ask('/pace', {ms: 200});"
+        "await ask('/state?viewer=watch'); stopOn = '/state'; const answer = await ask('/state?have=11:1:0:0');")
+    assert seen["calls"][3:7] == ["/state?have=11:1:0:0 refused", "fresh", "/new", "/pace"], seen["calls"]
+    made = [json.loads(body) for path, body in seen["bodies"] if path == "/new"][-1]
+    assert made["num_players"] == 4 and made["seed"] != 11 and made["spectate"] is True, made
+    assert [json.loads(body)["ms"] for path, body in seen["bodies"] if path == "/pace"][-1] == 200, seen["bodies"]
+    assert "This is a new one, on the same settings." in seen["card"], seen["card"]
+    seen = after("window.reportAnswer = {url: 'https://civvis.ai/github/issues/1', number: 1};" + press +
+                 "await new Promise((done) => setTimeout(done, 300));" + link)
+    assert seen["answer"].endswith("/issues/1"), seen["answer"]
+    filed = dev.evaluate("window.reported")
+    assert filed["title"] == "The engine stopped: panicked at src/game.rs:1: no entry", filed
+    assert "Seed 11, turn 1, watched" in filed["details"] and '"num_players":4' in filed["details"], filed
+    assert filed["device"] == "" and filed["reporter"] == "anonymous", filed
+
+    # The fourth within a minute: it is left at that, and nothing asks for ever.
+    after("await ask('/state?viewer=watch'); stopOn = '/state'; const answer = await ask('/state');")
+    seen = after("stopOn = '/state'; const answer = await ask('/state');")
+    assert "fresh" not in seen["calls"] and "no entry" in seen["answer"]["error"], seen
+    assert "Start again" in seen["card"], seen["card"]
+    print("a world goes on past an engine that stopped, and the page says what happened.")
+
+
 def check_a_split_pane_asks_its_hosts_engine(dev) -> None:
     """One half of a split Sim debugger starts no engine of its own.
 
@@ -1713,6 +1793,7 @@ def main() -> int:
         check_a_browser_holding_no_engine_takes_it_in_two_parts(dev, port)
         check_no_answer_waits_for_the_build_manifest(dev, port, build)
         check_a_split_pane_asks_its_hosts_engine(dev)
+        check_a_world_goes_on_past_an_engine_that_stopped(dev, port)
         print(
             "the WASM clock reads one frame ahead and never two, sends the viewer's "
             "opening settings first, honors selected holds, opens an installed "
