@@ -305,5 +305,11 @@
       "co2_recaptured": 50,
       "diplomatic_favor": 30
     }
+  },
+  "cothon_capital_move": {
+    "cost": 100,
+    "district": "cothon",
+    "repeatable": true,
+    "cost_progression_max_pct": 1500
   }
 }
