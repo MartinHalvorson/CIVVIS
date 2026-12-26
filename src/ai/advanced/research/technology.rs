@@ -31,9 +31,10 @@ struct Interrupts {
     war_castle: Option<Name>,
     /// The native duel's wall tier, else `war_castle`.
     capital_walls: Option<Name>,
-    /// Next step toward `masonry` when entering a post-peace defense hold
-    /// without Masonry yet (`post_peace_defense_hold`).
-    post_peace_masonry: Option<Name>,
+    /// The next step toward `masonry` in a post-peace defense hold
+    /// (`post_peace_defense_hold`), or once a stronger rival's soldiers stand
+    /// near a border city (`frontier-walls-before-the-surprise`).
+    masonry_step: Option<Name>,
 }
 
 impl Interrupts {
@@ -44,7 +45,7 @@ impl Interrupts {
             || self.prophet.is_some()
             || self.ranged_duel_defense.is_some()
             || self.capital_walls.is_some()
-            || self.post_peace_masonry.is_some()
+            || self.masonry_step.is_some()
     }
 
     /// Whether `tech` may replace the one under way, `goal` owning the slot.
@@ -52,7 +53,7 @@ impl Interrupts {
         let step = Some(tech.as_str());
         self.revealed_launch
             .is_some_and(|(launch, next)| goal == Some(launch) && tech == next)
-            || (goal == Some("masonry") && self.post_peace_masonry == Some(tech))
+            || (goal == Some("masonry") && self.masonry_step == Some(tech))
             || goal == step
                 && (self.walls == step
                     || [
@@ -275,7 +276,9 @@ impl AdvancedAi {
             Some(_) => None,
             None => self.war_castle_research(g, pid),
         };
-        let post_peace_masonry = self.post_peace_masonry_research_switch(g, pid);
+        let masonry_step = self
+            .post_peace_masonry_research_switch(g, pid)
+            .or_else(|| self.frontier_walls_research_switch(g, pid));
         Interrupts {
             revealed_launch,
             walls,
@@ -284,7 +287,7 @@ impl AdvancedAi {
             ranged_duel_defense,
             war_castle,
             capital_walls: duel_walls.or(war_castle),
-            post_peace_masonry,
+            masonry_step,
         }
     }
 
