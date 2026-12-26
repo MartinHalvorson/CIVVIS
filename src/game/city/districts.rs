@@ -1061,7 +1061,7 @@ impl Game {
         })
     }
 
-    pub(super) fn district_yields_for_city(
+    pub(in crate::game) fn district_yields_for_city(
         &self,
         city: &City,
         dname: Name,
