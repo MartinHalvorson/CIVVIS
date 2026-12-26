@@ -4096,12 +4096,13 @@ Every hall that filled in the one logged game she led for us far enough:
 
 Every row of `PolicyModifiers` in the base game and Gathering Storm, less what
 `Expansion1_RemoveData.xml` deletes and with the later `<Update>` rows, beside
-the effects in `data/policies.json`. Of the 140 cards two were short:
+the effects in `data/policies.json`. Of the 140 cards three were short:
 
 | Card | Row | Here |
 |---|---|---|
 | Rabblerousing | `FUTURE_COUNTER_DIPLOMATIC_REFUND_VP_RESOLUTION`: half of the Favor back for a vote that takes Diplomatic Victory Points from a player | pays it since this date (`src/game/congress.rs`); it paid only its +1 Favor a turn |
 | Military Organization | `MILITARYORGANIZATION_GREATGENERAL_MOVEMENT`: Great Generals +2 Movement | 🟡 not applied: a simulated game has no Great General on the map ("Generals and Admirals"); a live board takes the Movement the host prints |
+| Communications Office | `COMMUNICATIONS_OFFICE_GOVERNOR_IDENTITY_PER_TITLE`: +1 Loyalty for each title of the city's Governor | 🟡 pays a flat 1 for a Governor, whatever their titles (`governor_loyalty` in `src/game/loyalty.rs`); its page says so |
 
 ## Measured: what a Corps keeps (2026-12-25)
 
