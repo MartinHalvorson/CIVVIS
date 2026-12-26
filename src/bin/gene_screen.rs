@@ -1879,6 +1879,8 @@ struct Row {
     player_target: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     victory_portfolio: Option<civvis::ai::PortfolioReport>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    scratch: Vec<String>,
     /// All measured seats contribute trajectories, not just winners. Empty
     /// in older batches means unmeasured, never a zero-valued trajectory.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -3685,6 +3687,7 @@ fn row_for_seat(
     Row {
         player_target: String::new(),
         victory_portfolio: None,
+        scratch: Vec::new(),
         trajectory: Vec::new(),
         host_only_off: Vec::new(),
         trace: Vec::new(),
@@ -8887,6 +8890,7 @@ mod tests {
         Row {
             player_target: String::new(),
             victory_portfolio: None,
+            scratch: Vec::new(),
             trajectory: Vec::new(),
             host_only_off: Vec::new(),
             trace: Vec::new(),

@@ -230,6 +230,30 @@ impl<'a> Readings<'a> {
                 println!("CITY {} {} {} {} {} {}", hx_seed(), game.turn, c.owner, c.id, c.pos.0, c.pos.1);
             }
         }
+        if std::env::var_os("HX_BLD").is_some() && game.turn <= 140 {
+            HX_LINES.with_borrow_mut(|lines| {
+                for &seat in &self.seating.majors {
+                    let mut line = format!("B {} {}", game.turn, seat);
+                    let (mut open, mut worked) = (0, 0);
+                    for c in game.cities.values().filter(|c| c.owner == seat) {
+                        worked += c.pop;
+                        for pos in &c.owned_tiles {
+                            let plain = game.map.get(*pos).is_some_and(|t| t.improvement.is_none());
+                            if plain && game.has_valid_builder_improvement(seat, *pos) {
+                                open += 1;
+                            }
+                        }
+                    }
+                    line += &format!(" {open} {worked} {}", game.unimproved_worked_tiles_hx(seat));
+                    for u in game.units.values() {
+                        if u.owner == seat && u.kind.as_str() == "builder" {
+                            line += &format!(" {},{},{},{}", u.id, u.pos.0, u.pos.1, u.charges);
+                        }
+                    }
+                    lines.push(line);
+                }
+            });
+        }
         if std::env::var_os("HX_DUMP").is_some() && [25, 50, 75, 100, 125].contains(&game.turn) {
             for &seat in &self.seating.majors {
                 hx_dump(game, seat);
@@ -312,6 +336,9 @@ impl<'a> Readings<'a> {
         let readings = std::mem::take(&mut self.seats[seat]);
         row.starting_land = readings.starting_land;
         row.trajectory = readings.trajectory;
+        if seat == 0 {
+            row.scratch = HX_LINES.take();
+        }
         row.trace = readings.trace;
         row.edge_marks = readings.edge_marks;
         row.project_turns = readings.project_turns;
@@ -502,6 +529,10 @@ pub(super) fn drain_journal(
 }
 
 /// Throwaway: one seat's empire, city by city.
+thread_local! {
+    static HX_LINES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 fn hx_dump(g: &Game, pid: usize) {
     let p = &g.players[pid];
     let units = |kind: &str| {

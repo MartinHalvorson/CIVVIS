@@ -490,6 +490,10 @@ impl Game {
         WORKED_BACKLOG_CENSUSES.with(std::cell::Cell::get)
     }
 
+    pub fn unimproved_worked_tiles_hx(&self, pid: usize) -> usize {
+        self.unimproved_worked_tiles(pid)
+    }
+
     /// Worked plots that need a Builder, taken once per immutable query scope.
     /// The complete citizen assignment and legal improvement tests remain the
     /// original calculation. A policy trace repeats them to retain its reads.
