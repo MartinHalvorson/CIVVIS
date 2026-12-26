@@ -692,9 +692,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // the sender's.
     // 2026-12-26: `parameters.json` has the World Congress's resolutions: the eras
     // and the amounts that stood in code.
+    // 2026-12-25: words only: the 50 civilizations' notes, one line for their own
+    // ability and one for their leader's.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:ed5833c02e189e71"
+        "fnv1a64:7ca9a081ebe197cd"
     );
 }
 

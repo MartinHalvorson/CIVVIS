@@ -8540,7 +8540,7 @@ end;
 CivvisUnitVisible = function(pid, unit)
 	return try(function()
 		local visibility = PlayersVisibility[pid];
-		return visibility:IsVisible(unit:GetX(), unit:GetY())
+		return visibility:IsVisible(unit:GetX(), unit:GetY()) == true
 			and visibility:IsUnitVisible(unit);
 	end, false) == true;
 end;
@@ -14600,6 +14600,22 @@ local function attachOrders()
 	return ordersAttached;
 end
 
+-- A save loaded in the same companion session can ask for a turn and
+-- frame already answered. Wait until the relay has cleared that game.
+-- Both the app setting and the UI script are new. Older apps omit it.
+function CivvisHarness.currentLoad()
+	if cfg.SoloSeat ~= true or cfg.SoloLoadCheck ~= true then return true; end
+	local id = ExposedMembers.CivvisSoloLoad;
+	if type(id) ~= "string" or #id ~= 32 then return false; end
+	if CivvisHarness.loadId == id then return true; end
+	local ok, rows = pcall(function()
+		return DB.Query("SELECT load_id FROM civvis.solo_load WHERE run = '" .. sqlSafe(cfg.HarnessRun) .. "'");
+	end);
+	if not ok or type(rows) ~= "table" or type(rows[1]) ~= "table" or rows[1].load_id ~= id then return false; end
+	CivvisHarness.loadId = id;
+	return true;
+end
+
 -- Has the brain finished writing this turn? `ready` is written last, so a
 -- partially written turn is never actuated.
 -- `frame` selects a mid-turn combat frame's answer (CivvisFrames); 0 or nil
@@ -14608,7 +14624,7 @@ end
 -- 0, instead of a query naming a column the table lacks and failing inside
 -- the pcall forever.
 local function ordersReady(turn, frame)
-	if not attachOrders() then return nil; end
+	if not attachOrders() or not CivvisHarness.currentLoad() then return nil; end
 	frame = frame or 0;
 	local count = nil;
 	CivvisK.guard(function()
@@ -14623,6 +14639,7 @@ local function ordersReady(turn, frame)
 end
 
 local function fetchOrders(turn, frame)
+	if not CivvisHarness.currentLoad() then return {}; end
 	frame = frame or 0;
 	local out = {};
 	CivvisK.guard(function()
@@ -14645,6 +14662,7 @@ end
 -- A unit told to walk somewhere it already stands is refused harmlessly and
 -- counted; a wrong doctrine is not.
 local function newestAnsweredTurn(turn)
+	if not CivvisHarness.currentLoad() then return nil; end
 	local best = nil;
 	CivvisK.guard(function()
 		local rows = DB.Query(string.format(
@@ -17576,12 +17594,12 @@ CivvisHotseatPeaceHold = function(pid, subject)
 		local out = {};
 		pcall(function()
 			for _, unit in Players[owner]:GetUnits():Members() do
-				local row = GameInfo.Units[unit:GetType()];
-				local x, y = unit:GetX(), unit:GetY();
-				if row ~= nil and row.Domain == "DOMAIN_LAND"
-						and ((unit:GetCombat() or 0) > 0 or (unit:GetRangedCombat() or 0) > 0)
-						and (not visibleOnly or seen(x, y)) then
-					out[#out + 1] = { x, y };
+				if not visibleOnly or CivvisUnitVisible(pid, unit) then
+					local row = GameInfo.Units[unit:GetType()];
+					if row ~= nil and row.Domain == "DOMAIN_LAND"
+							and ((unit:GetCombat() or 0) > 0 or (unit:GetRangedCombat() or 0) > 0) then
+						out[#out + 1] = { unit:GetX(), unit:GetY() };
+					end
 				end
 			end
 		end);
@@ -18916,8 +18934,9 @@ CivvisLedger.expectCondemn = function(player, pid, unit, turn)
 				local atWar = diplomacy:IsAtWarWith(otherId) == true;
 				if atWar or bannedReligions ~= nil then
 					for _, target in Players[otherId]:GetUnits():Members() do
-						local info = GameInfo.Units[target:GetUnitType()];
-						if target:GetX() == x and target:GetY() == y and info ~= nil
+						local info = target:GetX() == x and target:GetY() == y and CivvisUnitVisible(pid, target)
+							and GameInfo.Units[target:GetUnitType()];
+						if info
 								and (tonumber(info.ReligiousStrength) or 0) > 0
 								and (atWar or targetBanned(target)) then
 							local key = tostring(otherId) .. ":" .. tostring(target:GetID());
@@ -20523,9 +20542,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 						CivvisK.guard(function()
 							for _, unit in other:GetUnits():Members() do
 								CivvisK.guard(function()
-									local ux, uy = unit:GetX(), unit:GetY();
-									if visibility:IsVisible(ux, uy) then
-										local distance = plotDistance(cx, cy, ux, uy);
+									if CivvisUnitVisible(cityPid, unit) then
+										local distance = plotDistance(cx, cy, unit:GetX(), unit:GetY());
 										if distance >= 0 and (nearestEnemy == nil
 											or distance < nearestEnemy) then
 											nearestEnemy = distance;
@@ -28371,7 +28389,7 @@ CivvisQueue.condemnWarPending = function(player, pid, row, turn)
 				local atWar = diplomacy:IsAtWarWith(otherId);
 				if atWar == true or CivvisQueue.warRequests[otherId] == turn then
 					for _, target in Players[otherId]:GetUnits():Members() do
-						if target:GetX() == x and target:GetY() == y then
+						if target:GetX() == x and target:GetY() == y and CivvisUnitVisible(pid, target) then
 							local info = GameInfo.Units[target:GetUnitType()];
 							if info ~= nil and (tonumber(info.ReligiousStrength) or 0) > 0 then
 								if atWar == true then return nil; end
@@ -28436,6 +28454,7 @@ CivvisQueue.strikeWarPending = function(player, pid, row, turn)
 	end
 	return try(function()
 		local diplomacy = player:GetDiplomacy();
+		if PlayersVisibility[pid]:IsVisible(x, y) ~= true then return nil; end
 		local plot = Map.GetPlot(x, y);
 		local owner = plot ~= nil and plot:GetOwner() or -1;
 		for target, requestTurn in pairs(CivvisQueue.warRequests) do
@@ -28444,7 +28463,7 @@ CivvisQueue.strikeWarPending = function(player, pid, row, turn)
 				-- A religious unit neither bars the plot nor is what a
 				-- strike is aimed at: a move onto its plot is legal at peace.
 				for _, other in Players[target]:GetUnits():Members() do
-					if other:GetX() == x and other:GetY() == y then
+					if other:GetX() == x and other:GetY() == y and CivvisUnitVisible(pid, other) then
 						local info = GameInfo.Units[other:GetUnitType()];
 						if info == nil or (tonumber(info.ReligiousStrength) or 0) <= 0 then
 							return target;
@@ -28869,7 +28888,8 @@ CivvisQueue.mobileStrikeTarget = function(player, pid, x, y)
 		local target = { x = x, y = y };
 		for _, unit in ipairs(units) do
 			local owner = unit:GetOwner();
-			if owner ~= pid and (Players[owner]:IsBarbarian() or diplomacy:IsAtWarWith(owner) == true) then
+			if owner ~= pid and CivvisUnitVisible(pid, unit)
+					and (Players[owner]:IsBarbarian() or diplomacy:IsAtWarWith(owner) == true) then
 				local kind = GameInfo.Units[unit:GetUnitType()];
 				if kind == nil or (kind.Domain ~= "DOMAIN_LAND") or target.id ~= nil then return nil; end
 				local id = unit:GetID();
@@ -30819,8 +30839,10 @@ CivvisBoard.noteMoveAttempt = function(subject, turn, fromX, fromY, wantX, wantY
 	};
 end;
 
--- Every plot a combat unit of a player we are at war with stands on, the
--- Barbarian seat included, keyed "x,y".
+-- A foreign roster includes units under fog and on visible plots where we
+-- cannot detect them. Use the acting seat's sight for movement, captures,
+-- attack reservations and peace decisions, just as on its published board.
+-- WorldInput.lua:1041 checks both the plot and the individual unit.
 CivvisBoard.hostilePlots = function(pid)
 	local plots = {};
 	local me = try(function() return Players[pid]; end, nil);
@@ -30836,6 +30858,7 @@ CivvisBoard.hostilePlots = function(pid)
 							and try(function() return diplomacy:IsAtWarWith(otherId); end, false) == true));
 				if hostile then
 					eachUnit(other, function(unit)
+						if not CivvisUnitVisible(pid, unit) then return; end
 						if not CivvisBoard.isCombatEscort(unit) then return; end
 						local x = tonumber(try(function() return unit:GetX(); end, nil));
 						local y = tonumber(try(function() return unit:GetY(); end, nil));
@@ -31751,9 +31774,6 @@ end;
 CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows)
 	local player = try(function() return Players[pid]; end, nil);
 	if player == nil then return; end
-	local visible = function(x, y)
-		return try(function() return PlayersVisibility[pid]:IsVisible(x, y); end, false) == true;
-	end
 	local scouts = {};
 	CivvisK.guard(function()
 		for _, otherId in ipairs(PlayerManager.GetAliveIDs() or {}) do
@@ -31763,10 +31783,11 @@ CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows)
 					and try(function() return other:IsBarbarian(); end, false) == true;
 				if barbarian then
 					eachUnit(other, function(unit)
+						if not CivvisUnitVisible(pid, unit) then return; end
 						if unitTypeName(unit) ~= "UNIT_SCOUT" then return; end
 						local x = tonumber(try(function() return unit:GetX(); end, nil));
 						local y = tonumber(try(function() return unit:GetY(); end, nil));
-						if x ~= nil and y ~= nil and visible(x, y) then
+						if x ~= nil and y ~= nil then
 							scouts[#scouts + 1] = {
 								id = tonumber(try(function() return unit:GetID(); end, nil)), x = x, y = y,
 							};
@@ -31961,11 +31982,12 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 					and try(function() return other:IsBarbarian(); end, false) == true;
 				if barbarian then
 					eachUnit(other, function(unit)
+						if not CivvisUnitVisible(pid, unit) then return; end
 						local name = unitTypeName(unit);
 						if not CivvisBoard.isCombatEscort(unit) then return; end
 						local x = tonumber(try(function() return unit:GetX(); end, nil));
 						local y = tonumber(try(function() return unit:GetY(); end, nil));
-						if x ~= nil and y ~= nil and visible(x, y) then
+						if x ~= nil and y ~= nil then
 							local raider = {
 								id = tonumber(try(function() return unit:GetID(); end, nil)),
 								unit = unit,
@@ -32371,13 +32393,14 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 					and try(function() return other:IsBarbarian(); end, false) == true;
 				if barbarian then
 					eachUnit(other, function(unit)
+						if not CivvisUnitVisible(pid, unit) then return; end
 						local name = unitTypeName(unit);
 						-- Barb scouts have a measured two-plot civilian-capture
 						-- floor; other combat units use the host path below.
 						if name ~= "UNIT_SCOUT" and not CivvisBoard.isCombatEscort(unit) then return; end
 						local x = tonumber(try(function() return unit:GetX(); end, nil));
 						local y = tonumber(try(function() return unit:GetY(); end, nil));
-						if x ~= nil and y ~= nil and visible(x, y) then
+						if x ~= nil and y ~= nil then
 							threats[#threats + 1] = {
 								id = tonumber(try(function() return unit:GetID(); end, nil)),
 								unit = unit, name = name, x = x, y = y,

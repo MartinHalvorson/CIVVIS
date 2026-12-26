@@ -58,11 +58,11 @@ local function player(id, human, minor)
     return p
 end
 
-local function world(mode, multiplayer, hotseat)
+local function world(mode, multiplayer, hotseat, humanId)
     local h = {turn=1, mode=mode, off={}, faiths={}, properties={}, open=false, blocked={}, scans=0}
     local players, majors, configs = {}, {}, {}
     for id = 0, 6 do
-        players[id] = player(id, id == 0, id == 6)
+        players[id] = player(id, id == (humanId or 0), id == 6)
         if id < 6 then majors[#majors+1] = players[id] end
         configs[id] = {GetLeaderTypeName=constant("L"..id), GetCivilizationTypeName=constant("C"..id),
             GetCivilizationDescription=constant("Known empire "..id), GetLeaderName=constant("Leader "..id)}
@@ -184,6 +184,31 @@ local function checkHotSeat()
     assert(not unknown:active(1, "WORKS") and next(unknown.p.properties) == nil)
 end
 checkHotSeat()
+-- Autoplay can take the human seat between the opening grants and
+-- the first strategy request. It must not move any opponent to the
+-- other half of a split or add an extra CIVVIS seat to a mixed game.
+do
+    for _, mode in ipairs({"split", "mixed", "strong", "firaxis"}) do
+        for _, person in ipairs({0, 3}) do
+            local row = world(mode, false, false, person)
+            row.env.LuaEvents = {NewGameInitialized=signal()}
+            row:load()
+            row.env.LuaEvents.NewGameInitialized()
+            row.players[person].IsHuman = constant(false)
+            row.env.LuaEvents.NewGameInitialized() -- A second callback must not deal the seats again.
+            local computer = 0
+            for id=0,5 do
+                if id~=person then computer = computer + 1 end
+                local plays = id~=person and mode~="firaxis" and (mode~="split" or computer%2==1)
+                local signed = false
+                for key in pairs(ids) do if row:active(id,key) then signed = true end end
+                assert(signed==plays, mode.." autoplay seat "..person.." changed strategy at "..id)
+                row:start(id)
+                assert((row.players[id].properties.CivvisRivalsMemory1~=nil)==plays)
+            end
+        end
+    end
+end
 -- The same Computer seats play at every native difficulty. Neither choosing
 -- a strategy nor switching it off may write the game's handicap or slot type.
 local function checkPicker()
@@ -274,6 +299,9 @@ for _, mode in ipairs({"mixed", "split"}) do
     if mode=="mixed" then shared.CivvisSoloSeats[2] = true end
     shared.CivvisAiFixRest = mode=="mixed" and ",4,5," or ",2,4,5,"
     row.players[1].IsHuman = constant(true)
+    row.env.LuaEvents = {NewGameInitialized=signal()}
+    row:load()
+    row.env.LuaEvents.NewGameInitialized()
     for id=1,5 do
         row:start(id)
         if shared.CivvisSoloSeats[id] then
@@ -1142,6 +1170,66 @@ local function checkPhases()
     assert(not turn:active(1,"EXPAND") and not turn:active(1,"SETTLE"),"200 standard turns are 100 online")
 end
 checkPhases()
+
+-- A Domination seat need not wait for a rival's victory clock to run out.
+do
+    local row=world("siege")
+    local env,p,victim=row.env,row.p,row.players[2]
+    local light,walls,legal,defence,near=true,0,true,25,0
+    local sent=0
+    for _=1,3 do row:addCity() end
+    p.met[2]=true
+    p.stats.GetMilitaryStrength=constant(200)
+    victim.stats.GetMilitaryStrength=constant(100)
+    env.PlayersVisibility={[1]={IsVisible=function() return light end}}
+    local city={GetX=constant(5),GetY=constant(0),IsOriginalCapital=constant(true)}
+    victim.GetCities=constant({GetCapitalCity=constant(city)})
+    env.DefenseTypes.DISTRICT_OUTER=1
+    env.Map.GetPlot=constant({GetArea=constant(1)})
+    env.Map.GetPlotDistance=function(x,y,u,v) return math.abs(x-u)+math.abs(y-v) end
+    env.CityManager={GetDistrictAt=function()
+        assert(light,"never inspect fogged defences")
+        return {GetMaxDamage=function() return walls end,GetDefenseStrength=function() return defence end}
+    end}
+    row.info.Units[10]={Domain="DOMAIN_LAND",Combat=25}
+    row.info.Units[11]={Domain="DOMAIN_LAND",Combat=15,RangedCombat=25}
+    for i=1,4 do
+        p.units[i]={GetUnitType=constant(i==1 and 10 or 11),GetX=constant(i==1 and 3 or i==2 and 4 or 1),
+            GetY=constant(0),IsEmbarked=constant(false),GetDamage=constant(0)}
+    end
+    env.ExposedMembers.CivvisRivalsObserve=function(id)
+        local s=row.observe(id)
+        s.nearby=near
+        return s
+    end
+    env.WarTypes={FORMAL_WAR=4}
+    env.ExposedMembers.CivvisRivalsWars=function(id,target)
+        assert(id==1 and target==2)
+        if legal then return "FORMAL_WAR" end
+    end
+    function p:DeclareWarOn(id,kind)
+        assert(id==2 and kind==4)
+        sent=sent+1
+        self.atWar[id]=true
+    end
+    local function peace()
+        row:next()
+        assert(sent==0 and not p.properties.CivvisRivalsFault1)
+    end
+    light=false; peace()
+    light,walls=true,100; peace()
+    walls,legal=0,false; peace()
+    legal,defence=true,40; peace()
+    defence,near=25,1; peace()
+    near=nil; peace()
+    near,p.units[1].GetDamage=0,constant(50); peace()
+    p.units[1].GetDamage,p.units[2].GetX=constant(0),constant(1); peace()
+    p.units[2].GetX,victim.stats.GetMilitaryStrength=constant(4),constant(180); peace()
+    victim.stats.GetMilitaryStrength=constant(100)
+    row:next()
+    row:next()
+    assert(sent==1 and not p.properties.CivvisRivalsFault1,"one legal strike on the visible capital")
+end
 
 -- Everybody turns on whoever is about to win: no new friendship from a third of
 -- the civilizations won over, war from half, by a seat that can carry it.
