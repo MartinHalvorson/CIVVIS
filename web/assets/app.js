@@ -31142,12 +31142,12 @@ function empireSpies() {
     const actions = assign.filter(a => a.spy === spy.id)
       .map(a => empireAct(a, `Post to ${cityName(a.city)}`))
       .concat(missions.filter(a => a.spy === spy.id)
-        .map(a => empireAct(a, `⚙ ${titleCase(a.mission)}`, "primary")))
+        .map(spyMissionRow))
       .concat(promote.filter(a => a.spy === spy.id)
         .map(a => empireAct(a, `⬆ ${titleCase(a.promotion)}`)));
     return empireCard({
       title: `Agent #${spy.id}`,
-      kind: `Level ${spy.level || 1}${(spy.promotions || []).length
+      kind: `${spyRank(spy)}${(spy.promotions || []).length
         ? " · " + spy.promotions.map(titleCase).join(", ") : ""}`,
       cls: spy.mission ? "filled" : "",
       note: `Posted in ${posted}. ${busy}`,
@@ -34777,8 +34777,8 @@ function drawPedia() {
   const boost = study ? boostRequirement(study[entry.id]) : "";
   detail.innerHTML =
     `<h3>${entry.name}</h3><div class="pedia-summary">${entry.summary || titleCase(entry.category)}</div>` +
-    entry.facts.map(([label, value]) =>
-      `<div class="pedia-fact"><span>${label}</span><span>${boost && /^(Eureka|Inspiration)$/.test(label) ? escapeAttr(boost) : value}</span></div>`).join("") +
+    entry.facts.map(([label, value], i) =>
+      `<div class="pedia-fact"><span>${label === (entry.facts[i - 1] || [])[0] ? "" : label}</span><span>${boost && /^(Eureka|Inspiration)$/.test(label) ? escapeAttr(boost) : value}</span></div>`).join("") +
     (entry.links.length
       ? `<div class="pedia-links">` + entry.links.map(link => {
           const target = byKey.get(link);

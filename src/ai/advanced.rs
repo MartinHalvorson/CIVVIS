@@ -23444,7 +23444,9 @@ impl AdvancedAi {
                     g.cities
                         .values()
                         .find(|capital| capital.is_capital && capital.original_owner == player.id)
-                        .is_none_or(|capital| owner_after(capital) != player.id)
+                        // An undiscovered capital is not evidence a living
+                        // opponent lost it. Never waive safety on that guess.
+                        .map_or(!player.alive, |capital| owner_after(capital) != player.id)
                 });
         }
         majors.iter().all(|player| {
