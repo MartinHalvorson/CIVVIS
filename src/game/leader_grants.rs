@@ -86,7 +86,7 @@ impl Game {
     pub(super) fn digs_early(&self, pid: usize, district: Name) -> bool {
         district == crate::name!("canal")
             && self.led_by_default(pid, "China", "LEADER_QIN")
-            && self.has_tech(pid, crate::name!("masonry"))
+            && self.players[pid].techs.contains(&crate::name!("masonry"))
     }
 
     /// Catherine de Medici leads `pid`: neither Eleanor's France nor the

@@ -201,24 +201,9 @@ const FEAT_NATURAL_WONDER: u8 = 1;
 const FEAT_BLOCKS_DISTRICT: u8 = 2;
 const FEAT_IMPASSABLE: u8 = 4;
 
-const NO_TECH_BIT: u8 = u8::MAX;
-
-#[derive(Clone, Copy)]
-struct SiteResourceMeta {
-    tech: Option<Name>,
-    civic: Option<Name>,
-    tech_bit: u8,
-    civic_bit: u8,
-    /// Whether a `Resource_Harvests` row clears it: the Bonus resources.
-    is_harvested: bool,
-    harvest_tech: Option<Name>,
-    harvest_tech_bit: u8,
-}
-
 struct SiteRuleTables {
     feature_flags: Vec<u8>,
     terrain_adj_flags: Vec<u16>,
-    resource_meta: Vec<Option<SiteResourceMeta>>,
     district_family: Vec<Option<Name>>,
     district_specialty: Vec<bool>,
     district_placement: Vec<DistrictPlacement>,
@@ -269,33 +254,6 @@ impl SiteRuleTables {
                 terrain_adj_flags[id] = flags;
             }
         }
-        let tech_bit_of = |t: Option<Name>| -> u8 {
-            t.and_then(|n| rules.techs.position_of(n))
-                .filter(|&idx| idx < 128)
-                .map_or(NO_TECH_BIT, |idx| idx as u8)
-        };
-        let civic_bit_of = |c: Option<Name>| -> u8 {
-            c.and_then(|n| rules.civics.position_of(n))
-                .filter(|&idx| idx < 128)
-                .map_or(NO_TECH_BIT, |idx| idx as u8)
-        };
-        let mut resource_meta = Vec::new();
-        for (&r, spec) in &rules.resources {
-            let id = r.id() as usize;
-            if id >= resource_meta.len() {
-                resource_meta.resize(id + 1, None);
-            }
-            let harvest_tech = spec.harvest.as_ref().and_then(|harvest| harvest.tech);
-            resource_meta[id] = Some(SiteResourceMeta {
-                tech: spec.tech,
-                civic: spec.civic,
-                tech_bit: tech_bit_of(spec.tech),
-                civic_bit: civic_bit_of(spec.civic),
-                is_harvested: spec.harvest.is_some(),
-                harvest_tech,
-                harvest_tech_bit: tech_bit_of(harvest_tech),
-            });
-        }
         let mut district_family = Vec::new();
         let mut district_specialty = Vec::new();
         let mut district_placement = Vec::new();
@@ -337,7 +295,6 @@ impl SiteRuleTables {
         Self {
             feature_flags,
             terrain_adj_flags,
-            resource_meta,
             district_family,
             district_specialty,
             district_placement,
@@ -687,17 +644,12 @@ impl Game {
         true
     }
 
-    pub(in crate::game) fn build_city_site_scan(
-        &self,
-        city: &City,
-        bits: Option<(u128, u128)>,
-    ) -> CitySiteScan {
+    pub(in crate::game) fn build_city_site_scan(&self, city: &City) -> CitySiteScan {
         let names = DistrictSiteNames::get();
         let terrain_flags = &TerrainFlagsTable::get(&self.rules).terrain_flags;
         let tiles_slice = self.map.tiles.values().as_slice();
-        let never_harvests = self.never_harvests(city.owner);
         let [forest_waits, jungle_waits, marsh_waits] = [names.forest, names.jungle, names.marsh]
-            .map(|feature| self.feature_waits(city.owner, bits, feature));
+            .map(|feature| self.feature_waits(city.owner, feature));
 
         let mut bufs = CITY_SITE_SCAN_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
@@ -853,46 +805,9 @@ impl Game {
                     };
                 let wonder_base_ok = !feat_impassable;
                 let mut ground_barred = feat_blocks_district;
-                if let Some(rm) = tile.resource.and_then(|r| {
-                    stables
-                        .resource_meta
-                        .get(r.id() as usize)
-                        .copied()
-                        .flatten()
-                }) {
-                    let res_unlocked = match bits {
-                        Some((tb, cb)) => {
-                            let tech_ok = rm.tech.is_none()
-                                || if rm.tech_bit != NO_TECH_BIT {
-                                    (tb & (1u128 << rm.tech_bit)) != 0
-                                } else {
-                                    self.players[city.owner]
-                                        .techs
-                                        .contains(rm.tech.as_ref().unwrap())
-                                };
-                            tech_ok
-                                && (rm.civic.is_none()
-                                    || if rm.civic_bit != NO_TECH_BIT {
-                                        (cb & (1u128 << rm.civic_bit)) != 0
-                                    } else {
-                                        self.players[city.owner]
-                                            .civics
-                                            .contains(rm.civic.as_ref().unwrap())
-                                    })
-                        }
-                        None => self.unlocked_with_bits(city.owner, bits, &rm.tech, &rm.civic),
-                    };
-                    if res_unlocked {
-                        ground_barred |= !rm.is_harvested
-                            || never_harvests
-                            || rm.harvest_tech.is_some_and(|tech| match bits {
-                                Some((tb, _)) if rm.harvest_tech_bit != NO_TECH_BIT => {
-                                    (tb & (1u128 << rm.harvest_tech_bit)) == 0
-                                }
-                                _ => !self.has_tech_with_bits(city.owner, bits, tech),
-                            });
-                    }
-                }
+                ground_barred |= tile
+                    .resource
+                    .is_some_and(|resource| self.resource_bars_a_site(city.owner, resource));
                 let district_base_ok = is_passable && !ground_barred;
                 if !wonder_base_ok && !district_base_ok {
                     continue;
@@ -1612,7 +1527,7 @@ impl Game {
 
     /// Whether `pid` cannot clear `feature` yet: the technology is missing, or
     /// a Deforestation Treaty protects it from everybody.
-    fn feature_waits(&self, pid: usize, bits: Option<(u128, u128)>, feature: Name) -> bool {
+    fn feature_waits(&self, pid: usize, feature: Name) -> bool {
         let names = DistrictSiteNames::get();
         let needed = if feature == names.forest {
             names.mining
@@ -1623,7 +1538,7 @@ impl Game {
         } else {
             return false;
         };
-        !self.has_tech_with_bits(pid, bits, needed)
+        !self.players[pid].techs.contains(&needed)
             || self.congress_effect_active("deforestation_treaty", "A", &feature)
     }
 
@@ -1632,16 +1547,16 @@ impl Game {
     /// resources, from that row's technology on, and never by the Maori, who
     /// harvest nothing. An Antiquity Site or a Shipwreck holds its tile like a
     /// deposit. None of them can bar a site while `pid` cannot see it.
-    fn resource_bars_a_site(&self, pid: usize, bits: Option<(u128, u128)>, resource: Name) -> bool {
+    fn resource_bars_a_site(&self, pid: usize, resource: Name) -> bool {
         self.rules
             .resources
             .get_interned(resource)
             .is_some_and(|spec| {
-                self.unlocked_with_bits(pid, bits, &spec.tech, &spec.civic)
+                self.unlocked(pid, &spec.tech, &spec.civic)
                     && spec.harvest.as_ref().is_none_or(|harvest| {
                         harvest
                             .tech
-                            .is_some_and(|tech| !self.has_tech_with_bits(pid, bits, tech))
+                            .is_some_and(|tech| !self.players[pid].techs.contains(&tech))
                             || self.never_harvests(pid)
                     })
             })
@@ -1650,12 +1565,11 @@ impl Game {
     /// Whether what lies on `tile` keeps `pid` from building there, wherever
     /// the plot is: the resource, or a feature nobody clears.
     pub(crate) fn plot_is_never_cleared(&self, pid: usize, tile: &crate::game::Tile) -> bool {
-        let bits = self.player_tech_civic_bits(pid);
         tile.feature
             .is_some_and(|feature| self.feature_bars_a_site(feature))
             || tile
                 .resource
-                .is_some_and(|resource| self.resource_bars_a_site(pid, bits, resource))
+                .is_some_and(|resource| self.resource_bars_a_site(pid, resource))
     }
 
     /// Mana, `TRAIT_MAORI_PREVENT_HARVEST`.
@@ -1666,7 +1580,6 @@ impl Game {
     /// Whether `pid` could zone a land district on `tile` as it stands, before
     /// the district's own rules.
     pub(super) fn ground_is_free(&self, pid: usize, tile: &crate::game::Tile) -> bool {
-        let bits = self.player_tech_civic_bits(pid);
         !tile.flooded
             && tile.fallout_until <= self.turn
             && !tile.is_a_building_site()
@@ -1675,7 +1588,7 @@ impl Game {
             && self.rules.is_passable(tile)
             && !tile
                 .feature
-                .is_some_and(|feature| self.feature_waits(pid, bits, feature))
+                .is_some_and(|feature| self.feature_waits(pid, feature))
             && !self.plot_is_never_cleared(pid, tile)
     }
 
@@ -1743,7 +1656,6 @@ impl Game {
         let mut out: Vec<Pos> = Vec::new();
         let names = DistrictSiteNames::get();
         let player = &self.players[city.owner];
-        let bits = self.player_tech_civic_bits(city.owner);
         let vietnam_specialty = player.civ == "Vietnam" && spec.is_land_specialty();
         let gaul_specialty = player.civ == "Gaul" && spec.specialty;
         let national_park = names.national_park;
@@ -1795,7 +1707,7 @@ impl Game {
                 if self.feature_bars_a_site(feature)
                     || (!vietnam_specialty
                         && placement != DistrictPlacement::Forest
-                        && self.feature_waits(city.owner, bits, feature))
+                        && self.feature_waits(city.owner, feature))
                 {
                     continue;
                 }
@@ -1838,7 +1750,7 @@ impl Game {
                 continue;
             }
             if t.resource
-                .is_some_and(|resource| self.resource_bars_a_site(city.owner, bits, resource))
+                .is_some_and(|resource| self.resource_bars_a_site(city.owner, resource))
             {
                 continue;
             }
@@ -1962,9 +1874,8 @@ impl Game {
         {
             return Vec::new();
         }
-        let bits = self.player_tech_civic_bits(city.owner);
         if !skip_prereqs
-            && (!self.unlocked_with_bits(city.owner, bits, &spec.tech, &spec.civic)
+            && (!self.unlocked(city.owner, &spec.tech, &spec.civic)
                 || (spec.founded_religion && self.players[city.owner].religion.is_none())
                 || spec
                     .requires_buildings
@@ -2044,11 +1955,10 @@ impl Game {
                 || ((tile.feature.is_some_and(|feature| {
                     // A Wonder that asks for a feature stands on it uncleared.
                     self.feature_bars_a_site(feature)
-                        || (spec.feature.is_empty()
-                            && self.feature_waits(city.owner, bits, feature))
+                        || (spec.feature.is_empty() && self.feature_waits(city.owner, feature))
                 }) || tile
                     .resource
-                    .is_some_and(|resource| self.resource_bars_a_site(city.owner, bits, resource)))
+                    .is_some_and(|resource| self.resource_bars_a_site(city.owner, resource)))
                     && !Self::wonder_is_begun_at(city, wname, pos))
             {
                 continue;
@@ -2309,7 +2219,6 @@ impl Game {
     /// The specialty district families this player has unlocked.
     fn available_district_families(&self, pid: usize) -> Vec<Name> {
         let names = DistrictSiteNames::get();
-        let bits = self.player_tech_civic_bits(pid);
         let player_civ = self.players[pid].civ.as_str();
         let mut uses_civ6_cache: Option<bool> = None;
         let mut owns_civ = |civ: &str| -> bool {
@@ -2328,7 +2237,7 @@ impl Game {
             if cand_spec.buildable
                 && cand_spec.specialty
                 && candidate != names.thanh
-                && self.unlocked_with_bits(pid, bits, &cand_spec.tech, &cand_spec.civic)
+                && self.unlocked(pid, &cand_spec.tech, &cand_spec.civic)
                 && cand_spec.unique_to.as_deref().is_none_or(&mut owns_civ)
                 && (replaced_by_civ.is_empty() || !replaced_by_civ.contains(&candidate))
             {

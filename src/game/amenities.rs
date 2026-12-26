@@ -1011,13 +1011,12 @@ impl Game {
             });
         let zanzibar = can_cs && self.grants_city_state_unique_bonus(pid, "Zanzibar");
         let tiles_state_id = self.map.tiles.state_id();
-        let tech_civic_bits = self.player_tech_civic_bits(pid);
+        let knowledge = self.knowledge_key(pid);
         #[derive(Clone, Copy, PartialEq, Eq)]
         struct EmpireLuxKey {
             rules_ptr: usize,
             tiles_state_id: u64,
-            tech_bits: u128,
-            civic_bits: u128,
+            knowledge: u64,
             owned_sig: u64,
             trade_deals_sig: u64,
             flags: u8,
@@ -1140,63 +1139,55 @@ impl Game {
             }
             h ^ (h >> 29)
         };
-        let cache_key = if tiles_state_id != 0
-            && self.rules.techs.len() <= 128
-            && self.rules.civics.len() <= 128
-        {
-            tech_civic_bits.map(|(tech_bits, civic_bits)| {
-                const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
-                let city_stamps = self.cities.vision_stamps();
-                let mut owned_sig = city_stamps.owned(pid).wrapping_mul(MUL);
-                for &minor in clients {
+        let cache_key = (tiles_state_id != 0).then(|| {
+            const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+            let city_stamps = self.cities.vision_stamps();
+            let mut owned_sig = city_stamps.owned(pid).wrapping_mul(MUL);
+            for &minor in clients {
+                owned_sig = (owned_sig
+                    ^ (minor as u64).wrapping_mul(0x517c_c1b7_2722_0a95)
+                    ^ city_stamps.owned(minor))
+                .wrapping_mul(MUL);
+            }
+            if let Some(minor) = amani_minor {
+                if !clients.contains(&minor) {
                     owned_sig = (owned_sig
-                        ^ (minor as u64).wrapping_mul(0x517c_c1b7_2722_0a95)
+                        ^ (minor as u64).wrapping_mul(0x94d0_49bb_1331_11eb)
                         ^ city_stamps.owned(minor))
                     .wrapping_mul(MUL);
                 }
-                if let Some(minor) = amani_minor {
-                    if !clients.contains(&minor) {
-                        owned_sig = (owned_sig
-                            ^ (minor as u64).wrapping_mul(0x94d0_49bb_1331_11eb)
-                            ^ city_stamps.owned(minor))
-                        .wrapping_mul(MUL);
-                    }
-                }
-                owned_sig ^= owned_sig >> 29;
-                let trade_deals_sig = if has_resource_trade {
-                    let mut sig = 1u64;
-                    for deal in &self.active_trade_deals {
-                        if deal.ends > self.turn && (deal.from == pid || deal.to == pid) {
-                            let dir = u64::from(deal.from == pid) | 2;
-                            sig = (sig ^ dir).wrapping_mul(MUL);
-                            for (res, &amt) in &deal.offer.resources {
-                                let rh = hash_bytes_fast(res.as_bytes());
-                                sig = (sig ^ rh ^ (amt as u64)).wrapping_mul(MUL);
-                            }
-                            sig = (sig ^ 0xA5A5_5A5A).wrapping_mul(MUL);
-                            for (res, &amt) in &deal.request.resources {
-                                let rh = hash_bytes_fast(res.as_bytes());
-                                sig = (sig ^ rh ^ ((amt as u64).rotate_left(17))).wrapping_mul(MUL);
-                            }
+            }
+            owned_sig ^= owned_sig >> 29;
+            let trade_deals_sig = if has_resource_trade {
+                let mut sig = 1u64;
+                for deal in &self.active_trade_deals {
+                    if deal.ends > self.turn && (deal.from == pid || deal.to == pid) {
+                        let dir = u64::from(deal.from == pid) | 2;
+                        sig = (sig ^ dir).wrapping_mul(MUL);
+                        for (res, &amt) in &deal.offer.resources {
+                            let rh = hash_bytes_fast(res.as_bytes());
+                            sig = (sig ^ rh ^ (amt as u64)).wrapping_mul(MUL);
+                        }
+                        sig = (sig ^ 0xA5A5_5A5A).wrapping_mul(MUL);
+                        for (res, &amt) in &deal.request.resources {
+                            let rh = hash_bytes_fast(res.as_bytes());
+                            sig = (sig ^ rh ^ ((amt as u64).rotate_left(17))).wrapping_mul(MUL);
                         }
                     }
-                    sig ^ (sig >> 29)
-                } else {
-                    0
-                };
-                EmpireLuxKey {
-                    rules_ptr: Arc::as_ptr(&self.rules) as usize,
-                    tiles_state_id,
-                    tech_bits,
-                    civic_bits,
-                    owned_sig,
-                    trade_deals_sig,
-                    flags: u8::from(bonuses) | (u8::from(zanzibar) << 1),
                 }
-            })
-        } else {
-            None
-        };
+                sig ^ (sig >> 29)
+            } else {
+                0
+            };
+            EmpireLuxKey {
+                rules_ptr: Arc::as_ptr(&self.rules) as usize,
+                tiles_state_id,
+                knowledge,
+                owned_sig,
+                trade_deals_sig,
+                flags: u8::from(bonuses) | (u8::from(zanzibar) << 1),
+            }
+        });
         let mut computed_local_hash: Option<u64> = None;
         if let Some(key) = cache_key {
             let set_idx = (pid.wrapping_mul(0x9E37_79B9)
@@ -1211,8 +1202,7 @@ impl Game {
                     // `s.rules_weak` pins the `ArcInner<Rules>` address, so matching
                     // live `key.rules_ptr` guarantees `strong_count >= 1` with no atomic load.
                     s.key.rules_ptr == key.rules_ptr
-                        && s.key.tech_bits == key.tech_bits
-                        && s.key.civic_bits == key.civic_bits
+                        && s.key.knowledge == key.knowledge
                         && s.key.owned_sig == key.owned_sig
                         && s.key.trade_deals_sig == key.trade_deals_sig
                         && s.key.flags == key.flags
@@ -1329,7 +1319,6 @@ impl Game {
                     bonuses,
                     zanzibar,
                     has_resource_trade,
-                    tech_civic_bits,
                 );
                 assert_eq!(
                     *cached, fresh,
@@ -1346,7 +1335,6 @@ impl Game {
             bonuses,
             zanzibar,
             has_resource_trade,
-            tech_civic_bits,
         ));
         if let Some(key) = cache_key {
             let local_tiles_hash = computed_local_hash.unwrap_or_else(compute_lux_local_hash);
@@ -1399,7 +1387,6 @@ impl Game {
         bonuses: bool,
         zanzibar: bool,
         has_resource_trade: bool,
-        tech_civic_bits: Option<(u128, u128)>,
     ) -> BTreeSet<Name> {
         let mut luxuries: BTreeSet<Name> = if !has_resource_trade {
             // Fast path: with no active resource trades for `pid`, every
@@ -1490,12 +1477,7 @@ impl Game {
                             let unlocked = if !rentry.needs_unlock {
                                 true
                             } else if let Some(spec) = self.rules.resources.get_interned(resource) {
-                                self.unlocked_with_bits(
-                                    pid,
-                                    tech_civic_bits,
-                                    &spec.tech,
-                                    &spec.civic,
-                                )
+                                self.unlocked(pid, &spec.tech, &spec.civic)
                             } else {
                                 false
                             };
@@ -1577,8 +1559,7 @@ impl Game {
                 if spec.class != "luxury" && !(bonuses && bonus) {
                     return;
                 }
-                let visible =
-                    self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic);
+                let visible = self.unlocked(pid, &spec.tech, &spec.civic);
                 let ordinary = if visible {
                     held.own.get(&name).copied().unwrap_or(0)
                         + held
@@ -1935,7 +1916,7 @@ impl Game {
     #[inline(never)]
     fn add_mound_amenities(&self, pid: usize, mound_count: usize, names: &AmenityNames) -> f64 {
         let mound = &self.rules.improvements[names.mound];
-        let mound_limit = if self.has_civic(pid, names.natural_history) {
+        let mound_limit = if self.players[pid].civics.contains(&names.natural_history) {
             mound
                 .effects
                 .get("city_amenity_limit_after_natural_history")
@@ -2384,21 +2365,14 @@ impl Game {
         cities: &[&City],
         tables: &AmenityRuleTables,
     ) -> Option<LuxuryAllocBoardKey> {
-        let (tech_bits, civic_bits) = self.player_tech_civic_bits(pid)?;
         let player = &self.players[pid];
         let mix_str = |acc: &mut u64, s: &str| {
             *acc = (*acc ^ hash_bytes_fast(s.as_bytes())).key_mix();
         };
-        let mut player_sig = (tech_bits as u64)
-            ^ ((tech_bits >> 64) as u64).rotate_left(13)
-            ^ (civic_bits as u64).rotate_left(29)
-            ^ ((civic_bits >> 64) as u64).rotate_left(43);
-        player_sig = (player_sig
-            ^ (((player.techs.len() as u64) << 32)
-                | (player.civics.len() as u64)
-                | (u64::from(player.is_minor) << 61)
-                | (u64::from(player.is_barbarian) << 62)
-                | (u64::from(player.is_free_city) << 63)))
+        let mut player_sig = (self.knowledge_key(pid)
+            ^ u64::from(player.is_minor)
+            ^ (u64::from(player.is_barbarian) << 1)
+            ^ (u64::from(player.is_free_city) << 2))
             .key_mix();
         mix_str(&mut player_sig, player.civ.as_str());
         if let Some(gov) = player.government.as_deref() {
@@ -2722,9 +2696,7 @@ impl Game {
         let can_board_cache = !self.query_memo.policy_reads_on.get()
             && self.players[pid].attached_modifiers.is_empty()
             && self.observed_city_palaces.is_empty()
-            && self.map.tiles.state_id() != 0
-            && self.rules.techs.len() <= 128
-            && self.rules.civics.len() <= 128;
+            && self.map.tiles.state_id() != 0;
         let board_key = if can_board_cache {
             let tables = amenity_rule_tables(&self.rules);
             self.luxury_alloc_board_key(pid, cities, tables)

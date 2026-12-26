@@ -731,9 +731,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // have the accents of their names.
     // 2026-12-25: Catherine's Court Festival and Yongle's three Lijia projects.
     // 2026-12-25, words only: the beliefs say what they pay, for what, and to whom.
+    // 2026-12-26: a Seastead's Tourism is its Culture, not a second number.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:f3100ea04b30ad23"
+        "fnv1a64:b6ac4a96a5831e43"
     );
 }
 

@@ -74,7 +74,7 @@ impl Game {
             .units
             .get_interned(kind)
             .and_then(|spec| spec.obsolete_tech)
-            .is_some_and(|tech| self.has_tech(pid, tech))
+            .is_some_and(|tech| self.players[pid].techs.contains(&tech))
         {
             return true;
         }
