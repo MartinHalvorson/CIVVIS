@@ -304,6 +304,10 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
   assert.deepEqual(worlds.map(({ page, seed, turns: watched }) => [page, seed, watched]),
     [["", 5, turns], ["", 6, turns], ["fronts", 9, turns], ["play", 4, 0]]);
   const saidOf = (world) => { const said = []; world.play((method, target, body) => said.push([`${method} ${target.split("?")[0]}`, body])); return said; };
+  const reads = [];
+  worlds[0].play((_, target) => reads.push(target));
+  assert.ok(reads.some((target) => target.endsWith("&baked=5:1:0:0")));
+  assert.ok(reads.some((target) => target.endsWith("&planet=1")));
   assert.deepEqual(saidOf(worlds[2]).slice(0, 2),
     [["POST /new", { spectate: true, force: true, state: false }], ["POST /view", { player: 3, state: false }]]);
   assert.ok(!saidOf(worlds[2]).some(([what]) => what === "POST /action"));

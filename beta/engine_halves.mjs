@@ -386,6 +386,9 @@ export function openingsOf(shim) {
     worlds.push({ page: "", seed: +seed, turns: WATCHED_TURNS, play(ask) {
       ask("GET", "/runtime");
       ask("POST", "/pace", { ...bank.settings, state: false });
+      // A visitor who drew the map from its file asks for its tile marks.
+      // The first part needs this path as well as the full opening below.
+      ask("GET", `/state?painted=&viewer=h&think=0&planet=1&baked=${seed}:1:0:0`);
       for (const read of reads) ask("GET", read);
     } });
   }

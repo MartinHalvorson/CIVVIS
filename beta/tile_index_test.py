@@ -268,21 +268,21 @@ function ask(method, path, body, raw = false) {
 let baked = { read: null, left: new Set(["state", "rules", "gene_program"]) };
 function bakedAnswerFor(method, target) {
   if (target === "/rules" && baked.left.delete("rules")) return "rules";
-  if (target === "/state" && baked.left.delete("state")) return "state";
+  if (target.startsWith("/state?") && baked.left.delete("state")) return "state";
   return null;
 }
 """ + between(SHIM, "  let engineHeard;", "  // The engine's answer or the baked one") + opening_src + """
 (async () => {
   // 1. Baked /rules is the answer -> the engine is never asked for them.
-  const world = { seed: 7, turn: 1, spectate: true, map: { tiles: [{}, {}, {}] } };
+  const world = { seed: 7, turn: 1, frame_sequence: 0, spectate: true, map: { tiles: [{}, {}, {}] } };
   baked.read = Promise.resolve({ rules: { baked: true }, state: world });
   assert.deepEqual(await askOpening("GET", "/rules", ""), { baked: true });
   assert.equal(worker.posted.length, 0);
 
-  // 2. Baked /state wins first -> the engine's is asked for, left packed and counted as a whole map.
+  // 2. A previous file still gets an unread whole map.
   const own = (text) => { const id = worker.posted.pop().id, raw = pending.get(id).raw;
     answered({ target: worker, data: { id, ok: true, answer: UTF8_ENCODER.encode(text) } }); return raw; };
-  assert.equal((await askOpening("GET", "/state", "")).seed, 7);
+  assert.equal((await askOpening("GET", "/state?planet=1", "")).seed, 7);
   const beforeStateReply = parseCount, text = JSON.stringify(world);
   assert.equal(own(text), true);
   await Promise.resolve();
@@ -290,11 +290,26 @@ function bakedAnswerFor(method, target) {
   assert.equal("checked" in report.opening, false);
   assert.deepEqual([report.fullMapFrames, report.fullMapTiles, report.fullMapBytes], [1, 3, text.length]);
 
+  // The page has drawn the whole map. Only ask the engine to remember its tiles.
+  for (const [view, watch, marks] of [[null, true, true], [0, true, false], [null, false, false]]) {
+    baked.view = view;
+    baked.left.add("state");
+    baked.read = Promise.resolve({state:{...world, spectate:watch}, state_bytes:999});
+    const before = report.fullMapBytes;
+    await askOpening("GET", "/state?planet=1", "");
+    assert.equal(worker.posted.at(-1).path, "/state?planet=1" + (marks ? "&baked=7:1:0:0" : ""));
+    assert.equal(own(marks ? "null" : text), true);
+    await Promise.resolve();
+    assert.equal(report.fullMapBytes - before, marks ? 999 : text.length);
+  }
+  baked.read = Promise.resolve({state:world, state_bytes:999});
+
   // The publish check's visit holds the two against each other, whole.
   for (const [answer, differed] of [[text, false], [text.replace("{}", "[]"), true]]) {
     OPENING_CHECK_WHOLE = true;
     baked.left.add("state");
-    await askOpening("GET", "/state", "");
+    await askOpening("GET", "/state?planet=1", "");
+    assert.equal(worker.posted.at(-1).path, "/state?planet=1");
     assert.equal(own(answer), false);
     await Promise.resolve();
     assert.deepEqual([report.opening.checked, report.opening.differed], [true, differed]);

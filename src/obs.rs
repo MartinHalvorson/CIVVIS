@@ -1724,6 +1724,8 @@ mod player_rows;
 mod units_and_cities;
 mod viewer;
 mod world;
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) use map_tiles::opening_tile_marks;
 use map_tiles::MapTiles;
 use own_empire::own_empire;
 use player_rows::Standings;

@@ -108,6 +108,8 @@ window.Worker = class {
     let answer;
     if (message.path === "/runtime") {
       answer = { commit: new URL(location.href).searchParams.get("build") || "test" };
+    } else if (message.path.startsWith("/state") && message.path.includes("&baked=")) {
+      answer = null;
     } else if (message.path.startsWith("/state") && watched(message.path)) {
       const w = window.world;
       const have = (/[?&]have=([^&]*)/.exec(message.path) || [])[1];
@@ -539,7 +541,8 @@ def stage_a_baked_opening(stage: pathlib.Path) -> None:
         shim.replace(placeholder, f"const OPENING_BANK = {json.dumps(bank)};"), encoding="utf-8")
     openings = stage / "assets" / "openings"
     openings.mkdir(parents=True, exist_ok=True)
-    opening = {"state": {"seed": BAKED_SEED, "turn": 1, "baked": "opening", "map": {"tiles": [{}, {}]}},
+    opening = {"state": {"seed": BAKED_SEED, "turn": 1, "frame_sequence": 0, "spectate": True,
+                         "baked": "opening", "map": {"tiles": [{}, {}]}}, "state_bytes": 123,
                "rules": {"baked": "rules"}, "gene_program": {"baked": "genes"}}
     (openings / f"{BAKED_SEED}.json.gz").write_bytes(gzip.compress(json.dumps(opening).encode()))
     (stage / "baked.html").write_text(
@@ -567,10 +570,9 @@ def engine_note(dev) -> dict | None:
 
 def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     """While the engine is still on its way, a first visit's opening reads are
-    answered from the baked bank, on the bank's seed, and the engine is asked
-    for its world all the same, which its first turn is a change to; once this
-    browser holds the engine, it is not. The rules and the gene program are
-    the file's alone: the engine is not asked for what the page has."""
+    answered from the baked bank on the bank's seed. The engine need only
+    remember the tiles of that world. Once the browser holds the engine,
+    the next visit gets its opening from the engine itself."""
     forget_the_visits_before(dev, port)
     dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/baked.html?site=1&cold=1&visit=baked"})
     deadline = time.time() + 15
@@ -590,7 +592,7 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     assert dev.evaluate("window.CIVVIS_WORLD_FILE.then((told) => told === undefined ? 'in' : 'told')") == "in"
     assert dev.evaluate("fetch('/gene-program').then(r => r.json())") == {"baked": "genes"}
     calls = dev.evaluate("window.workerCalls")
-    assert calls == ["/runtime", "/pace", "/state?painted=&viewer=x&think=0&planet=1"], calls
+    assert calls == ["/runtime", "/pace", f"/state?painted=&viewer=x&think=0&planet=1&baked={BAKED_SEED}:1:0:0"], calls
     seeds = set(dev.evaluate("window.workerSeeds"))
     assert seeds == {BAKED_SEED}, seeds
     assert dev.evaluate("window.__civvisBeta.opening && window.__civvisBeta.opening.baked") is True
@@ -630,12 +632,11 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     # The engine has loaded: the note is gone with it, and the world may turn.
     assert dev.evaluate("window.CIVVIS_ENGINE_LOADING") is False
     assert engine_note(dev) is None, engine_note(dev)
-    # Its answer for the world is the whole map the turns after it are changes
-    # to, and is counted so (`map_delivery_problems`, beta/verify.py). It is
-    # left packed: only `?opening=check` holds it against the baked one.
+    # Count the full map the page actually drew from the opening file.
+    # The engine answered with just four bytes (null).
     report = dev.evaluate("window.__civvisBeta")
     assert "checked" not in report["opening"], report["opening"]
-    assert (report["fullMapFrames"], report["fullMapTiles"]) == (1, 2) and report["fullMapBytes"] > 0, report
+    assert (report["fullMapFrames"], report["fullMapTiles"], report["fullMapBytes"]) == (1, 2, 123), report
     assert dev.evaluate("window.workerCalls") == calls, dev.evaluate("window.workerCalls")
     seen = dev.evaluate("localStorage.getItem('civvis-engine-seen')") or ""
     assert seen.endswith("civvis.wasm"), seen

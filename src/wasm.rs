@@ -424,6 +424,21 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
             let held = query_value(target, "have").and_then(held_frame);
             let budget = held.map_or(0, |held| advance_one_frame(session, held));
             let frame = current_frame(session);
+            // A first visit may already have drawn this very world from
+            // the opening bank. Remember its tiles as if we had sent them.
+            // Only the opening omniscient spectator can take this path.
+            if held.is_none()
+                && frame.turn == 1
+                && frame.sequence == 0
+                && session.viewing_seat().is_none()
+                && query_value(target, "baked").and_then(held_frame) == Some(frame)
+            {
+                let marks = crate::obs::opening_tile_marks(&session.game, session.empire_seat());
+                BROWSER_TILE_PLACES.set(Vec::new());
+                BROWSER_TILE_MARKS.with(|cache| *cache.borrow_mut() = Some((frame, marks)));
+                TILES_DELIVERED.with(|count| count.set(count.get() + 1));
+                return Value::Null;
+            }
             // Only the tiles whose mark moved since the frame the page holds
             // are sent: move the cached mark vector into `with_whole_map_as_text`
             // (which hands it back on `FrameTileMarks::take_held`) so neither

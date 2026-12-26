@@ -178,7 +178,10 @@ export function modeOpening(ask, again, seed, request, settings, eyes = false) {
 function rawOpening(opening) {
   return Buffer.concat([
     Buffer.from('{"state":'), opening.state, Buffer.from(',"rules":'), opening.rules,
-    Buffer.from(',"gene_program":'), opening.gene_program, Buffer.from("}"),
+    Buffer.from(',"gene_program":'), opening.gene_program,
+    // The map delivery counter needs the size of the drawn frame even
+    // when the engine only remembers its tiles.
+    Buffer.from(`,"state_bytes":${opening.state.length}}`),
   ]);
 }
 

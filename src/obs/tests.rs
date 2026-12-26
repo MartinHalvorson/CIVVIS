@@ -2972,8 +2972,17 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
     let spectate = |game: &Game, held: Option<Vec<u64>>| {
         with_whole_map_as_text(held, Vec::new(), false, || observation_spectator(game, 0))
     };
+    let opening = opening_tile_marks(&game, 0);
     let (_, before) = spectate(&game, None);
+    assert_eq!(opening, before.as_ref().unwrap().marks);
     game.map.tiles.get_mut(&positions[12]).unwrap().road = 2;
+    let (_, from_file) = spectate(&game, Some(opening));
+    let (_, from_engine) = spectate(&game, Some(before.as_ref().unwrap().marks.clone()));
+    let patch = |frame: Option<FrameTileMarks>| sent_tiles(&mut frame.unwrap());
+    let (key, changed) = patch(from_file);
+    assert_eq!(key, "tiles_changed");
+    assert!(!changed.as_array().unwrap().is_empty());
+    assert_eq!((key, changed), patch(from_engine));
     let (_, after) = spectate(&game, None);
     let (before, after) = (before.unwrap().marks, after.unwrap().marks);
     let moved: Vec<usize> = (0..before.len())

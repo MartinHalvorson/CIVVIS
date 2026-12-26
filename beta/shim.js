@@ -1331,62 +1331,44 @@
   let engineHeard;
   const engineCame = new Promise((resolve) => { engineHeard = () => resolve(null); });
 
-  // The engine's answer or the baked one, whichever comes first.
-  //
-  // The engine is always asked for its world: it answers a turn with what
-  // changed since the world it last gave, and one that has given none answers
-  // the first turn with the whole map. The rules and the gene program are the
-  // same all game and asking for them leaves nothing behind, so the engine is
-  // asked for those only if it is in before the file is, or the file is lost.
-  // Asked every time, it made 940 KB of them that nobody read, between the
-  // world and the first turn.
+  // The engine's answer or the baked one, whichever comes first. If the
+  // opening file wins, the page already has all three answers. Only the
+  // map needs a request so the engine can send the next turn as changes
+  // from this one. The publish check still compares the two worlds whole.
   function askOpening(method, target, body) {
     const name = bakedAnswerFor(method, target);
     if (name === null) return ask(method, target, body);
-    const read = baked.read;
-    if (name !== "state") {
-      return Promise.race([read, engineCame])
-        .then((opening) => (opening ? opening[name] : ask(method, target, body)));
-    }
-    const engineId = nextId;
-    const engineAnswer = ask(method, target, body);
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      let drawn = null; // the baked world the page was handed: its text, or how many tiles it has
-      engineAnswer.then(
-        (answer) => {
-          if (!settled) { settled = true; resolve(answer); return; }
-          if (drawn === null) return;
-          // The engine has made the world that was drawn, or the bank is not
-          // this engine's. The publish check asks which (`?opening=check`,
-          // beta/verify.py) and gets the two compared whole. A visit does
-          // not: the engine's answer is 2.5 MB the page already has, and it
-          // is left packed, counted as the whole map it is.
-          if (!OPENING_CHECK_WHOLE) {
-            report.fullMapFrames++;
-            report.fullMapTiles += drawn;
-            report.fullMapBytes += answer.byteLength;
-            return;
-          }
+    const {read, view} = baked;
+    const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, target, body) : null;
+    const ready = check ? check.then(() => null, () => null) : engineCame;
+    return Promise.race([read, ready]).then((opening) => {
+      if (!opening) return check || ask(method, target, body);
+      if (name !== "state") return opening[name];
+      const world = opening.state;
+      report.opening = { seed: OPENING_SEED, baked: true, ms: Math.round(performance.now()) };
+      if (check) {
+        const drawn = JSON.stringify(world);
+        check.then((answer) => {
           report.opening.checked = true;
           report.opening.differed = JSON.stringify(answer) !== drawn;
-        },
-        (error) => { if (!settled) { settled = true; reject(error); } });
-      read.then((opening) => {
-        if (!opening || settled) return;
-        settled = true;
-        const world = opening.state;
-        if (OPENING_CHECK_WHOLE) drawn = JSON.stringify(world);
-        else {
-          drawn = world.map?.tiles?.length || 0;
-          const waiting = pending.get(engineId);
-          if (waiting) waiting.raw = true;
-        }
-        resolve(world);
-        report.opening = { seed: OPENING_SEED, baked: true, ms: Math.round(performance.now()) };
-        finishLoadingOnceDrawn();
-        engineNoteSoon();
-      });
+        }, () => {});
+      } else {
+        // Name the exact frame drawn. A seat, an older file without its
+        // byte count, or an older engine still gets the whole answer. It
+        // stays packed. Queue the request before handing the page its map.
+        const marks = view == null && world.spectate === true && !world.finished &&
+          world.turn === 1 && world.frame_sequence === 0 && Number.isSafeInteger(opening.state_bytes);
+        const path = marks ? target + "&baked=" + world.seed + ":1:0:0" : target;
+        const tiles = world.map?.tiles?.length || 0;
+        ask(method, path, body, true).then((answer) => {
+          report.fullMapFrames++;
+          report.fullMapTiles += tiles;
+          report.fullMapBytes += marks ? opening.state_bytes : answer.byteLength;
+        }, () => {});
+      }
+      finishLoadingOnceDrawn();
+      engineNoteSoon();
+      return world;
     });
   }
 
