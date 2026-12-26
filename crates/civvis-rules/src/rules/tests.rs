@@ -562,7 +562,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // belief; the rule is in `game/follower_beliefs.rs`.
     // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
     // abilities do; the rules are in `game/leader_learning.rs` and
-    // `game/city/districts/leader_adjacency.rs`.
+    // `game/adjacency/leaders.rs`.
     // 2026-12-24: America's, Byzantium's, China's, Phoenicia's and Sweden's notes
     // say what `game/leader_grants.rs` now gives them.
     // 2026-12-24: the Statue of Liberty brings no Settlers, the Chancery no spy

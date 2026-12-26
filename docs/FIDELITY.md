@@ -869,7 +869,7 @@ the model expected. All 26 of Tokugawa's districts in
 fits a whole point beside it. Every Khmer Holy Site on a river was paid exactly
 2 more (doubled under a card), and no dry one was.
 
-One table, `src/game/city/districts/leader_adjacency.rs`, serves the yields, the
+One table, `src/game/adjacency/leaders.rs`, serves the yields, the
 site calculator and the settling scan. Theodora's Farms are beside it, since "What
 a pillaged neighbour is worth to a district"; Ludwig's Wonders and the Food that
 Khmer Holy Sites mirror from their Faith are in `leader_yields.rs`.
@@ -5193,7 +5193,7 @@ pantheons set — *one predicate rather than five* — is what decided the shape
 
 | pantheon | Gathering Storm | engine surface |
 |---|---|---|
-| Desert Folklore | Holy Sites +1 Faith per adjacent Desert | `PANTHEON_HOLY_SITE_ADJACENCY`, one loop in `district_adjacency` |
+| Desert Folklore | Holy Sites +1 Faith per adjacent Desert | `PANTHEON_ROWS` in `src/game/adjacency/tables.rs` |
 | Dance of the Aurora | …per adjacent Tundra | same predicate, second row |
 | Sacred Path | …per adjacent Rainforest | same predicate, third row |
 | God of War | Faith = 50% of a combat unit's strength, killed within 8 of a Holy Site, by game speed | `kill_rewards`, beside the identical promotion arm |

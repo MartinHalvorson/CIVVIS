@@ -1163,6 +1163,53 @@ local function testFrontier()
 end
 testFrontier()
 
+-- The local site report counts only additional sites. Use the same width as
+-- no_city_limit_width_for, less the Settlers that have already set out.
+do
+    local row=world("tourist")
+    local ui=row.env.ExposedMembers
+    local places,limit=3
+    ui.CivvisRivalsObserve=function(id, religion)
+        local s=row.observe(id,religion)
+        s.places=places
+        return s
+    end
+    ui.CivvisRivalsCities=function(_,_,_,support,_,room)
+        limit=support=="EXPAND" and room or nil
+    end
+    row.info.Units[4]={UnitType="UNIT_WARRIOR",Domain="DOMAIN_LAND",Combat=20}
+    for i=1,4 do
+        row:addCity(i<=2 and 123 or nil)
+        row.p.units[i]={GetType=constant(4)}
+    end
+    row:start(1)
+    assert(limit==3 and row:active(1,"EXPAND"),"four guarded cities can train a third Settler")
+    row.p.units[5]={GetType=constant(2)}
+    row:next()
+    assert(not limit and row:active(1,"SETTLE"),"two queued and one on the road fill the limit")
+    row.p.units[5],places=nil,2
+    row:next()
+    assert(not limit and row:active(1,"SETTLE")==true,"the two available sites have been spoken for")
+    row.p.units[4],places=nil,3
+    row:next()
+    assert(not limit,"too few guards to raise the limit")
+    row.p.units[4]={GetType=constant(4)}
+    places=nil
+    row:next()
+    assert(not limit,"a missing site report keeps the one-queue rule")
+    for i=5,8 do
+        row:addCity()
+        row.p.units[i]={GetType=constant(4)}
+    end
+    row.turn,places=100,3
+    row.p.cities[3].GetBuildQueue=constant({GetUnitCost=constant(170)})
+    row:next()
+    assert(limit==3,"the Culture opening has ended but known sites can still repay the Settler")
+    row.env.GameConfiguration.GetMaxTurns=constant(160)
+    row:next()
+    assert(not limit,"too late to pay for a ninth city")
+end
+
 -- The single specialization, mixed and adaptive settings select only
 -- enabled victories. Every non-score game retains a primary plan.
 local keys={"VICTORY_RELIGIOUS","VICTORY_CULTURE","VICTORY_TECHNOLOGY","VICTORY_DIPLOMATIC","VICTORY_CONQUEST"}
@@ -1667,12 +1714,23 @@ local function checkSettling()
     assert(not h.plan(s,old).settling,"the only city has one citizen")
     s.canSettle=true
     assert(h.plan(s,old).settling,"its second citizen can go")
-    s.canSettle,s.queuedSettler=false,true
+    s.canSettle,s.queuedSettlers=false,1
     assert(h.plan(s,old).settling,"a Settler in production")
-    s.queuedSettler,s.walkers=false,1
+    s.queuedSettlers,s.walkers=nil,1
     assert(h.plan(s,old).settling,"and on the road")
     s.walkers,s.cities=0,2
     assert(h.plan(s,old).settling,"two small cities")
+    -- At most six traveling and training together, even on an open map.
+    s.cities,s.troops,s.walkers,s.places=12,12,3,6
+    s.age,s.canSettle,s.settlerCost,s.turnLimit=100,true,140,500
+    local capacity=h.plan(s,old)
+    assert(capacity.support=="EXPAND" and capacity.settlerLimit==3,"three of six are walking")
+    s.queuedSettlers=3
+    assert(h.plan(s,old).support~="EXPAND","all six accounted for")
+    s.walkers,s.queuedSettlers,s.tradeGap=0,nil,1
+    assert(h.plan(s,old).support=="TRADE","fill the trade route before growing beyond the opening target")
+    s.tradeGap,s.bankrupt=0,true
+    assert(h.plan(s,old).support=="CREDIT","expansion must not displace a recovery")
 end
 checkSettling()
 

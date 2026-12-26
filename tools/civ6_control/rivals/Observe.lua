@@ -228,7 +228,7 @@ local function cities(s, player, teamFaiths)
         end
         local current = read(queue, "GetCurrentProductionTypeHash")
         if current then
-            if current == GameInfo.Units.UNIT_SETTLER.Hash then s.queuedSettler = true
+            if current == GameInfo.Units.UNIT_SETTLER.Hash then s.queuedSettlers = (s.queuedSettlers or 0) + 1
             elseif trader and current == trader.Hash then s.tradeGap = s.tradeGap - 1
             elseif spy and current == spy.Hash then s.queuedSpy = true end
         end
@@ -395,7 +395,7 @@ end
 -- is a reason to value expansion. The engine still checks legality, loyalty
 -- and routes. Never scan unseen plots or the holdings of other players.
 local function scoutReport(s, player)
-    if not s.settlerCost or s.atWar or s.bankrupt or s.attacked or s.queuedSettler
+    if not s.settlerCost or s.atWar or s.bankrupt or s.attacked or s.queuedSettlers
         or s.walkers > 0 or not PlayersVisibility or not Map.GetPlotDistance then return end
     local sight = PlayersVisibility[player:GetID()]
     if not sight then return end
