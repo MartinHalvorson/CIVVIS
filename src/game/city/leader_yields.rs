@@ -136,7 +136,7 @@ impl Game {
     fn maya_capital(&self, pid: usize) -> Option<&City> {
         self.cities
             .values()
-            .find(|city| city.owner == pid && self.city_capital_flag(city))
+            .find(|city| city.owner == pid && self.city_has_palace(city))
     }
 
     /// Whether [`Game::add_leader_yield_pct`] takes from all six yields of a
