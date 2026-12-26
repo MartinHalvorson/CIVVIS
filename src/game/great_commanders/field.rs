@@ -223,10 +223,15 @@ impl Game {
                 })
             }),
             Some(GreatPersonErrand::EnemyDistricts) => {
+                // A tile can name a city this board does not hold. A seat's
+                // view keeps a city it remembers with its center alone
+                // (`public_city`), so razing it there clears that one tile and
+                // leaves the name on the rest. No districts are known there.
                 let city = self.map.get(at).and_then(|tile| tile.owner_city);
-                city.map(|city| &self.cities[&city]).is_some_and(|city| {
-                    self.is_at_war(pid, city.owner) && !self.open_districts(city).is_empty()
-                })
+                city.and_then(|city| self.cities.get(&city))
+                    .is_some_and(|city| {
+                        self.is_at_war(pid, city.owner) && !self.open_districts(city).is_empty()
+                    })
             }
             Some(GreatPersonErrand::BecomeSuzerain) => {
                 self.territory_owner_at(at).is_some_and(|owner| {

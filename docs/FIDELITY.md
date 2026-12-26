@@ -2380,8 +2380,8 @@ How each is read:
 - **An enemy's Varu or Toa now weakens a unit in every exchange**: against a
   city, and under a city's or an aircraft's fire. The modifier names no
   opponent. Only a fight with another unit asked before.
-- **The Hetairoi's +5 needs a general on the map**, and only a live board has
-  one. A simulated game keeps generals as `data/great_people.json` charges.
+- **The Hetairoi's +5 needs a general on the map**. A simulated game has had
+  them there since #10610.
 
 The Conquistador's conversion of a captured city came later: "Which religion is a
 player's" below. So did four abilities that are not strength (2026-12-26):
@@ -13112,6 +13112,13 @@ In 72 whole games of all setups it found these offered and then refused, and non
 - 🟢 Friendship, alone or with an alliance, between two who have denounced each other.
 - 🟢 Peace, while an Emergency binds a teammate of either side to the war. A peace covers both
   teams, so a peace deal is held to the same rule now; it asked about the two signatories alone.
+- 🟢 A deal or a demand that waited for an answer while the board moved on: the Gold was spent,
+  the city lost, the promise no longer open. The menu went on offering it. The offer and the
+  answer ask `Game::deal_still_stands` now.
+
+The last came from players that choose at random (`src/game/orders_on_offer_tests.rs`), who try
+orders no computer player picks. In four games of 150 turns, with some 70 kinds of orders, all
+65 refusals were of such deals. In six games after the change nothing was refused.
 
 Each offer now asks the function that the order itself asks. The save check found one more:
 

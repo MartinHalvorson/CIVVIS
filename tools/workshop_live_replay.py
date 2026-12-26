@@ -14,6 +14,7 @@ import re
 import tempfile
 
 import civ6_embedded_orders as worker
+from civ6_control import rivals, solo
 
 # Run in the Mark context itself. The game does not support observing
 # coroutines or their engine tables across UI contexts.
@@ -103,14 +104,32 @@ class ComparedPlanner(worker.PackagedPlanner):
         self.digest.update(answer)
 
 
-def verify(log: Path, content: Path, native: Path, draw: str, report: dict) -> dict:
-    """The draw has already been checked against both the active and saved seats."""
-    streams = capture(log, report["seats"])
-    if not re.fullmatch(r"\d+=[a-z]+(?:,\d+=[a-z]+)*", draw):
+def expected_plans(draw: str | None, report: dict) -> dict[int, str]:
+    """A fixed plan comes from setup. A site draw must match the saved and active seats."""
+    seats, lineup = report["seats"], report["lineup"]
+    if lineup in solo.planner_lanes() and draw is None:
+        return {seat: "workshop:" + lineup for seat in seats}
+    if lineup != "site" or not draw or not re.fullmatch(r"\d+=[a-z]+(?:,\d+=[a-z]+)*", draw):
         raise ValueError("invalid saved lineup")
-    plans = {int(n): "workshop:" + name for n, name in (entry.split("=") for entry in draw.split(","))}
-    if sorted(plans) != report["seats"]:
+    entries = draw.split(",")
+    plans = {int(n): name for n, name in (entry.split("=") for entry in entries)}
+    if sorted(plans) != seats or len(entries) != len(seats):
         raise ValueError("recording does not cover the saved lineup")
+    ranked = set(rivals.site_ranks())
+    if not set(plans.values()) <= ranked:
+        raise ValueError("unexpected plan in the saved lineup")
+    # A fresh Gathering Storm lab game enables every victory. Once the
+    # draw is large enough, the full ranking must play at least once.
+    if (report["ruleset"] == "RULESET_EXPANSION_2" and len(seats) >= len(ranked)
+            and set(plans.values()) != ranked):
+        raise ValueError("missing ranked strategy in the saved lineup")
+    return {seat: "workshop:" + name for seat, name in plans.items()}
+
+
+def verify(log: Path, content: Path, native: Path, draw: str | None, report: dict) -> dict:
+    """Every actual request must use its independently selected strategy."""
+    plans = expected_plans(draw, report)
+    streams = capture(log, report["seats"])
     frames = replans = 0
     counts = Counter()
     with tempfile.TemporaryDirectory(prefix="trial-orders-") as tmp, ComparedPlanner(content) as lua:
@@ -129,5 +148,6 @@ def verify(log: Path, content: Path, native: Path, draw: str, report: dict) -> d
             counts.update(result["by_kind"])
     if (frames, replans) != (report["decisions"], report["replans"]):
         raise ValueError("decision trace disagrees with game receipts")
-    return dict(instrumented_lab_copy=True, frames=frames, replans=replans, rows=sum(counts.values()),
+    return dict(instrumented_lab_copy=True, strategies=len(set(plans.values())),
+                frames=frames, replans=replans, rows=sum(counts.values()),
                 by_kind=dict(counts), replies_sha256=lua.digest.hexdigest())
