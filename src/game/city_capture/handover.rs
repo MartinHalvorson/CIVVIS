@@ -94,6 +94,8 @@ impl Game {
             format!("{loser} lost {name} to the Free Cities")
         } else if self.players[old].is_city_state() && loser == name {
             format!("{taker} {verb} the city-state {name}")
+        } else if self.players[old].is_free_city {
+            format!("{taker} {verb} {name} from the Free Cities")
         } else {
             format!("{taker} {verb} {name} from {loser}")
         };
