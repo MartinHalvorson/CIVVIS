@@ -265,6 +265,18 @@ impl Game {
         })
     }
 
+    /// Whether the World Congress forbids the building: option B of the Urban Development
+    /// Treaty closes one kind of district to new ones, option A of the Global Energy Treaty
+    /// one kind of power plant.
+    pub(super) fn congress_forbids_building(&self, building: Name) -> bool {
+        if self.active_congress_effects.is_empty() {
+            return false;
+        }
+        let family = self.district_family_of_building(building);
+        self.congress_effect_active("urban_development_treaty", "B", family.as_str())
+            || self.congress_effect_active("global_energy_treaty", "A", &building)
+    }
+
     pub(super) fn congress_resolution(
         id: &str,
         title: &str,

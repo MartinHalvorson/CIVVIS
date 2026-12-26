@@ -692,6 +692,25 @@ impl Game {
         paid
     }
 
+    /// `ALLIANCE_YIELDS_FROM_FOLLOWING_ALLY_RELIGION`: at Level 3 of a Religious
+    /// Alliance, 1 Faith for each citizen of `pid`'s cities who follows the
+    /// religion the ally founded. The library pays it to the player
+    /// (`LOC_PLAYER_YIELD_FAITH_FROM_ALLIANCES`, 0x925d04), so no percentage of a
+    /// city touches it.
+    pub(super) fn faith_from_an_allys_religion(&self, pid: usize) -> f64 {
+        if self.players[pid].alliances.is_empty() {
+            return 0.0;
+        }
+        self.alliance_partner(pid, "religious", 3)
+            .and_then(|partner| self.players[partner].religion.as_deref())
+            .map_or(0.0, |religion| {
+                self.player_city_ids(pid)
+                    .iter()
+                    .map(|city| self.religious_followers_in_city(&self.cities[city], religion))
+                    .sum()
+            })
+    }
+
     fn beliefs_pay_founder(&self, pid: usize) -> Yields {
         let Some(religion) = self.players[pid].religion.as_deref() else {
             return Yields::default();

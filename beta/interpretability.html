@@ -1998,7 +1998,7 @@
             track.append(zero, range, dot);
             const figure = el("b", "", points(k.worth));
             figure.append(el("span", "int-margin", margin(k.se)));
-            const clearLabel = k.pos && k.neg ? "+" + fmt(k.pos) + " / −" + fmt(k.neg) + " clear" : k.sure ? fmt(k.sure) + " clear of chance" : "";
+            const clearLabel = [k.pos ? fmt(k.pos) + " clearly help" + (k.pos === 1 ? "s" : "") : "", k.neg ? fmt(k.neg) + (k.pos ? "" : " clearly") + " hurt" + (k.neg === 1 ? "s" : "") : ""].filter(Boolean).join(", ");
             row.append(name, track, figure, el("small", "", clearLabel));
             row.setAttribute("aria-label", k.name + ": " + fmt(k.n) + " rules, " + points(k.worth) + " points a rule, 95% range " + margin(k.se) + ", " + fmt(k.pos) + " clearly add wins, " + fmt(k.neg) + " clearly cost wins");
             row.addEventListener("click", () => {

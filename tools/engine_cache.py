@@ -35,8 +35,8 @@ the key is everything the compiler is given:
 Where the build's output is put is not part of it: the three runs above
 compiled in three different temporary directories.
 
-And `--advice` is not: words added to the end of the command when it is run.
-They are how the publish hands over a record of which code a game runs
+And `--advice` is not: flags the compiler is given besides when the command is
+run. They are how the publish hands over a record of which code a game runs
 (`tools/engine_profile.py`), which lays the same program out better and
 changes nothing it does. A new record is made every day. Were it part of the
 key, an engine that was tested on /test would be built again, into other
@@ -57,6 +57,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from engine_profile import with_flags
 
 #: Part of every key. Raise it when what a key is made of changes, so that no
 #: engine kept under the old meaning is taken under the new.
@@ -180,7 +182,8 @@ def engine(tree: Path, commit: str, cache: Path, built: Path, command: list[str]
     if key is None:
         note("   what the compiler is given could not all be read: building, and keeping nothing")
     try:
-        ran = subprocess.run([*command, *(advice or [])], cwd=tree, env=env, stdout=sys.stderr, check=False)
+        ran = subprocess.run(command, cwd=tree, env=with_flags(env, advice) if advice else env,
+                             stdout=sys.stderr, check=False)
     except OSError as error:
         note(f"the build could not be run: {error}")
         return 127, None
