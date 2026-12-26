@@ -382,14 +382,8 @@ impl Game {
             // route's origin. Every Portuguese international route arriving
             // at that city receives its production-and-gold contract bonus.
             if player.civ == "Portugal" {
-                let feitorias = city
-                    .owned_tiles
-                    .iter()
-                    .filter(|position| {
-                        let tile = &self.map.tiles[position];
-                        tile.improvement == Some(names.feitoria) && !tile.pillaged
-                    })
-                    .count() as f64;
+                let feitorias = self
+                    .count_tiles_in_reach(city, |tile| tile.improvement == Some(names.feitoria));
                 let effects = &self.rules.improvements[names.feitoria].effects;
                 yields.gold +=
                     feitorias * effects.get("foreign_route_gold").copied().unwrap_or(0.0);

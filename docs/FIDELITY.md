@@ -554,6 +554,70 @@ The Tourism share of a Cultural Alliance (`925a28`) is 20% of the ally's cities'
 CIVVIS multiplied it by the percentages toward each rival; it is added whole after them
 ("Tourism, city by city").
 
+## An ally's Trade Route pays both ends alike (2026-12-25)
+
+`Expansion1_Alliances.xml` gives the city a route is sent to half of what its sender
+gets: 1 Science or Culture or Faith against 2, and 2 Gold against 4. The host pays both
+ends the same. In the newest 240 games, the "Incoming Trade Routes" line of our cities,
+divided by the routes from allies of that kind:
+
+| Alliance | Row for the far end | Logged for each route | City-turns | Games |
+|---|---:|---:|---:|---:|
+| Research | 1 | 2 | 375 of 378 | 15 |
+| Cultural | 1 | 2 | 125 of 125 | 4 |
+| Economic | 2 | 4 | 175 of 195 | 9 |
+| Religious | 1 | not seen | | |
+
+Of the other 20 readings of Gold, 19 are Pest's, where Marco Polo adds exactly 2 for each
+foreign route, and one is not explained. The other 3 of Science are from the turn the
+alliance was signed, before it paid. Our own routes gained 2 or 4 when an alliance began
+and lost it when it ended, as their rows say.
+
+`GameCore_XP2.dll` shows why. A route keeps one list of additions for each end
+(`+0x28`, `+0x48`), and an alliance fills both from its rows. The sum for the far city
+(`b5e33c`) then calls the reader of the sender's list (`b74394`), as the sum for the
+sender does (`b5ccc4`). So a Religious Alliance pays 2 Faith at both ends too, which
+rests on the library alone.
+
+A Betrayal Emergency adds its 2 Production to a route between two members the same way.
+CIVVIS paid only the sender, and now pays the city it goes to as well.
+
+## What a city is paid for the routes that reach it (2026-12-25)
+
+**The percents are those of the city's own owner.** `adf63c` multiplies what a route
+brings the far city by its owner's International percent and by the far end's half of
+Letters of Marque. The sender's sum (`adf1cc`) has the two as well, one after the other,
+so a Portuguese route abroad under that card keeps three quarters and not all, as we had
+it. Portugal's cities get half as much again from what arrives, and Tokugawa's a quarter
+less. CIVVIS applied neither, and took Letters of Marque from the sender. In the 45
+commonest readings of 103 games as Portugal, a research ally's route brought 3 Science in
+all 403 city-turns and a cultural ally's 3 Culture in all 58. Zhang Qian's 2 Gold were 3
+there and 1.5 at Tokugawa's Nagano. Reyna's 3 Gold stand on a line of their own, "Foreign
+Routes Passing Through", and no percent touches them.
+
+**Poundmaker's Gold is for his own cities.** `a4e4b4` asks the owner of the city a route
+reaches. CIVVIS asked who sent it, so his routes paid foreign cities and foreign routes did
+not pay his. The Gold, against the Camps and Pastures times the routes, in 24 of his games:
+
+| Routes to the city | City-turns with a Camp or Pasture | The product exactly | The product, and 2 or 4 a foreign route |
+|---|---:|---:|---:|
+| only from home | 1,609 | 1,609 | |
+| foreign too | 1,577 | 1,374 | 203 |
+
+The 2 are Zhang Qian's or Marco Polo's and the 4 an economic ally's.
+
+**A pillaged Camp counts, and a far one does not.** 212 of those city-turns had a pillaged
+one, and it paid in all of them. 62 had one more than 3 tiles from the city, where no
+citizen works, and it never did. The other rows that count a city's tiles by terrain are
+the same: when Mali's cities gained or lost a Desert tile beyond 3, 29 times, their routes'
+Gold stayed, and so did the Food of the Inca's when they gained such a Mountain, 3 times.
+Feitorias follow the Camps' row, from the library alone.
+
+**The University of Sankoré** pays its city 2 Science for each foreign route and none for
+its owner's: that row, `SANKORE_TRADE_DOMESTIC_SCIENCE`, is the sender's. CIVVIS paid its
+city for both. Of 194 readings in 5 cities, 138 had only routes from home and showed none,
+and the other 56 had 2 for each foreign route.
+
 ## A bonus for each district is for the specialty districts that work (2026-12-25)
 
 Three rows share `EFFECT_ADJUST_CITY_YIELD_PER_DISTRICT`: Pen, Brush, and Voice in a Golden
@@ -2040,7 +2104,7 @@ AI choosing a destination read the same rule.
 | Ethiopia | | half a Faith for each resource of the origin its owner can see, artifacts left out |
 | Portugal | | half as much again of all six |
 | Cleopatra | | 4 Gold; a foreign route to her pays her 2 Gold and its sender 2 Food |
-| Poundmaker | a Food, and a Gold for the destination, for each Camp and Pasture there | the same |
+| Poundmaker | a Food for each Camp and Pasture there; any route to a city of his pays it a Gold for each | the same |
 | Wilhelmina | | 2 Culture, and 2 for each foreign route to her |
 | Pachacuti | a Food for each Mountain of the origin | |
 | Tokugawa | 1 Culture, 1 Science, 2 Gold for each specialty district there | a quarter less of all six |
@@ -2060,7 +2124,7 @@ rule from what the host paid:
   and Adigrat were paid for one or two more than the log shows them. We count
   every resource the city owns, one under a district too, and have not shown
   that those are the ones.
-- Wilhelmina and Poundmaker: both ends.
+- Wilhelmina: both ends.
 
 **Two rows beside the yields** (from the rows and the texts alone): Elizabeth has
 two Trade Routes more once she has had a Great Admiral
@@ -11986,3 +12050,28 @@ there.
 In the engine: `great_person_points_per_turn_slots` (`src/game/great_people.rs`) and
 `project_completion_gpp_awards` (`src/game/city.rs`), which the AI's price of a project
 reads too.
+
+## Every order on the menu can be carried out (2026-12-26)
+
+`Game::legal_actions` is what a person, the site and every computer player choose from, and
+`Game::apply` does what they chose. The rule checker (`src/bin/audit/offers.rs`) now tries the
+offers on copies of the board, and compares a loaded save with the game it was saved from.
+In 72 whole games of all setups it found these offered and then refused, and none of them since:
+
+- 🟢 A unit for Gold or Faith without the strategic resource in stock. The menu took the
+  resource set aside for a paused build of the same unit as payment; it pays for that build alone.
+- 🟢 An aircraft or a religious unit where no tile had room for it.
+- 🟢 A Coastal Raid on an improvement at sea. A raid plunders the land; a ship pillages Fishing
+  Boats by standing on them. A computer raider takes the first raid on its list, so such an offer
+  cost it the turn's raid.
+- 🟢 A Guru's healing when the only wounded were another empire's, or not religious units.
+- 🟢 An Inquisition by an Apostle of a faith that is not its owner's.
+- 🟢 Friendship, alone or with an alliance, between two who have denounced each other.
+- 🟢 Peace, while an Emergency binds a teammate of either side to the war. A peace covers both
+  teams, so a peace deal is held to the same rule now; it asked about the two signatories alone.
+
+Each offer now asks the function that the order itself asks. The save check found one more:
+
+- 🟢 An Oppidum that the rising sea took left its strength behind in the city's record.
+- 🟡 In 2 of the 72 games one unit was gone a round later in the game that played on and not in
+  the one that was loaded (seeds 75045 at turn 200, 75051 at turn 120). The cause is not found.

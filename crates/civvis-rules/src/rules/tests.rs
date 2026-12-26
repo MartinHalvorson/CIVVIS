@@ -713,6 +713,8 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: Brazil's Carnival (`PROJECT_CARNIVAL`, `PROJECT_WATER_CARNIVAL`).
     // 2026-12-25: words only: each leader's agenda has its own name and says what
     // the leader goes by, here and in the game; four beliefs' sentences.
+    // 2026-12-25: the University of Sankore's 2 Science for a route from home are
+    // the sender's.
     // 2026-12-26: `parameters.json` has the World Congress's resolutions: the eras
     // and the amounts that stood in code.
     // 2026-12-25: words only: the 50 civilizations' notes, one line for their own
@@ -726,7 +728,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: Catherine's Court Festival and Yongle's three Lijia projects.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:f0673fa3299a5de0"
+        "fnv1a64:1d81010e10a3f39b"
     );
 }
 

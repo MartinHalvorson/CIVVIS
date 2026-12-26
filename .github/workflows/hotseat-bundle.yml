@@ -534,9 +534,9 @@ jobs:
               echo "macOS: not signed with a Developer ID, so a browser download is stopped on first open (the guide says what to press, and the README has a terminal line that avoids it)."
             fi
             if [ "$WINDOWS_SIGNED" = "true" ]; then
-              echo "Windows: signed. With the game, so far only first turns on one Snapdragon laptop are tested, not yet an Intel or AMD computer."
+              echo "Windows: signed. With the game, so far tested to turn 57 on one Snapdragon laptop, not yet on an Intel or AMD computer."
             else
-              echo "Windows: not signed, so SmartScreen warns on first open. With the game, so far only first turns on one Snapdragon laptop are tested, not yet an Intel or AMD computer."
+              echo "Windows: not signed, so SmartScreen warns on first open. With the game, so far tested to turn 57 on one Snapdragon laptop, not yet on an Intel or AMD computer."
             fi
             if [ "$WINDOWS_ARM64" = "present" ]; then
               echo "Windows on ARM (Snapdragon): take civvis-hotseat-windows-arm64.zip, which runs natively; the x86-64 archive also works there, more slowly, under emulation."
