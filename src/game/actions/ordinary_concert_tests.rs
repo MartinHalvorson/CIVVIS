@@ -148,6 +148,7 @@ fn every_concert_building_on_the_tile_adds_up() {
 fn flower_power_pays_a_host_at_peace_half_as_much_again() {
     let paid = |card: bool, at_war: bool| {
         let (mut game, city, band, _) = foreign_stage("theater_square");
+        let third = game.players.len();
         for name in ["Third", "Fourth"] {
             let id = game.players.len();
             game.players.push(Player::new(id, name, false));
@@ -158,12 +159,10 @@ fn flower_power_pays_a_host_at_peace_half_as_much_again() {
                 .insert(crate::name!("flower_power"));
         }
         if at_war {
-            game.at_war.insert((1, 2));
+            game.at_war.insert((1, third));
         }
         let buildings = &mut game.cities.get_mut(&city).unwrap().buildings;
         buildings.push(crate::name!("amphitheater"));
-        // A copy keeps no memory of who was at war before.
-        let mut game = game.clone();
         assert_eq!(game.at_war_with_a_major(1), at_war);
         game.apply(0, &Action::PerformConcert { unit: band })
             .unwrap();
