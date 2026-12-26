@@ -6,9 +6,8 @@
 //
 // A first visit draws its world at once and then waits for the engine: 4.1 MB
 // that has to arrive to the last byte before it can run, 7 s of a phone's
-// 5 Mbit/s. Most of it is not wanted yet. An opening world's first turns call
-// a quarter of the engine's functions, and those are a little over half of
-// what is downloaded.
+// 5 Mbit/s. Not all of it is wanted yet: the functions an opening world calls
+// in its first hundred turns are two thirds of what is downloaded.
 //
 // So a lane carries its engine a second time, as two modules. The first is
 // the engine with every function an opening has no use for emptied out: it
@@ -34,8 +33,11 @@
 //
 // Which functions an opening wants is counted: a copy of the engine that
 // notes each function it enters plays the very worlds a first visit is given
-// (`OPENING_BANK`, beta/bake_openings.mjs), and one game well on its way, so
-// that what a long game leans on lies in the part the browser runs most.
+// (`OPENING_BANK`, beta/bake_openings.mjs), further than a visit gets before
+// the second part is in, and one game well on its way, so that what a long
+// game leans on lies together in the part the browser runs most. Counted on
+// other worlds it would not do: of eighteen the first part was not made for,
+// sixteen wanted something of the second before turn 11 (2026-12-25).
 //
 // Nothing is written unless both parts are good modules, worker.js makes the
 // engine of them again byte for byte, and a world played on them gives the
@@ -43,10 +45,13 @@
 // the engine whole, as it always was.
 
 import crypto from "node:crypto";
+import { once } from "node:events";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { Reader, SECTION as HINTS, branches, leb, sections, text } from "../tools/engine_hints.mjs";
 
 export const FOLDER = "assets/engine-halves";
@@ -54,9 +59,12 @@ export const PLACEHOLDER = "const ENGINE_HALVES = null;";
 /// The second part's own section: how the engine is made of the two.
 export const NOTE = "civvis.whole";
 
-/// How far each opening world is played for the count: about half a minute of
-/// a first visit at the pace it opens at.
-export const OPENING_TURNS = 10;
+/// How far an opening world that is watched is played for the count. It opens
+/// at the engine's own pace, ten turns a second and more, and the second part
+/// comes one to eight seconds after the first (10 to 1.6 Mbit/s).
+export const WATCHED_TURNS = 100;
+/// How many turns the player of one that is played ends at once.
+export const PLAYED_TURNS = 3;
 /// The game that is counted beside them (tools/engine_hints.mjs, `GAME`).
 export const LONG = { seed: 7701, turns: 130 };
 
@@ -349,10 +357,12 @@ export function asking(wasm, seed, heard = null) {
 }
 
 /// Watches the world an engine has made, turn after turn as the page asks for
-/// them, to `turns`. A world that waits for its player is left where it is.
+/// them, to `turns`.
 export function watched(ask, turns, sight = "") {
   let state = ask("GET", "/state?painted=&viewer=h&think=0&planet=1"), thought = state.ai_reasoning?.cursor ?? 0;
-  while (!state.finished && state.turn < turns && state.spectate === true) {
+  ask("GET", "/live-pause");
+  ask("POST", "/spectator-status", { paused: false });
+  while (!state.finished && state.turn < turns) {
     const have = `${state.seed}:${state.turn}:0:${state.frame_sequence}`;
     const next = ask("GET", `/state?have=${have}&think=${thought}${sight}`);
     if (next.turn === state.turn && next.frame_sequence === state.frame_sequence && !next.finished) {
@@ -364,51 +374,79 @@ export function watched(ask, turns, sight = "") {
   return state.turn;
 }
 
-/// The worlds a first visit opens on, from a lane's own shim.js: what each is
-/// asked before its first turn, in the order the page asks it.
+/// The worlds a first visit opens on, from a lane's own shim.js: each is asked
+/// what its page asks, in that order (seen of the seven pages, 2026-12-25),
+/// and `turns` is how far it is watched.
 export function openingsOf(shim) {
   const found = /const OPENING_BANK\s*=\s*(\{.*\});$/m.exec(shim);
   if (!found) return [];
   const bank = JSON.parse(found[1]), worlds = [];
-  const reads = ["/gene-program", "/state?painted=&viewer=h&think=0&planet=1", "/rules"];
+  const reads = ["/machine-metrics", "/gene-program", "/state?painted=&viewer=h&think=0&planet=1", "/rules"];
   for (const seed of Object.keys(bank.seeds)) {
-    worlds.push({ page: "", seed: +seed, play(ask) {
+    worlds.push({ page: "", seed: +seed, turns: WATCHED_TURNS, play(ask) {
       ask("GET", "/runtime");
       ask("POST", "/pace", { ...bank.settings, state: false });
-      ask("GET", "/machine-metrics");
       for (const read of reads) ask("GET", read);
     } });
   }
   for (const [page, world] of Object.entries(bank.modes ?? {})) {
+    const made = JSON.parse(world.preset), seen = Number.isSafeInteger(world.view);
     for (const seed of Object.keys(world.seeds)) {
-      worlds.push({ page, seed: +seed, play(ask) {
-        ask("POST", "/new", JSON.parse(world.preset));
-        if (Number.isSafeInteger(world.view)) ask("POST", "/view", { player: world.view });
-        ask("GET", "/runtime");
+      worlds.push({ page, seed: +seed, turns: made.spectate === true ? WATCHED_TURNS : 0, play(ask) {
+        ask("POST", "/new", { ...made, state: false });
+        if (seen) ask("POST", "/view", { player: world.view, state: false });
         ask("POST", "/pace", { between_game_countdown_ms: bank.settings.between_game_countdown_ms, state: false });
-        ask("GET", "/machine-metrics");
         for (const read of reads) ask("GET", read);
+        ask("GET", "/runtime");
+        if (made.spectate === true) return;
+        ask("POST", "/debug", { op: "room", megabytes: 2048 });
+        ask("GET", "/live-pause");
+        ask("GET", "/policy-effects");
+        for (let turn = 0; turn < PLAYED_TURNS; turn++) ask("POST", "/action", { action: { type: "end_turn" } });
       } });
     }
   }
   return worlds;
 }
 
-/// The world tools/engine_hints.mjs and tools/engine_profile_play.mjs play.
-const longGame = (ask) => {
+/// The openings, and the world tools/engine_hints.mjs counts.
+const worldsOf = (shim) => [...openingsOf(shim), { seed: LONG.seed, turns: LONG.turns, play(ask) {
   ask("POST", "/new", { seed: LONG.seed, num_players: 6, num_city_states: 9, width: 74, height: 46, map_script: "continents",
     map_topology: "planet", game_speed: "online", max_turns: 250, spectate: true, paused: false, force: true });
   ask("POST", "/pace", { ms: 0, paused: false });
-};
+} }];
 
-/// Plays each world on an engine of its own; `then` is told of each.
-export async function playedAll(worlds, begin, then) {
-  for (const { seed, play, turns = OPENING_TURNS } of worlds) {
-    const { wasm, done } = await begin(), heard = crypto.createHash("sha256"), ask = asking(wasm, seed, heard);
-    play(ask);
-    const turn = watched(ask, turns, "&sight=tiles");
-    then({ seed, turn, heard: heard.digest("hex"), ...(done ? { notes: done() } : {}) });
-  }
+/// Plays one world on an engine of its own: `modules` is the engine or its
+/// parts, and `count` how many functions it takes notes of, if it does.
+async function playedOne({ seed, play, turns = 0 }, { modules: [first, second], count = 0 }) {
+  const wasm = (await WebAssembly.instantiate(first, {})).exports;
+  if (second) await WebAssembly.instantiate(second, { first: wasm });
+  const notes = count ? placeNotes(wasm, count) : null, heard = crypto.createHash("sha256"), ask = asking(wasm, seed, heard);
+  play(ask);
+  const turn = turns ? watched(ask, turns, "&sight=tiles") : 0;
+  return { turn, heard: heard.digest("hex"), notes: notes ? notes() : null };
+}
+
+/// Plays a lane's worlds side by side, a thread to a processor: `jobs` says
+/// which (`at`) on what (`playedOne`), and the answers are in its order.
+async function sideBySide(shim, jobs) {
+  const left = jobs.map((job, place) => ({ job, place })), told = [];
+  await Promise.all(Array.from({ length: Math.min(jobs.length, os.availableParallelism(), 4) }, async () => {
+    const thread = new Worker(fileURLToPath(import.meta.url), { workerData: { halvesOf: shim } });
+    try {
+      for (let next; (next = left.shift());) {
+        thread.postMessage(next.job);
+        [told[next.place]] = await once(thread, "message");
+      }
+    } finally {
+      await thread.terminate();
+    }
+  }));
+  return told;
+}
+if (!isMainThread && workerData?.halvesOf) {
+  const worlds = worldsOf(workerData.halvesOf);
+  parentPort.on("message", async (job) => parentPort.postMessage(await playedOne(worlds[job.at], job)));
 }
 
 // ----------------------------------------------------------------- publishing
@@ -420,28 +458,34 @@ export async function publish(lane, { say = () => {}, worlds = null } = {}) {
   const whole = workersWhole(fs.readFileSync(path.join(lane, "worker.js"), "utf8"));
   if (!whole) return say("   this revision's worker.js takes its engine whole"), null;
   const bytes = new Uint8Array(fs.readFileSync(path.join(lane, "civvis.wasm"))), engine = engineOf(bytes);
-  const played = worlds ?? [...openingsOf(shim), { seed: LONG.seed, turns: LONG.turns, play: longGame }];
-  if (!played.length) throw new Error("the lane has no opening worlds to count");
+  const played = worlds ?? worldsOf(shim);
+  const play = async (jobs) => {
+    if (!worlds) return sideBySide(shim, jobs);
+    const told = [];
+    for (const job of jobs) told.push(await playedOne(worlds[job.at], job));
+    return told;
+  };
+  if (!worlds && played.length < 2) throw new Error("the lane has no opening worlds to count");
 
-  const module = await WebAssembly.compile(noting(engine)), wanted = new Uint8Array(engine.bodies.length), told = [];
-  await playedAll(played, async () => {
-    const wasm = (await WebAssembly.instantiate(module, {})).exports;
-    return { wasm, done: placeNotes(wasm, engine.bodies.length) };
-  }, (one) => {
-    one.notes.forEach((entered, which) => { if (entered) wanted[which] = 1; });
-    told.push(one);
-  });
+  // The longest first, so that no thread is left with it at the end.
+  const count = engine.bodies.length, wanted = new Uint8Array(count), modules = [await WebAssembly.compile(noting(engine))];
+  const order = played.map((_, at) => at).sort((a, b) => (played[b].turns ?? 0) - (played[a].turns ?? 0) || a - b);
+  const told = await play(order.map((at) => ({ at, modules, count })));
+  for (const { notes } of told) notes.forEach((entered, which) => { if (entered) wanted[which] = 1; });
 
   const { first, second, early, late, links } = halved(engine, wanted);
   if (!WebAssembly.validate(first) || !WebAssembly.validate(second)) throw new Error("a part of the engine is not a valid module");
   if (Buffer.compare(whole(first, second), bytes) !== 0) throw new Error("worker.js does not make the engine of its two parts");
   // The first world on the first part alone, as a visit plays it, and the last
-  // on both.
-  const same = async (at, begin) => playedAll([played[at]], begin, ({ heard, turn }) => {
-    if (heard !== told[at].heard) throw new Error(`the world of seed ${played[at].seed} is another on the engine's parts (turn ${turn})`);
+  // on both: what they answer is what the engine answered.
+  const [alone, behind] = await Promise.all([first, second].map((part) => WebAssembly.compile(part)));
+  const again = [{ at: 0, modules: [alone] }, { at: played.length - 1, modules: [alone, behind] }];
+  (await play(again)).forEach(({ heard, turn }, which) => {
+    const { at } = again[which];
+    if (heard !== told[order.indexOf(at)].heard) {
+      throw new Error(`the world of seed ${played[at].seed} is another on the engine's parts (turn ${turn})`);
+    }
   });
-  await same(0, async () => ({ wasm: (await WebAssembly.instantiate(first, {})).instance.exports }));
-  await same(played.length - 1, async () => ({ wasm: await together(first, second) }));
 
   fs.mkdirSync(folder, { recursive: true });
   const parts = {};
@@ -461,7 +505,7 @@ export async function publish(lane, { say = () => {}, worlds = null } = {}) {
   return { table, early, late, links };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainThread && process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [lane] = process.argv.slice(2);
   if (!lane) { console.error("usage: engine_halves.mjs LANE"); process.exit(2); }
   const began = Date.now();

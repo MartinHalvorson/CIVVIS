@@ -240,19 +240,8 @@
   // `let`: Doctor Strange's split closed onto a world with an engine of its
   // own makes that engine the page's (`adoptHome`).
   let worker = PANE === null ? new Worker(ENGINE_SCRIPT) : null;
-  // Said before the engine is first asked for anything. Moneyball plays its
-  // columns' futures on copies of the engine before it shows its first figure,
-  // and a copy takes all of it: there the two parts would come a little later
-  // than the one.
-  const ENGINE_PARTS = (() => {
-    if (!ENGINE_HALVES || LOCAL_DESKTOP_HOST || ENGINE_HELD.whole === WASM_URL) return null;
-    const held = ENGINE_HELD.parts?.whole === WASM_URL;
-    if (PAGE_MODE === "moneyball" && !held) return null;
-    const { first, second, bytes } = ENGINE_HALVES;
-    return { first: new URL(first, here).href, second: new URL(second, here).href, bytes, held };
-  })();
+  // Said before the engine is first asked for anything.
   if (worker && ENGINE_FROM) worker.postMessage({ engineFrom: ENGINE_FROM });
-  if (worker && ENGINE_PARTS) worker.postMessage({ engineHalves: ENGINE_PARTS });
   const pending = new Map();
   let nextId = 1;
 
@@ -1261,6 +1250,21 @@
     const view = world !== OPENING_BANK && modeEyes(PAGE_MODE) && Number.isSafeInteger(world.view) ? world.view : null;
     return { seed: Number(seed), read, left: new Set(["state", "rules", "gene_program"]), view };
   })();
+  // The engine's two parts, for a visit that has none of it: said to its
+  // thread before it is first asked for anything. The first part is made for
+  // the bank's worlds (beta/engine_halves.mjs), so only a visit that opens on
+  // one of them starts on it: most others would stop for the second part within
+  // a few turns, and the two together are 6% more than the engine. Nor does
+  // Moneyball, which plays its columns' futures on copies of the engine before
+  // it shows its first figure, and a copy takes all of it.
+  const ENGINE_PARTS = (() => {
+    if (!ENGINE_HALVES || LOCAL_DESKTOP_HOST || ENGINE_HELD.whole === WASM_URL) return null;
+    const held = ENGINE_HELD.parts?.whole === WASM_URL;
+    if (!held && (baked === null || PAGE_MODE === "moneyball")) return null;
+    const { first, second, bytes } = ENGINE_HALVES;
+    return { first: new URL(first, here).href, second: new URL(second, here).href, bytes, held };
+  })();
+  if (worker && ENGINE_PARTS) worker.postMessage({ engineHalves: ENGINE_PARTS });
   // One file of the bank: gzip the page decodes itself, so it reads the same
   // from any static host, or the JSON as a host that sent it encoded has
   // already left it. The site is such a host: a browser that reads brotli is

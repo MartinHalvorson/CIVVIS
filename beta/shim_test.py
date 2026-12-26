@@ -1154,8 +1154,11 @@ def check_a_browser_holding_no_engine_takes_it_in_two_parts(dev, port: int) -> N
     forget_the_visits_before(dev, port)
     visit("parts")
     assert told() == ([{"first": first, "second": second, "bytes": PARTS["bytes"], "held": False}], []), told()
-    # The share that is in is the first part's: the build's manifest says the
-    # whole engine's size.
+    # Its world is drawn, and the engine is what it waits for. The share that
+    # is in is the first part's: the build's manifest says the whole engine's
+    # size.
+    dev.evaluate("fetch('/state?painted=&viewer=x&think=0&planet=1'), true")
+    until(note, "Loading the game engine", "the note under the drawn world")
     dev.evaluate("window.engineTells({ bytes: 4500000, of: 9000000 }), true")
     until(note, "Loading the game engine · 50%", "the note while the first part comes")
     dev.evaluate("window.releaseRuntime(), true")
@@ -1195,11 +1198,13 @@ def check_a_browser_holding_no_engine_takes_it_in_two_parts(dev, port: int) -> N
     visit("partsunread")
     assert [parts["held"] for parts in told()[0]] == [False] and told()[1] == [], told()
 
-    # This build's engine whole in the cache, or a page that copies its engine
-    # before it shows anything: no parts.
-    forget_the_visits_before(dev, port)
-    visit("partsmoneyball", "&mode=moneyball")
-    assert told() == ([], []), told()
+    # This build's engine whole in the cache, a visit on a world the first part
+    # was not made for, or a page that copies its engine before it shows
+    # anything: no parts.
+    for name, more in (("partsother", "&game=other"), ("partsmoneyball", "&mode=moneyball")):
+        forget_the_visits_before(dev, port)
+        visit(name, more)
+        assert told() == ([], []), (name, told())
     dev.evaluate(f"localStorage.setItem('civvis-engine-seen', {json.dumps(site + '/civvis.wasm')}), true")
     visit("partswhole")
     assert told() == ([], []), told()

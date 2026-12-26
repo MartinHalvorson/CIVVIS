@@ -244,9 +244,9 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
   try {
     fs.writeFileSync(path.join(lane, "civvis.wasm"), ENGINE);
     fs.writeFileSync(path.join(lane, "worker.js"), WORKER);
-    fs.writeFileSync(path.join(lane, "shim.js"), shim);
     // This engine has no worlds to play: it is asked, and has no turns to go on to.
     const world = { seed: 1, play: (ask_) => ask_("GET", "/n") };
+    fs.writeFileSync(path.join(lane, "shim.js"), shim);
     const made = await tool.publish(lane, { worlds: [world, { ...world, seed: 2 }] });
     const table = JSON.parse(/const ENGINE_HALVES = (.*);$/m.exec(read("shim.js").toString("utf8"))[1]);
     assert.deepEqual(table, made.table);
@@ -267,15 +267,20 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     fs.rmSync(lane, { recursive: true, force: true });
   }
 }
-// The worlds that are counted are the bank's: each page's, asked as that page asks.
+// The worlds that are counted are the bank's: each page's, asked as that page
+// asks, watched where that page watches and played a little where it plays.
 {
-  const preset = JSON.stringify({ spectate: true, force: true });
+  const preset = (spectate) => JSON.stringify({ spectate, force: true });
   const bank = { settings: { ms: 0, between_game_countdown_ms: 5000 }, engine_pace: 0, seeds: { 5: "a", 6: "b" },
-    modes: { fronts: { preset, at: "c-", seeds: { 9: "d" }, view: 3 } } };
-  const worlds = tool.openingsOf(`  const OPENING_BANK = ${JSON.stringify(bank)};\n`), said = [];
-  worlds.at(-1).play((method, target, body) => said.push([method, target, body]));
-  assert.deepEqual(worlds.map(({ page, seed }) => [page, seed]), [["", 5], ["", 6], ["fronts", 9]]);
-  assert.deepEqual(said.slice(0, 2), [["POST", "/new", JSON.parse(preset)], ["POST", "/view", { player: 3 }]]);
+    modes: { fronts: { preset: preset(true), at: "c-", seeds: { 9: "d" }, view: 3 }, play: { preset: preset(false), at: "e-", seeds: { 4: "f" } } } };
+  const worlds = tool.openingsOf(`  const OPENING_BANK = ${JSON.stringify(bank)};\n`), turns = tool.WATCHED_TURNS;
+  assert.deepEqual(worlds.map(({ page, seed, turns: watched }) => [page, seed, watched]),
+    [["", 5, turns], ["", 6, turns], ["fronts", 9, turns], ["play", 4, 0]]);
+  const saidOf = (world) => { const said = []; world.play((method, target, body) => said.push([`${method} ${target.split("?")[0]}`, body])); return said; };
+  assert.deepEqual(saidOf(worlds[2]).slice(0, 2),
+    [["POST /new", { spectate: true, force: true, state: false }], ["POST /view", { player: 3, state: false }]]);
+  assert.ok(!saidOf(worlds[2]).some(([what]) => what === "POST /action"));
+  assert.equal(saidOf(worlds[3]).filter(([what]) => what === "POST /action").length, tool.PLAYED_TURNS);
 }
 
 console.log("the engine's two parts: the same answers, before the second has come, while it is waited for and after; and the engine again");
