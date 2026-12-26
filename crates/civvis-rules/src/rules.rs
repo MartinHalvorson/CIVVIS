@@ -3364,8 +3364,7 @@ impl TreeEffectSources {
     pub fn worth(&self, techs: &NameSet, civics: &NameSet) -> f64 {
         let techs = self.techs.iter().filter(|(tech, _)| techs.contains(tech));
         let civics = (self.civics.iter()).filter(|(civic, _)| civics.contains(civic));
-        let amounts = techs.chain(civics).map(|(_, amount)| amount);
-        amounts.fold(0.0, |total, amount| total + amount)
+        techs.chain(civics).map(|(_, amount)| amount).sum()
     }
 }
 

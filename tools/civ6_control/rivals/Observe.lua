@@ -185,7 +185,8 @@ local function forces(s, player)
                     s.navy = s.navy + 1
                 elseif info.Domain == "DOMAIN_LAND" and info.PromotionClass ~= "PROMOTION_CLASS_RECON" then
                     s.troops = s.troops + 1
-                    if (info.Combat or 0) > 0 and (info.RangedCombat or 0) == 0 then s.melee = true end
+                    -- A Catapult fights from afar too, by a number of its own.
+                    if (info.Combat or 0) > 0 and (info.RangedCombat or 0) == 0 and (info.Bombard or 0) == 0 then s.melee = true end
                 end
             end
         end
@@ -227,7 +228,7 @@ local function cities(s, player, teamFaiths)
         end
         local current = read(queue, "GetCurrentProductionTypeHash")
         if current then
-            if current == GameInfo.Units.UNIT_SETTLER.Hash then s.queuedSettler = true
+            if current == GameInfo.Units.UNIT_SETTLER.Hash then s.queuedSettlers = (s.queuedSettlers or 0) + 1
             elseif trader and current == trader.Hash then s.tradeGap = s.tradeGap - 1
             elseif spy and current == spy.Hash then s.queuedSpy = true end
         end
@@ -394,7 +395,7 @@ end
 -- is a reason to value expansion. The engine still checks legality, loyalty
 -- and routes. Never scan unseen plots or the holdings of other players.
 local function scoutReport(s, player)
-    if not s.settlerCost or s.atWar or s.bankrupt or s.attacked or s.queuedSettler
+    if not s.settlerCost or s.atWar or s.bankrupt or s.attacked or s.queuedSettlers
         or s.walkers > 0 or not PlayersVisibility or not Map.GetPlotDistance then return end
     local sight = PlayersVisibility[player:GetID()]
     if not sight then return end
@@ -502,8 +503,9 @@ local function cultureRace(s, teams)
 end
 
 -- The strongest of those who live near, as far as it has seen: a city within twelve tiles of one of ours. A friend or an ally
--- cannot attack.
+-- cannot attack. A network game does not tell the strength of anybody: nobody is known to be weak then.
 local function neighbours(s, player)
+    if s.strength <= 0 then return end
     local sight, council = PlayersVisibility and PlayersVisibility[player:GetID()], read(player, "GetDiplomaticAI")
     s.neighbour = 0
     for id, strength in pairs(s.rivals) do

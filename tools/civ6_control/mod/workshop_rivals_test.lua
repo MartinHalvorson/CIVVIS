@@ -1163,6 +1163,53 @@ local function testFrontier()
 end
 testFrontier()
 
+-- The local site report counts only additional sites. Use the same width as
+-- no_city_limit_width_for, less the Settlers that have already set out.
+do
+    local row=world("tourist")
+    local ui=row.env.ExposedMembers
+    local places,limit=3
+    ui.CivvisRivalsObserve=function(id, religion)
+        local s=row.observe(id,religion)
+        s.places=places
+        return s
+    end
+    ui.CivvisRivalsCities=function(_,_,_,support,_,room)
+        limit=support=="EXPAND" and room or nil
+    end
+    row.info.Units[4]={UnitType="UNIT_WARRIOR",Domain="DOMAIN_LAND",Combat=20}
+    for i=1,4 do
+        row:addCity(i<=2 and 123 or nil)
+        row.p.units[i]={GetType=constant(4)}
+    end
+    row:start(1)
+    assert(limit==3 and row:active(1,"EXPAND"),"four guarded cities can train a third Settler")
+    row.p.units[5]={GetType=constant(2)}
+    row:next()
+    assert(not limit and row:active(1,"SETTLE"),"two queued and one on the road fill the limit")
+    row.p.units[5],places=nil,2
+    row:next()
+    assert(not limit and row:active(1,"SETTLE")==true,"the two available sites have been spoken for")
+    row.p.units[4],places=nil,3
+    row:next()
+    assert(not limit,"too few guards to raise the limit")
+    row.p.units[4]={GetType=constant(4)}
+    places=nil
+    row:next()
+    assert(not limit,"a missing site report keeps the one-queue rule")
+    for i=5,8 do
+        row:addCity()
+        row.p.units[i]={GetType=constant(4)}
+    end
+    row.turn,places=100,3
+    row.p.cities[3].GetBuildQueue=constant({GetUnitCost=constant(170)})
+    row:next()
+    assert(limit==3,"the Culture opening has ended but known sites can still repay the Settler")
+    row.env.GameConfiguration.GetMaxTurns=constant(160)
+    row:next()
+    assert(not limit,"too late to pay for a ninth city")
+end
+
 -- The single specialization, mixed and adaptive settings select only
 -- enabled victories. Every non-score game retains a primary plan.
 local keys={"VICTORY_RELIGIOUS","VICTORY_CULTURE","VICTORY_TECHNOLOGY","VICTORY_DIPLOMATIC","VICTORY_CONQUEST"}
@@ -1342,7 +1389,7 @@ do
     local city={GetX=constant(5),GetY=constant(0),GetOwner=constant(2),GetID=constant(77)}
     victim.GetCities=constant({GetCapitalCity=constant(city), Members=function() return ipairs({city}) end})
     env.DefenseTypes.DISTRICT_OUTER=1
-    env.Map.GetPlot=constant({GetArea=constant(1)})
+    env.Map.GetPlot=constant({GetAreaID=constant(1)})
     env.Map.GetPlotDistance=function(x,y,u,v) return math.abs(x-u)+math.abs(y-v) end
     env.CityManager={GetDistrictAt=function()
         assert(light,"never inspect fogged defences")
@@ -1391,6 +1438,11 @@ do
     p.units[1].GetDamage,p.units[2].GetX=constant(0),constant(1); peace()
     p.units[2].GetX,victim.stats.GetMilitaryStrength=constant(4),constant(180); peace()
     victim.stats.GetMilitaryStrength=constant(100)
+    -- Catapults and archers break a city, but none of them can enter it. The only soldier that can is far away.
+    row.info.Units[12]={Domain="DOMAIN_LAND",Combat=25,Bombard=35}
+    p.units[1].GetUnitType=constant(12)
+    p.units[4].GetUnitType,p.units[4].GetX=constant(10),constant(40); peace()
+    p.units[1].GetUnitType=constant(10)
     row:next()
     row:next()
     assert(sent==1 and not p.properties.CivvisRivalsFault1,"one legal strike on the visible capital")
@@ -1567,6 +1619,22 @@ local function checkRocketry()
     stays("swing","dvp",13,14)
     s.majors=nil
     assert(h.choose(s,{lane="holy",opening="holy",since=200})=="moonshot","no count of followers, no exception")
+    s.majors=6
+    -- Its first finished Spaceport does not end a victory that is a step away: from there it is fifty turns to the space win.
+    s.spaceports,s.campuses,s.science=1,5,240
+    local function near(lane,key,below,from,since)
+        local was=s[key]
+        s[key]=below
+        assert(h.choose(s,{lane=lane,opening=lane,since=since})=="moonshot",lane..": more than a step to go")
+        s[key]=from
+        assert(h.choose(s,{lane=lane,opening=lane,since=since})==lane,lane..": the last step")
+        assert(h.choose(s,{lane="siege",opening="siege",since=since})=="moonshot","only the plan it is on")
+        s[key]=was
+    end
+    near("holy","faithOwn",4,5,20)
+    near("tourist","tourOwn",0.89,0.9,20)
+    near("swing","dvp",16,17,20)
+    s.spaceports,s.campuses,s.science=0,1,20
     -- Its own standings: the ranking counts the followers of a religion everywhere,
     -- the rest is of met civilizations only.
     local function faith(id,which) row.players[id].GetReligion=constant({GetReligionInMajorityOfCities=constant(which),
@@ -1646,12 +1714,23 @@ local function checkSettling()
     assert(not h.plan(s,old).settling,"the only city has one citizen")
     s.canSettle=true
     assert(h.plan(s,old).settling,"its second citizen can go")
-    s.canSettle,s.queuedSettler=false,true
+    s.canSettle,s.queuedSettlers=false,1
     assert(h.plan(s,old).settling,"a Settler in production")
-    s.queuedSettler,s.walkers=false,1
+    s.queuedSettlers,s.walkers=nil,1
     assert(h.plan(s,old).settling,"and on the road")
     s.walkers,s.cities=0,2
     assert(h.plan(s,old).settling,"two small cities")
+    -- At most six traveling and training together, even on an open map.
+    s.cities,s.troops,s.walkers,s.places=12,12,3,6
+    s.age,s.canSettle,s.settlerCost,s.turnLimit=100,true,140,500
+    local capacity=h.plan(s,old)
+    assert(capacity.support=="EXPAND" and capacity.settlerLimit==3,"three of six are walking")
+    s.queuedSettlers=3
+    assert(h.plan(s,old).support~="EXPAND","all six accounted for")
+    s.walkers,s.queuedSettlers,s.tradeGap=0,nil,1
+    assert(h.plan(s,old).support=="TRADE","fill the trade route before growing beyond the opening target")
+    s.tradeGap,s.bankrupt=0,true
+    assert(h.plan(s,old).support=="CREDIT","expansion must not displace a recovery")
 end
 checkSettling()
 
@@ -1679,6 +1758,12 @@ local function checkStanding()
     assert(way.full and not way.settling and way.support~="EXPAND","no place is left for a Settler")
     s.places=1
     assert(h.plan(s,old).settling and not h.plan(s,old).full)
+    -- Time to stop a winner: soldiers count in full for as long as it attacks.
+    s.launchedId,s.rivals=3,{[3]=100}
+    way=h.plan(s,old)
+    assert(way.attacks==3 and not way.calm,"a leader is about to win and it goes to war")
+    s.launchedId,s.rivals=nil,nil
+    assert(h.plan(s,old).calm)
     s.enemyNear,s.nearby=2,2
     way=h.plan(s,old)
     assert(way.support=="GUARD","an enemy at a city")
@@ -1700,6 +1785,32 @@ local function checkStanding()
     assert(row:active(1,"FULL") and not row:active(1,"EXPAND") and not row:active(1,"SETTLE"),"no place is left")
     assert(row:active(1,"CALM"))
     assert(row:active(1,"STAGES"),"a Culture victory needs its Theater Squares")
+
+    -- A network game has no word of anybody's strength (only the interface knows it): then nobody is known to be weak either.
+    for _,kind in ipairs({"local","network"}) do
+        row=kind=="local" and world("jack") or world("jack",true,false,1161765858)
+        row.info.Units[4]={UnitType="UNIT_WARRIOR",Domain="DOMAIN_LAND",Combat=20,PromotionClass="PROMOTION_CLASS_MELEE"}
+        row.info.Units[5]={UnitType="UNIT_CATAPULT",Domain="DOMAIN_LAND",Combat=25,Bombard=35,PromotionClass="PROMOTION_CLASS_SIEGE"}
+        for i=1,3 do
+            row:addCity()
+            row.p.units[i]={GetUnitType=constant(5),GetX=constant(1),GetY=constant(1),GetOwner=constant(1)}
+        end
+        row.p.met[2]=true
+        row.players[2].cities[1]={GetX=constant(5),GetY=constant(1),GetOwner=constant(2),GetPopulation=constant(5)}
+        row.env.PlayersVisibility={[1]={IsRevealed=constant(true),IsVisible=constant(false)}}
+        row.env.Map.GetPlotDistance=function(x,y,u,v) return math.abs(x-u)+math.abs(y-v) end
+        if kind=="local" then
+            row.players[1].stats.GetMilitaryStrength,row.players[2].stats.GetMilitaryStrength=constant(60),constant(600)
+            row.env.ExposedMembers.CivvisRivalsObserve=row.observe
+        end
+        row:next()
+        local seen=row.observe(1)
+        assert(seen.troops==3 and not seen.melee,"no Catapult takes a city")
+        assert(seen.neighbour==(kind=="local" and 600 or nil),kind..": "..tostring(seen.neighbour))
+        assert(not row:active(1,"CALM"),kind..": ten times as strong, or nobody knows")
+        row.p.units[3].GetUnitType=constant(4)
+        assert(row.observe(1).melee,"a Warrior does")
+    end
 end
 checkStanding()
 for key in pairs(ids) do assert(reached[key],"unreachable priority "..key) end

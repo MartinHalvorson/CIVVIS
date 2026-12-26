@@ -1887,7 +1887,7 @@ the default leader in `data/civs.json`.
 `MODIFIER_PLAYER_CITIES_ADJUST_RESOURCE_YIELD_BY_COUNT` is the surprise: its
 Amount is 1, and three improved Stone paid 9. The square of the count fits 2,118
 of 2,234 logged city-turns of Menelik's; a Faith an improved resource fits 1,678.
-Of the 116 misses, 111 are one city a constant 1 higher, unexplained.
+Which plots count is under "Whose luxuries, and in what order".
 
 Menelik's 15% reads the city's *finished* Faith: Harar's 8, at -10% Amenities,
 paid 1.08. It joins the base of Science and of Culture, under their own
@@ -1921,7 +1921,7 @@ Two rules that belong to no civilization were wrong as well:
 
 What the comparison found right already: the Food a citizen costs, what Housing
 and happiness do to growth, the Amenities a city needs, and how luxuries are
-split (each to the four neediest cities, one luxury at a time; six for Montezuma).
+split (each to the four neediest cities, one luxury at a time; six for Montezuma's own).
 
 Still open: Housing of a city whose center is pillaged (61 of 5,509 city-turns),
 and a coast tile that gives the host's city no Housing (9).
@@ -9530,9 +9530,7 @@ over 330 games:
 
 All Amenity sources count toward a city's need, war weariness included.
 
-Not known: why the other 271 settled turns differ. One likely cause is that the
-game's list goes by when a city joined the empire, and ours by when it was founded,
-which is not the same for a captured city.
+Why the other 271 differed is settled in "Whose luxuries, and in what order".
 
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
@@ -10961,6 +10959,112 @@ price of one step of the tree earlier.
 **A district bought with Gold or Faith costs the same price times 4 or 2.** CIVVIS took no
 discount off the first district of a kind when it was bought. In 420 games the shop
 offered such a district 393 times, by the discounted price each time.
+
+## Whose luxuries, and in what order (2026-12-26)
+
+"Luxuries go down one queue" left 271 settled turns unexplained, and the World
+Congress and Montezuma unmeasured. The installed game's own function was read
+(`Player::Resources`, `m_aLuxuryAllocations`), then each point tested on the logs.
+
+**The order of the list is by the city's place in it.** The low half of a city's id in
+the log is that place. A city lost leaves its place empty, and the next one, founded or
+taken, has the place left last (160 of 162 times a place was empty) or else the next
+number (2,544 of 2,544). On 875 settled turns when that is not the order they joined in,
+it gives the whole split on 874; the order they joined in gives it on 787. CIVVIS went by
+when a city was founded, by anybody. A city now keeps its place (`City::roster_place`).
+
+**A luxury whose copies the World Congress counts is one helping, not several.** With
+Luxury Policy's option A every copy gives its Amenities. The game adds them up and goes
+down the queue once, starting again at its head when it runs out, and only then sorts
+it. CIVVIS dealt each copy by itself and sorted between them:
+
+| Settled turns with the resolution in force | Turns | The game's way | Ours |
+|---|---:|---:|---:|
+| Option A, and we hold two copies or more | 175 | 167 | 26 |
+| Option A, one copy or none | 887 | 863 | 863 |
+| Option B, and we hold the luxury | 340 | 317 | 317 |
+
+**Montezuma's own luxuries, not every one he has.** "Luxury resources in his territory
+provide an Amenity to 2 extra cities." In 46 logged games of his, on settled turns with
+eight cities or more, no such resolution, and nothing from Buenos Aires:
+
+| Where the luxury comes from | Boards | The two extra cities |
+|---|---:|---|
+| his own land | 246 | 246 of 246 |
+| a Great Merchant | 11 | 11 of 11 |
+| a city-state he leads | 47 | none on 44; on 3, in one game, yes (not explained) |
+| Zanzibar's Cinnamon and Cloves | 14 | none |
+| a deal, or not known | 84 | none on 72; 12 fit neither |
+
+They are added once for a kind, however many copies the Congress counts, and to six for
+a luxury that serves six. A kind he trades away the last copy of has none.
+
+**His attacks count the same luxuries.** The preview prints "Per Luxury Attack Bonus".
+Where he had others too it was the number of his own on 4,405 of 4,485 readings, and the
+number of them all on 31. CIVVIS counted them all. The Great Merchants' are his own here
+as well (1,170 of 1,174).
+
+🟡 With more than 32 cities the game's sort may move level cities about; ours never does.
+
+**What a city has improved** is one count in the library (`331bbc`), asked for the Grand
+Bazaar, Johannesburg, Taruga and Ethiopia: plots within the 3 tiles the city can work,
+under an improvement of any sort that is not pillaged, of a kind the owner can see. We
+counted every tile the city owned, and only the improvement that works the resource. The
+game prints Ethiopia's Faith and Johannesburg's Production as "+N from Resources". How
+many readings each way of counting gives exactly (200 games):
+
+| Plots | Improvement | Faith, of 29,547 | Production, of 4,666 |
+|---|---|---:|---:|
+| within 3 tiles | any | 29,041 | 4,644 |
+| within 3 tiles | the one that works it | 28,190 | 4,466 |
+| all the city owns | the one that works it (ours) | 27,244 | 4,405 |
+
+🟡 Most of the misses are a constant 1 more in a few cities, unexplained.
+
+**What a route finds at a city** is the other count (`331a64`), the same for either end:
+resources within those 3 tiles that the city's owner can see, improved or not. Ethiopia's
+Faith, Market Economy, Amsterdam, Antioch, Venice, the Torre de Belém and John Rockefeller
+use it. We counted all the city owned, wanted an improvement for Rockefeller, and paid for
+resources the far city's owner could not see. Where the two ways differ by an odd number,
+Ethiopia's half a Faith tells them apart: 2,974 readings fit the 3 tiles and 29 all the
+land. When Market Economy came in or went out, in 62 readings where the counts differ:
+
+| Luxury and Strategic resources there | Readings it gives exactly |
+|---|---:|
+| in sight within 3 tiles | 55 |
+| all the city owns (ours) | 30 |
+| improved within 3 tiles (the card's text) | 23 |
+
+**The Navigation School** counts coast and lake within those 3 tiles too (`2f8a04`), and
+pays "+1 Science for every two", so an odd tile over adds nothing. We paid half a point
+for each tile the city owned. In the 3,792 readings where some of its coast lay farther
+out, the 3 tiles gave the printed "from Terrain" in 3,770 and all of it in 493.
+
+**The Grand Bazaar** gives no Amenity for a luxury under the City Center (we did). Its
+Strategic half is "1 extra Strategic resource for every different type of
+Strategic resource this city has improved", and every source in the city has that much
+more. We gave 1 a turn for each kind, whatever stood there. The rise in the logged income
+two turns after a bazaar was finished, no source having changed:
+
+| Sources of the kind in the city | Kinds improved | Rise | Seen |
+|---|---:|---:|---:|
+| 1 | 1 | 1 | 27 |
+| 1 | 2 | 2 | 5 |
+| 1 | 3 | 3 | 3 |
+| 2 | 1 | 2 | 1 |
+| 2 | 2 | 4 | 2 |
+| 1 | none (a Wonder on Coal) | 0 | 1 |
+| 1 | 1 | 0 | 1 |
+
+The last one had risen the turn before.
+
+**The Court Festival** does not count a luxury the World Congress has banned as a spare
+one (library, `a16430`).
+
+`deal_luxuries`, `Game::helping`, `Game::luxuries_of_their_own` and `Game::kinds_improved_in`
+in `src/game/amenities.rs`; `Game::bazaar_source_bonus` in
+`src/game/strategic_resources.rs`; `Game::move_to_the_list_of` in
+`src/game/city/founding.rs`.
 
 ## The first ten turns of a leader's war (2026-12-24)
 

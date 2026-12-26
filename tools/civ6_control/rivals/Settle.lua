@@ -5,7 +5,8 @@
 -- up to three turns for a way that is closed, or goes around. Work.lua leads it and founds the city.
 local settleOrders, openPlaces
 do
-local goals, stuck, spoiled, tired, arrived, shunned, homeless, guards = {}, {}, {}, {}, {}, {}, {}, {}
+local goals, stuck, spoiled, tired, shunned, homeless, guards, trails = {}, {}, {}, {}, {}, {}, {}, {}
+local atSea = GameInfo.Technologies.TECH_SHIPBUILDING
 
 local function knownCities(player)
     local id, sight, list = player:GetID(), PlayersVisibility[player:GetID()], {}
@@ -32,7 +33,9 @@ local function canSettle(player, plot, cities, taken)
         local other = Map.GetPlotByIndex(index)
         if Map.GetPlotDistance(x, y, other:GetX(), other:GetY()) <= 3 then return false end
     end
-    return true
+    -- No city stands in an oasis, on most natural wonders or where a forest has just burned.
+    local feature = GameInfo.Features[plot:GetFeatureType()]
+    return not feature or feature.Settlement ~= false
 end
 
 local tileYields = {YIELD_FOOD = 1, YIELD_PRODUCTION = 1.2, YIELD_GOLD = 0.4, YIELD_SCIENCE = 1, YIELD_CULTURE = 1}
@@ -102,16 +105,17 @@ local function placeWorth(player, plot, cities, seen, any)
         + (terrain and terrain.Hills and 1.5 or 0) - 1.5 * math.max(0, home - 6) - 1.5 * math.max(0, 9 - stranger)
 end
 
--- An enemy that could take the Settler: two tiles away, unless one of our soldiers stands there too. A barbarian Scout does not.
+-- An enemy that could take the Settler: two tiles away, unless one of our soldiers stands there too. A barbarian Scout does not,
+-- and ships threaten only who is at sea.
 local function dangerous(player, plot)
     local id, sight, diplo = player:GetID(), PlayersVisibility[player:GetID()], player:GetDiplomacy()
-    local threat = false
+    local threat, field = false, plot:IsWater() and "DOMAIN_SEA" or "DOMAIN_LAND"
     for dx = -2, 2 do
         for dy = -2, 2 do
             local at = Map.GetPlotXYWithRangeCheck(plot:GetX(), plot:GetY(), dx, dy, 2)
             for _, unit in ipairs(at and sight:IsVisible(at:GetX(), at:GetY()) and Units.GetUnitsInPlotLayerID(at:GetX(), at:GetY(), MapLayers.ANY) or {}) do
                 local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
-                if kind and (kind.Combat > 0 or kind.RangedCombat > 0) and kind.Domain == "DOMAIN_LAND" then
+                if kind and (kind.Combat > 0 or kind.RangedCombat > 0) and kind.Domain == field then
                     if owner == id then
                         if at:GetIndex() == plot:GetIndex() then return false end
                     elseif sight:IsUnitVisible(unit) and (diplo:IsAtWarWith(owner)
@@ -136,12 +140,15 @@ end
 local function bestPlace(player, unit, cities, taken, reach, any, guarded)
     local uid, turn = unit:GetID(), Game.GetCurrentGameTurn()
     local x, y = unit:GetX(), unit:GetY()
-    local seen, list, tried, best = {}, {}, {}, nil
+    local seen, list, tried, ways, best = {}, {}, {}, 0, nil
     local shun = shunned[player:GetID()] and shunned[player:GetID()][uid] or {}
+    -- From land it gets to other land by sea only, once its people go there.
+    local here = Map.GetPlot(x, y)
+    local shore = not here:IsWater() and not (atSea and player:GetTechs():HasTech(atSea.Index)) and here:GetAreaID() or nil
     for dx = -reach, reach do
         for dy = -reach, reach do
             local plot = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, reach)
-            if plot and (shun[plot:GetIndex()] or 0) <= turn and canSettle(player, plot, cities, taken) then
+            if plot and (not shore or plot:GetAreaID() == shore) and (shun[plot:GetIndex()] or 0) <= turn and canSettle(player, plot, cities, taken) then
                 local worth = placeWorth(player, plot, cities, seen, any)
                 if worth and worth >= (any and 3 or 10) then
                     local far = Map.GetPlotDistance(x, y, plot:GetX(), plot:GetY())
@@ -155,7 +162,8 @@ local function bestPlace(player, unit, cities, taken, reach, any, guarded)
         if x ~= y then return x > y end
         return a.index < b.index
     end)
-    -- The best few by the map, weighed again by the turns of the way there. Going to sea takes a turn on each shore.
+    -- The best eight it can get to, weighed again by the turns of the way there. Going to sea takes a turn on each shore. A place
+    -- without a way, behind mountains or a closed border, does not count, up to a point.
     for _, place in ipairs(list) do
         local beside = false
         for _, other in ipairs(tried) do beside = beside or Map.GetPlotDistance(place.plot:GetX(), place.plot:GetY(), other:GetX(), other:GetY()) < 2 end
@@ -164,6 +172,7 @@ local function bestPlace(player, unit, cities, taken, reach, any, guarded)
             local route = place.far > 0 and UnitManager.GetMoveToPathEx(unit, place.index)
             local plots, turns = route and route.plots or {}, 0
             if place.far == 0 or plots[#plots] == place.index then
+                ways = ways + 1
                 if place.far > 0 then
                     turns = route.turns and tonumber(route.turns[#route.turns]) or place.far
                     for i = 2, #plots do
@@ -173,7 +182,7 @@ local function bestPlace(player, unit, cities, taken, reach, any, guarded)
                 local value = place.worth - turns
                 if (not best or value > best.value) and risk(player, place.plot, guarded) < 0.13 then best = {index = place.index, value = value} end
             end
-            if #tried == 8 then break end
+            if ways == 8 or #tried == 20 then break end
         end
     end
     return best and best.index
@@ -183,7 +192,7 @@ end
 -- have none yet, counted up to `most`, every four turns: within twelve steps over land that is known and nobody else's, and over
 -- water once our people can go to sea. A rival with no place left trains no more Settlers: on full continents two or three
 -- of each stood about until the end.
-local counted, atSea = {}, GameInfo.Technologies.TECH_SHIPBUILDING
+local counted = {}
 function openPlaces(player, most)
     local id, turn = player:GetID(), Game.GetCurrentGameTurn()
     if counted[id] and turn - counted[id].turn < 4 then return counted[id].count end
@@ -258,6 +267,7 @@ end
 -- Alone it stands only where no known enemy is within two tiles, beside a fit soldier also where one is next to it.
 local function stepsNow(player, unit, goal, busy, guard)
     local id, reach, with, route = player:GetID(), {}, {}, UnitManager.GetMoveToPathEx(unit, goal)
+    local afloat = Map.GetPlot(unit:GetX(), unit:GetY()):IsWater()
     for _, index in ipairs(UnitManager.GetReachableMovement(unit) or {}) do reach[index] = true end
     for _, index in ipairs(guard and guard.fit and UnitManager.GetReachableMovement(guard.unit) or {}) do with[index] = true end
     local function open(index)
@@ -276,22 +286,24 @@ local function stepsNow(player, unit, goal, busy, guard)
     for index in pairs(reach) do
         local plot = Map.GetPlotByIndex(index)
         local rest = Map.GetPlotDistance(plot:GetX(), plot:GetY(), to:GetX(), to:GetY())
-        if (rest < far or best and rest == far and index < best) and not plot:IsWater() and open(index) then far, best = rest, index end
+        if (rest < far or best and rest == far and index < best) and (afloat or not plot:IsWater()) and open(index) then far, best = rest, index end
     end
     route = best and UnitManager.GetMoveToPathEx(unit, best)
     for i = 2, #(route and route.plots or {}) do steps[i - 1] = route.plots[i] end
     return steps[1] and steps or nil
 end
 
-function settleOrders(id)
+-- `denied`: the places where the game refused a city last turn, say beside one that the rival has not seen.
+function settleOrders(id, denied)
     local player, orders, busy, turn = Players[id], {}, {}, Game.GetCurrentGameTurn()
     if not eligible(player) then return orders end
+    for _, index in ipairs(denied or {}) do spoiled[index] = true end
     -- The first city is Civ VI's own affair, unless it does not come: the Maori start at sea, and on two of twenty maps their
     -- Settler stayed there until the game took them out of it.
     if player:GetCities():GetCount() == 0 and turn - GameConfiguration.GetStartTurn() < 4 then return orders end
     local held, now, cities, free = goals[id] or {}, {}, nil, {}
-    goals[id], stuck[id], tired[id], arrived[id], shunned[id] = now, stuck[id] or {}, tired[id] or {}, arrived[id] or {}, shunned[id] or {}
-    homeless[id] = homeless[id] or {}
+    goals[id], stuck[id], tired[id], shunned[id] = now, stuck[id] or {}, tired[id] or {}, shunned[id] or {}
+    homeless[id], trails[id] = homeless[id] or {}, trails[id] or {}
     local before, side = guards[id] or {}, {}
     guards[id], led[id] = side, behind(player)
     for _, unit in player:GetUnits():Members() do
@@ -312,13 +324,17 @@ function settleOrders(id)
             if one.index == here and not one.taken and (not guard or one.fit and not guard.fit or one.id == before[uid] and one.fit == guard.fit) then guard = one end
         end
         local fit = guard and guard.fit
-        -- It should have founded its city there a turn ago: the game does not allow one.
-        if goal == here and (arrived[id][uid] or turn) < turn then spoiled[goal] = true end
         if goal and not canSettle(player, Map.GetPlotByIndex(goal), cities, now) then goal = nil end
-        -- The way has been closed for three turns: another place, and not this one again for a while.
+        -- The way has been closed for three turns: another place, and neither this one nor those beside it again for a while.
         if goal and (stuck[id][uid] or 0) >= 3 then
-            shunned[id][uid] = shunned[id][uid] or {}
-            shunned[id][uid][goal], goal = turn + 8, nil
+            local shun, old = shunned[id][uid] or {}, Map.GetPlotByIndex(goal)
+            for dx = -3, 3 do
+                for dy = -3, 3 do
+                    local at = Map.GetPlotXYWithRangeCheck(old:GetX(), old:GetY(), dx, dy, 3)
+                    if at then shun[at:GetIndex()] = turn + 8 end
+                end
+            end
+            shunned[id][uid], goal = shun, nil
         end
         if not goal and turn >= (tired[id][uid] or 0) then
             goal, stuck[id][uid] = bestPlace(player, unit, cities, now, 9, false, fit) or bestPlace(player, unit, cities, now, 15, false, fit)
@@ -334,10 +350,15 @@ function settleOrders(id)
             if worth and worth >= 10 and (not goal or worth >= 0.6 * (placeWorth(player, Map.GetPlotByIndex(goal), cities, {}) or 0)) then goal, steps = here, {} end
         end
         if goal or led[id] and danger then
-            now[uid], arrived[id][uid] = goal, here == goal and (arrived[id][uid] or turn) or nil
+            now[uid] = goal
             local moves = goal and (steps[1] or here == goal)
+            -- The tiles where it has stood on its way there. Back on one of them it is no nearer: around an enemy that stays beside
+            -- the way it would go to and fro for good.
+            local trail = trails[id][uid]
+            if not trail or trail.goal ~= goal then trail = {goal = goal} end
+            trail[here], trails[id][uid] = true, trail
             -- With the way closed it waits where it is, or gets out of the enemy's reach, and its soldier with it.
-            if moves then stuck[id][uid] = 0
+            if moves then stuck[id][uid] = steps[1] and trail[steps[#steps]] and (stuck[id][uid] or 0) + 1 or 0
             else
                 stuck[id][uid] = goal and (stuck[id][uid] or 0) + 1 or 0
                 steps = led[id] and danger and refuge(player, unit, busy, goal) or {}

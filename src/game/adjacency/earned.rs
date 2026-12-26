@@ -349,10 +349,7 @@ impl Game {
         let pid = city.owner;
         let player = &self.players[pid];
         let mut percent = self.policy_effect(pid, family.card_effect());
-        let mut governors = player.governor_roster.values();
-        if matches!(family, CommercialHub | Harbor)
-            && governors.any(|governor| governor.city == Some(city.id))
-        {
+        if matches!(family, CommercialHub | Harbor) {
             let effect = crate::name!("commercial_harbor_adjacency_pct");
             percent += self.governor_effect(pid, city.id, effect);
         }

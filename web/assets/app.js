@@ -2871,7 +2871,7 @@ const PLAYER_HUD_HEAD_LABELS = {
   rank:["RANK", "Score rank"], civ:["CIV", "Civilization"],
   leader:["LEADER", "Leader"], player:["LEVEL-PLAYER-VERSION", "Level, player and version"],
   elo:["ELO", "Player's Elo rating", "numeric"],
-  elo_delta:["Δ", "Live Elo position against the living field", "numeric"],
+  elo_delta:["Δ", "Elo its position is worth against the rivals still in the game", "numeric"],
   win_start:["START", "Win odds at the start of the game", "numeric"],
   win_delta:["Δ", "Change in win odds", "odds-trend-head"],
   win:["NOW", "Current win odds", "numeric"],
@@ -9035,7 +9035,7 @@ function chronicle(prev, next) {
       const icon = {expansion:"⌂", science:"⚛", culture:"♪", religion:"✦",
                     diplomacy:"⚜", conquest:"⚔", recovery:"♜"}[p.ai_strategy] || "◇";
       addEvent(icon,
-        `${p.civ} changed its grand strategy from ${titleCase(old.ai_strategy)} to ${titleCase(p.ai_strategy)}.`,
+        `${p.civ} changed its plan from ${titleCase(old.ai_strategy)} to ${titleCase(p.ai_strategy)}.`,
         next.turn, next, true, 4, "", "General", [p.id]);
     }
   }
@@ -27835,8 +27835,8 @@ function victoryDescription(victory, metric) {
     return (+metric.city_total > 0 ? `${metric.cities || 0} of ${metric.city_total} cities on the map · ` : "") +
       `${metric.capitals || 0} of ${metric.target || 0} original capitals controlled, their own counted`;
   }
-  return `${compactStat(metric.points || 0)} points · meter is how much of the turn limit ` +
-    `has been played, scaled by their share of the score leader`;
+  return `${compactStat(metric.points || 0)} points · the highest score at the turn limit wins; ` +
+    `the bar fills as turns are played, less for those behind the leader`;
 }
 
 const DEFAULT_VICTORY_LEADERS = 3;
@@ -28434,7 +28434,7 @@ function spectatorIdentity(player) {
     role: player.leader || "Leader unknown",
     details: [player.anarchy_turns
       ? `Anarchy (${player.anarchy_turns} turn${player.anarchy_turns === 1 ? "" : "s"})`
-      : player.government ? titleCase(player.government) : "Unformed government"],
+      : player.government ? titleCase(player.government) : "No government yet"],
   };
 }
 
@@ -28560,7 +28560,7 @@ function playerEloTitle(player) {
   const tables = Number(player.ai_elo_tables);
   return `${player.ai_username ? seatPlayerName(player) : "This player"}: Elo ${Math.round(elo)}` +
     `${Number.isFinite(spread) && spread > 0 ? ` ± ${Math.round(spread)}` : ""}` +
-    `${Number.isFinite(tables) && tables > 0 ? ` over ${tables} rated tables` : ""}` +
+    `${Number.isFinite(tables) && tables > 0 ? ` over ${tables} rated games` : ""}` +
     `${player.ai_elo_provisional ? " (provisional)" : ""}` +
     `${player.ai_civ6_level ? ` · nearest Civilization VI level: ${player.ai_civ6_level}` : ""}` +
     ` · Prince is 1000`;
@@ -28569,8 +28569,8 @@ function playerEloTitle(player) {
 function eloDeltaTitle(player) {
   const delta = playerHudEloDeltaValue(player);
   return delta === null
-    ? "Live Elo position unavailable"
-    : `Live Elo position against the living field: ${signedEloDelta(delta)}`;
+    ? "Elo its position is worth: not known"
+    : `Elo its position is worth against the rivals still in the game: ${signedEloDelta(delta)}`;
 }
 
 function anyVictoryEnabled() {
@@ -28585,9 +28585,9 @@ function oddsTitle(player) {
   const handicap = +player.odds_handicap_elo;
   return `Win odds: ${start ?? "—"}% at the start of the game; ${now ?? "—"}% now` +
     `${Number.isFinite(handicap) && handicap !== 0
-      ? ` · difficulty ${handicap > 0 ? "+" : ""}${handicap} Elo to this seat` : ""}` +
+      ? ` · the difficulty setting is worth ${handicap > 0 ? "+" : ""}${handicap} Elo to it` : ""}` +
     `${Number.isFinite(standing) && standing !== 0
-      ? ` · position ${standing > 0 ? "+" : ""}${standing} Elo against the field` : ""}` +
+      ? ` · its position is worth ${standing > 0 ? "+" : ""}${standing} Elo against its rivals` : ""}` +
     `${oddsValue(player.odds_now) === 0
       ? anyVictoryEnabled() ? " · out of the game" : " · no victory condition is enabled"
       : ""}`;
@@ -28910,11 +28910,11 @@ function drawPlayerHud() {
       const isPerson = Boolean(p.player_username);
       const playerEloDelta = signedEloDelta(playerHudEloDeltaValue(p));
       const leagueTitle = isPerson
-        ? `You · ${playerName} · this game rates nobody`
+        ? `You · ${playerName} · no rating changes in this game`
         : p.ai_username
         ? `${playerName} · ${p.ai_strat_label || p.ai_username}` +
           `${playerHudEloValue(p) === null ? "" : ` · Elo ${playerEloLabel(p)}`}` +
-          `${startPct === null ? "" : ` · ${startPct}% to win this table when it sat down`}`
+          `${startPct === null ? "" : ` · ${startPct}% to win when this game began`}`
         : `${playerName}` +
           ` · ${strategy ? `${titleCase(strategy)} active strategy` : "no active strategy"}`;
       const stateClass = `${atWar ? "at-war" : ""} ${p.alive ? "" : "dead"}`;
@@ -29688,28 +29688,28 @@ function civDossier(p, rank, relation) {
     Math.round(+p.odds_prior_elo - (Number.isFinite(dossierHandicap) ? dossierHandicap : 0)) ===
       Math.round(playerHudEloValue(p));
   const oddsRows = startOdds === null ? "" :
-    row("Win odds at start", `${startOdds}% of this table`,
+    row("Win odds at start", `${startOdds}%`,
         noVictoryPath
           ? "No victory condition was enabled, so no seat could win when the game began"
-          : "Judged before a tile was drawn: " +
-            (ratedPrior ? "the Elo each player sat down with, " : "") +
-            "the size of this table, the " +
-            "civilizations drawn and what the difficulty setting hands each seat. " +
-            "Nothing on the board moves it, so the finished game can be scored against it" +
+          : "Worked out before the first turn from " +
+            (ratedPrior ? "each player's Elo rating, " : "") +
+            "the number of players, " +
+            "their civilizations and the bonuses the difficulty setting gives each. " +
+            "Nothing that happens in the game changes it" +
             (Number.isFinite(dossierHandicap) && dossierHandicap !== 0
-              ? ` — difficulty is worth ${dossierHandicap > 0 ? "+" : ""}${dossierHandicap} Elo to this seat`
+              ? `. The difficulty setting is worth ${dossierHandicap > 0 ? "+" : ""}${dossierHandicap} Elo to this player`
               : "")) +
     row("Win odds now", `${nowOdds ?? "—"}%`,
         oddsValue(p.odds_now) === 0
           ? noVictoryPath
             ? "No victory condition is enabled, so this game cannot produce a winner"
             : "Out of the game: an empire with no cities and no settler to found one cannot win"
-          : "The same prior corrected by the position on the board — Score, military " +
-            "strength, cities held and how close this seat is to its nearest " +
-            "victory, with its tech lead counting toward Science — weighted up as the " +
-            "clock runs down" +
+          : "The odds at the start, corrected by how the game stands: Score, military " +
+            "strength, cities held and how close this player is to its nearest " +
+            "victory, with its tech lead counting toward Science. The correction " +
+            "counts for more as the turn limit nears" +
             (Number.isFinite(dossierStanding) && dossierStanding !== 0
-              ? `. This position is worth ${dossierStanding > 0 ? "+" : ""}${dossierStanding} Elo against the living field`
+              ? `. This position is worth ${dossierStanding > 0 ? "+" : ""}${dossierStanding} Elo against its rivals`
               : ""));
   const leagueRows = isPerson
     ? row("Player", `${seatPlayerName(p)} (you)`,
@@ -29771,7 +29771,7 @@ function civDossier(p, rank, relation) {
     : "Closed";
   const opinion = +p.opinion_of_me || 0;
   const diplomacy =
-    row("Government", p.government ? titleCase(p.government) : "Unformed") +
+    row("Government", p.government ? titleCase(p.government) : "None yet") +
     row("Standing", relation) +
     row("Agenda", p.agenda ? p.agenda.name : "Unrevealed", p.agenda ? p.agenda.description : "") +
     row("Opinion of you", `${opinion > 0 ? "+" : ""}${exactStat(opinion)}`,
@@ -30757,7 +30757,7 @@ function empireGovernment() {
   const tried = new Set(me.past_governments || []);
   const current = anarchy
     ? `Anarchy — ${titleCase(me.pending_government || "")} takes power in ${anarchy} turn${anarchy === 1 ? "" : "s"}`
-    : [titleCase(me.government || "Unformed"), ((RULES.governments || {})[me.government] || {}).note]
+    : [titleCase(me.government || "No government yet"), ((RULES.governments || {})[me.government] || {}).note]
       .filter(Boolean).join(" · ");
   const govs = legalFor("government").map(a => {
     const spec = (RULES.governments || {})[a.government] || {};
@@ -30956,7 +30956,7 @@ function empireGovernors() {
   const cityName = id => (state.cities.find(city => city.id === id) || {}).name || `city ${id}`;
   // Ibrahim is Suleiman's alone.
   const ours = Object.entries(specs).filter(([id, spec]) =>
-    !spec.unique_to || spec.unique_to === me.civ || (me.governor_roster || {})[id]);
+    !spec.unique_to || spec.unique_to === state.players[state.player]?.civ || (me.governor_roster || {})[id]);
   const roster = ours.map(([id, spec]) => {
     const posting = (me.governor_roster || {})[id];
     const mine = posting !== undefined;
@@ -33767,10 +33767,21 @@ function warPartyIntervals(party) {
 // dragged back into it by a new Suzerain used to occupy a fresh section of the
 // belligerent column each time, so the same name could appear three times with
 // no way to read the sequence off the panel.
-function warParticipationNote(party, war) {
+//
+// A peace broken on the turn it was made never kept anybody out of the war, so
+// the two stints read as one. A city-state can still leave and return ten
+// times, which filled the panel: past two stints the line counts them, and
+// `whole` gives the full sequence for its tooltip.
+function warParticipationNote(party, war, whole = false) {
   const ended = war.ended === null || war.ended === undefined ? null : war.ended;
-  const notes = [];
-  warPartyIntervals(party).forEach((interval, index) => {
+  const notes = [], stints = [];
+  for (const interval of warPartyIntervals(party)) {
+    const last = stints[stints.length - 1];
+    if (last && (last.exited === null || interval.entered <= last.exited))
+      last.exited = last.exited === null || interval.exited === null ? null : Math.max(last.exited, interval.exited);
+    else stints.push({...interval});
+  }
+  stints.forEach((interval, index) => {
     // The column is narrow and a belligerent dragged in three times spends five
     // clauses in it, so "Turn" is named once and the rest are bare numbers on
     // the same scale.
@@ -33782,9 +33793,15 @@ function warParticipationNote(party, war) {
     }
     // The last turn of the war is the war ending, not this party leaving it.
     if (interval.exited !== null && (ended === null || interval.exited < ended)) {
-      notes.push(`peaced out ${notes.length ? "" : "Turn "}${interval.exited}`);
+      notes.push(`made peace ${notes.length ? "" : "Turn "}${interval.exited}`);
     }
   });
+  if (!whole && stints.length > 2) {
+    const last = stints[stints.length - 1], first = notes.findIndex(note => note.startsWith("re-entered"));
+    const out = last.exited !== null && (ended === null || last.exited < ended);
+    notes.splice(first, notes.length, `re-entered ${stints.length - 1} times`,
+      out ? `last made peace ${last.exited}` : `back since ${last.entered}`);
+  }
   return notes.join(" · ");
 }
 // Fold whatever the observation sent into one entry per civilization. The
@@ -34044,6 +34061,9 @@ function warSawAction(party) {
 // nothing said the two sides were being measured from a shared middle.
 const WAR_EFFORT_MAX_PERCENT = 80;
 function warBelligerentRows(war, declarerSide, role, maxSawAction) {
+  const headings = declarerSide
+    ? ["Start mil", "Peak mil", "Saw action"]
+    : ["Saw action", "Peak mil", "Start mil"];
   const rows = warParties(war, declarerSide).map(party => {
     const minor = warPartyIsCityState(party);
     const note = warParticipationNote(party, war);
@@ -34052,8 +34072,8 @@ function warBelligerentRows(war, declarerSide, role, maxSawAction) {
     const sawAction = warSawAction(party);
     const share = maxSawAction > 0 ? sawAction / maxSawAction : 0;
     const effort = WAR_EFFORT_MAX_PERCENT * share;
-    const barTitle = `Units that saw action: ${warStrengthValue(sawAction)} — ` +
-      `${Math.round(100 * share)}% of the busiest army in this war, measured out from the centre`;
+    const barTitle = `Strength of its units that fought: ${warStrengthValue(sawAction)}, ` +
+      `${Math.round(100 * share)}% of the most anyone sent into this war`;
     // Somebody opened this war, and that is the first thing a reader wants from
     // the belligerent column. Every other name on this side joined a war
     // somebody else started.
@@ -34067,22 +34087,19 @@ function warBelligerentRows(war, declarerSide, role, maxSawAction) {
     const opener = party.player === war.aggressor
       ? ` <span class="war-party-role">(aggressor)</span>` : "";
     const values = declarerSide
-      ? [[start, "Military strength on entry"], [peak, "Peak unit-only military strength"],
-          [sawAction, "Military value of distinct units that saw action"]]
-      : [[sawAction, "Military value of distinct units that saw action"],
-          [peak, "Peak unit-only military strength"], [start, "Military strength on entry"]];
+      ? [[start, "Military strength when it joined the war"], [peak, "Highest military strength during the war"],
+          [sawAction, "Strength of its units that fought, each counted once"]]
+      : [[sawAction, "Strength of its units that fought, each counted once"],
+          [peak, "Highest military strength during the war"], [start, "Military strength when it joined the war"]];
     return `<div class="war-belligerent${minor ? " city-state" : ""}">` +
       `<div class="war-party"><span class="war-party-name">` +
       `${warEntityLink(party.player, minor ? " ⌂" : "")}${opener}</span></div>` +
       `<i class="war-belligerent-bar" title="${escapeAttr(barTitle)}" ` +
       `style="--war-effort:${effort}%;background:${cityBannerColor(party.player)}"></i>` +
-      `${note ? `<div class="war-party-note">${note}</div>` : ""}` +
-      `<div class="war-strength-values">${values.map(([value, title]) =>
-        `<b title="${title}">${warStrengthValue(value)}</b>`).join("")}</div></div>`;
+      `${note ? `<div class="war-party-note" title="${escapeAttr(warParticipationNote(party, war, true))}">${note}</div>` : ""}` +
+      `<div class="war-strength-values">${values.map(([value, title], column) =>
+        `<b title="${title}" data-measure="${headings[column]}">${warStrengthValue(value)}</b>`).join("")}</div></div>`;
   }).join("");
-  const headings = declarerSide
-    ? ["Start mil", "Peak mil", "Saw action"]
-    : ["Saw action", "Peak mil", "Start mil"];
   return `<div class="war-side ${role}"><div class="war-strength-head">` +
     `${headings.map(heading => `<span>${heading}</span>`).join("")}</div>${rows}</div>`;
 }
@@ -34352,7 +34369,7 @@ function worldPoliticsKey(bonds) {
   const marks = WORLD_POLITICS_MARKS
     .filter(([kind]) => kind !== "team" || bonds.some(bond => bond.kind === "team"))
     .map(([kind, name]) => `<span>${worldPoliticsMark(kind)}${name}</span>`).join("");
-  return `${marks}<span class="politics-key-note">A face is the row's view of the column.</span>`;
+  return `${marks}<span class="politics-key-note">A face is how the civilization on the left feels about the one above.</span>`;
 }
 function worldPoliticsMatrix(civs, bonds, wars, attitudes) {
   const ties = new Map();
@@ -34591,31 +34608,11 @@ function drawSide(force = true) {
         ? "You have held it before: 2 turns of Anarchy." : "New to you: no Anarchy."} ${escapeAttr(((RULES.governments || {})[a.government] || {}).note || "").replaceAll("'", "&#39;")}' ` +
         `onclick='send({type:"government",government:"${a.government}"})'>` +
         titleCase(a.government) + (tried.has(a.government) ? " ⚠ Anarchy" : "") + "</button>").join(""));
-    if (activeEmergencies.length) {
-      politics += activeEmergencies.map(emergency => {
-        const target = state.players[emergency.target]?.civ || `player ${emergency.target}`;
-        const turns = Math.max(0, emergency.ends - state.turn);
-        const contribution = emergency.contributions?.[me.id] ?? 0;
-        const progress = (emergency.kind === "religious"
-          ? ` · held off ${emergency.turns_held || 0} of ${Math.floor((emergency.ends - emergency.started) / 2)} turns` : "") +
-          (emergency.members?.includes(me.id) ? ` · your score ${compactStat(contribution)}` : "");
-        return `<div class="row"><span class="muted">${titleCase(emergency.kind)}</span>` +
-          `<b>${target} · ${turns}t${progress}</b></div>`;
-      }).join("");
-    }
-    politics += competitions.map(running => {
-      const scores = running.scores || {}, turns = Math.max(0, running.ends - state.turn);
-      const [leader, best] = Object.entries(scores).sort((a, b) => b[1] - a[1])[0] || [];
-      const ours = running.target === me.id ? "your request"
-        : running.members?.length && !running.members.includes(me.id) ? "you take no part"
-        : `your score ${compactStat(scores[me.id] || 0)}`;
-      const ahead = best > 0 && Number(leader) !== me.id
-        ? ` · ${state.players[leader]?.civ || `player ${leader}`} leads with ${compactStat(best)}` : "";
-      const asker = Number.isInteger(running.target) && running.target !== me.id
-        ? ` for ${state.players[running.target]?.civ || `player ${running.target}`}` : "";
-      return `<div class="row"><span class="muted">${COMPETITION_NAMES[running.kind] || titleCase(running.kind)}${asker}</span>` +
-        `<b>${ours}${ahead} · ${turns}t</b></div>`;
-    }).join("");
+    // Whose panel this is. `state.me` carries no player number, so asking it
+    // for one told everybody they took no part and had scored nothing.
+    const seat = SPEC ? state.view_player : state.player;
+    politics += activeEmergencies.map(emergency => emergencyRow(emergency, seat)).join("") +
+      competitions.map(running => competitionRow(running, seat)).join("");
     if (!SPEC && dedications.length) {
       politics += `<div class="row"><span class="muted">Dedicate this ${titleCase(me.age)} Age</span><b>${me.dedication_choices || 1} to choose</b></div>` +
         dedications.map(a => `<button class="worded" onclick='send(${JSON.stringify(a)})'>✦ ${titleCase(a.dedication)}` +
@@ -34634,7 +34631,7 @@ function drawSide(force = true) {
         sessionCalls.map(a => {
           const request = (state.pending_emergencies || []).find(e => e.id === a.request) || {};
           const target = state.players[request.target]?.civ || `player ${request.target}`;
-          return `<button onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === me.id ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)}</button>`;
+          return `<button onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === seat ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)}</button>`;
         }).join("");
     }
     if (!SPEC && aidActions.length) {

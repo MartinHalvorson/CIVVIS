@@ -7,12 +7,12 @@ local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"),
     "expected the Workshop game fixture before its first match")
 file:close()
 local script, report = assert(loadstring(setup .. "\nreturn script, report"))()
-local picks = assert(report:match("(local improvements\nlocal function improvable.-function crewOrders%(id, ready%).-\nend\nend\n)"))
+local picks = assert(report:match("(local improvements\nlocal function improvable.-function crewOrders%(id, ready, denied%).-\nend\nend\n)"))
 local reads = assert(report:match("(local function read%(.-\nend\n)")) .. (report:match("(local function behind%(player%).-\nend\n)") or "")
-local does = assert(script:match('(local function stepCost%(from, to%).-\nlocal workKey = "[%w]+"\nlocal function putToWork%(player%).-\nend\n)'))
+local does = assert(script:match('(local function stepCost%(from, to%).-\nlocal workKey, denied = "[%w]+", {}\nlocal function putToWork%(player%).-\nend\n)'))
 assert(report:find("ExposedMembers.CivvisRivalsCrew = crewOrders", 1, true))
 assert(script:find('order(player, turn, "put Builders to work", putToWork, player)', 1, true))
-assert(report:find('"GetProperty", nil, ' .. does:match('workKey = ("[%w]+")'), 1, true), "both halves count under one name")
+assert(report:find('"GetProperty", nil, ' .. does:match('workKey, denied = ("[%w]+")'), 1, true), "both halves count under one name")
 
 local function constant(value) return function() return value end end
 local function rows(key, list)
@@ -215,6 +215,8 @@ local function match(line, tiles, units)
             for _, unit in pairs(h.units) do unit.shown, unit.moves = unit.moves, unit.full end
             work(player)
             for uid, unit in pairs(h.units) do if unit.gone then h.units[uid] = nil end end
+            -- Civ VI's own AI has its turn after the script and leads away a Builder that still has moves.
+            for _, unit in pairs(h.units) do if h.restless and unit:GetOwner() == 1 and unit.moves > 0 then unit.x, unit.moves = unit.x + h.restless, 0 end end
         end
         return self
     end
@@ -248,6 +250,18 @@ assert(h:go().units[1].x == 3, "it goes on to the next one")
 h = match("PddddD", {{closed = true}}, {{x = 1}}):go(2)
 h.plots[1].more.closed = false
 assert(h:go(9).plots[1].improvement == -1 and h:go().plots[1].improvement == FARM, "after ten turns it asks again")
+-- So it is when Civ VI's AI has led the Builder away by the next turn: without that it came back to the tile for good.
+h = match("PddddddP", {{closed = true}}, {{x = 1}})
+h.restless = 2
+h:go(4)
+assert(h.plots[8].improvement == FARM and h.plots[1].improvement == -1, "it works elsewhere")
+-- And for one that comes to such a tile with a move to spare.
+h = match("PddddddddP", {{closed = true}}, {{x = 2}})
+h.restless = 2
+h:go(1)
+assert(h.units[1].x == 3, "refused, and led away")
+h:go(4)
+assert(h.plots[10].improvement == FARM, "nor does it come back")
 
 -- One that has no moves is left alone.
 assert(match("P", nil, {{x = 1, moves = 0}}):go(3).plots[1].improvement == -1)
