@@ -11,7 +11,11 @@ const SHOOTER: Pos = (6, 4);
 const CITY: Pos = (14, 9);
 
 fn board() -> Game {
-    let mut game = Game::new_full(2, 20, 14, 591_106, 250, 0, false);
+    board_of(2)
+}
+
+fn board_of(players: usize) -> Game {
+    let mut game = Game::new_full(players, 20, 14, 591_106, 250, 0, false);
     for id in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(id);
     }
@@ -385,6 +389,42 @@ fn allied(game: &mut Game, with: &[usize], ends: u32) {
 
 fn two_allies(game: &mut Game, _: u32, _: [u32; 2]) {
     allied(game, &[7, 8], game.turn + 1);
+}
+
+/// `REQUIREMENT_PLOT_ADJACENT_FRIENDLY_UNIT_TYPE_MATCHES`: an ally's is a
+/// friend's.
+#[test]
+fn a_hoplite_stands_by_an_allys_hoplite() {
+    let mut game = board_of(3);
+    let ours = game.spawn_test_unit("hoplite", 0, OURS);
+    let theirs = game.spawn_test_unit("warrior", 1, THEIRS);
+    game.spawn_test_unit("hoplite", 2, BESIDE);
+    let strength = |game: &Game| game.melee_pair_bases(theirs, ours).unwrap().1;
+    let alone = strength(&game);
+    let ends = game.turn + 1;
+    allied(&mut game, &[2], ends);
+    assert_eq!(strength(&game) - alone, 10.0);
+}
+
+/// `URBAN_WARFARE_BONUS`: `PLOT_HAS_ANY_DISTRICT` passes over a pillaged one.
+#[test]
+fn urban_warfare_is_for_a_district_that_stands() {
+    let mut game = board();
+    let ours = game.spawn_test_unit("swordsman", 0, OURS);
+    let theirs = game.spawn_test_unit("warrior", 1, THEIRS);
+    let veteran = game.units.get_mut(&ours).unwrap();
+    veteran.promotions.insert(crate::name!("urban_warfare"));
+    let strengths = |game: &Game| {
+        let attack = game.melee_pair_bases(ours, theirs).unwrap().0;
+        let defence = game.melee_pair_bases(theirs, ours).unwrap().1;
+        [attack, defence]
+    };
+    let open = strengths(&game);
+    let campus = Some(crate::name!("campus"));
+    set(&mut game, &[OURS, THEIRS], |tile| tile.district = campus);
+    assert_eq!(strengths(&game), open.map(|strength| strength + 10.0));
+    set(&mut game, &[OURS, THEIRS], |tile| tile.pillaged = true);
+    assert_eq!(strengths(&game), open);
 }
 
 fn lapsed_ally(game: &mut Game, _: u32, _: [u32; 2]) {

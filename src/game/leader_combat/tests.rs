@@ -224,8 +224,10 @@ fn gilgamesh_and_his_ally_fight_better_against_a_common_foe() {
         (game, foe)
     };
     let has = |game: &Game, foe: u32| {
-        let foe = &game.units[&foe];
-        [true, false].map(|attacking| game.leader_strength_against_unit(0, foe, attacking))
+        let mut game = game.clone();
+        let ours = game.spawn_test_unit("warrior", 0, OURS);
+        let (ours, foe) = (&game.units[&ours], &game.units[&foe]);
+        [true, false].map(|attacking| game.leader_strength_against_unit(ours, foe, attacking))
     };
     for (ours, ally, bonus) in [
         ("Sumeria", "Phoenicia", 5.0),
@@ -246,4 +248,41 @@ fn gilgamesh_and_his_ally_fight_better_against_a_common_foe() {
     let (mut game, foe) = allied("Sumeria", "Phoenicia");
     game.turn += 30;
     assert_eq!(has(&game, foe), [0.0; 2]);
+}
+
+/// The card asks the era of the unit it meets. Its owner's says nothing, and a
+/// city has none.
+#[test]
+fn cyber_warfare_reads_the_era_of_the_unit() {
+    let mut game = board("Rome");
+    let ours = game.spawn_test_unit("warrior", 0, OURS);
+    let theirs = game.spawn_test_unit("warrior", 1, THEIRS);
+    for tech in ["robotics", "lasers", "satellites"] {
+        game.players[1].techs.insert(crate::name::Name::new(tech));
+    }
+    let read = |game: &Game| {
+        [
+            "warrior",
+            "tank",
+            "helicopter",
+            "modern_armor",
+            "giant_death_robot",
+        ]
+        .map(|kind| {
+            let mut foe = game.units[&theirs].clone();
+            foe.kind = crate::name::Name::new(kind);
+            [true, false].map(|attacking| game.matchup_bonus(ours, &foe, attacking))
+        })
+    };
+    let bare = read(&game);
+    let against_a_city = game.matchup_bonus_against_player(0, 1);
+    game.players[0]
+        .policies
+        .insert(crate::name!("cyber_warfare"));
+    let carded = read(&game);
+    let gained: Vec<[f64; 2]> = (0..5)
+        .map(|i| [carded[i][0] - bare[i][0], carded[i][1] - bare[i][1]])
+        .collect();
+    assert_eq!(gained, [[0.0; 2], [0.0; 2], [0.0; 2], [10.0; 2], [10.0; 2]]);
+    assert_eq!(game.matchup_bonus_against_player(0, 1), against_a_city);
 }

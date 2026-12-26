@@ -117,6 +117,16 @@ impl Game {
     /// damage each turn" in contaminated tiles).
     pub const FALLOUT_UNIT_DAMAGE: i32 = 50;
 
+    /// God of Healing: `GOD_OF_HEALING_UNIT_HEALING_MODIFIER`,
+    /// `MODIFIER_PLAYER_UNITS_ADJUST_HEAL_PER_TURN` with `Amount 30` and
+    /// `Type ALL`, over `PLOT_ADJACENT_INCLUDE_HOLY_SITE`
+    /// (`REQUIREMENT_PLOT_ADJACENT_DISTRICT_TYPE_MATCHES`, `DISTRICT_HOLY_SITE`,
+    /// `MinRange 0`): the Holy Site's own plot counts as well as the ring around
+    /// it, and every class heals, religious units included.
+    ///
+    /// The text says "in your Holy Site district". The test itself, read in the
+    /// game's library, wants a finished Holy Site that is not pillaged and does
+    /// not ask whose it is.
     fn pantheon_holy_site_heal_at(&self, owner: usize, pos: Pos) -> i32 {
         let names = HealingNames::get();
         let amount = self.pantheon_effect(owner, names.holy_site_heal);
@@ -127,10 +137,6 @@ impl Game {
             self.map.get(position).is_some_and(|tile| {
                 tile.working_district()
                     .is_some_and(|district| self.district_is_family(district, names.holy_site))
-                    && tile
-                        .owner_city
-                        .and_then(|city_id| self.cities.get(&city_id))
-                        .is_some_and(|city| city.owner == owner)
             })
         });
         if beside_a_holy_site {
@@ -257,11 +263,7 @@ impl Game {
         // barbarian, an arena, fallout, a grounded aircraft — because a
         // healing modifier lifts a rate, it does not create one.
         let names = HealingNames::get();
-        let holy_site_heal = if pos == unit.pos {
-            self.pantheon_holy_site_heal(unit)
-        } else {
-            self.pantheon_holy_site_heal_at(owner, pos)
-        };
+        let holy_site_heal = self.pantheon_holy_site_heal_at(unit.owner, pos);
         let holy_waters_heal = self.holy_waters_heal_at(unit, pos);
         let tile = self.map.get(pos);
         let owner_city = tile
@@ -375,7 +377,18 @@ impl Game {
         } else {
             0
         };
-        let support_heal = support_heal + physician;
+        // Battlefield Medicine, a card of the league's rules: its two rows name
+        // enemy and neutral ground, as a ship's promotions do.
+        let abroad = matches!(
+            location,
+            HealingLocation::EnemyTerritory | HealingLocation::NeutralTerritory
+        );
+        let field_medicine = if abroad {
+            self.policy_effect(owner, crate::name!("foreign_land_heal")) as i32
+        } else {
+            0
+        };
+        let support_heal = support_heal + physician + field_medicine;
         if naval_or_embarked {
             let friendly = owner_city.is_some_and(|city| self.heals_as_at_home(owner, city.owner));
             if friendly {

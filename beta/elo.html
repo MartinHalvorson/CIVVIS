@@ -865,7 +865,7 @@
       if (rated.length && rated.every((l) => newest(l).bound === "lower")) {
         let since = Infinity;
         for (const p of rated[0].points.slice().reverse()) { if (p.bound !== "lower") break; since = p.t; }
-        bounds.push("↑ CIVVIS ratings are floors (“at least”) since " + day(new Date(since).toISOString()) + ": the simulator’s Lv 4 (Prince), which sets the scale, won no table.");
+        bounds.push("↑ CIVVIS ratings are floors (“at least”) since " + day(new Date(since).toISOString()) + ": the simulator’s Lv 4 (Prince), which sets the scale, won none of its games.");
       }
       const beaten = lines.filter((l) => !l.agent && newest(l).bound === "upper").map((l) => l.short);
       if (beaten.length) bounds.push("↓ " + beaten.join(" and ") + (beaten.length > 1 ? " are ceilings" : " is a ceiling") + " (“at most”): no win over us.");

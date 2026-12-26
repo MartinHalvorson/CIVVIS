@@ -311,6 +311,112 @@ class RelayForTest(unittest.TestCase):
 class HotseatLogDemuxTest(unittest.TestCase):
     """Single-stat Automation.log demultiplexer with O(1) stamp splicing and wake hooks."""
 
+    def test_a_stalled_write_yields_for_retry_instead_of_spinning(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        log = root / "Automation.log"
+        log.write_text(line({"run": "p", "kind": "state", "turn": 4}))
+        wakes = []
+        relay = watch.HotseatLogDemux({"p": root}, log_path=log, on_wake=wakes.append)
+        self.addCleanup(relay.close)
+        with patch.object(relay, "_writer") as writer:
+            writer.return_value.write.side_effect = [0, AssertionError("spinning")]
+            with self.assertRaises(OSError):
+                relay.pump()
+        self.assertEqual(wakes, [])
+        relay.pump()
+        self.assertEqual(wakes, ["p"])
+        self.assertEqual(json.loads((root / "events.jsonl").read_bytes())["turn"], 4)
+
+    def test_a_refusal_after_meeting_an_old_board_does_not_duplicate_it(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        log, events = root / "Automation.log", root / "events.jsonl"
+        old = {"kind": "state", "run": "p", "turn": 4}
+        new = {**old, "turn": 5}
+        events.write_text(json.dumps({**old, watch.RELAY_STAMP: "earlier"}) + "\n")
+        log.write_text(line(old) + line(new))
+        relay = watch.HotseatLogDemux({"p": root}, log_path=log)
+        self.addCleanup(relay.close)
+        with patch.object(watch, "receipt_stamp", side_effect=MemoryError):
+            with self.assertRaises(MemoryError):
+                relay.pump()
+        self.assertEqual(relay.pump(), 1)
+        self.assertEqual([json.loads(row)["turn"] for row in events.read_bytes().splitlines()], [4, 5])
+
+    def test_restarting_counts_copies_without_retaining_boards(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        log = root / "Automation.log"
+        old = {"kind": "state", "run": "p", "city": "O\u2028slo", "board": "x" * 100_000}
+        stamped = json.dumps({**old, watch.RELAY_STAMP: "earlier"}, ensure_ascii=False)
+        log.write_text(line(old) * 3, encoding="utf-8")
+        for kind in ("bridge", "demux"):
+            seat = root / kind
+            seat.mkdir()
+            events = seat / "events.jsonl"
+            events.write_text((stamped + "\n") * 2, encoding="utf-8")
+            if kind == "bridge":
+                relay = EventLogBridge(seat, tag="p", log_path=log)
+                copies = relay._already_written
+            else:
+                relay = watch.HotseatLogDemux({"p": seat}, log_path=log)
+                self.addCleanup(relay.close)
+                copies = relay._already_written["p"]
+            self.assertEqual(sum(copies.values()), 2)
+            self.assertLess(sum(map(len, copies)), 100)
+            with patch.object(watch, "_identity", wraps=watch._identity) as identity:
+                self.assertEqual(relay.pump(), 1)
+                self.assertEqual(identity.call_count, 2, "the new board skips the lookup")
+            self.assertFalse(copies)
+            self.assertEqual(len(events.read_bytes().splitlines()), 3)
+
+    def test_long_log_keeps_one_receipt_time_and_wake_across_bounded_reads(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        log = root / "Automation.log"
+        head = line({"run": "p", "kind": "state", "turn": 0}).rstrip()
+        # A read boundary after a brace is not the end of the log. This
+        # malformed line cannot be relayed as a complete record.
+        limit = len(head)
+        prefix = (head + " trailing text\r\n" + " " * limit + "\n").encode()
+        name = PREFIX + '{"run":"p","kind":"loaded","city":"'
+        pad = (-(len(prefix) + len(name) + 1)) % limit
+        data = prefix + b" " * pad + (name + 'Óbidos"}\r\n').encode()
+        data += line({"run": "p", "kind": "state", "turn": 1}).encode() * 4
+        log.write_bytes(data.rstrip())
+        sizes = []
+        original = Path.open
+
+        def checked(path, *args, **kwargs):
+            handle = original(path, *args, **kwargs)
+            if path == log:
+                read = handle.read
+
+                def bounded(size=-1):
+                    sizes.append(size)
+                    self.assertTrue(0 < size <= limit, size)
+                    return read(size)
+                handle.read = bounded
+            return handle
+
+        wakes = []
+        relay = watch.HotseatLogDemux({"p": root}, log_path=log, on_wake=wakes.append)
+        self.addCleanup(relay.close)
+        bridge = EventLogBridge(root / "bridge", tag="p", log_path=log)
+        with patch.object(watch, "_READ_BYTES", limit), patch.object(Path, "open", checked), \
+                patch.object(watch, "receipt_stamp", return_value="same") as stamp:
+            for reader in (relay, bridge):
+                sizes.clear()
+                self.assertEqual(reader.pump(), 5)
+                self.assertGreater(len(sizes), 4)
+            self.assertEqual(stamp.call_count, 2)
+        with log.open("ab") as stream:
+            stream.write(b"\r\n")
+        self.assertEqual(wakes, ["p"])
+        for reader, seat in ((relay, root), (bridge, root / "bridge")):
+            self.assertEqual(reader.pump(), 0)
+            rows = [json.loads(row) for row in (seat / "events.jsonl").read_bytes().splitlines()]
+            self.assertEqual(rows[0]["city"], "Óbidos")
+            self.assertEqual([r.get("turn") for r in rows], [None, 1, 1, 1, 1])
+            self.assertEqual({r[watch.RELAY_STAMP] for r in rows}, {"same"})
+
     def test_splice_relay_stamp_inserts_or_defers_existing(self) -> None:
         raw = '{"kind":"state","run":"live","turn":3}'
         stamped = watch.splice_relay_stamp(raw, "2026-12-15T00:00:00.123Z")
@@ -357,6 +463,54 @@ class HotseatLogDemuxTest(unittest.TestCase):
             p1_rows = [json.loads(r) for r in (root / "p1" / "events.jsonl").read_text().splitlines()]
             self.assertEqual([r["kind"] for r in p1_rows], ["tiles", "state", "orders"])
             self.assertTrue(all(r[watch.RELAY_STAMP] == "2026-12-15T02:00:00.500Z" for r in p1_rows))
+
+    def test_a_refused_pump_loses_and_repeats_nothing(self) -> None:
+        """Windows short of memory: a write stops halfway, then a read does."""
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        log, told = root / "Automation.log", []
+        log.touch()
+        demux = watch.HotseatLogDemux({"p1": root / "p1", "p2": root / "p2"}, log_path=log,
+                                      on_wake=lambda tag: told.append(tag),
+                                      on_event=lambda tag, event: told.append(event["kind"]))
+        self.addCleanup(demux.close)
+
+        def played(tag: str) -> list[tuple]:
+            rows = (root / tag / "events.jsonl").read_text().splitlines()
+            return [(row["kind"], row["turn"]) for row in map(json.loads, rows)]
+
+        def play(turn: int) -> None:
+            with log.open("a", encoding="utf-8") as handle:
+                handle.write("".join(line({"kind": kind, "run": tag, "turn": turn})
+                                     for tag in ("p1", "p2") for kind in ("turn", "state")))
+
+        class Refused:
+            """Takes ten bytes of the second seat's lines, then no more."""
+            closed = False
+
+            def write(self, data: bytes) -> int:
+                if self.closed:
+                    raise OSError(1450, "Insufficient system resources")
+                self.closed = True
+                with (root / "p2" / "events.jsonl").open("ab") as events:
+                    return events.write(data[:10])
+
+        real, refused = demux._writer, Refused()
+        play(1)
+        with patch.object(demux, "_writer", lambda tag: real(tag) if tag == "p1" else refused):
+            with self.assertRaises(OSError):
+                demux.pump()
+        self.assertEqual(told, [], "nobody is told of a board that is not there")
+        demux.pump()
+        self.assertEqual(played("p1"), [("turn", 1), ("state", 1)])
+        self.assertEqual(played("p2"), [("turn", 1), ("state", 1)])
+        self.assertEqual(sorted(told), ["p1", "p2", "turn", "turn"])
+        play(2)
+        with patch.object(watch, "receipt_stamp", side_effect=MemoryError):
+            with self.assertRaises(MemoryError):
+                demux.pump()
+        self.assertEqual(demux.pump(), 4)
+        for tag in ("p1", "p2"):
+            self.assertEqual(played(tag), [("turn", 1), ("state", 1), ("turn", 2), ("state", 2)])
 
     def test_the_real_bridge_relays_through_it(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

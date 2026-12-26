@@ -11,13 +11,13 @@
 //!    outgoing route to the partner and `+0.25` for an incoming one**, plus
 //!    `0.25` per side for Democracy or Wisselbanken. Level 2 at
 //!    [`ALLY_LEVEL_TWO_POINTS`], level 3 at `240.0`.
-//! 2. **A level-2 Research Alliance shares tech boosts** — every
-//!    `standard_duration(30)` turns `share_research_alliance_boosts`
-//!    (`src/game/actions.rs:8042`) hands the partner's cheapest unboosted
-//!    tech to whichever side lacks it.
-//! 3. **A level-3 Research Alliance adds 10 percent of the ally's whole
-//!    science** to ours (`src/game.rs:32182`,
-//!    `ALLIANCE_SCIENCE_SHARING_FROM_ALLY`).
+//! 2. **A level-2 Research Alliance shares a tech boost** on the last turn
+//!    before it has to be renewed: `share_research_alliance_boosts`
+//!    (`src/game/research_alliance.rs`) hands each side the last technology,
+//!    `Critical` ones first, that the partner has and it lacks.
+//! 3. **A level-3 Research Alliance adds 10 percent to our own science**
+//!    while the two can help each other (`ALLIANCE_SCIENCE_SHARING_FROM_ALLY`).
+//!    Until 2026-12-25 the engine paid a tenth of the ally's instead.
 //! 4. **A route to an ally is already worth `+2` Science and a flat `45.0`
 //!    for the first connection** in `trade_route_destination_value_from`;
 //!    nothing there asks whether that connection can still buy a level.
@@ -46,8 +46,7 @@
 //!    alliance point not accrued. A partner who has refused is not asked
 //!    again for [`ALLY_RETRY_TURNS`] turns.
 //! 3. **The ranking gains a science term**: [`ALLY_SCIENCE_WEIGHT`] times the
-//!    partner's science as a share of ours, the number level 3 pays 10
-//!    percent of. The stock term — the count of techs they hold and we lack,
+//!    partner's science as a share of ours. The stock term — the count of techs they hold and we lack,
 //!    times four — stays; it prices the level-2 boosts.
 //! 4. **A culture threat is never a partner.** The proposal bundles passage,
 //!    and passage is +25 percent tourism against us

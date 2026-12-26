@@ -1557,7 +1557,7 @@ fn a_peace_ask_that_never_went_out_goes_again_next_turn() {
             "{other}"
         );
     }
-    // A refusal still waits out the five turns.
+    // A refusal was this turn's ask; the next turn asks again.
     let (sent, _) = defer_host_peace_retries(vec![peace()], &at_war(90), &mut retries);
     assert_eq!(sent.len(), 1);
     retries.forget_unasked(&verdict_rows(
@@ -1567,7 +1567,8 @@ fn a_peace_ask_that_never_went_out_goes_again_next_turn() {
             verdict: failed("peace_declined"),
         }],
     ));
-    assert!(!retries.permits(2, 91));
+    assert!(!retries.permits(2, 90));
+    assert!(retries.permits(2, 91));
 }
 
 #[test]
@@ -2246,6 +2247,106 @@ fn escort_receipts_still_use_member_count_independently_of_military_tier() {
         check(&exit, &before, &after, &[]),
         failed("still_in_formation")
     );
+}
+
+#[test]
+fn an_escort_that_reforms_next_turn_does_not_erase_a_seen_exit() {
+    // Mayan Settler 2097152, turn 63. Both units took the last step to
+    // (10, 14) separately and opened turn 64 as an escort again.
+    let mut before = frame(63);
+    before.units = vec![unit(2097152, "UNIT_SETTLER", 11, 15)];
+    before.units[0].formation_count = 2;
+    let mut split = before.clone();
+    split.frame = 1;
+    split.units[0].x = 10;
+    split.units[0].y = 14;
+    split.units[0].formation_count = 1;
+    let mut after = split.clone();
+    after.turn = 64;
+    after.frame = 0;
+    after.units[0].formation_count = 2;
+    let pending = PendingOrders {
+        turn: 63,
+        frame: 0,
+        orders: vec![order("unit", Some(2097152), Some("EXIT_FORMATION"), None)],
+        before,
+    };
+    let judge = |next: &StateSnapshot, states: &[StateSnapshot]| {
+        judge_alone(
+            &pending,
+            next,
+            &no_tiles(),
+            &[],
+            &pending.orders,
+            states,
+            LaterFrames::default(),
+        )
+        .remove(0)
+        .verdict
+    };
+    assert_eq!(judge(&after, &[]), failed("still_in_formation"));
+    assert_eq!(
+        judge(&after, std::slice::from_ref(&split)),
+        Verdict::Verified
+    );
+    after.units.clear();
+    assert_eq!(judge(&after, &[]), failed("unit_gone"));
+    assert_eq!(judge(&after, &[split]), Verdict::Verified);
+}
+
+#[test]
+fn an_escort_exit_needs_the_same_unit_after_the_order_and_respects_a_refusal() {
+    let exit = order("unit", Some(7), Some("EXIT_FORMATION"), None);
+    let mut linked = frame(63);
+    linked.frame = 1;
+    linked.units = vec![unit(7, "UNIT_SETTLER", 11, 15)];
+    linked.units[0].formation_count = 2;
+    let mut after = linked.clone();
+    after.turn = 64;
+    after.frame = 0;
+    let mut split = linked.clone();
+    split.frame = 2;
+    split.units[0].formation_count = 1;
+    let verify = |before: &StateSnapshot, states: &[StateSnapshot], log: &[serde_json::Value]| {
+        verify_order_later(
+            &exit,
+            before.turn,
+            before,
+            &after,
+            &no_tiles(),
+            log,
+            Later {
+                states,
+                ..Default::default()
+            },
+        )
+    };
+    let mut unrelated = vec![split.clone(); 7];
+    unrelated[0].turn += 1;
+    unrelated[1].frame = 1;
+    unrelated[2].frame = 0;
+    unrelated[3].units[0].id += 1;
+    unrelated[4].units[0].kind = "UNIT_WARRIOR".to_owned();
+    unrelated[5].units[0].player += 1;
+    unrelated[6].units[0].formation_count = 0;
+    assert_eq!(
+        verify(&linked, &unrelated, &[]),
+        failed("still_in_formation")
+    );
+    let states = &[split];
+    let mut alone = linked.clone();
+    alone.units[0].formation_count = 1;
+    assert_eq!(verify(&alone, states, &[]), failed("still_in_formation"));
+    let mut event = serde_json::json!({
+        "kind":"order_refused", "ctx":"agent", "verb":"EXIT_FORMATION",
+        "turn":63, "frame":1, "unit":7, "why":"cannot_EXIT_FORMATION"
+    });
+    assert_eq!(
+        verify(&linked, states, std::slice::from_ref(&event)),
+        failed("host_refused_exit_formation")
+    );
+    event["frame"] = serde_json::json!(0);
+    assert_eq!(verify(&linked, states, &[event]), Verdict::Verified);
 }
 
 fn refused(order: &IssuedOrder, why: &str) -> OrderCheck {
