@@ -173,11 +173,7 @@ impl Game {
         {
             city.pop = 3;
         }
-        if let Some(religion) = self.players[pid].religion.clone() {
-            if self.religion_belief_effect(&religion, crate::name!("new_city_religion")) > 0.0 {
-                city.pressure.insert(religion, 1000.0);
-            }
-        }
+        let colonists_faith = self.faith_of_new_cities(pid).map(str::to_string);
         if is_major && self.founds_with_a_monument(pid) {
             city.buildings.push(crate::name!("monument"));
             city.building_eras
@@ -187,7 +183,18 @@ impl Game {
         city.owned_tiles = self.claim_opening_land(cid, pos);
         self.city_by_pos.insert(&self.map.tiles, pos, cid);
         self.cities.insert(cid, city);
+        if let Some(religion) = colonists_faith {
+            self.outweigh_other_faiths(cid, &religion, TWICE_OVER);
+        }
         cid
+    }
+
+    /// Religious Colonization: the religion a new city of `pid`'s starts with, the
+    /// one more than half its cities follow, whoever founded it.
+    pub(in crate::game) fn faith_of_new_cities(&self, pid: usize) -> Option<&str> {
+        self.majority_religion_of(pid).filter(|religion| {
+            self.religion_belief_effect(religion, crate::name!("new_city_religion")) > 0.0
+        })
     }
 
     /// The new city `cid` takes its center, which another city of its owner's may have, and
