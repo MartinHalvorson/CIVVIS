@@ -2,6 +2,15 @@
 """Test a staged AI fix build with the actual macOS game and no companion.
 
     python3 tools/workshop_trial.py STAGE/content --turns 6 --ruleset RULESET_STANDARD
+    python3 tools/workshop_trial.py STAGE/content --turns 5 --opening PRIVATE_DIRECTORY
+
+For repeated measurements use the same private opening directory from
+each release checkout. Its first use plays a short setup game and keeps
+the round-two autosave. Every timing run, including the first, reloads
+that save in another clean profile. Only reuse trusted local openings.
+The reported wall times are sampled at the lab's half-second interval.
+Game CPU time includes rendering, the host and all players. An identical
+opening does not guarantee identical later boards.
 
 Only seat zero is simulated by a separate test controller. Computer seats
 must run the unmodified staged scripts under their actual mod ID. Steam may
@@ -13,13 +22,16 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import json
 from pathlib import Path
 import re
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
+import time
 
 import civ6_lab as lab
 import workshop_game
@@ -90,10 +102,25 @@ def available() -> None:
         raise RuntimeError("the desktop is in use")
 
 
+def process_cpu(pid: int) -> float | None:
+    """The game's accumulated CPU time in seconds, independent of the lab process."""
+    try:
+        value = subprocess.run(["ps", "-o", "cputime=", "-p", str(pid)], capture_output=True, text=True,
+                               timeout=2, check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not re.fullmatch(r"(?:\d+:){1,2}\d+(?:\.\d+)?", value):
+        return None
+    return sum(float(part) * 60**i for i, part in enumerate(reversed(value.split(":"))))
+
+
 class Trial(lab.Game):
-    def __init__(self, content: Path, size: str, lineup: str, ruleset: str, turns: int, *, first: int = 1):
+    def __init__(self, content: Path, size: str, lineup: str, ruleset: str, turns: int, *,
+                 first: int = 1, opening: bytes | None = None):
         super().__init__(1 if first == 1 else 2, lab.LAB / f"logs-{first}", None, turns)
-        self.first = first
+        self.first, self.opening = first, opening
+        self.launched = None
+        self.marks = {}
         self.content, self.size, self.lineup, self.ruleset = content, size, lineup, ruleset
         self.label = f"AI fix {lineup} {ruleset}"
 
@@ -122,7 +149,11 @@ class Trial(lab.Game):
         if self.first > 1:
             saves = Path(lab.DOCUMENTS) / "Saves/Single"
             source = lab.LAB / "homes/1" / saves / "auto" / f"AutoSave_{self.first:04d}.Civ6Save"
-            shutil.copy2(source, self.root / saves / f"{lab.SAVE}.Civ6Save")
+            target = self.root / saves / f"{lab.SAVE}.Civ6Save"
+            if self.opening is None:
+                shutil.copy2(source, target)
+            else:
+                target.write_bytes(self.opening)
             front = {"Save": lab.SAVE}
         mods = self.root / lab.DOCUMENTS / "Mods"
         if any(mods.iterdir()):
@@ -136,10 +167,36 @@ class Trial(lab.Game):
         available()
         sub = lab.env.macos_workshop_dir() / rivals.PUBLIC_ITEM
         start = super().launch_command()
+        self.launched = time.monotonic()
         if not sub.exists():
             return start
         profile = '(version 1)(allow default)(deny file-read* (subpath (param "ITEM")))'
         return ["/usr/bin/sandbox-exec", "-D", f"ITEM={sub.resolve()}", "-p", profile, *start]
+
+    def turn(self) -> int:
+        turn = super().turn()
+        if self.process and self.first <= turn <= self.until + 1 and turn not in self.marks:
+            # Only sample process CPU at the two boundaries. Missing ticks
+            # must not make a two-round interval look like one slow round.
+            now = time.monotonic()
+            cpu = process_cpu(self.process.pid) if turn in (self.first, self.until + 1) else None
+            self.marks[turn] = now, cpu
+        return turn
+
+    def timing(self) -> dict | None:
+        marks = self.marks
+        if self.launched is None or self.first not in marks or self.until + 1 not in marks:
+            return None
+        begin, initial = marks[self.first]
+        end, total = marks[self.until + 1]
+        return {
+            "load_wall_s": round(begin - self.launched, 3),
+            "load_cpu_s": initial,
+            "rounds_wall_s": round(end - begin, 3),
+            "rounds_cpu_s": round(total - initial, 3) if None not in (initial, total) else None,
+            "round_wall_s": [round(marks[n + 1][0] - marks[n][0], 3) if n in marks and n + 1 in marks else None
+                             for n in range(self.first, self.until + 1)],
+        }
 
     def result(self, turn: int) -> str | None:
         return gamelock.operator_halt_description() or super().result(turn)
@@ -163,7 +220,8 @@ class Trial(lab.Game):
             raise ValueError("incomplete fresh game or no applied orders")
         if self.lineup == "site" and self.until >= 2:
             self.draw = draw(records, self.first, self.until, expected)
-        return {**result, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup}
+        return {**result, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup,
+                "timing": self.timing()}
 
     def exercise(self) -> dict:
         try:
@@ -188,17 +246,55 @@ def profile():
             lab.LAB, lab.SEAT = old
 
 
+def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, rounds: int) -> dict:
+    """Start each measurement on the same human turn of the same unmodified game."""
+    requested = {"map_size": size, "lineup": lineup, "ruleset": ruleset}
+    save, info = folder / "AutoSave_0002.Civ6Save", folder / "opening.json"
+    if not folder.exists():
+        with profile():
+            start = Trial(content, size, lineup, ruleset, 3)
+            start.exercise()
+            body = (start.root / lab.DOCUMENTS / "Saves/Single/auto" / save.name).read_bytes()
+            details = dict(requested, sha256=hashlib.sha256(body).hexdigest())
+            if lineup == "site":
+                details["draw_sha256"] = hashlib.sha256(start.draw.encode()).hexdigest()
+        # Do not merge into an existing folder or replace a player's save.
+        folder.mkdir(mode=0o700)
+        save.write_bytes(body)
+        info.write_text(json.dumps(details, indent=2), encoding="utf-8")
+    if folder.is_symlink() or any(not f.is_file() or f.is_symlink() for f in (save, info)):
+        raise ValueError("expected a local trial opening")
+    details = json.loads(info.read_text(encoding="utf-8"))
+    body = save.read_bytes()
+    digest = hashlib.sha256(body).hexdigest()
+    if (not body or not isinstance(details, dict) or digest != details.get("sha256")
+            or any(details.get(k) != v for k, v in requested.items())):
+        raise ValueError("different opening or trial settings")
+    with profile():
+        test = Trial(content, size, lineup, ruleset, rounds + 1, first=2, opening=body)
+        result = test.exercise()
+        if lineup == "site" and hashlib.sha256(test.draw.encode()).hexdigest() != details.get("draw_sha256"):
+            raise ValueError("the assignment changed from the saved opening")
+        if result["timing"] is None:
+            raise ValueError("missing timing boundaries for the saved opening")
+        return dict(result, opening_sha256=digest)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("content", type=Path)
     p.add_argument("--turns", type=int, default=6, help="complete rounds, including every expected AI seat")
-    p.add_argument("--reload", action="store_true", help="also reload the penultimate round in another home")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--reload", action="store_true", help="also reload the penultimate round in another home")
+    mode.add_argument("--opening", type=Path, help="create or reuse a private trial directory with a turn-two save")
     p.add_argument("--ruleset", choices=RULESETS, default=RULESETS[0])
     p.add_argument("--map-size", choices=SIZES, default="MAPSIZE_TINY")
     p.add_argument("--lineup", choices=(*install.AI_FIX_LINEUPS, "split"), default=install.AI_FIX_DEFAULT)
     args = p.parse_args()
     if sys.platform != "darwin" or not 1 <= args.turns < 500:
         p.error("requires macOS and a trial of 1 to 499 rounds")
+    if args.opening and args.turns >= 499:
+        p.error("a saved opening allows at most 498 rounds")
     if args.reload and args.turns < 3:
         p.error("reloading requires at least three rounds")
 
@@ -207,6 +303,10 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, halt)
     verify(args.content)
+    if args.opening:
+        result = matched(args.opening, args.content, args.map_size, args.lineup, args.ruleset, args.turns)
+        print(json.dumps(result, indent=2))
+        return
     with profile():
         trial = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns)
         report = trial.exercise()

@@ -1702,6 +1702,16 @@ local function survey()
 			end
 			return ids;
 		end)() or nil,
+		-- Hotseat difficulty is per player (`GetHandicapTypeID`, the staging room's
+		-- column); `difficulty` below is the game's one value and cannot say it.
+		player_difficulties = tonumber(cfg.HotseatPlayers) ~= nil and (function()
+			local rows = {};
+			for id = 0, tonumber(cfg.HotseatPlayers) - 1 do
+				rows[#rows + 1] = typeName(GameInfo.Difficulties,
+					try(function() return PlayerConfigurations[id]:GetHandicapTypeID(); end)) or "?";
+			end
+			return rows;
+		end)() or nil,
 		local_player = pid,
 		is_human = player and try(function() return player:IsHuman(); end, false) or false,
 		-- A computer player's seat, with the bonuses the difficulty gives it. `is_human`

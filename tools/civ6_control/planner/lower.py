@@ -126,6 +126,29 @@ COMPARE = {"eq": "==", "ne": "~=", "lt": "<", "gt": ">", "le": "<=", "ge": ">="}
 ATOMIC = re.compile(r"[\w.%()/*+-]+(==|~=|<=|>=|<|>)[\w.%()/*+-]+")
 
 
+# The word-at-a-time byte search in Rust's slice routines and iterators.
+# Only match registers so a shorter evaluation cannot skip a load or a trap.
+def _word_mask(name: str) -> str:
+    return rf"N\.bor\(\(\(16843008-(?P<{name}>[vstw]\d+)\)%{W}\),(?P={name})\)"
+
+
+_ONE = re.compile(rf"N\.band\({_word_mask('x')},2155905152\)")
+_TWO = re.compile(rf"N\.band\(N\.band\({_word_mask('x')},{_word_mask('y')}\),2155905152\)")
+
+
+def zero_byte_test(expr: str) -> str | None:
+    """True when one or both words contain a zero byte."""
+    match = _ONE.fullmatch(expr) or _TWO.fullmatch(expr)
+    if not match:
+        return None
+    # (0x01010100 - x) | x has all four high bits set iff no byte is
+    # zero. Each nonzero byte borrows into the next, so up to the first
+    # zero we test (-byte) | byte. The mask for two words is their AND.
+    tests = [f"({x}%256==0 or {x}%65536<256 or {x}%16777216<65536 or {x}<16777216)"
+             for x in match.groups()]
+    return tests[0] if len(tests) == 1 else f"({tests[0]} or {tests[1]})"
+
+
 def negate(cond: str) -> str:
     """The opposite. A comparison of floats stands in parentheses of its own:
     with a NaN neither it nor its opposite holds, so that one keeps a `not`."""
@@ -1032,6 +1055,8 @@ class Function:
         if name in ("eq", "ne") and k == 0 and a.cond:
             cond = a.cond if name == "ne" else negate(a.cond)
             when = self.says(a) if name == "ne" else self.says(a)[::-1]
+        elif name in ("eq", "ne") and k == 0x80808080 and (test := zero_byte_test(a.lo)):
+            cond = test if name == "ne" else negate(test)
         elif sign != "s" or (a.top < S and b.top < S):
             cond = f"{a.lo}{sym}{b.lo}"
             when = learn(name, a, b)

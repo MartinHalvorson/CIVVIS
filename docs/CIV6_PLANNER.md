@@ -65,6 +65,21 @@ uses the same gate for `vdf`. The build itself never uploads anything.
 5. Assemble the controller, picker, gameplay scripts, SQL, bonuses and planner.
    The in-game build ID covers the complete package. The upload checker
    compares the stage byte for byte against the checked release.
+6. Before it connects to Steam, `workshop_upload.py upload` compares the staged
+   scripts with the public [browser module](https://www.civvis.ai/civvis.wasm).
+   It runs `workshop_parity.mjs --release` and records the site revision, browser
+   checksum, source match, roster, settings and deal results in the upload receipt.
+   A missing source revision, failed download or mismatch stops the upload.
+   The ordinary Steam `check` command only inspects the listing.
+
+To run that comparison without opening Steam, use
+`python3 tools/civ6_control/workshop_upload.py site OUT`. For a coordinated
+release before the website changes, both `site` and `upload` accept
+`--site-wasm PATH` for the trusted stamped browser artifact. That receipt
+identifies the supplied file by checksum. It makes no claim about the live
+website. Repeat `site OUT` without the flag after deployment. A manual
+SteamCMD upload cannot enforce this check. Run it first on that host.
+Subscribers need no website connection, compiler or desktop app to play.
 
 Run the focused regressions with the game's Lua version. The controller
 integration tests also use `lupa.lua51` when installed.
