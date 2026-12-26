@@ -246,6 +246,7 @@ fn write_plots(
             tile.flooded = false;
             tile.submerged = false;
             tile.still_walked = false;
+            tile.second_growth = false;
             tile.drought = false;
             tile.storm = None;
             tile.fallout_until = 0;
@@ -336,6 +337,7 @@ fn write_plots(
         tile.flooded = false;
         tile.submerged = false;
         tile.still_walked = false;
+        tile.second_growth = false;
         tile.drought = false;
         tile.storm = None;
         tile.fallout_until = 0;

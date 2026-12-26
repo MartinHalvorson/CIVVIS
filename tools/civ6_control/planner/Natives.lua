@@ -53,6 +53,11 @@ do
         m[out/4] = 0
     end
 
+    -- embedded_search::line_break has the same Option<usize> result.
+    function X.line_break(m,out,a,n)
+        X.memchr(m,out,10,a,n)
+    end
+
     -- memchr::memmem's search (out: *mut Option<usize>, searcher, its state,
     -- haystack, length, needle, its length). Seven bytes hold a whole word of
     -- the memory wherever they lie, one of four. Look every word up instead of

@@ -101,6 +101,14 @@ fn link_words(text: &[u8], heads: &mut [u32; BUCKETS], previous: &mut [u32]) {
     }
 }
 
+/// Find the end of one JSONL record. LLVM can specialize memchr for a
+/// constant byte. Give the Lua translator a stable name for this exact
+/// search so it never has to guess which byte was baked into a call.
+#[inline(never)]
+fn line_break(text: &[u8]) -> Option<usize> {
+    memchr::memchr(b'\n', text)
+}
+
 impl Frame {
     fn index(&mut self, raw: &str, start: usize) {
         let bytes = &raw.as_bytes()[start..];
@@ -119,7 +127,7 @@ impl Frame {
         link_words(words, heads, &mut self.previous);
         self.newlines.clear();
         let mut from = 0;
-        while let Some(at) = memchr::memchr(b'\n', &bytes[from..]) {
+        while let Some(at) = line_break(&bytes[from..]) {
             self.newlines.push(start + from + at);
             from += at + 1;
         }

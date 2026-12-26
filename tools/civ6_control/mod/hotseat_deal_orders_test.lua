@@ -660,6 +660,10 @@ do
 	check("no payment", order("deal", 0, "ACCEPT", idOf("outgoing", 0, 2, 2)), "joint_war_unavailable")
 	working.outgoing[0][2][2] = nil
 	check("no unpriced acceptance", order("deal", 0, "ACCEPT"), "joint_war_unavailable")
+	local seats = CivvisControlConfig.HotseatSeats
+	CivvisControlConfig.HotseatFreeForAll, CivvisControlConfig.HotseatSeats = true, { 0, 2 }
+	check("no team at a free-for-all table", order("deal", 0, "ACCEPT", id), "joint_war_unavailable")
+	CivvisControlConfig.HotseatFreeForAll, CivvisControlConfig.HotseatSeats = nil, seats
 	check("nothing agreed", logged("send:ACCEPTED:2>0"), 0)
 	check("agreed with the original terms", order("deal", 0, "ACCEPT", id), "deal_accepted")
 	check("one acceptance", logged("send:ACCEPTED:2>0"), 1)
