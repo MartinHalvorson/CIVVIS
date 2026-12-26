@@ -3358,14 +3358,14 @@ pub struct TreeEffectSources {
 }
 
 impl TreeEffectSources {
-    /// What the effect comes to for a player with these technologies and civics.
+    /// What the effect comes to for a player with these technologies and civics:
+    /// one running total, technologies first.
     #[inline]
     pub fn worth(&self, techs: &NameSet, civics: &NameSet) -> f64 {
-        let held = |nodes: &[(Name, f64)], known: &NameSet| -> f64 {
-            let held = nodes.iter().filter(|(node, _)| known.contains(node));
-            held.map(|(_, amount)| amount).sum()
-        };
-        held(&self.techs, techs) + held(&self.civics, civics)
+        let techs = self.techs.iter().filter(|(tech, _)| techs.contains(tech));
+        let civics = (self.civics.iter()).filter(|(civic, _)| civics.contains(civic));
+        let amounts = techs.chain(civics).map(|(_, amount)| amount);
+        amounts.fold(0.0, |total, amount| total + amount)
     }
 }
 
