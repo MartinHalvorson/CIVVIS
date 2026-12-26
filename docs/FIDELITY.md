@@ -554,6 +554,34 @@ The Tourism share of a Cultural Alliance (`925a28`) is 20% of the ally's cities'
 CIVVIS multiplied it by the percentages toward each rival; it is added whole after them
 ("Tourism, city by city").
 
+## An ally's Trade Route pays both ends alike (2026-12-25)
+
+`Expansion1_Alliances.xml` gives the city a route is sent to half of what its sender
+gets: 1 Science or Culture or Faith against 2, and 2 Gold against 4. The host pays both
+ends the same. In the newest 240 games, the "Incoming Trade Routes" line of our cities,
+divided by the routes from allies of that kind:
+
+| Alliance | Row for the far end | Logged for each route | City-turns | Games |
+|---|---:|---:|---:|---:|
+| Research | 1 | 2 | 375 of 378 | 15 |
+| Cultural | 1 | 2 | 125 of 125 | 4 |
+| Economic | 2 | 4 | 175 of 195 | 9 |
+| Religious | 1 | not seen | | |
+
+Of the other 20 readings of Gold, 19 are Pest's, where Marco Polo adds exactly 2 for each
+foreign route, and one is not explained. The other 3 of Science are from the turn the
+alliance was signed, before it paid. Our own routes gained 2 or 4 when an alliance began
+and lost it when it ended, as their rows say.
+
+`GameCore_XP2.dll` shows why. A route keeps one list of additions for each end
+(`+0x28`, `+0x48`), and an alliance fills both from its rows. The sum for the far city
+(`b5e33c`) then calls the reader of the sender's list (`b74394`), as the sum for the
+sender does (`b5ccc4`). So a Religious Alliance pays 2 Faith at both ends too, which
+rests on the library alone.
+
+A Betrayal Emergency adds its 2 Production to a route between two members the same way.
+CIVVIS paid only the sender, and now pays the city it goes to as well.
+
 ## Online Space Race production
 
 The installed Gathering Storm database sets `GameSpeeds.CostMultiplier` to

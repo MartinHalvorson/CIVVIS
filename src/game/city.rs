@@ -7411,6 +7411,7 @@ impl Game {
             derived_incoming_routes += 1.0;
             if route.owner != city.owner {
                 derived_incoming_foreign_routes += 1.0;
+                iys.production += self.emergency_route_production(route.owner, city.owner);
             }
             if self.government_trade_partner(route.owner, city.owner) {
                 let government = self.gov_effects(route.owner);
@@ -7423,13 +7424,7 @@ impl Game {
             }
             if !player.alliances.is_empty() {
                 if let Some(alliance) = self.alliance_with(city.owner, route.owner) {
-                    match alliance.kind.as_str() {
-                        "research" => iys.science += 1.0,
-                        "cultural" => iys.culture += 1.0,
-                        "economic" => iys.gold += 2.0,
-                        "religious" => iys.faith += 1.0,
-                        _ => {}
-                    }
+                    iys.add(alliance.route_yields());
                 }
             }
             iys.add(self.leader_route_gift(route.owner, city));
