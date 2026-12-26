@@ -502,6 +502,8 @@ mod weights;
 mod slinger_first;
 pub use advanced::commitments::{CommitmentCensus, CommitmentLedger};
 pub use advanced::fight_model::host_enemy;
+#[cfg(feature = "embedded-orders")]
+pub use advanced::forget_settling_boards;
 pub use advanced::victory_portfolio::{
     DevelopmentPhase, PortfolioReport, PortfolioTrace, VictoryEstimate,
 };

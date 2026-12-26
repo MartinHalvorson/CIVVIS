@@ -229,7 +229,14 @@ pub(super) struct BoardWonderProximity {
     pub(super) wonder_indices: Vec<usize>,
 }
 
-const BOARD_SETTLING_CACHE_CAP: usize = 48;
+/// The simulator plans several seats in turn and comes back to each one's board.
+/// The planner in the Workshop mod sees one board at a time, and one entry is
+/// about a megabyte of Lua memory there.
+const BOARD_SETTLING_CACHE_CAP: usize = if cfg!(feature = "embedded-orders") {
+    6
+} else {
+    48
+};
 
 #[inline]
 fn settling_board_cache_audit() -> bool {
@@ -900,10 +907,14 @@ impl BoardSettlingCache {
                 if pos != 0 {
                     slots[..=pos].rotate_right(1);
                 }
-            } else if let Some(forked) = slots
+            } else if let Some((from, forked)) = slots
                 .iter()
-                .find_map(|cached| cached.clone_and_reconcile_delta(g))
+                .enumerate()
+                .find_map(|(at, cached)| Some((at, cached.clone_and_reconcile_delta(g)?)))
             {
+                // The next what-if starts from the same board, so that one was
+                // used now too. Left where it was, the copies pushed it out.
+                slots[..=from].rotate_right(1);
                 if slots.len() < BOARD_SETTLING_CACHE_CAP {
                     slots.insert(0, forked);
                 } else {
@@ -962,6 +973,15 @@ impl BoardSettlingCache {
             f(&mut slots[0])
         })
     }
+}
+
+/// Free what the last board's settling sites were priced with.
+///
+/// The planner in the Workshop mod gets a new board for every request, and no
+/// new board is a copy of the last one: its tiles never match these entries.
+#[cfg(feature = "embedded-orders")]
+pub(super) fn forget_boards() {
+    BOARD_SETTLING_CACHE.with_borrow_mut(|slots| *slots = Vec::new());
 }
 
 thread_local! {
