@@ -779,6 +779,25 @@ site calculator and the settling scan. Not modelled: Theodora's Farms and
 Ludwig's Wonders, because a player here is a civilization and not a leader, and
 the Food that Khmer Holy Sites mirror from their Faith.
 
+## A deposit nobody has found pays nothing beside it (2026-12-25)
+
+An Industrial Zone is paid for the strategic resources beside it, a Harbor for the
+sea resources, a Hansa for every resource. The host asks for each as the zone's owner
+sees it (`GameCore_XP2.dll`, arm64 `73e06c`), and leaves out `RESOURCECLASS_ARTIFACT`
+though it is in sight. The engine counted whatever lay in the ground: Coal paid an
+Industrial Zone from the day it stood, and Antiquity Sites paid a Hansa.
+
+| In the live logs | Turns read | The district's own line |
+|---|---|---|
+| An Industrial Zone beside a deposit, the turn before its technology and the turn after, nothing else beside it changed | 42 | up by 1 on 22, by 2 on 18 (a card doubles it), unchanged on 2 |
+| A Harbor when a Shipwreck comes in sight beside it | 20 | unchanged on all 20 |
+
+The same question is now asked for a Fishery's Food from sea resources, for a plot a
+settler prices, and for **Ethiopia's routes abroad**, half a Faith for each resource of
+the origin: the trait has a row each for Bonus, Luxury and Strategic resources and none
+for artifacts. Of 5,104 turns on which a city of Menelik's held one deposit he had no
+technology for, its routes left it out on 4,561.
+
 ## The Great Person roster
 
 `data/great_people.json` holds **202 of Gathering Storm's 212 individuals**
@@ -1926,7 +1945,7 @@ AI choosing a destination read the same rule.
 | --- | --- | --- |
 | Spain | 3 Gold, 2 Faith, 1 Production; three times that between continents | the same |
 | Persia | 2 Gold, 1 Culture; Nader Shah's captured cities 3 Gold and 2 Faith more | |
-| Ethiopia | | half a Faith for each resource of the origin |
+| Ethiopia | | half a Faith for each resource of the origin its owner can see, artifacts left out |
 | Portugal | | half as much again of all six |
 | Cleopatra | | 4 Gold; a foreign route to her pays her 2 Gold and its sender 2 Food |
 | Poundmaker | a Food, and a Gold for the destination, for each Camp and Pasture there | the same |
@@ -7898,6 +7917,35 @@ Combat Strength belong to `EMERGENCY_MILITARY` and `EMERGENCY_NUCLEAR`, and to
 in every Emergency (`Emergency::arms_its_members`). The one logged game with a
 City-State Emergency had a Military one at the same time, so this is read from the
 table only.
+
+## One Power Plant pays a city (2026-12-25)
+
+An Oil Power Plant sends 3 Production to every city within 6 tiles and a Nuclear one
+4. A Coal one sends nothing, and pays its own city what the Industrial Zone's adjacency
+is. The engine kept the best of what was sent and then added the Coal Power Plant's
+own, so such a city had 3 or 4 Production too much.
+
+330 logged games say what a city with a Coal Power Plant of its own is paid when it
+is in reach of an Oil or Nuclear one, by the city's own Production ledger:
+
+| The city | paid for one plant | paid for two |
+|---|---|---|
+| without Vertical Integration | 6,004 turns | 0 |
+| with Magnus and Vertical Integration | 0 | 449 turns |
+
+It is the better one that pays. Magnus's Industrialist counts for the city's own
+plant: Zaragoza's Oil Power Plant paid 5, not a Nuclear one's 4, on turn 241 of
+`civvis-t12-20261214T220329Z`. Tervanna's Coal one paid only his 2 on turn 233 of
+`civvis-t12-20261215T025820Z`, and the turn after an Oil one's 3 took its place.
+
+**Tesla's 2 on a Coal Power Plant** go the same way. With Vertical Integration a city
+has them beside its own plant's, on all 54 logged turns; the engine left them out.
+
+**Zhang Qian and Marco Polo on a live board.** Each leaves 2 Gold for every foreign
+Trade Route to the city he retires in. Simulated games had this. A board rebuilt from
+a live game did not: Cairo's ledger in `civvis-t12-20261220T220542Z` read 8 Gold from
+four incoming routes on turn 112, 6 from three on turn 130 and 4 from two on turn 167,
+and the board had none.
 
 ## Who gets the Power when fuel is short (2026-12-23)
 

@@ -212,8 +212,7 @@ class HotseatInstallTest(unittest.TestCase):
         replaced = {p.findtext("LuaContext") for p in
                     tree.findall("./InGameActions/ReplaceUIScript/Properties")}
         self.assertIn("PlayerChange", replaced)
-        # The scenarios' event popup is served in hotseat only (a single-player
-        # install's modinfo is the shipped one: below).
+        # The scenarios' event popup is served in hotseat only.
         self.assertIn("EventPopup", replaced)
         served = [p.findtext("LuaReplace") for p in tree.findall("./InGameActions/ReplaceUIScript/Properties")
                   if p.findtext("LuaContext") == "EventPopup"]
@@ -231,7 +230,7 @@ class HotseatInstallTest(unittest.TestCase):
         self.assertNotIn("<LuaContext>ExpansionIntro</LuaContext>",
                          (install.MOD_SOURCE / "CivvisControl.modinfo").read_text())
         # The leader screen's closer sits above Quick Deals' replacement of the same
-        # context (LoadOrder 99999), in hotseat only.
+        # context (LoadOrder 99999).
         orders = {p.findtext("LuaContext"): p.findtext("LoadOrder") for p in
                   tree.findall("./InGameActions/ReplaceUIScript/Properties")}
         self.assertEqual(orders["DiplomacyActionView"], str(install.HOTSEAT_LOAD_ORDER))
@@ -239,7 +238,7 @@ class HotseatInstallTest(unittest.TestCase):
         shipped = ET.fromstring((install.MOD_SOURCE / "CivvisControl.modinfo").read_text())
         shipped_orders = {p.findtext("LuaContext"): p.findtext("LoadOrder") for p in
                           shipped.findall("./InGameActions/ReplaceUIScript/Properties")}
-        self.assertIsNone(shipped_orders["DiplomacyActionView"], "a single-player install's is as it was")
+        self.assertIsNone(shipped_orders["DiplomacyActionView"], "the installer chooses the order")
         self.assertEqual({k: orders[k] for k in shipped_orders if k != "DiplomacyActionView"},
                          {k: v for k, v in shipped_orders.items() if k != "DiplomacyActionView"},
                          "no other screen's order changes")
@@ -299,10 +298,12 @@ class HotseatInstallTest(unittest.TestCase):
         self.assertIn("CivvisDecides = false,", stub)
         self.assertIn('RunTag = "hotseat-test-p0",', stub)
 
-    def test_a_single_player_install_is_unchanged(self) -> None:
+    def test_unattended_single_player_changes_only_the_leader_screen_order(self) -> None:
+        source = (install.MOD_SOURCE / "CivvisControl.modinfo").read_text()
+        probe = self.install({"RunTag": "civvis-probe", "Play": True, "CivvisDecides": False})
+        self.assertEqual((probe / "CivvisControl.modinfo").read_text(), source)
         out = self.install({"RunTag": "civvis-solo", "Play": True, "CivvisDecides": True})
-        self.assertEqual((out / "CivvisControl.modinfo").read_text(),
-                         (install.MOD_SOURCE / "CivvisControl.modinfo").read_text())
+        self.assertEqual((out / "CivvisControl.modinfo").read_text(), install.leader_screen_load_order(source))
         self.assertEqual(list(out.glob("CivvisControlAgentSeat*")), [])
         frontend = (out / "CivvisControlConfig.xml").read_text()
         update = re.search(r'ParameterId="PlayerDifficulty".*?<DefaultValue>(\w+)<', frontend, re.S)

@@ -27,6 +27,7 @@ mod district_sites;
 /// Districts: families, yields, housing and amenity, and adjacency. See
 /// `game/city/districts.rs`.
 mod districts;
+mod founding;
 /// The minimum distance between City Centers depends on land connectivity.
 pub(super) mod founding_range;
 pub(in crate::game) use districts::with_district_adj_cache;
@@ -3817,7 +3818,8 @@ impl Game {
                 }
                 if need_any_neighbor_extra {
                     if count_sea_resources
-                        && neighbor.resource.is_some()
+                        && (neighbor.resource)
+                            .is_some_and(|resource| self.resource_pays_beside(pid, resource))
                         && (tables.terrain_flag(neighbor.terrain) & WYT_T_WATER != 0)
                     {
                         adjacent_sea_resources += 1;
@@ -7432,9 +7434,6 @@ impl Game {
                     }
                 }
             }
-            if route.owner != city.owner {
-                iys.gold += city.great_person_foreign_route_gold;
-            }
             iys.add(self.leader_route_gift(route.owner, city));
         }
         (
@@ -8099,7 +8098,8 @@ impl Game {
             self.city_established_governor_yield_effects(city.owner, city.id, tables, names);
         if incoming_foreign_routes > 0.0 {
             let arrival = self.leader_foreign_arrival(city.owner);
-            iys.gold += incoming_foreign_routes * arrival.gold;
+            iys.gold +=
+                incoming_foreign_routes * (arrival.gold + city.great_person_foreign_route_gold);
             iys.culture += incoming_foreign_routes * arrival.culture;
             if let Some(gov) = est_gov {
                 iys.gold += incoming_foreign_routes * gov.incoming_foreign_trade_gold;

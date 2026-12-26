@@ -555,6 +555,15 @@ class APageGetsTheFieldsItReads(unittest.TestCase):
         # Civ Analytics draws the seats and keeps them.
         self.assertEqual(civs_page.for_page({**self.DATA, "self_play": {"batches": batches}}, PAGE)["self_play"], {"batches": batches})
 
+    def test_a_tested_rule_brings_its_sentence(self):
+        words = json.loads((BETA / "rule_words.json").read_text(encoding="utf-8"))["words"]
+        named, block, modded = list(words)[:3]
+        games = {"screens": [named, "nobody-wrote-this-up"], "blocks": [{"name": block}, {"name": f"{named} + 2 more"}]}
+        self.assertEqual(civs_page.tested_rules(BETA.parent, games), {tag: words[tag] for tag in (named, block)})
+        games["modded"] = {"screens": [modded], "blocks": []}
+        self.assertEqual(civs_page.tested_rules(BETA.parent, games), {tag: words[tag] for tag in (named, block, modded)})
+        self.assertIsNone(civs_page.tested_rules(BETA.parent, {"screens": [], "blocks": []}))
+
     def test_the_dealt_blocks_go_only_to_a_page_that_reads_them(self):
         data = {"games": {**self.DATA["games"], "blocks": [{"name": "x", "genes": 1, "on": [0], "off": [1]}]}}
         page = '"level" "won" "flight" "religion"'

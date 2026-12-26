@@ -82,7 +82,42 @@ WINDOWS_WARNING = (
     "measure.")
 
 
+def folder_civ_can_open(home: Path, environ: dict, *, windows: bool,
+                        shared: Path | None = None) -> Path | None:
+    """The folder for this player's games when their own will not do, or None.
+
+    The game drops every apostrophe from the path of the file its orders are
+    in, so nothing in the home of an O'Neil can be opened. The folder every
+    account may write to stands in, with a folder of the player's own in it.
+    None too where somebody else already owns that one: the harness then says
+    what is wrong (`civ6_hotseat.orders_db_path_error`).
+    """
+    if environ.get("CIVVIS_HOTSEAT_RUNS") or "'" not in str(home):
+        return None
+    shared = shared or (Path(environ.get("ProgramData") or r"C:\ProgramData") if windows
+                        else Path("/Users/Shared"))
+    folder = shared / ("CIVVIS-" + (re.sub(r"[^A-Za-z0-9]+", "", home.name) or "player"))
+    try:
+        folder.mkdir(mode=0o700, exist_ok=True)
+        # What is in there gets run: the decider is copied into each game's folder.
+        if not windows and folder.stat().st_uid != os.getuid():
+            return None
+    except OSError:
+        return None
+    return folder
+
+
+def keep_games_where_civ_can_open_them() -> Path | None:
+    """Before anything reads where the games are kept; every program started
+    from this one inherits it."""
+    folder = folder_civ_can_open(Path.home(), os.environ, windows=os.name == "nt")
+    if folder:
+        os.environ["CIVVIS_HOTSEAT_RUNS"] = str(folder / "runs")
+    return folder
+
+
 def main(argv: list[str] | None = None) -> int:
+    folder = keep_games_where_civ_can_open_them()
     from_command_line = argv is None
     argv = list(sys.argv[1:] if argv is None else argv)
     command = argv[0] if argv else ""
@@ -102,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     if command in ("doctor", "--doctor"):
         return doctor(argv[1:])
     if command == "selfcheck":
-        return selfcheck(argv[1:])
+        return selfcheck(argv[1:], scratch_in=folder)
     if command == "uninstall":
         return uninstall(argv[1:])
     if command in ("-h", "--help"):
@@ -535,7 +570,7 @@ class _Settings(argparse.Namespace):
         return None
 
 
-def selfcheck(argv: list[str]) -> int:
+def selfcheck(argv: list[str], scratch_in: Path | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="civvis-hotseat selfcheck",
         description="Prove the bundle end to end without a game: mod install into a "
@@ -554,7 +589,7 @@ def selfcheck(argv: list[str]) -> int:
     ap.add_argument("--keep", action="store_true", help="keep the scratch directory")
     args = ap.parse_args(argv)
 
-    root = (args.dir or Path(tempfile.mkdtemp(prefix="civvis-selfcheck-"))).absolute()
+    root = (args.dir or Path(tempfile.mkdtemp(prefix="civvis-selfcheck-", dir=scratch_in))).absolute()
     root.mkdir(parents=True, exist_ok=True)
     # Every location the harness reads or writes moves under `root` BEFORE the
     # modules that read some of them at import time are imported.
