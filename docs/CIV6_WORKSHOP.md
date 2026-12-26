@@ -251,10 +251,8 @@ weigh its districts, buildings, population and city-state bonuses. With
 paid units and at most eight turns of gold left at the current deficit,
 it can take Conscription or Levée en Masse. It can give up Limes for
 the discount when it sees no siege or wall construction. A wall already
-queued counts even before production starts. Between wars with major
-players, a rival with intact cities can also trade idle Limes for upkeep
-relief if its bill and the estimated saving both exceed five gold per turn.
-During a siege it keeps Bastions and can add it in a vacant military or wildcard slot.
+queued counts even before production starts. During a siege it keeps
+Bastions and can add it in a vacant military or wildcard slot.
 If a yield bonus would take the last vacancy, urgent upkeep comes first,
 then Bastions.
 
