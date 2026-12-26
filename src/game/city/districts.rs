@@ -504,17 +504,14 @@ impl Game {
                                 {
                                     return kept;
                                 }
-                                let ys = crate::game::remembered(
-                                    &self.query_memo.district_yields,
-                                    (dname, dpos),
-                                    || {
+                                let ys =
+                                    self.memo.district_yields.remembered((dname, dpos), || {
                                         self.district_yields_uncached_at(
                                             dname,
                                             dpos,
                                             Some((index, Some(city))),
                                         )
-                                    },
-                                );
+                                    });
                                 self.keep_district_yields(city.owner, cid, dname, dpos, ys);
                                 return ys;
                             }
@@ -523,9 +520,9 @@ impl Game {
                 }
             }
         }
-        crate::game::remembered(&self.query_memo.district_yields, (dname, dpos), || {
-            self.district_yields_uncached(dname, dpos)
-        })
+        self.memo
+            .district_yields
+            .remembered((dname, dpos), || self.district_yields_uncached(dname, dpos))
     }
 
     pub(in crate::game) fn district_yields_for_city(
@@ -551,26 +548,16 @@ impl Game {
                         {
                             return kept;
                         }
-                        let ys = crate::game::remembered(
-                            &self.query_memo.district_yields,
-                            (dname, dpos),
-                            || {
-                                self.district_yields_uncached_at(
-                                    dname,
-                                    dpos,
-                                    Some((idx, Some(city))),
-                                )
-                            },
-                        );
+                        let ys = self.memo.district_yields.remembered((dname, dpos), || {
+                            self.district_yields_uncached_at(dname, dpos, Some((idx, Some(city))))
+                        });
                         self.keep_district_yields(city.owner, city.id, dname, dpos, ys);
                         return ys;
                     }
                 }
-                return crate::game::remembered(
-                    &self.query_memo.district_yields,
-                    (dname, dpos),
-                    || self.district_yields_uncached_at(dname, dpos, Some((idx, Some(city)))),
-                );
+                return self.memo.district_yields.remembered((dname, dpos), || {
+                    self.district_yields_uncached_at(dname, dpos, Some((idx, Some(city))))
+                });
             }
         }
         self.district_yields(dname, dpos)

@@ -497,14 +497,7 @@ impl Game {
         let _memo = self.query_memo();
         let reuse = !self.query_memo.policy_reads_on.get();
         if reuse {
-            if let Some(count) = self
-                .query_memo
-                .worked_backlog
-                .borrow()
-                .as_ref()
-                .and_then(|memo| memo.get(&pid))
-                .copied()
-            {
+            if let Some(count) = self.memo.worked_backlog.get(&pid) {
                 return count;
             }
         }
@@ -517,9 +510,7 @@ impl Game {
             .map(|city| self.city_unimproved_worked_tiles(pid, city.id))
             .sum();
         if reuse {
-            if let Some(memo) = self.query_memo.worked_backlog.borrow_mut().as_mut() {
-                memo.insert(pid, count);
-            }
+            self.memo.worked_backlog.keep(pid, count);
         }
         count
     }
@@ -537,22 +528,13 @@ impl Game {
         let _memo = self.query_memo();
         let reuse = !self.query_memo.policy_reads_on.get();
         if reuse {
-            if let Some(census) = self
-                .query_memo
-                .production_backlog
-                .borrow()
-                .as_ref()
-                .and_then(|memo| memo.get(&pid))
-                .copied()
-            {
+            if let Some(census) = self.memo.production_backlog.get(&pid) {
                 return census;
             }
         }
         let census = derive();
         if reuse {
-            if let Some(memo) = self.query_memo.production_backlog.borrow_mut().as_mut() {
-                memo.insert(pid, census);
-            }
+            self.memo.production_backlog.keep(pid, census);
         }
         census
     }
@@ -875,12 +857,7 @@ impl Game {
                             if let Some(kept) = kept_hit {
                                 kept
                             } else {
-                                let memo_hit = self
-                                    .query_memo
-                                    .district_yields
-                                    .borrow()
-                                    .as_ref()
-                                    .and_then(|m| m.get(&(dname, dpos)).copied());
+                                let memo_hit = self.memo.district_yields.get(&(dname, dpos));
                                 let val = if let Some(cached) = memo_hit {
                                     cached
                                 } else {
@@ -910,11 +887,7 @@ impl Game {
                                     )
                                 };
                                 if memo_hit.is_none() {
-                                    if let Some(memo) =
-                                        self.query_memo.district_yields.borrow_mut().as_mut()
-                                    {
-                                        memo.insert((dname, dpos), val);
-                                    }
+                                    self.memo.district_yields.keep((dname, dpos), val);
                                 }
                                 if can_keep {
                                     self.keep_district_yields(
@@ -1514,7 +1487,7 @@ impl Game {
     ///
     /// On fresh derivations this consumes the yields already computed while ranking
     /// jobs (in exact ascending `Pos` and lexical `Name` order), avoiding a second
-    /// pass over `map.tiles`, `query_memo.tile_yields`, and `city_specialist_jobs`,
+    /// pass over `map.tiles`, `memo.tile_yields`, and `city_specialist_jobs`,
     /// and skipping `Vec<Pos>`/`Vec<String>` allocations whenever no kept plan needs
     /// to be materialized.
     #[inline(never)]
@@ -1541,7 +1514,7 @@ impl Game {
             if !worked_tiles.is_empty() {
                 let tables = super::worked_yield_tables(&self.rules);
                 let has_tile_adj = !self.observed_tile_yield_adjustments.is_empty();
-                let mut tile_memo_guard = self.query_memo.tile_yields.borrow_mut();
+                let mut kept_yields = self.memo.tile_yields.entries();
                 let map_tiles = self.map.tiles.values().as_slice();
                 for &pos in worked_tiles {
                     let tile_idx = self.map.tiles.index_of(pos);
@@ -1556,7 +1529,7 @@ impl Game {
                         tile,
                         tables,
                         tile_bonuses,
-                        tile_memo_guard.as_mut(),
+                        kept_yields.as_deref_mut(),
                         has_tile_adj,
                         cs_mask,
                     ));
@@ -1738,8 +1711,8 @@ impl Game {
         let farm_name = names.farm;
         let tables = super::worked_yield_tables(&self.rules);
         let has_tile_adj = !self.observed_tile_yield_adjustments.is_empty();
-        let mut tile_memo_guard = self.query_memo.tile_yields.borrow_mut();
-        if let Some(memo) = tile_memo_guard.as_mut() {
+        let mut kept_yields = self.memo.tile_yields.entries();
+        if let Some(memo) = kept_yields.as_mut() {
             let need = city.owned_tiles.len() + usize::from(precomputed_center.is_none());
             if memo.capacity() - memo.len() < need {
                 let probe_pos = if precomputed_center.is_some() {
@@ -1767,7 +1740,7 @@ impl Game {
                     center_tile,
                     tables,
                     tile_bonuses,
-                    tile_memo_guard.as_mut(),
+                    kept_yields.as_deref_mut(),
                     has_tile_adj,
                     cs_mask,
                 );
@@ -1867,7 +1840,7 @@ impl Game {
                     tile,
                     tables,
                     tile_bonuses,
-                    tile_memo_guard.as_mut(),
+                    kept_yields.as_deref_mut(),
                     has_tile_adj,
                     cs_mask,
                 );
@@ -1891,7 +1864,7 @@ impl Game {
                     flags,
                 });
             }
-            drop(tile_memo_guard);
+            drop(kept_yields);
             let tile_cand_count = cands.len();
             if !city.districts.is_empty() && !city.buildings.is_empty() {
                 let ctables = citizen_rule_tables(&self.rules);

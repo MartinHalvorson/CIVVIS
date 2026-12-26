@@ -25,12 +25,12 @@ fn the_full_map_pass_matches_every_individual_appeal_query() {
     for globe in [false, true] {
         let game = seen_land(globe);
         game.prepare_map_tile_queries();
-        assert!(game.query_memo.appeal.borrow().is_none());
+        assert!(!game.memo.appeal.is_open());
         {
             let _scope = game.query_memo();
             game.prepare_map_tile_queries();
             {
-                let held = game.query_memo.appeal.borrow();
+                let held = game.memo.appeal.borrow();
                 let cache = held.as_ref().unwrap();
                 for tile in game.map.tiles.values() {
                     assert_eq!(cache.contains_key(&tile.pos), tile.owner_city.is_none());
@@ -44,7 +44,7 @@ fn the_full_map_pass_matches_every_individual_appeal_query() {
                 );
             }
         }
-        assert!(game.query_memo.appeal.borrow().is_none());
+        assert!(!game.memo.appeal.is_open());
     }
 }
 
@@ -62,12 +62,12 @@ fn the_full_map_pass_respects_existing_queries_and_observed_appeal() {
         let _scope = game.query_memo();
         let appeal = game.tile_appeal(pos);
         game.prepare_map_tile_queries();
-        assert_eq!(game.query_memo.appeal.borrow().as_ref().unwrap().len(), 1);
+        assert_eq!(game.memo.appeal.entries().unwrap().len(), 1);
         assert_eq!(game.tile_appeal(pos), appeal);
     }
     std::sync::Arc::make_mut(&mut game.observed_appeal).insert(pos, 987);
     let _scope = game.query_memo();
     game.prepare_map_tile_queries();
-    assert!(game.query_memo.appeal.borrow().as_ref().unwrap().is_empty());
+    assert!(game.memo.appeal.entries().unwrap().is_empty());
     assert_eq!(game.tile_appeal(pos), 987);
 }
