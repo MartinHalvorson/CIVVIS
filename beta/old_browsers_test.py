@@ -19,7 +19,7 @@ import unittest
 from headless import Chrome, chrome_installed
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-STAND_IN = re.search(r"^for \(const kind of \[self\.CanvasRenderingContext2D, self\.Path2D\]\) \{\n.*?^\}\n",
+STAND_IN = re.search(r"^for \(const kind of \[globalThis\.CanvasRenderingContext2D, globalThis\.Path2D\]\) \{\n.*?^\}\n",
                      (ROOT / "web/assets/app_palette.js").read_text(encoding="utf-8"), re.DOTALL | re.MULTILINE).group(0)
 #: The rounded rectangles the map draws, and two that are asked for more than fits.
 BOXES = [[10, 10, 80, 30, 5], [10, 50, 80, 30, 15], [110, 10, 40, 60, [12, 12, 0, 0]], [170, 10, 60, 30, [4, 9]],
