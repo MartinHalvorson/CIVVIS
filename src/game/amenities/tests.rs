@@ -447,7 +447,7 @@ fn a_grand_bazaars_amenities_leave_its_city_as_needy_as_before() {
     let center = game.cities[&city].pos;
     let land = game.nbrs(center).into_iter().find(|at| {
         let tile = &game.map.tiles[at];
-        tile.owner_city == Some(city) && tile.district.is_none() && !game.rules.is_water(tile)
+        tile.owner_city == Some(city) && tile.district.is_none()
     });
     let buildings = [crate::name!("market"), crate::name!("grand_bazaar")];
     let home = game.cities.get_mut(&city).unwrap();
