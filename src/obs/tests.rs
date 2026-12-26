@@ -25,7 +25,7 @@ fn the_state_document_moves_its_largest_arrays_in_rather_than_copying_them() {
         "observation[\"units\"] = units.answer(\"units\");",
         "observation[\"cities\"] = cities.answer(\"cities\");",
         "observation[\"visible\"] = visible;",
-        "observation[\"turn_visible\"] = if",
+        "observation[\"turn_visible\"] = turn_visible;",
     ] {
         assert!(source.contains(assignment), "missing {assignment}");
     }
