@@ -174,6 +174,14 @@ class SetupPage(unittest.TestCase):
         # Without a script every panel shows.
         self.assertIn("<noscript><style>.bt-panel[hidden] { display: block; }", PAGE)
 
+    def test_a_phone_is_told_what_can_be_done_from_it(self):
+        note = re.search(r'<div class="bt-phone" id="bt-phone" hidden>(.*?)</div>', PAGE, re.DOTALL)
+        self.assertIsNotNone(note, "the note is there, and a computer never sees it")
+        self.assertIn("subscribe on Steam from here", note.group(1))
+        self.assertIn("Send this page to my computer", note.group(1))
+        self.assertLess(note.start(), PAGE.index('id="steam-workshop"'))
+        self.assertIn('note.hidden = false;', PAGE)
+
     def test_there_is_no_linux_panel(self):
         self.assertNotIn('id="bt-linux"', PAGE)
         self.assertNotIn('data-os="linux"', PAGE)

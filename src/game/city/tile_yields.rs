@@ -721,7 +721,7 @@ impl Game {
             }
         }
         if let Some(land) = bonuses.leader_land {
-            yields.add(Self::leader_ground_yields(land, tile));
+            yields.add(self.leader_ground_yields(land, pos, tile));
         }
         if bonuses.great_mountains {
             self.add_great_mountains_plot(pos, tile, yields);
