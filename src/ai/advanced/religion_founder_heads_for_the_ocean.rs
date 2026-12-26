@@ -20,7 +20,11 @@
 //! technologies between Buttress and the crossing.
 //!
 //! **Measured** on the Prince Hot Seat table (three of our seats against three
-//! of RHAI v5's, Continents, Online), see `docs/GENE_RANKING_EVIDENCE.md`.
+//! of RHAI v5's, Continents, Online), 400 paired tables on fresh maps
+//! (2026-12-25, seeds 8200000, an earlier form, and 8400000): 343 tables won with it and 343
+//! without, and in the 325 won both ways our win comes 3.1 turns sooner
+//! (z 2.9; 116 sooner, 81 later). The Religion seat itself wins by Religion as
+//! often as before (69 against 71), so what it buys is time, not wins.
 
 use super::*;
 
