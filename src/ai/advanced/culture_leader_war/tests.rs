@@ -84,6 +84,9 @@ fn it_is_fought_only_where_it_can_win_and_we_are_not_alone() {
     let mut level = g.clone();
     level.handicap_exempt.clear();
     assert!(!reads(&level), "everybody has the bonuses");
+    let mut alone = g.clone();
+    alone.handicap_exempt = [0].into();
+    assert!(!reads(&alone), "nobody else would cut it off");
     let mut closed = g.clone();
     closed.victory_conditions.culture = false;
     assert!(!reads(&closed), "it cannot win by Culture");

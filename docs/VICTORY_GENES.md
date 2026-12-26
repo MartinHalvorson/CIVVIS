@@ -1685,7 +1685,69 @@ Science. They held about one city fewer in the first case, since they also fight
 a founder that is not playing for Religion.
 
 A Deity rival that is kept from winning by Religion mostly wins by Culture
-instead, around turn 114. That is the next thing to answer.
+instead, around turn 114.
+
+### And a stronger Culture rival gets no friendship, then war (2026-12-25)
+
+One King rival assigned Culture, against default seats without bonuses, won 67 of
+80 four-player games around turn 129. From turn 105 nearly all of us gave it an
+alliance or Open Borders and had a trade route with it. Those are worth +25%
+Tourism each, so it earned about 1.4 times what it would have alone. The seats
+read its race in time and could not act: 38 of their 40 warnings ended "barred:
+we are declared friends".
+
+Now, where a third civilization has no more bonuses than we do, a rival with more
+gets no new friendship or alliance once the first tourists visit it, and war once
+it has a quarter of the visitors it needs. War cancels the Open Borders and the
+routes. No siege is sent, and there is no peace while its race stands that far
+along (`advanced/culture_leader_war.rs`).
+
+Games the default seats won, the same maps with the old rule and the new one, 250
+turns:
+
+| Players | Its bonuses | Games | Old rule | New rule | Its win, old | New |
+|---|---|---:|---:|---:|---:|---:|
+| 3 | King | 80 | 5 | **32** | t130 | t140 |
+| 4 | King | 80 | 13 | **46** | t128 | t142 |
+| 6 | King | 60 | 5 | **41** | t135 | t156 |
+| 4 | Immortal | 60 | 2 | 2 | t100 | t110 |
+
+The parts, on the four-player King maps:
+
+| What the rival loses | Won of 80 |
+|---|---:|
+| Nothing | 13 |
+| Friendships and alliances | 9 |
+| Those, and the Tourism from Open Borders and routes | 24 |
+| Those, by war at a quarter of its race | 44 |
+
+At Immortal it wins about ten turns later and still wins. Our own victory there
+would have to come before turn 110, and Diplomacy comes at 162.
+
+Three limits:
+
+- **Not alone.** One default seat among three King rivals won 27 of 150 games
+  with the war and 27 without, and held a city fewer (6.6 against 7.6): the other
+  rivals stay the leader's friends. So a third civilization without the bonuses
+  must be there. With three of each at a table of six our seats won 11 of 80 games
+  and 8 without it, and the rivals' Culture wins fell from 24 to 16.
+- **Not in duels**, where nobody else is there. Not played.
+- **Not on level terms.** 64 four-player seat records at Prince, none different.
+
+Against a King rival on another plan it costs no games. Against Diplomacy our
+seats hold about 0.8 fewer cities. Games won by us; the old rule here, and at
+Immortal above, was played on a build 13 commits older:
+
+| Players | Its plan | Games | Old rule | New rule |
+|---|---|---:|---:|---:|
+| 4 | Diplomacy | 80 | 47 | 58 |
+| 4 | Science | 80 | 31 | 28 |
+| 4 | Religion | 80 | 73 | 74 |
+| 6 | Diplomacy | 60 | 36 | 42 |
+| 6 | Science | 60 | 19 | 25 |
+
+What is left at King is Science: that rival wins about 60% of the games around
+turn 150, twelve turns before our Diplomatic Victory.
 
 ### So a duel opens on Diplomacy (2026-12-24)
 

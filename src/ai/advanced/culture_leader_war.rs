@@ -14,8 +14,9 @@
 //! Borders and the routes. No siege is sent, so nothing else we were doing
 //! stops, and there is no peace while its race stands that far along.
 //!
-//! On level terms nothing changes. `docs/VICTORY_GENES.md`, section 12, has the
-//! tables.
+//! Nothing changes on level terms, or where everybody else has the bonuses: one
+//! seat among three King rivals won 27 of 150 games with the war and without it,
+//! and held a city fewer. `docs/VICTORY_GENES.md`, section 12, has the tables.
 //!
 //! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
 //! genes it was given.
@@ -28,17 +29,26 @@ const WAR_AT_PERCENT: i64 = 25;
 const WAR_AT_VISITORS: i64 = 3;
 
 impl AdvancedAi {
-    /// Whether `rival` could win by Culture with more bonuses than we have.
-    /// Teams are left out: a teammate may be the one that answers it.
+    /// Whether `rival` could win by Culture with more bonuses than we have, and
+    /// a third civilization without them is there to cut it off too. Teams are
+    /// left out: a teammate may be the one that answers it.
     fn stronger_culture_rival(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        let bonus = |player: usize| g.handicap_yield_pct(player).production;
         self.adaptive_early_victory
             && g.victory_conditions.culture
             && rival != pid
             && g.players[rival].alive
             && g.players[rival].is_major()
             && g.has_met(pid, rival)
-            && g.handicap_yield_pct(rival).production > g.handicap_yield_pct(pid).production
-            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
+            && bonus(rival) > bonus(pid)
+            && g.players.iter().any(|third| {
+                third.alive
+                    && third.is_major()
+                    && third.id != pid
+                    && third.id != rival
+                    && bonus(third.id) <= bonus(pid)
+            })
+            && Self::rivals_without_teams(g, pid).is_some()
             && !super::battle_planner::mirrored_board(g, pid)
     }
 
