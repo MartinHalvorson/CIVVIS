@@ -8390,7 +8390,15 @@ fn analyze(args: &[String], paths: &[String]) {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // SCRATCH: `--scratch NAME=VALUE` sets a dial of the test.
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    while let Some(at) = args.iter().position(|arg| arg == "--scratch") {
+        args.remove(at);
+        let word = args.remove(at);
+        let (name, value) = word.split_once('=').expect("--scratch NAME=VALUE");
+        std::env::set_var(name, value);
+    }
+    let args = args;
     if present(&args, "--help") || present(&args, "-h") {
         flags::usage();
     }
