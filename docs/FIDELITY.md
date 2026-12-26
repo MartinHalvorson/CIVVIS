@@ -4298,10 +4298,11 @@ a mod that changes the rules. All of it was already right here:
 | from Suzerain | 1 for each city-state, 2 with the Országház | 22,294 of 22,296 |
 | from Alliances | the level of each | 22,296 of 22,296 |
 | from Tourism | Canada alone | 22,296 of 22,296 |
-| extra Diplomatic Favor | 1 a Pagoda, 3 for the Foreign Ministry, and in a Monarchy 2 for each city with a Star Fort or Georgia's Tsikhe | 2,048 of 2,048, two repairs in |
+| extra Diplomatic Favor | 1 a Pagoda, 3 for the Foreign Ministry, and in a Monarchy 2 for each city with a Star Fort or Georgia's Tsikhe | 2,048 of 2,048 |
 
-A Foreign Ministry whose Government Plaza is pillaged pays nothing. It still pays
-nothing once the Plaza is repaired, until the building is repaired too (four games).
+34 of those turns paid nothing for a pillaged Foreign Ministry. Repairing its
+Government Plaza is not enough: the Favor comes back on the turn the building itself
+is repaired (four games).
 
 ## Measured: England, Workshop of the World (2026-12-23)
 
