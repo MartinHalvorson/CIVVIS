@@ -4,16 +4,18 @@
 //!
 //! ## Why
 //!
-//! In a duel the one original capital decides the game, and in the simulated
-//! King duel the rival opens every war (2.15 a game, none by us). Of the wars
-//! it opened on turns 140 to 179, those with an army over 1.8 times ours took
-//! the capital in about 70 of 100, those under 1.2 times in 6. Each part below
+//! In a duel the one original capital decides the game. In simulated King
+//! duels two wars a game began, whoever declared them, and of those that began
+//! on turns 140 to 179 a rival with an army over 1.8 times ours took the
+//! capital in about 70 of 100, one under 1.2 times in 6. Each part below
 //! did what it should on its own and none won enough games alone: growth is
 //! lost with the capital, and a saved capital is lost on score when the seat
 //! has fallen behind. All three together, on 600 King maps the ideas had not
 //! been tried on, won 321 games against 278 without them (z 3.9) and lost the
-//! capital in 111 against 204. The turns below are Online turns, the speed it
-//! was measured at; other speeds scale.
+//! capital in 111 against 204. On 600 further maps, with the turns below read
+//! off the game's own clock, it won 358 against 346 (z 1.1) and lost the capital
+//! in 122 against 185 (z 5.5). The turns are Online turns, the speed it was
+//! measured at; other speeds scale.
 //!
 //! ## What the gene does, in a two-major world
 //!
@@ -25,8 +27,8 @@
 //!   in place of its work, unless that is a Settler or done in two turns. It
 //!   is the city whose Colosseum would reach the most of our cities, among
 //!   those that make all three in 25 turns. Nothing once the wonder stands.
-//! - **Army** ([`AdvancedAi::match_the_rivals_army`]): from turn 110, while
-//!   our military strength is under 0.9 of the rival's, idle cities and
+//! - **Army** ([`AdvancedAi::match_the_rivals_army`]): from turn 110, until
+//!   the rival's military strength is at most 0.9 of ours, idle cities and
 //!   those with a fresh start that pays back late train soldiers, the
 //!   fastest city first, as far as the Gold carries their upkeep.
 //!
@@ -51,8 +53,7 @@ const COLOSSEUM_REACH: i32 = 6;
 const COLOSSEUM_CITY_TURNS: f64 = 4.0;
 /// The army's first turn.
 const ARMY_FROM: u32 = 110;
-/// The share of the rival's strength the army is kept at: ours times this
-/// is measured against theirs.
+/// The army is big enough once the rival's strength is this share of ours.
 const ARMY_SHARE: f64 = 0.9;
 /// The longest one soldier may take.
 const SOLDIER_MAX: u32 = 12;

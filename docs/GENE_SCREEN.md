@@ -3635,7 +3635,22 @@ clear number of games alone. Together, on maps none of them had been tried on:
 | Emperor, wins of 300 | 13 | 17 | +1.3 |
 | Emperor, our capital taken | 267 | 234 | -4.6 |
 
-Of the 81 King games it turned into wins, 42 had been lost on Score and 39 by
+Those games were played with a test version. The rule as merged, on 1,000
+further duels:
+
+| | Without | With | z |
+|---|---:|---:|---:|
+| King, wins of 600 | 346 | 358 | +1.1 |
+| King, our capital taken | 185 | 122 | -5.5 |
+| Deity, wins of 200 | 6 | 3 | -1.3 |
+| Deity, our capital taken | 183 | 179 | -1.2 |
+
+So it saves the capital, and wins between 2 and 7 more King games in 100; half
+of the King maps were played on the live rule list of 2026-12-26, where it won
+178 of 300 with and without. Without early Walls a few more capitals fall before
+turn 110 (King 4 to 8 of 1,200, Emperor 19 to 27 of 300, Deity 27 to 37 of 200).
+
+In the first set, of the 81 King games it turned into wins, 42 had been lost on Score and 39 by
 conquest; 38 went the other way.
 
 ⚠ Still off:
