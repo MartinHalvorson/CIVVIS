@@ -79,9 +79,7 @@ struct UnitResetUpdate {
     moves: f64,
     attacks: i32,
     heal: i32,
-    tile_fortification: i32,
-    land_military: bool,
-    acted: bool,
+    new_fortify: i32,
     started_in_zoc: bool,
 }
 
@@ -275,16 +273,14 @@ impl Game {
                         } else {
                             0
                         };
-                        let tile_fortification =
-                            pos_tile.map_or(0, |tile| units::tile_fortification(&self.rules, tile));
-                        let land_military = if u.fortified || !acted {
-                            land_mil_table.is_land_military(&self.rules, u.kind)
-                                && !((u.host_embarked.is_some()
-                                    || pos_tile.is_some_and(|tile| mov_tables.is_water(tile)))
-                                    && self.is_embarked(u))
-                        } else {
-                            false
-                        };
+                        // Only a unit told to fortify digs in: one that stands
+                        // idle does not, and what a Fort gave a unit that has
+                        // since attacked does not come back.
+                        let digs_in = u.fortified
+                            && land_mil_table.is_land_military(&self.rules, u.kind)
+                            && !((u.host_embarked.is_some()
+                                || pos_tile.is_some_and(|tile| mov_tables.is_water(tile)))
+                                && self.is_embarked(u));
                         // Snapshot ZOC for the new turn: none of the per-turn
                         // fields updated below affect enemy ZOC projection onto
                         // `u`, so computing it inside the active QueryMemo
@@ -297,14 +293,11 @@ impl Game {
                             false
                         };
                         let new_hp = (u.hp + heal).min(100);
-                        let mut new_fortify = if land_military && (u.fortified || !acted) {
+                        let new_fortify = if digs_in {
                             (u.fortify_turns + 1).min(fortify_turn_max)
-                        } else if acted {
-                            0
                         } else {
                             u.fortify_turns
                         };
-                        new_fortify = new_fortify.max(tile_fortification);
                         if u.moves_left.to_bits() == moves.to_bits()
                             && u.attacks_left == attacks
                             && !u.moved
@@ -321,9 +314,7 @@ impl Game {
                             moves,
                             attacks,
                             heal,
-                            tile_fortification,
-                            land_military,
-                            acted,
+                            new_fortify,
                             started_in_zoc,
                         });
                     }
@@ -338,12 +329,7 @@ impl Game {
                 u.zoc_stopped = false;
                 u.started_turn_in_zoc = upd.started_in_zoc;
                 u.hp = (u.hp + upd.heal).min(100);
-                if upd.land_military && (u.fortified || !upd.acted) {
-                    u.fortify_turns = (u.fortify_turns + 1).min(fortify_turn_max);
-                } else if upd.acted {
-                    u.fortify_turns = 0;
-                }
-                u.fortify_turns = u.fortify_turns.max(upd.tile_fortification);
+                u.fortify_turns = upd.new_fortify;
                 u.acted = false;
             });
         }
