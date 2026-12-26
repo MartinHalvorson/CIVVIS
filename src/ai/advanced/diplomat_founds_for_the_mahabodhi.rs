@@ -107,6 +107,23 @@ impl AdvancedAi {
                 .contains(&crate::name!("mahabodhi_temple"))
     }
 
+    /// EXPERIMENT ONLY: `CIVVIS_EXP_LOAN_CITIES=N` starts the loan once the
+    /// seat holds N cities, `CIVVIS_EXP_LOAN_TURN=T` from turn T, either one
+    /// if both are given. Neither: turn 1, as shipped.
+    fn exp_loan_may_start(g: &Game, pid: usize) -> bool {
+        let cities = std::env::var("CIVVIS_EXP_LOAN_CITIES")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok());
+        let turn = std::env::var("CIVVIS_EXP_LOAN_TURN")
+            .ok()
+            .and_then(|v| v.parse::<u32>().ok());
+        if cities.is_none() && turn.is_none() {
+            return true;
+        }
+        cities.is_some_and(|n| g.player_city_ids(pid).len() >= n)
+            || turn.is_some_and(|t| g.turn >= t)
+    }
+
     /// See the module. Runs once a turn, before the turn reads its target and
     /// before `religion-lane-hands-over`, which would give a lost race to
     /// Science.
@@ -114,7 +131,8 @@ impl AdvancedAi {
         if !self.diplomat_founds_for_the_mahabodhi {
             return;
         }
-        let pays = Self::founding_still_pays(g, pid);
+        // EXPERIMENT ONLY: `CIVVIS_EXP_NO_LOAN` plays Diplomacy from the first turn, with no founding.
+        let pays = Self::founding_still_pays(g, pid) && std::env::var("CIVVIS_EXP_NO_LOAN").is_err();
         if self.diplomat_founding {
             if self.victory_target != Some(VictoryTarget::Religion) {
                 // Another rule moved the seat. The loan is over.
@@ -142,6 +160,10 @@ impl AdvancedAi {
             return;
         }
         if pays {
+            // EXPERIMENT ONLY: the loan starts later. See `exp_loan_may_start`.
+            if !Self::exp_loan_may_start(g, pid) {
+                return;
+            }
             self.diplomat_founding = true;
             think!(self.journal(), Strategy, Strategy,
                    "Playing the Religion opening for the Mahabodhi Temple";

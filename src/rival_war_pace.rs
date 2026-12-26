@@ -763,6 +763,38 @@ impl Ai for PacedSeat {
 
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
         if let Some(pace) = self.pace.clone() {
+            // EXPERIMENT ONLY: `CIVVIS_EXP_BOARDDIAG`: from the real board, the
+            // turn each seat founds a religion and the turn the Mahabodhi
+            // Temple first stands, once a game.
+            if std::env::var("CIVVIS_EXP_BOARDDIAG").is_ok() {
+                static SEEN: std::sync::OnceLock<
+                    std::sync::Mutex<std::collections::BTreeSet<(u64, usize)>>,
+                > = std::sync::OnceLock::new();
+                let seen = SEEN.get_or_init(Default::default);
+                for (seat, player) in g.players.iter().enumerate() {
+                    if player.religion.is_some() && seen.lock().unwrap().insert((pace.seed, seat)) {
+                        eprintln!(
+                            "RELIGION seed={} turn={} seat={} ours={}",
+                            pace.seed,
+                            g.turn,
+                            seat,
+                            g.is_handicap_exempt(seat) as u8
+                        );
+                    }
+                }
+                let maha = crate::name!("mahabodhi_temple");
+                if let Some(city) = g.cities.values().find(|city| city.wonders.contains_key(&maha)) {
+                    if seen.lock().unwrap().insert((pace.seed, usize::MAX)) {
+                        eprintln!(
+                            "MAHA seed={} turn={} owner={} ours={}",
+                            pace.seed,
+                            g.turn,
+                            city.owner,
+                            g.is_handicap_exempt(city.owner) as u8
+                        );
+                    }
+                }
+            }
             self.settle_bonds(g, pid, &pace);
             if let Some(rate) = pace.peace_rate {
                 self.answer_peace(g, pid, &pace, rate);
