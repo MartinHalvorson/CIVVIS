@@ -1928,6 +1928,9 @@ impl Game {
                 || self.is_phoenician_settler(unit),
             naval_movement_wonder: self
                 .eval_movement_wonder_effect(unit.owner, &tables.naval_move_wonders),
+            naval_government: self.government_sum(unit.owner, |effects| effects.naval_movement),
+            embarked_government: self
+                .government_sum(unit.owner, |effects| effects.embarked_movement),
             raider_card: if (tables.unit_flags_u16(unit.kind) & MOV_U16_NAVAL_RAIDER) != 0 {
                 self.policy_effect(unit.owner, crate::name!("naval_raider_movement"))
             } else {
@@ -2623,12 +2626,12 @@ impl Game {
         if (uflags & MOV_U_SEA) != 0 || embarked {
             let naval = self.naval_move_terms(u);
             if embarked {
-                moves += naval.embarked_movement_tree;
+                moves += naval.embarked_movement_tree + naval.embarked_government;
                 if naval.embarks_faster {
                     moves += 2.0;
                 }
             } else {
-                moves += naval.naval_movement_tree;
+                moves += naval.naval_movement_tree + naval.naval_government;
             }
             moves += naval.naval_movement_wonder;
             moves += naval.exploration_age;

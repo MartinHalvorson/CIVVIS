@@ -44,6 +44,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
+import civ6_congress as congress  # noqa: E402
 import civ6_env  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -209,6 +210,7 @@ TABLE_KEYS = {
     "BarbarianAttackForces": "AttackForceType",
 }
 TABLE_KEYS.update(ability_values.TABLES)
+TABLE_KEYS.update(congress.TABLES)
 
 # Key columns the shipped schema leaves NULL on some rows. `_key` fills them
 # with "" rather than dropping the row: a `MajorStartingUnits` row with no
@@ -956,6 +958,9 @@ ALIASES = {
     "enhance_district_holy_site": "holy_site_prayers",
     "enhance_district_industrial_zone": "industrial_zone_logistics",
     "enhance_district_theater": "theater_square_festival",
+    # A Water Park runs the same project under a row of its own.
+    "water_bread_and_circuses": "bread_and_circuses",
+    "water_carnival": "carnival",
     "launch_exoplanet_expedition": "exoplanet_expedition",
     "launch_mars_base": "launch_mars_colony",
     "orbital_laser": "lagrange_laser_station",
@@ -1968,7 +1973,8 @@ def project_parameters(database: Database) -> dict[str, dict]:
 def ours_parameters() -> dict[str, dict]:
     ours = {name: {"value": value} for name, value in ENGINE_PARAMETERS.items()}
     for name, value in load_ours("parameters").items():
-        if name != "happiness" and name not in RANDOM_EVENT_PARAMETERS.values():
+        tables = ("happiness", "world_congress", *RANDOM_EVENT_PARAMETERS.values())
+        if name not in tables:
             ours[name.upper()] = {"value": value}
     return ours
 
@@ -2586,6 +2592,7 @@ def project_governments(database: Database) -> dict[str, dict]:
             "influence_per_turn": number(row.get("InfluencePointsPerTurn")),
             "influence_threshold": number(row.get("InfluencePointsThreshold")),
             "envoys_per_threshold": number(row.get("InfluenceTokensPerThreshold")),
+            "tourism_intolerance": -number(row.get("OtherGovernmentIntolerance")),
         }
         if row.get("PrereqCivic"):
             entry["civic"] = slug(row["PrereqCivic"], "CIVIC_")
@@ -2675,6 +2682,11 @@ def project_projects(database: Database) -> dict[str, dict]:
             entry["completion_gpp"] = gpp[name]
         if conversions.get(name):
             entry["ongoing_yields"] = conversions[name]
+        # Two rows may be one project of ours, open in either of two districts.
+        first = projected.get(name)
+        if first:
+            entry["alternate_districts"] = {entry["district"]}
+            entry["district"] = first["district"]
         projected[name] = entry
     return projected
 
@@ -3354,6 +3366,7 @@ def ours_governments() -> dict[str, dict]:
             "influence_per_turn": entry.get("influence_per_turn", 0),
             "influence_threshold": entry.get("influence_threshold", 0),
             "envoys_per_threshold": entry.get("envoys_per_threshold", 0),
+            "tourism_intolerance": entry.get("tourism_intolerance", 0),
         }
         if entry.get("civic"):
             row["civic"] = entry["civic"]
@@ -3392,6 +3405,8 @@ def ours_projects() -> dict[str, dict]:
         for key in ("district", "tech", "completion_gpp", "ongoing_yields"):
             if entry.get(key):
                 row[key] = entry[key]
+        if entry.get("alternate_districts"):
+            row["alternate_districts"] = set(entry["alternate_districts"])
         out[name] = row
     return out
 
@@ -3620,6 +3635,11 @@ def audits(database: Database) -> list[tuple[str, dict, dict]]:
         ("Maps", dict(ENGINE_MAP_SIZES), project_maps(database)),
         ("GreatWorkValues", dict(ENGINE_GREAT_WORKS), project_great_works(database)),
         ("Happinesses", ours_happiness(), project_happiness(database)),
+        (
+            "WorldCongress",
+            congress.ours(load_ours("parameters")["world_congress"]),
+            congress.project(database.tables),
+        ),
         ("Routes", dict(ENGINE_ROUTES), project_routes(database)),
         ("WMDs", ours_wmds(), project_wmds(database)),
         ("RandomEvents", ours_random_events(), project_random_events(database)),

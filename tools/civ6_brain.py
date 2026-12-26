@@ -464,6 +464,11 @@ def record_input_capture(run_dir: Path, binary: Path, turn: int,
     return valid
 
 
+def plan_flags(plan: str) -> list[str]:
+    """ProdMaxxer chooses a victory after its opening. The other plans start with a lane."""
+    return ["--victory", "civvis", "--industry-first"] if plan == "production" else ["--victory", plan]
+
+
 def civvis_orders(binary: Path, run_dir: Path, turn: int, victory: str,
                   strategy: str | None = None, civ: str | None = None,
                   without: list[str] | None = None,
@@ -478,7 +483,7 @@ def civvis_orders(binary: Path, run_dir: Path, turn: int, victory: str,
     capture_directory = None
     try:
         command = [str(binary), "--mirror", str(run_dir), "--turn", str(turn),
-                   "--victory", victory]
+                   *plan_flags(victory)]
         if strategy:
             command.extend(["--strategy", strategy])
         if civ:
@@ -730,7 +735,7 @@ class Decider:
                    "--fresh-board"]
         if self.explain:
             command.append("--explain")
-        command.extend(["--victory", self.victory])
+        command.extend(plan_flags(self.victory))
         if self.strategy:
             command.extend(["--strategy", self.strategy])
         if self.civ:
@@ -1451,7 +1456,10 @@ def main() -> int:
     # above about "the strongest REACHABLE lane" was taken from a menu that hid
     # half the lanes. The names now come from `civ6_play.VICTORY_LANES`, which
     # `test_civ6_play.py` pins against the Rust enum.
-    ap.add_argument("--victory", default=DEFAULT_VICTORY,
+    plan = ap.add_mutually_exclusive_group()
+    plan.add_argument("--industry-first", action="store_const", dest="victory", const="production",
+                      default=argparse.SUPPRESS, help="play ProdMaxxer and choose a victory after the industrial opening")
+    plan.add_argument("--victory", default=DEFAULT_VICTORY,
                     choices=VICTORY_LANES,
                     help="which victory CIVVIS plays for; `civvis` lets it choose. "
                          "⚠ domination is unreachable while no rival city is ever "

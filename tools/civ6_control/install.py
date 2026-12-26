@@ -992,7 +992,7 @@ def without_unseated_row_bonuses(config: dict) -> dict:
     return config
 
 
-AI_FIX_LINEUPS = ("mixed", "strong", "jack", "holy", "tourist", "moonshot", "swing", "siege")
+AI_FIX_LINEUPS = ("mixed", "strong", "jack", "holy", "tourist", "moonshot", "swing", "siege", "forward", "foundry")
 
 
 def _bench_database(target: Path, section: str, action_id: str, order: int, sql: str) -> None:

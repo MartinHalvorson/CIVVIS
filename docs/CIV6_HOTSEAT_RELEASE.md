@@ -654,6 +654,14 @@ checkout; the last three are not behind a platform check):
   `CivilizationVI_DX12.exe`), checks the runs folder for SQLite `ATTACH`
   apostrophes (allowing spaces like `C:\Temp\civvis runs`), and reports runtime
   signing state with platform first-run guidance.
+- **A player called O'Neil could not start a game** (found 2026-12-25 by running
+  the self-check with such a home folder). Civ VI drops an apostrophe from the
+  path it attaches, and the runs folder is in the player's home, so the app
+  stopped and asked for an environment variable. The app now keeps such a
+  player's games in `%ProgramData%\CIVVIS-ONeil` (on a Mac
+  `/Users/Shared/CIVVIS-ONeil`). Spaces, umlauts and Chinese characters in the
+  name need nothing: the same self-check passes with them. What Civ VI itself
+  does with such a path has not been tried in a game.
 - **Every decision worker died on its first board** (measured: the first
   Windows run of the bundle job). `civ6_decision_trace.py` checks that the
   decider binary did not change while it hashed it by comparing `os.stat` of
