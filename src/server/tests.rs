@@ -6953,7 +6953,7 @@ fn the_gene_program_route_reports_the_ledger_and_vouches_for_armed_tags() {
     // What a visitor is told a gene does is the sentence written for one, not
     // the first line of its code's comment ("Opt-in gene `x`; see `Self::x`").
     let words: Value = serde_json::from_str(include_str!("../../beta/rule_words.json")).unwrap();
-    let listed = crate::routes::gene_switches("").unwrap();
+    let listed = crate::routes::gene_switches("jack").unwrap();
     let mut said = 0;
     for gene in listed["genes"].as_array().unwrap() {
         let sentence = &words["words"][gene["tag"].as_str().unwrap()];
