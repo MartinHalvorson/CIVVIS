@@ -687,11 +687,7 @@ impl Game {
                         && other.met.contains(&subject)
                 });
                 if first_discovery {
-                    let envoys = &mut self.players[observer].envoys;
-                    match envoys.iter_mut().find(|(minor, _)| *minor == subject) {
-                        Some((_, count)) => *count += 1,
-                        None => envoys.push((subject, 1)),
-                    }
+                    self.envoy_arrives(observer, subject);
                 }
             }
             if between_majors {
