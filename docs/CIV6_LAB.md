@@ -106,3 +106,36 @@ differ in one line end 30 to 50% apart from the same start. So:
 `civ6_lab_read.py` prints one line an arm: Science times Production with its
 interval, the yields, people, military strength, cities, cities lost to an attack
 and through loyalty, and the faults the mod reported.
+
+## Counting wins on matched maps
+
+For a change that passes its early test, play fresh maps through victory.
+Keep the two arm folders unchanged until the report is done. Write down
+the starts and seats in advance. The two maps below illustrate the format.
+
+```sh
+cat > wins.txt <<'EOF'
++w1 main UNTIL=250 AT=1,3,5 OUT=w1/main Difficulty=DIFFICULTY_WARLORD
++w1 walls UNTIL=250 AT=1,3,5 OUT=w1/walls Difficulty=DIFFICULTY_WARLORD
++w2 walls UNTIL=250 AT=2,4 OUT=w2/walls Difficulty=DIFFICULTY_WARLORD
++w2 main UNTIL=250 AT=2,4 OUT=w2/main Difficulty=DIFFICULTY_WARLORD
+EOF
+python3 tools/civ6_lab.py run wins.txt
+python3 tools/civ6_lab_wins.py main walls --starts w1,w2
+```
+
+Each map counts once. Both games start on turn one with the same seats
+beside Firaxis. The reader checks the decision scripts' build IDs against
+the two arms and compares the settings, seeds, leaders, teams and seats
+reported by the game. It checks which seats actually got plans. A failed
+order is reported and the result still counts. A missing game, no victory
+or a mismatch leaves the pair out and gives a nonzero exit status. Pass
+`--json` to see the settings, winner, victory type, turn and faults for
+each pair.
+
+The first number in each column is for the base. A win by slot 0 on
+autoplay counts as a loss for the mod. A gain means the mod lost the map
+with the base and won it with the change. A loss is the reverse. The
+two-sided exact paired test asks how often a fair coin would give at
+least that much imbalance among the gains and losses. A few maps leave
+considerable uncertainty.

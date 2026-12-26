@@ -109,6 +109,7 @@ GameInfo = setmetatable({}, { __index = function(_, k)
 end })
 local channel = { ready = {}, orders = {} }
 DB = { Query = function(sql)
+	if sql == "SELECT count(*) AS n FROM civvis.ready" then return { { n = #channel.ready } } end
 	if sql:find("civvis.ready", 1, true) then return channel.ready end
 	if sql:find("kind = 'retire'", 1, true) then return {} end
 	if sql:find("civvis.orders", 1, true) then return channel.orders end

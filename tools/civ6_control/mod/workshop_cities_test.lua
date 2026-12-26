@@ -423,6 +423,27 @@ gets(crews, race({coast = OPEN}), HARBOR) -- 120 and 300 left
 crews = direct({bay(18), shore(12)}, race({count = 5, coast = OPEN}))
 assert(crews[1] == LIBRARY and crews[2] == LIBERTY .. " 7", "25 turns beat 28")
 
+-- The planner chose the Statue for the last four points. A leader needs
+-- neither a rival ahead of it nor a second Harbor to start the wonder.
+local function winning(more)
+    more.job, more.lane, more.own = "STATUE", "swing", more.own or 16
+    return race(more)
+end
+gets(shore(12), winning({points = 2}), LIBERTY .. " 7")
+gets(shore(12), winning({points = 16}), LIBERTY .. " 7")
+gets(again(shore(9, nil, 100)), winning({own = 19}), LIBERTY)
+gets(shore(12), winning({own = 15}), LIBRARY)
+gets(shore(12), race({own = 16, job = "RESEARCH"}), LIBRARY)
+gets(shore(12), winning({votes = false}), LIBRARY)
+gets(shore(12), winning({support = "GUARD"}), nil)
+gets(shore(12), winning({liberty = 2}), LIBRARY)
+gets(shore(12, "UNIT_SETTLER"), winning({}), nil)
+gets(bay(40), winning({coast = OPEN}), LIBRARY)
+crews = direct({bay(40, HARBOR), shore(15), shore(20)}, winning({count = 5, coast = OPEN}))
+assert(not crews[1] and crews[2] == LIBRARY and crews[3] == LIBERTY .. " 7", "finish in the fastest legal city")
+crews = direct({shore(20), shore(12, LIBERTY)}, winning({count = 5}))
+assert(crews[1] == LIBRARY and not crews[2], "do not start a second Statue")
+
 -- With a ship in flight the stations that speed it up come before anything.
 local ORBITAL, GROUND = "PROJECT_ORBITAL_LASER", "PROJECT_TERRESTRIAL_LASER"
 gets({now = "BUILDING_TEMPLE", can = {GROUND, ORBITAL, LIBRARY}}, {job = "LASER"}, ORBITAL)

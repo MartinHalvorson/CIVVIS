@@ -537,16 +537,15 @@ end
 -- eight points before that, work that can wait gives way to the project that scores,
 -- in up to half of the cities.
 local contests = {"PROJECT_SEND_AID", "PROJECT_TRAIN_ATHLETES", "PROJECT_TRAIN_ASTRONAUTS", "PROJECT_DECOMMISSION_COAL_POWER_PLANT"}
--- How many points the strongest rival it has met is short of a diplomatic win, and
--- whether that rival is ahead of this one.
+-- Points still needed for a diplomatic win, by the strongest known rival and by us.
 local function votesLeft(player, diplo)
-    if not Game.IsVictoryEnabled("VICTORY_DIPLOMATIC") then return math.huge, false end
+    if not Game.IsVictoryEnabled("VICTORY_DIPLOMATIC") then return math.huge, math.huge end
     local function points(who) return read(read(who, "GetStats"), "GetDiplomaticVictoryPoints", 0) end
     local goal, most = tonumber(GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED) or 20, 0
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         if other:GetTeam() ~= player:GetTeam() and diplo:HasMet(other:GetID()) then most = math.max(most, points(other)) end
     end
-    return goal - most, most > points(player)
+    return goal - most, goal - points(player)
 end
 
 -- Open coast next to a tile: with a Harbor there, the Statue of Liberty has a place.
@@ -564,7 +563,7 @@ end
 -- In nine recorded games the player worked on it in six and no rival ever did. Many
 -- rivals had the civic for it in time, few had the Harbor it stands beside. So one
 -- city builds first the Harbor, then the Statue: the city that is done with it first.
-local function claimStatue(player, taken, atWar)
+local function claimStatue(player, taken, atWar, finish)
     local statue = GameInfo.Buildings.BUILDING_STATUE_LIBERTY
     local civic = statue and GameInfo.Civics[statue.PrereqCivic]
     if not civic or not player:GetCulture():HasCivic(civic.Index) then return end
@@ -580,7 +579,9 @@ local function claimStatue(player, taken, atWar)
         local queue = city:GetBuildQueue()
         local current = queue:GetCurrentProductionTypeHash()
         local under = current and GameInfo.Districts[current]
-        if current == statue.Hash or under and districtBase[under.Index] == "DISTRICT_HARBOR" then return end
+        -- For the last four points the planner already found a city that can
+        -- build the Statue. A Harbor in another city need not finish first.
+        if current == statue.Hash or (not finish and under and districtBase[under.Index] == "DISTRICT_HARBOR") then return end
         if not taken[city:GetID()] and (not current or current == 0 or canWait(current, atWar)) then
             local pace = math.max(1, read(city, "GetYield", 1, GameInfo.Yields.YIELD_PRODUCTION.Index))
             local left = read(queue, "GetBuildingCost", 0, statue.Index) - read(queue, "GetBuildingProgress", 0, statue.Index)
@@ -599,7 +600,7 @@ local function claimStatue(player, taken, atWar)
                         order[CityOperationTypes.PARAM_X], order[CityOperationTypes.PARAM_Y] = plot:GetX(), plot:GetY()
                     end
                 end
-            else
+            elseif not finish then
                 for _, choice in ipairs(cityChoices.DISTRICT_HARBOR or {}) do
                     local row = choice.row
                     local ends = (left + read(queue, "GetDistrictCost", 0, row.Index) - read(queue, "GetDistrictProgress", 0, row.Index)) / pace
@@ -685,8 +686,9 @@ local function directCities(id, lane, job, support)
     local settled = pastOpening(player)
     local site = settled and not guard and launchSite(player) or nil
     if settled and not guard and job ~= "LASER" then
-        local short, behind = votesLeft(player, diplo)
-        if behind and short <= 12 then claimStatue(player, taken, atWar) end
+        local short, own = votesLeft(player, diplo)
+        local finish = job == "STATUE" and own <= 4
+        if finish or (short < own and short <= 12) then claimStatue(player, taken, atWar, finish) end
         if short <= 8 then compete(player, taken, atWar) end
         firstTemple(player, taken, atWar)
         governmentPlaza(player, taken, ports, atWar, lane)
