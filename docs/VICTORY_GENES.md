@@ -1622,6 +1622,7 @@ Pangaea, Religion closed. Duels it won:
 | Diplomacy | Emperor | 200 | 40 | **55** | 18 to 3 | +3.3 |
 | Science (MoonshotMaxxer) | Prince | 300 | 106 | **175** | 72 to 3 | +8.0 |
 | Science | Emperor | 200 | 54 | **81** | 31 to 4 | +4.6 |
+| Science, Diplomacy closed too | Prince | 300 | 99 | **147** | 52 to 4 | +6.4 |
 
 What it costs is variety: 42 of the 96 were won by Diplomacy and 23 of the 106 by Science,
 and now every one is won by Culture. In all other games both play as before.
