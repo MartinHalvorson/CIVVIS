@@ -9604,7 +9604,7 @@ function drawCaptureChoice() {
     return `<button class="${cls}" onclick='send(${JSON.stringify(action)})'>${label}</button>`;
   };
   const copy = asks ? `Population ${city.pop}. Your Loyalty is the strongest there, so it asks to join you. Refuse it and it stays a Free City: your cities and Governors no longer press on its Loyalty, and it never asks you again.` :
-    `Population ${city.pop}. Keep this strategic foothold${actions.some(action => action.type === "raze_city") ? ", destroy it at severe diplomatic cost" : ""}${freed.length ? `, or give it back to ${freed.join(" or ")} for Diplomatic Favor` : ""}. Capitals can never be razed.`;
+    `Population ${city.pop}. Keep it${actions.some(action => action.type === "raze_city") ? ", raze it (the city is gone, and others hold it against you)" : ""}${freed.length ? `, or give it back to ${freed.join(" or ")} for Diplomatic Favor` : ""}. Capitals can never be razed.`;
   panel.innerHTML = `<div class="capture-kicker">${asks ? "A city asks to join" : "City conquered"} · decision required</div>
     <div class="capture-title" id="capturetitle">The fate of ${city.name}</div>
     <div class="capture-copy">${copy}</div>
@@ -31053,6 +31053,9 @@ function empireGovernors() {
     (plain.length ? empireGroup("Cities awaiting a Governor", "", empireGrid(plain, "")) : "");
 }
 
+// What hiring a city-state's army does, and its price where the engine sent one.
+const LEVY_WORDS = "Pay once and this city-state's military units fight for you for a time: 30 turns at Standard speed.";
+const levyPrice = action => Number.isFinite(action.cost) ? ` · ${Math.round(action.cost)} Gold` : "";
 function empireCityStates() {
   const me = state.me;
   const envoys = new Map((me.envoys || []).map(([player, count]) => [player, count]));
@@ -31069,7 +31072,7 @@ function empireCityStates() {
         : `Suzerain: ${(state.players[player.suzerain] || {}).civ || "another"}`;
       const actions = [];
       if (envoyOffers.has(player.id)) actions.push(empireAct(envoyOffers.get(player.id), "◈ Send envoy", "primary"));
-      if (levy.has(player.id)) actions.push(empireAct(levy.get(player.id), "⚔ Levy military"));
+      if (levy.has(player.id)) actions.push(empireAct(levy.get(player.id), `⚔ Levy military${levyPrice(levy.get(player.id))}`, "", LEVY_WORDS));
       return empireCard({
         title: player.civ, kind: titleCase(player.cs_type || "city-state"),
         cls: player.suzerain === 0 ? "filled" : "",
@@ -31275,6 +31278,15 @@ function empireHistory() {
 // against the two thresholds ahead, the dedications it has taken, and the
 // dedication a new age is waiting for. `data/dedications.json` carries each
 // one's Normal-Age and Golden-Age text.
+// What a Dedication gives in this seat's present Age: its bonus in a Golden or
+// a Heroic Age, Era Score in a Normal or a Dark one.
+function dedicationWords(name) {
+  const spec = ((RULES && RULES.dedications) || {})[name] || {};
+  const age = String((state.me || {}).age || "").toLowerCase();
+  return spec[age === "golden" || age === "heroic" ? "golden" : "normal"] || spec.normal ||
+    Object.entries(spec.triggers || {})
+      .map(([trigger, pay]) => `+${pay} ${titleCase(trigger)}`).join(" · ");
+}
 function empireEra() {
   const me = state.me || {};
   const score = Math.round(Number(me.era_score) || 0);
@@ -31291,19 +31303,11 @@ function empireEra() {
     `Normal from ${normal} · Golden from ${golden}</div>`;
   const overview = [empireCard({title: `${titleCase(me.age || "normal")} Age`, kind: `${era} Era`,
     note: `Heading for a ${heading}` + meter})];
-  const specs = (RULES && RULES.dedications) || {};
-  const words = name => {
-    const spec = specs[name] || {};
-    const age = String(me.age || "").toLowerCase();
-    return spec[age === "golden" || age === "heroic" ? "golden" : "normal"] || spec.normal ||
-      Object.entries(spec.triggers || {})
-        .map(([trigger, pay]) => `+${pay} ${titleCase(trigger)}`).join(" · ");
-  };
   const taken = (me.dedications || []).map(name => empireCard({
-    title: `✦ ${escapeAttr(titleCase(name))}`, kind: "Dedicated", note: escapeAttr(words(name))}));
+    title: `✦ ${escapeAttr(titleCase(name))}`, kind: "Dedicated", note: escapeAttr(dedicationWords(name))}));
   const choices = legalFor("choose_dedication").map(action => empireCard({
     title: `✦ ${escapeAttr(titleCase(action.dedication))}`, kind: "Available",
-    note: escapeAttr(words(action.dedication)), actions: [empireAct(action, "Dedicate", "primary")]}));
+    note: escapeAttr(dedicationWords(action.dedication)), actions: [empireAct(action, "Dedicate", "primary")]}));
   const pending = Number(me.dedication_choices) || 0;
   return empireGroup("This age", "Era score decides the age that follows", empireGrid(overview, "")) +
     (choices.length || pending
@@ -31376,8 +31380,14 @@ function opinionWord(opinion) {
 }
 // A proposed pact is a bundle of flags, not a name. Say what is actually in
 // it rather than calling every one of them "a deal".
-function dealWords(action) {
+// What a deal is, from this seat's side of the table. An offer's fields are
+// written by whoever makes it, so in a rival's offer (`theirs`) what it gives
+// is what we are paid.
+function dealWords(action, theirs = false) {
   const parts = [];
+  const pays = (ours, amount, per = "") => {
+    if (amount > 0) parts.push(`${ours ? "you pay them" : "they pay you"} ${Math.round(amount)} Gold${per}`);
+  };
   if (action.peace) parts.push("peace");
   if (action.friendship) parts.push("a declaration of friendship");
   if (action.alliance) parts.push(`${boostArticle(action.alliance)} ${titleCase(action.alliance)} alliance`);
@@ -31386,10 +31396,12 @@ function dealWords(action) {
     parts.push(`a Joint War against ${target.civ || "a rival"}`);
   }
   if (action.promise) parts.push(`"${PROMISE_WORDS[action.promise] || titleCase(action.promise)}"`);
-  if (action.demand) parts.push("a Gold demand");
-  if (action.open_borders) parts.push("open borders");
-  if (action.give_gold > 0) parts.push(`${Math.round(action.give_gold)} Gold from you`);
-  if (action.request_gold > 0) parts.push(`${Math.round(action.request_gold)} Gold from them`);
+  if (action.demand) parts.push(theirs ? "a demand, with nothing in return" : "a Gold demand");
+  if (action.open_borders) parts.push(theirs ? "their borders open to your units" : "your borders open to their units");
+  pays(!theirs, action.give_gold);
+  pays(theirs, action.request_gold);
+  pays(!theirs, action.give_gpt, " a turn for 30 turns");
+  pays(theirs, action.request_gpt, " a turn for 30 turns");
   return parts.length ? parts.join(" · ") : "an understanding";
 }
 function drawDiplomacy() {
@@ -31434,7 +31446,7 @@ function drawDiplomacy() {
     inbox += `<div class="diplo-proposal">` +
       `<div class="diplo-proposal-title">${from ? `${from.civ} proposes` : `Proposal #${id}`}` +
       `<span class="diplo-subtitle" style="margin-left:8px">${expiry}</span></div>` +
-      (pending ? `<div class="leader-agenda">${escapeAttr(dealWords(pending))}</div>` : "") +
+      (pending ? `<div class="leader-agenda">${escapeAttr(dealWords(pending, true))}</div>` : "") +
       `<div class="leader-actions">` +
       actions.map(action => diploButton(action,
         action.type === "accept_deal" ? "✔ Accept" : "✕ Reject",
@@ -32709,17 +32721,6 @@ const REQUEST_NAMES = {
   military: "Military Emergency", city_state: "City-State Emergency", religious: "Religious Emergency",
   nuclear: "Nuclear Emergency", betrayal: "Betrayal Emergency", send_aid: "Aid", send_military_aid: "Military Aid",
 };
-// A World Congress vote in words: the resolution's own title, whom a request
-// is about, and Support or Oppose where that is the question.
-function congressVoteLabel(vote) {
-  const resolution = (state.congress?.resolutions || []).find(r => r.id === vote.resolution);
-  const request = (state.pending_emergencies || []).find(e => vote.resolution === `emergency:${e.id}`);
-  const about = request ? ` (${state.players[request.target]?.civ || `player ${request.target}`})` : "";
-  const [side, target] = vote.choice.split(":");
-  const choice = { "A:support": "Support", "B:oppose": "Oppose" }[vote.choice] ||
-    (state.players[target] ? `${side}: ${state.players[target].civ}` : titleCase(vote.choice));
-  return `${resolution?.title || titleCase(vote.resolution)}${about}: ${choice}`;
-}
 // An id in words, and the name the game prints where the id's own words are not
 // it: "Code of Laws", "Ngao Mbeba" (`names` of /rules, src/shown_names.rs).
 function titleCase(n) { const said = typeof RULES !== "undefined" && RULES && RULES.names; return said && Object.hasOwn(said, n) ? said[n] : (n || "").replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()); }
@@ -34467,6 +34468,11 @@ function drawWorldPolitics() {
   const civs = state.players
     .filter(p => !p.is_minor && !p.is_barbarian && p.alive && metPlayer(p))
     .sort((a, b) => a.civ.localeCompare(b.civ) || a.id - b.id);
+  const laws = document.getElementById("politicslaws"), passed = congressLaws();
+  const lawHtml = passed.length ? `<div class="politics-laws-title">World Congress resolutions in force</div>` +
+    passed.map(law => `<div><b>${escapeAttr(law.title)}</b> ${escapeAttr(law.words)} ` +
+      `<span>${law.turns} turn${law.turns === 1 ? "" : "s"} left</span></div>`).join("") : "";
+  if (laws._html !== lawHtml) { laws._html = lawHtml; laws.innerHTML = lawHtml; laws.hidden = !lawHtml; }
   const signature = `${state.seed}|${civs.map(p => p.id)}|${JSON.stringify(politics)}`;
   if (list._sig === signature) return;
   list._sig = signature;
@@ -34628,12 +34634,12 @@ function drawSide(force = true) {
     const anarchy = me.anarchy_turns || 0;
     const current = anarchy
       ? `Anarchy — ${titleCase(me.pending_government || "")} in ${anarchy} turn${anarchy === 1 ? "" : "s"}`
-      : titleCase(me.government || "Unformed");
+      : titleCase(me.government || "None yet");
     const tried = new Set(me.past_governments || []);
     let politics =
       `<div class="row"><span class="muted">Current</span><b>${current}</b></div>` +
       (SPEC ? "" : govs.map(a => `<button title='${tried.has(a.government)
-        ? "Already tried: this change causes 2 turns of Anarchy" : "A new form of government: free to adopt"}' ` +
+        ? "You have held it before: 2 turns of Anarchy." : "New to you: no Anarchy."} ${escapeAttr(((RULES.governments || {})[a.government] || {}).note || "").replaceAll("'", "&#39;")}' ` +
         `onclick='send({type:"government",government:"${a.government}"})'>` +
         titleCase(a.government) + (tried.has(a.government) ? " ⚠ Anarchy" : "") + "</button>").join(""));
     if (activeEmergencies.length) {
@@ -34662,18 +34668,17 @@ function drawSide(force = true) {
         `<b>${ours}${ahead} · ${turns}t</b></div>`;
     }).join("");
     if (!SPEC && dedications.length) {
-      politics += `<div class="row"><span class="muted">Age dedication</span><b>${titleCase(me.age)}</b></div>` +
-        dedications.map(a => `<button onclick='send(${JSON.stringify(a)})'>✦ ${titleCase(a.dedication)}</button>`).join("");
+      politics += `<div class="row"><span class="muted">Dedicate this ${titleCase(me.age)} Age</span><b>${me.dedication_choices || 1} to choose</b></div>` +
+        dedications.map(a => `<button class="worded" onclick='send(${JSON.stringify(a)})'>✦ ${titleCase(a.dedication)}` +
+          `<small>${escapeAttr(dedicationWords(a.dedication))}</small></button>`).join("");
     }
     if (!SPEC && societies.length) {
       politics += `<div class="row"><span class="muted">Secret Society</span><b>Choose membership</b></div>` +
         societies.map(a => `<button onclick='send(${JSON.stringify(a)})'>◈ ${titleCase(a.society)}</button>`).join("");
     }
     if (!SPEC && congressVotes.length) {
-      const onePerResolution = congressVotes.filter((vote, index, votes) =>
-        votes.findIndex(other => other.resolution === vote.resolution && other.choice === vote.choice) === index);
       politics += `<div class="row"><span class="muted">World Congress</span><b>${compactStat(me.diplomatic_favor)} Favor</b></div>` +
-        onePerResolution.map(a => `<button onclick='send(${JSON.stringify(a)})'>⚖ ${congressVoteLabel(a)} (${a.votes})</button>`).join("");
+        congressBallots();
     }
     if (!SPEC && sessionCalls.length) {
       politics += `<div class="row"><span class="muted">Call a Special Session</span><b>30 Favor each</b></div>` +
@@ -34696,11 +34701,16 @@ function drawSide(force = true) {
     }
     if (!SPEC && levies.length) {
       politics += `<div class="row"><span class="muted">Suzerain militaries</span><b>${levies.length} available</b></div>` +
-        levies.map(a => `<button onclick='send(${JSON.stringify(a)})'>⚔ Levy ${(state.players[a.player] || {}).civ || `city-state #${a.player}`}</button>`).join("");
+        levies.map(a => `<button title="${LEVY_WORDS}" onclick='send(${JSON.stringify(a)})'>⚔ Levy ${(state.players[a.player] || {}).civ || `city-state #${a.player}`}${levyPrice(a)}</button>`).join("");
     }
     if (!SPEC && dealReplies.length) {
       politics += `<div class="row"><span class="muted">Diplomatic proposals</span><b>${dealReplies.length / 2}</b></div>` +
-        dealReplies.map(a => `<button class="${a.type === "accept_deal" ? "primary" : ""}" onclick='send(${JSON.stringify(a)})'>${a.type === "accept_deal" ? "Accept" : "Reject"} #${a.deal}</button>`).join("");
+        dealReplies.map((a, index) => {
+          const deal = (state.pending_deals || []).find(pending => pending.id === a.deal);
+          const first = dealReplies.findIndex(other => other.deal === a.deal) === index;
+          return (first && deal ? `<div class="action-sub">${escapeAttr(`${(state.players[deal.from] || {}).civ || "A rival"} proposes — ${dealWords(deal, true)}`)}</div>` : "") +
+            `<button class="${a.type === "accept_deal" ? "primary" : ""}" onclick='send(${JSON.stringify(a)})'>${a.type === "accept_deal" ? "Accept" : "Reject"}</button>`;
+        }).join("");
     }
     const govEl = document.getElementById("gov");
     if (govEl._govHtml !== politics) { govEl._govHtml = politics; govEl.innerHTML = politics; }
@@ -38393,16 +38403,18 @@ function turnBlockers() {
     out.push({kind: "deal", icon: "✉", tone: "action", label: "Answer a proposal",
       button: "Answer proposal",
       hint: `${new Set(replies.map(a => a.deal)).size} waiting`,
-      detail: `${new Set(replies.map(a => a.deal)).size} rival proposal(s) await a reply.`,
+      detail: new Set(replies.map(a => a.deal)).size === 1 ? "A proposal waits for your answer."
+        : `${new Set(replies.map(a => a.deal)).size} proposals wait for your answer.`,
       act: () => focusSection("govsec")});
   if (legal("congress_vote").length)
     out.push({kind: "congress", icon: "⚖", tone: "action", label: "Vote in the Congress",
       button: "World Congress",
-      detail: "The World Congress is in session.", act: () => focusSection("govsec")});
+      detail: "The World Congress is in session. Vote on each resolution.", act: () => focusSection("govsec")});
   if (legal("choose_dedication").length)
     out.push({kind: "dedication", icon: "✦", tone: "action", label: "Dedicate the age",
-      button: "Choose dedication", hint: `${titleCase(me.age || "new")} age`,
-      detail: `A ${titleCase(me.age || "new")} age has begun and wants its dedication.`,
+      button: "Choose dedication", hint: `${titleCase(me.age || "new")} Age`,
+      detail: `A ${titleCase(me.age || "new")} Age has begun. Choose ${me.dedication_choices > 1
+        ? `${me.dedication_choices} dedications` : "a dedication"} for it.`,
       act: () => focusSection("govsec")});
   if (!watchingBattlefield() && !me.government && legal("government").length)
     out.push({kind: "government", icon: "⚿", tone: "action", label: "Choose a government",
@@ -38498,17 +38510,24 @@ const NOTICE_TONES = { War: "bad", World: "warn", Diplomacy: "warn" };
 // Capture what happened between one of the player's turns and the next. The
 // engine's own event categories carry over so the rail and the event log can
 // never tell different stories about the same turn.
+let knownLaws = null;
 function captureTurnNotices() {
   const fresh = (state.events || []).filter(e => e.turn > noticeSeenTurn);
   noticeSeenTurn = state.turn;
   announceMoments(fresh);
+  // The log has no line for a resolution that passes, so its notice is here.
+  const laws = congressLaws();
+  if (knownLaws) for (const law of laws) if (!knownLaws.has(law.key))
+    noticeLog.push({kind: `law:${law.key}`, turn: state.turn, icon: "⚖", tone: "good",
+      label: `World Congress passed ${law.title}`, detail: law.words, act: () => focusSection("politicssec")});
+  knownLaws = new Set(laws.map(law => law.key));
   for (const event of fresh) {
     const kind = `ev:${event.turn}:${event.text}`;
     if (noticeDismissed.has(kind)) continue;
     noticeLog.push({kind, turn: event.turn, pos: event.pos,
       icon: NOTICE_ICONS[event.category] || "◆",
       tone: NOTICE_TONES[event.category] || "good",
-      label: event.text, detail: `${event.category} · turn ${event.turn}`});
+      label: event.text, detail: `${event.category === "CityState" ? "City-states" : event.category} · turn ${event.turn}`});
   }
   noticeLog = noticeLog.filter(n => state.turn - n.turn < NOTICE_LIFE).slice(-14);
 }
@@ -38630,12 +38649,13 @@ function drawTurnButton() {
 // are shown and the last row opens the whole screen.
 const ACTION_OPTION_CAP = 12;
 let actionHeadHtml = null, actionOptionsHtml = null;
-function actionOption({icon, name, note, onclick, cls = "", title = ""}) {
+function actionOption({icon, name, note, onclick, cls = "", title = "", detail = ""}) {
   return `<button class="action-option${cls ? ` ${cls}` : ""}" type="button" ` +
     `onclick="${escapeAttr(onclick)}"${title ? ` title="${escapeAttr(title)}"` : ""}>` +
     `<span class="action-option-icon">${icon}</span>` +
     `<span class="action-option-name">${name}</span>` +
-    `<span class="action-option-note">${note}</span></button>`;
+    `<span class="action-option-note">${note}</span>` +
+    (detail ? `<span class="action-option-detail">${escapeAttr(detail)}</span>` : "") + `</button>`;
 }
 function actionMore(total, onclick, label) {
   return actionOption({icon: "▸", name: escapeAttr(label), cls: "action-more-btn",
@@ -38732,31 +38752,22 @@ function actionOptionsFor(next) {
       const pending = (state.pending_deals || []).find(deal => deal.id === id);
       const from = pending && state.players[pending.from]
         ? `${state.players[pending.from].civ} proposes` : `Proposal #${id}`;
-      const terms = pending ? dealWords(pending) : "";
+      const terms = pending ? dealWords(pending, true) : "";
       h += `<div class="action-sub">${escapeAttr(from)}${terms ? ` — ${escapeAttr(terms)}` : ""}</div>` +
         actions.map(action => actionOption({icon: action.type === "accept_deal" ? "✔" : "✕",
-          name: action.type === "accept_deal" ? "Accept" : "Reject", note: `#${id}`,
+          name: action.type === "accept_deal" ? "Accept" : "Reject", note: "",
           onclick: `send(${JSON.stringify(action)})`,
           cls: action.type === "accept_deal" ? "primary" : ""})).join("");
     }
     return h + actionMore(0, "openDiplomacy()", "Diplomacy");
   }
-  if (kind === "congress") {
-    const votes = legalFor("congress_vote").filter((vote, index, all) =>
-      all.findIndex(other => other.resolution === vote.resolution && other.choice === vote.choice) === index);
-    return votes.slice(0, ACTION_OPTION_CAP).map(action => actionOption({icon: "⚖",
-      name: escapeAttr(congressVoteLabel(action)),
-      note: `${action.votes} vote${action.votes === 1 ? "" : "s"}`,
-      onclick: `send(${JSON.stringify(action)})`})).join("") +
-      actionMore(votes.length, `openEmpire("government")`, "Government");
-  }
+  if (kind === "congress") return congressBallots();
   if (kind === "dedication") {
     const picks = legalFor("choose_dedication");
-    const specs = (RULES && RULES.dedications) || {};
     return picks.slice(0, ACTION_OPTION_CAP).map(action => actionOption({icon: "✦",
-      name: escapeAttr(titleCase(action.dedication)), note: `${titleCase(me.age || "new")} age`,
+      name: escapeAttr(titleCase(action.dedication)), note: "",
       onclick: `send(${JSON.stringify(action)})`,
-      title: (specs[action.dedication] || {}).normal || ""})).join("") +
+      detail: dedicationWords(action.dedication)})).join("") +
       actionMore(picks.length, `openEmpire("era")`, "Era progress");
   }
   if (kind === "capture") return `<div class="action-more">Decide in the dialog over the map.</div>`;

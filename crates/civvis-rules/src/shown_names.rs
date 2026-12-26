@@ -19,6 +19,7 @@ pub const SHOWN_NAMES: &[(&str, &str)] = &[
     ("ancient_tower_defense", "Barricade"),
     ("ancient_trap_defense", "Trap"),
     ("anti_air_gun", "Anti-Air Gun"),
+    ("anti_cavalry", "Anti-Cavalry"),
     ("at_crew", "AT Crew"),
     ("barbarian_camp", "Barbarian Outpost"),
     ("biosphere", "Biosphère"),
