@@ -59,14 +59,6 @@ fn plan() -> StrategicPlan {
     }
 }
 
-/// The soldier this pass leaves on a prize pillages it as its turn ends, for
-/// the seats that run this pass and no others.
-#[test]
-fn a_staying_soldier_pillages_for_the_seats_that_run_this_pass() {
-    assert!(AdvancedAi::new().base.staying_soldier_pillages);
-    assert!(!AdvancedAi::legacy().base.staying_soldier_pillages);
-}
-
 #[test]
 fn non_domination_unit_pillages_hostile_campus_for_science() {
     let (mut g, _, enemy_city) = war_board();

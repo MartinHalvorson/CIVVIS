@@ -499,7 +499,6 @@ mod weather_damage_is_not_a_siege;
 mod weights;
 
 mod slinger_first;
-mod staying_soldier_pillages;
 pub use advanced::commitments::{CommitmentCensus, CommitmentLedger};
 pub use advanced::fight_model::host_enemy;
 pub use advanced::victory_portfolio::{
@@ -2345,9 +2344,6 @@ pub struct BasicAi {
     /// otherwise shift underneath them, and enabled explicitly by the
     /// Civilization VI bridge.
     pub(crate) come_ashore: bool,
-    /// A soldier ending its turn on an enemy district or improvement pillages
-    /// it first. See `ai/staying_soldier_pillages.rs`.
-    pub(crate) staying_soldier_pillages: bool,
     /// A settler in the barbarians' hands is plunder to take back, not a
     /// duplicate to refuse: it is exempt from the duplicate/unusable-settler
     /// guard in `military_step`, outranks every other adjacent capture, and a
@@ -4192,7 +4188,6 @@ impl BasicAi {
             contact_fleet: false,
             camp_party: false,
             come_ashore: false,
-            staying_soldier_pillages: false,
             barbarian_settler_capture: false,
             pingala_loyalty_runway: None,
             recorded_tactical_step: false,
@@ -8638,11 +8633,7 @@ impl BasicAi {
     /// spent one refused order per re-entry, up to eight a turn. Asking the
     /// engine's own predicate first changes no game state: the order it
     /// replaces was rejected before it could change any.
-    ///
-    /// A soldier that stays on an enemy's tile pillages it first: see
-    /// `ai/staying_soldier_pillages.rs`.
     pub(crate) fn fortify_or_stop(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
-        self.pillages_where_it_stays(g, pid, uid);
         if !g.units[&uid].fortified && g.unit_can_fortify(&g.units[&uid]) {
             let _ = g.apply(pid, &Action::Fortify { unit: uid });
         }
