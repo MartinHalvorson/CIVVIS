@@ -86,7 +86,10 @@ class NoCheckoutFetchesEveryFile(unittest.TestCase):
         asked = 0
         for path in sorted(WORKFLOWS.glob("*.yml")):
             for given in checkouts(path.read_text(encoding="utf-8")):
-                if given.get("fetch-depth") != "0":
+                # An expression can select zero on one event (quality.yml
+                # does so on manual runs). Only a fixed positive depth
+                # guarantees a shallow checkout on every event.
+                if re.fullmatch(r"[1-9]\d*", given.get("fetch-depth", "1")):
                     continue
                 asked += 1
                 with self.subTest(workflow=path.name):

@@ -533,7 +533,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return super().send_head()
 
     def copyfile(self, source, outputfile):
-        if "civvis.wasm" not in self.path:
+        if not re.search(r"civvis\.wasm|/engine-halves/", self.path):
             super().copyfile(source, outputfile)
             return
         step = 65536
@@ -1236,6 +1236,31 @@ def check_engine_deltas(lane: Lane) -> None:
             raise Refused("the engine differences' index is not this lane's")
 
 
+def check_engine_halves(lane: Lane) -> None:
+    """The engine in two parts (beta/engine_halves.mjs): the shim's two
+    addresses, and two modules at them that are the files the addresses name.
+    A lane published without them (the step failed) has the slot still `null`,
+    and no files. That the two are the engine, and answer as it does, is
+    proved where they are made."""
+    if "ENGINE_HALVES" not in lane.shim:
+        return
+    parts = lane.shim_table("ENGINE_HALVES", "the published shim does not state its engine's two parts once") or {}
+    folder = lane.folder / "assets" / "engine-halves"
+    named = []
+    for part, size in zip(("first", "second"), parts.get("bytes", ())):
+        found = re.fullmatch(r"assets/engine-halves/(([0-9a-f]{16})\.wasm)\?v=([0-9a-f]{64})", str(parts.get(part)))
+        file = folder / found.group(1) if found else None
+        if file is None or not file.is_file():
+            raise Refused(f"the engine's {part} part is not where the shim says")
+        module = file.read_bytes()
+        if (module[:4] != b"\0asm" or len(module) != size or hashlib.sha256(module).hexdigest() != found.group(3)
+                or not found.group(3).startswith(found.group(2))):
+            raise Refused(f"the engine's {part} part is not the file its address names")
+        named.append(file.name)
+    if (parts and len(named) != 2) or set(named) != {path.name for path in folder.glob("*.wasm")}:
+        raise Refused("the lane carries parts of an engine its shim does not name")
+
+
 @dataclasses.dataclass(frozen=True)
 class Openings:
     """The worlds a lane has baked for a page to draw while its engine is on
@@ -1456,7 +1481,8 @@ class HeldBack:
         # doing when it was left.
         if openings.first_visit or openings.mode:
             self.dev.call("Page.addScriptToEvaluateOnNewDocument", {
-                "source": "try { localStorage.removeItem('civvis-engine-seen'); } catch (_) {}"})
+                "source": "try { for (const key of ['civvis-engine-seen', 'civvis-engine-parts']) "
+                          "localStorage.removeItem(key); } catch (_) {}"})
         try:
             problem = None
             if openings.first_visit:
@@ -1712,6 +1738,7 @@ def check(dist: pathlib.Path, args: argparse.Namespace) -> list[str]:
     lane = open_lane(dist, args.mount)
     check_scripts(lane)
     check_engine_deltas(lane)
+    check_engine_halves(lane)
     openings = check_openings(lane)
     check_pictures(lane)
     print(f"    the viewer is relative-pathed for /{lane.at}; JS, WASM, and atlases are content-versioned")
