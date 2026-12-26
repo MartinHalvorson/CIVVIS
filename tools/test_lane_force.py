@@ -303,8 +303,9 @@ class ShippedListsTest(unittest.TestCase):
     #: Rules that act in a live game only, with the lists that must arm each:
     #: "live" is `deploy/live-force-on.txt`, a lane's name its lane file, and
     #: an empty tuple means it is off on purpose.
-    #: - The Congress race of a Science seat is off: 25 of 48 Deity games won
-    #:   racing against 8 of 18 not racing (2026-12-04 to 12-23, alive at T112).
+    #: - The Congress race of a Science seat was off until 2026-12-26: 25 of 48
+    #:   Deity games won racing against 8 of 18 not racing (12-04 to 12-23, alive
+    #:   at T112), which chance explains.
     #: - Nobody has measured the Food focus and the wonder's Production focus.
     #:   They were on by chance in the games of 2026-12-24 (seven of ten won)
     #:   and stay as they were; the Settler pump was off and stays off.
@@ -313,8 +314,9 @@ class ShippedListsTest(unittest.TestCase):
     LIVE_ONLY = {"builders-route-around-mountains": ("live",),
                  "culture-and-religion-race-the-congress": ("culture", "religious"),
                  "diplo-wonder-leans-on-production": ("live",),
+                 "domination-and-adaptive-race-the-congress": ("live",),
                  "food-focus-grows-the-small-city": ("live",),
-                 "science-seat-races-the-congress": (),
+                 "science-seat-races-the-congress": ("science",),
                  "settler-pump-leans-on-production": (),
                  "space-city-leans-on-production": ("science",),
                  "theology-fights-count-the-host-edge": ("live",)}

@@ -11514,6 +11514,10 @@ What is left is mostly in the reading:
   such as Isaac Newton with 2 Science on each University.
 - Kilwa Kisiwani's 15% toward the item in production is inside the game's
   Production figure. We apply it to the item.
+- A district project is paid on all the Production banked that turn, what the last
+  item left over included, and shows it a turn later. Solikamsk banked 20 of Holy Site
+  Prayers with 14 Production and was paid 2.9, then 2.0 a turn. We pay so too
+  (`Game::project_work_this_turn`).
 - **Not copied: Kilwa Kisiwani's bonus wears away in the game.** The library keeps
   the 15% in 256ths and cuts downward both when it gives the bonus (38) and when
   it takes it back (39), so each time the owner loses and regains the suzerainty
@@ -11525,10 +11529,6 @@ What is left is mostly in the reading:
   log ends. They can do nothing, and the game still charges their upkeep. We leave
   them off the board, so Hammurabi's unit upkeep reads 6 to 12 Gold low from turn
   227.
-- **Not modelled: overflow in a district project.** The game pays a project's rate
-  on all the Production banked that turn, what the last item left over included,
-  and shows it a turn later. Solikamsk banked 20 of Holy Site Prayers with 14
-  Production and was paid 2.9, then 2.0 a turn. We pay on the 14.
 
 ## Nothing new on a pillaged building (2026-12-26)
 
@@ -12077,10 +12077,28 @@ one.
 The Strength and the Hills are from the rows alone: the log does not say what a
 unit has learned.
 
-**Not modelled:** the Bermuda Triangle moves whoever enters it to another part of
-the ocean, and gives a ship 1 Movement for good. None of our units entered it in
-the 14 games that had one, so where it sends a ship is not known. A live board
-knows only the units that stand beside a wonder now, not those that did before.
+**The Bermuda Triangle** (2026-12-26) moves whoever enters it to the other side of
+the world and gives a ship 1 Movement for good, once. None of our units entered it in
+the 14 games that had one, so this is read in the library (`ce2850`, `dafc4`):
+
+| | |
+|---|---|
+| Who | any unit on the water that steps on it, an escort with what it leads |
+| Where the search starts | half the map's width and half its height away |
+| How far it goes | ring by ring until 37 plots are found, or half the longer side of the map |
+| Which plots count | ocean, not coast or lake, without a feature, that the unit may enter and has room on |
+| Which one | one of those plots, each as likely |
+| None found | the unit stays |
+| Movement left | kept: nothing in the function changes it |
+| 1 Movement more | melee, ranged and raiding ships and carriers (`TypeTags`), not an embarked unit |
+
+`Feature_UnitMovements` lets a unit end a move there and not pass through, so no route
+leads over it, and only a step from beside it goes in. We crossed it like any ocean and
+nothing happened. A move ordered from farther away is refused, where the game would
+walk there. 🟡 Whether a trade route goes around it is not known.
+
+A live board knows only the units that stand beside a wonder now, not those that did
+before.
 
 ## What the sea spares, and what a Flood Barrier costs (2026-12-24)
 
