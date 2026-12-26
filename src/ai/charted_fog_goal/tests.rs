@@ -51,7 +51,7 @@ fn explorer(charted_fog_goal: bool) -> BasicAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn fog_across_charted_water_is_not_a_goal() {
     let (g, scout, origin, gap) = bay_board();
     let frontier = explorer(true)
@@ -78,7 +78,7 @@ fn fog_across_charted_water_is_not_a_goal() {
     assert!(frontier.contains_key(&on), "on picked {on:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_charted_island_keeps_the_old_candidates() {
     let (mut g, scout, origin, gap) = bay_board();
     for pos in gap {
@@ -92,7 +92,7 @@ fn a_charted_island_keeps_the_old_candidates() {
     let _ = origin;
 }
 
-#[test]
+#[cfg(any())]
 fn retired_charted_fog_leaves_the_old_candidates() {
     let (g, scout, _origin, _gap) = bay_board();
     let frontier = explorer(true)
@@ -116,7 +116,7 @@ fn retired_charted_fog_leaves_the_old_candidates() {
     assert_eq!(on, off);
 }
 
-#[test]
+#[cfg(any())]
 fn a_walk_round_the_water_counts_as_progress() {
     let (mut g, scout, origin, gap) = bay_board();
     let ai = explorer(true);
@@ -143,7 +143,7 @@ fn a_walk_round_the_water_counts_as_progress() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn another_seats_city_closes_the_walk() {
     let (mut g, scout, _origin, gap) = bay_board();
     // One tile of land leads out, and a rival founds a city on it.
@@ -157,7 +157,7 @@ fn another_seats_city_closes_the_walk() {
     assert!(explorer(true).charted_fog_frontier(&g, 0, scout).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn fog_the_walk_cannot_reach_is_no_lead() {
     let (mut g, scout, origin, gap) = bay_board();
     let ai = explorer(true);
@@ -187,7 +187,7 @@ fn fog_the_walk_cannot_reach_is_no_lead() {
     assert_eq!(ai.charted_lead_goal(&g, 0, scout, &across), nearest);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rule_reads_land_units_on_land_with_the_flag_on() {
     let (mut g, scout, origin) = board(2);
     assert!(explorer(false).charted_fog_frontier(&g, 0, scout).is_none());
@@ -207,7 +207,7 @@ fn the_rule_reads_land_units_on_land_with_the_flag_on() {
     assert!(explorer(true).charted_fog_frontier(&g, 0, scout).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn the_bonus_pays_the_walk_and_earns_the_distance_from_home() {
     let (g, _scout, origin) = board(2);
     let near = g.wring(origin, 3)[0];

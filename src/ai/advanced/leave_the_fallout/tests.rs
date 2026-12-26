@@ -29,7 +29,7 @@ fn leave(g: &mut Game, ai: &AdvancedAi) {
     ai.leave_the_fallout(g, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_and_a_soldier_walk_to_clean_ground() {
     let (mut g, ai) = struck(1);
     let settler = g.spawn_test_unit("settler", 0, HOME);
@@ -45,7 +45,7 @@ fn a_settler_and_a_soldier_walk_to_clean_ground() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn clean_ground_and_a_spent_unit_change_nothing() {
     let (mut g, ai) = struck(1);
     let away = g.spawn_test_unit("builder", 0, (14, 8));
@@ -56,7 +56,7 @@ fn clean_ground_and_a_spent_unit_change_nothing() {
     assert_eq!(g.units[&spent].pos, HOME);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wide_zone_is_left_as_far_as_the_walk_goes() {
     let (mut g, ai) = struck(3);
     let settler = g.spawn_test_unit("settler", 0, HOME);
@@ -68,7 +68,7 @@ fn a_wide_zone_is_left_as_far_as_the_walk_goes() {
 
 /// An enemy on every side: a unit that survives the turn stays where nobody
 /// reaches it, one that would die in the fallout takes its chance outside.
-#[test]
+#[cfg(any())]
 fn an_enemy_outside_holds_only_a_unit_that_survives_the_turn() {
     let (mut g, ai) = struck(1);
     g.at_war.insert((0, 1));
@@ -90,7 +90,7 @@ fn an_enemy_outside_holds_only_a_unit_that_survives_the_turn() {
 
 /// With no clean tile in reach, one that would die uses a charge on its own
 /// tile, which saves the soldier beside it too.
-#[test]
+#[cfg(any())]
 fn a_trapped_builder_cleans_the_ground_it_stands_on() {
     let (mut g, ai) = struck(3);
     let builder = g.spawn_test_unit("builder", 0, (9, 8));

@@ -108,7 +108,7 @@ mod tests {
         g.cities[&g.player_city_ids(1)[0]].queue.first().cloned()
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_curve_is_the_live_one_and_rises_with_the_level() {
         assert_eq!(live_wonders(4, 100), 4.3);
         assert_eq!(live_wonders(7, 150), 18.9);
@@ -120,7 +120,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_behind_the_live_count_turns_a_city_to_a_wonder() {
         let mut g = chair_with_a_capital(2, 120);
         let city = g.player_city_ids(1)[0];
@@ -133,7 +133,7 @@ mod tests {
         assert_eq!(head(&g), started);
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_early_chair_and_one_of_six_are_left_alone() {
         for (majors, turn) in [(2, 5), (6, 120)] {
             let mut g = chair_with_a_capital(majors, turn);

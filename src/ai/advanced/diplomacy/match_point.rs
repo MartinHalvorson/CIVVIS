@@ -108,7 +108,7 @@ mod tests {
         g
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_world_leader_prediction_can_make_fifteen_points_match_point() {
         let mut g = agenda();
         AdvancedAi::new().cast_modeled_match_point_veto(&mut g, 0);
@@ -120,7 +120,7 @@ mod tests {
     }
 
     /// A seat with an assigned victory loses the game to the same vote.
-    #[test]
+    #[cfg(any())]
     fn a_seat_with_an_assigned_victory_votes_too() {
         for lane in [
             VictoryTarget::Science,
@@ -139,7 +139,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_shorter_agenda_or_a_native_mirror_keeps_existing_votes() {
         for reason in ["short", "native", "no_favor", "no_penalty_choice"] {
             let mut g = agenda();

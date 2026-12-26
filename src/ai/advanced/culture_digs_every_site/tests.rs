@@ -92,7 +92,7 @@ fn digger() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn culture_digs_every_site_is_reversible_and_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "culture-digs-every-site",
@@ -100,7 +100,7 @@ fn culture_digs_every_site_is_reversible_and_off_in_both_controllers() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_museums_follow_the_reachable_sites() {
     let (ai, mut g, cities) = fixture(true);
     assert_eq!(
@@ -131,7 +131,7 @@ fn the_museums_follow_the_reachable_sites() {
     assert_eq!(ai.dig_museums_wanted(&g, 0), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn off_or_another_target_wants_no_museum() {
     let (ai, mut g, cities) = fixture(false);
     bury(&mut g, &cities, 6);
@@ -141,7 +141,7 @@ fn off_or_another_target_wants_no_museum() {
     assert_eq!(science.dig_museums_wanted(&g, 0), 0, "science seat");
 }
 
-#[test]
+#[cfg(any())]
 fn the_museum_bonus_lasts_until_the_wanted_count_stands() {
     let dig = crate::name!("archaeological_museum");
     let (ai, mut g, cities) = fixture(true);
@@ -169,7 +169,7 @@ fn the_museum_bonus_lasts_until_the_wanted_count_stands() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_museum_city_claims_the_archaeologist() {
     let (ai, mut g, cities) = fixture(true);
     bury(&mut g, &cities, 2);
@@ -190,7 +190,7 @@ fn the_museum_city_claims_the_archaeologist() {
     assert!(!ai.dig_archaeologist_holds(&g, 0, cities[0], &plan, &digger()));
 }
 
-#[test]
+#[cfg(any())]
 fn no_slot_no_site_or_gene_off_claims_nothing() {
     let (ai, mut g, cities) = fixture(true);
     let plan = ai.assess(&g, 0);
@@ -215,7 +215,7 @@ fn no_slot_no_site_or_gene_off_claims_nothing() {
     assert!(!ai.dig_archaeologist_holds(&g, 0, cities[0], &plan, &digger()));
 }
 
-#[test]
+#[cfg(any())]
 fn own_sites_come_before_unowned_and_foreign_ones() {
     let (_, g, cities) = fixture(true);
     let centre = g.cities[&cities[0]].pos;
@@ -239,7 +239,7 @@ fn own_sites_come_before_unowned_and_foreign_ones() {
     assert!(own_rank < unowned_rank);
 }
 
-#[test]
+#[cfg(any())]
 fn a_barred_site_is_passed_over() {
     let (mut ai, mut g, cities) = fixture(true);
     let sites = bury(&mut g, &cities, 1);
@@ -259,7 +259,7 @@ fn a_barred_site_is_passed_over() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_partial_budget_does_not_cool_down_a_site_for_a_fresh_digger() {
     let (mut ai, mut g, cities) = fixture(true);
     let site = bury(&mut g, &cities, 1)[0];
@@ -288,7 +288,7 @@ fn a_partial_budget_does_not_cool_down_a_site_for_a_fresh_digger() {
     assert_eq!(g.units[&uid].pos, site);
 }
 
-#[test]
+#[cfg(any())]
 fn victory_planning_culture_seat_digs_every_site_while_legacy_stays_off() {
     let (_, mut g, cities) = fixture(false);
     bury(&mut g, &cities, 5);

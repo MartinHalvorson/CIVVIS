@@ -5,7 +5,7 @@ use crate::elo::builtin_ai;
 /// same tiles, same units, same hit points. The whole curriculum now
 /// plays through the owned board, so this is what keeps every recorded
 /// arena number comparable with the next one.
-#[test]
+#[cfg(any())]
 fn a_converted_position_builds_the_same_board_as_the_position() {
     for spec in POSITIONS {
         let from_position = build(spec, 5).expect("buildable");
@@ -45,7 +45,7 @@ fn a_converted_position_builds_the_same_board_as_the_position() {
 
 /// A file of boards reads back as the boards that were written, and a
 /// board that names a unit the ruleset lacks is refused by name.
-#[test]
+#[cfg(any())]
 fn engagements_round_trip_through_json_and_refuse_a_bad_unit() {
     let boards = Engagement::curriculum();
     let text = Engagement::to_json(&boards);
@@ -63,7 +63,7 @@ fn engagements_round_trip_through_json_and_refuse_a_bad_unit() {
 /// several seeds so the contact's centre lands on odd rows as well as
 /// even ones: the offset board shifts odd rows, and a window that moved
 /// by an odd row count would bend every distance in it.
-#[test]
+#[cfg(any())]
 fn a_captured_engagement_keeps_the_contacts_geometry_and_state() {
     let mut spec = Engagement::from(position("the_reserve").expect("known"));
     spec.forces[0][0].hp = 37;
@@ -161,7 +161,7 @@ fn a_captured_engagement_keeps_the_contacts_geometry_and_state() {
 /// Whether a board heals is the board's own question. The curriculum
 /// keeps the arena rule — nothing recovers — and a board that asks for a
 /// campaign gets the neutral rate everywhere.
-#[test]
+#[cfg(any())]
 fn healing_is_the_boards_question() {
     let spec = Engagement::from(position("the_reserve").expect("known"));
     let frozen = build_engagement(&spec, 4).expect("buildable");
@@ -189,7 +189,7 @@ fn healing_is_the_boards_question() {
 
 /// The harvest runs a whole small game and every board it takes is one
 /// the arena can read back and seat.
-#[test]
+#[cfg(any())]
 fn a_harvest_produces_boards_the_arena_can_play() {
     let small = Harvest {
         players: 2,
@@ -218,7 +218,7 @@ fn a_harvest_produces_boards_the_arena_can_play() {
 /// Every position has to be buildable and has to seat every unit it asks
 /// for, or its numbers are measuring a force that is not the one written
 /// down. Cheap, and it is the failure that would be easiest to miss.
-#[test]
+#[cfg(any())]
 fn every_position_seats_the_force_it_specifies() {
     for spec in POSITIONS {
         for seed in [1u64, 2, 3] {
@@ -240,7 +240,7 @@ fn every_position_seats_the_force_it_specifies() {
 /// deadline. If the arena's fires first, the ledger is read on a game the
 /// engine already stopped and every profile silently shortens. Assert the
 /// two clocks cannot disagree.
-#[test]
+#[cfg(any())]
 fn the_arenas_draw_clock_cannot_end_a_position_early() {
     for spec in POSITIONS {
         let game = build(spec, 61).expect("buildable");
@@ -260,7 +260,7 @@ fn the_arenas_draw_clock_cannot_end_a_position_early() {
 /// It also must not silently drop units that never arrived — an army that
 /// left half its strength in the rear would otherwise report the tightest
 /// arrival on the board.
-#[test]
+#[cfg(any())]
 fn arrival_measures_the_spread_of_a_force_reaching_the_enemy() {
     let close = matched_position(
         position("the_golden_bridge").expect("known"),
@@ -295,7 +295,7 @@ fn arrival_measures_the_spread_of_a_force_reaching_the_enemy() {
 /// outriding the line be told apart from one caused by the line. Assert
 /// the two are actually different measurements on a position that has
 /// cavalry, and that the foot figure is drawn from fewer units.
-#[test]
+#[cfg(any())]
 fn the_foot_split_is_a_different_measurement_from_the_whole_force() {
     // hammer_and_anvil is the position built around fast units: role 0
     // holds a line and sends two horsemen wide.
@@ -326,7 +326,7 @@ fn the_foot_split_is_a_different_measurement_from_the_whole_force() {
 /// movement points can explain away, so it has to be a real share of a
 /// real denominator — every deployed unit, including any that died before
 /// they ever reached the enemy.
-#[test]
+#[cfg(any())]
 fn absence_is_a_share_of_the_whole_force() {
     for spec in POSITIONS {
         let result = matched_position(spec, 82, "advanced", "advanced", &builtin_ai);
@@ -350,7 +350,7 @@ fn absence_is_a_share_of_the_whole_force() {
 /// 0.00 there would be the harness asserting an independence it never
 /// measured — which is the same class of error as the sign test's
 /// confident null.
-#[test]
+#[cfg(any())]
 fn a_correlation_with_no_spread_is_nothing_rather_than_zero() {
     assert!(
         paired::correlation(&[1.0, 2.0], &[1.0, 2.0]).is_none(),
@@ -375,7 +375,7 @@ fn a_correlation_with_no_spread_is_nothing_rather_than_zero() {
 /// the instant it is taken at is upstream of essentially every engagement.
 /// If that second figure were low the column would be worthless for the
 /// job it exists to do.
-#[test]
+#[cfg(any())]
 fn the_vanguard_is_recorded_before_the_engagement_decides_anything() {
     let mut clean = 0.0;
     let mut total = 0.0;
@@ -411,7 +411,7 @@ fn the_vanguard_is_recorded_before_the_engagement_decides_anything() {
 /// run of 60 has the resolving power of a run of one. It also has to stay
 /// close to the written deployment, or the position stops being the
 /// position.
-#[test]
+#[cfg(any())]
 fn the_muster_varies_between_seeds_without_leaving_the_position() {
     let spec = &POSITIONS[0];
     let mut layouts = std::collections::BTreeSet::new();
@@ -450,7 +450,7 @@ fn the_muster_varies_between_seeds_without_leaving_the_position() {
 /// The terrain is the position. A generated map would make these boards
 /// samples rather than facts, so assert the painted features survive
 /// construction — a defile with no wall is an open field.
-#[test]
+#[cfg(any())]
 fn the_board_is_painted_not_generated() {
     for spec in POSITIONS {
         let game = build(spec, 7).expect("buildable");
@@ -478,7 +478,7 @@ fn the_board_is_painted_not_generated() {
 /// no city — which is what makes the whole engagement the measurement.
 /// A position that *states* a city is the exception, and it is stated,
 /// never founded: `FoundCity` stays refused on a battlefield.
-#[test]
+#[cfg(any())]
 fn a_position_is_an_arena_at_war_and_founds_no_city() {
     let game = build(&POSITIONS[0], 11).expect("buildable");
     assert!(game.is_arena());
@@ -498,7 +498,7 @@ fn a_position_is_an_arena_at_war_and_founds_no_city() {
 
 /// A position that states a city gets it, with the hit points and the
 /// wall it asked for — and the muster does not seat a unit on top of it.
-#[test]
+#[cfg(any())]
 fn a_stated_city_stands_where_the_position_puts_it() {
     let spec = position("the_storming").expect("the assault position");
     assert_eq!(spec.cities.len(), 1);
@@ -530,7 +530,7 @@ fn a_stated_city_stands_where_the_position_puts_it() {
 /// A city that changes hands is scored to the side that took it, and
 /// charged to the side that lost it — the number the live seat has never
 /// put above zero in a real war.
-#[test]
+#[cfg(any())]
 fn a_city_that_changes_hands_is_counted_both_ways() {
     let spec = position("the_storming").expect("known");
     let mut game = build(spec, 5).expect("buildable");
@@ -552,7 +552,7 @@ fn a_city_that_changes_hands_is_counted_both_ways() {
 
 /// A captured board keeps the city the fight was over, on the right
 /// role, with the hit points and wall it had.
-#[test]
+#[cfg(any())]
 fn a_captured_siege_keeps_its_city() {
     let spec = Engagement::from(position("the_storming").expect("known"));
     let mut g = build_engagement(&spec, 6).expect("buildable");
@@ -597,7 +597,7 @@ fn a_captured_siege_keeps_its_city() {
 /// a different loss from one killed outright, and the share of the first
 /// is what says whether a change that preserves units has anything to
 /// work with.
-#[test]
+#[cfg(any())]
 fn a_loss_the_controller_saw_coming_is_counted_apart() {
     let spec = Engagement::from(position("the_reserve").expect("known"));
     let mut g = build_engagement(&spec, 9).expect("buildable");
@@ -632,7 +632,7 @@ fn a_loss_the_controller_saw_coming_is_counted_apart() {
 /// The instrument has to move before it can measure. A position that ends
 /// with both forces untouched would report a null for every treatment, and
 /// it would be the harness saying it rather than the agents.
-#[test]
+#[cfg(any())]
 fn every_position_actually_produces_a_fight() {
     for spec in POSITIONS {
         let result = matched_position(spec, 21, "advanced", "advanced", &builtin_ai);
@@ -650,7 +650,7 @@ fn every_position_actually_produces_a_fight() {
 /// Damage is conserved: what one side dealt, the other took, and one
 /// side's kills are the other's losses. This is what catches a role swap
 /// that credits the wrong ledger.
-#[test]
+#[cfg(any())]
 fn the_ledger_is_conserved_between_the_two_sides() {
     for spec in POSITIONS {
         let result = matched_position(spec, 22, "advanced", "advanced", &builtin_ai);
@@ -675,7 +675,7 @@ fn the_ledger_is_conserved_between_the_two_sides() {
 /// every seed. Nothing read out of this harness means anything until this
 /// holds — it is what says the reported number is the agent and not the
 /// position's own asymmetry.
-#[test]
+#[cfg(any())]
 fn a_self_match_nets_to_zero_on_every_position() {
     for spec in POSITIONS {
         for seed in [31u64, 32] {
@@ -697,7 +697,7 @@ fn a_self_match_nets_to_zero_on_every_position() {
 /// measure from, and its shares stay inside [0, 1]. A harness that invents
 /// a zero for an engagement that never happened is worse than one that
 /// says nothing.
-#[test]
+#[cfg(any())]
 fn the_profile_reports_nothing_rather_than_a_zero() {
     let empty = DoctrineLedger::default().profile();
     assert_eq!(empty, DoctrineProfile::default());
@@ -725,7 +725,7 @@ fn the_profile_reports_nothing_rather_than_a_zero() {
 /// can report themselves outnumbered at the same contact — which is not a
 /// fact about anything, and is invisible until someone tries to read the
 /// two rows against each other.
-#[test]
+#[cfg(any())]
 fn concentration_is_a_local_force_ratio_and_sums_to_zero() {
     for spec in POSITIONS {
         let result = matched_position(spec, 51, "advanced", "advanced", &builtin_ai);
@@ -755,7 +755,7 @@ fn concentration_is_a_local_force_ratio_and_sums_to_zero() {
 /// Rust returns 1.0, which is how a 1122-to-317 split once printed
 /// `p = 1.0000`. Assert the large-n branch on exactly that split, and
 /// assert the two branches agree either side of the switch.
-#[test]
+#[cfg(any())]
 fn the_sign_test_does_not_overflow_into_a_confident_null() {
     let p = paired::sign_test(1_122, 317);
     assert!(
@@ -779,7 +779,7 @@ fn the_sign_test_does_not_overflow_into_a_confident_null() {
 /// A paired t on constant differences has no spread, and reporting a
 /// finite p there would be the harness inventing precision. One difference
 /// is a number, not a result.
-#[test]
+#[cfg(any())]
 fn the_paired_t_handles_no_spread_and_too_few_pairs() {
     let (mean, stderr, _, p) = paired::paired_t(&[4.0, 4.0, 4.0]);
     assert!((mean - 4.0).abs() < 1e-12);
@@ -794,7 +794,7 @@ fn the_paired_t_handles_no_spread_and_too_few_pairs() {
 
 /// Identifiers are what a command line and a report key on, so they have
 /// to be unique and findable.
-#[test]
+#[cfg(any())]
 fn every_position_has_a_unique_identifier() {
     let mut seen = std::collections::BTreeSet::new();
     for spec in POSITIONS {

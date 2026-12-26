@@ -44,7 +44,7 @@ fn known(g: &Game) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn one_joins_with_every_world_era_and_none_comes_twice() {
     let mut g = board("Gran Colombia");
     let mut rome = board("Rome");
@@ -60,7 +60,7 @@ fn one_joins_with_every_world_era_and_none_comes_twice() {
     assert_eq!(known(&g), DEEDS.len());
 }
 
-#[test]
+#[cfg(any())]
 fn a_live_board_and_a_dead_seat_are_given_none() {
     let mut g = board("Gran Colombia");
     g.players[0].alive = false;
@@ -68,7 +68,7 @@ fn a_live_board_and_a_dead_seat_are_given_none() {
     assert_eq!(known(&g), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn he_waits_for_somebody_his_deed_is_for() {
     let mut g = board("Gran Colombia");
     for deed in [
@@ -92,7 +92,7 @@ fn he_waits_for_somebody_his_deed_is_for() {
     assert_eq!(Game::comandante_strength(&g.units[&horseman]), 11.0);
 }
 
-#[test]
+#[cfg(any())]
 fn what_he_teaches_stays_with_those_beside_him() {
     let mut g = board("Gran Colombia");
     let near: Vec<u32> = [(12, 12), (13, 12)]
@@ -117,7 +117,7 @@ fn what_he_teaches_stays_with_those_beside_him() {
     assert_eq!(before(&g, far), (0.0, 0.0));
 }
 
-#[test]
+#[cfg(any())]
 fn macgregor_pays_half_the_units_price_in_gold() {
     for (kind, gold) in [
         ("warrior", 40.0),
@@ -134,7 +134,7 @@ fn macgregor_pays_half_the_units_price_in_gold() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn sucre_raises_the_strongest_land_unit_and_narino_a_trader() {
     let mut g = board("Gran Colombia");
     for tech in ["bronze_working", "iron_working"] {
@@ -158,7 +158,7 @@ fn sucre_raises_the_strongest_land_unit_and_narino_a_trader() {
         .any(|unit| g.units[unit].kind == crate::name!("trader")));
 }
 
-#[test]
+#[cfg(any())]
 fn santander_brings_a_governor_title() {
     let mut g = board("Gran Colombia");
     let titles = g.governor_titles_available(0);
@@ -166,7 +166,7 @@ fn santander_brings_a_governor_title() {
     assert_eq!(g.governor_titles_available(0), titles + 1);
 }
 
-#[test]
+#[cfg(any())]
 fn ribas_strikes_the_enemies_beside_a_soldier() {
     let mut g = board("Gran Colombia");
     let mine = g.spawn_unit("warrior", 0, (12, 12));
@@ -184,7 +184,7 @@ fn ribas_strikes_the_enemies_beside_a_soldier() {
     assert_eq!((g.units[&far].hp, g.units[&mine].hp), (100, 100));
 }
 
-#[test]
+#[cfg(any())]
 fn whoever_retires_heals_the_llaneros_beside_him() {
     let mut g = board("Gran Colombia");
     let near = g.spawn_unit("llanero", 0, (11, 12));

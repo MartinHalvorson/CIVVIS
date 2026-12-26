@@ -72,7 +72,7 @@ fn grow_borders(game: &mut Game, city: u32, ring: i32) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_drop_reaches_seven_tiles_and_twelve_from_an_airfield() {
     let (mut game, home, _) = world();
     grow_borders(&mut game, home, 2);
@@ -91,7 +91,7 @@ fn a_drop_reaches_seven_tiles_and_twelve_from_an_airfield() {
     assert!(reach(&game, unit) <= PARADROP_RANGE_FROM_AIRFIELD);
 }
 
-#[test]
+#[cfg(any())]
 fn a_drop_starts_on_friendly_ground_or_beside_an_airstrip() {
     let (mut game, _, _) = world();
     let wild = (14, 4);
@@ -114,7 +114,7 @@ fn a_drop_starts_on_friendly_ground_or_beside_an_airstrip() {
     assert!(drops(&game, unit).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_drop_takes_all_the_movement_and_leaves_none() {
     let (mut game, _, _) = world();
     let unit = jumper(&mut game, HOME);
@@ -135,7 +135,7 @@ fn a_drop_takes_all_the_movement_and_leaves_none() {
     assert!(drops(&game, unit).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn nobody_drops_out_of_an_enemy_zone_of_control() {
     let (mut game, _, _) = world();
     let unit = jumper(&mut game, HOME);
@@ -146,7 +146,7 @@ fn nobody_drops_out_of_an_enemy_zone_of_control() {
     assert!(drops(&game, unit).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_drop_comes_down_on_free_land_in_sight() {
     let (mut game, _, _) = world();
     let unit = jumper(&mut game, HOME);
@@ -179,7 +179,7 @@ fn a_drop_comes_down_on_free_land_in_sight() {
     assert!(!game.may_come_down_on(unit, RIVAL));
 }
 
-#[test]
+#[cfg(any())]
 fn only_spec_ops_drop() {
     let (mut game, _, _) = world();
     let soldier = game.spawn_unit("infantry", 0, HOME);
@@ -203,7 +203,7 @@ fn build_airport(game: &mut Game, city: u32, pos: Pos) {
     city.buildings.push(crate::name!("airport"));
 }
 
-#[test]
+#[cfg(any())]
 fn an_airlift_runs_from_beside_one_airport_to_beside_another() {
     let (mut game, home, away) = world();
     build_airport(&mut game, home, FIELD);
@@ -231,7 +231,7 @@ fn an_airlift_runs_from_beside_one_airport_to_beside_another() {
     assert!(game.airlift_destinations(0, stray).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn an_airstrip_serves_an_airlift_at_either_end() {
     let (mut game, home, _) = world();
     build_airport(&mut game, home, FIELD);

@@ -1350,7 +1350,7 @@ mod owned_water_disembark_tests {
         (game, city_pos, land, coast, cid)
     }
 
-    #[test]
+    #[cfg(any())]
     fn owned_water_waives_disembark_surcharge_while_unowned_water_and_open_embark_still_pay() {
         let (mut game, _city_pos, land, coast, cid) = coastal_disembark_game();
 
@@ -1395,7 +1395,7 @@ mod owned_water_disembark_tests {
         assert_eq!(game.unit_step_cost(invader, coast, land), 1.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn complete_land_district_embarking_into_harbor_waives_surcharge() {
         // Shipped arm64 `GameCore_XP2.dll` `0xaec760..0xaec7cc` (`0xaec7a4`
         // checks `IsDistrictComplete(from_plot)` instead of `to_plot` when

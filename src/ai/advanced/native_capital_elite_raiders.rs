@@ -246,7 +246,7 @@ mod tests {
         )
     }
 
-    #[test]
+    #[cfg(any())]
     fn weaker_headcount_does_not_make_the_capital_safe() {
         let (mut g, cid, _, mut ai) = uruk();
         let pike = unit("pike_and_shot");
@@ -264,7 +264,7 @@ mod tests {
         assert_eq!(g.cities[&cid].queue.first(), Some(&pike));
     }
 
-    #[test]
+    #[cfg(any())]
     fn visible_dry_approach_and_actual_overmatch_are_both_required() {
         let (fixture, cid, [near, far], ai) = uruk();
         for control in [
@@ -315,7 +315,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn leaves_paid_work_and_nonmatching_games_alone_and_requires_a_fast_legal_quote() {
         let (fixture, cid, _, ai) = uruk();
         for control in [

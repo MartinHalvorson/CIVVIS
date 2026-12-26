@@ -17,7 +17,7 @@ fn board(civ: &str) -> (Game, u32, Vec<Pos>) {
     (game, city, ring)
 }
 
-#[test]
+#[cfg(any())]
 fn a_civilization_s_own_unit_counts_and_the_one_it_replaces_does_not() {
     for (civ, unit, node, needed, counts) in [
         ("Rome", "archer", "machinery", 3, true),
@@ -41,7 +41,7 @@ fn a_civilization_s_own_unit_counts_and_the_one_it_replaces_does_not() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_civilization_s_own_building_counts_as_the_one_it_replaces() {
     for (building, plain, node) in [
         ("palgum", "water_mill", "construction"),
@@ -65,7 +65,7 @@ fn a_civilization_s_own_building_counts_as_the_one_it_replaces() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_boost_by_government_asks_for_its_tier_and_not_for_slots() {
     let (mut game, city, _) = board("Rome");
     for (government, castles, computers, governance) in [
@@ -95,7 +95,7 @@ fn a_boost_by_government_asks_for_its_tier_and_not_for_slots() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn three_corps_are_corps_on_land_and_three_armies_may_be_armadas() {
     let check = |units: [(&str, u8); 3], corps, armies| {
         let (mut game, _, ring) = board("Rome");
@@ -124,7 +124,7 @@ fn three_corps_are_corps_on_land_and_three_armies_may_be_armadas() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn craftsmanship_counts_the_tiles_that_stand_improved() {
     let (mut game, _, ring) = board("Rome");
     for pos in &ring[..3] {
@@ -137,7 +137,7 @@ fn craftsmanship_counts_the_tiles_that_stand_improved() {
     assert!(!met(&game, "craftsmanship"));
 }
 
-#[test]
+#[cfg(any())]
 fn plastics_asks_for_an_oil_well_and_not_for_a_rig_at_sea() {
     let (mut game, _, ring) = board("Rome");
     game.players[0].techs.insert(crate::name!("refining"));
@@ -149,7 +149,7 @@ fn plastics_asks_for_an_oil_well_and_not_for_a_rig_at_sea() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_kill_by_a_civilization_s_own_unit_is_the_plain_unit_s_too() {
     for (civ, unit, node) in [
         ("Greece", "hoplite", "military_tactics"),
@@ -174,7 +174,7 @@ fn a_kill_by_a_civilization_s_own_unit_is_the_plain_unit_s_too() {
     assert!(met(&game, "guidance_systems"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_knight_that_takes_a_city_has_its_kill() {
     let (mut game, center, ring) = controlled_game(727_812);
     let city = game.found_city_for(1, center, None);

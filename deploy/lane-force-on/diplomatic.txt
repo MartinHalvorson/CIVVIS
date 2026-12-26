@@ -33,7 +33,8 @@ statue-claim-counts-to-twenty
 
 # The Mahabodhi Temple's two points need a religion of our own, and the
 # Diplomatic opening founds none (0 of 16 live Deity games, 2026-12-08..26).
-# The seat plays the Religion opening until the Temple is settled. Whole Deity
+# At Deity the seat plays the Religion opening until the Temple is settled
+# (below Deity the rule does nothing: unmeasured there). Whole Deity
 # games against the live RHAI field (2026-12-26), paired on the same maps:
 # - seeds 961000000..095: 32/96 (33.3%) -> 54/96 (56.2%), +32/-10 (z 3.6)
 # - seeds 962000000..095, played after the first: 40/96 (41.7%) -> 51/96 (53.1%),

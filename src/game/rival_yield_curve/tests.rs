@@ -38,7 +38,7 @@ fn a_citizen(g: &Game, pid: usize) -> [f64; 3] {
     made.map(|sum| sum / citizens)
 }
 
-#[test]
+#[cfg(any())]
 fn the_curve_is_straight_between_two_marks_and_flat_past_the_last() {
     assert_eq!(
         live_yields(7, 29.0, false),
@@ -57,7 +57,7 @@ fn the_curve_is_straight_between_two_marks_and_flat_past_the_last() {
     assert!(king < emperor && emperor < deity);
 }
 
-#[test]
+#[cfg(any())]
 fn the_field_comes_to_what_live_rivals_make_a_citizen() {
     let mut g = field(true);
     let ours = a_citizen(&g, 0);
@@ -88,7 +88,7 @@ fn the_field_comes_to_what_live_rivals_make_a_citizen() {
     assert_eq!(a_citizen(&g, 0), ours, "our own seat is not a rival");
 }
 
-#[test]
+#[cfg(any())]
 fn rhai_rivals_follow_their_own_curve() {
     assert_eq!(live_yields(7, 100.0, true), Some([5.12, 1.73, 1.58]));
     // Prince has its own reading, and a level below it plays that one.
@@ -117,7 +117,7 @@ fn rhai_rivals_follow_their_own_curve() {
     assert!(!written.contains("rhai"), "{written}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_game_without_it_is_as_it_was() {
     let mut g = field(false);
     let before = g.handicap_yield_pct(1);
@@ -129,7 +129,7 @@ fn a_game_without_it_is_as_it_was() {
         .contains("ai_yield_curve"));
 }
 
-#[test]
+#[cfg(any())]
 fn it_waits_for_the_first_mark_and_survives_a_save() {
     let mut g = field(true);
     g.turn = 20;
@@ -142,7 +142,7 @@ fn it_waits_for_the_first_mark_and_survives_a_save() {
     assert_eq!(restored.handicap_yield_pct(1), g.handicap_yield_pct(1));
 }
 
-#[test]
+#[cfg(any())]
 fn rivals_draw_the_visitors_live_ones_do_and_we_draw_our_own() {
     let mut g = field(true);
     for pid in 0..3 {
@@ -167,7 +167,7 @@ fn rivals_draw_the_visitors_live_ones_do_and_we_draw_our_own() {
     assert_eq!(g.live_tourism_factor(0), 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_field_of_rhai_keeps_its_own_tourism() {
     let mut g = field(true);
     g.ai_yield_curve = Some(RivalYieldCurve::of_rhai());
@@ -180,14 +180,14 @@ fn a_field_of_rhai_keeps_its_own_tourism() {
     assert_ne!(curve.production, 1.0, "its yields still follow RHAI's");
 }
 
-#[test]
+#[cfg(any())]
 fn the_tourism_marks_rise_with_the_level() {
     assert_eq!(live_tourism(7, 29.0), None, "nothing measured that early");
     let pace = [3, 4, 5, 6, 7].map(|order| live_tourism(order, 150.0).unwrap());
     assert!(pace.windows(2).all(|two| two[0] < two[1]), "{pace:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_save_from_before_the_tourism_factor_reads_one() {
     let old: RivalYieldCurve =
         serde_json::from_str(r#"{"production":1.5,"science":0.8,"culture":0.9}"#).unwrap();

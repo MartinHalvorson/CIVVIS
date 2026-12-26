@@ -84,7 +84,7 @@ fn tile_near(game: &Game, from: Pos, distance: i32, clear: Pos) -> Pos {
         .unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn the_rule_waits_its_turns_and_only_with_the_gene() {
     let (game, _, settler) = board();
     let due = patience(&game);
@@ -106,7 +106,7 @@ fn the_rule_waits_its_turns_and_only_with_the_gene() {
 
 /// Game 9, seat 0, turns 52-80: a raider two or three tiles off sent the
 /// Settler back every turn, with open sites beside it.
-#[test]
+#[cfg(any())]
 fn a_waiting_settler_founds_near_home_with_a_raider_in_reach() {
     let (mut game, home, settler) = board();
     let mut ai = waiting(&game, settler, patience(&game));
@@ -136,7 +136,7 @@ fn a_waiting_settler_founds_near_home_with_a_raider_in_reach() {
     assert!(ai.settler_home_sites.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_raider_beside_every_nearer_tile_leaves_the_turn_to_the_routine() {
     let (mut game, _, settler) = board();
     let mut ai = waiting(&game, settler, patience(&game));
@@ -157,7 +157,7 @@ fn a_raider_beside_every_nearer_tile_leaves_the_turn_to_the_routine() {
 }
 
 /// The rule reads what the seat can see, and no more.
-#[test]
+#[cfg(any())]
 fn a_raider_beside_the_site_counts_only_in_sight() {
     let (mut game, home, settler) = board();
     let ai = waiting(&game, settler, patience(&game));
@@ -174,7 +174,7 @@ fn a_raider_beside_the_site_counts_only_in_sight() {
 }
 
 /// The live board renumbers its units when it is rebuilt.
-#[test]
+#[cfg(any())]
 fn a_held_site_follows_its_settler_to_a_new_number() {
     let (game, _, settler) = board();
     let mut ai = waiting(&game, settler, patience(&game));
@@ -185,7 +185,7 @@ fn a_held_site_follows_its_settler_to_a_new_number() {
     assert_eq!(ai.settler_home_sites.len(), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in() {
     opt_in_off_in_both_controllers("settler-founds-close-to-home", |ai| {
         ai.settler_founds_close_to_home

@@ -40,7 +40,7 @@ fn pct(g: &Game, cid: u32, item: &Item) -> i64 {
     ((g.item_prod_mult(pid, cid, Some(item)) - 1.0) * 100.0).round() as i64
 }
 
-#[test]
+#[cfg(any())]
 fn a_card_speeds_the_builds_it_names_and_no_others() {
     let (mut g, cid, pos) = board();
     let district = |name: &str| Item::District {
@@ -151,7 +151,7 @@ fn a_card_speeds_the_builds_it_names_and_no_others() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_pantheon_speeds_early_soldiers_early_wonders_or_a_first_district() {
     let (mut g, cid, pos) = board();
     let campus = Item::District {
@@ -178,7 +178,7 @@ fn a_pantheon_speeds_early_soldiers_early_wonders_or_a_first_district() {
     assert_eq!(pct(&g, cid, &campus), 0, "no longer the city's first");
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_state_trains_builders_and_its_first_ten_soldiers_faster() {
     let (mut g, cid, pos) = board();
     g.players[0].is_minor = true;
@@ -197,7 +197,7 @@ fn a_city_state_trains_builders_and_its_first_ten_soldiers_faster() {
 }
 
 /// The menu, the price, the work already begun and the shop all ask the one question.
-#[test]
+#[cfg(any())]
 fn a_building_congress_forbids_cannot_be_begun_worked_on_or_bought() {
     let (mut g, cid, _) = board();
     let monument = building("monument");

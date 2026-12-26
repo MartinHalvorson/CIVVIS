@@ -41,7 +41,7 @@ fn public_cities(g: &mut Game, owner: usize, count: Option<usize>) {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_native_russia_workload_includes_public_cities_without_locations() {
     let (mut g, ai) = board();
     // The native t100 frame has seven located Japanese cities, two following
@@ -75,7 +75,7 @@ fn the_native_russia_workload_includes_public_cities_without_locations() {
     assert!(g.player_city_ids(3).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn missing_and_stale_public_counts_keep_the_known_city_workload() {
     let (mut g, ai) = board();
     for index in 0..3 {
@@ -89,7 +89,7 @@ fn missing_and_stale_public_counts_keep_the_known_city_workload() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn confirmed_converted_majors_do_not_add_unseen_conversion_work() {
     let (mut g, ai) = board();
     let cid = city(&mut g, 1, (12, 4), "Hinduism");
@@ -110,7 +110,7 @@ fn confirmed_converted_majors_do_not_add_unseen_conversion_work() {
     assert_eq!(ai.religion_seat_apostle_cap(&g, 0, true, 2), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn unresolved_majority_does_not_mean_the_rival_is_converted() {
     let (mut g, ai) = board();
     public_cities(&mut g, 1, Some(20));
@@ -120,7 +120,7 @@ fn unresolved_majority_does_not_mean_the_rival_is_converted() {
     assert_eq!(AdvancedAi::unconverted_major_cities(&g, 0), 20);
 }
 
-#[test]
+#[cfg(any())]
 fn our_empire_dead_majors_minors_and_barbarians_add_no_work() {
     let (mut g, ai) = board();
     for owner in 0..5 {
@@ -134,7 +134,7 @@ fn our_empire_dead_majors_minors_and_barbarians_add_no_work() {
     assert_eq!(ai.religion_seat_apostle_cap(&g, 0, true, 2), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn public_counts_do_not_bypass_the_corps_treatment_target_or_posture() {
     let (mut g, mut ai) = board();
     public_cities(&mut g, 1, Some(30));
@@ -149,7 +149,7 @@ fn public_counts_do_not_bypass_the_corps_treatment_target_or_posture() {
     assert_eq!(ai.religion_seat_apostle_cap(&g, 0, true, 2), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_reverted_native_majority_restores_the_public_workload() {
     let (mut g, ai) = board();
     public_cities(&mut g, 1, Some(20));

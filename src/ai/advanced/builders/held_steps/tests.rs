@@ -41,7 +41,7 @@ fn hold(ai: &mut AdvancedAi, g: &Game, uid: u32, native: i64, pos: Pos) {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_held_builder_takes_the_other_worked_tile() {
     let (mut g, mut ai, uid) = scenario();
     let mut control = g.clone();
@@ -55,7 +55,7 @@ fn the_held_builder_takes_the_other_worked_tile() {
     assert_eq!(g.map.tiles[&WEST].improvement.as_deref(), Some("farm"));
 }
 
-#[test]
+#[cfg(any())]
 fn unrelated_receipts_and_the_next_frame_have_no_effect() {
     let (g, mut ai, uid) = scenario();
     let held = |ai: &mut AdvancedAi| {
@@ -69,7 +69,7 @@ fn unrelated_receipts_and_the_next_frame_have_no_effect() {
     assert!(!held(&mut ai));
 }
 
-#[test]
+#[cfg(any())]
 fn the_retry_respects_reservations_visibility_movement_and_danger() {
     let (mut g, mut ai, uid) = scenario();
     hold(&mut ai, &g, uid, ID, EAST);

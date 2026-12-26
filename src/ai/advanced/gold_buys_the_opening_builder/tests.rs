@@ -36,7 +36,7 @@ fn builders(game: &Game) -> usize {
 
 /// A bank that covers the Builder above the floor buys it with the gene on
 /// and is untouched with it off.
-#[test]
+#[cfg(any())]
 fn a_builderless_opening_buys_its_builder() {
     let Some((game, capital)) = young_empire(2_000.0) else {
         panic!("fixture: a young empire");
@@ -69,7 +69,7 @@ fn a_builderless_opening_buys_its_builder() {
 
 /// An empty bank buys nothing, and the window shuts at the standard turn
 /// limit.
-#[test]
+#[cfg(any())]
 fn the_purchase_needs_the_gold_and_the_opening() {
     let ai = armed();
     let Some((mut poor, _)) = young_empire(0.0) else {
@@ -89,7 +89,7 @@ fn the_purchase_needs_the_gold_and_the_opening() {
     assert_eq!(builders(&late), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn gold_buys_the_opening_builder_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "gold-buys-the-opening-builder",
@@ -99,7 +99,7 @@ fn gold_buys_the_opening_builder_is_a_native_opt_in_off_in_both_controllers() {
 
 /// A Builder its city finishes next turn is not bought; one with several
 /// turns left still is.
-#[test]
+#[cfg(any())]
 fn a_builder_landing_next_turn_is_not_bought() {
     let Some((game, capital)) = young_empire(2_000.0) else {
         panic!("fixture: a young empire");

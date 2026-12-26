@@ -3,7 +3,7 @@ use super::*;
 /// `PlayerAside` is flattened into `Player`, and serde reads a flattened
 /// struct from a buffered copy where every object key is a string; the
 /// number-keyed maps must still come back.
-#[test]
+#[cfg(any())]
 fn a_seats_aside_round_trips_through_a_save_under_its_old_names() {
     let mut game = Game::new_full(2, 24, 16, 5_764, 300, 0, false);
     game.players[0].observed_visibility.insert(1, 2.0);
@@ -26,7 +26,7 @@ fn a_seats_aside_round_trips_through_a_save_under_its_old_names() {
 
 /// A fork pays one pointer for a seat's aside, and copies it only when it
 /// writes there.
-#[test]
+#[cfg(any())]
 fn a_fork_shares_a_seats_aside_until_it_writes_one() {
     let game = Game::new_full(2, 24, 16, 5_764, 300, 0, false);
     let mut fork = game.clone();

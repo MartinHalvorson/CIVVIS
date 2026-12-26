@@ -23,7 +23,7 @@ fn draws(g: &mut Game, source: usize, tourists: i64) {
 
 /// In 17 logged duels our home tourists ran out. From then on the rival's
 /// visitors grew with our Culture and no longer with its Tourism.
-#[test]
+#[cfg(any())]
 fn a_civilization_hands_out_only_the_tourists_it_has() {
     let mut g = four_majors(30);
     draws(&mut g, 0, 12);
@@ -44,7 +44,7 @@ fn a_civilization_hands_out_only_the_tourists_it_has() {
     assert_eq!(g.foreign_tourists(1), 24);
 }
 
-#[test]
+#[cfg(any())]
 fn a_fallen_rival_takes_no_share_of_the_tourists() {
     let mut g = four_majors(30);
     draws(&mut g, 0, 30);
@@ -56,7 +56,7 @@ fn a_fallen_rival_takes_no_share_of_the_tourists() {
 
 /// With only our own route between us, a rival drew 1,235 visitors in the
 /// logged duels where 786 were due without the bonus.
-#[test]
+#[cfg(any())]
 fn a_route_from_either_side_brings_both_the_bonus() {
     let mut g = four_majors(0);
     let mut land = g

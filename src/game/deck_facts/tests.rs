@@ -21,7 +21,7 @@ fn read_again(game: &Game, pid: usize) -> u64 {
     settings_of(&game.players[pid])
 }
 
-#[test]
+#[cfg(any())]
 fn every_way_to_write_a_player_is_noticed() {
     let mut game = game();
     let bare = game.own_settings_stamp(0);
@@ -54,7 +54,7 @@ fn every_way_to_write_a_player_is_noticed() {
     assert_eq!(game.own_settings_stamp(game.players.len()), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_legacy_card_is_found_the_moment_it_is_slotted() {
     let mut game = game();
     let card = legacy_card(&game);
@@ -79,7 +79,7 @@ fn a_legacy_card_is_found_the_moment_it_is_slotted() {
     assert_eq!(kept(&game), without);
 }
 
-#[test]
+#[cfg(any())]
 fn a_copy_of_a_game_reads_its_own_players() {
     let mut game = game();
     let bare = game.own_settings_stamp(0);

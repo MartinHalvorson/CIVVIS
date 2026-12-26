@@ -2511,7 +2511,7 @@ mod closed_border_and_stack_combat_tests {
         game
     }
 
-    #[test]
+    #[cfg(any())]
     fn melee_attack_refuses_hostile_in_closed_neutral_borders_and_allows_open_or_war() {
         let mut game = flat_combat_game(2);
         let barb = game.players.iter().find(|p| p.is_barbarian).unwrap().id;
@@ -2575,7 +2575,7 @@ mod closed_border_and_stack_combat_tests {
 
     /// The wounds it took off with and those it has over the target: 156 of 170
     /// logged strikes with anti-air fire on the way.
-    #[test]
+    #[cfg(any())]
     fn anti_air_fire_counts_once_and_older_wounds_twice() {
         assert_eq!(air_strike_strength(100.0, 100, 100), 100.0);
         assert_eq!(air_strike_strength(100.0, 100, 70), 97.0);

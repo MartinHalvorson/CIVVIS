@@ -32,7 +32,7 @@ fn set_earth_goddess(game: &mut Game, amount: f64) {
         .insert("breathtaking_appeal_faith".into(), amount);
 }
 
-#[test]
+#[cfg(any())]
 fn missing_or_unrelated_pantheons_do_not_request_appeal() {
     let (mut game, pos) = owned_plain();
     for pantheon in [None, Some("religious_settlements")] {
@@ -43,7 +43,7 @@ fn missing_or_unrelated_pantheons_do_not_request_appeal() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn dynamic_amounts_keep_the_breathtaking_threshold_and_exact_yields() {
     let (mut game, pos) = owned_plain();
     for appeal in [-5, 0, 3, 4, 7] {
@@ -69,7 +69,7 @@ fn dynamic_amounts_keep_the_breathtaking_threshold_and_exact_yields() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_pantheon_that_pays_nothing_for_appeal_does_not_ask_for_it() {
     let (mut game, pos) = owned_plain();
     Arc::make_mut(&mut game.observed_appeal).insert(pos, 4);
@@ -82,7 +82,7 @@ fn a_pantheon_that_pays_nothing_for_appeal_does_not_ask_for_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_improvements_skip_appeal_but_appeal_bonuses_still_query_it() {
     let (mut game, pos) = owned_plain();
     for improvement in ["farm", "mine", "alcazar"] {

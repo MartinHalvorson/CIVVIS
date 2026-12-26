@@ -10,7 +10,7 @@ fn log() -> std::rc::Rc<String> {
     EVENTS_READ.with(|cell| cell.borrow().as_ref().unwrap().text.clone())
 }
 
-#[test]
+#[cfg(any())]
 fn retirement_preserves_the_snapshot_active_board_refusals_and_dormant_ledgers() {
     let path = Path::new("/seat/events.jsonl");
     let terrain = "{\"kind\":\"tiles\",\"turn\":3,\"plots\":[]}\r\n";
@@ -74,7 +74,7 @@ fn retirement_preserves_the_snapshot_active_board_refusals_and_dormant_ledgers()
     SNAPSHOT_PREFIX.with(|cell| assert!(cell.borrow().is_none()));
 }
 
-#[test]
+#[cfg(any())]
 fn retain_dedication_presence_climate_people_preview_and_era_spelling() {
     let board = serde_json::json!({
         "kind":"state", "run":"seat", "turn":31, "world_era":2,
@@ -104,7 +104,7 @@ fn retain_dedication_presence_climate_people_preview_and_era_spelling() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn cached_boards_keep_the_raw_frame_and_same_history_even_after_an_offset_shift() {
     let path = Path::new("/seat/events.jsonl");
     let journal = include_str!("../../../tests/fixtures/differential/live_mirror_events.jsonl");

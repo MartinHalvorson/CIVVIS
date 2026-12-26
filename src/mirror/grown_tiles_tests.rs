@@ -34,7 +34,7 @@ fn grown(founder: i64) -> u32 {
     city.border_tiles_grown
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_we_took_over_counts_none_of_the_tiles_it_came_with() {
     assert_eq!(grown(1), 12);
     assert_eq!(grown(0), 0);

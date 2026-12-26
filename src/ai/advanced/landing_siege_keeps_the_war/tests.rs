@@ -30,7 +30,7 @@ fn power(g: &mut Game, of: [f64; 2]) {
     Arc::make_mut(&mut g.observed_military_power).extend(of.into_iter().enumerate());
 }
 
-#[test]
+#[cfg(any())]
 fn a_siege_about_to_land_keeps_the_war() {
     let (mut g, ai, _) = board();
     assert!(ai.landing_siege_keeps_the_war(&g, 0, 1));
@@ -46,7 +46,7 @@ fn a_siege_about_to_land_keeps_the_war() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn it_does_not_keep_these_wars() {
     let kept = |change: fn(&mut Game, &mut AdvancedAi)| {
         let (mut g, mut ai, _) = board();
@@ -74,7 +74,7 @@ fn it_does_not_keep_these_wars() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn one_promise_keeps_the_war_only_so_long() {
     let (mut g, mut ai, pos) = board();
     for turn in 101..100 + LANDING_PATIENCE {

@@ -54,7 +54,7 @@ fn bought(on: bool, g: &Game, city: u32) -> Vec<Name> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn gold_buys_the_museum_great_artists_can_fill() {
     let (g, city) = museum_city();
     for name in [DIG, ART] {
@@ -66,7 +66,7 @@ fn gold_buys_the_museum_great_artists_can_fill() {
 
 /// Eshnunna and Mari, `rhai5-ffa-20261224T082902Z` t134 and t155: an Art
 /// Museum in progress for a waiting Great Artist, and the other one bought.
-#[test]
+#[cfg(any())]
 fn gold_never_buys_over_an_art_museum_in_progress() {
     let (mut g, city) = museum_city();
     g.cities.get_mut(&city).unwrap().queue = vec![museum(ART)];

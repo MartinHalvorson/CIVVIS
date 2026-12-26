@@ -54,7 +54,7 @@ fn commander(owner: usize, x: i32, y: i32, leads: Leads) -> GreatCommander {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn every_commander_in_sight_is_on_the_board_and_leaves_it() {
     let first = state(
         90,

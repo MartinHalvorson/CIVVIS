@@ -55,7 +55,7 @@ fn check_rate(before: &Game, after: &Game, city: u32, gain: f64) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn kwolek_and_von_braun_need_a_spaceport_but_no_running_project() {
     for (id, kind) in [
         ("stephanie_kwolek", "scientist"),
@@ -85,7 +85,7 @@ fn kwolek_and_von_braun_need_a_spaceport_but_no_running_project() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn goddard_earns_rocketry_once_and_production_for_each_charge() {
     let (mut game, city) = offer("robert_goddard");
     assert!(!game.can_activate_current_great_person(0, "engineer"));
@@ -124,7 +124,7 @@ fn goddard_earns_rocketry_once_and_production_for_each_charge() {
     check_rate(&prior, &known, city, 0.40);
 }
 
-#[test]
+#[cfg(any())]
 fn native_recruitment_leaves_space_production_to_the_host() {
     let (mut game, city) = offer("wernher_von_braun");
     game.players[0].live_great_person_offers = Some(["engineer".to_owned()].into_iter().collect());

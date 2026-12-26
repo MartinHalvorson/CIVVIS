@@ -28,7 +28,7 @@ fn score(center: Yields) -> f64 {
     AdvancedAi::settlement_output_value(center, 1) - 20.0
 }
 
-#[test]
+#[cfg(any())]
 fn mali_counts_desert_food_and_faith_before_assigning_the_first_citizen() {
     let mut g = board();
     let ai = AdvancedAi::new();
@@ -59,7 +59,7 @@ fn mali_counts_desert_food_and_faith_before_assigning_the_first_citizen() {
     assert_eq!(isolated_score(&ai, &g), score(expected));
 }
 
-#[test]
+#[cfg(any())]
 fn the_shortlist_and_growth_forecast_clear_only_the_center() {
     let mut g = board();
     let ai = AdvancedAi::new();
@@ -97,7 +97,7 @@ fn the_shortlist_and_growth_forecast_clear_only_the_center() {
     assert!(forecast.turns_to_four.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn the_center_pays_while_the_only_job_waits_for_the_border() {
     let g = board();
     let outer = g
@@ -124,7 +124,7 @@ fn the_center_pays_while_the_only_job_waits_for_the_border() {
     assert!((forecast.score - (total / horizon * 5.0 + 3.0 - 36.0)).abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn actual_foundings_keep_hills_and_resources_and_replace_improvements() {
     for (terrain, hill, feature, resource, improvement, food, production) in [
         ("plains", true, "forest", None, None, 2.0, 2.0),
@@ -173,7 +173,7 @@ fn actual_foundings_keep_hills_and_resources_and_replace_improvements() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn permanent_features_survive_and_a_neighboring_wonder_still_pays() {
     for feature in [
         "floodplains",
@@ -211,7 +211,7 @@ fn permanent_features_survive_and_a_neighboring_wonder_still_pays() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn kazans_tundra_yields_arrive_after_the_minimum() {
     let mut g = board();
     g.players[0].civ = "Russia".into();

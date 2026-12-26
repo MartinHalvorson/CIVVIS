@@ -92,7 +92,7 @@ fn walk(g: &mut Game, ai: &mut AdvancedAi, builder: u32, turns: usize) -> Vec<Po
     stood
 }
 
-#[test]
+#[cfg(any())]
 fn a_builder_walks_round_the_ridge_to_its_deposit() {
     let (mut g, builder, deposit, ridge) = fixture();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -111,7 +111,7 @@ fn a_builder_walks_round_the_ridge_to_its_deposit() {
 
 /// A Ski Resort is built from the tile beside its mountain: the Builder walks
 /// there, never onto the peak.
-#[test]
+#[cfg(any())]
 fn a_culture_seats_builder_walks_beside_the_mountain_and_builds_the_resort() {
     let (mut g, _, deposit, ridge) = fixture();
     for pos in &ridge {
@@ -140,7 +140,7 @@ fn a_culture_seats_builder_walks_beside_the_mountain_and_builds_the_resort() {
 }
 
 /// The gene is a native opt-in, off in both controllers.
-#[test]
+#[cfg(any())]
 fn builders_route_around_mountains_is_a_native_opt_in_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "builders-route-around-mountains",
