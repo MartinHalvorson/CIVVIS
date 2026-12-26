@@ -7331,8 +7331,12 @@ fn browser_keeps_the_resizable_command_deck_anchored_and_the_player_hud_clear() 
     assert!(EMBEDDED_INDEX.contains("area.style.setProperty(\"--player-hud-left\", `${inset}px`);"));
     assert!(EMBEDDED_INDEX.contains("left: max(var(--panel-edge), var(--player-hud-left, 0px));"));
     assert!(EMBEDDED_INDEX.contains(
-        "area.classList.toggle(\"player-hud-compact\", width <= PLAYER_HUD_COMPACT_WIDTH);"
+        "area.classList.toggle(\"player-hud-compact\", width <= PLAYER_HUD_COMPACT_WIDTH || window.innerWidth <= 1100);"
     ));
+    // The stylesheet's own word for the same arrangement, by the window.
+    assert!(EMBEDDED_INDEX.contains("@media (max-width: 1100px) {\n    /* Seven identity columns"));
+    // A 1280-wide window leaves the map 1050, and has the tracker beside it.
+    assert!(EMBEDDED_INDEX.contains("const PLAYER_HUD_COMPACT_WIDTH = 1040;"));
     assert!(EMBEDDED_INDEX.contains("#maparea.player-hud-compact #playerhud"));
     assert!(EMBEDDED_INDEX.contains("avoidsSidebar:true}"));
     assert!(EMBEDDED_INDEX.contains("function hudWidgetMinX(config, margin = hudWidgetMargin())"));

@@ -80,6 +80,34 @@ local seed = table.concat(parts)
 M.init(4083,seed)
 local m, peer = M.new(), M.new()
 assert(M.read(m,4083,#seed) == seed)
+-- A zero must shadow the initial image only for the writing seat. Retain
+-- a wide value across many evictions on the other seat, including a
+-- misaligned store straddling independently grown pages.
+do
+    local one, two = M.new(), M.new()
+    M.fill(one,4083,0,#seed)
+    assert(M.read(one,4083,#seed) == string.rep(string.char(0),#seed))
+    assert(M.read(two,4083,#seed) == seed)
+    assert(M.grow(one,1)==1 and two.size==1)
+    local high = 4294967295
+    M.i64_store(one,65533,N.i64(5,high))
+    local held = M.i64_load(one,65533)
+    assert(held == N.i64(5,high))
+    assert(not pcall(M.i64_load,two,65533))
+    assert(M.grow(two,1)==1)
+    for i=1,32 do
+        local lo = 5 + i*16384
+        M.i64_store(two,65533,N.i64(lo,high))
+        assert(N.lo(M.i64_load(two,65533))==lo)
+    end
+    assert(N.lo(held)==5 and N.hi(held)==high)
+    assert(N.lo(M.i64_load(one,65533))==5)
+    assert(N.lo(M.i64_load(two,65533))==5+32*16384)
+    local bytes = string.rep(seed,16)
+    M.write(one,513,bytes)
+    assert(M.read(one,513,#bytes)==bytes)
+    assert(M.read(two,4083,#seed)==seed)
+end
 for line in io.lines() do
     local op, a, lo, hi = line:match("(%S+) (%d+) (%d+) (%d+)")
     a, lo, hi = tonumber(a), tonumber(lo), tonumber(hi)
@@ -112,6 +140,15 @@ def operations(trials):
     rng = random.Random(0xCAFE)
     limit = 65536
     for growth in (1, 0):
+        if limit > 65536:
+            # Long aligned memmoves must split at both source and target
+            # page boundaries while respecting the direction of overlap.
+            yield "copy", 61440, 4084, 4108
+            yield "copy", 61444, 61440, 32768
+            yield "copy", 49152, 61444, 32768
+            yield "copy", 65532, 65528, 24576
+            yield "copy", 65528, 65532, 24576
+            yield "fill", 65532, 0xAB, 32768
         # Include both directions of overlapping memmove and unaligned
         # accesses straddling leaf, Wasm page and allocation boundaries.
         for d, s in ((4093, 4091), (4091, 4093), (8191, 8191), (5, 4095)):

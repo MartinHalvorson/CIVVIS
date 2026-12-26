@@ -37,6 +37,12 @@
 //! capital on no tile at all — so every position in the emitted orders goes back
 //! through `hex::axial_to_offset`.
 
+#![cfg_attr(target_arch = "wasm32", no_main)]
+
+#[cfg(target_arch = "wasm32")]
+#[path = "civvis_orders/embedded.rs"]
+mod embedded;
+
 use std::path::Path;
 
 use agent::*;
@@ -5155,6 +5161,7 @@ fn improvement_allowed_outside_territory(civ6_imp: &str, rules: &civvis::rules::
     })
 }
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn main() {
     if let Err(why) = run(std::env::args().skip(1).collect()) {
         eprintln!("civvis-orders: {why}");
@@ -5172,8 +5179,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
         return Ok(());
     }
     let capture = input_capture(&options)?;
-    let mut session = Session::new(&options, ai, capture);
-    if options.serve {
+    let serve = options.serve;
+    let mut session = Session::new(options, ai, capture);
+    if serve {
         session.serve();
     } else {
         println!("{}", session.answer_once());

@@ -1686,7 +1686,10 @@ impl Game {
             monumentality_builder: unit.kind == names.builder
                 && !owner_player.dedications.is_empty()
                 && self.dedication_active(unit.owner, "monumentality"),
+            // `UNIT_IS_RELIGIOUS` names the Missionary, the Apostle and the
+            // Inquisitor. In 24 logged games Gurus kept their 4 in such an age.
             exodus_religious: is_religious
+                && unit.kind != names.guru
                 && !owner_player.dedications.is_empty()
                 && self.dedication_active(unit.owner, "exodus_of_the_evangelists"),
             adjacent_movement,

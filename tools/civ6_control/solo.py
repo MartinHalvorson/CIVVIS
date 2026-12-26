@@ -148,6 +148,13 @@ def body_sha256(folder: Path) -> str | None:
     return hashlib.sha256(source.replace(b"\r\n", b"\n")).hexdigest() if source else None
 
 
+def planner_lanes() -> dict[str, str]:
+    """The named deployment plans in the app and the verified Workshop controller."""
+    import hotseat_options
+
+    return {**hotseat_options.AGENT_LANES, "forward": "civvis", "foundry": "production"}
+
+
 def _embedded_settings() -> dict:
     """Single Player's normal dispatcher, without a run directory or a supervisor.
 
@@ -159,8 +166,11 @@ def _embedded_settings() -> dict:
 
     settings = app.play.build_parser().parse_args([
         "--tag", "embedded", "--civvis-decides", "--civvis-victory", "civvis"])
+    # A named engine uses the deployment genome. The app also enables
+    # host-side switches from the live and Hot Seat lists, including
+    # diplomacy and contact replans. Match those in the dispatcher only.
     settings.civvis_with = (app.hotseat.force_tags(app.hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8"))
-                            + app.hotseat.hotseat_treatments())
+                            + list(app.ROSTER_GENES) + app.hotseat.hotseat_treatments())
     settings.civvis_shipped_with = sorted(set(app.play.MOD_KEY_GENES) & genes.deployment_genome())
     for arm in app.play.read_tree_mod_arms():
         entry = app.play.TREE_MOD_ARMS.get(arm)
@@ -175,7 +185,10 @@ def _embedded_settings() -> dict:
 
 def payload(*, embedded: bool = False) -> dict[str, str]:
     """The default item and helper use the app. Only the verified planner build opts in."""
-    planner = _source("CivvisSoloEmbedded.lua") if embedded else ""
+    planner = ""
+    if embedded:
+        planner = (f"CivvisControlConfig.SoloDeploymentLanes = {install.lua_value(planner_lanes())};\n"
+                   + _source("CivvisSoloEmbedded.lua"))
     settings = _embedded_settings() if embedded else None
     context = (install.MOD_SOURCE / f"{install.SOLO_MARK}.xml").read_text(encoding="utf-8")
     live, adapter = _source(f"{install.SOLO_LIVE}.lua"), _source(f"{install.SOLO_SEAT}.lua")
@@ -201,7 +214,9 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
                        f"if not CivvisSoloSeated({seat}) then return; end\n"
                        f"if planner then CivvisControlConfig = {install.lua_value(config)}; end\n"
                        + adapter
-                       + f"if planner then CivvisSolo.channel = planner.connect({seat}, CivvisControlConfig); end\n"
+                       + f"if planner then CivvisSolo.channel = planner.connect({seat}, CivvisControlConfig);\n"
+                       + 'elseif CivvisControlConfig.SoloNamed == true and CivvisControlConfig.VictoryLane == "civvis" then\n'
+                       + "    CivvisSolo.readNamedLane = true;\nend\n"
                        + f'include("{BODY}");\n'
                        + 'if planner and type(CivvisSettleTurn) == "function" then CivvisSolo.channel.loaded(); end\n'
                        + "end\n"
@@ -378,6 +393,10 @@ def seat_sets(config: dict, settings: dict) -> dict[int, dict]:
     # Older Workshop versions ignore this. New ones identify each load.
     base["SoloLoadCheck"] = True
     sets = {workshop.BASE_SEAT: {**base, "RequireHarness": True}}
+    # The verified Workshop controller can send the full assignment,
+    # including Jack seats when only a few victories are enabled.
+    if base["SoloNamed"]:
+        sets[workshop.BASE_SEAT]["SoloSharedDeal"] = True
     for seat in SEATS:
         own = install.solo_seat_config(dict(config, SoloSeats=list(SEATS)), seat, settings)
         # Lists of one kind of thing are all the loader reads back.
