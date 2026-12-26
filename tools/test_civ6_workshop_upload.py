@@ -57,7 +57,7 @@ class FakeSteam:
 
     def until(self, done, seconds, message) -> None:
         for name, body in self.live.items():
-            (self.copy / name).write_text(body, encoding="utf-8")
+            (self.copy / name).write_bytes(body.encode("utf-8"))
         up.require(done(), message)
 
 
@@ -76,7 +76,8 @@ class UploadTest(unittest.TestCase):
         self.stage, self.copy = self.tmp / "stage", self.tmp / "copy"
         self.copy.mkdir()
         for name, body in self.old.items():
-            (self.copy / name).write_text(body, encoding="utf-8")
+            # The staged build and Steam agree byte for byte, also on Windows.
+            (self.copy / name).write_bytes(body.encode("utf-8"))
         self.package(f"Version {self.number}. Better.")
         self.steam = FakeSteam(dict(self.old))
         self.steam.copy = self.copy
@@ -102,7 +103,7 @@ class UploadTest(unittest.TestCase):
         self.assertEqual((kept["replaces"], kept["version"]), (rivals.build_id(self.old), self.number))
         self.assertIn("finished", kept)
 
-        (self.copy / rivals.MANIFEST).write_text(self.old[rivals.MANIFEST])
+        (self.copy / rivals.MANIFEST).write_bytes(self.old[rivals.MANIFEST].encode("utf-8"))
         self.steam.live = dict(self.old)
         self.refused("sent already", up.upload, self.steam, new, live_copy=self.copy)
         self.assertEqual(len(self.steam.sent), 1)
@@ -137,10 +138,10 @@ class UploadTest(unittest.TestCase):
         new = self.candidate()
         self.steam.live["extra"] = "changed on Steam since"
         self.refused("not the live one", up.upload, self.steam, new, live_copy=self.copy)
-        (self.copy / rivals.MANIFEST).write_text(self.build[rivals.MANIFEST])
+        (self.copy / rivals.MANIFEST).write_bytes(self.build[rivals.MANIFEST].encode("utf-8"))
         self.refused("is not newer", up.upload, self.steam, new, live_copy=self.copy)
-        (self.stage / "content" / rivals.MANIFEST).write_text(self.build[rivals.MANIFEST] + "\n")
-        (self.copy / rivals.MANIFEST).write_text(self.old[rivals.MANIFEST])
+        (self.stage / "content" / rivals.MANIFEST).write_bytes((self.build[rivals.MANIFEST] + "\n").encode("utf-8"))
+        (self.copy / rivals.MANIFEST).write_bytes(self.old[rivals.MANIFEST].encode("utf-8"))
         self.steam.live = dict(self.old)
         self.refused("changed on the way", up.upload, self.steam, new, live_copy=self.copy)
         self.assertEqual(self.steam.sent, [])

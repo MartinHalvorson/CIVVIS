@@ -3537,25 +3537,40 @@ Duel, only Conquest and Score on) had no screen, while the live seat stood at
 
 ```
 gene_screen --players 2 --width 44 --height 26 --city-states 3 --map pangaea \
-  --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace \
-  --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 \
-  --victories domination,score --target-mix domination,civvis \
-  --difficulty-rotate prince:1,king:1 --out rows.jsonl
+  --turns 250 --victories domination,score --target-mix domination \
+  --rivals firaxis-faithful --handicap rivals --rival-chairs 1 \
+  --rival-mod rhai-5-live --rival-live-yields --rival-host-tactics \
+  --rival-luxury-sales 60 --rival-peace-rate 65 --rival-war-pace 120 \
+  --difficulty king --trace --out rows.jsonl
 ```
 
-With `--deployment-genome`, 30 games a level (seeds 61000000+), against the 40
-live RHAI v5 duels that ended 2026-12-20 to 2026-12-21:
+**Corrected on 2026-12-25.** The recipe here before had neither
+`--rival-live-yields` nor the live army, and its rival made about twice what a
+real one does. Medians at Emperor, 40 games a column against the 28 live RHAI
+duels of December (these screen games had the goal `civvis`):
 
-| Level | Screen wins | Live wins | Screen: lost to Domination | Live: lost to Conquest |
-|---|---|---|---|---|
-| Deity | 0 of 30 | 0 of 16 | 25 of 30 | 13 of 16 |
-| Emperor | 0 of 30 | 0 of 7 | 25 of 30 | 6 of 7 |
-| Prince | 14 of 30 | 2 of 5 | 1 of 16 losses | 3 of 3 losses (one recorded as an elimination) |
+| Emperor | Live | Before | Now |
+|---|---:|---:|---:|
+| The rival's Science, turn 50 / 100 | 31 / 94 | 66 / 193 | 38 / 111 |
+| The rival's Production, turn 50 / 100 | 77 / 250 | 182 / 689 | 92 / 298 |
+| The rival's military strength, turn 100 | 1,070 | not read | 1,014 |
+| First war, turn | 86 | 58 | 76 |
+| Our wins | 0 of 28 | 0 of 40 | 1 of 40 |
 
-The seat never won at Emperor or above, so screen wins at Prince and King.
-⚠ At Prince the ending differs: the screen's rival mostly wins on Score, the
-live one by taking the capital, so a gene that only defends the capital reads
-weaker here than it would live.
+**Screen at King.** The seat wins 60 of 100 there and next to nothing from
+Emperor up (Deity: 0 of 40). Growth moves the wins at once. The same 100 maps,
+goal `civvis`: 61 as the seat is, 77 with one free Settler at turn 10, 92 with
+20% more Production. A game costs about 4.5 core-seconds.
+
+⚠ Still off:
+
+- King is too easy. Live the seat won 5 of 15, and 8 of its 10 losses were on
+  Score, where most of the screen's are conquests. The King rival's army is
+  also about 60% too strong at turn 100 (785 against 498). Compare two arms
+  here; do not read a win rate off it.
+- Give the goal `domination`, as the live duels had. `civvis` and `science`
+  turn into Score here, and a Score seat orders 2.2 Holy Sites by turn 60,
+  where 105 live duels for Domination had 0.01.
 
 **`--trace`** writes every major's economy at turns 10–100 by tens, 125, 150,
 175, 200 and 225 onto its row as `trace` (cities, population, the five yields

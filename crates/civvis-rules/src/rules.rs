@@ -1920,6 +1920,18 @@ pub struct PolicySpec {
     pub legacy_effects: Option<Box<GovEffects>>,
 }
 
+/// A government's tier, which Government Plaza buildings and Legacy cards go
+/// by. Chiefdom has none.
+pub fn government_tier(government: &str) -> Option<u8> {
+    match government {
+        "autocracy" | "oligarchy" | "classical_republic" => Some(1),
+        "monarchy" | "merchant_republic" | "theocracy" => Some(2),
+        "communism" | "democracy" | "fascism" => Some(3),
+        "corporate_libertarianism" | "digital_democracy" | "synthetic_technocracy" => Some(4),
+        _ => None,
+    }
+}
+
 impl PolicySpec {
     /// Whether this card is on offer to a civilization in `age` during
     /// `era`. Ordinary cards ignore both; Dark Age cards need the age and the
