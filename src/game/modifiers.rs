@@ -159,6 +159,9 @@ impl Game {
             unit_tag: None,
             unit_promotion_class: None,
             unit_domain: None,
+            unit_abilities: None,
+            plot_adjacent_feature: None,
+            plot_is_hills: None,
         }
     }
 
@@ -213,7 +216,7 @@ impl Game {
             unit_promotion_class: spec
                 .map(|s| s.promotion_class.as_str())
                 .filter(|s| !s.is_empty()),
-            unit_domain: spec.and_then(|s| s.domain.as_deref()),
+            unit_domain: spec.map(|s| s.domain.as_deref().unwrap_or("land")),
             ..self.modifier_context(unit.owner)
         }
     }
@@ -344,6 +347,14 @@ impl Game {
     }
 
     #[inline]
+    pub(super) fn unit_ignores_rivers_from_modifiers(&self, unit: &Unit) -> bool {
+        if !self.player_has_unit_effect_modifiers(unit.owner, "ignore_rivers") {
+            return false;
+        }
+        self.unit_modifier_effect(unit, "ignore_rivers") > 0.0
+    }
+
+    #[inline]
     pub(super) fn unit_ignores_terrain_from_modifiers(&self, unit: &Unit) -> bool {
         if !self.player_has_unit_effect_modifiers(unit.owner, "ignore_terrain_cost") {
             return false;
@@ -353,8 +364,9 @@ impl Game {
 
     #[inline]
     pub(super) fn unit_hills_move_cost_from_modifiers(&self, unit: &Unit) -> f64 {
-        if unit.climbs_hills_freely() {
-            return 1.0;
+        let wonder = self.wonder_hills_move_cost(unit);
+        if wonder > 0.0 {
+            return wonder;
         }
         if !self.player_has_unit_effect_modifiers(unit.owner, "hills_move_cost") {
             return 0.0;

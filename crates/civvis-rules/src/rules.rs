@@ -411,6 +411,10 @@ pub struct FeatureSpec {
     pub chop: BTreeMap<String, f64>,
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+    /// Contextual `data/modifiers.json` bundles owned by this feature (e.g.
+    /// Natural Wonder proximity unit abilities granted from `GameModifiers`).
+    #[serde(default)]
+    pub contextual_modifiers: Vec<String>,
 }
 
 impl FeatureSpec {
@@ -665,6 +669,10 @@ pub struct ImprovementSpec {
     pub bonus_pillage: BTreeMap<String, PillageReward>,
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+    /// Contextual `data/modifiers.json` bundles owned by this feature (e.g.
+    /// Natural Wonder proximity unit abilities granted from `GameModifiers`).
+    #[serde(default)]
+    pub contextual_modifiers: Vec<String>,
 }
 
 impl ImprovementSpec {
@@ -939,6 +947,10 @@ pub struct DistrictSpec {
     pub loyalty: f64,
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+    /// Contextual `data/modifiers.json` bundles owned by this feature (e.g.
+    /// Natural Wonder proximity unit abilities granted from `GameModifiers`).
+    #[serde(default)]
+    pub contextual_modifiers: Vec<String>,
 }
 
 impl DistrictSpec {
@@ -1438,6 +1450,10 @@ pub struct ProjectSpec {
     pub full_power_while_active: bool,
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+    /// Contextual `data/modifiers.json` bundles owned by this feature (e.g.
+    /// Natural Wonder proximity unit abilities granted from `GameModifiers`).
+    #[serde(default)]
+    pub contextual_modifiers: Vec<String>,
 }
 
 impl ProjectSpec {
@@ -1960,17 +1976,19 @@ pub enum ModifierCollection {
     Player,
     PlayerCities,
     PlayerUnits,
+    AllUnits,
 }
 
 /// One atomic predicate in a modifier requirement set.
 ///
 /// Civ VI's requirement tables are much larger than this deliberately small
 /// slice. These predicates cover the high-frequency player facts (government,
-/// identity, religion, age, and completed research/cards) plus unit state and
+/// identity, religion, age, and completed research/cards), unit state and
 /// identity (`unit_embarked`, `unit_wounded`, `unit_kind`, `unit_tag`,
-/// `unit_promotion_class`, `unit_domain`). A row may combine fields with AND
-/// semantics; requirement sets provide `all`, `any`, and `none` groups around
-/// them.
+/// `unit_promotion_class`, `unit_domain`, `unit_ability`), and plot predicates
+/// (`plot_adjacent_feature`, `plot_is_hills`). A row may combine fields with
+/// AND semantics; requirement sets provide `all`, `any`, and `none` groups
+/// around them.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct ModifierRequirement {
@@ -1993,6 +2011,9 @@ pub struct ModifierRequirement {
     pub unit_tag: Option<String>,
     pub unit_promotion_class: Option<String>,
     pub unit_domain: Option<String>,
+    pub unit_ability: Option<String>,
+    pub plot_adjacent_feature: Option<String>,
+    pub plot_is_hills: Option<bool>,
 }
 
 impl ModifierRequirement {
@@ -2013,6 +2034,9 @@ impl ModifierRequirement {
             && self.unit_tag.is_none()
             && self.unit_promotion_class.is_none()
             && self.unit_domain.is_none()
+            && self.unit_ability.is_none()
+            && self.plot_adjacent_feature.is_none()
+            && self.plot_is_hills.is_none()
     }
 
     fn validate(&self, modifier: &str, group: &str, index: usize) -> Result<(), String> {
@@ -2036,6 +2060,11 @@ impl ModifierRequirement {
             ("unit_tag", self.unit_tag.as_deref()),
             ("unit_promotion_class", self.unit_promotion_class.as_deref()),
             ("unit_domain", self.unit_domain.as_deref()),
+            ("unit_ability", self.unit_ability.as_deref()),
+            (
+                "plot_adjacent_feature",
+                self.plot_adjacent_feature.as_deref(),
+            ),
         ] {
             if value.is_some_and(str::is_empty) {
                 return Err(format!(
@@ -2058,6 +2087,14 @@ impl ModifierRequirement {
         fn contains(expected: Option<&String>, actual: Option<&NameSet>) -> bool {
             expected.is_none_or(|expected| {
                 actual.is_some_and(|actual| actual.contains(&Name::new(expected)))
+            })
+        }
+        fn has_ability(expected: Option<&String>, actual: Option<&[&str]>) -> bool {
+            expected.is_none_or(|expected| {
+                actual.is_some_and(|list| {
+                    list.iter()
+                        .any(|ability| expected.eq_ignore_ascii_case(ability))
+                })
             })
         }
         fn tag_matches(expected: Option<&String>, context: &ModifierContext<'_>) -> bool {
@@ -2107,6 +2144,12 @@ impl ModifierRequirement {
                 context.unit_promotion_class,
             )
             && same(self.unit_domain.as_ref(), context.unit_domain)
+            && has_ability(self.unit_ability.as_ref(), context.unit_abilities)
+            && same(
+                self.plot_adjacent_feature.as_ref(),
+                context.plot_adjacent_feature,
+            )
+            && same_bool(self.plot_is_hills, context.plot_is_hills)
     }
 }
 
@@ -2133,6 +2176,9 @@ pub struct ModifierContext<'a> {
     pub unit_tag: Option<&'a str>,
     pub unit_promotion_class: Option<&'a str>,
     pub unit_domain: Option<&'a str>,
+    pub unit_abilities: Option<&'a [&'a str]>,
+    pub plot_adjacent_feature: Option<&'a str>,
+    pub plot_is_hills: Option<bool>,
 }
 
 /// A Civ VI-style requirement set with explicit Boolean grouping.
@@ -4683,6 +4729,15 @@ impl Rules {
                 if !rules.modifiers.contains_key(name) {
                     return Err(format!(
                         "wonders.json.{wonder} attaches missing contextual modifier {name}"
+                    ));
+                }
+            }
+        }
+        for (feature, spec) in &rules.features {
+            for name in &spec.contextual_modifiers {
+                if !rules.modifiers.contains_key(name) {
+                    return Err(format!(
+                        "features.json.{feature} attaches missing contextual modifier {name}"
                     ));
                 }
             }

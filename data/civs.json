@@ -891,6 +891,9 @@
       "golden_dedication_era_score": 1,
       "same_religion_envoy_bonus": 1
     },
+    "modifiers": [
+      "trait_leader_faith_kills"
+    ],
     "note": "Strength is in Unity: +50% production toward defensive buildings, and Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses. Glory of the World, Kingdom and Faith: a unit's kill pays Faith worth 50% of the dead unit's strength",
     "traits": [
       "religious_major_civ"
