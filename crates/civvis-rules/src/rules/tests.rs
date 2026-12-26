@@ -683,11 +683,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `data/abilities.json`, at the amounts it had in code.
     // 2026-12-25: Stepwells house 1 more at Sanitation, Golf Courses at
     // Globalization, and Kampungs at Mass Production, not Civil Engineering.
+    // 2026-12-25: a government says in numbers what its Strength is for, what its
+    // Palace pays and how little it tolerates others: amounts it had in code.
     // 2026-12-26: `parameters.json` has the World Congress's resolutions: the eras
     // and the amounts that stood in code.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:c7600d1048d2f7ec"
+        "fnv1a64:5d030e7634731395"
     );
 }
 

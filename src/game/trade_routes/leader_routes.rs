@@ -210,7 +210,12 @@ impl Game {
                 }
             }
             RouteTrait::Aksum if !domestic => {
-                let resources = self.count_owned_tiles(origin, |tile| tile.resource.is_some());
+                // `TRADE_ROUTE_YIELD_PER_LOCAL_{BONUS,LUXURY,STRATEGIC}_RESOURCE`:
+                // artifacts have no row, and a deposit pays once it is in sight.
+                let resources = self.count_owned_tiles(origin, |tile| {
+                    (tile.resource)
+                        .is_some_and(|resource| self.resource_pays_beside(origin.owner, resource))
+                });
                 route.faith += 0.5 * resources;
             }
             RouteTrait::CasaDaIndia if !domestic => pct += 50.0,

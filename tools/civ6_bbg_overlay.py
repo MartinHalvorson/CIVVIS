@@ -213,8 +213,61 @@ NOTES = {
     "policies/bastions": "+6 City Defense.",
     "policies/defense_of_motherland": "+50% late support-unit Production.",
     "policies/free_market": HALVES.format(100, "Gold", "Commercial Hub", 4),
+    "governments/autocracy":
+        "+1 to every yield for a Government Plaza, a Diplomatic Quarter and each building in"
+        " them. A Monument pays +1 Food and +1 Production in a city with a specialty"
+        " district. +10% Production toward wonders.",
+    "governments/oligarchy":
+        "+1 Combat Strength for each promotion a unit has. +40% combat experience. Civilian"
+        " and support units have +1 Movement if they start their turn in friendly territory.",
+    "governments/monarchy":
+        "+1 Housing for each level of Walls, and +2 Culture from Renaissance Walls. +50%"
+        " Influence points.",
+    "governments/merchant_republic":
+        "+10% Gold in cities with a Governor. Ships and embarked units have +1 Movement."
+        " +15% Production toward districts.",
     "governments/communism":
-        "+1 Production for each Citizen in cities with a Governor. +10% Science.",
+        "+1 Production for each Citizen in cities with a Governor. +10% Science in cities"
+        " with a Campus. 30% less Tourism to and from other governments.",
+    "governments/democracy":
+        "+5 Food, +2 Production and +4 Gold for both cities from Trade Routes to an ally's"
+        " city or to a city-state you are Suzerain of. Gold buys at 15% less. A city with 8"
+        " Amenities to spare makes 4% more Gold, Culture and Faith.",
+    "governments/fascism":
+        "+5 Combat Strength for every unit, and +50% Production toward units. 30% less"
+        " Tourism to and from other governments.",
+    "governments/corporate_libertarianism":
+        "+5 Combat Strength for every unit. +25% Gold in a city with a Commercial Hub, and"
+        " +50% Production toward military units in one with a Harbor, an Encampment or an"
+        " Aerodrome. +5 Oil, Aluminum and Uranium a turn, and 1 more of each Strategic"
+        " resource from every improvement on one. 40% less Tourism to and from other"
+        " governments.",
+    "governments/digital_democracy":
+        "+2 Amenities in every city, +2 Culture from each specialty district and +2 Tourism"
+        " from each district. The Tourism of others is worth 50% less here.",
+    "governments/synthetic_technocracy":
+        "+10 Power in every city, +50% Production toward the projects of the space race, and"
+        " +100% toward the Campus, Harbor, Industrial Zone and Spaceport and their buildings."
+        " 40% less Tourism to and from other governments.",
+    "policies/gov_autocracy":
+        "Autocratic Legacy gives +1 to every yield for a Government Plaza, a Diplomatic"
+        " Quarter and each building in them, and +1 Food and +1 Production from a Monument"
+        " in a city with a specialty district, after leaving Autocracy.",
+    "policies/gov_oligarchy":
+        "Oligarchic Legacy gives a unit +1 Combat Strength for each promotion it has, and"
+        " +40% combat experience, after leaving Oligarchy.",
+    "policies/gov_monarchy":
+        "Monarchic Legacy gives +1 Housing per level of Walls and +2 Culture from"
+        " Renaissance Walls, after leaving Monarchy.",
+    "policies/gov_merchant_republic":
+        "The Merchant Republic's Legacy gives +10% Gold in cities with a Governor and +1"
+        " Movement for ships and embarked units, after leaving Merchant Republic.",
+    "policies/gov_fascism":
+        "Fascist Legacy gives +5 Combat Strength outside your own territory, after leaving"
+        " Fascism.",
+    "policies/gov_democracy":
+        "Democratic Legacy gives +5 Food, +2 Production and +4 Gold to both ends of Trade"
+        " Routes with allies and city-states we are Suzerain of, after leaving Democracy.",
     "promotions/ambush": "+15 Combat Strength.",
     "promotions/battlecry": "+5 Combat Strength when attacking melee and ranged units.",
     "promotions/embolon": "+5 Combat Strength against naval units.",
@@ -456,6 +509,20 @@ def drop_abilities_moved_to_others(
             continue
         if holders.get(trait) and holders[trait] <= elsewhere:
             del rows[key]
+
+
+def drop_modifiers_taken_away(database: fidelity.Database, ours: Ours) -> None:
+    """Take off our cards and governments what ``modifiers.json`` attaches to
+    them and the mod does not any more."""
+    for file, (table, prefix) in ability_values.WHOLE.items():
+        for name, entry in ours.file(file).items():
+            attached = entry.get("modifiers", [])
+            kept = [
+                modifier for modifier in attached
+                if (prefix + name.upper(), modifier.upper()) in database.tables[table]
+            ]
+            if kept != attached:
+                put(entry, "modifiers", kept or None)
 
 
 def drop_level_above_ecstatic(database: fidelity.Database) -> None:
@@ -826,6 +893,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     drop_abilities_moved_to_others(modded, stock, modded_path, ours)
     name_new_cards(modded)
     drop_level_above_ecstatic(modded)
+    drop_modifiers_taken_away(modded, ours)
     written: dict[str, int] = {}
     revalued: set[str] = set()
     left: dict[str, list[str]] = {}
@@ -877,7 +945,9 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     left_out = ability_values.card_parts_left_out(
         stock.tables, modded.tables, fidelity.load_ours
     )
-    parts = ability_values.CARD_PARTS_NOT_CARRIED
+    parts = {
+        **ability_values.CARD_PARTS_NOT_CARRIED, **ability_values.GOVERNMENT_PARTS_NOT_CARRIED,
+    }
     problems += [
         f"{card} {modifier}: nothing of ours says it"
         for card, modifier in sorted(left_out) if modifier not in parts

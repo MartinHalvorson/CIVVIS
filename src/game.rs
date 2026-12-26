@@ -2707,7 +2707,6 @@ pub(crate) struct UnitPowerTable {
     defend_promo_slot: Vec<u8>,
     defend_promo_rows: Vec<[f64; 4]>,
     era_embarked_strength: [f64; 9],
-    fascism_combat_strength: f64,
     deity_yield_pct: Option<Yields>,
 }
 
@@ -2775,10 +2774,6 @@ impl UnitPowerTable {
                 era_embarked_strength[i] = spec.embarked_strength;
             }
         }
-        let fascism_combat_strength = rules
-            .governments
-            .get("fascism")
-            .map_or(0.0, |spec| spec.effects.combat_strength);
         let deity_yield_pct = rules
             .difficulties
             .get("deity")
@@ -2792,7 +2787,6 @@ impl UnitPowerTable {
             defend_promo_slot,
             defend_promo_rows,
             era_embarked_strength,
-            fascism_combat_strength,
             deity_yield_pct,
         }
     }
@@ -3582,6 +3576,9 @@ struct NavalMoveTerms {
     /// Hic Sunt Dracones in a Golden or Heroic Age.
     exploration_age: f64,
     /// Letters of Marque's, for a naval raider.
+    /// Its government's, for a ship and for an embarked unit.
+    naval_government: f64,
+    embarked_government: f64,
     raider_card: f64,
 }
 
@@ -15829,10 +15826,6 @@ impl Game {
         }
         let mut s = self.unit_unembarked_strength_with_tables(u, tables);
         if defending {
-            // `unit_unembarked_strength` is the attack-side value, so the
-            // attacking-only half of the government bonus comes back off.
-            // FASCISM_ATTACK_BUFF carries FASCISM_REQUIREMENTS, a single
-            // REQUIREMENT_PLAYER_IS_ATTACKING.
             struct DefendStrengthNames {
                 forest: Name,
                 jungle: Name,
@@ -15845,17 +15838,9 @@ impl Game {
                 jungle: crate::name!("jungle"),
                 marsh: crate::name!("marsh"),
             });
-            let owner = &self.players[u.owner];
             let power = UnitPowerTable::get(&self.rules);
-            if owner
-                .government
-                .as_deref()
-                .is_some_and(|gov| gov.len() == 7 && gov == "fascism")
-                && self.reaches(strength_reach::Reach::Card, u)
-            {
-                s -= power.fascism_combat_strength;
-            }
-            s -= self.fascist_legacy_strength(u);
+            // `unit_unembarked_strength` is the attack-side value.
+            s -= self.government_attack_strength(u);
             s += self.gdr_armor_bonus(u);
             s += self.ground_strength(u, u.pos);
             // Montezuma's is for attacks.

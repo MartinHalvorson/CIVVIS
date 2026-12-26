@@ -2672,7 +2672,7 @@ class Page(unittest.TestCase):
             "The first steps are listed best win rate first; press one to list the steps after it, then the third,",
             "A row is CIVVIS&#8217;s win rate over the games whose build order opened with exactly the steps down to it and, in brackets, those games.",
             "An item bought with Gold or Faith, or handed over (a pantheon&#8217;s free Settler or Builder), is not a step.",
-            "Every finished game against the Deity AI on the run ledger counts, in a tournament or not: a win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.",
+            "Every finished game on record against the Deity AI counts, in a tournament or not: a win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.",
             "A build order only one game played is not opened further.",
         ):
             self.assertIn(sentence, block)
