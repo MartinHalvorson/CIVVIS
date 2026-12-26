@@ -10,7 +10,7 @@ fn the_mask_agrees_with_the_rule_on_every_ground() {
     let tables = movement::movement_tables(&game.rules);
     let masks = TravRuleFlags::get(&game.rules);
     let plain = {
-        let mut tile = game.map.tiles.values().next().unwrap().clone();
+        let mut tile = *game.map.tiles.values().next().unwrap();
         (tile.feature, tile.wonder, tile.district) = (None, None, None);
         tile
     };
@@ -30,7 +30,7 @@ fn the_mask_agrees_with_the_rule_on_every_ground() {
         for feature in features() {
             for (wonder, district) in wonders.into_iter().flat_map(|w| districts.map(|d| (w, d))) {
                 for flags in 0..16u8 {
-                    let mut tile = plain.clone();
+                    let mut tile = plain;
                     (tile.terrain, tile.feature) = (terrain, feature);
                     (tile.wonder, tile.district) = (wonder, district);
                     tile.still_walked = flags & 1 != 0;
