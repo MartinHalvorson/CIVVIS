@@ -391,14 +391,13 @@ impl AdvancedAi {
                     }
                     let left = g.science_left(pid, Name::new(tech));
                     (left / Self::research_rate(g, pid, true)).ceil().max(1.0)
-                } else if let Some(civic) = trigger.strip_prefix("civic:") {
+                } else {
+                    let civic = trigger.strip_prefix("civic:")?;
                     if g.players[pid].civic.as_deref() != Some(civic) {
                         return None;
                     }
                     let left = g.culture_left(pid, Name::new(civic));
                     (left / Self::research_rate(g, pid, false)).ceil().max(1.0)
-                } else {
-                    return None;
                 }
             }
         };
