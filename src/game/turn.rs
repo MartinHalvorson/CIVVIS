@@ -698,7 +698,12 @@ impl Game {
         }
         let civic_finished = completed_civic.is_some();
         if let Some((node, first)) = completed_civic {
-            self.note(pid, "Culture", format!("adopted {}", pretty(&node)), None);
+            self.note(
+                pid,
+                "Culture",
+                format!("adopted {}", crate::pedia::title_in("civics", &node)),
+                None,
+            );
             self.apply_tree_completion(pid, false, &node, first);
         }
         if self.players[pid].is_city_state() {

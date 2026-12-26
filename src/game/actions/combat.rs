@@ -549,13 +549,8 @@ impl Game {
                     && !self.is_embarked(u)
             })
             .count();
-        let tegh = if additional > 0 {
-            self.promotion_effect(&self.units[&uid], crate::name!("flanking_combat_strength"))
-        } else {
-            0.0
-        };
         if !self.flanking_support_unlocked(owner) {
-            return tegh;
+            return 0.0;
         }
         let multiplier =
             self.percent_multiplier(&self.units[&uid], crate::name!("flanking_multiplier"));
@@ -566,7 +561,7 @@ impl Game {
             _ => self.great_person_bonus(owner, "great_person:land_flanking_bonus_pct"),
         };
         let person_multiplier = 1.0 + taught / 100.0;
-        2.0 * additional as f64 * multiplier * person_multiplier + tegh
+        2.0 * additional as f64 * multiplier * person_multiplier
     }
 
     pub(in crate::game) fn support_bonus(&self, defender: &Unit) -> f64 {

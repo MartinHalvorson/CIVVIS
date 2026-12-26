@@ -37,7 +37,7 @@ fn after(g: &Game) -> VictoryTarget {
 
 #[test]
 fn a_science_seat_leaves_when_it_does_not_lead() {
-    for players in [4, 6, 8] {
+    for players in [3, 4, 6, 8] {
         let mut g = trailing(players, "prince");
         assert_eq!(after(&g), VictoryTarget::Culture, "{players} players");
         // Ahead in science and level in technologies, it stays.
@@ -115,7 +115,7 @@ fn elsewhere_it_plays_science_to_the_end() {
     for rung in ["king", "immortal", "deity"] {
         stays(&trailing(6, rung), rung);
     }
-    stays(&trailing(3, "prince"), "three civilizations");
+    stays(&trailing(3, "king"), "three civilizations against a bonus");
     let mut g = trailing(6, "prince");
     g.victory_conditions.culture = false;
     stays(&g, "Culture is closed");
