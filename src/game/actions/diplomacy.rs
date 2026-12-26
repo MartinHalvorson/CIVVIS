@@ -57,46 +57,6 @@ impl Game {
         }
     }
 
-    pub(in crate::game) fn research_alliance_boost_candidate(
-        &self,
-        recipient: usize,
-        source: usize,
-    ) -> Option<Name> {
-        self.players[source]
-            .techs
-            .iter()
-            .chain(self.players[source].boosted_techs.iter())
-            .filter(|tech| {
-                !self.players[recipient].techs.contains(*tech)
-                    && !self.players[recipient].boosted_techs.contains(*tech)
-            })
-            .min_by(|left, right| {
-                let left_spec = &self.rules.techs[*left];
-                let right_spec = &self.rules.techs[*right];
-                left_spec
-                    .era
-                    .cmp(&right_spec.era)
-                    .then_with(|| left_spec.cost.partial_cmp(&right_spec.cost).unwrap())
-                    .then_with(|| left.cmp(right))
-            })
-            .cloned()
-    }
-
-    pub(in crate::game) fn share_research_alliance_boosts(&mut self, first: usize, second: usize) {
-        let first_boost = self.research_alliance_boost_candidate(first, second);
-        let second_boost = self.research_alliance_boost_candidate(second, first);
-        if let Some(technology) = first_boost {
-            self.players[first]
-                .boosted_techs
-                .insert(Name::new(&technology));
-        }
-        if let Some(technology) = second_boost {
-            self.players[second]
-                .boosted_techs
-                .insert(Name::new(&technology));
-        }
-    }
-
     /// Declaring on a city-state has its own witnesses in Gathering Storm:
     /// the Suzerain receives 100 grievances, while every other major with an
     /// Envoy there receives 50. These are explicitly enumerated rather than
@@ -1487,8 +1447,7 @@ impl Game {
                 .insert(second_key, stored_points);
             if alliance.kind == "research"
                 && alliance.level >= 2
-                && turn > 0
-                && turn.is_multiple_of(self.standard_duration(30))
+                && self.shares_a_eureka_now(alliance.ends)
             {
                 self.share_research_alliance_boosts(pid, partner);
             }
