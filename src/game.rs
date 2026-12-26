@@ -7826,7 +7826,7 @@ pub struct City {
     pub freed_by: Option<usize>,
     /// Its place in its owner's list of cities. A new city takes the place left
     /// empty last ([`Player::empty_roster_places`]), or the next one.
-    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
+    #[serde(default)]
     pub roster_place: u16,
     /// Loyalty brought this city to its owner, who has not said yet whether to
     /// keep it. Ending the turn keeps it.
