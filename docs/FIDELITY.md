@@ -8036,9 +8036,10 @@ Eight tiles, with the nearer side taken as the guest, names the logged offer in
 does better.
 
 Two things are taken, not measured: the ring around a shown city is seen with
-it, and every seat accepts the offer. Our live seat declines to show a guest its
-own city, so a rival that meets it there may know less than the engine says. A
-contact the World Congress makes shows nothing.
+it, and every seat accepts the offer. Our live seat shows no rival where it
+lives (operator, 2026-12-25): it declines to show a guest its own city and to
+exchange capitals, so a rival may know less than the engine says, and so may we.
+A contact the World Congress makes shows nothing.
 
 ## Combat experience by difficulty (2026-12-25)
 
