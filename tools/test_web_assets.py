@@ -3067,6 +3067,15 @@ turn = 2;
 eq(victoryCityShare({cities:1, city_total:15}), "7%", "a whole percent");
 eq(victoryCityShare({city_total:15}), "0%", "a civilization that holds no city");
 eq(victoryCityShare({cities:15, city_total:15}), "100%", "every city on the map");
+// A seat that has not met everyone knows of too few cities: each it has not met
+// counts as one, and the share is the most it can be. It once read 100%.
+const alone = {capitals:1, target:6, cities:2, city_total:2, unmet:14, progress:16.7};
+eq(victoryCityShare(alone), "\u226413%", "two cities known, fourteen more at the least");
+eq(victoryMeterFill("domination", alone), 12.5, "and the meter with it");
+eq(victoryDescription("domination", alone),
+   "2 of at least 16 cities on the map (one counted for each of the 14 not met yet) · " +
+   "1 of 6 original capitals controlled, their own counted", "and the hover");
+eq(victoryCityShare({...metric, unmet:0}), "25%", "everyone met");
 eq(victoryCityShare({capitals:3, target:6, progress:50}), "", "an older frame has no share to print");
 eq(victoryTrackerStats("domination", {capitals:3, target:6, progress:50}), "3/6", "nor a column for it");
 // Religion prints the spread of the faith, not the ownership of cities or
