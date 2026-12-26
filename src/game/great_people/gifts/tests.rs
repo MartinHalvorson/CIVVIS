@@ -1071,5 +1071,5 @@ fn medicis_bank_holds_two_great_works() {
     let bank = crate::name!("bank");
     let there = game.cities.get_mut(&city).unwrap();
     there.pillaged_buildings.insert(bank);
-    assert_eq!(any(&game), before, "none in a pillaged Bank");
+    assert_eq!(any(&game), before + 2, "and keeps them through pillage");
 }

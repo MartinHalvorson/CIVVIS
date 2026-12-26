@@ -8743,6 +8743,24 @@ The shipped panel orders the repair with no plot, because the city "already has 
 building" (`BuildBuilding` in `ProductionPanel.lua`). The control mod looked for
 ground instead and would have refused its own order; it asks the city first now.
 
+## Two incomes that are the player's (2026-12-25)
+
+The library adds a civilization's Science, Culture, Gold and Faith up from its cities and
+then from a list of its own: beliefs, Envoys, tributaries, Delegations, alliances
+(`a391dc`, `8ddeb4`, `9fda90`). Two of ours were off.
+
+**Gold for each Envoy** (Merchant Confederation, a City-State Emergency's prize) counts
+every Envoy that counts in the city-state (`9a8714`): Amani's two and Puppeteer's doubling
+with those sent. CIVVIS counted those sent. In 420 logged games the card went in or out
+three times with Amani established in a city-state. Gold a turn moved by 57.0 for 57
+Envoys and by 10 for 10, her two among them both times; the third time four other Gold a
+turn moved with it.
+
+**The Faith of a Religious Alliance at Level 3**, 1 for each citizen who follows the
+religion the ally founded, is paid to the player (`925d04`). CIVVIS paid it into the city,
+where Amenities and a rival's handicap took their percentages of it. None of the 420
+games had a Religious Alliance to measure.
+
 ## An Alliance is a Defensive Pact (2026-12-24)
 
 `LOC_DIPLOACTION_ALLIANCE_DESCRIPTION`: "Allies may not go to war, automatically have
@@ -11012,6 +11030,22 @@ Another city's Archaeologist is no hindrance (699 listed). What one digs up goes
 the museum of the city that trained it: 99 of 99 Artifacts, and three more came with
 a captured museum. The engine still houses works anywhere in the empire. The rule is
 `Game::museum_wants_an_archaeologist`, for training and buying alike.
+
+## Pillage leaves Great Works alone (2026-12-25)
+
+A pillaged building stops paying its own yields. CIVVIS closed its Great Work slots too,
+so the works in it paid no Culture, Faith or Tourism until it was repaired, and a full
+museum lost its theme. The game does neither.
+
+| What was read | What it says |
+|---|---|
+| The host's own ledger of each city's yields, on the 260 city-turns in the logged games when a building holding works was pillaged or repaired and the works did not change | the line "from GreatWorks", Culture and Faith, was the same on 254; it rose on the other six, two of them for works in the Palace. A museum with all three slots full was in 99 of them, and the line was the same on 98 |
+| The library's sum of a city's Great Work Tourism (`2a23dc`, `2a2448`) and its search for a free slot (`2a1bc0`, `2a1c64`) | neither asks whether the building is pillaged |
+
+So a work in a pillaged building goes on paying, a full hall stays themed, and a new work
+can go in. The building's own Culture goes, as before. An Archaeological Museum still
+trains nobody while it is pillaged (above). For Sundiata's Market the live board goes on
+reading a pillaged one as closed, which only makes its orders more careful.
 
 **A tied score.** The expansion's three lines of the score have places in the order
 that breaks a tie: `TieBreakerPriority` is 1030 for buildings, 1020 for foreign
