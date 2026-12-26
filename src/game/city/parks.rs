@@ -66,6 +66,17 @@ enum SetAppeal {
     None,
 }
 
+/// What a city and its owner add to the Appeal of the city's tiles.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct CityAppeal {
+    /// On every tile that can have it from more than itself.
+    everywhere: i32,
+    /// From each neighbor of the city's that has a feature nobody improved.
+    unimproved_feature: i32,
+    /// From each Rainforest and Marsh beside the tile.
+    rainforest_marsh: i32,
+}
+
 /// Whether nobody improved this tile. A National Park, an improvement here, is
 /// none in the game: its tiles read no improvement.
 #[inline]
@@ -243,26 +254,8 @@ impl Game {
         }
         let owner_city_id = tile.owner_city;
         let owner_city = owner_city_id.and_then(|city_id| self.cities.get(&city_id));
-        let (biosphere, empire_appeal, city_gov_appeal) = if let Some(city) = owner_city {
-            let owner = city.owner;
-            let (bio, emp) = if self.cities.player_has_any_wonder(owner) {
-                (
-                    self.empire_wonder_effect(owner, names.rainforest_marsh_adjacent_appeal) as i32,
-                    self.empire_wonder_effect(owner, names.empire_appeal) as i32,
-                )
-            } else {
-                (0, 0)
-            };
-            let gov = if !self.players[owner].governor_roster.is_empty() {
-                self.governor_effect(owner, city.id, names.appeal) as i32
-            } else {
-                0
-            };
-            (bio, emp, gov)
-        } else {
-            (0, 0, 0)
-        };
-        let mut appeal = empire_appeal;
+        let brought = (owner_city.map(|city| self.city_appeal(city))).unwrap_or_default();
+        let mut appeal = brought.everywhere;
         if let Some(SetAppeal::Base(base)) = set {
             appeal += base;
         } else {
@@ -273,26 +266,38 @@ impl Game {
                     appeal,
                     &tiles[ni as usize],
                     owner_city_id,
-                    city_gov_appeal,
-                    biosphere,
+                    brought.unimproved_feature,
+                    brought.rainforest_marsh,
                     names,
                 );
             }
         }
-        if let Some(city) = owner_city {
-            appeal += i32::from(city.keepsakes.appeal);
-            if !city.wonders.is_empty() {
-                for wonder in city.wonders.keys() {
-                    let effects = &self.rules.wonders[wonder].effects;
-                    if !effects.is_empty() {
-                        if let Some(v) = effects.get_name(names.city_appeal) {
-                            appeal += v as i32;
-                        }
-                    }
-                }
+        appeal
+    }
+
+    /// What `city` and its owner add to the Appeal of its tiles.
+    pub(super) fn city_appeal(&self, city: &City) -> CityAppeal {
+        let names = ParkNames::get();
+        let owner = city.owner;
+        let mut brought = CityAppeal {
+            everywhere: i32::from(city.keepsakes.appeal),
+            ..CityAppeal::default()
+        };
+        if self.cities.player_has_any_wonder(owner) {
+            let empire = |effect: Name| self.empire_wonder_effect(owner, effect) as i32;
+            brought.rainforest_marsh = empire(names.rainforest_marsh_adjacent_appeal);
+            brought.everywhere += empire(names.empire_appeal);
+        }
+        if !self.players[owner].governor_roster.is_empty() {
+            brought.unimproved_feature = self.governor_effect(owner, city.id, names.appeal) as i32;
+        }
+        for wonder in city.wonders.keys() {
+            let effects = &self.rules.wonders[wonder].effects;
+            if !effects.is_empty() {
+                brought.everywhere += effects.get_name(names.city_appeal).unwrap_or(0.0) as i32;
             }
         }
-        appeal
+        brought
     }
 
     /// The four tiles of a park on a globe: a tile, two of its neighbours that

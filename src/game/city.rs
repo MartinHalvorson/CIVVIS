@@ -56,6 +56,8 @@ pub(in crate::game) use leader_yields::LeaderYields;
 mod rivers;
 /// What a tile pays, with all that its owner and its city add. See
 /// `game/city/tile_yields.rs`.
+/// What a city brings to the readings of its tiles. See `game/city/tile_facts.rs`.
+pub(super) mod tile_facts;
 mod tile_yields;
 /// What a unique improvement would pay on a plot. See
 /// `game/city/unique_improvement_pay.rs`.

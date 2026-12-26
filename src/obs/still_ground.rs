@@ -1,16 +1,18 @@
-//! Land nobody owns, marked as the frame before marked it.
+//! Land nothing happened to, marked as the frame before marked it.
 //!
 //! ★★★ A FRAME DESCRIBED EVERY TILE OF THE GLOBE TO FIND THE FEW THAT CHANGED.
-//! Two tiles in three belong to nobody and nothing happens on them for whole
-//! ages, and each was described and hashed again on every frame.
+//! Fewer than a hundred of 3,242 do in a turn, and each was described and
+//! hashed again on every frame.
 //!
-//! What such a tile's document says comes from the tile, the six around it and
-//! a few facts of the whole world. So where none of those tiles was opened for
-//! writing since the last frame, and none is anybody's, the mark is the same.
-//! An owner brings techs, Governors and Wonders into it, so owned land and the
-//! tiles beside it are always described.
+//! What a tile's document says comes from the tile, the six around it, a few
+//! facts of the whole world and what the cities that have those seven bring to
+//! their tiles ([`TileFacts`]). Where none of the seven was opened for writing
+//! since the last frame, and no city that has one of them brings anything else
+//! than it did, the mark is the same. A tile that asks more of its city, such as
+//! one with a district, is always described.
 
 use super::*;
+use crate::game::TileFacts;
 use crate::rules::Rules;
 use std::sync::{Arc, Weak};
 
@@ -22,8 +24,9 @@ struct LastFrame {
     world_era: usize,
     revealed: RevealedResources,
     marks: Vec<u64>,
-    /// The tiles more went into than the ground and the ground around it.
+    /// The tiles more went into than the seven and their cities' facts.
     busy: Vec<bool>,
+    cities: BTreeMap<u32, TileFacts>,
 }
 
 thread_local! {
@@ -35,6 +38,9 @@ pub(super) struct StillGround {
     last: Option<LastFrame>,
     /// By tile index, this frame's [`LastFrame::busy`].
     busy: Vec<bool>,
+    /// By tile index, whether something touched the tile or one beside it.
+    touched: Vec<bool>,
+    cities: BTreeMap<u32, TileFacts>,
 }
 
 impl StillGround {
@@ -47,19 +53,6 @@ impl StillGround {
         tourism: &BTreeMap<Pos, f64>,
     ) -> Self {
         let tiles = g.map.tiles.values().as_slice();
-        let mut busy = vec![false; tiles.len()];
-        let mut with_neighbors = |index: usize| {
-            busy[index] = true;
-            for &near in g.map.neighbor_indices(index).as_slice() {
-                busy[near as usize] = true;
-            }
-        };
-        for (index, tile) in tiles.iter().enumerate() {
-            // Fallout ends by the turn, with nothing written on the tile.
-            if tile.owner_city.is_some() || tile.fallout_until != 0 {
-                with_neighbors(index);
-            }
-        }
         let last = LAST.with(|last| last.borrow_mut().take());
         let written = last.as_ref().and_then(|last| {
             let same_world = std::ptr::eq(last.rules.as_ptr(), Arc::as_ptr(&g.rules))
@@ -70,6 +63,34 @@ impl StillGround {
                 && g.observed_appeal.is_empty();
             same_world.then(|| g.map.tiles.single_writes_since_state(last.map))?
         });
+        let last = last.filter(|_| written.is_some());
+        let cities: BTreeMap<u32, TileFacts> = (g.cities.values())
+            .map(|city| (city.id, g.tile_facts(city)))
+            .collect();
+        let moved: BTreeSet<u32> = (cities.iter())
+            .filter(|(id, facts)| {
+                let before = last.as_ref().and_then(|last| last.cities.get(*id));
+                !before.is_some_and(|before| before.same_as(facts))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+
+        let mut touched = vec![false; tiles.len()];
+        let mut with_neighbors = |index: usize| {
+            touched[index] = true;
+            for &near in g.map.neighbor_indices(index).as_slice() {
+                touched[near as usize] = true;
+            }
+        };
+        let mut busy = vec![false; tiles.len()];
+        for (index, tile) in tiles.iter().enumerate() {
+            let of_a_moved_city = tile.owner_city.is_some_and(|city| moved.contains(&city));
+            // Fallout ends by the turn, with nothing written on the tile.
+            if of_a_moved_city || tile.fallout_until != 0 {
+                with_neighbors(index);
+            }
+            busy[index] = tile.owner_city.is_some() && g.asks_beyond_its_facts(tile);
+        }
         for (_, _, pos) in written.unwrap_or_default() {
             if let Some(index) = pos.and_then(|pos| g.map.tiles.index_of(pos)) {
                 with_neighbors(index);
@@ -81,8 +102,10 @@ impl StillGround {
             }
         }
         Self {
-            last: last.filter(|_| written.is_some()),
+            last,
             busy,
+            touched,
+            cities,
         }
     }
 
@@ -94,7 +117,7 @@ impl StillGround {
     /// The tile's mark, if it cannot have changed since the last frame.
     pub(super) fn mark(&self, index: usize) -> Option<u64> {
         let last = self.last.as_ref()?;
-        (!self.busy[index] && !last.busy[index]).then(|| last.marks[index])
+        (!self.touched[index] && !self.busy[index] && !last.busy[index]).then(|| last.marks[index])
     }
 
     /// Keep this frame's marks for the next one.
@@ -106,6 +129,7 @@ impl StillGround {
             revealed,
             marks: marks.to_vec(),
             busy: self.busy,
+            cities: self.cities,
         };
         LAST.with(|last| *last.borrow_mut() = Some(frame));
     }

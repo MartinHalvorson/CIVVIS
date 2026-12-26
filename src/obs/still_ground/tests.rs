@@ -173,3 +173,157 @@ fn marks_are_kept_only_from_a_frame_of_the_same_world() {
     game.edit_rules();
     assert_eq!(known(&game), 0);
 }
+
+/// What a city and its owner bring changes how tiles read that nobody wrote on,
+/// and only theirs are described again.
+#[test]
+fn an_owned_tile_is_described_again_only_when_its_city_brings_something_else() {
+    let mut game = world();
+    let home = open_land(&game, &[]);
+    let far = open_land(&game, &[home]);
+    let farther = open_land(&game, &[home, far]);
+    let city = game.place_city(1, home, None);
+    let other = game.place_city(1, far, None);
+    game.place_city(2, farther, None);
+    let plots = game.nbrs(home);
+    let lay = |game: &mut Game, at: usize, change: fn(&mut Tile)| {
+        let tile = game.map.tiles.get_mut(&plots[at]).unwrap();
+        (tile.terrain, tile.hills, tile.feature) = (crate::name!("grassland"), false, None);
+        (tile.resource, tile.improvement) = (None, None);
+        change(tile);
+    };
+    lay(&mut game, 0, |tile| {
+        tile.feature = Some(crate::name!("forest"))
+    });
+    lay(&mut game, 1, |tile| {
+        tile.hills = true;
+        tile.improvement = Some(crate::name!("mine"));
+    });
+    lay(&mut game, 2, |tile| {
+        tile.resource = Some(crate::name!("cattle"));
+        tile.improvement = Some(crate::name!("pasture"));
+    });
+    lay(&mut game, 3, |tile| tile.terrain = crate::name!("coast"));
+    lay(&mut game, 4, |tile| tile.drought = true);
+    lay(&mut game, 5, |tile| {
+        tile.improvement = Some(crate::name!("sphinx"))
+    });
+
+    type Change<'a> = Box<dyn Fn(&mut Game) + 'a>;
+    let at_home = |change: fn(&mut crate::game::City)| -> Change {
+        Box::new(move |game: &mut Game| change(game.cities.get_mut(&city).unwrap()))
+    };
+    let changes: Vec<(&str, Change)> = vec![
+        (
+            "a technology for Mines",
+            Box::new(|game| {
+                game.players[1].techs.insert(crate::name!("apprenticeship"));
+            }),
+        ),
+        (
+            "a civic for the Sphinx",
+            Box::new(|game| {
+                game.players[1]
+                    .civics
+                    .insert(crate::name!("natural_history"));
+            }),
+        ),
+        (
+            "a pantheon for Pastures",
+            Box::new(|game| {
+                game.players[1].pantheon = Some("god_of_the_open_sky".to_string());
+            }),
+        ),
+        (
+            "a Lighthouse",
+            at_home(|city| {
+                let at = city.pos;
+                city.districts.insert(crate::name!("harbor"), at);
+                city.buildings.push(crate::name!("lighthouse"));
+            }),
+        ),
+        (
+            "a pillaged Lighthouse",
+            at_home(|city| {
+                city.pillaged_buildings.insert(crate::name!("lighthouse"));
+            }),
+        ),
+        (
+            "a Wonder for the Coast",
+            at_home(|city| {
+                let at = city.pos;
+                city.wonders
+                    .insert(crate::name!("mausoleum_at_halicarnassus"), at);
+            }),
+        ),
+        (
+            "a Wonder of the empire's in another city",
+            Box::new(|game| {
+                let there = game.cities.get_mut(&other).unwrap();
+                let at = there.pos;
+                there.wonders.insert(crate::name!("eiffel_tower"), at);
+            }),
+        ),
+        (
+            "a Governor's title",
+            Box::new(|game| {
+                game.turn = 10;
+                let reyna = crate::game::GovernorState {
+                    city: Some(city),
+                    assigned_turn: 0,
+                    disabled_until: 0,
+                    promotions: ["forestry_management".to_string()].into(),
+                };
+                let seat = &mut game.players[1];
+                seat.governor_roster.insert("reyna".to_string(), reyna);
+                seat.governors = vec![city];
+            }),
+        ),
+        (
+            "the Governor kept from work",
+            Box::new(|game| {
+                let seat = &mut game.players[1];
+                seat.governor_roster
+                    .get_mut("reyna")
+                    .unwrap()
+                    .disabled_until = 20;
+            }),
+        ),
+        ("the Governor back", Box::new(|game| game.turn = 20)),
+        (
+            "an Aqueduct in the drought",
+            at_home(|city| {
+                let at = city.pos;
+                city.districts.insert(crate::name!("aqueduct"), at);
+            }),
+        ),
+        (
+            "another name",
+            at_home(|city| city.name = "Elsewhere".to_string()),
+        ),
+        ("the city taken", at_home(|city| city.owner = 2)),
+    ];
+    let tiles = game.map.tiles.len();
+    let mut held = frame(&game, None);
+    // The drought and the Sphinx are always described.
+    assert_eq!(known(&game), tiles - 2);
+    for (what, change) in changes {
+        change(&mut game);
+        game.board_written();
+        let kept = frame(&game, Some(held.clone()));
+        LAST.take();
+        assert!(kept == frame(&game, None), "a mark is stale after {what}");
+        assert!(kept != held, "{what} changed nothing");
+        // So are the tiles of the two Wonders, for their Tourism.
+        assert!(known(&game) >= tiles - 4, "after {what}");
+        held = kept;
+    }
+    // Gold in the treasury, a Citizen more and work in hand are none of a
+    // tile's business.
+    game.players[1].gold += 50.0;
+    let there = game.cities.get_mut(&city).unwrap();
+    there.pop += 1;
+    there.production += 5.0;
+    game.board_written();
+    assert!(known(&game) >= tiles - 4);
+}

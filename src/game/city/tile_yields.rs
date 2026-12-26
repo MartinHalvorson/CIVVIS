@@ -8,7 +8,7 @@ use super::pantheon_ground::PantheonGround;
 use super::*;
 
 /// What a building adds to the tiles of its city.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct BuildingTileYields {
     cereal_resource_food: f64,
     fresh_water_tile_food: f64,
@@ -72,7 +72,7 @@ impl BuildingTileYields {
 }
 
 /// What a Wonder adds to the tiles of the city it stands in.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct WonderTileYields {
     floodplain: Yields,
     coast: Yields,
@@ -125,7 +125,7 @@ impl WonderTileYields {
 /// improvements are the same modifier (`EFFECT_ADJUST_PLOT_YIELD` on the city's plots), so they
 /// are paid only while a citizen works the plot. CIVVIS once added them to the city per improved
 /// plot in the territory, worked or not.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct PantheonTileYields {
     reeds_production: f64,
     volcanic_geothermal_faith: f64,
@@ -236,6 +236,7 @@ fn read_row<T: Default>(
 }
 
 /// What the Governors established in a city add to its tiles.
+#[derive(PartialEq)]
 struct GovernorTileYields {
     unimproved_feature_gold: f64,
     renewable_gold: f64,
@@ -261,6 +262,38 @@ pub(in crate::game) struct CityTileBonuses {
     last_best_west: bool,
     great_mountains: bool,
     leader_land: Option<leader_land::LeaderLand>,
+}
+
+impl CityTileBonuses {
+    /// Whether the two pay each tile alike, given the same tiles around it.
+    pub(super) fn pays_as(&self, other: &Self) -> bool {
+        // Takes `self` apart, so that a new bonus has to be compared as well.
+        let Self {
+            neighbors: _,
+            pantheon,
+            auckland_production,
+            governor,
+            buildings,
+            wonders,
+            empire_marsh,
+            empire_lake,
+            mother_russia,
+            last_best_west,
+            great_mountains,
+            leader_land,
+        } = self;
+        *pantheon == other.pantheon
+            && *auckland_production == other.auckland_production
+            && *governor == other.governor
+            && *buildings == other.buildings
+            && *wonders == other.wonders
+            && *empire_marsh == other.empire_marsh
+            && *empire_lake == other.empire_lake
+            && *mother_russia == other.mother_russia
+            && *last_best_west == other.last_best_west
+            && *great_mountains == other.great_mountains
+            && *leader_land == other.leader_land
+    }
 }
 
 /// What a tile is paid for standing beside, counted in one walk over its neighbors.
@@ -306,16 +339,24 @@ impl Game {
             let tables = worked_yield_tables(&self.rules);
             self.tile_yields_with(tables, pid, pos, None, tile, bonuses)
         };
-        let Some(city) = city else {
-            return pays(None);
-        };
-        // A policy trace works them out every time, to note what they read.
-        let kept = &self.memo.tile_bonuses;
-        if !kept.is_open() || self.query_memo.policy_reads_on.get() {
-            return pays(Some((city, &self.city_tile_bonuses(city, None))));
+        match city {
+            None => pays(None),
+            Some(city) if self.memo.tile_bonuses.is_open() => {
+                pays(Some((city, &self.kept_tile_bonuses(city))))
+            }
+            Some(city) => pays(Some((city, &self.city_tile_bonuses(city, None)))),
         }
-        let bonuses = kept.remembered(city.id, || Arc::new(self.city_tile_bonuses(city, None)));
-        pays(Some((city, &bonuses)))
+    }
+
+    /// What `city`, one of the board's, adds to its tiles, worked out once a
+    /// query.
+    pub(super) fn kept_tile_bonuses(&self, city: &City) -> Arc<CityTileBonuses> {
+        let work_out = || Arc::new(self.city_tile_bonuses(city, None));
+        // A policy trace works them out every time, to note what they read.
+        if self.query_memo.policy_reads_on.get() {
+            return work_out();
+        }
+        self.memo.tile_bonuses.remembered(city.id, work_out)
     }
 
     /// [`Self::player_tile_yields`] for a caller that has the city's bonuses at hand.
