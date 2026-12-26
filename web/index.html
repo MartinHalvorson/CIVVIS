@@ -2006,6 +2006,7 @@
   .dossier-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 1px 0; font-size: var(--type-secondary); line-height: 1.35; }
   .dossier-row > span { flex: none; color: #8ba098; white-space: nowrap; }
   .dossier-row > b { flex: 1; min-width: 0; overflow: hidden; color: #e7efea; text-align: right; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #strategyplan .dossier-row > b { white-space: normal; }
   .dossier-row.dossier-chips { align-items: flex-start; }
   .dossier-row.dossier-chips > b { overflow: visible; white-space: normal; }
   .dossier-row.dossier-chips .force-chip { margin: 0 0 2px 3px; }
@@ -2033,7 +2034,7 @@
   .gene-foot { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 5px; color: #708379; font-size: var(--type-label); }
   .gene-foot:empty { display: none; }
   .gene-chip { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: #d5e0da; font-size: var(--type-small); font-weight: 650; line-height: 1.5; }
-  .gene-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gene-chip > span { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
   .gene-chip small { flex: none; color: #93a79f; font-size: 100%; font-weight: 750; font-variant-numeric: tabular-nums; }
   .gene-chip.helps small { color: #86d0a0; }
   .gene-chip.hurts { color: #f2a09b; }
@@ -3664,7 +3665,7 @@
   .reason-item.strategy-shift { border-left-color: var(--gold-bright); box-shadow: inset 0 0 0 1px #d7b66a55, 0 0 12px #d7b66a1a; }
   .reason-item.level-detail { background: #091210; opacity: .92; }
   .reason-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .reason-head > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .reason-head > span:first-child { min-width: 0; }
   .reason-civ { min-width: 0; color: var(--reason-tint, #9fb3aa); font-size: var(--type-label); font-weight: 850; letter-spacing: .07em; text-transform: uppercase; overflow: hidden; text-overflow: clip; white-space: nowrap; }
   .reason-turn { flex: 0 0 auto; color: var(--faint); font-size: var(--type-label); letter-spacing: .06em; text-transform: uppercase; }
   .reason-headline { margin-top: 2px; color: #d3ded8; font-size: var(--type-secondary); }

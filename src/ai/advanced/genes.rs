@@ -5389,6 +5389,11 @@ pub const GENES: &[Gene] = &[
     // eighth city that broke it. Opt-in; see
     // `advanced/spare_charges_hold_the_majority.rs`.
     Gene { tag: "spare-charges-hold-the-majority", field: "spare_charges_hold_the_majority", kind: Kind::OptIn, enable: AdvancedAi::enable_spare_charges_hold_the_majority, disable: AdvancedAi::disable_spare_charges_hold_the_majority },
+    // Ten filmed Hot Seat games of 2026-12-24 to 26: 293 Settlers founded, 11
+    // were lost, and the weakest seats' Settlers walked 16 to 22 turns beside
+    // open sites, turned back by one caution after another. Opt-in; see
+    // `advanced/settler_founds_close_to_home.rs`.
+    Gene { tag: "settler-founds-close-to-home", field: "settler_founds_close_to_home", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_founds_close_to_home, disable: AdvancedAi::disable_settler_founds_close_to_home },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
