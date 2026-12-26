@@ -23570,6 +23570,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			elseif verb == "MOVE_TO" and cfg.CapMovesToReach ~= false then
 				local capped, why = CivvisBoard.capToTurn(unit, x, y);
 				if capped == false then
+					if why == "no_path" and x == requestedX and y == requestedY
+							and CivvisBoard.transferForActivation(pid, unit, x, y, subject, turn) then
+						return true, "gp_transfer_requested";
+					end
 					CivvisBoard.stats.no_reach = CivvisBoard.stats.no_reach + 1;
 					return false, "move_" .. tostring(why);
 				elseif capped ~= nil then
@@ -30508,6 +30512,42 @@ CivvisBoard.garrisonFortifyDenied = function(unit, row, activity, moves, full, t
 	return nil;
 end;
 
+-- Himerios at (53,24) could not sail to his activation plot in Hariharalaya
+-- (single-20261225T012721Z-p2 t73). Try the player's Transfer to Another
+-- City only for the exact requested highlight. WorldInput.lua:2697-2733
+-- opens the list with GetOperationTargets and checks the chosen plot again
+-- with CanStartOperation. The original move watch still checks arrival.
+CivvisBoard.transferForActivation = function(pid, unit, x, y, id, turn)
+	local op = OP.UNITOPERATION_TELEPORT_TO_CITY;
+	if not op or cfg.GreatPeopleUse == false or not UnitManager.GetOperationTargets
+			or not UnitOperationResults then return false; end
+	local kind = unitTypeName(unit);
+	if not kind:match("^UNIT_GREAT_") or kind == "UNIT_GREAT_PROPHET" then return false; end
+	local offered = try(function()
+		local gp = greatPersonOf(unit);
+		if not gp or unit:GetFormationUnitCount() ~= 1 or unit:GetMovesRemaining() <= 0
+				or gp:GetActionCharges() <= 0 then return false; end
+		local target = Map.GetPlotIndex(x, y);
+		if not target then return false; end
+		local function includes(plots)
+			if type(plots) ~= "table" then return false; end
+			for _, plot in ipairs(plots) do
+				if plot == target then return true; end
+			end
+			return false;
+		end
+		if not includes(gp:GetActivationHighlightPlots()) then return false; end
+		local menu = UnitManager.GetOperationTargets(unit, op);
+		return menu and includes(menu[UnitOperationResults.PLOTS]) and Map.GetPlot(x, y):GetOwner() == pid;
+	end, false);
+	if not offered then return false; end
+	local params = {};
+	params[UnitOperationTypes.PARAM_X], params[UnitOperationTypes.PARAM_Y] = x, y;
+	if not operate(unit, op, params) then return false; end
+	emit("gp_transfer_requested", { turn = turn, unit = id, x = x, y = y });
+	return true;
+end;
+
 -- The furthest plot on the host's path to (x, y) that `unit` reaches this
 -- turn. Returns nil when the whole path lands this turn (no cap), false and a
 -- reason when the unit cannot take even the first step, or the capped plot.
@@ -33716,6 +33756,7 @@ local function applyOrders(player, pid, turn, rows)
 				if isUnit then
 					if not ok then CivvisQueue.noteRefused(pid, row, turn, why); end
 					firstRun[subject] = { expect = ok and CivvisQueue.expectFor(row) or nil,
+						transfer = ok and why == "gp_transfer_requested",
 						activates = ok and row.verb == "ACTIVATE_GREAT_PERSON" };
 					if not ok then firstRefused[subject] = true; end
 					if ok and tostring(row.verb or "") == "MOVE_TO" then
@@ -33789,7 +33830,7 @@ local function applyOrders(player, pid, turn, rows)
 		eachUnit(player, function(unit)
 			local id = try(function() return unit:GetID(); end, -1);
 			if id == -1 then return; end
-			if firstRun[id] and firstRun[id].activates then
+			if firstRun[id] and (firstRun[id].activates or firstRun[id].transfer) then
 				gpPending[id] = nil;
 				gpHandled[id] = true;
 				return;
