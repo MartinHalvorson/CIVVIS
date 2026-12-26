@@ -187,7 +187,7 @@ impl AdvancedAi {
     /// The kinds a breaker for `cid` may be, Ram and Tower first: a Ram or
     /// Tower while one works there and `pid` can field it, else the land guns
     /// that fit.
-    fn domination_breaker_kinds(g: &Game, pid: usize, cid: u32) -> Vec<(bool, Name)> {
+    pub(super) fn domination_breaker_kinds(g: &Game, pid: usize, cid: u32) -> Vec<(bool, Name)> {
         let buildable = |kind: &Name| {
             g.player_city_ids(pid)
                 .into_iter()

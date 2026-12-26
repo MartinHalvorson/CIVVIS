@@ -420,6 +420,89 @@ impl AdvancedAi {
     /// SCRATCH: `CIVVIS_ARMY=from:to:ratio`: between those turns, while the strongest living
     /// rival's army is over `ratio` times ours, cities train soldiers in place of the
     /// builds that make no Gold and are under half paid.
+    /// SCRATCH: `CIVVIS_RAM=n`: the armed seat holds `n` wall breakers for its target.
+    fn scratch_rams() -> usize {
+        static RAMS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        *RAMS.get_or_init(|| {
+            std::env::var("CIVVIS_RAM")
+                .ok()
+                .and_then(|word| word.parse().ok())
+                .unwrap_or(0)
+        })
+    }
+
+    fn scratch_breakers(&self, g: &mut Game, pid: usize, plan: &StrategicPlan, want: usize) {
+        let Some(target) = self.domination_breach_target(g, pid, plan) else {
+            return;
+        };
+        let kinds: Vec<Name> = Self::domination_breaker_kinds(g, pid, target)
+            .into_iter()
+            .map(|(_, kind)| kind)
+            .collect();
+        let city_ids = g.player_city_ids(pid);
+        let mut have = g
+            .units
+            .values()
+            .filter(|unit| unit.owner == pid && kinds.contains(&unit.kind))
+            .count();
+        have += city_ids
+            .iter()
+            .filter(|cid| {
+                matches!(g.cities[cid].queue.first(), Some(Item::Unit { unit }) if kinds.contains(unit))
+            })
+            .count();
+        while have < want {
+            let mut best: Option<(f64, u32, Item)> = None;
+            for &cid in &city_ids {
+                if plan.threatened_city == Some(cid) {
+                    continue;
+                }
+                match g.cities[&cid].queue.first() {
+                    Some(Item::Unit { unit })
+                        if kinds.contains(unit)
+                            || g.rules.units[*unit].class != "military" =>
+                    {
+                        continue
+                    }
+                    Some(item @ Item::Unit { .. })
+                        if g.item_invested_production(cid, item)
+                            >= 0.5 * g.item_cost_for_city(pid, cid, item).max(1.0) =>
+                    {
+                        continue
+                    }
+                    Some(Item::Unit { .. }) | None => {}
+                    Some(item) => {
+                        if !self.endgame_long_payback(g, item)
+                            || g.item_invested_production(cid, item)
+                                >= 0.5 * g.item_cost_for_city(pid, cid, item).max(1.0)
+                        {
+                            continue;
+                        }
+                    }
+                }
+                for &kind in &kinds {
+                    let item = Item::Unit { unit: kind };
+                    if !g.can_produce(pid, cid, &item) {
+                        continue;
+                    }
+                    let turns = self.production_build_turns(g, pid, cid, &item)
+                        + f64::from(g.wdist(g.cities[&cid].pos, g.cities[&target].pos)) / 2.0;
+                    if best.as_ref().is_none_or(|old| turns < old.0) {
+                        best = Some((turns, cid, item));
+                    }
+                }
+            }
+            let Some((_, city, item)) = best else {
+                return;
+            };
+            eprintln!("BREAKER t={} city {city} trains {item:?}", g.turn);
+            if g.apply(pid, &Action::Produce { city, item }).is_err() {
+                return;
+            }
+            have += 1;
+        }
+    }
+
     pub(crate) fn scratch_army(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         static ARMY: std::sync::OnceLock<Option<(u32, u32, f64)>> = std::sync::OnceLock::new();
         let set = ARMY.get_or_init(|| {
@@ -452,6 +535,10 @@ impl AdvancedAi {
                     ours += strength(g, *unit);
                 }
             }
+        }
+        let rams = Self::scratch_rams();
+        if rams > 0 && ours > theirs {
+            self.scratch_breakers(g, pid, plan, rams);
         }
         if ours * ratio >= theirs {
             return;
@@ -490,7 +577,7 @@ impl AdvancedAi {
             };
             // A siege gun defends nothing: a front-line soldier instead.
             let siege = |unit: &str| g.rules.units[&Name::new(unit)].promotion_class == "siege";
-            let unit = if siege(&unit) {
+            let unit = if rams == 0 && siege(&unit) {
                 match self.base.best_military(g, pid, cid, Some(false)) {
                     Some(other) if !siege(&other) => other,
                     _ => continue,
