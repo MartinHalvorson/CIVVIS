@@ -1542,14 +1542,15 @@ impl AdvancedAi {
         // plan, the later pre-passes and the ladder leave them where they
         // stand). Nothing with the gene off. See
         // `advanced/shooters_man_the_capital.rs`.
-        let manning = if self.shooters_man_the_capital && !self.base.minor && !self.base.barb {
-            self.owned_pass(g, OrderStep::CentreGarrison, |ai, g| {
-                ai.plan_shooters_man_the_capital(g, pid)
-            })
-        } else {
-            self.credit_orders(g, OrderStep::CentreGarrison);
-            BTreeSet::new()
-        };
+        let manning =
+            if self.shooters_man_the_capital_active() && !self.base.minor && !self.base.barb {
+                self.owned_pass(g, OrderStep::CentreGarrison, |ai, g| {
+                    ai.plan_shooters_man_the_capital(g, pid)
+                })
+            } else {
+                self.credit_orders(g, OrderStep::CentreGarrison);
+                BTreeSet::new()
+            };
         for uid in &manning {
             if let Some(unit) = g.units.get_mut(uid) {
                 held_readiness.push((*uid, unit.moves_left, unit.attacks_left));
