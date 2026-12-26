@@ -1202,7 +1202,7 @@ mod producible_repairs_tests;
 mod center_repair_tests;
 
 #[cfg(test)]
-mod fast_menu_parity_tests {
+mod whole_menu_tests {
     use super::*;
     use crate::game::install_test_district;
 
@@ -1352,7 +1352,7 @@ mod fast_menu_parity_tests {
     }
 
     #[test]
-    fn fast_producible_items_matches_can_produce_across_modes() {
+    fn the_menu_lists_exactly_what_can_be_produced() {
         let mut g = Game::new_full(2, 28, 18, 71_329, 300, 0, false);
         for pid in 0..2 {
             let settler = g

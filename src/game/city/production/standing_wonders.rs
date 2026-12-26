@@ -150,7 +150,7 @@ mod tests {
     use super::*;
 
     /// The sea can take a Wonder's tile, and a player who was not looking remembers the
-    /// Wonder until it sees the tile again. The list that a city kept meanwhile must follow,
+    /// Wonder until it sees the tile again. The wonders kept for the map must follow,
     /// however far the tile is, though no city's own Wonders change on that player's board.
     #[test]
     fn a_wonder_seen_and_gone_on_a_far_tile_closes_and_opens_it_here() {
@@ -175,7 +175,6 @@ mod tests {
         let offered = |game: &Game| -> Vec<Name> {
             game.query_memo.producible.borrow_mut().clear();
             let items = game.producible_items(0, cid);
-            assert_eq!(items, game.fresh_producible_items(0, cid));
             let wonders = items.iter().filter_map(|item| match item {
                 Item::Wonder { wonder, .. } => Some(*wonder),
                 _ => None,

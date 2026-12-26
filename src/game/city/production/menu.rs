@@ -1,10 +1,10 @@
 //! What a city may build now: every item, or whether one named item is among them.
 //!
-//! [`Game::fresh_producible_items`] lists them, for `Game::producible_items` where its
-//! caches do not hold the answer. [`Menu::offers`] answers `Game::can_produce` for one
-//! item. Both ask the same `may_…` steps, so a rule that opens or closes an item is
-//! written once, in its step. Only a district's or a Wonder's site is looked for in two
-//! ways: the list takes the best few, and the question is about one.
+//! [`Game::fresh_producible_items`] lists them, for `Game::producible_items`, and
+//! [`Menu::offers`] answers `Game::can_produce` for one item. Both ask the same `may_…`
+//! steps, so a rule that opens or closes an item is written once, in its step. Only a
+//! district's or a Wonder's site is looked for in two ways: the list takes the best few,
+//! and the question is about one.
 //!
 //! The order of the list is kept: units, buildings, wonders, repairs, projects, the
 //! Corporation's product and districts, each kind in the order of the ruleset.
@@ -147,7 +147,7 @@ pub(in crate::game) struct Menu<'a> {
 }
 
 impl Game {
-    /// Works out [`Self::producible_items`] from the board, whatever the caches hold.
+    /// Works out [`Self::producible_items`] from the board as it is now.
     pub(super) fn fresh_producible_items(&self, pid: usize, cid: u32) -> Vec<Item> {
         // Every unit, building, district and wonder in the ruleset is offered
         // to the same city in turn, and each offer re-asks that city the same
