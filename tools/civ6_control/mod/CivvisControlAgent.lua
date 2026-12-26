@@ -28520,7 +28520,8 @@ CivvisQueue.holdersAt = function(player, x, y)
 end;
 CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 	if cfg.CapMovesToReach == false then return nil; end
-	if tostring(row.kind or "") ~= "unit" or tostring(row.verb or "") ~= "MOVE_TO" then return nil; end
+	local rebase = row.verb == "REBASE";
+	if row.kind ~= "unit" or (row.verb ~= "MOVE_TO" and not rebase) then return nil; end
 	local x, y = tonumber(row.x), tonumber(row.y);
 	if x == nil or y == nil then return nil; end
 	return try(function()
@@ -28533,19 +28534,28 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 		if ux == x and uy == y then return nil; end
 		local spec = GameInfo.Units[unit:GetUnitType()];
 		if spec == nil or spec.FormationClass == nil then return nil; end
+		if rebase and spec.FormationClass ~= "FORMATION_CLASS_AIR" then return nil; end
 		local peers = {};
 		for _, holder in ipairs(holders) do
 			if holder.id ~= subject then
 				if holder.class == nil then return nil; end
 				if holder.class == spec.FormationClass then
 					local departs = false;
-					for _, planned in ipairs(rows) do
+					for pos, planned in ipairs(rows) do
 						if tostring(planned.kind or "") == "unit"
 								and tonumber(planned.subject) == holder.id then
 							local px, py = tonumber(planned.x), tonumber(planned.y);
-							departs = tostring(planned.verb or "") == "MOVE_TO"
+							departs = planned.verb == row.verb
 								and px ~= nil and py ~= nil
 								and (px ~= x or py ~= y) and (px ~= ux or py ~= uy);
+							if rebase then
+								-- Only follow earlier, accepted or queued flights. No
+								-- circular waits or second try behind a refused leader.
+								local ahead = CivvisQueue.pending[holder.id];
+								local waiting = ahead and ahead.rows[ahead.next];
+								departs = departs and pos < index and (CivvisQueue.departing[holder.id]
+									or (waiting and waiting.verb == "REBASE"));
+							end
 							break;
 						end
 					end
@@ -28568,10 +28578,19 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 		CivvisQueue.plotClaims = claims;
 		if claims[claim] ~= nil and claims[claim] ~= subject then return nil; end
 		-- Only now ask the host: a plot nobody of ours holds costs no path read.
-		local capped, why = CivvisBoard.capToTurn(unit, x, y);
-		if capped ~= false or why ~= "no_path" then return nil; end
+		if rebase then
+			-- single-20261224T140811Z-p1 t104: the first bomber left
+			-- Knossos for Tbilisi. Four more tried to land before each
+			-- base emptied. A base with another slot needs no wait.
+			local params = {};
+			params[UnitOperationTypes.PARAM_X], params[UnitOperationTypes.PARAM_Y] = x, y;
+			if not OP.UNITOPERATION_REBASE or canOperate(unit, OP.UNITOPERATION_REBASE, params) then return nil; end
+		else
+			local capped, why = CivvisBoard.capToTurn(unit, x, y);
+			if capped ~= false or why ~= "no_path" then return nil; end
+		end
 		claims[claim] = subject;
-		return { x = x, y = y, peers = peers, move = true };
+		return { x = x, y = y, peers = peers, move = true, verb = rebase and row.verb or nil };
 	end, nil);
 end;
 
@@ -28613,7 +28632,7 @@ CivvisQueue.moveDepartureState = function(pid, dependency)
 				local waiting = ahead ~= nil and ahead.rows[ahead.next] or nil;
 				if CivvisQueue.departing ~= nil and CivvisQueue.departing[id] then
 					if state ~= "queued" then state = "leaving"; end
-				elseif waiting ~= nil and tostring(waiting.verb or "") == "MOVE_TO" then
+				elseif waiting ~= nil and waiting.verb == (dependency.verb or "MOVE_TO") then
 					-- Its own move is still queued: behind the plot ahead of
 					-- it, or behind a war that is not on yet.
 					state = "queued";
@@ -29850,7 +29869,7 @@ CivvisQueue.drain = function(player, pid, turn)
 						-- Keep the absolute bound for a column or a dependency cycle.
 						if ahead == "stuck" or expired or entry.wait >= 3 * CivvisQueue.MOVE_DEPARTURE_TICKS then
 							emit("queue_move_departure_abandoned", {
-								turn = turn, unit = subject, waited = entry.wait,
+								turn = turn, unit = subject, waited = entry.wait, verb = entry.departure_wait.verb,
 								counted = entry.departure_ticks or 0, ahead = ahead,
 								grace = entry.departure_grace,
 							});
@@ -29859,7 +29878,7 @@ CivvisQueue.drain = function(player, pid, turn)
 						ready = false;
 					else
 						emit("queue_move_departure_released", {
-							turn = turn, unit = subject, waited = entry.wait,
+							turn = turn, unit = subject, waited = entry.wait, verb = entry.departure_wait.verb,
 							grace = entry.departure_grace,
 						});
 						entry.departure_wait = nil;
@@ -29995,7 +30014,7 @@ CivvisQueue.drain = function(player, pid, turn)
 								end
 								-- A move issued from the queue is under way with no
 								-- entry left to say so; the unit behind it reads this.
-								if verb == "MOVE_TO" then
+								if verb == "MOVE_TO" or verb == "REBASE" then
 									q.departing = q.departing or {};
 									q.departing[subject] = true;
 								end
@@ -33712,7 +33731,7 @@ local function applyOrders(player, pid, turn, rows)
 				if departureWait ~= nil then
 					emit(departureWait.move and "queue_move_departure_wait" or "queue_ranged_departure_wait", {
 						turn = turn, unit = subject, at = { departureWait.x, departureWait.y },
-						departures = #departureWait.peers,
+						departures = #departureWait.peers, verb = departureWait.verb,
 					});
 				end
 				if row._civvis_strike_reserve == true then
@@ -33780,7 +33799,7 @@ local function applyOrders(player, pid, turn, rows)
 						transfer = ok and why == "gp_transfer_requested",
 						activates = ok and row.verb == "ACTIVATE_GREAT_PERSON" };
 					if not ok then firstRefused[subject] = true; end
-					if ok and tostring(row.verb or "") == "MOVE_TO" then
+					if ok and (row.verb == "MOVE_TO" or row.verb == "REBASE") then
 						CivvisQueue.departing[subject] = true;
 					end
 					-- Hold the turn until this walk lands (see CivvisQueue.watch);
