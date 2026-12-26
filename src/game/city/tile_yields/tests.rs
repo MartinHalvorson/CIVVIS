@@ -175,3 +175,43 @@ fn a_national_park_leaves_the_yields_of_its_plots_alone() {
         wrong.iter().take(12).collect::<Vec<_>>()
     );
 }
+
+/// What a city adds is kept for a query, city by city, and no longer.
+#[test]
+fn what_a_city_adds_to_its_tiles_is_asked_anew_once_the_board_may_have_changed() {
+    let (mut g, first) = city_on("coast");
+    let second = g.place_city(0, (24, 12), None);
+    let plot = |g: &Game, city: u32| {
+        let city = &g.cities[&city];
+        *city.owned_tiles.iter().find(|at| **at != city.pos).unwrap()
+    };
+    let (here, there) = (plot(&g, first), plot(&g, second));
+    let food = |g: &Game| {
+        let _memo = g.query_memo();
+        let paid = [here, there].map(|at| g.modeled_tile_yields(at).food);
+        assert!(g.memo.tile_bonuses.get(&first).is_some());
+        assert!(g.memo.tile_bonuses.get(&second).is_some());
+        paid
+    };
+    let [bare, other] = food(&g);
+    let city = g.cities.get_mut(&first).unwrap();
+    city.districts.insert(crate::name!("harbor"), here);
+    city.buildings.push(crate::name!("lighthouse"));
+    assert_eq!(food(&g), [bare + 1.0, other], "the Lighthouse's one city");
+    assert!(g.memo.tile_bonuses.get(&first).is_none());
+}
+
+/// A policy trace notes each card a reading asks about, kept answers or not.
+/// The one that pays a city's tiles is the league's Resource Management.
+#[test]
+fn a_policy_trace_sees_what_a_citys_tiles_ask_of_the_deck() {
+    let (mut g, city) = city_on("grassland");
+    g.rules = Rules::better_balanced_game();
+    let _memo = g.query_memo();
+    g.modeled_tile_yields(CENTER);
+    assert!(g.memo.tile_bonuses.get(&city).is_some());
+    let trace = g.trace_policy_reads(0);
+    g.modeled_tile_yields(g.nbrs(CENTER)[0]);
+    let asked = trace.finish().effects;
+    assert!(asked.contains_name(crate::name!("improved_strategic_production")));
+}
