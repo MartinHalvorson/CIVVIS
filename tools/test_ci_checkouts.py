@@ -201,12 +201,13 @@ sys.exit(policy.check_pr_action(event, "token", "o/r"))
                                     cwd=Path(tmp) / "tools", capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_companion_keeps_its_guide_and_publishes_from_archives(self):
+    def test_companion_keeps_its_guide_and_windows_installer_and_publishes_from_archives(self):
         jobs = workflow_jobs(WORKFLOWS / "hotseat-bundle.yml")
         build = jobs["hotseat-bundle"]
         self.assertIn("          sparse-checkout-cone-mode: false", build)
         self.assertEqual(sparse_patterns(build), [
-            "/*", "!/beta/", "!/docs/", "/docs/CIV6_HOTSEAT_RELEASE.md",
+            # Windows exercises the actual install command from this page.
+            "/*", "!/beta/", "/beta/battle.html", "!/docs/", "/docs/CIV6_HOTSEAT_RELEASE.md",
         ])
         # Without a checkout, gh needs the repository to be explicit.
         publish = jobs["hotseat-release"]

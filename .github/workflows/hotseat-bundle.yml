@@ -132,14 +132,15 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
     steps:
-      # The app ships its guide. Leave out the website and the rest of
-      # the reports and archives on all three builders.
+      # The app ships its guide. Windows also tests the install line on
+      # the Battle page. Leave the other pages and reports out.
       - uses: actions/checkout@v4
         with:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
             !/beta/
+            /beta/battle.html
             !/docs/
             /docs/CIV6_HOTSEAT_RELEASE.md
       # The decider for a bundle check is the release profile without its
