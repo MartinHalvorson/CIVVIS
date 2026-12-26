@@ -173,15 +173,14 @@ impl AdvancedAi {
             }));
         }
         if let Some(resource) = trigger.strip_prefix("improve_resource:") {
+            let wanted = g.rules.resources.get(resource)?.improvement.as_str();
             return Some(owned_tiles_where(&|tile| {
                 tile.resource.as_deref() == Some(resource)
-                    && tile
-                        .improvement
-                        .as_deref()
-                        .is_some_and(|imp| Self::improvement_connects(g, imp, resource))
+                    && tile.improvement.as_deref() == Some(wanted)
             }));
         }
         if let Some(kind) = trigger.strip_prefix("units_of:") {
+            let kind = g.player_unit_replacement(pid, kind);
             return Some(
                 g.units
                     .values()
@@ -194,7 +193,12 @@ impl AdvancedAi {
                 g.cities
                     .values()
                     .filter(|city| {
-                        city.owner == pid && city.buildings.iter().any(|have| have == building)
+                        city.owner == pid
+                            && city.buildings.iter().any(|have| {
+                                have == building
+                                    || g.rules.buildings[*have].replaces.as_deref()
+                                        == Some(building)
+                            })
                     })
                     .count() as i64,
             );
@@ -213,7 +217,7 @@ impl AdvancedAi {
     }
 
     /// Does `improvement` connect `resource` — the resource's own improvement
-    /// or one whose resource list names it — as `Game::boost_met` reads it?
+    /// or one whose resource list names it?
     pub(super) fn improvement_connects(g: &Game, improvement: &str, resource: &str) -> bool {
         g.rules
             .resources

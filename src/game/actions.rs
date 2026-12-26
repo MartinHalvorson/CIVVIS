@@ -1649,7 +1649,6 @@ impl Game {
         mu.charges -= 1;
         mu.moves_left = 0.0;
         mu.acted = true;
-        bump(&mut self.players[pid], "improvements");
         if self.leader_claims_land_around(pid, imp) {
             let city = self.map.tiles[&improvement_position].owner_city;
             if let Some(cid) = city.filter(|cid| self.cities[cid].owner == pid) {
