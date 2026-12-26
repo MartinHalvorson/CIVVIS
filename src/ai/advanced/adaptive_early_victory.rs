@@ -100,7 +100,7 @@ impl AdvancedAi {
             if !self.play_for_the_next_victory(g, pid) {
                 self.leave_a_contested_religion(g, pid);
                 self.leave_a_trailing_science_race(g, pid);
-                self.leave_a_trailing_congress_race(g, pid);
+                self.leave_a_congress_race(g, pid);
                 self.leave_a_trailing_culture_race(g, pid);
             }
             return;

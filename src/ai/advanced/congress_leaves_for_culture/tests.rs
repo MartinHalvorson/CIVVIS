@@ -26,15 +26,13 @@ fn after(g: &Game) -> VictoryTarget {
 }
 
 #[test]
-fn a_congress_seat_leaves_a_duel_without_religion_unless_it_leads() {
+fn a_congress_seat_leaves_a_duel_without_religion() {
     for rung in ["prince", "king", "immortal", "deity"] {
         let mut g = congress(2, rung);
         assert_eq!(after(&g), VictoryTarget::Culture, "level at {rung}");
         g.players[0].dvp = 3;
         g.players[1].dvp = 2;
-        assert_eq!(after(&g), VictoryTarget::Diplomacy, "it leads at {rung}");
-        g.players[1].dvp = 3;
-        assert_eq!(after(&g), VictoryTarget::Culture, "caught at {rung}");
+        assert_eq!(after(&g), VictoryTarget::Culture, "it leads at {rung}");
     }
 }
 

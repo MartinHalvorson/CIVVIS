@@ -15,11 +15,13 @@
 //! the strategy another Culture one. Waiting for turn 100 gained nothing.
 //! `docs/VICTORY_GENES.md`, section 12, has the tables.
 //!
-//! In a duel it leaves on the same reading, for the victory a stalled conquest
-//! takes there ([`AdvancedAi::stalled_duel_lane`]): Diplomacy where that decides
-//! a duel (67 of 139 won against 37 of 137 that stayed), and Culture with Religion
-//! closed (68 of 149 against 13 of 156). With only Diplomacy closed it stays. Above
-//! Prince it leaves a duel only with Religion closed (94 of 191 against 19 of 223).
+//! In a duel it leaves for the victory a stalled conquest takes there
+//! ([`AdvancedAi::stalled_duel_lane`]). On the same reading for Diplomacy, where
+//! that decides a duel (67 of 139 won against 37 of 137 that stayed). For Culture
+//! with Religion closed, **whatever the standing** (2026-12-26), at every
+//! difficulty: on the same maps that won 175 of 300 duels at Prince against 106 for
+//! a seat that stayed while it led, and 81 of 200 at Emperor against 54. With only
+//! Diplomacy closed it stays.
 //!
 //! Larger tables only at Prince and below: above it Science holds its own there.
 //! With three civilizations it won 85 of 335 against 43 of 368 that stayed. In
@@ -57,7 +59,10 @@ impl AdvancedAi {
             return;
         }
         let standing = Self::science_standing(g, pid);
-        if standing.leads_outright() {
+        // Culture wins a duel without Religion before a lead in science does.
+        let duel_for_culture =
+            lane == VictoryTarget::Culture && Self::rivals_without_teams(g, pid) == Some(1);
+        if standing.leads_outright() && !duel_for_culture {
             return;
         }
         think!(self.journal(), Strategy, Strategy,

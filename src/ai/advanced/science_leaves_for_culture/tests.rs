@@ -59,6 +59,8 @@ fn a_trailing_duel_is_left_for_the_congress_or_culture() {
     g.victory_conditions.religious = false;
     assert_eq!(after(&g), VictoryTarget::Culture, "Religion is closed");
     makes_science(&mut g, 0, 60.0);
+    assert_eq!(after(&g), VictoryTarget::Culture, "even in the lead");
+    g.victory_conditions.religious = true;
     assert_eq!(after(&g), VictoryTarget::Science, "it leads");
     let mut g = trailing(2, "prince");
     g.victory_conditions.diplomatic = false;
@@ -75,7 +77,7 @@ fn a_trailing_duel_is_left_for_the_congress_or_culture() {
         g.victory_conditions.diplomatic = false;
         assert_eq!(after(&g), VictoryTarget::Culture, "nor Diplomacy at {rung}");
         makes_science(&mut g, 0, 60.0);
-        assert_eq!(after(&g), VictoryTarget::Science, "it leads at {rung}");
+        assert_eq!(after(&g), VictoryTarget::Culture, "leading at {rung}");
         g.victory_conditions.culture = false;
         makes_science(&mut g, 0, 0.0);
         assert_eq!(after(&g), VictoryTarget::Science, "nor Culture at {rung}");

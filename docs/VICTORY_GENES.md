@@ -1588,8 +1588,9 @@ civilizations), wins of the seats assigned Science, all from turn 75:
 "Always" went for Diplomacy in the first row and for Culture in the others. Bold is
 the rule. With only Diplomacy closed the seat stays: Science and conquest won it
 half of those duels. With Religion closed a lead in science at turn 75 won little,
-and leaving whatever the standing won most. It was not taken, for the reason above:
-it leaves no strategy that plays Science there.
+and leaving whatever the standing won most. It was not taken then, for the reason above:
+it leaves no strategy that plays Science there. Since 2026-12-26 it is the rule: see "In a
+duel without Religion both always play for Culture" below.
 
 **Above Prince it leaves a duel for Culture when Religion is closed** (the same day).
 The same duels, Religion closed:
@@ -1606,7 +1607,28 @@ In half of the games at King, Emperor and Deity Diplomacy was closed as well, an
 made no difference (36 of 69 against 6 of 77). With every victory open at Immortal
 staying won 27 of 60, Culture 32 of 74 and Diplomacy 23 of 54, so there it stays.
 
+### In a duel without Religion both always play for Culture (2026-12-26)
+
+The rules above and below this section kept an assigned Science or Diplomacy seat on its
+own victory in a duel with Religion closed while it led there. That lead does not win the
+duel. Such a seat now names Culture on turn 75 of an Online game whatever the standing, at
+every difficulty. One assigned seat a duel against the other strategies, both ways on the
+same maps, on main with the bigger World Leader bid of #10525 (`ac1bc6720`); duels on
+Pangaea, Religion closed. Duels it won:
+
+| Seat | Difficulty | Duels | Leaves unless it leads | Always leaves | Maps only one way won | z |
+|---|---|---:|---:|---:|---:|---:|
+| Diplomacy (SwingVote) | Prince | 300 | 96 | **133** | 45 to 8 | +5.1 |
+| Diplomacy | Emperor | 200 | 40 | **55** | 18 to 3 | +3.3 |
+| Science (MoonshotMaxxer) | Prince | 300 | 106 | **175** | 72 to 3 | +8.0 |
+| Science | Emperor | 200 | 54 | **81** | 31 to 4 | +4.6 |
+
+What it costs is variety: 42 of the 96 were won by Diplomacy and 23 of the 106 by Science,
+and now every one is won by Culture. In all other games both play as before.
+
 ### A Diplomacy seat leaves a duel without Religion for Culture (2026-12-25)
+
+(Since 2026-12-26 it leaves whatever the points: see the section above.)
 
 SwingVote won more than half of its duels at Prince with every victory open, and 37
 of 139 with Religion closed. There the rival plays Culture and wins around turn 146
