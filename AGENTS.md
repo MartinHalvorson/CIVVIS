@@ -243,6 +243,22 @@ green; something simply asserts a fact that nothing verifies.
   instructions is not worth its lines, however good the argument for it: seven
   that had merged on the argument alone save 0.2% between them (#8148,
   `docs/SIMULATOR_PERFORMANCE.md`, 2026-12-16).
+- **A rule goes on for our seats on a test that could have failed.** A rule
+  that does nothing reads `helps` or `leans-helps` on 96 games of one shape one
+  time in six, and its wins differ by -7 to +8 points
+  (`docs/DEITY_GENE_SCREEN.md`, "What the labels are worth"). Nine PRs of
+  2026-12-26 switched rules on after such tests, with reported gains summing to
+  +20 and +13 points; together the rules are worth -0.9 points (standard error
+  1.3) on 600 fresh maps a shape (#10574). So a new rule merges off, behind its
+  gene. The PR that switches it on for our seats screens the gene on both
+  whole-game shapes, on maps no earlier test of the rule has used, in two
+  blocks of at least 150 maps (`python3 tools/deity_gene_screen.py run
+  --profile rhai-5-live-whole --mode paired --genes TAG --games 150
+  --confirm-blocks 2 --hosted --work-dir DIR`, and again with
+  `rhai-5-live-science`), and quotes for each shape the two-block status and
+  the wins with their standard error. It goes on when the status is
+  `confirmed-helps` on every shape where it changes a game. Do not add up the
+  gains of separate PRs.
 - **A change to the engine or the AI that should not change play is played.**
   Build `gene_screen` before and after it and run
   `python3 tools/compare_games.py OLD NEW`: both play the same random games to

@@ -1336,6 +1336,34 @@ def evaluate_paired_arm(
     }
 
 
+def block_confirmation_status(
+    zero_blocks: int,
+    num_blocks: int,
+    sign_flip: bool,
+    sign_consistent: bool,
+    pooled_signal: str,
+) -> str:
+    """What the blocks of one arm say together.
+
+    "Confirmed" is for a pooled signal that clears `helps` or `hurts` with
+    every block of that sign. A pooled lean with every block of one sign is
+    what a rule that does nothing shows 13% of the time
+    (docs/DEITY_GENE_SCREEN.md, "What the labels are worth"), so it stays
+    `consistent-weak`.
+    """
+    if zero_blocks == num_blocks:
+        return "inert"
+    if sign_flip:
+        return "sign-flip"
+    if sign_consistent:
+        if pooled_signal == "helps":
+            return "confirmed-helps"
+        if pooled_signal == "hurts":
+            return "confirmed-hurts"
+        return "consistent-weak"
+    return "partial-inert"
+
+
 def evaluate_multi_block_arm(
     profile: Profile,
     tag: str,
@@ -1455,20 +1483,13 @@ def evaluate_multi_block_arm(
         sign_flip and max_abs_comp >= BUTTERFLY_STRONG_FLIP_COMP_Z
     ) or bool(primary_metric_flips)
 
-    if zero_blocks == num_blocks:
-        status = "inert"
-    elif sign_flip:
-        status = "sign-flip"
-    elif sign_consistent:
-        sig = pooled["verdict"]["deity_signal"]
-        if sig in ("helps", "leans-helps"):
-            status = "confirmed-helps"
-        elif sig in ("hurts", "leans-hurts"):
-            status = "confirmed-hurts"
-        else:
-            status = "consistent-weak"
-    else:
-        status = "partial-inert"
+    status = block_confirmation_status(
+        zero_blocks=zero_blocks,
+        num_blocks=num_blocks,
+        sign_flip=sign_flip,
+        sign_consistent=sign_consistent,
+        pooled_signal=pooled["verdict"]["deity_signal"],
+    )
 
     pooled["block_confirmation"] = {
         "num_blocks": num_blocks,
