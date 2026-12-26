@@ -1584,6 +1584,7 @@ impl Game {
             let unit = self.units.get_mut(&uid).unwrap();
             unit.moves_left = 0.0;
             unit.attacks_left = 0;
+            unit.fortify_turns = 0;
             unit.acted = true;
         }
         let attacker_dead = self.units[&uid].hp <= 0;
