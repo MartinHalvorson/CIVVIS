@@ -76,13 +76,12 @@ impl AdvancedAi {
     ) -> Option<&'static str> {
         let player = &g.players[pid];
         let slots = g.gov_slots(pid);
-        let min_slots = if self.victory_planning { 6 } else { 8 };
         if !self.culture_cold_war_window
             || self.lane_lost
             || !g.victory_conditions.culture
             || !player.civics.contains(&crate::name!("cold_war"))
             || player.civics.contains(&crate::name!("cultural_heritage"))
-            || slots.military + slots.economic + slots.diplomatic + slots.wildcard < min_slots
+            || slots.military + slots.economic + slots.diplomatic + slots.wildcard < 8
         {
             return None;
         }
@@ -103,29 +102,16 @@ impl AdvancedAi {
     /// the caller, and the unchanged purchase pass still pays for every band.
     pub(super) fn culture_civic_goal(&self, g: &Game, pid: usize) -> Option<&'static str> {
         let goals: &[&str] = if self.culture_cold_war_window && g.victory_conditions.culture {
-            if self.victory_planning {
-                &[
-                    "humanism",
-                    "conservation",
-                    "cold_war",
-                    "cultural_heritage",
-                    "environmentalism",
-                    "space_race",
-                    "professional_sports",
-                    "social_media",
-                ]
-            } else {
-                &[
-                    "humanism",
-                    "conservation",
-                    "cold_war",
-                    "professional_sports",
-                    "cultural_heritage",
-                    "space_race",
-                    "environmentalism",
-                    "social_media",
-                ]
-            }
+            &[
+                "humanism",
+                "conservation",
+                "cold_war",
+                "professional_sports",
+                "cultural_heritage",
+                "space_race",
+                "environmentalism",
+                "social_media",
+            ]
         } else {
             &[
                 "humanism",
@@ -143,38 +129,6 @@ impl AdvancedAi {
             .find(|civic| !g.players[pid].civics.contains(&Name::new(civic)))
     }
 
-    /// Prioritizes `cultural_heritage` (+100% Art/Artifact Tourism) and
-    /// `environmentalism` (+25% empire-wide Tourism) ahead of Tier-4 government
-    /// filler once Cold War and a Tier-3 government (8+ policy slots) are held.
-    pub(super) fn culture_post_cold_war_tourism_civic(
-        &self,
-        g: &Game,
-        pid: usize,
-        objective: GrandStrategy,
-        plan: &StrategicPlan,
-    ) -> Option<&'static str> {
-        if !self.victory_planning
-            || !self.culture_cold_war_window
-            || self.lane_lost
-            || !g.victory_conditions.culture
-            || objective != GrandStrategy::Culture
-            || plan.strategy == GrandStrategy::Recovery
-            || plan.threatened_city.is_some()
-        {
-            return None;
-        }
-        let player = &g.players[pid];
-        let slots = g.gov_slots(pid);
-        if !player.civics.contains(&crate::name!("cold_war"))
-            || slots.military + slots.economic + slots.diplomatic + slots.wildcard < 8
-        {
-            return None;
-        }
-        ["cultural_heritage", "environmentalism"]
-            .into_iter()
-            .find(|civic| !player.civics.contains(&Name::new(civic)))
-    }
-
     /// Finish the available unlock when the Culture seat can already buy a
     /// band and knows a venue. On native Deity turn 162 of 20261128T143556Z,
     /// Monarchy and Ideology were in hand and 2,476 Faith was banked. Class
@@ -190,11 +144,9 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         available: &[Name],
     ) -> Option<&'static str> {
-        let culture_seat = self.active_victory_target(g) == Some(VictoryTarget::Culture)
-            || (self.active_victory_target(g).is_none() && plan.strategy == GrandStrategy::Culture);
         if !self.victory_planning
             || self.lane_lost
-            || !culture_seat
+            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || plan.threatened_city.is_some()
             || !available.contains(&crate::name!("cold_war"))
         {

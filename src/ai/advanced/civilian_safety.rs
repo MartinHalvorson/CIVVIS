@@ -102,8 +102,6 @@ const RAIDER_U_MILITARY: u8 = 1;
 const RAIDER_U_AIR: u8 = 2;
 const RAIDER_U_SEA: u8 = 4;
 const RAIDER_U_RECON: u8 = 8;
-const RAIDER_U_NAVAL_RAIDER: u8 = 16;
-const RAIDER_U_NAVAL_MELEE: u8 = 32;
 
 #[derive(Clone, Copy, Default)]
 struct RaiderUnitEntry {
@@ -134,10 +132,6 @@ impl RaiderUnitMetaTable {
             }
             if spec.promotion_class == "recon" {
                 flags |= RAIDER_U_RECON;
-            } else if spec.promotion_class == "naval_raider" {
-                flags |= RAIDER_U_NAVAL_RAIDER;
-            } else if spec.promotion_class == "naval_melee" {
-                flags |= RAIDER_U_NAVAL_MELEE;
             }
             entries[name.id() as usize] = RaiderUnitEntry {
                 flags,
@@ -166,10 +160,6 @@ impl RaiderUnitMetaTable {
             }
             if spec.promotion_class == "recon" {
                 flags |= RAIDER_U_RECON;
-            } else if spec.promotion_class == "naval_raider" {
-                flags |= RAIDER_U_NAVAL_RAIDER;
-            } else if spec.promotion_class == "naval_melee" {
-                flags |= RAIDER_U_NAVAL_MELEE;
             }
             RaiderUnitEntry {
                 flags,
@@ -238,12 +228,6 @@ enum RaiderReach {
 struct Raider {
     pos: Pos,
     sea: bool,
-    /// Under Civ VI Gathering Storm rules, only naval raiders (and Norway's
-    /// Thunderbolt naval melee) can Coastal Raid an adjacent coastal land tile.
-    can_raid_land: bool,
-    /// Guarded on `self.victory_planning` so `AdvancedAi::legacy()` preserves
-    /// its historical coastal-coverage rule bit-for-bit.
-    exact_naval_raid_rules: bool,
     newly_hidden: bool,
     reach: RaiderReach,
     /// Optional geometric land-only capture floor on a non-sphere
@@ -315,30 +299,18 @@ impl BarbarianReach {
                 && raider.could_come_from_the_fog(g, pos);
         }
         let tables = g.movement_tables();
-        if raider.exact_naval_raid_rules {
-            let is_water = g.map.get(pos).is_some_and(|tile| tables.is_water(tile));
-            if is_water {
-                return raider.pos == pos || raider.reaches(g, pos);
-            }
-            if !raider.can_raid_land {
-                return false;
-            }
-        }
         if let Some(idx) = g.map.tiles.index_of(pos) {
             let tiles = g.map.tiles.values().as_slice();
             g.map.neighbor_indices(idx).as_slice().iter().any(|&nb| {
                 let tile = &tiles[nb as usize];
-                tables.is_water(tile)
-                    && ((raider.exact_naval_raid_rules && raider.pos == tile.pos)
-                        || raider.reaches(g, tile.pos))
+                tables.is_water(tile) && raider.reaches(g, tile.pos)
             })
         } else {
             g.nbrs(pos).into_iter().any(|neighbour| {
                 g.map
                     .get(neighbour)
                     .is_some_and(|tile| tables.is_water(tile))
-                    && ((raider.exact_naval_raid_rules && raider.pos == neighbour)
-                        || raider.reaches(g, neighbour))
+                    && raider.reaches(g, neighbour)
             })
         }
     }
@@ -679,16 +651,9 @@ impl AdvancedAi {
                         (RaiderReach::Exact(Arc::from(tiles)), None)
                     }
                 };
-                let exact_naval_raid_rules = self.victory_planning;
-                let can_raid_land = !sea
-                    || (meta.flags & RAIDER_U_NAVAL_RAIDER) != 0
-                    || ((meta.flags & RAIDER_U_NAVAL_MELEE) != 0
-                        && g.players.get(owner).is_some_and(|p| p.civ == "Norway"));
                 raiders.push(Raider {
                     pos: from,
                     sea,
-                    can_raid_land,
-                    exact_naval_raid_rules,
                     newly_hidden: !seen_now && pad <= 2,
                     reach,
                     land_floor_radius,

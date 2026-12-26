@@ -58,9 +58,7 @@ fn a_different_lane_a_later_promotion_and_the_original_scorer_stay_unchanged() {
     original(&ai, &game);
     ai.base.band_plays_at_level_three = true;
     ai.base.band_plays_what_it_can_reach = false;
-    ai.victory_planning = false;
     original(&ai, &game);
-    ai.victory_planning = true;
     ai.base.band_plays_what_it_can_reach = true;
     ai.lane_lost = true;
     original(&ai, &game);

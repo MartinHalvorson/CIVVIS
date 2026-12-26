@@ -42,8 +42,6 @@ fn fixture(gene: bool) -> (AdvancedAi, Game, Vec<u32>) {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     if gene {
         ai.enable_culture_digs_every_site();
-    } else {
-        ai.victory_planning = false;
     }
     (ai, g, cities)
 }
@@ -286,27 +284,4 @@ fn a_partial_budget_does_not_cool_down_a_site_for_a_fresh_digger() {
     g.units.get_mut(&uid).unwrap().moves_left = fresh;
     assert!(ai.dig_every_site_step(&mut g, 0, uid));
     assert_eq!(g.units[&uid].pos, site);
-}
-
-#[test]
-fn victory_planning_culture_seat_digs_every_site_while_legacy_stays_off() {
-    let (_, mut g, cities) = fixture(false);
-    bury(&mut g, &cities, 5);
-    let vp = AdvancedAi::targeting(VictoryTarget::Culture);
-    assert!(!vp.culture_digs_every_site);
-    assert!(vp.dig_every_site_active(&g));
-    assert_eq!(vp.dig_museums_wanted(&g, 0), 2);
-    let plan = vp.assess(&g, 0);
-    vp.claim_dig_archaeologist(&mut g, 0, &plan);
-    assert_eq!(g.cities[&cities[0]].queue.first(), Some(&digger()));
-
-    let (_, mut legacy_g, legacy_cities) = fixture(false);
-    bury(&mut legacy_g, &legacy_cities, 5);
-    let legacy = AdvancedAi::legacy();
-    assert!(!legacy.dig_every_site_active(&legacy_g));
-    assert_eq!(legacy.dig_museums_wanted(&legacy_g, 0), 0);
-    let mut legacy_culture = AdvancedAi::targeting(VictoryTarget::Culture);
-    legacy_culture.victory_planning = false;
-    assert!(!legacy_culture.dig_every_site_active(&legacy_g));
-    assert_eq!(legacy_culture.dig_museums_wanted(&legacy_g, 0), 0);
 }

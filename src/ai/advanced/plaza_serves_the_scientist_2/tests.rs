@@ -118,13 +118,13 @@ fn the_science_plaza_leaves_settlers_threats_and_other_aims_alone() {
     );
 
     let (mut g, city) = plaza_city(builder);
-    let domination = scientist(VictoryTarget::Domination);
-    assert!(!domination.plaza_serves_science_on());
-    domination.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    let culture = scientist(VictoryTarget::Culture);
+    assert!(!culture.plaza_serves_science_on());
+    culture.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
     assert_eq!(
         head(&g, city).as_deref(),
         Some("builder"),
-        "Domination keeps its military queues alone"
+        "off a Science aim"
     );
 }
 
@@ -267,13 +267,13 @@ fn version_three_starts_the_plaza_once_the_capital_campus_stands() {
     );
 
     let (mut g, city) = capital_without_a_plaza(builder, true);
-    let mut domination = AdvancedAi::targeting(VictoryTarget::Domination);
-    domination.enable_plaza_serves_the_scientist_3();
-    domination.claim_queue_for_the_plaza_district(&mut g, 0, &plan());
+    let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    culture.enable_plaza_serves_the_scientist_3();
+    culture.claim_queue_for_the_plaza_district(&mut g, 0, &plan());
     assert_eq!(
         head_district(&g, city).as_deref(),
         Some("builder"),
-        "Domination does not divert to a peaceful Plaza"
+        "off a Science aim"
     );
 }
 
@@ -495,171 +495,4 @@ fn kristinas_claim_leaves_a_diplomatic_plaza_alone() {
     );
     kristina(VictoryTarget::Diplomacy).claim_queue_for_kristinas_plaza(&mut g, 0, &plan());
     assert_eq!(head(&g, city).as_deref(), Some("builder"));
-}
-
-/// Add `extra` peaceful cities to `g` for player 0 so the empire reaches the
-/// 3-city floor required by non-Science/non-Diplomacy Plaza district claims.
-fn add_cities(g: &mut Game, capital: u32, extra: usize) {
-    let mut centers = vec![g.cities[&capital].pos];
-    for _ in 0..extra {
-        let pos = g
-            .map
-            .tiles
-            .values()
-            .filter(|tile| {
-                g.rules.is_passable(tile)
-                    && !g.rules.is_water(tile)
-                    && tile.owner_city.is_none()
-                    && tile.district.is_none()
-                    && tile.wonder.is_none()
-                    && centers.iter().all(|c| g.wdist(*c, tile.pos) >= 4)
-            })
-            .map(|tile| tile.pos)
-            .min()
-            .expect("room for an extra city");
-        g.found_city_for(0, pos, None);
-        centers.push(pos);
-    }
-}
-
-#[test]
-fn culture_religion_and_score_lanes_build_plaza_with_guards_and_lane_tiers() {
-    let builder = Item::Unit {
-        unit: crate::name!("builder"),
-    };
-
-    // Culture: district waits for 3 cities, peace, and Theater/Campus in capital.
-    let (mut g, cap) = capital_without_a_plaza(builder.clone(), true);
-    let culture = scientist(VictoryTarget::Culture);
-    culture.claim_queue_for_the_plaza_district(&mut g, 0, &plan());
-    assert_eq!(
-        head_district(&g, cap).as_deref(),
-        Some("builder"),
-        "1-city Culture waits for the 3-city floor"
-    );
-    add_cities(&mut g, cap, 2);
-    assert_eq!(g.player_city_ids(0).len(), 3);
-    // Peace-gate on district claim: at war with a major holds the district.
-    let rival_id = g.players.len();
-    let mut rival = g.players[0].clone();
-    rival.id = rival_id;
-    rival.civ = "Rome".to_string();
-    rival.is_minor = false;
-    rival.is_barbarian = false;
-    rival.alive = true;
-    g.players.push(rival);
-    g.at_war.insert((0, rival_id));
-    g.at_war.insert((rival_id, 0));
-    culture.claim_queue_for_the_plaza_district(&mut g, 0, &plan());
-    assert_eq!(
-        head_district(&g, cap).as_deref(),
-        Some("builder"),
-        "wartime Culture skips starting a new Plaza district"
-    );
-    g.at_war.clear();
-    culture.claim_queue_for_the_plaza_district(&mut g, 0, &plan());
-    assert_eq!(
-        head_district(&g, cap).as_deref(),
-        Some("government_plaza"),
-        "peaceful 3-city Culture starts the Government Plaza"
-    );
-
-    // Culture tiers: Ancestral Hall -> Grand Master's Chapel (even at war),
-    // while keeping Theater Square buildings undisturbed.
-    let (mut g, city) = plaza_city(Item::Building {
-        building: crate::name!("amphitheater"),
-    });
-    culture.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
-    assert_eq!(
-        head(&g, city).as_deref(),
-        Some("amphitheater"),
-        "Culture protects its Theater Square building chain"
-    );
-    g.cities.get_mut(&city).unwrap().queue = vec![builder.clone()];
-    let rival_id = g.players.len();
-    let mut rival = g.players[0].clone();
-    rival.id = rival_id;
-    rival.civ = "Rome".to_string();
-    rival.is_minor = false;
-    rival.is_barbarian = false;
-    rival.alive = true;
-    g.players.push(rival);
-    g.at_war.insert((0, rival_id));
-    g.at_war.insert((rival_id, 0));
-    culture.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
-    assert_eq!(
-        head(&g, city).as_deref(),
-        Some("ancestral_hall"),
-        "existing Plaza still builds Ancestral Hall during war"
-    );
-    g.cities
-        .get_mut(&city)
-        .unwrap()
-        .buildings
-        .push(crate::name!("ancestral_hall"));
-    g.cities.get_mut(&city).unwrap().queue = vec![builder.clone()];
-    culture.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
-    assert_eq!(
-        head(&g, city).as_deref(),
-        Some("grand_masters_chapel"),
-        "Culture takes Grand Master's Chapel as tier 2"
-    );
-
-    // Sweden hands off to Kristina's own Queen's Bibliotheque claim.
-    let (mut g, city) = plaza_city(builder.clone());
-    g.players[0].civ = "Sweden".to_string();
-    let mut sweden = scientist(VictoryTarget::Culture);
-    sweden.enable_kristina_builds_the_bibliotheque();
-    sweden.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
-    assert_eq!(
-        head(&g, city).as_deref(),
-        Some("builder"),
-        "Sweden defers to kristina_builds_here"
-    );
-
-    // Religion: Ancestral Hall -> Grand Master's Chapel, protects Holy Site
-    // buildings, and stands aside during an open Prophet race before founding.
-    let (mut g, city) = plaza_city(Item::Building {
-        building: crate::name!("shrine"),
-    });
-    g.players[0].religion = Some("Buddhism".to_string());
-    let religion = scientist(VictoryTarget::Religion);
-    religion.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
-    assert_eq!(
-        head(&g, city).as_deref(),
-        Some("shrine"),
-        "Religion protects its Holy Site building chain"
-    );
-    g.cities.get_mut(&city).unwrap().queue = vec![builder.clone()];
-    g.cities
-        .get_mut(&city)
-        .unwrap()
-        .buildings
-        .push(crate::name!("ancestral_hall"));
-    religion.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
-    assert_eq!(
-        head(&g, city).as_deref(),
-        Some("grand_masters_chapel"),
-        "Religion takes Grand Master's Chapel as tier 2"
-    );
-
-    // Score and Adaptive (None) lanes take Ancestral Hall -> Intelligence Agency.
-    for ai in [scientist(VictoryTarget::Score), {
-        let mut adaptive = AdvancedAi::new();
-        adaptive.enable_plaza_serves_the_scientist_3();
-        adaptive
-    }] {
-        let (mut g, city) = plaza_city(builder.clone());
-        g.cities
-            .get_mut(&city)
-            .unwrap()
-            .buildings
-            .push(crate::name!("ancestral_hall"));
-        ai.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
-        assert_eq!(
-            head(&g, city).as_deref(),
-            Some("intelligence_agency"),
-            "Score/Adaptive lanes take Intelligence Agency as tier 2"
-        );
-    }
 }

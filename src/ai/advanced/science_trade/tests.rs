@@ -98,18 +98,11 @@ fn active_launch_changes_the_real_destination_choice() {
     assert!(g.can_establish_trade_route(0, origin, production_dest));
     assert!(g.can_establish_trade_route(0, origin, gold_dest));
     assert_eq!(
-        AdvancedAi::legacy()
-            .best_trade_route_destination(&g, 0, origin, GrandStrategy::Science)
-            .unwrap()
-            .1,
-        gold_dest
-    );
-    assert_eq!(
         AdvancedAi::new()
             .best_trade_route_destination(&g, 0, origin, GrandStrategy::Science)
             .unwrap()
             .1,
-        production_dest
+        gold_dest
     );
     assert_eq!(
         treatment()
@@ -190,7 +183,7 @@ fn chosen_production_route_launches_earlier_through_normal_turns() {
         }
         panic!("the queued launch must complete within the scenario budget");
     };
-    let baseline = launch_turn(g.clone(), AdvancedAi::legacy(), gold_dest);
+    let baseline = launch_turn(g.clone(), AdvancedAi::new(), gold_dest);
     let improved = launch_turn(g, treatment(), production_dest);
     assert!(
         improved < baseline,
@@ -288,8 +281,6 @@ fn host_project_duration_overrides_the_native_timing_estimate() {
 #[test]
 fn host_alliance_yields_are_counted_once_and_native_yields_still_get_the_bonus() {
     let (mut g, origin, dest, _) = board();
-    // Clear the queued launch so this test isolates alliance route yields.
-    g.cities.get_mut(&origin).unwrap().queue.clear();
     // Two civilizations whose own traits leave a route alone.
     g.players[0].civ = "Rome".into();
     g.players[1].civ = "Greece".into();
@@ -449,125 +440,5 @@ fn science_faith_patronage_prefers_space_person_over_cheap_admiral_and_uses_idle
     assert_eq!(
         g.players[0].gp_claimed.get("admiral").copied().unwrap_or(0),
         0
-    );
-}
-
-#[test]
-fn idle_trader_transfers_to_spaceport_and_key_wonder_cities_while_legacy_stays_put() {
-    let (mut g, launch_city, dest_a, dest_b) = board();
-    // Found a second owned city far enough away to be a legal city site.
-    let second_pos = g
-        .map
-        .tiles
-        .iter()
-        .find_map(|(&pos, tile)| {
-            (matches!(
-                tile.terrain.as_str(),
-                "grassland" | "plains" | "desert" | "tundra" | "snow"
-            ) && g.cities.values().all(|c| g.wdist(c.pos, pos) >= 4)
-                && g.wdist(g.cities[&launch_city].pos, pos) <= 8)
-                .then_some(pos)
-        })
-        .expect("need a second legal city site");
-    let home = g.found_city_for(0, second_pos, None);
-    let uid = g.spawn_unit("trader", 0, g.cities[&home].pos);
-    Arc::make_mut(&mut g.observed_route_options).extend([
-        (
-            (home, dest_a),
-            Yields {
-                gold: 8.0,
-                ..Yields::default()
-            },
-        ),
-        (
-            (launch_city, dest_b),
-            Yields {
-                production: 6.0,
-                gold: 4.0,
-                ..Yields::default()
-            },
-        ),
-    ]);
-
-    // Frozen legacy AI does not transfer the Trader.
-    assert_eq!(
-        AdvancedAi::legacy().trader_transfers_to_spaceport_or_wonder(
-            &g,
-            0,
-            uid,
-            home,
-            GrandStrategy::Science
-        ),
-        None
-    );
-
-    // Modern AI transfers the Trader to the active Spaceport launch city.
-    assert_eq!(
-        AdvancedAi::new().trader_transfers_to_spaceport_or_wonder(
-            &g,
-            0,
-            uid,
-            home,
-            GrandStrategy::Science
-        ),
-        Some(launch_city)
-    );
-
-    // Switching the target city to a key Wonder (Forbidden City) also calls the Trader.
-    g.cities.get_mut(&launch_city).unwrap().queue.clear();
-    g.players[0].techs.insert(crate::name!("printing"));
-    let wonder_pos = g
-        .nbrs(g.cities[&launch_city].pos)
-        .into_iter()
-        .find(|pos| {
-            g.map.tiles[pos].owner_city == Some(launch_city)
-                && g.map.tiles[pos].district.is_none()
-                && matches!(
-                    g.map.tiles[pos].terrain.as_str(),
-                    "grassland" | "plains" | "desert" | "tundra" | "snow"
-                )
-        })
-        .unwrap();
-    g.map.tiles.get_mut(&wonder_pos).unwrap().terrain = crate::name!("plains");
-    g.map.tiles.get_mut(&wonder_pos).unwrap().hills = false;
-    g.map.tiles.get_mut(&wonder_pos).unwrap().feature = None;
-    g.map.tiles.get_mut(&wonder_pos).unwrap().resource = None;
-    let wonder_item = Item::Wonder {
-        wonder: crate::name!("forbidden_city"),
-        pos: wonder_pos,
-    };
-    assert!(
-        g.can_produce(0, launch_city, &wonder_item),
-        "Forbidden City should be legal on flat land adjacent to City Center"
-    );
-    g.cities
-        .get_mut(&launch_city)
-        .unwrap()
-        .queue
-        .push(wonder_item);
-    assert!(AdvancedAi::new()
-        .city_building_key_wonder(&g, 0, launch_city)
-        .is_some());
-    assert_eq!(
-        AdvancedAi::new().trader_transfers_to_spaceport_or_wonder(
-            &g,
-            0,
-            uid,
-            home,
-            GrandStrategy::Expansion
-        ),
-        Some(launch_city)
-    );
-    // Attacked target city never pulls a Trader.
-    g.cities.get_mut(&launch_city).unwrap().last_attacked = g.turn;
-    assert_eq!(
-        AdvancedAi::new().trader_transfers_to_spaceport_or_wonder(
-            &g,
-            0,
-            uid,
-            home,
-            GrandStrategy::Expansion
-        ),
-        None
     );
 }

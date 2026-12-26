@@ -170,8 +170,7 @@ pub(crate) struct CampaignState {
 
 impl AdvancedAi {
     fn napoleon_lends(&self) -> bool {
-        self.victory_planning
-            || self.napoleon_establishments_before_the_army
+        self.napoleon_establishments_before_the_army
             || self.napoleon_fortresses_spare_the_army
             || self.napoleon_frontier_rests_on_nature
             || self.napoleon_carries_the_entrenching_tool
@@ -440,12 +439,8 @@ impl AdvancedAi {
             w.trade_caution *= 0.7;
             spoke.push("VI");
         }
-        // X: the weaker army declines the general action. Victory-planning seats
-        // guard this with `!read.threatened` so outmatched field armies preserve
-        // strength without cancelling Maxim XLII's city-sally defense under siege.
-        if (self.napoleon_inferior_avoids_the_battle && read.outmatched(OUTMATCHED))
-            || (self.victory_planning && read.outmatched(OUTMATCHED) && !read.threatened)
-        {
+        // X: the weaker army declines the general action.
+        if self.napoleon_inferior_avoids_the_battle && read.outmatched(OUTMATCHED) {
             w.trade_caution *= 1.6;
             w.mv_threat *= 2.0;
             spoke.push("X");
@@ -510,7 +505,8 @@ impl AdvancedAi {
         spoke
     }
 
-    /// Reads the campaign and lends the turn its weights.
+    /// Reads the campaign and lends the turn its weights. Nothing with every
+    /// lending gene off.
     pub(crate) fn napoleon_lend_weights(&mut self, g: &Game, pid: usize, plan: &StrategicPlan) {
         // `lane-takes-the-weak-neighbour`: its soldiers a city stand over the
         // maxims that spare the army.
