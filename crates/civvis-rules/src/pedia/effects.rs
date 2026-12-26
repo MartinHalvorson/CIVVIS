@@ -111,7 +111,7 @@ const WORDS: &[(&str, &str)] = &[
     ("uranium_per_power",
      "1 Uranium makes {power_generated} Power for cities within {regional_range} tiles that need it"),
     ("power_generated", ""),
-    ("co2_per_power", "{} CO2 for each Power it makes"),
+    ("co2_per_power", "{} CO₂ for each Power it makes"),
     ("reactor_accident_risk", "An aging reactor can have a nuclear accident"),
     ("renewable_power_generated", "+{} Power for this city, from water"),
     ("renewable_power_pct", "+{}% Power from your solar, wind, geothermal and hydroelectric plants"),

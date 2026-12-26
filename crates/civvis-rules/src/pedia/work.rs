@@ -457,12 +457,20 @@ pub fn tree_words(rules: &Rules) -> BTreeMap<String, BTreeMap<String, String>> {
 pub(super) fn resource_facts(id: &str, spec: &ResourceSpec) -> Facts {
     let mut facts: Facts = Vec::new();
     let mut say = |label: &str, value: String| facts.push((label.to_string(), value));
-    let ground: Vec<String> = spec
-        .terrain
-        .iter()
-        .chain(&spec.feature)
-        .map(|id| title(id))
-        .collect();
+    // The three kinds of Floodplains, where it lies on all of them, are one.
+    let floodplains = |id: &str| id.ends_with("floodplains");
+    let on_every_kind = spec.feature.iter().filter(|id| floodplains(id)).count() == 3;
+    let mut ground: Vec<String> = Vec::new();
+    for id in spec.terrain.iter().chain(&spec.feature) {
+        let name = if on_every_kind && floodplains(id) {
+            "Floodplains".to_string()
+        } else {
+            title(id)
+        };
+        if !ground.contains(&name) {
+            ground.push(name);
+        }
+    }
     if spec.class == "artifact" {
         say(
             "Effect",

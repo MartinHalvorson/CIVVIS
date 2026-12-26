@@ -5,7 +5,7 @@
         "friendly_city_combat_strength": null,
         "friendly_city_defense_strength": 3
       },
-      "note": "+3 Combat Strength when defending near friendly cities following this religion"
+      "note": "+3 Combat Strength for your units that are attacked on the land of your own cities that follow this religion"
     },
     "holy_order": {
       "effects": {
@@ -24,7 +24,7 @@
       "effects": {
         "foreign_city_combat_strength": 5
       },
-      "note": "+5 Combat Strength near foreign cities following this religion"
+      "note": "+5 Combat Strength for your units on the land of another player's city that follows this religion"
     }
   },
   "follower": {
@@ -262,6 +262,26 @@
         "quarry_production": 1
       },
       "note": "+1 Faith and +1 Production from Quarries"
+    }
+  },
+  "worship": {
+    "cathedral": {
+      "note": "Unlocks the Cathedral: +3 Faith, and a slot for any Great Work"
+    },
+    "dar_e_mehr": {
+      "note": "Unlocks the Dar-e Mehr: +3 Faith and +3 Culture, and +1 Faith more for each era since it was built or last repaired"
+    },
+    "gurdwara": {
+      "note": "Unlocks the Gurdwara: +3 Faith, +3 Food and +1 Housing"
+    },
+    "meeting_house": {
+      "note": "Unlocks the Meeting House: +3 Faith and +3 Production"
+    },
+    "synagogue": {
+      "note": "Unlocks the Synagogue: +9 Faith"
+    },
+    "wat": {
+      "note": "Unlocks the Wat: +3 Faith and +3 Science"
     }
   }
 }
