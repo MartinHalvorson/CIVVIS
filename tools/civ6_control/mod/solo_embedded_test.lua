@@ -15,7 +15,7 @@ local function upvalue(fn, key)
     error("missing "..key)
 end
 
-local function game(mode)
+local function game(mode, quick)
     local h = {loaded=0, starts={}, inputs={}, log={}, now=0}
     local X = {CivvisSoloPlanner="old"}
     function X.CivvisSoloClose(seat, why)
@@ -30,7 +30,10 @@ local function game(mode)
         ExposedMembers=X, CivvisControlConfig={RequireHarness=true, SoloDeploymentLanes={moonshot="science",forward="civvis"}},
         GameConfiguration={
             IsAnyMultiplayer=function() return mode == "multiplayer" end,
-            GetValue=function() return mode end,
+            GetValue=function(key)
+                if key == "CIVVIS_QUICK_TURNS" then return quick end
+                return mode
+            end,
         },
         UI={GetElapsedTime=function() return h.now end},
         Automation={Log=function(s) table.insert(h.log, s) end},
@@ -290,7 +293,7 @@ end
 -- A round is a long wait when all seats together think for long. The count
 -- covers every look at one turn and starts again with the next.
 do
-    local h = game()
+    local h = game(nil, true)
     local one, two = h.agent(1), h.agent(2)
     assert(h.scheduler.start({1,2}))
     local port = one.CivvisSolo.channel
@@ -307,7 +310,7 @@ do
     assert(not look(6,0,37500) and h.live())
 end
 do
-    local h = game()
+    local h = game(nil, 1)
     local only = h.agent(1)
     assert(h.scheduler.start({1}))
     h.open(1,4)
@@ -315,6 +318,19 @@ do
     only.send("state", {turn=4})
     repeat h.frame() until only.CivvisOrdersReady(4)
     assert(not only.CivvisSolo.channel.costly(4) and h.live())
+end
+
+-- The same amount of work above the limit preserves every look on
+-- default settings and on saves from before the checkbox existed.
+for _, case in ipairs({{}, {false}, {0}, {true, true}, {1, true}}) do
+    local h = game(nil, case[1])
+    local only = h.agent(1)
+    assert(h.scheduler.start({1}))
+    h.open(1,4)
+    h.response, h.work = "4\t0\t0\n", 75001
+    only.send("state", {turn=4})
+    repeat h.frame() until only.CivvisOrdersReady(4)
+    assert(only.CivvisSolo.channel.costly(4) == (case[2] == true) and h.live())
 end
 
 -- Refuse malformed, stale, failed and timed-out decisions as a whole.
