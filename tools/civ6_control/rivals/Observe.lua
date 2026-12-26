@@ -10,6 +10,15 @@ local function read(object, method, fallback, ...)
     return fallback
 end
 
+-- Some early orders help a rival that is behind and cost one that is not. Behind is a rival whose Science lies below this
+-- border: in our 192 test games that was 89 to 98% of them on Prince from turn 14 on and 1 to 7% on Deity. The turns are
+-- those of Online speed.
+local function behind(player)
+    local turn = (Game.GetCurrentGameTurn() - GameConfiguration.GetStartTurn() + 1) * 50
+        / GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].CostMultiplier
+    return read(player:GetTechs(), "GetScienceYield", 0) < math.max(2.4 + turn / 7, turn * turn / 65)
+end
+
 local function isLocalGame()
     if not GameConfiguration.IsAnyMultiplayer() then return true end
     if GameConfiguration.IsHotseat then return GameConfiguration.IsHotseat() end
@@ -260,6 +269,7 @@ local function cities(s, player, teamFaiths)
             if info and read(district, "IsComplete", true) then
                 local field = districtFields[info.DistrictType]
                 if field and not read(district, "IsPillaged", false) then s[field] = s[field] + 1 end
+                if field == "campuses" then s.campusStarted = false end
                 if info.CityCenter and DefenseTypes then
                     if read(district, "GetDamage", 0, DefenseTypes.DISTRICT_GARRISON) > 0 then
                         s.attacked = true
@@ -269,6 +279,8 @@ local function cities(s, player, teamFaiths)
                         s.wallDamage = true
                     end
                 end
+            elseif info and districtFields[info.DistrictType] == "campuses" and s.campusStarted == nil then
+                s.campusStarted = true
             end
         end
     end
@@ -449,8 +461,13 @@ end
 -- (WorldRankings.lua:2048 and 2153). How many has the rival religion that is
 -- furthest won over? Its founder must have been met, and counts like anybody
 -- else: only while that religion leads in the founder's own cities.
-local function faithRace(s, faithOf)
+local function faithRace(s, faithOf, player)
     if not Game.IsVictoryEnabled(victories.holy) then return end
+    local ledBy, towns = {}, 0
+    for _, city in player:GetCities():Members() do
+        local majority = read(read(city, "GetReligion"), "GetMajorityReligion", -1)
+        ledBy[majority], towns = (ledBy[majority] or 0) + 1, towns + 1
+    end
     s.majors = #PlayerManager.GetAliveMajors()
     for _, row in ipairs(Game.GetReligion():GetReligions() or {}) do
         local info = GameInfo.Religions[row.Religion]
@@ -459,7 +476,9 @@ local function faithRace(s, faithOf)
             for _, faith in pairs(faithOf) do
                 if faith == row.Religion then won = won + 1 end
             end
-            if won > math.max(1, s.faithWon or 0) then s.faithId, s.faithWon = row.Founder, won end
+            -- Of two players it has one from the start: it is a danger once it leads in a third of our own cities.
+            local near = s.majors == 2 and 3 * (ledBy[row.Religion] or 0) >= math.max(1, towns)
+            if won > (near and 0 or math.max(1, s.faithWon or 0)) then s.faithId, s.faithWon = row.Founder, won end
         end
     end
 end
@@ -478,6 +497,31 @@ local function cultureRace(s, teams)
         local target = (team.home == leader and second or leader) + 1
         if target >= 10 and team.visitors >= 0.70 * target and team.visitors / target > (s.rivalTour or 0) then
             s.rivalTour, s.tourId = team.visitors / target, team.id
+        end
+    end
+end
+
+-- The strongest of those who live near, as far as it has seen: a city within twelve tiles of one of ours. A friend or an ally
+-- cannot attack.
+local function neighbours(s, player)
+    local sight, council = PlayersVisibility and PlayersVisibility[player:GetID()], read(player, "GetDiplomaticAI")
+    s.neighbour = 0
+    for id, strength in pairs(s.rivals) do
+        local state = GameInfo.DiplomaticStates[read(council, "GetDiplomaticStateIndex", -1, id)]
+        local friend = state and (state.StateType == "DIPLO_STATE_DECLARED_FRIEND" or state.StateType == "DIPLO_STATE_ALLIED")
+        local near = false
+        if sight and not friend then
+            for _, city in Players[id]:GetCities():Members() do
+                if not near and sight:IsRevealed(city:GetX(), city:GetY()) then
+                    for _, own in player:GetCities():Members() do
+                        near = near or Map.GetPlotDistance(city:GetX(), city:GetY(), own:GetX(), own:GetY()) <= 12
+                    end
+                end
+            end
+        end
+        if near then
+            s.neighbour = math.max(s.neighbour, strength)
+            if s.strength >= 2 * strength then s.prey = true end
         end
     end
 end
@@ -515,8 +559,9 @@ local function standings(s, player, teamFaiths)
             end
         end
     end
+    neighbours(s, player)
     cultureRace(s, teams)
-    faithRace(s, faithOf)
+    faithRace(s, faithOf, player)
     -- How far it is itself: the civilizations that follow its religion, and
     -- its visitors against the most that stay at home anywhere else.
     for _, faith in pairs(faithOf) do

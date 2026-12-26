@@ -171,7 +171,7 @@ const WORDS: &[(&str, &str)] = &[
      "Enemy Spies work as if {} level{s} lower here and in your cities with an Encampment"),
     ("spy_capture_or_kill_science_per_level", "{} Science for each level of an enemy Spy you capture or kill"),
     // Disasters.
-    ("flood_immunity", "Floods on this river do no damage"),
+    ("flood_immunity", "Floods on this river do no damage, but enrich the land half as often"),
     ("protect_coastal_lowlands", "Keeps the rising sea off this city's low coast"),
     ("cost_per_coastal_lowland", "Costs more for each low coastal tile and as the sea rises"),
     ("not_pillaged", "Cannot be pillaged"),
@@ -229,7 +229,7 @@ const PLACES: &[(&str, &str)] = &[
     ("city_mine_quarry", "from each Mine and Quarry in this city"),
     (
         "incoming_route_city",
-        "for each Trade Route that ends in this city",
+        "for each foreign Trade Route that ends in this city",
     ),
     (
         "domestic_route_city",

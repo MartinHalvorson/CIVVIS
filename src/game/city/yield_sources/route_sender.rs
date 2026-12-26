@@ -345,13 +345,7 @@ impl<'a> RouteSender<'a> {
             route.gold += abroad.gold_per_specialty_district * districts;
         }
         if let Some(alliance) = game.alliance_with(owner, dest.owner) {
-            match alliance.kind.as_str() {
-                "research" => route.science += 2.0,
-                "cultural" => route.culture += 2.0,
-                "economic" => route.gold += 4.0,
-                "religious" => route.faith += 2.0,
-                _ => {}
-            }
+            route.add(alliance.route_yields());
         }
         route.production += game.emergency_route_production(owner, dest.owner);
         if game.players[dest.owner].is_city_state() {
@@ -443,6 +437,7 @@ impl<'a> RouteSender<'a> {
         let effects = &self.game.rules.wonders[sankore].effects;
         let of = |effect| effects.get_name(effect).unwrap_or(0.0);
         if domestic {
+            route.science += of(crate::name!("domestic_route_city_science"));
             route.faith += of(crate::name!("domestic_route_city_faith"));
         } else {
             route.science += of(crate::name!("incoming_foreign_route_science"));

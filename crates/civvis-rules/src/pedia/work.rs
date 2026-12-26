@@ -21,6 +21,10 @@ const PROJECT_WORDS: &[(&str, &str)] = &[
     ("thermonuclear_devices", "+{} Thermonuclear Device{s}"),
     ("diplomatic_favor", "+{} Diplomatic Favor"),
     ("co2_recaptured", "Takes {}K off the CO₂ you have given off"),
+    ("culture_per_spare_luxury",
+     "+{} Culture (at Standard speed) for every copy of a Luxury resource you have past the first, when it is done"),
+    ("tourism_per_spare_luxury",
+     "+{} Tourism toward every other civilization for each of those copies"),
     ("reactor_age_reset", ""),
     ("power_source_coal", ""),
     ("power_source_oil", ""),
@@ -69,6 +73,15 @@ fn is_offered(id: &str) -> bool {
     id != "repair_encampment"
 }
 
+/// The leader who alone runs a project (`ProjectSpec::leader`).
+fn leader_name(leader: &str) -> &'static str {
+    match leader {
+        "LEADER_CATHERINE_DE_MEDICI_ALT" => "Catherine de Medici (Magnificence)",
+        "LEADER_YONGLE" => "Yongle",
+        _ => "One leader",
+    }
+}
+
 /// The World Congress competition a project scores in.
 fn competition(kind: &str) -> &'static str {
     match kind {
@@ -109,7 +122,7 @@ fn project_lines(id: &str, spec: &ProjectSpec) -> Vec<String> {
         .collect();
     for (kind, percent) in &spec.ongoing_yields {
         lines.push(format!(
-            "While the city works on this, it also earns {} equal to {}% of its Production",
+            "While the city works on this, it also earns {} equal to {}% of the Production it puts in",
             title(kind),
             number(*percent)
         ));
@@ -203,6 +216,9 @@ pub(super) fn projects(rules: &Rules, b: &mut Builder) {
         let home = spec.district.and_then(|id| rules.districts.get(id));
         if let Some(civ) = home.and_then(|district| district.unique_to.as_ref()) {
             say("Only for", title(civ));
+        }
+        if let Some(leader) = spec.leader.as_deref() {
+            say("Only for", leader_name(leader).to_string());
         }
         let mut hosts = spec.host_competition_kinds();
         if let Some(kind) = hosts.next() {

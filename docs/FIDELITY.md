@@ -554,6 +554,70 @@ The Tourism share of a Cultural Alliance (`925a28`) is 20% of the ally's cities'
 CIVVIS multiplied it by the percentages toward each rival; it is added whole after them
 ("Tourism, city by city").
 
+## An ally's Trade Route pays both ends alike (2026-12-25)
+
+`Expansion1_Alliances.xml` gives the city a route is sent to half of what its sender
+gets: 1 Science or Culture or Faith against 2, and 2 Gold against 4. The host pays both
+ends the same. In the newest 240 games, the "Incoming Trade Routes" line of our cities,
+divided by the routes from allies of that kind:
+
+| Alliance | Row for the far end | Logged for each route | City-turns | Games |
+|---|---:|---:|---:|---:|
+| Research | 1 | 2 | 375 of 378 | 15 |
+| Cultural | 1 | 2 | 125 of 125 | 4 |
+| Economic | 2 | 4 | 175 of 195 | 9 |
+| Religious | 1 | not seen | | |
+
+Of the other 20 readings of Gold, 19 are Pest's, where Marco Polo adds exactly 2 for each
+foreign route, and one is not explained. The other 3 of Science are from the turn the
+alliance was signed, before it paid. Our own routes gained 2 or 4 when an alliance began
+and lost it when it ended, as their rows say.
+
+`GameCore_XP2.dll` shows why. A route keeps one list of additions for each end
+(`+0x28`, `+0x48`), and an alliance fills both from its rows. The sum for the far city
+(`b5e33c`) then calls the reader of the sender's list (`b74394`), as the sum for the
+sender does (`b5ccc4`). So a Religious Alliance pays 2 Faith at both ends too, which
+rests on the library alone.
+
+A Betrayal Emergency adds its 2 Production to a route between two members the same way.
+CIVVIS paid only the sender, and now pays the city it goes to as well.
+
+## What a city is paid for the routes that reach it (2026-12-25)
+
+**The percents are those of the city's own owner.** `adf63c` multiplies what a route
+brings the far city by its owner's International percent and by the far end's half of
+Letters of Marque. The sender's sum (`adf1cc`) has the two as well, one after the other,
+so a Portuguese route abroad under that card keeps three quarters and not all, as we had
+it. Portugal's cities get half as much again from what arrives, and Tokugawa's a quarter
+less. CIVVIS applied neither, and took Letters of Marque from the sender. In the 45
+commonest readings of 103 games as Portugal, a research ally's route brought 3 Science in
+all 403 city-turns and a cultural ally's 3 Culture in all 58. Zhang Qian's 2 Gold were 3
+there and 1.5 at Tokugawa's Nagano. Reyna's 3 Gold stand on a line of their own, "Foreign
+Routes Passing Through", and no percent touches them.
+
+**Poundmaker's Gold is for his own cities.** `a4e4b4` asks the owner of the city a route
+reaches. CIVVIS asked who sent it, so his routes paid foreign cities and foreign routes did
+not pay his. The Gold, against the Camps and Pastures times the routes, in 24 of his games:
+
+| Routes to the city | City-turns with a Camp or Pasture | The product exactly | The product, and 2 or 4 a foreign route |
+|---|---:|---:|---:|
+| only from home | 1,609 | 1,609 | |
+| foreign too | 1,577 | 1,374 | 203 |
+
+The 2 are Zhang Qian's or Marco Polo's and the 4 an economic ally's.
+
+**A pillaged Camp counts, and a far one does not.** 212 of those city-turns had a pillaged
+one, and it paid in all of them. 62 had one more than 3 tiles from the city, where no
+citizen works, and it never did. The other rows that count a city's tiles by terrain are
+the same: when Mali's cities gained or lost a Desert tile beyond 3, 29 times, their routes'
+Gold stayed, and so did the Food of the Inca's when they gained such a Mountain, 3 times.
+Feitorias follow the Camps' row, from the library alone.
+
+**The University of Sankoré** pays its city 2 Science for each foreign route and none for
+its owner's: that row, `SANKORE_TRADE_DOMESTIC_SCIENCE`, is the sender's. CIVVIS paid its
+city for both. Of 194 readings in 5 cities, 138 had only routes from home and showed none,
+and the other 56 had 2 for each foreign route.
+
 ## A bonus for each district is for the specialty districts that work (2026-12-25)
 
 Three rows share `EFFECT_ADJUST_CITY_YIELD_PER_DISTRICT`: Pen, Brush, and Voice in a Golden
@@ -2040,7 +2104,7 @@ AI choosing a destination read the same rule.
 | Ethiopia | | half a Faith for each resource of the origin its owner can see, artifacts left out |
 | Portugal | | half as much again of all six |
 | Cleopatra | | 4 Gold; a foreign route to her pays her 2 Gold and its sender 2 Food |
-| Poundmaker | a Food, and a Gold for the destination, for each Camp and Pasture there | the same |
+| Poundmaker | a Food for each Camp and Pasture there; any route to a city of his pays it a Gold for each | the same |
 | Wilhelmina | | 2 Culture, and 2 for each foreign route to her |
 | Pachacuti | a Food for each Mountain of the origin | |
 | Tokugawa | 1 Culture, 1 Science, 2 Gold for each specialty district there | a quarter less of all six |
@@ -2060,7 +2124,7 @@ rule from what the host paid:
   and Adigrat were paid for one or two more than the log shows them. We count
   every resource the city owns, one under a district too, and have not shown
   that those are the ones.
-- Wilhelmina and Poundmaker: both ends.
+- Wilhelmina: both ends.
 
 **Two rows beside the yields** (from the rows and the texts alone): Elizabeth has
 two Trade Routes more once she has had a Great Admiral
@@ -2358,24 +2422,10 @@ Nine rows, and neither group should be added as it stands.
 
 ### Projects
 
-Eight rows, all of them unique-district or unique-civilization projects.
-
-- `water_bread_and_circuses` is **already modelled**. CIVVIS represents the two
-  shipped rows — one for the Entertainment Complex, one for the Water Park — as
-  a single `bread_and_circuses` with `alternate_districts: ["water_park"]`. The
-  audit cannot see a two-rows-to-one-row merge, so it will keep reporting this
-  one; that is the audit's limit, not a gap.
-- `carnival` and `water_carnival` are the genuine gap of the eight, and the
-  cheapest: CIVVIS already has both the `street_carnival` and `copacabana`
-  districts, so only the project is missing. Each grants `AmenitiesWhileActive
-  = 1`, and no project effect key carries an amenity today — `ProjectSpec` has
-  `ongoing_yields`, `completion_gpp`, `full_power_while_active` and a small
-  `effects` map, none of which reaches the amenity balance. One new effect key
-  wired into the city amenity sum closes both rows.
-- `court_festival` and the three `lijia_*` projects carry
-  `UnlocksFromEffect="true"` — they become available through a civilization's
-  own modifier rather than a tech or civic gate, which is a project-availability
-  surface CIVVIS does not have.
+No project is missing. The game has two rows where CIVVIS has one, for a project
+of two districts: `water_bread_and_circuses` is in `bread_and_circuses`
+(`alternate_districts: ["water_park"]`), and `water_carnival` in `carnival`
+(`["copacabana"]`). The audit cannot see such a merge and may report either.
 
 ### Policies
 
@@ -10663,6 +10713,54 @@ logged games a Wonder left our city's menu 54 times with the city's order gone
 and the Wonder not ours. The treasury then moved by its own income, within 5
 Gold, 34 times, fell further 12 times (purchases) and rose further 8 times, by 27
 at most. The two largest, about 780 and 580 Production in, brought 0.3 and 5.8.
+
+## What a project turns into yields (2026-12-25)
+
+A district project pays its city a share of Production every turn it runs. The
+engine took the share of what the city makes. The game takes it of the work that
+goes in: "equal to {3_ConversionPercent}% of any Production contributed to this
+project" (`LOC_PROJECT_YIELD_CONVERSIONS`). In the library (`GameCore_XP2.dll`,
+arm64 `2ac6dc`) that is the city's Production and what its last build left over,
+and no more than the project costs. A bonus to building projects adds none.
+
+In the newest 160 logged games of 120 turns or more, 86 ran such projects, for
+1,932 turns with the project's own line in the city's ledger. Where the project
+was still running the turn after, its progress says how much work went in:
+
+| | Turns | The line is the share of the work | The line is the share of the city's Production |
+|---|---|---|---|
+| First turn of a project | 619 | 581 | 130 |
+| Later turns | 686 | 660 | 568 |
+
+Rome's Commercial Hub Investment paid 7.5 Gold on its first turn and 4.5 on the
+second, on 15.3 Production both times. First turns paid 7,426 in all, where the
+share of Production alone comes to 5,517.
+
+Most of these games had RHAI in them, a mod that rewrites some rules for every
+player (`docs/CHEAT_SCALE.md`). The 24 without it say the same: of the first turns
+that fit one reading alone, 51 fit the work and 3 the city's Production.
+
+**No more than the cost.** Of 53 projects begun and finished in one turn, 38 paid
+the share of exactly their cost, 11 of less and 4 of up to 2 Production more. In
+22 of the 38 the city made more than that on its own.
+
+**Four projects belong to a leader** (`UnlocksFromEffect`), and we had none of them:
+
+| Project | Whose | Cost | Pays |
+|---|---|---|---|
+| Lijia (Food), Lijia (Faith), Lijia (Gold) | Yongle, in every city from the first turn | 1,000, growing to 15 times that | 50%, 50% and 100% of the work each turn |
+| Court Festival | the Magnificence Catherine de Medici, with a Theater Square | 65, growing to 15 times that | once done, 50 Culture for each spare Luxury, and as much Tourism toward every other major civilization |
+
+In the newest 420 logged games of 60 turns or more, only these two leaders were
+offered them. Taiyuan, on 37.8 Production, was paid "+18.8 from Lijia (Food)". A
+spare Luxury is a copy past the first: a copy bought counts and a copy sold does
+not (`a16430`). Both rewards follow the speed of the game, so Online pays 25.
+
+🟡 Nobody finished a Court Festival in a logged game, so its reward rests on the
+library and the shipped rows. A Luxury the World Congress has banned counts here;
+the library asks about one only when every copy of it was bought.
+
+The computer players leave all four alone: nobody has priced them yet.
 
 ## What is in sight (2026-12-24)
 

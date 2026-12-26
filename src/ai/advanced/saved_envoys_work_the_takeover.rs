@@ -50,34 +50,25 @@ const WORK_STEP: i64 = 1_000;
 /// Below every work encoding: a city-state that is not worked.
 const NOT_WORKED: i64 = -(SAVED_ENVOY_HORIZON + 2) * WORK_STEP;
 
-/// Mild discount on multi-turn permanent Scientific building-dividend tiers
+/// Mild discount on multi-turn permanent building-dividend tiers
 /// (1/3/6) that need more Envoys than are currently in hand, so an
 /// immediately-completing package still finishes first while high-yield
-/// Scientific Library/University/Research Lab tiers outbid low-value 1-Envoy
-/// openings and contested non-science takeovers.
+/// Library/University/Research Lab/Museum/Factory tiers outbid low-value
+/// 1-Envoy openings and contested non-core takeovers.
 const MULTI_TURN_TIER_DISCOUNT: f64 = 0.85;
 
-/// Minimum permanent Science/turn from a future tier-3 or tier-6 Scientific
-/// city-state threshold before investing multi-turn Envoys ahead of an
-/// immediate 1-Envoy opening elsewhere (e.g., at least 2 Universities or 4
-/// Libraries or 2 Research Labs standing, so early Classical 1-Library boards
-/// keep opening fresh 1-Envoy city-states first).
+/// Minimum permanent yield/turn from a future tier-3 or tier-6 city-state
+/// threshold before investing multi-turn Envoys ahead of an immediate 1-Envoy
+/// opening elsewhere.
 const MULTI_TURN_MIN_SCIENCE_YIELD: f64 = 4.0;
+const MULTI_TURN_MIN_LANE_YIELD: f64 = 4.0;
 
 impl AdvancedAi {
-    /// Permanent Scientific building-dividend score per Envoy for the best
-    /// paying type threshold (`3` or `6` Envoys, paying at least
-    /// [`MULTI_TURN_MIN_SCIENCE_YIELD`] Science/turn) reachable within
-    /// `6 - mine` placements when `envoy-building-dividends` and
-    /// `saved-envoys-work-the-takeover` are both active on a peaceful Science
-    /// seat.
-    ///
-    /// Type-bonus building tiers cannot be stripped by rival delegations, so
-    /// stepping toward a +2/University or +3/Research Lab tier pays far more
-    /// than a low-yield 1-Envoy opening or a contested non-science Suzerainty
-    /// tug-of-war. Scoped strictly to Scientific city-states on peaceful
-    /// Science seats once Campus buildings are standing, so early 1-Envoy
-    /// openings, wartime Suzerain defense, and non-Science lanes are untouched.
+    /// Permanent building-dividend score per Envoy for the best paying type
+    /// threshold (`3` or `6` Envoys) reachable within `6 - mine` placements.
+    /// Active under `envoy-building-dividends` on peaceful `victory_planning`
+    /// seats (and on legacy controllers when `saved-envoys-work-the-takeover`
+    /// is enabled).
     pub(super) fn multi_turn_tier_dividend(
         &self,
         g: &Game,
@@ -85,15 +76,48 @@ impl AdvancedAi {
         minor: usize,
         strategy: GrandStrategy,
     ) -> i64 {
-        if !self.envoy_building_dividends || !self.saved_envoys_work_the_takeover {
+        if !self.envoy_building_dividends {
             return 0;
         }
+        let all_lanes = self.victory_planning;
+        let active_tier = self.saved_envoys_work_the_takeover || all_lanes;
+        if !active_tier || g.at_war_with_a_major(pid) {
+            return 0;
+        }
+        let kind = g.cs_type(&g.players[minor].civ);
+        let target = self.active_victory_target(g);
         let is_science = strategy == GrandStrategy::Science
-            || self.active_victory_target(g) == Some(VictoryTarget::Science);
-        if !is_science
-            || g.cs_type(&g.players[minor].civ) != "scientific"
-            || g.at_war_with_a_major(pid)
-        {
+            || target == Some(VictoryTarget::Science)
+            || self.science_endgame_lane_committed(g, pid);
+        let kind_ok = if all_lanes {
+            match kind {
+                "scientific" => is_science || target != Some(VictoryTarget::Religion),
+                "cultural" => {
+                    strategy == GrandStrategy::Culture || target == Some(VictoryTarget::Culture)
+                }
+                "industrial" => {
+                    matches!(
+                        strategy,
+                        GrandStrategy::Science | GrandStrategy::Culture | GrandStrategy::Expansion
+                    ) || matches!(
+                        target,
+                        Some(
+                            VictoryTarget::Science
+                                | VictoryTarget::Culture
+                                | VictoryTarget::Score
+                                | VictoryTarget::Domination
+                        )
+                    )
+                }
+                "religious" => {
+                    strategy == GrandStrategy::Religion || target == Some(VictoryTarget::Religion)
+                }
+                _ => false,
+            }
+        } else {
+            is_science && kind == "scientific"
+        };
+        if !kind_ok {
             return 0;
         }
         let mine = g.envoys_at(pid, minor);
@@ -105,10 +129,24 @@ impl AdvancedAi {
         if horizon <= pool {
             return 0;
         }
+        let min_yield = if all_lanes && kind == "scientific" && !is_science {
+            6.0
+        } else if kind == "scientific" {
+            MULTI_TURN_MIN_SCIENCE_YIELD
+        } else {
+            MULTI_TURN_MIN_LANE_YIELD
+        };
         g.envoy_investment_options_within(pid, minor, horizon)
             .into_iter()
             .filter(|&(placements, count, yields)| {
-                count <= 6 && placements > pool && yields.science >= MULTI_TURN_MIN_SCIENCE_YIELD
+                let primary = match kind {
+                    "scientific" => yields.science,
+                    "cultural" => yields.culture,
+                    "industrial" => yields.production,
+                    "religious" => yields.faith,
+                    _ => 0.0,
+                };
+                count <= 6 && placements > pool && primary >= min_yield
             })
             .filter_map(|(placements, _, yields)| {
                 let economic = self.yield_value(yields, strategy) * 14.0;
@@ -308,22 +346,21 @@ mod tests {
         g.players[1].envoys = vec![(sci_cs, 12), (mil_cs, 7)];
         g.players[0].envoys_free = 1;
 
-        let mut off = AdvancedAi::targeting(VictoryTarget::Science);
-        off.enable_envoy_building_dividends();
+        let mut legacy = AdvancedAi::legacy();
+        legacy.enable_envoy_building_dividends();
         assert_eq!(
-            off.multi_turn_tier_dividend(&g, 0, sci_cs, GrandStrategy::Science),
+            legacy.multi_turn_tier_dividend(&g, 0, sci_cs, GrandStrategy::Science),
             0,
-            "exact no-op without saved-envoys-work-the-takeover"
+            "legacy controller remains an exact no-op without saved-envoys-work-the-takeover"
         );
 
-        let mut on = AdvancedAi::targeting(VictoryTarget::Science);
-        on.enable_envoy_building_dividends();
-        on.enable_saved_envoys_work_the_takeover();
+        let mut active = AdvancedAi::targeting(VictoryTarget::Science);
+        active.enable_envoy_building_dividends();
         assert!(
-            on.multi_turn_tier_dividend(&g, 0, sci_cs, GrandStrategy::Science) > 150,
-            "permanent Scientific University/Lab tier earns a strong per-envoy dividend"
+            active.multi_turn_tier_dividend(&g, 0, sci_cs, GrandStrategy::Science) > 150,
+            "victory-planning Science seat activates permanent multi-turn Scientific tier dividends"
         );
-        on.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
+        active.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
         assert_eq!(
             g.envoys_at(0, sci_cs),
             2,
@@ -334,17 +371,65 @@ mod tests {
             8,
             "Granada's non-science defense does not steal the envoy"
         );
-        // Non-Scientific city-states and wartime Science seats stay untouched.
+        // Non-matching militaristic city-states and wartime seats stay untouched.
         assert_eq!(
-            on.multi_turn_tier_dividend(&g, 0, mil_cs, GrandStrategy::Science),
+            active.multi_turn_tier_dividend(&g, 0, mil_cs, GrandStrategy::Science),
             0,
-            "non-Scientific city-state never uses multi_turn_tier_dividend"
+            "militaristic city-state never uses multi_turn_tier_dividend"
         );
         g.at_war.insert((0, 1));
         assert_eq!(
-            on.multi_turn_tier_dividend(&g, 0, sci_cs, GrandStrategy::Science),
+            active.multi_turn_tier_dividend(&g, 0, sci_cs, GrandStrategy::Science),
             0,
             "major war preserves wartime Suzerain defense priority"
+        );
+    }
+
+    #[test]
+    fn multi_turn_tier_dividend_covers_cultural_and_industrial_building_tiers() {
+        let (mut g, cs_a, cs_b) = science_envoy_board();
+        for cid in g.player_city_ids(0) {
+            crate::game::install_test_district(&mut g, cid, "theater_square");
+            crate::game::install_test_district(&mut g, cid, "industrial_zone");
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.buildings.extend([
+                crate::name!("amphitheater"),
+                crate::name!("art_museum"),
+                crate::name!("workshop"),
+                crate::name!("factory"),
+            ]);
+            city.queue.push(Item::Building {
+                building: crate::name!("monument"),
+            });
+        }
+        g.players[cs_a].civ = "Kumasi".to_string();
+        g.players[cs_b].civ = "Brussels".to_string();
+        g.players[0].envoys = vec![(cs_a, 1), (cs_b, 1)];
+        g.players[0].envoys_free = 1;
+
+        let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
+        culture.enable_envoy_building_dividends();
+        let cultural_score = culture.multi_turn_tier_dividend(&g, 0, cs_a, GrandStrategy::Culture);
+        let industrial_score =
+            culture.multi_turn_tier_dividend(&g, 0, cs_b, GrandStrategy::Culture);
+        assert!(
+            cultural_score > 100,
+            "Culture seat values multi-turn Cultural building tiers (got {cultural_score})"
+        );
+        assert!(
+            industrial_score > 40,
+            "Culture seat values multi-turn Industrial building tiers while building (got {industrial_score})"
+        );
+
+        let mut legacy = AdvancedAi::legacy();
+        legacy.enable_envoy_building_dividends();
+        assert_eq!(
+            legacy.multi_turn_tier_dividend(&g, 0, cs_a, GrandStrategy::Culture),
+            0
+        );
+        assert_eq!(
+            legacy.multi_turn_tier_dividend(&g, 0, cs_b, GrandStrategy::Culture),
+            0
         );
     }
 

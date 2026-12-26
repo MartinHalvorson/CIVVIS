@@ -109,13 +109,7 @@ impl Game {
             return 0.0;
         }
         let desert = crate::name!("desert");
-        city.owned_tiles
-            .iter()
-            .filter(|&position| {
-                let tile = &self.map.tiles[position];
-                tile.terrain == desert && !tile.hills
-            })
-            .count() as f64
+        self.count_tiles_in_reach(city, |tile| tile.terrain == desert && !tile.hills)
     }
 }
 
