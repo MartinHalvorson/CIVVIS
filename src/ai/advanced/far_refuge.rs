@@ -16,6 +16,11 @@ use std::collections::BTreeMap;
 /// tiles from home. Experiment only: `gene_screen --far-refuge 45,12,30,7,0`.
 pub static FAR_REFUGE: std::sync::OnceLock<[i32; 5]> = std::sync::OnceLock::new();
 
+/// 1: our ships look for a shore that is not ours while no refuge is charted. 2: a coastal city
+/// also lays down the ship when there is none. Experiment only: `gene_screen --far-scout 2`.
+pub static FAR_SCOUT: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+
+const FIRST_SCOUT: i32 = 30;
 const LAST_CLAIM: u32 = 140;
 const LEAST_GAIN: i32 = 3;
 const LEAST_DISTANCE: i32 = 8;
@@ -37,8 +42,26 @@ impl AdvancedAi {
 
     /// The numbers of the rule while it wants a refuge: `None` once one stands.
     fn far_refuge_wanted(&self, g: &Game, pid: usize) -> Option<([i32; 5], i32)> {
+        self.far_refuge_wanted_from(g, pid, FAR_REFUGE.get()?[0])
+    }
+
+    /// Before the governor and the units act: whether our ships look for far ground.
+    pub(super) fn far_refuge_sets_the_search(&mut self, g: &Game, pid: usize) {
+        self.base.shore_search = FAR_SCOUT.get().is_some()
+            && self.far_refuge_wanted_from(g, pid, FIRST_SCOUT).is_some()
+            && g.player_city_ids(pid).first().is_some_and(|city| {
+                self.far_refuge_sites(g, pid, None, g.cities[city].pos).is_empty()
+            });
+    }
+
+    /// Whether a city lays down the ship for that search.
+    pub(super) fn far_refuge_wants_a_ship(&self) -> bool {
+        self.base.shore_search && FAR_SCOUT.get().is_some_and(|mode| *mode >= 2)
+    }
+
+    fn far_refuge_wanted_from(&self, g: &Game, pid: usize, first: i32) -> Option<([i32; 5], i32)> {
         let numbers = *FAR_REFUGE.get()?;
-        if (g.turn as i32) < numbers[0]
+        if (g.turn as i32) < first
             || g.turn > LAST_CLAIM
             || !g.is_handicap_exempt(pid)
             || self.active_victory_target(g) != Some(VictoryTarget::Diplomacy)
@@ -384,9 +407,14 @@ impl AdvancedAi {
             .filter(|at| *at != current)
             .filter_map(|at| price(at).map(|cost| (cost, at)))
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let water = |at: Pos| g.map.get(at).is_some_and(|t| g.rules.is_water(t));
+        let in_city = g.city_at(current).is_some();
         let Some((cost, at)) = best else {
+            eprintln!("REFUGE march {} turn {} unit {uid} NO-OPTION moves {} in-city {in_city} stay {stay:.0} road {:?}", g.players[pid].civ, g.turn, g.units[&uid].moves_left, left.get(&current));
             return false;
         };
+        eprintln!("REFUGE march {} turn {} unit {uid} {} moves {} in-city {in_city} water {} stay {stay:.0} road {:?} raiders {} best {cost:.0} road {:?} raiders {} to-water {}", g.players[pid].civ, g.turn,
+            if cost < stay { "GO" } else { "WAIT" }, g.units[&uid].moves_left, water(current), left.get(&current), reach.raiders_covering(g, current), left.get(&at), reach.raiders_covering(g, at), water(at));
         cost < stay && self.base.path_move(g, pid, uid, at)
     }
 }

@@ -388,13 +388,14 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !(self.sea_scout_claims_the_queue || self.sea_scout_claims_the_queue_2)
+        let for_a_refuge = self.far_refuge_wants_a_ship();
+        if !for_a_refuge && (!(self.sea_scout_claims_the_queue || self.sea_scout_claims_the_queue_2)
             || !self.base.contact_fleet
             // `religion-seat-charts-the-rivals`: a Religion founder lays the
             // hull down one technology early, so it is afloat at Cartography.
             || !(BasicAi::naval_recon_can_cross_ocean(g, pid)
                 || self.religion_seat_hull_before_cartography(g, pid))
-            || !self.base.contact_gap_open(g, pid)
+            || !self.base.contact_gap_open(g, pid))
             || !self.base.naval_recon_is_the_missing_arm(g, pid)
             || self.base.naval_recon_yields_to_land_recon(g, pid)
             || self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
@@ -496,7 +497,8 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if !self.base.contact_fleet || !self.base.naval_recon_on() {
+        let for_a_refuge = self.far_refuge_wants_a_ship();
+        if !(self.base.contact_fleet || for_a_refuge) || !self.base.naval_recon_on() {
             return false;
         }
         let Item::Unit { unit } = item else {
@@ -512,7 +514,7 @@ impl AdvancedAi {
         }
         let mut charts = crate::ai::naval::WaterwayCharts::new(g, pid);
         if !self.contact_fleet_hull_may_hold_charted(g, pid, cid, plan, item, &mut charts)
-            || !self.base.contact_gap_open(g, pid)
+            || !(for_a_refuge || self.base.contact_gap_open(g, pid))
         {
             return false;
         }

@@ -366,8 +366,56 @@ impl FailedBearings {
     }
 }
 
+/// Experiment only: where a ship looks for a shore that is not ours. It reads charted tiles only.
+struct Shore {
+    /// Charted land that no charted walk joins to a city of ours.
+    foreign: FastSet<Pos>,
+    /// Charted shallows without charted land beside them: some land is near, still in the fog.
+    hints: FastSet<Pos>,
+    ours: Vec<Pos>,
+}
+
+impl Shore {
+    fn of(g: &Game, pid: usize) -> Self {
+        let seen = &g.players[pid].explored;
+        let ours: Vec<Pos> = g.player_city_ids(pid).iter().map(|city| g.cities[city].pos).collect();
+        let dry = |at: Pos| seen.contains(&at) && g.map.get(at).is_some_and(|tile| !g.rules.is_water(tile));
+        let mut home: FastSet<Pos> = ours.iter().copied().collect();
+        let mut queue = ours.clone();
+        while let Some(at) = queue.pop() {
+            for next in g.nbrs(at) {
+                if dry(next) && home.insert(next) {
+                    queue.push(next);
+                }
+            }
+        }
+        let (mut foreign, mut hints) = (FastSet::default(), FastSet::default());
+        for (at, tile) in g.map.tiles.iter().filter(|(at, _)| seen.contains(at)) {
+            if dry(*at) {
+                if !home.contains(at) && g.rules.is_passable(tile) {
+                    foreign.insert(*at);
+                }
+            } else if tile.terrain == "coast"
+                && g.nbrs(*at).into_iter().all(|next| !dry(next))
+                && g.nbrs(*at).into_iter().any(|next| !seen.contains(&next))
+            {
+                hints.insert(*at);
+            }
+        }
+        Self { foreign, hints, ours }
+    }
+
+    fn score(&self, g: &Game, target: Pos, walk: i32) -> usize {
+        let land = g.map.disk_count(target, 3, |at| self.foreign.contains(&at)).min(6) as i32;
+        let hints = g.map.disk_count(target, 2, |at| self.hints.contains(&at)).min(4) as i32;
+        let away = self.ours.iter().map(|city| g.wdist(*city, target)).min().unwrap_or(0).min(30);
+        (100 + 5 * land + 4 * hints + away - walk.min(80) / 2).max(0) as usize
+    }
+}
+
 /// How much a tile of the frontier is worth to an explorer.
 struct Worth<'a> {
+    shore: Option<Shore>,
     ai: &'a BasicAi,
     fog: &'a Fog<'a>,
     pid: usize,
@@ -390,6 +438,10 @@ impl Worth<'_> {
     /// The rank of `target` if the ground around it looked as much like a rival's as can be.
     fn at_most(&self, target: Pos) -> Rank {
         let g = self.fog.g;
+        if let Some(shore) = &self.shore {
+            let walk = self.fog.distance(target);
+            return (shore.score(g, target, walk), self.reveals(target) as i32, 0, Reverse(walk), Reverse(target));
+        }
         let landfall = self.island.map_or(0, |home| {
             self.ai
                 .island_landfall_value_with_sight(g, self.pid, self.sight, target, home)
@@ -516,8 +568,9 @@ impl BasicAi {
             && self.explore_dead_targets
             && g.rules.units[g.units[&uid].kind].promotion_class == "recon"
             && Self::city_state_contacts_remain(g, pid);
-        let looks_ahead = self.explore_commit || island.is_some();
-        let beyond = match (contact_sweep, looks_ahead) {
+        let shore = (self.shore_search && g.rules.units[g.units[&uid].kind].domain.as_deref() == Some("sea")).then(|| Shore::of(g, pid));
+        let looks_ahead = self.explore_commit || island.is_some() || shore.is_some();
+        let beyond = match (contact_sweep || shore.is_some(), looks_ahead) {
             (true, _) => EXPLORE_CONTACT_SWEEP_LOOKAHEAD,
             (false, true) => EXPLORE_COMMIT_LOOKAHEAD,
             (false, false) => 0,
@@ -525,12 +578,13 @@ impl BasicAi {
         let _memo = g.scoped_movement_query_memo();
         let walks = match island {
             Some(_) => None,
+            None if shore.is_some() => None,
             None => self.charted_fog_frontier(g, pid, uid),
         };
         let charted = walks
             .as_ref()
             .map(|walks| (walks, fog.charted(walks, beyond)));
-        let (walks, frontier) = match charted.filter(|(_, near)| near.nearest.is_some()) {
+        let (walks, mut frontier) = match charted.filter(|(_, near)| near.nearest.is_some()) {
             Some((walks, near)) => (Some(walks), near),
             None => (None, fog.nearest(beyond)),
         };
@@ -539,9 +593,16 @@ impl BasicAi {
             return tiles.min_by_key(|target| (fog.distance(*target), *target));
         }
         let nearest = frontier.nearest?;
-        let rivals = (contact_sweep || island.is_none())
+        if shore.is_some() {
+            // The search looks far: only fog beside a charted tile, so that it never reads
+            // where the unseen shallows lie.
+            frontier.tiles.retain(|at| g.nbrs(*at).into_iter().any(|next| seen.contains(&next)));
+        }
+        let searches_shore = shore.is_some();
+        let rivals = (shore.is_none() && (contact_sweep || island.is_none()))
             .then(|| RivalFrontierContext::new(g, pid, uid, home, fog.rows.map(|rows| rows.bits)));
         let worth = Worth {
+            shore,
             ai: self,
             fog: &fog,
             pid,
@@ -552,7 +613,7 @@ impl BasicAi {
             bearings: FailedBearings::of(&fog),
             rivals,
         };
-        let goal = if contact_sweep {
+        let goal = if contact_sweep || searches_shore {
             Self::best_reachable_fog(&worth, uid, frontier.tiles, nearest)?
         } else {
             worth.best_first(frontier.tiles).next()?
