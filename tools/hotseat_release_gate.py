@@ -1945,6 +1945,8 @@ def run_full_gate(
     sha256sums_text: str | None = None,
     run: Callable[..., Any] = subprocess.run,
     which: Callable[[str], str | None] = shutil.which,
+    environ: Mapping[str, str] | None = None,
+    system: str | None = None,
 ) -> dict[str, Any]:
     """Run workflow-parity + check-secrets + audit-release + Windows receipt validation together."""
     root = repo_root or _common.repo_root()
@@ -1961,6 +1963,8 @@ def run_full_gate(
         include_local_preflight=include_local_preflight,
         run=run,
         which=which,
+        environ=environ,
+        system=system,
     )
     release_report = audit_release(
         tag=tag,
@@ -1973,6 +1977,7 @@ def run_full_gate(
         verify_macos_signature=verify_macos_signature,
         run=run,
         which=which,
+        system=sys.platform if system is None else system,
     )
     if windows_receipt is not None:
         win_report = validate_windows_receipt(windows_receipt)
@@ -1998,7 +2003,9 @@ def run_full_gate(
         elif lp.get("platform") == "windows":
             local_tools_ready = bool((lp.get("tools") or {}).get("powershell"))
         else:
-            local_tools_ready = False
+            # Desktop Hot Seat bundles are packaged on macOS and Windows only; running
+            # `gate --local-preflight` on Linux is informational, not a code/workflow failure.
+            local_tools_ready = None
 
     local_code_and_workflow_ready = bool(workflow_report["ok"] and local_tools_ready is not False)
 

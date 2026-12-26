@@ -877,6 +877,25 @@ class CombinedGateAndRepoInvariantsTest(unittest.TestCase):
                     sha256sums_text=_sha_text(include_arm64=True),
                     run=fake_run,
                     which=lambda _: "/usr/bin/tool",
+                    environ={},
+                    system="darwin",
+                )
+                rep_linux = gate.run_full_gate(
+                    repo="OWNER/CIVVIS",
+                    repo_root=repo,
+                    include_local_preflight=True,
+                    secrets_list=[],
+                    release_payload=_release_payload(
+                        target_sha=shas["base"],
+                        body=_unsigned_body(shas["base"]),
+                        include_arm64=True,
+                    ),
+                    latest_payload={"tag_name": "v0.7.13"},
+                    sha256sums_text=_sha_text(include_arm64=True),
+                    run=fake_run,
+                    which=lambda _: "/usr/bin/tool",
+                    environ={},
+                    system="linux",
                 )
             finally:
                 gate.CRITICAL_HOTSEAT_FIXES = saved
@@ -885,7 +904,10 @@ class CombinedGateAndRepoInvariantsTest(unittest.TestCase):
             self.assertTrue(rep["workflow_parity"]["ok"])
             rs = rep["readiness_summary"]
             self.assertTrue(rs["local_code_and_workflow_ready"])
+            self.assertTrue(rs["local_packaging_tools_ready"])
             self.assertTrue(rs["workflow_parity_ok"])
+            self.assertTrue(rep_linux["readiness_summary"]["local_code_and_workflow_ready"])
+            self.assertIsNone(rep_linux["readiness_summary"]["local_packaging_tools_ready"])
             ext = rs["external_operator_prerequisites"]
             self.assertFalse(ext["ready"])
             self.assertEqual(ext["signing_secrets"]["configured_count"], 0)
