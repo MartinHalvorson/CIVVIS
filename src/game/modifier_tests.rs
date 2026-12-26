@@ -267,9 +267,7 @@ fn install_selector_modifier(game: &mut Game) {
             "abilities": ["public_engineering"]
         }
     }));
-    let mut rules = (*game.rules).clone();
-    rules.modifiers = Rules::from_values(files).unwrap().modifiers;
-    game.rules = Arc::new(rules);
+    game.edit_rules().modifiers = Rules::from_values(files).unwrap().modifiers.clone();
 }
 
 fn add_product_host(game: &mut Game, city: u32) {
@@ -811,9 +809,7 @@ fn runtime_unit_wounded_sight_modifier_tracks_health_and_cache() {
             "requirements": {"all": [{"unit_wounded": true}]}
         }
     }));
-    let mut rules = (*game.rules).clone();
-    rules.modifiers = Rules::from_values(files).unwrap().modifiers;
-    game.rules = Arc::new(rules);
+    game.edit_rules().modifiers = Rules::from_values(files).unwrap().modifiers.clone();
 
     let warrior = game
         .player_unit_ids(0)

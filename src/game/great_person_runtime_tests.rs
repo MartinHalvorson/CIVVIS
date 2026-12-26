@@ -1616,7 +1616,7 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     let scientist = first(&game, "scientist");
     let removed = scientist.clone();
     let swapped = scientist.clone();
-    type Edit = Box<dyn Fn(&mut crate::rules::Rules)>;
+    type Edit = Box<dyn Fn(&mut crate::rules::RuleSheet)>;
     let edits: Vec<Edit> = vec![
         Box::new(move |rules| rules.great_people.retain(|id, _| id != removed.as_str())),
         Box::new(|rules| {
@@ -1638,7 +1638,7 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     ];
     for (index, edit) in edits.iter().enumerate() {
         game.rules = loaded.clone();
-        edit(std::sync::Arc::make_mut(&mut game.rules));
+        edit(game.edit_rules());
         for kind in &kinds {
             let asked = game
                 .current_great_person(kind)
@@ -1649,7 +1649,7 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
 
     // A ruleset put together without the loader carries no lists, and walks.
     game.rules = loaded;
-    std::sync::Arc::make_mut(&mut game.rules).great_people_by_kind = Default::default();
+    game.edit_rules().great_people_by_kind = Default::default();
     for kind in &kinds {
         let walked = game
             .current_great_person(kind)

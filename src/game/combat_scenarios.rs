@@ -5280,7 +5280,7 @@ fn naval_ranged_units_do_not_take_the_land_ranged_anti_ship_penalty() {
 
     let mut land = base;
     land.map.tiles.get_mut(&center).unwrap().terrain = crate::name!("coast");
-    std::sync::Arc::make_mut(&mut land.rules)
+    land.edit_rules()
         .units
         .get_mut("archer")
         .unwrap()

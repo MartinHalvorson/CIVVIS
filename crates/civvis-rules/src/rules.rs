@@ -7,6 +7,7 @@ use crate::name_set::NameSet;
 use crate::rng::Rng;
 use crate::specmap::SpecMap;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 mod abilities;
@@ -1549,7 +1550,7 @@ pub struct FutureTreeLayout {
 }
 
 impl FutureTreeLayout {
-    fn generate(rules: &Rules, seed: u64) -> Result<Self, String> {
+    fn generate(rules: &RuleSheet, seed: u64) -> Result<Self, String> {
         // Dedicated streams keep the map, runtime RNG, and the other tree
         // stable if one catalog gains content in a mod or later rules pass.
         let mut tech_rng = Rng::new(seed ^ 0x5445_4348_5452_4545);
@@ -2574,20 +2575,12 @@ struct AnyCacheEntry {
 /// `RefCell` borrows, and `Arc::strong_count` refcount guards). Stores the
 /// concrete [`std::any::TypeId`] beside the boxed value so hot-path reads check
 /// the type inline without an indirect `dyn Any::type_id()` vtable call.
-/// Cloned rulesets start empty so `Arc::make_mut` edits cannot inherit stale
-/// derived data.
+/// It is filled once and never emptied: changed rules are other [`Rules`].
 pub struct DerivedAnyCache(std::sync::OnceLock<AnyCacheEntry>);
 
 impl Default for DerivedAnyCache {
     #[inline]
     fn default() -> Self {
-        Self(std::sync::OnceLock::new())
-    }
-}
-
-impl Clone for DerivedAnyCache {
-    #[inline]
-    fn clone(&self) -> Self {
         Self(std::sync::OnceLock::new())
     }
 }
@@ -2617,15 +2610,60 @@ impl DerivedAnyCache {
             value: Box::new(init()),
         })
     }
+}
 
-    #[inline]
-    pub fn clear(&mut self) {
-        self.0 = std::sync::OnceLock::new();
+/// The rules a game is played by: the [`RuleSheet`] that was loaded, read
+/// straight through, and the tables the engine and the AI work out from it.
+///
+/// The tables are only right for the sheet they were worked out from, so the two
+/// never part. Rules cannot be copied or changed as they stand: [`Rules::edit`]
+/// gives its caller a sheet with no tables yet.
+pub struct Rules {
+    sheet: RuleSheet,
+    id: u64,
+    pub movement_tables: DerivedAnyCache,
+    pub zoc_tables: DerivedAnyCache,
+    pub embark_tables: DerivedAnyCache,
+    pub worked_yield_tables: DerivedAnyCache,
+    pub district_adj_cache: DerivedAnyCache,
+    pub tech_civic_era_table: DerivedAnyCache,
+    pub amenity_rule_tables: DerivedAnyCache,
+    pub cs_type_cache: DerivedAnyCache,
+    pub terrain_flags_table: DerivedAnyCache,
+    pub unit_vision_table: DerivedAnyCache,
+    pub governor_effect_table: DerivedAnyCache,
+    pub unit_power_table: DerivedAnyCache,
+    pub building_yield_table: DerivedAnyCache,
+    pub citizen_rule_tables: DerivedAnyCache,
+    pub policy_catalog: DerivedAnyCache,
+    pub belief_effect_table: DerivedAnyCache,
+    pub tourism_rule_tables: DerivedAnyCache,
+    pub building_district_lookup: DerivedAnyCache,
+    pub production_rule_tables: DerivedAnyCache,
+    pub imp_fortification_table: DerivedAnyCache,
+    pub turn_unit_land_military: DerivedAnyCache,
+    pub envelope_unit_flags: DerivedAnyCache,
+    pub assessment_terrain_table: DerivedAnyCache,
+    pub raider_unit_meta_table: DerivedAnyCache,
+    pub science_road_boost_cache: DerivedAnyCache,
+    pub waterway_rules_info: DerivedAnyCache,
+    pub cached_boost_rules: DerivedAnyCache,
+    pub site_rule_tables: DerivedAnyCache,
+    pub research_tech_lookahead: DerivedAnyCache,
+}
+
+impl std::ops::Deref for Rules {
+    type Target = RuleSheet;
+
+    #[inline(always)]
+    fn deref(&self) -> &RuleSheet {
+        &self.sheet
     }
 }
 
+/// A ruleset as loaded, with the indexes made of it at load.
 #[derive(Clone)]
-pub struct Rules {
+pub struct RuleSheet {
     /// Deterministic fingerprint of the effective source JSON before derived
     /// indexes are built. Tournament evidence binds to this so changing a
     /// stock rule or a mod's contents cannot silently reuse an old baseline.
@@ -2728,35 +2766,6 @@ pub struct Rules {
     /// It walked every Great Person in the ruleset comparing class names,
     /// several times a turn per seat; the classes are fixed at load.
     pub great_people_by_kind: SpecMap<Vec<Name>>,
-    pub movement_tables: DerivedAnyCache,
-    pub zoc_tables: DerivedAnyCache,
-    pub embark_tables: DerivedAnyCache,
-    pub worked_yield_tables: DerivedAnyCache,
-    pub district_adj_cache: DerivedAnyCache,
-    pub tech_civic_era_table: DerivedAnyCache,
-    pub amenity_rule_tables: DerivedAnyCache,
-    pub cs_type_cache: DerivedAnyCache,
-    pub terrain_flags_table: DerivedAnyCache,
-    pub unit_vision_table: DerivedAnyCache,
-    pub governor_effect_table: DerivedAnyCache,
-    pub unit_power_table: DerivedAnyCache,
-    pub building_yield_table: DerivedAnyCache,
-    pub citizen_rule_tables: DerivedAnyCache,
-    pub policy_catalog: DerivedAnyCache,
-    pub belief_effect_table: DerivedAnyCache,
-    pub tourism_rule_tables: DerivedAnyCache,
-    pub building_district_lookup: DerivedAnyCache,
-    pub production_rule_tables: DerivedAnyCache,
-    pub imp_fortification_table: DerivedAnyCache,
-    pub turn_unit_land_military: DerivedAnyCache,
-    pub envelope_unit_flags: DerivedAnyCache,
-    pub assessment_terrain_table: DerivedAnyCache,
-    pub raider_unit_meta_table: DerivedAnyCache,
-    pub science_road_boost_cache: DerivedAnyCache,
-    pub waterway_rules_info: DerivedAnyCache,
-    pub cached_boost_rules: DerivedAnyCache,
-    pub site_rule_tables: DerivedAnyCache,
-    pub research_tech_lookahead: DerivedAnyCache,
 }
 
 /// What a district adjacency key (`DistrictSpec::adjacency`) counts among
@@ -4292,7 +4301,68 @@ fn merge_embedded(
     }
 }
 
+impl From<RuleSheet> for Rules {
+    fn from(sheet: RuleSheet) -> Self {
+        static MADE: AtomicU64 = AtomicU64::new(0);
+        Self {
+            sheet,
+            id: MADE.fetch_add(1, Ordering::Relaxed),
+            movement_tables: DerivedAnyCache::default(),
+            zoc_tables: DerivedAnyCache::default(),
+            embark_tables: DerivedAnyCache::default(),
+            worked_yield_tables: DerivedAnyCache::default(),
+            district_adj_cache: DerivedAnyCache::default(),
+            tech_civic_era_table: DerivedAnyCache::default(),
+            amenity_rule_tables: DerivedAnyCache::default(),
+            cs_type_cache: DerivedAnyCache::default(),
+            terrain_flags_table: DerivedAnyCache::default(),
+            unit_vision_table: DerivedAnyCache::default(),
+            governor_effect_table: DerivedAnyCache::default(),
+            unit_power_table: DerivedAnyCache::default(),
+            building_yield_table: DerivedAnyCache::default(),
+            citizen_rule_tables: DerivedAnyCache::default(),
+            policy_catalog: DerivedAnyCache::default(),
+            belief_effect_table: DerivedAnyCache::default(),
+            tourism_rule_tables: DerivedAnyCache::default(),
+            building_district_lookup: DerivedAnyCache::default(),
+            production_rule_tables: DerivedAnyCache::default(),
+            imp_fortification_table: DerivedAnyCache::default(),
+            turn_unit_land_military: DerivedAnyCache::default(),
+            envelope_unit_flags: DerivedAnyCache::default(),
+            assessment_terrain_table: DerivedAnyCache::default(),
+            raider_unit_meta_table: DerivedAnyCache::default(),
+            science_road_boost_cache: DerivedAnyCache::default(),
+            waterway_rules_info: DerivedAnyCache::default(),
+            cached_boost_rules: DerivedAnyCache::default(),
+            site_rule_tables: DerivedAnyCache::default(),
+            research_tech_lookahead: DerivedAnyCache::default(),
+        }
+    }
+}
+
 impl Rules {
+    /// The rules held here, to be changed.
+    ///
+    /// The holder gets rules of their own: nobody else who holds these sees the
+    /// change, and no table worked out from the old rules outlives it, whether it
+    /// is kept in [`Rules`] or in a store that knows rules by their address. The
+    /// indexes made at load ([`RuleSheet::index_tech_ancestors`] and the like)
+    /// come along as they were.
+    pub fn edit(rules: &mut Arc<Rules>) -> &mut RuleSheet {
+        *rules = Arc::new(Rules::from(rules.sheet.clone()));
+        let rules = Arc::get_mut(rules).expect("nobody else holds rules just made");
+        &mut rules.sheet
+    }
+
+    /// A number no other rules of this process have had, for a store that keeps
+    /// what it read in them. An address is used again once its rules are gone.
+    #[inline]
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+}
+
+impl RuleSheet {
     /// The unhandicapped rung's `order`: the zero of the scale of cheating.
     fn fair_order(&self) -> usize {
         self.difficulties.get("prince").map_or(3, |spec| spec.order)
@@ -4328,10 +4398,12 @@ impl Rules {
     pub fn source_fingerprint(&self) -> &str {
         &self.source_fingerprint
     }
+}
 
+impl Rules {
     /// The active ruleset — shipped data unless mods were installed.
     pub fn embedded() -> Rules {
-        ACTIVE.get_or_init(Rules::shipped).clone()
+        Rules::from(ACTIVE.get_or_init(Rules::shipped).sheet.clone())
     }
 
     /// The active ruleset, shared rather than copied.
@@ -4341,9 +4413,7 @@ impl Rules {
     /// each with its own strings and lists — for a search that never writes
     /// to any of them was the largest single cost in a simulated turn.
     pub fn shared() -> Arc<Rules> {
-        SHARED
-            .get_or_init(|| Arc::new(ACTIVE.get_or_init(Rules::shipped).clone()))
-            .clone()
+        SHARED.get_or_init(|| Arc::new(Rules::embedded())).clone()
     }
 
     /// Record the JSON an installed ruleset was built from. Called once by
@@ -4441,16 +4511,18 @@ impl Rules {
         if layout.is_empty() {
             return shared;
         }
-        let mut rules = (*shared).clone();
+        let mut rules = shared.sheet.clone();
         apply_tree_layout("technology", &mut rules.techs, &layout.techs)
             .unwrap_or_else(|error| panic!("cannot install Future technology tree: {error}"));
         apply_tree_layout("civic", &mut rules.civics, &layout.civics)
             .unwrap_or_else(|error| panic!("cannot install Future civic tree: {error}"));
         rules.index_tech_ancestors();
         rules.civic_ancestors = ancestry(&rules.civics);
-        Arc::new(rules)
+        Arc::new(rules.into())
     }
+}
 
+impl RuleSheet {
     /// Extract the generated part of a live rules snapshot for save/restore.
     /// Persisting the concrete graph means a future engine update cannot
     /// silently reroll an in-progress match.
@@ -4474,7 +4546,9 @@ impl Rules {
             civics: extract(&self.civics),
         }
     }
+}
 
+impl Rules {
     /// The future technology tree a seat guesses before Civilization VI shows
     /// it: the randomized technologies' prerequisites drawn again from
     /// `seed`, with every cost and every fixed technology unchanged.
@@ -4485,7 +4559,7 @@ impl Rules {
     /// every node's real cost. A simulated seat's view plans on this guess
     /// the same way (`Game::plan_on_the_shown_research_tree`).
     pub fn with_guessed_future_techs(&self, seed: u64) -> Rules {
-        let mut rules = self.clone();
+        let mut rules = self.sheet.clone();
         let mut unseen = self.techs.clone();
         for (_, spec) in unseen.iter_mut() {
             if spec.random_prereqs {
@@ -4494,7 +4568,7 @@ impl Rules {
         }
         let mut rng = Rng::new(seed ^ 0x5445_4348_5452_4545);
         let Ok(layout) = random_tree_layout("technology", &unseen, &mut rng) else {
-            return rules;
+            return rules.into();
         };
         for (name, entry) in layout {
             if let Some(spec) = rules.techs.get_mut(name) {
@@ -4502,7 +4576,7 @@ impl Rules {
             }
         }
         rules.index_tech_ancestors();
-        rules
+        rules.into()
     }
 
     /// The shipped ruleset, ignoring any installed mods.
@@ -4583,7 +4657,7 @@ impl Rules {
         for (name, value) in files.iter_mut() {
             expand_modifier_attachments(name, value, &modifiers)?;
         }
-        let mut rules = Rules {
+        let mut rules = RuleSheet {
             source_fingerprint,
             terrains: take(&mut files, "terrains")?,
             features: take(&mut files, "features")?,
@@ -4632,35 +4706,6 @@ impl Rules {
             district_adjacency_counts: SpecMap::default(),
             unit_replacements: SpecMap::default(),
             great_people_by_kind: SpecMap::default(),
-            movement_tables: DerivedAnyCache::default(),
-            zoc_tables: DerivedAnyCache::default(),
-            embark_tables: DerivedAnyCache::default(),
-            worked_yield_tables: DerivedAnyCache::default(),
-            district_adj_cache: DerivedAnyCache::default(),
-            tech_civic_era_table: DerivedAnyCache::default(),
-            amenity_rule_tables: DerivedAnyCache::default(),
-            cs_type_cache: DerivedAnyCache::default(),
-            terrain_flags_table: DerivedAnyCache::default(),
-            unit_vision_table: DerivedAnyCache::default(),
-            governor_effect_table: DerivedAnyCache::default(),
-            unit_power_table: DerivedAnyCache::default(),
-            building_yield_table: DerivedAnyCache::default(),
-            citizen_rule_tables: DerivedAnyCache::default(),
-            policy_catalog: DerivedAnyCache::default(),
-            belief_effect_table: DerivedAnyCache::default(),
-            tourism_rule_tables: DerivedAnyCache::default(),
-            building_district_lookup: DerivedAnyCache::default(),
-            production_rule_tables: DerivedAnyCache::default(),
-            imp_fortification_table: DerivedAnyCache::default(),
-            turn_unit_land_military: DerivedAnyCache::default(),
-            envelope_unit_flags: DerivedAnyCache::default(),
-            assessment_terrain_table: DerivedAnyCache::default(),
-            raider_unit_meta_table: DerivedAnyCache::default(),
-            science_road_boost_cache: DerivedAnyCache::default(),
-            waterway_rules_info: DerivedAnyCache::default(),
-            cached_boost_rules: DerivedAnyCache::default(),
-            site_rule_tables: DerivedAnyCache::default(),
-            research_tech_lookahead: DerivedAnyCache::default(),
         };
         for (civ, spec) in &rules.civs {
             for name in &spec.contextual_modifiers {
@@ -4746,9 +4791,11 @@ impl Rules {
         rules.district_adjacency_counts = rules.build_district_adjacency_counts();
         rules.unit_replacements = rules.build_unit_replacements();
         rules.great_people_by_kind = rules.build_great_people_by_kind();
-        Ok(rules)
+        Ok(rules.into())
     }
+}
 
+impl RuleSheet {
     /// What one district adjacency key counts. The named kinds come first, so
     /// a key that is both a kind and a district (`city_center`) counts as the
     /// kind; any other key naming a district counts that district's family.
@@ -5166,14 +5213,6 @@ impl Rules {
                 defense: 0.0,
             },
         );
-        self.movement_tables.clear();
-        self.zoc_tables.clear();
-        self.terrain_flags_table.clear();
-        self.citizen_rule_tables.clear();
-        self.envelope_unit_flags.clear();
-        self.assessment_terrain_table.clear();
-        self.waterway_rules_info.clear();
-        self.site_rule_tables.clear();
     }
 
     #[inline]

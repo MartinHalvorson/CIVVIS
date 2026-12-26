@@ -637,7 +637,7 @@ fn diplomacy_plan_opens_hidden_seasteads_when_guessed_branch_finishes_below_matc
     // Simulator drew Seasteads behind Nanotechnology alone (already known in `seat`),
     // while the host has not revealed Seasteads yet.
     {
-        let rules = Arc::make_mut(&mut g.rules);
+        let rules = g.edit_rules();
         rules
             .techs
             .get_mut("seasteads")

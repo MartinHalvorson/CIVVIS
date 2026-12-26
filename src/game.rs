@@ -1604,7 +1604,8 @@ impl Game {
             return Ok(());
         }
         let base = self.rules.clone();
-        let mut observed = (*base).clone();
+        let mut rules = Arc::clone(&base);
+        let observed = Rules::edit(&mut rules);
         for (node, parents) in changes {
             observed.techs.get_mut(&node).unwrap().requires = parents;
         }
@@ -1613,13 +1614,13 @@ impl Game {
         observed.index_tech_ancestors();
         // The ancestry walk follows each node at most once, including in a
         // cycle. A node in its own ancestry is exactly a cycle member.
-        let cyclic = |rules: &Rules| {
+        let cyclic = |rules: &crate::rules::RuleSheet| {
             rules
                 .tech_ancestors
                 .iter()
                 .any(|(node, ancestors)| ancestors.contains(node.as_str()))
         };
-        if cyclic(&observed) {
+        if cyclic(observed) {
             // A revealed technology can name a still hidden parent. The
             // simulator may have drawn the opposite order for those two
             // random nodes. Discard only a guessed edge that closes a loop
@@ -1635,13 +1636,13 @@ impl Game {
                 });
             }
             observed.index_tech_ancestors();
-            if cyclic(&observed) {
+            if cyclic(observed) {
                 return Err("cyclic prerequisites".into());
             }
         }
         self.host_research_base_rules = Some(base);
         self.host_revealed_research = Arc::new(revealed);
-        self.rules = Arc::new(observed);
+        self.rules = rules;
         Ok(())
     }
 
@@ -3589,7 +3590,7 @@ struct TerritoryAccessStamp {
     turn: u32,
     n_players: usize,
     deals_sig: u64,
-    rules_ptr: usize,
+    rules_id: u64,
 }
 
 #[derive(Clone)]
@@ -12873,6 +12874,11 @@ pub(crate) enum Entry {
 }
 
 impl Game {
+    /// This game's rules, to be changed, in this game alone ([`Rules::edit`]).
+    pub fn edit_rules(&mut self) -> &mut crate::rules::RuleSheet {
+        Rules::edit(&mut self.rules)
+    }
+
     /// Remove the generated settlements before a foreign authoritative board is
     /// planted. Map generation seats city-states immediately; a mirror needs their
     /// player slots but must not retain their invented cities or borders.
@@ -13899,7 +13905,7 @@ impl Game {
             turn: self.turn,
             n_players: n,
             deals_sig,
-            rules_ptr: Arc::as_ptr(&self.rules) as usize,
+            rules_id: self.rules.id(),
         }
     }
 
@@ -13928,10 +13934,7 @@ impl Game {
             return access.clone();
         }
         let n = self.players.len();
-        let use_stable = key.1 == 0
-            && mover < n
-            && !self.query_memo.policy_reads_on.get()
-            && Arc::strong_count(&self.rules) > 1;
+        let use_stable = key.1 == 0 && mover < n && !self.query_memo.policy_reads_on.get();
         let stable_key = use_stable.then(|| {
             (
                 self.territory_access_stable_stamp(n),

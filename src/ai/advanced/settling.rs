@@ -5084,7 +5084,7 @@ mod detour_site_tests {
 
     fn blind_water_departure() -> (Game, AdvancedAi, u32, Pos, Pos) {
         let mut game = Game::new(2, 24, 16, 891, 250, 0);
-        std::sync::Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+        game.edit_rules().enable_unknown_terrain();
         for uid in game.units.keys().copied().collect::<Vec<_>>() {
             game.remove_unit(uid);
         }
@@ -5164,7 +5164,7 @@ mod detour_site_tests {
     #[test]
     fn a_native_detour_treats_optimistic_fog_as_unsurveyed() {
         let mut game = Game::new(2, 24, 16, 891, 250, 0);
-        std::sync::Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+        game.edit_rules().enable_unknown_terrain();
         let plot = game.units[&game.player_unit_ids(0)[0]].pos;
         let tile = game.map.tiles.get_mut(&plot).unwrap();
         tile.terrain = crate::name!("plains");

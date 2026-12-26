@@ -1158,8 +1158,12 @@ mod tests {
     /// which is the whole reason to generate it.
     #[test]
     fn the_pedia_follows_a_mod() {
-        let mut rules = Rules::shipped();
-        rules.units.get_mut("warrior").unwrap().cost = 7.0;
+        let mut rules = Rules::shared();
+        Rules::edit(&mut rules)
+            .units
+            .get_mut("warrior")
+            .unwrap()
+            .cost = 7.0;
         let warrior = entries(&rules)
             .into_iter()
             .find(|entry| entry.key == "units/warrior")
