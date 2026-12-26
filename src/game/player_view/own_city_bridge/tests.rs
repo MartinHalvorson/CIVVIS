@@ -131,3 +131,31 @@ fn the_view_takes_over_what_the_board_kept_of_the_city() {
     assert_eq!(held.yields.get(&home), Some(&yields));
     assert_eq!(held.plans.get(&home), Some(&plan));
 }
+
+#[test]
+fn a_route_that_crosses_the_city_unseen_parts_the_two() {
+    let (mut game, home, abroad) = two_empires();
+    let beyond = game.found_city_for(1, (26, 20), None);
+    let across = game.cities[&home].pos;
+    game.routes = vec![TradeRoute {
+        origin: abroad,
+        dest: beyond,
+        owner: 1,
+        ends: game.turn + 20,
+    }];
+    for (tile, crosses) in [((20, 16), false), (across, true)] {
+        game.route_ways = vec![RouteWay {
+            origin: abroad,
+            dest: beyond,
+            share: 0,
+            tiles: vec![tile, game.cities[&beyond].pos],
+        }];
+        let view = game.player_decision_view(0);
+        assert_eq!(
+            game.foreign_routes_through(&game.cities[&home]) > 0.0,
+            crosses
+        );
+        assert_eq!(view.foreign_routes_through(&view.cities[&home]), 0.0);
+        assert_eq!(takes(&game, &view, home), !crosses);
+    }
+}

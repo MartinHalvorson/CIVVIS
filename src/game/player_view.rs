@@ -536,14 +536,6 @@ struct CachedObservedLoyalty {
 type PerCityYieldRecord = (u32, u64, i64, crate::rules::Yields);
 type PartialCitySlot = (u32, u64, i64, Option<crate::rules::Yields>);
 
-struct CachedViewOwnModeled {
-    rules_ptr: usize,
-    stamp: u64,
-    shared_empire_stamp: u64,
-    per_city: Vec<PerCityYieldRecord>,
-    own_kept: Option<(KeptDerivations, u64)>,
-}
-
 struct CachedViewRivalModeled {
     rules_ptr: usize,
     stamp: u64,
@@ -559,18 +551,13 @@ struct CachedViewRivalModeled {
 struct CachedViewModeled {
     rules_ptr: usize,
     last_view_tiles_chain: u64,
-    own_shared_tile_epoch: u64,
-    own_tile_epoch: u64,
-    own_city_tile_epoch: crate::fast_map::FastMap<u32, u64>,
-    own: Option<CachedViewOwnModeled>,
     rivals: Vec<Option<CachedViewRivalModeled>>,
 }
 
 /// Bitflags summarizing yield-relevant fields that existed on a tile *before*
 /// a view-tile update so removals/overwrites invalidate the same owners as adds.
 const VIEW_DELTA_OLD_NON_BONUS: u8 = 1;
-const VIEW_DELTA_OLD_SHARED: u8 = 2;
-const VIEW_DELTA_OLD_ANY_RESOURCE: u8 = 4;
+const VIEW_DELTA_OLD_ANY_RESOURCE: u8 = 2;
 
 struct ViewTilesDelta {
     prev_chain: u64,
@@ -605,13 +592,6 @@ struct FreshRedactedViewTiles {
 
 type CachedAmenitySnapshot = (Vec<(u32, i64)>, BTreeMap<u32, i64>);
 type ViewModeledSweep = (Vec<(u32, crate::rules::Yields)>, Vec<(usize, (f64, f64))>);
-type PendingOwnModeled = (
-    u64,
-    u64,
-    Vec<PerCityYieldRecord>,
-    Option<(KeptDerivations, u64)>,
-);
-
 #[derive(Clone, Copy)]
 struct OwnerRatesStamp {
     stamp: u64,
@@ -3811,27 +3791,6 @@ impl Game {
                 flags |= VIEW_DELTA_OLD_NON_BONUS;
             }
         }
-        let is_shared_dist = tile.district.is_some_and(|d| {
-            tf_table
-                .district_is_shared
-                .get(d.id() as usize)
-                .copied()
-                .unwrap_or(false)
-        });
-        let is_power = tile.improvement.is_some_and(|imp| {
-            tf_table
-                .improvement_has_power
-                .get(imp.id() as usize)
-                .copied()
-                .unwrap_or(false)
-        });
-        if is_shared_dist
-            || is_power
-            || tile.wonder.is_some()
-            || tile.improvement == Some(crate::name!("national_park"))
-        {
-            flags |= VIEW_DELTA_OLD_SHARED;
-        }
         flags
     }
 
@@ -4579,7 +4538,7 @@ impl Game {
         rules_ptr: usize,
         need_route_walk: bool,
         view_tiles_delta: Option<&ViewTilesDelta>,
-    ) -> (u64, u64) {
+    ) {
         let cur_chain = view.map.tiles.write_chain();
         let mut cache_guard = self.query_memo.public_city_rates.borrow_mut();
         let cache = &mut *cache_guard;
@@ -4587,21 +4546,16 @@ impl Game {
             cache.view_modeled.resize_with(pid + 1, || None);
         }
         let slot = cache.view_modeled[pid].get_or_insert_with(CachedViewModeled::default);
-        let reset_all = |slot: &mut CachedViewModeled, cur_chain: u64| -> (u64, u64) {
-            slot.own = None;
+        let reset_all = |slot: &mut CachedViewModeled, cur_chain: u64| {
             slot.rivals.clear();
-            slot.own_city_tile_epoch.clear();
-            slot.own_shared_tile_epoch = slot.own_shared_tile_epoch.wrapping_add(1);
-            slot.own_tile_epoch = slot.own_tile_epoch.wrapping_add(1);
             slot.last_view_tiles_chain = cur_chain;
-            (slot.own_shared_tile_epoch, slot.own_tile_epoch)
         };
         if slot.rules_ptr != rules_ptr {
             slot.rules_ptr = rules_ptr;
             return reset_all(slot, cur_chain);
         }
         if slot.last_view_tiles_chain == cur_chain {
-            return (slot.own_shared_tile_epoch, slot.own_tile_epoch);
+            return;
         }
         let single_writes_opt: Option<&[(u64, u64, Option<Pos>)]>;
         let delta_entries_opt: Option<&[(Pos, Option<u32>, u8)]>;
@@ -4628,14 +4582,7 @@ impl Game {
         let view_names = ViewNames::get();
         let feitoria = view_names.feitoria;
         let national_park = view_names.national_park;
-        let amani = view_names.amani;
         let monopolies_mode = !view.game_modes.is_empty() && view.game_mode("monopolies");
-        let pid_has_promoted_amani = view.players[pid]
-            .governor_roster
-            .get(amani)
-            .is_some_and(|st| st.city.is_some() && !st.promotions.is_empty());
-        let mut own_shared_dirty = false;
-        let mut own_dirty = false;
         let mut any_rival = slot.rivals.iter().any(Option::is_some);
         let written_len = delta_entries_opt
             .map(<[(Pos, Option<u32>, u8)]>::len)
@@ -4694,85 +4641,6 @@ impl Game {
             }
             let minor_suz = minor_owner.and_then(|m| view.suzerain_of(m));
             let old_minor_suz = old_minor_owner.and_then(|m| view.suzerain_of(m));
-            let is_shared_district = tile.district.is_some_and(|d| {
-                tf_table
-                    .district_is_shared
-                    .get(d.id() as usize)
-                    .copied()
-                    .unwrap_or(false)
-            });
-            let is_power_tile = tile.improvement.is_some_and(|imp| {
-                tf_table
-                    .improvement_has_power
-                    .get(imp.id() as usize)
-                    .copied()
-                    .unwrap_or(false)
-            });
-            if !own_shared_dirty {
-                if let Some(c) = owner_city_obj.filter(|c| c.owner == pid) {
-                    own_dirty = true;
-                    let ep = slot.own_city_tile_epoch.entry(c.id).or_insert(0);
-                    *ep = ep.wrapping_add(1);
-                    if is_shared_district
-                        || is_power_tile
-                        || is_national_park
-                        || tile.wonder.is_some()
-                    {
-                        own_shared_dirty = true;
-                    }
-                }
-                if let Some(c) = old_owner_city_obj.filter(|c| c.owner == pid) {
-                    own_dirty = true;
-                    let ep = slot.own_city_tile_epoch.entry(c.id).or_insert(0);
-                    *ep = ep.wrapping_add(1);
-                    if (old_flags & VIEW_DELTA_OLD_SHARED) != 0 {
-                        own_shared_dirty = true;
-                    }
-                }
-                if !own_shared_dirty && !own_dirty {
-                    let amani_hit = any_resource
-                        && pid_has_promoted_amani
-                        && (minor_owner.is_some() || old_minor_owner.is_some())
-                        && view
-                            .amani_city_state_for_effect(pid, "luxury_resources")
-                            .is_some_and(|(_, am)| {
-                                minor_owner == Some(am) || old_minor_owner == Some(am)
-                            });
-                    let suz_hit =
-                        any_resource && (minor_suz == Some(pid) || old_minor_suz == Some(pid));
-                    let deal_hit = any_non_bonus
-                        && !view.active_trade_deals.is_empty()
-                        && view
-                            .active_trade_deals
-                            .iter()
-                            .any(|d| d.ends > view.turn && (d.from == pid || d.to == pid));
-                    if suz_hit || amani_hit || deal_hit {
-                        own_dirty = true;
-                    }
-                }
-                if !own_shared_dirty {
-                    if !view.routes.is_empty()
-                        && (tile.owner_city.is_some() || old_owner_city.is_some())
-                    {
-                        for r in &view.routes {
-                            if tile.owner_city == Some(r.dest) || old_owner_city == Some(r.dest) {
-                                own_dirty = true;
-                                let ep = slot.own_city_tile_epoch.entry(r.origin).or_insert(0);
-                                *ep = ep.wrapping_add(1);
-                            }
-                        }
-                    }
-                    view.cities.with_ids_for_owner(pid, |cids| {
-                        for &cid in cids {
-                            if view.wdist_capped(view.cities[&cid].pos, pos, 5) <= 5 {
-                                own_dirty = true;
-                                let ep = slot.own_city_tile_epoch.entry(cid).or_insert(0);
-                                *ep = ep.wrapping_add(1);
-                            }
-                        }
-                    });
-                }
-            }
             if any_rival {
                 for city in [owner_city_obj, old_owner_city_obj].into_iter().flatten() {
                     if city.owner != pid {
@@ -4814,19 +4682,10 @@ impl Game {
                 }
                 any_rival = slot.rivals.iter().any(Option::is_some);
             }
-            if own_shared_dirty && !any_rival {
+            if !any_rival {
                 break;
             }
         }
-        if own_shared_dirty {
-            slot.own = None;
-            slot.own_city_tile_epoch.clear();
-            slot.own_shared_tile_epoch = slot.own_shared_tile_epoch.wrapping_add(1);
-            slot.own_tile_epoch = slot.own_tile_epoch.wrapping_add(1);
-        } else if own_dirty {
-            slot.own_tile_epoch = slot.own_tile_epoch.wrapping_add(1);
-        }
-        (slot.own_shared_tile_epoch, slot.own_tile_epoch)
     }
 
     fn hash_view_public_city(view: &Game, h: &mut StampMix, c: &City, need_follower_counts: bool) {
@@ -4871,52 +4730,6 @@ impl Game {
                 h.bytes(religion.as_bytes());
             }
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn view_own_modeled_stamps(
-        view: &Game,
-        pid: usize,
-        own_shared_empire_stamp: u64,
-        own_full_stamp: u64,
-        view_suzerains_stamp: u64,
-        own_shared_tile_epoch: u64,
-        own_tile_epoch: u64,
-        need_route_walk: bool,
-        need_follower_counts: bool,
-    ) -> (u64, u64) {
-        let mut base = StampMix::new(0x766f_776e_3031);
-        base.u64(own_shared_tile_epoch);
-        base.u64(view_suzerains_stamp);
-        if view.game_mode("monopolies") {
-            for city in view.cities.values() {
-                if city.owner != pid {
-                    Self::hash_view_public_city(view, &mut base, city, need_follower_counts);
-                }
-            }
-        } else if !view.routes.is_empty() {
-            if need_route_walk {
-                base.u64(view.cities.location_stamp());
-            }
-            for r in &view.routes {
-                if let Some(city) = view.cities.get(&r.dest) {
-                    if city.owner != pid {
-                        Self::hash_view_public_city(view, &mut base, city, need_follower_counts);
-                        let dp = &view.players[city.owner];
-                        base.bytes(dp.civ.as_bytes());
-                        base.bool(dp.is_minor);
-                        base.bool(dp.is_barbarian);
-                    }
-                }
-            }
-        }
-        let base_hash = base.finish();
-        let mut sh = StampMix::new(base_hash);
-        sh.u64(own_shared_empire_stamp);
-        let mut fh = StampMix::new(base_hash);
-        fh.u64(own_tile_epoch);
-        fh.u64(own_full_stamp);
-        (sh.finish(), fh.finish())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -5045,7 +4858,7 @@ impl Game {
         pid: usize,
         own_cities: &[u32],
         observed_own: &[crate::rules::Yields],
-        mut self_kept_opt: Option<&mut (KeptDerivations, u64)>,
+        self_kept_opt: Option<&mut (KeptDerivations, u64)>,
         self_lux_for_bridge: Option<&BTreeMap<u32, i64>>,
         any_hidden_unit_on_own_tile: bool,
         met_others: &[usize],
@@ -5054,7 +4867,6 @@ impl Game {
         carry_yields: bool,
         rates_ctx: Option<&ViewRatesContext>,
         own_resolved_stamps: Option<OwnerRatesStamp>,
-        own_city_sigs: &[(u32, u64)],
         view_tiles_delta: Option<&ViewTilesDelta>,
     ) -> ViewModeledSweep {
         let Some(ctx) = rates_ctx else {
@@ -5083,201 +4895,38 @@ impl Game {
             let tp = view.trading_post_route_ctx(pid);
             tp.free_own_posts || tp.has_foreign_posts
         };
-        let (own_shared_tile_epoch, own_tile_epoch) =
-            self.sync_view_modeled_tiles(view, pid, rules_ptr, need_route_walk, view_tiles_delta);
+        self.sync_view_modeled_tiles(view, pid, rules_ptr, need_route_walk, view_tiles_delta);
 
         let mut rctx = VIEW_RIVAL_STAMP_CTX.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
         let view_suzerains_stamp = rctx.populate(view, met_minors);
 
         // 1. Own modeled yields on `view`
-        let own_need_followers = ctx.need_follower_counts(view, pid);
-        let own_stamps = (!own_cities.is_empty())
-            .then(|| {
-                own_resolved_stamps.map(|ors| {
-                    Self::view_own_modeled_stamps(
-                        view,
-                        pid,
-                        ors.shared_empire_stamp,
-                        ors.stamp,
-                        view_suzerains_stamp,
-                        own_shared_tile_epoch,
-                        own_tile_epoch,
-                        need_route_walk,
-                        own_need_followers,
-                    )
-                })
-            })
-            .flatten();
-        let own_hit = own_stamps.and_then(|(_, full_stamp)| {
-            let cache = self.query_memo.public_city_rates.borrow();
-            cache
-                .view_modeled
-                .get(pid)
-                .and_then(Option::as_ref)
-                .and_then(|vm| vm.own.as_ref())
-                .filter(|e| {
-                    e.rules_ptr == rules_ptr
-                        && e.stamp == full_stamp
-                        && (!carry_yields || e.own_kept.is_some())
-                })
-                .map(|e| {
-                    let yields: Vec<(u32, crate::rules::Yields)> =
-                        e.per_city.iter().map(|&(cid, _, _, y)| (cid, y)).collect();
-                    (yields, e.own_kept.clone())
-                })
-        });
-
-        let mut own_computed_to_store: Option<PendingOwnModeled> = None;
-        let modeled_own: Vec<(u32, crate::rules::Yields)> = if let Some((cached_own, cached_kept)) =
-            own_hit
-        {
-            if carry_yields {
-                if let Some((kept, kept_stamp)) = cached_kept {
-                    view.hold_own_derivations(kept, kept_stamp);
-                }
-            }
-            self.audit_own_yields(view, pid, &cached_own, carry_yields);
-            cached_own
-        } else if own_cities.is_empty() {
-            Vec::new()
-        } else {
-            // Per-city partial hit on `CachedViewOwnModeled` when shared empire
-            // state matches; compute luxury allocations once on `view` and
-            // re-derive only cities whose per-city signature, view-side local
-            // tile epoch, or luxury share changed.
-            let sigs: Vec<(u32, u64)> = {
-                let cache = self.query_memo.public_city_rates.borrow();
-                let view_city_epochs = cache
-                    .view_modeled
-                    .get(pid)
-                    .and_then(Option::as_ref)
-                    .map(|vm| &vm.own_city_tile_epoch);
-                let mix_view_sig = |cid: u32, csig: u64| -> u64 {
-                    let v_ep = view_city_epochs
-                        .and_then(|m| m.get(&cid).copied())
-                        .unwrap_or(0);
-                    let mut h = StampMix::new(csig);
-                    h.u64(v_ep);
-                    h.finish()
-                };
-                if !own_city_sigs.is_empty() {
-                    own_city_sigs
-                        .iter()
-                        .map(|&(cid, csig)| (cid, mix_view_sig(cid, csig)))
-                        .collect()
-                } else {
-                    cache
-                        .entries
-                        .get(pid)
-                        .and_then(Option::as_ref)
-                        .map(|e| {
-                            e.per_city
-                                .iter()
-                                .map(|&(cid, csig, _, _)| (cid, mix_view_sig(cid, csig)))
-                                .collect()
-                        })
-                        .unwrap_or_default()
-                }
-            };
+        let mut known: Vec<Option<crate::rules::Yields>> = vec![None; own_cities.len()];
+        let modeled_own: Vec<(u32, crate::rules::Yields)> = {
             let _memo = view.query_memo();
-            let signed = sigs.iter().map(|(cid, _)| cid).eq(own_cities);
-            let last = own_stamps
-                .filter(|_| signed && !view.game_mode("monopolies"))
-                .and_then(|(shared_stamp, _)| {
-                    let cache = self.query_memo.public_city_rates.borrow();
-                    let e = cache.view_modeled.get(pid)?.as_ref()?.own.as_ref()?;
-                    (e.rules_ptr == rules_ptr
-                        && e.shared_empire_stamp == shared_stamp
-                        && (!carry_yields || e.own_kept.is_some())
-                        && e.per_city.iter().map(|(cid, ..)| cid).eq(own_cities))
-                    .then(|| (e.per_city.clone(), e.own_kept.clone()))
-                });
-            // The last view's yield of every city that still has the same
-            // signature and the same share of the luxuries.
-            let mut known: Vec<Option<crate::rules::Yields>> = vec![None; own_cities.len()];
-            let mut view_lux = None;
-            if let Some((per_city, own_kept)) = last {
-                let lux = view.luxury_split_in_memo(pid);
-                for ((known, last), &(cid, csig)) in known.iter_mut().zip(&per_city).zip(&sigs) {
-                    let share = lux.get(&cid).copied().unwrap_or(0);
-                    *known = (last.1 == csig && last.2 == share).then_some(last.3);
-                }
-                if let Some((mut kept, kept_stamp)) = own_kept.filter(|_| carry_yields) {
-                    for (known, &(cid, _)) in known.iter().zip(&sigs) {
-                        if known.is_none() {
-                            kept.forget_city(cid);
-                        }
-                    }
-                    kept.luxuries.insert(pid, lux.clone());
-                    // The empire's luxury names are the empire's, not a
-                    // city's: a changed city can add one (a new Quarry on
-                    // Gypsum), so the cached set goes with the split it was
-                    // derived beside.
-                    kept.luxury_names.clear();
-                    for (cid, _) in &sigs {
-                        if let Some(amenities) = view.memo.amenities.get(cid) {
-                            kept.local_amenities.insert(*cid, amenities);
-                        }
-                    }
-                    view.hold_own_derivations(kept, kept_stamp);
-                }
-                view_lux = Some(lux);
-            }
-            if known.iter().any(Option::is_none) {
-                let bridge = OwnCityBridge::open(
-                    self,
+            let bridge = OwnCityBridge::open(
+                self,
+                view,
+                pid,
+                any_hidden_unit_on_own_tile,
+                need_route_walk,
+                self_lux_for_bridge,
+            );
+            if let Some(bridge) = bridge.filter(|_| !own_cities.is_empty()) {
+                bridge.take_the_boards_answers(
                     view,
-                    pid,
-                    any_hidden_unit_on_own_tile,
-                    need_route_walk,
-                    self_lux_for_bridge,
+                    own_cities,
+                    observed_own,
+                    &view.luxury_split_in_memo(pid),
+                    self_kept_opt.map(|(kept, _)| kept),
+                    &mut known,
                 );
-                if let Some(bridge) = bridge {
-                    let lux = view_lux.get_or_insert_with(|| view.luxury_split_in_memo(pid));
-                    let board_kept = self_kept_opt.as_deref_mut().map(|(kept, _)| kept);
-                    bridge.take_the_boards_answers(
-                        view,
-                        own_cities,
-                        observed_own,
-                        lux,
-                        board_kept,
-                        &mut known,
-                    );
-                }
             }
-            let own: Vec<(u32, crate::rules::Yields)> = own_cities
-                .iter()
-                .zip(known)
+            (own_cities.iter().zip(known))
                 .map(|(&cid, known)| (cid, known.unwrap_or_else(|| view.city_yields(cid))))
-                .collect();
-            self.audit_own_yields(view, pid, &own, carry_yields);
-            let view_lux_opt = view_lux.or_else(|| view.memo.lux_alloc.get(&pid));
-            if let Some((shared_stamp, full_stamp)) = own_stamps {
-                let per_city: Vec<PerCityYieldRecord> = own
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &(cid, y))| {
-                        let csig = sigs
-                            .get(i)
-                            .filter(|&&(id, _)| id == cid)
-                            .map_or(0, |&(_, s)| s);
-                        let lux = view_lux_opt
-                            .as_ref()
-                            .and_then(|m| m.get(&cid).copied())
-                            .unwrap_or(0);
-                        (cid, csig, lux, y)
-                    })
-                    .collect();
-                let kept_snap = carry_yields.then(|| {
-                    (
-                        view.query_memo.own_yields.borrow().clone(),
-                        view.query_memo.own_yields_stamp.get(),
-                    )
-                });
-                own_computed_to_store = Some((full_stamp, shared_stamp, per_city, kept_snap));
-            }
-            own
+                .collect()
         };
+        self.audit_own_yields(view, pid, &modeled_own, carry_yields);
 
         // 2. Rival modeled yields on `view`
         let unit_is_military = &TerrainFlagsTable::get(&view.rules).unit_is_military;
@@ -5445,7 +5094,7 @@ impl Game {
             *cell.borrow_mut() = rctx;
         });
 
-        if own_computed_to_store.is_some() || !rivals_to_store.is_empty() {
+        if !rivals_to_store.is_empty() {
             let mut cache_guard = self.query_memo.public_city_rates.borrow_mut();
             let cache = &mut *cache_guard;
             if cache.view_modeled.len() <= pid {
@@ -5454,15 +5103,6 @@ impl Game {
             let vm = cache.view_modeled[pid].get_or_insert_with(CachedViewModeled::default);
             vm.rules_ptr = rules_ptr;
             vm.last_view_tiles_chain = view.map.tiles.write_chain();
-            if let Some((stamp, shared_empire_stamp, per_city, own_kept)) = own_computed_to_store {
-                vm.own = Some(CachedViewOwnModeled {
-                    rules_ptr,
-                    stamp,
-                    shared_empire_stamp,
-                    per_city,
-                    own_kept,
-                });
-            }
             for (other, entry) in rivals_to_store {
                 if vm.rivals.len() <= other {
                     vm.rivals.resize_with(other + 1, || None);

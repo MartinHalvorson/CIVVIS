@@ -120,7 +120,10 @@ impl<'a> OwnCityBridge<'a> {
                 || (route.origin == cid
                     && (self.walks_posts || view.cities.owner_of(route.dest) != Some(pid)))
         });
-        if foreign_route {
+        // Reyna is paid for the routes that only cross her city, and the view
+        // leaves out those the player does not see.
+        if foreign_route || board.foreign_routes_through(city) != view.foreign_routes_through(city)
+        {
             return false;
         }
         let tiles = board.map.tiles.values().as_slice();
@@ -212,14 +215,6 @@ impl Game {
     pub(super) fn luxury_split_in_memo(&self, pid: usize) -> BTreeMap<u32, i64> {
         let split = || self.luxury_amenity_allocations_uncached(pid);
         self.memo.lux_alloc.remembered(pid, split)
-    }
-
-    /// Takes up what an earlier view kept about the acting player's own cities.
-    pub(super) fn hold_own_derivations(&self, kept: KeptDerivations, stamp: u64) {
-        let memo = &self.query_memo;
-        memo.kept_answer_for_epoch(self.map.tiles.epoch());
-        *memo.own_yields.borrow_mut() = kept;
-        memo.own_yields_stamp.set(stamp);
     }
 
     /// With the audit on, each of `pid`'s own yields in `view`, and all that is
