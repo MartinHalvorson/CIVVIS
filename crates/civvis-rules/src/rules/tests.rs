@@ -3,8 +3,8 @@ use serde_json::json;
 use std::collections::BTreeSet;
 
 #[test]
-fn derived_any_cache_initializes_once_clears_and_resets_on_clone() {
-    let mut cache = DerivedAnyCache::default();
+fn a_derived_table_is_worked_out_once() {
+    let cache = DerivedAnyCache::default();
     let mut calls = 0usize;
     assert_eq!(
         *cache.get_or_init(|| {
@@ -21,12 +21,37 @@ fn derived_any_cache_initializes_once_clears_and_resets_on_clone() {
         42
     );
     assert_eq!(calls, 1);
+}
 
-    let cloned = cache.clone();
-    assert_eq!(*cloned.get_or_init(|| 7u64), 7);
+/// Shared or not: rules nobody else held used to be changed where they stood, and
+/// what had been worked out from them stayed.
+#[test]
+fn changed_rules_forget_what_was_worked_out_from_the_old_ones() {
+    let table = |rules: &Rules| {
+        *rules
+            .movement_tables
+            .get_or_init(|| rules.units["warrior"].cost)
+    };
+    let mut alone = Arc::new(Rules::shipped());
+    let shipped = table(&alone);
+    let first = alone.id();
+    Rules::edit(&mut alone)
+        .units
+        .get_mut("warrior")
+        .unwrap()
+        .cost = 7.0;
+    assert_eq!(table(&alone), 7.0);
 
-    cache.clear();
-    assert_eq!(*cache.get_or_init(|| 123u64), 123);
+    let held = Arc::clone(&alone);
+    Rules::edit(&mut alone)
+        .units
+        .get_mut("warrior")
+        .unwrap()
+        .cost = 9.0;
+    assert_eq!((table(&alone), table(&held)), (9.0, 7.0));
+    assert_ne!(shipped, 7.0);
+    let ids = BTreeSet::from([first, held.id(), alone.id()]);
+    assert_eq!(ids.len(), 3, "each its own number");
 }
 
 #[test]
@@ -696,9 +721,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-26: promoted `ADJUST_UNIT_IGNORE_RIVERS`, `ADJUST_UNIT_POST_COMBAT_YIELD`,
     // and Natural Wonder proximity unit abilities (`matterhorn`, `mount_everest`,
     // `giants_causeway`) into `data/modifiers.json` (`86 -> 101` bundles).
+    // 2026-12-26: two beliefs say in two numbers what was one: Divine Spark's
+    // Scientist (`library_gpp`) and Dance of the Aurora's Tundra Hills. Same rules.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:dc1016076e8f0a8a"
+        "fnv1a64:c7504d279c0ad392"
     );
 }
 
@@ -1569,7 +1596,7 @@ fn a_future_tree_saved_before_the_roots_were_marked_still_loads() {
 
 #[test]
 fn malformed_saved_future_tree_is_rejected_before_installation() {
-    let mut rules = Rules::embedded();
+    let mut rules = RuleSheet::clone(&Rules::shared());
     let mut layout = FutureTreeLayout::generate(&rules, 919_191).unwrap();
     let first = layout
         .techs
@@ -2847,7 +2874,7 @@ fn the_rocketry_path_is_rocketry_and_everything_before_it() {
     assert_eq!(rules.rocketry_path.len(), path.len(), "each once");
 
     // A tree whose rows changed is read again, not remembered.
-    let mut shorter = (*rules).clone();
+    let mut shorter = rules.sheet.clone();
     shorter.techs.get_mut("rocketry").unwrap().requires.clear();
     shorter.index_tech_ancestors();
     assert_eq!(shorter.rocketry_path, vec![Name::new("rocketry")]);

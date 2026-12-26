@@ -111,6 +111,8 @@ TABLE_KEYS = {
     "Units_XP2": "UnitType",
     "Buildings_XP2": "BuildingType",
     "UnitUpgrades": ("Unit", "UpgradeUnit"),
+    "Unit_BuildingPrereqs": ("Unit", "PrereqBuilding"),
+    "BuildingReplaces": "CivUniqueBuildingType",
     "Technologies": "TechnologyType",
     "Civics": "CivicType",
     "Technologies_XP2": "TechnologyType",
@@ -990,12 +992,28 @@ def truthy(raw: str | None, default=False) -> bool:
     return default if raw is None else raw.strip().lower() in ("true", "1")
 
 
+def buildings_needed(database: Database) -> dict[str, str]:
+    """The building a city needs for each unit that asks for one. A unique building
+    counts as the one it replaces, and a wonder is left out."""
+    unique = {row["CivUniqueBuildingType"] for row in database.rows("BuildingReplaces")}
+    wonders = {
+        row["BuildingType"] for row in database.rows("Buildings") if truthy(row.get("IsWonder"))
+    }
+    needed: dict[str, set[str]] = {}
+    for row in database.rows("Unit_BuildingPrereqs"):
+        if (building := row["PrereqBuilding"]) not in unique | wonders:
+            name = slug(building, "BUILDING_")
+            needed.setdefault(row["Unit"], set()).add(BUILDING_ALIASES.get(name, name))
+    return {unit: " or ".join(sorted(names)) for unit, names in needed.items()}
+
+
 def project_units(database: Database) -> dict[str, dict]:
     upgrades = {
         slug(row["Unit"], "UNIT_"): slug(row["UpgradeUnit"], "UNIT_")
         for row in database.rows("UnitUpgrades")
     }
     materials = {row["UnitType"]: row for row in database.rows("Units_XP2")}
+    needed = buildings_needed(database)
     projected = {}
     for row in database.rows("Units"):
         # A `Units_XP2` row can name an amount for a unit that spends nothing
@@ -1039,6 +1057,7 @@ def project_units(database: Database) -> dict[str, dict]:
             # UnitUpgrades is a separate table; MandatoryObsoleteTech is the
             # column that closes a unit's production menu for good.
             "upgrade_to": upgrades.get(slug(row["UnitType"], "UNIT_")),
+            "requires_building": needed.get(row["UnitType"]),
             "obsolete_tech": (
                 slug(row["MandatoryObsoleteTech"], "TECH_")
                 if row.get("MandatoryObsoleteTech")
@@ -2728,6 +2747,7 @@ UNIT_DEFAULTS = {
     "zone_of_control": False,
     "wmd_capable": False,
     "upgrade_to": None,
+    "requires_building": None,
     "obsolete_tech": None,
     "cost_per_copy": 0,
     "cost_progression_max_pct": 0,

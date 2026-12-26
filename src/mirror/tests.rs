@@ -611,8 +611,9 @@ fn an_unmodelled_qualified_stock_unit_is_not_relabelled_as_its_tail() {
             "infantry",
         ),
     ] {
-        let mut rules = crate::rules::Rules::embedded();
-        assert!(rules.units.remove(exact).is_some());
+        let mut rules = crate::rules::Rules::shared();
+        let units = &mut crate::rules::Rules::edit(&mut rules).units;
+        assert!(units.remove(exact).is_some());
         assert!(rules.units.contains_key(tail));
         assert_eq!(
             resolved_civvis_unit_name(&rules, host),
@@ -16623,8 +16624,9 @@ fn anti_air_mapping_persistent_arrival_is_present_and_survives_refresh() {
 
 #[test]
 fn anti_air_mapping_missing_exact_rule_stays_unresolved() {
-    let mut rules = crate::rules::Rules::embedded();
-    assert!(rules.units.remove("anti_air_gun").is_some());
+    let mut rules = crate::rules::Rules::shared();
+    let units = &mut crate::rules::Rules::edit(&mut rules).units;
+    assert!(units.remove("anti_air_gun").is_some());
     assert!(rules.units.contains_key("battering_ram"));
     assert_eq!(resolved_civvis_unit_name(&rules, "UNIT_ANTIAIR_GUN"), None);
 }

@@ -10,9 +10,8 @@ use crate::game::adjacency::PlotAdjacencies;
 /// stands, with the rules' shared tables and from the rules themselves.
 fn paid(g: &Game, district: &str, site: Pos) -> f64 {
     let district = Name::new(district);
-    let shared = Arc::clone(&g.rules);
     let mut apart = g.clone();
-    apart.rules = Arc::new((*shared).clone());
+    apart.edit_rules();
     let plan = g.district_adjacency(district, site, None).total();
     assert_eq!(apart.district_adjacency(district, site, None).total(), plan);
     let mut lines = Vec::new();
