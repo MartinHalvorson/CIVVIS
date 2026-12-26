@@ -43,6 +43,12 @@ for round=1,900 do
         local from=draw(0,#text)
         local n=draw(3)==1 and draw(0,#text-from) or #text-from
         local part=text:sub(from+1,from+n)
+        -- An LF outside the slice, a CR by itself and text after the
+        -- first LF must have no effect on where this record ends.
+        local lf=part:find("\n",1,true)
+        m[out/4],m[out/4+1]=7,7
+        X.line_break(m,out,base+from,n)
+        assert(answer()==(lf and lf-1))
         local needle=needles[draw(#needles)]
         if draw(4)==1 and #part>0 then
             local at=draw(#part)
@@ -253,6 +259,11 @@ class Text(unittest.TestCase):
             searcher + b"36searcher_kind_two_way_with_prefilter": (7, "memmem"),
             searcher + b"23prefilter_kind_fallback": (4, None),
             b"_RNvNtNtCshmsjJ8Yu0Qy_6civvis6mirror15embedded_search10link_words": (5, "link_words"),
+            b"_RNvNtNtCshmsjJ8Yu0Qy_6civvis6mirror15embedded_search10line_break": (3, "line_break"),
+            b"_RNvNtNtCs1_6civvis6mirror15embedded_search10line_break": (4, None),
+            b"_RNvNtCs1_6civvis10line_break": (3, None),
+            # Three arguments alone cannot tell us what byte LLVM specialized.
+            b"_RNvNtCsh1FSTMErFKG_6memchr6memchr6memchr": (3, None),
             b"_RNvNtCs1_6civvis10link_words": (5, None),
         }
         json = b"_RNvMs3_NtCsehjhr8Qwmlj_10serde_json2deINtB5_12DeserializerNtNtB7_4read"
