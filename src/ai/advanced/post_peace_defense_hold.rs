@@ -561,7 +561,6 @@ impl AdvancedAi {
             if queued_defenders < POST_PEACE_DEFENDERS_AT_ONCE {
                 let max_turns = g.standard_duration(POST_PEACE_MAX_DEFENDER_STANDARD_TURNS) as f64;
                 let discount = g.unit_maintenance_discount(pid);
-                let surcharge = g.policy_effect(pid, crate::name!("unit_maintenance_surcharge"));
                 let mut defender_picks: Vec<(bool, f64, u32, Item)> = Vec::new();
                 for &cid in &city_ids {
                     let city = &g.cities[&cid];
@@ -609,7 +608,7 @@ impl AdvancedAi {
                         .units
                         .get(Name::new(&unit))
                         .map_or(0.0, |spec| spec.maintenance);
-                    let net_upkeep = (base_upkeep - discount).max(0.0) + surcharge;
+                    let net_upkeep = Game::upkeep_after(base_upkeep, discount);
                     if net_upkeep > 0.0
                         && (self.drained(g, pid)
                             || (g.players[pid].gold_per_turn < net_upkeep

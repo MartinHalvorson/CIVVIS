@@ -16,10 +16,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Qualification can pass the publisher command as the remaining arguments.
-# Cargo keeps its own target lock. Lua translation and replay can overlap
-# the site build, and both must succeed before we compare their output.
+# The publisher keeps the restored site cache. Its Cargo build holds the
+# target lock for several minutes, so give both Workshop compiles and the
+# final comparison a separate directory when the two builds overlap.
+worker_target=target
 if (( $# )); then
+  worker_target=target/workshop-ci
   "$@" &
   publisher=$!
 fi
@@ -28,7 +30,7 @@ fi
 # and optimization for this short replay. The embedded builder supplies its
 # own production flags, just as it does when packaging the mod.
 CARGO_PROFILE_RELEASE_OPT_LEVEL=0 CARGO_PROFILE_RELEASE_LTO=off \
-CARGO_PROFILE_RELEASE_CODEGEN_UNITS=128 \
+CARGO_PROFILE_RELEASE_CODEGEN_UNITS=128 CIVVIS_WORKSHOP_CARGO_DIR="$worker_target" \
   python3 -u tools/workshop_planner.py --jobs "$jobs" --refresh > "$scratch/planner.json"
 python3 -m unittest discover -s tools -p 'test_workshop_*.py'
 
@@ -49,7 +51,7 @@ if [[ "$site" == --build-browser ]]; then
       --crate-type cdylib --jobs "$jobs" --target-dir "$PWD/target"
   site=target/wasm32-unknown-unknown/release/civvis.wasm
 fi
-node tools/workshop_parity.mjs "$site" target/release/civvis_orders "$scratch/content" \
+node tools/workshop_parity.mjs "$site" "$worker_target/release/civvis_orders" "$scratch/content" \
   | tee "$scratch/parity.json"
 
 # The site workflow caches target/ between unrelated builds. Publish only
