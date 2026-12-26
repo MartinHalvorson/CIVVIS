@@ -97,7 +97,8 @@ jobs:
       # of each of sixteen runs for 38 GB that a lane reads some 2 GB of.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          # A branch can advance while the dispatch waits for a runner.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Fetch what a lane reads
         run: bash .github/scripts/publish-fetch.sh
       - name: Resolve the requested source
@@ -105,6 +106,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "::error::The publisher checkout differs from the queued commit"
+            exit 1
+          fi
           wanted="${QUAL_SOURCE_REF:-HEAD}"
           if ! [[ "$wanted" =~ ^[[:alnum:]][[:alnum:]./_-]*$ ]]; then
             echo "::error::source_ref must be a commit, branch or tag"
