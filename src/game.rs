@@ -16838,6 +16838,13 @@ impl Game {
     }
 
     fn record_kill(&mut self, pid: usize, weapon: Option<&str>, victim: &Unit) {
+        // DIAGNOSTIC (private build, never merged).
+        if victim.kind.as_str() == "settler" && std::env::var_os("CIVVIS_SETTLER_TRACE").is_some() {
+            eprintln!(
+                "ST t{} TAKEN-OR-KILLED settler u{} of p{} at {:?} by p{pid} (weapon {weapon:?}) role {:?}",
+                self.turn, victim.id, victim.owner, victim.pos, self.planning_role
+            );
+        }
         self.tally_combat_removal(pid, victim.owner, victim.kind);
         if !self.visibility_suppressed {
             bump(&mut self.players[pid], "kills");

@@ -17,32 +17,54 @@ impl AdvancedAi {
         uid: u32,
     ) -> bool {
         let current = g.units[&uid].pos;
+        let traced = super::settler_trace(uid);
+        macro_rules! stage {
+            ($name:expr, $acted:expr) => {{
+                let acted = $acted;
+                if traced {
+                    self.settler_trace_line(g, pid, uid, &format!("stage={} acted={acted}", $name));
+                }
+                return acted;
+            }};
+        }
         self.refresh_settler_memory(g, pid, uid, current);
         if let Some(acted) = self.settler_founds_close_to_home_step(g, pid, uid) {
-            return acted;
+            stage!("near-home", acted);
         }
         if let Some(acted) = self.settler_seeks_safety(g, pid, uid, current) {
-            return acted;
+            stage!("safety", acted);
         }
         if !g.cities.values().any(|city| city.owner == pid) {
-            return self.first_settler_step(g, pid, uid, current);
+            stage!(
+                "first-settler",
+                self.first_settler_step(g, pid, uid, current)
+            );
         }
         if let Some(acted) = self.late_settler_step(g, pid, uid) {
-            return acted;
+            stage!("late", acted);
         }
         let visible = self.battlefront_visibility(g, pid);
         let Some(target) = self.choose_settler_target(g, pid, uid, current, &visible) else {
-            return self.settler_without_a_site(g, pid, uid, current);
+            stage!("no-site", self.settler_without_a_site(g, pid, uid, current));
         };
         let detour = self.detour_settler_around_visible_threat(g, pid, uid, target);
+        if traced {
+            eprintln!(
+                "ST t{} u{uid} routine target={target:?} detour={detour:?}",
+                g.turn
+            );
+        }
         let target = detour.unwrap_or(target);
         if current == target && g.can_found_city(uid) {
-            return self.settler_arrives(g, pid, uid, current, &visible);
+            stage!(
+                "arrives",
+                self.settler_arrives(g, pid, uid, current, &visible)
+            );
         }
         if let Some(acted) = self.settler_minds_its_escort(g, pid, uid, current, target) {
-            return acted;
+            stage!("escort", acted);
         }
-        self.settler_marches(g, pid, uid, current, target)
+        stage!("march", self.settler_marches(g, pid, uid, current, target))
     }
 
     // ---- what the Settler remembers

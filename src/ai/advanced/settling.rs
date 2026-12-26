@@ -26,6 +26,29 @@ use std::rc::Rc;
 
 mod settler_turn;
 
+/// DIAGNOSTIC (private build, never merged): whether `CIVVIS_SETTLER_TRACE` names this
+/// Settler (`all`, or unit numbers separated by commas).
+pub(super) fn settler_trace(uid: u32) -> bool {
+    static WHICH: std::sync::OnceLock<Option<Vec<u32>>> = std::sync::OnceLock::new();
+    static ALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let all = *ALL.get_or_init(|| {
+        std::env::var("CIVVIS_SETTLER_TRACE").is_ok_and(|said| said.trim() == "all")
+    });
+    if all {
+        return true;
+    }
+    WHICH
+        .get_or_init(|| {
+            std::env::var("CIVVIS_SETTLER_TRACE").ok().map(|said| {
+                said.split(',')
+                    .filter_map(|word| word.trim().parse().ok())
+                    .collect()
+            })
+        })
+        .as_ref()
+        .is_some_and(|which| which.contains(&uid))
+}
+
 #[cfg(test)]
 mod scan_tests;
 
@@ -4590,9 +4613,66 @@ impl AdvancedAi {
     /// is journalled; see `advanced/settler_keeps_its_named_site.rs`.
     pub(super) fn advanced_settler_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let named = self.named_site_key(g, uid);
+        let traced = settler_trace(uid);
+        if traced {
+            self.settler_trace_line(g, pid, uid, "ENTER");
+        }
         let acted = self.advanced_settler_step_watched(g, pid, uid);
+        if traced {
+            self.settler_trace_line(g, pid, uid, if acted { "EXIT acted" } else { "EXIT idle" });
+        }
         self.note_named_site(g, pid, uid, named);
         acted
+    }
+
+    /// DIAGNOSTIC (private build, never merged): one line of a traced Settler's state.
+    pub(super) fn settler_trace_line(&self, g: &Game, pid: usize, uid: u32, what: &str) {
+        let unit = g.units.get(&uid);
+        let at = unit.map(|unit| unit.pos);
+        let moves = unit.map(|unit| unit.moves_left).unwrap_or(-1.0);
+        let guards: Vec<(u32, &str, f64, bool)> = at
+            .map(|at| {
+                g.unit_ids_at(at)
+                    .iter()
+                    .copied()
+                    .filter(|other| *other != uid)
+                    .filter_map(|other| g.units.get(&other))
+                    .map(|other| (other.id, other.kind.as_str(), other.moves_left, other.acted))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let near: Vec<(Pos, &str, usize, f64)> = at
+            .map(|at| {
+                g.units
+                    .values()
+                    .filter(|other| other.owner != pid && g.wdist(other.pos, at) <= 4)
+                    .filter(|other| {
+                        g.rules
+                            .units
+                            .get(&other.kind)
+                            .is_some_and(|spec| spec.class == "military")
+                    })
+                    .map(|other| {
+                        (
+                            other.pos,
+                            other.kind.as_str(),
+                            other.owner,
+                            other.moves_left,
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let linked = unit.and_then(|unit| unit.linked_to);
+        let bound = self.settler_guard_ids(uid);
+        eprintln!(
+            "ST t{} p{pid} u{uid} {what} at {at:?} mv {moves:.1} linked={linked:?} bound={bound:?} target={:?} home={:?} overdue={:?} avoid={:?} with={guards:?} foreign_soldiers_within_4={near:?}",
+            g.turn,
+            self.settler_targets.get(&uid),
+            self.settler_home_sites.get(&uid),
+            self.overdue_settler_sites.get(&uid),
+            self.settler_avoid.get(&uid),
+        );
     }
 
     /// The decision routine below and — under `settler-never-idles` — a
