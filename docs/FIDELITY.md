@@ -8991,7 +8991,26 @@ Housing more once their owner has one technology or civic. CIVVIS had three of t
 
 India learned Sanitation on turn 161 of `civvis-t12-20261220T200345Z`. Agra and Delhi had a
 Stepwell each, and `housing_from_improvements` went from 2 to 3 and from 4 to 5 on that turn.
-The Golf Course and the Kampung rest on their rows.
+In three games of 300 Indonesia learned Mass Production with Kampungs standing, and seven
+cities of seven gained 1 for each (one of them had three). The other civics and technologies
+moved nothing. No Golf Course was there to see.
+
+## Where Appeal's steps lie for a home (2026-12-25)
+
+`AppealHousingChanges` gives the least Appeal of each step: 4, 2, -1 and -3. A tile is Average
+from -1 to 1, Uninviting at -2 and -3, and Disgusting below. CIVVIS had the lower steps one
+too high, so a Neighborhood at -1 or at -3 housed 1 too few, and a Preserve at -1 none.
+
+| Appeal | Neighborhood | Preserve | Turns in 300 games with one Neighborhood |
+|---|---|---|---|
+| 4 and more | 6 | 3 | 6 on all but 7 |
+| 2, 3 | 5 | 2 | 5 on 1,358 |
+| 0, 1 | 4 | 1 | 4 on 1,194 |
+| -1 | 4 (CIVVIS 3) | 1 (CIVVIS 0) | 4 on 389 |
+| -2 | 3 | 0 | 3 on 223 |
+| -3 | 3 (CIVVIS 2) | 0 | 3 on 192 |
+| -4 and less | 2 | 0 | 2 on 85 |
+
 
 ## What a lake counts for (2026-12-25)
 

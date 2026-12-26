@@ -938,19 +938,20 @@ impl Game {
             return spec.housing + river_goddess;
         };
         let appeal = self.tile_appeal(position);
+        // `AppealHousingChanges.MinimumValue`: 4, 2, -1 and -3.
         let dynamic: f64 = if maximum >= 6.0 {
             match appeal {
                 4.. => 6.0,
                 2..=3 => 5.0,
-                0..=1 => 4.0,
-                -2..=-1 => 3.0,
+                -1..=1 => 4.0,
+                -3..=-2 => 3.0,
                 _ => 2.0,
             }
         } else {
             match appeal {
                 4.. => 3.0,
                 2..=3 => 2.0,
-                0..=1 => 1.0,
+                -1..=1 => 1.0,
                 _ => 0.0,
             }
         };
