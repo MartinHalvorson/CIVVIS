@@ -230,7 +230,7 @@ class Playing(unittest.TestCase):
     def test_choose_ai_reaches_the_actual_create_game_database(self) -> None:
         # Run the files referenced by the installed FrontEnd action. A value in
         # the control Lua alone cannot change the Create Game screen on macOS.
-        for mode in ("strong", "jack", "holy", "tourist", "moonshot", "swing", "siege", "mixed"):
+        for mode in install.AI_FIX_LINEUPS:
             words = bench.command((1, 3, 5), mode, "DIFFICULTY_DEITY", [])[2:]
             args = civ6_play.build_parser().parse_args(words)
             self.assertIsNone(civ6_play.apply_firaxis_self_play(args))
@@ -241,7 +241,7 @@ class Playing(unittest.TestCase):
                 actions = control.findall("FrontEndActions/UpdateDatabase")
                 files = {file.text for file in control.findall("Files/File")}
                 additions = [a for a in actions if a.get("id") != "CivvisControlSetupDefaults"]
-                self.assertEqual(len(additions), int(mode != "mixed"), mode)
+                self.assertEqual(len(additions), 1, mode)
                 for published in (True, False):
                     with self.subTest(mode=mode, published=published), sqlite3.connect(":memory:") as db:
                         db.executescript("""
@@ -269,7 +269,7 @@ class Playing(unittest.TestCase):
                             WHERE p.ConfigurationGroup = 'Game' AND p.ConfigurationId = 'CIVVIS_LINEUP'
                               AND p.SupportsSinglePlayer
                         """).fetchall()
-                        want = [(mode, int(published))] if published or mode != "mixed" else []
+                        want = [(mode, int(published))]
                         self.assertEqual(rows, want)
                         difficulty = db.execute("SELECT DefaultValue FROM Parameters WHERE "
                                                 "ParameterId='GameDifficulty'").fetchone()

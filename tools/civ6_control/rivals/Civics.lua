@@ -67,7 +67,7 @@ local function specialistCivic(player, choice)
     end
     local districts = read(player, "GetDistricts")
     if not (districts and districts.Members) then return end
-    if lineup == "holy" and choice.job == "TEMPLE" and enacted(player, "CIVIC_FEUDALISM") then
+    if choice.mode == "holy" and choice.job == "TEMPLE" and enacted(player, "CIVIC_FEUDALISM") then
         for _, district in districts:Members() do
             local row = GameInfo.Districts[district:GetType()]
             if row and districtFields[row.DistrictType] == "sites" and read(district, "IsComplete", true)

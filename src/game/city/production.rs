@@ -54,6 +54,8 @@ const P_HAS_REQ_PROJECTS: u8 = 1 << 4;
 const P_COSTS_RESOURCE: u8 = 1 << 5;
 /// Phoenicia's Move Capital, which `Game::may_move_the_palace_to` gates.
 const P_MOVES_THE_PALACE: u8 = 1 << 6;
+/// One leader's own project, which `Game::runs_the_projects_of` gates.
+const P_OF_ONE_LEADER: u8 = 1 << 7;
 
 const NO_BIT: u8 = 127;
 const FALLBACK_BIT: u8 = 254;
@@ -692,6 +694,9 @@ impl ProductionRuleTables {
             }
             if pname == crate::name!("cothon_capital_move") {
                 flags |= P_MOVES_THE_PALACE;
+            }
+            if spec.leader.is_some() {
+                flags |= P_OF_ONE_LEADER;
             }
             if !spec.requires.is_empty() {
                 flags |= P_HAS_REQ_PROJECTS;

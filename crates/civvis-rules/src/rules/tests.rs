@@ -727,9 +727,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Scientist (`library_gpp`) and Dance of the Aurora's Tundra Hills. Same rules.
     // 2026-12-25, words only: the promotions say what they do, and seven Great People
     // have the accents of their names.
+    // 2026-12-25: Catherine's Court Festival and Yongle's three Lijia projects.
+    // 2026-12-25, words only: the beliefs say what they pay, for what, and to whom.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:1763e5c5c2758265"
+        "fnv1a64:1cfec0bcb665f49c"
     );
 }
 
@@ -1774,7 +1776,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     assert_eq!(rules.wonders.len(), 53);
     assert_eq!(rules.improvements.len(), 76);
     assert_eq!(rules.resources.len(), 52);
-    assert_eq!(rules.projects.len(), 33);
+    assert_eq!(rules.projects.len(), 37);
     let aid = rules
         .projects
         .get(&crate::name!("send_aid"))

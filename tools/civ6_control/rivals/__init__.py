@@ -35,7 +35,7 @@ TABLES = ("continents6", "continents6_no_diplo", "continents6_no_diplo_religion"
           "continents6_religion", "continents6_domination", "continents6_diplomacy")
 DESCRIPTION = """Play against CIVVIS strategies in Civilization VI.
 
-Subscribe to CIVVIS AI fix, launch Civ VI and open Single Player → Create Game. Leave Choose AI on CIVVIS - Mixed AI Strategies, choose the game difficulty and start. Keep your opponents set to Computer. In Advanced Setup, CIVVIS bonuses lets you choose their difficulty separately.
+Subscribe to CIVVIS AI fix, launch Civ VI and open Single Player → Create Game. Leave Choose AI on CIVVIS - civvis.ai lineup, choose the game difficulty and start. Keep your opponents set to Computer. In Advanced Setup, CIVVIS bonuses lets you choose their difficulty separately.
 
 Choose Lv 4 (Prince) - No bonuses for the base AI or Lv 8 (Deity) for full Deity bonuses. Match game difficulty keeps the normal game rules, including the original Prince bonuses. You can choose a different AI level in any start era from Ancient through Information.
 
@@ -43,7 +43,7 @@ For Hot Seat, leave at least one Computer slot. In a network game, the host must
 
 Choose Firaxis (original AI) for a game without CIVVIS strategies or reports. CIVVIS + Firaxis alternates the two types of computer opponent.
 
-The default lineup deals different specialties to your rivals. Race HolyRoller to a Prophet, beat TouristTrap to the Great Works, or keep SiegeTheDay outside your capital. MoonshotMaven builds for the space race. SwingVote pursues a diplomatic victory in Gathering Storm. For adaptive opponents, pick JackOfAllTrades or ForwardSettle. ProdMaxxer builds industry before choosing a victory.
+The default lineup draws from the site’s ranked strategies and saves the draw. The standalone mod adapts them for Civ VI. In Gathering Storm Single Player, open the current CIVVIS app to run the full planners. For different specialties, try Mixed AI Strategies. Race HolyRoller to a Prophet, beat TouristTrap to the Great Works, or keep SiegeTheDay outside your capital. MoonshotMaven builds for the space race. SwingVote pursues a diplomatic victory in Gathering Storm. For adaptive opponents, pick JackOfAllTrades or ForwardSettle. ProdMaxxer builds industry before choosing a victory.
 
 After a CIVVIS turn, open Reports → Global → CIVVIS AI fix. The connection indicator shows when the game has received a strategy. Compare your pace to CIVVIS tournaments and learn to counter each playbook. Advanced Setup lets you pick a style or see how opponents you have met change course.
 
@@ -81,6 +81,17 @@ def build_id(payload: dict[str, str]) -> str:
     return digest.hexdigest()[:12]
 
 
+def site_ranks() -> list[str]:
+    """The site's published order with one entry per deployment planner.
+
+    ForwardSettle has the same plan and genes as Jack. Break ties by
+    roster order. Leave the three calibration agents out of large games.
+    """
+    ratings = json.loads((DATA / "strategy_elo.json").read_text(encoding="utf-8"))["ratings"]
+    keys = ("jack", "siege", "moonshot", "tourist", "holy", "swing", "foundry")
+    return sorted(keys, key=lambda key: -ratings[key]["elo"])
+
+
 def own_ai() -> dict[str, str]:
     """The item's own AI, which needs no app, with the SQL condition IDs and Lua in lockstep."""
     def source(name):
@@ -91,6 +102,7 @@ def own_ai() -> dict[str, str]:
         pace,
         "local ratings = " + install.lua_value(ratings()),
         "local conditions = " + install.lua_value(list(priorities.PRIORITIES)),
+        "local siteRanks = " + install.lua_value(site_ranks()), source("Site.lua"),
         source("Plan.lua"), source("Observe.lua"), source("Research.lua"), source("Civics.lua"),
         source("Coalition.lua"), source("Focus.lua"), source("Work.lua"), source("CivvisRivals.lua"),
     ])

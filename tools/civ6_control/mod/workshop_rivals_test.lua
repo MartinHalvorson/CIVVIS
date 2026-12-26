@@ -121,9 +121,9 @@ local function world(mode, multiplayer, hotseat, network, humanId)
     function h:load()
         env.GameEvents={CivvisRivalsActive=signal(), CivvisElsewhere=signal(), PlayerTurnStartComplete=signal(), BuildingConstructed=signal()}
         env.LuaEvents={NewGameInitialized=signal()}
-        local run = assert(loadstring(script .. "\nreturn plan, conditions, observe, windows, reference, choose", "CivvisRivals.lua"))
+        local run = assert(loadstring(script .. "\nreturn plan, conditions, observe, windows, reference, choose, siteTable, siteRanks, adaptiveOpening", "CivvisRivals.lua"))
         setfenv(run,env)
-        self.plan, self.conditions, self.observe, self.windows, self.reference, self.choose = run()
+        self.plan, self.conditions, self.observe, self.windows, self.reference, self.choose, self.siteTable, self.siteRanks, self.adaptiveOpening = run()
     end
     function h:active(id, key)
         local enabled = env.GameEvents.CivvisRivalsActive(id, assert(ids[key], key))
@@ -145,6 +145,85 @@ local function world(mode, multiplayer, hotseat, network, humanId)
 end
 
 local h = world()
+do
+    h:start(0)
+    local saved = assert(h.properties.CivvisRivalsSite1, "a direct start has no menu value")
+    h.turn = 52
+    h:load()
+    assert(h.env.ExposedMembers.CivvisRivalsSite() == saved, "direct start reload")
+    local older = world()
+    older.turn = 52
+    older:start(1)
+    assert(not older.properties.CivvisRivalsSite1 and not older.env.ExposedMembers.CivvisRivalsSite())
+end
+
+-- Reference draws from strategies::table. The numbers are rank positions
+-- so a new Elo file can change the order without changing the shuffle.
+do
+    local row = world("site")
+    local config = {enabled={moonshot=true, holy=true, siege=true, swing=true, tourist=true}}
+    local function check(seed, positions)
+        config.seed = seed
+        local order = {}
+        for i=1,#positions do order[i] = i end
+        local dealt = row.siteTable(config, order, constant(false))
+        for i,index in ipairs(positions) do assert(dealt[i] == row.siteRanks[index], seed .. "/" .. i) end
+    end
+    check(0, {1})
+    check(1, {1,7})
+    check(7, {3,2,1,4,6})
+    check(4294967295, {2,6,4,3,1,7,5})
+    local get = row.env.ExposedMembers.CivvisRivalsSite
+    local saved = get()
+    assert(saved:match("^1=%a+,2=%a+,3=%a+,4=%a+,5=%a+$"), saved)
+    assert(not row.properties.CivvisRivalsSite1, "a read must never write")
+    row:start(0)
+    assert(row.properties.CivvisRivalsSite1 == saved, "persist even when the app takes all rivals")
+    for seat, key in saved:gmatch("(%d+)=(%a+)") do
+        local id = tonumber(seat)
+        row:start(id)
+        assert(row.players[id].properties.CivvisRivalsMemory1:match("^"..key.."|"), "wrong opening for "..key)
+    end
+    row:load()
+    row.siteRanks[1], row.siteRanks[2] = row.siteRanks[2], row.siteRanks[1]
+    assert(row.env.ExposedMembers.CivvisRivalsSite() == saved, "an update must not deal again")
+    local order = {1,3,6,8,10,11,12,13,14,17,22}
+    local hand, deal = row.siteTable(config, order, function(id) return id == 1 end, "1=holy,3=siege")
+    assert(hand[1] == "siege" and hand[3] == "holy", deal)
+    for _, id in ipairs(order) do assert(hand[id], "missing a large table rival") end
+    config.enabled = {}
+    local fallback = row.siteTable(config, order, constant(true), deal)
+    for _, id in ipairs(order) do assert(fallback[id] == "jack" or fallback[id] == "foundry") end
+    assert(not world("firaxis").env.ExposedMembers.CivvisRivalsSite)
+    assert(not world("site",true,false,1).env.ExposedMembers.CivvisRivalsSite)
+end
+
+-- Jack and Forward choose an opening by computer order, not by
+-- military score on turn one. The selected strategy remains adaptive.
+do
+    for _, key in ipairs({"jack", "forward"}) do
+        local row = world(key)
+        for id, lane in ipairs({"tourist", "tourist", "tourist", "holy", "swing"}) do
+            row:start(id)
+            local memory = row.players[id].properties.CivvisRivalsMemory1
+            assert(memory:match("^jack|"..lane.."|"), memory)
+        end
+    end
+    local function opening(majors, after, difficulty, era, enabled, age, limit)
+        return h.adaptiveOpening({mode="jack", originalMajors=majors, seats=majors-1, seat=majors-2-after,
+            difficulty=difficulty, era=era, enabled=enabled, age=age or 0, turnLimit=limit or 500,
+            canFound=true, scoreEnabled=true})
+    end
+    local all = {holy=true, swing=true, moonshot=true, tourist=true, siege=true}
+    assert(opening(3,1,4,0,all) == "swing" and opening(3,1,5,0,all) == "tourist")
+    assert(opening(4,1,5,0,all) == "swing" and opening(4,1,6,0,all) == "tourist")
+    assert(opening(4,2,7,2,all) == "swing" and opening(2,0,7,0,all) == "swing")
+    assert(opening(6,0,4,0,{holy=true,tourist=true}) == "holy")
+    assert(opening(6,2,4,0,{moonshot=true}) == "moonshot")
+    assert(not opening(6,0,4,0,all,50) and not opening(6,0,4,0,all,0,399))
+end
+
+h = world("mixed")
 assert(#h.conditions == count)
 for i,key in ipairs(h.conditions) do assert(ids[key] == i) end
 for _, id in ipairs({0,6,9}) do
@@ -1065,8 +1144,9 @@ for lane,suffix in pairs(solo) do
     assert(h.reference(true,{[lane]=true}):find("^pangaea2"),"keep duels separate")
 end
 assert(h.reference(false,{tourist=true,moonshot=true})=="continents6_no_diplo_religion")
+local choices = {"site","mixed","firaxis","split","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}
 for mask=0,31 do
-    for _, mode in ipairs({"mixed","firaxis","split","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}) do
+    for _, mode in ipairs(choices) do
         local row=world(mode)
         for i,key in ipairs(keys) do row.off[key] = math.floor(mask / 2^(i-1)) % 2 == 0 end
         for seat=1,5 do
@@ -1078,9 +1158,14 @@ for mask=0,31 do
                 end
             end
             local plays=mode~="firaxis" and (mode~="split" or seat%2==1)
-            assert(total==(plays and mode~="foundry" and mask~=0 and 1 or 0))
-            assert(row:active(seat,"SCORE")== (plays and mode~="foundry" and mask==0))
-            assert(row:active(seat,"INDUSTRY")== (mode=="foundry"))
+            local agent = mode
+            if mode=="site" then
+                local deal = row.env.ExposedMembers.CivvisRivalsSite()
+                agent = assert(deal:match(seat .. "=(%a+)"))
+            end
+            assert(total==(plays and agent~="foundry" and mask~=0 and 1 or 0))
+            assert(row:active(seat,"SCORE")== (plays and agent~="foundry" and mask==0))
+            assert(row:active(seat,"INDUSTRY")== (agent=="foundry"))
             if mode=="forward" then
                 row:start(seat)
                 assert(row.players[seat].properties.CivvisRivalsMemory1:match("^jack|"), "ForwardSettle shares Jack's plan")
@@ -1649,7 +1734,7 @@ end
 for _, mode in ipairs({1161765858, 20463770, -413661464, 3881305832, 285185446}) do
     assert(not world(nil,true,false,mode):active(1,"WORKS"))
     assert(not world("firaxis",true,false,mode):active(1,"WORKS"))
-    for _, choice in ipairs({"mixed","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}) do
+    for _, choice in ipairs({"site","mixed","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}) do
         local rival = world(choice,true,false,mode)
         rival:start(1)
         assert(rival:active(1,"WORKS"), choice)
@@ -2150,4 +2235,4 @@ local function playerElo()
     assert(c.FinalElo.hidden and view()==1000)
 end
 playerElo()
-print("CIVVIS AI fix: verified the subscriber scripts, 8 difficulties, 32 victory masks, 12 AI choices and local report.")
+print("CIVVIS AI fix: verified the subscriber scripts, 8 difficulties, 32 victory masks, " .. #choices .. " AI choices and local report.")
