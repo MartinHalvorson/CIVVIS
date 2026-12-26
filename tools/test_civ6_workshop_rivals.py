@@ -768,9 +768,10 @@ class RivalsBuild(unittest.TestCase):
         shared = {name for payload in (published,) for text in payload.values()
                   for found in quoted.findall(text) for name in found if name} & {
                   name for text in trial.values() for found in quoted.findall(text) for name in found if name}
-        # Both reports read the same saved difficulty and outstanding units.
+        # Both reports read the same saved difficulties (including the
+        # Firaxis half of a split table) and outstanding units.
         self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK", "CivvisHandicapLevel",
-                                  "CivvisHandicapDifficulty", "CivvisHandicapOpeningWarriors",
+                                  "CivvisHandicapDifficulty", "CivvisHandicapStockLevel", "CivvisHandicapOpeningWarriors",
                                   "CivvisHandicapWaitingCities"})
         self.assertEqual(published["CivvisRivals.lua"].split("\n", 1)[0], trial["CivvisTrialRivals.lua"].split("\n", 1)[0],
                          "one build, one stamp")

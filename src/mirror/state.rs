@@ -225,6 +225,10 @@ pub struct StateClimate {
     /// exported: `climate_history` reads it off two boards.
     #[serde(skip)]
     pub co2_rivals_per_turn: Option<f64>,
+    /// The highest `level` of the game so far, read off the same log. The level
+    /// falls again when carbon is recaptured, and the sea does not.
+    #[serde(skip)]
+    pub peak_level: Option<i64>,
     #[serde(default)]
     pub sea_level_turns: Option<i64>,
     #[serde(default)]
@@ -2273,6 +2277,13 @@ pub struct StateSnapshot {
     /// an older control mod could not say, which keeps the old blanket block.
     #[serde(default)]
     pub spy_capacity: Option<i64>,
+    /// Our Spies the unit list leaves out, as the Espionage Overview counts them:
+    /// those on their way to another city, and those a rival has caught. Both
+    /// keep their slots. `None` from a control mod that did not say.
+    #[serde(default)]
+    pub spies_travelling: Option<i64>,
+    #[serde(default)]
+    pub spies_captured: Option<i64>,
     /// Our own culture-victory counters, same accessors as each rival's
     /// (`GetTouristsTo`/`GetStaycationers`): OUR staycationers are the bar
     /// every rival's visiting tourists must clear. `-1` when the host could

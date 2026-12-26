@@ -151,6 +151,8 @@ pub(super) struct GameSer {
     observed_trade_capacity: BTreeMap<usize, i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     observed_spy_capacity: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    observed_spies_travelling: Option<i64>,
     #[serde(default)]
     observed_leader_types: BTreeMap<usize, String>,
     #[serde(default)]
@@ -500,6 +502,7 @@ impl From<GameSer> for Game {
                 ),
                 observed_trade_capacity: Arc::new(s.observed_trade_capacity),
                 observed_spy_capacity: s.observed_spy_capacity,
+                observed_spies_travelling: s.observed_spies_travelling,
                 observed_leader_types: Arc::new(s.observed_leader_types),
                 observed_yield_adjustments: Arc::new(s.observed_yield_adjustments),
                 observed_public_empire_stats: Arc::new(s.observed_public_empire_stats),
@@ -769,6 +772,7 @@ impl From<Game> for GameSer {
             ),
             observed_trade_capacity: Arc::unwrap_or_clone(host.observed_trade_capacity),
             observed_spy_capacity: host.observed_spy_capacity,
+            observed_spies_travelling: host.observed_spies_travelling,
             observed_leader_types: Arc::unwrap_or_clone(host.observed_leader_types),
             observed_yield_adjustments: Arc::unwrap_or_clone(host.observed_yield_adjustments),
             observed_public_empire_stats: Arc::unwrap_or_clone(host.observed_public_empire_stats),
