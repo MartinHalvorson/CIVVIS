@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 import pr_triage_timer as timer
 
+WORKER = timer.Path(timer.__file__).resolve().parent.parent / "beta" / "_worker.js"
+
 
 class PullRequestTimerTests(unittest.TestCase):
     now = datetime(2026, 12, 3, 12, tzinfo=timezone.utc)
@@ -100,9 +102,9 @@ class PullRequestTimerTests(unittest.TestCase):
             timer.acknowledge(self.repo, [self.issue(n, labels=site) for n in range(1, 40)])
         self.assertEqual(api.call_count, timer.RECEIVED_AT_ONCE)
 
+    @unittest.skipUnless(WORKER.is_file(), "the workflow's own checkout has no beta/")
     def test_the_form_still_labels_its_reports_so(self):
-        worker = (timer.Path(timer.__file__).resolve().parent.parent / "beta" / "_worker.js").read_text(encoding="utf-8")
-        self.assertIn(f'labels: ["{timer.FROM_SITE}", ', worker)
+        self.assertIn(f'labels: ["{timer.FROM_SITE}", ', WORKER.read_text(encoding="utf-8"))
 
     def test_a_run_looks_updates_and_then_acknowledges(self):
         asked = []
