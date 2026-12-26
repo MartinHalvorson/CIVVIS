@@ -186,7 +186,15 @@ fn ibn_fadlans_owner_earns_faith_on_routes_to_city_states() {
             .unwrap();
         game.found_city_for(1, game.units[&settler].pos, None)
     };
-    let faith = |game: &Game, to: u32| game.trade_route_yields_from(0, home, to).faith;
+    let faith = |game: &Game, dest: u32| {
+        let route = TradeRoute {
+            origin: home,
+            dest,
+            owner: 0,
+            ends: game.turn + 30,
+        };
+        game.whole_route_yields(&route).faith
+    };
     let before = [abroad, rivals].map(|to| faith(&game, to));
     retire(&mut game, "ibn_fadlan");
     let after = [abroad, rivals].map(|to| faith(&game, to));
