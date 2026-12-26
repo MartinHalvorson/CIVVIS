@@ -71,6 +71,11 @@ local function number(player, key) return tonumber((player:GetProperty(key))); e
 local said = {};
 local function report(pid, status, fields)
 	local entry = { seat = pid, status = status };
+	-- The map and the CIVVIS pick can have the same level. Tell the
+	-- controller which package this opponent actually got.
+	if cfg.HandicapExact and pid > 0 and (status == "applied" or status == "carried") then
+		entry.stock = raised[tostring(pid)] == "stock";
+	end
 	local text = "";
 	for _, pair in ipairs(fields or {}) do
 		entry[pair[1]] = pair[2];
@@ -198,7 +203,10 @@ local function place(pid, player, opening)
 	local pending = number(player, pendingKey) or 0;
 	if pending == 0 then return; end
 	local anchor = opening and player:GetStartingPlot() or player:GetCities():GetCapitalCity();
-	if anchor == nil then return; end
+	if anchor == nil then
+		report(pid, "warriors", { { "added", 0 }, { "pending", pending } });
+		return;
+	end
 	local units = player:GetUnits();
 	local unitType = openingWarriorType(pid);
 	local added = 0;
@@ -217,6 +225,12 @@ end
 -- One receipt for the whole grant, even if only one civilian fits at first.
 -- Keep the balance with the player, as PiratesScenario_StartScript.lua:147-163
 -- keeps a list of treasure maps. Both copies of the script see the same save.
+local function reportCivilians(pid, grant, done)
+	local totals = done and grant or grant.remaining;
+	report(pid, done and "city_units" or "city_pending", { { "city", grant.city },
+		{ "settlers", totals.settlers }, { "builders", totals.builders } });
+end
+
 local function giveCivilians(pid, player, grant, x, y)
 	local left = grant.remaining;
 	local units = player:GetUnits();
@@ -234,14 +248,12 @@ local function giveCivilians(pid, player, grant, x, y)
 		end
 	end
 	local done = left.settlers + left.builders == 0;
-	local totals = done and grant or left;
-	report(pid, done and "city_units" or "city_pending", { { "city", grant.city },
-		{ "settlers", totals.settlers }, { "builders", totals.builders } });
+	reportCivilians(pid, grant, done);
 	grant.turn = Game.GetCurrentGameTurn();
 	return done;
 end
 
-local function retryCivilians(pid, player)
+local function retryCivilians(pid, player, reloaded)
 	local waiting = player:GetProperty(waitingKey);
 	if waiting == nil then return; end
 	local cities = player:GetCities();
@@ -254,6 +266,9 @@ local function retryCivilians(pid, player)
 			if giveCivilians(pid, player, grant, city and city:GetX(), city and city:GetY()) then
 				table.remove(waiting, i);
 			end
+		elseif reloaded then
+			-- Restore the pending report without an extra attempt this turn.
+			reportCivilians(pid, grant, false);
 		end
 	end
 	player:SetProperty(waitingKey, #waiting > 0 and waiting or nil);
@@ -408,6 +423,7 @@ local function turnStarted(pid, newGame)
 		local difficulty = number(player, difficultyKey);
 		if difficulty then saved = difficulty - 4; end
 	end
+	local reloaded = saved ~= nil and not said[pid];
 	if saved == nil then
 		local partial = player:GetProperty(partialKey);
 		if partial and partial.uncertain then
@@ -452,14 +468,14 @@ local function turnStarted(pid, newGame)
 		end
 		if not apply(pid, player, level, base, stock, partial, newGame) then return; end
 	elseif saved ~= level then
+		-- A different request cannot cancel units already owed by the save.
 		reportOnce(pid, "kept", { { "saved", tonumber(saved) or -1 }, { "requested", level } });
-		return;
 	else
 		-- A loaded save: the bonuses came with it (attached modifiers are saved).
 		reportOnce(pid, "carried", { { "level", level } });
 	end
 	place(pid, player, opening);
-	retryCivilians(pid, player);
+	retryCivilians(pid, player, reloaded);
 end
 
 -- ★★ NOTHING HERE AT THE TOP LEVEL MAY RAISE. A gameplay script that raises
