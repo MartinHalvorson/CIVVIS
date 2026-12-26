@@ -105,6 +105,26 @@ class Numbers(unittest.TestCase):
         self.assertEqual(len(list(instructions())), 136)
 
     @bench.TOOLS
+    def test_bitwise_masks_in_either_register_and_both_halves(self):
+        # The low byte pair (0, 0) is still read when the upper bytes
+        # are nonzero. Include the opposite table corner and both orders
+        # of the byte/word case. Neither operand is a compile-time mask.
+        words = [0, 1, 255, 256, 0x80000000, 0xFFFFFFFF, 0x00FF0000,
+                 0xAA005500000000FF, 0xFFFFFFFF00000000, 0x8000000080000000]
+        module = bench.Builder()
+        second = bench.i32(bench.REQUEST) + bench.access(0x29, 3, 16) + put(4)
+        asked = []
+        for code, name, source, result, _ in instructions():
+            if name.endswith(("_and", "_or", "_xor")):
+                body = second + operand(source, 1) + operand(source, 4) + code + answer(result)
+                root = module.add(ROOT, I64, [I64], body)
+                for a in words:
+                    for b in words:
+                        asked.append((0, struct.pack("<IIQQ", root + 1, 0, a, b) + bytes(8)))
+        self.assertEqual(len(asked), 6 * len(words) ** 2)
+        bench.compare(bench.finish(module), asked)
+
+    @bench.TOOLS
     def test_every_instruction(self):
         rng = random.Random(0xC1_66)
         module = bench.Builder()
