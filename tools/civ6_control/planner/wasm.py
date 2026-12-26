@@ -76,8 +76,9 @@ class Reader:
 
 @dataclass
 class Module:
-    # (parameter count, result count). Type IDs are kept for indirect calls.
-    types: list[tuple[int, int]] = field(default_factory=list)
+    # (parameter types, result types). Type IDs are kept for indirect calls.
+    types: list[tuple[bytes, bytes]] = field(default_factory=list)
+    names: dict[int, str] = field(default_factory=dict)
     words_only: set[int] = field(default_factory=set)
     signatures: list[int] = field(default_factory=list)
     type_ids: list[int] = field(default_factory=list)
@@ -99,10 +100,27 @@ class Module:
             if tag:
                 m.section(tag, part)
                 part.done()
+            elif part.blob() == b"name":
+                m.read_names(part)
         r.check(len(m.code), len(m.signatures))
         if not m.memory[0]:
             raise ValueError("expected exported linear memory")
         return m
+
+    @property
+    def stack(self) -> int:
+        """Top of the compiler's own stack if global 0 is its pointer, else 0.
+        It grows down from there, in steps of 16 bytes."""
+        ty, value = self.globals[0] if self.globals else (0, 0)
+        return value if ty == 127 and value >= 65536 and value % 16 == 0 else 0
+
+    def read_names(self, r: Reader) -> None:
+        while r.pos < len(r.data):
+            tag, part = r.byte(), Reader(r.blob())
+            if tag == 1:
+                for _ in range(part.leb()):
+                    index = part.leb()
+                    self.names[index] = part.blob().decode(errors="replace")
 
     def section(self, tag: int, r: Reader) -> None:
         if tag == 1:
@@ -115,7 +133,7 @@ class Module:
                 if set(args + results) <= {127}:
                     self.words_only.add(len(self.types))
                 self.type_ids.append(seen.setdefault((args, results), len(self.types)))
-                self.types.append((len(args), len(results)))
+                self.types.append((args, results))
         elif tag == 2:
             if r.leb():
                 raise ValueError("planner must be self-contained, found host imports")

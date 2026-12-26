@@ -31,6 +31,18 @@ diplo-wonder-takes-the-chops
 diplo-wonder-leans-on-production
 statue-claim-counts-to-twenty
 
+# The Mahabodhi Temple's two points need a religion of our own, and the
+# Diplomatic opening founds none (0 of 16 live Deity games, 2026-12-08..26).
+# At Deity the seat plays the Religion opening until the Temple is settled
+# (below Deity the rule does nothing: unmeasured there). Whole Deity
+# games against the live RHAI field (2026-12-26), paired on the same maps:
+# - seeds 961000000..095: 32/96 (33.3%) -> 54/96 (56.2%), +32/-10 (z 3.6)
+# - seeds 962000000..095, played after the first: 40/96 (41.7%) -> 51/96 (53.1%),
+#   +16/-5 (z 2.5)
+# It founds in 93 of 100 games, takes points from a wonder in 62, and wins at the
+# turn-152 session where the lane alone waits for turn 172.
+diplomat-founds-for-the-mahabodhi
+
 # Coordinated World Congress anti-religion voting.
 world-religion-condemns-the-faith-2
 

@@ -4822,6 +4822,12 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `diplomat-founds-for-the-mahabodhi`: see
+    /// `advanced/diplomat_founds_for_the_mahabodhi.rs`. Off by default.
+    diplomat_founds_for_the_mahabodhi: bool,
+    /// Whether that rule holds the Religion target for a seat assigned
+    /// Diplomacy.
+    diplomat_founding: bool,
     /// The rival of the war `advanced/culture_leader_war.rs` opened.
     culture_leader_war: Option<usize>,
     /// The appointment turn of the air surge under way when this seat's conquest
@@ -9862,6 +9868,9 @@ mod diplo_wonder_leans_on_production;
 /// `diplo-wonder-takes-skyscrapers`: see
 /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
 mod diplo_wonder_takes_skyscrapers;
+/// `diplomat-founds-for-the-mahabodhi`: see
+/// `advanced/diplomat_founds_for_the_mahabodhi.rs`.
+mod diplomat_founds_for_the_mahabodhi;
 /// `spies-mass-on-the-leading-racer`; see
 /// `advanced/spies_mass_on_the_leading_racer.rs`.
 mod spies_mass_on_the_leading_racer;
@@ -11738,6 +11747,8 @@ impl AdvancedAi {
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
             culture_leader_war: None,
+            diplomat_founds_for_the_mahabodhi: false,
+            diplomat_founding: false,
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
             duel_capital_calls_the_garrisons: false,

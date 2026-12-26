@@ -808,6 +808,15 @@ fn state_line_can_match_turn(line: &str, turn: Option<u32>) -> bool {
         .is_none_or(|found| found == want)
 }
 
+/// A cached lexical hint is valid only for the current journal and range.
+fn cached_turn_hint(raw: &str, range: (usize, usize), want: u32) -> Option<bool> {
+    EVENTS_READ.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let read = slot.as_mut().filter(|r| r.is_current_text(raw))?;
+        Some(read.possible_turn(range, &[want.to_string()]))
+    })
+}
+
 /// Reject an old state's lexical turn hints before the unchanged exact
 /// classifier/header parser. Hints belong only to the raw log currently held
 /// by EventsRead; a retained older buffer uses the original path.
@@ -815,12 +824,7 @@ fn state_line_can_match_turn_in_log(raw: &str, range: (usize, usize), turn: Opti
     let Some(want) = turn else {
         return true;
     };
-    let possible = EVENTS_READ.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        let read = slot.as_mut().filter(|r| r.is_current_text(raw))?;
-        Some(read.possible_turn(range, &[want.to_string()]))
-    });
-    if possible == Some(false) {
+    if cached_turn_hint(raw, range, want) == Some(false) {
         return false;
     }
     state_line_can_match_turn(&raw[range.0..range.1], turn)
@@ -1665,7 +1669,17 @@ fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapsho
         .iter()
         .rev()
         .copied()
-        .filter(|&range| state_line_can_match_turn_in_log(raw, range, Some(turn)))
+        .filter(|&range| {
+            // The Workshop decodes the whole board immediately below and
+            // checks its required top-level turn. Keep the lexical rejection
+            // (including escaped or nested keys), but avoid walking the entire
+            // board twice just to deserialize that same turn as a header.
+            #[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
+            if let Some(possible) = cached_turn_hint(raw, range, turn) {
+                return possible;
+            }
+            state_line_can_match_turn_in_log(raw, range, Some(turn))
+        })
         .find_map(|(start, end)| {
             let state = state_from_json(&raw[start..end]).ok()?;
             if state.turn != turn {

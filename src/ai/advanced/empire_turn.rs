@@ -207,6 +207,11 @@ impl AdvancedAi {
     // ---- which victory
 
     fn choose_a_lane(&mut self, g: &mut Game, pid: usize) {
+        // `diplomat-founds-for-the-mahabodhi`: a Diplomatic seat holds the
+        // Religion target until the Mahabodhi Temple is settled. Before the
+        // hand-over below, which gives a lost race to Science. See
+        // `advanced/diplomat_founds_for_the_mahabodhi.rs`.
+        self.diplomat_founds_first(g, pid);
         // `religion-lane-hands-over`: a Religion seat that lost the Prophet
         // race takes Science before the turn reads its target. See
         // `advanced/religion_lane_hands_over.rs`.
