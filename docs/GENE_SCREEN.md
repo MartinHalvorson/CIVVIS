@@ -3569,6 +3569,13 @@ most of the games that went to the tally. King, against 15 live duels:
 | The rival's army, turn 50 / 100 / 150 | 220 / 583 / 901 | 316 / 785 / 1,197 | 239 / 669 / 1,042 |
 | Our wins | 5 of 15 (33%) | 189 of 300 (63%) | 380 of 900 (42%) |
 
+**The seat's opening (2026-12-26).** Until this date `rhai-5-live` gave the seat
+its Deity opening at King, Emperor and Immortal too: Oligarchy first and four
+Archers (`outgunned-seat-opens-armed`), where the live seat takes the Classical
+Republic. The rule asks for a rival 4 Combat Strength above us, and it read the
+rung's own 1 to 3 together with the 3 this mod adds. Every King and Emperor
+figure in this section is from such games. Deity games were right.
+
 **Screen at King.** The seat wins 19 of 300 at Emperor (6%) and 0 of 60 at
 Deity; live it won 0 of 28 and 0 of 45. A King game costs about 6 core-seconds.
 Production decides: with a free share added to every city for the whole game,
