@@ -261,6 +261,31 @@ HELD_UNLESS_RED_ON_MAIN = {
     "published-build": "cargo-test",
 }
 
+#: Checks only some pull requests get, which hold those that do: each job that
+#: starts one, mapped to the check that is its verdict. A workflow with a
+#: `paths:` filter cannot be in `REQUIRED_CHECKS`, where an absent check reads
+#: as one still to come. A job that calls another workflow has a check for
+#: each job of it (`site-rehearsal / gate`, then `site-rehearsal / publish`),
+#: and the last appears only once the first is done: so any of them says that
+#: the last one is owed.
+#:
+#: `site-rehearsal` is the publish of civvis.ai with nothing sent. As advice
+#: it would have been read by nobody: the two merges it is there for
+#: (2026-12-26, no publish for an hour and a half) went in by `ship`, which
+#: reads what binds. It starts within seconds of a push and `cargo-test` takes
+#: minutes, so it is on the list long before `ship` could merge without it.
+HELD_WHERE_STARTED = {
+    "site-rehearsal": "site-rehearsal / publish",
+}
+
+
+def checks_held_to(rows: Sequence[Dict[str, Any]]) -> Tuple[str, ...]:
+    """The checks this pull request has to pass: the required ones, and those
+    of `HELD_WHERE_STARTED` that were started for it."""
+    names = {str(row.get("name") or row.get("context") or "").split(" / ")[0] for row in rows}
+    return (*REQUIRED_CHECKS, *(check for job, check in HELD_WHERE_STARTED.items() if job in names))
+
+
 #: Every other check a pull request gets, with the reason it is NOT required.
 #: `test_civvis_collab.py` discovers the checks the workflows actually produce
 #: and fails when one is in neither place — so a new gate is a deliberate
@@ -1966,10 +1991,11 @@ def gh_pr_file_ranges(
 def required_check_state(
     rows: Sequence[Dict[str, Any]],
     *,
-    required: Iterable[str] = REQUIRED_CHECKS,
+    required: Optional[Iterable[str]] = None,
     minimum_started: Optional[Dict[str, str]] = None,
 ) -> Tuple[str, List[str]]:
-    """Summarize the newest check run for every required workflow.
+    """Summarize the newest check run for every required workflow
+    (`checks_held_to`, unless the caller names them).
 
     GitHub can retain several runs with the same name on one PR head after a
     body edit or draft/ready transition. Only the newest eligible run is the
@@ -1981,7 +2007,7 @@ def required_check_state(
     failed: List[str] = []
     retryable: List[str] = []
     thresholds = minimum_started or {}
-    for name in required:
+    for name in checks_held_to(rows) if required is None else required:
         candidates = [
             row
             for row in rows

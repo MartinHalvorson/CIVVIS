@@ -5651,6 +5651,7 @@ class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
             - set(collab.REQUIRED_CHECKS)
             - set(collab.FOLDED_CHECKS)
             - set(collab.HELD_UNLESS_RED_ON_MAIN)
+            - set(collab.HELD_WHERE_STARTED)
             - set(collab.ADVISORY_CHECKS))
         self.assertEqual(unaccounted, [], (
             "these checks run on every pull request and nothing says whether "
@@ -5668,6 +5669,43 @@ class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
             set(collab.HELD_UNLESS_RED_ON_MAIN)
             & (set(collab.REQUIRED_CHECKS) | set(collab.ADVISORY_CHECKS)
                | set(collab.FOLDED_CHECKS)), set())
+
+    def test_a_check_only_some_get_holds_those_that_get_it(self):
+        def row(name, conclusion="SUCCESS", status="COMPLETED"):
+            return {"name": name, "status": status, "conclusion": conclusion, "startedAt": "2026-12-26T06:00:00Z"}
+
+        required = [row(name) for name in collab.REQUIRED_CHECKS]
+        gate, publish = "site-rehearsal / gate", "site-rehearsal / publish"
+        self.assertEqual(collab.required_check_state(required), ("success", []))
+        for rows, verdict in (
+            ([row(gate, "", "QUEUED")], ("pending", [publish])),
+            ([row(gate)], ("pending", [publish])),
+            ([row(gate), row(publish, "", "IN_PROGRESS")], ("pending", [publish])),
+            ([row(gate), row(publish, "FAILURE")], ("failed", [publish])),
+            ([row(gate), row(publish, "CANCELLED")], ("retryable", [publish])),
+            ([row(gate), row(publish)], ("success", [])),
+        ):
+            with self.subTest(rows=rows):
+                self.assertEqual(collab.required_check_state(required + rows), verdict)
+
+    def test_the_rehearsal_is_the_publish_with_nothing_sent(self):
+        """The check's name is made of both workflows' job names, and a
+        rehearsal must neither deploy nor wait in the publishes' line."""
+        found = self.pull_request_checks()
+        for job, check in collab.HELD_WHERE_STARTED.items():
+            self.assertIn(job, found)
+            self.assertNotIn(job, collab.ADVISORY_CHECKS)
+        rehearsal = (self.WORKFLOWS / "site-rehearsal.yml").read_text(encoding="utf-8")
+        publish = (self.WORKFLOWS / "to-test-auto-30.yml").read_text(encoding="utf-8")
+        self.assertIn("  site-rehearsal:\n    uses: ./.github/workflows/to-test-auto-30.yml\n"
+                      "    with:\n      deploy: false\n      rehearsal: true\n", rehearsal)
+        self.assertNotIn("secrets:", rehearsal)
+        self.assertIn("\n  publish:\n", publish)
+        self.assertIn("  group: ${{ inputs.rehearsal && format('site-rehearsal-of-{0}', github.ref) || 'to-test-auto-30' }}\n"
+                      "  cancel-in-progress: ${{ inputs.rehearsal || false }}\n", publish)
+        # What it builds is of a merge that never was: no engine is kept.
+        self.assertEqual(len(re.findall(r"outputs\.built == 'true' && !inputs\.rehearsal\n", publish)), 2)
+        self.assertNotRegex(publish, r"outputs\.built == 'true'\n")
 
     def test_a_check_held_unless_main_is_red_binds_through_a_required_one(self):
         """`published-build` is in neither of the other lists: it is not
