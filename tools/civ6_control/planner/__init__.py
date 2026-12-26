@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 from .emit import Output
-from .lower import I32, LIMIT, lower, real
+from .lower import I32, LIMIT, closing, lower, real
 from .wasm import Module
 
 HERE = Path(__file__).resolve().parent
@@ -33,8 +33,11 @@ _CALLS = {key + "(": alias + "(" for key, alias in zip(_HELPERS, _ALIASES, stric
 # letters. Do this after lowering and spilling so the compiler can still
 # reason about register numbers. These are function locals, never upvalues.
 _REGISTERS = dict(zip("v2 v1 v3 s0 v4 q0 v0 v10 v5 v6 s1 q2".split(), "loqstuvw_ijk", strict=True))
-_SHORT = _CALLS | _REGISTERS
-_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qsv]\d+\b)")
+# Lua 5.1 folds these two powers exactly when it compiles the page. Leave
+# decimal fractions and the base of any other exponentiation alone.
+_SHORT = _CALLS | _REGISTERS | {"2147483648": "2^31", "4294967296": "2^32"}
+_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qsv]\d+\b|(?<!\.)(?:2147483648|4294967296)\b(?!\.|\s*\^))")
+_ASSIGN = re.compile(r"""(?m)^([a-zA-Z_][\w.\[\]+*/%-]*=)(\([^\n"']+\))$""")
 BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
 
 # Lua reads up to three decimal digits after a backslash. Only pad a numeric
@@ -72,8 +75,18 @@ def natives(m: Module) -> dict[int, str]:
     return found
 
 
+def _ungroup(match: re.Match[str]) -> str:
+    # Only remove parentheses around a complete single-target assignment.
+    # In a return or a multiple assignment they can limit a call to one result.
+    lhs, rhs = match.groups()
+    if closing(rhs, 0) == len(rhs) - 1:
+        return lhs + rhs[1:-1]
+    return match[0]
+
+
 def _shorten(code: str) -> str:
-    return _TOKEN.sub(lambda match: _SHORT.get(match[0], match[0]), code)
+    code = _TOKEN.sub(lambda match: _SHORT.get(match[0], match[0]), code)
+    return _ASSIGN.sub(_ungroup, code)
 
 
 def _chunks(m: Module):
