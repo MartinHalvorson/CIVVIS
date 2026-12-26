@@ -780,7 +780,7 @@ impl Ai for PacedSeat {
                 // Ahead of the army: it leaves a city alone that trains a unit.
                 if rival_cities::follows(g) {
                     rival_cities::keep(g, pid);
-                    rival_eras::keep(g, pid, pace.seed);
+                    rival_eras::keep(g, pid, pace.seed, &pace.targets);
                 }
                 rival_army::keep(g, pid, pace.seed);
                 rival_wonders::keep(g, pid);
