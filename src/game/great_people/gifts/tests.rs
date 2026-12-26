@@ -197,7 +197,11 @@ fn james_young_shows_oil_before_refining() {
     (tile.feature, tile.hills) = (None, false);
     tile.resource = Some(crate::name!("oil"));
     let oil = crate::name!("oil");
-    let bars_a_site = |game: &Game| !game.district_sites(city, "holy_site").contains(&at);
+    let bars_a_site = |game: &Game| {
+        !game
+            .district_sites(city, crate::name!("holy_site"))
+            .contains(&at)
+    };
     game.players[0].techs.insert(crate::name!("astrology"));
     assert!(!game.resource_visible_to(0, oil) && !bars_a_site(&game));
     let page = serde_json::to_string(&crate::obs::observation(&game, 0)).unwrap();

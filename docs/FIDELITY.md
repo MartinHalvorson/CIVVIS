@@ -1227,7 +1227,8 @@ game's own answer, after a game of August 2026 showed seven Oil plots without
 it, so no log since could show him at work. For Oil it now takes the game's
 answer. The board still hides Oil from a seat with neither him nor Refining.
 
-🟡 The experience is the rows' own; it has not been measured.
+🟡 The experience is the rows' own. In 400 logged games the ships these Admirals
+promoted fought too seldom afterwards to measure it.
 
 ### What a Great Person costs ahead of the era (2026-12-24)
 
