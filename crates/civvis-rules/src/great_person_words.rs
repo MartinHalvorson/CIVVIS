@@ -155,7 +155,7 @@ fn effect(key: &str, n: f64, spec: &GreatPersonSpec) -> Option<String> {
         "coal_per_turn" => format!("+{amount} Coal a turn"),
         "destination_foreign_trade_gold" => {
             format!(
-                "One of your cities gets +{amount} Gold from each foreign Trade Route that comes to it"
+                "One of your cities gets +{amount} Gold from each foreign Trade Route that comes to it, and the city that sent it gets +{amount} Gold too"
             )
         }
         "strategic_destination_trade_gold" => format!(
