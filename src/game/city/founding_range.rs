@@ -40,11 +40,16 @@ struct Shores(Vec<[u64; 2]>);
 
 impl Shores {
     fn of<T>(tiles: &[T], land: impl Fn(&T) -> u8) -> Self {
-        let mut shores = Self(vec![[0; 2]; tiles.len().div_ceil(64)]);
-        for (index, tile) in tiles.iter().enumerate() {
-            shores.set(index, land(tile));
-        }
-        shores
+        let run = |tiles: &[T]| {
+            let [mut ground, mut unseen] = [0; 2];
+            for tile in tiles.iter().rev() {
+                let land = u64::from(land(tile));
+                ground = ground << 1 | land & 1;
+                unseen = unseen << 1 | land >> 1;
+            }
+            [ground, unseen]
+        };
+        Self(tiles.chunks(64).map(run).collect())
     }
 
     fn at(&self, index: usize) -> u8 {
@@ -105,11 +110,12 @@ impl LandAreas {
         static NEXT_STAMP: AtomicU64 = AtomicU64::new(1);
         // Unknowns joined any land on either side in the flood, but cannot
         // themselves be the endpoint of a confirmed crossing.
-        let labels = areas
-            .iter()
-            .enumerate()
-            .map(|(at, &area)| if land.at(at) == LAND { area } else { 0 })
-            .collect();
+        let mut labels = areas.clone();
+        for (labels, [_, unseen]) in labels.chunks_mut(64).zip(&land.0) {
+            for (at, label) in labels.iter_mut().enumerate() {
+                *label *= (!unseen >> at & 1) as u32;
+            }
+        }
         Self {
             rules: Arc::clone(&g.rules),
             layout: Arc::clone(g.map.tiles.slot_arc()),
