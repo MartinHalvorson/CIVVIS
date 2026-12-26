@@ -39,7 +39,7 @@ Subscribe to CIVVIS AI fix, launch Civ VI and open Single Player → Create Game
 
 Choose Firaxis (original AI) for a game without CIVVIS strategies or reports. CIVVIS + Firaxis alternates the two types of computer opponent.
 
-The default lineup deals different specialties to your rivals. Race HolyRoller to a Prophet, beat TouristTrap to the Great Works, or keep SiegeTheDay outside your capital. MoonshotMaven builds for the space race. SwingVote pursues a diplomatic victory in Gathering Storm.
+The default lineup deals different specialties to your rivals. Race HolyRoller to a Prophet, beat TouristTrap to the Great Works, or keep SiegeTheDay outside your capital. MoonshotMaven builds for the space race. SwingVote pursues a diplomatic victory in Gathering Storm. For adaptive opponents, pick JackOfAllTrades or ForwardSettle. ProdMaxxer builds industry before choosing a victory.
 
 After a CIVVIS turn, open Reports → Global → CIVVIS AI fix. The connection indicator shows when the game has received a strategy. Compare your pace to CIVVIS tournaments and learn to counter each playbook. Advanced Setup lets you pick a style or see how opponents you have met change course.
 
@@ -97,7 +97,7 @@ def own_ai() -> dict[str, str]:
         "CivvisVotes.sql": source("CivvisVotes.sql"),
         "CivvisRivals.lua": game,
         "CivvisReport.xml": source("CivvisReport.xml"),
-        "CivvisReport.lua": pace + source("Observe.lua") + source("Governments.lua") + source("Cards.lua") + source("Cities.lua") + source("Warn.lua") + source("CivvisReport.lua"),
+        "CivvisReport.lua": pace + source("Observe.lua") + source("Governments.lua") + source("Governors.lua") + source("Cards.lua") + source("Cities.lua") + source("Warn.lua") + source("CivvisReport.lua"),
     }
     payload["CivvisReport.lua"] += "\n" + source("PlayerElo.lua")
     # Which build a game played, read back from inside it by the strength test.

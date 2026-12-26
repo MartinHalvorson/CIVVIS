@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
+import tempfile
 import sys
 import unittest
 from pathlib import Path
@@ -27,6 +29,28 @@ class ChooseAI(unittest.TestCase):
             return {}
         start.assert_called_once_with()
         return {seat: table.brains.lane(seat) for seat in seats}
+
+    def test_saved_goals_follow_the_seat_across_the_app_boundary(self):
+        saved = {"1": "siege", "2": "swing", "3": "moonshot", "4": "tourist", "5": "holy"}
+        for mode in ("mixed", "strong", "split"):
+            event = dict(open=list(solo.RACES), no_religion=[], saved_plans=saved)
+            self.assertEqual(self.goals(mode, **event), {1: "domination", 2: "diplomatic",
+                             3: "science", 4: "culture", 5: "religious"})
+            event.update(no_religion=[5], open=["technology", "religious"])
+            result = self.goals(mode, **event)
+            self.assertNotIn("diplomatic", result.values())
+            self.assertNotEqual(result[5], "religious")
+        self.assertEqual(self.goals("tourist", [1], saved_plans=saved), {1: "culture"})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "orders.sqlite"
+            brain.connect(db).close()
+            t = solo.Table(root, "test", db, Path("/b"), [], {}, mock.Mock())
+            with mock.patch.object(solo.hotseat.Brains, "start_all"):
+                t.seat(dict(lineup="mixed", seats=[1, 3], load_id="B" * 32, saved_plans=saved), mock.Mock())
+            with solo.contextlib.closing(sqlite3.connect(db)) as conn:
+                self.assertEqual(conn.execute("SELECT * FROM solo_plans ORDER BY seat").fetchall(),
+                                 [("B" * 32, 1, "siege"), ("B" * 32, 3, "moonshot")])
 
     def test_strongest_matches_the_mods_seed_and_original_computer_order(self):
         # Older games did not report the races. Keep Plan.lua's original deal.
