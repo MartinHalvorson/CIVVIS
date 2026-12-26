@@ -7196,19 +7196,6 @@ pub struct Spy {
     pub captured_by: Option<usize>,
 }
 
-/// A player's completed districts as the district discount counts them.
-#[derive(Clone, Serialize, Deserialize, PartialEq, Debug, Default)]
-pub struct DistrictTally {
-    /// Completed districts of the specialty families unlocked at the time.
-    pub completed: u16,
-    /// Completed districts by family.
-    pub families: Vec<(Name, u16)>,
-}
-
-fn is_zero_u16(count: &u16) -> bool {
-    *count == 0
-}
-
 /// The host's own verdict on a mirrored unit's upgrade — the loose and strict
 /// `UnitManager.CanStartCommand(unit, UNITCOMMAND_UPGRADE, …)` reads the
 /// shipped `Base/Assets/UI/Panels/UnitPanel.lua:468-483` makes, with
@@ -9934,17 +9921,19 @@ pub struct Player {
     pub secret_society: Option<String>,
     #[serde(default)]
     pub prophet_pending: bool,
-    /// What the district discount counts, as of the last technology or civic.
-    /// `None` on a board that has completed neither since it was set up.
+    /// The district families whose next district is discounted, as last compared
+    /// (`Game::district_underbuilt_discount_name`). `None` on a board that has
+    /// completed no technology or civic since it was set up: it compares afresh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub district_tally: Option<DistrictTally>,
+    pub underbuilt_districts: Option<Vec<Name>>,
+    /// The families of the districts finished in the turn processing under way,
+    /// in the order they finished.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub district_families_finished_now: Vec<Name>,
     /// The places in the list of cities ([`City::roster_place`]) that a city lost or
     /// razed has left empty, the last one last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub empty_roster_places: Vec<u16>,
-    /// Districts finished in the turn processing under way.
-    #[serde(default, skip_serializing_if = "is_zero_u16")]
-    pub districts_finished_now: u16,
     #[serde(default)]
     pub era_score: i64,
     #[serde(default)]
@@ -10212,9 +10201,9 @@ impl Player {
             religion_beliefs: Vec::new(),
             secret_society: None,
             prophet_pending: false,
-            district_tally: None,
+            underbuilt_districts: None,
+            district_families_finished_now: Vec::new(),
             empty_roster_places: Vec::new(),
-            districts_finished_now: 0,
             era_score: 0,
             era_score_baseline: 0,
             normal_age_threshold: 12,

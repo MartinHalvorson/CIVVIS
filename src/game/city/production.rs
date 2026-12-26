@@ -1211,7 +1211,8 @@ impl Game {
     }
 
     /// Number of prior copies counted by `COST_PROGRESSION_PREVIOUS_COPIES`
-    /// for `unit`. Spies use `previous_spies` (covering the Intelligence
+    /// for `unit`: those a city trained or sold, and those given to a city by a
+    /// village, a wonder, a building or a belief. Spies use `previous_spies` (covering the Intelligence
     /// Agency grant and older saves); Naturalists and Rock Bands also check
     /// their legacy `purchased:*` counters for save/test compatibility.
     pub(in crate::game) fn previous_unit_copies(&self, pid: usize, unit: &str) -> i64 {
@@ -1241,7 +1242,9 @@ impl Game {
                 .copied()
                 .unwrap_or(0),
         };
-        copies.max(0)
+        // The game counts a unit given to a city with those trained and bought.
+        let given = counters.get(&format!("given:{unit}")).copied().unwrap_or(0);
+        copies.max(0) + given
     }
 
     pub fn item_cost_for(&self, pid: usize, item: &Item) -> f64 {
@@ -1253,7 +1256,7 @@ impl Game {
                     // Units.CostProgressionModel = COST_PROGRESSION_GAME_PROGRESS,
                     // Param1 = 400 for UNIT_TRADER and UNIT_LAHORE_NIHANG. Their
                     // price runs from 1x to 4x as the leading tree advances.
-                    let percent = (100.0 * self.game_progress_ratio(pid)).round();
+                    let percent = self.game_progress_percent(pid);
                     let progressed = (standard
                         * (100.0 + (spec.cost_progression_max_pct / 100.0 - 1.0) * percent)
                         / 100.0)
@@ -1281,12 +1284,9 @@ impl Game {
                 } else {
                     // GAME_PROGRESS linearly interpolates from the base to
                     // Param1 percent of base; 1500 therefore caps at 15x.
-                    self.game_speed
-                        .scale(
-                            standard
-                                * (1.0 + (maximum / 100.0 - 1.0) * self.game_progress_ratio(pid)),
-                        )
-                        .floor()
+                    let percent = self.game_progress_percent(pid);
+                    let progressed = standard * (100.0 + (maximum / 100.0 - 1.0) * percent) / 100.0;
+                    self.game_speed.scale(progressed).floor()
                 }
             }
             _ => self.item_cost(item),
@@ -1361,7 +1361,7 @@ impl Game {
         if let Item::District { district, .. } = item {
             return self
                 .game_speed
-                .scale(self.district_cost_for_placement(pid, district, false))
+                .scale(self.district_cost_for_placement(pid, district))
                 .floor();
         }
         // Nothing was ever paid for a City Center, so its repair is the whole

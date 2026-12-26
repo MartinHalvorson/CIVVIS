@@ -7004,7 +7004,7 @@ impl Game {
         let Some(spec) = self.rules.projects.get(project) else {
             return BTreeMap::new();
         };
-        let progress = self.game_progress_ratio(pid);
+        let percent = self.game_progress_percent(pid);
         spec.completion_gpp
             .iter()
             .map(|(kind, base_points)| {
@@ -7014,7 +7014,7 @@ impl Game {
                 let points = if self.congress_effect_active("patronage", "B", kind) {
                     0.0
                 } else {
-                    (base_points * (1.0 + 7.0 * progress)).floor()
+                    (base_points * (100.0 + 7.0 * percent) / 100.0).floor()
                 };
                 (kind.clone(), points)
             })
@@ -7039,6 +7039,13 @@ impl Game {
     pub(super) fn game_progress_ratio(&self, pid: usize) -> f64 {
         self.player_fast_progress(pid)
             .unwrap_or_else(|| self.count_progress(&self.players[pid]))
+    }
+
+    /// [`Self::game_progress_ratio`] as the whole percent it is. A price that is cut to a
+    /// whole number multiplies by this one: 58 times 14 is exact and 0.58 times 14 is a
+    /// little under, which took 1 off the project that costs 114 there.
+    pub(super) fn game_progress_percent(&self, pid: usize) -> f64 {
+        (100.0 * self.game_progress_ratio(pid)).round()
     }
 
     /// [`Self::game_progress_ratio`], counted. Every plot price and district
