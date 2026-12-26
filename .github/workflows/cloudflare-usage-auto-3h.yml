@@ -49,6 +49,7 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           python3 - <<'PY'
           import json, os, re, urllib.error, urllib.request
@@ -63,24 +64,20 @@ jobs:
               except urllib.error.HTTPError as error:
                   return {"http": error.code, "body": error.read().decode()[:300]}
 
-          listed = ask("{ __schema { types { name } } }")
-          names = [row["name"] for row in ((listed.get("data") or {}).get("__schema") or {}).get("types") or []]
-          print("types:", len(names), "| errors:", str(listed.get("errors") or listed.get("http"))[:300])
-          wanted = [name for name in names if re.search(
-              r"(?i)^(Account)?(PagesFunctionsInvocations|WorkersInvocationsAdaptive)|^ZoneHttpRequestsAdaptiveGroups(Dimensions|Sum)?$",
-              name) and not re.search(r"(?i)filter|orderby|quantiles|avg|max|min|uniq", name)]
-          for name in ["account", "zone", *wanted]:
-              shown = ask('{ __type(name: "%s") { fields { name } } }' % name)
-              fields = [row["name"] for row in (((shown.get("data") or {}).get("__type") or {}).get("fields") or [])]
-              if name in ("account", "zone"):
-                  fields = [field for field in fields if re.search(r"(?i)pages|workersInvocations|httpRequestsAdaptiveGroups|settings", field)]
-              print(name, "->", ", ".join(fields)[:1500] or shown)
-          for name in names:
-              if re.search(r"(?i)(PagesFunctionsInvocations\w*|WorkersInvocationsAdaptive|ZoneHttpRequestsAdaptiveGroups)Filter_InputObject$", name):
-                  shown = ask('{ __type(name: "%s") { inputFields { name } } }' % name)
-                  fields = [row["name"] for row in (((shown.get("data") or {}).get("__type") or {}).get("inputFields") or [])]
-                  keep = [field for field in fields if re.search(r"^(date|datetime|datetimeHour|scriptName|cacheStatus|clientRequestPath)(_geq|_leq|_lt|_gt|_in|_notin|_neq)?$", field)]
-                  print(name, "filters ->", ", ".join(keep))
+          def of(kind, name, keep):
+              shown = ask('{ __type(name: "%s") { %s { name } } }' % (name, kind))
+              rows = ((shown.get("data") or {}).get("__type") or {}).get(kind) or []
+              print(name, kind, "->", ", ".join(row["name"] for row in rows if re.search(keep, row["name"])) or str(shown)[:300])
+
+          wanted = r"(?i)^(cacheStatus|clientRequestPath|clientRequestHTTPHost|zoneTag|zoneName|requestSource|edgeResponseStatus|userAgentBrowser|botScoreSrcName|clientRequestHTTPMethodName|workersZoneName|originResponseStatus|upperTierColoName|sampleInterval|xRequestedWith|zoneVersion)$"
+          of("fields", "AccountHttpRequestsAdaptiveGroups", r".")
+          of("fields", "AccountHttpRequestsAdaptiveGroupsDimensions", wanted)
+          of("fields", "ZoneHttpRequestsAdaptiveGroupsDimensions", wanted)
+          of("inputFields", "AccountHttpRequestsAdaptiveGroupsFilter_InputObject", r"(?i)^(zoneTag|clientRequestHTTPHost|datetime_geq|datetime_leq|cacheStatus|requestSource)$")
+          of("enumValues", "AccountHttpRequestsAdaptiveGroupsOrderBy", r"^count_|^sum_visits")
+          of("enumValues", "ZoneHttpRequestsAdaptiveGroupsOrderBy", r"^count_|^sum_visits")
+          settings = ask('{ viewer { accounts(filter: {accountTag: "%s"}) { settings { pagesFunctionsInvocationsAdaptiveGroups { enabled maxDuration notOlderThan maxPageSize } workersInvocationsAdaptive { enabled maxDuration notOlderThan maxPageSize } httpRequestsAdaptiveGroups { enabled maxDuration notOlderThan maxPageSize } } } } }' % os.environ["CLOUDFLARE_ACCOUNT_ID"])
+          print("settings ->", json.dumps(settings)[:900])
           PY
       - name: Read the day's Worker requests
         env:
