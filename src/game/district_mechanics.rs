@@ -621,6 +621,28 @@ fn neighborhood_and_preserve_housing_follow_tile_appeal() {
     game.map.tiles.get_mut(&ring[0]).unwrap().pillaged = true;
     assert_eq!(game.tile_appeal(position), 3);
     assert_eq!(game.district_housing("neighborhood", position), 5.0);
+
+    // Each step down, from Average (to -1) and Uninviting (to -3).
+    for neighbor in &ring {
+        let tile = game.map.tiles.get_mut(neighbor).unwrap();
+        tile.pillaged = false;
+        tile.feature = None;
+    }
+    assert_eq!(game.tile_appeal(position), 0);
+    for (at, neighbor) in ring.iter().enumerate() {
+        let tile = game.map.tiles.get_mut(neighbor).unwrap();
+        tile.improvement = Some(crate::name!("mine"));
+        let mines = at as i32 + 1;
+        assert_eq!(game.tile_appeal(position), -mines);
+        let housing = |district| game.district_housing(district, position);
+        let (homes, preserve) = match mines {
+            1 => (4.0, 1.0),
+            2 | 3 => (3.0, 0.0),
+            _ => (2.0, 0.0),
+        };
+        assert_eq!(housing("neighborhood"), homes, "{mines} mines");
+        assert_eq!(housing("preserve"), preserve, "{mines} mines");
+    }
 }
 
 /// The Water Mill names three resources and asks nothing of the tile
@@ -3998,15 +4020,14 @@ fn cultural_religious_and_economic_alliance_levels_execute() {
     let mut religious_baseline = religion.clone();
     religious_baseline.players[0].alliances.clear();
     religious_baseline.players[1].alliances.clear();
-    // A difference of two sums, so the last bit of the mantissa depends on
-    // what else the city happens to be producing. Compare the number, not
-    // its representation.
-    let allied_faith =
-        religion.city_yields(own_city).faith - religious_baseline.city_yields(own_city).faith;
-    assert!(
-        (allied_faith - 3.2).abs() < 1e-9,
-        "four allied-religion followers pass through the city's 80% yield modifier, got {allied_faith}"
+    // Four followers of the ally's religion pay the player 4: the city's 80%
+    // of its yields does not touch it.
+    assert_eq!(
+        religion.city_yields(own_city).faith,
+        religious_baseline.city_yields(own_city).faith
     );
+    let extras = |game: &Game| game.player_yield_extras(0).faith;
+    assert_eq!(extras(&religion) - extras(&religious_baseline), 4.0);
     religion.routes.push(TradeRoute {
         origin: own_city,
         dest: allied_city,
