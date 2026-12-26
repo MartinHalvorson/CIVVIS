@@ -1955,19 +1955,28 @@ impl Game {
         self.leader_strength_against(owner, opponent) + self.common_vs_bonus(owner, opponent)
     }
 
+    /// `REQUIREMENT_ALLIANCE_AT_WAR_WITH_COMBAT_TARGET` counts a civilization or a
+    /// city-state, so not the Free Cities, that the unit's owner and an ally are
+    /// both at war with. The caller has to look at the ally.
+    pub(super) fn is_a_common_foe(&self, owner: usize, opponent: usize) -> bool {
+        let foe = &self.players[opponent];
+        !foe.is_barbarian && !foe.is_free_city && self.is_at_war(owner, opponent)
+    }
+
     pub(super) fn common_vs_bonus(&self, owner: usize, opponent: usize) -> f64 {
         if self.players[opponent].is_barbarian {
             self.policy_effect(owner, crate::name!("barbarian_combat"))
                 + self.caesar_strength_against_barbarians(owner)
-        } else if self.players[owner]
-            .alliances
-            .iter()
-            .any(|(ally, alliance)| {
-                alliance.ends > self.turn
-                    && alliance.kind == "military"
-                    && alliance.level >= 1
-                    && self.is_at_war(*ally, opponent)
-            })
+        } else if self.is_a_common_foe(owner, opponent)
+            && self.players[owner]
+                .alliances
+                .iter()
+                .any(|(ally, alliance)| {
+                    alliance.ends > self.turn
+                        && alliance.kind == "military"
+                        && alliance.level >= 1
+                        && self.is_at_war(*ally, opponent)
+                })
         {
             5.0
         } else {
