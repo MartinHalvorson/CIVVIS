@@ -162,10 +162,11 @@ impl BasicAi {
             "plantation_culture" | "plantation_food" | "plantation_gold" => {
                 worked_by("plantation", &[])
             }
-            "fishing_boats_production" | "fishing_boats_food" | "fishing_boats_gold" => {
-                worked_by("fishing_boats", &[])
-            }
-            "resource_mine_faith" => worked_by("mine", &["bonus", "luxury"]),
+            "fishing_boats_production"
+            | "fishing_boats_food"
+            | "fishing_boats_gold"
+            | "fishing_boats_culture" => worked_by("fishing_boats", &[]),
+            "resource_mine_faith" | "resource_mine_gold" => worked_by("mine", &["bonus", "luxury"]),
             "strategic_improved_production" | "strategic_improved_faith" => {
                 any_improved(&["strategic"])
             }
@@ -174,6 +175,16 @@ impl BasicAi {
                 owned_plots(&feature_is(&["geothermal_fissure", "volcanic_soil"]))
             }
             "breathtaking_appeal_faith" => owned_plots(&|_, position| g.tile_appeal(position) >= 4),
+            // The league's plot tests, which `game/city/pantheon_ground.rs` pays.
+            "staple_resource_food"
+            | "wetland_production"
+            | "improved_floodplains_production"
+            | "geothermal_faith"
+            | "volcanic_soil_faith"
+            | "beside_volcano_faith"
+            | "charming_appeal_faith" => workable_plots()
+                .filter(|&position| g.pantheon_ground_reaches(effect, position))
+                .count() as f64,
             // ⚠ The three Holy Site adjacency pantheons — Desert Folklore,
             // Dance of the Aurora, Sacred Path — are deliberately NOT priced
             // here, and the reason is the shape of this function rather than

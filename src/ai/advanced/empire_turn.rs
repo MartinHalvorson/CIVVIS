@@ -762,6 +762,15 @@ impl AdvancedAi {
         mut war: WarQueues,
         continents_shooter: Option<(u32, Item)>,
     ) -> Openings {
+        let early_prod_hook = self.early_prod_ranker.is_some() || self.forced_early_prod.is_some();
+        let idle_cities_before: Vec<u32> = if early_prod_hook {
+            g.player_city_ids(pid)
+                .into_iter()
+                .filter(|cid| g.cities[cid].queue.is_empty())
+                .collect()
+        } else {
+            Vec::new()
+        };
         let (mut before, openings) = self.read_the_queues(g, pid, plan);
         self.claim_before_the_governors(g, pid, plan);
         // Preserve the proven four-build opening before switching every city
@@ -781,6 +790,9 @@ impl AdvancedAi {
         self.keep_the_lane_builds(g, pid, plan, &mut before);
         self.guard_the_cities(g, pid, plan);
         self.hand_queues_to_the_defense(g, pid, plan, &war, &before, continents_shooter);
+        if early_prod_hook {
+            self.apply_early_prod_ranker(g, pid, plan, &idle_cities_before);
+        }
         openings
     }
 
@@ -1512,6 +1524,9 @@ impl AdvancedAi {
         // `outgunned-seat-opens-armed`: the opening's four Archers, after every
         // other writer of the queues. Exact no-op with the gene off.
         self.claim_opening_archer(g, pid);
+        if self.early_prod_ranker.is_some() || self.forced_early_prod.is_some() {
+            self.reassert_early_prod_override(g, pid);
+        }
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);

@@ -2,7 +2,7 @@
 //! constructor template. A replay can reuse the same map with another DLC set.
 use super::Seat;
 use crate::game::{City, Game};
-use crate::rules::Rules;
+use crate::rules::RuleSheet;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum NativeCityRules {
@@ -30,7 +30,7 @@ impl NativeCityRules {
         }
     }
 
-    pub(super) fn apply(self, rules: &mut Rules) {
+    pub(super) fn apply(self, rules: &mut RuleSheet) {
         if self == Self::Current {
             return;
         }
