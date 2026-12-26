@@ -73,7 +73,6 @@ struct BeginTurnCityMemo {
     regional: crate::fast_map::FastMap<u32, (Yields, f64)>,
     amenities: crate::fast_map::FastMap<u32, i64>,
     wonder_effects: WonderEffectsByPlayer,
-    tree_effects: crate::fast_map::FastMap<(usize, u32), f64>,
     housed_works: HousedWorksByPlayer,
     housed_pieces: HousedPiecesByPlayer,
     appeal: crate::fast_map::FastMap<Pos, i32>,
@@ -95,7 +94,6 @@ impl BeginTurnCityMemo {
         self.regional.clear();
         self.amenities.clear();
         self.wonder_effects.clear();
-        self.tree_effects.clear();
         self.housed_works.clear();
         self.housed_pieces.clear();
         self.appeal.clear();
@@ -126,9 +124,6 @@ impl BeginTurnCityMemo {
         }
         if let Some(map) = memo.wonder_effects.borrow_mut().as_mut() {
             std::mem::swap(map, &mut self.wonder_effects);
-        }
-        if let Some(map) = memo.tree_effects.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.tree_effects);
         }
         if let Some(map) = memo.housed_works.borrow_mut().as_mut() {
             std::mem::swap(map, &mut self.housed_works);

@@ -162,7 +162,9 @@ impl Game {
             }
             yields.culture += row.culture_per_population * city.pop as f64;
             if row.electricity_culture != 0.0
-                && self.has_tech(city.owner, crate::name!("electricity"))
+                && self.players[city.owner]
+                    .techs
+                    .contains(&crate::name!("electricity"))
             {
                 yields.culture += row.electricity_culture;
             }
