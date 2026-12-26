@@ -3729,7 +3729,9 @@ function drawLensCityText(text, x, y, scale) {
 // A tile's row and column say nothing there about what is near it, so it is walked
 // from neighbour to neighbour. A walk from a city is kept: the lenses ask on every
 // draw, and a world does not change its shape.
-const globeWalks = {globe: null, from: new Map()};
+const globeWalks = {
+  globe: null, from: new Map(),
+};
 function tilesWithin(pos, reach) {
   if (globeWalks.globe !== PLANET) { globeWalks.globe = PLANET; globeWalks.from.clear(); }
   const about = `${key(pos)}|${reach}`, kept = globeWalks.from.get(about);
@@ -3751,15 +3753,15 @@ function tilesWithin(pos, reach) {
 // exact to two, a step out now and then beyond. It is for "which is nearer"; where a
 // rule draws the line, `tilesWithin` walks it.
 function globeSteps(a, b) {
-  const from = PLANET?.cells?.get(key(a)), to = PLANET?.cells?.get(key(b));
-  if (!from || !to) return hexDist(a, b);
+  const here = PLANET?.cells?.get(key(a)), there = PLANET?.cells?.get(key(b));
+  if (!here || !there) return hexDist(a, b);
   const angle = (one, two) => Math.acos(Math.max(-1, Math.min(1,
     one.center[0] * two.center[0] + one.center[1] * two.center[1] + one.center[2] * two.center[2])));
-  if (from.step === undefined) {
-    const beside = from.nbrs.map(at => PLANET.cells.get(at)).filter(Boolean);
-    from.step = beside.reduce((sum, cell) => sum + angle(from, cell), 0) / (beside.length || 1) || 1;
+  if (here.step === undefined) {
+    const beside = here.nbrs.map(at => PLANET.cells.get(at)).filter(Boolean);
+    here.step = beside.reduce((sum, cell) => sum + angle(here, cell), 0) / (beside.length || 1) || 1;
   }
-  return Math.ceil(angle(from, to) / from.step - .15);
+  return Math.ceil(angle(here, there) / here.step - .15);
 }
 // The tiles within two of a site, each with its distance from it.
 function settleDisk(pos) {
