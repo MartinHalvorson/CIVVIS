@@ -5105,6 +5105,7 @@ impl Game {
             derived_incoming_routes += 1.0;
             if route.owner != city.owner {
                 derived_incoming_foreign_routes += 1.0;
+                iys.production += self.emergency_route_production(route.owner, city.owner);
             }
             if self.government_trade_partner(route.owner, city.owner) {
                 let government = self.gov_effects(route.owner);
@@ -5118,16 +5119,9 @@ impl Game {
             }
             if !player.alliances.is_empty() {
                 if let Some(alliance) = self.alliance_with(city.owner, route.owner) {
-                    match alliance.kind.as_str() {
-                        "research" => iys.science += 1.0,
-                        "cultural" => iys.culture += 1.0,
-                        "economic" => iys.gold += 2.0,
-                        "religious" => iys.faith += 1.0,
-                        _ => {}
-                    }
+                    iys.add(alliance.route_yields());
                 }
             }
-            iys.add(self.leader_route_gift(route.owner, city));
         }
         (
             has_outgoing_route,
@@ -5832,23 +5826,27 @@ impl Game {
             iys.gold +=
                 incoming_foreign_routes * (arrival.gold + city.great_person_foreign_route_gold);
             iys.culture += incoming_foreign_routes * arrival.culture;
-            if let Some(gov) = est_gov {
-                iys.gold += incoming_foreign_routes * gov.incoming_foreign_trade_gold;
-            }
             if let Some(policy) = self.congress_side_on("trade_policy", city.owner) {
                 iys.gold += policy.host_route_gold * incoming_foreign_routes;
             }
+            if !city.wonders.is_empty() && city.wonder_works(&names.university_of_sankore) {
+                iys.science += incoming_foreign_routes
+                    * self.rules.wonders[names.university_of_sankore]
+                        .effects
+                        .get_name(names.incoming_route_city_science)
+                        .unwrap_or(0.0);
+            }
         }
-        ys.add(iys);
-        if incoming_routes > 0.0
-            && !city.wonders.is_empty()
-            && city.wonder_works(&names.university_of_sankore)
-        {
-            ys.science += incoming_routes
-                * self.rules.wonders[names.university_of_sankore]
-                    .effects
-                    .get_name(names.incoming_route_city_science)
-                    .unwrap_or(0.0);
+        if incoming_routes > 0.0 {
+            iys.gold += incoming_routes * self.leader_arrival_gold(city);
+        }
+        if iys != Yields::default() {
+            ys.add(self.with_arrival_percents(city.owner, iys));
+        }
+        if incoming_foreign_routes > 0.0 {
+            if let Some(gov) = est_gov {
+                ys.gold += incoming_foreign_routes * gov.incoming_foreign_trade_gold;
+            }
         }
         if !player.is_minor {
             ys.add(self.envoy_yields_with_palace(city.owner, city, has_palace));

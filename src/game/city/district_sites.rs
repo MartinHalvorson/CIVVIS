@@ -1307,7 +1307,6 @@ impl Game {
                         self.district_yields_for_city_site(
                             city,
                             dname,
-                            pos,
                             idx,
                             scan.nan_madol,
                             tiles_slice,
@@ -1349,8 +1348,8 @@ impl Game {
         };
 
         let tiles_slice = self.map.tiles.values().as_slice();
-        let site_yield_total = |pos: Pos, idx: usize| -> f64 {
-            self.district_yields_for_city_site(city, dname, pos, idx, scan.nan_madol, tiles_slice)
+        let site_yield_total = |idx: usize| -> f64 {
+            self.district_yields_for_city_site(city, dname, idx, scan.nan_madol, tiles_slice)
                 .total()
         };
 
@@ -1394,7 +1393,7 @@ impl Game {
                     return false;
                 }
                 if let Some((prev, prev_idx)) = first_fresh.take() {
-                    let prev_y = site_yield_total(prev, prev_idx);
+                    let prev_y = site_yield_total(prev_idx);
                     let cand = (prev_y, prev);
                     best1 = Some(cand);
                     if want_extra_dry_pad {
@@ -1404,7 +1403,7 @@ impl Game {
                         }
                     }
                 }
-                let y = site_yield_total(pos, idx);
+                let y = site_yield_total(idx);
                 let cand = (y, pos);
                 if best1.is_none_or(|b1| is_better(cand, b1)) {
                     best2 = best1;
@@ -1522,7 +1521,7 @@ impl Game {
                 .into_iter()
                 .map(|pos| {
                     let y = if let Some(idx) = self.map.tiles.index_of(pos) {
-                        site_yield_total(pos, idx)
+                        site_yield_total(idx)
                     } else {
                         self.district_yields(dname, pos).total()
                     };

@@ -503,7 +503,7 @@ class ThePublishJobCarriesIt(unittest.TestCase):
             with self.subTest(lane=lane):
                 restore = job.index(f"        id: engine-{lane}\n        uses: actions/cache/restore@v4\n")
                 build = job.index(f"      - name: Build the {lane} lane\n")
-                save = job.index(f"        if: steps.{lane}.outputs.built == 'true'\n        uses: actions/cache/save@v4\n")
+                save = job.index(f"        if: steps.{lane}.outputs.built == 'true' && !inputs.rehearsal\n        uses: actions/cache/save@v4\n")
                 self.assertLess(restore, build)
                 self.assertLess(build, save)
                 took = job[restore:build]
@@ -527,7 +527,7 @@ class ThePublishJobCarriesIt(unittest.TestCase):
         # One directory, so the first lane's engine is gone from it before the
         # second lane's is looked for, and is not kept again with it.
         emptied = job.index("        run: rm -rf engines/kept\n")
-        self.assertLess(job.index("        if: steps.stable.outputs.built == 'true'\n"), emptied)
+        self.assertLess(job.index("        if: steps.stable.outputs.built == 'true' && !inputs.rehearsal\n"), emptied)
         self.assertLess(emptied, job.index("        id: engine-test\n"))
         self.assertEqual(job.count("rm -rf engines"), 1)
 

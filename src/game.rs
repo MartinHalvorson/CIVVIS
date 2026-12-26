@@ -8061,6 +8061,24 @@ pub struct AllianceState {
     pub ends: u32,
 }
 
+impl AllianceState {
+    /// What the alliance adds to a Trade Route between the two, for the city
+    /// that sends it and for the city it goes to alike. The rows give the
+    /// second half as much, but `GameCore_XP2.dll` adds up both ends from the
+    /// sender's rows (`b74394`), and so do the logged cities.
+    pub(crate) fn route_yields(&self) -> Yields {
+        let mut yields = Yields::default();
+        match self.kind.as_str() {
+            "research" => yields.science = 2.0,
+            "cultural" => yields.culture = 2.0,
+            "economic" => yields.gold = 4.0,
+            "religious" => yields.faith = 2.0,
+            _ => {}
+        }
+        yields
+    }
+}
+
 /// A bilateral diplomatic presence sent by its owner to one other leader.
 ///
 /// Delegations and Resident Embassies are deliberately relationship state,
