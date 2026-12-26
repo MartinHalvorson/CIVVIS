@@ -127,7 +127,7 @@ UnitManager = {
 		local u = host.units[unit.GetID()]
 		host.ops[#host.ops + 1] = { id = u.id, op = hash,
 			x = params and params.x or nil, y = params and params.y or nil }
-		if hash == "UNITOPERATION_MOVE_TO" then
+		if hash == "UNITOPERATION_MOVE_TO" or hash == "UNITOPERATION_REBASE" then
 			-- Asynchronous, like the host: the unit arrives only when the
 			-- test says so (`host.arrive`), unless the walk was priced dead.
 			u.pendingX, u.pendingY = params.x, params.y
@@ -606,6 +606,94 @@ check("late move callback releases the attack", ops(144),
 	"UNITOPERATION_MOVE_TO,UNITOPERATION_MOVE_TO")
 check("late arrival drains the queue", queue.pendingCount(), 0)
 check("late arrival lands the queued strike", field(lastEvent("orders_queue"), "strikes_landed"), 1)
+
+-- The computer seat gets a completion event while the accepted move is
+-- still on its origin. The host refuses a second walk without saying why.
+do
+	local config
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == "cfg" then config = value; break end
+	end
+	local solo, grace = rawget(config, "SoloSeat"), rawget(config, "OrderQueueGraceTicks")
+	local oldPath, oldCan, oldBusy = UnitManager.GetMoveToPathEx, UnitManager.CanStartOperation, UI.IsGameCoreBusy
+	local oldResults, oldTypes = rawget(_G, "UnitOperationResults"), rawget(_G, "OperationResultsTypes")
+	local oldLocale = rawget(_G, "Locale")
+	Locale = { Lookup = tostring }
+	UnitOperationResults, OperationResultsTypes = { FAILURE_REASONS = "failure" }, { ALL = 1 }
+	UI.IsGameCoreBusy = function() return false end
+	local reads
+	local function start(single, activity, reason, verb, skipFrame, pathSize)
+		reset()
+		LOG = {}
+		rawset(config, "SoloSeat", single)
+		rawset(config, "OrderQueueGraceTicks", 13)
+		UnitManager.GetMoveToPathEx, UnitManager.CanStartOperation = oldPath, oldCan
+		host.units[156] = { id = 156, kind = "UNIT_ARCHER", x = 4, y = 3, moves = 2, activity = activity }
+		local opening = row(156, "MOVE_TO", 5, 3)
+		if not skipFrame then opening.frame = 0 end
+		applyOrders(player, PID, 7, { opening, row(156, verb or "RANGE_ATTACK", 7, 3) })
+		for _ = 1, 4 do queue.drain(player, PID, 7) end
+		reads = 0
+		UnitManager.GetMoveToPathEx = function()
+			reads = reads + 1
+			return { plots = pathSize == 1 and {1} or {}, turns = {} }
+		end
+		UnitManager.CanStartOperation = function()
+			if reason then return false, {failure = {reason}} end
+			return false
+		end
+		queue.noteUnitEvent(PID, PID, 156)
+		for _ = 5, 8 do queue.drain(player, PID, 7) end
+	end
+	start(true, "awake")
+	check("a Solo walk with no refusal reason still has its shot", queue.pendingCount(), 1)
+	check("no shot before the Archer arrives", ops(156), "UNITOPERATION_MOVE_TO")
+	check("the in-flight walk has no refusal", lastEvent("move_noop"), nil)
+	local atEight = reads
+	for _ = 9, 11 do queue.drain(player, PID, 7) end
+	check("no repeated path queries while waiting for the callback", reads, atEight)
+	host.arrive(156)
+	UnitManager.CanStartOperation = oldCan
+	queue.drain(player, PID, 7)
+	queue.drain(player, PID, 7)
+	check("one shot from the intended tile", ops(156), "UNITOPERATION_MOVE_TO,UNITOPERATION_RANGE_ATTACK")
+	check("the Solo shot drains", queue.pendingCount(), 0)
+	start(true, "hold", nil, "ATTACK")
+	for _ = 9, 12 do queue.drain(player, PID, 7) end
+	check("a held walk can still arrive", queue.pendingCount(), 1)
+	queue.drain(player, PID, 7)
+	check("the configured grace still ends an absent move", queue.pendingCount(), 0)
+	check("the refusal is logged at expiry", field(lastEvent("queue_follow_up_unlanded"), "tick"), 13)
+	check("no attack from the old tile after expiry", ops(156), "UNITOPERATION_MOVE_TO")
+	start(false, "awake")
+	check("other seats retain the three-tick confirmation", queue.pendingCount(), 0)
+	start(true, "awake", "route closed")
+	check("an explicit refusal keeps the quick release", queue.pendingCount(), 0)
+	start(true, "sentry")
+	check("an unrelated activity keeps the quick release", queue.pendingCount(), 0)
+	start(true, "awake", nil, nil, true)
+	check("the accepted walk must have an issuing frame", queue.pendingCount(), 0)
+	start(true, "awake", nil, nil, false, 1)
+	check("a nonempty path keeps the usual confirmation", queue.pendingCount(), 0)
+	start(true, "awake")
+	host.units[156].x = 6
+	UnitManager.CanStartOperation = oldCan
+	for _ = 9, 14 do queue.drain(player, PID, 7) end
+	check("reaching another plot drains without firing", queue.pendingCount(), 0)
+	check("another plot never substitutes for the firing tile", ops(156), "UNITOPERATION_MOVE_TO")
+	start(true, "awake")
+	host.arrive(156)
+	host.units[156].moves = 0
+	UnitManager.CanStartOperation = oldCan
+	queue.drain(player, PID, 7)
+	check("arrival without movement cannot release a shot", ops(156), "UNITOPERATION_MOVE_TO")
+	UnitManager.GetMoveToPathEx, UnitManager.CanStartOperation, UI.IsGameCoreBusy = oldPath, oldCan, oldBusy
+	UnitOperationResults, OperationResultsTypes = oldResults, oldTypes
+	Locale = oldLocale
+	rawset(config, "SoloSeat", solo)
+	rawset(config, "OrderQueueGraceTicks", grace)
+end
 
 -- A walk the host has NAMED a no-op holds its follow-up three more ticks, not
 -- the whole grace. The hold is what saved the tank above (its move arrived a
@@ -1745,6 +1833,101 @@ do
 	check("departure: disabled order queue keeps existing behavior", held(), false)
 	cfgForTest.OrderQueue = oldQueue
 	ActivityTypes.ACTIVITY_AWAKE = oldAwake
+	GameInfo.Units, UnitManager.CanStartOperation, Game.GetLocalPlayer = oldUnits, oldCan, oldLocal
+end
+
+-- single-20261224T140811Z-p1, turn 104. Knossos, Corinth, Argos and
+-- Samos each had an aircraft at the moment the next one tried to land.
+do
+	local oldUnits, oldCan, oldLocal = GameInfo.Units, UnitManager.CanStartOperation, Game.GetLocalPlayer
+	local rebase = "UNITOPERATION_REBASE"
+	GameInfo.Units = {
+		UNIT_BOMBER = { UnitType = "UNIT_BOMBER", Domain = "DOMAIN_AIR", FormationClass = "FORMATION_CLASS_AIR" },
+		UNIT_FIGHTER = { UnitType = "UNIT_FIGHTER", Domain = "DOMAIN_AIR", FormationClass = "FORMATION_CLASS_AIR" },
+	}
+	Game.GetLocalPlayer = function() return PID end
+	local spare, refuse
+	UnitManager.CanStartOperation = function(unit, hash, unused, params)
+		if hash ~= rebase then return oldCan(unit, hash, unused, params) end
+		if refuse == unit:GetID() or not params then return false end
+		if spare then return true end
+		for _, other in pairs(host.units) do
+			if other.x == params.x and other.y == params.y then return false end
+		end
+		return true
+	end
+	local function chain(count)
+		reset()
+		LOG, spare, refuse = {}, false, nil
+		local bases = {{45,8}, {55,8}, {53,15}, {56,12}, {51,19}, {69,20}}
+		local rows = {}
+		for i = 1, count do
+			host.units[i] = {id = i, kind = i == 2 and "UNIT_FIGHTER" or "UNIT_BOMBER",
+				x = bases[i+1][1], y = bases[i+1][2], moves = 10}
+			rows[i] = row(i, "REBASE", bases[i][1], bases[i][2])
+		end
+		return rows
+	end
+	local function drain()
+		queue.drain(player, PID, 7)
+	end
+	local rows = chain(5)
+	applyOrders(player, PID, 7, rows)
+	check("rebase: only the lead aircraft goes first", #host.ops, 1)
+	check("rebase: occupied runways hold the other four", queue.count, 4)
+	check("rebase: the wait names its order", field(lastEvent("queue_move_departure_wait"), "verb"), "REBASE")
+	check("rebase: no premature refusal", lastEvent("order_refused"), nil)
+	for i = 1, 5 do
+		drain()
+		check("rebase: request once in departure order " .. i, ops(i), rebase)
+		check("rebase: wait for actual departure " .. i, #host.ops, i)
+		host.arrive(i)
+		check("rebase: same target " .. i, host.units[i].x == rows[i].x and host.units[i].y == rows[i].y, true)
+		drain()
+	end
+	check("rebase: no pending work", queue.pendingCount(), 0)
+
+	rows = chain(2)
+	spare = true
+	applyOrders(player, PID, 7, rows)
+	check("rebase: a free slot is used immediately", #host.ops, 2)
+	check("rebase: free slot does not wait", queue.count, 0)
+	rows = chain(2)
+	refuse = 1
+	applyOrders(player, PID, 7, rows)
+	check("rebase: no wait for a refused departure", queue.pendingCount(), 0)
+	check("rebase: cannot use a full base", #host.ops, 0)
+	rows = chain(2)
+	applyOrders(player, PID, 7, {rows[2]})
+	check("rebase: a stationary plane keeps the refusal", field(lastEvent("order_refused"), "why"), "cannot_rebase")
+	check("rebase: a stationary plane cannot cause a wait", queue.pendingCount(), 0)
+	rows = chain(2)
+	applyOrders(player, PID, 7, {rows[2], rows[1]})
+	check("rebase: a future departure cannot cause a wait", queue.count, 0)
+	rows = chain(2)
+	rows[1].x, rows[1].y = host.units[2].x, host.units[2].y
+	applyOrders(player, PID, 7, rows)
+	check("rebase: reciprocal flights cannot start a cycle", queue.pendingCount(), 0)
+	rows = chain(3)
+	rows[3].x, rows[3].y = rows[2].x, rows[2].y
+	applyOrders(player, PID, 7, rows)
+	check("rebase: only one plane can claim the last slot", queue.count, 1)
+	host.arrive(1)
+	drain()
+	check("rebase: the first follower takes the slot", ops(2), rebase)
+	check("rebase: no second arrival", ops(3), "")
+	rows = chain(2)
+	applyOrders(player, PID, 7, rows)
+	refuse = 2
+	host.arrive(1)
+	drain()
+	check("rebase: legality is checked again after the departure", ops(2), "")
+	check("rebase: a later refusal closes the wait", queue.pendingCount(), 0)
+	rows = chain(3)
+	applyOrders(player, PID, 7, rows)
+	for _ = 1, 30 do drain() end
+	check("rebase: no one lands on a stuck leader", #host.ops, 1)
+	check("rebase: a stalled chain times out", queue.pendingCount(), 0)
 	GameInfo.Units, UnitManager.CanStartOperation, Game.GetLocalPlayer = oldUnits, oldCan, oldLocal
 end
 

@@ -870,6 +870,9 @@ class Script(unittest.TestCase):
                 "beta/cache_bust.py",
                 "beta/dist",
                 "beta/engine_delta.mjs",
+                # The lane's own engine, taken apart in two for a first visit
+                # (beta/engine_halves_test.py).
+                "beta/engine_halves.mjs",
                 # Lists what the lane holds, by the sha256 of each file as
                 # the lane ends: of the lane, whatever revision it is.
                 "beta/held_versions.py",
