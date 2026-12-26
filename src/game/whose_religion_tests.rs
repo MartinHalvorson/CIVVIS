@@ -53,18 +53,26 @@ fn a_religious_unit_has_the_citys_faith_then_yours_then_most_of_the_empires() {
 fn kotoku_in_stands_without_a_religion_and_brings_no_monks() {
     let (mut game, cities) = game_with_capitals(1, 89_202);
     let city = cities[0];
-    install_test_district(&mut game, city, "holy_site");
+    let holy_site = install_test_district(&mut game, city, "holy_site");
     let home = game.cities.get_mut(&city).unwrap();
     home.buildings.push(crate::name!("shrine"));
     home.buildings.push(crate::name!("temple"));
     home.pressure.clear();
     game.players[0].civics.insert(crate::name!("divine_right"));
     let wonder = crate::name!("kotoku_in");
-    let pos = *game
-        .clone()
-        .wonder_sites(city, "kotoku_in")
-        .first()
-        .expect("a place beside the Holy Site");
+    let center = game.cities[&city].pos;
+    let pos = game
+        .nbrs(holy_site)
+        .into_iter()
+        .find(|pos| *pos != center && game.map.tiles[pos].owner_city == Some(city))
+        .unwrap();
+    let plot = game.map.tiles.get_mut(&pos).unwrap();
+    plot.terrain = crate::name!("grassland");
+    plot.hills = false;
+    plot.feature = None;
+    plot.resource = None;
+    plot.improvement = None;
+    assert!(game.clone().wonder_sites(city, "kotoku_in").contains(&pos));
     let monks = |game: &Game| {
         let mut game = game.clone();
         assert!(game.complete_item(0, city, &Item::Wonder { wonder, pos }));
@@ -80,7 +88,9 @@ fn kotoku_in_stands_without_a_religion_and_brings_no_monks() {
 
 #[test]
 fn a_city_that_falls_beside_a_conquistador_takes_the_captors_faith() {
-    let (mut game, _, target) = empire_of(OURS, 89_203);
+    let (mut game, mine, target) = empire_of(OURS, 89_203);
+    // The city that falls counts among the cities already.
+    convert_whole(&mut game, mine[0], OURS, 3);
     // The faith of most of the empire, not the one it founded.
     game.players[0].religion = Some(THEIRS.to_string());
     convert_whole(&mut game, target, THEIRS, 4);
@@ -164,7 +174,7 @@ fn byzantium_spreads_the_faith_of_most_of_the_empire_until_it_founds_one() {
     assert!(ours > 0.0 && theirs == 0.0);
 }
 
-/// A city-state with a city, whom seat 0 has met.
+/// A city-state with a city, met by both seats without the gift for being first.
 fn met_city_state(seed: u64) -> (Game, usize, u32) {
     let (mut game, _) = game_with_capitals(2, seed);
     let minor = add_city_state(&mut game, "Geneva");
@@ -183,6 +193,10 @@ fn met_city_state(seed: u64) -> (Game, usize, u32) {
         .map(|(&pos, _)| pos)
         .unwrap();
     let city = game.found_city_for(minor, site, None);
+    for player in 0..2 {
+        game.players[player].met.insert(minor);
+        game.players[player].envoys.clear();
+    }
     (game, minor, city)
 }
 
@@ -200,6 +214,9 @@ fn the_diplomatic_league_doubles_the_first_envoy_whatever_brings_it() {
 
     // The one for meeting a city-state first.
     let (mut game, minor, _) = met_city_state(89_207);
+    for player in 0..2 {
+        game.players[player].met.remove(&minor);
+    }
     game.players[1]
         .policies
         .insert(crate::name!("diplomatic_league"));

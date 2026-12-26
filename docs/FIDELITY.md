@@ -2323,11 +2323,9 @@ How each is read:
 - **The Hetairoi's +5 needs a general on the map**, and only a live board has
   one. A simulated game keeps generals as `data/great_people.json` charges.
 
-Still without: the Redcoat's free disembarking, the Berserker's +2 Movement in
-enemy territory, the Garde's and the Hetairoi's Great General points for a kill,
-the Malón Raider's cheaper pillaging, the Jong's shared Movement, the Impi's
-cheaper Corps and Armies, the Mandekalu Cavalry's guard over Traders, and a free
-promotion for a unit upgraded into one of the four. The Conquistador's conversion
+Still without: the Garde's and the Hetairoi's Great General points for a kill, the
+Malón Raider's cheaper pillaging, the Jong's shared Movement, and a free promotion
+for a unit upgraded into one of the four. The Conquistador's conversion
 of a captured city came later: "Which religion is a player's" below.
 
 ## Whose tile a combat row asks about (2026-12-25)
@@ -4603,7 +4601,9 @@ brings: one function of the game puts each of them in place (`0x9a7b48`), and
 Diplomatic League, Containment and Tamar's trait are inside it. CIVVIS asked for
 them only when an Envoy was sent by hand.
 
-QUESTS
+Logged, of the quests that brought our seat its first Envoy at a city-state: all 4
+done with Diplomatic League in brought two, and all 885 without it one. The 36
+quests done with the card in where we had an Envoy already brought one each.
 
 **Papal Primacy** adds its 200 Pressure each time the number of a founder's Envoys
 changes (`0x9a9774`), and each extra Envoy of a card is a change of its own. In the

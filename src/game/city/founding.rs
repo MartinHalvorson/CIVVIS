@@ -4,6 +4,7 @@
 //! The Loyalty forecast stands the same city on a copy of the board, without the news.
 
 use super::*;
+use crate::game::outright_conversion::TWICE_OVER;
 
 impl City {
     /// A City Center and one Citizen: nothing built, and no land yet.
