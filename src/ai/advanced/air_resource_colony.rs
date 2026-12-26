@@ -35,9 +35,7 @@ impl AdvancedAi {
     }
 
     fn air_resource_colony_sites(&self, g: &Game, pid: usize, uid: Option<u32>) -> BTreeSet<Pos> {
-        if !self.air_surge_enabled()
-            || self.active_victory_target(g) != Some(super::VictoryTarget::Domination)
-        {
+        if !self.air_surge_enabled() || !self.surge_plays_domination(g) {
             return BTreeSet::new();
         }
         let Some(resource) = self.air_resource_shortfall(g, pid) else {
@@ -85,7 +83,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> bool {
         if !self.air_surge_enabled()
-            || self.active_victory_target(g) != Some(super::VictoryTarget::Domination)
+            || !self.surge_plays_domination(g)
             || plan.threatened_city.is_some()
             || g.units
                 .values()
@@ -252,7 +250,7 @@ impl AdvancedAi {
     ) -> bool {
         self.air_resource_colony_target == Some((uid, site))
             && self.air_surge_enabled()
-            && self.active_victory_target(g) == Some(super::VictoryTarget::Domination)
+            && self.surge_plays_domination(g)
             && !self
                 .air_resource_colony_sites(g, pid, Some(uid))
                 .contains(&site)

@@ -670,9 +670,17 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: words only: 53 promotions and the 13 governments get their
     // description, and the beliefs' begin with a capital.
     // 2026-12-25: Phoenicia's Move Capital, which had no row.
+    // 2026-12-25: words only: whom Cyber Warfare is against.
+    //
+    // Moved on 2026-12-25 by `colony_distance_from_capital`, 0 in the game: a
+    // colony is a city on another continent. It is a distance in the league.
+    // 2026-12-25: words only: Scripture and Itinerant Preachers are the founder's
+    // own cities'.
+    // 2026-12-25: words only: Corporate Libertarianism pays a Commercial Hub and an
+    // Encampment 10% each.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:ec4689cadf902d4e"
+        "fnv1a64:7e30ae597186edab"
     );
 }
 

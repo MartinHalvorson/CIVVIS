@@ -647,8 +647,11 @@ class WindowsProcesses(unittest.TestCase):
                              [(88, "civilizationvi_dx12.exe"), (90, "CivilizationVI.exe")])
         with mock.patch.object(civ6_env, "on_windows", return_value=True), \
                 mock.patch.object(civ6_env, "windows_processes", side_effect=OSError("no")):
-            self.assertEqual(civ6_env.game_pids(), [])
+            self.assertEqual(civ6_env.game_pids(), [88, 90], "refused is not the same as gone")
             self.assertEqual(civ6_env.game_processes(), [])
+        with mock.patch.object(civ6_env, "on_windows", return_value=True), \
+                mock.patch.object(civ6_env, "windows_processes", return_value=table[:1]):
+            self.assertEqual(civ6_env.game_pids(), [])
 
     def test_command_lines_are_parsed_from_powershell(self):
         # A byte-order mark, should PowerShell write one, must not hide the first row.

@@ -1,21 +1,68 @@
 {
+  "agoge": {
+    "effects": {
+      "recon_production_pct": 50
+    },
+    "note": "+50% Production toward early melee, anti-cavalry, ranged, and Recon units."
+  },
+  "arms_race": {
+    "civic": "nuclear_program",
+    "effects": {
+      "nuclear_device_production_pct": 25
+    },
+    "note": "+25% Production toward nuclear and thermonuclear devices.",
+    "slot": "military"
+  },
   "bastions": {
     "effects": {
       "city_ranged": null
     },
     "note": "+6 City Defense."
   },
+  "battlefield_medicine": {
+    "civic": "military_training",
+    "effects": {
+      "foreign_land_heal": 10
+    },
+    "note": "Units heal 10 more each turn in enemy and neutral territory.",
+    "slot": "military"
+  },
+  "caravansaries": {
+    "effects": {
+      "international_trade_production": 1
+    },
+    "note": "+2 Gold from all Trade Routes, and +1 Production from international ones."
+  },
   "collectivization": {
     "civic": "ideology",
+    "effects": {
+      "domestic_trade_production": 4,
+      "trade_gold": 4
+    },
+    "note": "Domestic routes gain +4 Food and +4 Production, and all Trade Routes +4 Gold.",
     "only_under": null
   },
+  "colonial_offices": {
+    "effects": {
+      "foreign_continent_production_pct": 10
+    },
+    "note": "+15% growth, +10% Production, and +3 Loyalty in cities 8 or more tiles from the Capital."
+  },
   "colonial_taxes": {
+    "note": "+25% Gold and +10% Production in cities 8 or more tiles from the Capital.",
     "replaces": "colonial_offices"
   },
   "communications_office": {
     "effects": {
       "governor_loyalty": 2
     }
+  },
+  "craftsmen": {
+    "effects": {
+      "city_yield_with:industrial_zone:production": 2,
+      "industrial_zone_adjacency_pct": 50
+    },
+    "note": "+50% Industrial Zone adjacency bonuses, and +2 Production in cities with an Industrial Zone."
   },
   "defense_of_motherland": {
     "civic": "mass_media",
@@ -27,12 +74,61 @@
     "only_under": null,
     "slot": "military"
   },
+  "discipline": {
+    "effects": {
+      "barbarian_combat": 10,
+      "recon_sight": 1
+    },
+    "note": "+10 Combat Strength against Barbarians, and +1 Sight for Recon units."
+  },
+  "drill_manuals": {
+    "effects": {
+      "industrial_strategic_resource_income": 2
+    },
+    "note": "+2 Niter and +2 Coal each turn once they are revealed, and one more from each improved source."
+  },
   "economic_union": {
     "civic": "civil_engineering"
   },
+  "empirical_method": {
+    "civic": "civil_engineering",
+    "effects": {
+      "campus_adjacency_pct": 100
+    },
+    "note": "+100% Campus adjacency bonuses.",
+    "replaces": "natural_philosophy",
+    "slot": "economic"
+  },
+  "equestrian_orders": {
+    "effects": {
+      "early_strategic_resource_income": 2
+    },
+    "note": "+2 Horses and +2 Iron each turn once they are revealed, and one more from each improved source."
+  },
+  "feudal_contract": {
+    "effects": {
+      "recon_production_pct": 50
+    },
+    "note": "+50% Production toward pre-Industrial melee, anti-cavalry, ranged, and Recon units.",
+    "unit_era_gaps": null
+  },
   "finest_hour": null,
+  "five_year_plan": {
+    "replaces": [
+      "empirical_method",
+      "master_artisans"
+    ]
+  },
   "force_modernization": {
-    "civic": "ideology"
+    "civic": "ideology",
+    "effects": {
+      "strategic_unit_cost_discount_pct": 50
+    },
+    "note": "50% Gold and resource discount on unit upgrades, and 50% fewer resources to train units.",
+    "replaces": [
+      "military_standardization",
+      "retinues"
+    ]
   },
   "free_market": {
     "effects": {
@@ -52,17 +148,85 @@
     },
     "note": "Paid in two halves: +100% Culture from Theater Square buildings in a city of 13 Population, and +100% where the Theater Square earns 3 Culture from its own adjacency. The effect value is the sum; city_yields splits it (src/game/city/yield_sources.rs)."
   },
+  "grande_armee": {
+    "effects": {
+      "recon_production_pct": 50
+    },
+    "note": "+50% Production toward melee, anti-cavalry, ranged, and Recon units through the Industrial era.",
+    "unit_era_gaps": null,
+    "unit_eras": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
   "gunboat_diplomacy": {
+    "effects": {
+      "gold_per_envoy": 1,
+      "open_city_state_borders": null
+    },
+    "note": "+4 Influence per turn, and +1 Gold from each Envoy at city-states.",
     "replaces": [
       "charismatic_leader",
-      "merchant_confederation"
+      "merchant_confederation",
+      "sovereign_state"
     ]
+  },
+  "hard_shell_explosives": {
+    "civic": "medieval_faires",
+    "effects": {
+      "siege_production_pct": 50
+    },
+    "note": "+50% Production toward siege units through the Renaissance era.",
+    "replaces": "siege",
+    "slot": "military",
+    "unit_eras": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "insulae": {
+    "effects": {
+      "housing_at_1_district": 1,
+      "housing_at_2_districts": null
+    },
+    "note": "+1 Housing in cities with at least 1 specialty district."
   },
   "integrated_space_cell": {
     "replaces": null
   },
+  "international_waters": {
+    "replaces": [
+      "maritime_industries",
+      "naval_guilds",
+      "press_gangs"
+    ]
+  },
   "invention": {
     "replaces": null
+  },
+  "kolkhoz": {
+    "civic": "class_struggle",
+    "effects": {
+      "city_yield_with:campus:food": 2,
+      "city_yield_with:campus:production": 2,
+      "city_yield_with:industrial_zone:food": 2,
+      "city_yield_with:industrial_zone:production": 2
+    },
+    "note": "+2 Food and +2 Production for each Campus and Industrial Zone.",
+    "only_under": "communism",
+    "slot": "military"
+  },
+  "liberalism": {
+    "effects": {
+      "amenity_at_1_district": 1,
+      "amenity_at_2_districts": null
+    },
+    "note": "+1 Amenity in cities with at least 1 specialty district."
   },
   "lightning_warfare": {
     "replaces": [
@@ -84,11 +248,119 @@
     },
     "note": "50% more war weariness and +10 garrison Loyalty."
   },
+  "master_artisans": {
+    "civic": "civil_engineering",
+    "effects": {
+      "industrial_zone_adjacency_pct": 100
+    },
+    "note": "+100% Industrial Zone adjacency bonuses.",
+    "replaces": "craftsmen",
+    "slot": "military"
+  },
+  "medina_quarter": {
+    "effects": {
+      "housing_at_3_districts": null,
+      "housing_per_specialty_district": 1
+    },
+    "note": "+1 Housing for each specialty district."
+  },
+  "military_command_center": {
+    "civic": "mobilization",
+    "effects": {
+      "aerodrome_production_pct": 30,
+      "military_port_production_pct": 30
+    },
+    "note": "+30% Production toward Encampments, Harbors, Aerodromes, and their buildings.",
+    "replaces": "veterancy",
+    "slot": "military"
+  },
   "military_first": {
-    "civic": "ideology"
+    "civic": "ideology",
+    "effects": {
+      "recon_production_pct": 50
+    },
+    "note": "+50% Production toward melee, anti-cavalry, ranged, and Recon units of every era.",
+    "replaces": "modern_drill"
+  },
+  "military_research": {
+    "effects": {
+      "building_yield:armory:science": 1,
+      "building_yield:hangar:science": 2,
+      "building_yield:medieval_walls:science": 1,
+      "building_yield:shipyard:science": 1
+    },
+    "note": "+1 Science from Armories, Shipyards, and Medieval Walls, and +2 from Military Academies, Seaports, Hangars, and Renaissance Walls."
+  },
+  "military_standardization": {
+    "civic": "nationalism",
+    "effects": {
+      "upgrade_gold_discount_pct": 45
+    },
+    "note": "45% Gold discount on unit upgrades.",
+    "replaces": "professional_army",
+    "slot": "military"
+  },
+  "modern_drill": {
+    "civic": "mobilization",
+    "effects": {
+      "infantry_production_pct": 50,
+      "recon_production_pct": 50
+    },
+    "note": "+50% Production toward melee, anti-cavalry, ranged, and Recon units through the Modern era.",
+    "replaces": "grande_armee",
+    "slot": "military",
+    "unit_eras": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "natural_philosophy": {
+    "effects": {
+      "campus_adjacency_pct": 50,
+      "city_yield_with:campus:science": 1
+    },
+    "note": "+50% Campus adjacency bonuses, and +1 Science in cities with a Campus."
+  },
+  "naval_guilds": {
+    "civic": "civil_service",
+    "effects": {
+      "naval_production_pct": 100
+    },
+    "note": "+100% Production toward naval units through the Medieval era, except Carriers.",
+    "replaces": "maritime_industries",
+    "slot": "military",
+    "unit_eras": [
+      0,
+      1,
+      2
+    ]
+  },
+  "naval_infrastructure": {
+    "effects": {
+      "city_yield_with:harbor:gold": 2,
+      "harbor_adjacency_pct": 50
+    },
+    "note": "+50% Harbor adjacency bonuses, and +2 Gold in cities with a Harbor."
   },
   "new_deal": {
     "slot": "wildcard"
+  },
+  "praetorium": {
+    "effects": {
+      "conquered_city_production_pct": 20,
+      "governor_loyalty": 4
+    },
+    "note": "Governors provide +4 Loyalty to their city, and conquered cities have +20% Production."
+  },
+  "press_gangs": {
+    "replaces": [
+      "maritime_industries",
+      "naval_guilds"
+    ]
   },
   "professional_army": {
     "effects": {
@@ -96,16 +368,139 @@
     },
     "note": "40% Gold discount on unit upgrades."
   },
+  "prosperity_pact": {
+    "civic": "suffrage",
+    "effects": {
+      "alliance_points_per_turn": 5
+    },
+    "note": "+5 Alliance Points each turn with every ally.",
+    "only_under": "democracy",
+    "slot": "diplomatic"
+  },
+  "raj": {
+    "effects": {
+      "city_state_route_culture": 2,
+      "city_state_route_faith": 2,
+      "city_state_route_food": 1,
+      "city_state_route_production": 1,
+      "city_state_route_science": 2,
+      "suzerain_all_yields": null
+    },
+    "note": "Trade Routes to city-states earn +2 Gold, Science, Culture, and Faith, and +1 Food and Production."
+  },
   "rationalism": {
     "note": "Paid in two halves: +50% Science from Campus buildings in a city of 13 Population, and +50% where the Campus earns 3 Science from its own adjacency. The effect value is the sum; city_yields splits it (src/game/city/yield_sources.rs)."
   },
+  "religious_orders": {
+    "effects": {
+      "religious_unit_foreign_spread_pct": 50
+    },
+    "note": "+5 theological Combat Strength for religious units, and they spread 50% more in cities of other civilizations."
+  },
+  "resource_management": {
+    "effects": {
+      "improved_strategic_production": 2,
+      "modern_strategic_resource_income": 2
+    },
+    "note": "+2 Aluminum and +2 Oil each turn once they are revealed, and one more from each improved source. +2 Production on improved strategic resources."
+  },
+  "retinues": {
+    "effects": {
+      "strategic_unit_cost_discount_pct": 50
+    },
+    "note": "50% resource discount on unit upgrades, and 50% fewer resources to train units."
+  },
   "revelation": {
     "requires_great_person": null
+  },
+  "siege": {
+    "civic": "military_training",
+    "effects": {
+      "siege_production_pct": 50
+    },
+    "note": "+50% Production toward siege units through the Medieval era.",
+    "slot": "military",
+    "unit_eras": [
+      0,
+      1,
+      2
+    ]
   },
   "simultaneum": {
     "effects": {
       "holy_site_building_faith_pct": 200
     },
     "note": "Paid in two halves: +100% Faith from Holy Site buildings in a city of 13 Population, and +100% where the Holy Site earns 3 Faith from its own adjacency. The effect value is the sum; city_yields splits it (src/game/city/yield_sources.rs)."
+  },
+  "sovereign_state": {
+    "civic": "civil_service",
+    "effects": {
+      "open_city_state_borders": 1
+    },
+    "note": "Open borders with every city-state.",
+    "slot": "diplomatic"
+  },
+  "sports_media": {
+    "effects": {
+      "city_amenities": 1,
+      "stadium_amenity": null
+    },
+    "note": "+100% Theater adjacency and +1 Amenity in every city."
+  },
+  "strategic_air_force": {
+    "note": "+50% Production toward fighters from the Modern era, and bombers and Carriers from the Atomic era.",
+    "unit_era_gaps": {
+      "air_bomber": [
+        5
+      ],
+      "air_fighter": null,
+      "naval_carrier": [
+        5
+      ]
+    },
+    "unit_eras": [
+      5,
+      6,
+      7
+    ]
+  },
+  "third_alternative": {
+    "effects": {
+      "building_yield:seaport:culture": 2,
+      "building_yield:seaport:gold": 4
+    },
+    "note": "+2 Culture and +4 Gold from Research Labs, Military Academies, Seaports, and power plants."
+  },
+  "town_charters": {
+    "effects": {
+      "city_yield_with:commercial_hub:gold": 2,
+      "commercial_hub_adjacency_pct": 50
+    },
+    "note": "+50% Commercial Hub adjacency bonuses, and +2 Gold in cities with a Commercial Hub."
+  },
+  "trench_warfare": {
+    "civic": "scorched_earth",
+    "effects": {
+      "siege_production_pct": 50
+    },
+    "note": "+50% Production toward siege units of every era.",
+    "replaces": "hard_shell_explosives",
+    "slot": "military",
+    "unit_eras": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  },
+  "triangular_trade": {
+    "effects": {
+      "international_trade_production": 1
+    },
+    "note": "+4 Gold and +1 Faith from Trade Routes, and +1 Production from international ones."
   }
 }
