@@ -1015,8 +1015,8 @@ Read against the game's loaded database on 2026-12-24 (#9249):
 | Estée Lauder | `GREATPERSON_GRANT_PERFUME`: 2 copies of Perfume | 1,320 Gold, which no row pays |
 
 `EFFECT_SINGLE_CITY_GRANT_RESOURCE_IN_CITY` puts the copies in one city, so
-they are `CityKeepsakes`: they go with the city, can be traded, and serve the
-empire like a connected luxury. `Resources.Happiness` is 6 for Perfume, as for
+they are `CityKeepsakes`: they are there until the city changes hands, can be
+traded, and serve the empire like a connected luxury. `Resources.Happiness` is 6 for Perfume, as for
 Cinnamon and Cloves, and 4 for the other three.
 
 ### How a Great Scientist picks Eurekas
@@ -1095,7 +1095,8 @@ In a mirrored game the host handles activation after physical recruitment.
 
 ### What stays with one city
 
-Some people change the city, or the district, they retire in for good. The
+Some people change the city, or the district, they retire in until it changes
+hands ("A city starts afresh with each owner"). The
 `keeps` of their `gifts` say what, `City::keepsakes` holds the sum, and each
 reading below adds it.
 
@@ -9356,6 +9357,28 @@ some movement left, as before, and no zone of control stops it.
   exactly 4 and the other needed 5.5.
 - 🟡 An embarked Spec Ops does not drop here. Nothing shipped says either way.
 - No computer player uses either yet, and the live bridge has no verb for them.
+
+## A city starts afresh with each owner (2026-12-26)
+
+The game makes a new city, with a new id, for whoever takes one over. The hand-over in the
+installed library (`0x320840`) destroys the old one and copies its people, religion, land,
+districts, buildings and their damage. What the last owner had saved up in it is not on that
+list, nor are modifiers fixed to the old city or its districts. Read off the first turns of cities that came to our seat, by
+war, by Loyalty or in a deal:
+
+| What | Live | CIVVIS before |
+|---|---|---|
+| Food box | empty: 83 of 90 cities showed no more than a turn or so of surplus at first sight; the other 7 were nearly full, as a city is that has just starved a citizen away | kept |
+| work begun | none: of 66 cities no menu showed progress on anything but the build its new owner had just begun, and repairs at the usual quarter of the price | kept, except on districts; what was at the head of the queue went into the new owner's first build |
+| price of the next tile | as for a city whose Culture has taken none: 92 cities that came with 17 tiles or so were 0.0 tiles off that price at the median, -0.3 to 1.0 from the 10th to the 90th percentile | the tiles taken before still counted |
+| Housing and Amenities from Great People | none: 508 of 508 cities, where 65 of 7,097 of our own had some | kept, like all else a Great Person had left there |
+
+The city keeps its land, people and buildings; the next section has the rest. Cities of
+rivals show none of the three, so a city that rebels or that a rival takes is assumed to do
+the same 🟡, and strategic resources paid into an unfinished unit are assumed lost 🟡. A
+board read from a live game does not say how many tiles a city has taken since it came, so
+one that somebody else founded counts none there, and a city of ours lost and taken back is
+still thought to have what our Great People left 🟡.
 
 ## What a city keeps when it changes hands (2026-12-25)
 
