@@ -1080,9 +1080,10 @@ fn an_alliance_is_verified_by_the_alliance_or_the_friendship_it_asked() {
     );
 }
 
-/// Alliance orders cross only on a seat assigned the Diplomatic lane.
+/// Alliance orders cross only on a lane that sends its own
+/// ([`AdvancedAi::lane_alliances_cross`]); the rest of the batch always does.
 #[test]
-fn alliance_orders_cross_on_the_diplomatic_lane_or_an_armed_culture_or_science_seat() {
+fn alliance_orders_cross_only_on_a_lane_that_sends_them() {
     let batch = || {
         vec![
             Order {
@@ -1100,57 +1101,12 @@ fn alliance_orders_cross_on_the_diplomatic_lane_or_an_armed_culture_or_science_s
         ]
     };
     let mut kept = batch();
-    assert_eq!(
-        drop_off_lane_alliances(
-            Some(("expansion", Some("diplomatic"))),
-            false,
-            None,
-            &mut kept
-        ),
-        0
-    );
-    assert_eq!(kept.len(), 2);
-    // `culture-seat-allies`: a Culture seat keeps them while the gene is
-    // armed, and only a Culture seat.
-    let mut kept = batch();
-    assert_eq!(
-        drop_off_lane_alliances(Some(("culture", Some("culture"))), true, None, &mut kept),
-        0
-    );
+    assert_eq!(drop_off_lane_alliances(true, None, &mut kept), 0);
     assert_eq!(kept.len(), 2);
     let mut orders = batch();
-    assert_eq!(
-        drop_off_lane_alliances(
-            Some(("conquest", Some("domination"))),
-            true,
-            None,
-            &mut orders
-        ),
-        1,
-        "the seat genes open the Culture and Science lanes only"
-    );
-    // `science-seat-allies`: a Science seat keeps them while armed.
-    let mut kept = batch();
-    assert_eq!(
-        drop_off_lane_alliances(Some(("science", Some("science"))), true, None, &mut kept),
-        0
-    );
-    assert_eq!(kept.len(), 2);
-    for plan in [
-        None,
-        Some(("diplomacy", None)),
-        Some(("conquest", Some("domination"))),
-        Some(("culture", Some("culture"))),
-    ] {
-        let mut orders = batch();
-        assert_eq!(
-            drop_off_lane_alliances(plan, false, None, &mut orders),
-            1,
-            "{plan:?}"
-        );
-        assert_eq!(orders.len(), 1);
-        assert_eq!(orders[0].kind, "sell");
-    }
+    assert_eq!(drop_off_lane_alliances(false, None, &mut orders), 1);
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0].kind, "sell");
 }
 
 /// `military-alliance-shield-2`: the shield's own `ALLIANCE_MILITARY` ask
@@ -1164,39 +1120,31 @@ fn the_shields_military_alliance_crosses_on_every_lane() {
         verb: Some(verb.to_string()),
         pos: None,
     };
-    for plan in [
-        None,
-        Some(("conquest", Some("domination"))),
-        Some(("science", Some("science"))),
-        Some(("culture", Some("culture"))),
-    ] {
-        let mut orders = vec![
-            alliance(3, "ALLIANCE_MILITARY"),
-            alliance(3, "ALLIANCE_RESEARCH"),
-            alliance(4, "ALLIANCE_MILITARY"),
-        ];
-        assert_eq!(
-            drop_off_lane_alliances(plan, false, Some((3, "ALLIANCE_MILITARY")), &mut orders),
-            2,
-            "{plan:?}"
-        );
-        assert_eq!(orders.len(), 1);
-        assert_eq!(orders[0].subject, Some(3));
-        assert_eq!(orders[0].verb.as_deref(), Some("ALLIANCE_MILITARY"));
-        // No shield ask this turn: every alliance order is held.
-        let mut orders = vec![alliance(3, "ALLIANCE_MILITARY")];
-        assert_eq!(drop_off_lane_alliances(plan, false, None, &mut orders), 1);
-        // `military-alliance-shield-2`: its Economic ask crosses, and only it.
-        let mut orders = vec![
-            alliance(3, "ALLIANCE_ECONOMIC"),
-            alliance(3, "ALLIANCE_MILITARY"),
-        ];
-        assert_eq!(
-            drop_off_lane_alliances(plan, false, Some((3, "ALLIANCE_ECONOMIC")), &mut orders),
-            1
-        );
-        assert_eq!(orders[0].verb.as_deref(), Some("ALLIANCE_ECONOMIC"));
-    }
+    let mut orders = vec![
+        alliance(3, "ALLIANCE_MILITARY"),
+        alliance(3, "ALLIANCE_RESEARCH"),
+        alliance(4, "ALLIANCE_MILITARY"),
+    ];
+    assert_eq!(
+        drop_off_lane_alliances(false, Some((3, "ALLIANCE_MILITARY")), &mut orders),
+        2
+    );
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0].subject, Some(3));
+    assert_eq!(orders[0].verb.as_deref(), Some("ALLIANCE_MILITARY"));
+    // No shield ask this turn: every alliance order is held.
+    let mut orders = vec![alliance(3, "ALLIANCE_MILITARY")];
+    assert_eq!(drop_off_lane_alliances(false, None, &mut orders), 1);
+    // `military-alliance-shield-2`: its Economic ask crosses, and only it.
+    let mut orders = vec![
+        alliance(3, "ALLIANCE_ECONOMIC"),
+        alliance(3, "ALLIANCE_MILITARY"),
+    ];
+    assert_eq!(
+        drop_off_lane_alliances(false, Some((3, "ALLIANCE_ECONOMIC")), &mut orders),
+        1
+    );
+    assert_eq!(orders[0].verb.as_deref(), Some("ALLIANCE_ECONOMIC"));
 }
 
 /// A friendship is verified by the host's own `GetDeclaredFriendshipTurn`

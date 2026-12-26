@@ -8,34 +8,41 @@ do
     for n = 0, 64 do P[n] = 2 ^ n end
 
     -- One byte of each operand at a time, from a table of 65536 answers.
-    local band8 = {}
-    do
-        local small = {[0] = 0}
-        for n = 1, 8 do
-            local half, size, wider = 2 ^ (n - 1), 2 ^ n, {}
-            for x = 0, size - 1 do
-                for y = 0, size - 1 do
-                    wider[x * size + y] = small[floor(x / 2) * half + floor(y / 2)] * 2 + (x % 2) * (y % 2)
-                end
+    -- Keep the natural index x * 256 + y. Only the zero pair lies
+    -- outside Lua's array part, and no lookup has to add one.
+    local band8 = {[0] = 0}
+    for n = 1, 8 do
+        local half, size, wider = 2 ^ (n - 1), 2 ^ n, {}
+        for x = 0, size - 1 do
+            for y = 0, size - 1 do
+                wider[x * size + y] = band8[floor(x / 2) * half + floor(y / 2)] * 2 + (x % 2) * (y % 2)
             end
-            small = wider
         end
-        -- Index 1 is x = 0, y = 0, which keeps the table an array.
-        for i = 0, 65535 do band8[i + 1] = small[i] end
+        band8 = wider
     end
     local function band(x, y)
-        if y == 0 or x == 0 then return 0 end
+        if x == 0 or y == 0 then return 0 end
         local a, b = x % 256, y % 256
-        if y == b then return band8[a * 256 + b + 1] end
+        if y == b or x == a then return band8[a * 256 + b] end
         local c, d = x % 65536, y % 65536
         local e, f = x % 16777216, y % 16777216
-        return band8[a * 256 + b + 1] + band8[(c - a) + (d - b) / 256 + 1] * 256
-            + band8[(e - c) / 256 + (f - d) / 65536 + 1] * 65536
-            + band8[(x - e) / 65536 + (y - f) / 16777216 + 1] * 16777216
+        return band8[a * 256 + b] + band8[(c - a) + (d - b) / 256] * 256
+            + band8[(e - c) / 256 + (f - d) / 65536] * 65536
+            + band8[(x - e) / 65536 + (y - f) / 16777216] * 16777216
     end
     N.band = band
-    function N.bor(a, b) return a + b - band(a, b) end
-    function N.bxor(a, b) return a + b - 2 * band(a, b) end
+    -- Common in either half of a wide integer or a sparse mask.
+    function N.bor(a, b)
+        if a == 0 then return b end
+        if b == 0 then return a end
+        return a + b - band(a, b)
+    end
+    function N.bxor(a, b)
+        if a == 0 then return b end
+        if b == 0 then return a end
+        if a == b then return 0 end
+        return a + b - 2 * band(a, b)
+    end
 
     -- 32-bit integers
 

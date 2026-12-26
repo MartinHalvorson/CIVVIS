@@ -13,13 +13,9 @@ CIVVIS has won on Deity (Lv 8) across all six victory types ([Lv 8 Wins Playlist
 
 There are two setup paths. Either should work. In both paths, you need your own copy of the original Civ 6 with Gathering Storm (to support the original team).
 
-Recommended Setup Path: [**Steam mod: "CIVVIS AI fix"**](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) Available on Steam. Setup is the standard Steam mod setup Go subscribe to the mod. I think things should just work after that. This has CIVVIS play in a Firaxis Civ 6 "AI seat".
+Recommended Setup Path: [**Steam mod: "CIVVIS AI fix"**](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) Available on Steam. Setup is the standard Steam mod setup: Go subscribe to the mod and I think things should just work after that. This has CIVVIS play in a Firaxis Civ 6 "AI seat".
 
-Alternative Setup Path: **Desktop Hot Seat** runs the full CIVVIS engine and plays individual turns. This has CIVVIS play in a Firaxis Civ 6 "Human seat". It's not perfectly polished yet but follow the [Windows](https://civvis.ai/battle-civvis-ai-in-civ-6/#windows) or [Mac](https://civvis.ai/battle-civvis-ai-in-civ-6/#mac) instructions to set up a game against CIVVIS agents (1 command and ~1 minute).
-
-[Here's](https://www.youtube.com/watch?v=gv5xTUIISX4) a 1 minute video showcasing the Mac install.
-
-(I have tested both Windows and Mac, but I obviously haven't tested this on every combination of hardware and software yet so there may be bugs :) Today's LLMs can probably work through any bugs you encounter but please let me know of anything I can help clean up by opening an issue.)
+Alternative Setup Path: **Desktop Hot Seat** runs the full CIVVIS engine and uses computer-control-like Lua scripting to control a "Human seat". Follow the [Windows](https://civvis.ai/battle-civvis-ai-in-civ-6/#windows) or [Mac](https://civvis.ai/battle-civvis-ai-in-civ-6/#mac) instructions to set up a game against CIVVIS agents (1 command and ~1 minute). [Here's](https://www.youtube.com/watch?v=gv5xTUIISX4) a 1 minute video showcasing the Mac install. (I have tested both Windows and Mac, but I obviously haven't tested this on every combination of hardware and software yet so there may be bugs :) I am also continue to work on the code and may break things that once worked :( Today's LLMs can probably work through any bugs you encounter but please let me know of anything I can help clean up by opening an issue.)
 
 ## CIVVIS (CIV VI Simulator)
 

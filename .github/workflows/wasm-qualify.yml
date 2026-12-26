@@ -101,15 +101,24 @@ jobs:
         run: |
           echo "version=$(rustc --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
           echo "key=$({ rustc -vV; cat Cargo.lock tools/engine_profile.py; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      # The publish job's own build (to-test-auto-30), read and never written:
+      # the same publisher, the same flags and the same target directory, kept
+      # on `main` every time Cargo.lock changes. This job kept one of its own
+      # for every source it built, 96 MB each under a key no later run asks
+      # for by name. On 2026-12-26 those were 60 caches and 5.75 GB of the
+      # 10 GB a repository may hold, GitHub was dropping whatever had gone a
+      # day unread to make room, and the daily record the engines are compiled
+      # from (engine-profile-auto-daily) is read less often than that. The
+      # paths are the publish job's, in its order: a cache is found by them.
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: wasm-qualify-${{ runner.os }}-${{ steps.compiler.outputs.version }}-${{ hashFiles('beta/publish.sh') }}-${{ steps.source.outputs.sha }}
-          restore-keys: wasm-qualify-${{ runner.os }}-${{ steps.compiler.outputs.version }}-
+          key: cargo-wasm-publish-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-wasm-publish-
       - name: Install the normal publishing tools
         run: |
           bash .github/scripts/install-apt-packages.sh binaryen brotli
@@ -125,7 +134,23 @@ jobs:
           key: engine-profile-${{ steps.compiler.outputs.key }}-
           restore-keys: engine-profile-${{ steps.compiler.outputs.key }}-
       - name: Build one lane with its function map
-        run: ./beta/publish.sh --commit "${{ steps.source.outputs.sha }}" --out "$PWD/qualification" --symbols-out "$PWD/wasm-symbols" --engine-profile "$PWD/engine-profile/engine.profdata"
+        env:
+          QUAL_SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          QUAL_WORKSHOP: ${{ github.event_name == 'pull_request' || inputs.source_ref == '' }}
+        run: |
+          set -euo pipefail
+          build=(./beta/publish.sh --commit "$QUAL_SOURCE_SHA" --out "$PWD/qualification"
+                 --symbols-out "$PWD/wasm-symbols" --engine-profile "$PWD/engine-profile/engine.profdata")
+          # Keep historical experiments independent of today's planner.
+          if [[ "$QUAL_WORKSHOP" == false ]]; then
+            exec "${build[@]}"
+          fi
+          bash .github/scripts/install-apt-packages.sh lua5.1
+          site=qualification/civvis.wasm
+          if [[ "$QUAL_SOURCE_SHA" != "$(git rev-parse HEAD)" ]]; then
+            site=--build-browser
+          fi
+          bash .github/scripts/workshop-worker-ci.sh "$site" "${build[@]}"
       - name: Read back the source and engine identity
         env:
           QUAL_EXPECTED_SHA: ${{ steps.source.outputs.sha }}
@@ -154,20 +179,6 @@ jobs:
             args+=(--allow-legacy-full-map)
           fi
           ./beta/verify.py --dist qualification --mount root --seconds 40 "${args[@]}"
-      # Historical engine experiments must remain independent of today's
-      # release. Never compare their website against the current planner.
-      - name: Certify the Workshop planner against the app and site
-        if: github.event_name == 'pull_request' || inputs.source_ref == ''
-        env:
-          QUAL_SOURCE_SHA: ${{ steps.source.outputs.sha }}
-        run: |
-          set -euo pipefail
-          bash .github/scripts/install-apt-packages.sh lua5.1
-          site=qualification/civvis.wasm
-          if [[ "$QUAL_SOURCE_SHA" != "$(git rev-parse HEAD)" ]]; then
-            site=--build-browser
-          fi
-          bash .github/scripts/workshop-worker-ci.sh "$site"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
