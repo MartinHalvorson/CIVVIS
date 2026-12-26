@@ -892,6 +892,9 @@ impl AdvancedAi {
         /// Cartography first. See
         /// `advanced/religion_founder_heads_for_the_ocean.rs`.
         religion_founder_heads_for_the_ocean => enable_religion_founder_heads_for_the_ocean, disable_religion_founder_heads_for_the_ocean;
+        /// Republican Legacy takes the seat of any card worth less to the
+        /// empire. See `advanced/policies/legacy_seat.rs`.
+        republican_legacy_claims_its_seat => enable_republican_legacy_claims_its_seat, disable_republican_legacy_claims_its_seat;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.

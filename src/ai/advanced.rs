@@ -8036,6 +8036,10 @@ pub struct AdvancedAi {
     /// `religion-founder-heads-for-the-ocean`: see
     /// `advanced/religion_founder_heads_for_the_ocean.rs`. Off by default.
     religion_founder_heads_for_the_ocean: bool,
+    /// `republican-legacy-claims-its-seat`: Republican Legacy takes the seat
+    /// of any card worth less to the empire. See
+    /// `advanced/policies/legacy_seat.rs`. Off by default.
+    republican_legacy_claims_its_seat: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -11760,6 +11764,7 @@ impl AdvancedAi {
             queue_claim_turns: BTreeMap::new(),
             religious_veto_defence_2: false,
             religion_founder_heads_for_the_ocean: false,
+            republican_legacy_claims_its_seat: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
