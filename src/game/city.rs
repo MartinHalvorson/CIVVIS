@@ -39,6 +39,7 @@ mod leader_land;
 mod mining_civilizations;
 mod mother_russia;
 mod natural_wonder_gifts;
+mod pantheon_ground;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
 /// Canals and the two Wonders that cut a ship passage. See
@@ -209,6 +210,10 @@ struct CityYieldNames {
     camp_production: Name,
     camp: Name,
     quarry: Name,
+    shrine_production: Name,
+    temple_production: Name,
+    shrine_gold: Name,
+    temple_gold: Name,
     mine: Name,
     quarry_production: Name,
     plantation_food: Name,
@@ -329,6 +334,10 @@ impl CityYieldNames {
             camp_production: Name::new("camp_production"),
             camp: Name::new("camp"),
             quarry: Name::new("quarry"),
+            shrine_production: Name::new("shrine_production"),
+            temple_production: Name::new("temple_production"),
+            shrine_gold: Name::new("shrine_gold"),
+            temple_gold: Name::new("temple_gold"),
             mine: Name::new("mine"),
             quarry_production: Name::new("quarry_production"),
             plantation_food: Name::new("plantation_food"),
@@ -762,8 +771,9 @@ pub(crate) struct WorkedYieldTables {
     policy_district_yields: Vec<(Name, Name, CityYieldKind)>,
     /// Indexed by `belief.id()`: slot into `belief_city_yield_entries`.
     belief_city_yield_slot: Vec<u16>,
-    /// Dense `[holy_building_culture, shrine_food, temple_food, wonder_faith, work_ethic]`.
-    belief_city_yield_entries: Vec<[f64; 5]>,
+    /// Dense `[holy_building_culture, shrine_food, temple_food, wonder_faith, work_ethic,
+    /// shrine_production, temple_production, shrine_gold, temple_gold]`.
+    belief_city_yield_entries: Vec<[f64; 9]>,
     /// Indexed by `rules.beliefs.pantheon` position.
     pantheon_tile_yields: Vec<Option<PantheonTileYields>>,
     /// Indexed by `rules.civs` position (`player_fast.civ_idx`).
@@ -1163,7 +1173,7 @@ impl WorkedYieldTables {
             .collect();
 
         let mut belief_city_yield_slot: Vec<u16> = Vec::new();
-        let mut belief_city_yield_entries: Vec<[f64; 5]> = Vec::new();
+        let mut belief_city_yield_entries: Vec<[f64; 9]> = Vec::new();
         for belief_map in [
             &rules.beliefs.founder,
             &rules.beliefs.follower,
@@ -1188,6 +1198,14 @@ impl WorkedYieldTables {
                     spec.effects
                         .get_name(names.holy_site_production_from_adjacency)
                         .unwrap_or(0.0),
+                    spec.effects
+                        .get_name(names.shrine_production)
+                        .unwrap_or(0.0),
+                    spec.effects
+                        .get_name(names.temple_production)
+                        .unwrap_or(0.0),
+                    spec.effects.get_name(names.shrine_gold).unwrap_or(0.0),
+                    spec.effects.get_name(names.temple_gold).unwrap_or(0.0),
                 ];
                 if row.iter().any(|&v| v != 0.0) {
                     if let Ok(slot) = u16::try_from(belief_city_yield_entries.len()) {
@@ -1430,7 +1448,7 @@ impl WorkedYieldTables {
     }
 
     #[inline]
-    fn belief_city_yield(&self, belief: Name) -> Option<&[f64; 5]> {
+    fn belief_city_yield(&self, belief: Name) -> Option<&[f64; 9]> {
         let slot = *self.belief_city_yield_slot.get(belief.id() as usize)?;
         (slot != u16::MAX).then(|| &self.belief_city_yield_entries[slot as usize])
     }
@@ -5159,16 +5177,20 @@ impl Game {
         let need_wonders = !city.wonders.is_empty();
         let need_districts = !city.districts.is_empty();
         let mut choral_music = 0.0;
-        let mut shrine_food = 0.0;
-        let mut temple_food = 0.0;
+        let mut shrine = Yields::default();
+        let mut temple = Yields::default();
         let mut wonder_faith = 0.0;
         let mut work_ethic = 0.0;
         let mut add = |belief: Name| {
             if let Some(row) = tables.belief_city_yield(belief) {
                 if need_buildings {
                     choral_music += row[0];
-                    shrine_food += row[1];
-                    temple_food += row[2];
+                    shrine.food += row[1];
+                    temple.food += row[2];
+                    shrine.production += row[5];
+                    temple.production += row[6];
+                    shrine.gold += row[7];
+                    temple.gold += row[8];
                 }
                 if need_wonders {
                     wonder_faith += row[3];
@@ -5184,7 +5206,8 @@ impl Game {
         if dharma {
             self.each_minority_follower_belief(city, |belief, _| add(belief));
         }
-        if need_buildings && (choral_music != 0.0 || shrine_food != 0.0 || temple_food != 0.0) {
+        let pays = |building: &Yields| *building != Yields::default();
+        if need_buildings && (choral_music != 0.0 || pays(&shrine) || pays(&temple)) {
             for building in &city.buildings {
                 let is_shrine = self.building_is_family(building, names.shrine);
                 let is_temple = !is_shrine && self.building_is_family(building, names.temple);
@@ -5196,13 +5219,13 @@ impl Game {
                 }
                 // Choral Music pays a flat 2 for a Shrine and 4 for a Temple,
                 // so a Prasat's 6 Faith earns the Temple's 4.
-                let (family, food) = if is_shrine {
-                    (names.shrine, shrine_food)
+                let (family, paid) = if is_shrine {
+                    (names.shrine, shrine)
                 } else {
-                    (names.temple, temple_food)
+                    (names.temple, temple)
                 };
                 ys.culture += self.rules.buildings[&family].yields.faith * choral_music;
-                ys.food += food;
+                ys.add(paid);
             }
         }
         if need_wonders && wonder_faith > 0.0 {

@@ -29,10 +29,8 @@ fn rules_with_runtime_modifier() -> Rules {
 }
 
 fn install_runtime_modifier(game: &mut Game) {
-    let modifiers = rules_with_runtime_modifier().modifiers;
-    let mut rules = (*game.rules).clone();
-    rules.modifiers = modifiers;
-    game.rules = Arc::new(rules);
+    let modifiers = rules_with_runtime_modifier().modifiers.clone();
+    game.edit_rules().modifiers = modifiers;
 }
 
 #[test]
@@ -109,9 +107,7 @@ fn conditional_collections_follow_player_state_without_leaking_scope() {
             "effects": {"city_gold": 3}
         }
     }));
-    let mut rules = (*game.rules).clone();
-    rules.modifiers = Rules::from_values(files).unwrap().modifiers;
-    game.rules = Arc::new(rules);
+    game.edit_rules().modifiers = Rules::from_values(files).unwrap().modifiers.clone();
     for modifier in ["democracy_cities", "democracy_units", "democracy_player"] {
         game.attach_modifier_to_player(0, modifier).unwrap();
     }
@@ -163,9 +159,7 @@ fn an_attachment_opens_only_the_effects_it_carries() {
             "requirements": {"any": [{"policy": "urban_planning"}]}
         }
     }));
-    let mut rules = (*game.rules).clone();
-    rules.modifiers = Rules::from_values(files).unwrap().modifiers;
-    game.rules = Arc::new(rules);
+    game.edit_rules().modifiers = Rules::from_values(files).unwrap().modifiers.clone();
     let city = game.player_city_ids(0)[0];
     let palace = |game: &Game| game.building_modifier_yields(&game.cities[&city], "palace");
     let opaque = |game: &Game| {

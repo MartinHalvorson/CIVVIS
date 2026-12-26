@@ -164,14 +164,14 @@ class MoreThanTheAmount(unittest.TestCase):
         )
         moved = self.database(owner=("TraitModifiers", "TRAIT_ROME"))
         self.assertIsNone(self.unlike(self.database(), moved), "the card has a 0")
-        belief = "beliefs/follower/divine_inspiration/effects/wonder_faith"
-        rows = values.KEYED[belief].modifiers
+        garrison = "promotions/garrison/effects/district_defense"
+        rows = values.KEYED[garrison].modifiers
         had, has = (
             tables({name: owner for name in rows}, {name: {"Amount": "4"} for name in rows})
-            for owner in (("BeliefModifiers", "BELIEF_A"), ("TraitModifiers", "TRAIT_ROME"))
+            for owner in (("UnitPromotionModifiers", "PROMOTION_A"), ("TraitModifiers", "TRAIT_ROME"))
         )
         self.assertEqual(
-            values.told_apart(had, has, fidelity.load_ours)[belief],
+            values.told_apart(had, has, fidelity.load_ours)[garrison],
             [f"{name}: owner" for name in rows],
         )
         self.assertIsNone(self.unlike(self.database(), tables({}, {})), "that is a 0")
@@ -219,7 +219,14 @@ class CardsAndTheirConditions(unittest.TestCase):
             values.card_of("governments/fascism/effects/x"),
             ("GovernmentModifiers", "GOVERNMENT_FASCISM"),
         )
-        self.assertIsNone(values.card_of("beliefs/founder/tithe/effects/x"))
+        self.assertEqual(
+            values.card_of("beliefs/founder/tithe/effects/x"), ("BeliefModifiers", "BELIEF_TITHE")
+        )
+        self.assertEqual(
+            values.card_of("beliefs/enhancer/defender_of_the_faith/effects/x"),
+            ("BeliefModifiers", "BELIEF_DEFENDER_OF_FAITH"),
+        )
+        self.assertIsNone(values.card_of("promotions/battlecry/effects/x"))
 
     def test_a_government_is_paid_for_the_abilities_it_hands_out(self):
         database = tables(
@@ -317,6 +324,28 @@ class CardsAndTheirConditions(unittest.TestCase):
         )
         self.assertEqual(
             values.card_parts_left_out(before, before, fidelity.load_ours), set()
+        )
+
+    def test_a_belief_handed_out_under_another_condition_is_reported(self):
+        """Choral Music has no number of ours in the table: what it hands to the
+        cities is the same in both, and whom it hands it to is not."""
+        def database(asks, extra=()):
+            belief = "BeliefModifiers", "BELIEF_CHORAL_MUSIC"
+            return tables(
+                {"GIVES": belief, **{name: belief for name in extra}},
+                {"GIVES": {"ModifierId": "GIVEN"}, "GIVEN": {"Amount": "1"}},
+                {"GIVES": (asks, {})},
+            )
+
+        before = database("CITY_FOLLOWS_RELIGION")
+        self.assertEqual(
+            values.card_parts_left_out(before, database("CITY_HAS_TEMPLE"), fidelity.load_ours),
+            {("BELIEF_CHORAL_MUSIC", "GIVES")},
+        )
+        kongo = database("CITY_FOLLOWS_RELIGION", (f"{values.FOR_KONGO}GOLD", "MORE"))
+        self.assertEqual(
+            values.card_parts_left_out(before, kongo, fidelity.load_ours),
+            {("BELIEF_CHORAL_MUSIC", "MORE")},
         )
 
 

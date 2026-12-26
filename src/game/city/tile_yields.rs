@@ -4,6 +4,7 @@
 //! research and civilization add to the improvement on it, what stands beside it, and what its
 //! city adds: [`CityTileBonuses`], worked out once for all the tiles of a city.
 
+use super::pantheon_ground::PantheonGround;
 use super::*;
 
 /// What a building adds to the tiles of its city.
@@ -138,18 +139,30 @@ pub(super) struct PantheonTileYields {
     breathtaking_appeal_faith: f64,
     pasture_culture: f64,
     fishing_boats_production: f64,
+    fishing_boats_culture: f64,
     camp_food: f64,
     camp_production: f64,
+    camp_gold: f64,
     quarry_faith: f64,
+    quarry_production: f64,
     plantation_culture: f64,
     resource_mine_faith: f64,
+    resource_mine_gold: f64,
     strategic_improved_production: f64,
     strategic_improved_faith: f64,
+    ground: Option<PantheonGround>,
 }
 
 impl PantheonTileYields {
     pub(super) fn of(effects: &crate::effect_map::EffectMap) -> Option<Self> {
-        read_row(effects, Self::cell)
+        let row = read_row(effects, Self::cell);
+        let Some(ground) = PantheonGround::of(effects) else {
+            return row;
+        };
+        Some(Self {
+            ground: Some(ground),
+            ..row.unwrap_or_default()
+        })
     }
 
     fn cell<'a>(&'a mut self, effect: &str) -> Option<&'a mut f64> {
@@ -159,11 +172,15 @@ impl PantheonTileYields {
             "breathtaking_appeal_faith" => &mut self.breathtaking_appeal_faith,
             "pasture_culture" => &mut self.pasture_culture,
             "fishing_boats_production" => &mut self.fishing_boats_production,
+            "fishing_boats_culture" => &mut self.fishing_boats_culture,
             "camp_food" => &mut self.camp_food,
             "camp_production" => &mut self.camp_production,
+            "camp_gold" => &mut self.camp_gold,
             "quarry_faith" => &mut self.quarry_faith,
+            "quarry_production" => &mut self.quarry_production,
             "plantation_culture" => &mut self.plantation_culture,
             "resource_mine_faith" => &mut self.resource_mine_faith,
+            "resource_mine_gold" => &mut self.resource_mine_gold,
             "strategic_improved_production" => &mut self.strategic_improved_production,
             "strategic_improved_faith" => &mut self.strategic_improved_faith,
             _ => return None,
@@ -182,11 +199,14 @@ impl PantheonTileYields {
             yields.culture += self.pasture_culture;
         } else if improvement == names.fishing_boats {
             yields.production += self.fishing_boats_production;
+            yields.culture += self.fishing_boats_culture;
         } else if improvement == names.camp {
             yields.food += self.camp_food;
             yields.production += self.camp_production;
+            yields.gold += self.camp_gold;
         } else if improvement == names.quarry {
             yields.faith += self.quarry_faith;
+            yields.production += self.quarry_production;
         } else if improvement == names.plantation {
             yields.culture += self.plantation_culture;
         }
@@ -196,6 +216,7 @@ impl PantheonTileYields {
         // Religious Idols: a Mine over a bonus or luxury resource.
         if improvement == names.mine && (class == 1 || class == 2) {
             yields.faith += self.resource_mine_faith;
+            yields.gold += self.resource_mine_gold;
         }
         // God of Craftsmen: any improved strategic resource.
         if class == 3 {
@@ -597,6 +618,9 @@ impl Game {
             }
             if pantheon.breathtaking_appeal_faith != 0.0 && self.tile_appeal(pos) >= 4 {
                 yields.faith += pantheon.breathtaking_appeal_faith;
+            }
+            if let Some(ground) = &pantheon.ground {
+                self.add_pantheon_ground(ground, city.pos, pos, tile, yields);
             }
             if let Some(improvement) = improvement {
                 pantheon.add_improved(tables, names, improvement, tile.resource, yields);

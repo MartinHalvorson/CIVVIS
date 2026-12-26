@@ -579,7 +579,7 @@ fn saved_rules(s: &GameSer) -> Arc<Rules> {
     if s.map.tiles.values().any(|tile| tile.terrain == "unknown") {
         // Mirror-only terrain is injected after normal ruleset loading so it
         // survives a save round trip without changing the audited fingerprint.
-        Arc::make_mut(&mut rules).enable_unknown_terrain();
+        Rules::edit(&mut rules).enable_unknown_terrain();
     }
     let majors = s.players.iter().filter(|player| player.is_major());
     let civs: Vec<String> = majors.map(|player| player.civ.clone()).collect();
@@ -587,7 +587,7 @@ fn saved_rules(s: &GameSer) -> Arc<Rules> {
         .iter()
         .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
     {
-        leader_roster::install_neutral_identities(Arc::make_mut(&mut rules), &civs);
+        leader_roster::install_neutral_identities(Rules::edit(&mut rules), &civs);
     }
     rules
 }

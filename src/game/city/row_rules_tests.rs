@@ -154,7 +154,7 @@ fn the_colosseum_steadies_cities_near_its_own_plot() {
     // apart by a board where only the Loyalty is left.
     assert!(loyalty(&mut game, Some(near)) >= without + 2.0);
     assert_eq!(loyalty(&mut game, Some(far)), without);
-    let rules = std::sync::Arc::make_mut(&mut game.rules);
+    let rules = game.edit_rules();
     rules.wonders.get_mut("colosseum").unwrap().amenity = 0.0;
     let without = loyalty(&mut game, None);
     for (site, more) in [(near, 2.0), (far, 0.0)] {
