@@ -180,6 +180,21 @@ impl Game {
         }
     }
 
+    /// The league's Holy Waters: what a unit of the religion's founder heals on the
+    /// land of any city that follows it (`REQUIREMENT_NEAR_RELIGIOUS_CITY`, as Just
+    /// War's, and whoever owns the city).
+    fn holy_ground_heal(&self, owner: usize, city: Option<&City>) -> i32 {
+        let Some(religion) = self.players[owner].religion.as_deref() else {
+            return 0;
+        };
+        let heal = self.religion_belief_effect(religion, crate::name!("holy_waters_unit_heal"));
+        if heal != 0.0 && city.is_some_and(|city| self.city_religion(city) == Some(religion)) {
+            heal as i32
+        } else {
+            0
+        }
+    }
+
     /// Whether `unit` is cut off from healing by its fuel: it burns a
     /// strategic resource each turn (`resource_maintenance`), does not have
     /// its upkeep waived, and its owner holds less than
@@ -269,6 +284,7 @@ impl Game {
         let owner_city = tile
             .and_then(|tile| tile.owner_city)
             .and_then(|city_id| self.cities.get(&city_id));
+        let holy_ground_heal = self.holy_ground_heal(owner, owner_city);
         // Twilight Valor: nothing its owner has heals outside the owner's own
         // territory, not even beside a Medic.
         if owner_city.is_none_or(|city| city.owner != owner)
@@ -338,7 +354,7 @@ impl Game {
                 .map(|other| self.promotion_effect(&self.units[&other], names.adjacent_heal))
                 .fold(0.0, f64::max);
             best = best.max(chaplain);
-            return best.round() as i32 + holy_site_heal + holy_waters_heal;
+            return best.round() as i32 + holy_site_heal + holy_waters_heal + holy_ground_heal;
         }
         if domain == Some("sea")
             && owner_city.is_some_and(|city| {
@@ -388,7 +404,7 @@ impl Game {
         } else {
             0
         };
-        let support_heal = support_heal + physician + field_medicine;
+        let support_heal = support_heal + physician + field_medicine + holy_ground_heal;
         if naval_or_embarked {
             let friendly = owner_city.is_some_and(|city| self.heals_as_at_home(owner, city.owner));
             if friendly {

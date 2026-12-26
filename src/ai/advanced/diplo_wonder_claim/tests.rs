@@ -385,7 +385,7 @@ fn a_religious_seat_on_the_statues_road_claims_the_statue_beside_the_temple() {
 /// points and all but a sliver of its cost in: a finisher at its last turn.
 fn finisher_board() -> (Game, u32, Item) {
     let (mut game, city, item) = mahabodhi_board();
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .wonders
         .get_mut("mahabodhi_temple")
         .unwrap()
@@ -645,7 +645,8 @@ fn a_finisher_is_started_past_the_thirty_turn_bar() {
 
     // Two points are not a finisher: the bar stands.
     let mut lesser = far.clone();
-    std::sync::Arc::make_mut(&mut lesser.rules)
+    lesser
+        .edit_rules()
         .wonders
         .get_mut("mahabodhi_temple")
         .unwrap()

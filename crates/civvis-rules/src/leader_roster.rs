@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-use crate::rules::{CivSpec, Rules};
+use crate::rules::{CivSpec, RuleSheet};
 
 /// The three deliberately ordered leader collections exposed by setup.
 ///
@@ -280,7 +280,7 @@ pub fn legacy_true_start(index: usize) -> TrueStartPoint {
 /// rule lookups remain safe.  Existing legacy rules rows are deliberately
 /// replaced too: no agenda, effects, bias, or unique content leaks through a
 /// historical name which happens to match an older modeled civilization.
-pub fn install_neutral_identities(rules: &mut Rules, identities: &[String]) {
+pub fn install_neutral_identities(rules: &mut RuleSheet, identities: &[String]) {
     for civ in identities {
         let Some(record) = entry(civ) else {
             continue;
