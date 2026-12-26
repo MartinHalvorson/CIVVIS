@@ -890,12 +890,15 @@ impl Game {
                     delta += per_mission;
                 }
             }
-            if has_policy_effects {
-                delta += if let Some(c) = ctx.filter(|_| !trace_policy_reads) {
-                    c.foreign_continent_city_loyalty_policy
-                } else {
-                    self.policy_effect(pid, names.foreign_continent_city_loyalty)
-                };
+        }
+        if has_policy_effects {
+            let colonial = if let Some(c) = ctx.filter(|_| !trace_policy_reads) {
+                c.foreign_continent_city_loyalty_policy
+            } else {
+                self.policy_effect(pid, names.foreign_continent_city_loyalty)
+            };
+            if colonial != 0.0 && self.is_colony_ground(pid, cpos) {
+                delta += colonial;
             }
         }
         // Automated Workforce's ADJUST_IDENTITY_PER_TURN (-5), every city.
@@ -1372,9 +1375,12 @@ impl Game {
                     delta += per_mission;
                 }
             }
-            if ctx.has_policy_effects {
-                delta += ctx.foreign_continent_city_loyalty_policy;
-            }
+        }
+        if ctx.has_policy_effects
+            && ctx.foreign_continent_city_loyalty_policy != 0.0
+            && self.is_colony_ground(pid, site)
+        {
+            delta += ctx.foreign_continent_city_loyalty_policy;
         }
         if ctx.has_policy_effects {
             delta += ctx.city_loyalty_policy;

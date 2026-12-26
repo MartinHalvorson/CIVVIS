@@ -66,6 +66,7 @@ struct HousingNames {
     housing_at_2_districts: Name,
     housing_at_3_districts: Name,
     housing_at_1_district: Name,
+    housing_per_specialty_district: Name,
     governor_housing: Name,
 }
 
@@ -94,6 +95,7 @@ impl HousingNames {
             housing_at_2_districts: crate::name!("housing_at_2_districts"),
             housing_at_3_districts: crate::name!("housing_at_3_districts"),
             housing_at_1_district: crate::name!("housing_at_1_district"),
+            housing_per_specialty_district: crate::name!("housing_per_specialty_district"),
             governor_housing: crate::name!("governor_housing"),
         })
     }
@@ -540,6 +542,7 @@ impl Game {
                 if governor_titles >= 2 {
                     s.civics += p_sums[4];
                 }
+                s.civics += p_sums[5] * specialty_districts as f64;
             }
         } else if !player.policies.is_empty()
             || !player.attached_modifiers.is_empty()
@@ -807,6 +810,8 @@ impl Game {
             civics += self.policy_effect(owner, names.governor_housing);
         }
         civics
+            + self.policy_effect(owner, names.housing_per_specialty_district)
+                * specialty_districts as f64
     }
 
     /// Housing left (Housing minus Population) throttles growth at the three

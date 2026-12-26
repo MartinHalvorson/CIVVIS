@@ -5000,11 +5000,15 @@ python tools/civ6_fidelity.py --max-divergences 0  # CI ratchet
 ```
 
 What an ability is worth is an argument of a row of `Modifiers`, and the table
-`Abilities` compares 114 of them with the numbers the engine reads.
+`Abilities` compares 175 of them with the numbers the engine reads.
 `tools/civ6_ability_values.py` pairs each with its modifier. It has the abilities
 that a ruleset CIVVIS plays gives another amount, not all of them. Those whose
 rule is code have their amount in `data/abilities.json`, under the modifier's own
 name. A modifier that no card, trait, building or unit has any more is worth 0.
+The table `UnitProductionCards` compares the cards that hurry units, class by class
+and era by era. It found one: Maritime Industries, Press Gangs and International
+Waters have no row for `PROMOTION_CLASS_NAVAL_CARRIER`, and International Waters
+hurried an Aircraft Carrier here.
 
 It needs a local installation (auto-detected, or `--civ6` / `$CIV6_DIR`). It
 reads the game files and never copies them into the repository; only the

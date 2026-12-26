@@ -663,9 +663,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // counts from beside the border too, the second on friendly land only.
     // 2026-12-25: `abilities.json`: 42 amounts of `ModifierArguments` move out of
     // the engine's code, at the same values.
+    //
+    // Moved on 2026-12-25 by `colony_distance_from_capital`, 0 in the game: a
+    // colony is a city on another continent. It is a distance in the league.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:f528487372909fd4"
+        "fnv1a64:8cd9f42b3cc8496c"
     );
 }
 
