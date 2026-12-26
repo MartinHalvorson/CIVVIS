@@ -222,7 +222,7 @@ fn the_sweep_adds_what_the_old_sweep_added() {
         for pid in 0..2 {
             for (by, _) in HOUSES_MORE {
                 let by = Name::new(by);
-                if game.rules.techs.contains_key(&by) {
+                if game.rules.techs.contains_key(by) {
                     game.players[pid].techs.insert(by);
                 } else {
                     game.players[pid].civics.insert(by);
@@ -263,7 +263,7 @@ fn six_improvements_house_one_more_in_their_time() {
         let mut game = game.clone();
         assert_eq!(improvements(&game), bare + first, "{improvement}");
         let by = Name::new(by);
-        if game.rules.techs.contains_key(&by) {
+        if game.rules.techs.contains_key(by) {
             game.players[0].techs.insert(by);
         } else {
             game.players[0].civics.insert(by);

@@ -3925,3 +3925,17 @@ The engine before this change measures **15,838 decisions /
 `0x5c55_4d92_9025_c534`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v142 (2026-12-25) — lakes count as coast, and homes gain Housing when the game says
+
+A Lighthouse gives a lakeside city its 2 further Housing, and a city founded by a lake no
+longer earns the Eureka for Sailing. Stepwells, Golf Courses and Kampungs house one more
+from Sanitation, Globalization and Mass Production. A Neighborhood at Appeal -1 or -3 houses
+one more. The rules are in `FIDELITY.md`, "What a lake counts for", "Improvements that house
+more later" and "Where Appeal's steps lie for a home".
+
+The engine before this change measures **15,814 decisions /
+`0x5c55_4d92_9025_c534`**. The corrected engine measures **15,889 decisions /
+`0xdc59_a516_5639_cd44`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
