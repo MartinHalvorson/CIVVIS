@@ -220,7 +220,7 @@ impl Game {
             RouteTrait::Aksum if !domestic => {
                 // `TRADE_ROUTE_YIELD_PER_LOCAL_{BONUS,LUXURY,STRATEGIC}_RESOURCE`:
                 // artifacts have no row, and a deposit pays once it is in sight.
-                let resources = self.count_owned_tiles(origin, |tile| {
+                let resources = self.count_tiles_in_reach(origin, |tile| {
                     (tile.resource)
                         .is_some_and(|resource| self.resource_pays_beside(origin.owner, resource))
                 });
@@ -315,11 +315,16 @@ impl Game {
             .count() as f64
     }
 
-    fn count_owned_tiles(&self, city: &City, counts: impl Fn(&Tile) -> bool) -> f64 {
-        city.owned_tiles
-            .iter()
-            .filter(|&&position| self.map.get(position).is_some_and(&counts))
-            .count() as f64
+    /// How many resources of a class a route finds at `city`: as far as its
+    /// citizens can work, of kinds its own owner can see, improved or not. The
+    /// game has one count (library, `331a64`) for either end of a route.
+    pub(in crate::game) fn route_resources(&self, city: &City, class: &str) -> f64 {
+        self.count_tiles_in_reach(city, |tile| {
+            tile.resource.is_some_and(|resource| {
+                self.rules.resources[resource].class == class
+                    && self.resource_visible_to(city.owner, resource)
+            })
+        })
     }
 }
 

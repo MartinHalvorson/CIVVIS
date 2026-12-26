@@ -1864,7 +1864,7 @@ impl Game {
             if tile.improvement.is_none()
                 || tile.pillaged
                 || tile.district.is_some()
-                || self.wdist(city.pos, position) > 3
+                || self.wdist(city.pos, position) > CITY_WORK_RANGE
                 || !self.resource_visible_to(city.owner, resource)
             {
                 continue;

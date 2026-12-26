@@ -10972,6 +10972,20 @@ many readings each way of counting gives exactly (200 games):
 
 🟡 Most of the misses are a constant 1 more in a few cities, unexplained.
 
+**What a route finds at a city** is the other count (`331a64`), the same for either end:
+resources within those 3 tiles that the city's owner can see, improved or not. Ethiopia's
+Faith, Market Economy, Amsterdam, Antioch, Venice, the Torre de Belém and John Rockefeller
+use it. We counted all the city owned, wanted an improvement for Rockefeller, and paid for
+resources the far city's owner could not see. Where the two ways differ by an odd number,
+Ethiopia's half a Faith tells them apart: 2,974 readings fit the 3 tiles and 29 all the
+land. When Market Economy came in or went out, in 62 readings where the counts differ:
+
+| Luxury and Strategic resources there | Readings it gives exactly |
+|---|---:|
+| in sight within 3 tiles | 55 |
+| all the city owns (ours) | 30 |
+| improved within 3 tiles (the card's text) | 23 |
+
 **The Grand Bazaar** gives no Amenity for a luxury under the City Center (we did). Its
 Strategic half is "1 extra Strategic resource for every different type of
 Strategic resource this city has improved", and every source in the city has that much

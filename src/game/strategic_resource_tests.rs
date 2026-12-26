@@ -277,10 +277,8 @@ fn alternate_water_resources_connect_and_repair_without_builder_charges() {
         game.connected_resource_census(0).get(&Name::new("oil")),
         Some(&1)
     );
-    assert_eq!(
-        game.city_connected_strategic_resources(&game.cities[&city]),
-        1
-    );
+    let on_routes = game.route_resources(&game.cities[&city], "strategic");
+    assert_eq!(on_routes, 1.0);
     assert_eq!(game.strategic_resource_rate(0, "oil"), 3.0);
 
     game.map.tiles.get_mut(&position).unwrap().pillaged = true;
@@ -289,10 +287,8 @@ fn alternate_water_resources_connect_and_repair_without_builder_charges() {
         game.connected_resource_census(0).get(&Name::new("oil")),
         None
     );
-    assert_eq!(
-        game.city_connected_strategic_resources(&game.cities[&city]),
-        0
-    );
+    let on_routes = game.route_resources(&game.cities[&city], "strategic");
+    assert_eq!(on_routes, 1.0, "pillaged or not");
     assert_eq!(game.strategic_resource_rate(0, "oil"), 0.0);
 
     let builder = game.spawn_test_unit("builder", 0, position);

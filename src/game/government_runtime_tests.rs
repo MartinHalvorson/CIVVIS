@@ -78,6 +78,13 @@ fn market_economy_is_worth_what_the_far_city_owns() {
     assert_eq!(gold_for(&mut game, &["wine"]) - bare, 1.0, "one luxury");
     assert_eq!(
         gold_for(&mut game, &["wine", "iron"]) - bare,
+        1.0,
+        "Iron its owner cannot see"
+    );
+    let far = &mut game.players[1];
+    far.techs.insert(crate::name!("bronze_working"));
+    assert_eq!(
+        gold_for(&mut game, &["wine", "iron"]) - bare,
         2.0,
         "plus one strategic"
     );
@@ -86,6 +93,23 @@ fn market_economy_is_worth_what_the_far_city_owns() {
         2.0,
         "a bonus resource is worth nothing"
     );
+    // Land the far city owns and cannot work is not counted.
+    let bare = gold_for(&mut game, &[]);
+    let center = game.cities[&abroad].pos;
+    for (tiles_away, gold) in [(4, 0.0), (3, 1.0)] {
+        let ring = game.map.tiles.keys().copied().filter(|at| {
+            let free = game.map.tiles[at].owner_city.is_none();
+            free && game.wdist(center, *at) == tiles_away
+        });
+        let at = ring.min().unwrap();
+        game.map.tiles.get_mut(&at).unwrap().resource = Some(crate::name!("wine"));
+        let city = game.cities.get_mut(&abroad).unwrap();
+        city.owned_tiles.push(at);
+        game.query_memo();
+        let paid = game.city_yields(home).gold - bare;
+        assert_eq!(paid, gold, "{tiles_away} tiles away");
+        game.cities.get_mut(&abroad).unwrap().owned_tiles.pop();
+    }
 
     // A domestic route earns none of it.
     game.routes.clear();

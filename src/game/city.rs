@@ -738,6 +738,8 @@ pub(crate) struct WorkedYieldTables {
     resource_yield_slot: Vec<u16>,
     resource_yield_entries: Vec<Yields>,
     resource_cereal: Vec<bool>,
+    /// 0 = other, 1 = luxury, 2 = bonus, 3 = strategic (indexed by `Name::id()`).
+    resource_class: Vec<u8>,
     improvement_yield_slot: Vec<u16>,
     improvement_yield_entries: Vec<Yields>,
     imp_yield_kind: Vec<ImpYieldKind>,
@@ -877,11 +879,13 @@ impl WorkedYieldTables {
         let mut resource_yield_slot: Vec<u16> = Vec::new();
         let mut resource_yield_entries: Vec<Yields> = Vec::with_capacity(rules.resources.len());
         let mut resource_cereal = Vec::new();
+        let mut resource_class = Vec::new();
         for (&name, spec) in &rules.resources {
             let id = name.id() as usize;
             if id >= resource_yield_slot.len() {
                 resource_yield_slot.resize(id + 1, u16::MAX);
                 resource_cereal.resize(id + 1, false);
+                resource_class.resize(id + 1, 0);
             }
             if let Ok(slot) = u16::try_from(resource_yield_entries.len()) {
                 if slot < u16::MAX {
@@ -890,6 +894,12 @@ impl WorkedYieldTables {
                 }
             }
             resource_cereal[id] = matches!(name.as_str(), "maize" | "rice" | "wheat");
+            resource_class[id] = match spec.class.as_str() {
+                "luxury" => 1,
+                "bonus" => 2,
+                "strategic" => 3,
+                _ => 0,
+            };
         }
 
         let mut improvement_yield_slot: Vec<u16> = Vec::new();
@@ -1317,6 +1327,7 @@ impl WorkedYieldTables {
             resource_yield_slot,
             resource_yield_entries,
             resource_cereal,
+            resource_class,
             improvement_yield_slot,
             improvement_yield_entries,
             imp_yield_kind,
