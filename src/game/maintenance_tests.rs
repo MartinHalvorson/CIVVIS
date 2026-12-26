@@ -97,6 +97,50 @@ fn unit_upkeep_uses_per_type_formation_and_policy_values() {
     assert_eq!(baseline.players[0].gold - game.players[0].gold, 2.0);
 }
 
+/// `ELITEFORCES_EXTRA_MAINTENANCE` is a discount of -2. The host passes over a
+/// type without an upkeep and prices every other one, a Spy and a support unit
+/// too.
+#[test]
+fn elite_forces_costs_every_unit_with_an_upkeep_two_more() {
+    let (mut game, city) = one_city();
+    let mut other = game.clone();
+    other.players[0]
+        .policies
+        .insert(crate::name!("elite_forces"));
+    let mut both = other.clone();
+    both.players[0]
+        .policies
+        .insert(crate::name!("conscription"));
+    let pos = game.cities[&city].pos;
+    for (kind, formation, alone, elite, with_conscription) in [
+        ("scout", 0, 0.0, 0.0, 0.0),
+        ("warrior", 0, 0.0, 0.0, 0.0),
+        ("warrior", 1, 0.0, 0.0, 0.0),
+        ("builder", 0, 0.0, 0.0, 0.0),
+        ("archer", 0, 1.0, 3.0, 2.0),
+        ("crossbowman", 1, 5.0, 7.0, 6.0),
+        ("crossbowman", 2, 6.0, 8.0, 7.0),
+        ("medic", 0, 5.0, 7.0, 6.0),
+        ("spy", 0, 4.0, 6.0, 5.0),
+    ] {
+        for (board, upkeep) in [
+            (&mut game, alone),
+            (&mut other, elite),
+            (&mut both, with_conscription),
+        ] {
+            let uid = board.spawn_unit(kind, 0, pos);
+            board.units.get_mut(&uid).unwrap().formation = formation;
+            let unit = board.units[&uid].clone();
+            assert_eq!(
+                board.unit_gold_maintenance_cost(0, &unit),
+                upkeep,
+                "{kind}, formation {formation}"
+            );
+            board.remove_unit(uid);
+        }
+    }
+}
+
 #[test]
 fn a_corps_pays_a_whole_gold_for_the_half() {
     let (mut game, city) = one_city();

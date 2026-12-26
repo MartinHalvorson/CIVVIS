@@ -131,3 +131,141 @@ fn vesuvius_kills_everyone_a_civilian_can_be() {
     assert!(!game.units.contains_key(&builder));
     assert!((10..=30).contains(&game.units[&warrior].hp));
 }
+
+/// Every kind of ground beside a volcano that is sure to enrich what it reaches.
+fn certain(game: &mut Game) {
+    let spec = game
+        .edit_rules()
+        .disasters
+        .get_mut("volcanic_eruption")
+        .unwrap();
+    spec.fertility_chance = vec![1.0; 3];
+    for own in spec.wonder_rows.values_mut() {
+        own.fertility_chance = vec![1.0; 3];
+    }
+}
+
+#[test]
+fn an_eruption_reaches_bare_ground_what_can_be_cleared_and_old_soil() {
+    let (mut start, peak, near, _) = volcano("volcano");
+    certain(&mut start);
+    for (feature, reached) in [
+        (None, true),
+        (Some("forest"), true),
+        (Some("jungle"), true),
+        (Some("marsh"), true),
+        (Some("volcanic_soil"), true),
+        (Some("floodplains"), false),
+        (Some("grassland_floodplains"), false),
+        (Some("plains_floodplains"), false),
+        (Some("oasis"), false),
+        (Some("geothermal_fissure"), false),
+        (Some("burnt_forest"), false),
+        (Some("chocolate_hills"), false),
+    ] {
+        let mut game = start.clone();
+        let feature = feature.map(Name::new);
+        for pos in &near {
+            let tile = game.map.tiles.get_mut(pos).unwrap();
+            tile.feature = feature;
+            tile.improvement = Some(crate::name!("farm"));
+        }
+        let builder = game.spawn_unit("warrior", 0, near[0]);
+        game.resolve_eruption(peak, 2);
+        for pos in &near {
+            let tile = &game.map.tiles[pos];
+            let soil = tile.feature == Some(crate::name!("volcanic_soil"));
+            let hit = tile.pillaged || tile.improvement.is_none();
+            let richer = tile.disaster_food > 0.0;
+            assert_eq!(
+                (soil, hit, richer),
+                (reached, reached, reached),
+                "{feature:?}"
+            );
+            assert!(reached || tile.feature == feature);
+        }
+        assert_eq!(game.units[&builder].hp < 100, reached, "{feature:?}");
+    }
+}
+
+#[test]
+fn the_ash_takes_bonus_resources_and_no_other() {
+    let (start, peak, near, _) = volcano("volcano");
+    for (resource, feature, stays) in [
+        ("wheat", None, false),
+        ("cattle", None, false),
+        ("deer", Some("forest"), false),
+        ("wheat", Some("grassland_floodplains"), true),
+        ("tea", None, true),
+        ("horses", None, true),
+        ("antiquity_site", None, true),
+    ] {
+        let mut game = start.clone();
+        for pos in &near {
+            let tile = game.map.tiles.get_mut(pos).unwrap();
+            tile.resource = Some(Name::new(resource));
+            tile.feature = feature.map(Name::new);
+        }
+        game.resolve_eruption(peak, 1);
+        for pos in &near {
+            let kept = game.map.tiles[pos].resource == Some(Name::new(resource));
+            assert_eq!(kept, stays, "{resource} on {feature:?}");
+        }
+    }
+}
+
+#[test]
+fn it_reaches_the_water_beside_it_and_leaves_no_soil_there() {
+    let (mut game, peak, near, _) = volcano("volcano");
+    certain(&mut game);
+    for pos in &near {
+        let tile = game.map.tiles.get_mut(pos).unwrap();
+        tile.terrain = crate::name!("coast");
+        tile.resource = Some(crate::name!("fish"));
+        tile.improvement = Some(crate::name!("fishing_boats"));
+    }
+    game.resolve_eruption(peak, 2);
+    for pos in &near {
+        let tile = &game.map.tiles[pos];
+        assert!(tile.pillaged || tile.improvement.is_none());
+        assert_eq!((tile.resource, tile.feature), (None, None));
+        assert_eq!(tile.disaster_food, 0.0);
+    }
+}
+
+/// Bare Grassland around a city of seat 0 whose Liang keeps damage out.
+fn sheltered() -> (Game, Pos, Vec<Pos>) {
+    let (mut game, peak, near, _) = volcano("volcano");
+    certain(&mut game);
+    let home = game.place_city(0, (peak.0 + 2, peak.1), None);
+    for pos in &near {
+        let tile = game.map.tiles.get_mut(pos).unwrap();
+        tile.owner_city = Some(home);
+        tile.improvement = Some(crate::name!("farm"));
+    }
+    game.turn = 50;
+    game.players[0].governor_roster.insert(
+        "liang".into(),
+        GovernorState {
+            city: Some(home),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: ["reinforced_materials".into()].into_iter().collect(),
+        },
+    );
+    game.sync_governor_cities(0);
+    assert!(game.disaster_immune(near[0], None));
+    (game, peak, near)
+}
+
+#[test]
+fn reinforced_materials_keep_the_damage_out_and_let_the_fertility_in() {
+    let (mut game, peak, near) = sheltered();
+    game.resolve_eruption(peak, 2);
+    for pos in &near {
+        let tile = &game.map.tiles[pos];
+        assert!(!tile.pillaged && tile.improvement.is_some());
+        assert_eq!(tile.feature, Some(crate::name!("volcanic_soil")));
+        assert_eq!(tile.disaster_food, 1.0);
+    }
+}
