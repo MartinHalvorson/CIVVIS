@@ -1144,8 +1144,9 @@ for lane,suffix in pairs(solo) do
     assert(h.reference(true,{[lane]=true}):find("^pangaea2"),"keep duels separate")
 end
 assert(h.reference(false,{tourist=true,moonshot=true})=="continents6_no_diplo_religion")
+local choices = {"site","mixed","firaxis","split","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}
 for mask=0,31 do
-    for _, mode in ipairs({"mixed","firaxis","split","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}) do
+    for _, mode in ipairs(choices) do
         local row=world(mode)
         for i,key in ipairs(keys) do row.off[key] = math.floor(mask / 2^(i-1)) % 2 == 0 end
         for seat=1,5 do
@@ -1157,9 +1158,14 @@ for mask=0,31 do
                 end
             end
             local plays=mode~="firaxis" and (mode~="split" or seat%2==1)
-            assert(total==(plays and mode~="foundry" and mask~=0 and 1 or 0))
-            assert(row:active(seat,"SCORE")== (plays and mode~="foundry" and mask==0))
-            assert(row:active(seat,"INDUSTRY")== (mode=="foundry"))
+            local agent = mode
+            if mode=="site" then
+                local deal = row.env.ExposedMembers.CivvisRivalsSite()
+                agent = assert(deal:match(seat .. "=(%a+)"))
+            end
+            assert(total==(plays and agent~="foundry" and mask~=0 and 1 or 0))
+            assert(row:active(seat,"SCORE")== (plays and agent~="foundry" and mask==0))
+            assert(row:active(seat,"INDUSTRY")== (agent=="foundry"))
             if mode=="forward" then
                 row:start(seat)
                 assert(row.players[seat].properties.CivvisRivalsMemory1:match("^jack|"), "ForwardSettle shares Jack's plan")
@@ -1728,7 +1734,7 @@ end
 for _, mode in ipairs({1161765858, 20463770, -413661464, 3881305832, 285185446}) do
     assert(not world(nil,true,false,mode):active(1,"WORKS"))
     assert(not world("firaxis",true,false,mode):active(1,"WORKS"))
-    for _, choice in ipairs({"mixed","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}) do
+    for _, choice in ipairs({"site","mixed","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}) do
         local rival = world(choice,true,false,mode)
         rival:start(1)
         assert(rival:active(1,"WORKS"), choice)
@@ -2229,4 +2235,4 @@ local function playerElo()
     assert(c.FinalElo.hidden and view()==1000)
 end
 playerElo()
-print("CIVVIS AI fix: verified the subscriber scripts, 8 difficulties, 32 victory masks, 12 AI choices and local report.")
+print("CIVVIS AI fix: verified the subscriber scripts, 8 difficulties, 32 victory masks, " .. #choices .. " AI choices and local report.")
