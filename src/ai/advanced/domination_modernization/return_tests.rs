@@ -195,6 +195,7 @@ fn return_preserves_roles_cash_permissions_and_nearby_combat() {
             "enemy_city" => {
                 g.at_war.insert((0, 1));
                 g.found_city_for(1, (13, 4), None);
+                g.players[0].explored.insert((13, 4));
             }
             "home_threat" => plan.threatened_city = Some(g.player_city_ids(0)[0]),
             "encampment" => {
@@ -203,6 +204,7 @@ fn return_preserves_roles_cash_permissions_and_nearby_combat() {
                 let tile = g.map.tiles.get_mut(&(13, 4)).unwrap();
                 tile.owner_city = Some(cid);
                 tile.district = Some(crate::name!("encampment"));
+                g.players[0].explored.insert((13, 4));
             }
             "host_unknown" | "host_gold" | "host_material" | "host_cash_quote" => {
                 let blocked = match case {
@@ -392,5 +394,39 @@ fn major_war_prepares_upgrades_even_when_the_current_objective_is_a_minor() {
     assert_eq!(
         ai.domination_upgrade_return_step(&mut g, 0, uid, &plan),
         Some(true)
+    );
+}
+
+#[test]
+fn fogged_enemy_unit_or_unexplored_city_does_not_block_upgrade_return() {
+    let (mut g, mut ai, plan, uid) = fixture();
+    g.at_war.insert((0, 1));
+    // Spawn an enemy warrior 4 tiles east of our archer at (11, 4): inside the
+    // 6-tile combat radius but outside the archer's 2-tile sight.
+    g.spawn_test_unit("warrior", 1, (15, 4));
+    assert_eq!(
+        ai.domination_upgrade_return_step(&mut g, 0, uid, &plan),
+        Some(true),
+        "an unseen enemy soldier in fog must not block upgrade return"
+    );
+
+    let (mut g, mut ai, plan, uid) = fixture();
+    g.at_war.insert((0, 1));
+    g.spawn_test_unit("warrior", 1, (15, 4));
+    g.spawn_test_unit("scout", 0, (14, 4));
+    assert_eq!(
+        ai.domination_upgrade_return_step(&mut g, 0, uid, &plan),
+        None,
+        "once spotted by a friendly scout, the enemy soldier blocks upgrade return"
+    );
+
+    let (mut g, mut ai, plan, uid) = fixture();
+    g.at_war.insert((0, 1));
+    g.found_city_for(1, (14, 4), None);
+    g.players[0].explored.remove(&(14, 4));
+    assert_eq!(
+        ai.domination_upgrade_return_step(&mut g, 0, uid, &plan),
+        Some(true),
+        "an unexplored enemy city must not block upgrade return"
     );
 }

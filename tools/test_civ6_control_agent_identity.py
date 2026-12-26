@@ -22,7 +22,7 @@ class AgentIdentityTest(unittest.TestCase):
         return fingerprints[0]
 
     def test_native_configs_share_body_identity_not_prelude(self):
-        body = install.installed_lua((install.MOD_SOURCE / AGENT).read_text(encoding="utf-8"))
+        body = install.agent_body()
         with tempfile.TemporaryDirectory() as tmp:
             first, second = (Path(tmp) / name for name in ("original", "another-run"))
             a = {"RunTag": "native-original", "Play": True, "CivvisDecides": True}
@@ -38,7 +38,7 @@ class AgentIdentityTest(unittest.TestCase):
             self.assertNotIn("AgentBodySha256", heartbeat.read_text(encoding="utf-8"))
 
     def test_multiple_seat_copies_report_the_same_body(self):
-        body = install.installed_lua((install.MOD_SOURCE / AGENT).read_text(encoding="utf-8"))
+        body = install.agent_body()
         with tempfile.TemporaryDirectory() as tmp, patch.object(install, "check_syntax", return_value=None):
             target = Path(tmp) / "mod"
             install._write_mod(target, {"RunTag": "hotseat-proof", "Hotseat": True,
@@ -61,7 +61,7 @@ class AgentIdentityTest(unittest.TestCase):
                     (src / AGENT).write_text(source, encoding="utf-8")
                     target = root / str(idx)
                     install._write_mod(target, {})
-                    observed.append(self._verify(target / AGENT, install.installed_lua(source)))
+                    observed.append(self._verify(target / AGENT, install.installed_lua(source, compact=True)))
             self.assertEqual(observed[0], observed[1])
             self.assertNotEqual(observed[1], observed[2])
 
