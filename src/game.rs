@@ -6738,7 +6738,7 @@ pub struct HostMaintenance {
 /// The four location classes used for passive unit healing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HealingLocation {
-    District,
+    CityCenter,
     FriendlyTerritory,
     NeutralTerritory,
     EnemyTerritory,
@@ -6747,7 +6747,7 @@ pub enum HealingLocation {
 impl HealingLocation {
     pub fn rate(self) -> i32 {
         match self {
-            HealingLocation::District => 20,
+            HealingLocation::CityCenter => 20,
             HealingLocation::FriendlyTerritory => 15,
             HealingLocation::NeutralTerritory => 10,
             HealingLocation::EnemyTerritory => 5,

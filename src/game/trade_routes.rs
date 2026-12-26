@@ -87,6 +87,10 @@ pub(super) struct TradingPostRouteCtx {
     pub(super) foreign_post_gold: f64,
 }
 
+/// `TRADE_ROUTE_GOLD_CULTURAL_DOMINANCE`, for a route to a civilization its sender
+/// culturally dominates.
+const CULTURAL_DOMINANCE_ROUTE_GOLD: f64 = 4.0;
+
 impl Game {
     /// Foreign Trade, leader abilities and trade buildings grant route slots.
     /// Commercial Hubs and Harbors unlock their respective trade building.
@@ -416,6 +420,9 @@ impl Game {
                         .get("foreign_route_production")
                         .copied()
                         .unwrap_or(0.0);
+            }
+            if self.culturally_dominates(owner, city.owner) {
+                yields.gold += CULTURAL_DOMINANCE_ROUTE_GOLD;
             }
         }
         if !player.counters.is_empty() {
