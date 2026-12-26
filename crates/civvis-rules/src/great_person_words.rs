@@ -330,7 +330,7 @@ fn gifts(gifts: &GreatPersonGifts) -> Vec<String> {
             if let Some(unit) = &gifts.unit {
                 let unit = title(unit);
                 said.push(format!(
-                    "A free {unit} on each empty, undefended district of an enemy city"
+                    "A free {unit} on each empty, undefended district of an enemy city your troops have entered"
                 ));
             }
         }
