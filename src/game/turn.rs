@@ -79,9 +79,7 @@ struct UnitResetUpdate {
     moves: f64,
     attacks: i32,
     heal: i32,
-    tile_fortification: i32,
-    land_military: bool,
-    acted: bool,
+    new_fortify: i32,
     started_in_zoc: bool,
 }
 
@@ -275,16 +273,14 @@ impl Game {
                         } else {
                             0
                         };
-                        let tile_fortification =
-                            pos_tile.map_or(0, |tile| units::tile_fortification(&self.rules, tile));
-                        let land_military = if u.fortified || !acted {
-                            land_mil_table.is_land_military(&self.rules, u.kind)
-                                && !((u.host_embarked.is_some()
-                                    || pos_tile.is_some_and(|tile| mov_tables.is_water(tile)))
-                                    && self.is_embarked(u))
-                        } else {
-                            false
-                        };
+                        // Only a unit told to fortify digs in: one that stands
+                        // idle does not, and what a Fort gave a unit that has
+                        // since attacked does not come back.
+                        let digs_in = u.fortified
+                            && land_mil_table.is_land_military(&self.rules, u.kind)
+                            && !((u.host_embarked.is_some()
+                                || pos_tile.is_some_and(|tile| mov_tables.is_water(tile)))
+                                && self.is_embarked(u));
                         // Snapshot ZOC for the new turn: none of the per-turn
                         // fields updated below affect enemy ZOC projection onto
                         // `u`, so computing it inside the active QueryMemo
@@ -297,14 +293,11 @@ impl Game {
                             false
                         };
                         let new_hp = (u.hp + heal).min(100);
-                        let mut new_fortify = if land_military && (u.fortified || !acted) {
+                        let new_fortify = if digs_in {
                             (u.fortify_turns + 1).min(fortify_turn_max)
-                        } else if acted {
-                            0
                         } else {
                             u.fortify_turns
                         };
-                        new_fortify = new_fortify.max(tile_fortification);
                         if u.moves_left.to_bits() == moves.to_bits()
                             && u.attacks_left == attacks
                             && !u.moved
@@ -321,9 +314,7 @@ impl Game {
                             moves,
                             attacks,
                             heal,
-                            tile_fortification,
-                            land_military,
-                            acted,
+                            new_fortify,
                             started_in_zoc,
                         });
                     }
@@ -338,12 +329,7 @@ impl Game {
                 u.zoc_stopped = false;
                 u.started_turn_in_zoc = upd.started_in_zoc;
                 u.hp = (u.hp + upd.heal).min(100);
-                if upd.land_military && (u.fortified || !upd.acted) {
-                    u.fortify_turns = (u.fortify_turns + 1).min(fortify_turn_max);
-                } else if upd.acted {
-                    u.fortify_turns = 0;
-                }
-                u.fortify_turns = u.fortify_turns.max(upd.tile_fortification);
+                u.fortify_turns = upd.new_fortify;
                 u.acted = false;
             });
         }
@@ -898,13 +884,8 @@ impl Game {
         let units_epoch_mid = self.units.sight_epoch();
         let mut mutated_yield_inputs = false;
         self.give_up_a_lost_wonder(cid);
-        let (
-            repair_project,
-            paid_before,
-            production_multiplier,
-            district_project_stalled,
-            queue_non_empty,
-        ) = {
+        self.stop_work_on_pillaged_ground(cid);
+        let (repair_project, paid_before, production_multiplier, queue_non_empty) = {
             let city = &self.cities[&cid];
             let head = city.queue.first();
             let repair_project = matches!(
@@ -912,16 +893,10 @@ impl Game {
                 Some(Item::Project { project }) if project == "repair_outer_defenses"
             );
             let production_multiplier = self.item_prod_mult(pid, cid, head);
-            let district_project_stalled = matches!(
-                head,
-                Some(Item::Project { project })
-                    if !self.project_has_active_district(city, &self.rules.projects[project])
-            );
             (
                 repair_project,
                 city.production - Self::leftover_production(city),
                 production_multiplier,
-                district_project_stalled,
                 head.is_some(),
             )
         };
@@ -958,11 +933,11 @@ impl Game {
                         self.set_defending_district_state(cid, fort);
                     }
                 }
-            } else if !district_project_stalled && queue_non_empty {
+            } else if queue_non_empty {
                 let city = self.cities.get_mut(&cid).unwrap();
                 city.production += produced;
                 city.leftover_production = 0.0;
-            } else if !queue_non_empty {
+            } else {
                 // A city without a build keeps the turn for its next one.
                 let city = self.cities.get_mut(&cid).unwrap();
                 city.production += base_produced;
@@ -1045,7 +1020,9 @@ impl Game {
             city.border_culture += ys.culture * border_mult;
             if city.border_culture >= need_b {
                 city.border_culture -= need_b;
-                self.expand_borders(cid);
+                if self.expand_borders(cid) {
+                    self.cities.get_mut(&cid).unwrap().border_tiles_grown += 1;
+                }
                 mutated_yield_inputs = true;
             }
         }

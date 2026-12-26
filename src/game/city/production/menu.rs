@@ -342,9 +342,17 @@ impl<'a> Menu<'a> {
         self.game.unlocked(self.pid, tech, civic)
     }
 
+    /// Whether the building stands here whole. `built` answers for nearly every city;
+    /// only one with something pillaged looks again.
+    fn has_whole(&self, building: Name) -> bool {
+        self.built().contains(building)
+            && (self.city.pillaged_buildings.is_empty()
+                || self.game.city_has_whole_building(self.city, building))
+    }
+
     fn has_buildings(&self, all: &[Name], any: &[Name]) -> bool {
-        all.iter().all(|&building| self.built().contains(building))
-            && (any.is_empty() || any.iter().any(|&building| self.built().contains(building)))
+        all.iter().all(|&building| self.has_whole(building))
+            && (any.is_empty() || any.iter().any(|&building| self.has_whole(building)))
     }
 
     /// Whether `pos` is the city's own and nothing stands there. A tile the sea has
@@ -441,8 +449,8 @@ impl<'a> Menu<'a> {
                         .any(|&pos| self.game.district_is_active(self.city, district, pos))
             })
         };
-        let on_land = self.built().contains(crate::name!("military_academy")) || has_ikanda();
-        let at_sea = self.built().contains(crate::name!("seaport"));
+        let on_land = self.has_whole(crate::name!("military_academy")) || has_ikanda();
+        let at_sea = self.has_whole(crate::name!("seaport"));
         let unlocked = |domain| self.game.formations_unlocked(self.pid, domain);
         let mut formations = Formations::default();
         if on_land && !self.player.is_minor {
@@ -478,7 +486,7 @@ impl<'a> Menu<'a> {
             && !(self.city.pop < 2 && self.game.unit_needs_two_citizens(name))
             && spec
                 .requires_building
-                .is_none_or(|building| self.built().contains(building))
+                .is_none_or(|building| self.has_whole(building))
             && unit.row.district.is_none_or(|family| {
                 family == crate::name!("city_center") || self.standing().families.contains(family)
             })
@@ -776,7 +784,8 @@ impl<'a> Menu<'a> {
                 || game.tree_effect(pid, crate::name!("laser_station_projects")) > 0.0)
             && spec.requires.iter().all(|needed| done.contains(needed.as_str()))
             && game.project_resource_ready(pid, self.cid, name)
-            && self.has_buildings(&row.buildings, &[])
+            // A pillaged Factory or plant will do: the host lists them all the same.
+            && row.buildings.iter().all(|&needed| self.built().contains(needed))
             && row
                 .makes_plant
                 .is_none_or(|target| self.power_plant().is_some_and(|plant| plant != target))

@@ -10,7 +10,7 @@
 //! To keep something new, add a [`Table`] to [`QueryTables`] and name the sets
 //! it belongs to in [`QueryTables::each`]: nothing else lists them.
 
-use super::city::BuilderImprovements;
+use super::city::{BuilderImprovements, CityTileBonuses};
 use super::*;
 use crate::fast_map::FastMap;
 use std::cell::{Cell, Ref, RefCell, RefMut};
@@ -145,6 +145,9 @@ pub(crate) struct QueryTables {
     /// `modeled_tile_yields`: a city's yields ask every owned plot to place the
     /// citizens, then the worked ones again to add them up.
     pub(in crate::game) tile_yields: Table<Pos, Yields>,
+    /// By city: what it adds to each of its tiles, which is asked for one tile
+    /// at a time.
+    pub(in crate::game) tile_bonuses: Table<u32, Arc<CityTileBonuses>>,
     /// `district_yields` of a standing district, which one city's yields ask
     /// three times.
     pub(in crate::game) district_yields: Table<(Name, Pos), Yields>,
@@ -285,6 +288,7 @@ impl QueryTables {
             yields: CITY,
             appeal: CITY | NEXT_CITY | ANY_DECK,
             tile_yields: ALL,
+            tile_bonuses: ALL,
             district_yields: CITY,
             traversal: MOVEMENT,
             movement: MOVEMENT,

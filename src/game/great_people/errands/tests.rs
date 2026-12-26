@@ -173,6 +173,34 @@ fn matthew_perry_takes_the_city_state_a_rival_holds() {
     assert_eq!(game.suzerain_of(minors[0]), Some(0));
 }
 
+/// `GREATPERSON_CITY_STATE_TRADE_FAITH`, on every route to a city-state.
+#[test]
+fn ibn_fadlans_owner_earns_faith_on_routes_to_city_states() {
+    let (mut game, minors) = among_city_states("ibn_fadlan");
+    let home = game.player_city_ids(0)[0];
+    install_test_district(&mut game, home, "commercial_hub");
+    let abroad = game.player_city_ids(minors[0])[0];
+    let rivals = {
+        let settler = (game.player_unit_ids(1).into_iter())
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.found_city_for(1, game.units[&settler].pos, None)
+    };
+    let faith = |game: &Game, dest: u32| {
+        let route = TradeRoute {
+            origin: home,
+            dest,
+            owner: 0,
+            ends: game.turn + 30,
+        };
+        game.whole_route_yields(&route).faith
+    };
+    let before = [abroad, rivals].map(|to| faith(&game, to));
+    retire(&mut game, "ibn_fadlan");
+    let after = [abroad, rivals].map(|to| faith(&game, to));
+    assert_eq!(after, [before[0] + 2.0, before[1]]);
+}
+
 #[test]
 fn stamford_raffles_waits_for_a_city_state_and_brings_it_home() {
     let (mut game, minors) = among_city_states("stamford_raffles");

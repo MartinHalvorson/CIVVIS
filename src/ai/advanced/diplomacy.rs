@@ -343,7 +343,7 @@ impl AdvancedAi {
         science_threats: &BTreeSet<usize>,
     ) {
         let live = !g.host_observed.is_empty();
-        if !self.victory_planning || self.base.minor || self.base.barb || live {
+        if !self.plays_planning_rules() || self.base.minor || self.base.barb || live {
             return;
         }
         let need_luxury = g
@@ -402,7 +402,7 @@ impl AdvancedAi {
             .map(VictoryTarget::strategy)
             .unwrap_or(strategy);
         let trade_turn = g.turn % 6 == pid as u32 % 6;
-        let surplus_turn = self.victory_planning
+        let surplus_turn = self.plays_planning_rules()
             && !self.base.minor
             && !self.base.barb
             && g.host_observed.is_empty()
@@ -560,7 +560,7 @@ impl AdvancedAi {
             return;
         }
         if !self.base.minor && !self.base.barb && trade_turn {
-            let protect_favor = self.victory_planning
+            let protect_favor = self.plays_planning_rules()
                 && (objective == GrandStrategy::Diplomacy
                     || self.active_victory_target(g) == Some(VictoryTarget::Diplomacy));
             let best = g
@@ -1023,7 +1023,7 @@ impl AdvancedAi {
         // Outcome B (`0` Tourism, `Expansion2_CongressText.xml:34`) on a
         // threatening rival's most-held Great Work type instead of Outcome A
         // (`+100%` Tourism).
-        let heritage_ban_work = if self.victory_planning
+        let heritage_ban_work = if self.plays_planning_rules()
             && g.victory_conditions.culture
             && g.world_era >= 4
             && strategy != GrandStrategy::Culture
@@ -2896,9 +2896,11 @@ impl AdvancedAi {
                 }
                 // `racer-keeps-the-spies`: in a space racer's city, Disrupt
                 // Rocketry when offered, else only a safe operation, and the
-                // Spy keeps its slot. Never taken with the gene off.
+                // Spy keeps its slot. Never taken with the gene off. A theft at
+                // good odds first under `racer-spies-steal-while-they-wait`.
                 if Self::racer_spy_city_is_a_racers(g, &racer_spy_racers, current_city) {
-                    if let Some(action) = Self::racer_spy_operation(&legal) {
+                    let theft = self.racer_spy_steal(g, spy_id, current_city, &legal);
+                    if let Some(action) = theft.or_else(|| Self::racer_spy_operation(&legal)) {
                         let _ = g.apply(pid, action);
                         self.spy_orders_until.insert(
                             spy_id,

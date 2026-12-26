@@ -585,7 +585,7 @@ impl Game {
 
     /// Science waiting on a technology that is not under study: its Eureka,
     /// and what was put into it before the player turned to another.
-    pub(super) fn banked_science(&self, pid: usize, tech: Name) -> f64 {
+    pub(crate) fn banked_science(&self, pid: usize, tech: Name) -> f64 {
         let player = &self.players[pid];
         match player.banked_eurekas.get(&tech) {
             Some(&bank) => bank,
@@ -596,7 +596,7 @@ impl Game {
     }
 
     /// Culture waiting on a civic that is not under study.
-    pub(super) fn banked_culture(&self, pid: usize, civic: Name) -> f64 {
+    pub(crate) fn banked_culture(&self, pid: usize, civic: Name) -> f64 {
         let player = &self.players[pid];
         match player.banked_inspirations.get(&civic) {
             Some(&bank) => bank,
@@ -841,6 +841,11 @@ impl Game {
         if first {
             self.better_roads_for_a_new_era(pid, technology, node);
             self.note_era_first_tree_node(pid, technology, node);
+            if technology {
+                self.pay_sejong_for_an_era(pid, node);
+            } else if node == "defensive_tactics" {
+                self.defensive_tactics_bring_a_spy(pid);
+            }
             if let Some(&grant) = effects.get("urban_defenses").filter(|&&grant| grant > 0.0) {
                 let total = self.tree_effect(pid, "urban_defenses");
                 // The node is already recorded. Only grant the new capacity

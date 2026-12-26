@@ -1684,9 +1684,10 @@ fn the_corner_panels_meet_the_masthead() {
     assert!(EMBEDDED_INDEX.contains("grid-auto-rows: var(--hud-row-height);"));
     // The domination column counts captured capitals, and says so. "HQs"
     // was a word from no part of this game. Its meter is the cities a
-    // civilization holds out of every city on the map, and says that too.
+    // civilization holds out of every city on the map, one for each empire not
+    // met yet counted in, and says that too.
     assert!(EMBEDDED_INDEX.contains("<span>Cities</span><span>Capitals</span>"));
-    assert!(EMBEDDED_INDEX.contains("100 * (+metric.cities || 0) / metric.city_total"));
+    assert!(EMBEDDED_INDEX.contains("100 * (+metric.cities || 0) / total"));
     assert!(!EMBEDDED_INDEX.contains("HQs"));
 }
 
@@ -2942,7 +2943,7 @@ fn the_strategy_panel_is_shown_in_every_view() {
         .contains("if (!fullMapSpectator && !watchingBattlefield() && (SPEC || govs.length"));
     assert!(EMBEDDED_INDEX.contains(".sort((a, b) => b.score - a.score || a.id - b.id)"));
     assert!(EMBEDDED_INDEX.contains(
-        "class=\"diplomacy-rank\" data-hud-col=\"rank\" title=\"Score rank ${rank}\">#${rank}"
+        "class=\"diplomacy-rank\" data-hud-col=\"rank\" title=\"Score rank ${rank}${known}\">#${rank}"
     ));
 }
 

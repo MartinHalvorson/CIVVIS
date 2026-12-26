@@ -1,6 +1,6 @@
 //! One reply to the host: the plan of a turn, and every order that comes of it.
 //!
-//! [`decide`] lists the stages. Their order is the contract: a filter sees what the
+//! [`play_turn`] lists the stages. Their order is the contract: a filter sees what the
 //! stages before it left, the host carries the orders out in the order they are
 //! sent, and what is written down as sent is what really went.
 
@@ -50,6 +50,31 @@ pub(super) fn decide(
     arm: DecisionArm<'_>,
     memory: &mut DecisionMemory,
 ) -> String {
+    play_turn(mirror_state, ai, snapshot, state, arm, memory).reply()
+}
+
+/// The in-game dispatcher needs only the ordered actions. Avoid allocating,
+/// serializing and parsing a diagnostic trace just to recover those actions.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn order_rows(
+    mirror_state: &mut LiveMirror,
+    ai: &mut AdvancedAi,
+    snapshot: &Snapshot,
+    state: &StateSnapshot,
+    arm: DecisionArm<'_>,
+    memory: &mut DecisionMemory,
+) -> Vec<Order> {
+    play_turn(mirror_state, ai, snapshot, state, arm, memory).orders
+}
+
+fn play_turn<'a>(
+    mirror_state: &'a mut LiveMirror,
+    ai: &'a mut AdvancedAi,
+    snapshot: &'a Snapshot,
+    state: &'a StateSnapshot,
+    arm: DecisionArm<'_>,
+    memory: &'a mut DecisionMemory,
+) -> Turn<'a> {
     // Every live-bridge adapter and repair, in one place, so that the headless
     // measurement arms play the controller the bridge deploys. The names were
     // checked before the first board was read; a registry that has drifted since must
@@ -100,7 +125,7 @@ pub(super) fn decide(
     turn.reserve_envoys(reclaim);
     turn.note_the_board(&peace_waits, work.skipped);
     turn.close();
-    turn.reply()
+    turn
 }
 
 /// A turn on its way to the host.

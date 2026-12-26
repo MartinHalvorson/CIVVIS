@@ -2423,6 +2423,10 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
         "#buildmark {\n    /* The build tag holds the lower-right corner of the screen, under the\n       World minimap"
     ));
     assert!(EMBEDDED_INDEX.contains("position: fixed; z-index: 16;\n    right:"));
+    // It never lies on the map controls, which reach its corner in a narrow window.
+    assert!(EMBEDDED_INDEX
+        .contains("@media (max-width: 880px) { #buildmark-details { display: none; } }"));
+    assert!(EMBEDDED_INDEX.contains("@media (max-width: 720px) { #buildmark { display: none; } }"));
     // Lower right of the screen, under the minimap (operator, 2026-12-03:
     // "build tag stuff to lower right of screen, below minimap now"). The tag
     // publishes its height, and the minimap's default place and the
@@ -4327,10 +4331,10 @@ fn browser_lets_an_observer_narrow_the_two_chronicles() {
     assert!(EMBEDDED_INDEX.contains("\"War\", [event.player, event.former]"));
     assert!(EMBEDDED_INDEX.contains("\"War\", [event.aggressor, event.defender]"));
     // An engine entry is attributed by the id the engine sends, not by
-    // whichever seat the frame happened to be observed from: the
-    // spectator's feed rotates through the seats between frames, so the
-    // combined log's entries come from all of them.
-    assert!(EMBEDDED_INDEX.contains("event.category, [event.player ?? eventViewPlayer(next)]"));
+    // whichever seat the frame happened to be observed from: the whole
+    // world's feed holds every seat's. A war names its other side too.
+    assert!(EMBEDDED_INDEX
+        .contains("event.category, [event.player ?? eventViewPlayer(next), ...about]"));
     // A dossier or chronicle choice is answered on the frame it is made
     // on, and survives the tab being closed.
     assert!(EMBEDDED_INDEX
@@ -7331,8 +7335,12 @@ fn browser_keeps_the_resizable_command_deck_anchored_and_the_player_hud_clear() 
     assert!(EMBEDDED_INDEX.contains("area.style.setProperty(\"--player-hud-left\", `${inset}px`);"));
     assert!(EMBEDDED_INDEX.contains("left: max(var(--panel-edge), var(--player-hud-left, 0px));"));
     assert!(EMBEDDED_INDEX.contains(
-        "area.classList.toggle(\"player-hud-compact\", width <= PLAYER_HUD_COMPACT_WIDTH);"
+        "area.classList.toggle(\"player-hud-compact\", width <= PLAYER_HUD_COMPACT_WIDTH || window.innerWidth <= 1100);"
     ));
+    // The stylesheet's own word for the same arrangement, by the window.
+    assert!(EMBEDDED_INDEX.contains("@media (max-width: 1100px) {\n    /* Seven identity columns"));
+    // A 1280-wide window leaves the map 1050, and has the tracker beside it.
+    assert!(EMBEDDED_INDEX.contains("const PLAYER_HUD_COMPACT_WIDTH = 1040;"));
     assert!(EMBEDDED_INDEX.contains("#maparea.player-hud-compact #playerhud"));
     assert!(EMBEDDED_INDEX.contains("avoidsSidebar:true}"));
     assert!(EMBEDDED_INDEX.contains("function hudWidgetMinX(config, margin = hudWidgetMargin())"));
@@ -7775,7 +7783,9 @@ fn browser_key_bindings_match_the_requested_set() {
     assert_eq!(legend.matches("<kbd>").count(), 48);
     assert_eq!(EMBEDDED_INDEX.matches("<kbd>").count(), 48);
     assert!(legend.contains("<span><kbd>Shift</kbd><kbd>A</kbd>Add a map tack</span>"));
-    assert!(legend.contains("<span><kbd>Enter</kbd><kbd>1</kbd>End turn · next blocker</span>"));
+    assert!(legend.contains(
+        "<span><kbd>Enter</kbd><kbd>1</kbd>End turn, or go to what still needs you</span>"
+    ));
     assert!(legend.contains("<span><kbd>Shift</kbd><kbd>Enter</kbd>End turn anyway</span>"));
     assert!(EMBEDDED_INDEX.contains(
         "return myCities().slice().sort((left, right) => Number(left.id) - Number(right.id));"

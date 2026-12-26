@@ -444,7 +444,7 @@ impl AdvancedAi {
         // guard this with `!read.threatened` so outmatched field armies preserve
         // strength without cancelling Maxim XLII's city-sally defense under siege.
         if (self.napoleon_inferior_avoids_the_battle && read.outmatched(OUTMATCHED))
-            || (self.victory_planning && read.outmatched(OUTMATCHED) && !read.threatened)
+            || (self.plays_planning_rules() && read.outmatched(OUTMATCHED) && !read.threatened)
         {
             w.trade_caution *= 1.6;
             w.mv_threat *= 2.0;

@@ -4822,6 +4822,12 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `diplomat-founds-for-the-mahabodhi`: see
+    /// `advanced/diplomat_founds_for_the_mahabodhi.rs`. Off by default.
+    diplomat_founds_for_the_mahabodhi: bool,
+    /// Whether that rule holds the Religion target for a seat assigned
+    /// Diplomacy.
+    diplomat_founding: bool,
     /// The rival of the war `advanced/culture_leader_war.rs` opened.
     culture_leader_war: Option<usize>,
     /// The appointment turn of the air surge under way when this seat's conquest
@@ -7597,6 +7603,12 @@ pub struct AdvancedAi {
     /// `gene_screen --rival-mod rhai-5-live`: and on World Leader each chair
     /// votes by itself, as RHAI v5 does. `false` everywhere else.
     rival_votes_as_rhai_five: bool,
+    /// `gene_screen --rival-mod rhai-5-live`: this chair's rules are the list
+    /// it was matched to live RHAI v5 with (`rhai_live_chairs.txt`), frozen.
+    /// A rule switched on for every victory-planning seat is not on that list
+    /// and stays off here ([`Self::plays_planning_rules`]). `false` everywhere
+    /// else.
+    rival_rules_frozen: bool,
     /// `gene_screen --rivals firaxis-faithful`: this chair enters the Great
     /// Prophet race on every lane, as the live Deity field does. `false`
     /// everywhere but a calibrated rival chair, which no gene and no measured
@@ -7778,9 +7790,9 @@ pub struct AdvancedAi {
     /// `THREAT_RELIEF_RADIUS` of the threatened city is a relief column, not
     /// part of that city's defence. It advances on the siege when it is
     /// locally superior; too weak, it holds AT the city — reinforcing the
-    /// garrison — rather than at its own centroid. A group's focus is a
-    /// combatant or a city, never a religious or civilian unit, threatened
-    /// city or not. A group inside the radius holds its ring as before.
+    /// garrison — rather than at its own centroid; and while any city is
+    /// threatened its focus is a combatant or a city, never a religious or
+    /// civilian unit. A group inside the radius holds its ring as before.
     ///
     /// ⚠ Run `civvis-20260827T113726Z`, t160–164: China declared at 430
     /// military against our 1,071 and put Artillery, a Field Cannon, three
@@ -8040,6 +8052,10 @@ pub struct AdvancedAi {
     /// of any card worth less to the empire. See
     /// `advanced/policies/legacy_seat.rs`. Off by default.
     republican_legacy_claims_its_seat: bool,
+    /// `racer-spies-steal-while-they-wait`: a Spy waiting in a space racer's
+    /// city for its Spaceport steals from it at good odds instead of planting
+    /// a Listening Post. See `advanced/racer_spies_steal.rs`. Off by default.
+    racer_spies_steal_while_they_wait: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -9710,6 +9726,7 @@ mod statue_outranks_the_lost_race;
 
 /// `racer-keeps-the-spies`: see `advanced/racer_keeps_the_spies.rs`.
 mod racer_keeps_the_spies;
+mod racer_spies_steal;
 mod wing_capital_spotting;
 
 /// Journal only: an urgent racer whose Conquest counter cannot be executed.
@@ -9856,6 +9873,9 @@ mod diplo_wonder_leans_on_production;
 /// `diplo-wonder-takes-skyscrapers`: see
 /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
 mod diplo_wonder_takes_skyscrapers;
+/// `diplomat-founds-for-the-mahabodhi`: see
+/// `advanced/diplomat_founds_for_the_mahabodhi.rs`.
+mod diplomat_founds_for_the_mahabodhi;
 /// `spies-mass-on-the-leading-racer`; see
 /// `advanced/spies_mass_on_the_leading_racer.rs`.
 mod spies_mass_on_the_leading_racer;
@@ -11701,10 +11721,11 @@ impl AdvancedAi {
     }
 
     fn configured(
-        base: BasicAi,
+        mut base: BasicAi,
         victory_planning: bool,
         victory_target: Option<VictoryTarget>,
     ) -> AdvancedAi {
+        base.staying_soldier_pillages = victory_planning;
         // Only what differs from the default is written here, so a gene that
         // ships off needs no line. The default is this blank, not a playing
         // agent: that is `new()`.
@@ -11732,6 +11753,8 @@ impl AdvancedAi {
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
             culture_leader_war: None,
+            diplomat_founds_for_the_mahabodhi: false,
+            diplomat_founding: false,
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
             duel_capital_calls_the_garrisons: false,
@@ -11765,6 +11788,7 @@ impl AdvancedAi {
             religious_veto_defence_2: false,
             religion_founder_heads_for_the_ocean: false,
             republican_legacy_claims_its_seat: false,
+            racer_spies_steal_while_they_wait: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -12091,6 +12115,29 @@ impl AdvancedAi {
     /// does, each chair by itself; see `diplomacy/host_world_leader.rs`.
     pub fn set_rival_votes_as_rhai_five(&mut self) {
         self.rival_votes_as_rhai_five = true;
+    }
+
+    /// `gene_screen --rival-mod rhai-5-live`: keep this chair to its frozen
+    /// rule list; see [`Self::plays_planning_rules`].
+    pub fn set_rival_rules_frozen(&mut self) {
+        self.rival_rules_frozen = true;
+    }
+
+    /// Whether this seat plays the rules that are on for every
+    /// victory-planning seat whatever their own switches say. A rule added
+    /// for our seats asks this, never `victory_planning` itself.
+    ///
+    /// ⚠ The five chairs of a `rhai-5-live` field are victory-planning seats
+    /// too (`AdvancedAi::new()`), on a rule list frozen on 2026-12-22 so that
+    /// "live RHAI stays as it is when our defaults move". A rule keyed on
+    /// `victory_planning` went around that list: by 2026-12-26 the chairs
+    /// played 45 such additions from about thirty changes, so a test of any
+    /// of them compared all six seats with the rule against all six without
+    /// it. 600 maps on each of two shapes showed no gain in our wins from 22
+    /// of them together (-0.7 points, standard error 1.5) and rivals winning
+    /// two turns sooner.
+    pub fn plays_planning_rules(&self) -> bool {
+        self.victory_planning && !self.rival_rules_frozen
     }
 
     /// `gene_screen --seat-pace`: hold this measured seat's city horizon to
@@ -15187,6 +15234,9 @@ impl AdvancedAi {
     }
 
     fn strategic_government(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
+        if !g.government_is_free_to_change(pid) {
+            return;
+        }
         let objective = self.decision_objective(strategy);
         let unlocked = |government: &str| {
             g.rules.governments.get(government).is_some_and(|spec| {

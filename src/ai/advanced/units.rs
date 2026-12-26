@@ -600,7 +600,7 @@ impl AdvancedAi {
                 Action::TheologicalAttack { unit, target } if *unit == uid => {
                     // `theology-fights-only-to-win`: a fight the mean roll loses
                     // is not taken (see `theology_fight_is_winnable`).
-                    let tf_on = self.theology_fights_only_to_win || self.victory_planning;
+                    let tf_on = self.theology_fights_only_to_win || self.plays_planning_rules();
                     if tf_on && !self.theology_fight_is_winnable(g, uid, *target) {
                         return None;
                     }
@@ -1059,31 +1059,22 @@ impl AdvancedAi {
             .filter(|n| condemnable(g, *n).is_some() && g.can_move(uid, *n))
             .collect();
         targets.sort();
-        // Step only where the condemnation follows. A land unit at sea
-        // condemns nobody, and one that spends its last movement on the step
-        // cannot either: of 185 such steps in the replays of seven filmed
-        // free-for-all games, 165 were refused, nearly all of them at sea. In
-        // rhai5-ffa-20261226T121245Z, turn 133, a Bombard waded from Apostle
-        // to Apostle until its five moves were gone.
-        for to in targets {
-            let Some(target_unit) = condemnable(g, to) else {
-                continue;
-            };
-            let walk = Action::Move { unit: uid, to };
-            let condemn = Action::CondemnHeretic {
-                unit: uid,
-                target_unit,
-            };
-            let mut trial = g.speculative_clone();
-            if trial.apply(pid, &walk).is_ok()
-                && trial.apply(pid, &condemn).is_ok()
-                && g.apply(pid, &walk).is_ok()
-            {
-                let _ = g.apply(pid, &condemn);
-                return true;
-            }
+        let Some(to) = targets.first().copied() else {
+            return false;
+        };
+        if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
+            return false;
         }
-        false
+        if let Some(target_unit) = condemnable(g, to) {
+            let _ = g.apply(
+                pid,
+                &Action::CondemnHeretic {
+                    unit: uid,
+                    target_unit,
+                },
+            );
+        }
+        true
     }
 
     pub(super) fn unit_uses_general_planner(&self, g: &Game, uid: u32) -> bool {
@@ -1153,7 +1144,7 @@ impl AdvancedAi {
                     g,
                     pid,
                     uid,
-                    self.base.band_plays_what_it_can_reach || self.victory_planning,
+                    self.base.band_plays_what_it_can_reach || self.plays_planning_rules(),
                 ),
                 _ if is_religious => self.advanced_religious_step(g, pid, uid, religious_offensive),
                 _ => self.credited_military_step(g, pid, uid, plan, decline_settlers),
@@ -1551,14 +1542,15 @@ impl AdvancedAi {
         // plan, the later pre-passes and the ladder leave them where they
         // stand). Nothing with the gene off. See
         // `advanced/shooters_man_the_capital.rs`.
-        let manning = if self.shooters_man_the_capital && !self.base.minor && !self.base.barb {
-            self.owned_pass(g, OrderStep::CentreGarrison, |ai, g| {
-                ai.plan_shooters_man_the_capital(g, pid)
-            })
-        } else {
-            self.credit_orders(g, OrderStep::CentreGarrison);
-            BTreeSet::new()
-        };
+        let manning =
+            if self.shooters_man_the_capital_active() && !self.base.minor && !self.base.barb {
+                self.owned_pass(g, OrderStep::CentreGarrison, |ai, g| {
+                    ai.plan_shooters_man_the_capital(g, pid)
+                })
+            } else {
+                self.credit_orders(g, OrderStep::CentreGarrison);
+                BTreeSet::new()
+            };
         for uid in &manning {
             if let Some(unit) = g.units.get_mut(uid) {
                 held_readiness.push((*uid, unit.moves_left, unit.attacks_left));

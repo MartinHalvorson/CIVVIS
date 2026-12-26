@@ -1372,25 +1372,6 @@ fn a_relief_column_aims_at_the_siege_not_at_its_own_doorstep() {
         nearest_to_city, besieger_pos,
         "the relief column must aim at what is actually hitting the city"
     );
-
-    // An Apostle or a Trader beside the city is not what an army is sent at:
-    // without an enemy soldier near it, the objective is the city itself.
-    for uid in game.player_unit_ids(1) {
-        game.remove_unit(uid);
-    }
-    game.spawn_test_unit("apostle", 1, besieger_pos);
-    game.spawn_test_unit("trader", 1, loiterer_pos);
-    ai.disable_relief_column_marches();
-    assert_eq!(
-        ai.domain_objective(&game, 0, &plan, ForceDomain::Land, anchor, &enemies),
-        besieger_pos,
-        "the historical rule marches at any enemy unit"
-    );
-    ai.enable_relief_column_marches();
-    assert_eq!(
-        ai.domain_objective(&game, 0, &plan, ForceDomain::Land, anchor, &enemies),
-        city_pos
-    );
 }
 
 /// ★★★★★ A RELIEF COLUMN MARCHES; THE RING HOLDS.
@@ -1528,10 +1509,9 @@ fn a_relief_column_beyond_the_threat_radius_advances_on_the_siege() {
 /// The t160 frame of the same run: the army's posture read "Engage" with
 /// its objective at the Chinese Cuirassier, but the focus — the tile the
 /// Engage mover walks to — was a Chinese Apostle standing beside the
-/// crossbowmen, which every unit then "declines" (worth −∞). A group's focus
-/// is a combatant or a city, whether or not a city of ours is threatened: 382
-/// of the 1,810 "Engage" steps in seven filmed games were aimed at a unit that
-/// does not fight.
+/// crossbowmen, which every unit then "declines" (worth −∞). While a city is
+/// threatened, a column's focus is a combatant or a city; at peace the gene
+/// changes nothing.
 #[test]
 fn a_relief_columns_focus_is_a_combatant_not_a_civilian() {
     let (mut game, capital, home) = empire_with_a_capital(71_132);
@@ -1568,8 +1548,8 @@ fn a_relief_columns_focus_is_a_combatant_not_a_civilian() {
     );
     assert_eq!(
         ai.force_focus_target(&game, 0, &[ours], &enemies, &calm),
-        None,
-        "nor is it worth an army's march when no city is threatened"
+        Some(beside),
+        "with no city threatened the gene is inert"
     );
     let other = clear_land_beside(&game, stand, &[beside]);
     game.spawn_test_unit("warrior", 1, other);

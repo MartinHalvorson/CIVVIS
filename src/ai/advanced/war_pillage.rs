@@ -22,6 +22,9 @@
 //!    units; on a live host board (`!g.host_observed.is_empty()`), a walk
 //!    emits only `MoveTo` on the current frame and waits for the next frame or
 //!    turn to pillage from the tile, matching `air_surge/raids.rs`.
+//!
+//! A soldier this pass leaves on such a tile, and that then stays there,
+//! pillages it as its turn ends: see `ai/staying_soldier_pillages.rs`.
 
 use super::super::battle_planner::DangerField;
 use super::super::*;
@@ -89,7 +92,7 @@ impl AdvancedAi {
         claimed: &BTreeSet<u32>,
     ) -> BTreeSet<u32> {
         let mut reserved = BTreeSet::new();
-        if !self.victory_planning
+        if !self.plays_planning_rules()
             || self.base.minor
             || self.base.barb
             || !g.at_war_with_a_major(pid)
@@ -360,8 +363,7 @@ impl AdvancedAi {
         let origin = unit.pos;
         let hp = unit.hp;
         let max_moves = g.unit_max_moves(uid);
-        let depredation = g.promotion_effect(unit, crate::name!("pillage_cost")) > 0.0;
-        let pillage_cost = (if depredation { 1.0_f64 } else { 3.0_f64 }).min(max_moves);
+        let pillage_cost = g.pillage_price(unit).min(max_moves);
 
         let mut tiles: Vec<Pos> = g
             .reachable(uid)

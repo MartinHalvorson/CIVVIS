@@ -628,6 +628,10 @@ impl Game {
             self.relocate(aircraft, to);
         }
         if let Some(peer) = linked {
+            self.units.update_in_place(&peer, |passenger| {
+                passenger.fortified = false;
+                passenger.fortify_turns = 0;
+            });
             self.relocate(peer, to);
             let escort_speed = self.unit_shares_escort_movement(&self.units[&uid]);
             let peer_cost = if escort_speed {
@@ -1644,6 +1648,7 @@ impl Game {
                 t.feature = None;
             }
             if !excavates_artifact {
+                self.shelter_units_at(at);
                 self.note_improved_abroad(pid, at);
             }
             self.note_built_on_resource(pid, Name::new(imp), at);
@@ -4021,12 +4026,7 @@ impl Game {
                 }
                 Action::Pillage { unit } => {
                     if let Some(u) = self.units.get(unit) {
-                        let pillage_cost =
-                            if self.promotion_effect(u, crate::name!("pillage_cost")) > 0.0 {
-                                1.0
-                            } else {
-                                3.0
-                            };
+                        let pillage_cost = self.pillage_price(u);
                         let rem = (*sim_moves.entry(*unit).or_insert(u.moves_left) - pillage_cost)
                             .max(0.0);
                         sim_moves.insert(*unit, rem);
@@ -4314,7 +4314,15 @@ impl Game {
         if p.government.as_deref() == Some(g) {
             return Err("already that government".into());
         }
-        if p.past_governments.contains(g) {
+        let past = p.past_governments.contains(g);
+        let Some(price) = self.government_change_cost(pid) else {
+            return Err("a government changes on a turn a civic is completed".into());
+        };
+        if price > 0.0 {
+            self.open_policy_deck(pid)?;
+        }
+        self.players[pid].policy_clock.governed = Some(self.turn);
+        if past {
             self.players[pid].anarchy_turns = GOVERNMENT_BASE_ANARCHY_TURNS;
             self.players[pid].pending_government = Some(g.to_string());
             self.players[pid].government = None;
@@ -4449,13 +4457,7 @@ impl Game {
             .ok_or_else(|| "no enemy military target".to_string())?;
         let defender = self.units[&defender_id].clone();
         self.record_war_unit_participation(&defender, pid);
-        let defense = self.struck_afloat(&defender).unwrap_or_else(|| {
-            effective_strength(
-                self.unit_strength(&defender, true) + self.ranged_defense_bonus(&defender, false)
-                    - self.enemy_beside_penalty(&defender),
-                defender.hp,
-            ) + self.tile_defense_bonus(target)
-        });
+        let defense = self.strength_under_city_fire(&defender, pid, false);
         let emergency_bonus = self.players[pid]
             .counters
             .get(&format!("emergency_city_strike_vs:{}", defender.owner))
@@ -6715,13 +6717,8 @@ impl Game {
             .max(0.0)
             .min(self.players[viewer].gold.max(0.0));
         let mut deals = Vec::new();
-        // `resource_access_count` walks every tile of every city, and sweeping
-        // the whole luxury table with it is the exact pattern
-        // `connected_resource_census` exists to avoid. `empire_luxury_names` is
-        // that one pass, memoized, and it is already the set of Luxuries this
-        // empire has of its own — including a Suzerain's and Amani's, and
-        // excluding copies it merely leases in, which price out as a last copy
-        // anyway.
+        // The Luxuries this empire enjoys, its Suzerain's and Amani's among
+        // them. A copy it merely leases in prices out as a last copy anyway.
         for resource in self.empire_luxury_names(viewer) {
             if !self.resource_visible_to(viewer, &resource)
                 || !self.resource_visible_to(target, &resource)

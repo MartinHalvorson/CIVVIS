@@ -338,3 +338,34 @@ fn the_second_catherine_is_paid_for_luxuries_beside_a_theater_square_or_a_chatea
         assert_eq!(culture(second, apart, beside, false), bare, "{apart:?}");
     }
 }
+
+/// Nine live games of Roosevelt (Bull Moose), bare and improved plots: 2 Science
+/// or 2 Culture on every kind of Breathtaking plot with the neighbour, and none on
+/// a plot without the Appeal or without the neighbour.
+#[test]
+fn the_bull_moose_is_paid_for_a_breathtaking_view() {
+    let paid = |leader: &str, appeal: i32, beside: &[&str]| {
+        let (mut g, plot, _) = land_of("America");
+        Arc::make_mut(&mut g.observed_leader_types).insert(0, leader.to_string());
+        for (at, what) in g.nbrs(plot).into_iter().zip(beside) {
+            let tile = g.map.tiles.get_mut(&at).unwrap();
+            match *what {
+                "forest" => tile.feature = Some(Name::new(what)),
+                "mountain" => tile.terrain = Name::new(what),
+                _ => tile.wonder = Some(Name::new(what)),
+            }
+        }
+        Arc::make_mut(&mut g.observed_appeal).insert(plot, appeal);
+        g.board_written();
+        let paid = g.modeled_tile_yields(plot);
+        (paid.science, paid.culture)
+    };
+    let his = "LEADER_T_ROOSEVELT";
+    assert_eq!(paid(his, 4, &[]), (0.0, 0.0));
+    assert_eq!(paid(his, 4, &["mountain", "mountain"]), (2.0, 0.0));
+    assert_eq!(paid(his, 4, &["forest", "pyramids"]), (0.0, 2.0));
+    assert_eq!(paid(his, 5, &["forest", "mountain"]), (2.0, 2.0));
+    assert_eq!(paid(his, 3, &["forest", "mountain"]), (0.0, 0.0));
+    let rider = "LEADER_T_ROOSEVELT_ROUGHRIDER";
+    assert_eq!(paid(rider, 5, &["forest", "mountain"]), (0.0, 0.0));
+}

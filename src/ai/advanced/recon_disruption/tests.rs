@@ -12,7 +12,7 @@ fn pass_picket_is_a_native_opt_in_off_in_both_controllers() {
 /// A flat two-major board at peace with every starting unit cleared, the
 /// map explored by both, no terrain anywhere. Returns the game and a
 /// patch of open neutral ground far from both capitals.
-fn peace_field(seed: u64) -> (Game, Pos) {
+pub(super) fn peace_field(seed: u64) -> (Game, Pos) {
     let mut game = Game::new_full(2, 28, 18, seed, 1_000, 0, false);
     for pid in 0..2 {
         let settler = game
@@ -64,7 +64,7 @@ fn peace_field(seed: u64) -> (Game, Pos) {
 }
 
 /// Start of turn for one unit: full movement, nothing spent.
-fn fresh(game: &mut Game, uid: u32) {
+pub(super) fn fresh(game: &mut Game, uid: u32) {
     let moves = game.unit_max_moves(uid);
     let unit = game.units.get_mut(&uid).unwrap();
     unit.moves_left = moves;
@@ -73,7 +73,7 @@ fn fresh(game: &mut Game, uid: u32) {
     unit.acted = false;
 }
 
-fn mountain(game: &mut Game, pos: Pos) {
+pub(super) fn mountain(game: &mut Game, pos: Pos) {
     let tile = game.map.tiles.get_mut(&pos).unwrap();
     tile.terrain = name!("mountain");
     tile.hills = false;

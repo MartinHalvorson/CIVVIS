@@ -4,6 +4,7 @@
 //! The Loyalty forecast stands the same city on a copy of the board, without the news.
 
 use super::*;
+use crate::game::outright_conversion::TWICE_OVER;
 
 impl City {
     /// A City Center and one Citizen: nothing built, and no land yet.
@@ -120,16 +121,23 @@ impl Game {
         (cid, !is_minor && self.settle_for_pax_britannica(pid, pos))
     }
 
-    fn next_city_name(&self, pid: usize) -> String {
+    pub(in crate::game) fn next_city_name(&self, pid: usize) -> String {
         let civ = &self.players[pid].civ;
         let founded = self
             .cities
             .values()
             .filter(|city| city.original_owner == pid)
             .count();
-        match city_names(civ).get(founded) {
-            Some(name) => name.to_string(),
-            None => format!("{civ} {}", founded + 1),
+        let names = city_names(civ);
+        // Past the last of them a town is named for an older one, as in New York.
+        let again = founded.checked_sub(names.len()).and_then(|past| {
+            let mut old = names.iter().filter(|name| !name.starts_with("New"));
+            old.nth(past)
+        });
+        match (names.get(founded), again) {
+            (Some(name), _) => name.to_string(),
+            (None, Some(name)) => format!("New {name}"),
+            (None, None) => format!("{civ} {}", founded + 1),
         }
     }
 
@@ -173,11 +181,7 @@ impl Game {
         {
             city.pop = 3;
         }
-        if let Some(religion) = self.players[pid].religion.clone() {
-            if self.religion_belief_effect(&religion, crate::name!("new_city_religion")) > 0.0 {
-                city.pressure.insert(religion, 1000.0);
-            }
-        }
+        let colonists_faith = self.faith_of_new_cities(pid).map(str::to_string);
         if is_major && self.founds_with_a_monument(pid) {
             city.buildings.push(crate::name!("monument"));
             city.building_eras
@@ -187,7 +191,18 @@ impl Game {
         city.owned_tiles = self.claim_opening_land(cid, pos);
         self.city_by_pos.insert(&self.map.tiles, pos, cid);
         self.cities.insert(cid, city);
+        if let Some(religion) = colonists_faith {
+            self.outweigh_other_faiths(cid, &religion, TWICE_OVER);
+        }
         cid
+    }
+
+    /// Religious Colonization: the religion a new city of `pid`'s starts with, the
+    /// one more than half its cities follow, whoever founded it.
+    pub(in crate::game) fn faith_of_new_cities(&self, pid: usize) -> Option<&str> {
+        self.majority_religion_of(pid).filter(|religion| {
+            self.religion_belief_effect(religion, crate::name!("new_city_religion")) > 0.0
+        })
     }
 
     /// The new city `cid` takes its center, which another city of its owner's may have, and

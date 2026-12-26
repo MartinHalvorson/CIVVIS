@@ -583,7 +583,12 @@ impl GpActivationBlocker<'_> {
 
 /// What a Great Person leaves on the whole empire for good, and the counter
 /// that keeps it.
-const LASTING_EFFECTS: [(&str, &str); 26] = [
+const LASTING_EFFECTS: [(&str, &str); 28] = [
+    (
+        "city_state_route_faith",
+        "great_person:city_state_route_faith",
+    ),
+    ("reveals_oil", "great_person:reveals_oil"),
     ("campus_tourism", "great_person:campus_tourism"),
     (
         "industrial_zone_tourism",
@@ -1997,25 +2002,33 @@ impl Game {
         Ok(())
     }
 
-    /// Great People are recruited and expended immediately in this rules
-    /// model. When more than one city could host the activation, use the
-    /// largest eligible city (stable city ID breaks ties).
+    /// A city with a Lavra takes a tile when a Great Person is used up in it.
+    /// In this rules model they are used the moment they are recruited, so their
+    /// owner has them act in the largest such city that still has a tile to take
+    /// (stable city ID breaks ties).
     pub(super) fn apply_great_person_district_effects(&mut self, pid: usize) {
-        let target = self.cities.with_ids_for_owner(pid, |cids| {
+        let mut hosts: Vec<u32> = self.cities.with_ids_for_owner(pid, |cids| {
             cids.iter()
                 .copied()
                 .filter(|cid| {
                     self.city_district_effect(&self.cities[cid], "border_growth_on_great_person")
                         > 0.0
                 })
-                .max_by_key(|cid| (self.cities[cid].pop, Reverse(*cid)))
+                .collect()
         });
-        if let Some(city) = target {
-            self.expand_borders(city);
+        hosts.sort_by_key_shared(|cid| (Reverse(self.cities[cid].pop), *cid));
+        for city in hosts {
+            if self.expand_borders(city) {
+                break;
+            }
         }
     }
 
-    fn vatican_great_person_pressure(&mut self, pid: usize) {
+    /// Vatican City: 400 pressure to every city within 10 tiles of a Great
+    /// Person as they act, for the religion their player founded or, without
+    /// one, that of more than half their cities (`0x9fb1c0`). A person has no
+    /// place on the map here, so their player's largest city stands in for it.
+    pub(super) fn vatican_great_person_pressure(&mut self, pid: usize) {
         if !self.grants_city_state_unique_bonus(pid, "Vatican City") {
             return;
         }
@@ -2026,18 +2039,17 @@ impl Game {
         }) else {
             return;
         };
-        let religion = self.players[pid].religion.clone().or_else(|| {
-            self.city_religion(&self.cities[&source])
-                .map(str::to_string)
-        });
-        let Some(religion) = religion else {
+        let founded = self.players[pid].religion.as_deref();
+        let Some(religion) = founded.or_else(|| self.majority_religion_of(pid)) else {
             return;
         };
+        let religion = religion.to_string();
         let source_pos = self.cities[&source].pos;
         let targets: Vec<u32> = self
             .cities
             .values()
             .filter(|city| self.wdist(source_pos, city.pos) <= 10)
+            .filter(|city| !self.city_ignores_foreign_religion(city, &religion))
             .map(|city| city.id)
             .collect();
         for cid in targets {
@@ -2133,14 +2145,7 @@ impl Game {
                     .or_insert(0) += amount.round() as i64;
             }
         }
-        if let Some(amount) = spec.effects.get("land_unit_promotion_level") {
-            for _ in 0..amount.round() as usize {
-                let Some(unit) = self.great_person_promotion_unit(pid, false) else {
-                    break;
-                };
-                self.earn_next_promotion(unit);
-            }
-        }
+        self.promote_for_a_great_person(pid, spec, false);
         for (effect, domain) in [
             ("land_unit_formation", "land"),
             ("naval_unit_formation", "sea"),
@@ -2320,6 +2325,29 @@ impl Game {
                 .filter(|cid| self.city_has_active_district_family(&self.cities[cid], district))
                 .max_by_key(|cid| (self.cities[cid].pop, Reverse(*cid)))
         })
+    }
+
+    /// One unit earns a promotion, and learns faster from then on: Timur's 25%
+    /// more experience to Clancy Fernando's 200% (`ABILITY_*_BONUS_EXPERIENCE`).
+    pub(super) fn promote_for_a_great_person(
+        &mut self,
+        pid: usize,
+        spec: &crate::rules::GreatPersonSpec,
+        sea: bool,
+    ) {
+        let key = if sea {
+            "naval_unit_promotion_level"
+        } else {
+            "land_unit_promotion_level"
+        };
+        let effect = |key: &str| spec.effects.get(key).copied().unwrap_or(0.0);
+        for _ in 0..effect(key).round() as usize {
+            let Some(unit) = self.great_person_promotion_unit(pid, sea) else {
+                break;
+            };
+            self.earn_next_promotion(unit);
+            self.units.get_mut(&unit).unwrap().xp_bonus_pct += effect("promoted_unit_xp_pct");
+        }
     }
 
     fn great_person_promotion_unit(&self, pid: usize, sea: bool) -> Option<u32> {

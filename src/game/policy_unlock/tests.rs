@@ -117,3 +117,88 @@ fn a_named_host_window_is_the_whole_answer() {
         assert_eq!(game.clone().apply(0, &drop_god_king()).is_ok(), open);
     }
 }
+
+fn oligarchy() -> Action {
+    Action::Government {
+        government: crate::name!("oligarchy"),
+    }
+}
+
+/// The full deck of turn 10 five turns later, with Political Philosophy known.
+fn between_civics() -> Game {
+    let mut game = full_deck(GameSpeed::Online);
+    game.players[0]
+        .civics
+        .insert(crate::name!("political_philosophy"));
+    game.turn = 15;
+    game
+}
+
+#[test]
+fn a_government_changes_for_nothing_only_on_a_civics_turn() {
+    let mut game = between_civics();
+    game.players[0].gold = 0.0;
+    assert!(!game.legal_actions(0).contains(&oligarchy()));
+    assert!(game.apply(0, &oligarchy()).is_err());
+
+    // An empty slot opens the deck and not the government.
+    game.players[0].gold = 500.0;
+    game.players[0].policies.remove(&crate::name!("god_king"));
+    assert_eq!(game.policy_change_cost(0), 0.0);
+    assert_eq!(game.government_change_cost(0), None);
+    assert!(!game.legal_actions(0).contains(&oligarchy()));
+
+    game.players[0].civics.insert(crate::name!("craftsmanship"));
+    game.apply_tree_completion(0, false, "craftsmanship", true);
+    assert!(game.legal_actions(0).contains(&oligarchy()));
+    game.apply(0, &oligarchy()).unwrap();
+    assert_eq!(game.players[0].government.as_deref(), Some("oligarchy"));
+    assert_eq!(game.players[0].gold, 500.0);
+    // Once a turn.
+    let autocracy = Action::Government {
+        government: crate::name!("autocracy"),
+    };
+    assert!(game.apply(0, &autocracy).is_err());
+}
+
+#[test]
+fn paying_for_the_deck_opens_the_government() {
+    let mut game = between_civics();
+    let price = game.policy_change_cost(0);
+    assert!(price > 0.0);
+    assert_eq!(game.government_change_cost(0), Some(price));
+    assert!(!game.government_is_free_to_change(0));
+    let mut cards_first = game.clone();
+    game.apply(0, &oligarchy()).unwrap();
+    assert_eq!(game.players[0].gold, 500.0 - price);
+
+    cards_first.apply(0, &drop_god_king()).unwrap();
+    assert_eq!(cards_first.government_change_cost(0), Some(0.0));
+    cards_first.apply(0, &oligarchy()).unwrap();
+    assert_eq!(
+        cards_first.players[0].gold,
+        500.0 - price,
+        "one price for both"
+    );
+}
+
+#[test]
+fn a_new_policy_slot_opens_the_government() {
+    let mut game = between_civics();
+    game.note_wonder_slots(0, crate::name!("petra"));
+    assert_ne!(game.government_change_cost(0), Some(0.0));
+    game.note_wonder_slots(0, crate::name!("alhambra"));
+    assert_eq!(game.government_change_cost(0), Some(0.0));
+    game.turn = 16;
+    assert_ne!(game.government_change_cost(0), Some(0.0));
+
+    let effect = CongressEffect {
+        resolution: "world_ideology".to_string(),
+        outcome: "A".to_string(),
+        target: "chiefdom".to_string(),
+        expires: 16,
+    };
+    game.active_congress_effects.push(effect);
+    game.expire_congress_effects();
+    assert_eq!(game.government_change_cost(0), Some(0.0));
+}

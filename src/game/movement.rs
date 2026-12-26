@@ -1686,7 +1686,10 @@ impl Game {
             monumentality_builder: unit.kind == names.builder
                 && !owner_player.dedications.is_empty()
                 && self.dedication_active(unit.owner, "monumentality"),
+            // `UNIT_IS_RELIGIOUS` names the Missionary, the Apostle and the
+            // Inquisitor. In 24 logged games Gurus kept their 4 in such an age.
             exodus_religious: is_religious
+                && unit.kind != names.guru
                 && !owner_player.dedications.is_empty()
                 && self.dedication_active(unit.owner, "exodus_of_the_evangelists"),
             adjacent_movement,
@@ -2490,9 +2493,13 @@ impl Game {
         };
         let is_military =
             (movement_tables(&self.rules).unit_flags(unit.kind) & MOV_U_MILITARY) != 0;
-        if !is_military && self.unit_shares_escort_movement(linked) {
+        // A formation has as many points as its slowest member, or as the member
+        // that shares its Movement (`ESCORT_MOBILITY_SHARED_MOVEMENT`) if that is
+        // more: a Jong brings an embarked army along at its own speed.
+        let shares = self.unit_shares_escort_movement(unit);
+        if !shares && self.unit_shares_escort_movement(linked) {
             MovesCap::Peer(linked.id)
-        } else if !is_military || self.unit_shares_escort_movement(unit) {
+        } else if !is_military || shares {
             MovesCap::Own
         } else {
             MovesCap::Min(linked.id)

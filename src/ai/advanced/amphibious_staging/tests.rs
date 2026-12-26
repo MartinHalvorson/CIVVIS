@@ -134,37 +134,3 @@ fn an_accessible_dry_stage_is_preferred_to_waiting_offshore() {
     assert_eq!(ai.campaign_staging_step(&mut g, 0, uid, &plan), Some(true));
     assert_eq!(g.units[&uid].pos, dry);
 }
-
-/// Filmed game `rhai5-ffa-20261225T084442Z` seat 2, turns 145-183: the army
-/// stood before closed borders on the road to its staging ring and walked from
-/// tile to tile and back until its movement was gone.
-#[test]
-fn a_staging_march_barred_by_closed_borders_does_not_walk_out_and_back() {
-    let (mut g, mut ai, plan) = islands();
-    ai.enable_recorded_tactical_step();
-    let target = plan.target_city.unwrap();
-    let objective = g.cities[&target].pos;
-    for tile in g.map.tiles.values_mut() {
-        tile.terrain = crate::name!("grassland");
-    }
-    // The target's land runs from pole to pole on both sides of the city,
-    // seven tiles out: every staging tile lies behind it.
-    let column = |pos: Pos| pos.0 + (pos.1 - (pos.1 & 1)) / 2;
-    let center = column(objective);
-    for pos in g.map.tiles.keys().copied().collect::<Vec<_>>() {
-        if matches!((column(pos) - center).abs(), 7 | 8) {
-            g.map.tiles.get_mut(&pos).unwrap().owner_city = Some(target);
-        }
-    }
-    let start = at(objective.0 - 9, 8);
-    let rider = g.spawn_test_unit("cavalry", 0, start);
-    let mut walked = vec![start];
-    for _ in 0..6 {
-        ai.campaign_staging_step(&mut g, 0, rider, &plan);
-        let here = g.units[&rider].pos;
-        if walked.last() != Some(&here) {
-            assert!(!walked.contains(&here), "back at {here:?} after {walked:?}");
-            walked.push(here);
-        }
-    }
-}

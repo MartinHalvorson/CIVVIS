@@ -323,7 +323,44 @@ impl Game {
         })
     }
 
+    /// What each idle Spy of `pid` in another player's city may start there,
+    /// for the seat's decision view. Civilization VI shows a player this menu
+    /// (`EspionageChooser.lua:196-213`) wherever the Spy stands, so it is
+    /// nothing the seat should not know: a theft is on it when there is
+    /// something to steal.
+    pub(super) fn spy_menus_abroad(&self, pid: usize) -> BTreeMap<u32, (u32, Vec<Action>)> {
+        let idle = |spy: &&Spy| {
+            spy.owner == pid
+                && spy.captured_by.is_none()
+                && spy.mission.is_none()
+                && spy.ready_turn <= self.turn
+        };
+        self.spies
+            .values()
+            .filter(idle)
+            .filter_map(|spy| {
+                let city = self.cities.get(&spy.city?)?;
+                let menu = || (city.id, self.spy_operation_actions(spy, city));
+                (city.owner != pid).then(|| (spy.id, menu()))
+            })
+            .collect()
+    }
+
     pub(super) fn spy_operation_actions(&self, spy: &Spy, city: &City) -> Vec<Action> {
+        if let Some((stands_in, menu)) = self.spy_menus.get(&spy.id) {
+            if *stands_in == city.id {
+                // Another Spy may have begun one of these since the view was made.
+                let begun = |action: &&Action| {
+                    matches!(action, Action::SpyMission { mission, .. }
+                        if self.spy_mission_already_running(spy.owner, city.id, mission))
+                };
+                return menu
+                    .iter()
+                    .filter(|action| !begun(action))
+                    .cloned()
+                    .collect();
+            }
+        }
         let mut actions = Vec::new();
         let offensive = city.owner != spy.owner;
         // The host's own menu for this Spy, when it crossed: the operations
@@ -421,7 +458,9 @@ impl Game {
                 "recruit_partisans" => self.barb_pid.is_some(),
                 _ => true,
             };
-            if useful {
+            // The host's own offer settles it: a live board holds neither the
+            // rival's technologies nor the works its cities house.
+            if useful || host_menu.is_some_and(|menu| menu.contains(mission)) {
                 add(mission, target);
             }
         }
@@ -549,6 +588,7 @@ impl Game {
         if city.owner == spy.owner {
             return level;
         }
+        level += self.wu_zetian_spy_levels(spy.owner);
         level += self.spy_modifiers(city.owner).3;
         level += self.governor_effect(city.owner, city.id, crate::name!("enemy_spy_level")) as i64;
         level -= self.spy_defense_level(city.id, mission.target);
@@ -1084,13 +1124,8 @@ impl Game {
                     // plus _LEVEL_ENVOYS_REMOVED 1 per level — the same
                     // base-plus-level shape Foment Unrest already follows.
                     let remove = 2 + spy.level.max(0);
-                    if let Some((_, envoys)) = self.players[victim]
-                        .envoys
-                        .iter_mut()
-                        .find(|(minor, _)| *minor == defender)
-                    {
-                        *envoys = (*envoys - remove).max(0);
-                    }
+                    let left = (self.raw_envoys_at(victim, defender) - remove).max(0);
+                    self.set_envoys(victim, defender, left);
                 }
             }
             _ => {}
@@ -1154,6 +1189,7 @@ impl Game {
             // Bodyguard of Lies pays for offensive work only — a counterspy
             // succeeding at home is not a Historic Moment.
             self.dedication_trigger(spy.owner, "spy_success", 1);
+            self.pay_wu_zetian_for_a_success(spy.owner, mission.city);
         }
         let captured = match outcome {
             Outcome::SuccessUndetected | Outcome::FailUndetected => {
