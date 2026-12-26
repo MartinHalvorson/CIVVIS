@@ -97,6 +97,9 @@ do
 		assert(type(code) == "table" and code.version == 1 and type(code.new) == "function");
 
 		local workers, bridge, alive, started = {}, {}, true, false;
+		-- Older saves have no setting. Only an explicit opt-in can skip a look.
+		local quick = GameConfiguration.GetValue("CIVVIS_QUICK_TURNS");
+		local quickTurns = quick == true or quick == 1;
 		local seats = 0;
 		local pending, watched, idle, working, frames = nil, nil, 0, 0, 0;
 		local function live()
@@ -297,7 +300,7 @@ do
 			-- fast computer. Counted in checkpoints and not by the clock, so
 			-- a game plays the same on every computer.
 			function port.costly(turn)
-				return w.turn == turn and w.spent * seats > 75000;
+				return quickTurns and w.turn == turn and w.spent * seats > 75000;
 			end
 			function port.ready(turn, frame)
 				local a = w.answer;
