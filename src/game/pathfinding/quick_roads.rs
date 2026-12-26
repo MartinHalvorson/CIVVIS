@@ -35,9 +35,8 @@ impl Game {
     }
 
     /// The whole road, both ends included, that brings `unit` within `range` of `to`
-    /// soonest, and of two as soon the one that leaves more movement. Whole turns count
-    /// `span`, so a turn's end wastes what was left. The first step reads who stands
-    /// there now, later ones only terrain, borders, cities and cliffs.
+    /// soonest, and of two as soon the one that leaves more movement. The first step
+    /// reads who stands there now, later ones only terrain, borders, cities and cliffs.
     pub(super) fn quickest_road(
         &self,
         unit: &Unit,
@@ -50,24 +49,30 @@ impl Game {
         let uid = unit.id;
         let tiles = self.map.tiles.values().as_slice();
         let tables = movement::movement_tables(&self.rules);
-        let here = hundredths(self.unit_max_moves(uid));
-        let on_water = tables.is_water(&tiles[start_index]);
-        let mut full = [None; 2];
-        full[usize::from(on_water)] = Some(here);
-        let mut full_on = |index: usize| {
-            let wet = usize::from(tables.is_water(&tiles[index]));
-            *full[wet].get_or_insert_with(|| {
-                hundredths(self.unit_base_max_moves_at(uid, tiles[index].pos)).max(1)
-            })
-        };
-        let span = 1000u32.max(here) + 1;
-        let least = tiles.iter().map(|tile| tile.road).max().map_or(100, |road| match road {
-            5 => 25,
-            4 => 50,
-            3 => 75,
-            _ => 100,
-        });
-        let ahead = |pos: Pos| (self.wdist(pos, to) - range).max(0) as u32 * least;
+        let terms = self.step_terms(unit);
+        let position = self.step_on_tile(unit);
+        let mut allowance = self.flood_allowance_for(unit);
+        let mut whole_on = |at: movement::StepPosition<'_>| hundredths(allowance(at)).max(1);
+        let here = &tiles[start_index];
+        let wet = tables.is_water(here);
+        let whole = [here]
+            .into_iter()
+            .chain(tiles.iter().find(|tile| tables.is_water(tile) != wet))
+            .map(|tile| whole_on(position(tile)))
+            .max()?;
+        // A day is `day` long, and a tile's price is what is spent of it. What a day's
+        // end leaves unspent is lost.
+        // Some ground gives a unit more movement than the two tiles asked (a chariot's open
+        // start), so a day is longer than the most of them, and no day's movement reaches it:
+        // a step that cost nothing at all would send the search round for ever.
+        let day = whole + 300;
+        let per_tile = PER_TILE.load(std::sync::atomic::Ordering::Relaxed);
+        let ahead = |pos: Pos| (self.wdist(pos, to) - range).max(0) as u32 * per_tile;
+        let denied = access.iter().any(|&open| !open);
+        let (fits, denied_cities, foreign_cities, _) =
+            self.build_route_city_masks(unit.owner, access, denied);
+        let city_slots = self.city_by_pos.slots().as_slice();
+        let adjacent = self.map.cached_neighbor_indices();
         SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
             let Scratch { gen, seen, best, before, heap } = &mut *scratch;
@@ -82,19 +87,18 @@ impl Game {
                 *gen = 1;
             }
             heap.clear();
-            // Spent so far: `span` for each whole turn, and of this turn `span` less what is left.
-            let spent = span - hundredths(unit.moves_left).min(span - 1);
+            let spent = day - hundredths(unit.moves_left).min(day - 1);
             seen[start_index] = *gen;
             best[start_index] = spent;
             before[start_index] = u32::MAX;
             heap.push(Reverse((spent + ahead(unit.pos), spent, start_index as u32)));
-            while let Some(Reverse((_, spent, at))) = heap.pop() {
+            while let Some(Reverse((sum, spent, at))) = heap.pop() {
                 let at = at as usize;
                 if best[at] != spent {
                     continue;
                 }
                 let from = &tiles[at];
-                if self.wdist(from.pos, to) <= range {
+                if sum == spent {
                     let mut road = vec![from.pos];
                     let mut at = before[at];
                     while at != u32::MAX {
@@ -104,43 +108,68 @@ impl Game {
                     road.reverse();
                     return Some(road);
                 }
-                let left = (span - spent % span) % span;
-                let day = spent - spent % span + if left == 0 { 0 } else { span };
-                let nbrs = self.map.neighbor_indices(at);
-                for &next in nbrs.as_slice() {
+                let left = (day - spent % day) % day;
+                let night = spent + left;
+                let source = position(from);
+                let whole = whole_on(position(from)).min(day - 1);
+                let source_is_water = tables.is_water(from);
+                let river = from.river_edges != [false; 6]
+                    && !source_is_water
+                    && terms.amphibious <= 0.0
+                    && !terms.ignores_river_movement_cost;
+                let bridge = from.wonder == Some(tables.golden_gate_bridge);
+                let mut facility = None;
+                let fallback;
+                let nbrs = match adjacent {
+                    Some(table) => table[at].as_slice(),
+                    None => {
+                        fallback = self.map.neighbor_indices(at);
+                        fallback.as_slice()
+                    }
+                };
+                for &next in nbrs {
                     let index = next as usize;
-                    if zones[index] == 0 {
+                    let known = seen[index] == *gen;
+                    if zones[index] == 0 || known && spent >= best[index] {
                         continue;
                     }
                     let tile = &tiles[index];
+                    let cost = hundredths(self.price_step_for_flood(
+                        &terms, tables, source, at, from.road, river, bridge, &mut facility,
+                        position(tile), index, city_slots,
+                    ));
+                    let after = if left == 0 || (left < cost && left < whole) {
+                        // Tomorrow, with all of its movement.
+                        night + day - whole.saturating_sub(cost)
+                    } else {
+                        night - left.saturating_sub(cost)
+                    };
+                    debug_assert!(after >= spent && (left > 0 || after > spent));
+                    if known && after >= best[index] {
+                        continue;
+                    }
                     let open = if at == start_index {
                         self.can_enter_neighbor(uid, from.pos, tile.pos)
                     } else {
-                        self.can_path_through_neighbor(uid, tile.pos, access)
-                            && !self.cliff_ends_road(uid, from, tile)
+                        self.can_path_through_index_fast(
+                            unit.owner, index, access, denied, fits, &denied_cities,
+                            &foreign_cities, tiles, city_slots,
+                        ) && !self.cliff_ends_road(uid, from, tile)
                     };
                     if !open {
                         continue;
                     }
-                    let cost = hundredths(self.unit_step_cost(uid, from.pos, tile.pos));
-                    let whole = full_on(at);
-                    let (day, left) = if left == 0 || (left < cost && left < whole) {
-                        // Tomorrow, with all of its movement.
-                        (day + span, whole)
-                    } else {
-                        (day, left)
-                    };
-                    let spent = day - left.saturating_sub(cost).min(span - 1);
-                    if seen[index] == *gen && spent >= best[index] {
-                        continue;
-                    }
                     seen[index] = *gen;
-                    best[index] = spent;
+                    best[index] = after;
                     before[index] = at as u32;
-                    heap.push(Reverse((spent + ahead(tile.pos), spent, next)));
+                    heap.push(Reverse((after + ahead(tile.pos), after, next)));
                 }
             }
             None
         })
     }
 }
+
+/// What the search takes a tile still to go to cost at least, in hundredths. Under the
+/// true least it finds the quickest road of all; over it, a road nearly as quick sooner.
+pub static PER_TILE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);

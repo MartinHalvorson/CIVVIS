@@ -60,6 +60,9 @@ fn how_many_turns_the_road_of_fewest_tiles_wastes() {
     let quick = std::env::var("QUICK").is_ok();
     if quick {
         let _ = quick_roads::QUICK_ROADS.set(2);
+        if let Ok(per) = std::env::var("PER_TILE") {
+            quick_roads::PER_TILE.store(per.parse().unwrap(), Ordering::Relaxed);
+        }
     }
     let mut rng = crate::rng::Rng::new(77);
     let mut sums: BTreeMap<(&str, bool), [u32; 6]> = BTreeMap::new();
@@ -80,12 +83,27 @@ fn how_many_turns_the_road_of_fewest_tiles_wastes() {
             .filter(|t| !g.rules.is_water(t) && g.rules.is_passable(t))
             .map(|t| t.pos)
             .collect();
+        if std::env::var("RAILS").is_ok() {
+            for tier in [1u8, 3, 4, 5] {
+                for _ in 0..12 {
+                    let mut at = land[rng.randint(0, land.len() as i32 - 1) as usize];
+                    let end = land[rng.randint(0, land.len() as i32 - 1) as usize];
+                    for _ in 0..12 {
+                        if let Some(tile) = g.map.tiles.get_mut(&at) {
+                            tile.road = tile.road.max(tier);
+                        }
+                        let Some(next) = g.nbrs(at).into_iter().filter(|p| land.contains(p)).min_by_key(|p| (g.wdist(*p, end), *p)) else { break };
+                        at = next;
+                    }
+                }
+            }
+        }
         g.players[0].explored.extend(g.map.tiles.keys().copied().collect::<Vec<_>>());
         for sails in [false, true] {
             if sails {
                 g.players[0].techs.insert(crate::name!("shipbuilding"));
             }
-            for kind in ["settler", "scout", "horseman"] {
+            for kind in ["settler", "scout", "horseman", "maryannu_chariot_archer"] {
                 for _ in 0..60 {
                     let a = land[rng.randint(0, land.len() as i32 - 1) as usize];
                     let near: Vec<Pos> = g.wdisk(a, 15).into_iter().filter(|p| g.wdist(a, *p) >= 4 && land.contains(p)).collect();
