@@ -6278,9 +6278,12 @@ Two honest boundaries around it:
   citizen, and its HP stops at 0; neither limit was measured.
 - **A warm world ends it.** From the fourth sea-level rise floods and
   storms leave no fertility (`HaltsFloodFertility`,
-  `HaltsStormFertility`). Not modelled: from the fifth, storms and
-  droughts take earlier fertility away (`FertilityRemovalChance` 15, 30
-  and 45); the rows do not say how much of it.
+  `HaltsStormFertility`). From the fifth, storms and droughts take
+  earlier fertility away (`FertilityRemovalChance` 15, 30 and 45). The
+  library (`f8f5f0`) takes that share of each yield a struck tile holds,
+  whole points for certain and the rest by one roll: at 45%, 1 Food goes
+  45 times in 100, and of 4 Food one goes for certain and a second 80
+  times in 100. Floods and eruptions take none.
 - **Science and Culture from a volcano** (2026-12-25). A Catastrophic
   eruption also leaves Science on 10% of its plots and a Megacolossal one
   on 15%; Vesuvius leaves Science on 25% and Culture on 50%. See "Every
@@ -9487,6 +9490,30 @@ Only the worst eruption of each volcano has `ExtraRangePercentage`: 30% for an
 ordinary volcano, 40% for Eyjafjallajokull and 50% for the other two, in place of
 each kind of damage's own chance. 🟡 Nothing says whether that ring gains soil: the
 texts speak of "adjacent" tiles, so here it does not. No log has such a game.
+
+**What an eruption reaches** (2026-12-26). Beside a volcano the library (`f90d50`,
+`f915cc`) strikes and enriches bare ground, what a Builder can clear
+(`Features.Removable`: Woods, Rainforest, Marsh) and Volcanic Soil. It takes a Bonus
+resource off such a tile, every time. Water is struck and not enriched. Anything else
+that lies there is left alone. We buried Floodplains and oases, enriched and struck
+fissures, struck Floodplains, passed over water and kept the resources. In 1,200
+logged games, on the turns an eruption laid soil:
+
+| beside the volcano | logged |
+|---|---|
+| Bonus resource on bare ground, Woods, Rainforest or Marsh | gone, 235 of 235 |
+| Bonus resource on water | gone, 7 of 7 |
+| Bonus resource on Floodplains | kept, 10 of 10 |
+| Luxury, strategic resource, Artifact, on any ground | kept, 439 of 439 |
+| Floodplains | still there, 95 of 95, and their improvements whole, 19 of 19 |
+| Geothermal Fissure | still there, 34 of 34 |
+| improvement on water | pillaged or gone, 5 of 5 |
+| improvement whose Bonus resource goes | left standing, pillaged, 52 times; destroyed with it 29 times |
+
+Liang's Reinforced Materials keep the damage out and let the soil and the fertility
+in, from a storm too: the library asks for them inside each kind of damage. The
+second ring (above, Heavy and Hyperreal only) is every passable tile, whatever lies
+on it.
 
 **A later start.** `StartEras_XP2` opens a game with 4, 6, 10 or 14 Diplomatic
 Victory points from the Industrial era on. Nobody had them here.
