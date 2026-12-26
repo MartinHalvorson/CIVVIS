@@ -1845,8 +1845,10 @@ Three limits:
   rivals stay the leader's friends. So a third civilization without the bonuses
   must be there. With three of each at a table of six our seats won 11 of 80 games
   and 8 without it, and the rivals' Culture wins fell from 24 to 16.
-- **Not in duels**, where nobody else is there. Not played.
-- **Not on level terms.** 64 four-player seat records at Prince, none different.
+- **Not in duels**, where nobody else is there. Against a King rival assigned
+  Culture the war won 67 of 250 duels and 39 were won without it, but against one
+  whose plan was drawn 76 of 195 and 100 of 200.
+- **Not in a close race on level terms**; the next part has the one that runs away.
 
 Against a King rival on another plan it costs no games. Against Diplomacy our
 seats hold about 0.8 fewer cities. Games won by us; the old rule here, and at
@@ -1862,6 +1864,33 @@ Immortal above, was played on a build 13 commits older:
 
 What is left at King is Science: that rival wins about 60% of the games around
 turn 150, twelve turns before our Diplomatic Victory.
+
+### A Culture race that runs away is fought, whoever runs it (2026-12-26)
+
+A person has no bonuses, however strong they play, so nothing above ever answered
+one. Now a rival's Culture race is answered in the same way when it **runs away**:
+it has at least three visitors and a tenth of what it needs, and stands at least
+twice as far along as anybody else's. War still comes at a quarter. Three or more
+civilizations, no teams, no live board.
+
+The test is one default player with King's bonuses, on the plan it picks itself,
+against default players without them who cannot see that it has them. Games it
+won, the same maps, every victory open, 250 turns:
+
+| Players | Games | Before | Now | By Culture, before | Now |
+|---|---|---:|---:|---:|---:|
+@@S@@
+
+On level terms at Prince everybody answers but one seat. That seat won as often as
+before, so the answer costs those who give it nothing:
+
+| Players | Games | One untreated seat won, before | Now | Games ending by Culture, before | Now |
+|---|---|---:|---:|---:|---:|
+@@L@@
+
+War from 40% and no pacts from 20% did about as well: with one King rival assigned
+Culture at four players the default seats won 11 of 80 games without the answer,
+46 with it, and 44 with it that late.
 
 ### So a duel opens on Diplomacy (2026-12-24)
 
