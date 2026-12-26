@@ -4853,6 +4853,37 @@ ends beside its panels.
 - What still differs is the seam between two batches of 48 tiles: half of the drawings differ in fewer than
   160 of some 40,000 pixels. With all tiles in one batch it is 11 at most, by 16 of 255 or less.
 
+## The opening card left before the world was drawn (2026-12-25)
+
+The card a first visit opens on (CIVVIS, "Starting a new world") began to fade when the page was handed
+its world. The page had still to draw it: a quarter of a second to a whole one of work in these visits.
+For that long a visitor saw the page without its world, with an empty map and a menu in the wrong
+place, and then everything moved at once. The front page and Three Fronts keep their stage unseen until
+their world is in place (`exhibition-boot`) and did not move; the AI Debugger, Doctor Strange, Edge of
+Tomorrow, Moneyball and At World's End did.
+
+A card that is up now stays until the page has drawn (`seat-known`), goes with the frame that shows the
+world, and fades in 120 ms where it took 400. It waits four seconds at the most, and an engine that
+failed drops it at once. A card that is not up yet is not raised for this, so a quick visit sees none.
+
+First visits to the published pages on a `windows-11-arm` runner, as published and with this change by
+turns, two each: a laptop at 10 Mbit/s with its processor held to a half, and a phone at 1.6 Mbit/s and
+a quarter. "Moved in sight" is the browser's measure of movement (0.1 is a page that needs work),
+counted from when the card began to go.
+
+| | an undrawn page in sight | moved in sight | world clear of the card, after its drawing |
+|---|---:|---:|---:|
+| AI Debugger, laptop | 322 -> 0 ms | .231 -> 0 | 43 -> 137 ms |
+| Edge of Tomorrow, laptop | 406 -> 0 ms | .185 -> 0 | 42 -> 145 ms |
+| Moneyball, laptop | 262 -> 0 ms | .193 -> 0 | 85 -> 149 ms |
+| AI Debugger, phone | 483 -> 0 ms | .380 -> 0 | 37 -> 129 ms |
+| Edge of Tomorrow, phone | 550 -> 0 ms | .529 -> 0 | 36 -> 130 ms |
+| Moneyball, phone | 496 -> 0 ms | .314 -> 0 | 43 -> 145 ms |
+
+The world is therefore seen whole about a tenth of a second later than it was. The first version waited
+two frames and kept the old fade, which cost half a second; it was measured on Doctor Strange and At
+World's End too, and nothing moved in sight there either. `beta/shim_test.py` holds the card to this.
+
 ## The AIs' notes come when their panel is open (2026-12-24)
 
 Every turn's document carried what the AIs had noted since the last one (`ai_reasoning`), for the

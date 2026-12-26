@@ -224,8 +224,10 @@ fn gilgamesh_and_his_ally_fight_better_against_a_common_foe() {
         (game, foe)
     };
     let has = |game: &Game, foe: u32| {
-        let foe = &game.units[&foe];
-        [true, false].map(|attacking| game.leader_strength_against_unit(0, foe, attacking))
+        let mut game = game.clone();
+        let ours = game.spawn_test_unit("warrior", 0, OURS);
+        let (ours, foe) = (&game.units[&ours], &game.units[&foe]);
+        [true, false].map(|attacking| game.leader_strength_against_unit(ours, foe, attacking))
     };
     for (ours, ally, bonus) in [
         ("Sumeria", "Phoenicia", 5.0),

@@ -19,6 +19,9 @@ pub struct Abilities {
     pub barays_faith_population: f64,
     /// Black Army: for each levied unit beside it.
     pub black_army_adjacent_levy: f64,
+    /// Tiles from the Capital that make a city a colony to Colonial Offices and
+    /// Colonial Taxes; 0 where another continent does.
+    pub colony_distance_from_capital: f64,
     /// Monumentality in a Golden Age: percent off a Builder.
     pub commemoration_infrastructure_builder_discount_modifier: f64,
     /// The same off a Settler.

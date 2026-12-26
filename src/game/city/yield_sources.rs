@@ -41,6 +41,9 @@ struct BuildingYieldEntry {
     adj_bonuses: [f64; 5],
 }
 
+/// How many of a policy card's effects a Trade Route reads.
+const TRADE_POLICY_KEYS: usize = 23;
+
 pub(crate) struct BuildingYieldTable {
     building_slot: Vec<u16>,
     buildings: Vec<BuildingYieldEntry>,
@@ -49,7 +52,7 @@ pub(crate) struct BuildingYieldTable {
     policy_effects: Vec<[f64; 7]>,
     policy_trade_bloom: u64,
     policy_trade_slot: Vec<u8>,
-    policy_trade_effects: Vec<[f64; 18]>,
+    policy_trade_effects: Vec<[f64; TRADE_POLICY_KEYS]>,
     wildcard_modifies: bool,
     district_family: Vec<Option<Name>>,
     district_building_yields: Vec<(Name, Yields)>,
@@ -277,13 +280,18 @@ impl BuildingYieldTable {
             names.city_state_route_gold,
             names.allied_suzerain_trade_food,
             names.allied_suzerain_trade_production,
+            names.city_state_route_food,
+            names.city_state_route_production,
+            names.city_state_route_science,
+            names.city_state_route_culture,
+            names.city_state_route_faith,
         ];
         let mut policy_effect_bloom = 0u64;
         let mut policy_effect_slot: Vec<u8> = Vec::new();
         let mut policy_effects: Vec<[f64; 7]> = Vec::new();
         let mut policy_trade_bloom = 0u64;
         let mut policy_trade_slot: Vec<u8> = Vec::new();
-        let mut policy_trade_effects: Vec<[f64; 18]> = Vec::new();
+        let mut policy_trade_effects: Vec<[f64; TRADE_POLICY_KEYS]> = Vec::new();
         for (&pname, spec) in &rules.policies {
             if spec.effects.is_empty() {
                 continue;
@@ -311,7 +319,7 @@ impl BuildingYieldTable {
                     }
                 }
             }
-            let mut trow = [0.0; 18];
+            let mut trow = [0.0; TRADE_POLICY_KEYS];
             let mut any_trade = false;
             for (slot, &key) in trade_pol_keys.iter().enumerate() {
                 if let Some(v) = spec.effects.get_name(key) {
@@ -415,7 +423,7 @@ impl BuildingYieldTable {
     }
 
     #[inline]
-    fn policy_trade_row(&self, card: Name) -> Option<&[f64; 18]> {
+    fn policy_trade_row(&self, card: Name) -> Option<&[f64; TRADE_POLICY_KEYS]> {
         let id = card.id() as usize;
         if (self.policy_trade_bloom & (1u64 << (id & 63))) == 0 {
             return None;
@@ -499,6 +507,11 @@ struct YieldSourceNames {
     international_strategic_gold: Name,
     trade_gold_per_holy_building: Name,
     city_state_route_gold: Name,
+    city_state_route_food: Name,
+    city_state_route_production: Name,
+    city_state_route_science: Name,
+    city_state_route_culture: Name,
+    city_state_route_faith: Name,
     domestic_route_gold: Name,
     international_route_production: Name,
     university_of_sankore: Name,
@@ -573,6 +586,11 @@ fn yield_source_names() -> &'static YieldSourceNames {
         international_strategic_gold: Name::new("international_strategic_gold"),
         trade_gold_per_holy_building: Name::new("trade_gold_per_holy_building"),
         city_state_route_gold: Name::new("city_state_route_gold"),
+        city_state_route_food: Name::new("city_state_route_food"),
+        city_state_route_production: Name::new("city_state_route_production"),
+        city_state_route_science: Name::new("city_state_route_science"),
+        city_state_route_culture: Name::new("city_state_route_culture"),
+        city_state_route_faith: Name::new("city_state_route_faith"),
         domestic_route_gold: Name::new("domestic_route_gold"),
         international_route_production: Name::new("international_route_production"),
         university_of_sankore: Name::new("university_of_sankore"),
@@ -1287,15 +1305,15 @@ impl Game {
         let skip_policies = owner_player.policies.is_empty()
             && owner_player.attached_modifiers.is_empty()
             && !trace_policy_reads;
-        let fast_trade_pol: Option<[f64; 18]> = if skip_policies {
-            Some([0.0; 18])
+        let fast_trade_pol: Option<[f64; TRADE_POLICY_KEYS]> = if skip_policies {
+            Some([0.0; TRADE_POLICY_KEYS])
         } else if owner_player.attached_modifiers.is_empty() && !trace_policy_reads {
             let table = BuildingYieldTable::get(&self.rules);
-            let mut sum = [0.0f64; 18];
+            let mut sum = [0.0f64; TRADE_POLICY_KEYS];
             if owner_player.anarchy_turns == 0 && table.policy_trade_bloom != 0 {
                 for &card in &owner_player.policies {
                     if let Some(row) = table.policy_trade_row(card) {
-                        for i in 0..18 {
+                        for i in 0..TRADE_POLICY_KEYS {
                             sum[i] += row[i];
                         }
                     }
@@ -1317,7 +1335,14 @@ impl Game {
         let mut domestic_same_cont_pol: Option<(f64, f64)> = fast_trade_pol.map(|p| (p[7], p[8]));
         let mut intl_pol: Option<[f64; 6]> =
             fast_trade_pol.map(|p| [p[9], p[10], p[11], p[12], p[13], p[14]]);
-        let mut cs_route_pol: Option<f64> = fast_trade_pol.map(|p| p[15]);
+        let mut cs_route_pol: Option<Yields> = fast_trade_pol.map(|p| Yields {
+            food: p[18],
+            production: p[19],
+            gold: p[15],
+            science: p[20],
+            culture: p[21],
+            faith: p[22],
+        });
         let mut cs_route_emergency: Option<f64> = None;
         let mut allied_pol: Option<(f64, f64)> = fast_trade_pol.map(|p| (p[16], p[17]));
         let mut chinguetti_faith: Option<f64> = (cs_mask & CS_BONUS_CHINGUETTI == 0).then_some(0.0);
@@ -1570,13 +1595,20 @@ impl Game {
                     rys.production += self.emergency_route_production(owner, dc.owner);
                 }
                 if self.players[dc.owner].is_minor {
-                    rys.gold += *cs_route_pol.get_or_insert_with(|| {
+                    rys.add(*cs_route_pol.get_or_insert_with(|| {
                         if skip_policies {
-                            0.0
-                        } else {
-                            self.policy_effect(owner, names.city_state_route_gold)
+                            return Yields::default();
                         }
-                    });
+                        let card = |key| self.policy_effect(owner, key);
+                        Yields {
+                            food: card(names.city_state_route_food),
+                            production: card(names.city_state_route_production),
+                            gold: card(names.city_state_route_gold),
+                            science: card(names.city_state_route_science),
+                            culture: card(names.city_state_route_culture),
+                            faith: card(names.city_state_route_faith),
+                        }
+                    }));
                     rys.gold += *cs_route_emergency.get_or_insert_with(|| {
                         if self.players[owner].counters.is_empty() {
                             0.0

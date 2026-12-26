@@ -49,6 +49,11 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn commander_strength_of(&self, u: &Unit) -> f64 {
+        // `ABILITY_GREAT_GENERAL_STRENGTH` and the Comandante's have every land
+        // class but the robot's.
+        if u.kind == "giant_death_robot" {
+            return 0.0;
+        }
         let domain = self.rules.units[u.kind].domain.as_deref();
         let of_era = |era: usize| {
             let unit = self.unit_era(u.kind.as_str());

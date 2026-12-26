@@ -687,3 +687,68 @@ function gameStatsHover(event) {
 }
 document.getElementById("winner")?.addEventListener("pointermove", gameStatsHover);
 document.getElementById("winner")?.addEventListener("pointerleave", gameStatsHover);
+
+// ------------------------------------------------------ the World Congress
+// Whom or what a World Congress resolution is aimed at: a civilization by its
+// seat's number, or an id the ruleset has a name for.
+const congressTarget = target => state.players[target] ? state.players[target].civ : titleCase(target);
+// What a side of a resolution does (`congress_words` of /rules).
+function congressWords(resolution, side, target) {
+  const sides = (RULES.congress_words || {})[resolution];
+  return sides ? sides[side === "B" ? 1 : 0].replaceAll("{}", congressTarget(target))
+    : `Option ${side}: ${congressTarget(target)}`;
+}
+// The ballot: a resolution each, with its target and how many votes to cast.
+// The engine offers every vote at the most the seat's Favor can buy, so the
+// page starts at the free one and prints what more would cost.
+const congressPicks = new Map();
+function pickBallot(resolution, field, value) {
+  congressPicks.set(resolution, {...congressPicks.get(resolution), [field]: value});
+  drawSide();
+  drawTurnLoop();
+}
+function congressBallots() {
+  const offered = new Map();
+  for (const vote of legalFor("congress_vote")) {
+    if (!offered.has(vote.resolution)) offered.set(vote.resolution, []);
+    offered.get(vote.resolution).push(vote);
+  }
+  return [...offered].map(([id, votes]) => {
+    const resolution = (state.congress?.resolutions || []).find(r => r.id === id);
+    const request = (state.pending_emergencies || []).find(e => id === `emergency:${e.id}`);
+    const about = request ? `: ${state.players[request.target]?.civ || `player ${request.target}`}` : "";
+    const picked = congressPicks.get(id) || {};
+    const most = votes[0].votes, bank = votes[0].cost || 0;
+    const price = n => most > 1 ? Math.round(bank * n * (n - 1) / (most * (most - 1))) : 0;
+    const cast = Math.min(most, Number(picked.votes) || 1);
+    const menu = (field, label, options, chosen) => `<label>${label} <select ` +
+      `onchange="pickBallot(${escapeAttr(JSON.stringify(id))}, '${field}', this.value)">` +
+      options.map(([value, words]) => `<option value="${escapeAttr(value)}"${String(value) === String(chosen)
+        ? " selected" : ""}>${escapeAttr(words)}</option>`).join("") + `</select></label>`;
+    const button = (vote, words) => vote ? `<button type="button" onclick="${escapeAttr(
+      `send(${JSON.stringify({type: "congress_vote", resolution: id, choice: vote.choice, votes: cast})})`)}">${words}</button>` : "";
+    const targets = [...new Set(votes.map(vote => vote.choice.slice(2)))];
+    const plain = targets.every(target => target === "support" || target === "oppose");
+    const target = targets.includes(picked.target) ? picked.target : targets[0];
+    const side = letter => {
+      const vote = votes.find(other => other.choice === `${letter}:${plain ? letter === "A" ? "support" : "oppose" : target}`);
+      return button(vote, plain ? letter === "A"
+        ? `<b>Support</b> It goes ahead if this side wins${request?.target === (state.me || {}).id ? "" : ", and you take part"}.`
+        : "<b>Oppose</b> It does not go ahead if this side wins."
+        : `<b>${letter}</b> ${escapeAttr(congressWords(id, letter, target))}`);
+    };
+    return `<div class="ballot"><div class="ballot-title">⚖ ${escapeAttr((resolution?.title || titleCase(id)) + about)}</div>` +
+      `<div class="ballot-menus">` +
+      (plain ? "" : menu("target", "Target", targets.map(value => [value, congressTarget(value)]), target)) +
+      menu("votes", "Cast", Array.from({length: most}, (_, i) => [i + 1,
+        `${i + 1} vote${i ? "s" : ""} · ${i ? `${price(i + 1)} Favor` : "free"}`]), cast) +
+      `</div>${side("A")}${side("B")}</div>`;
+  }).join("") + `<div class="action-sub">Favor spent on the side that loses comes back.</div>`;
+}
+// The resolutions the Congress has passed that still hold.
+function congressLaws() {
+  return (state.active_congress_effects || []).filter(law => law.expires > state.turn).map(law => ({
+    key: `${law.resolution}|${law.outcome}|${law.target}|${law.expires}`,
+    title: titleCase(law.resolution), turns: law.expires - state.turn,
+    words: congressWords(law.resolution, law.outcome, law.target)}));
+}

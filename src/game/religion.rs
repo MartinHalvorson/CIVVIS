@@ -1154,15 +1154,6 @@ impl Game {
         Ok(())
     }
 
-    pub(super) fn city_ignores_foreign_religion(&self, city: &City, religion: &str) -> bool {
-        self.governor_effect(
-            city.owner,
-            city.id,
-            crate::name!("ignore_foreign_religious_pressure"),
-        ) > 0.0
-            && self.players[city.owner].religion.as_deref() != Some(religion)
-    }
-
     pub(super) fn religious_combat_pressure(
         &mut self,
         winner: Option<(&str, usize)>,
@@ -1193,19 +1184,21 @@ impl Game {
             if self.observed_city_religion_markers.contains(&cid) {
                 continue;
             }
-            if self.city_ignores_foreign_religion(&self.cities[&cid], loser)
-                || winner.is_some_and(|(religion, _)| {
-                    self.city_ignores_foreign_religion(&self.cities[&cid], religion)
-                })
-            {
-                continue;
-            }
+            // Citadel of God (`SINGLE_CITY_RELIGION_IGNORE_COMBAT`) keeps the
+            // founder's faith from losing here and any other from gaining.
+            let city = &self.cities[&cid];
+            let kept = self.citadel_of_god(city)
+                && self.players[city.owner].religion.as_deref() == Some(loser);
+            let winner =
+                winner.filter(|(religion, _)| !self.city_ignores_foreign_religion(city, religion));
             let previous_religion = self.city_religion(&self.cities[&cid]).map(str::to_string);
             let city_owner = self.cities[&cid].owner;
             {
                 let city = self.cities.get_mut(&cid).unwrap();
-                let losing = city.pressure.entry(loser.to_string()).or_insert(0.0);
-                *losing = (*losing - amount * pressure_loss).max(0.0);
+                if !kept {
+                    let losing = city.pressure.entry(loser.to_string()).or_insert(0.0);
+                    *losing = (*losing - amount * pressure_loss).max(0.0);
+                }
                 if let Some((religion, _)) = winner {
                     *city.pressure.entry(religion.to_string()).or_insert(0.0) += amount;
                 }
@@ -1232,8 +1225,13 @@ impl Game {
         let base = self.rules.units[unit.kind].religious_spread;
         let mut pressure = (base - f64::from(damage)).max(0.0);
         if foreign {
-            pressure *=
-                1.0 + self.promotion_effect(unit, crate::name!("foreign_spread_pct")) / 100.0;
+            // Religious Orders adds to the promotion in the league's rules.
+            let more = self.promotion_effect(unit, crate::name!("foreign_spread_pct"))
+                + self.policy_effect(
+                    unit.owner,
+                    crate::name!("religious_unit_foreign_spread_pct"),
+                );
+            pressure *= 1.0 + more / 100.0;
         }
         let eviction: f64 = match unit.kind.as_str() {
             "apostle" => 0.25,

@@ -11,7 +11,7 @@ use super::*;
 const KEPT: &str = "city_states_kept";
 
 impl Game {
-    fn league_team_seat(&self, pid: usize) -> bool {
+    pub(in crate::game) fn league_team_seat(&self, pid: usize) -> bool {
         self.base_ruleset == BaseRuleset::Bbg
             && self.turn_structure == TurnStructure::Simultaneous
             && self.players[pid].team.is_some()

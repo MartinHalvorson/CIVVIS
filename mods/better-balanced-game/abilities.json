@@ -2,6 +2,7 @@
   "anti_spear": 10,
   "barays_faith_population": 0,
   "black_army_adjacent_levy": 2,
+  "colony_distance_from_capital": 8,
   "commemoration_infrastructure_builder_discount_modifier": 10,
   "commemoration_infrastructure_settler_discount_modifier": 10,
   "conquistador_specific_unit_combat": 5,
