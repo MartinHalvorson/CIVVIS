@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod defender_upgrades;
 mod native_lake_upgrade;
 
 impl AdvancedAi {
@@ -88,7 +89,7 @@ impl AdvancedAi {
 
     fn air_resource_wing_reserved(&self, g: &Game, pid: usize) -> bool {
         if !self.air_surge_enabled()
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !self.surge_plays_domination(g)
             || !g.players[pid]
                 .techs
                 .contains(&Name::new(air_surge::AIR_SURGE_GOAL_TECH))
@@ -263,7 +264,7 @@ impl AdvancedAi {
         // `one-upgrade-lifts-every-city`: the first unit into a new tier goes
         // ahead of the floor below, since it lifts every city. Nothing while
         // the gene is off. See `advanced/one_upgrade_lifts_every_city.rs`.
-        self.upgrades_that_lift_every_city(g, pid);
+        let first = self.upgrades_that_lift_every_city(g, pid);
         let at_war = g
             .players
             .iter()
@@ -274,7 +275,10 @@ impl AdvancedAi {
             120.0
         };
         let floor = self.upgrade_treasury_floor(g, pid, floor);
-        self.modernize_army_preserving_air_wing(g, pid, floor, 0.0);
+        let ordinary = self.modernize_army_preserving_air_wing(g, pid, floor, 0.0);
+        if first + ordinary == 0 {
+            self.upgrade_relief_force(g, pid, floor);
+        }
         BasicAi::use_opportunistic_unit_tools(g, pid);
     }
 }

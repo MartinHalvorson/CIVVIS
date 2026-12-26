@@ -31,7 +31,7 @@ the front-lobby hook (#6226). A run that asks for those still installs to DLC.
 
     python3 tools/civ6_control/workshop.py build OUT_DIR
     python3 tools/civ6_control/workshop.py publish RUN_DIR/config.json
-    python3 tools/civ6_control/workshop.py vdf OUT_DIR [--item ID]   # for steamcmd
+    python3 tools/civ6_control/workshop.py vdf OUT_DIR [--item ID]   # for workshop_upload.py or steamcmd
     python3 tools/civ6_control/workshop.py check-subscription [--item ID]
     python3 tools/civ6_control/workshop.py build OUT_DIR --companion
     python3 tools/civ6_control/workshop.py sideload | unsideload     # companion only
@@ -492,7 +492,10 @@ def main(argv: list[str] | None = None) -> int:
         item.write_text(vdf(content, args.item, args.preview, args.note, public_beta=args.public_beta),
                         encoding="utf-8")
         print(item)
-        print(f'upload: steamcmd +login STEAM_ACCOUNT +workshop_build_item "{item.resolve()}" +quit')
+        if args.public_beta:
+            print(f'upload: python3 tools/civ6_control/workshop_upload.py check "{args.out}", '
+                  'or with the steamcmd below')
+        print(f'steamcmd +login STEAM_ACCOUNT +workshop_build_item "{item.resolve()}" +quit')
     elif args.cmd == "sideload":
         print(sideload())
     elif args.cmd == "unsideload":

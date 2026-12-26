@@ -72,7 +72,7 @@ jobs:
         id: compiler
         run: |
           echo "version=$(rustc --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-          echo "key=$(rustc -vV | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "key=$({ rustc -vV; cat Cargo.lock tools/engine_profile.py; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: |

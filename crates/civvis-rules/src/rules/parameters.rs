@@ -1,5 +1,6 @@
 //! The constants of the game a rules mod may change: rows of the shipped
-//! `GlobalParameters`, each under its own name, and the `Happinesses` table.
+//! `GlobalParameters`, each under its own name, the `Happinesses` table, and
+//! the frequencies of the two random events `data/disasters.json` does not hold.
 //!
 //! Most of `GlobalParameters` is still a constant beside the code that reads
 //! it, and `tools/civ6_fidelity.py` holds those to the game's own. A row moves
@@ -33,14 +34,26 @@ pub struct Parameters {
     pub happiness: Vec<HappinessBand>,
     /// Loyalty of a city taken back by the player it was last taken from.
     pub loyalty_after_transferred_by_combat_owner_before_occupation: f64,
+    /// `RandomEvent_Frequencies` of the meteor shower, by disaster setting.
+    pub meteor_showers_per_game: [u32; 5],
+    /// The same rows of the three nuclear accidents, which are alike.
+    pub reactor_accidents_per_game: [f64; 5],
     pub religion_spread_trade_route_pressure_for_destination: f64,
     pub religion_spread_trade_route_pressure_for_origin: f64,
     /// Pressure a religion loses around a unit of its own that is condemned.
     pub religion_spread_unit_capture: f64,
+    /// The native base game overrides this to 70. Keep the implicit 50 for
+    /// shipped Gathering Storm tables and their existing rules fingerprint.
+    #[serde(default = "population_science")]
+    pub science_percentage_yield_per_pop: f64,
     /// Percent on a technology from an era the world has not reached.
     pub tech_cost_percent_change_after_game_era: f64,
     /// The most a paved way adds to a Trade Route's Gold, as a share.
     pub trade_route_transportation_efficiency_max_ratio: f64,
+}
+
+fn population_science() -> f64 {
+    50.0
 }
 
 /// One row of `Happinesses` and `Happinesses_XP1`.

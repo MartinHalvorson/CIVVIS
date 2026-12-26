@@ -125,8 +125,10 @@ import shlex
 import shutil
 import signal
 import sqlite3
+import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import io
@@ -1393,7 +1395,7 @@ def _write_genome_cache(cache_path: Path, key: str, entry: dict) -> None:
         pass
 
 
-def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> dict:
+def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, roster: tuple[str, ...] = ()) -> dict:
     """What the CIVVIS seats are armed with, decided once per run, said in the
     log and kept in the run directory (`GENOME_RECORD`); `args.treatments` is
     then the `--with` list for every seat's worker and the mod's keys."""
@@ -1405,6 +1407,9 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> d
                   "with": [], "forced": [], "dropped": [], "note": ""}
     else:
         wanted, source = live_treatments()
+        if roster:
+            wanted = list(dict.fromkeys([*wanted, *roster]))
+            source += " + Single Player roster"
         # The hotseat-only genes, after the ladder's, each once.
         extra = [tag for tag in hotseat_treatments() if tag not in wanted]
         if extra:
@@ -1541,7 +1546,8 @@ def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
     worker = WORKER_COMMAND if FROZEN else str(HERE / "civ6_brain.py")
     command = [sys.executable, worker,
                "--run-dir", str(seat_dir), "--orders-db", str(orders_db),
-               "--mode", "civvis", "--bin", str(binary), "--victory", victory,
+               "--mode", "civvis", "--bin", str(binary),
+               *(["--industry-first"] if victory == "production" else ["--victory", victory]),
                # One program for the whole game, and its heartbeat kept out of the
                # live lane's cache (`write_disabled_heartbeat`).
                "--github-refresh-seconds", "0",
@@ -1553,7 +1559,7 @@ def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
     if poll_s:
         command += ["--poll-seconds", f"{poll_s:g}"]
     if wake_stdin:
-        command.append("--wake-stdin")
+        command.extend(["--wake-stdin", "--exit-on-stdin-eof"])
     if prewarm:
         command.append("--prewarm")
     if not explain:
@@ -1675,6 +1681,9 @@ class Brains:
             cwd=str(HERE.parent), stdin=stdin_pipe, stdout=out,
             stderr=subprocess.STDOUT, text=True, **worker_session())
         out.close()
+        if self.wake_stdin:
+            # Wake a restarted worker even if no fresh board is on the way.
+            self.wake(seat)
         (seat_dir / "brain.pid").write_text(f"{self.procs[seat].pid}\n")
 
     def wake(self, seat: int) -> None:
@@ -5075,6 +5084,68 @@ def publish_to_workshop(config: dict, copy: Path, log: Log) -> Path:
     return copy
 
 
+def _move_journal(source: Path, destination: Path) -> None:
+    """Allow a Windows reader a moment to release a sharing or byte-range lock."""
+    for pause in (0.025, 0.075, 0.2):
+        try:
+            source.replace(destination)
+            return
+        except OSError as error:
+            if getattr(error, "winerror", None) not in (32, 33):
+                raise
+            time.sleep(pause)
+    source.replace(destination)
+
+
+def _archive_seat_journal(events: Path, archive: Path, fresh: bool | None) -> None:
+    """Keep only the new game's suffix. The relay and workers have closed the file."""
+    try:
+        info = events.stat()
+    except FileNotFoundError:
+        return
+    size = info.st_size
+    if not size or not stat.S_ISREG(info.st_mode):
+        return
+    cut = size
+    if fresh is not False:
+        # A new Single Player seat can have its fresh marker at byte zero.
+        # Hot Seat has no explicit list, so a lone initial marker is old.
+        with events.open("rb") as source:
+            for line in source:
+                if b'"loaded"' not in line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event, dict) and event.get("kind") == "loaded":
+                    cut = source.tell() - len(line)
+        if not cut:
+            if fresh:
+                return
+            cut = size
+
+    # A late-game journal can be hundreds of MB. Stage only the new
+    # records, usually just a load marker. Close both handles before
+    # renaming on Windows and retain the complete original until then.
+    with tempfile.TemporaryDirectory(dir=events.parent) as folder:
+        staged = Path(folder) / events.name
+        with staged.open("wb") as out:
+            if cut < size:
+                with events.open("rb") as source:
+                    source.seek(cut)
+                    shutil.copyfileobj(source, out)
+        _move_journal(events, archive)
+        try:
+            _move_journal(staged, events)
+        except OSError:
+            _move_journal(archive, events)
+            raise
+        if cut < size:
+            with archive.open("r+b") as old:
+                old.truncate(cut)
+
+
 def _reset_session_storage(orders_db: Path, run_dir: Path, tag: str,
                            seats: list[int], generation: int, *, fresh_loads: set[int] | None = None) -> None:
     """Clear prior-game orders/ready rows in-place (preserving the orders.sqlite
@@ -5095,36 +5166,9 @@ def _reset_session_storage(orders_db: Path, run_dir: Path, tag: str,
     for seat in seats:
         seat_dir = run_dir / modinstall.hotseat_seat_tag(tag, seat)
         events_path = seat_dir / "events.jsonl"
-        if not events_path.is_file():
-            continue
         try:
-            lines = events_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            if fresh_loads is not None:
-                raise
-            continue
-        if not lines:
-            continue
-        loaded_indices = [
-            idx for idx, line in enumerate(lines)
-            if '"kind":"loaded"' in line or '"kind": "loaded"' in line
-        ]
-        # A seat first added after a Firaxis game has its new marker at
-        # index zero. A removed seat can have the very same old marker.
-        last = loaded_indices[-1] if loaded_indices else len(lines)
-        fresh = seat in fresh_loads if fresh_loads is not None else last > 0
-        cut = last if fresh else len(lines)
-        if not cut:
-            continue
-        archive, keep = lines[:cut], lines[cut:]
-        try:
-            (seat_dir / f"events.session-{generation}.jsonl").write_text(
-                "\n".join(archive) + "\n", encoding="utf-8")
-        except OSError:
-            if fresh_loads is not None:
-                raise
-        try:
-            events_path.write_text(("\n".join(keep) + "\n") if keep else "", encoding="utf-8")
+            _archive_seat_journal(events_path, seat_dir / f"events.session-{generation}.jsonl",
+                                  None if fresh_loads is None else seat in fresh_loads)
         except OSError:
             if fresh_loads is not None:
                 raise
@@ -5183,6 +5227,8 @@ class HotseatRun:
         self.stop_reason = "finished"
         #: The person's decided game is on the record.
         self.recorded = False
+        #: The signal that asked this run to stop, once one has.
+        self.asked_to_stop: str | None = None
 
     # ------------------------------------------------ what each kind does itself
     def about(self) -> dict:
@@ -5215,7 +5261,10 @@ class HotseatRun:
     # -------------------------------------------------------------- the run
     def run(self) -> int:
         def on_term(signum, _frame):  # noqa: ANN001
-            raise Stop(f"signal {signum}")
+            # Kept as well as raised: raised inside code that catches every error
+            # (`civ6_env`'s list of processes, the relay's callbacks) it is gone.
+            self.asked_to_stop = f"signal {signum}"
+            raise Stop(self.asked_to_stop)
 
         signal.signal(signal.SIGTERM, on_term)
         signal.signal(signal.SIGINT, on_term)
@@ -5274,8 +5323,11 @@ class HotseatRun:
         for bridge in self.bridges:
             bridge.pump()
 
-    def look_for_stop_file(self) -> None:
-        """`--stop` sends no SIGTERM on Windows."""
+    def look_for_stop(self) -> None:
+        """A stop whose signal was caught on its way here, and Windows' own:
+        `--stop` sends no SIGTERM there."""
+        if self.asked_to_stop is not None:
+            raise Stop(self.asked_to_stop)
         if os.name == "nt" and (self.run_dir / "stop.json").is_file():
             raise Stop("stop requested")
 
@@ -5544,7 +5596,7 @@ class ManualLobby(HotseatRun):
     def one_pass(self) -> str | None:
         monitor = self.monitor
         self.beat.beat()
-        self.look_for_stop_file()
+        self.look_for_stop()
         self.pump()
         now = time.monotonic()
         self.read_modding_log(now)
@@ -6155,7 +6207,7 @@ class ScriptedTable(HotseatRun):
             self.log("the game has started: CIVVIS takes its seats")
             self.brains.start_all()
         self.keep_workers()
-        self.look_for_stop_file()
+        self.look_for_stop()
         if (over := self.over()) is not None:
             return over
         if (monitor.result is not None and not self.recorded and not monitor.unattended

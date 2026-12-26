@@ -1702,11 +1702,22 @@ def self_play(snapshot: dict, by_day: list[dict] | None = None) -> dict | None:
 # --- The record ---------------------------------------------------------------
 
 
+def tested_rules(source: pathlib.Path, games: dict) -> dict[str, str] | None:
+    """What each rule tested in real games does, by its tag, in the words Civ
+    AI Interpretability has for it (`beta/rule_words.json`): the chart showed
+    the tag alone. A block of one rule is named by it; a block of several has
+    no sentence, and a rule nobody has written up none either."""
+    says = json.loads((source / worth_adding.WORDS).read_text(encoding="utf-8"))["words"]
+    lots = [lot for lot in (games, games.get("modded")) if lot]
+    tags = {tag for lot in lots for tag in [*lot["screens"], *(block["name"] for block in lot["blocks"])]}
+    return {tag: says[tag] for tag in sorted(tags) if tag in says} or None
+
+
 def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     """The record, or `None` when no figure can be read. Without
     `cards_and_techs` it leaves out `policy_tech`, which only Civ Analytics
     draws: Unreviewed Gen AI Charts is filled by this script too."""
-    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "stronger": None, "carried": None, "worth_adding": None, "ai_mods": None, "culture_race": None, "rival_attacks": None, "rival_leaders": None, "rival_winners": None, "race_clock": None}
+    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "stronger": None, "carried": None, "worth_adding": None, "ai_mods": None, "culture_race": None, "rival_attacks": None, "rival_leaders": None, "rival_winners": None, "race_clock": None, "tested_rules": None}
     by_cohort: dict = {}
     rows = ranks.results(source)
     try:
@@ -1798,6 +1809,10 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
         out["worth_adding"] = worth_adding.worth_adding(source)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, ImportError) as error:
         print(f"civs_page: the rules not sorted by what they add ({error})", file=sys.stderr)
+    try:
+        out["tested_rules"] = tested_rules(source, out["games"]) if out["games"] else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"civs_page: no words for the rules tested in real games ({error})", file=sys.stderr)
     if not any(out.values()):
         return None
     return out
@@ -2020,7 +2035,7 @@ def for_page(data: dict | None, page: str) -> dict | None:
     # `self_play` so it does not embed unused Civ Analytics sections. Of
     # self-play it needs the newest day alone (`newest`), which says how far
     # behind a level's own newest game is.
-    unread = [k for k in ("stronger", "carried", "worth_adding", "ai_mods", "culture_race", "rival_attacks", "rival_leaders", "rival_winners", "race_clock") if k in data and f".{k}" not in page]
+    unread = [k for k in ("stronger", "carried", "worth_adding", "ai_mods", "culture_race", "rival_attacks", "rival_leaders", "rival_winners", "race_clock", "tested_rules") if k in data and f".{k}" not in page]
     if unread:
         data = {k: v for k, v in data.items() if k not in unread}
     if 'id="rnd-civs"' in page:

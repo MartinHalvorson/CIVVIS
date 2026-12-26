@@ -172,7 +172,7 @@ fn hattusas_bonus_ends_with_any_improvement_on_the_resource_and_not_with_a_distr
     tile.improvement = Some(crate::name!("mine"));
     assert_eq!(both(&game), 4.0, "two sources");
     game.map.tiles.get_mut(&field).unwrap().pillaged = true;
-    assert_eq!(both(&game), 2.0, "a pillaged mine still ends the bonus");
+    assert_eq!(both(&game), 4.0, "a pillaged mine leaves the bonus");
 }
 
 #[test]

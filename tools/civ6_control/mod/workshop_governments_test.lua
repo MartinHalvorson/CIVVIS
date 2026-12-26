@@ -99,7 +99,11 @@ local function decide(lane, currentName, unlockedNames, options)
         end,
     }
     if options.missing then culture[options.missing] = nil end
-    local info = {Governments = options.missing ~= "Governments" and govs or nil}
+    -- `open` is a civic of the second government that could be studied next.
+    culture.HasCivic = constant(false)
+    culture.CanProgress = function(_, index) return options.open ~= nil and index == options.open end
+    local info = {Governments = options.missing ~= "Governments" and govs or nil,
+        Civics = {CIVIC_DIVINE_RIGHT = {Index = 51}, CIVIC_EXPLORATION = {Index = 52}, CIVIC_REFORMED_CHURCH = {Index = 53}}}
     local player = {GetCulture = constant(options.missing ~= "culture" and culture or nil)}
     local game = {}
     if options.missing ~= "IsAllowStrategicCommands" then
@@ -184,6 +188,7 @@ expectSwitch("siege", "GOVERNMENT_DEMOCRACY", merge(allT1, allT2, allT3), "GOVER
 -- Never switch sideways to a lower-ranked government of the same tier.
 expectSwitch("moonshot", "GOVERNMENT_COMMUNISM", merge(allT1, allT2, allT3), nil)
 expectSwitch("siege", "GOVERNMENT_FASCISM", merge(allT1, allT2, allT3), nil)
+
 
 -- 3. Tier 4 specialty penalty protection: never downgrade from optimal Tier 3 into a harmful Tier 4.
 expectSwitch("moonshot", "GOVERNMENT_COMMUNISM", {"GOVERNMENT_COMMUNISM", "GOVERNMENT_CORPORATE_LIBERTARIANISM", "GOVERNMENT_DIGITAL_DEMOCRACY"}, nil)

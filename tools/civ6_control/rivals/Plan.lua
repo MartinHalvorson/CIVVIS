@@ -87,6 +87,16 @@ end
 -- JackOfAllTrades compares the opening prior to investments that can still
 -- pay. A faith bank is no longer evidence for religion once founding closes.
 local function choose(s, old)
+    -- ProdMaxxer (production_first.rs) spends the first 48% of the
+    -- shorter of the game clock and the speed clock building industry.
+    -- Choose by time even when loading a save played by the companion.
+    if s.mode == "foundry" then
+        if 100 * s.age < 48 * math.min(s.turnLimit, 500) then return "foundry", "foundry" end
+        for _, lane in ipairs({"moonshot", "tourist", "swing"}) do
+            if s.enabled[lane] then return lane, "foundry" end
+        end
+        return "score", "foundry"
+    end
     local elo = ratings[reference(s.duel, s.enabled)]
     local known = proven(s)
     local opening = old.opening
@@ -96,6 +106,9 @@ local function choose(s, old)
             opening = culture and "tourist" or "moonshot"
         else
             opening = (s.mode == "mixed" or s.mode == "split" or s.mode == "strong") and draft(s, elo) or s.mode
+            -- Between two players a religion needs only the other one's cities. In our Deity test duels it won five games of
+            -- eight, the first on turn 58 (Online), and the simulator's ratings do not know that.
+            if s.duel and opening ~= s.mode and available(s, "holy") then opening = "holy" end
         end
     end
     local pressure = {
@@ -122,11 +135,14 @@ local function choose(s, old)
     if score.swing and s.statueReady and s.statueOpen and s.dvp >= s.goal - 4 then
         return "swing", opening
     end
+    -- A named specialist keeps its assignment despite a rival plan's
+    -- higher score. Keep the two immediate finishes above, and adapt if
+    -- the chosen victory is disabled or the Prophet race has closed.
+    if score[s.mode] then return s.mode, opening end
     -- Every win of these rivals in our recorded Deity games was a space win. The
     -- game's own AI orders a Spaceport one to three turns after Rocketry whatever
     -- the plan, but under another plan nothing hurries it: the seat with the most
     -- Science changed its plan twenty turns later and lost to one with half as much.
-    -- Opponents the player picked for one kind of victory keep the rule below.
     if score.moonshot and s.rocketry and not pressure[s.mode] and not finishing(s, old.lane) then
         return "moonshot", opening
     end
@@ -137,6 +153,7 @@ local function choose(s, old)
 end
 
 local function objective(s, lane)
+    if lane == "foundry" then return "INDUSTRY" end
     if lane == "holy" then
         if not s.founded and not s.prophet then return "FOUND" end
         if not s.founded then return "TEMPLE" end
@@ -235,11 +252,13 @@ local function response(s, lane, job, guardUntil, screen)
     if s.coast > 0 and s.coast * 2 >= s.cities and s.atWar and s.navy < 2 then return "FLEET" end
     if s.cities == 0 then return nil end
     -- early_settler_floor.rs and culture_core_ends_expansion.rs. A walker
-    -- counts toward the target. Leave a paid first Campus and a Prophet race
-    -- alone. Civ VI still evaluates sites and decides where to send the unit.
-    local reserved = (lane == "moonshot" and s.cities >= 2 and s.campuses == 0)
+    -- counts toward the target. Leave a first Campus that is being built and a
+    -- Prophet race alone. Civ VI still evaluates sites and decides where to send
+    -- the unit. Before that Campus is placed there is nothing to wait for: a rival
+    -- has two cities long before it can write.
+    local reserved = (lane == "moonshot" and s.cities >= 2 and s.campusStarted)
         or job == "FOUND" or (lane == "siege" and s.troops < 3)
-    local ready = not reserved and canTravel(s) and s.canSettle and not s.queuedSettler
+    local ready = not reserved and canTravel(s) and s.canSettle and not s.queuedSettler and s.places ~= 0
     local another = ready and wantsCity(s, lane) and s.walkers <= 1
     if another and s.age < 90 then return "EXPAND" end
     if ready and lane ~= "tourist" and canRepay(s, lane) then return "EXPAND" end
@@ -312,17 +331,24 @@ local function plan(s, old)
     -- A settling party that starts while the only city has one citizen never asks
     -- for its Settler: Civ VI waits 11 turns, gives it up and starts another. So
     -- the second party waits for the second citizen and gets the first Settler.
-    local settling = support ~= "GUARD" and canTravel(s) and (s.walkers > 0 or s.queuedSettler
+    local settling = support ~= "GUARD" and canTravel(s) and s.places ~= 0 and (s.walkers > 0 or s.queuedSettler
         or ((s.cities > 1 or s.canSettle) and wantsCity(s, lane)))
     local rival, now = leader(s)
+    -- With no enemy near, a soldier for every city is enough, unless a neighbor is much stronger.
+    local calm = lane ~= "siege" and support ~= "GUARD" and support ~= "SCREEN" and support ~= "FLEET" and not screen
+        and s.troops >= math.max(3, s.cities) and s.neighbour ~= nil and 4 * s.strength >= 3 * s.neighbour
     return {
+        calm = calm,
         fears = rival, urgent = now, attacks = now and attacks(s, rival, support) and rival or nil,
+        full = s.places == 0,
         lane = lane, opening = opening, job = job, support = support, guardUntil = guardUntil,
-        settling = settling,
+        -- The expansion operation must run even beyond the opening
+        -- city target when the payback test asked for another Settler.
+        settling = settling or support == "EXPAND",
         -- A single discovery can win without changing the plan for cities or
         -- troops. Respect a player's choice of a different specialist.
         lastPoint = s.enabled.swing and s.goal > 1 and s.dvp == s.goal - 1
-            and (s.mode == "swing" or not victories[s.mode]),
+            and (s.mode == "swing" or not victories[s.mode] and (s.mode ~= "foundry" or lane == "swing")),
         since = lane == old.lane and old.since or s.age,
     }
 end

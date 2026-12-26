@@ -26,8 +26,8 @@ end
 local lua = set([[assert error getmetatable ipairs loadstring math next pairs pcall print rawequal rawget rawset select setmetatable
     string table tonumber tostring type unpack xpcall include]])
 -- All of these are used by Civ VI's own scripts, but for ExposedMembers, which it keeps for mods.
-local game = set([[Automation CityManager CityCommandResults CityOperationResults CityOperationTypes ContextPtr Controls DB
-    DefenseTypes DirectionTypes Events ExposedMembers Game GameConfiguration GameEvents GameInfo GlobalParameters
+local game = set([[Automation CityManager CityCommandResults CityOperationResults CityOperationTypes CityProductionDirectives
+    ContextPtr Controls DB DealDirection DealItemTypes DealManager DealProposalAction DefenseTypes DirectionTypes Events ExposedMembers Game GameConfiguration GameEvents GameInfo GlobalParameters
     ImprovementBuilder InstanceManager KeyEvents Keys Locale LuaEvents Map MapLayers MilitaryFormationTypes Mouse
     NotificationManager PlayerConfigurations PlayerManager Players PlayersVisibility TerrainManager UI UnitManager UnitOperationResults
     UnitOperationTypes Units WarTypes YieldTypes]])

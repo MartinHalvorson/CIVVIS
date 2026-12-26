@@ -136,9 +136,15 @@ def body() -> str:
     return _source("CivvisControlAgent.lua")
 
 
-def body_sha256() -> str:
-    """Names the agent these tools were written with, in every seat's record."""
-    return hashlib.sha256(body().encode("utf-8")).hexdigest()
+def body_sha256(folder: Path) -> str | None:
+    """Fingerprint the selected agent. Steam and the app can update separately."""
+    name = _helper_name(BODY) if folder == own_folder() else BODY
+    try:
+        source = (folder / f"{name}.lua").read_bytes()
+    except OSError:
+        return None  # a missing fingerprint must not prevent play or name another build
+    # As with the rendered agent, the same script on Windows has the same ID.
+    return hashlib.sha256(source.replace(b"\r\n", b"\n")).hexdigest() if source else None
 
 
 def payload() -> dict[str, str]:
@@ -311,6 +317,8 @@ def build(target: Path, *, supplement: bool = False) -> Path:
 def seat_sets(config: dict, settings: dict) -> dict[int, dict]:
     """Every script's settings by seat, `workshop.BASE_SEAT` for the turn scripts."""
     base = {key: config.get(key) for key in ("RunTag", "HarnessRun", "OrdersDb", "HarnessFreshSeconds")}
+    # An older app would silently deal the mixed roster for the new options.
+    base["SoloRoster"] = config.get("SoloRoster", False)
     sets = {workshop.BASE_SEAT: {**base, "RequireHarness": True}}
     for seat in SEATS:
         own = install.solo_seat_config(dict(config, SoloSeats=list(SEATS)), seat, settings)

@@ -35,7 +35,10 @@ local function getSettings()
     if settings then return settings end
     local enabled = enabledVictories()
     local mode = lineup
-    if not victories[mode] and mode ~= "jack" and mode ~= "strong" and mode ~= "split" then mode = "mixed" end
+    -- ForwardSettle and JackOfAllTrades have the same deployment plan.
+    if mode == "forward" then mode = "jack" end
+    if not victories[mode] and mode ~= "jack" and mode ~= "strong" and mode ~= "split"
+        and mode ~= "foundry" then mode = "mixed" end
     local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
     local size = GameInfo.Maps[Map.GetMapSize()]
     local limit
@@ -201,7 +204,9 @@ local function active(id, threshold)
     if not choice then return false end
     local yes = key == choice.support or (choice.support ~= "GUARD" and key == choice.job)
         or (key == "SETTLE" and choice.settling) or key == "WORKS"
-        or (key == "WARY" and choice.fears ~= nil)
+        or (key == "STAGES" and choice.lane == "tourist")
+        or (key == "FULL" and choice.full)
+        or (key == "WARY" and choice.fears ~= nil) or (key == "CALM" and choice.calm)
     if yes then answered = Game.GetCurrentGameTurn() end
     return yes
 end
@@ -213,6 +218,7 @@ if civvisGame then
             return settings and settings.mode, answered, failed
         end
         ExposedMembers.CivvisAiFixBuild = build
+        ExposedMembers.CivvisRivalsComing = coming
     end
     GameEvents.CivvisRivalsActive.Add(active)
     -- What a person is told when somebody else comes close to winning (Warn.lua). Each notice comes once in a game.
@@ -247,12 +253,16 @@ if civvisGame then
         local ui = ExposedMembers or {}
         local govPending = order(player, turn, "choose government", ui.CivvisRivalsGovernments or function() end, id, choice.lane)
         if not govPending then
-            order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job)
+            order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job, turn)
         end
-        order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support)
+        order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support,
+            getSettings().mode == choice.lane or getSettings().mode == "foundry")
+        order(player, turn, "found a pantheon", foundPantheon, player, choice.lane)
+        order(player, turn, "lead Settlers", leadSettlers, player)
         order(player, turn, "put Builders to work", putToWork, player)
+        order(player, turn, "swap luxuries", (ExposedMembers or {}).CivvisRivalsSwaps or function() end, id)
         order(player, turn, "favor yields", favorYields, player,
-            100 * (turn - GameConfiguration.GetStartTurn()) / getSettings().speed)
+            100 * (turn - GameConfiguration.GetStartTurn()) / getSettings().speed, choice)
     end)
     -- The completion of a world wonder is public. Its location and builder
     -- are irrelevant to this decision.
@@ -264,6 +274,7 @@ else
     if ExposedMembers then
         ExposedMembers.CivvisRivalsStatus = nil
         ExposedMembers.CivvisAiFixBuild = nil
+        ExposedMembers.CivvisRivalsComing = nil
     end
     GameEvents.CivvisRivalsActive.Add(function() return false end)
 end

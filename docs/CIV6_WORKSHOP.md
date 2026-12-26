@@ -3,9 +3,8 @@
 **CIVVIS AI fix** is the standalone Workshop build. It was called CIVVIS Rivals
 before December 22, 2026. It is the same Workshop item, so subscriptions and
 saves carry over. Civ VI runs the strategy scripts, evaluates the priorities
-and moves the units. The scripts themselves lead only
-[Builders that stand idle](#builders). The subscription contains everything
-those opponents need. The desktop Hot Seat controller is separate.
+and executes the moves. The subscription contains everything those opponents
+need. The desktop Hot Seat controller is separate.
 
 From version 9 the item also carries the seats of the
 [full CIVVIS engine](#the-full-engine-in-single-player). They sleep unless the
@@ -46,8 +45,10 @@ opening strategies.
 | **CIVVIS - Mixed AI Strategies** (default) | Computer opponents start with different specialties, taking the highest-rated eligible openings first at smaller tables. |
 | **Firaxis (original AI)** | All computer opponents keep the original AI. CIVVIS strategies and the report stay off for this game. |
 | **CIVVIS + Firaxis** | Computer opponents alternate in slot order, beginning with CIVVIS. Use at least two to face both. |
-| **Strongest** | On a full table with both victories available, four in five aim for science and one for culture. |
-| **JackOfAllTrades** or a named specialist | Each opponent picks its own path or starts with the specialty you select. Impossible victories drop out. |
+| **Strongest** | With Science and Culture available, one rival in five aims for Culture and the others for Science. With the app, five computer opponents and all victories enabled, one Science rival can pursue Religion. |
+| **JackOfAllTrades** or **ForwardSettle** | Both names use the same adaptive plan, including expansion when another city can pay for itself. |
+| **ProdMaxxer** | Build industry before choosing a victory. |
+| **A named specialist** | Pursue the selected victory while it remains possible. |
 
 ### Choosing an AI difficulty
 
@@ -140,12 +141,49 @@ have met, enable **CIVVIS open playbooks** in Advanced Setup. Each page
 explains the most recent decision and lists up to three changes. This is
 off by default. A change of local player closes the panel.
 
+### Your Elo
+
+Open **Reports → Global → CIVVIS AI fix → Your Elo** in a local game.
+For an Ancient Era start, the first estimate appears on turn 20 at Online
+speed or turn 40 at Standard speed. Reopen the report as you play. It shows
+your score, Science and Culture alongside the typical Prince and Deity
+opponent at the same stage. It highlights your strongest measure relative
+to those benchmarks. You can check before meeting anyone.
+
+This is a rough estimate for **one game**. A religious rush can win with a
+small economy. A large empire can lead on score and still lose. At the end
+of a game against individual AI opponents the estimate takes account of the
+actual result, the number of opponents and their difficulties. Look for
+**Est. Elo** beside the tabs on the end screen. Hover for the breakdown.
+The estimate stays local. It adds nothing to the public leaderboard or
+your save.
+
+Team games, games with other people and games with unconfirmed difficulties
+use pace alone. Later-era starts have only a result estimate. In Hot Seat
+each person sees their own figures. Switching players hides the report.
+
 ## What opponents do
+
+The source build adds **ForwardSettle** and **ProdMaxxer** to the six
+names in the original version 9 picker. The three comparison players
+ByTheBook, OldGuard and TrainingWheels stay out of the picker.
+
+With the mod alone, a named specialist keeps its goal even when another
+plan scores higher. An expedition already in flight or an available
+Statue of Liberty worth the last four points can still take priority.
+A leader who cannot found a religion can change course. Mixed and
+Strongest still adapt to the position.
+
+ProdMaxxer favors production, Workshops, Factories and Industrial Zones.
+Its research targets Construction, Apprenticeship, Education and
+Industrialization. After 48% of the game clock it takes the first open
+race in order of Science, Culture and Diplomacy, with a balanced Score
+plan as the fallback. Shorter turn limits shorten the opening.
 
 | Playbook | Opening | Later priorities |
 | --- | --- | --- |
 | HolyRoller | Astrology, Holy Site, Great Prophet | Temples, Apostles and defending a threatened majority |
-| TouristTrap | Four-city core, theaters and writers | Museums, Flight, Computers and tourism |
+| TouristTrap | Theaters and writers | Museums, Flight, Computers and tourism |
 | MoonshotMaven | First Campus, libraries | Industry, a Spaceport, launch technologies and projects, then lasers in Gathering Storm |
 | SwingVote | Explore, earn envoys and build influence | Favor, competitions and a coastal Statue of Liberty bid in Gathering Storm |
 | SiegeTheDay | Assemble melee and ranged units | Siege support, original capitals and air power |
@@ -167,34 +205,24 @@ Alongside native AI priorities, CIVVIS can issue specific orders for its
 computer opponents. It can put a Library or University ahead of other
 construction, choose an available district site or use a faster city for
 a space project. A founder can pursue Theology and build a Temple so it
-can buy Apostles. Civ VI handles combat and moves the units, except for
-idle Builders.
-
-### Builders
-
-Civ VI's own AI improves one tile at a time in each city. A second Builder
-in the city waits, and in our Deity test games four or five of a rival's
-Builders stood idle at turn 100 while its citizens worked bare land. When a
-Builder has rested for a turn, the mod sends it to such land or to a
-resource and improves the tile.
-
-It does only what a player could order at that moment:
-
-- The Builder follows the game's own route and goes as far as its moves reach.
-  Hills, woods, rivers and roads cost what they always cost.
-- It enters only land that belongs to the rival or to nobody, and keeps away
-  from enemies it can see within three tiles.
-- It makes an improvement that the unit panel would offer there. Each one
-  takes a charge of the Builder and the rest of its turn. The Builder is
-  gone after its last charge.
+can buy Apostles. It also leads some units (see below).
 
 A rival can choose an unlocked government when the switch would cause
 no anarchy. While a switch is pending it leaves policy cards alone.
+In Single Player, a rival with a full deck chooses its cards as its
+turn opens in the interface. This keeps a free swap from undoing a choice
+the game just made in another slot. A rival can fill vacancies immediately.
 A free policy change needs a complete set of legal cards. The rival can
 weigh its districts, buildings, population and city-state bonuses. With
 paid units and at most eight turns of gold left at the current deficit,
 it can take Conscription or Levée en Masse. It can give up Limes for
-the discount when it sees no siege or wall construction.
+the discount when it sees no siege or wall construction. A wall already
+queued counts even before production starts. Between wars with major
+players, a rival with intact cities can also trade idle Limes for upkeep
+relief if its bill and the estimated saving both exceed five gold per turn.
+During a siege it keeps Bastions and can add it in a vacant military or wildcard slot.
+If a yield bonus would take the last vacancy, urgent upkeep comes first,
+then Bastions.
 
 After 60 turns at Standard speed, a rival with less than eight turns of
 gold left can favor gold in cities of four or more citizens. It keeps
@@ -286,6 +314,16 @@ protect a Spaceport. A rival can order repairs to a pillaged
 Spaceport when the city can finish the program more than three turns
 sooner than the other available sites, or when it has no alternative.
 
+A specialist you picked builds for its own plan first. Its idle cities
+can build Holy Sites from the second city during a Prophet race. After
+the opening, their specialty can put a Theater Square, an Industrial
+Zone, a Diplomatic Quarter, an Encampment or an Aerodrome ahead of a
+Campus. The game must offer a legal site. A conqueror keeps military
+training ahead of a school even at peace. With Mixed and Strongest only
+the culture plan puts its own district ahead of a Campus, because a win
+of nearly any kind waits for Science. SwingVote can start a Statue bid
+while leading with at most twelve points left to earn.
+
 After the opening, a land unit on visible, unclaimed fresh water four to six tiles
 from home can trigger an expansion bid. The planner compares the expected
 return with the settler's cost and remaining turns. Civ VI chooses the site.
@@ -293,6 +331,56 @@ Saved player properties hold commitment, defense memory and recent decisions.
 Civ VI asks which lists to apply through the same `Call Lua Function` condition used by
 `DLC/PolandScenario/Data/PolandScenario_AI.xml:13` and
 `DLC/PolandScenario/Scripts/PolandScenario.lua:599-607`.
+
+### Units the mod leads
+
+From version 10 the mod also leads some of a rival's units. They walk tile
+by tile, with the moves they have and at the price of the land, and only
+over land the rival has seen. All fighting stays with Civ VI.
+
+- **Builders** go to the tile that is worth most: a luxury the rival lacks,
+  then a tile its citizens already work. They keep away from enemies.
+- **Settlers** choose good free land with fresh water near home, go there
+  without delay and found the city. When someone is faster or stands in the
+  way they look for another place. A rival with no land left trains no more
+  of them.
+- **A soldier** goes along with the Settlers of a rival that is behind in
+  Science, as nearly all are on Prince and few on Deity. Its Settlers and
+  Builders in danger go to safety.
+
+### Cities and trade
+
+A city stays with what it was told until it is done. Civ VI would often give
+it other work the turn after. A district that was put aside half done is
+finished first. A city with nothing better to do works for the boost of a
+technology that comes next, if it can be there in time. The space race has
+the last word of the turn: Civ VI used to call a launch city away for a
+soldier, sometimes for ten turns. One city puts its Factory where it serves
+most of the others. The rival that leads in Science builds the Great Library
+and Oxford University. Theater Squares are built only on the way to a
+Culture victory. The site of the next district is laid out as soon as the
+city has the people for it, because its price is settled on that turn and
+only grows later.
+
+### Research, cards and envoys
+
+A rival that is behind in Science picks its first technologies by its land:
+Animal Husbandry for pastures, Mining for hills, Writing for the first
+Campus. With three forests it also goes for Construction and its Lumber
+Mills early. It chooses its pantheon by its land as soon as it has the
+Faith. At the start of an era it picks the dedication that suits its plan.
+Rivals swap spare luxuries with each other. A person is never sent such an
+offer.
+
+### War and peace
+
+With enough soldiers and no strong neighbor it puts its Production into
+cities instead of a larger army. On the defensive it raises soldiers without
+giving up everything else.
+
+Every order is one a player could give in the same position, at the same
+price: a rival pays for what it buys, moves no further than its units can,
+and does not see through the fog.
 
 ## Building and checking the item
 
@@ -315,9 +403,18 @@ The public option rejects new IDs and the desktop companion. Private staging
 without an item ID would prepare a **new** listing. Use the existing public
 item for releases. `build OUT` produces the content folder alone. Both default
 to AI fix. Use `verify OUT --cache PATH_TO_CACHE` with the game's debug
-databases to exercise the SQL on in-memory copies. The check substitutes
-unique test IDs for Civ VI's hash function. This proves the database
-relations. Verify in-game execution separately.
+databases to exercise the SQL on in-memory copies. The check derives each
+full bonus and each increase from the game's difficulty scale. It checks
+189 fixed amounts in either expansion and 243 under Standard Rules. The
+report's `bonus_database` field says whether the game had already loaded
+the effects or the check ran the SQL in memory. The check substitutes
+unique test IDs for Civ VI's hash function. Verify in-game execution separately.
+
+For a game run by the test controller, pass `--logs PATH_TO_LOGS` and
+`--cache PATH_TO_CACHE` from the same game. Add `--expect-ai split` for a
+split lineup. When the controller set the defaults for that game, the report
+shows the loaded lineup and level in `bench_setup`. They must match the
+configuration database. A cache alone still checks the shipping defaults.
 
 `verify OUT --play` needs the game installed and `pip install lupa`. In about
 25 seconds it plays OUT through some 880 whole games outside Civ VI. It covers
@@ -334,23 +431,49 @@ an order, as Civ VI's does, and a district that was placed keeps its tile. The p
 invented, so it says nothing about strength.
 
 Steam updates the mod in the middle of a campaign. Add `--after BUILD` with the
-published build's `content` folder to save each of those games with that build
-and continue it with OUT. Step 3 below names the revision that builds it: check that
-out in a worktree of its own and run `workshop.py build BUILD` there.
+published build's `content` folder to start saves on that build and continue
+them with OUT. Lineups missing from the older picker start and reload on OUT.
+`older_saves` counts games started on the older build. `restored_strategies`
+counts rivals that read their saved strategy when choosing again and kept their
+opening. Step 3 below names the revision to check out in a worktree of its own.
+Run `workshop.py build BUILD` there.
 
 `verify OUT --same BUILD` is for an edit that should change nothing, such as a cleanup or a
 merge. It plays every one of those games with both builds and stops at the first order they
 do not share: which technology, civic, government, cards, war, city focus or production, and
 on which tile. It reads the scripts only. `not_compared` names the other files that differ.
 
-1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`.
-   Check the item ID, visibility and description while signed out.
+1. On a Mac whose Steam is signed in to the publishing account, with Civ VI closed:
+
+   ```sh
+   python3 tools/civ6_control/workshop_upload.py check ~/AI-fix-stage                  # asks Steam, changes nothing
+   python3 tools/civ6_control/workshop_upload.py upload ~/AI-fix-stage --build BUILD   # the build that was tested
+   python3 tools/civ6_control/workshop_upload.py fetch ~/AI-fix-stage --build BUILD    # compares Steam's copy, file by file
+   ```
+
+   It uses the running Steam client, so it needs no password and no `steamcmd`. It
+   refuses other files than BUILD, a version that is not newer, and an item that is
+   not public or belongs to another account. The change note must begin with
+   "Version N. " and the page must say what changed in that version.
+   `~/AI-fix-stage/upload-BUILD.json` records the upload. If it ends without an answer,
+   run `check` before anything else: a second upload is a second update for every player.
+
+   An upload leaves the page's picture alone. `check` says whether there is one
+   (`"picture"`), and `workshop_upload.py cover` sends `rivals/preview.jpg` when there
+   is none. That makes no new version, so no player downloads anything.
+   Elsewhere, `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`
+   does the same from the publishing account. Check the item ID, visibility and
+   description while signed out.
 2. Subscribe with no local copy or desktop controller.
    Enable AI logging for this maintainer check. Start Civ VI, create one
    new match with the default mix, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
-   from the revision that built the item. For version 8 (build
+   from the revision that built the item. For version 9 (build
+   `621c5f6eea13`, on Steam since 2026-12-25), use
+   [`3408acf210`](https://civvis.ai/github/commit/3408acf210c7c8fc2bed8f5cfdcc67279e84e793)
+   from the branch of [the version 9 release](https://civvis.ai/github/pull/9447).
+   Its merge holds later changes under the same number. For version 8 (build
    `a9829bfa8524`), use
    [`2d7b4f6e7a`](https://civvis.ai/github/commit/2d7b4f6e7a5f7f3b0de6631a5ec9113d25b16bad),
    the merge of [the Hot Seat fix](https://civvis.ai/github/pull/9244).
@@ -377,6 +500,8 @@ on which tile. It reads the scripts only. `not_compared` names the other files t
    Omit `--item ID` for automatic ID detection. Use `--logs DIR`
    for a custom log location. The separate `verify OUT --logs DIR` check
    can also inspect a local build but cannot establish Steam delivery.
+   Start the match by hand: a `civ6_play.py` or bench game loads the measuring
+   mod too, and the check refuses it.
 4. Confirm the setup options, chart and absence of unknown rivals. Save and
    reload, then check that playbooks still work. Test a fresh launch with
    religion and diplomacy off. Check `Database.log` and `Lua.log` when available.
@@ -391,6 +516,52 @@ on which tile. It reads the scripts only. `not_compared` names the other files t
 6. Test a local Hot Seat handoff. The report must close. Compare fresh games
    against the same seeds and difficulty without AI fix before claiming
    changes in win rate.
+
+### How the player estimate is calculated
+
+The [report](../tools/civ6_control/rivals/PlayerElo.lua) uses two separate
+measurements. Neither needs a connection or the desktop engine.
+
+* **Pace.** Add the logs of one plus each of score, Science per turn and
+  Culture per turn. Equal proportional changes have equal weight. Place
+  that sum on a straight line between the sums for Prince (1000) and
+  Deity (1944), limiting the extrapolation to 400–2600. Interpolate the
+  benchmarks every turn, scaling time by the game speed cost multiplier.
+  Past Online turn 180 the report labels the projection and extends the
+  trend from turns 150–180. Display the estimate to the nearest ten.
+* **Result.** Use [CIVVIS multiplayer Elo](ELO.md) strengths
+  `10^((Elo - 1000) / 400)`. The other side's strength is the sum over
+  the original opponents, including those eliminated. Use each seat's
+  applied bonus level or its ordinary difficulty, with Prince and Deity
+  as the limits of the measured scale. The Firaxis level stands in for
+  the difficulty of an AI fix or app opponent too. One virtual draw
+  against the pace estimate (1000 without a reading) keeps one win or
+  loss finite. Solve for the strength whose expected wins against pace
+  and the field add up to 1.5 after victory or 0.5 after defeat. With
+  1000 pace against five Prince opponents, a win gives 1360 and a loss
+  gives 920. Reopening the report adds no games.
+
+The calibration used ledger `2204c6eb6013987b46f81110217e31954ec43ec3`
+and the readers at `146564ed2f`. From `home_rankings.results` take
+six-player Continents games from 2026-11-24 UTC onward with at least 15
+turns, `tag == game`, a win, rival victory or defeat, Online speed and no
+reported rival mods. Pool the victory settings. Applying
+`elo_page.fit_verified` to each target's twin against five opponents in
+those 824 games gives 1000, 1386, 1662, 1866 and 1944 from Prince through
+Deity. These fixed benchmarks differ from the site's rolling categories.
+
+For the pace table take the last 30 Prince and last 30 Deity games in
+ledger order. Every ten turns from 20 to 180, use the first `state` on
+that turn and take the median of each measure across its recorded rivals
+with all three measures available. Round each median to one decimal.
+Early samples are small because the recorder saw only rivals it had met.
+
+In a separate check on the first ten games at each of King, Emperor and
+Immortal, the built report rated 1,250 rival observations. Mean absolute
+error against the difficulty rating was 237 points, compared with 279
+using score alone, weighting each game equally. This checks the AI pace
+scale. Accuracy for humans, other setups and individual victory paths is
+unknown.
 
 ### Measuring strength in the game
 
@@ -685,7 +856,36 @@ sees what that rival can see, and saves are ordinary Single Player saves.
    while the rival's totals and map icons are hidden. The person gets control
    back as the next turn starts.
 
-**Each rival gets a goal of its own** (`share_out` in `tools/civ6_solo.py`). Asked to
+**The roster with the app.** The Single Player workers use the live
+engine and its victory-specific settings. They also enable the
+[deployment roster](../src/strategies.rs) expansion rule, `no-city-limit`.
+ProdMaxxer uses the engine’s production plan to defer the victory choice.
+The app checks the engine’s reported plan and expansion rule at startup.
+If the app or engine predates those choices, the mod plays those two
+lineups itself. The app and the mod use different decision systems.
+For example, the standalone scripts leave unit movement and combat
+to Civ VI. Tournament Elo does not measure either version in Civ VI.
+
+**Strongest with the app.** With five computer opponents and all five specialist
+victories open, the app gives one rival Culture, one Religion and three Science.
+The game seed sets the Culture seat. The first eligible rival after it in the
+original computer order takes Religion. If none can recruit a Great Prophet, the
+four Science players keep their goals. Reloading after an elimination keeps the
+original deal. The standalone mod still uses four Science players and one Culture
+player on this table.
+
+In 360 paired CIVVIS simulations, an equal opponent won 105 times against the
+old lineup and 68 times against the new one. In 78 pairs it won only against
+the old lineup and in 41 only against the new one. The reduction was 10.3
+percentage points (paired bootstrap 95% interval 4.4 to 16.1). Games ended a
+median two turns earlier, on turn 172. These were fresh Small Continents starts
+with Online speed, randomized civilizations, all victories and no difficulty
+bonuses. The opponent played each of the five specialties and the adaptive
+strategy on 60 maps. Cases used the same start, civilizations and opponent
+strategy in both games. The estimate measures simulator opposition. Difficulty
+against people in Civilization VI remains unmeasured.
+
+**Mixed AI Strategies** (`share_out` in `tools/civ6_solo.py`). Asked to
 choose, every engine at a Civ VI table took the others for strangers and opened on
 Diplomacy: all twelve engine rivals of our first four Deity games did, and took each
 other's votes. Now one plays for Culture, one for Religion, one for Science, one for

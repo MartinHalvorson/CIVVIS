@@ -147,41 +147,55 @@ end
 function CivvisHarness.dormant()
 	return cfg.RequireHarness == true and not CivvisHarness.hotseat();
 end
--- UI contexts share the connection. Check its actual file once before an
--- ATTACH. SQLite reports an absolute path with native separators on Windows.
--- A stale alias cannot prove a new session is ready.
+-- UI contexts share the connection. SQLite resolves CiVVis as civvis,
+-- even though the list preserves the spelling used by the first opener.
+-- A result of nil, true means the list is readable and the name is free.
 function CivvisHarness.channel(path)
-	if CivvisHarness.attached then return true; end
 	local ok, rows = pcall(function() return DB.Query("PRAGMA database_list"); end);
+	local listed = false;
 	if ok and type(rows) == "table" then
 		for _, row in ipairs(rows) do
-			if row.name == "civvis" then
+			if type(row) ~= "table" then return false; end
+			if string.lower(tostring(row.name)) == "civvis" then
 				local file = string.gsub(tostring(row.file or ""), "\\", "/");
+				if path:match("^%a:/") then return file:lower() == path:lower(); end
 				return file == path;
 			end
+			if row.name == "main" then listed = true; end
 		end
 	end
-	return nil;
+	if not listed and CivvisHarness.unlisted == path then return true; end
+	return nil, listed;
+end
+-- Return permission to probe the table, whether a seat is sharing the
+-- connection, and whether a host without a list needs a successful read
+-- to remember this attachment.
+function CivvisHarness.open(path, attempt, share)
+	local existing, listed = CivvisHarness.channel(path);
+	if existing ~= nil then return existing, existing; end
+	local ok = attempt(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis"); end);
+	-- ATTACH can fail quietly. Check who actually has the name before
+	-- reading any rows, even when another seat opened it in the meantime.
+	if listed then return CivvisHarness.channel(path) == true, false; end
+	-- Hosts without a list still have to supply a real row below.
+	return ok or share, not ok and share, true;
 end
 function CivvisHarness.read()
 	if not CivvisHarness.hotseat() then return false; end
 	local path = string.gsub(tostring(cfg.OrdersDb or ""), "['\\]", "");
 	local run = string.gsub(tostring(cfg.HarnessRun or ""), "['\\]", "");
 	if path == "" or run == "" then return false; end
-	local attached = CivvisHarness.channel(path);
-	if attached == false then return false; end
-	if not attached then
-		pcall(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis"); end);
-	end
+	local attached, _, unlisted = CivvisHarness.open(path, pcall, true);
+	if not attached then return false; end
 	local fresh = tonumber(cfg.HarnessFreshSeconds) or 20;
 	local live = false;
 	local rows = DB.Query("SELECT CAST(strftime('%s','now') AS INTEGER) - beat AS age"
 			.. " FROM civvis.harness WHERE run = '" .. run .. "'");
 	-- Try again on the next reading if the database did not answer.
 	if type(rows) ~= "table" then return false; end
-	CivvisHarness.attached = true;
 	for _, row in ipairs(rows) do
 		local age = tonumber(row.age);
+		if age ~= nil and unlisted then CivvisHarness.unlisted = path; end
 		if age ~= nil and age >= -5 and age <= fresh then live = true; end
 	end
 	return live;
@@ -201,7 +215,7 @@ function CivvisHarness.live()
 	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
 		local cache = nil;
 		pcall(function() cache = ExposedMembers.CivvisHarnessCache; end);
-		if type(cache) == "table" and cache.run == run and type(cache.at) == "number"
+		if type(cache) == "table" and cache.run == run and cache.path == cfg.OrdersDb and type(cache.at) == "number"
 				and now >= cache.at and now - cache.at < 3 then
 			h.ok, h.at = cache.ok == true, cache.at;
 			return h.ok;
@@ -211,7 +225,7 @@ function CivvisHarness.live()
 	local ok, live = pcall(h.read);
 	h.ok, h.checking = ok and live == true, false;
 	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
-		pcall(function() ExposedMembers.CivvisHarnessCache = { run = run, at = now, ok = h.ok }; end);
+		pcall(function() ExposedMembers.CivvisHarnessCache = { run = run, path = cfg.OrdersDb, at = now, ok = h.ok }; end);
 	end
 	return h.ok;
 end

@@ -161,6 +161,46 @@ local function buildTree(info, options)
     return nodes
 end
 
+-- What the first technologies are chosen by: the rival's own land. `land` lists its tiles, {resource=, feature=, hills=, owner=,
+-- improved=, district=}, round one city; none unless the test says so.
+local function each(list) return function() local i = 0 return function() i = i + 1 return list[i] end end end
+local function named(key, list)
+    local out = {}
+    for i, row in ipairs(list) do row.Index = i - 1 out[i - 1], out[row[key]] = row, row end
+    return setmetatable(out, {__call = each(list)})
+end
+local function ground(h, land, seat)
+    h.info.Improvements = named("ImprovementType", {{ImprovementType = "IMPROVEMENT_FARM"}, {ImprovementType = "IMPROVEMENT_MINE", PrereqTech = "TECH_MINING"},
+        {ImprovementType = "IMPROVEMENT_PASTURE", PrereqTech = "TECH_ANIMAL_HUSBANDRY"}, {ImprovementType = "IMPROVEMENT_PLANTATION", PrereqTech = "TECH_IRRIGATION"},
+        {ImprovementType = "IMPROVEMENT_LUMBER_MILL", PrereqTech = "TECH_CONSTRUCTION"}, {ImprovementType = "IMPROVEMENT_OIL_WELL", PrereqTech = "TECH_STEEL"},
+        {ImprovementType = "IMPROVEMENT_HACIENDA", PrereqTech = "TECH_POTTERY", TraitType = "TRAIT_HACIENDA"}})
+    h.info.Improvement_ValidFeatures = each({{ImprovementType = "IMPROVEMENT_LUMBER_MILL", FeatureType = "FEATURE_FOREST"},
+        {ImprovementType = "IMPROVEMENT_LUMBER_MILL", FeatureType = "FEATURE_JUNGLE", PrereqCivic = "CIVIC_MERCANTILISM"}})
+    h.info.Improvement_ValidResources = each({{ImprovementType = "IMPROVEMENT_PASTURE", ResourceType = "RESOURCE_SHEEP"},
+        {ImprovementType = "IMPROVEMENT_PLANTATION", ResourceType = "RESOURCE_WINE"}, {ImprovementType = "IMPROVEMENT_HACIENDA", ResourceType = "RESOURCE_WINE"},
+        {ImprovementType = "IMPROVEMENT_MINE", ResourceType = "RESOURCE_IRON"}, {ImprovementType = "IMPROVEMENT_OIL_WELL", ResourceType = "RESOURCE_OIL"}})
+    h.info.Resources = named("ResourceType", {{ResourceType = "RESOURCE_SHEEP", ResourceClassType = "RESOURCECLASS_BONUS"},
+        {ResourceType = "RESOURCE_WINE", ResourceClassType = "RESOURCECLASS_LUXURY"},
+        {ResourceType = "RESOURCE_IRON", ResourceClassType = "RESOURCECLASS_STRATEGIC", PrereqTech = "TECH_BRONZE_WORKING"},
+        {ResourceType = "RESOURCE_OIL", ResourceClassType = "RESOURCECLASS_STRATEGIC", PrereqTech = "TECH_STEEL"}})
+    h.info.Features = named("FeatureType", {{FeatureType = "FEATURE_FOREST"}, {FeatureType = "FEATURE_JUNGLE"}})
+    local plots = {}
+    for i, tile in ipairs(land or {}) do
+        plots[i] = {GetIndex = constant(i), GetOwner = constant(tile.owner or seat), IsHills = constant(tile.hills == true),
+            GetResourceType = constant(tile.resource and h.info.Resources["RESOURCE_" .. tile.resource].Index or -1),
+            GetFeatureType = constant(tile.feature and h.info.Features["FEATURE_" .. tile.feature].Index or -1),
+            GetImprovementType = constant(tile.improved and 0 or -1), GetDistrictType = constant(tile.district and 0 or -1)}
+    end
+    h.env.Map.GetPlotXYWithRangeCheck = function(_, _, dx, dy, reach)
+        assert(reach == 3)
+        return plots[(dx + 3) * 7 + dy + 4]
+    end
+    if land then
+        h:addCity(0)
+        for _, city in h.players[seat]:GetCities():Members() do city.GetX, city.GetY = constant(0), constant(0) end
+    end
+end
+
 local function closure(targets)
     local has = {}
     local function add(i)
@@ -184,6 +224,13 @@ local function turnGS(now, has, options)
     if options.founded then
         h.faiths = {{Religion = 1, Founder = options.seat or 1}}
     end
+    if options.full then
+        h.env.ExposedMembers.CivvisRivalsObserve = function(id, religion)
+            local seen = h.observe(id, religion)
+            seen.places = 0
+            return seen
+        end
+    end
     if options.dvp then
         h.players[options.seat or 1].stats.GetDiplomaticVictoryPoints = constant(options.dvp)
     end
@@ -198,6 +245,7 @@ local function turnGS(now, has, options)
         h.info.Projects[key] = {PrereqTech = tech}
     end
     local nodes = buildTree(h.info, options)
+    ground(h, options.land, options.seat or 1)
     local extra = options.futurePrereqs or {}
     local baseOnly = options.baseOnly == true
     local baseSwap = {[ID.BUTTRESS] = ID.SHIPBUILDING, [ID.REFINING] = ID.RIFLING}
@@ -212,6 +260,13 @@ local function turnGS(now, has, options)
         return out
     end
     function techs:HasTech(i) return self.has[i] == true end
+    function techs:GetScienceYield() return options.science or 0 end
+    function techs:GetResearchCost(i) return COST[i] end
+    -- In the game a boost counts as progress: about three eighths of the price (Online, December 2026).
+    function techs:GetResearchProgress(i)
+        return ((options.progress or {})[i] or 0) + ((options.boosted or {})[i] and 0.375 * self:GetResearchCost(i) or 0)
+    end
+    if options.boosted then function techs:HasBoostBeenTriggered(i) return options.boosted[i] == true end end
     function techs:GetResearchingTech() return self.now end
     function techs:CanResearch(i)
         if options.blocked and options.blocked[i] then return false end
@@ -232,20 +287,31 @@ local function turnGS(now, has, options)
         h.players[seat].tech = techs
     end
     if options.interface then
+        -- With `late` the interface has not heard yet of the technologies finished this turn.
+        local late = options.late or {}
         local seen = setmetatable({IsTechRevealed = function(_, i)
             if specs[i][3] ~= "ERA_FUTURE" then return true end
-            for _, pre in ipairs(prereqsOf(i)) do if techs.has[pre] then return true end end
+            for _, pre in ipairs(prereqsOf(i)) do if techs.has[pre] and not late[pre] then return true end end
             return false
-        end}, {__index = techs})
+        end, HasTech = function(_, i) return techs.has[i] == true and not late[i] end}, {__index = techs})
         local env = setmetatable({
             Players = {[seat] = {GetTechs = constant(seen)}},
             GameInfo = h.info,
             Game = {GetTechs = constant({GetActiveTechNodes = constant(nodes)})},
         }, {__index = h.env})
-        local text = assert(report:match("(local function beyond%(id%).-\nend\n)"))
+        local text = assert(report:match("(local function search%(has, needs.-\nlocal function beyond%(id, known%).-\nend\n)"))
         local run = assert(loadstring(text .. "return beyond"))
         setfenv(run, env)
         h.env.ExposedMembers.CivvisRivalsBeyond = options.interface == true and run() or options.interface
+    end
+    -- What its cities are earning a boost for right now (Cities.lua, boostsUnderWay).
+    if options.earning then
+        h.env.ExposedMembers.CivvisRivalsEarning = function(id)
+            assert(id == seat)
+            local list = {}
+            for _, name in ipairs(options.earning) do list[ID[name]] = true end
+            return list
+        end
     end
     h:load()
     h:start(seat)
@@ -324,8 +390,11 @@ do
         end
         for key, tech in pairs(options.modules or {}) do h.info.Projects[key] = {PrereqTech = tech} end
         local nodes = tree(h.info)
+        ground(h, nil, options.seat or 1)
         local techs = {now = now, has = has, orders = 0}
         function techs:HasTech(i) return self.has[i] == true end
+        function techs:GetResearchCost(i) return costs[i] end
+        function techs:GetResearchProgress() return 0 end
         function techs:GetResearchingTech() return self.now end
         function techs:CanResearch(i)
             for _, prereq in ipairs(before[i] or {}) do if not self.has[prereq] then return false end end
@@ -345,7 +414,7 @@ do
             end}, {__index = techs})
             local env = setmetatable({Players = {[seat] = {GetTechs = constant(seen)}},
                 GameInfo = h.info, Game = {GetTechs = constant({GetActiveTechNodes = constant(nodes)})}}, {__index = h.env})
-            local text = assert(report:match("(local function beyond%(id%).-\nend\n)"))
+            local text = assert(report:match("(local function search%(has, needs.-\nlocal function beyond%(id, known%).-\nend\n)"))
             local run = assert(loadstring(text .. "return beyond"))
             setfenv(run, env)
             h.env.ExposedMembers.CivvisRivalsBeyond = options.interface == true and run() or options.interface
@@ -363,8 +432,8 @@ do
     techs.has[FLIGHT], techs.now, h.turn = true, -1, h.turn + 1
     h:start(1)
     assert(techs.now == ROCKETRY, "an idle rival gets the next one")
-    assert(turn(ASTROLOGY, {true}).now == ASTROLOGY, "a cheap technology stays the AI's own choice")
-    assert(turn(-1, {}).now == -1, "and so does a cheap next step")
+    assert(turn(ASTROLOGY, {true}).now == FLIGHT, "a cheap technology off the way waits too")
+    assert(turn(-1, {}).now == MINING, "and a cheap one on the way is ordered")
     assert(turn(ROCKETRY, upTo(FLIGHT)).orders == 0, "one the next launch needs is left alone")
     assert(turn(SATELLITES, upTo(FLIGHT)).now == ROCKETRY, "Rocketry first: the spaceport takes longest")
     assert(turn(NANO, upTo(ROCKETRY)).now == SATELLITES, "then the Moon, then Mars")
@@ -401,22 +470,15 @@ do
 
     -- Past Mars for moonshot.
     techs, h = turn(CYBER, upTo(NANO), {interface = true})
-    assert(techs.now == LASERS, "Smart Materials is hidden: finish what can uncover it")
-    techs.has[LASERS], techs.now, h.turn = true, CYBER, h.turn + 1
-    h:start(1)
-    assert(techs.now == ROBOTICS, "uncovered, but Seasteads is still hidden: that it leads through Stealth is not known")
-    techs.has[ROBOTICS], techs.now, h.turn = true, CYBER, h.turn + 1
-    h:start(1)
-    assert(techs.now == STEALTH, "the last that can uncover it")
-    techs.has[STEALTH], techs.now, h.turn = true, CYBER, h.turn + 1
-    h:start(1)
-    assert(techs.now == SEASTEADS, "this game's own way there, not the cheaper one that is not open yet")
-    techs.has[SEASTEADS], techs.now, h.turn = true, CYBER, h.turn + 1
-    h:start(1)
-    assert(techs.now == SMART, "the exoplanet expedition")
-    techs.has[SMART], techs.now, h.turn = true, CYBER, h.turn + 1
-    h:start(1)
-    assert(techs.now == OFFWORLD, "then the laser stations")
+    assert(techs.now == CYBER, "Smart Materials is hidden, and what is in sight of the Future Era may uncover it")
+    for _, step in ipairs({{LASERS, "nothing more is in sight: the way to Nuclear Fusion"},
+        {FUSION, "Smart Materials is in sight, but Seasteads before it is not: that it leads through Stealth is not known"},
+        {ROBOTICS, "then Robotics"}, {STEALTH, "then the rest of the Information Era"}, {SEASTEADS, "this game's own way there"},
+        {SMART, "the exoplanet expedition"}, {OFFWORLD, "then the laser stations"}}) do
+        techs.has[techs.now], techs.now, h.turn = true, CYBER, h.turn + 1
+        h:start(1)
+        assert(techs.now == step[1], step[2] .. ", not " .. names[techs.now])
+    end
     techs.has[OFFWORLD], techs.now, h.turn = true, CYBER, h.turn + 1
     h:start(1)
     assert(techs.now == CYBER, "past the last launch it is left alone")
@@ -437,10 +499,16 @@ end
 -- so traceLane steps cleanly past the cheap opening floor (120).
 local ancientOpening = closure({ID.SAILING, ID.WRITING, ID.ARCHERY, ID.MASONRY, ID.BRONZE_WORKING, ID.THE_WHEEL})
 
+do
+    local industry = indexMap(traceLane("foundry", ancientOpening))
+    assert(industry.CONSTRUCTION < industry.APPRENTICESHIP and industry.APPRENTICESHIP < industry.EDUCATION
+        and industry.EDUCATION < industry.INDUSTRIALIZATION and not industry.ROCKETRY)
+end
+
 -- 2a. Moonshot (Science): Shipbuilding -> Education -> Machinery -> Chemistry -> Rocketry -> Satellites -> Nanotechnology.
 local moonOrder, moonT, moonSpent = traceLane("moonshot", ancientOpening)
 local moonIdx = indexMap(moonOrder)
-assert(moonIdx.SHIPBUILDING < moonIdx.EDUCATION, "moonshot: Shipbuilding before Education")
+assert(moonIdx.EDUCATION < moonIdx.SHIPBUILDING, "moonshot: schools before ships while there is land for a city")
 assert(moonIdx.EDUCATION < moonIdx.MACHINERY, "moonshot: Education before Machinery")
 assert(moonIdx.MACHINERY < moonIdx.CHEMISTRY, "moonshot: Machinery before Chemistry")
 assert(moonIdx.CHEMISTRY < moonIdx.ROCKETRY, "moonshot: Chemistry before Rocketry")
@@ -481,6 +549,43 @@ do
         [ID.OFFWORLD_MISSION] = {ID.ROBOTICS},
     }}).now == ID.ROBOTICS, "hidden Offworld Mission: try Robotics first")
 
+    -- A visible Offworld Mission can still have a hidden prerequisite. Here
+    -- Smart Materials reveals the goal, but Seasteads has yet to reveal
+    -- Advanced Power Cells. Cybernetics is already a known, legal step.
+    local partial = {interface = true, futurePrereqs = {
+        [ID.CYBERNETICS] = {ID.NANOTECHNOLOGY},
+        [ID.SEASTEADS] = {ID.SMART_MATERIALS},
+        [ID.ADVANCED_POWER_CELLS] = {ID.SEASTEADS},
+        [ID.OFFWORLD_MISSION] = {ID.SMART_MATERIALS, ID.CYBERNETICS, ID.ADVANCED_POWER_CELLS},
+        [ID.FUTURE_TECH] = {ID.NANOTECHNOLOGY},
+    }}
+    local laser, game = turnGS(ID.STEALTH_TECHNOLOGY, flight, partial)
+    for _, expected in ipairs({ID.CYBERNETICS, ID.SEASTEADS, ID.ADVANCED_POWER_CELLS, ID.OFFWORLD_MISSION}) do
+        assert(laser.now == expected, "Offworld Mission: expected " .. NAME[expected] .. ", got " .. NAME[laser.now])
+        laser.has[expected], laser.now, game.turn = true, ID.STEALTH_TECHNOLOGY, game.turn + 1
+        game:start(1)
+    end
+    assert(laser.orders == 4, "stop after Offworld Mission")
+    partial.blocked = {[ID.CYBERNETICS] = true, [ID.SEASTEADS] = true}
+    assert(turnGS(ID.STEALTH_TECHNOLOGY, flight, partial).now == ID.ROBOTICS,
+        "when all the visible Future choices are blocked, keep the Information Era route")
+
+    local hidden = {interface = true, futurePrereqs = {
+        [ID.CYBERNETICS] = {ID.NANOTECHNOLOGY},
+        [ID.OFFWORLD_MISSION] = {ID.CYBERNETICS},
+    }}
+    assert(turnGS(ID.STEALTH_TECHNOLOGY, flight, hidden).now == ID.CYBERNETICS,
+        "after Smart Materials try an available Future technology while Offworld Mission is hidden")
+    -- Before Smart Materials an open Future technology comes first too: over the 48 trees we recorded that took 7,100
+    -- Science to Smart Materials, and the Information Era first 7,600.
+    hidden.futurePrereqs[ID.SMART_MATERIALS] = {ID.NUCLEAR_FUSION}
+    local way, watch = turnGS(ID.STEALTH_TECHNOLOGY, ready, hidden)
+    for _, expected in ipairs({ID.CYBERNETICS, ID.NUCLEAR_FUSION, ID.SMART_MATERIALS}) do
+        assert(way.now == expected, "Smart Materials: expected " .. NAME[expected] .. ", got " .. NAME[way.now])
+        way.has[expected], way.now, watch.turn = true, ID.STEALTH_TECHNOLOGY, watch.turn + 1
+        watch:start(1)
+    end
+
     -- A different draw, a modded tree or a blocked choice can still need either branch.
     local shown = {interface = true, futurePrereqs = {
         [ID.SMART_MATERIALS] = {ID.NANOTECHNOLOGY, ID.STEALTH_TECHNOLOGY, ID.NUCLEAR_FUSION},
@@ -510,7 +615,7 @@ end
 -- 2b. Tourist (Culture): Shipbuilding -> Education -> Printing -> Flight -> Radio -> Computers.
 local tourOrder, tourT, tourSpent = traceLane("tourist", ancientOpening)
 local tourIdx = indexMap(tourOrder)
-assert(tourIdx.SHIPBUILDING < tourIdx.EDUCATION, "tourist: Shipbuilding before Education")
+assert(tourIdx.EDUCATION < tourIdx.SHIPBUILDING, "tourist: schools before ships while there is land for a city")
 assert(tourIdx.EDUCATION < tourIdx.PRINTING, "tourist: Education before Printing")
 assert(tourIdx.MACHINERY < tourIdx.PRINTING, "tourist: Machinery (Crossbowmen) pulled in for Printing")
 assert(tourIdx.PRINTING < tourIdx.FLIGHT, "tourist: Printing before Flight")
@@ -533,7 +638,7 @@ assert(tourNoCult.now ~= ID.COMPUTERS, "with Culture Victory disabled, tourist f
 -- 2c. Swing (Diplomacy): Shipbuilding -> Education -> Astronomy -> Chemistry -> Computers -> Future Era Seasteads.
 local swingOrder, swingT, swingSpent = traceLane("swing", ancientOpening)
 local swingIdx = indexMap(swingOrder)
-assert(swingIdx.SHIPBUILDING < swingIdx.EDUCATION, "swing: Shipbuilding before Education")
+assert(swingIdx.EDUCATION < swingIdx.SHIPBUILDING, "swing: schools before ships while there is land for a city")
 assert(swingIdx.EDUCATION < swingIdx.ASTRONOMY, "swing: Education before Astronomy (Potala Palace)")
 assert(swingIdx.ASTRONOMY < swingIdx.CHEMISTRY, "swing: Astronomy before Chemistry (Research Lab & Sanitation/Orszaghaz)")
 assert(swingIdx.CHEMISTRY < swingIdx.COMPUTERS, "swing: Chemistry before Computers")
@@ -640,7 +745,7 @@ assert(turnGS(ID.POTTERY, {}, {mode = "holy", founded = true}).orders == 0,
 local holyStart = closure({ID.ASTROLOGY, ID.SAILING, ID.WRITING, ID.ARCHERY, ID.MASONRY, ID.BRONZE_WORKING, ID.THE_WHEEL})
 local holyOrder, holyT, holySpent = traceLane("holy", holyStart, {founded = true})
 local holyIdx = indexMap(holyOrder)
-assert(holyIdx.SHIPBUILDING < holyIdx.EDUCATION, "holy: Shipbuilding (embark Apostles) before Education")
+assert(holyIdx.EDUCATION < holyIdx.SHIPBUILDING, "holy: schools before ships while there is land for a city")
 assert(holyIdx.EDUCATION < holyIdx.MACHINERY, "holy: Education (Universities) before Machinery")
 assert(holyIdx.MACHINERY < holyIdx.CARTOGRAPHY, "holy: Machinery (Crossbowmen) before Cartography (ocean Apostles)")
 assert(holyIdx.CARTOGRAPHY < holyIdx.FLIGHT, "holy: Cartography before Flight")
@@ -678,7 +783,7 @@ assert(siegeSpent == 29125, "siege GS cost expected 29125, got " .. siegeSpent)
 local allOff = {"VICTORY_RELIGIOUS", "VICTORY_CULTURE", "VICTORY_TECHNOLOGY", "VICTORY_DIPLOMATIC", "VICTORY_CONQUEST"}
 local scoreOrder, scoreT, scoreSpent = traceLane("tourist", ancientOpening, {off = allOff})
 local scoreIdx = indexMap(scoreOrder)
-assert(scoreIdx.SHIPBUILDING < scoreIdx.EDUCATION, "score: Shipbuilding before Education")
+assert(scoreIdx.EDUCATION < scoreIdx.SHIPBUILDING, "score: schools before ships while there is land for a city")
 assert(scoreIdx.EDUCATION < scoreIdx.INDUSTRIALIZATION, "score: Education before Industrialization")
 assert(scoreIdx.INDUSTRIALIZATION < scoreIdx.CHEMISTRY, "score: Industrialization before Chemistry")
 assert(scoreIdx.CHEMISTRY < scoreIdx.ROCKETRY, "score: Chemistry before Rocketry")
@@ -691,8 +796,8 @@ assert(scoreSpent == 19595 + COST[ID.BRONZE_WORKING] + COST[ID.THE_WHEEL],
     "score GS cost expected 19755 (19595 closure + seeded Bronze/Wheel), got " .. scoreSpent)
 
 -- 2g. The mixed lineup, dealt one lane a seat: every rival takes the way to the
--- first launch, with the Research Lab on it, but the one that lives by war.
-local scholar = closure({ID.ASTROLOGY, ID.SHIPBUILDING, ID.EDUCATION, ID.MACHINERY})
+-- first launch, with the Research Lab on it, the one that lives by war as well.
+local scholar = closure({ID.ASTROLOGY, ID.MASONRY, ID.SHIPBUILDING, ID.EDUCATION, ID.MACHINERY})
 local function mixed(now, has, options)
     local got = {}
     options = options or {}
@@ -704,16 +809,20 @@ local function mixed(now, has, options)
     return got
 end
 local onPath = closure({ID.ROCKETRY})
-for lineup, least in pairs({mixed = 4, strong = 4, split = 1}) do -- half of a split table is Firaxis' own
+for lineup, least in pairs({mixed = 5, strong = 5, split = 2}) do -- half of a split table is Firaxis' own
     local on = 0
     for name, count in pairs(mixed(ID.PRINTING, scholar, {mode = lineup})) do
         if onPath[ID[name]] then on = on + count end
     end
     assert(on >= least, lineup .. ": " .. on .. " rivals on the way to Rocketry")
 end
--- That one keeps the game's own choice.
+-- Nobody stays on a technology off that way, not even the one that lives by war.
 local learned = mixed(ID.PRINTING, closure({ID.SHIPBUILDING, ID.EDUCATION, ID.MACHINERY, ID.CHEMISTRY}))
-assert(learned.PRINTING == 1, "one rival lives by war")
+assert(not learned.PRINTING, "a rival kept Printing")
+-- Only a lineup picked for conquest goes for its guns first.
+local armed = closure({ID.ASTROLOGY, ID.SHIPBUILDING, ID.EDUCATION, ID.MACHINERY, ID.CHEMISTRY})
+assert(mixed(ID.TELECOMMUNICATIONS, armed, {mode = "siege"}).BALLISTICS == 5, "conquest keeps its own list")
+for name in pairs(mixed(ID.TELECOMMUNICATIONS, armed)) do assert(onPath[ID[name]], "off the way to Rocketry: " .. name) end
 -- Without a Science Victory each lane keeps its own list.
 local alone = mixed(ID.TELECOMMUNICATIONS, scholar, {off = "VICTORY_TECHNOLOGY"})
 assert(alone.PRINTING and alone.PRINTING >= 1, "the cultural rival still wants Printing")
@@ -767,13 +876,13 @@ end
 -- =========================================================================
 -- Deterministic lowest-Index tie-breaking when two researchable prereqs tie in Cost:
 -- Currency (13, cost 120) vs Horseback Riding (14, cost 120), both needed for Apprenticeship.
-local tiePre = closure({ID.WRITING, ID.ARCHERY, ID.BRONZE_WORKING, ID.THE_WHEEL})
+local tiePre = closure({ID.WRITING, ID.ARCHERY, ID.BRONZE_WORKING, ID.THE_WHEEL, ID.MASONRY})
 assert(turnGS(ID.IRON_WORKING, tiePre, {mode = "siege"}).now == ID.CURRENCY,
     "deterministic lowest-Index tie-break between equal-cost Currency (13) and Horseback Riding (14)")
 
 -- Blocked/unresearchable goal never produces an illegal SetResearchingTech call.
-assert(turnGS(ID.CELESTIAL_NAVIGATION, closure({ID.ASTROLOGY, ID.SAILING}),
-    {mode = "moonshot", blocked = {[ID.SHIPBUILDING] = true}}).orders == 0,
+assert(turnGS(ID.CELESTIAL_NAVIGATION, closure({ID.ASTROLOGY, ID.MACHINERY, ID.CHEMISTRY, ID.RADIO}),
+    {mode = "moonshot", blocked = {[ID.ROCKETRY] = true}}).orders == 0,
     "blocked goal tech is never forced")
 
 -- Base/XP1 rulesets without Buttress/Refining/Future Era still progress cleanly across every lane.
@@ -787,5 +896,127 @@ assert(turnGS(ID.CELESTIAL_NAVIGATION, ancientOpening, {missingPrereqs = true}).
     "without GameInfo.TechnologyPrereqs nothing is ordered")
 assert(turnGS(ID.CELESTIAL_NAVIGATION, ancientOpening, {missingTechs = true}).orders == 0,
     "without player:GetTechs nothing is ordered")
+
+-- The interface hears of a technology only the turn after it is finished; the game script knows at once, and tells it.
+do
+    local ready = closure({ID.NANOTECHNOLOGY, ID.ROBOTICS, ID.MACHINERY, ID.NUCLEAR_FUSION})
+    local options = {interface = true, late = {[ID.NUCLEAR_FUSION] = true}, futurePrereqs = {
+        [ID.SMART_MATERIALS] = {ID.NUCLEAR_FUSION}, [ID.OFFWORLD_MISSION] = {ID.SMART_MATERIALS}}}
+    assert(turnGS(-1, ready, options).now == ID.SMART_MATERIALS, "no turn of Science for something else")
+    -- The way to Smart Materials in sight goes before what may uncover it, that before the Information Era, and one
+    -- Future technology behind another comes last while the ship is still to come. After it, first.
+    local both = {interface = true, futurePrereqs = {[ID.CYBERNETICS] = {ID.NANOTECHNOLOGY}, [ID.ADVANCED_AI] = {ID.CYBERNETICS, ID.ROBOTICS},
+        [ID.SMART_MATERIALS] = {ID.SEASTEADS}, [ID.SEASTEADS] = {ID.STEALTH_TECHNOLOGY}, [ID.OFFWORLD_MISSION] = {ID.SEASTEADS}}}
+    ready[ID.NUCLEAR_FUSION], ready[ID.CYBERNETICS] = nil, true
+    assert(turnGS(-1, ready, both).now == ID.NUCLEAR_FUSION, "Nuclear Fusion before a second Future technology")
+    ready[ID.SMART_MATERIALS] = true
+    assert(turnGS(-1, ready, both).now == ID.ADVANCED_AI, "with the ship on its way the other way round")
+end
+-- The first technologies: what brings most for its price. Writing opens the schools, the land asks for the rest.
+do
+    local SHEEP, WINE, IRON, HILL = {resource = "SHEEP"}, {resource = "WINE"}, {resource = "IRON"}, {hills = true}
+    local function first(land, has, options)
+        options = options or {}
+        options.land = land
+        return NAME[turnGS(-1, has or {}, options).now] or "nothing"
+    end
+    local function same(land, want, has, options)
+        local got = first(land, has, options)
+        assert(got == want, got .. " instead of " .. want)
+    end
+    same({}, "POTTERY")
+    same({}, "WRITING", closure({ID.POTTERY}))
+    same({}, "ANIMAL_HUSBANDRY", closure({ID.WRITING})) -- for Archery
+    same({}, "ARCHERY", closure({ID.WRITING, ID.ANIMAL_HUSBANDRY}))
+    same({SHEEP, SHEEP}, "ANIMAL_HUSBANDRY") -- 3 for 25 of Science, before 8 for the 75 of Pottery and Writing
+    same({SHEEP}, "POTTERY")
+    same({WINE}, "IRRIGATION", closure({ID.WRITING}))
+    same({{resource = "WINE", improved = true}}, "ANIMAL_HUSBANDRY", closure({ID.WRITING}))
+    for _, tile in ipairs({{resource = "SHEEP", owner = 2}, {resource = "SHEEP", improved = true}, {resource = "SHEEP", district = true}}) do
+        same({tile, tile, tile}, "POTTERY")
+    end
+    -- Hills for Mines, six at most. Iron is not in sight before Bronze Working: the tile counts as the hill it looks like.
+    same({HILL, HILL, HILL, HILL, HILL}, "POTTERY")
+    same({HILL, HILL, HILL, HILL, HILL, HILL}, "MINING")
+    same({HILL, HILL, HILL, HILL, HILL, {resource = "IRON", hills = true}}, "MINING")
+    same({HILL, HILL, HILL, HILL, HILL, {hills = true, feature = "FOREST"}}, "POTTERY")
+    same({HILL, HILL, HILL, HILL, HILL, IRON}, "POTTERY")
+    -- A boost counts once: the game has it in the progress of the technology already.
+    same({SHEEP, SHEEP}, "POTTERY", nil, {boosted = {[ID.WRITING] = true}})
+    same({SHEEP, SHEEP, SHEEP}, "ANIMAL_HUSBANDRY", nil, {boosted = {[ID.WRITING] = true}})
+    -- The rival that founds a religion starts with Astrology all the same.
+    same({SHEEP, SHEEP}, "ASTROLOGY", nil, {mode = "holy"})
+    -- With no land left for a city ships come before schools.
+    local full = traceLane("moonshot", ancientOpening, {full = true})
+    local place = indexMap(full)
+    assert(place.SHIPBUILDING < place.EDUCATION, "no place for a city on this side of the water")
+    -- All of this only for a rival whose Science is behind. Another one goes its usual way.
+    same({}, "nothing", nil, {science = 999}) -- cheap ones are left to Civ VI's AI
+    same({SHEEP, SHEEP}, "nothing", nil, {science = 999})
+    local rich = indexMap(traceLane("moonshot", ancientOpening, {science = 999}))
+    assert(rich.SHIPBUILDING < rich.EDUCATION, "ships first, as before")
+    local poor = indexMap(traceLane("moonshot", ancientOpening, {}))
+    assert(poor.SHIPBUILDING > poor.EDUCATION, "schools first")
+end
+-- Three forests a Builder cannot improve yet, and it knows Writing: Construction, for its Lumber Mills.
+do
+    local WOOD = {feature = "FOREST"}
+    local function follows(land, has, want, what)
+        local got = NAME[turnGS(-1, has or ancientOpening, {land = land, mode = "moonshot"}).now]
+        assert(got == want, what .. ": " .. tostring(got) .. " instead of " .. want)
+    end
+    local riders = closure({ID.SHIPBUILDING, ID.WRITING, ID.HORSEBACK_RIDING, ID.MASONRY, ID.BRONZE_WORKING, ID.THE_WHEEL})
+    follows({WOOD, WOOD, WOOD}, nil, "HORSEBACK_RIDING", "on the way")
+    follows({WOOD, WOOD, WOOD}, riders, "CONSTRUCTION", "the goal")
+    follows({WOOD, WOOD}, riders, "CURRENCY", "too few")
+    for _, tile in ipairs({{feature = "FOREST", owner = 2}, {feature = "FOREST", improved = true}, {feature = "FOREST", district = true},
+        {feature = "FOREST", resource = "WINE"}, {feature = "JUNGLE"}, {}}) do
+        follows({WOOD, WOOD, tile}, closure({ID.SHIPBUILDING, ID.WRITING, ID.HORSEBACK_RIDING, ID.MASONRY, ID.BRONZE_WORKING, ID.THE_WHEEL, ID.IRRIGATION}),
+            "CURRENCY", "not a forest for a Lumber Mill")
+    end
+    assert(NAME[turnGS(-1, riders, {land = {WOOD, WOOD, WOOD}, mode = "moonshot", science = 999}).now] == "CURRENCY", "not for one that is not behind")
+    riders[ID.CONSTRUCTION] = true
+    follows({WOOD, WOOD, WOOD}, riders, "CURRENCY", "it knows how")
+end
+-- Boosts earned by the cities (Cities.lua, boostJobs).
+do
+    -- They go by the research's own timetable: the technology under way, then the next ones as they will be chosen.
+    -- The first case is a rival's very first turn, when one that is behind weighs its first technologies by their price.
+    for _, has in ipairs({{}, ancientOpening, closure({ID.CHEMISTRY}), closure({ID.CHEMISTRY, ID.ROCKETRY})}) do
+        local _, h = turnGS(-1, has, {})
+        local plan = h.env.ExposedMembers.CivvisRivalsComing(1)
+        local order = traceLane("moonshot", has, {})
+        assert(#plan == 14, #plan .. " technologies ahead")
+        for i, index in ipairs(plan) do assert(NAME[index] == order[i], i .. ": " .. NAME[index] .. " instead of " .. order[i]) end
+        -- Asking changes nothing.
+        assert(h.players[1].tech.orders == 1, "one order")
+    end
+    local t, h = turnGS(ID.SANITATION, closure({ID.CHEMISTRY}), {})
+    assert(h.env.ExposedMembers.CivvisRivalsComing(1)[1] == t.now, "what is under way comes first")
+
+    -- A technology whose boost is being earned waits while there is another one to research.
+    local has = closure({ID.CHEMISTRY})
+    local function first(options) return NAME[turnGS(-1, has, options).now] end
+    local best = first({})
+    local other = first({earning = {best}})
+    assert(other and other ~= best, "another one meanwhile")
+    assert(first({earning = {other}}) == best, "one that is not at hand waits for nothing")
+    assert(NAME[turnGS(ID[best], has, {earning = {best}}).now] == other, "also when it is under way")
+    assert(NAME[turnGS(ID[other], has, {earning = {best}}).now] == other, "the other one is finished first")
+    -- With nothing else to research it goes on.
+    local blocked = {}
+    for i in ipairs(specs) do if i ~= ID[best] then blocked[i] = true end end
+    assert(first({earning = {best}, blocked = blocked}) == best, "better than nothing")
+    assert(NAME[turnGS(ID[best], has, {earning = {best}, blocked = blocked}).now] == best, "it stays")
+    -- Another lane looks along its own way.
+    local culture = NAME[turnGS(-1, has, {mode = "tourist"}).now]
+    local instead = NAME[turnGS(-1, has, {mode = "tourist", earning = {culture}}).now]
+    local order = indexMap(traceLane("tourist", has, {}))
+    assert(instead ~= culture and order[instead], "of the way to its own goals")
+    -- Nothing is being earned and the way is closed: what Civ VI's AI has chosen stays.
+    blocked = {[ID[best]] = true}
+    for i in ipairs(specs) do blocked[i] = true end
+    assert(turnGS(-1, has, {blocked = blocked}).now == -1, "no order")
+end
 
 print("AI fix research orders passed")

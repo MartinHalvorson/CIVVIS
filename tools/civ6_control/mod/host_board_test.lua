@@ -44,6 +44,8 @@
 --      A rival's city is not shelter.
 --  21. A guard that shares the leg and keeps a quarter of its health through the
 --      worst the barbarians in reach can do carries its Settler past them.
+--  22. A barbarian with two moves cannot cross a two-move first tile on its
+--      way to a civilian. Check the other approach and any host path first.
 --
 -- Run: lua5.1 tools/civ6_control/mod/host_board_test.lua
 
@@ -126,7 +128,7 @@ GameInfo = setmetatable({}, { __index = function(_, k)
 			local real = REAL_STRENGTH[name]
 			if real ~= nil then
 				return { UnitType = name, Combat = real[1], RangedCombat = real[2], Range = real[3],
-					BaseMoves = real[4], Domain = "DOMAIN_LAND" }
+					BaseMoves = real[4], Domain = "DOMAIN_LAND", PromotionClass = real[5] }
 			end
 			return { UnitType = name, Combat = 20, RangedCombat = 0 }
 		end })
@@ -146,7 +148,10 @@ GameInfo = setmetatable({}, { __index = function(_, k)
 	if k == "UnitAbilities" then
 		return { ABILITY_COASTAL_RAID = { UnitAbilityType = "ABILITY_COASTAL_RAID" },
 			ABILITY_MELEE_COASTAL_RAID = { UnitAbilityType = "ABILITY_MELEE_COASTAL_RAID" },
-			ABILITY_TEST_PASSIVE = { UnitAbilityType = "ABILITY_TEST_PASSIVE" } }
+			ABILITY_TEST_PASSIVE = { UnitAbilityType = "ABILITY_TEST_PASSIVE" },
+			ABILITY_ANTI_SPEAR = { UnitAbilityType = "ABILITY_ANTI_SPEAR" },
+			ABILITY_ANTI_CAVALRY = { UnitAbilityType = "ABILITY_ANTI_CAVALRY" },
+			ABILITY_RANGED_ATTACK_DISTRICT_DEBUFF = { UnitAbilityType = "ABILITY_RANGED_ATTACK_DISTRICT_DEBUFF" } }
 	end
 	if k == "UnitAbilityModifiers" then
 		return function()
@@ -180,6 +185,9 @@ local function unitObject(u)
 		GetX = function() return u.x end,
 		GetY = function() return u.y end,
 		GetMovesRemaining = function() return u.moves end,
+		GetMaxMoves = function() return u.max_moves end,
+		GetExperience = function() return { GetLevel = function() return u.level end } end,
+		IsEmbarked = function() return u.embarked end,
 		GetUnitType = function() return u.kind end,
 		GetType = function() return u.kind end,
 		GetAbility = function() return { GetAbilities = function()
@@ -1581,6 +1589,120 @@ check("visible combat: builder hold is an explicit refusal", has(lastEvent("orde
 	'builder_barbarian_capture_hold'), true)
 check("visible combat: builder hold is counted", has(lastEvent("orders"),
 	'"builder_barbarian_capture_held":1'), true)
+
+-- 22. A Warrior at (9,7) has just one two-step route to (7,7).
+-- At (8,8) it can also go through (7,8). Use the fake map's axial edges.
+do
+	local previous, strength = Map.GetPlotDistance, REAL_STRENGTH.UNIT_WARRIOR
+	Map.GetPlotDistance = function(x, y, a, b)
+		return math.max(math.abs(x-a), math.abs(y-b), math.abs(x-a+y-b))
+	end
+	REAL_STRENGTH.UNIT_WARRIOR = {20, 0, 0, 2, "PROMOTION_CLASS_MELEE"}
+	local function ground(x, y, cost, route)
+		terrainPlots[plotIndex(x, y)] = {
+			IsWater = function() return false end,
+			IsImpassable = function() return false end,
+			GetRouteType = function() return route or -1 end,
+			GetMovementCost = function() return cost end,
+		}
+	end
+	local function peak(x, y, improvement)
+		ground(x, y, 1)
+		local plot = terrainPlots[plotIndex(x, y)]
+		plot.IsImpassable = function() return true end
+		plot.IsMountain = function() return true end
+		plot.GetImprovementType = function() return improvement end
+	end
+	local function leg(kind, change)
+		reset()
+		host.cities[1] = { x = 6, y = 7 }
+		host.units[60] = { id = 60, kind = kind, x = 6, y = 7, moves = 2 }
+		local foe = { id = 106, kind = "UNIT_WARRIOR", x = 9, y = 7, moves = 0, max_moves = 2,
+			level = 1, embarked = false, abilities = {"ABILITY_ANTI_SPEAR"} }
+		host.barbarians[106] = foe
+		host.paths["60:707"] = { plots = {706, 707}, turns = {0, 1} }
+		ground(7,7,1); ground(8,7,2); ground(9,7,1); ground(8,8,1); ground(7,8,1)
+		if change then change(foe) end
+		applyOrders(player, PID, 7, { row(60, "MOVE_TO", 7, 7) })
+		return ops(60)
+	end
+	for _, kind in ipairs({"UNIT_SETTLER", "UNIT_BUILDER"}) do
+		local function cross(label, change, allowed)
+			check(kind .. " " .. label, leg(kind, change), allowed and "UNITOPERATION_MOVE_TO@7,7" or "")
+		end
+		cross("the only first step costs the whole turn", nil, true)
+		check(kind .. " reports the stopped raider", has(lastEvent("civilian_rough_approach"), '"hostile":106'), true)
+		cross("one cheap approach", function(u) u.x, u.y = 8, 8 end)
+		cross("both approaches cost the turn", function(u) u.x, u.y = 8, 8; ground(7,8,3) end, true)
+		cross("host confirms an attack path", function()
+			host.paths["106:707"] = { plots = {709,708,707}, turns = {0,1,1} }
+		end)
+		check(kind .. " positive path skips the terrain check", lastEvent("civilian_rough_approach"), nil)
+		cross("second attacker reaches it", function()
+			host.barbarians[107] = { id = 107, kind = "UNIT_WARRIOR", x = 7, y = 8, moves = 0 }
+		end)
+		cross("ordinary plain", function() ground(8,7,1) end)
+		cross("road", function() ground(8,7,2,0) end)
+		cross("road at raider", function() ground(9,7,1,1) end)
+		cross("road at destination", function() ground(7,7,1,2) end)
+		cross("unknown route", function() terrainPlots[708].GetRouteType = nil end)
+		cross("unseen first step", function() host.hidden["8:7"] = true end)
+		cross("unseen destination", function() host.hidden["7:7"] = true end)
+		cross("missing movement cost", function() ground(8,7,nil) end)
+		cross("impassable with an unknown shortcut", function() terrainPlots[708].IsImpassable = function() return true end end)
+		cross("bare mountain blocks the only approach", function() peak(8,7,-1) end, true)
+		cross("mountain beside a cheap approach", function(u)
+			u.x, u.y = 8, 8; peak(8,7,-1)
+		end)
+		cross("mountain beside a hill", function(u)
+			u.x, u.y = 8, 8; peak(8,7,-1); ground(7,8,2)
+		end, true)
+		cross("two bare mountains", function(u)
+			u.x, u.y = 8, 8; peak(8,7,-1); peak(7,8,-1)
+		end, true)
+		cross("mountain tunnel", function() peak(8,7,0) end)
+		cross("unknown mountain improvement", function() peak(8,7,nil) end)
+		cross("missing improvement API", function() peak(8,7,-1); terrainPlots[708].GetImprovementType = nil end)
+		cross("unconfirmed impassability", function() peak(8,7,-1); terrainPlots[708].IsImpassable = function() return nil end end)
+		cross("mountain at destination", function() peak(7,7,-1) end)
+		cross("unknown route at the peak", function() peak(8,7,-1); terrainPlots[708].GetRouteType = nil end)
+		cross("unseen mountain", function() peak(8,7,-1); host.hidden["8:7"] = true end)
+		cross("road on the mountain", function() peak(8,7,-1); terrainPlots[708].GetRouteType = function() return 1 end end)
+		cross("host path across the mountain still wins", function()
+			peak(8,7,-1)
+			host.paths["106:707"] = { plots = {709,708,707}, turns = {0,1,1} }
+		end)
+		cross("another raider on our side of the mountain", function()
+			peak(8,7,-1)
+			host.barbarians[107] = { id = 107, kind = "UNIT_WARRIOR", x = 7, y = 8, moves = 0 }
+		end)
+		local east = DirectionTypes.DIRECTION_EAST
+		cross("incomplete neighbours", function() DirectionTypes.DIRECTION_EAST = nil end)
+		DirectionTypes.DIRECTION_EAST = east
+		cross("extra movement", function(u) u.max_moves = 3 end)
+		cross("unknown cost", function() ground(8,7,0/0) end)
+		for _, opponent in ipairs({
+			{ "UNIT_ARCHER", {15,25,2,2,"PROMOTION_CLASS_RANGED"}, "ABILITY_RANGED_ATTACK_DISTRICT_DEBUFF" },
+			{ "UNIT_SPEARMAN", {25,0,0,2,"PROMOTION_CLASS_ANTI_CAVALRY"}, "ABILITY_ANTI_CAVALRY" },
+		}) do
+			local saved = REAL_STRENGTH[opponent[1]]
+			REAL_STRENGTH[opponent[1]] = opponent[2]
+			cross("standard " .. opponent[1], function(u)
+				u.kind, u.abilities = opponent[1], {opponent[3]}
+			end, true)
+			REAL_STRENGTH[opponent[1]] = saved
+		end
+		cross("unknown ability", function(u) u.abilities = {"ABILITY_TEST_PASSIVE"} end)
+		cross("unreadable abilities", function(u) u.ability_unknown = true end)
+		cross("promoted raider", function(u) u.level = 2 end)
+		cross("embarked raider", function(u) u.embarked = true end)
+		cross("water crossing", function() terrainPlots[708].IsWater = function() return true end end)
+		if kind == "UNIT_BUILDER" then
+			cross("no confirmed Builder path", function() host.paths["60:707"] = nil end)
+		end
+	end
+	Map.GetPlotDistance, REAL_STRENGTH.UNIT_WARRIOR = previous, strength
+end
 
 -- A civilian-occupied destination can make the host path query return no
 -- answer even though Civ VI accepts the same MOVE_TO.  The geometric fallback

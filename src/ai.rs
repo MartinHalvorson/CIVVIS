@@ -3,11 +3,13 @@
 pub mod decision_ranker;
 pub mod finishing;
 pub mod player;
+use crate::game::pathfinding::route_lengths::RouteLengths;
 use crate::game::{
     effective_strength, expected_damage, Action, ActionFamilies, Game, Item, PolicyReadSet,
     TraversalClass,
 };
 use crate::name::{AsName, Name};
+use crate::name_set::NameSet;
 use crate::parallel::WorkPool;
 use crate::reasoning::{plain, Journal};
 use crate::rng::Rng;
@@ -153,6 +155,13 @@ const BAND_REFUSAL_BAR_TURNS: u32 = 8;
 const BAND_TOUR_TRIES: usize = 6;
 /// The longest trip, in turns at full movement, the career-priced tours take.
 const ROCK_BAND_TOUR_MAX_TURNS: f64 = 15.0;
+
+/// The stages abroad a Rock Band could play, best first, and the walk that
+/// measured how far each is.
+pub(crate) struct BandTour {
+    stages: Vec<Pos>,
+    lengths: RouteLengths,
+}
 /// How long a written-off exploration goal stays retired. See
 /// `BasicAi::explore_dead_targets`.
 const EXPLORE_DEAD_TARGET_TURNS: u32 = 40;
@@ -294,12 +303,12 @@ const CAMP_BOUNTY_PARTY: usize = 2;
 /// the Recon penalty (+14) that keeps scouts out of fights.
 pub(crate) const BARBARIAN_BARGAIN_DISCOUNT: f64 = 8.0;
 
-/// A raider may operate this far from the camp that raised it. The camp's
-/// scout supplies the target; this leash keeps a successful raid from turning
-/// into an all-map chase that abandons the outpost.
+/// A Barbarian soldier may operate this far from the camp that raised it, and
+/// one of a party this far from the party's target too. The leash keeps a raid
+/// from turning into an all-map chase that abandons the outpost.
 pub(crate) const BARBARIAN_RAID_RADIUS: i32 = 10;
-/// A unit that has been pushed farther than this returns to its camp before it
-/// chooses another target. The small hysteresis prevents it from oscillating
+/// A unit with no part in an operation returns to its camp from farther than
+/// this before it chooses another target. The small hysteresis prevents it from oscillating
 /// on the boundary of the raid ring.
 const BARBARIAN_RETURN_RADIUS: i32 = BARBARIAN_RAID_RADIUS + 2;
 /// Trade is held while a real raider or camp is this close to one of our
@@ -2918,7 +2927,7 @@ pub struct BasicAi {
     pub(crate) deck_follows_the_queue: bool,
     /// `deck-follows-the-queue`: each seat's queue-card signature as of its
     /// last turn. Empty while the gene is off.
-    deck_queue_signature: RefCell<BTreeMap<usize, BTreeSet<Name>>>,
+    deck_queue_signature: RefCell<BTreeMap<usize, NameSet>>,
     /// Reserve the first usable empty trade slot before ordinary production
     /// and judge safety at the city that can actually start the route. The
     /// old gate vetoes every Trader when any city in the empire has a local
@@ -3290,7 +3299,7 @@ impl BasicAi {
         {
             10.0
         } else if spec.promotion_class == "melee" && other.promotion_class == "anti_cavalry" {
-            5.0
+            g.rules.abilities.anti_spear
         } else {
             0.0
         }
@@ -6602,13 +6611,8 @@ impl BasicAi {
         if !bleeding {
             return None;
         }
-        for building in ["walls", "medieval_walls", "renaissance_walls"] {
-            let wall = Item::Building {
-                building: Name::new(building),
-            };
-            if g.can_produce(pid, cid, &wall) {
-                return Some(wall);
-            }
+        if let Some(wall) = g.next_wall(pid, cid) {
+            return Some(wall);
         }
         // Once the city is already taking damage, a range-one Slinger is
         // not the emergency fallback. Walls retain priority, then a missing
@@ -7733,24 +7737,31 @@ impl BasicAi {
         let Some(here) = g.units.get(&uid).map(|unit| unit.pos) else {
             return false;
         };
+        let mut tour = self.rock_band_tour(g, pid, uid);
         // `band-plays-the-stage-at-hand`: a long trip gives way to a stage
         // this turn can reach. See `advanced/band_plays_the_stage_at_hand.rs`.
         if self.band_plays_the_stage_at_hand {
-            if let Some(acted) = self.rock_band_stage_at_hand(g, pid, uid, here) {
+            let mut ordered = false;
+            let at_hand = self.rock_band_stage_at_hand(g, pid, uid, here, &tour, &mut ordered);
+            if let Some(acted) = at_hand {
                 return acted;
+            }
+            // Until something is ordered the board is the one the tour was
+            // drawn up on.
+            if ordered {
+                tour = self.rock_band_tour(g, pid, uid);
             }
         }
         let mut can_perform_here = g.rock_concert_tourism(pid, uid).is_some();
         if can_perform_here && self.band_plays_at_level_three {
             // `band-plays-at-level-three`: no lower-level show while a
             // higher-level stage is on the tour.
-            let ranked = self.rock_band_ranked_venues(g, pid, uid);
-            can_perform_here = Self::rock_band_may_play_here(g, pid, uid, here, &ranked);
+            can_perform_here = Self::rock_band_may_play_here(g, pid, uid, here, &tour.stages);
         }
         let acted = if self.band_plays_what_it_can_reach {
-            self.rock_band_reachable_step(g, pid, uid, here, can_perform_here)
+            self.rock_band_reachable_step(g, pid, uid, here, can_perform_here, &tour.stages)
         } else {
-            self.rock_band_tour_step(g, pid, uid, here, can_perform_here)
+            self.rock_band_tour_step(g, pid, uid, here, can_perform_here, &tour.stages)
         };
         // `bands-wait-at-the-door`: nothing to play or walk to, so wait where
         // the land is most likely to open.
@@ -7765,13 +7776,14 @@ impl BasicAi {
         uid: u32,
         here: Pos,
         can_perform_here: bool,
+        stages: &[Pos],
     ) -> bool {
         // Passing through a legal venue must not abandon the better tour the
         // same scorer selected on the approach. Native 111731Z's Album Cover
         // Art band stopped at a Theater with a legal matching Wonder one hex
         // away. Rank the current venue at zero travel alongside the others.
-        let tour = self.rock_band_ranked_venues(g, pid, uid).first().copied();
-        if let Some(target) = tour.filter(|target| *target != here) {
+        let best = stages.first().copied();
+        if let Some(target) = best.filter(|target| *target != here) {
             if let Some(next) = g.route_step(uid, target, 0) {
                 if self.path_move(g, pid, uid, next) {
                     return true;
@@ -7785,27 +7797,42 @@ impl BasicAi {
     /// Every venue this band could tour to, best first, by whichever scorer
     /// the seat plays (`bands-draw-from-the-bar`, `band-plays-its-stage`, or
     /// the stock tour).
-    fn rock_band_ranked_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
-        let ranked = self.rock_band_scored_venues(g, pid, uid);
+    pub(crate) fn rock_band_tour(&self, g: &Game, pid: usize, uid: u32) -> BandTour {
+        let lengths = g.route_lengths(uid);
+        let ranked = self.rock_band_scored_venues(g, pid, uid, &lengths);
         let ranked = if self.band_plays_at_level_three {
-            Self::rock_band_level_three_first(g, pid, uid, ranked)
+            Self::rock_band_level_three_first(g, pid, uid, ranked, &lengths)
         } else {
             ranked
         };
-        Self::rock_band_enemy_land_last(g, pid, uid, ranked)
+        BandTour {
+            stages: Self::rock_band_enemy_land_last(g, pid, uid, ranked),
+            lengths,
+        }
     }
 
-    fn rock_band_scored_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
+    #[cfg(test)]
+    fn rock_band_ranked_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
+        self.rock_band_tour(g, pid, uid).stages
+    }
+
+    fn rock_band_scored_venues(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        lengths: &RouteLengths,
+    ) -> Vec<Pos> {
         if self.bands_draw_from_the_bar {
-            Self::rock_band_career_ranking(g, uid, |position| {
+            Self::rock_band_career_ranking(g, uid, lengths, |position| {
                 g.rock_concert_bar_value(pid, uid, position)
             })
         } else if self.band_plays_its_stage {
-            Self::rock_band_career_ranking(g, uid, |position| {
+            Self::rock_band_career_ranking(g, uid, lengths, |position| {
                 g.rock_concert_stage_value(pid, uid, position)
             })
         } else {
-            Self::rock_band_tour_ranking(g, pid, uid)
+            Self::rock_band_tour_ranking(g, pid, uid, lengths)
         }
     }
 
@@ -7823,6 +7850,7 @@ impl BasicAi {
         uid: u32,
         here: Pos,
         can_perform_here: bool,
+        stages: &[Pos],
     ) -> bool {
         let key = Self::band_memory_key(g, uid);
         self.judge_band_trip(g, key, here);
@@ -7834,7 +7862,7 @@ impl BasicAi {
             .map(|(civ, _)| civ.clone())
             .collect();
         let mut tries = 0;
-        for target in self.rock_band_ranked_venues(g, pid, uid) {
+        for &target in stages {
             if target == here {
                 break;
             }
@@ -7926,10 +7954,12 @@ impl BasicAi {
     /// full movement allowance; it is not a terrain-exact arrival prediction.
     #[cfg(test)]
     fn rock_band_tour_destination(g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        Self::rock_band_tour_ranking(g, pid, uid).first().copied()
+        Self::rock_band_tour_ranking(g, pid, uid, &g.route_lengths(uid))
+            .first()
+            .copied()
     }
 
-    fn rock_band_tour_ranking(g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
+    fn rock_band_tour_ranking(g: &Game, pid: usize, uid: u32, lengths: &RouteLengths) -> Vec<Pos> {
         let moves = g.unit_max_moves(uid).max(1.0);
         // Every legal Rock Band venue belongs to a foreign major city and
         // carries a wonder, district, improvement, or natural-wonder feature.
@@ -7974,7 +8004,7 @@ impl BasicAi {
             let Some(value) = g.rock_concert_ai_value(pid, uid, position) else {
                 continue;
             };
-            let Some(distance) = g.route_distance(uid, position, 0) else {
+            let Some(distance) = lengths.to(g, position) else {
                 continue;
             };
             let travel_turns = distance as f64 / moves;
@@ -8000,7 +8030,7 @@ impl BasicAi {
     /// fifteen turns is off the table.
     #[cfg(test)]
     pub(crate) fn rock_band_stage_destination(g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        Self::rock_band_career_ranking(g, uid, |position| {
+        Self::rock_band_career_ranking(g, uid, &g.route_lengths(uid), |position| {
             g.rock_concert_stage_value(pid, uid, position)
         })
         .first()
@@ -8012,7 +8042,7 @@ impl BasicAi {
     /// [`Game::rock_concert_bar_value`].
     #[cfg(test)]
     pub(crate) fn rock_band_bar_destination(g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        Self::rock_band_career_ranking(g, uid, |position| {
+        Self::rock_band_career_ranking(g, uid, &g.route_lengths(uid), |position| {
             g.rock_concert_bar_value(pid, uid, position)
         })
         .first()
@@ -8022,6 +8052,7 @@ impl BasicAi {
     fn rock_band_career_ranking(
         g: &Game,
         uid: u32,
+        lengths: &RouteLengths,
         value_at: impl Fn(Pos) -> Option<f64>,
     ) -> Vec<Pos> {
         let moves = g.unit_max_moves(uid).max(1.0);
@@ -8071,7 +8102,7 @@ impl BasicAi {
             let Some(value) = value_at(position) else {
                 continue;
             };
-            let Some(distance) = g.route_distance(uid, position, 0) else {
+            let Some(distance) = lengths.to(g, position) else {
                 continue;
             };
             let travel_turns = distance as f64 / moves;
@@ -8092,23 +8123,9 @@ impl BasicAi {
             .collect()
     }
 
-    /// The district a civilization builds in place of `family`: its unique
-    /// replacement where it has one, otherwise the stock district. The engine
-    /// blocks the base district for civilizations with a replacement, exactly
-    /// as it does for unique units.
+    /// See [`Game::civ_district_variant`].
     pub(crate) fn civ_district(g: &Game, pid: usize, family: &str) -> Name {
-        let civ = g.players[pid].civ.as_str();
-        // Interned once: this took the registry lock for every district in
-        // the ruleset.
-        let family = Name::new(family);
-        g.rules
-            .districts
-            .iter()
-            .find(|(_, spec)| {
-                spec.replaces == Some(family) && spec.unique_to.as_deref() == Some(civ)
-            })
-            .map(|(name, _)| *name)
-            .unwrap_or(family)
+        g.civ_district_variant(pid, family)
     }
 
     /// The building this city should start in place of `family`: the stock

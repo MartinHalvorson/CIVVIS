@@ -38,19 +38,28 @@ fn competition_title(kind: &str) -> &'static str {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// The two bands of `EmergencyRewards` below first place: `TopTier` and
+/// `BottomTier`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CompetitionTier {
-    Gold,
-    Silver,
-    Bronze,
+    Top,
+    Bottom,
 }
 
-/// Only positive scores count toward the cutoffs. Every co-leader takes
-/// Gold. For the lower tiers the host counts places from zero, breaking
-/// ties at a boundary in player ID order.
-fn competition_tiers(
+/// What a positive score earned. First place and the band are asked apart, so
+/// a co-leader can have the first and not the top band.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CompetitionFinish {
+    first: bool,
+    tier: Option<CompetitionTier>,
+}
+
+/// Only positive scores count toward the cutoffs. First place is every score
+/// that equals the best. The bands go by place, counted from zero, and equal
+/// scores stand in player ID order.
+fn competition_finishes(
     scores: &BTreeMap<usize, f64>,
-) -> impl Iterator<Item = (usize, CompetitionTier)> {
+) -> impl Iterator<Item = (usize, CompetitionFinish)> {
     let mut order: Vec<_> = scores
         .iter()
         .filter(|(_, score)| **score > 0.0)
@@ -62,17 +71,16 @@ fn competition_tiers(
     order
         .into_iter()
         .enumerate()
-        .map_while(move |(index, (player, score))| {
-            let tier = if score == best {
-                CompetitionTier::Gold
-            } else if index <= count / 4 {
-                CompetitionTier::Silver
-            } else if index <= count / 2 {
-                CompetitionTier::Bronze
+        .map(move |(place, (player, score))| {
+            let tier = if place <= count / 4 {
+                Some(CompetitionTier::Top)
+            } else if place <= count / 2 {
+                Some(CompetitionTier::Bottom)
             } else {
-                return None;
+                None
             };
-            Some((player, tier))
+            let first = score == best;
+            (player, CompetitionFinish { first, tier })
         })
 }
 
@@ -806,19 +814,20 @@ impl Game {
         let spec = Self::native_competition(&running.kind).copied();
         let kind = running.kind.clone();
         if let Some(spec) = spec {
-            for (pid, tier) in competition_tiers(&running.scores) {
-                let favor = match tier {
-                    CompetitionTier::Gold | CompetitionTier::Silver => spec.top_tier_favor,
-                    CompetitionTier::Bronze => spec.bottom_tier_favor,
+            for (pid, finish) in competition_finishes(&running.scores) {
+                let favor = match finish.tier {
+                    Some(CompetitionTier::Top) => spec.top_tier_favor,
+                    Some(CompetitionTier::Bottom) => spec.bottom_tier_favor,
+                    None => 0.0,
                 };
                 self.players[pid].diplomatic_favor += self.emergency_favor(pid, favor);
                 if kind == "EMERGENCY_WORLDS_FAIR" {
-                    self.award_worlds_fair(pid, tier);
+                    self.award_worlds_fair(pid, finish);
                 }
                 if kind == "EMERGENCY_WORLD_GAMES" {
-                    self.award_world_games_tourism(pid, tier);
+                    self.award_world_games_tourism(pid, finish);
                 }
-                if tier == CompetitionTier::Gold {
+                if finish.first {
                     self.players[pid].dvp += spec.diplomatic_victory_points;
                     self.tally_dvp(pid, "competition", spec.diplomatic_victory_points);
                     if kind == "EMERGENCY_SPACE_STATION" {
@@ -827,7 +836,7 @@ impl Game {
                     self.add_historic_moment(pid, "MOMENT_PLAYER_EARNED_DIPLOMATIC_VICTORY_POINT");
                 }
                 if kind == "EMERGENCY_SPACE_STATION" {
-                    self.award_station_production(pid, tier);
+                    self.award_station_production(pid, finish.tier);
                 }
             }
         }

@@ -1,8 +1,17 @@
 use super::*;
+use crate::setup::BaseRuleset;
 
 /// Two Romes on open grassland, nothing standing on it.
 fn board(civ: &str) -> Game {
-    let mut game = Game::new_full(2, 20, 14, 591_106, 250, 0, false);
+    board_by(BaseRuleset::Civ6, civ)
+}
+
+pub(super) fn board_by(base_ruleset: BaseRuleset, civ: &str) -> Game {
+    let mut game = Game::new_with(GameOptions {
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(2, 20, 14, 591_106, 250, 0)
+    });
     for id in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(id);
     }
@@ -28,12 +37,12 @@ fn board(civ: &str) -> Game {
     game
 }
 
-const OURS: Pos = (4, 4);
-const THEIRS: Pos = (5, 4);
+pub(super) const OURS: Pos = (4, 4);
+pub(super) const THEIRS: Pos = (5, 4);
 
 /// What seat 0 has over a Rome in the same place, striking and struck, with a
 /// Warrior and with an Archer: `[strikes, shoots, is struck, is shot at]`.
-fn edge(game: &Game) -> [f64; 4] {
+pub(super) fn edge(game: &Game) -> [f64; 4] {
     let strengths = |mut game: Game, civ: Option<&str>| {
         if let Some(civ) = civ {
             game.players[0].civ = civ.into();
@@ -62,11 +71,11 @@ fn edge(game: &Game) -> [f64; 4] {
     std::array::from_fn(|i| with[i] - without[i])
 }
 
-fn observe(game: &mut Game, leader: &str) {
+pub(super) fn observe(game: &mut Game, leader: &str) {
     Arc::make_mut(&mut game.observed_leader_types).insert(0, leader.to_string());
 }
 
-fn set(game: &mut Game, at: Pos, change: impl FnOnce(&mut Tile)) {
+pub(super) fn set(game: &mut Game, at: Pos, change: impl FnOnce(&mut Tile)) {
     change(game.map.tiles.get_mut(&at).unwrap());
 }
 
@@ -127,9 +136,19 @@ fn hojo_fights_better_beside_the_coast() {
     assert_eq!(edge(&game), [5.0, 5.0, 0.0, 0.0]);
     let galley = game.spawn_test_unit("galley", 0, OURS);
     let galley = game.units[&galley].clone();
+    // Both rows ask the one question of the tile under attack, so a ship has
+    // its 5 against the shore and a land unit against a ship.
     assert_eq!(game.ground_strength(&galley, (6, 4)), 5.0);
-    assert_eq!(game.ground_strength(&galley, THEIRS), 0.0);
+    assert_eq!(game.ground_strength(&galley, THEIRS), 5.0);
+    assert_eq!(game.ground_strength(&galley, OURS), 0.0);
     game.remove_unit(galley.id);
+    let warrior = game.spawn_test_unit("warrior", 0, OURS);
+    assert_eq!(game.ground_strength(&game.units[&warrior], (6, 4)), 5.0);
+    // Embarked it defends without.
+    game.relocate(warrior, (6, 4));
+    assert!(game.is_embarked(&game.units[&warrior]));
+    assert_eq!(game.ground_strength(&game.units[&warrior], (6, 4)), 0.0);
+    game.remove_unit(warrior);
     // Tokugawa's Japan has none of it.
     observe(&mut game, "LEADER_TOKUGAWA");
     assert_eq!(edge(&game), [0.0; 4]);
@@ -214,8 +233,10 @@ fn gilgamesh_and_his_ally_fight_better_against_a_common_foe() {
         (game, foe)
     };
     let has = |game: &Game, foe: u32| {
-        let foe = &game.units[&foe];
-        [true, false].map(|attacking| game.leader_strength_against_unit(0, foe, attacking))
+        let mut game = game.clone();
+        let ours = game.spawn_test_unit("warrior", 0, OURS);
+        let (ours, foe) = (&game.units[&ours], &game.units[&foe]);
+        [true, false].map(|attacking| game.leader_strength_against_unit(ours, foe, attacking))
     };
     for (ours, ally, bonus) in [
         ("Sumeria", "Phoenicia", 5.0),
@@ -236,4 +257,41 @@ fn gilgamesh_and_his_ally_fight_better_against_a_common_foe() {
     let (mut game, foe) = allied("Sumeria", "Phoenicia");
     game.turn += 30;
     assert_eq!(has(&game, foe), [0.0; 2]);
+}
+
+/// The card asks the era of the unit it meets. Its owner's says nothing, and a
+/// city has none.
+#[test]
+fn cyber_warfare_reads_the_era_of_the_unit() {
+    let mut game = board("Rome");
+    let ours = game.spawn_test_unit("warrior", 0, OURS);
+    let theirs = game.spawn_test_unit("warrior", 1, THEIRS);
+    for tech in ["robotics", "lasers", "satellites"] {
+        game.players[1].techs.insert(crate::name::Name::new(tech));
+    }
+    let read = |game: &Game| {
+        [
+            "warrior",
+            "tank",
+            "helicopter",
+            "modern_armor",
+            "giant_death_robot",
+        ]
+        .map(|kind| {
+            let mut foe = game.units[&theirs].clone();
+            foe.kind = crate::name::Name::new(kind);
+            [true, false].map(|attacking| game.matchup_bonus(ours, &foe, attacking))
+        })
+    };
+    let bare = read(&game);
+    let against_a_city = game.matchup_bonus_against_player(0, 1);
+    game.players[0]
+        .policies
+        .insert(crate::name!("cyber_warfare"));
+    let carded = read(&game);
+    let gained: Vec<[f64; 2]> = (0..5)
+        .map(|i| [carded[i][0] - bare[i][0], carded[i][1] - bare[i][1]])
+        .collect();
+    assert_eq!(gained, [[0.0; 2], [0.0; 2], [0.0; 2], [10.0; 2], [10.0; 2]]);
+    assert_eq!(game.matchup_bonus_against_player(0, 1), against_a_city);
 }

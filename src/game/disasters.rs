@@ -797,7 +797,7 @@ impl Game {
 
     /// The occurrences a game of each severity, mildest first, that the
     /// intensity setting asks of a class before places and warming count.
-    fn shipped_occurrences(&self, spec: &DisasterSpec) -> Vec<f64> {
+    pub(super) fn shipped_occurrences(&self, spec: &DisasterSpec) -> Vec<f64> {
         let setting = self.disaster_intensity() as usize;
         let tiers = spec.severities.max(1);
         if let Some(row) = spec
@@ -892,17 +892,14 @@ impl Game {
     ///   (`RANDOM_EVENT_FIRST_TIME_OCCURRENCE_BOOST`);
     /// * for the whole map otherwise, in proportion to its tiles;
     /// * wider with each degree of warming, by [`DisasterSpec::warming`];
-    /// * a whole number of the wheel's marks, ten to an occurrence, rounded
-    ///   down before the warming and again after it.
+    /// * a whole number of the wheel's marks, ten to an occurrence, and what
+    ///   the warming adds or takes is a whole number too.
     ///
     /// With no number fitted, those slices name 114 of the 120 disasters in
     /// three recorded games from the roll alone, and none on 145 turns that
     /// had none (2026-12-24; the runs are all on Small maps).
     fn disaster_wheel(&self) -> Vec<DisasterSlice> {
         let mut wheel = self.reactor_slices();
-        if self.disaster_intensity() == 0 {
-            return wheel;
-        }
         let setting = self.disaster_intensity() as usize;
         let degrees = self.degrees_of_warming();
         let map_size = self.map.tiles.len() as f64 / STANDARD_MAP_TILES;
@@ -925,8 +922,11 @@ impl Game {
                     // keeps 25.999… from losing one.
                     let cut = |tenths: f64| (tenths + 1e-9).floor();
                     let cool = cut(10.0 * occurrences * count);
-                    let per_game = cut(cool * (1.0 + spec.warming(severity) * degrees)) / 10.0;
-                    if per_game > 0.0 {
+                    let warming = cool * spec.warming(severity) * degrees;
+                    let per_game = (cool + cut(warming.abs()).copysign(warming)) / 10.0;
+                    // In a world cooled far enough a slice is less than
+                    // nothing. The host keeps it, so it gives room back.
+                    if per_game != 0.0 {
                         wheel.push(DisasterSlice {
                             class: *class,
                             severity,
@@ -988,14 +988,24 @@ impl Game {
     ///
     /// The test is the shipped `Features_XP2.Volcano` flag.
     pub fn volcano_active(&self, position: Pos) -> bool {
-        self.disaster_intensity() > 0
-            && self.map.get(position).is_some_and(|tile| {
-                self.rules.is_volcano(tile)
-                    && (self.disaster_sites.awake.contains(&position)
-                        || tile
-                            .feature
-                            .is_some_and(|feature| self.rules.features[&feature].natural_wonder))
-            })
+        self.map.get(position).is_some_and(|tile| {
+            self.rules.is_volcano(tile)
+                && (self.disaster_sites.awake.contains(&position)
+                    || tile
+                        .feature
+                        .is_some_and(|feature| self.rules.features[&feature].natural_wonder))
+        })
+    }
+
+    /// Whether the volcanoes of this game, the Natural Wonders apart, ever
+    /// erupt. The league's rules stop them at the lowest setting.
+    pub fn volcanoes_erupt(&self) -> bool {
+        self.disaster_frequency() > 0.0
+            && self
+                .rules
+                .disasters
+                .get("volcanic_eruption")
+                .is_some_and(|spec| self.shipped_occurrences(spec).iter().any(|row| *row > 0.0))
     }
 
     /// One cone wakes, or one falls asleep. The game rolls once a turn, and
@@ -1121,7 +1131,9 @@ impl Game {
             told.insert(self.units[unit_id].owner);
         }
         for pid in told {
-            self.note(pid, "World", text.clone(), Some(position));
+            // Weather is not the civilization's doing: "Arabia: a drought ended".
+            let text = format!("{}: {text}", self.civ_name(pid));
+            self.note(pid, "World", text, Some(position));
         }
     }
 
@@ -1299,7 +1311,7 @@ impl Game {
         for drought in expired {
             self.clear_drought(&drought.tiles);
             if let Some(position) = drought.tiles.first().copied() {
-                self.note_disaster(position, "a drought broke".to_string());
+                self.note_disaster(position, "a drought ended".to_string());
             }
         }
     }
@@ -1591,9 +1603,7 @@ impl Game {
         if self.max_turns == 0 || climate_changed {
             return;
         }
-        if self.disaster_intensity() > 0 {
-            self.stir_volcanoes();
-        }
+        self.stir_volcanoes();
         let wheel = self.disaster_wheel();
         if wheel.is_empty() {
             return;
@@ -1678,6 +1688,9 @@ impl Game {
     /// 750,000 here.
     pub(crate) const CO2_PER_POINT: f64 = 1_000.0;
 
+    /// The world's CO2. Carbon Recapture may take it below zero, and a world
+    /// cooler than it began has fewer disasters: the host's total read -9,677
+    /// in a logged game and its chance of a storm -3%.
     pub fn global_co2_emissions(&self) -> f64 {
         // A mirrored board carries the host's world total; its rivals'
         // emissions never cross, so the sum below would be ours alone.
@@ -1686,14 +1699,13 @@ impl Game {
             .as_ref()
             .and_then(|climate| climate.co2_total)
         {
-            return total.max(0.0);
+            return total;
         }
         let emitted = self
             .players
             .iter()
             .map(|player| player.co2_emissions)
-            .sum::<f64>()
-            .max(0.0);
+            .sum::<f64>();
         emitted * (1.0 + self.co2_surcharge_pct() / 100.0)
     }
 
@@ -1844,12 +1856,6 @@ impl Game {
             if self.lowland_has_barrier(position) {
                 continue;
             }
-            let units = self.units_at(position);
-            let stood = self.owners_of(&units);
-            for unit in units {
-                self.remove_unit(unit);
-            }
-            self.lost_among(stood);
             let owner_city = self.map.tiles[&position].owner_city;
             let district = self.map.tiles[&position].district;
             let wonder = self.map.tiles[&position].wonder;
@@ -1906,6 +1912,11 @@ impl Game {
             tile.coastal_lowland = 0;
             tile.flooded = false;
             tile.submerged = true;
+            // Who may enter was settled while it was still land.
+            tile.still_walked = true;
+            // Whoever stood there stands there still, unhurt. Aircraft lost
+            // their base.
+            self.scatter_aircraft_from(position);
         }
     }
 
@@ -1964,7 +1975,11 @@ impl Game {
     pub(super) fn process_climate(&mut self) {
         let points = self.climate_points();
         let target_phase = if points >= 2 { points - 1 } else { 0 }.min(7);
-        while self.climate_phase < target_phase {
+        // The host strikes with one event a turn and a rise of the sea is one:
+        // a world two points warmer in a turn has two rises on two turns. In
+        // `civvis-t12-20261214T210129Z` the level went from 4 to 6 on turn 163
+        // and the 3 m land flooded on turn 164.
+        if self.climate_phase < target_phase {
             self.climate_phase += 1;
             self.apply_climate_phase(self.climate_phase);
         }

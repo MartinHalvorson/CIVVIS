@@ -423,6 +423,13 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual(tournaments_page.chance(0, 3, 0, 4), 1.0)
         self.assertAlmostEqual(tournaments_page.chance(3, 3, 0, 3), 0.1)
         self.assertEqual(tournaments_page.kinds([], {}), [])
+        # The tournament's games that no kind has are counted, less another
+        # level's and those against a mod; one with none is not listed.
+        lost = played("lost", "12-07", 0, 15, {})
+        whole = later + lost + played("level", "12-07", 1, 1, off, difficulty="DIFFICULTY_PRINCE")
+        mods = {key for key, _ in later if key.startswith("modded")}
+        self.assertEqual(tournaments_page.unplaced([(whole, "Tournament 8")], kinds, mods), [{"of": "Tournament 8", "games": 15}])
+        self.assertEqual(tournaments_page.unplaced([(later, "Tournament 8")], kinds, mods), [])
         # A kind the record does not name reads as every victory on.
         self.assertEqual(tournaments_page.rule({}), "every victory")
         self.assertEqual(tournaments_page.rule({"diplomatic": False, "religious": False}), "Diplomatic and Religious off")
@@ -523,11 +530,11 @@ class TournamentsPage(unittest.TestCase):
         # Operator 2026-12-04: "Start a new indefinite tournament ... Level, Victory Type & ELO
         # Benchmarking" (T11): an indefinite definition, not the benchmark, so it is Tournament 8.
         self.assertEqual(defined["descriptions"]["8"],
-                         "Level, Victory Type & ELO Benchmarking (T11): Lv 4-8, four victory kinds, 2P duels")
+                         "Level, Victory Type & ELO Benchmarking: Lv 4-8, four victory kinds, 2P duels")
         # Operator 2026-12-06 (T13): "a tournament testing the top noncheating mods". T12 has
         # no definition, so T13 is Tournament 9.
         self.assertEqual(defined["descriptions"]["9"],
-                         "Top Non-Cheating AI Mods (T13), wins by player")
+                         "Top Non-Cheating AI Mods, wins by player")
         self.assertNotIn("10", defined["descriptions"])
         # One game in each committed tournament's range (51 in the fourth
         # definition's, so it is Tournaments 4 and 5) and one benchmark game.
@@ -844,7 +851,7 @@ class TournamentsPage(unittest.TestCase):
         section = record[record.index('id="tour-elo"'):]
         section = section[:section.index("</section>")]
         self.assertIn('<h2 class="rank-title" id="tour-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
-        self.assertIn('title="ELO Rankings: the ratings now and over time">Elo over time</a>', section)
+        self.assertIn('title="Elo history for the simulator and Civilization VI">Elo over time</a>', section)
         self.assertIn('<div class="fair-elo" hidden>', section)
         for gone in ("elo-table: begin", 'class="elo-table"', " .elo-table"):
             self.assertNotIn(gone, PAGE, gone)
@@ -926,7 +933,7 @@ class TournamentsPage(unittest.TestCase):
         # page, the list is a row across the top, over the title (operator
         # 2026-11-24: "try putting the vertical menu from home... civ across
         # the top instead"; from 2026-11-21 it stood to the left of the
-        # title), and Charts/ drops its pages down.
+        # title), and Other drops its pages down.
         self.assertRegex(PAGE, r'<header class=\"shell site-header\">\s*<!--[\s\S]*?-->\s*<nav class=\"site-nav\"[^>]*>[\s\S]*?</nav>\s*<script data-site-folder>[\s\S]*?</script>\s*<div class=\"site-brand\">\s*<div class=\"site-lockup\">')
         self.assertRegex(LANDING, r'<header class=\"shell site-header\">\s*<!--[\s\S]*?-->\s*<nav class=\"site-nav\"[^>]*>[\s\S]*?</nav>\s*<script data-site-folder>[\s\S]*?</script>\s*<div class=\"site-brand\">\s*<div class=\"site-lockup\">')
         # Tournaments stood second, before Charts/, from 2026-11-28 (operator:
@@ -936,44 +943,40 @@ class TournamentsPage(unittest.TestCase):
         # under charts/. please reorder: general, elo rankings, tournaments,
         # win analytics, civ analytics, civvis ai interpretability, civvis
         # performance, project chronology, less refined gen ai charts").
-        # Since 2026-12-22 Charts/ itself stands after Civ 6 (operator:
-        # "lets reorder to: home, civvis, ai debugger, battle civvis..., civ
-        # 6, charts/, thought exercises/").
+        # Since 2026-12-25 Charts/ is named Other and ends the row, with the
+        # thought exercises at its foot, and Civ 6's link is gone (operator:
+        # "lets change charts/ to Other and lets move thought exercises to
+        # the bottom of other. lets remove civ 6 link too", then "first lets
+        # have battle civvis... then civvis, then ai debugger, then home,
+        # then other").
         self.assertIn(
             '<nav class="site-nav" aria-label="CIVVIS sites">\n'
-            '      <a class="site-link" href="../../home/">Home</a>\n'
-            '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n'
-            '      <a class="site-link" href="../../debugger" '
-            'title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>\n'
             '      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" '
             'title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">'
             'Battle CIVVIS AI in Civ 6 ⚔️</a>\n'
-            '      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" '
-            'target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>\n'
+            '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n'
+            '      <a class="site-link" href="../../debugger" '
+            'title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>\n'
+            '      <a class="site-link" href="../../home/">Home</a>\n'
             '      <div class="site-folder">\n'
             '        <a class="site-link" href="../general/" '
-            'title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>\n'
+            'title="Charts read off the CIVVIS AI agents&#8217; games, and the thought exercises played on the simulator.">Other</a>\n'
             '        <div class="site-menu">\n',
             PAGE,
         )
         self.assertIn(
-            'now and over time.">ELO Rankings</a>\n'
+            'track changes over time.">ELO Rankings</a>\n'
             '          <a class="site-link sub-link" href="./" aria-current="page">Tournaments</a>\n'
             '          <a class="site-link sub-link" href="../win-analytics/" ',
             PAGE,
         )
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
         self.assertEqual(nav.count('aria-current="page"'), 1)
-        # After Charts/, last, the folder of the three games
-        # (operator 2026-11-28: "move our minigames into a new folder:
-        # minigames/ that can sit below civ 6 in the list. the order in the
-        # minigames should be edge ..., doc...., moneyball...").
+        # At the foot of Other, last, the three games under their caption,
+        # in the order asked on 2026-11-28 ("the order in the minigames
+        # should be edge ..., doc...., moneyball...").
         self.assertIn(
-            '      </div>\n'
-            '      <div class="site-folder game-folder">\n'
-            '        <a class="site-link" href="../../edge-of-tomorrow" '
-            'title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>\n'
-            '        <div class="site-menu">\n'
+            '          <span class="site-group">Thought exercises</span>\n'
             '          <a class="site-link sub-link" href="../../edge-of-tomorrow" '
             'title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>\n'
             '          <a class="site-link sub-link" href="../../doctor-strange" '
@@ -1000,35 +1003,29 @@ class TournamentsPage(unittest.TestCase):
         for page in (PAGE, LANDING):
             self.assertNotIn("min-content", page)
         # The home page and the viewer list the same names in the same order
-        # (2026-12-22, above), each in its own markup, with the
-        # folder of the three games last (2026-11-28: "move our minigames
-        # into a new folder: minigames/ that can sit below civ 6 in the
-        # list"; CIVVIS: Moneyball stood right below Charts/ earlier that
-        # day, and the other two after it).
+        # (2026-12-25, above), each in its own markup, with the three games
+        # last.
         for page, pattern in (
-            (LANDING, r'aria-current="page">Home</a>'
+            (LANDING, r'>Battle CIVVIS AI in Civ 6 ⚔️</a>'
                       r'\s*<a class="site-link" href="\.\./"[^>]*>CIVVIS</a>'
                       r'\s*<a class="site-link" href="\.\./debugger"[^>]*>AI Debugger</a>'
-                      r'\s*<a class="site-link" [^>]*>Battle CIVVIS AI in Civ 6 ⚔️</a>'
-                      r'\s*<a class="site-link" href="https://store\.steampowered\.com/[^>]*>Civ 6</a>'
-                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/general/"[^>]*>Charts/</a>'
+                      r'\s*<a class="site-link" href="\./" aria-current="page">Home</a>'
+                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/general/"[^>]*>Other</a>'
                       r'[\s\S]*?>ELO Rankings</a>\s*<a class="site-link sub-link" href="\.\./charts/tournaments/"[^>]*>Tournaments</a>'
-                      r'[\s\S]*?</div>\s*</div>'
-                      r'\s*<div class="site-folder game-folder">\s*<a class="site-link" href="\.\./edge-of-tomorrow"[^>]*>Thought exercises/</a>'
-                      r'\s*<div class="site-menu">\s*<a class="site-link sub-link" href="\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>'
+                      r'[\s\S]*?<span class="site-group">Thought exercises</span>'
+                      r'\s*<a class="site-link sub-link" href="\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball</a>'
                       r'\s*</div>\s*</div>\s*</nav>'),
-            (VIEWER, r'id="homelink" href="/home" target="_top">Home</a>\s*'
+            (VIEWER, r'id="civ6betalink" [^>]*>Battle CIVVIS AI\n'
+                     r'<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>\s*'
                      r'<a class="home-link" id="watchlink" href="\./" target="_top">CIVVIS</a>\s*'
                      r'<a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>\s*'
-                     r'<a class="home-link" id="civ6betalink" [^>]*>Battle CIVVIS AI\n'
-                     r'<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>\s*'
-                     r'<a class="home-link" id="civ6link" [^>]*>Civ 6</a>\s*'
-                     r'<a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>\s*'
-                     r'<div class="home-folder" id="gamesfolder">\s*'
-                     r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Thought exercises/</a>\s*'
-                     r'<div class="home-menu">\s*'
+                     r'<a class="home-link" id="homelink" href="/home" target="_top">Home</a>\s*'
+                     r'<div class="home-folder" id="otherfolder">\s*'
+                     r'<a class="home-link" id="otherlink" href="/charts/general" target="_top"[^>]*>Other</a>\s*'
+                     r'<div class="home-menu">[\s\S]*?<a class="home-link" href="/charts/tournaments" target="_top">Tournaments</a>'
+                     r'[\s\S]*?<span class="home-group">Thought exercises</span>\s*'
                      r'<a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">[^<]*</a>\s*'
                      r'<a class="home-link" id="strangelink" href="doctor-strange" target="_top">[^<]*</a>\s*'
                      r'<a class="home-link" id="moneyballlink" href="moneyball" target="_top">[^<]*</a>\s*'
@@ -1042,12 +1039,11 @@ class TournamentsPage(unittest.TestCase):
             # 2026-11-26, or linked at the address it had.
             self.assertNotIn(">Experiments</a>", page)
             self.assertEqual(re.findall(r'href="[./]*/?experiments/?"', page), [])
-        # The viewer no longer links the page: it lists no page of Charts/,
-        # the folder it keeps folded, and Tournaments is one since
-        # 2026-12-20. Its links are root-absolute as written and
+        # The viewer lists the page in the folder Other, as every page does,
+        # since 2026-12-25. Its links are root-absolute as written and
         # lane-relative as published: `publish.sh` turns a root link to any
         # page the lane carries into the lane's own.
-        self.assertNotIn("tournaments", VIEWER[VIEWER.index('<nav class="head-links"'):VIEWER.index("</nav>", VIEWER.index('<nav class="head-links"'))])
+        self.assertIn('href="/charts/tournaments"', VIEWER)
         self.assertIn('href="/charts/general"', VIEWER)
         self.assertIn("""needle, replacement = f'href="/{address}"', f'href="{address}/"'""", PUBLISH)
 
@@ -1158,8 +1154,8 @@ class TournamentsPage(unittest.TestCase):
             "5": "Repeat 50 game series but with 2/6 CIVVIS AI Agents (2nd half no Diplo allowed)",
             "6": "Benchmarking across levels: 5 games at each level (no Diplo allowed)",
             "7": "100 Lv 8 Deity games, no Diplo allowed",
-            "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 4-8, four victory kinds, 2P duels",
-            "9": "Top Non-Cheating AI Mods (T13), wins by player",
+            "8": "Level, Victory Type & ELO Benchmarking: Lv 4-8, four victory kinds, 2P duels",
+            "9": "Top Non-Cheating AI Mods, wins by player",
         })
         self.assertEqual(list(defined["descriptions"]), [str(n) for n in range(1, len(defined["descriptions"]) + 1)])
         tournaments = [spec for spec in defined["tournaments"] if not spec.get("benchmark")]
@@ -1230,7 +1226,7 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual({hp[n]["Game speed"] for n in hp} | {hp[n]["Turn limit"] for n in hp}, {"Online", "250"})
         self.assertIn("all but Diplomatic", hp["5"]["Victory types"])
         self.assertTrue(hp["6"]["Victory types"].startswith("All but Diplomatic"))
-        self.assertIn("hotseat for games 1-7", hp["6"]["Played in"])
+        self.assertIn("Hot Seat for games 1-7", hp["6"]["Played in"])
         self.assertIn("Lv 8 Deity 1 game in 2", hp["benchmark"]["AI level"])
         self.assertEqual((hp["third"]["AI level"], hp["third"]["Victory types"]),
                          ("Lv 8 Deity", "Science, Culture, Domination and Score; Diplomatic and Religious off"))
@@ -1728,7 +1724,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual(drawn["names"][:3], ["Lv 4 (Prince) CIVVIS HolyRoller Religion", "Lv 4 (Prince) CIVVIS MoonshotMaven Science", "Lv 4 (Prince) Firaxis"])
         self.assertEqual(set(drawn["cheat"]), {"(none)"})
         self.assertEqual(drawn["unsure"], ["±240", "±240"])
-        self.assertEqual(drawn["more"], [["Elo over time", "../elo-rankings/"]])
+        self.assertEqual(drawn["more"], [["Elo over time", "../elo-rankings/#elo-over-time"]])
         # One table: every row runs from the player and the scale through
         # the four kinds of game, a column each, and in this column's width
         # the four stand side by side: nothing scrolls, and nothing spills
@@ -1830,7 +1826,9 @@ class Drawn(unittest.TestCase):
         self.assertEqual(self.dev.evaluate("document.querySelectorAll('.tour-kind-news').length"), 0)   # nothing to say
         self.assertEqual(self.dev.console, [])
         # A kind that moved by more than chance is said, in words.
+        self.assertEqual(self.dev.evaluate("document.querySelectorAll('.tour-kind-out').length"), 0)   # every game is on a line
         moved = copy.deepcopy(self.record)
+        moved["kinds"]["unplaced"] = [{"of": "Tournament 8", "games": 15}, {"of": "Tournament 9", "games": 1}]
         moved["kinds"]["kinds"][1].update(moved=True, periods=[
             {"of": "Benchmark", "card": None, "from": "2026-11-22", "to": "2026-12-04", "wins": 5, "games": 134, "range": [2, 8]},
             {"of": "Tournament 8", "card": 0, "from": "2026-12-04", "to": "2026-12-16", "wins": 8, "games": 53, "range": [8, 27]}])
@@ -1839,6 +1837,9 @@ class Drawn(unittest.TestCase):
         self.rows(1500, page.as_uri())
         self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('.tour-kind-news')].map((line) => line.textContent)"),
                          ["6P Continents, Diplomatic and Religious off: up from 3.7% to 15%, more than chance would give."])
+        self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('.tour-kind-out')].map((line) => line.textContent)"),
+                         ["15 more Lv 8 games of Tournament 8 are on no line: their records do not say which victories were allowed.",
+                          "1 more Lv 8 game of Tournament 9 is on no line: its record does not say which victories were allowed."])
 
     def test_a_tournament_the_agents_have_left_is_paused_and_not_being_played(self):
         # An indefinite tournament has no end, so having none does not say it

@@ -74,7 +74,10 @@ impl AdvancedAi {
         pid: usize,
         rival: usize,
     ) -> Option<(&'a str, usize, usize)> {
-        if !self.fights_the_converter() || !g.victory_conditions.religious || rival == pid {
+        if !g.victory_conditions.religious
+            || rival == pid
+            || !self.answers_the_faith_of(g, pid, rival)
+        {
             return None;
         }
         let faith = Self::faith_war_faith(g, rival)?;
@@ -140,7 +143,18 @@ impl AdvancedAi {
         let leaning = Self::our_cities_on_the_faith(g, pid, faith);
         let already_ours = g.civ_follows_religion(pid, faith);
         let race = 100 * converted / majors.max(1);
+        let reading = MatchPoint {
+            majors,
+            race,
+            leaning,
+            cities,
+        };
 
+        if self.meets_the_converter_early(g, pid, rival)
+            && Self::conversion_has_begun(g, pid, rival, faith)
+        {
+            return Some((reading, true));
+        }
         if !at_match_point {
             return None;
         }
@@ -166,15 +180,7 @@ impl AdvancedAi {
         if !last_holdout && leaning == 0 {
             return None;
         }
-        Some((
-            MatchPoint {
-                majors,
-                race,
-                leaning,
-                cities,
-            },
-            true,
-        ))
+        Some((reading, true))
     }
 
     /// Count only units that can still spread and require war to remove.
@@ -315,7 +321,8 @@ impl AdvancedAi {
             // point for a Religious Victory.
             return true;
         }
-        Self::we_are_the_last_holdout(g, pid, rival)
+        self.meets_the_converter_early(g, pid, rival)
+            || Self::we_are_the_last_holdout(g, pid, rival)
             || self.faith_at_match_point(g, rival)
             || self.local_conversion_wave(g, pid, rival, faith).is_some()
     }
@@ -327,10 +334,14 @@ impl AdvancedAi {
         &self,
         g: &Game,
         pid: usize,
+        rival: usize,
         faith: &str,
         reading: MatchPoint,
         home_spreaders: &[u32],
     ) -> bool {
+        if !home_spreaders.is_empty() && self.meets_the_converter_early(g, pid, rival) {
+            return true;
+        }
         let needed_to_flip = reading.cities / 2 + 1;
         let our_converted = g
             .player_city_ids(pid)
@@ -389,7 +400,7 @@ impl AdvancedAi {
             if let Some((reading, _)) = self.faith_war_v2_reading(g, pid, rival) {
                 let wave = self.conversion_wave(g, pid, rival, faith);
                 if !wave.is_empty()
-                    && self.faith_war_v2_veto_endangered(g, pid, faith, reading, &wave)
+                    && self.faith_war_v2_veto_endangered(g, pid, rival, faith, reading, &wave)
                 {
                     candidates.push((true, reading, wave, rival));
                 }
@@ -405,7 +416,9 @@ impl AdvancedAi {
         });
         for (global, reading, wave, rival) in candidates {
             let spreaders = wave.len();
-            let danger = if global {
+            let danger = if global && self.meets_the_converter_early(g, pid, rival) {
+                "has begun to turn the table"
+            } else if global {
                 "stands at match point"
             } else {
                 "threatens our home majority"
@@ -507,6 +520,8 @@ impl AdvancedAi {
             return None;
         }
         let mut nearest_spreader: Option<(i32, Pos)> = None;
+        // One soldier for each city against a converter met early.
+        let mut wanted = V2_MIN_HOME_CONDEMNERS;
         for player in &g.players {
             let rival = player.id;
             if rival == pid || !g.has_met(pid, rival) {
@@ -523,9 +538,19 @@ impl AdvancedAi {
             };
             let home_spreaders = self.conversion_wave(g, pid, rival, faith);
             if home_spreaders.is_empty()
-                || !self.faith_war_v2_veto_endangered(g, pid, faith, reading, &home_spreaders)
+                || !self.faith_war_v2_veto_endangered(
+                    g,
+                    pid,
+                    rival,
+                    faith,
+                    reading,
+                    &home_spreaders,
+                )
             {
                 continue;
+            }
+            if self.meets_the_converter_early(g, pid, rival) {
+                wanted = wanted.max(homes.len());
             }
             for uid in home_spreaders {
                 let pos = g.units[&uid].pos;
@@ -558,7 +583,7 @@ impl AdvancedAi {
                         .any(|home| g.wdist(*home, unit.pos) <= V2_HOME_CONDEMNER_RADIUS)
             })
             .count();
-        (home_condemners < V2_MIN_HOME_CONDEMNERS).then_some(spreader_pos)
+        (home_condemners < wanted).then_some(spreader_pos)
     }
 
     /// Pick the fastest cheap land military unit kind available in `cid` for

@@ -829,7 +829,7 @@ impl Game {
     /// the Capital's, Top Secret every city's (`Visibilities_XP2`; docs/FIDELITY.md,
     /// "What Secret access shows").
     pub fn sees_inside_city(&self, pid: usize, city: &City) -> bool {
-        let level = if city.is_capital {
+        let level = if self.city_has_palace(city) {
             Self::SECRET
         } else {
             Self::TOP_SECRET
@@ -3001,6 +3001,9 @@ impl Game {
                 .vision
                 .borrow()
                 .unit_union(stamp, pid, tiles_len, owner_epoch)
+                // Never read, above, for a seat whose units a modifier lets see
+                // further: one kept from before the modifier is not wrong.
+                .filter(|_| !self.player_has_unit_sight_modifiers(pid))
                 .map(|s| Arc::clone(s.bits()));
             self.rebase_ray_cache(stamp);
             let names = VisibilityNames::get();
@@ -3199,6 +3202,21 @@ impl Game {
         visible
     }
 
+    /// Whether these allies see what the other sees and have each other's map: a
+    /// Military Alliance from its second level, and any with Poundmaker.
+    #[inline]
+    pub(crate) fn alliance_shares_sight(
+        &self,
+        pid: usize,
+        partner: usize,
+        alliance: &AllianceState,
+    ) -> bool {
+        alliance.ends > self.turn
+            && (alliance.kind == "military" && alliance.level >= 2
+                || self.shares_sight_with_allies(pid)
+                || self.shares_sight_with_allies(partner))
+    }
+
     /// Seats whose live map vision is directly shared with `pid`. Visibility
     /// does not relay through a partner's other relationships.
     ///
@@ -3219,13 +3237,13 @@ impl Game {
                 .filter(|member| self.players[*member].alive),
         );
         viewers.extend(player.alliances.iter().filter_map(|(partner, alliance)| {
-            (alliance.ends > self.turn && alliance.kind == "military" && alliance.level >= 2)
+            self.alliance_shares_sight(pid, *partner, alliance)
                 .then_some(*partner)
         }));
         for emergency in self
             .active_emergencies
             .iter()
-            .filter(|emergency| emergency.ends > self.turn && emergency.members.contains(&pid))
+            .filter(|emergency| emergency.shares_sight_with(pid, self.turn))
         {
             viewers.extend(emergency.members.iter().copied());
         }
@@ -3277,6 +3295,7 @@ impl Game {
             pop: city.pop,
             hp: city.hp,
             is_capital: city.is_capital,
+            palace: city.palace,
             original_owner: city.original_owner,
             captured_from: city.captured_from,
             occupied_from: city.occupied_from,
@@ -3338,6 +3357,7 @@ impl Game {
             && previous.pop == city.pop
             && previous.hp == city.hp
             && previous.is_capital == city.is_capital
+            && previous.palace == city.palace
             && previous.original_owner == city.original_owner
             && previous.captured_from == city.captured_from
             && previous.occupied_from == city.occupied_from
@@ -3586,6 +3606,7 @@ impl Game {
                     | ((city.original_owner as u64) << 32)
                     | u64::from(city.wall_hp as u32),
             );
+            key = mix(key, city.palace_key());
             key = mix(key, city.captured_from.map_or(u64::MAX, |seat| seat as u64));
             key = mix(key, city.occupied_from.map_or(u64::MAX, |seat| seat as u64));
             key = mix(
@@ -6047,7 +6068,7 @@ impl Game {
         self.note_important(
             pid,
             "World",
-            "have been the whole way around the world: the two ends of the chart are the same ground",
+            "went the whole way around the world: the east and west ends of the map are the same place",
             None,
         );
     }
@@ -6394,79 +6415,108 @@ impl Game {
         if self.visibility_suppressed {
             return;
         }
-        let explored: BTreeSet<Pos> = members
+        // Everything is read before anything is written: what one member has
+        // just been told is no news of its own to the next.
+        let news: Vec<MapNews> = members
             .iter()
-            .flat_map(|member| self.players[*member].explored.iter().copied())
+            .map(|&member| self.map_news_for(member, members))
             .collect();
-        // Carry each tile's stamp alongside it: the stamp lives beside the
-        // remembered map now rather than inside it, and it is what decides
-        // whose memory of a hex is the fresher.
-        let mut tiles: BTreeMap<Pos, (RememberedTile, u32)> = BTreeMap::new();
-        let mut cities: BTreeMap<u32, RememberedCity> = BTreeMap::new();
-        for member in members {
-            let seat = &self.players[*member];
-            for (position, memory) in seat.remembered_tiles.iter() {
-                let seen = seat.remembered_tiles.seen_turn(position);
-                let replace = tiles.get(position).is_none_or(|(_, old)| seen > *old);
-                if replace {
-                    tiles.insert(*position, (*memory, seen));
-                }
-            }
-            for (city, memory) in &self.players[*member].remembered_cities {
-                let replace = cities
-                    .get(city)
-                    .is_none_or(|old| memory.seen_turn > old.seen_turn);
-                if replace {
-                    cities.insert(*city, memory.clone());
-                }
-            }
+        for (&member, news) in members.iter().zip(&news) {
+            self.take_map_news(member, news);
         }
-        for member in members {
-            let player = &mut self.players[*member];
-            player.explored.extend(explored.iter().copied());
-            for (position, (memory, seen)) in &tiles {
-                let replace = player.remembered_tiles.get(position).is_none()
-                    || *seen > player.remembered_tiles.seen_turn(position);
-                if replace {
-                    player.remembered_tiles.remember(*position, *memory, *seen);
-                }
-            }
-            for (city, memory) in &cities {
-                let replace = player
-                    .remembered_cities
-                    .get(city)
-                    .is_none_or(|old| memory.seen_turn > old.seen_turn);
-                if replace {
-                    player.remembered_cities.insert(*city, memory.clone());
-                }
-            }
-        }
-        self.forget_last_snapshots();
         // Allies pool what they know, and a ring closed between two of them is
         // still a closed ring: each side has sailed its half and the charts
         // agree where they meet. Shared memory is the one path that grows
-        // `explored` without a visibility refresh, so the pooled ground is
-        // handed to the lap accumulation here; re-counting a member's own
-        // tiles is harmless because the accumulation is a set.
-        let pooled: Vec<Pos> = explored.iter().copied().collect();
-        for member in members {
-            self.update_world_lap(*member, &pooled);
+        // `explored` without a visibility refresh, so the ground a member did
+        // not know is handed to the lap accumulation here.
+        for (&member, news) in members.iter().zip(&news) {
+            self.update_world_lap(member, &news.ground);
+        }
+    }
+
+    /// What `pid` does not know yet of what the others in `members` do. Of
+    /// two sightings of one tile or city the newer counts, and of two as new
+    /// the one of the member named first.
+    fn map_news_for(&self, pid: usize, members: &[usize]) -> MapNews {
+        let seat = &self.players[pid];
+        let mine = &seat.remembered_tiles;
+        let mut news = MapNews::default();
+        let mut newer: Vec<(Pos, u32, &RememberedTile)> = Vec::new();
+        let mut cities: BTreeMap<u32, &RememberedCity> = BTreeMap::new();
+        for other in members.iter().filter(|&&other| other != pid) {
+            let other = &self.players[*other];
+            let unknown = |pos: &&Pos| !seat.explored.contains(pos);
+            news.ground.extend(other.explored.iter().filter(unknown));
+            let theirs = &other.remembered_tiles;
+            for (pos, tile) in theirs.iter() {
+                let (seen, known) = (theirs.seen_turn(pos), mine.seen_turn(pos));
+                if seen > known || (known == 0 && !mine.contains_key(pos)) {
+                    newer.push((*pos, seen, tile));
+                }
+            }
+            for (id, city) in &other.remembered_cities {
+                let older = |known: &RememberedCity| known.seen_turn < city.seen_turn;
+                if seat.remembered_cities.get(id).is_none_or(older)
+                    && cities.get(id).is_none_or(|known| older(known))
+                {
+                    cities.insert(*id, city);
+                }
+            }
+        }
+        if members.len() > 2 {
+            news.ground.sort_unstable();
+            news.ground.dedup();
+            newer.sort_by_key_shared(|&(pos, seen, _)| (pos, std::cmp::Reverse(seen)));
+            newer.dedup_by_key(|(pos, ..)| *pos);
+        }
+        for (pos, seen, tile) in newer {
+            // Most of it is ground both know, which looks as it did.
+            let same = |known: &RememberedTile| {
+                known.owner == tile.owner && known.tile.same_contents(&tile.tile)
+            };
+            if mine.get(&pos).is_some_and(same) {
+                news.looks_the_same.push((pos, seen));
+            } else {
+                news.tiles.push((pos, *tile, seen));
+            }
+        }
+        news.cities = cities.into_values().cloned().collect();
+        news
+    }
+
+    fn take_map_news(&mut self, pid: usize, news: &MapNews) {
+        let player = &mut self.players[pid];
+        player.explored.extend(&news.ground);
+        player.remembered_tiles.mark_seen_on(&news.looks_the_same);
+        for &(pos, tile, seen) in &news.tiles {
+            player.remembered_tiles.remember(pos, tile, seen);
+        }
+        for city in &news.cities {
+            player.remembered_cities.insert(city.id, city.clone());
+        }
+        let changed = !(news.ground.is_empty() && news.tiles.is_empty() && news.cities.is_empty());
+        if let Some(slot) = self.remembered_under.get_mut(pid).filter(|_| changed) {
+            Self::forget_last_snapshot(slot);
         }
     }
 
     /// Memory just arrived from somewhere other than a sweep, so no seat's last
     /// snapshot can be assumed to still describe it.
     fn forget_last_snapshots(&mut self) {
-        self.remembered_under.iter_mut().for_each(|slot| {
-            let under = Arc::make_mut(slot);
-            under.stamp = 0;
-            under.tiles = 0;
-            under.turn_vis_flags = 0;
-            under.explored_only = false;
-            under.explored_state_id = 0;
-            under.city_owners_mask = 0;
-            under.city_world_stamp = 0;
-        });
+        self.remembered_under
+            .iter_mut()
+            .for_each(Self::forget_last_snapshot);
+    }
+
+    fn forget_last_snapshot(slot: &mut Arc<MemoryUnder>) {
+        let under = Arc::make_mut(slot);
+        under.stamp = 0;
+        under.tiles = 0;
+        under.turn_vis_flags = 0;
+        under.explored_only = false;
+        under.explored_state_id = 0;
+        under.city_owners_mask = 0;
+        under.city_world_stamp = 0;
     }
 
     pub(super) fn backfill_visibility_memory(&mut self) {
@@ -6564,6 +6614,18 @@ impl Game {
             }
         }
     }
+}
+
+/// What the seats one shares maps with know and it does not, in map order.
+#[derive(Default)]
+struct MapNews {
+    /// Ground it had not explored.
+    ground: Vec<Pos>,
+    /// Tiles seen later than its own sighting, which look as it remembers.
+    looks_the_same: Vec<(Pos, u32)>,
+    /// Tiles seen later that do not, or that it never saw.
+    tiles: Vec<(Pos, RememberedTile, u32)>,
+    cities: Vec<RememberedCity>,
 }
 
 /// Whether a tile is visible, by position or during a scan in map order.

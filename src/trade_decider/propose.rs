@@ -335,7 +335,11 @@ pub fn candidates(position: &Position, partner: &StateRival, history: &History) 
             }
         }
     }
+    let fuel = fuel_lots(position, partner, history);
     for (name, offered) in partner.tradeable_strategics.iter().flatten() {
+        if fuel.iter().any(|(lot, _)| lot.name.as_ref() == Some(name)) {
+            continue;
+        }
         let amount = (*offered).min(STRATEGIC_LOT);
         if amount <= 0 {
             continue;
@@ -349,7 +353,74 @@ pub fn candidates(position: &Position, partner: &StateRival, history: &History) 
             });
         }
     }
+    for (lot, price) in fuel {
+        let alone = Terms::default();
+        let with_fuel: Vec<Terms> = std::iter::once(&alone)
+            .chain(&out)
+            .filter_map(|terms| add_purchase(terms, &lot, price, our_gold))
+            .collect();
+        out.extend(with_fuel);
+    }
     out
+}
+
+/// Fuel our power plants will run out of before we may ask `partner` again,
+/// each lot with the Gold we open at for it.
+fn fuel_lots(
+    position: &Position,
+    partner: &StateRival,
+    history: &History,
+) -> Vec<(BoardItem, i64)> {
+    let held = |map: &BTreeMap<String, f64>, name: &str| map.get(name).copied().unwrap_or(0.0);
+    let mut lots = Vec::new();
+    for (name, burn) in &position.fuel_burn {
+        let stock = held(&position.strategics, name);
+        let short = (burn - held(&position.strategic_income, name)) * PROPOSE_COOLDOWN_TURNS as f64;
+        let offered = partner
+            .tradeable_strategics
+            .as_ref()
+            .and_then(|offers| offers.get(name))
+            .copied()
+            .unwrap_or(0);
+        let amount =
+            ((short - stock).ceil().min(position.strategic_cap - stock) as i64).min(offered);
+        if amount <= 0 {
+            continue;
+        }
+        let worth =
+            position.value_of_getting(&Item::Strategic(name.clone(), amount), Some(partner));
+        let price = (worth * history.share(name)).ceil();
+        if price.is_finite() && price >= 1.0 {
+            lots.push((strategic(name, amount), price as i64));
+        }
+    }
+    lots
+}
+
+/// ★★ FUEL RIDES WITH THE SWAP. `terms` with `lot` bought beside them for
+/// `price` Gold, `None` when they already ask for Gold or our treasury cannot
+/// carry both. A seat has one proposal for a partner every
+/// [`PROPOSE_COOLDOWN_TURNS`], and a luxury swap claims far more than a lot of
+/// Coal, so Coal asked for alone never had its turn: replaying filmed Hot Seat
+/// game 5, the science seat with five cities in the dark sent sixteen swaps
+/// and no ask for Coal. Both sides gain from both halves.
+fn add_purchase(terms: &Terms, lot: &BoardItem, price: i64, our_gold: i64) -> Option<Terms> {
+    if terms.get.iter().any(|item| item.gold_kind().is_some())
+        || terms.lump_gold_from_us() + price > our_gold
+    {
+        return None;
+    }
+    let mut with = terms.clone();
+    match with
+        .give
+        .iter_mut()
+        .find(|item| item.gold_kind() == Some(false))
+    {
+        Some(gold) => gold.amount += price,
+        None => with.give.push(BoardItem::gold(price)),
+    }
+    with.get.push(lot.clone());
+    Some(with)
 }
 
 /// ★ THIS TURN'S PROPOSAL: among the other seats at this table we may ask

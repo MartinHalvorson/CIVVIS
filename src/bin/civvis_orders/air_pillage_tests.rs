@@ -1,4 +1,129 @@
 use super::*;
+use civvis::mirror::{Snapshot, StateSnapshot, StateUnit};
+use serde_json::{json, Value};
+
+fn raid_board(frame: u32, attacks: Option<i32>) -> StateSnapshot {
+    StateSnapshot {
+        turn: 101,
+        frame,
+        units: vec![StateUnit {
+            id: 44,
+            kind: "UNIT_BOMBER".into(),
+            attacks_remaining: attacks,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+fn launch() -> Value {
+    json!({"kind":"strike","turn":101,"unit":44,"verb":"AIR_ATTACK","x":62,"y":22})
+}
+
+fn raid(before: &StateSnapshot, later: &[StateSnapshot], evidence: &[Value]) -> Verdict {
+    let order = IssuedOrder {
+        kind: "unit".into(),
+        subject: Some(44),
+        verb: Some("AIR_ATTACK".into()),
+        pos: Some((62, 22)),
+    };
+    let mut after = before.clone();
+    after.turn += 1;
+    Readback {
+        order: &order,
+        turn: before.turn,
+        before,
+        after: &after,
+        tiles: &Snapshot::from_chunks(&[]),
+        evidence,
+        later: Later {
+            states: later,
+            same_turn_orders: std::slice::from_ref(&order),
+            ..Default::default()
+        },
+    }
+    .verdict()
+}
+
+#[test]
+fn a_bomber_that_spent_its_strike_over_a_district_has_no_health_bar_to_check() {
+    // The Encampment in single-20261224T103652Z-p3, t101. A building
+    // can take the raid while the district itself still reads intact.
+    let before = raid_board(0, Some(1));
+    let later = [raid_board(1, Some(0))];
+    assert_eq!(raid(&before, &later, &[launch()]), Verdict::Unverifiable);
+    let mut refused = launch();
+    refused["kind"] = json!("range_attack_refused");
+    assert_eq!(
+        raid(&before, &later, &[launch(), refused]),
+        Verdict::failed("host_refused_strike")
+    );
+}
+
+#[test]
+fn a_terrain_sortie_needs_its_own_launch_and_a_later_same_seat_attack_drop() {
+    let before = raid_board(1, Some(1));
+    let spent = raid_board(2, Some(0));
+    let failed = Verdict::failed("target_unharmed");
+    for (key, value) in [
+        ("unit", json!(45)),
+        ("turn", json!(100)),
+        ("x", json!(61)),
+        ("y", json!(21)),
+        ("verb", json!("RANGE_ATTACK")),
+        ("kind", json!("preview")),
+    ] {
+        let mut other = launch();
+        other[key] = value;
+        assert_eq!(
+            raid(&before, std::slice::from_ref(&spent), &[other]),
+            failed
+        );
+    }
+    let mut other = launch();
+    other["x"] = json!(61);
+    assert_eq!(
+        raid(&before, std::slice::from_ref(&spent), &[launch(), other]),
+        failed
+    );
+    let mut rival = spent.clone();
+    rival.seat.local_player += 1;
+    let mut tomorrow = spent.clone();
+    tomorrow.turn += 1;
+    let mut another = spent.clone();
+    another.units[0].id += 1;
+    let mut replaced = spent.clone();
+    replaced.units[0].kind = "UNIT_FIGHTER".into();
+    for board in [
+        raid_board(1, Some(0)),
+        raid_board(2, Some(1)),
+        raid_board(2, None),
+        raid_board(2, Some(-1)),
+        tomorrow,
+        another,
+        rival,
+        replaced,
+    ] {
+        assert_eq!(raid(&before, &[board], &[launch()]), failed);
+    }
+    assert_eq!(raid(&raid_board(1, None), &[spent], &[launch()]), failed);
+}
+
+#[test]
+fn unchanged_defender_still_counts_against_a_spent_plane() {
+    let mut before = raid_board(0, Some(1));
+    let later = [raid_board(1, Some(0))];
+    before.hostiles.push(StateUnit {
+        id: 7,
+        x: 62,
+        y: 22,
+        ..Default::default()
+    });
+    assert_eq!(
+        raid(&before, &later, &[launch()]),
+        Verdict::failed("target_unharmed")
+    );
+}
 
 #[test]
 fn air_pillage_crosses_as_the_native_air_attack_operation() {

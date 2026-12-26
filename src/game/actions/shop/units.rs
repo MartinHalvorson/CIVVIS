@@ -137,11 +137,7 @@ impl Shop<'_, '_> {
     }
 
     /// Whether Faith buys a unit that the city trains.
-    pub(in crate::game::actions) fn takes_faith_for_unit(
-        &self,
-        unit: Name,
-        spec: &crate::rules::UnitSpec,
-    ) -> bool {
+    fn takes_faith_for_unit(&self, unit: Name, spec: &crate::rules::UnitSpec) -> bool {
         // COMMEMORATION_INFRASTRUCTURE_GA_PURCHASE_CIVILIAN covers the
         // trainable CLASS_LANDCIVILIAN units. Only the Settler and Builder
         // receive the additional 30% discount.
@@ -171,11 +167,20 @@ impl Shop<'_, '_> {
         match unit.as_str() {
             "missionary" | "apostle" => discount += buyer.missionary_discount(),
             "guru" => discount += buyer.guru_discount(),
-            // `COMMEMORATION_INFRASTRUCTURE_BUILDER_DISCOUNT_MODIFIER` and
-            // `COMMEMORATION_INFRASTRUCTURE_SETTLER_DISCOUNT_MODIFIER` use
-            // `MODIFIER_PLAYER_CITIES_ADJUST_UNIT_PURCHASE_COST` (Amount = 30),
+            // Both are `MODIFIER_PLAYER_CITIES_ADJUST_UNIT_PURCHASE_COST`,
             // discounting both Gold and Faith purchases.
-            "builder" | "settler" if buyer.has_monumentality() => discount += 30.0,
+            "builder" if buyer.has_monumentality() => {
+                discount += game
+                    .rules
+                    .abilities
+                    .commemoration_infrastructure_builder_discount_modifier;
+            }
+            "settler" if buyer.has_monumentality() => {
+                discount += game
+                    .rules
+                    .abilities
+                    .commemoration_infrastructure_settler_discount_modifier;
+            }
             _ => {}
         }
         if spec.class == "support" || is_land_soldier(spec) {
@@ -198,7 +203,7 @@ impl Shop<'_, '_> {
         Game::round_purchase_cost(price)
     }
 
-    /// Ngazargamu: 20% off land soldiers and support units for each Encampment building.
+    /// Ngazargamu: a share off land soldiers and support units for each Encampment building.
     fn encampment_discount(&self) -> f64 {
         let (game, buyer) = (self.buyer.game, self.buyer);
         *self.encampment_discount.get_or_init(|| {
@@ -217,7 +222,10 @@ impl Shop<'_, '_> {
                     && !self.city.pillaged_buildings.contains(*building)
                     && game.building_district_is_active(self.city, building)
             });
-            20.0 * working.count() as f64
+            game.rules
+                .abilities
+                .minor_civ_ngazargamu_armory_purchase_bonus
+                * working.count() as f64
         })
     }
 

@@ -595,6 +595,31 @@ class ProtectedInstallTest(unittest.TestCase):
         self.assertIn("OnHide();", congress)
         self.assertNotIn("ReleaseEventLock();", congress)
 
+    def test_unattended_leader_screen_survives_quick_deals_without_rival_seats(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        for config, raised in [
+            ({"Play": True, "CivvisDecides": True}, True),
+            ({"Play": True, "CivvisDecides": True, "SoloSeats": [2]}, True),
+            ({"Play": True, "CivvisDecides": True, "Hotseat": True, "HotseatSeats": [1]}, True),
+            ({"Play": True, "CivvisDecides": True, "Hotseat": True}, False),
+            ({"Play": True, "CivvisDecides": False}, False),
+            ({"Play": False, "CivvisDecides": True}, False),
+        ]:
+            with self.subTest(config=config), tempfile.TemporaryDirectory() as folder:
+                target = Path(folder)
+                install._write_mod(target, config)
+                manifest = ET.parse(target / "CivvisControl.modinfo")
+                screens = manifest.findall("InGameActions/ReplaceUIScript/Properties")
+                leader, = [row for row in screens if row.findtext("LuaContext") == "DiplomacyActionView"]
+                self.assertEqual(leader.findtext("LuaReplace"), "CivvisControlAutoClose.lua")
+                orders = [int(node.text) for node in leader.findall("LoadOrder")]
+                self.assertEqual(orders, [install.HOTSEAT_LOAD_ORDER] if raised else [])
+                if raised:
+                    self.assertGreater(orders[0], 99999)
+                    self.assertIn('include("diplomacyactionview_qd")',
+                                  (target / "CivvisControlAutoClose.lua").read_text())
+
     def test_diplomacy_popups_escalate_on_the_quick_clock(self) -> None:
         closer = (install.MOD_SOURCE / "CivvisControlAutoClose.lua").read_text()
 
@@ -1088,7 +1113,8 @@ class ProtectedInstallTest(unittest.TestCase):
         source = (install.MOD_SOURCE / "CivvisControlAgent.lua").read_text()
         exporter = source.split("local function exportState", 1)[1]
         block = exporter.split("emergencies = try(function()", 1)[1].split("end, nil),", 1)[0]
-        self.assertIn("Game.GetEmergencyManager():GetEmergencyInfoTable(pid)", block)
+        self.assertIn("local manager = Game.GetEmergencyManager and Game.GetEmergencyManager()", block)
+        self.assertIn("manager:GetEmergencyInfoTable(pid)", block)
         for field in ("crisis.EmergencyType", "crisis.TargetID", "crisis.TurnsLeft",
                       "crisis.HasBegun", "crisis.bSuccess", "crisis.MemberIDs",
                       "crisis.ScoresTables", "crisis.MemberTiers", "crisis.GoalsTable",
@@ -1350,7 +1376,8 @@ class ProtectedInstallTest(unittest.TestCase):
         self.assertIn("voteWorldCongress(pid, turn)", forfeit)
         self.assertIn('emit("wc_vote"', forfeit)
         # And the state now carries the points and the favor.
-        self.assertIn("dvp = try(function() return player:GetStats():GetDiplomaticVictoryPoints(); end, nil)", source)
+        self.assertIn("dvp = CivvisK.diplomaticPoints(player)", source)
+        self.assertIn("stats:GetDiplomaticVictoryPoints()", source)
 
     def test_the_ballot_claims_below_the_denial_floor_when_the_bank_is_large(self) -> None:
         """Keep the self-claim path below the configured denial threshold.
@@ -1420,8 +1447,8 @@ class ProtectedInstallTest(unittest.TestCase):
         self.assertLess(spend, probe)
         self.assertIn("n = (budget < 3) and budget or 3;", arm)
 
-        self.assertIn("favor = try(function() return player:GetFavor(); end, nil)", source)
-        self.assertIn("dvp = try(function() return other:GetStats():GetDiplomaticVictoryPoints(); end, nil)", source)
+        self.assertIn("favor = try(function() return player.GetFavor and player:GetFavor(); end, nil)", source)
+        self.assertIn("dvp = CivvisK.diplomaticPoints(other)", source)
 
     def test_controller_exports_the_strategic_stockpiles(self) -> None:
         # The board carried no strategic resources at all, so no resource unit

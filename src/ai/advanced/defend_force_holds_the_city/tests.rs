@@ -1446,3 +1446,309 @@ fn breach_imminent_walled_hold_posts_one_healthy_ring_blocker_without_premature_
         );
     }
 }
+
+#[test]
+fn a_defender_can_fire_after_two_road_steps() {
+    let (mut g, city) = front();
+    let start = at(7, 8);
+    let firing_tile = at(9, 8);
+    for pos in [start, city, firing_tile] {
+        g.map.tiles.get_mut(&pos).unwrap().road = 4;
+    }
+    // Cover out of range is tempting if counting hexes instead of movement.
+    g.map.tiles.get_mut(&start).unwrap().hills = true;
+    spawn(&mut g, "archer", 0, city);
+    let shooter = spawn(&mut g, "archer", 0, start);
+    let target = spawn(&mut g, "warrior", 1, at(11, 8));
+    assert!(g
+        .approach_arrivals(shooter)
+        .iter()
+        .any(|&(tile, left)| tile == firing_tile && left > 0.0));
+    let mut ai = v2_on();
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    assert_eq!(g.units[&shooter].pos, firing_tile);
+    assert_eq!(ai.defend_hold_step(&mut g, 0, shooter), Some(true));
+    assert!(g.units[&target].hp < 100);
+}
+
+#[test]
+fn a_defender_steps_out_of_melee_reach_without_giving_up_the_shot() {
+    let (mut g, city) = front();
+    spawn(&mut g, "archer", 0, city);
+    let start = at(10, 8);
+    let shooter = spawn(&mut g, "archer", 0, start);
+    // The Warrior can swing across the river, but crossing it to chase
+    // the Archer costs the whole turn. One step back still leaves a shot.
+    let enemy = at(11, 8);
+    for tile in g.nbrs(enemy) {
+        let _ = g.map.set_river_edge(enemy, tile, true);
+    }
+    let target = spawn(&mut g, "warrior", 1, enemy);
+    let mut ai = v2_on();
+    let mut danger = ai.danger_field(&g, 0, true);
+    let exposed = danger.danger(start, shooter);
+    assert!(exposed > 0.0);
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    let post = g.units[&shooter].pos;
+    assert!(danger.danger(post, shooter) < exposed, "post {post:?}");
+    assert_eq!(ai.defend_hold_step(&mut g, 0, shooter), Some(true));
+    assert!(g.units[&target].hp < 100);
+}
+
+#[test]
+fn two_defenders_for_one_approach_do_not_cover_the_other() {
+    let (mut g, city) = front();
+    g.map.clear_rivers();
+    let east = at(9, 8);
+    let west = at(7, 8);
+    assert!(g.nbrs(city).contains(&east) && g.nbrs(city).contains(&west));
+    let a = spawn(&mut g, "spearman", 0, at(10, 8));
+    let b = spawn(&mut g, "warrior", 0, at(10, 7));
+    for id in [a, b] {
+        assert!(can_reach(&g, id, east));
+        assert!(!can_reach(&g, id, west));
+    }
+    assert!(full_ring_posts(&g, 0, &[east, west], &[a, b], &BTreeSet::new()).is_empty());
+}
+
+#[test]
+fn the_only_western_defender_is_not_spent_on_the_eastern_approach() {
+    let (mut g, _) = front();
+    g.map.clear_rivers();
+    let east = at(9, 8);
+    let west = at(7, 8);
+    let mobile = spawn(&mut g, "swordsman", 0, at(8, 7));
+    let east_only = spawn(&mut g, "warrior", 0, at(10, 8));
+    assert!(can_reach(&g, mobile, east) && can_reach(&g, mobile, west));
+    assert!(ring_preference(&g, mobile, east) < ring_preference(&g, east_only, east));
+    for tiles in [[east, west], [west, east]] {
+        let posts = full_ring_posts(&g, 0, &tiles, &[mobile, east_only], &BTreeSet::new());
+        assert_eq!(posts.get(&east), Some(&east_only));
+        assert_eq!(posts.get(&west), Some(&mobile));
+        assert!(full_ring_posts(
+            &g,
+            0,
+            &tiles,
+            &[mobile, east_only],
+            &BTreeSet::from([mobile])
+        )
+        .is_empty());
+    }
+}
+
+#[test]
+fn relief_skips_bait_beyond_the_ring_but_finishes_an_isolated_target() {
+    let (mut g, city) = front();
+    let cid = g.city_at(city).unwrap();
+    let here = at(9, 8);
+    let near = at(10, 8);
+    assert_eq!(g.wdist(city, here), 1);
+    let soldier = spawn(&mut g, "spearman", 0, here);
+    let bait = spawn(&mut g, "scout", 1, near);
+    g.units.get_mut(&bait).unwrap().hp = 5;
+    g.units.get_mut(&soldier).unwrap().hp = 50;
+    let mut ai = v2_on();
+    let post = HoldPost {
+        city: cid,
+        at: here,
+        role: HoldRole::March,
+    };
+    let relief = [at(11, 8), at(10, 7), at(10, 9)].map(|tile| spawn(&mut g, "tank", 1, tile));
+    assert_eq!(
+        ai.hold_blow(&mut g, 0, soldier, HoldRole::March, &post, city),
+        None
+    );
+    assert_eq!(g.units[&soldier].pos, here);
+    for id in relief {
+        g.remove_unit(id);
+    }
+    assert_eq!(
+        ai.hold_blow(&mut g, 0, soldier, HoldRole::March, &post, city),
+        Some(true)
+    );
+    assert_eq!(g.units[&soldier].pos, near);
+    assert!(!g.units.contains_key(&bait));
+}
+
+#[test]
+fn breach_relief_focus_fire() {
+    // Part 1: Low-wall city (wall_hp = 20 <= 25) with 1 adjacent enemy
+    // Swordsman (55 HP) and a full-HP Catapult at distance 2.
+    // Both city strike and defending shooter must focus-fire the sole
+    // immediate melee capturer instead of chipping the Catapult on doomed walls.
+    let (mut g, city) = front();
+    let cid = g.city_at(city).unwrap();
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(name!("walls"));
+    g.cities.get_mut(&cid).unwrap().wall_hp = 20;
+    g.cities.get_mut(&cid).unwrap().hp = 160;
+    let archer_a = spawn(&mut g, "archer", 0, city);
+    let archer_b = spawn(&mut g, "archer", 0, at(7, 8));
+    let beside = ring_tile_toward(&g, city, at(12, 8));
+    let taker = spawn(&mut g, "swordsman", 1, beside);
+    g.units.get_mut(&taker).unwrap().hp = 55;
+    let catapult = spawn(&mut g, "catapult", 1, at(10, 8));
+
+    // Legacy controller must stay strictly untouched (0.0 breach bonus).
+    let legacy = AdvancedAi::legacy();
+    assert_eq!(
+        legacy.breach_relief_strike_bonus(&g, 0, cid, taker, 55, Some(25)),
+        0.0,
+        "AdvancedAi::legacy() must not receive breach-relief strike bonus"
+    );
+
+    // City strike prefers the sole adjacent melee capturer over chipping the
+    // full-HP Catapult when walls are <= 25.
+    {
+        let mut board = g.clone();
+        let mut ai = v2_on();
+        ai.enable_siege_at_the_walls_dies_first();
+        ai.enable_city_strike_takes_the_gun();
+        let strike_taker = Action::CityStrike {
+            city: cid,
+            target: beside,
+        };
+        let strike_cat = Action::CityStrike {
+            city: cid,
+            target: at(10, 8),
+        };
+        let v_taker = ai.defensive_strike_value(&board, 0, &strike_taker);
+        let v_cat = ai.defensive_strike_value(&board, 0, &strike_cat);
+        assert!(
+            v_taker > v_cat,
+            "low-wall city strike must outscore Catapult chip on sole adjacent melee capturer: taker={v_taker:.1} vs cat={v_cat:.1}"
+        );
+        ai.advanced_city_strikes(&mut board, 0);
+        assert!(
+            board.units.get(&taker).is_none_or(|u| u.hp < 55),
+            "city strike hits or eliminates the immediate melee capturer"
+        );
+        assert_eq!(
+            board.units[&catapult].hp, 100,
+            "city strike leaves the full-HP Catapult alone once walls are doomed"
+        );
+    }
+
+    // Defending ranged shooters also focus-fire the sole adjacent melee
+    // capturer instead of chipping the Catapult.
+    {
+        let mut board = g.clone();
+        let mut ai = v2_on();
+        ai.hold_the_cities(&mut board, 0, &BTreeSet::new());
+        assert_eq!(ai.defend_hold_step(&mut board, 0, archer_a), Some(true));
+        let hp_after_first = board.units.get(&taker).map_or(0, |u| u.hp);
+        assert!(
+            hp_after_first < 55,
+            "first shooter must focus-fire the immediate melee capturer on wall_hp=20"
+        );
+        assert_eq!(board.units[&catapult].hp, 100);
+        // Second shooter finishes or keeps piling onto the same capturer.
+        let _ = ai.defend_hold_step(&mut board, 0, archer_b);
+        let hp_after_second = board.units.get(&taker).map_or(0, |u| u.hp);
+        assert!(
+            hp_after_second < hp_after_first,
+            "second shooter converges on the same melee capturer: {hp_after_first} -> {hp_after_second}"
+        );
+    }
+
+    // Part 2: Breached walls (wall_hp = 0) with 2 adjacent melee capturers
+    // (one wounded at 55 HP, one healthy at 95 HP) plus a softer adjacent
+    // Archer (90 HP). Both defending shooters must converge on the lower-HP
+    // melee capturer instead of shooting the softer Archer or splitting fire.
+    let (mut g2, city2) = front();
+    let cid2 = g2.city_at(city2).unwrap();
+    g2.cities
+        .get_mut(&cid2)
+        .unwrap()
+        .buildings
+        .push(name!("walls"));
+    g2.cities.get_mut(&cid2).unwrap().wall_hp = 0;
+    g2.cities.get_mut(&cid2).unwrap().hp = 140;
+    // Shield s2's safe firing tile at (7, 8) with flanking mountains so
+    // Step 3 keeps s2 at (7, 8) in range 2 of all three ring-1 enemies.
+    for shield in [at(7, 7), at(7, 9)] {
+        g2.map.tiles.get_mut(&shield).unwrap().terrain = name!("mountain");
+    }
+    let s1 = spawn(&mut g2, "archer", 0, city2);
+    let s2 = spawn(&mut g2, "archer", 0, at(7, 8));
+    let east = ring_tile_toward(&g2, city2, at(12, 8));
+    let ne = at(8, 7);
+    let se = at(8, 9);
+    assert_eq!(g2.wdist(city2, east), 1);
+    assert_eq!(g2.wdist(city2, ne), 1);
+    assert_eq!(g2.wdist(city2, se), 1);
+    assert_eq!(g2.wdist(at(7, 8), east), 2);
+    assert_eq!(g2.wdist(at(7, 8), ne), 2);
+    assert_eq!(g2.wdist(at(7, 8), se), 2);
+    let taker_low = spawn(&mut g2, "swordsman", 1, east);
+    g2.units.get_mut(&taker_low).unwrap().hp = 55;
+    let taker_high = spawn(&mut g2, "swordsman", 1, ne);
+    g2.units.get_mut(&taker_high).unwrap().hp = 95;
+    let soft_archer = spawn(&mut g2, "archer", 1, se);
+    g2.units.get_mut(&soft_archer).unwrap().hp = 90;
+
+    let mut ai2 = v2_on();
+    ai2.hold_the_cities(&mut g2, 0, &BTreeSet::new());
+    assert_eq!(ai2.defend_hold_step(&mut g2, 0, s1), Some(true));
+    let hp_after_s1 = g2.units.get(&taker_low).map_or(0, |u| u.hp);
+    assert!(
+        hp_after_s1 < 55,
+        "first shooter targets the wounded melee capturer over the softer adjacent Archer"
+    );
+    assert_eq!(g2.units[&soft_archer].hp, 90);
+    assert_eq!(g2.units[&taker_high].hp, 95);
+    assert_eq!(ai2.defend_hold_step(&mut g2, 0, s2), Some(true));
+    let hp_after_s2 = g2.units.get(&taker_low).map_or(0, |u| u.hp);
+    assert!(
+        hp_after_s2 < hp_after_s1,
+        "second shooter converges on the same wounded melee capturer: {hp_after_s1} -> {hp_after_s2}"
+    );
+    assert_eq!(
+        g2.units[&taker_high].hp, 95,
+        "shooters must not split fire onto the second full-HP melee capturer"
+    );
+
+    // Part 3: Healthy walls (100/100), moderate walls (33/100 without Siege Tower),
+    // or 3+ adjacent melee capturers keep normal siege-first priority (zero
+    // breach-relief trigger).
+    let (mut g3, city3) = front();
+    let cid3 = g3.city_at(city3).unwrap();
+    g3.cities
+        .get_mut(&cid3)
+        .unwrap()
+        .buildings
+        .push(name!("walls"));
+    g3.cities.get_mut(&cid3).unwrap().wall_hp = 100;
+    let healthy_pos = ring_tile_toward(&g3, city3, at(12, 8));
+    let healthy_taker = spawn(&mut g3, "swordsman", 1, healthy_pos);
+    let ai3 = v2_on();
+    assert!(
+        ai3.breach_relief_capturers_at(&g3, 0, cid3).1.is_empty(),
+        "healthy 100/100 walls must not trigger breach-relief focus-fire"
+    );
+    assert_eq!(
+        ai3.breach_relief_strike_bonus(&g3, 0, cid3, healthy_taker, 100, Some(70)),
+        0.0
+    );
+    g3.cities.get_mut(&cid3).unwrap().wall_hp = BREACH_RELIEF_WALL_HP + 8;
+    assert!(
+        ai3.breach_relief_capturers_at(&g3, 0, cid3).1.is_empty(),
+        "walls above BREACH_RELIEF_WALL_HP (33 > 25) without Siege Tower must keep siege-first targeting"
+    );
+    g3.cities.get_mut(&cid3).unwrap().wall_hp = 0;
+    let extra_ring: Vec<Pos> = g3
+        .nbrs(city3)
+        .into_iter()
+        .filter(|&p| p != g3.units[&healthy_taker].pos)
+        .take(2)
+        .collect();
+    spawn(&mut g3, "swordsman", 1, extra_ring[0]);
+    spawn(&mut g3, "swordsman", 1, extra_ring[1]);
+    assert!(
+        ai3.breach_relief_capturers_at(&g3, 0, cid3).1.is_empty(),
+        "3+ adjacent melee capturers must not trigger the 1-2 sole-taker focus-fire window"
+    );
+}

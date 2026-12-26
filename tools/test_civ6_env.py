@@ -442,6 +442,34 @@ class WindowsSteamResolution(unittest.TestCase):
                 # so install.py's DLC folder is <install>\DLC.
                 self.assertEqual(civ6_env.assets_dir(), game)
 
+    def test_the_program_steam_starts_is_the_directx_version_the_player_keeps(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            steam = self._library(Path(temporary) / "Steam")
+            manifest = steam / "steamapps" / "appmanifest_289070.acf"
+            programs = (steam / "steamapps" / "common" / civ6_env.STEAM_INSTALL_NAME
+                        / "Base" / "Binaries" / "Win64Steam")
+            programs.mkdir(parents=True)
+            self.assertIsNone(civ6_env.windows_game_exe([steam]), "Steam does not have the game")
+
+            def state(flags: str) -> None:
+                manifest.write_text('"AppState"\n{\n\t"appid"\t"289070"\n\t"StateFlags"\t"%s"\n}\n' % flags)
+
+            state("4")
+            self.assertIsNone(civ6_env.windows_game_exe([steam]), "its program is missing")
+            for name in civ6_env.WINDOWS_START_OPTIONS:
+                (programs / name).touch()
+            self.assertEqual(civ6_env.windows_game_exe([steam]).name, "CivilizationVI_DX12.exe",
+                             "no choice kept: Steam's first")
+            # The game is named in several places, as in the real file.
+            user = steam / "userdata" / "1" / "config" / "localconfig.vdf"
+            user.parent.mkdir(parents=True)
+            user.write_text(
+                '"UserLocalConfigStore"\n{\n"Software"\n{\n"289070"\n{\n"LastPlayed"\t"1"\n}\n}\n'
+                '"apps"\n{\n"289070"\n{\n"DefaultLaunchOption"\n{\n"db3de67d"\t"1"\n}\n}\n}\n}\n')
+            self.assertEqual(civ6_env.windows_game_exe([steam]).name, "CivilizationVI.exe")
+            state("1026")
+            self.assertIsNone(civ6_env.windows_game_exe([steam]), "Steam is updating the game")
+
     def test_a_library_without_a_manifest_uses_the_depot_folder_name(self):
         with tempfile.TemporaryDirectory() as temporary:
             library = self._library(Path(temporary))
@@ -619,8 +647,11 @@ class WindowsProcesses(unittest.TestCase):
                              [(88, "civilizationvi_dx12.exe"), (90, "CivilizationVI.exe")])
         with mock.patch.object(civ6_env, "on_windows", return_value=True), \
                 mock.patch.object(civ6_env, "windows_processes", side_effect=OSError("no")):
-            self.assertEqual(civ6_env.game_pids(), [])
+            self.assertEqual(civ6_env.game_pids(), [88, 90], "refused is not the same as gone")
             self.assertEqual(civ6_env.game_processes(), [])
+        with mock.patch.object(civ6_env, "on_windows", return_value=True), \
+                mock.patch.object(civ6_env, "windows_processes", return_value=table[:1]):
+            self.assertEqual(civ6_env.game_pids(), [])
 
     def test_command_lines_are_parsed_from_powershell(self):
         # A byte-order mark, should PowerShell write one, must not hide the first row.

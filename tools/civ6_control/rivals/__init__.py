@@ -97,8 +97,10 @@ def own_ai() -> dict[str, str]:
         "CivvisVotes.sql": source("CivvisVotes.sql"),
         "CivvisRivals.lua": game,
         "CivvisReport.xml": source("CivvisReport.xml"),
-        "CivvisReport.lua": pace + source("Observe.lua") + source("Governments.lua") + source("Cards.lua") + source("Crew.lua") + source("Cities.lua") + source("Warn.lua") + source("CivvisReport.lua"),
+        "CivvisReport.lua": pace + "".join(source(name + ".lua") for name in (
+            "Observe", "Governments", "Crew", "Settle", "Cards", "Cities", "Swaps", "Warn", "CivvisReport")),
     }
+    payload["CivvisReport.lua"] += "\n" + source("PlayerElo.lua")
     # Which build a game played, read back from inside it by the strength test.
     # Hashed before the line is added: a file cannot hold its own digest.
     stamp = build_id(payload)
@@ -175,8 +177,9 @@ def files() -> dict[str, str]:
 #: game events, saved properties, `ExposedMembers` keys and file names. The two
 #: setup values stay shared, so one lineup setting reaches both builds.
 _TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b)"), "CIVTRY_"),
-                # A trial has no engine seats. Keep both of the app's seat lists private.
+                # A trial has no engine seats. Keep the app's seat data private.
                 (re.compile(r"\bCivvisSoloSeats\b"), "CivvisTrialEngineSeats"),
+                (re.compile(r"\bCivvisSoloOpen\b"), "CivvisTrialEngineOpen"),
                 (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b|Rest\b)"), "CivvisAiFixTrial"),
                 (re.compile(r"\bCivvis(?=Rivals|Report|Priorities|Votes)"), "CivvisTrial"))
 

@@ -82,6 +82,43 @@ impl Game {
             }))
     }
 
+    /// The plots a garrison of `city` may stand on: its City Center, and every
+    /// defending district that is not pillaged. `CITY_HAS_GARRISON_UNIT` walks
+    /// the city's defended districts and stops at the first with a soldier on
+    /// it, and the Loyalty of an occupied city asks the same
+    /// (docs/FIDELITY.md, "A soldier in the Encampment garrisons the city").
+    pub(crate) fn garrison_plots<'a>(&'a self, city: &'a City) -> impl Iterator<Item = Pos> + 'a {
+        std::iter::once(city.pos).chain(
+            self.defending_districts(city)
+                .filter(|fort| !fort.pillaged)
+                .map(|fort| fort.pos),
+        )
+    }
+
+    /// The largest formation among the soldiers garrisoning `city`: 0 for a
+    /// single unit, `None` for a city without one.
+    pub(crate) fn garrison_formation(&self, city: &City) -> Option<u8> {
+        let military = &super::player_view::TerrainFlagsTable::get(&self.rules).unit_is_military;
+        self.garrison_plots(city)
+            .flat_map(|plot| self.unit_ids_at(plot))
+            .map(|uid| &self.units[uid])
+            .filter(|unit| {
+                unit.owner == city.owner
+                    && military
+                        .get(unit.kind.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+            })
+            .map(|unit| unit.formation)
+            .max()
+    }
+
+    /// Whether a unit on `pos` may be some city's garrison, so that a step onto
+    /// it or off it can change what a city yields.
+    pub(crate) fn holds_a_garrison(&self, pos: Pos) -> bool {
+        self.city_at(pos).is_some() || self.defending_district_at(pos).is_some()
+    }
+
     /// The most wall missing from the City Center or from any one of the
     /// city's defending districts. Repair Outer Defenses mends them side by
     /// side: with both broken the live menu priced the larger gap (21 offers

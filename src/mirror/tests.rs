@@ -3821,6 +3821,46 @@ fn live_spy_capacity_reaches_the_menu_and_reserves_the_last_slot() {
     );
 }
 
+/// The host takes a Spy off the map while it travels and while a rival holds it, and
+/// keeps its slot. Read as free, those slots had several cities ordering a Spy at once,
+/// and all but one of them made nothing that turn.
+#[test]
+fn a_spy_on_its_way_or_in_a_rivals_hands_keeps_its_slot() {
+    let (snapshot, mut state) = spy_slot_fixture();
+    let spy = crate::game::Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    let mut live = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let city = live.cid_of[&1];
+    // One Spy stands on the board in every case.
+    for (limit, travelling, captured, held, capacity, free) in [
+        (2, None, None, 1, 2, true),
+        (2, Some(0), Some(0), 1, 2, true),
+        (2, Some(1), Some(0), 2, 2, false),
+        (2, Some(0), Some(1), 1, 1, false),
+        (4, Some(1), Some(1), 2, 3, true),
+        (4, Some(2), Some(1), 3, 3, false),
+        (1, Some(0), Some(3), 1, 0, false),
+        (2, Some(-1), Some(-1), 1, 2, true),
+    ] {
+        let case = format!("{limit} slots, {travelling:?} travelling, {captured:?} captured");
+        state.spy_capacity = Some(limit);
+        state.spies_travelling = travelling;
+        state.spies_captured = captured;
+        live.sync(&snapshot, &state, 0);
+        let fresh = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+        for board in [&live, &fresh] {
+            assert_eq!(board.game.spy_agents(0), held, "{case}");
+            assert_eq!(board.game.spy_capacity(0), capacity, "{case}");
+            assert_eq!(board.game.spy_agents(1), 0, "{case}: ours alone");
+        }
+        assert_eq!(live.game.can_produce(0, city, &spy), free, "{case}");
+        let saved = serde_json::to_string(&live.game).unwrap();
+        let restored: crate::game::Game = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.spy_agents(0), held, "{case}: after a save");
+    }
+}
+
 #[test]
 fn a_free_spy_slot_preserves_the_city_menu_and_refusal_cooldown() {
     let (snapshot, mut state) = spy_slot_fixture();
@@ -12595,6 +12635,67 @@ fn the_mirrored_seat_is_the_human_and_takes_no_ai_handicap() {
     );
 }
 
+/// In parity-xpn4-20261225T084041Z three Prince AI Warriors earned 11 XP
+/// for a 10 XP fight before the human met any of them.
+#[test]
+fn prince_computers_keep_their_experience_before_first_contact() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 10,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![plot(5, 5, "TERRAIN_GRASS")],
+    }]);
+    let mut state = StateSnapshot {
+        turn: 10,
+        ..StateSnapshot::default()
+    };
+    state.seat.difficulty = "DIFFICULTY_PRINCE".to_string();
+    state.seat.computer = true;
+    state.seat.players = 4;
+    state.seat.local_player = 2;
+    state.rivals.push(StateRival {
+        player: 3,
+        ..StateRival::default()
+    });
+    let mut live = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    assert!(live.game.human_seats.is_empty());
+    let bonuses = |game: &crate::game::Game, seat| {
+        let pct = game.handicap_yield_pct(seat);
+        (pct.production, pct.science, game.handicap_xp_pct(seat))
+    };
+    let prince = (20.0, 8.0, 10.0);
+    let none = (0.0, 0.0, 0.0);
+    let saved = serde_json::to_string(&live.game).unwrap();
+    let loaded: crate::game::Game = serde_json::from_str(&saved).unwrap();
+    for game in [&live.game, &loaded] {
+        assert_eq!(bonuses(game, 0), prince);
+        assert_eq!(bonuses(game, 3), prince);
+    }
+    state.turn += 1;
+    state.bonus_difficulty = Some(1);
+    live.sync(&snapshot, &state, 0);
+    assert_eq!(bonuses(&live.game, 0), none);
+    assert_eq!(bonuses(&live.game, 3), prince);
+    state.turn += 1;
+    state.bonus_difficulty = None;
+    state.rivals.push(StateRival {
+        player: 0,
+        person: Some(true),
+        ..StateRival::default()
+    });
+    live.sync(&snapshot, &state, 0);
+    assert_eq!(bonuses(&live.game, 0), prince);
+    assert_eq!(bonuses(&live.game, 3), prince);
+    assert_eq!(bonuses(&live.game, 1), none);
+
+    // Calibrating only the yields of an all-computer simulation leaves XP alone.
+    let mut field = crate::game::Game::new(2, 20, 20, 1, 250, 0);
+    assert_eq!(bonuses(&field, 0), none);
+    field.ai_yield_rung = Some("prince".to_string());
+    assert_eq!(bonuses(&field, 0), (20.0, 8.0, 0.0));
+}
+
 /// `--cheat-level` and `--rival-cheat-level`: the bonuses the control mod gives a seat
 /// itself are on the board, for the yields and for the fights, on both passes.
 #[test]
@@ -12657,6 +12758,10 @@ fn a_seat_given_the_ai_bonuses_plans_with_them() {
     // As much as Prince's AI gets, which is one step of yields.
     let prince = board("DIFFICULTY_PRINCE", Some(0), None, None);
     assert_eq!(paid(&prince), [(20.0, 8.0, 0.0); 3]);
+    assert_eq!(
+        [0, 1, 2].map(|seat| prince.handicap_xp_pct(seat)),
+        [10.0; 3]
+    );
     let prince = (20.0, 8.0, 0.0);
     let mixed = board("DIFFICULTY_DEITY", Some(0), Some(0), None);
     assert_eq!(paid(&mixed), [prince, prince, deity]);
@@ -14598,6 +14703,7 @@ fn host_state_step_list_is_the_recorded_order() {
             "great_person_points",
             "great_people_used",
             "great_commanders",
+            "emergencies",
             "strategic_stockpiles",
             "player_ages",
             "host_congress",
@@ -14625,6 +14731,7 @@ fn host_state_step_list_is_the_recorded_order() {
             "great_person_points",
             "great_people_used",
             "great_commanders",
+            "emergencies",
             "strategic_stockpiles",
             "player_ages",
             "host_congress",
@@ -15271,6 +15378,114 @@ fn native_sundiata_market_counts_occupied_writing_and_pillage() {
 /// A live Apostle takes one promotion from a host-drawn three of nine, so the
 /// simulated draw named a promotion the host refused for 26 of 27 Apostles
 /// that went unpromoted on 2026-11-09.
+#[test]
+fn an_archer_can_take_a_current_offer_after_two_temporary_refusals() {
+    let snapshot = open_grass_board(12);
+    let mut state = StateSnapshot {
+        turn: 4,
+        cities: vec![StateCity {
+            id: 1,
+            name: "Athens".into(),
+            x: 5,
+            y: 5,
+            pop: 4,
+            ..StateCity::default()
+        }],
+        units: vec![StateUnit {
+            id: 1179656,
+            kind: "UNIT_ARCHER".into(),
+            x: 5,
+            y: 5,
+            hp: 100.0,
+            moves: 2.0,
+            xp: Some(15),
+            level: Some(1),
+            promotions: Some(vec![]),
+            offered_promotions: Some(vec![
+                "PROMOTION_GARRISON".into(),
+                "PROMOTION_BATTLECRY".into(),
+                "PROMOTION_ARROW_STORM".into(),
+            ]),
+            ..StateUnit::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    state.seat.moves_at_turn_start = true;
+    state.refused_promotions.insert(
+        1179656,
+        ["PROMOTION_GARRISON".into(), "PROMOTION_VOLLEY".into()]
+            .into_iter()
+            .collect(),
+    );
+    let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let uid = mirror.uid_of[&1179656];
+    assert_eq!(
+        mirror.game.available_promotions(uid),
+        vec![crate::name!("garrison")],
+        "the current offer wins, subject to the unit class and prerequisites"
+    );
+    state.units[0].offered_promotions = None;
+    mirror.sync(&snapshot, &state, 0);
+    assert!(
+        mirror.game.available_promotions(uid).is_empty(),
+        "no stale offer on a legacy frame"
+    );
+    state.refused_promotions.clear();
+    state.units[0].offered_promotions = Some(vec![]);
+    mirror.sync(&snapshot, &state, 0);
+    assert!(
+        mirror.game.promotion_pending(uid),
+        "the archer is still at the XP cap"
+    );
+    assert!(
+        mirror.game.available_promotions(uid).is_empty(),
+        "the command is unavailable"
+    );
+    state.units[0].offered_promotions = Some(vec!["PROMOTION_VOLLEY".into()]);
+    state.units[0].xp = Some(14);
+    mirror.sync(&snapshot, &state, 0);
+    assert!(
+        mirror.game.available_promotions(uid).is_empty(),
+        "no free XP"
+    );
+    state.units[0].xp = Some(15);
+    state.units[0].moves = 0.0;
+    mirror.sync(&snapshot, &state, 0);
+    assert!(
+        mirror.game.available_promotions(uid).is_empty(),
+        "no free moves"
+    );
+    state.units[0].moves = 2.0;
+    mirror.sync(&snapshot, &state, 0);
+    assert_eq!(
+        mirror.game.available_promotions(uid),
+        vec![crate::name!("volley")]
+    );
+    mirror
+        .game
+        .apply(
+            0,
+            &crate::game::Action::Promote {
+                unit: uid,
+                promotion: crate::name!("volley"),
+            },
+        )
+        .unwrap();
+    assert!(mirror.game.units[&uid]
+        .promotions
+        .contains(&crate::name!("volley")));
+
+    // This archer first appears on a refresh, after the initial id mapping.
+    state.units[0].id = 1703947;
+    state.units[0].x = 6;
+    mirror.sync(&snapshot, &state, 0);
+    assert!(!mirror.game.host_band_promotions.contains_key(&uid));
+    assert_eq!(
+        mirror.game.available_promotions(mirror.uid_of[&1703947]),
+        vec![crate::name!("volley")]
+    );
+}
+
 #[test]
 fn native_apostle_choices_replace_the_simulated_offer() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {

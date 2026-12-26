@@ -57,46 +57,6 @@ impl Game {
         }
     }
 
-    pub(in crate::game) fn research_alliance_boost_candidate(
-        &self,
-        recipient: usize,
-        source: usize,
-    ) -> Option<Name> {
-        self.players[source]
-            .techs
-            .iter()
-            .chain(self.players[source].boosted_techs.iter())
-            .filter(|tech| {
-                !self.players[recipient].techs.contains(*tech)
-                    && !self.players[recipient].boosted_techs.contains(*tech)
-            })
-            .min_by(|left, right| {
-                let left_spec = &self.rules.techs[*left];
-                let right_spec = &self.rules.techs[*right];
-                left_spec
-                    .era
-                    .cmp(&right_spec.era)
-                    .then_with(|| left_spec.cost.partial_cmp(&right_spec.cost).unwrap())
-                    .then_with(|| left.cmp(right))
-            })
-            .cloned()
-    }
-
-    pub(in crate::game) fn share_research_alliance_boosts(&mut self, first: usize, second: usize) {
-        let first_boost = self.research_alliance_boost_candidate(first, second);
-        let second_boost = self.research_alliance_boost_candidate(second, first);
-        if let Some(technology) = first_boost {
-            self.players[first]
-                .boosted_techs
-                .insert(Name::new(&technology));
-        }
-        if let Some(technology) = second_boost {
-            self.players[second]
-                .boosted_techs
-                .insert(Name::new(&technology));
-        }
-    }
-
     /// Declaring on a city-state has its own witnesses in Gathering Storm:
     /// the Suzerain receives 100 grievances, while every other major with an
     /// Envoy there receives 50. These are explicitly enumerated rather than
@@ -536,12 +496,17 @@ impl Game {
                 }
             }
         }
-        for declarer in &declared_principals {
+        let answerable: Vec<usize> = declared_principals
+            .iter()
+            .copied()
+            .filter(|declarer| !self.joins_an_allys_war(*declarer, other))
+            .collect();
+        for declarer in &answerable {
             let charged = self.war_profile_of(*declarer, profile);
             self.add_grievances(other, *declarer, charged.declaration_grievances());
         }
         if self.players[other].is_minor {
-            self.city_state_declaration_grievances(other, &declared_principals);
+            self.city_state_declaration_grievances(other, &answerable);
         }
         // Eureka bookkeeping: Defensive Tactics wants a war declared on you,
         // Nationalism a war declared with a named justification.
@@ -782,6 +747,10 @@ impl Game {
     /// earlier on this same turn (prior-turn contracts are already included in
     /// `players[pid].gold_per_turn` by `settle_gold_budget`).
     pub(crate) fn available_deal_gpt(&self, pid: usize) -> f64 {
+        // Both sides of an offer must be payable without instalments.
+        if self.league_trade_limits(self.current) {
+            return 0.0;
+        }
         let Some(player) = self.players.get(pid) else {
             return 0.0;
         };
@@ -1423,14 +1392,18 @@ impl Game {
                 continue;
             };
             let partnership_bonus = |member: usize| {
-                if self.players[member].government.as_deref() == Some("democracy")
-                    || self.has_policy(member, "gov_democracy")
+                if self.government_sum(member, |effects| effects.alliance_points) > 0.0
                     || self.has_policy(member, "wisselbanken")
                 {
                     0.25
                 } else {
                     0.0
                 }
+            };
+            // Prosperity Pact, a card of the league's rules. The game keeps
+            // quarters of a point, and the card's row says 20.
+            let pact = |member: usize| {
+                self.policy_effect(member, crate::name!("alliance_points_per_turn"))
             };
             let khass_oda_bashi = |member: usize, host: usize| {
                 self.vizier_effect_on(member, host, crate::name!("host_alliance_points"))
@@ -1451,6 +1424,8 @@ impl Game {
                 + trade * self.alliance_trade_multiplier(pid, partner)
                 + partnership_bonus(pid)
                 + partnership_bonus(partner)
+                + pact(pid)
+                + pact(partner)
                 + khass_oda_bashi(pid, partner)
                 + khass_oda_bashi(partner, pid)
                 + if same_society { 0.5 } else { 0.0 }
@@ -1471,12 +1446,11 @@ impl Game {
                 .insert(second_key, stored_points);
             if alliance.kind == "research"
                 && alliance.level >= 2
-                && turn > 0
-                && turn.is_multiple_of(self.standard_duration(30))
+                && self.shares_a_eureka_now(alliance.ends)
             {
                 self.share_research_alliance_boosts(pid, partner);
             }
-            if alliance.kind == "military" && alliance.level >= 2 {
+            if self.alliance_shares_sight(pid, partner, &alliance) {
                 self.share_visibility_memories(&[pid, partner]);
             }
         }

@@ -3,7 +3,7 @@ use crate::game::{Action, DealItems};
 use std::sync::Arc;
 
 fn board() -> Game {
-    let mut g = Game::new_full(3, 30, 20, 79_213, 250, 0, false);
+    let mut g = Game::new_full(3, 30, 20, 79_214, 250, 0, false);
     for pid in 0..3 {
         g.current = pid;
         let unit = g
@@ -142,7 +142,20 @@ fn cold_war_window_keeps_the_opening_and_resumes_the_culture_chain() {
     assert_eq!(ai.culture_civic_goal(&g, 0), Some("professional_sports"));
     g.victory_conditions.culture = true;
     g.players[0].civics.insert(crate::name!("cold_war"));
-    assert_eq!(ai.culture_civic_goal(&g, 0), Some("professional_sports"));
+    assert_eq!(ai.culture_civic_goal(&g, 0), Some("cultural_heritage"));
+    g.players[0]
+        .civics
+        .insert(crate::name!("cultural_heritage"));
+    assert_eq!(ai.culture_civic_goal(&g, 0), Some("environmentalism"));
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_culture_cold_war_window();
+    g.players[0]
+        .civics
+        .remove(&crate::name!("cultural_heritage"));
+    assert_eq!(
+        legacy.culture_civic_goal(&g, 0),
+        Some("professional_sports")
+    );
 }
 
 #[test]
@@ -692,7 +705,25 @@ fn heritage_priority_requires_usable_works_and_existing_policy_capacity() {
     assert_eq!(ai.culture_heritage_unlock_goal(&unhoused, 0), None);
     let mut early = ready.clone();
     early.players[0].government = Some("monarchy".into());
-    assert_eq!(ai.culture_heritage_unlock_goal(&early, 0), None);
+    assert_eq!(
+        ai.culture_heritage_unlock_goal(&early, 0),
+        Some("cultural_heritage"),
+        "active controller opens Heritage Tourism at 6-slot tier-2 governments"
+    );
+    let mut tier1 = ready.clone();
+    tier1.players[0].government = Some("classical_republic".into());
+    assert_eq!(
+        ai.culture_heritage_unlock_goal(&tier1, 0),
+        None,
+        "4-slot tier-1 governments stay below the policy capacity floor"
+    );
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_culture_cold_war_window();
+    assert_eq!(
+        legacy.culture_heritage_unlock_goal(&early, 0),
+        None,
+        "legacy keeps the 8-slot floor"
+    );
     let mut no_band_unlock = ready.clone();
     no_band_unlock.players[0]
         .civics
@@ -903,5 +934,63 @@ fn culture_open_borders_hygiene_follows_industrial_thresholds() {
     assert_eq!(
         AdvancedAi::legacy().culture_route_bonus(&g, 0, 1, GrandStrategy::Science),
         0.0
+    );
+}
+
+#[test]
+fn post_cold_war_culture_civics_prioritize_heritage_and_environmentalism() {
+    let mut g = board();
+    g.players[0].civics.insert(crate::name!("humanism"));
+    g.players[0].civics.insert(crate::name!("conservation"));
+    g.players[0].civics.insert(crate::name!("cold_war"));
+    g.players[0].government = Some("democracy".into());
+
+    let mut cult = AdvancedAi::targeting(VictoryTarget::Culture);
+    cult.enable_culture_cold_war_window();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+
+    // Active controller routes Cultural Heritage -> Environmentalism ahead of
+    // Professional Sports and tier-4 government filler.
+    assert_eq!(cult.culture_civic_goal(&g, 0), Some("cultural_heritage"));
+    assert_eq!(
+        cult.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        Some("cultural_heritage")
+    );
+    g.players[0]
+        .civics
+        .insert(crate::name!("cultural_heritage"));
+    assert_eq!(cult.culture_civic_goal(&g, 0), Some("environmentalism"));
+    assert_eq!(
+        cult.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        Some("environmentalism")
+    );
+    g.players[0].civics.insert(crate::name!("environmentalism"));
+    assert_eq!(
+        cult.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        None
+    );
+
+    // Heritage Tourism goal opens at 6-slot tier-2 governments on active AI,
+    // while legacy() preserves the historical order and 8-slot floor.
+    g.players[0]
+        .civics
+        .remove(&crate::name!("cultural_heritage"));
+    g.players[0].government = Some("monarchy".into());
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_culture_cold_war_window();
+    assert_eq!(
+        legacy.culture_civic_goal(&g, 0),
+        Some("professional_sports")
+    );
+    assert_eq!(
+        legacy.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        None
     );
 }

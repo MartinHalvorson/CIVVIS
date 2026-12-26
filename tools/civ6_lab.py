@@ -123,7 +123,11 @@ MENU = r"""
 			GameConfiguration.SetTurnLimitType(TurnLimitTypes.CUSTOM);
 		end
 		for key, value in pairs(cfg.GameValues or {}) do GameConfiguration.SetValue(key, value); end
-		if cfg.Leader then
+		if cfg.Leader and cfg.CivvisDecides then
+			-- Before hosting, GetHumanPlayerIDs can be empty. Single Player's local
+			-- configuration is slot zero (Base/Assets/UI/FrontEnd/TutorialSetup.lua:136-140).
+			PlayerConfigurations[0]:SetLeaderTypeName(cfg.Leader);
+		elseif cfg.Leader then
 			for _, id in ipairs(GameConfiguration.GetHumanPlayerIDs()) do
 				PlayerConfigurations[id]:SetLeaderTypeName(cfg.Leader);
 			end
@@ -433,6 +437,7 @@ class Game:
                  setup: dict | None = None, seats: str = "1,2,3,4,5", rest: str = "", start: str | None = None,
                  keep: str | None = None, ai_logs: bool = False):
         self.number, self.out, self.arm, self.until, self.save = number, Path(out), arm, until, save
+        self.label = arm or "original AI"
         self.start = save or start
         self.setup, self.seats, self.rest, self.keep, self.ai_logs = setup or {}, seats, rest, keep, ai_logs
         self.root = LAB / "homes" / str(number)
@@ -442,7 +447,10 @@ class Game:
 
     def say(self, text: str) -> None:
         name = self.start or self.out.name
-        print(f"{time.strftime('%H:%M:%S')} [{self.number}] {name} {self.arm or 'original AI'}: {text}", flush=True)
+        print(f"{time.strftime('%H:%M:%S')} [{self.number}] {name} {self.label}: {text}", flush=True)
+
+    def controller_config(self) -> dict:
+        return game_config(self.root, self.arm, self.seats, self.setup)
 
     def prepare(self) -> None:
         told = None
@@ -458,13 +466,14 @@ class Game:
         for old in saves.glob("*.Civ6Save"):
             old.unlink()
         shutil.rmtree(saves / "auto", ignore_errors=True)
-        config = game_config(self.root, self.arm, self.seats, self.setup)
+        config = self.controller_config()
         if self.save:
             shutil.copy2(LAB / "saves" / f"{self.save}.Civ6Save", saves / f"{SAVE}.Civ6Save")
             front = {"Save": SAVE}
         else:
             front = {key: config[key] for key in ("RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "MapSeed",
-                                                  "GameSeed", "MaxTurns", "GameValues", "Leader") if config.get(key) is not None}
+                                                  "GameSeed", "MaxTurns", "GameValues", "Leader", "CivvisDecides")
+                     if config.get(key) is not None}
         install_mods(self.root, self.arm, config, front, self.seats, self.rest)
         (self.root / OPTIONS / "Mods.sqlite").unlink(missing_ok=True)
 
@@ -492,14 +501,32 @@ class Game:
         self.read_to += whole
         return re.search(rb'"kind"\s*:\s*"victory"', fresh[:whole]) is not None
 
+    def result(self, turn: int) -> str | None:
+        return f"won on turn {turn}" if self.won() else None
+
+    def wait(self, seconds: float) -> None:
+        """Time between checks. A game with a decision worker relays boards here."""
+        time.sleep(seconds)
+
     def play(self) -> str:
         self.prepare()
+        if BROKEN_OFF.is_set():
+            return "broken off"
         place = loading_place()
         try:
-            while (idle := idle_percent()) < ROOM and not BROKEN_OFF.is_set():
-                self.say(f"waiting: {idle:.0f}% of the processors are idle")
+            while not BROKEN_OFF.is_set():
+                idle = idle_percent()
+                # Loading slots and CPU time can take minutes. Even the idle
+                # sample takes three seconds. A person can start Civ VI in
+                # the meantime, including while the lab owns the lock.
+                if BROKEN_OFF.is_set() or gamelock.operator_halt_description():
+                    return "broken off"
+                reason = seat_taken()
+                if not reason and idle >= ROOM:
+                    return self._play(place)
+                self.say(f"waiting: {reason}" if reason else f"waiting: {idle:.0f}% of the processors are idle")
                 BROKEN_OFF.wait(8)
-            return self._play(place)
+            return "broken off"
         finally:
             place.close()
 
@@ -520,7 +547,7 @@ class Game:
         seen, first, ending = -1, None, "stopped"
         try:
             while True:
-                time.sleep(0.5)
+                self.wait(0.5)
                 now = time.monotonic()
                 if self.process.poll() is not None:
                     ending = f"the game ended by itself ({self.process.returncode})"
@@ -534,9 +561,9 @@ class Game:
                 if turn > self.until:
                     ending = f"turn {turn}"
                     break
-                if self.won():
-                    time.sleep(2)
-                    ending = f"won on turn {turn}"
+                if result := self.result(turn):
+                    self.wait(2)
+                    ending = result
                     break
                 if now - started > self.limit_s or now - moved > TURN_LIMIT_S:
                     ending = f"stuck on turn {turn}"
@@ -544,8 +571,10 @@ class Game:
         finally:
             used = subprocess.run(["ps", "-o", "cputime=", "-p", str(self.process.pid)], capture_output=True, text=True,
                                   check=False).stdout.strip()
-            self.collect()
-            self.stop()
+            try:
+                self.collect()
+            finally:
+                self.stop()
         took = round(time.monotonic() - started, 1)
         self.say(f"{ending} ({took:.0f} s, the first turn after {first} s)")
         (self.out / "lab.json").write_text(json.dumps(

@@ -99,7 +99,7 @@ def orders() -> str:
     """
     here = Path(__file__).resolve().parent
     rule = (here / "Research.lua").read_text(encoding="utf-8").replace("CivvisRivalsBeyond", "CivvisTrialBeyond")
-    beyond = re.search(r"^local function beyond\(id\)\n.*?^end\n",
+    beyond = re.search(r"^local function search\(.*?^local function beyond\(id, known\)\n.*?^end\n",
                        (here / "CivvisReport.lua").read_text(encoding="utf-8"), re.M | re.S)
     if beyond is None:
         raise ValueError("CivvisReport.lua no longer says what the tree shows a rival")

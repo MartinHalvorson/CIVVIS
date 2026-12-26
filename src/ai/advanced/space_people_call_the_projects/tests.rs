@@ -84,18 +84,62 @@ fn logistics() -> Item {
 }
 
 #[test]
-fn von_braun_on_offer_calls_logistics_only_with_the_gene() {
+fn von_braun_on_offer_calls_logistics_on_active_controller_and_legacy_respects_gene() {
     let (mut g, city) = seat(monument(), 300.0);
     assert!(g.can_produce(0, city, &logistics()), "fixture: legal");
 
-    seat_ai(false, VictoryTarget::Science).claim_queues_for_the_space_people(&mut g, 0, &plan());
-    assert_eq!(g.cities[&city].queue.first(), Some(&monument()), "off");
+    let mut legacy = AdvancedAi::legacy();
+    legacy.victory_target = Some(VictoryTarget::Science);
+    legacy.claim_queues_for_the_space_people(&mut g, 0, &plan());
+    assert_eq!(
+        g.cities[&city].queue.first(),
+        Some(&monument()),
+        "legacy off"
+    );
     assert!(!g.players[0]
         .counters
         .contains_key("space_person_project_claims"));
 
-    scientist().claim_queues_for_the_space_people(&mut g, 0, &plan());
-    assert_eq!(g.cities[&city].queue.first(), Some(&logistics()), "on");
+    seat_ai(false, VictoryTarget::Science).claim_queues_for_the_space_people(&mut g, 0, &plan());
+    assert_eq!(
+        g.cities[&city].queue.first(),
+        Some(&logistics()),
+        "victory_planning on"
+    );
+    assert_eq!(g.players[0].counters["space_person_project_claims"], 1);
+}
+
+#[test]
+fn native_offer_and_adaptive_science_seat_call_space_person_projects() {
+    let (mut g, city) = seat(monument(), 300.0);
+    // Clear live-host offer fields so native `current_great_person` matching is exercised.
+    g.players[0].live_great_person_offers = None;
+    g.players[0].live_great_person_offer_individuals.clear();
+    let other_engineers: Vec<String> = g
+        .rules
+        .great_people
+        .iter()
+        .filter(|(id, spec)| spec.kind == "engineer" && id.as_str() != "wernher_von_braun")
+        .map(|(id, _)| id.to_string())
+        .collect();
+    g.retired_great_people.extend(other_engineers);
+    g.board_written();
+    assert_eq!(
+        g.current_great_person("engineer").map(|(id, _)| id),
+        Some("wernher_von_braun")
+    );
+    let cost = g.gp_cost(0, "engineer");
+    g.players[0]
+        .gpp
+        .insert("engineer".to_string(), cost - 240.0);
+
+    let mut adaptive = AdvancedAi::new();
+    adaptive.claim_queues_for_the_space_people(&mut g, 0, &plan());
+    assert_eq!(
+        g.cities[&city].queue.first(),
+        Some(&logistics()),
+        "adaptive Science seat reads native current_great_person and calls Logistics"
+    );
     assert_eq!(g.players[0].counters["space_person_project_claims"], 1);
 }
 
@@ -423,7 +467,7 @@ fn mature_science_idle_queues_run_campus_research_grants_and_dark_lab_logistics(
 
 #[test]
 fn mature_science_idle_queues_catch_up_culture_and_protect_pop10_amenities_before_crg() {
-    let (mut g, ranked) = crate::ai::industrial_zones::tests::producer_empire("SCICAM", 94_208, 4);
+    let (mut g, ranked) = crate::ai::industrial_zones::tests::producer_empire("SCICAM", 94_209, 4);
     g.turn = 120;
     g.players[0].techs.insert(crate::name!("industrialization"));
     g.players[0].techs.insert(crate::name!("education"));

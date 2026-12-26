@@ -15,17 +15,21 @@
 //! the strategy another Culture one. Waiting for turn 100 gained nothing.
 //! `docs/VICTORY_GENES.md`, section 12, has the tables.
 //!
-//! Only at Prince and below: above it Science holds its own against Culture.
-//! In teams, against fewer than [`FEWEST_RIVALS`] rivals and on a live board
-//! nothing changes.
+//! In a duel it leaves on the same reading, for the victory a stalled conquest
+//! takes there ([`AdvancedAi::stalled_duel_lane`]): Diplomacy where that decides
+//! a duel (67 of 139 won against 37 of 137 that stayed), and Culture with Religion
+//! closed (68 of 149 against 13 of 156). With only Diplomacy closed it stays. Above
+//! Prince it leaves a duel only with Religion closed (94 of 191 against 19 of 223).
+//!
+//! Larger tables only at Prince and below: above it Science holds its own there.
+//! With three civilizations it won 85 of 335 against 43 of 368 that stayed. In
+//! teams and on a live board nothing changes.
 
 use super::*;
 
 /// The shares of the clock between which a trailing seat may leave.
-const FROM_PERCENT: u32 = 30;
-const UNTIL_PERCENT: u32 = 50;
-/// The smallest table this was played at has four civilizations.
-const FEWEST_RIVALS: usize = 3;
+pub(super) const FROM_PERCENT: u32 = 30;
+pub(super) const UNTIL_PERCENT: u32 = 50;
 
 impl AdvancedAi {
     pub(super) fn leave_a_trailing_science_race(&mut self, g: &Game, pid: usize) {
@@ -34,13 +38,20 @@ impl AdvancedAi {
             || self.keeps_its_assignment
             // ProdMaxxer names its victory at turn 120 and keeps it.
             || self.plays_industry_first
-            || !g.victory_conditions.culture
-            || !Self::on_level_terms(g)
-            || Self::rivals_without_teams(g, pid).is_none_or(|rivals| rivals < FEWEST_RIVALS)
             || super::battle_planner::mirrored_board(g, pid)
         {
             return;
         }
+        let lane = match Self::rivals_without_teams(g, pid) {
+            Some(1) => self.stalled_duel_lane(g, pid),
+            Some(2..) if Self::on_level_terms(g) && g.victory_conditions.culture => {
+                Some(VictoryTarget::Culture)
+            }
+            _ => None,
+        };
+        let Some(lane) = lane else {
+            return;
+        };
         let clock = g.game_speed.turn_limit();
         if !(FROM_PERCENT * clock..=UNTIL_PERCENT * clock).contains(&(100 * g.turn)) {
             return;
@@ -50,11 +61,11 @@ impl AdvancedAi {
             return;
         }
         think!(self.journal(), Strategy, Strategy,
-               "Leaving the Science race for Culture";
+               "Leaving the Science race for {}", lane.as_str();
                "turn {}: {:.0} science a turn against the field's {:.0}, {} techs against {}",
                g.turn, standing.own_science, standing.best_rival_science,
                standing.own_techs, standing.best_rival_techs);
-        self.retarget(VictoryTarget::Culture);
+        self.retarget(lane);
     }
 }
 

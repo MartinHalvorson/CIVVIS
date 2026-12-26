@@ -92,9 +92,7 @@ fn kind(g: &Game, item: &Item) -> &'static str {
         Item::Unit { .. } | Item::Formation { .. } => "army",
         Item::Building { building } => {
             let spec = &g.rules.buildings[building];
-            if spec.wonder {
-                "wonder"
-            } else if spec.district.is_some_and(|d| &*d == "industrial_zone") {
+            if spec.district.is_some_and(|d| &*d == "industrial_zone") {
                 "industry"
             } else {
                 "building"

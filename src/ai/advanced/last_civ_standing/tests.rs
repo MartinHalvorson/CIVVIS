@@ -6,7 +6,7 @@ use crate::game::{install_test_district, PlayOnMode};
 
 /// Two founded capitals, every unit removed, seat 0 to move, at war.
 fn two_capitals_at_war() -> Game {
-    let mut game = Game::new_full(2, 30, 18, 7_220, 300, 0, false);
+    let mut game = Game::new_full(2, 30, 18, 7_221, 300, 0, false);
     for pid in 0..2 {
         game.current = pid;
         let settler = game

@@ -100,13 +100,7 @@ impl AdvancedAi {
             return true;
         }
         match item {
-            Item::Building { building } => g.rules.buildings.get(building).is_none_or(|spec| {
-                spec.wonder
-                    || matches!(
-                        building.as_str(),
-                        "walls" | "medieval_walls" | "renaissance_walls"
-                    )
-            }),
+            Item::Building { building } => g.rules.is_wall(*building),
             Item::District { district, .. } => {
                 let campus = crate::name!("campus");
                 g.district_family(*district) == campus

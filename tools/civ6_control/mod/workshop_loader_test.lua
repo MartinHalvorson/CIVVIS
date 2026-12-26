@@ -39,22 +39,36 @@ local ROWS = {
 
 -- One script's load, against these settings files: `files[path]` is the rows
 -- that file holds, `false` a file that cannot be attached.
-local function load(seat, files, paths)
-	local env = { attached = nil, attaches = {}, detaches = 0 }
+local function load(seat, files, paths, ui)
+	ui = ui or {}
+	local env = { attached = ui.occupied, attaches = {}, detaches = 0, reads = 0 }
 	local DB = {}
 	function DB.Query(sql)
+		if sql == "PRAGMA database_list" then
+			if ui.noList then return {} end
+			local rows = {{name = "main", file = ""}}
+			if env.attached then rows[2] = {name = "civvisboot", file = ui.file or env.attached} end
+			return rows
+		end
 		local attach = sql:match("^ATTACH DATABASE '(.-)' AS civvisboot$")
 		if attach then
 			env.attaches[#env.attaches + 1] = attach
+			-- DB.Query on the game can return {} on failure as well as success.
+			if env.attached or (ui.quiet and not files[attach]) then return {} end
 			if files[attach] == false or files[attach] == nil then error("unable to open " .. attach) end
 			env.attached = attach
 			return {}
+		end
+		if sql:find("FROM civvisboot.sqlite_master", 1, true) then
+			return ui.noConfig and {} or {{name = "config"}}
 		end
 		if sql == "DETACH DATABASE civvisboot" then
 			env.detaches = env.detaches + 1
 			env.attached = nil
 			return {}
 		end
+		env.reads = env.reads + 1
+		if ui.readError then error("busy") end
 		local want = tonumber(sql:match("WHERE seat = (%-?%d+) ORDER BY key, ord$"))
 		assert(sql:find("FROM civvisboot.config", 1, true), "reads the attached file: " .. sql)
 		assert(env.attached, "reads only an attached file")
@@ -67,6 +81,10 @@ local function load(seat, files, paths)
 		return out
 	end
 	local globals = { DB = DB, CivvisStatic = { seat = seat, paths = paths },
+		ExposedMembers = ui.shared, Automation = { GetTime = function() return ui.time end },
+		Events = {LoadScreenClose = {Add = function(fn) ui.close = fn end}},
+		UI = {GetSaveLocationPath = function() return ui.save end},
+		SaveLocations = {}, SaveTypes = {}, SaveLocationOptions = {},
 		pairs = pairs, ipairs = ipairs, pcall = pcall, type = type, tostring = tostring,
 		tonumber = tonumber, string = string }
 	local chunk = assert(loadstring(source, "workshop_loader.lua"))
@@ -119,6 +137,55 @@ do
 		"no file: only the gate and the seat")
 	local _, _, env = load(1, { ["/it'sbad"] = ROWS }, { "/it's" .. "bad" })
 	check(env.attaches[1] == "/itsbad", "a quote is stripped before it reaches the SQL")
+end
+
+-- A failed ATTACH must never read or detach an alias another script owns.
+do
+	for _, occupied in ipairs({"/other", "/wanted"}) do
+		local cfg, _, env = load(3, {[occupied] = ROWS}, {"/wanted"}, {occupied = occupied})
+		check(not cfg.RunTag and cfg.RequireHarness and cfg.HotseatSeat == 3,
+			"no run inherited from an occupied alias")
+		check(#env.attaches == 0 and env.reads == 0 and env.detaches == 0 and env.attached == occupied,
+			"leave an existing connection alone")
+	end
+	for _, ui in ipairs({{noList = true}, {file = "/other"}}) do
+		local cfg, _, env = load(3, {["/wanted"] = ROWS}, {"/wanted"}, ui)
+		check(not cfg.RunTag and env.reads == 0 and env.detaches == 0, "cannot prove ownership")
+	end
+	for _, ui in ipairs({{readError = true}, {noConfig = true}}) do
+		local cfg, _, env = load(3, {["/wanted"] = ROWS}, {"/wanted"}, ui)
+		check(not cfg.RunTag and env.detaches == 1 and not env.attached, "release after a failed read")
+		if ui.noConfig then check(env.reads == 0, "an empty database has no config table") end
+	end
+end
+
+-- One missing file, the mark and eleven seat contexts in the same load.
+do
+	local ui = {shared = {}, quiet = true, time = 34, save = "/private/tmp/Saves"}
+	local paths = {"/Users/Shared/test.sqlite", "C:/Users/Public/test.sqlite"}
+	local attempts = 0
+	for i = 0, 11 do
+		local cfg, _, env = load(i > 0 and i or nil, {}, paths, ui)
+		attempts = attempts + #env.attaches
+		check(cfg.RequireHarness and not cfg.HarnessRun and env.reads == 0 and env.detaches == 0,
+			"a silent miss never tries a read or detach")
+	end
+	check(attempts == 1, "only one native missing-file attempt in this load")
+	local files = {[paths[1]] = ROWS, [paths[2]] = ROWS}
+	check(load(3, {["/other"] = ROWS}, {"/other"}, ui).RunTag, "a different settings file still works")
+	if ui.close then ui.close() end
+	check(load(5, files, paths, ui).RunTag == nil, "no rows for this seat")
+	check(load(3, files, paths, ui).RunTag == "hotseat-x-p3", "new load and other seat get fresh rows")
+	load(3, {}, paths, ui)
+	ui.time = ui.time + 10
+	check(load(3, files, paths, ui).RunTag, "miss expires even after a cancelled load")
+	ui.save, ui.file = "D:\\Saves", "c:\\Users\\Public\\test.sqlite"
+	local cfg, static, env = load(3, files, paths, ui)
+	check(cfg.RunTag and static.from == paths[2] and #env.attaches == 1 and env.detaches == 1,
+		"native Windows path separators and drive case")
+	ui.save = "//host/Saves"
+	local fallback, _, both = load(3, {[paths[2]] = ROWS}, paths, ui)
+	check(fallback.RunTag and #both.attaches == 2, "a network path cannot tell the platforms apart")
 end
 
 -- In front of the agent: no top-level local (Civ VI's 200-register cap).

@@ -89,7 +89,7 @@ impl Game {
                     if target != origin
                         && u.attacks_left > 0
                         && self.unit_has_priority_target(u)
-                        && self.priority_support_target_at(pid, target).is_some()
+                        && self.priority_target_for(pid, uid, target).is_some()
                     {
                         actions.push(Action::PriorityTarget { unit: uid, target });
                     }
@@ -347,7 +347,7 @@ impl Game {
                         acts.push(Action::AirStrike { unit: uid, target });
                     }
                 }
-                if priority_target && self.priority_support_target_at(pid, target).is_some() {
+                if priority_target && self.priority_target_for(pid, uid, target).is_some() {
                     let (current_visibility, visibility_viewers) =
                         visibility.get_or_insert_with(|| {
                             (self.player_vision_frame(pid), self.visibility_viewers(pid))
@@ -1007,7 +1007,7 @@ impl Game {
                         if target != origin
                             && u.attacks_left > 0
                             && self.unit_has_priority_target(u)
-                            && self.priority_support_target_at(pid, target).is_some()
+                            && self.priority_target_for(pid, uid, target).is_some()
                             && self.combat_target_visible_at(
                                 pid,
                                 target,
@@ -2043,7 +2043,9 @@ impl Game {
         payer: usize,
         price: f64,
     ) -> Option<DealItems> {
-        if self.lump_quote_viewer == Some(viewer) && price.is_finite() && price > 0.0 {
+        let cash_only = self.league_trade_limits(viewer);
+        if (cash_only || self.lump_quote_viewer == Some(viewer)) && price.is_finite() && price > 0.0
+        {
             let lump = price.ceil();
             let reserve = (self.players[payer].gold * 0.30).min(40.0);
             if self.players[payer].gold - reserve >= lump {
@@ -2052,6 +2054,9 @@ impl Game {
                     ..DealItems::default()
                 });
             }
+        }
+        if cash_only {
+            return None;
         }
         self.quoted_payment(payer, price)
     }

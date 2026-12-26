@@ -41,6 +41,11 @@
       "food": 1
     }
   },
+  "feitoria": {
+    "effects": {
+      "foreign_route_gold": 2
+    }
+  },
   "fishery": {
     "housing": 1,
     "tech": "celestial_navigation"

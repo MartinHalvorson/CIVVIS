@@ -43,6 +43,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import civ6_ability_values as ability_values  # noqa: E402
 import civ6_env  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -207,6 +208,7 @@ TABLE_KEYS = {
     "StartingBuildings": ("Building", "Era", "District", "MinDifficulty"),
     "BarbarianAttackForces": "AttackForceType",
 }
+TABLE_KEYS.update(ability_values.TABLES)
 
 # Key columns the shipped schema leaves NULL on some rows. `_key` fills them
 # with "" rather than dropping the row: a `MajorStartingUnits` row with no
@@ -227,7 +229,8 @@ FILE_PATTERN = re.compile(
     r"(Units|Technologies|Civics|Buildings|Districts|Terrains|Features|Resources"
     r"|Improvements|Policies|Governments|Beliefs|UnitPromotions|Projects|GreatWorks"
     r"|GoodyHuts|Eras|GreatPeople(?:_[A-Za-z]+)?|GlobalParameters|WMDs|Maps"
-    r"|Happinesses|Happinesses_XP1|Routes|Alliances|Barbarians|Difficulties|Leaders|RandomEvents)"
+    r"|Happinesses|Happinesses_XP1|Routes|Alliances|Barbarians|Difficulties|Leaders|RandomEvents"
+    r"|Governors|UnitAbilities|Civilizations|CityStates|Moments|Emergencies)"
     r"(_Major)?\.xml$",
     re.IGNORECASE,
 )
@@ -288,7 +291,12 @@ class Database:
     def __init__(self) -> None:
         self.tables: dict[str, dict[tuple, dict]] = {}
         # Per table, each column's lower-case name -> the spelling in use.
-        self.columns: dict[str, dict[str, str]] = {"Units": {"domain": "Domain"}}
+        # The compiled database has ``BeliefModifiers.ModifierID``, the XML has
+        # ``ModifierId``.
+        self.columns: dict[str, dict[str, str]] = {
+            "Units": {"domain": "Domain"},
+            "BeliefModifiers": {"modifierid": "ModifierId"},
+        }
 
     def _key(self, table: str, row: dict) -> tuple | None:
         spec = TABLE_KEYS[table]
@@ -548,6 +556,7 @@ def load_cache_database(path: Path, *, require_gathering_storm: bool = True) -> 
                     for column, value in dict(record).items()
                     if value is not None
                 }
+                row = database._spelled(table, row)
                 key = database._key(table, row)
                 if key is None:
                     continue
@@ -947,6 +956,9 @@ ALIASES = {
     "enhance_district_holy_site": "holy_site_prayers",
     "enhance_district_industrial_zone": "industrial_zone_logistics",
     "enhance_district_theater": "theater_square_festival",
+    # A Water Park runs the same project under a row of its own.
+    "water_bread_and_circuses": "bread_and_circuses",
+    "water_carnival": "carnival",
     "launch_exoplanet_expedition": "exoplanet_expedition",
     "launch_mars_base": "launch_mars_colony",
     "orbital_laser": "lagrange_laser_station",
@@ -1959,7 +1971,7 @@ def project_parameters(database: Database) -> dict[str, dict]:
 def ours_parameters() -> dict[str, dict]:
     ours = {name: {"value": value} for name, value in ENGINE_PARAMETERS.items()}
     for name, value in load_ours("parameters").items():
-        if name != "happiness":
+        if name != "happiness" and name not in RANDOM_EVENT_PARAMETERS.values():
             ours[name.upper()] = {"value": value}
     return ours
 
@@ -2061,10 +2073,23 @@ RANDOM_EVENT_CLASSES = {
     "RANDOM_EVENT_BLIZZARD_CRIPPLING": ("blizzard", 1),
     "RANDOM_EVENT_DUST_STORM_GRADIENT": ("dust_storm", 0),
     "RANDOM_EVENT_DUST_STORM_HABOOB": ("dust_storm", 1),
+    "RANDOM_EVENT_FOREST_FIRE": ("forest_fire", 0),
+    "RANDOM_EVENT_JUNGLE_FIRE": ("jungle_fire", 0),
+    "RANDOM_EVENT_METEOR_SHOWER": ("meteor_shower", 0),
+    "RANDOM_EVENT_NUCLEAR_ACCIDENT_MINOR": ("nuclear_accident", 0),
+    "RANDOM_EVENT_NUCLEAR_ACCIDENT_MAJOR": ("nuclear_accident", 1),
+    "RANDOM_EVENT_NUCLEAR_ACCIDENT_CATASTROPHIC": ("nuclear_accident", 2),
+}
+# What these do is written in the engine, so only how often they come is
+# compared. The rows of the last two are in data/parameters.json.
+RANDOM_EVENTS_BY_RATE = frozenset({"forest_fire", "jungle_fire", "meteor_shower", "nuclear_accident"})
+RANDOM_EVENT_PARAMETERS = {
+    "meteor_shower": "meteor_showers_per_game",
+    "nuclear_accident": "reactor_accidents_per_game",
 }
 RANDOM_EVENT_KEYS = {f"{name}:{severity + 1}" for name, severity in RANDOM_EVENT_CLASSES.values()}
-# `--disasters` settings 1..4 (0 is none) against the realism rows.
-RANDOM_EVENT_SETTINGS = ("LIGHT", "MODERATE", "HEAVY", "HYPERREAL")
+# `--disasters` settings 0..4 against the realism rows.
+RANDOM_EVENT_SETTINGS = ("MINIMAL", "LIGHT", "MODERATE", "HEAVY", "HYPERREAL")
 ERUPTION_YIELDS = {
     "YIELD_FOOD": "fertility_chance",
     "YIELD_PRODUCTION": "fertility_production_chance",
@@ -2099,13 +2124,15 @@ def project_random_events(database: Database) -> dict[str, dict]:
         key = random_event_key(row.get("RandomEventType", ""))
         setting = row.get("RealismSettingType", "").removeprefix("REALISM_SETTING_")
         if key and setting in RANDOM_EVENT_SETTINGS:
-            projected.setdefault(key, {})[f"per_game_{setting.lower()}"] = number(
+            # An event without a row for a setting never comes at it.
+            rates = {f"per_game_{name.lower()}": 0.0 for name in RANDOM_EVENT_SETTINGS}
+            projected.setdefault(key, rates)[f"per_game_{setting.lower()}"] = number(
                 row.get("OccurrencesPerGame")
             )
     damaged: dict[str, dict] = {}
     for row in database.rows("RandomEvent_Damages"):
         key = random_event_key(row.get("RandomEventType", ""))
-        if key is None:
+        if key is None or key.partition(":")[0] in RANDOM_EVENTS_BY_RATE:
             continue
         fields = damaged.setdefault(
             key,
@@ -2162,6 +2189,12 @@ def ours_random_events() -> dict[str, dict]:
             "severities": volcano["severities"],
             "per_intensity_tiers": volcano["natural_wonders"][wonder],
         }
+    for name, parameter in RANDOM_EVENT_PARAMETERS.items():
+        severities = sum(entry[0] == name for entry in RANDOM_EVENT_CLASSES.values())
+        entries[name] = {
+            "severities": severities,
+            "per_intensity_tiers": [[rate] * severities for rate in load_ours("parameters")[parameter]],
+        }
     at = lambda values, severity: values[min(severity, len(values) - 1)] if values else 0.0
     for name, entry in entries.items():
         if name not in classes:
@@ -2170,8 +2203,10 @@ def ours_random_events() -> dict[str, dict]:
         for severity in range(entry.get("severities", 1)):
             if f"{name}:{severity + 1}" not in RANDOM_EVENT_KEYS:
                 continue  # Vesuvius has no gentle eruption
-            row: dict = {"improvements": set(entry.get("improvements", []))}
-            for index, setting in enumerate(RANDOM_EVENT_SETTINGS, start=1):
+            row: dict = {}
+            if name not in RANDOM_EVENTS_BY_RATE:
+                row["improvements"] = set(entry.get("improvements", []))
+            for index, setting in enumerate(RANDOM_EVENT_SETTINGS):
                 if index < len(tiers) and severity < len(tiers[index]):
                     row[f"per_game_{setting.lower()}"] = tiers[index][severity]
             damage = entry.get("damage", [])
@@ -2554,6 +2589,7 @@ def project_governments(database: Database) -> dict[str, dict]:
             "influence_per_turn": number(row.get("InfluencePointsPerTurn")),
             "influence_threshold": number(row.get("InfluencePointsThreshold")),
             "envoys_per_threshold": number(row.get("InfluenceTokensPerThreshold")),
+            "tourism_intolerance": -number(row.get("OtherGovernmentIntolerance")),
         }
         if row.get("PrereqCivic"):
             entry["civic"] = slug(row["PrereqCivic"], "CIVIC_")
@@ -2643,6 +2679,11 @@ def project_projects(database: Database) -> dict[str, dict]:
             entry["completion_gpp"] = gpp[name]
         if conversions.get(name):
             entry["ongoing_yields"] = conversions[name]
+        # Two rows may be one project of ours, open in either of two districts.
+        first = projected.get(name)
+        if first:
+            entry["alternate_districts"] = {entry["district"]}
+            entry["district"] = first["district"]
         projected[name] = entry
     return projected
 
@@ -3033,7 +3074,8 @@ def ours_difficulties() -> dict[str, dict]:
 # `const NAME: T = n;` in the engine whose NAME is a shipped `GlobalParameters`
 # row is audited against that row without anyone copying it here, so a
 # constant added under the shipped name (`BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY`,
-# `BARBARIAN_CAMP_COASTAL_SPAWN_ROLL`) cannot drift from it in silence.
+# `BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`) cannot drift from it in
+# silence.
 ENGINE_SOURCES = ("src/game.rs",)
 ENGINE_CONSTANT = re.compile(
     r"^\s*(?:pub(?:\([a-z]+\))?\s+)?const\s+([A-Z][A-Z0-9_]+)\s*:\s*[a-z0-9]+\s*=\s*"
@@ -3321,6 +3363,7 @@ def ours_governments() -> dict[str, dict]:
             "influence_per_turn": entry.get("influence_per_turn", 0),
             "influence_threshold": entry.get("influence_threshold", 0),
             "envoys_per_threshold": entry.get("envoys_per_threshold", 0),
+            "tourism_intolerance": entry.get("tourism_intolerance", 0),
         }
         if entry.get("civic"):
             row["civic"] = entry["civic"]
@@ -3359,6 +3402,8 @@ def ours_projects() -> dict[str, dict]:
         for key in ("district", "tech", "completion_gpp", "ongoing_yields"):
             if entry.get(key):
                 row[key] = entry[key]
+        if entry.get("alternate_districts"):
+            row["alternate_districts"] = set(entry["alternate_districts"])
         out[name] = row
     return out
 
@@ -3605,6 +3650,16 @@ def audits(database: Database) -> list[tuple[str, dict, dict]]:
         ("Beliefs", ours_beliefs(), project_beliefs(database)),
         ("Promotions", ours_promotions(), project_promotions(database)),
         ("Projects", ours_projects(), project_projects(database)),
+        (
+            "Abilities",
+            ability_values.ours_abilities(load_ours),
+            ability_values.project_abilities(database.tables, ERAS, load_ours),
+        ),
+        (
+            "UnitProductionCards",
+            ability_values.ours_unit_production(load_ours),
+            ability_values.project_unit_production(database.tables, ERAS),
+        ),
     ]
 
 

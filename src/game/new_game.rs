@@ -18,7 +18,8 @@ impl Game {
     /// The one real constructor. Everything the setup screen can choose lives
     /// in [`GameOptions`]; the older positional constructors delegate here.
     pub fn new_with(options: GameOptions) -> Game {
-        let mut rules = Rules::for_game(options.seed, None, options.future_era);
+        let mut rules =
+            Rules::for_game(options.seed, None, options.base_ruleset, options.future_era);
         let options = options.settled(&rules);
         let majors = options.draw_the_majors(&rules);
         if majors
@@ -210,6 +211,10 @@ impl GameOptions {
                 start_position: self.start_position,
                 start_era: self.start_era,
                 world_age: self.world_age,
+                starts_at_sea: majors
+                    .iter()
+                    .filter(|civ| mapgen::starts_at_sea(rules, civ))
+                    .count(),
             },
             rng,
         );
@@ -287,6 +292,7 @@ impl GameOptions {
             decided: None,
             victory_conditions: self.victory_conditions,
             mercy_rule: self.mercy_rule,
+            mercy_evaluator: self.mercy_evaluator,
             mercy_lanes: Vec::new(),
             required_victory_types: self.required_victory_types,
             tactics: self.tactics,
@@ -305,6 +311,7 @@ impl GameOptions {
             barb_pid: None,
             barb_camps: CowMap::new(),
             barb_naval_camps: CowSet::new(),
+            barb_foot_camps: CowSet::new(),
             barb_camp_guards: CowMap::new(),
             barb_scout_homes: CowMap::new(),
             barb_raider_homes: CowMap::new(),
@@ -312,6 +319,8 @@ impl GameOptions {
             barb_camp_targets: CowMap::new(),
             barb_alerted_until: CowMap::new(),
             barb_raid_stages: CowMap::new(),
+            barb_plans: CowMap::new(),
+            barb_report_pause: CowMap::new(),
             barb_boldness: CowMap::new(),
             barb_next_recruit: CowMap::new(),
             barb_camp_sites: CowMap::new(),
@@ -526,24 +535,14 @@ impl Game {
         }
     }
 
-    /// Seats the barbarians, with a third of the camps they will want.
+    /// Seats the Barbarians. They found their first camps on their own first
+    /// turn, when everybody else has moved (`Game::found_barbarian_camps`).
     fn loose_the_barbarians(&mut self) {
         let pid = self.players.len();
         let mut barbarians = Player::new(pid, "Barbarians", true);
         barbarians.is_barbarian = true;
         self.players.push(barbarians);
         self.barb_pid = Some(pid);
-        // BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD: a third of
-        // the world's camp target is already on the map when the game
-        // opens, rather than a flat pair regardless of player count. Every
-        // one of them lands in the dark beyond the starting positions —
-        // nothing has moved yet, so the world's sight is worked out once
-        // and the whole opening is placed against it.
-        let watched = self.watched_by_the_majors();
-        let opening = self.barbarian_camps_wanted(&watched) * 33 / 100;
-        for _ in 0..opening.max(1) {
-            self.spawn_camp_unwatched(&watched);
-        }
     }
 
     /// Give a city the completed buildings the shipped `StartingBuildings`

@@ -176,7 +176,7 @@ pub fn observation_revealed(g: &Game, pid: usize) -> Value {
 }
 
 /// Currently visible and ever-explored tile sets for `pid`, including
-/// Level-2+ military-alliance shared vision. Every fog-honest observation
+/// what allies share (`Game::alliance_shares_sight`). Every fog-honest observation
 /// surface (the JSON protocol and the tensor builder) derives from this one
 /// contract.
 pub fn visibility(g: &Game, pid: usize) -> (BTreeSet<Pos>, BTreeSet<Pos>) {
@@ -184,7 +184,7 @@ pub fn visibility(g: &Game, pid: usize) -> (BTreeSet<Pos>, BTreeSet<Pos>) {
     let vis = g.player_visibility(pid);
     let mut explored = p.explored.to_btree();
     for (partner, alliance) in &p.alliances {
-        if alliance.ends > g.turn && alliance.kind == "military" && alliance.level >= 2 {
+        if g.alliance_shares_sight(pid, *partner, alliance) {
             explored.extend(g.players[*partner].explored.iter().copied());
         }
     }
@@ -264,401 +264,32 @@ pub fn observation_player_view(g: &Game, pid: usize) -> Value {
 }
 
 fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value {
-    let p = &g.players[pid];
-    let viewers: Vec<usize> = if omniscient {
-        Vec::new()
-    } else {
-        g.visibility_viewers(pid).into_iter().collect()
-    };
-    let vis: BTreeSet<Pos> = if omniscient {
-        BTreeSet::new()
-    } else {
-        g.player_visibility(pid)
-    };
-    // A spectator has explored exactly the visible map. Only a fogged
-    // perspective needs a separate set for remembered ground.
-    let remembered = (!omniscient).then(|| {
-        let mut explored = p.explored.to_btree();
-        for viewer in &viewers {
-            if *viewer != pid {
-                explored.extend(g.players[*viewer].explored.iter().copied());
-            }
-        }
-        explored
-    });
-    let explored = remembered.as_ref().unwrap_or(&vis);
-    // Where this player's cities are currently building districts. Adjacency
-    // matters most before the district exists, so a site under construction
-    // reports what it will be worth.
-    let planned: BTreeMap<Pos, Name> = g
-        .cities
-        .values()
-        // Build queues are private, and this is read off one: the same rule
-        // `live_city_json` applies to `queue` applies here.
-        .filter(|city| omniscient || city.owner == pid)
-        .flat_map(|city| city.queue.iter())
-        .filter_map(|item| match item {
-            Item::District { district, pos } => Some((*pos, *district)),
-            _ => None,
-        })
-        .collect();
-    // A seated player gets only their own Tourism sources, matching Civ VI's
-    // Tourism lens. The omniscient spectator combines every major empire so
-    // the same lens remains useful while watching the whole world.
-    let tourism_by_tile = if omniscient {
-        let mut combined = BTreeMap::new();
-        for player in &g.players {
-            if player.is_major() {
-                for (position, amount) in g.tourism_by_tile(player.id) {
-                    *combined.entry(position).or_default() += amount;
-                }
-            }
-        }
-        combined
-    } else {
-        g.tourism_by_tile(pid)
-    };
-    // What each civilization has made over the game so far, for the
-    // standings to set beside what it makes a turn.
-    let totals = yield_totals(g);
-    let revealed = revealed_resources(g, pid, omniscient);
-    let marks_asked = tile_marks_asked();
-    let for_the_page = marks_asked.is_some();
+    let viewer = Viewer::new(g, pid, omniscient, interactive);
+    let page_request = tile_marks_asked();
+    let for_the_page = page_request.is_some();
     let _left_out = for_the_page.then(ForThePage::begin);
-    // In a full spectator frame, both sight lists are the positions of the
-    // tiles in this very order. Only a reader that can restore the lists
-    // after applying its tile patch may use this representation.
-    let mut sight_from_tiles = omniscient
-        && !interactive
-        && marks_asked
-            .as_ref()
-            .is_some_and(|request| request.sight_from_tiles);
-    let tile_ctx = TileObsCtx {
-        g,
-        revealed: &revealed,
-        tourism_by_tile: &tourism_by_tile,
-    };
-    let mut camps_from_docs: Vec<Value> = Vec::new();
-    let tiles: Vec<Value> = if omniscient {
-        let dense = g.map.tiles.is_complete_dense();
-        let tile_count = g.map.tiles.len();
-        let on_map = |tile: &&Tile| dense || g.map.tiles.contains_key(&tile.pos);
-        let still = marks_asked
-            .is_some()
-            .then(|| StillGround::read(g, &revealed, &planned, &tourism_by_tile));
-        if still.as_ref().is_none_or(StillGround::knows_nothing) {
-            g.prepare_map_tile_queries();
-        }
-        if let Some(request) = marks_asked {
-            let prior_held = request.held;
-            let held_slice = prior_held
-                .as_deref()
-                .filter(|held| held.len() == tile_count);
-            let mut marks = Vec::with_capacity(tile_count);
-            let mut text = TileText::new(held_slice.is_none(), tile_count);
-            for (index, tile) in g.map.tiles.values().enumerate() {
-                if !on_map(&tile) {
-                    continue;
-                }
-                let at = marks.len();
-                if tile.improvement == Some(crate::name!("barbarian_camp")) {
-                    camps_from_docs.push(json!([tile.pos.0, tile.pos.1]));
-                }
-                let known = still.as_ref().and_then(|still| still.mark(index));
-                if let Some(mark) = known.filter(|mark| held_slice.is_some_and(|h| h[at] == *mark))
-                {
-                    debug_assert_eq!(
-                        mark,
-                        tile_mark::mark_of(&tile_doc_in_sight(&tile_ctx, tile, &planned)),
-                        "a tile nothing touched was marked anew: {:?}",
-                        tile.pos
-                    );
-                    marks.push(mark);
-                    continue;
-                }
-                let doc = tile_doc_in_sight(&tile_ctx, tile, &planned);
-                let mark = tile_mark::mark_of(&doc);
-                marks.push(mark);
-                if held_slice.is_none_or(|held| held[at] != mark) {
-                    text.push(at, &doc);
-                }
-            }
-            // Fewer tiles than the map holds are fewer than the page has, and
-            // a list of another length is sent whole.
-            if marks.len() != tile_count && held_slice.is_some() {
-                let all = g.map.tiles.values().filter(on_map);
-                text = TileText::new(true, tile_count);
-                all.enumerate().for_each(|(at, tile)| {
-                    text.push(at, &tile_doc_in_sight(&tile_ctx, tile, &planned))
-                });
-            }
-            sight_from_tiles &= marks.len() == tile_count;
-            if let Some(still) = still.filter(|_| marks.len() == tile_count) {
-                still.keep(g, revealed.clone(), &marks);
-            }
-            TILE_MARKS.with(|slot| {
-                *slot.borrow_mut() = Some(MarkRequest::Answered(FrameTileMarks {
-                    marks,
-                    text: Some(text),
-                    parts: Vec::new(),
-                    #[cfg(any(target_arch = "wasm32", test))]
-                    held: prior_held,
-                    #[cfg(any(target_arch = "wasm32", test))]
-                    places: Vec::new(),
-                    #[cfg(any(target_arch = "wasm32", test))]
-                    added: None,
-                }))
-            });
-            Vec::new()
-        } else {
-            let tiles = g.map.tiles.values().filter(on_map);
-            let docs = tiles.map(|tile| tile_doc_in_sight(&tile_ctx, tile, &planned));
-            docs.map(|doc| serde_json::to_value(doc).unwrap_or(Value::Null))
-                .collect()
-        }
-    } else {
-        let mut tile_docs: Vec<TileDoc> = if for_the_page {
-            Vec::with_capacity(explored.len())
-        } else {
-            Vec::new()
-        };
-        let out: Vec<Value> = explored
-            .iter()
-            .filter_map(|pos| {
-                let live = vis.contains(pos);
-                let (tile, owner, liveness) = if live {
-                    let tile = g.map.get(*pos)?;
-                    let owner_city = tile.owner_city.and_then(|city| g.cities.get(&city));
-                    let owner = TileOwner {
-                        owner: owner_city.map(|city| city.owner),
-                        city_name: owner_city.map(|city| city.name.as_str()),
-                    };
-                    let on_map = tile.pos == *pos || g.map.tiles.contains_key(&tile.pos);
-                    (tile, owner, TileLiveness::Live { on_map })
-                } else {
-                    // Whose memory of this hex is the freshest. The stamp sits
-                    // beside the remembered map rather than inside it.
-                    let (memory, _) = viewers
-                        .iter()
-                        .filter_map(|viewer| {
-                            let seat = &g.players[*viewer];
-                            seat.remembered_tiles
-                                .get(pos)
-                                .map(|memory| (memory, seat.remembered_tiles.seen_turn(pos)))
-                        })
-                        .max_by_key(|(_, seen)| *seen)?;
-                    (
-                        &memory.tile,
-                        TileOwner {
-                            owner: memory.owner,
-                            city_name: None,
-                        },
-                        TileLiveness::Remembered,
-                    )
-                };
-                let tile_planned = if live && !planned.is_empty() {
-                    planned.get(pos).copied()
-                } else {
-                    None
-                };
-                if for_the_page {
-                    sight_from_tiles &= tile.pos == *pos;
-                    tile_docs.push(tile_doc(&tile_ctx, tile, owner, liveness, tile_planned));
-                    return None;
-                }
-                let doc = tile_doc(&tile_ctx, tile, owner, liveness, tile_planned);
-                Some(serde_json::to_value(&doc).unwrap_or(Value::Null))
-            })
-            .collect();
-        if let Some(request) = marks_asked {
-            sight_from_tiles &= tile_docs.len() == vis.len();
-            let marks: Vec<u64> = tile_docs.iter().map(tile_mark::mark_of).collect();
-            let places: Vec<Pos> = tile_docs.iter().map(|doc| doc.pos.into()).collect();
-            let prior_held = request.held;
-            let added = prior_held
-                .as_deref()
-                .and_then(|held| tiles_added(&request.places, held.len(), &places));
-            let held = prior_held
-                .as_deref()
-                .filter(|held| held.len() == marks.len() || added.is_some());
-            // How many of the new tiles stand before the one being written: the
-            // page's own list is that much shorter there.
-            let mut new_before = 0;
-            let mut text = TileText::new(held.is_none(), tile_docs.len());
-            for (at, doc) in tile_docs.iter().enumerate() {
-                if doc.improvement == Some(crate::name!("barbarian_camp")) {
-                    camps_from_docs.push(json!(doc.pos));
-                }
-                let is_new = added
-                    .as_ref()
-                    .is_some_and(|added| added.get(new_before) == Some(&at));
-                new_before += usize::from(is_new);
-                if is_new || held.is_none_or(|held| held[at - new_before] != marks[at]) {
-                    text.push(at, doc);
-                }
-            }
-            TILE_MARKS.with(|slot| {
-                *slot.borrow_mut() = Some(MarkRequest::Answered(FrameTileMarks {
-                    marks,
-                    text: Some(text),
-                    parts: Vec::new(),
-                    #[cfg(any(target_arch = "wasm32", test))]
-                    held: prior_held,
-                    #[cfg(any(target_arch = "wasm32", test))]
-                    places,
-                    #[cfg(any(target_arch = "wasm32", test))]
-                    added,
-                }))
-            });
-        }
-        out
-    };
-    let mut units = Listed::with_capacity(for_the_page, g.units.len(), 320);
-    let mut list_unit = |u: &Unit| {
-        units.push_onto(u, |fields| {
-            unit_extras(g, pid, u, omniscient, interactive, fields)
-        });
-    };
-    if omniscient {
-        g.units.values().for_each(&mut list_unit);
-    } else {
-        let mut known_units: BTreeMap<u32, &Unit> = g
-            .units
-            .values()
-            .filter(|u| {
-                let observed_pos = u.air_patrol_pos.unwrap_or(u.pos);
-                u.owner == pid
-                    || (vis.contains(&observed_pos)
-                        && viewers
-                            .iter()
-                            .any(|viewer| g.unit_visible_to(u.id, *viewer)))
-            })
-            .map(|unit| (unit.id, unit))
-            .collect();
-        if g.current == pid {
-            for unit in p.turn_units.values() {
-                let observed_pos = unit.air_patrol_pos.unwrap_or(unit.pos);
-                if !vis.contains(&observed_pos) {
-                    known_units.entry(unit.id).or_insert(unit);
-                }
-            }
-        }
-        known_units.into_values().for_each(&mut list_unit);
-    }
-    let mut unit_counts: Vec<(usize, usize)> = vec![(0, 0); g.players.len()];
-    for unit in g.units.values() {
-        if let Some(counts) = unit_counts.get_mut(unit.owner) {
-            counts.0 += 1;
-            if g.rules
-                .units
-                .get_interned(unit.kind)
-                .is_some_and(|spec| spec.class == "military")
-            {
-                counts.1 += 1;
-            }
-        }
-    }
-    let mut cities_by_owner: Vec<Vec<&City>> = vec![Vec::new(); g.players.len()];
-    for city in g.cities.values() {
-        if let Some(bucket) = cities_by_owner.get_mut(city.owner) {
-            bucket.push(city);
-        }
-    }
-    let spies: Vec<Value> = g
-        .spies
-        .values()
-        .filter(|spy| omniscient || spy.owner == pid || spy.captured_by == Some(pid))
-        .map(|spy| serde_json::to_value(spy).unwrap())
-        .collect();
-    let mut empire = [0.0f64; 6]; // food, prod, gold, sci, cul, faith
-    for city in &cities_by_owner[pid] {
-        let yields = g.city_yields(city.id);
-        empire[0] += yields.food;
-        empire[1] += yields.production;
-        empire[2] += yields.gold;
-        empire[3] += yields.science;
-        empire[4] += yields.culture;
-        empire[5] += yields.faith;
-    }
-    if let Some(adjustment) = g.observed_yield_adjustments.get(&pid) {
-        empire[0] += adjustment.food;
-        empire[1] += adjustment.production;
-        empire[2] += adjustment.gold;
-        empire[3] += adjustment.science;
-        empire[4] += adjustment.culture;
-        empire[5] += adjustment.faith;
-    }
-    // Founder-belief income and the Faith paid for unused Great Person
-    // points are collected by the empire, not by any city; the top bar
-    // shows them with the city sum, and so does this.
-    {
-        let extras = g.player_yield_extras(pid);
-        empire[2] += extras.gold;
-        empire[3] += extras.science;
-        empire[4] += extras.culture;
-        empire[5] += extras.faith;
-    }
+    // The tiles first: they answer the page's request, and the other lists are
+    // handed over beside them.
+    let MapTiles {
+        tiles,
+        camps,
+        sight_from_tiles,
+    } = MapTiles::known_to(&viewer, page_request);
+    let units = units_and_cities::units(&viewer, for_the_page);
+    let (cities, city_metrics) = units_and_cities::cities(&viewer, for_the_page);
+    let players = Standings::new(&viewer, city_metrics).rows();
 
-    let mut city_metrics: crate::fast_map::FastMap<u32, CityObsMetrics> =
-        crate::fast_map::FastMap::default();
-    enum KnownCity<'a> {
-        Live(&'a City),
-        Remembered(&'a RememberedCity),
-    }
-    let mut cities = Listed::with_capacity(for_the_page, g.cities.len(), 768);
-    let list_city = |city: KnownCity<'_>| match city {
-        KnownCity::Remembered(city) => {
-            let mut memory = city.clone();
-            g.refresh_defending_district_memory(&mut memory, &vis);
-            // Access opens a city whether or not anybody stands in sight of it.
-            let inside = g
-                .cities
-                .get(&city.id)
-                .filter(|now| now.owner == city.owner && g.sees_inside_city(pid, now));
-            if let Some(now) = inside {
-                memory.pop = now.pop;
-            }
-            cities.push(|fields| {
-                remembered_city(&memory, fields);
-                if let Some(now) = inside {
-                    city_inside(g, now, fields);
-                }
-            });
-        }
-        KnownCity::Live(city) => {
-            let metrics = cities.push(|fields| live_city(g, pid, city, omniscient, &vis, fields));
-            if let Some(metrics) = metrics {
-                city_metrics.insert(city.id, metrics);
-            }
-        }
-    };
-    if omniscient {
-        g.cities.values().map(KnownCity::Live).for_each(list_city);
-    } else {
-        let mut known_cities: BTreeMap<u32, KnownCity<'_>> = BTreeMap::new();
-        for viewer in &viewers {
-            for memory in g.players[*viewer].remembered_cities.values() {
-                if explored.contains(&memory.pos) && !vis.contains(&memory.pos) {
-                    known_cities
-                        .entry(memory.id)
-                        .and_modify(|known| {
-                            if matches!(known, KnownCity::Remembered(old) if memory.seen_turn > old.seen_turn)
-                            {
-                                *known = KnownCity::Remembered(memory);
-                            }
-                        })
-                        .or_insert(KnownCity::Remembered(memory));
-                }
-            }
-        }
-        for city in g.cities.values() {
-            if city.owner == pid || vis.contains(&city.pos) {
-                known_cities.insert(city.id, KnownCity::Live(city));
-            }
-        }
-        known_cities.into_values().for_each(list_city);
-    }
-    let unit_move_trails = if for_the_page && omniscient {
+    let mut observation = world(&viewer);
+    // Moved in, not written in the literal of `world`: `json!` copies whatever
+    // value it is given, and these are the document's largest.
+    observation["me"] = own_empire(&viewer);
+    observation["players"] = Value::Array(players);
+    // Where each unit has walked lately, oldest first. The client draws
+    // these as movement tails and walks its move animations along them.
+    // Unlike wars and strikes this is exactly the kind of thing fog is
+    // for, so a seated view gets its own routes whole and everyone
+    // else's clipped to the stretches it can currently see.
+    observation["unit_move_trails"] = if for_the_page && omniscient {
         // A spectator reads every trail as the engine keeps it.
         let mut text =
             Vec::with_capacity(g.chronicle.unit_move_trails.len().saturating_mul(96) + 2);
@@ -666,756 +297,18 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         hand_over("unit_move_trails", text);
         Value::Null
     } else {
-        Value::Array(unit_move_trails_json(g, pid, omniscient, &vis))
+        Value::Array(unit_move_trails_json(g, pid, omniscient, &viewer.in_sight))
     };
-    let camps: Vec<Value> = if for_the_page {
-        camps_from_docs
-    } else {
-        tiles
-            .iter()
-            .filter(|tile| tile["improvement"] == "barbarian_camp")
-            .map(|tile| tile["pos"].clone())
-            .collect()
-    };
-    let leading_score = g
-        .players
-        .iter()
-        .filter(|player| player.is_major())
-        .map(|player| g.team_score_rank_key(player.id).0)
-        .max()
-        .unwrap_or(0);
-    // What the Domination meter fills against: every city on the map, a
-    // city-state's and a free city's included. A host's public count stands in
-    // for a rival whose cities a mirrored board cannot all see, and an empire
-    // the seat has not met is on no ledger, this one included.
-    let city_total: usize = g
-        .players
-        .iter()
-        .filter(|player| omniscient || g.has_met(pid, player.id))
-        .map(|player| {
-            g.observed_public_empire_stats
-                .get(&player.id)
-                .and_then(|stats| stats.city_count)
-                .unwrap_or(cities_by_owner[player.id].len())
-        })
-        .sum();
-    // The religion count is global, even in a host's fogged view. Only
-    // pair it with the city total when that ledger covers the whole map.
-    let religious_city_total = (omniscient
-        || g.players
-            .iter()
-            .all(|player| !player.alive || g.has_met(pid, player.id)))
-    .then_some(city_total);
-    let mut minor_suzerain: Vec<Option<usize>> = vec![None; g.players.len()];
-    let mut suzerain_counts: Vec<usize> = vec![0; g.players.len()];
-    for player in &g.players {
-        if player.is_city_state() {
-            let suzerain = g.suzerain_of(player.id);
-            minor_suzerain[player.id] = suzerain;
-            if let Some(count) = player
-                .alive
-                .then_some(suzerain)
-                .flatten()
-                .and_then(|patron| suzerain_counts.get_mut(patron))
-            {
-                *count += 1;
-            }
-        }
-    }
-    let (monopoly_gold, monopoly_tourism) = g.monopoly_bonuses(pid);
-    let exoplanet_target = g.exoplanet_target(pid);
-    // Move the large arrays in afterwards. Naming them inside `json!` would
-    // serialize every document and coordinate pair a second time.
-    let players = g
-        .players
-        .iter()
-        .map(|o| {
-            // An empire nobody has met is not on anybody's ledger. Civ VI
-            // keeps an unmet civilization off the diplomacy ribbon, the
-            // victory tracker and the score list alike, so the whole
-            // dashboard below is withheld until contact rather than merely
-            // hidden by the client — an agent reading this protocol is owed
-            // the same fog a browser is. What survives is the seat's
-            // identity: its id and civ decide the jersey its cities fly, and
-            // whether it is still standing is already told by `wars`, which
-            // is deliberately reported whole. An omniscient spectator sees
-            // everyone, as it always has.
-            if !omniscient && !g.has_met(pid, o.id) {
-                return json!({
-                    "id": o.id,
-                    "civ": o.civ,
-                    "met": false,
-                    "alive": o.alive,
-                    "is_minor": o.is_minor,
-                    "is_barbarian": o.is_barbarian,
-                    "is_free_city": o.is_free_city,
-                    "team": o.team,
-                    "teammate": false,
-                });
-            }
-            // Civ VI's diplomacy ribbon keeps every major's broad empire
-            // output visible.  These are aggregate public indicators rather
-            // than hidden city details, and make spectator comparisons useful.
-            let owner_cities = &cities_by_owner[o.id];
-            let public_stats = g.observed_public_empire_stats.get(&o.id);
-            let output = empire_output_for_cities(g, o.id, owner_cities);
-            let modeled_population: i32 = owner_cities.iter().map(|city| city.pop).sum();
-            let city_count = public_stats
-                .and_then(|stats| stats.city_count)
-                .unwrap_or(owner_cities.len());
-            let total_population = public_stats
-                .and_then(|stats| stats.population)
-                .unwrap_or(modeled_population);
-            let military = g.military_power(o.id).round() as i64;
-            // How many units this civilization fields, and how many of them
-            // fight. A native world counts its own roster. A mirrored board
-            // holds only the rival units the seat can see, so there the host's
-            // count of the whole roster is the figure, and an export from
-            // before the host sent one leaves the cell empty rather than
-            // passing a fogged count off as an army.
-            let (unit_count, military_unit_count) = match public_stats {
-                Some(stats) => (stats.unit_count, stats.military_unit_count),
-                None => {
-                    let (all, fighting) = unit_counts[o.id];
-                    (Some(all), Some(fighting))
-                }
-            };
-            // Four per-city averages for the standings (operator 2026-11-26:
-            // "to the right of city let's track avg loyalty. to the right of
-            // pop, lets track avg housing surplus. . to the right of food,
-            // lets track avg happiness", then "lets change food to avg food
-            // surplus"). Food surplus is what the cities grow less the two
-            // Food each citizen eats, Civ VI's Food Surplus before growth
-            // modifiers, read off the same public figures FOOD always was, so
-            // a mirrored rival has it too. Loyalty, spare housing and
-            // amenities over need (happiness) are city details Civ VI shows
-            // only to the city's owner: a seat reads its own, the spectator
-            // reads everyone's, and a mirrored board, whose host does not send
-            // them, leaves the cells empty rather than averaging a fogged one.
-            let avg_food_surplus = (city_count > 0).then(|| {
-                round1((output.food - 2.0 * f64::from(total_population)) / city_count as f64)
-            });
-            let city_detail_visible = (omniscient || o.id == pid) && public_stats.is_none();
-            let (avg_loyalty_per_turn, avg_housing_surplus, avg_amenity_surplus, p10_happiness) =
-                if city_detail_visible && !owner_cities.is_empty() {
-                    let mut loyalty_sum = 0.0_f64;
-                    let mut housing_sum = 0.0_f64;
-                    let mut amenity_sum = 0_i64;
-                    let mut happiness: Vec<(u32, i64)> = Vec::with_capacity(owner_cities.len());
-                    for city in owner_cities {
-                        let metrics =
-                            city_metrics
-                                .get(&city.id)
-                                .copied()
-                                .unwrap_or_else(|| CityObsMetrics {
-                                    housing_headroom: g.city_housing_headroom(city),
-                                    loyalty_per_turn: g.city_loyalty_per_turn(city),
-                                    amenity_surplus: g.city_amenity_surplus(city),
-                                });
-                        loyalty_sum += metrics.loyalty_per_turn;
-                        housing_sum += metrics.housing_headroom;
-                        amenity_sum += metrics.amenity_surplus;
-                        happiness.push((city.id, metrics.amenity_surplus));
-                    }
-                    let count = owner_cities.len() as f64;
-                    (
-                        Some(round1(loyalty_sum / count)),
-                        Some(round1(housing_sum / count)),
-                        Some(round1(amenity_sum as f64 / count)),
-                        tenth_percentile(happiness),
-                    )
-                } else {
-                    (None, None, None, None)
-                };
-            let mission_to_them = g.diplomatic_mission_to(pid, o.id);
-            let mission_to_me = g.diplomatic_mission_to(o.id, pid);
-            // A finished device is an empire-scale fact of the same kind as
-            // military strength, and it goes on the public ledger for the same
-            // reason: the standings ribbon compares empires somebody has met.
-            // The two classes are reported apart because they are two different
-            // weapons — one blast ring against two, and a maintenance bill to
-            // match — and the browser adds them for the one figure it shows.
-            let devices = |key: &str| o.counters.get(key).copied().unwrap_or(0).max(0);
-            // The FPT asterisk marks every civilization that founded a
-            // religion. It used to require a city that still follows the
-            // faith, and in a mirrored game the seat cannot see a fogged
-            // rival city's religion: G235353Z at t149 marked Portugal (our
-            // own cities are Catholic) and missed Nubia's Islam and Hungary's
-            // Confucianism. Founding is public history, so the host's founder
-            // list (`apply_player_religion`) is the whole answer. The key
-            // keeps its name for recorded replays.
-            let founded_religion_exists = o.religion.is_some();
-            json!({
-                "id": o.id, "civ": o.civ,
-                "met": true,
-                "leader": g.observed_leader_types.get(&o.id)
-                    .map(|leader| leader
-                        .trim_start_matches("LEADER_")
-                        .replace('_', " ")
-                        .to_lowercase()
-                        .split_whitespace()
-                        .map(|word| {
-                            let mut chars = word.chars();
-                            chars.next().map(|first| first.to_uppercase().collect::<String>()
-                                + chars.as_str()).unwrap_or_default()
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" "))
-                    .or_else(|| g.rules.civs.get(&o.civ).map(|c| c.leader.clone())),
-                "leader_type": g.observed_leader_types.get(&o.id),
-                // A leader's agenda is public knowledge in Civ VI once you
-                // have met them, and so is roughly how they feel about you.
-                "agenda": g.agenda_of(o.id).map(|agenda| json!({
-                    "name": agenda.name,
-                    "description": agenda.description,
-                })),
-                "opinion_of_me": round1(g.agenda_opinion(o.id, pid)),
-                "relationship_opinion_of_me": round1(g.relationship_opinion(o.id, pid)),
-                "alive": o.alive,
-                "is_minor": o.is_minor,
-                "is_barbarian": o.is_barbarian,
-                "is_free_city": o.is_free_city,
-                "cs_type": if o.is_city_state() {
-                    Some(g.cs_type(&o.civ))
-                } else {
-                    None
-                },
-                "suzerain": minor_suzerain[o.id],
-                "my_envoys": g.envoys_at(pid, o.id),
-                "dvp": o.dvp,
-                "domestic_tourists": g.domestic_tourists(o.id),
-                "foreign_tourists": g.foreign_tourists(o.id),
-                "science_projects": o.science_projects,
-                // Lagrange Laser Stations this civilization has put up to
-                // hurry its expedition. The project is repeatable, so it is a
-                // count and no row of `science_projects`, and the viewer
-                // launches one rocket for each it sees added. A Terrestrial
-                // Laser Station is not counted: it is built where it stands
-                // and nothing leaves the ground.
-                "laser_stations": devices("project:lagrange_laser_station"),
-                "exoplanet_distance": round1(g.science_victory_points(o.id)),
-                "government": o.government,
-                "anarchy_turns": o.anarchy_turns,
-                "age": o.age,
-                "score": g.score(o.id),
-                "cities": city_count,
-                "population": total_population,
-                "avg_loyalty_per_turn": avg_loyalty_per_turn,
-                "avg_housing_surplus": avg_housing_surplus,
-                "avg_food_surplus": avg_food_surplus,
-                "avg_amenity_surplus": avg_amenity_surplus,
-                "p10_amenity_surplus": p10_happiness.map(|(_, surplus)| surplus),
-                "p10_amenity_city": p10_happiness.map(|(city, _)| city),
-                "suzerain_count": public_stats
-                    .and_then(|stats| stats.suzerain_count)
-                    .unwrap_or(suzerain_counts[o.id]),
-                "wonder_count": public_stats
-                    .and_then(|stats| stats.wonder_count)
-                    .unwrap_or_else(|| owner_cities.iter()
-                        .map(|city| city.wonders.len())
-                        .sum::<usize>()),
-                "victories": if o.is_major() {
-                    Some(victory_progress_json(
-                        g,
-                        o.id,
-                        leading_score,
-                        city_count,
-                        city_total,
-                        religious_city_total,
-                    ))
-                } else {
-                    None
-                },
-                "gold": round1(o.gold),
-                "gold_per_turn": round1(o.gold_per_turn),
-                "bankruptcy_amenity_penalty": o.bankruptcy_amenity_penalty,
-                "faith": round1(o.faith),
-                "founded_religion_exists": founded_religion_exists,
-                "yields": tenths(&output),
-                // The yields added up over the turns this world has played.
-                // A mirrored board's rivals are read from the host, which
-                // keeps no such record, so they have none.
-                "totals": (public_stats.is_none() && o.is_major())
-                    .then(|| totals_json(&totals[o.id])),
-                "tourism_per_turn": round1(public_stats
-                    .and_then(|stats| stats.tourism_per_turn)
-                    .unwrap_or_else(|| g.tourism_per_turn(o.id))),
-                "military": military,
-                "unit_count": unit_count,
-                "military_unit_count": military_unit_count,
-                "nuclear_devices": public_stats
-                    .and_then(|stats| stats.nuclear_devices)
-                    .unwrap_or_else(|| devices("project_effect:nuclear_devices")),
-                "thermonuclear_devices": public_stats
-                    .and_then(|stats| stats.thermonuclear_devices)
-                    .unwrap_or_else(|| devices("project_effect:thermonuclear_devices")),
-                // ⚠ WHAT THE HOST SAID, kept apart from what CIVVIS MODELS.
-                // `military` above is `military_power`, which is deliberately
-                // `max(observed, our own strength sum)` — so for our OWN seat,
-                // where we can see every unit, our sum can win the max and the
-                // figure legitimately exceeds the host's. For a RIVAL the sum is
-                // fog-limited, so the host's number wins.
-                //
-                // That makes `military` the wrong thing for `civ6_mirror_check`
-                // to compare: it reported `seat 0 military Civ6=520 CIVVIS=545`
-                // as a DISAGREEMENT when the mapping was perfect and only the
-                // model differed. A check that cries wolf gets ignored.
-                //
-                // This is the mapped value alone, so the checker can verify the
-                // BRIDGE (did the export land?) rather than the MODEL.
-                "observed_military": g
-                    .observed_military_power
-                    .get(&o.id)
-                    .copied()
-                    .map(|value| value.round() as i64),
-                // The domination lane's own number on the shipped overview:
-                // the army without the treasury, where `military` folds Gold in.
-                "military_no_treasury": public_stats
-                    .and_then(|stats| stats.military_no_treasury)
-                    .map(|value| value.round() as i64),
-                "team": o.team,
-                "teammate": g.same_team(pid, o.id),
-                "at_war_with_me": g.is_at_war(pid, o.id),
-                "grievances_against_me": o.grievances.get(&pid).copied().unwrap_or(0.0),
-                "my_grievances": p.grievances.get(&o.id).copied().unwrap_or(0.0),
-                "friend": g.are_friends(pid, o.id),
-                "allied": g.are_allied(pid, o.id),
-                "alliance": g.alliance_with(pid, o.id),
-                "relationship": g.relationship_state(pid, o.id),
-                "their_relationship": g.relationship_state(o.id, pid),
-                // Keep the old delegation-named fields for API consumers,
-                // but publish neutral names too: an Embassy replaces a
-                // Delegation and is not a second kind of delegation.
-                "mission_to_them": mission_to_them,
-                "mission_to_me": mission_to_me,
-                "delegation_to_them": mission_to_them,
-                "delegation_to_me": mission_to_me,
-                "diplomatic_visibility": round1(g.diplomatic_visibility(pid, o.id)),
-                "open_borders_to_me": g.has_open_borders(pid, o.id),
-                "my_open_borders_to_them": g.has_open_borders(o.id, pid),
-            })
-        })
-        .collect::<Vec<Value>>();
-    let mut observation = json!({
-        "turn": g.turn,
-        "max_turns": g.max_turns,
-        // `max_turns` remains the setup value a successor game should inherit.
-        // This nullable field is the live rule: playing on explicitly removes
-        // that cap, so clients must display infinity rather than a stale turn.
-        "turn_limit": g.turn_limit(),
-        "seed": g.seed,
-        "game_speed": g.game_speed.id(),
-        // What a Delegation and an Embassy cost at this speed.
-        "mission_gold": {
-            "delegation": g.diplomatic_mission_gold(crate::game::DELEGATION_GOLD),
-            "embassy": g.diplomatic_mission_gold(crate::game::EMBASSY_GOLD),
-        },
-        // The setup panel can faithfully read a running arena back after a
-        // reload, including its selected deadline. Worlds carry the stock
-        // value but never consult it.
-        "tactics": g.tactics,
-        // Where each side's flag stands, on the arena shape that plants
-        // them. Published to every viewer **through the fog**, deliberately:
-        // a flag is the battle's objective and its position is common
-        // ground — both commanders marched in knowing where the other's
-        // flag was, and a capture-the-flag battle in which you must first go
-        // and find the thing you are capturing is a different game. What the
-        // fog still hides is everything around it: whose army is standing
-        // there and in what strength.
-        "arena_flags": g.arena_flags
-            .iter()
-            .map(|(owner, at)| json!({"owner": owner, "pos": at}))
-            .collect::<Vec<_>>(),
-        // The handicap the game is being played on. The save list has always
-        // reported this for games nobody is playing; without it here the setup
-        // panel could not tell a reloaded page which difficulty the game on
-        // screen was started at, and offered to restart it at the stock one.
-        "difficulty": g.difficulty,
-        // The seats dealt their own place on the scale of cheating (0 to 6,
-        // `Game::seat_cheat_levels`), by seat. Empty on an ordinary table.
-        "seat_cheat_levels": g.seat_cheat_levels,
-        "world_era": g.world_era,
-        // The bomb is invented once, for the whole world. This says only that
-        // somebody has finished the research that unlocks nuclear devices —
-        // never who — so it is a fact about the age like `world_era` beside it
-        // rather than a look inside a rival's tech tree. Nothing un-invents it:
-        // a world that has built the bomb has built it even after the empire
-        // that did is gone. Which research it is comes from the rules, so the
-        // tech's name is not written down a second time here.
-        "nuclear_weapons_unlocked": g.rules.projects.get("build_nuclear_device")
-            .and_then(|spec| spec.tech.as_ref())
-            .is_some_and(|tech| g.players.iter().any(|p| p.techs.contains(tech))),
-        "climate_phase": g.climate_phase,
-        "climate_points": g.climate_points(),
-        "disaster_intensity": g.disaster_intensity(),
-        // Weather is only reported where the player can actually see it, and
-        // a drought is trimmed to the tiles they can see it on.
-        "storms": g
-            .storms
-            .iter()
-            .filter(|storm| omniscient || vis.contains(&storm.pos))
-            .map(|storm| {
-                json!({
-                    "kind": storm.kind,
-                    "pos": [storm.pos.0, storm.pos.1],
-                    "severity": storm.severity,
-                    "ends": storm.ends,
-                })
-            })
-            .collect::<Vec<_>>(),
-        // Traders between their cities, where this viewer can see them. Idle
-        // ones are ordinary units; these are what a raider plunders.
-        "road_traders": g
-            .routes
-            .iter()
-            .filter_map(|route| Some((route, g.trader_position(route)?)))
-            .filter(|(route, at)| {
-                g.city_at(*at).is_none()
-                    && (omniscient || route.owner == pid || vis.contains(at))
-            })
-            .map(|(route, at)| {
-                json!({
-                    "id": format!("{}-{}", route.origin, route.dest),
-                    "owner": route.owner,
-                    "pos": [at.0, at.1],
-                })
-            })
-            .collect::<Vec<_>>(),
-        "droughts": g
-            .droughts
-            .iter()
-            .filter_map(|drought| {
-                let tiles: Vec<[i32; 2]> = drought
-                    .tiles
-                    .iter()
-                    .filter(|pos| omniscient || vis.contains(*pos))
-                    .map(|pos| [pos.0, pos.1])
-                    .collect();
-                (!tiles.is_empty()).then(|| {
-                    json!({
-                        "tiles": tiles,
-                        "severity": drought.severity,
-                        "ends": drought.ends,
-                    })
-                })
-            })
-            .collect::<Vec<_>>(),
-        "player": pid,
-        "current": g.current,
-        "map": {
-            "size": g.map_size().id,
-            "size_name": g.map_size().name,
-            "script": g.map_script.id(),
-            // The world's shape, which the browser needs in order to know
-            // whether it is drawing a rectangle or a globe. It is read off the
-            // map rather than off the setup, so a loaded save answers too.
-            "shape": crate::setup::MapTopology::of_world(&g.map).id(),
-            // Whether east and west are the same edge. A Tactics arena is the
-            // one shape where they are not, and the browser cannot infer that
-            // from `shape`: an arena is flat like every stock script and only
-            // its walls tell it apart. Without this the chart unrolls a walled
-            // field, and a unit at the east wall is drawn past the west one.
-            "wrap_x": g.map.wraps_east_west(),
-            "poles": g.map_poles.id(),
-            "start_position": g.start_position.id(),
-            "world_age": g.world_age.id(),
-            "width": g.map.width,
-            "height": g.map.height,
-            "default_players": g.map_size().default_players,
-            "max_players": g.map_size().max_players,
-            "default_city_states": g.map_size().default_city_states,
-            "max_city_states": g.map_size().max_city_states,
-            "max_religions": g.max_religions(),
-            "natural_wonders": g.map_size().natural_wonders,
-            "continents": g.map_size().continents,
-        },
-        "camps": camps,
-        "spies": spies,
-        "me": {
-            "team": p.team,
-            "gold": round1(p.gold), "faith": round1(p.faith),
-            "gold_per_turn": round1(p.gold_per_turn),
-            "bankruptcy_amenity_penalty": p.bankruptcy_amenity_penalty,
-            "techs": p.techs, "research": p.research,
-            "research_progress": round1(p.research_progress),
-            // A spectator watches from above the world rather than inside it,
-            // so it is never the party that has to find north.
-            "found_north": omniscient || p.techs.contains(&Name::new(NORTH_TECH)),
-            "north_tech": NORTH_TECH,
-            // Whether this people's knowledge has ever run the whole way round
-            // the world, which is how a civilization finds out that it does
-            // come back on itself and how far round it is. Until then their
-            // chart is an open sheet that stops where they have stopped, and
-            // the world does not helpfully repeat past the edge of it. A
-            // spectator is not living in the world and is told at once.
-            "went_around": omniscient || p.went_around,
-            // The same arrangement one step further out: a spectator is above
-            // the world rather than on it, so it was never in any doubt about
-            // the shape of the thing or about what else is out there.
-            "knows_globe": omniscient || knows_globe(p),
-            "globe_techs": GLOBE_TECHS,
-            "globe_great_person": GLOBE_GREAT_PERSON,
-            // The middle rung: the outer system, and the neighbourhood with
-            // real distances on it. Reported the same way and for the same
-            // reason as the two either side of it.
-            "sees_outer_system": omniscient || sees_outer_system(p),
-            "outer_system_techs": OUTER_SYSTEM_TECHS,
-            "outer_system_great_person": OUTER_SYSTEM_GREAT_PERSON,
-            "sees_exoplanet": omniscient || p.science_projects.contains(EXOPLANET_EYE),
-            "exoplanet_eye": EXOPLANET_EYE,
-            "civics": p.civics, "civic": p.civic,
-            "civic_progress": round1(p.civic_progress),
-            "government": p.government,
-            "anarchy_turns": p.anarchy_turns,
-            "pending_government": p.pending_government,
-            "past_governments": p.past_governments,
-            "influence": round1(p.influence),
-            "envoys_free": p.envoys_free,
-            "envoys": p.envoys,
-            // What each met city-state is asking this civilization for, and
-            // the Envoy it pays. Per pair: a rival's quest from the same
-            // city-state is its own business.
-            "city_state_quests": p.quests.iter().map(|(minor, quest)| {
-                serde_json::json!({
-                    "city_state": minor,
-                    "kind": quest.kind,
-                    "target": quest.target,
-                    "name": Game::quest_name(&quest.kind),
-                    "description": g.quest_description(quest),
-                })
-            }).collect::<Vec<_>>(),
-            "diplomatic_favor": round1(p.diplomatic_favor),
-            "power_fuel_consumed": p.power_fuel_consumed,
-            "co2_emissions": round1(p.co2_emissions),
-            "global_co2": round1(g.global_co2_emissions()),
-            "trade_capacity": g.trade_capacity(pid),
-            "gpp": p.gpp,
-            "gp_claimed": p.gp_claimed,
-            // Which named person each kind is currently offering, and what it
-            // costs. This is a world fact — it depends on who every other
-            // civilization has retired — so a client cannot derive it, and
-            // without it a Great People screen can only say "a Great
-            // Merchant" where Civ 6 says "Marco Polo, 60 Faith".
-            "great_person_offers": p.gpp.keys()
-                .filter_map(|kind| {
-                    let (id, spec) = g.current_great_person(kind)?;
-                    Some((kind.clone(), json!({
-                        "id": id,
-                        "name": spec.name,
-                        "era": spec.era,
-                        "points": round1(g.gp_cost(pid, kind)),
-                        "gold": g.great_person_patronage_price(pid, kind, "gold").map(round1),
-                        "faith": g.great_person_patronage_price(pid, kind, "faith").map(round1),
-                        "effects": spec.effects.keys().collect::<Vec<_>>(),
-                        // Enough points is not always enough: a Great
-                        // Scientist wants a Campus, a Great Writer wants an
-                        // open Great Work slot. Say which, or the card reads
-                        // as broken.
-                        "blocked": g.great_person_blocker(pid, kind),
-                    })))
-                })
-                .collect::<serde_json::Map<_, _>>(),
-            "great_people": p.great_people,
-            // Every Great Work this empire holds, as the piece it is — kind,
-            // the era it was made in, who made it — so the Great Works
-            // screen can say what the collection is rather than how big.
-            "great_work_pieces": p.great_work_pieces,
-            "era_score": p.era_score,
-            "normal_age_threshold": p.normal_age_threshold,
-            "golden_age_threshold": p.golden_age_threshold,
-            "dedications": p.dedications,
-            "dedication_choices": p.dedication_choices,
-            "available_dedications": g.available_dedications(pid),
-            "governors": p.governors,
-            "governor_roster": p.governor_roster,
-            "governor_titles": g.governor_titles(pid),
-            "governor_titles_available": g.governor_titles_available(pid),
-            "dvp": p.dvp,
-            "grievances": p.grievances,
-            "denounced_until": p.denounced_until,
-            "denounced_since": p.denounced_since,
-            "friends_until": p.friends_until,
-            "open_borders_until": p.open_borders_until,
-            "alliances": p.alliances,
-            "diplomatic_missions": p.diplomatic_missions,
-            "promises": p.promises,
-            "diplomatic_incidents": p.diplomatic_incidents,
-            "broken_promises_until": p.broken_promises_until,
-            "age": p.age,
-            "tourism": round1(p.tourism_lifetime),
-            "religious_tourism": round1(p.religious_tourism_lifetime),
-            "tourism_pressure": g.players.iter()
-                .filter(|target| target.id != pid && target.is_major())
-                .map(|target| (target.id.to_string(), round1(g.tourism_pressure_against(pid, target.id))))
-                .collect::<BTreeMap<_, _>>(),
-            "monopoly_gold_per_turn": round1(monopoly_gold),
-            "monopoly_tourism_pct": round1(monopoly_tourism),
-            "secret_society": p.secret_society,
-            "domestic_tourists": g.domestic_tourists(pid),
-            "foreign_tourists": g.foreign_tourists(pid),
-            "science_projects": p.science_projects,
-            "exoplanet_distance": round1(g.science_victory_points(pid)),
-            "exoplanet_speed": round1(g.exoplanet_speed(pid)),
-            // Which world this expedition is aimed at, and how much of the
-            // neighbourhood this civilization has found. Before the launch the
-            // target is what it *would* set out for, which is what makes the
-            // survey legible while there is still time to deepen it.
-            "exoplanet_target": exoplanet_target.id,
-            "exoplanet_target_name": exoplanet_target.name,
-            "exoplanet_target_ly": exoplanet_target.light_years,
-            "exoplanet_launched": p.exoplanet_target.is_some(),
-            "exoplanet_surveyed": g.exoplanet_survey(pid).len(),
-            "exoplanet_roster": EXOPLANET_TARGETS.len(),
-            // The Moon, in the Modified Future Era. The piles are one shared
-            // body rather than this civilization's holdings, so they are
-            // reported to everybody who can see the Moon at all — knowing how
-            // much a rival has already taken out is most of what makes the
-            // race a race. Empty in a classic game, where the Moon has no ore.
-            "moon_deposits": g.moon_ores().iter()
-                .map(|ore| json!({"id": ore, "left": round1(g.moon_deposit(ore))}))
-                .collect::<Vec<_>>(),
-            "mass_drivers": g.mass_drivers(pid),
-            "mass_driver_site": p.mass_driver_site,
-            "mass_driver_ore": p.mass_driver_ore,
-            "mass_driver_shots": p.mass_driver_shots,
-            "pantheon": p.pantheon,
-            "religion": p.religion,
-            "religion_beliefs": p.religion_beliefs,
-            "prophet_pending": p.prophet_pending,
-            "routes": g.routes.iter().filter(|r| r.owner == pid)
-                .map(|r| json!({"origin": r.origin, "dest": r.dest, "ends": r.ends}))
-                .collect::<Vec<_>>(),
-            "resources": g.rules.resources.iter()
-                .filter(|(_, spec)| matches!(spec.class.as_str(), "luxury" | "strategic"))
-                .filter(|(resource, _)| g.resource_visible_to(pid, resource))
-                .map(|(resource, spec)| json!({
-                    "id": resource,
-                    "class": spec.class,
-                    "native": g.connected_resource_count(pid, resource),
-                    "available": g.resource_access_count(pid, resource),
-                    "controlled": (spec.class == "luxury")
-                        .then(|| g.controlled_resource_count(pid, resource)),
-                    "stockpile": (spec.class == "strategic")
-                        .then(|| round1(g.strategic_stockpile(pid, resource))),
-                    "capacity": (spec.class == "strategic")
-                        .then(|| round1(g.strategic_stockpile_capacity(pid))),
-                    "per_turn": (spec.class == "strategic")
-                        .then(|| round1(g.strategic_resource_rate(pid, resource))),
-                    "shortage": (spec.class == "strategic").then(|| {
-                        p.strategic_resource_shortages
-                            .get(resource)
-                            .copied()
-                            .unwrap_or(0)
-                    }),
-                }))
-                .collect::<Vec<_>>(),
-            "policies": p.policies,
-            "policy_slots": g.gov_slots(pid),
-            "policy_change_cost": g.policy_change_cost(pid),
-            "available_policies": g.available_policies(pid),
-            "boosted_techs": p.boosted_techs,
-            "boosted_civics": p.boosted_civics,
-            "yields": {
-                "food": round1(empire[0]), "production": round1(empire[1]),
-                "gold": round1(empire[2]), "science": round1(empire[3]),
-                "culture": round1(empire[4]), "faith": round1(empire[5]),
-            },
-        },
-        "quick_deals": if omniscient { Vec::new() } else { g.quick_deals(pid) },
-        "active_trade_deals": g.active_trade_deals.iter()
-            .filter(|deal| deal.from == pid || deal.to == pid)
-            .collect::<Vec<_>>(),
-        "pending_deals": g.pending_deals.iter()
-            .filter(|deal| deal.from == pid || deal.to == pid)
-            .collect::<Vec<_>>(),
-        "congress": g.congress,
-        "active_congress_effects": g.active_congress_effects,
-        "pending_emergencies": g.pending_emergencies,
-        "active_emergencies": g.active_emergencies,
-        "competitions": g.running_competitions().collect::<Vec<_>>(),
-        "barbarian_alerts": g.barb_alerted_until.iter()
-            .filter(|(camp, _)| {
-                if omniscient {
-                    g.map.tiles.contains_key(camp)
-                } else {
-                    vis.contains(camp)
-                }
-            })
-            .map(|(camp, until)| json!({
-                "camp": [camp.0, camp.1],
-                "target": g.barb_camp_targets.get(camp).map(|target| [target.0, target.1]),
-                "until": until,
-            }))
-            .collect::<Vec<_>>(),
-        // Every detonation, newest last. Shown whole for the same reason wars
-        // are: a mushroom cloud is not a thing one civilization keeps to
-        // itself, and a client needs the account to place the blast on the map
-        // rather than inferring one from a ring of fallout.
-        "nuclear_strikes": nuclear_strikes_json(g),
-        // Every black swan struck on this world, oldest first, and whether
-        // some part of it is still going on (`game/black_swan.rs`). World
-        // news, like a detonation: empty in a game nobody struck one on.
-        "black_swans": g.black_swans.iter().map(|swan| swan.json(g.turn)).collect::<Vec<_>>(),
-        // The whole game, turn by turn, for the result screen's graphs. Only
-        // a finished game sends it: the story is over, so nothing in it is
-        // still fog, and a running game's frames do not carry the weight.
-        "game_stats": if g.is_finished() { game_stats_json(g) } else { Value::Null },
-        "winner": g.winner,
-        "winners": g.winning_players(),
-        // A terminal Tactics draw has no winner, so clients must not infer
-        // liveness from `winner` alone. `draw` makes that one result explicit;
-        // `finished` is the generic lifecycle answer every driver needs.
-        "finished": g.is_finished(),
-        "draw": g.is_draw(),
-        "victory_type": g.victory_type,
-        // How that result is written: the type for every ordinary victory, and
-        // the Mercy Rule's lane notation for a mercy ending, composed here so
-        // every surface says the same thing about the same game. Empty while a
-        // game is live, exactly as `victory_type` is.
-        "victory_label": g.victory_label(),
-        // The turn a finished game is reported on, which is usually the live
-        // turn of a victory. A score tiebreak or Tactics draw is settled on
-        // the wrap out of the final turn, so a 250-turn game reads turn 250
-        // and not the turn 251 nobody plays. Empty while a game is live.
-        "victory_turn": g.is_finished().then(|| g.reported_turn()),
-        // The result this world was already given, if it was asked for one
-        // more turn. The game is live again, so `winner` is empty; this is how
-        // a viewer is still told whose victory the extra turns are borrowed
-        // from, and what can end the continuation.
-        // The only civilization left, once there is one. "Last civ standing" means
-        // playing to this point, so a result already here has no turn to give.
-        "last_civ_standing": g.last_side_standing(),
-        "decided": g.decided.as_ref().map(|decided| json!({
-            "winner": decided.winner,
-            "civ": g.players.get(decided.winner).map(|player| player.civ.clone()),
-            "victory_type": decided.victory_type,
-            "victory_label": decided.victory_label(),
-            "turn": decided.turn,
-            "mode": decided.mode.as_str(),
-        })),
-        // What has happened to this civilization lately, newest last. An
-        // omniscient viewer watches whichever seat it is observing, so the
-        // spectator log follows the same seat as the rest of the frame.
-        "events": recent_events(g, pid, omniscient),
-    });
-    // Moved in, not written in the literal above: `json!` copies whatever value
-    // it is given, and these are the document's largest.
-    observation["players"] = Value::Array(players);
-    // Where each unit has walked lately, oldest first. The client draws
-    // these as movement tails and walks its move animations along them.
-    // Unlike wars and strikes this is exactly the kind of thing fog is
-    // for, so a seated view gets its own routes whole and everyone
-    // else's clipped to the stretches it can currently see.
-    observation["unit_move_trails"] = unit_move_trails;
     // Who is fighting whom, since when, and at what cost. War is the one
     // part of the world every civilization can see from the outside, and
     // the diplomacy panel above already names every player, so this is
     // shown whole rather than through the viewer's fog.
-    observation["wars"] = Value::Array(wars_json(g, (!omniscient).then_some(explored)));
+    observation["wars"] = Value::Array(wars_json(g, viewer.explored.as_ref()));
     // Who stands with whom right now, pair by pair: the world-level
     // answer `players[]` cannot give, because each row there only says
     // how that civilization stands with the seat being observed.
     observation["world_politics"] = world_politics_json(g, pid, omniscient);
+    observation["camps"] = Value::Array(camps);
     observation["map"]["tiles"] = Value::Array(tiles);
     if let Some(zones) = g.map.portal_zones() {
         observation["map"]["zones"] = json!(zones);
@@ -1423,64 +316,16 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     observation["units"] = units.answer("units");
     observation["cities"] = cities.answer("cities");
     if sight_from_tiles {
+        // Both sight lists are the positions of the tiles in this very order.
+        // Only a reader that can restore the lists after applying its tile
+        // patch may use this representation.
         observation["map"]["sight_from_tiles"] = Value::Bool(true);
         return observation;
     }
-    // The spectator set comes straight from the tile keys. A player's
-    // remembered positions still need to be clipped to the current map.
-    let on_map = |pos: &&Pos| omniscient || g.map.tiles.contains_key(pos);
-    let coordinate = |&(x, y): &Pos| Value::Array(vec![x.into(), y.into()]);
-    let visible = if omniscient {
-        Value::Array(g.map.tiles.keys().map(coordinate).collect())
-    } else {
-        Value::Array(vis.iter().filter(on_map).map(coordinate).collect())
-    };
-    // The sight perimeter uses exact visibility. Until End Turn the acting
-    // player also keeps the ground seen earlier this turn, in map order.
-    observation["turn_visible"] = if !omniscient && g.current == pid && !p.turn_visible.is_empty() {
-        Value::Array(
-            vis.union(&p.turn_visible)
-                .filter(on_map)
-                .map(coordinate)
-                .collect(),
-        )
-    } else {
-        visible.clone()
-    };
+    let (visible, turn_visible) = viewer.sight_lists();
     observation["visible"] = visible;
+    observation["turn_visible"] = turn_visible;
     observation
-}
-
-/// What an observation says of a unit besides the unit's own fields.
-fn unit_extras(
-    g: &Game,
-    pid: usize,
-    u: &Unit,
-    omniscient: bool,
-    interactive: bool,
-    out: &mut Fields,
-) {
-    out.put("embarked", g.is_embarked(u));
-    // Reachability is an interactive-player affordance. Computing it
-    // for every unit of the currently observed AI can dominate late-
-    // game spectator responses even though spectate mode has no legal
-    // movement actions.
-    if u.owner == pid && interactive {
-        out.put("reachable", g.reachable(u.id));
-        // The per-edge companion: which single steps the remaining
-        // movement affords, so a client can draw how the range is
-        // entered. Only the engine knows step costs, rivers and ZOC,
-        // so the client must not re-derive these from `reachable`.
-        out.put("reach_steps", g.reach_steps(u.id));
-        if let Some((target, gold, _)) = g.unit_gold_upgrade_offer(pid, u.id) {
-            out.put("upgrade", json!({ "to": target, "gold": gold }));
-        }
-    }
-    // Whether the unit has been left behind by the ruleset is worth
-    // showing even when the upgrade itself is out of reach this turn.
-    if u.owner == pid || omniscient {
-        out.put("obsolete", g.unit_is_obsolete(u.owner, u.kind));
-    }
 }
 
 /// The standing relationships between the world's major civilizations, one
@@ -2401,6 +1246,17 @@ struct TileOwner<'a> {
     city_name: Option<&'a str>,
 }
 
+impl<'a> TileOwner<'a> {
+    /// Whose city `tile` belongs to now.
+    fn now(g: &'a Game, tile: &Tile) -> Self {
+        let city = tile.owner_city.and_then(|city| g.cities.get(&city));
+        Self {
+            owner: city.map(|city| city.owner),
+            city_name: city.map(|city| city.name.as_str()),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum TileLiveness {
     Remembered,
@@ -2413,11 +1269,7 @@ fn tile_doc_in_sight<'a>(
     tile: &'a Tile,
     planned: &BTreeMap<Pos, Name>,
 ) -> TileDoc<'a> {
-    let city = tile.owner_city.and_then(|city| ctx.g.cities.get(&city));
-    let owner = TileOwner {
-        owner: city.map(|city| city.owner),
-        city_name: city.map(|city| city.name.as_str()),
-    };
+    let owner = TileOwner::now(ctx.g, tile);
     let live = TileLiveness::Live { on_map: true };
     let planned_here = if planned.is_empty() {
         None
@@ -2780,6 +1632,32 @@ pub(crate) fn with_whole_map_as_text<T>(
     (answer, tiles)
 }
 
+/// Answer the page's request with this observation's tiles. `held` is what the
+/// page said it holds, and `places` and `added` are a seat's: see
+/// [`FrameTileMarks`].
+fn answer_with_tiles(
+    marks: Vec<u64>,
+    text: TileText,
+    held: Option<Vec<u64>>,
+    places: Vec<Pos>,
+    added: Option<Vec<usize>>,
+) {
+    #[cfg(not(any(target_arch = "wasm32", test)))]
+    let _ = (held, places, added);
+    let frame = FrameTileMarks {
+        marks,
+        text: Some(text),
+        parts: Vec::new(),
+        #[cfg(any(target_arch = "wasm32", test))]
+        held,
+        #[cfg(any(target_arch = "wasm32", test))]
+        places,
+        #[cfg(any(target_arch = "wasm32", test))]
+        added,
+    };
+    TILE_MARKS.with(|slot| *slot.borrow_mut() = Some(MarkRequest::Answered(frame)));
+}
+
 /// Hand a list over as text, beside the tiles this observation has already
 /// marked. The document holds nothing under its `key`.
 fn hand_over(key: &'static str, text: Vec<u8>) {
@@ -2839,6 +1717,18 @@ use listed::{Fields, Listed};
 mod still_ground;
 use still_ground::StillGround;
 mod tile_mark;
+
+mod map_tiles;
+mod own_empire;
+mod player_rows;
+mod units_and_cities;
+mod viewer;
+mod world;
+use map_tiles::MapTiles;
+use own_empire::own_empire;
+use player_rows::Standings;
+use viewer::Viewer;
+use world::world;
 
 struct PublicCity<'a> {
     id: u32,
@@ -3226,10 +2116,10 @@ pub fn map_search_buildings(g: &Game, viewer: Option<usize>) -> Value {
 /// What a civilization makes a turn, as the standings show it: its cities'
 /// yields, what the host said to add to them, and what the empire collects
 /// that no city does.
-fn empire_output_for_cities(g: &Game, pid: usize, cities: &[&City]) -> crate::rules::Yields {
+pub(crate) fn empire_output(g: &Game, pid: usize) -> crate::rules::Yields {
     let mut output = crate::rules::Yields::default();
-    for city in cities {
-        output.add(g.city_yields(city.id));
+    for cid in g.player_city_ids(pid) {
+        output.add(g.city_yields(cid));
     }
     if let Some(adjustment) = g.observed_yield_adjustments.get(&pid) {
         output.add(*adjustment);
@@ -3241,19 +2131,6 @@ fn empire_output_for_cities(g: &Game, pid: usize, cities: &[&City]) -> crate::ru
     // side with no city as having no economy at all. Add the grants
     // where they are actually collected, so the panel says what the
     // turn is about to do.
-    output.add(g.arena_side_yields(pid));
-    output
-}
-
-pub(crate) fn empire_output(g: &Game, pid: usize) -> crate::rules::Yields {
-    let mut output = crate::rules::Yields::default();
-    for cid in g.player_city_ids(pid) {
-        output.add(g.city_yields(cid));
-    }
-    if let Some(adjustment) = g.observed_yield_adjustments.get(&pid) {
-        output.add(*adjustment);
-    }
-    output.add(g.player_yield_extras(pid));
     output.add(g.arena_side_yields(pid));
     output
 }

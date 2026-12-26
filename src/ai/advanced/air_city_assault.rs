@@ -864,13 +864,11 @@ impl AdvancedAi {
     }
 
     fn air_assault_capture(&self, g: &Game, pid: usize, uid: u32, cid: u32) -> Option<Vec<Action>> {
-        if Self::should_defer_city_capture(g, pid, cid) {
-            return None;
-        }
-        let target = g.cities[&cid].pos;
-        let mut ring = g.wdisk(target, 1);
-        ring.retain(|pos| *pos != target);
-        ring.sort_by_key_shared(|pos| (g.wdist(g.units[&uid].pos, *pos), *pos));
+        self.capture_from_ring(g, pid, uid, cid, None)
+    }
+
+    /// Use the same survival threshold for the march and the capture.
+    pub(super) fn air_assault_retained_hp(&self) -> i32 {
         // `wounded-taker-finishes-the-breach`: a taker down to
         // BREACH_TAKER_MIN_HP may strike the blow that takes the city. Live
         // Emperor civvis-20261006T151813Z (game 242) held Tüngliyou at walls
@@ -878,11 +876,32 @@ impl AdvancedAi {
         // turn, its reserved Pike and Shot beside it at 29 health, one under
         // the 30 a taker had to keep. The danger at the city is no bar: a
         // garrison is not a combat target (`DangerField`).
-        let min_hp = if self.wounded_taker_finishes_the_breach {
+        if self.wounded_taker_finishes_the_breach {
             BREACH_TAKER_MIN_HP
         } else {
-            30
-        };
+            AIR_ASSAULT_BREACH_TAKER_HP
+        }
+    }
+
+    /// With a floor on the required blow, the actual ring step must leave
+    /// enough damage on a low roll and enough health on a high reply.
+    /// Existing air maneuvers continue to use their observed-board test.
+    pub(super) fn capture_from_ring(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        cid: u32,
+        required: Option<i32>,
+    ) -> Option<Vec<Action>> {
+        if Self::should_defer_city_capture(g, pid, cid) {
+            return None;
+        }
+        let target = g.cities[&cid].pos;
+        let mut ring = g.wdisk(target, 1);
+        ring.retain(|pos| *pos != target);
+        ring.sort_by_key_shared(|pos| (g.wdist(g.units[&uid].pos, *pos), *pos));
+        let min_hp = self.air_assault_retained_hp();
         let mut refused = [0usize; 5];
         let mut worst_danger = 0.0_f64;
         for stand in ring {
@@ -898,6 +917,15 @@ impl AdvancedAi {
             // Even a city at zero HP is still an enemy city. Ordinary movement
             // cannot enter it in the model, and the host needs an attack move
             // to transfer ownership.
+            if let Some(need) = required {
+                let (attack, defence) = after.city_melee_exchange_strengths(uid, cid)?;
+                let low = Self::breach_rolls(&after, attack, defence).0;
+                let high = Self::breach_rolls(&after, defence, attack).1;
+                if low < need || after.units[&uid].hp - high < min_hp {
+                    refused[2] += 1;
+                    continue;
+                }
+            }
             let finish = Action::Attack { unit: uid, target };
             if after.apply(pid, &finish).is_err() {
                 refused[1] += 1;

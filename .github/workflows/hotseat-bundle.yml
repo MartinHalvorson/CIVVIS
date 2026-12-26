@@ -328,6 +328,19 @@ jobs:
         shell: bash
         working-directory: ${{ runner.temp }}/player
         run: ./${{ matrix.program }} selfcheck
+      # Civ VI drops an apostrophe from the path of the file it reads its orders
+      # from, and the player's games are in their home folder unless its name
+      # has one (`folder_civ_can_open`). The other letters need nothing.
+      - name: the same self-check for a player named Jürgen O'Neil 李雷
+        shell: bash
+        working-directory: ${{ runner.temp }}/player
+        run: |
+          home="$PWD/../Jürgen O'Neil 李雷"
+          mkdir -p "$home/tmp"
+          home="$(cd "$home" && pwd)"
+          if [ "$RUNNER_OS" = Windows ]; then home="$(cygpath -m "$home")"; fi
+          HOME="$home" USERPROFILE="$home" TMPDIR="$home/tmp" TEMP="$home/tmp" TMP="$home/tmp" \
+            ./${{ matrix.program }} selfcheck
       # The same program as a mod that starts it (docs/CIV6_ENGINE_ITEM.md), with a
       # stand-in for the game: Civ VI for Windows is an x86-64 program everywhere.
       - name: The CIVVIS Engine item, built and rehearsed (Windows)
@@ -365,7 +378,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $page = [IO.File]::ReadAllText("$PWD\beta\battle.html")
           $line = [Net.WebUtility]::HtmlDecode([regex]::Match($page, '<pre id="bt-win-line">([^<]+)</pre>').Groups[1].Value)
-          $fetch = 'Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" -OutFile $z'
+          $fetch = 'Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-$a.zip" -OutFile $z -UseBasicParsing'
           if (-not $line.Contains($fetch)) { throw "the page's line does not fetch as expected: $line" }
           $zip = (Get-Item target\hotseat-bundle\civvis-hotseat-*.zip).FullName
           $line = $line.Replace($fetch, "Copy-Item '$zip' `$z")

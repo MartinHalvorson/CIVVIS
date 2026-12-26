@@ -7,7 +7,7 @@ fn board() -> Game {
         2,
         24,
         16,
-        crate::rng::fixture_seed("FIRSTPADFORGE", 47_114),
+        crate::rng::fixture_seed("FIRSTPADFORGE", 47_121),
         250,
         0,
         false,

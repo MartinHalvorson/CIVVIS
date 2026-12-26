@@ -156,7 +156,6 @@ struct BuildingSpecialistRow {
 #[derive(Clone, Copy)]
 struct CitizenBuildingEntry {
     yields: Yields,
-    is_wonder: bool,
     spec_idx: u16,
 }
 
@@ -250,7 +249,6 @@ impl CitizenRuleTables {
             building_slot[b.id() as usize] = building_entries.len() as u16;
             building_entries.push(CitizenBuildingEntry {
                 yields: spec.yields,
-                is_wonder: spec.wonder,
                 spec_idx,
             });
         }
@@ -992,19 +990,12 @@ impl Game {
                     weights.production += if is_military { 1.35 } else { 0.85 };
                 }
                 Item::Building { building } => {
-                    let (is_wonder, by) = match ctables.building(*building) {
-                        Some(entry) => (entry.is_wonder, entry.yields),
-                        None => {
-                            let spec = &self.rules.buildings[building];
-                            (spec.wonder, spec.yields)
-                        }
-                    };
-                    focus = std::borrow::Cow::Borrowed(if is_wonder {
-                        "wonder"
-                    } else {
-                        "infrastructure"
-                    });
-                    weights.production += if is_wonder { 1.75 } else { 0.80 };
+                    let by = ctables.building(*building).map_or_else(
+                        || self.rules.buildings[building].yields,
+                        |entry| entry.yields,
+                    );
+                    focus = std::borrow::Cow::Borrowed("infrastructure");
+                    weights.production += 0.80;
                     weights.food += by.food * 0.10;
                     weights.gold += by.gold * 0.15;
                     weights.science += by.science * 0.22;
@@ -1382,12 +1373,14 @@ impl Game {
                     else {
                         continue;
                     };
-                    if (has_pillaged && city.pillaged_buildings.contains(building_name))
-                        || (city.encampment_pillaged && building_family == encampment)
-                    {
+                    if city.encampment_pillaged && building_family == encampment {
                         continue;
                     }
-                    slots_per_d[d_idx] += row.citizen_slots as usize;
+                    // A pillaged one houses nobody, but its bonus stays with
+                    // whoever works in the district.
+                    if !(has_pillaged && city.pillaged_buildings.contains(building_name)) {
+                        slots_per_d[d_idx] += row.citizen_slots as usize;
+                    }
                     let yields = &mut districts[d_idx].1;
                     yields.add(row.bonus_yields);
                     if row.has_worship {
@@ -1424,12 +1417,13 @@ impl Game {
                     }
                     let building_family = self.district_family(building_district);
                     if building_family != family
-                        || (has_pillaged && city.pillaged_buildings.contains(building_name))
                         || (city.encampment_pillaged && building_family == encampment)
                     {
                         continue;
                     }
-                    slots += building.citizen_slots.max(0) as usize;
+                    if !(has_pillaged && city.pillaged_buildings.contains(building_name)) {
+                        slots += building.citizen_slots.max(0) as usize;
+                    }
                     if !building.effects.is_empty() {
                         yields.food += building.effects.get_name(citizen_food).unwrap_or(0.0);
                         yields.production +=

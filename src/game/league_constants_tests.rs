@@ -1,12 +1,9 @@
 //! The engine on the constants of Better Balanced Game, the league's rules
 //! mod, as `mods/better-balanced-game` has them, beside the stock ones.
 use super::*;
-use std::path::PathBuf;
 
-fn league_rules() -> Rules {
-    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("mods/better-balanced-game");
-    let (rules, _) = crate::mods::load(&[folder]).expect("the league's overlay loads");
-    rules
+fn league_rules() -> Arc<Rules> {
+    Rules::better_balanced_game()
 }
 
 /// Three majors who have met, each with a capital, on the stock rules or the
@@ -14,7 +11,7 @@ fn league_rules() -> Rules {
 fn three_majors(seed: u64, league: bool) -> Game {
     let mut game = Game::new_full(3, 26, 16, seed, 300, 0, false);
     if league {
-        game.rules = Arc::new(league_rules());
+        game.rules = league_rules();
     }
     for pid in 0..3 {
         let settler = game
@@ -179,4 +176,69 @@ fn a_held_capital_pays_favor_in_the_league_and_grievances_cost_none() {
     };
     assert_eq!(earned(false), (-5.0, 5.0));
     assert_eq!(earned(true), (2.0, 0.0));
+}
+
+/// One process plays both rulesets, a stock world and then a league one, on
+/// the same threads. The tables a thread keeps are the ruleset's: a league
+/// game after a stock one of the same seed is the league game of a thread that
+/// has played nothing.
+#[test]
+fn a_league_game_is_the_same_after_a_stock_one() {
+    use crate::ai::Ai;
+    fn play(ruleset: BaseRuleset) -> String {
+        let mut game = Game::new_with(GameOptions {
+            base_ruleset: ruleset,
+            speed: "online".to_string(),
+            ..GameOptions::new(4, 44, 26, 774_706, 250, 4)
+        });
+        let mut ais: Vec<crate::ai::AdvancedAi> = (0..game.players.len())
+            .map(|_| crate::ai::AdvancedAi::new())
+            .collect();
+        for _ in 0..60 {
+            for (pid, ai) in ais.iter_mut().enumerate() {
+                if game.players[pid].alive {
+                    ai.take_turn(&mut game, pid);
+                }
+                let _ = game.apply(pid, &Action::EndTurn);
+            }
+        }
+        serde_json::to_string(&game).unwrap()
+    }
+    let alone = || {
+        std::thread::spawn(|| play(BaseRuleset::Bbg))
+            .join()
+            .unwrap()
+    };
+    let after = std::thread::spawn(|| (play(BaseRuleset::Civ6), play(BaseRuleset::Bbg)))
+        .join()
+        .unwrap();
+    assert!(after.0 != after.1, "the rulesets play different games");
+    assert!(after.1 == alone(), "a stock game left something behind");
+}
+
+/// The league plays at setting 0, where its mod leaves the eruptions of the
+/// three Natural Wonders and nothing else. It has no meteor showers at any
+/// setting, nor droughts, nor tornadoes.
+#[test]
+fn a_league_game_has_no_disaster_but_a_wonders_eruption() {
+    let mut game = three_majors(774_707, true);
+    game.disaster_intensity = 0;
+    assert!(!game.volcanoes_erupt());
+    for (class, spec) in game.rules.disasters.iter() {
+        assert!(
+            spec.per_intensity_tiers[0].iter().all(|row| *row == 0.0),
+            "{class}"
+        );
+    }
+    let wonders = &game.rules.disasters["volcanic_eruption"].natural_wonders;
+    assert_eq!(wonders[&crate::name!("vesuvius")][0], [0.0, 0.0, 2.0]);
+    assert_eq!(wonders[&crate::name!("kilimanjaro")][0], [1.0, 0.5, 0.0]);
+    let parameters = &game.rules.parameters;
+    assert_eq!(parameters.meteor_showers_per_game, [0; 5]);
+    assert_eq!(parameters.reactor_accidents_per_game[0], 0.0);
+    for turn in 1..=game.max_turns {
+        game.turn = turn;
+        game.process_meteors();
+    }
+    assert_eq!(game.meteor_strikes, 0);
 }

@@ -2,7 +2,8 @@
 //! missing after the rest of each was in.
 //!
 //! - **Tamar** and **Gorgo**: half a dead unit's Combat Strength as Faith and
-//!   as Culture, when a unit of theirs kills it.
+//!   as Culture, when a unit of theirs kills it. The league pays Tamar all of it,
+//!   and Alexander 40% as Science.
 //! - **Matthias Corvinus**: two Envoys with a city-state whose military he
 //!   levies, and a quarter of the bill to upgrade what he levied.
 //! - **Philip II**: an Inquisitor has one more charge and leaves nothing of
@@ -20,10 +21,8 @@
 
 use super::*;
 
-/// `TRAIT_LEADER_FAITH_KILLS` and `UNIQUE_LEADER_CULTURE_KILLS`.
-const KILL_PCT: f64 = 50.0;
-/// `LEVY_MILITARY_TWO_FREE_ENVOYS`.
-const RAVEN_KING_ENVOYS: i64 = 2;
+/// `UNIQUE_LEADER_CULTURE_KILLS`. Tamar's is in `data/abilities.json`.
+const CULTURE_KILL_PCT: f64 = 50.0;
 /// What `LEVY_UNITUPGRADEDISCOUNT` leaves of an upgrade's price.
 const RAVEN_KING_UPGRADE_SHARE: f64 = 0.25;
 /// The base Remove Heresy's `ReligionEvictPercent`, 75, as what is left.
@@ -49,10 +48,19 @@ impl Game {
     /// Faith for Tamar and Culture for Gorgo, for a unit one of theirs killed.
     /// A city's or an Encampment's shot pays neither.
     pub(super) fn pay_leader_for_a_kill(&mut self, pid: usize, strength: f64) {
+        let abilities = &self.rules.abilities;
+        let (faith_pct, science_pct) = (
+            abilities.trait_leader_faith_kills,
+            abilities.bbg_science_on_kills,
+        );
         if self.played_by(pid, "Georgia", "LEADER_TAMAR", true) {
-            self.players[pid].faith += self.one_time_yield(strength * KILL_PCT / 100.0);
+            self.players[pid].faith += self.one_time_yield(strength * faith_pct / 100.0);
         } else if self.played_by(pid, "Greece", "LEADER_GORGO", false) {
-            self.players[pid].civic_overflow += self.one_time_yield(strength * KILL_PCT / 100.0);
+            self.players[pid].civic_overflow +=
+                self.one_time_yield(strength * CULTURE_KILL_PCT / 100.0);
+        } else if science_pct > 0.0 && self.played_by(pid, "Macedon", "LEADER_ALEXANDER", true) {
+            self.players[pid].research_overflow +=
+                self.one_time_yield(strength * science_pct / 100.0);
         }
     }
 
@@ -66,10 +74,11 @@ impl Game {
         if !self.led_by_the_raven_king(pid) {
             return;
         }
+        let brought = self.rules.abilities.levy_military_two_free_envoys as i64;
         let envoys = &mut self.players[pid].envoys;
         match envoys.iter_mut().find(|(at, _)| *at == minor) {
-            Some((_, sent)) => *sent += RAVEN_KING_ENVOYS,
-            None => envoys.push((minor, RAVEN_KING_ENVOYS)),
+            Some((_, sent)) => *sent += brought,
+            None => envoys.push((minor, brought)),
         }
     }
 

@@ -103,13 +103,13 @@ class Line(unittest.TestCase):
     def test_a_name_in_words(self):
         for name, said in (
             ("2026-12-06-standard-continuous-12042-total-seats-20261204T233309Z-96c6.json", "Continuous batch"),
-            ("2026-08-23-standard-gene-screen-41628-total-seats.json", "Standard screen"),
-            ("2026-08-22-standard-10k-6p-allseats-23622-pairs.json", "Standard screen"),
-            ("2026-08-20-p4-native-6p-allseats-13446-pairs.json", "p4 native"),
-            ("2026-08-22-v3-lane-space-race-600-turns-6p-allseats.json", "v3 lane space race 600 turns"),
-            ("2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json", "p10 native ended early"),
-            ("2026-08-25-emperor-600-games-3600-seats.json", "emperor"),
-            ("requisitions-noharm.json", "requisitions noharm"),
+            ("2026-08-23-standard-gene-screen-41628-total-seats.json", "Standard test"),
+            ("2026-08-22-standard-10k-6p-allseats-23622-pairs.json", "Standard test"),
+            ("2026-08-20-p4-native-6p-allseats-13446-pairs.json", "Early test"),
+            ("2026-08-22-v3-lane-space-race-600-turns-6p-allseats.json", "Lane space race 600 turns"),
+            ("2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json", "Early test, stopped early"),
+            ("2026-08-25-emperor-600-games-3600-seats.json", "Emperor test"),
+            ("requisitions-noharm.json", "Requisitions"),
         ):
             self.assertEqual(self_play_page.title(name), said)
 
@@ -395,7 +395,8 @@ class Slot(unittest.TestCase):
 
     def test_the_intro_names_both_kinds_of_tournament(self):
         intro = re.search(r'<p class="intro">(.*?)</p>', PAGE, re.S)[1]
-        self.assertIn("against the game&#8217;s own AI, or CIVVIS against itself in the simulator.", intro)
+        self.assertIn("<cite>Civilization VI</cite> against the built-in AI or mods", intro)
+        self.assertIn("CIVVIS strategies against each other in the simulator", intro)
 
     def test_a_victory_has_the_colour_charts_gives_it(self):
         for kind in self_play_page.VICTORIES:
@@ -491,10 +492,10 @@ class Repository(unittest.TestCase):
         marks = {mark["title"]: mark for mark in self.record["milestones"]}
         self.assertEqual({title: mark["date"] for title, mark in marks.items()}, {
             "Paired games": "2026-08-19",
-            "One screen": "2026-08-22",
-            "Random genomes": "2026-08-23",
-            "The league retires": "2026-08-23",
-            "Around the default genome": "2026-08-24",
+            "One kind of game": "2026-08-22",
+            "Random rules": "2026-08-23",
+            "The league ends": "2026-08-23",
+            "Mostly the defaults": "2026-08-24",
             "Continuous batches": "2026-08-25",
             "The batch rule": "2026-08-25",
             "A margin to change": "2026-09-09",
@@ -512,8 +513,8 @@ class Repository(unittest.TestCase):
         self.assertIn(f"**One floor decides** ({self_play_page.EVIDENCE_RULE}).", said)
         # What the league's genome was is its last champion's own file.
         champion = json.loads((ROOT / self_play_page.CHAMPION).read_text(encoding="utf-8"))
-        self.assertEqual(marks["The league retires"]["note"],
-                         f"The rated league and the genome it bred, {len(champion['weights'])} weights at generation {champion['gen']}, give way to the gene screen.")
+        self.assertEqual(marks["The league ends"]["note"],
+                         f"Until now whole agents were rated and the best were bred, up to generation {champion['gen']}. From here each rule is tested by itself.")
         self.assertEqual(self_play_page.bred({}), "")
         self.assertEqual(self_play_page.bred({"weights": {}, "gen": 3}), "")
         # The ones a report dates agree with the document's own history.
@@ -521,18 +522,18 @@ class Repository(unittest.TestCase):
         self.assertIn("ONE SCREEN (operator, 2026-08-22)", said)
         # A note's figures are the ledger's.
         rules, shape = LEDGER["rules"], LEDGER["screen"]
-        self.assertEqual(marks["The batch rule"]["note"], f"The last {rules['batch_rule_window']} batches decide every default.")
-        self.assertIn(f"above +{rules['retained_selection_min_average']} wins per 10,000 seats", marks["A margin to change"]["note"])
-        self.assertIn(f"below −{-rules['retained_selection_off_below']}.", marks["A margin to change"]["note"])
+        self.assertEqual(marks["The batch rule"]["note"], f"The last {rules['batch_rule_window']} batches decide which rules are on by default.")
+        self.assertIn(f"adds over {rules['retained_selection_min_average']} wins per 10,000 players", marks["A margin to change"]["note"])
+        self.assertIn(f"costs over {-rules['retained_selection_off_below']}.", marks["A margin to change"]["note"])
         # The cut is what the reports either side of it drew from, and the
         # evidence rule's games and margin are the rule's own.
-        self.assertRegex(marks["The big cut"]["note"], r"^The pool goes from 1,258 genes to 828\. ")
+        self.assertRegex(marks["The big cut"]["note"], r"^The rules being tested go from 1,258 to 828\. ")
         self.assertEqual((self_play_page.EVIDENCE_GAMES, 2.0), (evidence_floor.WINDOW_GAMES, evidence_floor.Z_BAR))
         self.assertIn("The last 3 batches now only propose a change. It is made when the newest 200,000 games", marks["The evidence rule"]["note"])
         self.assertIn(self_play_page.VICTORY_SETS, said)
-        self.assertEqual(marks["One screen"]["note"],
-                         f"{shape['players']} seats on Continents {shape['width']}×{shape['height']}, {shape['turns']} turns at Online speed, every victory open.")
-        self.assertEqual(marks["Around the default genome"]["note"], "A gene on by default stays on 75% of the time; any other turns on 25%.")
+        self.assertEqual(marks["One kind of game"]["note"],
+                         f"{shape['players']} players on Continents {shape['width']}×{shape['height']}, {shape['turns']} turns at Online speed, every victory allowed.")
+        self.assertEqual(marks["Mostly the defaults"]["note"], "A rule on by default is on for 75% of the players, any other for 25%.")
 
 
 SECTION = """(() => {
@@ -620,11 +621,11 @@ class Drawn(unittest.TestCase):
         self.assertFalse(seen["hidden"])
         self.assertTrue(seen["empty"])   # no run ledger here, and the section is shown all the same
         self.assertEqual(seen["tiles"], [
-            ["Tournaments", f"{totals['tournaments']:,}"], ["Games", f"{totals['games']:,}"], ["Seats played", f"{totals['seats']:,}"],
-            ["Genes in the pool", f"{totals['genes']:,}"], ["On by default", f"{now['on']:,}"]])
+            ["Tournaments", f"{totals['tournaments']:,}"], ["Games", f"{totals['games']:,}"], ["AI players", f"{totals['seats']:,}"],
+            ["Rules being tested", f"{totals['genes']:,}"], ["On by default", f"{now['on']:,}"]])
         self.assertEqual(seen["lines"], 2)
         self.assertGreater(seen["bars"], 60)
-        self.assertEqual(seen["values"], [f"{totals['genes']:,} in the pool", f"{now['on']:,} on by default"])
+        self.assertEqual(seen["values"], [f"{totals['genes']:,} being tested", f"{now['on']:,} on by default"])
         # The newest four changes of the format are open and numbered on the
         # chart, over their own days; the others are under a fold.
         titles = [mark["title"] for mark in self.record["milestones"]]
@@ -633,9 +634,9 @@ class Drawn(unittest.TestCase):
         self.assertEqual(seen["rows"], totals["screens"] + 1)
         changed = sum(any(row["genome"].get(key) for key in ("turned_on", "turned_off", "upgraded"))
                       for row in self.record["tournaments"] if row["genome"])
-        self.assertEqual(seen["shows"], [[f"Screens {totals['screens']}", "true"], [f"Changed the genome {changed}", "false"],
+        self.assertEqual(seen["shows"], [[f"All rules tested {totals['screens']}", "true"], [f"Changed the defaults {changed}", "false"],
                                          [f"All {totals['tournaments']}", "false"]])
-        self.assertEqual(seen["first"][1], "The genome that ships now")
+        self.assertEqual(seen["first"][1], "On by default now")
         self.assertEqual(seen["first"][4], f"{now['on']:,}")
         newest = [row for row in self.record["tournaments"] if row["date"] and row["scope"] == "screen"][-1]
         self.assertEqual(seen["second"][:5], [newest["started"], newest["title"], f"{newest['games']:,}", f"{newest['genes']:,}", f"{newest['genome']['on']:,}"])
@@ -665,7 +666,7 @@ class Drawn(unittest.TestCase):
         # were the peak's. Wide, a figure has its words; narrow, the key
         # over the chart has them. Never past the chart's edge.
         totals, now = self.record["totals"], self.record["now"]
-        for width, words in ((1440, (" in the pool", " on by default")), (390, ("", ""))):
+        for width, words in ((1440, (" being tested", " on by default")), (390, ("", ""))):
             self.section(width)
             seen = self.dev.evaluate("""(() => {
               const svg = document.querySelector("#self-play .sp-plot svg");
@@ -707,7 +708,7 @@ class Drawn(unittest.TestCase):
             self.assertLessEqual(box[0], box[1], width)
         # The second sentence is the share of the wins of seats told to aim for
         # one victory that came by another, the one that ends most games.
-        found = re.search(r"With every victory allowed, (\d+)% of the wins by seats aiming for another victory are (\w+)\.( Why\?)?$", said)
+        found = re.search(r"With every victory allowed, (\d+)% of the wins by players aiming for another victory are (\w+)\.( Why\?)?$", said)
         if found:
             share, top, why = found.groups()
             came = [(kind, n) for lane, _, _, by in self.lane_columns()[0] if lane not in ("civvis", top.lower()) for kind, n in by]
@@ -906,7 +907,7 @@ class Drawn(unittest.TestCase):
           svg.dispatchEvent(new PointerEvent("pointerleave", {}));
           return { last, before, first, gone: box.querySelector("[data-tip]").hidden }; })()""")
         chain = [row for row in self.record["tournaments"] if row["genome"]]
-        self.assertTrue(said["last"].startswith("The genome that ships now"), said["last"])
+        self.assertTrue(said["last"].startswith("On by default now"), said["last"])
         self.assertIn(f"On by default {self.record['now']['on']}", said["last"])
         self.assertTrue(said["before"].startswith(chain[-1]["started"]), said["before"])
         self.assertIn(f"Games {chain[-1]['games']:,}", said["before"])
@@ -966,7 +967,7 @@ class Drawn(unittest.TestCase):
           const rows = [...box.querySelectorAll("[data-tournaments] tbody tr:not(.sp-more):not(.is-now)")];
           return [rows.length, rows.filter((tr) => tr.querySelector(".sp-move")).length, box.querySelector('[data-show="moved"]').textContent]; })()""")
         self.assertEqual(seen[0], seen[1])
-        self.assertEqual(seen[2], f"Changed the genome {seen[0]}")
+        self.assertEqual(seen[2], f"Changed the defaults {seen[0]}")
 
     def test_a_lane_is_marked_when_an_even_share_is_outside_its_margin(self):
         lanes = self.record["lanes"]

@@ -929,7 +929,7 @@ class Drawn(unittest.TestCase):
         idle = [[f"idle-{i}", i % 2, round(normal.inv_cdf((i + 0.5) / 700), 3), 50.0, "", 0.075, 0] for i in range(700)]
         # One rule its batches disagree about.
         rows = [["best", 1, 5.6, 100.0, "", 0.1, 0], ["unsettled", 1, 0.4, 80.0, "", 0.5, 0], *idle, ["worse", 0, -0.7, 0.0, "", 0.075, 0], ["worst", 0, -0.9, 0.0, "", 0.075, 0]]
-        for on, ends in ((0, ", all of them switched off."), (1, ", all but one of them switched off.")):
+        for on, ends in ((0, " (both are switched off)."), (1, " (all but one of those 2 are switched off).")):
             made = [[*row[:1], on if row[0] == "worst" else row[1], *row[2:]] for row in rows]
             page = self.stage / f"well-{on}.html"
             page.write_text(interpretability_page.fill(PAGE, {**self.record, "genes": {"seats": 1_230_234, "games": 205_039, "on": 352 + on, "bar": 4.0, "subjects": ["Settling"],
@@ -941,7 +941,7 @@ class Drawn(unittest.TestCase):
                     return { say: document.querySelector("#int-genes-say b").textContent, games: document.getElementById("int-genes-games").textContent,
                              hill: [hill.top - box.top, hill.width / box.width], top: Math.min(...[...root.querySelectorAll('circle:not([fill="none"])')].map((c) => c.getBoundingClientRect().top - box.top)) }; })())"""))
                 self.assertEqual(seen["say"], "1 rule clearly adds wins and 2 clearly cost them" + ends, width)
-                self.assertEqual(seen["games"], "The newest 205,039 games, which decide the best genome.", width)
+                self.assertEqual(seen["games"], "The newest 205,039 games, which decide which rules are on.", width)
                 self.assertGreaterEqual(seen["hill"][0], 0, width)
                 self.assertGreaterEqual(seen["top"], 0, width)
                 # And the hill is no line drawn out from its foot.
@@ -1122,7 +1122,7 @@ class Drawn(unittest.TestCase):
             self.assertEqual(json.loads(self.read("JSON.stringify([...document.querySelectorAll('#int-genes-control button')].map((b) => b.textContent))")),
                              ["All games", "Every victory", "Diplomatic off", "Diplomatic and Religious off"])
             opened = json.loads(self.read(look))
-            self.assertEqual(opened[:2], ["The newest 5,000 games, which decide the best genome.", "2 rules clearly add wins and 0 clearly cost them."])
+            self.assertEqual(opened[:2], ["The newest 5,000 games, which decide which rules are on.", "2 rules clearly add wins and 0 clearly cost them."])
             self.assertEqual([name for name, *_ in opened[2]], ["turns", "steady", "unpriced", "quiet"])
             self.assertEqual(opened[3:], [1, 0, 1, 0])
             # A rule no batch priced under the sets is in none of them.
@@ -1175,7 +1175,7 @@ class Drawn(unittest.TestCase):
                 ("religious", "Religion to turn 150, then Expansion.", "Religion to 60% through, then Expansion."),
                 ("score", "Expansion throughout.", "Expansion throughout.")):
             self.read(f"""document.querySelector('#int-target button[data-target="{target}"]').click()""")
-            self.assertEqual(self.read(said).split("|"), [f"Most of these seats are on {told}" for told in (by_turn, through)], target)
+            self.assertEqual(self.read(said).split("|"), [f"Most of these players are on {told}" for told in (by_turn, through)], target)
 
     def test_the_phases_of_a_plan_are_told_in_order(self):
         # Religious seats open on Religion, turn to Expansion and come back:
@@ -1187,7 +1187,7 @@ class Drawn(unittest.TestCase):
             "(() => { const POSTURES = ['expansion', 'science', 'religion'], POSTURE = { expansion: ['Expansion'], science: ['Science'], religion: ['Religion'] };"
             " const pct = (share) => Math.round(100 * share) + '%';" + source
             + f" return phases({{ playing: Array({len(next(iter(postures.values())))}).fill(100), posture: {json.dumps(postures)} }}, {axis}); }})()")
-        most = "Most of these seats are on "
+        most = "Most of these players are on "
         for postures, says in (
                 ({"religion": [90, 80, 10, 10, 10, 80], "expansion": [10, 20, 90, 90, 90, 20]}, "Religion to turn 10, then Expansion to turn 25, then Religion."),
                 # A gap in which no posture has half is no part of either.
@@ -1199,7 +1199,10 @@ class Drawn(unittest.TestCase):
                 # One column out of line is no phase.
                 ({"expansion": [90, 90, 40, 90, 90, 90], "science": [10, 10, 60, 10, 10, 10]}, "Expansion throughout."),
                 ({"expansion": [90, 90, 90, 40, 30, 30], "science": [0, 0, 0, 30, 45, 45], "religion": [10, 10, 10, 30, 25, 25]},
-                 "Expansion to turn 15. By turn 30 no posture has half: Science leads, with 45%.")):
+                 "Expansion to turn 15. By turn 30 no posture has half: Science leads, with 45%."),
+                # A share that rounds to a half is not told as "50%" where none has it.
+                ({"expansion": [90, 90, 90, 40, 30, 25], "science": [0, 0, 0, 30, 45, 49.6], "religion": [10, 10, 10, 30, 25, 25]},
+                 "Expansion to turn 15. By turn 30 no posture has half: Science leads, with just under half.")):
             self.assertEqual(told(**postures), most + says)
 
     def test_the_whole_plan_follows_the_victories_allowed(self):
@@ -1210,15 +1213,15 @@ class Drawn(unittest.TestCase):
         self.assertTrue(self.read("document.getElementById('int-rules-control').compareDocumentPosition(document.getElementById('int-posture-plot')) & 4"))
         self.read("document.querySelector('#int-target [data-target=\"diplomatic\"]').click()")
         every = said()
-        self.assertTrue(every[0].startswith("3,872 seats told to aim for the Diplomatic victory · 34.2% won"), every)
+        self.assertTrue(every[0].startswith("3,872 players told to aim for the Diplomatic victory · 34.2% won"), every)
         self.assertIn("then Diplomacy.", every[1])
         self.read("document.querySelector('#int-rules [data-rule=\"diplomatic\"]').click()")
         off = said()
-        self.assertTrue(off[0].startswith("1,000 seats told to aim for the Diplomatic victory, which these games do not allow · 16.7% won (167)"), off)
+        self.assertTrue(off[0].startswith("1,000 players told to aim for the Diplomatic victory, which these games do not allow · 16.7% won (167)"), off)
         self.assertIn("then Science.", off[1])
         self.assertNotEqual(every[2], off[2])
         self.read("document.querySelector('#int-target [data-target=\"all\"]').click()")
-        self.assertTrue(said()[0].startswith("7,000 seats in 1,166 Prince self-play games"), said())
+        self.assertTrue(said()[0].startswith("7,000 players in 1,166 Prince self-play games"), said())
         self.assertIn("Each chart counts one set at a time.", self.read("document.getElementById('int-plans-note').textContent"))
 
     def test_a_batch_whose_plans_are_not_apart_says_so_where_the_pick_stands(self):
@@ -1259,7 +1262,7 @@ class Drawn(unittest.TestCase):
         self.assertTrue(aims.startswith(
             f"{100 * ends[top] / sum(ends.values()):.0f}% of these games end in a Diplomatic victory, up from "
             f"{100 * held[top] / sum(held.values()):.0f}% in the batch of {self.plans['before']['began']}. "
-            f"Above an even share, one seat in six: {listed(above)}. Below: {listed(below)}. "), aims)
+            f"Above an even share, one in six: {listed(above)}. Below: {listed(below)}. "), aims)
         # The measure the kinds differ most in, at the last mark half the
         # seats of each still play: it read turn 225, where 8 in 100 did.
         marks = max(i for i in range(len(self.plans["marks"])) if all(2 * targets[aim]["at_marks"][i] >= targets[aim]["seats"] for aim in rate))
@@ -1270,7 +1273,7 @@ class Drawn(unittest.TestCase):
         most, least = max(spread, key=spread.get), min(spread, key=spread.get)
         empire = said("int-smalls-say")
         self.assertTrue(empire.startswith(f"At turn {self.plans['marks'][marks]} they differ most in {most.capitalize()} a turn: {spread[most][2]:.0f} for "), empire)
-        self.assertIn(f"{spread[most][1]:.0f} for a ", empire)
+        self.assertIn(f"{spread[most][1]:.0f} for those aiming for ", empire)
         self.assertTrue(empire.endswith(f"They differ least in {least}, {spread[least][1]:.0f} to {spread[least][2]:.0f}."), empire)
 
     def test_an_empire_s_line_is_dashed_where_fewer_than_half_its_seats_still_play(self):
@@ -1311,7 +1314,7 @@ class Drawn(unittest.TestCase):
             aims = ("civvis", "science", "culture", "diplomatic", "religious", "domination", "score")
             for row, counted in zip(seats, [self.plans["targets"][aim] for aim in aims]):
                 figures = dict(row[1:])
-                self.assertEqual(figures["Seats"], f"{counted['seats']:,}", width)
+                self.assertEqual(figures["Players"], f"{counted['seats']:,}", width)
                 self.assertEqual(figures["Won"], f"{counted['wins']:,}", width)
                 won = {f"{by.capitalize()} wins": f"{n:,}" for by, n in counted["won_by"].items() if n}
                 self.assertEqual({label: n for label, n in figures.items() if label.endswith(" wins") and n != "0"}, won, width)
@@ -1385,12 +1388,12 @@ class Drawn(unittest.TestCase):
         # seat's World Congress votes began to move onto the winning side.
         page = self.stage / "votes.html"
         told = {"since": "2026-12-15", "moving": [140, 160], "still": [51, 160]}
-        for began, opens, moves in (("2026-12-11", "One change did it: since 2026-12-15 every seat", False), ("2026-12-16", "Since 2026-12-15 every seat", True)):
+        for began, opens, moves in (("2026-12-11", "One change did it: since 2026-12-15 every player", False), ("2026-12-16", "Since 2026-12-15 every player", True)):
             plans = {**self.plans, "began": "2026-12-23", "votes": told, "before": {**self.plans["before"], "began": began}}
             page.write_text(interpretability_page.fill(PAGE, {**self.record, "plans": plans}), encoding="utf-8")
             self.opened(1440, page.as_uri())
             said = self.read("document.getElementById('int-aims-say').textContent")
-            self.assertIn(f" in the batch of {began}. {opens} moves its World Congress votes to the winning side, as CIVVIS\u2019s one seat does in Civilization VI. "
+            self.assertIn(f" in the batch of {began}. {opens} moves its World Congress votes to the winning side, as CIVVIS does in Civilization VI. "
                           "Played without it, 32% of the same games do. Above an even share", said)
             # What each kind of seat gained or lost since is that change's
             # doing too, unless the batch before is from after it.
@@ -1407,7 +1410,7 @@ class Drawn(unittest.TestCase):
         told = {"since": "2026-12-15", "until": "2026-12-25", "moving": [140, 160], "still": [51, 160]}
         ends = lambda diplomatic: {name: {"diplomatic": diplomatic, "science": 3000 - diplomatic}.get(name, 0) for name in self.plans["rules"]["none"]["ends"]}
         dealt = lambda rules, diplomatic: {**rules, "none": {**rules["none"], "ends": ends(diplomatic)}}
-        for was, cause in ((2700, "One change did it: self-play\u2019s World Congress votes stay where they are cast again. While every seat moved them to the winning side, from 2026-12-15, "
+        for was, cause in ((2700, "One change did it: self-play\u2019s World Congress votes stay where they are cast again. While every player moved them to the winning side, from 2026-12-15, "
                                   "88% of the same games ended in a Diplomatic victory. "), (1000, "")):
             before = self.plans["before"]
             plans = {**self.plans, "began": "2026-12-25", "votes": told, "rules": dealt(self.plans["rules"], 990),
@@ -1433,7 +1436,7 @@ class Drawn(unittest.TestCase):
             self.opened(1440, page.as_uri())
             self.assertNotIn("opens on Culture", self.read(say))
             self.read(off)
-            self.assertEqual("Since 2026-12-23 a seat with no victory to play for opens on Culture, not Science, and 75% of its wins are by Culture. " in self.read(say), told, self.read(say))
+            self.assertEqual("Since 2026-12-23 a player with no victory to play for opens on Culture, not Science, and 75% of its wins are by Culture. " in self.read(say), told, self.read(say))
 
     def test_each_set_of_victories_is_drawn_and_compared_by_itself(self):
         # Over all the sets a Diplomatic seat fell from 33.8% to 19.1% when
@@ -1456,7 +1459,7 @@ class Drawn(unittest.TestCase):
         self.assertTrue(off["table"].startswith("Its own choice1,00017017.0%"), off["table"])
         # The batch before dealt no such games: nothing is set against it.
         self.assertEqual((off["rings"], off["body"], off["key"]), (0, 7, "95% range"))
-        self.assertEqual(off["say"], "77% of these games end in a Science victory. Above an even share, one seat in six: Science and Culture. "
+        self.assertEqual(off["say"], "77% of these games end in a Science victory. Above an even share, one in six: Science and Culture. "
                                      "Below: Score and Religious.")
 
 
@@ -1482,15 +1485,14 @@ class TheSiteList(unittest.TestCase):
         self.assertEqual(
             re.findall(r'<a class="([^"]+)" href="([^"]+)"[^>]*>([^<]+)</a>', nav),
             [
-                ("site-link", "../../home/", "Home"),
-                # The order asked on 2026-12-22 (operator: "lets reorder to: home,
-                # civvis, ai debugger, battle civvis..., civ 6, charts/, thought
-                # exercises/").
+                # The order asked on 2026-12-25 (operator: "first lets have battle
+                # civvis... then civvis, then ai debugger, then home, then
+                # other").
+                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
                 ("site-link", "../../", "CIVVIS"),
                 ("site-link", "../../debugger", "AI Debugger"),
-                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
-                ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
-                ("site-link", "../general/", "Charts/"),
+                ("site-link", "../../home/", "Home"),
+                ("site-link", "../general/", "Other"),
                 ("site-link sub-link", "../general/", "General"),
                 ("site-link sub-link", "../elo-rankings/", "ELO Rankings"),
                 ("site-link sub-link", "../tournaments/", "Tournaments"),
@@ -1500,12 +1502,9 @@ class TheSiteList(unittest.TestCase):
                 ("site-link sub-link", "../civvis-performance/", "CIVVIS Performance"),
                 ("site-link sub-link", "../project-chronology/", "Project Chronology"),
                 ("site-link sub-link", "../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
-                # The folder of the three games ends the list (operator
-                # 2026-11-28: "move our minigames into a new folder:
-                # minigames/ that can sit below civ 6 in the list. the order
-                # in the minigames should be edge ..., doc...., moneyball...")
-                # and opens the first of them.
-                ("site-link", "../../edge-of-tomorrow", "Thought exercises/"),
+                # The three games end the folder (operator, 2026-12-25: "lets
+                # move thought exercises to the bottom of other"), in the
+                # order of 2026-11-28.
                 ("site-link sub-link", "../../edge-of-tomorrow", "CIVVIS: Edge of Tomorrow"),
                 ("site-link sub-link", "../../doctor-strange", "Doctor Strange's CIVVIS"),
                 ("site-link sub-link", "../../moneyball", "CIVVIS: Moneyball"),
@@ -1527,7 +1526,7 @@ class TheSiteList(unittest.TestCase):
         # page (operator 2026-11-24: "charts/ can drop down folder style and
         # the user can pick the right chart", then "move ai interpretablity to
         # the top of the charts/"; second under AI Insights from later that
-        # day to 2026-12-04); the viewer lists none.
+        # day to 2026-12-04); the viewer has the same folder since 2026-12-25.
         # From 2026-12-10 it was the fourth, under ELO Rankings; since
         # 2026-12-20 it is the sixth, under Civ Analytics. Tournaments is a
         # page of Charts/ since then, so it lists the others beside it.
@@ -1537,7 +1536,7 @@ class TheSiteList(unittest.TestCase):
         for page in (RESEARCH, PERFORMANCE, TOURNAMENTS):
             self.assertIn(listed, page)
         self.assertIn(listed.replace('href="../', 'href="../charts/'), LANDING)
-        self.assertNotIn("Interpretability</a>", VIEWER)
+        self.assertIn('<a class="home-link" href="/charts/civ-ai-interpretability" target="_top">Civ AI Interpretability</a>', VIEWER)
 
     def test_publishing_builds_the_page_into_a_lane_whose_revision_has_it(self):
         # The lane's own page, filled by the lane's own script: a lane is one

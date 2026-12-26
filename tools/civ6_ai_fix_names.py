@@ -46,10 +46,18 @@ WITHOUT = {
     "GetCoastalLowlandType": "no tile floods, so no city needs a Flood Barrier",
     "IsProtected": "no tile floods, so no city needs a Flood Barrier",
     "GetDiplomaticVictoryPoints": "nobody has points: there is no Diplomatic Victory",
+    "GetEmergencyManager": "no competition deadline is inferred from a missing tracker",
+    "GetEmergencyInfoTable": "without the tracker the rival keeps its existing project choices",
     "GetFavor": "nobody has Diplomatic Favor",
     "GetScienceVictoryPoints": "no expedition is under way: Mars ends the Science Victory",
     "GetScienceVictoryPointsPerTurn": "no expedition is under way: Mars ends the Science Victory",
     "GetScienceVictoryPointsTotalNeeded": "no expedition is under way: Mars ends the Science Victory",
+    "GetPower": "there are no laser stations to power",
+    "GetRequiredPower": "no station is inferred from city demand",
+    "GetFreePower": "no shortage is inferred from city supply",
+    "GetTemporaryPower": "no shortage is inferred from city supply",
+    "IsFullyPowered": "no power project is ordered",
+    "IsFullyPoweredByActiveProject": "no power project is renewed",
     "IsHotseat": "the gameplay script reads the setting GAME_MODE instead",
 }
 #: Came to Civ VI together: a script that has looked for the second may call the first.

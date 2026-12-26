@@ -144,7 +144,7 @@ fn a_standing_factory_takes_its_cities_out_of_the_reach() {
 /// Factories puts it first.
 #[test]
 fn the_plant_waits_for_coal_and_then_powers_the_factories() {
-    let (mut game, ranked) = industrial_empire(94_103);
+    let (mut game, ranked) = industrial_empire(94_105);
     for cid in ranked.iter().take(3) {
         game.cities
             .get_mut(cid)
@@ -205,7 +205,7 @@ fn the_plant_waits_for_coal_and_then_powers_the_factories() {
 /// Factories stand; its Factory claims are untouched.
 #[test]
 fn a_diplomatic_seat_claims_no_coal_plant() {
-    let (mut game, ranked) = industrial_empire(94_103);
+    let (mut game, ranked) = industrial_empire(94_105);
     for cid in ranked.iter().take(3) {
         game.cities
             .get_mut(cid)

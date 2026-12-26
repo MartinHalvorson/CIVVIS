@@ -1,0 +1,68 @@
+{
+  "Australia": {
+    "note": "Land Down Under: a Campus, Commercial Hub, Holy Site or Theater Square earns 1 on a Charming tile and 3 on a Breathtaking one, a coastal city has 3 more Housing, and a Pasture claims the land around it. Citadel of Civilization (Curtin): half as much Production again for 10 turns after he liberates a city"
+  },
+  "Byzantium": {
+    "effects": {
+      "holy_city_combat_strength": 2
+    },
+    "note": "Taxis: +2 combat and religious strength per Holy City following Byzantium's religion; unit kills spread it; a Great Prophet point from each Holy Site"
+  },
+  "China": {
+    "note": "Dynastic Cycle: eurekas and inspirations give 45% (vs 40%), and a finished Wonder brings a random one of each of its era; First Emperor: builders get +1 charge"
+  },
+  "Cree": {
+    "note": "Nihithaw: Pottery brings one more Trade Route, and a route claims the unowned land it crosses within 3 tiles of a Cree city"
+  },
+  "England": {
+    "effects": {
+      "industrial_zone_building_production_pct": null
+    },
+    "note": "Workshop of the World: powered buildings pay 3 more of each yield Power adds, +2 Iron and Coal a source, and Military Engineers twice as fast and with 2 more charges. Pax Britannica (Victoria): the first city on each foreign continent brings a melee unit and a Trade Route, and a Royal Navy Dockyard the strongest ship"
+  },
+  "Ethiopia": {
+    "note": "Aksumite Legacy, and Council of Ministers: a city on Hills or on a resource turns 10% of its Faith into Science and into Culture as well"
+  },
+  "Gaul": {
+    "note": "Hallstatt Culture gives Mines +1 Culture and a Culture Bomb of unowned land; Ambiorix earns 20% of a trained fighter's cost as Culture once he has Bronze Working."
+  },
+  "Georgia": {
+    "note": "Strength is in Unity: +50% production toward defensive buildings, and Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses. Glory of the World, Kingdom and Faith: a unit's kill pays Faith worth 100% of the dead unit's strength"
+  },
+  "Hungary": {
+    "effects": {
+      "levied_unit_combat_strength": null,
+      "levied_unit_movement": 1
+    },
+    "note": "Pearl of the Danube: +50% production toward districts across a river from the City Center and the buildings in them. Raven King: levied units gain +1 movement and cost 75% less to upgrade, and a levy brings an Envoy."
+  },
+  "Japan": {
+    "note": "Divine Wind (Hojo Tokimune alone): +100% production toward Encampment, Holy Site, and Theater Square districts; +3 combat strength on the coast and in shallow water"
+  },
+  "Khmer": {
+    "note": "Baray: Aqueducts give +1 Amenity, Holy Sites on a river +2 Housing, and Farms +2 Food beside an Aqueduct and +1 Faith beside a Holy Site; a Holy Site claims the land around it"
+  },
+  "Macedon": {
+    "note": "Hellenistic Fusion: a conquered city that is not a Free City brings a Eureka for its Encampment and its Campus and an Inspiration for its Holy Site and its Theater Square. To World's End (Alexander): no war weariness, and every military unit heals when he takes a city with a World Wonder; a unit's kill pays Science worth 40% of the dead unit's strength"
+  },
+  "Mapuche": {
+    "note": "Toqui: a city with a Governor makes 5% more Production and Culture and trains units that earn 10% more experience, 15% and 30% if another founded it, and every city within 9 tiles of one gains 4 Loyalty a turn toward the Mapuche. Swift Hawk: +3 combat strength against civilizations in a Golden Age"
+  },
+  "Mongolia": {
+    "note": "Ortoo: +3 more Combat Strength for each level of diplomatic visibility over the enemy; it also leaves a Trading Post as a route starts, and a post is a level of visibility. Genghis Khan: +3 Combat Strength for light cavalry and Keshigs. Kublai Khan: a Eureka and an Inspiration for the first post in each civilization."
+  },
+  "Ottomans": {
+    "note": "Great Turkish Bombard: siege units +3 combat strength against districts and +50% production toward them. Cities the Ottomans did not found get +1 Amenity and +4 Loyalty a turn, and lose nobody when conquered. Suleiman: the Governor Ibrahim, a Governor title with Gunpowder, and a Janissary costs the city that trains it a citizen"
+  },
+  "Persia": {
+    "note": "Satrapies: domestic Trade Routes pay +2 Gold and +1 Culture, Political Philosophy brings one more route, and roads are a level better. Fall of Babylon (Cyrus): +3 combat strength for units that attack"
+  },
+  "Sumeria": {
+    "note": "Epic Quest: clearing a barbarian camp also grants a tribal village reward, and levying city-state units costs half. Gilgamesh: +1 combat strength and +2 Influence a turn for each level of his strongest alliance"
+  },
+  "Zulu": {
+    "effects": {
+      "formation_combat_strength": 2
+    }
+  }
+}

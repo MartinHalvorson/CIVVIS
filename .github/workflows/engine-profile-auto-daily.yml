@@ -6,15 +6,17 @@ name: engine-profile-auto-daily
 # `beta/publish.sh --make-engine-profile` compiles the engine with a counter on
 # every branch and plays two watched games in it; tools/engine_profile.py says
 # how, and what the engine gains by it. The record is kept in the Actions cache
-# under the compiler that made it. to-test-auto-30 takes the newest one of its
-# own compiler for each engine it builds, and wasm-qualify does the same.
+# under the compiler that made it, the crates it was made of (Cargo.lock) and
+# the script that made it.
+# to-test-auto-30 takes the newest one of its own compiler and crates for each
+# engine it builds, and wasm-qualify does the same.
 #
 # It is made here and not in the publish because it takes a whole build of the
 # engine more, on every publish of a new commit, to say what yesterday's
 # already says: a function that changed since is compiled as it always was, and
 # the rest are as they were. Nothing waits for this job. When it fails, engines
-# are built from the last one. Only a compiler that has none yet gets its first
-# from the publish itself, the same way (to-test-auto-30).
+# are built from the last one. Only a compiler or a set of crates that has none
+# yet gets its first from the publish itself, the same way (to-test-auto-30).
 #
 # A record is no part of what a game does: engines built with and without one
 # play the same games. So an engine that is kept is never built again for a
@@ -56,7 +58,7 @@ jobs:
           components: llvm-tools
       - name: Name the compiler
         id: compiler
-        run: echo "key=$(rustc -vV | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "key=$({ rustc -vV; cat Cargo.lock tools/engine_profile.py; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Play two games in an engine that counts
         run: |
           ./beta/publish.sh --commit HEAD --make-engine-profile "$PWD/engine-profile/engine.profdata"

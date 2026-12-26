@@ -222,8 +222,9 @@ end
 -- empires. In a Small game Brazil reached Feudalism but lacked Mysticism,
 -- so the two turns shown for Theology stayed out of reach all game.
 do
-    local ready = known("DRAMA_POETRY", "FEUDALISM")
-    local current = "MEDIEVAL_FAIRES"
+    -- Exploration gave it a second government, so nothing else draws it to these civics.
+    local ready = known("DRAMA_POETRY", "EXPLORATION")
+    local current = "CIVIL_SERVICE"
     local function seeks(has, want, options, now)
         options = options or {}
         options.mode, options.faith = options.mode or "mixed", true
@@ -236,10 +237,9 @@ do
     takes(nil, ready, "MYSTICISM", {mode = "mixed", faith = true})
     seeks(ready, "MYSTICISM", {mode = "holy"})
     seeks(ready, "MYSTICISM", nil, "MYSTICISM")
-    seeks(known("FEUDALISM", "MYSTICISM"), "DRAMA_POETRY")
-    seeks(known("FEUDALISM", "DRAMA_POETRY", "MYSTICISM"), "THEOLOGY")
-    seeks(known("FEUDALISM", "THEOLOGY"), current)
-    seeks(known("DRAMA_POETRY", "DEFENSIVE_TACTICS"), "FEUDALISM", nil, "FEUDALISM")
+    seeks(known("EXPLORATION", "MYSTICISM"), "DRAMA_POETRY")
+    seeks(known("EXPLORATION", "DRAMA_POETRY", "MYSTICISM"), "THEOLOGY")
+    seeks(known("EXPLORATION", "THEOLOGY"), current)
     seeks(known("IDEOLOGY"), "CLASS_STRUGGLE", nil, "TOTALITARIANISM")
     for _, options in ipairs({{noFounder = true}, {noSite = true}, {temple = true}, {rocketry = true},
         {attack = true}, {larger = true},
@@ -251,9 +251,11 @@ do
     end
 end
 
--- Without such a threat the game's own order stands up to Ideology.
+
+-- Otherwise the game's own order stands up to Ideology.
 for _, mode in ipairs({"moonshot", "tourist", "holy", "swing", "siege"}) do
     takes("MYSTICISM", known("FOREIGN_TRADE"), "MYSTICISM", {mode = mode})
+    takes("DRAMA_POETRY", known("EARLY_EMPIRE"), "DRAMA_POETRY", {mode = mode})
     takes("OPERA_BALLET", known("THE_ENLIGHTENMENT"), "OPERA_BALLET", {mode = mode})
     takes(nil, known("MASS_MEDIA", "MOBILIZATION"), nil, {mode = mode})
 end

@@ -111,6 +111,8 @@ struct TechnologyGoals {
     /// Read when the ladder gets to it (`air_research`).
     air: std::cell::OnceCell<AirResearch>,
     religious_crossing: bool,
+    /// `religion-founder-heads-for-the-ocean`.
+    founder_crossing: bool,
     standing_army_fuel: Option<&'static str>,
     arms_continuity: Option<&'static str>,
     barbarian_upgrade: Option<&'static str>,
@@ -366,6 +368,9 @@ impl AdvancedAi {
         let religious_crossing = plan.strategy != GrandStrategy::Recovery
             && plan.threatened_city.is_none()
             && self.religion_corps_needs_ocean(g, pid);
+        let founder_crossing = plan.strategy != GrandStrategy::Recovery
+            && plan.threatened_city.is_none()
+            && self.religion_founder_needs_the_ocean(g, pid);
         let prophet_astrology = self.prophet_site_astrology(g, pid);
         TechnologyGoals {
             objective,
@@ -384,6 +389,7 @@ impl AdvancedAi {
             decisive_window: decisive_window.map(Name::as_str),
             air: std::cell::OnceCell::new(),
             religious_crossing,
+            founder_crossing,
             standing_army_fuel: standing_army_fuel.map(Name::as_str),
             arms_continuity: arms_continuity.map(Name::as_str),
             barbarian_upgrade: barbarian_upgrade.map(|tech| Name::new(&tech).as_str()),
@@ -713,6 +719,12 @@ impl AdvancedAi {
         if air.goal.is_some() {
             return air.goal;
         }
+        // `religion-founder-heads-for-the-ocean`: the whole way to
+        // Cartography, not only its last step. See
+        // `advanced/religion_founder_heads_for_the_ocean.rs`.
+        if goals.founder_crossing && !Self::barbarian_field_attack_is_imminent(g, pid) {
+            return Some("cartography");
+        }
         // Sweden t85 had Cartography available, three rivals
         // unmet and two charged spreaders. A remote raider and
         // then a tile improvement put the crossing off until t104.
@@ -943,6 +955,7 @@ impl AdvancedAi {
             || owns(goals.standing_archers_machinery)
             || owns(goals.wartime_defense_lifeline)
             || (self.victory_planning && owns(goals.modernization))
+            || (goals.founder_crossing && goal == "cartography")
         {
             self.admit_steps(g, pid, goal, available);
         }
@@ -1167,6 +1180,9 @@ impl AdvancedAi {
         }
         if owns(goals.production.map(Name::as_str)) {
             return Some(format!("the {order} step toward {toward}, needed to unlock production on currently worked tiles"));
+        }
+        if goals.founder_crossing && goal == "cartography" {
+            return Some(format!("religion-founder-heads-for-the-ocean: the {order} step toward Cartography, with a rival still to meet"));
         }
         if goals.religious_crossing && goal == "cartography" {
             return Some(format!("religion-seat-charts-the-rivals: the {order} step toward Cartography, with a major still unmet and spreaders ready to cross the ocean"));

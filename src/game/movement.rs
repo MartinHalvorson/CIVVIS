@@ -767,6 +767,13 @@ impl MovementTables {
         total
     }
 
+    /// Water that land units cross on foot: the Golden Gate Bridge, and sunk
+    /// land that has not changed hands.
+    #[inline]
+    fn is_walked_water(&self, tile: &Tile) -> bool {
+        tile.still_walked || tile.wonder == Some(self.golden_gate_bridge)
+    }
+
     #[inline]
     fn is_embarked_on(&self, unit: &Unit, tile: &Tile) -> bool {
         if let Some((observed_at, embarked)) = unit.host_embarked {
@@ -776,7 +783,7 @@ impl MovementTables {
         }
         (self.unit_flags(unit.kind) & MOV_U_EMBARKS) != 0
             && self.is_water(tile)
-            && tile.wonder != Some(self.golden_gate_bridge)
+            && !self.is_walked_water(tile)
     }
 
     #[inline]
@@ -875,7 +882,7 @@ impl MovementTables {
                         .unwrap_or(false)
                 })
         } else {
-            !water || class.embark || tile.wonder == Some(self.golden_gate_bridge)
+            !water || class.embark || self.is_walked_water(tile)
         }
     }
 
@@ -906,7 +913,7 @@ impl MovementTables {
                 return tile.assumed_traversable;
             }
             if (tf & MOV_T_WATER) != 0 {
-                if !class.embark && tile.wonder != Some(self.golden_gate_bridge) {
+                if !class.embark && !self.is_walked_water(tile) {
                     return false;
                 }
                 if (tf & MOV_T_OCEAN) != 0 && !class.ocean {
@@ -999,10 +1006,9 @@ impl MovementTables {
             const LAND_UNKNOWN: u8 = 1;
             const LAND_PASSABLE: u8 = 2;
             const LAND_IMPASSABLE: u8 = 3;
-            const LAND_WATER_GGB: u8 = 4;
+            const LAND_WALKED_WATER: u8 = 4;
 
             let can_embark = class.embark;
-            let ggb = Some(self.golden_gate_bridge);
             let mut mode_stack = [LAND_IMPASSABLE; 64];
             let mut mode_heap = Vec::new();
             let modes: &mut [u8] = if terrain_flags.len() <= mode_stack.len() {
@@ -1018,7 +1024,7 @@ impl MovementTables {
                     if (tf & MOV_T_OCEAN) != 0 && !can_ocean {
                         LAND_NEVER
                     } else if !can_embark {
-                        LAND_WATER_GGB
+                        LAND_WALKED_WATER
                     } else if (tf & MOV_T_PASSABLE) != 0 {
                         LAND_PASSABLE
                     } else {
@@ -1048,8 +1054,8 @@ impl MovementTables {
                         });
                         passable
                     }
-                    LAND_WATER_GGB => {
-                        if tile.wonder != ggb {
+                    LAND_WALKED_WATER => {
+                        if !self.is_walked_water(tile) {
                             false
                         } else {
                             let tf = terrain_flags
@@ -1181,6 +1187,7 @@ struct MovementNames {
     war_cart: Name,
     maryannu_chariot_archer: Name,
     viking_longship: Name,
+    voi_chien: Name,
     berserker: Name,
     settler: Name,
     marsh: Name,
@@ -1225,6 +1232,7 @@ fn movement_names() -> &'static MovementNames {
         war_cart: Name::new("war_cart"),
         maryannu_chariot_archer: Name::new("maryannu_chariot_archer"),
         viking_longship: Name::new("viking_longship"),
+        voi_chien: Name::new("voi_chien"),
         berserker: Name::new("berserker"),
         settler: Name::new("settler"),
         marsh: Name::new("marsh"),
@@ -1324,8 +1332,9 @@ struct AllowanceConditions {
 enum FavoredGround {
     /// `ABILITY_TRIEU_FEATURES`: Vietnam's land units in Woods, Rainforest and
     /// Marsh, 2 on its own land and 1 off it. In 11 live games 2,239 of 2,284
-    /// units had the 2, and 482 of 483 the 1; the rest were mostly aircraft.
-    Trieu,
+    /// units had the 2, and 482 of 483 the 1; the rest were mostly aircraft. In
+    /// the league only a Voi Chien has the 1, and a Giant Death Robot the 2 as well.
+    Trieu { abroad: u8 },
     /// `LONGSHIP_FASTER_COAST`: 1 on the coast (110 of 110 live, and none of 30
     /// on Ocean or in a city).
     Longship,
@@ -1919,6 +1928,9 @@ impl Game {
                 || self.is_phoenician_settler(unit),
             naval_movement_wonder: self
                 .eval_movement_wonder_effect(unit.owner, &tables.naval_move_wonders),
+            naval_government: self.government_sum(unit.owner, |effects| effects.naval_movement),
+            embarked_government: self
+                .government_sum(unit.owner, |effects| effects.embarked_movement),
             raider_card: if (tables.unit_flags_u16(unit.kind) & MOV_U16_NAVAL_RAIDER) != 0 {
                 self.policy_effect(unit.owner, crate::name!("naval_raider_movement"))
             } else {
@@ -2106,12 +2118,10 @@ impl Game {
                 if observed_at == tile.pos {
                     flag
                 } else {
-                    embarks
-                        && tables.is_water(tile)
-                        && tile.wonder != Some(tables.golden_gate_bridge)
+                    embarks && tables.is_water(tile) && !tables.is_walked_water(tile)
                 }
             } else {
-                embarks && tables.is_water(tile) && tile.wonder != Some(tables.golden_gate_bridge)
+                embarks && tables.is_water(tile) && !tables.is_walked_water(tile)
             };
             StepPosition { tile, embarked }
         }
@@ -2229,15 +2239,18 @@ impl Game {
             && terms.amphibious <= 0.0
             && !terms.ignores_shores
             && !self.embarkation_facility_at(from)
+            && !(!source.embarked && self.land_district_embarks_free_into_harbor(origin, tile))
             && !(source.embarked && self.embarkation_facility_at(to))
         {
             // Civ VI (`Base/Assets/Gameplay/Data/GlobalParameters.xml:402`
             // `MOVEMENT_EMBARK_COST = 2`) adds a two-point embark/disembark
             // surcharge to the destination terrain cost. `FreeEmbark="true"`
-            // (`Districts.xml:43,47,63`) waives it when embarking FROM a
-            // coastal City Center or Harbor, or disembarking from a Harbor /
-            // into a coastal City Center (not embarking from open land into a
-            // water Harbor). A full-movement unit can still take one
+            // (`Districts.xml:43,47,63`, `Expansion2_Districts_Major.xml:12`,
+            // arm64 `GameCore_XP2.dll` `0xaec760..0xaec7cc`) waives it when
+            // embarking FROM a coastal City Center or Harbor, embarking from a
+            // complete land district into a Harbor, or disembarking from owned
+            // water / a Harbor / into a coastal City Center (open land ->
+            // Harbor still pays `+2`). A full-movement unit can still take one
             // otherwise-unaffordable step, as with other rough terrain.
             cost += 2.0;
         }
@@ -2341,7 +2354,11 @@ impl Game {
             return 0.0;
         }
         if !source.embarked {
-            return 2.0;
+            return if self.land_district_embarks_free_into_harbor(origin, tile) {
+                0.0
+            } else {
+                2.0
+            };
         }
         let to_fac = (tile.district.is_some()
             || pos_map::CityIndex::names_a_city(city_slots.get(dest_index)))
@@ -2474,15 +2491,27 @@ impl Game {
 
     #[inline]
     fn favored_ground(&self, u: &Unit, tables: &MovementTables) -> Option<FavoredGround> {
+        let names = movement_names();
         // Read for every unit's allowance, so the civilization's initial goes
         // before the look at its leader.
         if self.players[u.owner].civ.starts_with('V')
-            && (tables.unit_flags(u.kind) & MOV_U_EMBARKS) != 0
+            && ((tables.unit_flags(u.kind) & MOV_U_EMBARKS) != 0
+                || (u.kind == names.giant_death_robot
+                    && self.rules.abilities.trieu_features_robot > 0.0))
             && self.leader_combat(u.owner) == Some(LeaderCombat::Trieu)
         {
-            return Some(FavoredGround::Trieu);
+            let abilities = &self.rules.abilities;
+            let abroad = if u.kind == names.voi_chien {
+                abilities
+                    .trieu_unfriendly_movement
+                    .max(abilities.voi_chien_unfriendly_movement)
+            } else {
+                abilities.trieu_unfriendly_movement
+            };
+            return Some(FavoredGround::Trieu {
+                abroad: abroad as u8,
+            });
         }
-        let names = movement_names();
         if u.kind == names.viking_longship {
             Some(FavoredGround::Longship)
         } else if u.kind == names.berserker {
@@ -2496,13 +2525,13 @@ impl Game {
         let names = movement_names();
         let landowner = || tile.owner_city.and_then(|city| self.cities.owner_of(city));
         match ground {
-            FavoredGround::Trieu => {
+            FavoredGround::Trieu { abroad } => {
                 let wooded = tile.feature.is_some_and(|feature| {
                     feature == names.forest || feature == names.jungle || feature == names.marsh
                 });
                 match (wooded, landowner() == Some(owner)) {
                     (false, _) => 0,
-                    (true, false) => 1,
+                    (true, false) => abroad,
                     (true, true) => 2,
                 }
             }
@@ -2597,12 +2626,12 @@ impl Game {
         if (uflags & MOV_U_SEA) != 0 || embarked {
             let naval = self.naval_move_terms(u);
             if embarked {
-                moves += naval.embarked_movement_tree;
+                moves += naval.embarked_movement_tree + naval.embarked_government;
                 if naval.embarks_faster {
                     moves += 2.0;
                 }
             } else {
-                moves += naval.naval_movement_tree;
+                moves += naval.naval_movement_tree + naval.naval_government;
             }
             moves += naval.naval_movement_wonder;
             moves += naval.exploration_age;
@@ -2856,7 +2885,7 @@ impl Game {
     /// movement field is a remaining-movement observation, not a fresh-turn
     /// allowance.
     #[inline]
-    pub(crate) fn unit_max_moves(&self, uid: u32) -> f64 {
+    pub fn unit_max_moves(&self, uid: u32) -> f64 {
         // `Unit:GetMaxMoves()` (`UnitPanel.lua:2242`) when the host exported
         // it: the allowance with every road, promotion, Great General, policy
         // and embarkation effect the host applies, in place of the board's
@@ -3214,6 +3243,7 @@ impl Game {
                 && MovementTables::promo_sum(&tables.promo_ignore_shores, &unit.promotions) <= 0.0
                 && !self.unit_ignores_shores(unit, tables)
                 && !self.embarkation_facility_at(origin.pos)
+                && !(!source_embarked && self.land_district_embarks_free_into_harbor(origin, tile))
                 && !(source_embarked && self.embarkation_facility_at(tile.pos))
             {
                 cost += 2.0;

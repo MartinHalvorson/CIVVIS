@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Mod id="68ba6efa-9e24-4568-8a44-08180ed9d7e2" version="9">
+<Mod id="68ba6efa-9e24-4568-8a44-08180ed9d7e2" version="10">
   <Properties>
     <Name>CIVVIS AI fix</Name>
     <Teaser>Face five CIVVIS playbooks in a regular game of Civilization VI.</Teaser>
@@ -14,6 +14,8 @@
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>mixed</Value></ConfigurationValueMatches>
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>strong</Value></ConfigurationValueMatches>
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>jack</Value></ConfigurationValueMatches>
+      <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>forward</Value></ConfigurationValueMatches>
+      <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>foundry</Value></ConfigurationValueMatches>
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>holy</Value></ConfigurationValueMatches>
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>tourist</Value></ConfigurationValueMatches>
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>moonshot</Value></ConfigurationValueMatches>

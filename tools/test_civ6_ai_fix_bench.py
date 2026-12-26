@@ -344,16 +344,16 @@ class TheModStaysOutOfOtherGames(unittest.TestCase):
                 self.assertIsNone(civ6_play.apply_firaxis_self_play(args))
             return civ6_play.build_config(args)
 
-        steam, trial = "CIVVIS_LEADER_VOTES", "CIVTRY_LEADER_VOTES"
+        steam, trial = ({build + "_LEADER_" + kind for kind in ("VOTES", "STAGES")} for build in ("CIVVIS", "CIVTRY"))
         own = game_config("--rival-mods", rival_mods.OWN_NAME)
         private = game_config("--rival-mods", rival_mods.TRIAL_NAME)
         seats = ("--firaxis-self-play", "--ai-fix-seats", "1,3,5")
         for title, config, keep in (
-            ("ordinary install", {}, {steam, trial}),
+            ("ordinary install", {}, steam | trial),
             ("stock", game_config(), set()),
             ("unassigned opponents", {"AiFixSeats": "1,3"}, set()),
-            ("all published", own, {steam}),
-            ("all trial", private, {trial}),
+            ("all published", own, steam),
+            ("all trial", private, trial),
             ("stock autoplay", game_config("--firaxis-self-play"), set()),
             ("published vs stock", game_config(*seats), set()),
             ("trial vs stock", game_config(*seats, "--ai-fix-trial"), set()),
@@ -373,6 +373,9 @@ class TheModStaysOutOfOtherGames(unittest.TestCase):
                     CREATE TABLE AiListTypes(ListType PRIMARY KEY);
                     CREATE TABLE AiLists(ListType PRIMARY KEY, LeaderType, System);
                     CREATE TABLE AiFavoredItems(ListType, Item, Favored);
+                    CREATE TABLE Districts(DistrictType PRIMARY KEY);
+                    CREATE TABLE DistrictReplaces(CivUniqueDistrictType, ReplacesDistrictType);
+                    INSERT INTO Districts VALUES ('DISTRICT_CAMPUS'), ('DISTRICT_ENCAMPMENT'), ('DISTRICT_THEATER');
                     INSERT INTO AiListTypes VALUES ('Original');
                     INSERT INTO AiLists VALUES ('Original', 'TRAIT_LEADER_MAJOR_CIV', 'Resolutions');
                     INSERT INTO AiFavoredItems VALUES ('Original', 'WC_RES_DIPLOVICTORY', 1);
@@ -459,7 +462,8 @@ class TheModStaysOutOfOtherGames(unittest.TestCase):
                 self.assertFalse(folder.exists())
                 (steam / rivals.PUBLIC_ITEM).mkdir(parents=True)
                 (steam / rivals.PUBLIC_ITEM / rivals.MANIFEST).write_text("<Mod/>")
-                self.assertFalse(rival_mods.sync(dlc, [], own=True), "two copies of one mod")
+                with patch("civ6_control.steam_workshop.subscribed", return_value=True):
+                    self.assertFalse(rival_mods.sync(dlc, [], own=True), "two copies of one mod")
 
     def test_the_stamp_names_the_files(self) -> None:
         payload = rivals.own_ai()  # not the app's half: the benchmarks never run it

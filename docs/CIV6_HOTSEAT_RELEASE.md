@@ -104,7 +104,7 @@ Each new item still needs a subscribed play test of its own.
      mix of old and new files that did not start (seen 2026-12-16):
 
      ```powershell
-     $d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" -OutFile $z; Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe"
+     & { $ErrorActionPreference="Stop"; $ProgressPreference="SilentlyContinue"; $d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; $a="x86_64"; if ((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment").PROCESSOR_ARCHITECTURE -eq "ARM64") { $a="arm64" }; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-$a.zip" -OutFile $z -UseBasicParsing; Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe" }
      ```
 4. The window says whether it found Civilization VI. Pick your leader/civ,
    difficulty, speed, map, map size, and mods, then press **Play**.
@@ -654,6 +654,14 @@ checkout; the last three are not behind a platform check):
   `CivilizationVI_DX12.exe`), checks the runs folder for SQLite `ATTACH`
   apostrophes (allowing spaces like `C:\Temp\civvis runs`), and reports runtime
   signing state with platform first-run guidance.
+- **A player called O'Neil could not start a game** (found 2026-12-25 by running
+  the self-check with such a home folder). Civ VI drops an apostrophe from the
+  path it attaches, and the runs folder is in the player's home, so the app
+  stopped and asked for an environment variable. The app now keeps such a
+  player's games in `%ProgramData%\CIVVIS-ONeil` (on a Mac
+  `/Users/Shared/CIVVIS-ONeil`). Spaces, umlauts and Chinese characters in the
+  name need nothing: the same self-check passes with them. What Civ VI itself
+  does with such a path has not been tried in a game.
 - **Every decision worker died on its first board** (measured: the first
   Windows run of the bundle job). `civ6_decision_trace.py` checks that the
   decider binary did not change while it hashed it by comparing `os.stat` of

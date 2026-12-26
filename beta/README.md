@@ -13,7 +13,7 @@ apart from the asset paths a subdirectory forces.
 ```
 civvis.ai                             the STABLE lane — the promoted build, moved by a person
 civvis.ai/home                        its landing page
-civvis.ai/charts/general              General, the first under Charts/ and the page it opens: how many games are played, over time (CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing, Dev Playtesting)
+civvis.ai/charts/general              General, the first under Other (the site list's folder of charts, named Charts/ until 2026-12-25) and the page it opens: how many games are played, over time (CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing, Dev Playtesting)
 civvis.ai/charts/elo-rankings         ELO Rankings: the agents and the Firaxis AI at Lv 4-8 on one Elo scale, now and over time
 civvis.ai/charts/tournaments          Tournaments, a page of Charts/ since 2026-12-20 (`/tournaments` forwards here): series of verification games, running, scheduled and finished
 civvis.ai/charts/win-analytics        Win Analytics: who wins, how and when
@@ -33,10 +33,14 @@ civvis.ai/test/download               head's binaries page
 **An address follows the page's name in the site list** (operator 2026-11-23:
 "clean up the URL please. standardized. please remove research from the
 url"). It is the name as the list shows it, in lower case with a hyphen for
-anything that is not a letter or a digit, and a page listed under a folder
-(Charts/) sits in that folder: Win Analytics is `/charts/win-analytics/`,
-Tournaments is `/charts/tournaments/`. `/charts/` itself has no page and opens
-the first page of the folder (General), as Charts/ does in the list. A page added to
+anything that is not a letter or a digit, and a page of charts sits in
+`/charts/`: Win Analytics is `/charts/win-analytics/`, Tournaments is
+`/charts/tournaments/`. `/charts/` itself has no page and opens General, the
+first of them, as their folder in the list does. That folder was named Charts/
+until 2026-12-25 and is Other since (operator: "lets change charts/ to Other
+and lets move thought exercises to the bottom of other"); its pages are still
+the charts and kept their addresses. Where this file says Charts/ of a day
+before then, it is that folder. A page added to
 the list takes its address by the same rule, and a page renamed in the list
 moves with its name; `beta/addresses_test.py` holds every page and every link
 to it.
@@ -211,7 +215,7 @@ to be movable.
 | `beta/shim.js` | Intercepts `fetch` before it reaches the network. Also owns the three things that genuinely became the page's job: the turn clock, the selected between-game finale countdown, and saved games in IndexedDB. |
 | `beta/_worker.js` | The whole site's routing: the two lanes, a 404 for a page its lane does not list, a forward from an address a page has left to where the lane has it (`MOVED`) and from a folder to its first page, the optional gates on `/` and `/test`, and the response headers. |
 | `beta/_routes.json` | Which addresses run `_worker.js`. The free plan allows 100,000 runs a day, and a file Pages sends by itself costs none. A visit costs one for its page and one for an engine the browser does not hold; a script or picture costs one only where Cloudflare's edge has no copy. Anything a page asks for again and again belongs in `exclude`, with its headers in `_headers` and its forwards in `_redirects`. |
-| `beta/landing.html` | `civvis.ai/home` (and `/test/home` from head's revision) — the landing page, one of the site's five pages: the list of all five beside its title (Home, in gold because it is this page; Charts/; Tournaments; CIVVIS, the simulation the AIs play; and AI Debugger, the same game with a seat of your own, at `/debugger`) with a Civ 6 link to the game's shop page under them, the project's links (GitHub and YouTube in their own colours, GitHub saying "Everything open source, free", and under YouTube the channel's two top playlists, Lv 8 Deity Wins and Lv 1 - 7 Archive, one to a line; the same on every page), one paragraph, the ELO Leaderboard (operator 2026-11-27: "put the elo chart at the top of home/ too, above the benchmarks"; since 2026-12-10 its one Elo table is its scoreboard, "drop the second elo table from home/": the CIVVIS AI strategies, the Firaxis AI at each level, the AI mods, Dev and the centaurs in four columns, 6P Continents, 6P Continents · No Diplo, 6P Continents · No Diplo or Religion and 2P Pangaea Duel, with the Scale of Cheating before them in stars, a star a step, a switch between Firaxis play, the official games in Civilization VI, and CIVVIS self-play, the same table with the simulator's figures, and checks for Non-cheating, Cheating and Include centaur games; its heading ELO Leaderboard: Civ 6 no-cheat AI, or Civ 6 AI once Cheating is checked; from 2026-11-28 to 2026-12-10 it also carried the one table Tournaments and ELO Rankings show, "merge the home elo ranking and the elo chart together into the same elo ranking table and replace both copies with this new merged results. fill out as completely as possible": every player numbered in one ranking in one table (later that day, of the two tables side by side it was first drawn as: "it should be all one table. have civ 6 computer control be just over the 2 columns it represents, not the first col with the player strategies. we should also have data on the player strategies playing firaxis civ 6"), a row a player with its place on the scale of cheating, 0 at Prince to 4 at Deity; then, under its own name and over those two columns alone, what Civilization VI itself measured under computer control, the classic Firaxis AI at Lv 4 to Lv 8 and the CIVVIS AI strategies from the benchmark, a strategy from the games its victory lane played against those levels (`elo_page.seats`), and people from their hot seat games; then CIVVIS self-play, a column a setup, 6P Continents Online with Diplo off and on and each victory alone, 4P Pangaea with Diplo off and on, 2P Pangaea with Religion off and on, a level's figure there its simulator stand-in; any column sorting the table, the players' names staying at the card's edge while the columns scroll under them, a row faintly its kind's colour and a last row kept for mods of the game's AI, none rated yet; one block of rules, markup and script the pages that show it carry byte for byte, drawn from ELO Rankings' own record written into each page's `elo-data` slot by `elo_page.py` at publish; `elo_table_test.py`), under it the Firaxis Civ 6 AI benchmark as Win Analytics has it (the two tables of win rates by level, with the Diplomatic victory allowed and with it off; the same record, written into the page's `home-benchmark` slot by `home_rankings.py` at publish, and markup, styles and script that `home_rankings_test.py` holds to that page's) and under it six videos, two by two by two: the fastest recorded CIVVIS self-play game upper left (whichever record leads `data/performance/fastest_game_videos.json`, written into the page's `home-videos` slot by `home_rankings.py` at publish, with the game it played, its `setup`, as the tile's second line), a single player's view of a game upper right (from 6 seconds in, its `data-start`), two Lv 8 Deity wins under them (France by science at the left, Maya by culture at the right) and under those the AI Debugger and Doctor Strange's CIVVIS. A tile is the video's title and under it the video's picture, which gives its place to the YouTube player, playing without sound, once the tile is on screen (a visitor who asked for reduced motion keeps the pictures and presses one to play it). Every video on the site loops for as long as the page is open (`loop=1` with the video as its own playlist); YouTube's loop comes round to 0 s, so the single player's view is sent back to its 6 seconds each time round through the player's messages (`enablejsapi=1`). The two rankings that stood here moved to Win Analytics on 2026-11-22. The viewer's masthead carries the same six in the same order down its left side, with whichever of CIVVIS and AI Debugger it is showing in gold. The list is a tree that keeps its branches folded: a page's own pages are listed under it only while it is the page on screen. Charts has one, Performance (`beta/performance.html`), which Charts lists under itself and which lists itself there, in gold; the viewer (CIVVIS and AI Debugger, the two tools) lists no branch. |
+| `beta/landing.html` | `civvis.ai/home` (and `/test/home` from head's revision) — the landing page, one of the site's five pages: the list of all five beside its title (Home, in gold because it is this page; Charts/; Tournaments; CIVVIS, the simulation the AIs play; and AI Debugger, the same game with a seat of your own, at `/debugger`) the project's links (GitHub and YouTube in their own colours, GitHub saying "Everything open source, free", and under YouTube the channel's two top playlists, Lv 8 Deity Wins and Lv 1 - 7 Archive, one to a line; the same on every page), one paragraph, the ELO Leaderboard (operator 2026-11-27: "put the elo chart at the top of home/ too, above the benchmarks"; since 2026-12-10 its one Elo table is its scoreboard, "drop the second elo table from home/": the CIVVIS AI strategies, the Firaxis AI at each level, the AI mods, Dev and the centaurs in four columns, 6P Continents, 6P Continents · No Diplo, 6P Continents · No Diplo or Religion and 2P Pangaea Duel, with the Scale of Cheating before them in stars, a star a step, a switch between Firaxis play, the official games in Civilization VI, and CIVVIS self-play, the same table with the simulator's figures, and checks for Non-cheating, Cheating and Include centaur games; its heading ELO Leaderboard: Civ 6 no-cheat AI, or Civ 6 AI once Cheating is checked; from 2026-11-28 to 2026-12-10 it also carried the one table Tournaments and ELO Rankings show, "merge the home elo ranking and the elo chart together into the same elo ranking table and replace both copies with this new merged results. fill out as completely as possible": every player numbered in one ranking in one table (later that day, of the two tables side by side it was first drawn as: "it should be all one table. have civ 6 computer control be just over the 2 columns it represents, not the first col with the player strategies. we should also have data on the player strategies playing firaxis civ 6"), a row a player with its place on the scale of cheating, 0 at Prince to 4 at Deity; then, under its own name and over those two columns alone, what Civilization VI itself measured under computer control, the classic Firaxis AI at Lv 4 to Lv 8 and the CIVVIS AI strategies from the benchmark, a strategy from the games its victory lane played against those levels (`elo_page.seats`), and people from their hot seat games; then CIVVIS self-play, a column a setup, 6P Continents Online with Diplo off and on and each victory alone, 4P Pangaea with Diplo off and on, 2P Pangaea with Religion off and on, a level's figure there its simulator stand-in; any column sorting the table, the players' names staying at the card's edge while the columns scroll under them, a row faintly its kind's colour and a last row kept for mods of the game's AI, none rated yet; one block of rules, markup and script the pages that show it carry byte for byte, drawn from ELO Rankings' own record written into each page's `elo-data` slot by `elo_page.py` at publish; `elo_table_test.py`), under it the Firaxis Civ 6 AI benchmark as Win Analytics has it (the two tables of win rates by level, with the Diplomatic victory allowed and with it off; the same record, written into the page's `home-benchmark` slot by `home_rankings.py` at publish, and markup, styles and script that `home_rankings_test.py` holds to that page's) and under it six videos, two by two by two: the fastest recorded CIVVIS self-play game upper left (whichever record leads `data/performance/fastest_game_videos.json`, written into the page's `home-videos` slot by `home_rankings.py` at publish, with the game it played, its `setup`, as the tile's second line), a single player's view of a game upper right (from 6 seconds in, its `data-start`), two Lv 8 Deity wins under them (France by science at the left, Maya by culture at the right) and under those the AI Debugger and Doctor Strange's CIVVIS. A tile is the video's title and under it the video's picture, which gives its place to the YouTube player, playing without sound, once the tile is on screen (a visitor who asked for reduced motion keeps the pictures and presses one to play it). Every video on the site loops for as long as the page is open (`loop=1` with the video as its own playlist); YouTube's loop comes round to 0 s, so the single player's view is sent back to its 6 seconds each time round through the player's messages (`enablejsapi=1`). The two rankings that stood here moved to Win Analytics on 2026-11-22. The viewer's masthead carries the same six in the same order down its left side, with whichever of CIVVIS and AI Debugger it is showing in gold. The list is a tree that keeps its branches folded: a page's own pages are listed under it only while it is the page on screen. Charts has one, Performance (`beta/performance.html`), which Charts lists under itself and which lists itself there, in gold; the viewer (CIVVIS and AI Debugger, the two tools) lists no branch. |
 | `beta/research.html` | `civvis.ai/charts/win-analytics` (and `/test/charts/win-analytics`) — Win Analytics, the third page under Charts/ (the first, and the one Charts/ opened, until 2026-11-24; the page was named Research, then Musings, then Charts, until 2026-11-22: these file names did not move, and the address was `/research` until 2026-11-23). Charts/ stands between Home and Tournaments in every page's list, with its pages, Civ AI Interpretability, Civ Analytics, Win Analytics, ELO Rankings, CIVVIS Performance, Unreviewed Gen AI Charts and Project Chronology (AI Insights stood first from 2026-11-24 to 2026-12-04; in that order since 2026-11-24, operator: "move ai interpretablity to the top of the charts/ then civ analytics, win analytics. elo rankings.. civvis performanc"; Unreviewed Gen AI Charts last since 2026-11-26), under it on those pages: charts read off the games the CIVVIS AI agents play. The page opens on the benchmark against the game's AI, across the page (operator 2026-11-23: "our primary Firaxis Civ 6 AI benchmark - win rate on each level"): two tables side by side over the finished games of the tournaments the Tournaments page lists, the games that allowed the Diplomatic victory at the left and the games played with it off at the right (the other way round until later on 2026-11-23: "put diplo victory allowed to the left of no diplo victory"), each a row per level from Lv 8 Deity down to Lv 4 Prince and a column for the last 2, 7 and 30 days and one for every game, All (operator 2026-12-11: "lets change last 30 days on our win rate tables to 'All'", then "lets change win rate table cols to 2 days, 7 days, 30 days, all"; until then the last 1, 3 and 7 days), a cell reading the win rate and its games, `14% (181)`. Under it, across the page, are the graphs, CIVVIS self-play's first and the games against Civilization VI's own AI under it, each game length split by victory type. Under self-play's, how those games end a day of batches at a time, a chart for each set of victories they are dealt (`self_play_rules`, off the reports in `docs/gene_screens/`). The two rankings that stood to their right from 2026-11-22 (the home page's until then) and the tree of build orders that stood over the benchmark on 2026-11-23 are on ELO Rankings and Civ Analytics since that evening. (Until later on 2026-11-22 the page was two equal columns, the AI's games on the left and self-play on the right.) The first is when each victory type lands, by Online-speed turn, in CIVVIS against Civilization VI's own AI and in CIVVIS self-play (every seat an agent, in the simulator), six players on Continents to 250 turns. A slider over the games against the AI picks the AI's level, Lv 4 Prince to Lv 8 Deity (the page opens on Deity; operator 2026-11-23: "ai level in charts can go from lv 4 to lv 8"), and the line of counts under their name gives CIVVIS's win rate at it. The games against the AI are three charts of stacked columns per span of turns (every victory, the AI's wins, CIVVIS's wins) and self-play is one. A small chart per victory with both kinds as lines, and the figures as tables, stood under them until 2026-11-26 and are on Unreviewed Gen AI Charts since. Each kind of game counts a window of its own, last 7 days, last 30 days or every game: self-play opens on 7 days and the games against the AI on 30; 5- or 10-turn spans. Self-play's control also offers its last 1 day and last 3 days (operator 2026-11-24: "to win analytics civvis self play, add 3 days and 1 day options please. 1 day covers last 24 hrs"): the 24 and the 72 hours before its newest game finished, counted game by game when the snapshot is taken (`research_page.py --self-play` reads each game's finish off its part of the batch: the part's last write, less the lengths of the games after it) and kept under `last` in `data/research/self_play_endings.json`; the line under the title says the hours and the moment they run back from. |
 | `beta/research_page.py` | That page's figures. `publish.sh` runs it and writes the result into the page's `research-data` slot. Self-play comes from the snapshot `data/research/self_play_endings.json` (the lane's own commit's), which `research_page.py --self-play <state dir>/batches data/research/self_play_endings.json` rebuilds from the gene-screen batch rows on the machine that plays them; the Deity games come from `results.jsonl` on the `ledger` branch, each kept only when its run summary there says Online speed and a limit of at least 250 turns. The benchmark's three tables of win rates (`tournament_rates`: the games that allowed the Diplomatic victory, the games played with it off, and the Lv 8 Deity games played with the Religious victory off as well, which are not in the second, each by level over the last 2, 7 and 30 days and every game) are counted off the same result lines by the tournaments' definitions, `data/tournaments.json`, through `home_rankings.tournament_series`, so they hold the games the Tournaments page holds; which table a game stands in is read off its run summary on the ledger (its Diplomatic and Religious switches, `rate_table`). The tree of build orders (`build_orders`), which Civ Analytics shows and Win Analytics is not sent (`for_page`), counts every finished game against Deity on the ledger with one CIVVIS agent in it. A game's opening is the capital's build order, as `civ6_ladder.opening_builds` reads it off the game's events: what its production finished and, marked `:dropped`, what it put production into and dropped unfinished (operator 2026-11-24: "capital cant make a settler first - needs 2 pop": a Scout taken up on turn 1 and dropped at pop 2 is "Scout, dropped", then "Settler"), every two boards in a row compared, within a turn too (a chop finishes an item mid-turn), an item done only when the progress toward it is gone, so a bought or handed-over item (a pantheon's free Settler) is not one. The harness writes it into the run's summary (`build_order`, with `build_order_reading`, the way it was read: `civ6_ladder.BUILD_ORDER_READING`), where this script reads it when that is the way the reader reads now, and the other games are in the snapshot `data/research/build_orders.json`, which `research_page.py --build-orders . data/research/build_orders.json` fills from the event logs on the `ledger` branch (run it after `git fetch origin`; it adds the games the snapshot does not hold and whose summary carries no opening read that way, about a minute for a thousand games, and reads every game afresh when the snapshot's `reading` is not the reader's, or with `--again`). A publish reads off their logs the few openings neither holds, at most `BUILD_READ_AT_PUBLISH`. What it cannot read costs the page its figures, never the publish. |
 | `beta/elo.html` | `civvis.ai/charts/elo-rankings` (and `/test/charts/elo-rankings`) — ELO Rankings, the fourth page under Charts/, after Win Analytics (operator 2026-11-23: "add that to a new page: Charts/ELO Rankings. this should be after win analytics in the ordering. at the top of this page is the player straetgies, pulled from win analytics"). At the top, the ELO Leaderboard, the table Home shows, from the same source (`beta/scoreboard/`; operator 2026-12-23: "we should use the format of the elo table on home rather than the elo table under elo rankings ... sync/link the 2 so there is no drift"). Each level's two readings, the benchmark's games against the real AI and the simulator's Difficulty dial (our stand-in agent with the level's handicap), stood beside them until 2026-11-26 and are on Unreviewed Gen AI Charts since. Under them the Elo over time (operator: "a running graph over time of the top 10 elo civvis ai agents, as well as our elo estimations benchmarks for the lv 4 - 8 firaxis civ ai"): each agent's rating at every published fit, a step a fit, and each Firaxis level a point a day, every line named at its end, a crosshair listing every line's value, and every point as a table. |
@@ -262,6 +266,8 @@ to be movable.
 | `beta/bake_openings_test.py` | Holds that nothing in the bake or in `shim.js` records a turn or hands one over, the other pages' worlds to the requests `shim.js` posts for them, the watched page's to the eyes it is seen through, and the brotli copies to their files' text. Needs node; no browser, no network. |
 | `beta/engine_delta.mjs` | Writes, at publish, what turns each engine the site has lately served into this lane's, so a browser that holds one downloads the difference in place of the engine. `publish.sh` runs it; `CIVVIS_ENGINE_DELTAS=0` leaves it out. |
 | `beta/engine_delta_test.py` | Holds the differences' format (read forwards by `worker.js` itself, backwards by the publisher) and the carrying of a site's engines from build to build. Needs node; no browser, no network. |
+| `beta/engine_halves.mjs` | Writes, at publish, the lane's engine a second time in two parts: a first visit's world plays once the first is in, and the second is fetched behind it. Which functions go first is counted on the baked worlds. `publish.sh` runs it; `CIVVIS_ENGINE_HALVES=0` leaves it out. |
+| `beta/engine_halves_test.py` | Holds, on a small engine of its own, that the parts answer what the engine answers (before the second is in, while it is waited for, after, and when it cannot be had) and make the engine again byte for byte. Needs node; no browser, no network. |
 | `beta/slow_line.py` | A rate-limited relay to the real site, for timing a start as a slow line sees it: the site's own server decides the order, which a browser's throttle cannot show. |
 | `beta/slow_line_test.py` | Holds the relay to its rate and to being one line: two downloads at once share it. No browser, no network. |
 
@@ -306,19 +312,22 @@ which is how a world worth showing gets shared.
 A first visit's world is drawn **before the engine has arrived**. The engine
 is ~3.2 MB of the ~4 MB a first visit fetches, and until 2026-11-27 nothing
 was drawn until it had downloaded, compiled and answered. The answers the
-first frame needs (the opening `/state`, `/rules`, `/gene-program`) are fixed
-by the build and the seed, so `publish.sh` has `bake_openings.mjs` ask the
-lane's own engine for them for a bank of 8 seeds drawn from the build's
-commit, each about 190 KB of gzip in `assets/openings/`, and writes the bank
-into `shim.js` (`OPENING_BANK`). The files are gzip the page decodes itself
+first frame needs (the opening `/state` and `/rules`) are fixed by the build
+and the seed, so `publish.sh` has `bake_openings.mjs` ask the lane's own
+engine for them for a bank of 8 seeds drawn from the build's commit, writes
+each world to a file of gzip in `assets/openings/`, and writes the bank into
+`shim.js` (`OPENING_BANK`). A globe's grid, 55 KB of a file's brotli, is
+written as which corners its cells share, 3.5 KB, and `shim.js` works the
+rest out (`globeGrid`); the bake runs that very function and leaves a grid
+whole unless every number comes out as the engine's. The files are gzip the page decodes itself
 (`DecompressionStream`, which reads no brotli), so any static host serves
 them: the desktop app's, the publish check's. On the site a browser that
 reads brotli is sent a file's text in brotli in its place
 (`<name>.json.br` beside `<name>.json.gz`, written by the bake and read back
 there; `BANKED` in `_worker.js`), which it decodes on the way in, and the
 shim reads what arrives as gzip or as its text. Gzip sees 32 KB back and a
-world's file is 2.5 MB of text: in brotli it is 140 KB, and those 50 KB
-are a seventh of a second of a 3 Mbit/s line before the world is drawn.
+world's file is 2.5 MB of text, which brotli writes a quarter shorter, all
+of it time before the world is drawn.
 `verify.py` holds each copy to its file's text and a bank to all of them or
 none, and its own server sends them as the site does, so the first visits
 it makes read the bytes a visitor's browser is sent. A visit that opens on the stock world, at the
@@ -326,8 +335,8 @@ pace and hold the bank was baked at, while this browser does not yet hold the
 build's engine (`civvis-engine-seen`), takes one of those seeds and draws its
 world from the baked answers. The engine is still asked for its world, in the
 same order, so the world it builds is the one on screen, and the next turn is
-its own; it is asked for the rules and the gene program only if the file does
-not bring them. So a first visit after each publish shows one of that build's 8
+its own; it is asked for the rules only if the file does not bring them. The
+gene program, which one closed panel shows, is the engine's to say. So a first visit after each publish shows one of that build's 8
 worlds; once the engine is in the browser's cache, which a returning visit
 loads in well under a second anyway, every world is new again.
 
@@ -490,6 +499,23 @@ to 2s before the sim starts"):
   good, so it is a warning on the run. `engine_delta_test.py` holds the format
   and the carrying from build to build; `engine_download_test.py` the
   browser's half; `verify.py` that the table, the files and the index agree.
+- **A first visit plays on the first of the engine's two parts.** Its world
+  was drawn in a second or two and then stood still until all of the engine
+  was in, and of those 4.1 MB a world's first hundred turns call seven
+  tenths. `engine_halves.mjs` writes the engine a second time as two modules
+  (`assets/engine-halves/`), each with every function at its own number and
+  with its body in one of the two; `civvis.wasm` stays what it was. The
+  world plays from the moment the first is in, and `worker.js` puts the
+  second in when it comes. Should a function be wanted sooner (another map,
+  a press on something no opening uses), the engine stops at its empty body
+  and nothing is answered: the request waits for the second part, and a new
+  engine is asked everything again, which comes to the same place. If a part
+  cannot be had, the whole engine is fetched in its place. A browser that
+  has both parts has the engine (`civvis-engine-parts`), and the next build
+  comes to it as a difference like any other. Only a visit that opens on a
+  baked world starts so, and not CIVVIS: Moneyball, which copies its engine
+  before it shows a figure. `engine_halves_test.py` holds the two parts,
+  `shim_test.py` the page's half, `verify.py` the files.
 - **A download that had to be retried is kept.** A second try for the engine
   went round the browser's cache both ways (`no-store`), so what it brought
   back was not in the cache, while the shim noted the engine as held the
@@ -622,7 +648,7 @@ a run it slowed during is a run of the real line.
 
 **A slow computer gets a lean page.** The viewer leaves out what a slow
 graphics processor pays for on every frame and a reader barely sees: the
-blur behind each panel and the grain over the window (`html.lean-fx` in
+blur behind each panel (`html.lean-fx` in
 `web/index.html`), and on such a page the minimap follows a turning world
 once a second instead of four times and a unit's flag is stamped from a
 picture of it instead of drawn in four parts. The page's head script decides before
@@ -686,17 +712,18 @@ address in a lane that has it, and a lane built before (its `build.json` has
 no `simulator_pages`) forwards the new address to the old. A new page of the
 simulator gets an address of this form, not a `?mode=`.
 
-Five of them are games, and since 2026-11-28 the site list keeps three of
-those in a folder of its own, Thought exercises/, the last name in the list
-(operator: "move our minigames into a new folder: minigames/ that can sit
-below civ 6 in the list. the order in the minigames should be edge ...,
-doc...., moneyball..."). It drops CIVVIS: Edge of Tomorrow, Doctor Strange's
-CIVVIS and CIVVIS: Moneyball down in that order, on the pages and in the
-simulator's own list, and its own link opens the first of them, as Charts/
-opens its first page. Since 2026-12-22 the whole list reads Home, CIVVIS, AI
-Debugger, Battle CIVVIS AI in Civ 6, Civ 6, Charts/, Thought exercises/, on the
-pages and in the simulator (operator: "lets reorder to: home, civvis, ai
-debugger, battle civvis..., civ 6, charts/, thought exercises/"). The folder is
+Five of them are games, and the site list keeps three of those at the foot of
+its folder, Other, under the caption Thought exercises (operator, 2026-12-25:
+"lets change charts/ to Other and lets move thought exercises to the bottom of
+other"): CIVVIS: Edge of Tomorrow, Doctor Strange's CIVVIS and CIVVIS:
+Moneyball, in that order (operator, 2026-11-28: "the order in the minigames
+should be edge ..., doc...., moneyball..."). From that day until 2026-12-25
+they had a folder of their own, Thought exercises/, the last name in the list.
+Since 2026-12-25 the whole list reads Battle CIVVIS AI in Civ 6, CIVVIS, AI
+Debugger, Home, Other, on the pages and in the simulator, whose folder drops
+the same names down (operator: "first lets have battle civvis... then civvis,
+then ai debugger, then home, then other"); Civ 6, a link to the game on Steam,
+came off it that day ("lets remove civ 6 link too"). The folder is
 the list's, not the site's: each game
 keeps the address it has above. The other two games, CIVVIS: Three Fronts and
 CIVVIS: At World's End, stood under it too until 2026-12-13 (operator:
@@ -707,7 +734,7 @@ name, because the page on screen is not one it names.
 
 `/doctor-strange` is Doctor Strange's CIVVIS, listed just above AI Debugger from
 2026-11-23 (operator: "lest move dr strange civ 6 above ai debugger") and
-under Thought exercises/ since 2026-11-28: the
+among the thought exercises since 2026-11-28: the
 played game of `mode=play` with its two timelines drawn as a
 tree up the middle of the window and the two worlds under it
 (`docs/SIM_DEBUGGER.md`). It opens on four civilizations on a flat Pangaea
@@ -717,7 +744,7 @@ tree up the middle of the window and the two worlds under it
 CIVVIS: Moneyball. This is a minigame where a user only looks at the stats
 and tries to play the best game"), listed right below Charts/ on
 2026-11-28 ("please place moneyball right below charts") and under
-Thought exercises/ since later that day: the seat is played by the player strategy the person picks off a
+the thought exercises since later that day: the seat is played by the player strategy the person picks off a
 board of their futures, a stretch of turns at a time, on Doctor Strange's
 four-civilization Pangaea (`docs/SIM_DEBUGGER.md`, "CIVVIS: Moneyball").
 
@@ -739,7 +766,7 @@ on the Möbius Strip world, a band with ground of its own on both sides, with
 a log of who has been seen going round to the other side
 (`docs/SIM_DEBUGGER.md`, "CIVVIS: At World's End").
 
-`/edge-of-tomorrow` is Edge of Tomorrow, the first game under Thought exercises/
+`/edge-of-tomorrow` is Edge of Tomorrow, the first of the thought exercises
 since 2026-11-28, listed just above AI Debugger from
 2026-11-26 (operator: "lets move civvis: edge of tomorrow above civvis ai
 debugger in the ordering") and between AI Debugger and Civ 6
@@ -1128,7 +1155,9 @@ published height. Either the environment names a secret or there is no gate.
 
 Everything under `/test` is still sent `X-Robots-Tag: noindex`. Open to anyone
 following a link is not the same as wanting an unfinished build to be the first
-search result for the project's name.
+search result for the project's name. The public pages are listed for search
+engines in `/sitemap.xml`, which `link_preview.py` writes from the addresses the
+pages state; `/robots.txt` says where it is.
 
 The routing is a `_worker.js` rather than the more obvious Pages `functions/`
 directory, and that is not a style choice. `functions/` is resolved against the

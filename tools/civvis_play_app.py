@@ -1042,7 +1042,8 @@ class Want:
     game_behind: bool = False
     #: Stop was pressed and the harness has not ended yet.
     stopping: bool = False
-    #: A finished Play: how it ended, in the harness's words, or a failure.
+    #: A finished Play: how it ended, in the harness's words, or a failure. Both
+    #: when a failure ended a Single Player game that CIVVIS was playing.
     ended: str | None = None
     failure: str | None = None
     now: float = 0.0
@@ -1370,7 +1371,10 @@ def starting_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> Vi
                         "press PLAY in it.", secondary=stop, busy=True)
         return View("closed", "Start Civilization VI",
                     "CIVVIS is ready and waiting for the game. Start Civilization VI "
-                    "here, or from Steam as you always do.",
+                    "here, or from Steam as you always do."
+                    if since is None or sys.platform != "win32" else
+                    "The game has not started. If Steam is asking to stream it from "
+                    "another computer, press Cancel there. Then start it here.",
                     primary=("Start Civilization VI", "launch"), secondary=stop)
     if not snapshot.menu_ready:
         late = since is not None and since > LOAD_LATE_S
@@ -1430,16 +1434,17 @@ def single_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View
             return View("single_playing", "Check CIVVIS bonuses",
                         f"Turn {turn}. {detail} To change bonuses, start a new Ancient Era game "
                         "with the standard starting rules.", secondary=stop, tone="warn")
-        confirmed = ""
-        if "" not in reported:
-            confirmed = f" CIVVIS bonuses confirmed at {next(iter(known))}."
-        elif selected:
-            confirmed = f" Checking {selected} as each rival takes a turn."
         if now.get("pending_units"):
             return View("single_playing", "Waiting for room for bonus units",
-                        f"Turn {turn}. CIVVIS plays {rivals}.{confirmed} The game will retry "
+                        f"Turn {turn}. CIVVIS plays {rivals}. The game will retry "
                         "each turn until there is space.",
                         secondary=stop, tone="warn")
+        confirmed = ""
+        if "" not in reported:
+            # Older Workshop saves report the level even when a unit is still waiting.
+            confirmed = f" CIVVIS bonus level confirmed at {next(iter(known))}."
+        elif selected:
+            confirmed = f" Checking {selected} as each rival takes a turn."
         return View("single_playing", "CIVVIS is playing your rivals",
                     f"Turn {turn}. CIVVIS plays {rivals}.{confirmed} Keep this window open. "
                     "Save, load or start another game as usual.",
@@ -1475,6 +1480,12 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
                     primary=("Look again", "refresh"),
                     secondary=("Locate Civilization VI...", "locate"), tone="warn")
     if want.failure is not None:
+        if want.ended is not None:
+            return View("gave_up", "CIVVIS stopped playing",
+                        f"{want.ended.rstrip('.')}. {ended_text(want.ended, False, True, True)} If this "
+                        "computer is short of memory, close other programs first.",
+                        primary=("Play again", "play"), secondary=("Show details", "details"),
+                        tone="warn")
         kind = failure_kind(want.failure)
         if kind == "permission" and sys.platform == "darwin":
             return View("permission", "macOS needs your permission",
@@ -2195,6 +2206,27 @@ def start_game(run_dir: Path | None = None) -> str:
     return "steam"
 
 
+def start_here() -> str | None:
+    """Windows: start the game's own program, past Steam's questions; "direct",
+    or None where Steam has to be asked.
+
+    Steam can answer Play with a question of its own: to stream the game from
+    another computer that has it (asked again after every start of Steam), or
+    which DirectX to use. Cancelled, it starts nothing, and asking Steam again
+    only brings the question back (seen 2026-12-25)."""
+    if sys.platform != "win32":
+        return None
+    env, *_ = backend()
+    try:
+        exe = env.windows_game_exe() if _windows_steam_running(env) and not env.game_pids() else None
+        if exe is not None:
+            env.start_windows_game(exe)
+            return "direct"
+    except (OSError, SystemExit):
+        pass
+    return None
+
+
 _COCOA_CACHE = None
 
 
@@ -2388,10 +2420,11 @@ class Session:
 
     def __init__(self, runs: Path, options: Options | None = None, *,
                  start_game=start_game, extra_flags: list[str] | None = None,
-                 bring_forward=bring_forward) -> None:
+                 bring_forward=bring_forward, start_here=start_here) -> None:
         self.runs = runs
         self.options = options or Options()
         self.start_game = start_game
+        self.start_here = start_here
         self.bring_forward = bring_forward
         #: Harness options beyond the player's (`--orders-bin` from a checkout).
         self.extra_flags = list(extra_flags or [])
@@ -2445,14 +2478,16 @@ class Session:
                 self.forward(snapshot)
 
     def launch(self) -> None:
-        """Start Civilization VI, off the caller's thread."""
+        """Start Civilization VI, off the caller's thread. Pressed again
+        because Steam was asked and no game came, without Steam where that works."""
         want = self.want
+        here = want.launched_how == "steam"
         want.launched_at = time.monotonic()
         self.reader.set_launched(time.time())
         run_dir = self.reader.run_dir
 
         def work() -> None:
-            want.launched_how = self.start_game(run_dir)
+            want.launched_how = (self.start_here() if here else None) or self.start_game(run_dir)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -2484,7 +2519,10 @@ class Session:
             self.want = Want(ended="stopped", single=single)
         elif failed:
             said = "\n".join(self.own_output() + snapshot.log_tail)
-            self.want = Want(failure=said or "it ended without saying why", single=single)
+            # `civ6_solo.keep_going` gave up a game CIVVIS had been playing.
+            gave_up = single and (snapshot.ended_reason or "").startswith("CIVVIS could not prepare")
+            self.want = Want(failure=said or "it ended without saying why", single=single,
+                             ended=snapshot.ended_reason if gave_up else None)
         else:
             self.want = Want(ended=snapshot.ended_reason or "stopped", single=single)
         self.reader.clear_child()
@@ -3874,6 +3912,8 @@ def sample_screens() -> list[tuple[str, Snapshot, Want]]:
          Want(failure="PermissionError: [Errno 1] Operation not permitted")),
         ("busy", Snapshot(install=here), Want(failure="another run holds Civ VI: ladder-7")),
         ("broken", Snapshot(install=here), Want(failure="no civvis_orders binary found")),
+        ("gave_up", Snapshot(install=here),
+         Want(failure="stopped", ended="CIVVIS could not prepare the rivals' turns. Disk full", single=True)),
         ("failed", Snapshot(install=here), Want(failure="Traceback\nValueError: something else")),
     ]
 

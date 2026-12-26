@@ -121,7 +121,7 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-road">Where games fall short of nine cities</a>', PAGE)
         self.assertIn('id="civ-road"', (BETA / "random.html").read_text(encoding="utf-8"))
         # The top lever is cities, a lead; the chart of what adding them does.
-        self.assertIn('A lead is not proof of cause, but self-play is a test: <a href="../unreviewed-gen-ai-charts/#civ-adding">what is worth adding?</a>', PAGE)
+        self.assertIn('Other factors may explain the gap. <a href="../unreviewed-gen-ai-charts/#civ-adding">See how we test this in self-play.</a>', PAGE)
         self.assertIn('id="civ-adding"', (BETA / "random.html").read_text(encoding="utf-8"))
 
     def test_self_play_counts_the_games_its_seats_were_in(self):
@@ -145,7 +145,7 @@ class TheOrderOfThePage(unittest.TestCase):
             return dev.evaluate("(() => { const say = document.getElementById('civ-capital-say'); return say.hidden ? null : say.textContent; })()")
         # Turn 1 against every later turn together, on turn 1's own odds.
         self.assertEqual(said((2000, 300), (300, 30), (50, 5), odds=0.0002), "Settled on turn 1, 15.0% won; later, 10.0%.")
-        self.assertEqual(said((2000, 300), (300, 30), (50, 5), odds=0.3), "Settled on turn 1, 15.0% won; later, 10.0%, about as far apart as their pars.")
+        self.assertEqual(said((2000, 300), (300, 30), (50, 5), odds=0.3), "Settled on turn 1, 15.0% won; later, 10.0%, about the gap their pars alone would give.")
         self.assertEqual(said((2000, 300), (40, 5), odds=0.3), "Settled on turn 1, 15.0% won; later, 12.5%, which could be luck.")
         # Too few later games to set it against.
         self.assertIsNone(said((2000, 300), (20, 0), odds=0.01))
@@ -554,6 +554,15 @@ class APageGetsTheFieldsItReads(unittest.TestCase):
             self.assertNotIn("newest", civs_page.for_page({**self.DATA, "self_play": held}, page))
         # Civ Analytics draws the seats and keeps them.
         self.assertEqual(civs_page.for_page({**self.DATA, "self_play": {"batches": batches}}, PAGE)["self_play"], {"batches": batches})
+
+    def test_a_tested_rule_brings_its_sentence(self):
+        words = json.loads((BETA / "rule_words.json").read_text(encoding="utf-8"))["words"]
+        named, block, modded = list(words)[:3]
+        games = {"screens": [named, "nobody-wrote-this-up"], "blocks": [{"name": block}, {"name": f"{named} + 2 more"}]}
+        self.assertEqual(civs_page.tested_rules(BETA.parent, games), {tag: words[tag] for tag in (named, block)})
+        games["modded"] = {"screens": [modded], "blocks": []}
+        self.assertEqual(civs_page.tested_rules(BETA.parent, games), {tag: words[tag] for tag in (named, block, modded)})
+        self.assertIsNone(civs_page.tested_rules(BETA.parent, {"screens": [], "blocks": []}))
 
     def test_the_dealt_blocks_go_only_to_a_page_that_reads_them(self):
         data = {"games": {**self.DATA["games"], "blocks": [{"name": "x", "genes": 1, "on": [0], "off": [1]}]}}
@@ -2107,9 +2116,9 @@ class Drawn(unittest.TestCase):
             # A line where there are weeks to join, and none over one week.
             self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('#civ-levers-list path')].map((n) => (n.getAttribute('d').match(/[ML]/g) || []).length)"), [2, 0])
             self.assertEqual(self.dev.evaluate("document.getElementById('civ-levers-say').textContent"),
-                             "Start with nine cities by turn 100: games with them won 24 points more, and lately 33% had them, down from 50%.")
+                             "Nine cities by turn 100 — CIVVIS’s win rate was 24 percentage points higher in games that reached this milestone. CIVVIS reached it in 33% of recent games, down from 50%.")
             self.assertEqual(self.dev.evaluate("document.querySelector('#civ-levers .rank-sub > span').textContent"),
-                             "Lv 8 Deity games. Points over like ones, with 95% ranges. A lead is not proof of cause, but self-play is a test: what is worth adding?")
+                             "Lv 8 Deity games. Bars show the 95% range for the difference in win rate between similar games. Other factors may explain the gap. See how we test this in self-play.")
             # First on the page, and each row stands inside it.
             self.assertTrue(self.dev.evaluate(
                 "(() => { const box = document.getElementById('civ-levers'), r = box.getBoundingClientRect();"
@@ -2120,7 +2129,7 @@ class Drawn(unittest.TestCase):
         self.opened(1440)
         self.assertEqual(json.loads(self.dev.evaluate(
             "JSON.stringify([document.getElementById('civ-levers-say').textContent, document.querySelector('#civ-levers .is-head').offsetHeight, document.getElementById('civ-levers-list').children.length])")),
-            ["No mark clearly goes with more wins yet.", 0, 0])
+            ["No milestone shows a clear link to more wins yet.", 0, 0])
 
     def test_a_lead_says_how_self_play_s_test_of_it_came_out(self):
         """2026-12-24: the levers were told by their leads alone, and nine
@@ -2197,10 +2206,10 @@ class Drawn(unittest.TestCase):
         self.assertIn("won 40% of 100 games; the rest, 7.1% of 140 games", tip)
         # Of all the last two weeks' games; that it fell is by those against
         # Civilization VI's own AI, met before.
-        self.assertTrue(say.endswith("and lately 38% had them, down from 50%."), say)
+        self.assertTrue(say.endswith("CIVVIS reached it in 38% of recent games, down from 50%."), say)
         # Met by the mod alone, a fall may be the mod's doing.
         say, _, _ = said((8, 1, 90, 9, 10, 9), (8, 1, 90, 4, 40, 0))
-        self.assertTrue(say.endswith("and lately 20% had them."), say)
+        self.assertTrue(say.endswith("CIVVIS reached it in 20% of recent games."), say)
         # Two mods, one beaten by any number of cities and met with nine, one
         # by none and met with four: no lead is made of the difference.
         _, _, tip = said((8, 1, 58, 9, 40, 40), (8, 2, 58, 4, 40, 0))
@@ -2223,12 +2232,12 @@ class Drawn(unittest.TestCase):
                                                 " return JSON.stringify([document.getElementById('civ-levers-say').textContent, a.getAttribute('href'), a.dataset.tipText]); })()"))
         # Six cities or four, twelve districts win 30 points more.
         say, href, tip = said((6, 12, 50, 20), (6, 11, 50, 5), (4, 14, 50, 20), (4, 6, 50, 5))
-        self.assertEqual(say, "Start with twelve districts by turn 100: games with them won 30 points more, 30 at the same number of cities, and lately 50% had them.")
+        self.assertEqual(say, "Twelve districts by turn 100 — CIVVIS’s win rate was 30 percentage points higher in games that reached this milestone (30 at the same number of cities). CIVVIS reached it in 50% of recent games.")
         self.assertEqual(href, "../unreviewed-gen-ai-charts/#civ-districts")
         self.assertRegex(tip, r"^Twelve districts by turn 100: won 40% of 100 games; the rest, 10% of 100 games\. Among like games \+30, 95% range \+\d+ to \+\d+; 30 at the same number of cities\.")
         # Eight cities win, and four do not, whatever stands in them.
         say, _, tip = said((8, 12, 60, 30), (8, 6, 30, 15), (4, 12, 30, 0), (4, 6, 120, 0))
-        self.assertEqual(say, "Start with twelve districts by turn 100: games with them won 23 points more, no clear lead at the same number of cities, and lately 38% had them.")
+        self.assertEqual(say, "Twelve districts by turn 100 — CIVVIS’s win rate was 23 percentage points higher in games that reached this milestone (no clear lead at the same number of cities). CIVVIS reached it in 38% of recent games.")
         self.assertIn("; no clear lead at the same number of cities.", tip)
 
     def test_a_lever_is_cut_where_its_chart_is(self):
@@ -2257,7 +2266,7 @@ class Drawn(unittest.TestCase):
         self.opened(1440)
         self.press("civ-f-games", "5")
         self.assertEqual(self.dev.evaluate("document.querySelector('#civ-city3 .civ-says').textContent"),
-                         "Founded by turn 41, 50% won; later or never, 0%, about as far apart as their pars.")
+                         "Founded by turn 41, 50% won; later or never, 0%, about the gap their pars alone would give.")
 
     def test_a_chart_says_its_answer_and_when_it_could_be_luck(self):
         for width in (1440, 390):

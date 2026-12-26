@@ -5,7 +5,7 @@
 //!   cost no extra Movement.
 //! - **Mount Everest**, `ABILITY_ALTITUDE_TRAINING`: Hills cost a religious unit
 //!   no extra Movement.
-//! - **Giant's Causeway**, `ABILITY_SPEAR_OF_FIONN`: 5 Strength.
+//! - **Giant's Causeway**, `ABILITY_SPEAR_OF_FIONN`: Strength.
 //! - **Fountain of Youth**, `ABILITY_WATER_OF_LIFE`: a unit that enters it heals
 //!   10 more a turn, wherever it rests.
 //! - **Lysefjord**, `LYSEFJORDEN_GRANT_NAVAL_UNIT_EXPERIENCE`: a ship has the
@@ -30,7 +30,6 @@ const FIONN: u8 = 1 << 2;
 const WATER_OF_LIFE: u8 = 1 << 3;
 const LYSEFJORD: u8 = 1 << 4;
 
-const FIONN_STRENGTH: f64 = 5.0;
 const ALPINE_STRENGTH: f64 = 3.0;
 const WATER_OF_LIFE_HEAL: i32 = 10;
 
@@ -132,7 +131,7 @@ impl Game {
     #[inline]
     pub(super) fn wonder_strength(&self, u: &Unit) -> f64 {
         let fionn = if u.wonder_lore & FIONN != 0 {
-            FIONN_STRENGTH
+            self.rules.abilities.spear_of_fionn_adjust_combat_strength
         } else {
             0.0
         };

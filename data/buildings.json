@@ -343,7 +343,7 @@
     "effects": {
       "culture_per_population": 0.5,
       "population_10_tourism_after_flight": 10,
-      "population_20_tourism_after_flight": 20
+      "population_20_tourism_after_flight": 10
     }
   },
   "cathedral": {

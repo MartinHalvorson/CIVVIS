@@ -276,6 +276,16 @@ impl Game {
                 .players
                 .get(pid)
                 .is_some_and(|player| player.counters.has_seafarer_rules())
+            || self.card_recon_sight(pid) != 0
+    }
+
+    /// Sight a policy card gives Recon units (Discipline in the league's rules).
+    #[inline]
+    fn card_recon_sight(&self, pid: usize) -> i32 {
+        if !self.rules.effect_index.recon_sight_card {
+            return 0;
+        }
+        self.policy_effect(pid, crate::name!("recon_sight")) as i32
     }
 
     /// Sum a numeric `ModifierCollection::PlayerUnits` effect evaluated against
@@ -312,7 +322,10 @@ impl Game {
         if !self.player_has_unit_sight_modifiers(unit.owner) {
             return 0;
         }
-        let modifiers = self.unit_modifier_effect(unit, "sight") as i32;
+        let mut modifiers = self.unit_modifier_effect(unit, "sight") as i32;
+        if self.rules.units[unit.kind].promotion_class == "recon" {
+            modifiers += self.card_recon_sight(unit.owner);
+        }
         // Leif Erikson, `ABILITY_ERIKSON_NAVAL_SIGHT`.
         let at_sea = self.rules.units[unit.kind].domain.as_deref() == Some("sea");
         if at_sea && self.players[unit.owner].counters.has_seafarer_rules() {

@@ -26,6 +26,8 @@ local function walk(unit, steps)
     local at = 1
     while steps[at] do
         local from, to, had = Map.GetPlot(unit:GetX(), unit:GetY()), Map.GetPlotByIndex(steps[at]), unit:GetMovesRemaining()
+        -- The game keeps units that stand nowhere: one that found no room, or one that is gone at the end of the turn.
+        if not from or not to then return false end
         local cost, afloat = stepCost(from, to), from:IsWater()
         -- A unit that has not moved yet may always go one tile.
         if had <= 0 or cost > had and had < unit:GetMaxMoves() then return false end
@@ -51,47 +53,124 @@ local function walk(unit, steps)
     return true
 end
 
--- Builders that rested since the last turn. Crew.lua says what each could do now and this
--- does it, because Civ VI ignores a player's own orders to a rival's Builder. An improvement
--- costs the Builder one of its charges and the rest of its turn. The game has no call that
--- takes a charge, so the unit keeps count of them and leaves with the last one.
+-- Builders. Crew.lua says what each one is to do this turn and this does it, because Civ VI ignores a player's own orders
+-- to a rival's Builder. An improvement costs the Builder one of its charges and the rest of its turn. The game has no call
+-- that takes a charge, so the unit keeps count of them and leaves with the last one.
 local workKey = "CivvisRivalsWork1"
-local rested = {}
 local function putToWork(player)
     local ask, builder = ExposedMembers and ExposedMembers.CivvisRivalsCrew, GameInfo.Units.UNIT_BUILDER
     if not ask or not builder then return end
-    local id, last, now, idle, spent, any = player:GetID(), rested[player:GetID()] or {}, {}, {}, {}, false
-    local function place(unit) return table.concat({unit:GetX(), unit:GetY(), unit:GetBuildCharges()}, ",") end
+    local id, ready, spent, any = player:GetID(), {}, {}, false
     for _, unit in player:GetUnits():Members() do
         if unit:GetType() == builder.Index then
-            local uid = unit:GetID()
-            now[uid] = place(unit)
+            any = true
             if unit:GetBuildCharges() <= (unit:GetProperty(workKey) or 0) then spent[#spent+1] = unit
-            elseif last[uid] == now[uid] and unit:GetMovesRemaining() > 0 then idle[uid], any = true, true end
+            elseif unit:GetMovesRemaining() > 0 then ready[unit:GetID()] = true end
         end
     end
     for _, unit in ipairs(spent) do UnitManager.Kill(unit) end
-    rested[id] = now
-    for _, job in ipairs(any and ask(id, idle) or {}) do
+    for _, job in ipairs(any and ask(id, ready) or {}) do
         local unit = player:GetUnits():FindID(job.unit)
-        if job.steps then
+        -- One that has just left stays in the lists until the end of the turn, on no tile.
+        if unit and not Map.GetPlot(unit:GetX(), unit:GetY()) then unit = nil end
+        local plot = unit and job.build and Map.GetPlotByIndex(job.plot)
+        if unit and job.steps then
             walk(unit, job.steps)
-            now[job.unit] = place(unit)
-            -- What is left of its moves must not take it elsewhere.
-            if unit:GetMovesRemaining() > 0 and not job.help then UnitManager.FinishMoves(unit) end
+            -- It builds with what is left of its moves. Otherwise they must not take it elsewhere.
+            if plot and (unit:GetX() ~= plot:GetX() or unit:GetY() ~= plot:GetY() or unit:GetMovesRemaining() <= 0) then plot = nil end
+            if not plot and unit:GetMovesRemaining() > 0 then UnitManager.FinishMoves(unit) end
         end
-        local plot = job.build and Map.GetPlotByIndex(job.plot)
-        if plot then
+        if plot and ImprovementBuilder.CanHaveImprovement(plot, job.build, player:GetTeam()) then
             ImprovementBuilder.SetImprovementType(plot, job.build, id)
             if plot:GetImprovementType() == job.build then
                 local used = (unit:GetProperty(workKey) or 0) + 1
                 unit:SetProperty(workKey, used)
-                if unit:GetBuildCharges() > used then UnitManager.FinishMoves(unit)
-                else
-                    now[job.unit] = nil
-                    UnitManager.Kill(unit)
+                if unit:GetBuildCharges() > used then UnitManager.FinishMoves(unit) else UnitManager.Kill(unit) end
+            end
+        end
+    end
+end
+
+-- A pantheon that suits the rival's land, for the usual price. In our Deity test games Civ VI's AI took God of the Forge,
+-- cheaper soldiers, as the second one founded in every other game, and those rivals had a quarter less Science times
+-- Production at turn 100 than the same seat with another one.
+local function foundPantheon(player, lane)
+    local own, id = player:GetReligion(), player:GetID()
+    if own:GetPantheon() >= 0 or not own:CanCreatePantheon() then return end
+    local beliefs = Game.GetReligion()
+    -- The game says yes to a rival without any Faith and lets it run into debt: it waits until it has the price.
+    local price = GameInfo.GlobalParameters.RELIGION_PANTHEON_MIN_FAITH.Value * GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].CostMultiplier / 100
+    if own:GetFaithBalance() < price then return end
+    local works, count, seen, adjacent = {}, {}, {}, {sand = 0, jungle = 0, cold = 0}
+    for row in GameInfo.Improvement_ValidResources() do
+        works[row.ResourceType] = works[row.ResourceType] or {}
+        works[row.ResourceType][row.ImprovementType] = true
+    end
+    local function add(what) count[what] = (count[what] or 0) + 1 end
+    for _, city in player:GetCities():Members() do
+        for dx = -3, 3 do
+            for dy = -3, 3 do
+                local plot = Map.GetPlotXYWithRangeCheck(city:GetX(), city:GetY(), dx, dy, 3)
+                if plot and not seen[plot:GetIndex()] and (plot:GetOwner() == id or plot:GetOwner() == -1) then
+                    seen[plot:GetIndex()] = true
+                    local feature, terrain = GameInfo.Features[plot:GetFeatureType()], GameInfo.Terrains[plot:GetTerrainType()]
+                    local grows, ground = feature and feature.FeatureType, terrain and terrain.TerrainType or ""
+                    if grows == "FEATURE_MARSH" or grows == "FEATURE_OASIS" or grows == "FEATURE_FLOODPLAINS" then add("wet") end
+                    if grows == "FEATURE_JUNGLE" then add("jungle") end
+                    if ground == "TERRAIN_DESERT" or ground == "TERRAIN_DESERT_HILLS" then add("sand") end
+                    if ground == "TERRAIN_TUNDRA" or ground == "TERRAIN_TUNDRA_HILLS" then add("cold") end
+                    local kind = GameInfo.Resources[plot:GetResourceType()]
+                    if kind and (not kind.PrereqTech or player:GetTechs():HasTech(GameInfo.Technologies[kind.PrereqTech].Index)) then
+                        for improvement in pairs(works[kind.ResourceType] or {}) do add(improvement) end
+                        if kind.ResourceClassType == "RESOURCECLASS_STRATEGIC" then add("strategic") end
+                    end
                 end
             end
         end
+    end
+    local cities, holy = player:GetCities():GetCount(), lane == "holy" and 1 or 0.3
+    local function of(what, each, most) return each * math.min(count[what] or 0, most * cities) end
+    local worth = {
+        RELIGIOUS_SETTLEMENTS = 20, FERTILITY_RITES = 5, CITY_PATRON_GODDESS = 5, DIVINE_SPARK = 4,
+        LADY_OF_THE_REEDS_AND_MARSHES = of("wet", 2, 3), GODDESS_OF_THE_HUNT = of("IMPROVEMENT_CAMP", 1.8, 3),
+        GOD_OF_THE_SEA = of("IMPROVEMENT_FISHING_BOATS", 1, 3), GOD_OF_THE_OPEN_SKY = of("IMPROVEMENT_PASTURE", 1, 3),
+        GODDESS_OF_FESTIVALS = of("IMPROVEMENT_PLANTATION", 1, 3), GOD_OF_CRAFTSMEN = of("strategic", 1.2, 2),
+        DESERT_FOLKLORE = holy * of("sand", 0.4, 9), SACRED_PATH = holy * of("jungle", 0.4, 9), DANCE_OF_THE_AURORA = holy * of("cold", 0.4, 9),
+    }
+    local best, choice = 0, nil
+    for name, value in pairs(worth) do
+        local row = GameInfo.Beliefs["BELIEF_" .. name]
+        if row and value > best and not beliefs:IsInSomePantheon(row.Index) then best, choice = value, row end
+    end
+    if not choice then return end
+    -- The call takes the Faith itself.
+    beliefs:FoundPantheon(id, choice.Index)
+end
+
+-- Leads the rival's Settlers where Settle.lua says, at the start of its turn, and founds the city: the game keeps
+-- that order, too, for a unit's own player. It takes the Settler and a move it still has, as the button does.
+local function leadSettlers(player)
+    local ask = ExposedMembers and ExposedMembers.CivvisRivalsSettle
+    for _, job in ipairs(ask and ask(player:GetID()) or {}) do
+        local unit = player:GetUnits():FindID(job.unit)
+        if unit then walk(unit, job.steps) end
+        local guard = unit and job.guard and player:GetUnits():FindID(job.guard)
+        if guard then
+            local way, at = {}, Map.GetPlot(unit:GetX(), unit:GetY())
+            for i, index in ipairs(job.way ~= job.steps and job.way or {}) do way[i] = index end
+            if job.way == job.steps then
+                for i, index in ipairs(job.steps) do if at and at:GetIndex() == index then way = {unpack(job.steps, 1, i)} end end
+            end
+            walk(guard, way)
+            if guard:GetMovesRemaining() > 0 then UnitManager.FinishMoves(guard) end
+        end
+        local goal, cities = Map.GetPlotByIndex(job.goal), player:GetCities()
+        if unit and not job.lost and unit:GetX() == goal:GetX() and unit:GetY() == goal:GetY() and unit:GetMovesRemaining() > 0
+            and cities:IsValidFoundLocation(goal:GetX(), goal:GetY()) then
+            local before = cities:GetCount()
+            cities:Create(goal:GetX(), goal:GetY())
+            if cities:GetCount() > before then UnitManager.Kill(unit) end
+        -- What is left of its moves must not take it back again: Civ VI's AI has its turn after this one.
+        elseif unit and (job.steps[1] or job.wait) and unit:GetMovesRemaining() > 0 then UnitManager.FinishMoves(unit) end
     end
 end

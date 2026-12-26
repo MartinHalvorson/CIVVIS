@@ -1,15 +1,14 @@
--- What a rival's idle Builders do. Civ VI's own AI has one improvement made at a time in a
--- city. Its other Builders stand around, four or five of them at turn 100 of our Deity test
--- games, while its citizens work bare land. A Builder that has rested for a turn goes to such
--- land and improves it. It does what a person could order at that moment: the tiles it can
--- enter this turn on the game's own route, on the rival's own land and with no enemy in sight,
--- and only what the unit panel offers for the tile. Work.lua carries it out.
+-- What a rival's Builders do. Civ VI's own AI has one improvement made at a time in a city. Its other Builders stand around,
+-- four or five of them at turn 100 of our Deity test games, while its citizens work bare land. Here every Builder goes to
+-- such land and improves it. It does what a person could order at that moment: the tiles it can enter this turn on the
+-- game's own route, on land that is its own or nobody's and away from enemies, and only what the rules allow on the tile.
+-- Work.lua carries it out.
 local improvements
-local function improvable(player, plot)
+local function improvable(player, plot, only)
     if not improvements then
         improvements = {}
         for _, name in ipairs({"IMPROVEMENT_FARM", "IMPROVEMENT_MINE", "IMPROVEMENT_LUMBER_MILL"}) do
-            local kind = {needs = GameInfo.Improvements[name], terrains = {}, features = {}}
+            local kind = {name = name, needs = GameInfo.Improvements[name], terrains = {}, features = {}}
             for row in GameInfo.Improvement_ValidTerrains() do
                 if row.ImprovementType == name then kind.terrains[row.TerrainType] = row end
             end
@@ -27,7 +26,7 @@ local function improvable(player, plot)
     local feature, terrain = GameInfo.Features[plot:GetFeatureType()], GameInfo.Terrains[plot:GetTerrainType()]
     for _, kind in ipairs(improvements) do
         local place = feature and kind.features[feature.FeatureType] or not feature and terrain and kind.terrains[terrain.TerrainType]
-        if allowed(kind.needs) and place and allowed(place) then return true end
+        if (not only or kind.name == only) and allowed(kind.needs) and place and allowed(place) then return true end
     end
     return false
 end
@@ -37,7 +36,7 @@ end
 local wants
 local function resourceWorth(player, plot)
     local kind = plot:GetResourceType() >= 0 and GameInfo.Resources[plot:GetResourceType()]
-    if not kind or not player:GetResources():IsResourceVisible(kind.Index) then return nil end
+    if not kind or not player:GetResources():IsResourceVisible(kind.Hash) then return nil end
     if not wants then
         wants = {}
         -- What a Builder makes. The game's own mark "Buildable" is off for an Oil Well.
@@ -101,19 +100,90 @@ local function occupied(id, plot)
     return false
 end
 
+-- The chance that someone takes one of our people on that tile before the rival's next turn. In our Prince test games a Settler
+-- alone was gone within a turn in 52 of 100 cases with a barbarian beside it, in 14 with one two tiles away and in 2 with one
+-- farther off; with a soldier on its tile it was 15 and 1. So known enemies count within two tiles: those in sight, and where
+-- they stood a turn ago those that have gone out of sight. Barbarian Scouts take nobody, and nobody takes them in our city.
+local peril, holds, refuge
+do
+local watch = {}
+local function look(id, own, at)
+    if own.tiles[at:GetIndex()] then return end
+    own.tiles[at:GetIndex()] = true
+    local sight, diplo = PlayersVisibility[id], Players[id]:GetDiplomacy()
+    for _, unit in ipairs(sight:IsVisible(at:GetX(), at:GetY()) and Units.GetUnitsInPlotLayerID(at:GetX(), at:GetY(), MapLayers.ANY) or {}) do
+        local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
+        local wild = owner ~= id and Players[owner]:IsBarbarian()
+        if (wild and kind.PromotionClass ~= "PROMOTION_CLASS_RECON" or owner ~= id and diplo:IsAtWarWith(owner)) and sight:IsUnitVisible(unit)
+            and (kind.Combat > 0 or kind.RangedCombat > 0) then
+            own.last[owner .. "," .. unit:GetID()] = {x = at:GetX(), y = at:GetY(), field = kind.Domain, turn = own.turn}
+        end
+    end
+end
+
+-- One of our soldiers stands there and is fit to hold the tile.
+function holds(player, plot)
+    for _, unit in ipairs(Units.GetUnitsInPlotLayerID(plot:GetX(), plot:GetY(), MapLayers.ANY) or {}) do
+        local kind = GameInfo.Units[unit:GetType()]
+        if unit:GetOwner() == player:GetID() and kind and kind.Combat > 0 and unit:GetDamage() < 50 then return true end
+    end
+    return false
+end
+
+-- `guarded`: a fit soldier goes there too.
+function peril(player, plot, guarded)
+    local id, x, y, turn = player:GetID(), plot:GetX(), plot:GetY(), Game.GetCurrentGameTurn()
+    local own = watch[id] or {last = {}}
+    if own.turn ~= turn then
+        for key, foe in pairs(own.last) do if turn - foe.turn > 1 then own.last[key] = nil end end
+        own.turn, own.tiles, watch[id] = turn, {}, own
+    end
+    for dx = -4, 4 do
+        for dy = -4, 4 do
+            local at = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, 4)
+            if at then look(id, own, at) end
+        end
+    end
+    if plot:IsCity() and plot:GetOwner() == id then return 0 end
+    local field, chance = plot:IsWater() and "DOMAIN_SEA" or "DOMAIN_LAND", 0
+    guarded = guarded or holds(player, plot)
+    for _, foe in pairs(own.last) do
+        local far = foe.field == field and Map.GetPlotDistance(x, y, foe.x, foe.y) or 9
+        if far <= 2 then chance = chance + (far == 2 and (guarded and 0.01 or 0.14) or guarded and 0.12 or 0.5) end
+    end
+    return math.min(chance, 0.9)
+end
+
+-- Where one of our people in danger goes this turn: the safest tile it reaches, of several the one nearest to `goal`. nil: it is
+-- no safer anywhere.
+function refuge(player, unit, busy, goal)
+    local here, to = Map.GetPlot(unit:GetX(), unit:GetY()), goal and Map.GetPlotByIndex(goal)
+    local best, least, near = nil, peril(player, here) - 0.05, 99
+    for _, index in ipairs(UnitManager.GetReachableMovement(unit) or {}) do
+        local plot = Map.GetPlotByIndex(index)
+        if not busy[index] and not plot:IsWater() and not occupied(player:GetID(), plot) then
+            local chance, far = peril(player, plot), Map.GetPlotDistance(plot:GetX(), plot:GetY(), (to or here):GetX(), (to or here):GetY())
+            if chance < least or chance == least and (far < near or best and far == near and index < best) then best, least, near = index, chance, far end
+        end
+    end
+    local route, steps = best and UnitManager.GetMoveToPathEx(unit, best), {}
+    for i = 2, #(route and route.plots or {}) do steps[i - 1] = route.plots[i] end
+    return steps[1] and steps or nil
+end
+end
+
 -- The tiles of the way there that the unit enters this turn, up to the last one where it may stop. It passes our own
 -- people, but does not stop where another civilian stands or will stand, and goes no farther than the first tile where
--- it should not be. nil: it cannot leave, or there is no such tile.
+-- it should not be. nil: there is no such tile.
 local function stepsTo(player, unit, goal, busy)
-    if unit:HasMovedIntoZOC() then return nil end
     local id, route, reach, steps, last = player:GetID(), UnitManager.GetMoveToPathEx(unit, goal), {}, {}, 0
     for _, index in ipairs(route and route.plots and UnitManager.GetReachableMovement(unit) or {}) do reach[index] = true end
     for i = 2, #(route and route.plots or {}) do
         local index = route.plots[i]
         local plot = Map.GetPlotByIndex(index)
-        if plot:IsWater() or plot:GetOwner() ~= id and plot:GetOwner() ~= -1 or enemyNear(player, plot) then break end
+        if plot:IsWater() or plot:GetOwner() ~= id and plot:GetOwner() ~= -1 then break end
         steps[#steps+1] = index
-        if reach[index] and not busy[index] and not occupied(id, plot) then last = #steps end
+        if reach[index] and not busy[index] and not occupied(id, plot) and peril(player, plot) < 0.12 then last = #steps end
         -- No unit of a rival goes farther in a turn.
         if #steps == 8 then break end
     end
@@ -142,33 +212,48 @@ local function offered(unit)
     return UnitManager.CanStartOperation(unit, UnitOperationTypes.BUILD_IMPROVEMENT, nil, ask) and best.Index or nil
 end
 
--- `idle` are the Builders that did nothing since the last turn. Returns what each is to do:
--- improve the tile it stands on (`build`), or walk toward the best one that is near (`steps`).
-local refused, waits, aims = {}, {}, {}
-local function crewOrders(id, idle)
+-- What a Builder would make of a tile it has yet to reach, by the rules of the unit panel: what the resource needs, or else a
+-- Mine, a Lumber Mill or a Farm. The game script asks the engine again before it builds.
+local function madeOf(player, plot)
+    local feature = GameInfo.Features[plot:GetFeatureType()]
+    if (resourceWorth(player, plot) or 0) > 0 then
+        for _, want in ipairs(wants[GameInfo.Resources[plot:GetResourceType()].ResourceType] or {}) do
+            local tech, civic = want.made.PrereqTech, want.made.PrereqCivic
+            if not (want.clear and feature and feature.Removable) and (not tech or player:GetTechs():HasTech(GameInfo.Technologies[tech].Index))
+                and (not civic or player:GetCulture():HasCivic(GameInfo.Civics[civic].Index)) then return want.made.Index end
+        end
+    end
+    for _, name in ipairs({"IMPROVEMENT_MINE", "IMPROVEMENT_LUMBER_MILL", "IMPROVEMENT_FARM"}) do
+        if improvable(player, plot, name) then return GameInfo.Improvements[name].Index end
+    end
+end
+
+-- `ready` are the Builders that still have moves this turn. Returns what each is to do: leave for a safer tile or walk toward
+-- the best one that is near (`steps`), improve a tile (`plot`, `build`), or both.
+local refused, begun, aims = {}, {}, {}
+local function crewOrders(id, ready)
     local player, turn, orders, crew, sites, ways = Players[id], Game.GetCurrentGameTurn(), {}, {}, {}, {}
     if not eligible(player) then return orders end
-    local closed, waited = refused[id] or {}, waits[id] or {}
-    local aimed, aim = aims[id] or {}, {}
-    refused[id], waits[id], aims[id] = closed, {}, aim
+    local closed, last, aimed, aim = refused[id] or {}, begun[id] or {}, aims[id] or {}, {}
+    local fled, flee = {}, behind(player)
+    refused[id], begun[id], aims[id] = closed, {}, aim
     local function open(index) return turn >= (closed[index] or 0) end
     for _, unit in player:GetUnits():Members() do
         local uid = unit:GetID()
         -- A unit can be on no tile at all: seen with one in a test game.
-        local plot = idle[uid] and Map.GetPlot(unit:GetX(), unit:GetY())
-        if plot then
-            local index = plot:GetIndex()
-            local work = open(index) and siteWorth(player, plot) > 0
-            local made = work and offered(unit) or nil
-            if made then orders[#orders+1] = {unit = uid, plot = index, build = made}
-            elseif work and unit:GetMovesRemaining() <= 0 and waited[uid] ~= index then
-                -- It came here on its last move. This early in the turn the interface does not
-                -- show yet that it can move again, and offers nothing: it stays for a turn.
-                waits[id][uid] = index
-            else
-                if work then closed[index] = turn + 10 end
-                crew[#crew+1] = unit
-            end
+        local plot = unit:GetType() == GameInfo.Units.UNIT_BUILDER.Index and Map.GetPlot(unit:GetX(), unit:GetY())
+        local away = flee and plot and peril(player, plot) >= 0.12 and refuge(player, unit, fled)
+        if away then
+            fled[away[#away]] = true
+            orders[#orders+1] = {unit = uid, steps = away}
+        elseif plot and ready[uid] then
+            local index, work = plot:GetIndex(), siteWorth(player, plot) > 0
+            -- It was told to improve this very tile a turn ago, and the game did not take it.
+            if work and last[uid] == index then closed[index] = turn + 10 end
+            if work and open(index) then
+                begun[id][uid] = index
+                orders[#orders+1] = {unit = uid, plot = index, build = offered(unit) or madeOf(player, plot)}
+            else crew[#crew+1] = unit end
         end
     end
     if #crew == 0 then return orders end
@@ -190,15 +275,16 @@ local function crewOrders(id, idle)
         if a.site.index ~= b.site.index then return a.site.index < b.site.index end
         return a.unit:GetID() < b.unit:GetID()
     end)
-    local tried, busy = {}, {}
+    local tried, busy = {}, fled
     for _, way in ipairs(ways) do
         local uid = way.unit:GetID()
-        if not way.site.taken and (tried[uid] or 0) < 3 then
+        if not way.site.taken and (tried[uid] or 0) < 3 and peril(player, way.site.plot) < 0.12 then
             local steps = stepsTo(player, way.unit, way.site.index, busy)
             tried[uid] = steps and 3 or (tried[uid] or 0) + 1
             if steps then
                 way.site.taken, busy[steps[#steps]], aim[uid] = true, true, way.site.index
-                orders[#orders+1] = {unit = uid, steps = steps}
+                local there = steps[#steps] == way.site.index
+                orders[#orders+1] = {unit = uid, steps = steps, plot = way.site.index, build = there and madeOf(player, way.site.plot) or nil}
             end
         end
     end

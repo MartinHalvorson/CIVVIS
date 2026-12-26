@@ -29,15 +29,25 @@
 //!    Grants or routine district projects.
 //! 3. **Builder supply (`buy_royal_society_builder` and
 //!    `claim_royal_society_builder`)**: once `royal_society` stands and an
-//!    active Spaceport is launching or ready, buys a Builder with surplus Gold
-//!    (above upkeep floor + [`ROYAL_SOCIETY_GOLD_RESERVE`]) in or near the
-//!    Spaceport city while fewer than [`ROYAL_SOCIETY_TARGET_CREW`] Builders
-//!    stand within [`ROYAL_SOCIETY_CREW_RADIUS`] tiles, and trains a fast
-//!    (`<= 5` turns) Builder in a safe nearby non-pad city when crew is low.
+//!    active Spaceport is launching or ready, measures staged crew by total
+//!    remaining Builder charges (`< ROYAL_SOCIETY_TARGET_CHARGES`) so 1-charge
+//!    stragglers do not mask a shortage, prefers Monumentality Faith buys
+//!    (above [`ROYAL_SOCIETY_FAITH_RESERVE`]) before surplus Gold (above upkeep
+//!    floor + [`ROYAL_SOCIETY_GOLD_RESERVE`]), prefers Liang's established city
+//!    (`+1` Builder charge) within [`ROYAL_SOCIETY_SUPPORT_CITY_RADIUS`], and
+//!    trains a fast (`<= 5` turns) Builder in a safe nearby non-pad city when
+//!    staged + queued charges remain below target.
 //!
 //! Exact no-op when off.
 
 use super::*;
+
+/// Target remaining Builder charges staged near a Spaceport (at 2% per charge,
+/// 12 charges = +24% launch acceleration).
+const ROYAL_SOCIETY_TARGET_CHARGES: i32 = 12;
+
+/// Faith floor kept when buying Monumentality Royal Society Builders.
+const ROYAL_SOCIETY_FAITH_RESERVE: f64 = 100.0;
 
 /// Maximum turns to finish a claimed Government Plaza / Royal Society step.
 const ROYAL_SOCIETY_MAX_TURNS: f64 = 24.0;
@@ -54,8 +64,8 @@ const ROYAL_SOCIETY_CREW_RADIUS: i32 = 10;
 /// Maximum distance of a support city that buys or trains Builders for the pad.
 const ROYAL_SOCIETY_SUPPORT_CITY_RADIUS: i32 = 8;
 
-/// Target staged Builder crew near the active launch Spaceport (1 per turn).
-const ROYAL_SOCIETY_TARGET_CREW: usize = 3;
+/// Effective distance advantage granted to Liang's established city (+1 charge).
+const LIANG_BUILDER_DISTANCE_BONUS: i32 = 4;
 
 /// Distance within which an at-war major's military unit holds non-defensive
 /// Royal Society claims/purchases for that city.
@@ -89,10 +99,7 @@ fn is_protected_head(g: &Game, pid: usize, cid: u32, head: &Item) -> bool {
             true
         }
         Item::Building { building } => {
-            g.rules
-                .buildings
-                .get(building)
-                .is_some_and(|spec| spec.outer_defense > 0)
+            g.rules.is_wall(*building)
                 || matches!(
                     building.as_str(),
                     "royal_society"
@@ -142,6 +149,17 @@ fn empire_has_royal_society(g: &Game, pid: usize) -> bool {
         .any(|cid| g.cities[&cid].buildings.contains(&rs))
 }
 
+fn liang_established_city(g: &Game, pid: usize) -> Option<u32> {
+    let liang = crate::name!("liang");
+    let state = g.players[pid].governor_roster.get_interned(liang)?;
+    let cid = state.city?;
+    if g.turn < state.disabled_until {
+        return None;
+    }
+    let establish = g.rules.governors.get_interned(liang)?.establish_turns;
+    (g.turn.saturating_sub(state.assigned_turn) >= establish).then_some(cid)
+}
+
 fn active_spaceport_city(g: &Game, pid: usize) -> Option<(u32, Pos)> {
     let pad = crate::name!("spaceport");
     let mut best: Option<(bool, i64, u32, Pos)> = None;
@@ -156,13 +174,17 @@ fn active_spaceport_city(g: &Game, pid: usize) -> Option<(u32, Pos)> {
         let running = is_space_project_head(city.queue.first());
         let prod = (g.city_yields(cid).production * 100.0).round() as i64;
         let key = (!running, -prod, cid);
-        if best.as_ref().is_none_or(|(r, p, c, _)| key < (*r, *p, *c)) {
+        if best
+            .as_ref()
+            .is_none_or(|(br, bp, bc, _)| key < (*br, *bp, *bc))
+        {
             best = Some((!running, -prod, cid, pos));
         }
     }
     best.map(|(_, _, cid, pos)| (cid, pos))
 }
 
+#[cfg(test)]
 fn builders_near_pad(g: &Game, pid: usize, pad_pos: Pos) -> usize {
     g.units
         .values()
@@ -175,6 +197,84 @@ fn builders_near_pad(g: &Game, pid: usize, pad_pos: Pos) -> usize {
                 && g.wdist(u.pos, pad_pos) <= ROYAL_SOCIETY_CREW_RADIUS
         })
         .count()
+}
+
+fn builder_charges_near_pad(g: &Game, pid: usize, pad_pos: Pos) -> i32 {
+    g.units
+        .values()
+        .filter(|u| {
+            u.owner == pid
+                && u.kind == "builder"
+                && u.charges > 0
+                && u.hp >= 50
+                && !g.is_embarked(u)
+                && g.wdist(u.pos, pad_pos) <= ROYAL_SOCIETY_CREW_RADIUS
+        })
+        .map(|u| u.charges)
+        .sum()
+}
+
+fn expected_new_builder_charges(g: &Game, pid: usize) -> i32 {
+    let mut charges = 3;
+    if g.has_policy(pid, "serfdom") || g.has_policy(pid, "public_works") {
+        charges += 2;
+    }
+    charges
+}
+
+fn best_royal_society_buy_city(
+    g: &Game,
+    pid: usize,
+    pad_pos: Pos,
+    plan: &StrategicPlan,
+    currency: &str,
+    reserve: f64,
+) -> Option<(i32, u32, f64)> {
+    let bank = if currency == "faith" {
+        g.players[pid].faith
+    } else {
+        g.players[pid].gold
+    };
+    if bank <= reserve {
+        return None;
+    }
+    let liang_cid = liang_established_city(g, pid);
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    let mut best: Option<(i32, i32, i64, u32, f64)> = None;
+    for cid in g.player_city_ids(pid) {
+        if !city_safe_for_royal_society(g, pid, cid, plan) {
+            continue;
+        }
+        let dist = g.wdist(g.cities[&cid].pos, pad_pos);
+        if dist > ROYAL_SOCIETY_SUPPORT_CITY_RADIUS
+            || g.purchase_is_blocked(cid, &builder)
+            || !g.can_produce(pid, cid, &builder)
+        {
+            continue;
+        }
+        let Some(price) = g.unit_purchase_cost(pid, cid, "builder", currency) else {
+            continue;
+        };
+        if !price.is_finite() || bank - price + f64::EPSILON < reserve {
+            continue;
+        }
+        let eff_dist = dist
+            - if liang_cid == Some(cid) {
+                LIANG_BUILDER_DISTANCE_BONUS
+            } else {
+                0
+            };
+        let key = (eff_dist, dist, (price * 100.0).round() as i64, cid);
+        if best
+            .as_ref()
+            .is_none_or(|(oe, od, op, oc, _)| key < (*oe, *od, *op, *oc))
+        {
+            best = Some((eff_dist, dist, (price * 100.0).round() as i64, cid, price));
+        }
+    }
+    best.map(|(_, dist, _, cid, price)| (dist, cid, price))
 }
 
 impl AdvancedAi {
@@ -397,22 +497,28 @@ impl AdvancedAi {
         if !is_space_project_head(g.cities[&pad_cid].queue.first()) {
             return;
         }
-        let crew = builders_near_pad(g, pid, pad_pos);
-        if crew >= ROYAL_SOCIETY_TARGET_CREW {
+        let charges = builder_charges_near_pad(g, pid, pad_pos);
+        if charges >= ROYAL_SOCIETY_TARGET_CHARGES {
             return;
         }
         let builder = Item::Unit {
             unit: crate::name!("builder"),
         };
-        let queued_builders = g
+        let liang_cid = liang_established_city(g, pid);
+        let new_charges = expected_new_builder_charges(g, pid);
+        let queued_charges: i32 = g
             .player_city_ids(pid)
             .into_iter()
-            .filter(|cid| g.cities[cid].queue.first() == Some(&builder))
-            .count();
-        if crew + queued_builders >= ROYAL_SOCIETY_TARGET_CREW {
+            .filter(|cid| {
+                g.cities[cid].queue.first() == Some(&builder)
+                    && g.wdist(g.cities[cid].pos, pad_pos) <= ROYAL_SOCIETY_SUPPORT_CITY_RADIUS
+            })
+            .map(|cid| new_charges + i32::from(liang_cid == Some(cid)))
+            .sum();
+        if charges + queued_charges >= ROYAL_SOCIETY_TARGET_CHARGES {
             return;
         }
-        let mut best: Option<(i32, u64, u32)> = None;
+        let mut best: Option<(i32, i32, u64, u32)> = None;
         for cid in g.player_city_ids(pid) {
             if cid == pad_cid || !city_safe_for_royal_society(g, pid, cid, plan) {
                 continue;
@@ -433,13 +539,19 @@ impl AdvancedAi {
                 .host_production_turns(cid, &builder)
                 .unwrap_or_else(|| g.item_remaining_cost_for_city(pid, cid, &builder) / prod);
             if turns <= ROYAL_SOCIETY_BUILDER_MAX_TURNS {
-                let key = (dist, turns.to_bits(), cid);
+                let eff_dist = dist
+                    - if liang_cid == Some(cid) {
+                        LIANG_BUILDER_DISTANCE_BONUS
+                    } else {
+                        0
+                    };
+                let key = (eff_dist, dist, turns.to_bits(), cid);
                 if best.as_ref().is_none_or(|old| key < *old) {
                     best = Some(key);
                 }
             }
         }
-        if let Some((dist, _, cid)) = best {
+        if let Some((_, dist, _, cid)) = best {
             if g.apply(
                 pid,
                 &Action::Produce {
@@ -451,33 +563,61 @@ impl AdvancedAi {
             {
                 think!(self.journal(), Economy, Decision,
                     "{} trains a Royal Society launch Builder", g.cities[&cid].name;
-                    "royal-society-feeds-the-launch: {dist} tiles from pad ({crew} crew staged)");
+                    "royal-society-feeds-the-launch: {dist} tiles from pad ({charges}/{ROYAL_SOCIETY_TARGET_CHARGES} charges staged)");
             }
         }
     }
 
-    /// Buy a Builder with surplus Gold in or near the active Spaceport once
-    /// Royal Society stands and crew is below target. Exact no-op when off.
+    /// Buy a Builder with Monumentality Faith (preferred) or surplus Gold in
+    /// or near the active Spaceport once Royal Society stands and staged
+    /// Builder charges remain below [`ROYAL_SOCIETY_TARGET_CHARGES`]. Exact
+    /// no-op when off.
     pub(super) fn buy_royal_society_builder(
         &self,
         g: &mut Game,
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        if !self.royal_society_launch_active(g, pid)
-            || !empire_has_royal_society(g, pid)
-            || g.players[pid].gold_per_turn < 0.0
-        {
+        if !self.royal_society_launch_active(g, pid) || !empire_has_royal_society(g, pid) {
             return false;
         }
         let Some((pad_cid, pad_pos)) = active_spaceport_city(g, pid) else {
             return false;
         };
-        // Only buy Builders once a Spaceport is actively launching/accelerating
-        // or Rocketry is known and Spaceport is ready for Earth Satellite.
         let active_or_ready = is_space_project_head(g.cities[&pad_cid].queue.first())
             || g.players[pid].techs.contains(&crate::name!("rocketry"));
-        if !active_or_ready || builders_near_pad(g, pid, pad_pos) >= ROYAL_SOCIETY_TARGET_CREW {
+        if !active_or_ready
+            || builder_charges_near_pad(g, pid, pad_pos) >= ROYAL_SOCIETY_TARGET_CHARGES
+        {
+            return false;
+        }
+        // 1. Prefer Monumentality Faith first so Science seats spend idle Faith
+        //    before drawing down Gold reserves.
+        let faith_bank = g.players[pid].faith;
+        if let Some((dist, cid, price)) =
+            best_royal_society_buy_city(g, pid, pad_pos, plan, "faith", ROYAL_SOCIETY_FAITH_RESERVE)
+        {
+            if g.apply(
+                pid,
+                &Action::Buy {
+                    city: cid,
+                    unit: crate::name!("builder"),
+                    formation: 0,
+                    currency: "faith".to_string(),
+                },
+            )
+            .is_ok()
+            {
+                think!(self.journal(), Economy, Decision,
+                    "{} buys a Builder with Faith for Royal Society launch acceleration",
+                    g.cities[&cid].name;
+                    "royal-society-feeds-the-launch: {price:.0} of {faith_bank:.0} Faith ({dist} tiles from pad)");
+                return true;
+            }
+        }
+
+        // 2. Fall back to surplus Gold above upkeep/defense floor.
+        if g.players[pid].gold_per_turn < 0.0 {
             return false;
         }
         let reserve = self.purchase_upkeep_floor(
@@ -488,39 +628,9 @@ impl AdvancedAi {
                 .max(self.threatened_city_gold_floor(g, pid, plan)),
         ) + ROYAL_SOCIETY_GOLD_RESERVE;
         let bank = g.players[pid].gold;
-        if bank <= reserve {
-            return false;
-        }
-        let builder = Item::Unit {
-            unit: crate::name!("builder"),
-        };
-        let mut best: Option<(i32, i64, u32, f64)> = None;
-        for cid in g.player_city_ids(pid) {
-            if !city_safe_for_royal_society(g, pid, cid, plan) {
-                continue;
-            }
-            let dist = g.wdist(g.cities[&cid].pos, pad_pos);
-            if dist > ROYAL_SOCIETY_SUPPORT_CITY_RADIUS
-                || g.purchase_is_blocked(cid, &builder)
-                || !g.can_produce(pid, cid, &builder)
-            {
-                continue;
-            }
-            let Some(price) = g.unit_purchase_cost(pid, cid, "builder", "gold") else {
-                continue;
-            };
-            if !price.is_finite() || bank - price + f64::EPSILON < reserve {
-                continue;
-            }
-            let key = (dist, (price * 100.0).round() as i64, cid);
-            if best
-                .as_ref()
-                .is_none_or(|(od, op, oc, _)| key < (*od, *op, *oc))
-            {
-                best = Some((dist, (price * 100.0).round() as i64, cid, price));
-            }
-        }
-        let Some((dist, _, cid, price)) = best else {
+        let Some((dist, cid, price)) =
+            best_royal_society_buy_city(g, pid, pad_pos, plan, "gold", reserve)
+        else {
             return false;
         };
         if g.apply(

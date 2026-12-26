@@ -2,7 +2,7 @@
 
 (Previously called CIVVIS Rivals. Your subscription and saves carry over.)
 
-Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. CIVVIS AI fix adapts strategies from CIVVIS tournaments. Civ VI carries out the moves. You can choose how much help CIVVIS gets.
+Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. CIVVIS AI fix adapts strategies from CIVVIS tournaments. The mod leads their Builders, Settlers and Scouts. Civ VI fights their battles. You can choose how much help CIVVIS gets.
 
 [b]How strong are they?[/b] We tested version 8 against the original Firaxis AI. CIVVIS won 3 of 6 games on Deity and 3 of 6 on Prince. Each game used a fresh Continents map. Both sides got the same difficulty bonuses and the human slot ran on autoplay. These small samples don’t predict how often a person will win.
 
@@ -27,15 +27,17 @@ For local multiplayer, choose Multiplayer → Hot Seat and leave at least one pl
 
 No app or configuration files are needed. Keep CIVVIS AI fix enabled when continuing a save. Use one major AI overhaul at a time.
 
-[h2]What changed in version 9[/h2]
+[h2]What changed in version 10[/h2]
 [list]
-[*]New: the full CIVVIS engine can play your opponents. Open the free CIVVIS app for Windows or Mac beside the game and choose Single Player (see below).
-[*]With the engine and the default mix, each opponent chases a victory of its own: with five of them, one each plays for Culture, Religion, Science, Diplomacy and Domination. Who plays for what changes from game to game.
-[*]With the engine, opponents trade, form friendships and alliances, denounce each other and go to war. They also offer you trades and their friendship, on the leader screen at the start of your turn.
-[*]With the engine, an opponent with idle soldiers can denounce you and come for a city you leave without walls. Build them, keep an army or make friends.
-[*]Without the app, opponents choose their policy cards more often again, build a Government Plaza, and prepare a launch city's power plant before Rocketry. In the space race they use the Aerospace Contractors card.
-[*]New in Advanced Setup, for a new Ancient Era game: CIVVIS bonuses. Keep your own difficulty and give the CIVVIS opponents the bonuses of any level from 1 to 10. Levels 9 and 10 go beyond Deity.
-[*]Cities put a Campus and its Library first again, as in version 7. In most of our test games that brought opponents more science.
+[*]Cities finish what they begin instead of starting something else every few turns.
+[*]Builders no longer stand idle: each goes to the tile that is worth most and builds there.
+[*]Settlers leave at once for good land they have seen, and found cities sooner.
+[*]On the easier levels a soldier goes with them, and Settlers and Builders in danger go to safety.
+[*]They swap spare luxuries with each other.
+[*]The space race is faster from Rocketry to the last launch.
+[*]Policy cards work with Standard Rules and with Rise and Fall. In earlier versions opponents there never changed them.
+[*]You get a notification when an opponent comes close to a religious, scientific or diplomatic victory.
+[*]New in Choose AI: ForwardSettle expands where a new city can pay for itself, and ProdMaxxer builds industry before it picks a victory. A specialist you choose builds for its own plan first.
 [/list]
 Existing games keep their opening strategies. Start a new game to change the AI lineup.
 
@@ -57,7 +59,7 @@ In Gathering Storm, look below Game Modes on the regular Create Game screen. In 
 [*][b]Firaxis (original AI)[/b] turns off CIVVIS strategies and the report for this game.
 [*][b]CIVVIS + Firaxis[/b] alternates computer opponents in slot order, starting with CIVVIS. Use at least two to face both.
 [/list]
-Choose Strongest for a focus on science and culture, JackOfAllTrades for opponents that adapt to their position, or one of these specialties for every opponent.
+Choose Strongest for a focus on science and culture. With the CIVVIS app, five computer opponents and all victories enabled, one can also race for Religion. JackOfAllTrades and ForwardSettle share an adaptive plan and expand where a new city can pay for itself. ProdMaxxer builds industry before choosing a victory. You can also give every opponent one of these specialties.
 [list]
 [*]HolyRoller races for a religion and sends Apostles.
 [*]TouristTrap develops a cultural core and pursues tourism.
@@ -68,6 +70,8 @@ Choose Strongest for a focus on science and culture, JackOfAllTrades for opponen
 
 [h2]See it working[/h2]
 After a CIVVIS opponent plays, open Reports → Global → CIVVIS AI fix. Connected means the game requested a strategy and the mod answered. With the CIVVIS app open it says CIVVIS app instead. After loading a save, play one more turn if it says Waiting.
+
+[b]Your Elo[/b] estimates your performance in this game. In an Ancient Era start, check back from turn 40 on Standard speed or turn 20 on Online speed. Compare your score, Science and Culture with recorded Prince and Deity games. In Single Player, the result and opponent difficulties also count at the end. The estimate stays on your computer.
 
 Compare your pace with simulated victories and browse the counterplay guides. For a closer look, enable CIVVIS open playbooks in Advanced Setup to see recent decisions by rivals you have met. It is off by default.
 
