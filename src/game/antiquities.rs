@@ -10,6 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::city::parks::is_unimproved;
 use super::Game;
 use crate::world::Tile;
 use crate::Pos;
@@ -150,7 +151,7 @@ impl Game {
     /// wrecks in the ocean and on reefs.
     fn can_hold_antiquities(&self, tile: &Tile) -> bool {
         tile.resource.is_none()
-            && tile.improvement.is_none()
+            && is_unimproved(tile)
             && tile.district.is_none()
             && !tile.is_a_building_site()
             && tile.wonder.is_none()

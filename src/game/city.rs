@@ -38,7 +38,7 @@ mod mother_russia;
 mod natural_wonder_gifts;
 mod pantheon_ground;
 /// Appeal and national parks. See `game/city/parks.rs`.
-mod parks;
+pub(super) mod parks;
 /// Canals and the two Wonders that cut a ship passage. See
 /// `game/city/passages.rs`.
 mod passages;

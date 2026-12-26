@@ -69,7 +69,7 @@ enum SetAppeal {
 /// Whether nobody improved this tile. A National Park, an improvement here, is
 /// none in the game: its tiles read no improvement.
 #[inline]
-pub(super) fn is_unimproved(tile: &crate::world::Tile) -> bool {
+pub(in crate::game) fn is_unimproved(tile: &crate::world::Tile) -> bool {
     tile.improvement
         .is_none_or(|improvement| improvement == crate::name!("national_park"))
 }
