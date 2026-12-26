@@ -3,6 +3,8 @@
 //! Every blow the engine would allow is played out on a private copy of the board, together
 //! with the enemy's best reply, and priced. The best one is struck if it is worth its margin.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::military_turn::{Front, Soldier};
 use super::*;
 use crate::reasoning::Level;
@@ -65,7 +67,7 @@ impl AdvancedAi {
             .max_by(|left, right| {
                 left.lethal_kill.cmp(&right.lethal_kill).then_with(|| {
                     left.score
-                        .total_cmp(&right.score)
+                        .chip_cmp(&right.score)
                         .then_with(|| right.target.cmp(&left.target))
                         .then_with(|| right.order.cmp(&left.order))
                 })

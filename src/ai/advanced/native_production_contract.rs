@@ -2,6 +2,8 @@
 //! speculative actions run, so a planned foundation the live bridge never
 //! places cannot authorize a slow first pad elsewhere.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 const SPACEPORT_MENU_KEY: &str = "district:spaceport";
@@ -78,7 +80,7 @@ impl AdvancedAi {
                     // assume the rival's laser acceleration will stay on.
                     .then(|| (needed - points).ceil())
             })
-            .min_by(f64::total_cmp)?;
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b))?;
         let owned = observed.player_city_ids(pid);
         if owned
             .iter()

@@ -19,6 +19,8 @@
 //! pick runs only at peace, behind every counter and contender, and keeps
 //! a train already mustered on the plan's objective.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::siege_train::{SiegeStage, MUSTER_BREACH_FAR};
 use super::{AdvancedAi, VictoryTarget};
 use crate::game::{expected_damage, Game};
@@ -249,7 +251,7 @@ impl AdvancedAi {
             .min_by(|left, right| {
                 left.1
                     .turns()
-                    .total_cmp(&right.1.turns())
+                    .chip_cmp(&right.1.turns())
                     .then(left.0.cmp(&right.0))
             });
         let default_turns = default

@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::game::Action;
 
@@ -98,7 +100,7 @@ fn a_committed_pad_lifts_the_veto() {
         .max_by(|a, b| {
             g.city_yields(**a)
                 .production
-                .total_cmp(&g.city_yields(**b).production)
+                .chip_cmp(&g.city_yields(**b).production)
         })
         .unwrap();
     let pad = crate::name!("spaceport");

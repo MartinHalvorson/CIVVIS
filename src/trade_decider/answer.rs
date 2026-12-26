@@ -11,6 +11,8 @@
 //! stop after [`MAX_COUNTERS`] counters each, never sending the same refused
 //! terms twice.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::board::{IncomingDeal, Terms};
 use super::value::Position;
 use super::Deal;
@@ -164,7 +166,7 @@ fn counter_terms(
                 .is_some_and(|key| !exchange.refused.contains(&key))
         })
         .filter_map(|candidate| worth(&candidate).map(|net| (net, candidate)))
-        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .min_by(|a, b| a.0.chip_cmp(&b.0))
         .map(|(_, candidate)| candidate)
 }
 

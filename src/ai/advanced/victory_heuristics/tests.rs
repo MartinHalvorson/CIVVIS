@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::super::StrategicPlan;
 use super::*;
 use crate::{
@@ -81,7 +83,7 @@ fn beeline_orders_by_value_walks_the_chain_by_value() {
         .min_by(|a, b| {
             off_game.rules.techs[a.as_str()]
                 .cost
-                .total_cmp(&off_game.rules.techs[b.as_str()].cost)
+                .chip_cmp(&off_game.rules.techs[b.as_str()].cost)
                 .then(a.cmp(b))
         })
         .copied();
@@ -96,7 +98,7 @@ fn beeline_orders_by_value_walks_the_chain_by_value() {
     let best = steps
         .iter()
         .map(|tech| (on.tech_value(&game, 0, tech.as_str(), plan.strategy), *tech))
-        .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
+        .max_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
         .map(|(_, tech)| tech);
     let mut on_game = game.clone();
     on_game.players[0].research = None;

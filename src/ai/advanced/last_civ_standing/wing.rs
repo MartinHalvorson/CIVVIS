@@ -1,6 +1,8 @@
 //! The final war's bombers: the walls that no soldier breaches fall to a wing
 //! flown together at one city, and the same planes drop the bomb.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// Bombers a seat flies at most.
@@ -81,7 +83,7 @@ impl AdvancedAi {
                     }
                     _ => None,
                 })
-                .max_by(|left, right| left.0.total_cmp(&right.0))
+                .max_by(|left, right| left.0.chip_cmp(&right.0))
                 .map(|(_, item)| item.clone());
             if best.is_some() {
                 return best;

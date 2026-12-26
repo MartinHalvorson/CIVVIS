@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::ai::advanced::VictoryTarget;
@@ -119,7 +121,7 @@ fn by_production(g: &Game, among: &[u32]) -> Vec<u32> {
         .iter()
         .map(|cid| (g.city_yields(*cid).production, *cid))
         .collect();
-    ranked.sort_by(|(l, lc), (r, rc)| r.total_cmp(l).then(lc.cmp(rc)));
+    ranked.sort_by(|(l, lc), (r, rc)| r.chip_cmp(l).then(lc.cmp(rc)));
     ranked.into_iter().map(|(_, cid)| cid).collect()
 }
 

@@ -1,5 +1,7 @@
 //! Scripted AIs (mirrors civvis/ai/). BasicAi reads full state (no fog) —
 //! sparring partner, not a fair-play agent.
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 pub mod decision_ranker;
 pub mod finishing;
 pub mod player;
@@ -6678,7 +6680,7 @@ impl BasicAi {
                     item,
                 ))
             })
-            .max_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)))
+            .max_by(|a, b| a.0.cmp(&b.0).then(a.1.chip_cmp(&b.1)).then(a.2.cmp(&b.2)))
             .map(|(_, _, _, item)| item)
     }
 
@@ -6723,7 +6725,7 @@ impl BasicAi {
             .into_iter()
             .min_by(|left, right| {
                 g.item_cost_for_city(pid, cid, left)
-                    .total_cmp(&g.item_cost_for_city(pid, cid, right))
+                    .chip_cmp(&g.item_cost_for_city(pid, cid, right))
                     .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
             })
     }
@@ -8015,7 +8017,7 @@ impl BasicAi {
         venues.sort_by_shared(|left, right| {
             right
                 .0
-                .total_cmp(&left.0)
+                .chip_cmp(&left.0)
                 .then(left.1.cmp(&right.1))
                 .then(left.2.cmp(&right.2))
         });
@@ -8115,7 +8117,7 @@ impl BasicAi {
         venues.sort_by_shared(|left, right| {
             right
                 .0
-                .total_cmp(&left.0)
+                .chip_cmp(&left.0)
                 .then(left.1.cmp(&right.1))
                 .then(left.2.cmp(&right.2))
         });

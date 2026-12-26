@@ -28,6 +28,8 @@
 //! majors' and city-states' cities only, the Free Cities' only as owned
 //! plots — so it reads as unseen here too. The row then still points at the
 //! fog beside that rival's ground, which is where such a city would stand.
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::objective_board::{ForceNeed, Objective, ObjectiveKey, ObjectiveKind};
 use super::{AdvancedAi, Game, VictoryTarget};
 use crate::shared_sort::SharedSort;
@@ -340,7 +342,7 @@ impl AdvancedAi {
                 (turns <= 5.0).then_some((turns, uid))
             })
             .collect();
-        units.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        units.sort_by_shared(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut best = None;
         for (_, uid) in units.into_iter().take(NATIVE_SPOTTER_CANDIDATES) {
             let origin = g.units[&uid].pos;

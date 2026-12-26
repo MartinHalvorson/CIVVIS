@@ -11,6 +11,8 @@
 //! seat, climbs the technology tree on its own and alike for both sides,
 //! seats no Congress, and keeps a captured city without asking.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::setup::{MapScript, TacticsRules};
 
@@ -34,7 +36,7 @@ fn cheapest_open_technology(game: &Game, pid: usize) -> Name {
         .into_iter()
         .min_by(|a, b| {
             game.tech_cost(a.as_str())
-                .total_cmp(&game.tech_cost(b.as_str()))
+                .chip_cmp(&game.tech_cost(b.as_str()))
                 .then_with(|| a.cmp(b))
         })
         .expect("an opening arena has a tree left to climb")

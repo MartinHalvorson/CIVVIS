@@ -15,6 +15,8 @@
 //! `advanced_production` themselves stay in `advanced.rs` for now because
 //! an open PR edits them.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -1517,7 +1519,7 @@ impl AdvancedAi {
                 .max_by(|left, right| {
                     self.base
                         .deal_objective(left)
-                        .total_cmp(&self.base.deal_objective(right))
+                        .chip_cmp(&self.base.deal_objective(right))
                         .then_with(|| right.partner.cmp(&left.partner))
                         .then_with(|| right.item.cmp(&left.item))
                 });
@@ -1880,13 +1882,13 @@ impl AdvancedAi {
                             if g.district_family(*district) == "entertainment_complex")
                     })
                     .filter_map(|item| quoted_turns(candidate, item))
-                    .min_by(f64::total_cmp)?;
+                    .min_by(|a: &f64, b: &f64| a.chip_cmp(b))?;
                 let finish = 1.0 + foundation_turns;
                 (finish <= now * 0.5 && now - finish >= 4.0).then_some((candidate, finish, now))
             })
             .min_by(|left, right| {
                 left.1
-                    .total_cmp(&right.1)
+                    .chip_cmp(&right.1)
                     .then_with(|| left.0.cmp(&right.0))
             })
     }

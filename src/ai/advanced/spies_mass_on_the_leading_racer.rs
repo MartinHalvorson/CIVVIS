@@ -26,6 +26,8 @@
 //! to, and that the host lets us post to, the most Production first. With no
 //! such city it stays, as before.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 impl AdvancedAi {
@@ -74,7 +76,7 @@ impl AdvancedAi {
             .max_by(|left, right| {
                 g.city_yields(*left)
                     .production
-                    .total_cmp(&g.city_yields(*right).production)
+                    .chip_cmp(&g.city_yields(*right).production)
                     .then_with(|| right.cmp(left))
             })
     }

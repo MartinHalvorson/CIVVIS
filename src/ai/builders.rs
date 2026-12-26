@@ -11,6 +11,8 @@
 //! Methods the rest of `ai` calls are `pub(super)`, the same reach a private
 //! method of `ai` had; the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 impl BasicAi {
@@ -385,7 +387,7 @@ impl BasicAi {
             })
             .min_by(|a, b| {
                 a.0.cmp(&b.0)
-                    .then_with(|| b.1.total_cmp(&a.1))
+                    .then_with(|| b.1.chip_cmp(&a.1))
                     .then_with(|| a.2.cmp(&b.2))
             })
             .map(|(_, _, cid, pos)| (cid, pos))

@@ -20,6 +20,8 @@
 //! denounced us, and one of those was answered with two Gold a point or more,
 //! against 13 of the other 37 ([`buyer`]).
 
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use super::luxury_market::listens;
 use super::*;
 use civvis::trade_decider::board::DealBoard;
@@ -84,7 +86,7 @@ pub(super) fn buyer<'a>(
             let hears = |rival| board.is_none() || listens(state, rival);
             hears(left)
                 .cmp(&hears(right))
-                .then_with(|| purse(left).total_cmp(&purse(right)))
+                .then_with(|| purse(left).chip_cmp(&purse(right)))
                 .then_with(|| right.player.cmp(&left.player))
         })
 }

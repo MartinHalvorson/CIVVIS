@@ -10,6 +10,8 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::leader_grants::PrizePoints;
 use super::*;
 use crate::small_list::SmallList;
@@ -2300,7 +2302,7 @@ impl Game {
                     (left, city)
                 })
             })
-            .max_by(|(a, a_id), (b, b_id)| a.total_cmp(b).then(b_id.cmp(a_id)));
+            .max_by(|(a, a_id), (b, b_id)| a.chip_cmp(b).then(b_id.cmp(a_id)));
         let Some((left, city)) = target else {
             return;
         };

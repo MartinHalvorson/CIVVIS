@@ -20,6 +20,8 @@
 //! target, once founded, with a Prophet in hand, or when the host closes the
 //! race. It is proposal policy, not evidence of a won Prophet or game.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 impl AdvancedAi {
@@ -97,7 +99,7 @@ impl AdvancedAi {
             .max_by(|left, right| {
                 g.city_yields(*left)
                     .production
-                    .total_cmp(&g.city_yields(*right).production)
+                    .chip_cmp(&g.city_yields(*right).production)
                     .then_with(|| right.cmp(left))
             })
             .map(|cid| (cid, item))

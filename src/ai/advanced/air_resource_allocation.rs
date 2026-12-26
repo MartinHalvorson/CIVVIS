@@ -1,6 +1,8 @@
 //! Aluminum held for the launch wing: capture cavalry and other discretionary
 //! land units may spend only what the wing does not need.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 mod defender_upgrades;
@@ -65,7 +67,7 @@ impl AdvancedAi {
             .max_by(|left, right| {
                 g.rules.units[*left]
                     .strength
-                    .total_cmp(&g.rules.units[*right].strength)
+                    .chip_cmp(&g.rules.units[*right].strength)
                     .then_with(|| right.cmp(left))
             })
             .map(|kind| {

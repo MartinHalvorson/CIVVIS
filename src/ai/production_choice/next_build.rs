@@ -4,6 +4,8 @@
 //! add a rule, write a step: a short method that returns `None` when it does not apply,
 //! and put it in the list where it belongs.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use std::cell::OnceCell;
 use std::cmp::Ordering;
 
@@ -149,7 +151,7 @@ impl<'a> NextBuild<'a> {
         g.producible_repairs(pid, cid).into_iter().min_by(|a, b| {
             rank(a)
                 .cmp(&rank(b))
-                .then_with(|| cost(a).total_cmp(&cost(b)))
+                .then_with(|| cost(a).chip_cmp(&cost(b)))
                 .then_with(|| format!("{a:?}").cmp(&format!("{b:?}")))
         })
     }

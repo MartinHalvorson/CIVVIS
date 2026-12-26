@@ -95,6 +95,8 @@
 //! `Kind::OptIn`. With the gene off [`AdvancedAi::seen_pad_racers`] is empty
 //! and every rule below returns before it reads the board.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use std::collections::BTreeSet;
 
 use super::racer_keeps_the_spies::RACER_SCIENCE_EDGE;
@@ -188,7 +190,7 @@ impl AdvancedAi {
             right
                 .1
                 .cmp(&left.1)
-                .then_with(|| right.2.total_cmp(&left.2))
+                .then_with(|| right.2.chip_cmp(&left.2))
                 .then_with(|| left.0.cmp(&right.0))
         });
         ranked

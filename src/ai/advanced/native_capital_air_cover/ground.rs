@@ -2,6 +2,8 @@
 //! Ngulu Mapu could train a six-turn Mobile SAM before Saladin first reached
 //! its walls with three Jet Bombers. Its empty queue went to another Bomber.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::super::battle_planner::DangerField;
 use super::{Action, AdvancedAi, Game, Item, Pos, PATROL_RUNWAY};
 use crate::{name, think};
@@ -70,7 +72,7 @@ impl AdvancedAi {
                 (u.owner == pid && u.hp >= 50 && ground_cover(spec) && !g.is_embarked(u))
                     .then_some((spec.anti_air_strength, u.hp, *uid, spec.class == "support"))
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(b.2.cmp(&a.2)))
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)).then(b.2.cmp(&a.2)))
             .map(|(_, _, uid, support)| (uid, support))
     }
 
@@ -155,8 +157,8 @@ impl AdvancedAi {
                 Some((turns, g.rules.units[unit].anti_air_strength, unit, item))
             })
             .min_by(|a, b| {
-                a.0.total_cmp(&b.0)
-                    .then(b.1.total_cmp(&a.1))
+                a.0.chip_cmp(&b.0)
+                    .then(b.1.chip_cmp(&a.1))
                     .then(a.2.cmp(&b.2))
             });
         let Some((turns, _, _, item)) = offer else {

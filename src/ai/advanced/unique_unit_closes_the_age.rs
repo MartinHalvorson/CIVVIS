@@ -37,6 +37,8 @@
 //! Normal one: after a Normal Age the next threshold is higher, so a +4 that
 //! changes nothing now only moves the risk to the next era.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// Standard turns of the first era. Online's first era closes at t30.
@@ -99,7 +101,7 @@ impl AdvancedAi {
                     .as_deref()
                     .is_some_and(|civilization| g.owns_civ_unique(pid, civilization))
             })
-            .min_by(|a, b| a.1.cost.total_cmp(&b.1.cost).then(a.0.cmp(b.0)))
+            .min_by(|a, b| a.1.cost.chip_cmp(&b.1.cost).then(a.0.cmp(b.0)))
             .map(|(name, _)| *name)
     }
 }

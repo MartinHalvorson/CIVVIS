@@ -12,6 +12,8 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 impl Game {
@@ -291,7 +293,7 @@ impl Game {
             })
             .max_by(|first, second| {
                 self.unit_unembarked_strength(first)
-                    .total_cmp(&self.unit_unembarked_strength(second))
+                    .chip_cmp(&self.unit_unembarked_strength(second))
             })
             .cloned();
         if let Some(garrison) = garrison {

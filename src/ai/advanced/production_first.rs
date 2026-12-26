@@ -54,6 +54,8 @@
 //! What it measured, and what was tried and dropped, is in
 //! `docs/PRODUCTION_FIRST.md`; `production_curve` is the instrument.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 pub(super) use crews::Job;
 use returns::Works;
@@ -261,7 +263,7 @@ impl AdvancedAi {
                     let turns = self.production_build_turns(g, pid, cid, &builder);
                     (cost / gain + turns <= limit).then_some((turns, cid))
                 })
-                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+                .min_by(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)))
         };
         if let Some((_, city)) = choice {
             let _ = g.apply(
@@ -308,7 +310,7 @@ impl AdvancedAi {
                 (payback <= limit).then_some((payback, item))
             })
             // The list's own order breaks a tie.
-            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .min_by(|a, b| a.0.chip_cmp(&b.0))
             .map(|(_, item)| item)
     }
 

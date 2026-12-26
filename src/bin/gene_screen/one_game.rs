@@ -75,6 +75,16 @@ pub(super) fn play_game_with_target(
         VIEW_YIELD_READS[1].fetch_add(seat.derived, Ordering::Relaxed);
     }
     test_observe(&world);
+    // SCRATCH, NOT FOR MERGE: every action of the game, for a diff between machines.
+    if let Ok(dir) = std::env::var("CIVVIS_DUMP_ACTIONS") {
+        use std::io::Write;
+        let file = std::fs::File::create(format!("{dir}/{seed}.actions.txt")).expect("dump file");
+        let mut out = std::io::BufWriter::new(file);
+        for (seat, action) in world.log.iter() {
+            writeln!(out, "{seat} {action:?}").expect("dump line");
+        }
+        std::fs::write(format!("{dir}/{seed}.census.txt"), civvis::chipcheck::report()).expect("census file");
+    }
     readings.write_journal(&format!("{}.journal.{seed}.txt", profile.journal_base));
     let secs = started.elapsed().as_secs_f64();
     let cpu_secs = cpu_started

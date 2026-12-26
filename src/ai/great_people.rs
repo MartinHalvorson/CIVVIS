@@ -20,6 +20,8 @@
 //! Methods the rest of `ai` calls are `pub(super)`, the same reach a private
 //! method of `ai` had; the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 impl BasicAi {
@@ -378,9 +380,9 @@ impl BasicAi {
             .filter(|item| cost(item) <= Self::engineer_wonder_production(g, need, item))
             .max_by(|left, right| {
                 cost(left)
-                    .total_cmp(&cost(right))
+                    .chip_cmp(&cost(right))
                     .then_with(|| {
-                        Self::wonder_gives(g, left).total_cmp(&Self::wonder_gives(g, right))
+                        Self::wonder_gives(g, left).chip_cmp(&Self::wonder_gives(g, right))
                     })
                     .then_with(|| format!("{right:?}").cmp(&format!("{left:?}")))
             })
@@ -695,10 +697,10 @@ impl BasicAi {
                 })
                 .min_by(|left, right| {
                     left.0
-                        .total_cmp(&right.0)
-                        .then_with(|| right.4 .0.total_cmp(&left.4 .0))
-                        .then_with(|| right.4 .1.total_cmp(&left.4 .1))
-                        .then_with(|| right.4 .2.total_cmp(&left.4 .2))
+                        .chip_cmp(&right.0)
+                        .then_with(|| right.4 .0.chip_cmp(&left.4 .0))
+                        .then_with(|| right.4 .1.chip_cmp(&left.4 .1))
+                        .then_with(|| right.4 .2.chip_cmp(&left.4 .2))
                         .then_with(|| left.1.cmp(&right.1))
                         .then_with(|| left.2.cmp(&right.2))
                 });

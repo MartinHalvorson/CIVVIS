@@ -55,6 +55,8 @@
 //!
 //! Off, nothing changes.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::{AdvancedAi, GrandStrategy, VictoryTarget};
 use crate::game::{Game, Item};
 use crate::name::Name;
@@ -157,7 +159,7 @@ impl AdvancedAi {
                             .max(1.0)
                     })
                 })
-                .min_by(f64::total_cmp),
+                .min_by(|a: &f64, b: &f64| a.chip_cmp(b)),
             "specialty_districts" if remaining == 1 => {
                 let owned: Vec<Name> = g
                     .player_city_ids(pid)
@@ -300,7 +302,7 @@ impl AdvancedAi {
                     )
                 })
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.2.cmp(&a.2)))
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| b.2.cmp(&a.2)))
             .map(|(_, tech, civic)| (tech, civic))
     }
 
@@ -348,7 +350,7 @@ impl AdvancedAi {
         } else {
             free.into_iter().min_by(|a, b| {
                 self.beeline_step_cost(g, a.as_str(), false)
-                    .total_cmp(&self.beeline_step_cost(g, b.as_str(), false))
+                    .chip_cmp(&self.beeline_step_cost(g, b.as_str(), false))
                     .then(a.cmp(b))
             })
         };
@@ -358,7 +360,7 @@ impl AdvancedAi {
                 let (eta, choice) = steps
                     .iter()
                     .filter_map(|civic| waits(civic).map(|(eta, _)| (eta, *civic)))
-                    .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))?;
+                    .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))?;
                 if eta >= pick_eta {
                     return None;
                 }

@@ -1,5 +1,7 @@
 //! Reuse a host-paid, substantially faster defender during a native capital siege.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 const NATIVE_GARRISON_THREAT_RADIUS: i32 = 3;
@@ -88,8 +90,8 @@ impl AdvancedAi {
                 .then_some((turns, spec.strength, unit, item))
             })
             .min_by(|a, b| {
-                a.0.total_cmp(&b.0)
-                    .then_with(|| b.1.total_cmp(&a.1))
+                a.0.chip_cmp(&b.0)
+                    .then_with(|| b.1.chip_cmp(&a.1))
                     .then_with(|| a.2.cmp(&b.2))
             })
             .map(|(_, _, _, item)| item)

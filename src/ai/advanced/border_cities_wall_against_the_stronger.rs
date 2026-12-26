@@ -68,6 +68,8 @@
 //! The capital is served first, then the city nearest the rival's city,
 //! then the larger. Journal: "border-cities-wall-against-the-stronger-2:".
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -160,7 +162,7 @@ impl AdvancedAi {
             .chain(remembered_threats)
             .chain(soldier_threats)
             .filter(|(_, _, ratio)| *ratio >= BORDER_RATIO)
-            .min_by(|a, b| a.1.cmp(&b.1).then(b.2.total_cmp(&a.2)).then(a.0.cmp(&b.0)))
+            .min_by(|a, b| a.1.cmp(&b.1).then(b.2.chip_cmp(&a.2)).then(a.0.cmp(&b.0)))
     }
 
     /// The nearest unwalled city whose border threat warrants unlocking
@@ -188,7 +190,7 @@ impl AdvancedAi {
             })
             .min_by(|a, b| {
                 a.2.cmp(&b.2)
-                    .then(b.3.total_cmp(&a.3))
+                    .then(b.3.chip_cmp(&a.3))
                     .then(a.0.cmp(&b.0))
                     .then(a.1.cmp(&b.1))
             })

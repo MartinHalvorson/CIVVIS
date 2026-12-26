@@ -1,6 +1,8 @@
 //! A city already holding a wall and a healthy melee garrison trains a ranged
 //! unit instead of another body, when one is at most three turns away.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// An existing wall and healthy melee garrison can cover a short reinforcement
@@ -81,9 +83,9 @@ impl AdvancedAi {
                 ))
             })
             .max_by(|a, b| {
-                a.0.total_cmp(&b.0)
-                    .then(a.1.total_cmp(&b.1))
-                    .then(b.2.total_cmp(&a.2))
+                a.0.chip_cmp(&b.0)
+                    .then(a.1.chip_cmp(&b.1))
+                    .then(b.2.chip_cmp(&a.2))
                     .then(a.3.cmp(&b.3))
             })
             .map(|(_, _, _, _, item)| item)

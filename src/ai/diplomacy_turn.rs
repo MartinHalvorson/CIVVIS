@@ -10,6 +10,8 @@
 //! (2026-11-05). Methods the rest of the controller calls are `pub(super)`;
 //! the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::game::EmergencyProposal;
 
@@ -362,7 +364,7 @@ impl BasicAi {
                         .get(first)
                         .copied()
                         .unwrap_or(0.0)
-                        .total_cmp(
+                        .chip_cmp(
                             &g.players[pid]
                                 .grievances
                                 .get(second)

@@ -22,6 +22,8 @@
 //! own fit was shown to carry to: any other game keeps the forecaster's own
 //! clocks (`fitted_for`).
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::clock_model::{
     CONQUEST_MODELS, CONQUEST_OF_THREE_MODELS, CONQUEST_OF_THREE_REACH, CONQUEST_OF_THREE_TABLES,
     CONQUEST_REACH, CONQUEST_TABLES, MERCY_RULE, MIRROR_BORROWED_LINES, MIRROR_BORROWED_TABLES,
@@ -1025,7 +1027,7 @@ impl FaithPurse {
                 g.unit_purchase_cost(pid, *cid, "missionary", "faith")
                     .or_else(|| g.unit_purchase_cost(pid, *cid, "apostle", "faith"))
             })
-            .min_by(f64::total_cmp);
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b));
         Self {
             units,
             charges,
@@ -1871,7 +1873,7 @@ pub(super) fn fitted_clocks(
         .saturating_sub(banked.map_or(0, |types| types.len()));
     if short > 1 {
         let mut soonest_first: Vec<usize> = (0..fitted.len()).collect();
-        soonest_first.sort_by_shared(|&a, &b| fitted[a].1.total_cmp(&fitted[b].1));
+        soonest_first.sort_by_shared(|&a, &b| fitted[a].1.chip_cmp(&fitted[b].1));
         for (ahead, at) in soonest_first.into_iter().enumerate() {
             fitted[at].1 += WAIT_BEHIND * stretch(g) * ahead.min(short - 1) as f64;
         }

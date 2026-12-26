@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::game::{Action, Game};
 
@@ -248,7 +250,7 @@ fn the_defender_price_is_the_one_a_search_of_every_unit_finds() {
                 (spec.has_ranged_attack(), price, item)
             })
             .collect();
-        defenders.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
+        defenders.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.chip_cmp(&a.1)));
         defenders
             .into_iter()
             .find(|(_, _, item)| g.can_produce(0, city, item))

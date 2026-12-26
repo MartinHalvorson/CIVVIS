@@ -9,6 +9,8 @@
 //! collect ([`jobs`]), and the first step is the one that opens the best run
 //! ([`Runs::best`]).
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::cell::OnceCell;
@@ -56,7 +58,7 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
             .iter()
             .map(|cid| returns::cheer(g, *cid, 1.0, returns::LEARNING))
             .collect();
-        cheered.sort_by_shared(|a, b| b.total_cmp(a));
+        cheered.sort_by_shared(|a, b| b.chip_cmp(a));
         cheered.iter().take(LUXURY_REACH).sum()
     };
     let mut found = Vec::new();
@@ -112,7 +114,7 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
                         gain: collected + housing + opens(lay),
                     }
                 })
-                .max_by(|a, b| a.gain.total_cmp(&b.gain).then(b.lay.cmp(&a.lay)));
+                .max_by(|a, b| a.gain.chip_cmp(&b.gain).then(b.lay.cmp(&a.lay)));
             found.extend(job.filter(|job| job.gain > 0.0));
         }
     }
@@ -151,7 +153,7 @@ impl<'a> Runs<'a> {
             }
         }
         let mut gains: Vec<f64> = open.iter().map(|(_, job)| job.gain).collect();
-        gains.sort_by_shared(|a, b| b.total_cmp(a));
+        gains.sort_by_shared(|a, b| b.chip_cmp(a));
         let mut sum = 0.0;
         let richest = std::array::from_fn(|more| {
             sum += gains.get(more).copied().unwrap_or(0.0);
@@ -290,7 +292,7 @@ impl AdvancedAi {
             .collect();
         open.sort_by_shared(|a, b| {
             (b.1.gain / b.0)
-                .total_cmp(&(a.1.gain / a.0))
+                .chip_cmp(&(a.1.gain / a.0))
                 .then(a.1.at.cmp(&b.1.at))
         });
         open.truncate(SHORTLIST);

@@ -34,6 +34,8 @@
 //! - `CIVVIS_ONE_UPGRADE_ROWS`: a comma list of such files; the report over
 //!   them, and no games.
 
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use super::*;
 use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
@@ -758,7 +760,7 @@ fn report(worlds: &[World], note: &str) -> String {
         }
         if !kinds.is_empty() {
             let mut kinds: Vec<(String, [f64; 5])> = kinds.into_iter().collect();
-            kinds.sort_by(|a, b| b.1[0].total_cmp(&a.1[0]).then(a.0.cmp(&b.0)));
+            kinds.sort_by(|a, b| b.1[0].chip_cmp(&a.1[0]).then(a.0.cmp(&b.0)));
             out.push(format!(
                 "== {recipe}: the pass's upgrades over the gene arm's worlds (carried out / planned; mean Gold, defence and strike lift of those carried out)"
             ));

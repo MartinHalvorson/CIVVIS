@@ -189,6 +189,8 @@
 //! civilization with no such unit, and nothing off a Score or Domination
 //! target.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::city_state_harvest::harvest_floor;
 use super::declaration_needs_a_capture::DECLARE_P;
 use super::*;
@@ -2218,7 +2220,7 @@ impl AdvancedAi {
                     .map(|(gold, _)| gold)
             })
             .collect();
-        bills.sort_by_shared(f64::total_cmp);
+        bills.sort_by_shared(|a: &f64, b: &f64| a.chip_cmp(b));
         bills.into_iter().take(room).sum()
     }
 
@@ -3721,7 +3723,7 @@ impl AdvancedAi {
                     let (to, gold, _) = g.unit_gold_upgrade_offer(pid, uid)?;
                     (to == unit && gold <= treasury + 1e-9).then_some((gold, uid))
                 })
-                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                .min_by(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)));
             let Some((gold, uid)) = best else {
                 return;
             };
@@ -3994,7 +3996,7 @@ impl AdvancedAi {
             .iter()
             .filter(|(name, _)| Self::edge_feeds(g, pid, **name, unit))
             .filter(|(name, _)| g.can_produce(pid, cid, &Item::Unit { unit: **name }))
-            .min_by(|a, b| a.1.cost.total_cmp(&b.1.cost).then(a.0.cmp(b.0)))
+            .min_by(|a, b| a.1.cost.chip_cmp(&b.1.cost).then(a.0.cmp(b.0)))
             .map(|(name, _)| *name)
     }
 

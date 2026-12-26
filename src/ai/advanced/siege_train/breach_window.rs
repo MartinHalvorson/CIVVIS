@@ -3,6 +3,8 @@
 //! today's orders. A new wall, relief army, lost sight or retarget cancels
 //! the forecast automatically.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::ai::advanced::GrandStrategy;
 
@@ -410,7 +412,7 @@ impl AdvancedAi {
                         && after.wdist(p, target) == 1
                         && after.map.get(p).is_some_and(|t| !after.rules.is_water(t))
                 })
-                .max_by(|(a, left), (b, right)| left.total_cmp(right).then_with(|| b.cmp(a)))?;
+                .max_by(|(a, left), (b, right)| left.chip_cmp(right).then_with(|| b.cmp(a)))?;
             after
                 .apply(
                     pid,

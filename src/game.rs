@@ -1,4 +1,6 @@
 //! Core turn engine (mirrors civvis/game.py — same mechanics and action protocol).
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::shared_sort::SharedSort;
 use serde::ser::SerializeMap;
 #[cfg(test)]
@@ -12667,7 +12669,7 @@ impl Game {
         }
         let pick = self.available_techs(pid).into_iter().min_by(|a, b| {
             self.tech_cost(a.as_str())
-                .total_cmp(&self.tech_cost(b.as_str()))
+                .chip_cmp(&self.tech_cost(b.as_str()))
                 .then_with(|| a.cmp(b))
         });
         if let Some(tech) = pick {
@@ -16451,7 +16453,7 @@ impl Game {
             .max_by(|a, b| {
                 a.grade
                     .cmp(&b.grade)
-                    .then(b.light_years.total_cmp(&a.light_years))
+                    .then(b.light_years.chip_cmp(&a.light_years))
             })
             .map(|target| target.id)
             .unwrap_or(EXOPLANET_DEFAULT_TARGET)

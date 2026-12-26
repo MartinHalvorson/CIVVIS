@@ -15,6 +15,8 @@
 //! turns from 185. Live King civvis-20261003T052455Z lost to Spain's culture
 //! the same way at turn 182.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::{AdvancedAi, GrandStrategy, VictoryFocus, VictoryTarget};
 use crate::game::Game;
 use std::collections::BTreeMap;
@@ -177,7 +179,7 @@ impl AdvancedAi {
         let finish = finishes
             .iter()
             .map(|(_, finish)| *finish)
-            .min_by(f64::total_cmp);
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b));
         Some(finish.map(|finish| (finish - f64::from(g.turn)).max(0.0)))
     }
 

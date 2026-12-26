@@ -37,6 +37,8 @@
 //! upgrade would replace 2 Food and 3 Gold. It went unworked for ten turns.
 //! Keep richer tiles and visible resources eligible.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// The window, in standard turns (live turn 100 at Online, 150 at Standard).
@@ -162,7 +164,7 @@ impl AdvancedAi {
                     .worked_tiles
                     .iter()
                     .map(|pos| g.modeled_tile_yields(*pos).production)
-                    .min_by(f64::total_cmp)
+                    .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
             });
             for pos in g.wdisk(city.pos, 3) {
                 let Some(cost) = g.plot_purchase_cost(pid, cid, pos) else {

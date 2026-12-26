@@ -10,6 +10,8 @@
 //! beside `cities_taken` and `cities_lost`, so a gene that moves the exchange
 //! can be told from one that only moves the game.
 
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use super::{pace_abs_z, pace_cell, pace_json, GeneEstimate, Row};
 use civvis::game::Game;
 
@@ -98,7 +100,7 @@ pub(super) fn print(genes: &[GeneEstimate]) {
     }
     let mut by_losses: Vec<&GeneEstimate> = genes.iter().collect();
     by_losses.sort_by(|a, b| {
-        pace_abs_z(b.unit_ledger[units]).total_cmp(&pace_abs_z(a.unit_ledger[units]))
+        pace_abs_z(b.unit_ledger[units]).chip_cmp(&pace_abs_z(a.unit_ledger[units]))
     });
     let cell = |e: &GeneEstimate, name: &str| {
         let column = COLUMNS
@@ -163,7 +165,7 @@ pub(super) fn print(genes: &[GeneEstimate]) {
         .expect("a cities_150 column");
     let mut by_cities: Vec<&GeneEstimate> = genes.iter().collect();
     by_cities.sort_by(|a, b| {
-        pace_abs_z(b.unit_ledger[held]).total_cmp(&pace_abs_z(a.unit_ledger[held]))
+        pace_abs_z(b.unit_ledger[held]).chip_cmp(&pace_abs_z(a.unit_ledger[held]))
     });
     for e in &by_cities {
         println!(

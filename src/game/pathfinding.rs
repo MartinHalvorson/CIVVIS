@@ -22,6 +22,8 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::movement::Tunnels;
 use super::*;
 use crate::per_rules::PerRules;
@@ -6677,7 +6679,7 @@ impl Game {
             .collect();
         reach.sort_by_shared(|a, b| {
             a.1.cmp(&b.1)
-                .then_with(|| b.2.total_cmp(&a.2))
+                .then_with(|| b.2.chip_cmp(&a.2))
                 .then_with(|| a.0.cmp(&b.0))
         });
         Some((start_steps, reach))

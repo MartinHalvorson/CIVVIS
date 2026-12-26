@@ -45,6 +45,8 @@
 //!
 //! Off, nothing changes.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::culture_road_inspirations::ROAD_TRIGGER_HORIZON;
 use super::{AdvancedAi, StrategicPlan, VictoryTarget};
 use crate::game::{Action, Game, Item};
@@ -236,7 +238,7 @@ impl AdvancedAi {
                             .unwrap_or_else(|| cost / g.city_yields(cid).production.max(0.5));
                         (turns <= horizon && cost <= value).then_some((turns, cost, cid))
                     })
-                    .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+                    .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
                 let Some((turns, cost, cid)) = choice else {
                     continue;
                 };

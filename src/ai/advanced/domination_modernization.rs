@@ -1,6 +1,8 @@
 //! Keeps a Domination army current: walks obsolete land units back to upgrade
 //! ground and funds the cheapest resource-ready upgrades.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -296,7 +298,7 @@ impl AdvancedAi {
         if prices.len() < 2 {
             return false;
         }
-        prices.sort_by_shared(f64::total_cmp);
+        prices.sort_by_shared(|a: &f64, b: &f64| a.chip_cmp(b));
         let income = g.players[pid].gold_per_turn;
         let needed = prices[0] + prices[1] + 30.0 + (-income).max(0.0);
         g.players[pid].gold + 4.0 * income.max(0.0) < needed
@@ -431,7 +433,7 @@ impl AdvancedAi {
         if offers.is_empty() {
             return None;
         }
-        offers.sort_by_shared(|a, b| a.0.total_cmp(&b.0));
+        offers.sort_by_shared(|a, b| a.0.chip_cmp(&b.0));
         let cheapest = offers[0].0;
         let total_gold_saving: f64 = offers.iter().map(|o| o.1).sum();
         let total_res_saving: f64 = offers.iter().map(|o| o.2).sum();
@@ -588,7 +590,7 @@ impl AdvancedAi {
             .min_by(|a, b| {
                 (a.0, a.1)
                     .cmp(&(b.0, b.1))
-                    .then_with(|| b.2.total_cmp(&a.2))
+                    .then_with(|| b.2.chip_cmp(&a.2))
                     .then_with(|| a.3.cmp(&b.3))
             });
         let Some((_, _, _, uid, cid, gold, before_breach)) = best else {
@@ -677,7 +679,7 @@ impl AdvancedAi {
                 })
                 .max_by(|a, b| {
                     a.0.cmp(&b.0)
-                        .then_with(|| a.1.total_cmp(&b.1))
+                        .then_with(|| a.1.chip_cmp(&b.1))
                         .then_with(|| b.2.cmp(&a.2))
                 });
             let Some((_, _, uid)) = best else { break };

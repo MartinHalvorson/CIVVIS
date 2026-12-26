@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::rules::Yields;
 use crate::setup::GameSpeed;
@@ -85,7 +87,7 @@ fn coastal_empire() -> (Game, Vec<u32>) {
         ranked.sort_by(|a, b| {
             game.city_yields(*b)
                 .production
-                .total_cmp(&game.city_yields(*a).production)
+                .chip_cmp(&game.city_yields(*a).production)
                 .then(a.cmp(b))
         });
         if ranked

@@ -20,6 +20,8 @@
 //! (2026-11-06). Methods the rest of the controller calls are `pub(super)`; the
 //! code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -213,7 +215,7 @@ impl AdvancedAi {
         candidates.sort_by_shared(|left, right| {
             right
                 .0
-                .total_cmp(&left.0)
+                .chip_cmp(&left.0)
                 .then_with(|| left.1.cmp(&right.1))
         });
         candidates.into_iter().map(|(_, cid)| cid).collect()
@@ -350,7 +352,7 @@ impl AdvancedAi {
                     .filter(|(value, _, _)| *value > -1_000.0)
                     .max_by(|left, right| {
                         left.0
-                            .total_cmp(&right.0)
+                            .chip_cmp(&right.0)
                             .then_with(|| right.1.cmp(&left.1))
                     });
                 // Every ordinary production score can correctly go negative
@@ -581,7 +583,7 @@ impl AdvancedAi {
                     .min_by(|a, b| {
                         if races_science || self.raced_target() == Some(VictoryTarget::Science) {
                             Self::science_project_build_turns(g, pid, *a, &project_item)
-                                .total_cmp(&Self::science_project_build_turns(
+                                .chip_cmp(&Self::science_project_build_turns(
                                     g,
                                     pid,
                                     *b,
@@ -591,7 +593,7 @@ impl AdvancedAi {
                         } else {
                             g.city_yields(*b)
                                 .production
-                                .total_cmp(&g.city_yields(*a).production)
+                                .chip_cmp(&g.city_yields(*a).production)
                                 .then_with(|| a.cmp(b))
                         }
                     })

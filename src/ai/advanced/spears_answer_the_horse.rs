@@ -7,6 +7,8 @@
 //! The final defense handoff remains authoritative; this only chooses its
 //! unit, preserving walls, repairs, paid work and one-turn finishes.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 const LOCAL_THREAT_STEPS: usize = 6;
@@ -155,7 +157,7 @@ impl AdvancedAi {
                     && score > baseline_margin)
                     .then_some((score, *kind, item))
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)))
             .map(|(_, _, item)| item)
     }
 }

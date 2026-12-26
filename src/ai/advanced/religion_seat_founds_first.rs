@@ -45,6 +45,8 @@
 //! This preserves the existing resume path without multiplying foundations;
 //! it does not establish that the Prophet race will be won.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 impl AdvancedAi {
@@ -124,8 +126,8 @@ impl AdvancedAi {
                 let faith = g.district_yields(*district, *pos).faith;
                 let better = best.as_ref().is_none_or(|(p, f, c, _)| {
                     production
-                        .total_cmp(p)
-                        .then(faith.total_cmp(f))
+                        .chip_cmp(p)
+                        .then(faith.chip_cmp(f))
                         .then(c.cmp(&cid))
                         .is_gt()
                 });

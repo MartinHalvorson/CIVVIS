@@ -62,6 +62,8 @@
 //! cannot take another wanted card's, so the card left out is always one the
 //! portfolio ranks after Skyscrapers.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::diplo_wonder_claim::diplomatic_points;
 use super::*;
 use crate::ai::policy_deck::empire_reading;
@@ -107,8 +109,8 @@ impl AdvancedAi {
                 (turns >= DIPLO_WONDER_CARD_MIN_TURNS).then_some((points, cid, item, turns))
             })
             .max_by(|a, b| {
-                a.0.total_cmp(&b.0)
-                    .then(a.3.total_cmp(&b.3))
+                a.0.chip_cmp(&b.0)
+                    .then(a.3.chip_cmp(&b.3))
                     .then(b.1.cmp(&a.1))
             })
             .map(|(_, cid, item, turns)| (cid, item, turns))
@@ -177,7 +179,7 @@ impl AdvancedAi {
                 (rank, loss, *card)
             })
             .collect();
-        priced.sort_by_shared(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+        priced.sort_by_shared(|a, b| a.0.cmp(&b.0).then(a.1.chip_cmp(&b.1)).then(a.2.cmp(&b.2)));
         *replaceable = priced.into_iter().map(|(_, _, card)| card).collect();
     }
 }

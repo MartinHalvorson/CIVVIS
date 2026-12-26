@@ -3,6 +3,8 @@
 //! counterweight cannot hand another founder a win, and building its Holy
 //! Site and Shrine in time.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 impl AdvancedAi {
@@ -394,7 +396,7 @@ impl AdvancedAi {
                     };
                 let turns = remaining / prod;
                 if best.as_ref().is_none_or(|(old, old_city, _)| {
-                    turns.total_cmp(old).then(cid.cmp(old_city)).is_lt()
+                    turns.chip_cmp(old).then(cid.cmp(old_city)).is_lt()
                 }) {
                     best = Some((turns, cid, item));
                 }

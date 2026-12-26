@@ -135,6 +135,8 @@
 //!
 //! Off, for a seat aiming elsewhere, or before the founding, nothing changes.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// Cities beyond a strict majority the seat wants to know of each rival, so
@@ -277,7 +279,7 @@ impl AdvancedAi {
             let healthy = |uid: &u32| g.units[uid].hp >= CHARTING_SHIP_MIN_HP;
             healthy(left)
                 .cmp(&healthy(right))
-                .then_with(|| g.unit_max_moves(*left).total_cmp(&g.unit_max_moves(*right)))
+                .then_with(|| g.unit_max_moves(*left).chip_cmp(&g.unit_max_moves(*right)))
                 .then(right.cmp(left))
         })
     }

@@ -116,6 +116,8 @@
 //! disappears from the native export; the empty frame is not a reason to
 //! pull the incumbent out and send both to the same forecast.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// Operations a Spy outside every space racer's cities does not start while
@@ -247,7 +249,7 @@ impl AdvancedAi {
                 let turns = cost / science;
                 (turns <= window).then_some((turns, rival.id))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)))
             .map(|(_, rival)| rival)
     }
 
@@ -369,8 +371,8 @@ impl AdvancedAi {
                         Self::science_expedition_clock(g, *left),
                     )
                 })
-                .then_with(|| production(*left).total_cmp(&production(*right)))
-                .then_with(|| science(*left).total_cmp(&science(*right)))
+                .then_with(|| production(*left).chip_cmp(&production(*right)))
+                .then_with(|| science(*left).chip_cmp(&science(*right)))
                 .then_with(|| {
                     g.players[*left]
                         .techs

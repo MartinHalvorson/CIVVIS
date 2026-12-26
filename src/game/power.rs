@@ -8,6 +8,8 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -332,14 +334,14 @@ impl Game {
             let (one, other) = (&fuel_specs[a], &fuel_specs[b]);
             other
                 .2
-                .total_cmp(&one.2)
+                .chip_cmp(&one.2)
                 .then_with(|| {
                     self.strategic_stockpile(pid, Name::new(other.0))
-                        .total_cmp(&self.strategic_stockpile(pid, Name::new(one.0)))
+                        .chip_cmp(&self.strategic_stockpile(pid, Name::new(one.0)))
                 })
                 .then_with(|| {
                     self.strategic_resource_rate(pid, other.0)
-                        .total_cmp(&self.strategic_resource_rate(pid, one.0))
+                        .chip_cmp(&self.strategic_resource_rate(pid, one.0))
                 })
                 .then_with(|| other.4.cmp(&one.4))
         });

@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::game::ObservedCityFaith;
 
@@ -33,8 +35,8 @@ fn seats_by_sort(rows: &FlipRows) -> (i32, i32) {
     let remainder = |i: usize| quotas[i] - quotas[i].floor();
     order.sort_by(|&a, &b| {
         remainder(b)
-            .total_cmp(&remainder(a))
-            .then(pressures[b].total_cmp(&pressures[a]))
+            .chip_cmp(&remainder(a))
+            .then(pressures[b].chip_cmp(&pressures[a]))
             .then(a.cmp(&b))
     });
     for index in order.into_iter().take(left) {

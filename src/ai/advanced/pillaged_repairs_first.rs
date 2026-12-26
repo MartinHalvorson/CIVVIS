@@ -70,6 +70,8 @@
 //! over its pillaged Campus, the gene set the repair aside at t134, and the
 //! host finished it at t135).
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// A hostile soldier this close to the pillaged site holds its repair: it
@@ -129,7 +131,7 @@ impl AdvancedAi {
                     .cmp(&rank(right))
                     .then_with(|| {
                         g.item_cost_for_city(pid, cid, left)
-                            .total_cmp(&g.item_cost_for_city(pid, cid, right))
+                            .chip_cmp(&g.item_cost_for_city(pid, cid, right))
                     })
                     .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
             })

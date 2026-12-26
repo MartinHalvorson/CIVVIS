@@ -29,6 +29,8 @@
 //!
 //! Off by default: registry row `surprise-war-mobilization`.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::AdvancedAi;
 use crate::game::{Action, Game, Item};
 use crate::shared_sort::SharedSort;
@@ -177,8 +179,8 @@ impl AdvancedAi {
             })
             .min_by(|left, right| {
                 left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| left.1.total_cmp(&right.1))
+                    .chip_cmp(&right.0)
+                    .then_with(|| left.1.chip_cmp(&right.1))
                     .then_with(|| left.2.cmp(&right.2))
             })
             .map(|(turns, _, _, item)| (turns, item))
@@ -299,7 +301,7 @@ impl AdvancedAi {
         candidates.sort_by_shared(|left, right| {
             left.0
                 .cmp(&right.0)
-                .then_with(|| left.1.total_cmp(&right.1))
+                .then_with(|| left.1.chip_cmp(&right.1))
                 .then_with(|| left.2.cmp(&right.2))
                 .then_with(|| left.3.cmp(&right.3))
         });

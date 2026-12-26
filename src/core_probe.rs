@@ -18,6 +18,8 @@
 //! Every answer is per window and per seed. "Nothing else changed" means
 //! nothing changed in these windows, which is evidence, not proof.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use std::collections::BTreeSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::Instant;
@@ -754,7 +756,7 @@ fn bench(args: &[String]) {
         }
         samples.push(t.elapsed().as_secs_f64() / n as f64);
     }
-    samples.sort_by_shared(f64::total_cmp);
+    samples.sort_by_shared(|a: &f64, b: &f64| a.chip_cmp(b));
     let clone_us = samples[4] * 1e6;
     // A clone is shallow: seats, units and the map are shared until written.
     // What a search branch really pays is the first write to each, which
@@ -770,7 +772,7 @@ fn bench(args: &[String]) {
                 t.elapsed().as_secs_f64() / n as f64 * 1e6
             })
             .collect();
-        xs.sort_by_shared(f64::total_cmp);
+        xs.sort_by_shared(|a: &f64, b: &f64| a.chip_cmp(b));
         xs[4] - clone_us
     };
     let seats = g.players.len();

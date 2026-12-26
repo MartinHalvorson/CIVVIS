@@ -32,6 +32,8 @@
 //! three Amenities to spare that pay 10% more yields; our own price
 //! ([`super::hotseat_deals`]) still answers each offer.
 
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use super::luxury_market::listens;
 use super::{hotseat_deals, Order, LUXURY_BUY_CADENCE, LUXURY_BUY_INCOME_FLOOR, LUXURY_BUY_PHASE};
 use civvis::mirror::{StateRival, StateSnapshot};
@@ -208,7 +210,7 @@ pub(super) fn append(state: &StateSnapshot, orders: &mut Vec<Order>) -> Option<&
     sellers.sort_by(|left, right| {
         gold(right)
             .unwrap_or(0.0)
-            .total_cmp(&gold(left).unwrap_or(0.0))
+            .chip_cmp(&gold(left).unwrap_or(0.0))
             .then_with(|| left.player.cmp(&right.player))
     });
     let asks = most.min(sellers.len());

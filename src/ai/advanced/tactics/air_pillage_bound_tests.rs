@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// A bomber of seat 0 within range of an enemy city ringed with every kind of
@@ -81,7 +83,7 @@ fn no_pillage_is_worth_more_than_its_bound_and_the_same_target_wins() {
             "{target:?}: value {value} above its bound {bound}"
         );
         let wins = brute.is_none_or(|(best, at)| {
-            value.total_cmp(&best).then_with(|| at.cmp(target)) != std::cmp::Ordering::Less
+            value.chip_cmp(&best).then_with(|| at.cmp(target)) != std::cmp::Ordering::Less
         });
         if wins {
             brute = Some((value, *target));

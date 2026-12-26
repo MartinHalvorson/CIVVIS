@@ -1,6 +1,8 @@
 //! The final war's launch orders: every device that buys more than it costs,
 //! aimed first where a soldier of ours can walk in behind the blast.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// Launches a seat orders in one turn.
@@ -179,7 +181,7 @@ impl AdvancedAi {
                 })
                 .max_by(|left, right| {
                     left.0
-                        .total_cmp(&right.0)
+                        .chip_cmp(&right.0)
                         .then_with(|| right.1.cmp(&left.1))
                 });
             let Some((value, target, action)) = best else {

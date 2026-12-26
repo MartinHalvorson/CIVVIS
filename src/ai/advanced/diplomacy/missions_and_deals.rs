@@ -1,6 +1,8 @@
 //! The deals a rival has offered, and what the AI asks of its friends: trades,
 //! alliances, Embassies and Delegations.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 impl AdvancedAi {
@@ -174,7 +176,7 @@ impl AdvancedAi {
             })
             .max_by(|left, right| {
                 g.relationship_opinion(pid, left.id)
-                    .total_cmp(&g.relationship_opinion(pid, right.id))
+                    .chip_cmp(&g.relationship_opinion(pid, right.id))
                     .then(right.id.cmp(&left.id))
             })
             .map(|other| other.id);

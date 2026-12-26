@@ -12,6 +12,8 @@
 //! The Wonder, its city and its turn are as the planner chose them. Only the
 //! plot changes, and only before any work has gone into it.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// A tile must be missed less by this much a turn before the Wonder moves.
@@ -81,7 +83,7 @@ impl AdvancedAi {
                     pos,
                 )
             })
-            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)))?;
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.chip_cmp(&b.1)).then(a.2.cmp(&b.2)))?;
         let better = if best.0 == now.0 {
             best.1 <= now.1 - GROUND_MARGIN
         } else {

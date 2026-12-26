@@ -11,6 +11,8 @@
 //! turns, and the five from players earning 60 to 150 a median of 120. Under
 //! that income the Amenities help the buyer more than the Gold helps us.
 
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use super::luxury_market::{listens, room, STRATEGICS, STRATEGIC_FLOOR, STRATEGIC_LOT};
 use super::*;
 use civvis::ai::BarterSpare;
@@ -58,7 +60,7 @@ pub(super) fn asks(
     buyers.sort_by(|left, right| {
         right
             .gold_per_turn
-            .total_cmp(&left.gold_per_turn)
+            .chip_cmp(&left.gold_per_turn)
             .then_with(|| left.player.cmp(&right.player))
     });
     // A city short of Amenities needs the last transferable spare for barter.

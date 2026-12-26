@@ -1,6 +1,8 @@
 //! Which units serve which row: the task forces, raised and filled in rank
 //! order.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 const DOMAINS: [ForceDomain; 2] = [ForceDomain::Land, ForceDomain::Sea];
@@ -637,7 +639,7 @@ impl AdvancedAi {
             })
             .max_by(|a, b| {
                 g.military_power(a.id)
-                    .total_cmp(&g.military_power(b.id))
+                    .chip_cmp(&g.military_power(b.id))
                     .then_with(|| b.id.cmp(&a.id))
             })
             .map(|player| player.id);

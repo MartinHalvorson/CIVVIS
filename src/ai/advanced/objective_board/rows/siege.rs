@@ -1,5 +1,7 @@
 //! Siege: the plan's target city and the campaign's, or an arena's flag.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::super::super::siege_train::SiegeStage;
 use super::*;
 
@@ -141,7 +143,7 @@ impl AdvancedAi {
                 .get(cid)
                 .map_or(0.0, |rate| survey.city_value(*cid) * rate)
         };
-        cities.sort_by_shared(|a, b| weight(b).total_cmp(&weight(a)));
+        cities.sort_by_shared(|a, b| weight(b).chip_cmp(&weight(a)));
         if !rates.is_empty() {
             let read: Vec<String> = cities
                 .iter()

@@ -4,6 +4,8 @@
 //! refused repair, and the Campus and its buildings stayed pillaged at 167.
 //! This opt-in changes a proposed site without adding a district claim.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 impl AdvancedAi {
@@ -82,7 +84,7 @@ impl AdvancedAi {
             .max_by(|a, b| {
                 site_yields(*a)
                     .total()
-                    .total_cmp(&site_yields(*b).total())
+                    .chip_cmp(&site_yields(*b).total())
                     .then(a.cmp(b))
             })
     }

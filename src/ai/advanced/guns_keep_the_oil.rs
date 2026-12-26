@@ -47,6 +47,8 @@
 //!
 //! Off, or for any other victory target, nothing changes.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::gun_resource::{land_gun, GUN_RESOURCE_FUEL_TURNS};
 use super::*;
 
@@ -82,7 +84,7 @@ impl AdvancedAi {
             .map(|(_, spec)| spec)
             .max_by(|left, right| {
                 left.ranged_attack_strength()
-                    .total_cmp(&right.ranged_attack_strength())
+                    .chip_cmp(&right.ranged_attack_strength())
             })?;
         let fuel = gun.requires_resource?;
         (gun.resource_maintenance > 0.0).then_some((

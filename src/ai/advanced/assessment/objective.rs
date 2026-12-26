@@ -1,5 +1,7 @@
 //! Which of the rival's cities the campaign takes first.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::game::City;
 
@@ -107,7 +109,7 @@ impl AdvancedAi {
             .filter(|city| keep(city))
             .min_by(|left, right| {
                 value(left)
-                    .total_cmp(&value(right))
+                    .chip_cmp(&value(right))
                     .then(left.id.cmp(&right.id))
             })
             .map(|city| city.id)

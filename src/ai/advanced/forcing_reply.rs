@@ -10,6 +10,8 @@
 //!
 //! Only nodes with another ply to search need to keep the resulting boards.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -288,7 +290,7 @@ impl AdvancedAi {
         // inside `then_with`, so it is only paid for the rare pair of
         // candidates that actually share the same primary score.
         ordered.sort_by_shared(|left, right| {
-            right.0.total_cmp(&left.0).then_with(|| {
+            right.0.chip_cmp(&left.0).then_with(|| {
                 Self::forcing_reply_label(&left.1, &left.2)
                     .cmp(&Self::forcing_reply_label(&right.1, &right.2))
             })

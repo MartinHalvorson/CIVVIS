@@ -58,6 +58,8 @@
 //!
 //! Off, or on any other lane, nothing changes.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::game::expected_damage;
 
@@ -259,7 +261,7 @@ impl AdvancedAi {
                         g.rules.units[unit].moves,
                     )
             })
-            .min_by(f64::total_cmp);
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b));
         (held, queued)
     }
 

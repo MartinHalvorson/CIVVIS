@@ -14,6 +14,8 @@
 //! say on recorded turns whether any corps the seat could afford would have
 //! taken a neighbour's city, and when.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::assault_forecast::Recruit;
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -123,7 +125,7 @@ impl AdvancedAi {
             .collect();
         rows.sort_by_shared(|a, b| {
             b.recruited[1]
-                .total_cmp(&a.recruited[1])
+                .chip_cmp(&a.recruited[1])
                 .then(a.distance.cmp(&b.distance))
                 .then(a.city.cmp(&b.city))
         });

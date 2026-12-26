@@ -5,6 +5,8 @@
 //! there is `super::super::` here. Shared fixtures stay in `tests.rs` and
 //! arrive through `use super::*`.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 #[test]
@@ -3625,7 +3627,7 @@ fn the_deadline_pick_is_the_best_legal_site_within_reach() {
             };
             (pos, ai.settle_value(&game, 0, pos) - margin)
         })
-        .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+        .max_by(|a, b| a.1.chip_cmp(&b.1).then(b.0.cmp(&a.0)))
         .expect("open ground seven tiles from the capital has a legal site within two");
     let picked = ai
         .settler_walk_deadline_site(&game, 0, settler)
@@ -4044,7 +4046,7 @@ fn a_stalled_settler_never_takes_a_site_under_the_deadlines_value_floor() {
             })
             .max_by(|a, b| {
                 ai.settle_value(&game, 0, *a)
-                    .total_cmp(&ai.settle_value(&game, 0, *b))
+                    .chip_cmp(&ai.settle_value(&game, 0, *b))
                     .then(b.cmp(a))
             })
             .expect("land on the board");

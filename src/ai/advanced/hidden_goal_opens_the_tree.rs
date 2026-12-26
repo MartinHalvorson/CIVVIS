@@ -80,6 +80,8 @@
 //! simulated game the drawn layout is the game's own and nothing here
 //! runs. Off, nothing moves.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// What a step opens, for the journal.
@@ -395,7 +397,7 @@ impl AdvancedAi {
                     .iter()
                     .copied()
                     .filter(|tech| open.contains(tech))
-                    .min_by(|a, b| remaining(a).total_cmp(&remaining(b)).then(a.cmp(b)))
+                    .min_by(|a, b| remaining(a).chip_cmp(&remaining(b)).then(a.cmp(b)))
                 else {
                     continue;
                 };

@@ -1,4 +1,6 @@
 //! CLI: simulate / soak / benchmark (mirrors the Python CLI outputs).
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
@@ -1562,7 +1564,7 @@ fn odds_audit_command(args: Vec<String>) {
                 // terms — score, military, cities, victory races,
                 // and the clock — separate the table.
                 let table = civvis::odds::table(&g, |_pid| 1500.0f64);
-                let Some((leader, seat)) = table.iter().max_by(|a, b| a.1.now.total_cmp(&b.1.now))
+                let Some((leader, seat)) = table.iter().max_by(|a, b| a.1.now.chip_cmp(&b.1.now))
                 else {
                     continue;
                 };

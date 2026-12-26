@@ -31,6 +31,8 @@
 //! A city attacked in the last four turns, or under 76 Loyalty, calls nobody.
 //! Off, nothing changes.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 impl AdvancedAi {
@@ -94,7 +96,7 @@ impl AdvancedAi {
                     && value > here + 1e-6)
                     .then_some((value, cid))
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then(b.1.cmp(&a.1)))
             .map(|(_, cid)| cid)
     }
 

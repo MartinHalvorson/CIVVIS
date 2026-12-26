@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::game::{HostMenuEntry, ObservedPublicEmpireStats};
 use std::sync::Arc;
@@ -81,7 +83,7 @@ fn a_discarded_planned_pad_cannot_relax_the_observed_producer_floor() {
             observed
                 .city_yields(**a)
                 .production
-                .total_cmp(&observed.city_yields(**b).production)
+                .chip_cmp(&observed.city_yields(**b).production)
         })
         .unwrap();
     let pos = observed

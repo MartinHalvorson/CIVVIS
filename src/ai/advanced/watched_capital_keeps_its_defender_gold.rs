@@ -34,6 +34,8 @@
 //! source is zero. The independent native duel Crossbow watch may still hold
 //! one upgrade bill, and the buyers leave the larger of the two reserves.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// Gold per Production of a unit's purchase price, the model's base rate,
@@ -96,7 +98,7 @@ impl AdvancedAi {
                     })
             })
             .filter(|price| price.is_finite() && *price > 0.0)
-            .min_by(f64::total_cmp)?;
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b))?;
         Some((rival, ratio, missing, cheapest * missing.max(1) as f64))
     }
 

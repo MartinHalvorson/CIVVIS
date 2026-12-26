@@ -4,6 +4,8 @@
 //! Hubs repeatedly appeared as hints, then fresh Builder/Campus claims won.
 //! This reuses the existing commercial step's legal quotes and safe origins.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 const CULTURE_ROUTE_FLOOR: i64 = 3;
@@ -104,7 +106,7 @@ impl AdvancedAi {
                     item,
                 ))
             })
-            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)))
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.chip_cmp(&b.1)).then(a.2.cmp(&b.2)))
             .map(|(_, _, cid, item)| (cid, item))
     }
 

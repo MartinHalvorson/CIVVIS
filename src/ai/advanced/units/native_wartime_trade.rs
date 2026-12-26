@@ -1,5 +1,7 @@
 //! Keep native Traders off occupied departures and prefer equally productive rear routes.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::game::{Unit, MIRRORED_SEAT};
 use crate::setup::{GameSpeed, MapScript};
@@ -156,7 +158,7 @@ impl AdvancedAi {
                     cid,
                 )
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then(b.1.cmp(&a.1)))
             .map(|(_, cid)| cid);
         if let Some(cid) = rear {
             think!(self.journal(), Economy, Decision,
@@ -266,7 +268,7 @@ impl AdvancedAi {
                 Some((value, room, travel, cid))
             })
             .max_by(|a, b| {
-                a.0.total_cmp(&b.0)
+                a.0.chip_cmp(&b.0)
                     .then(a.1.cmp(&b.1))
                     .then(b.2.cmp(&a.2))
                     .then(b.3.cmp(&a.3))

@@ -47,6 +47,8 @@
 //! starting with the tag, for each card still held after the pass. With the
 //! gene off, only a Domination seat's imminent military-upkeep loss is guarded.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -129,7 +131,7 @@ impl ArmyPay {
             .map(|card| (*card, self.income(card.as_str())))
             .filter(|(_, income)| *income > 0.0)
             .collect();
-        given_up.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        given_up.sort_by_shared(|a, b| b.1.chip_cmp(&a.1).then(a.0.cmp(&b.0)));
         let mut back = Vec::new();
         for (card, income) in given_up {
             if projected > 0.0 {
@@ -244,7 +246,7 @@ impl AdvancedAi {
                         || g.available_policies(pid).contains(&card)))
                 .then_some((card, savings))
             })
-            .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
     }
 
     /// `policy-swap-keeps-the-army-paid`: the pass's projection, pricing the

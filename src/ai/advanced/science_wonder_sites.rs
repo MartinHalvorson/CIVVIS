@@ -23,6 +23,8 @@
 //! tile in rings one and two, which makes the closest workable site win while
 //! still recognizing a durable, purchasable third-ring science asset.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::settling::{board_wonder_proximity, BoardWonderProximity};
 use super::{AdvancedAi, SETTLEMENT_FORECAST_POPULATION};
 use crate::game::Game;
@@ -168,7 +170,7 @@ impl AdvancedAi {
             }
         }
         if science.len() > 1 {
-            science.sort_by_shared(|left, right| right.total_cmp(left));
+            science.sort_by_shared(|left, right| right.chip_cmp(left));
             science.truncate(SETTLEMENT_FORECAST_POPULATION);
         }
         science

@@ -1,5 +1,7 @@
 //! Reveal fuel needed by an existing Domination army before optional upgrades.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::{AdvancedAi, VictoryTarget};
 use crate::{game::Game, name::Name};
 use std::collections::BTreeMap;
@@ -40,7 +42,7 @@ impl AdvancedAi {
         }
         goals
             .into_iter()
-            .max_by(|(a, av), (b, bv)| av.total_cmp(bv).then_with(|| b.cmp(a)))
+            .max_by(|(a, av), (b, bv)| av.chip_cmp(bv).then_with(|| b.cmp(a)))
             .map(|(tech, _)| tech)
     }
 }

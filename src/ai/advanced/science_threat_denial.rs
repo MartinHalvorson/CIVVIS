@@ -102,6 +102,8 @@
 //! to that city — no other city of the rival is read — and it is the same
 //! reach `science_project_build_turns` has on our own cities.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::shared_sort::SharedSort;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -214,7 +216,7 @@ impl AdvancedAi {
                     .then_with(|| {
                         g.city_yields(*left)
                             .production
-                            .total_cmp(&g.city_yields(*right).production)
+                            .chip_cmp(&g.city_yields(*right).production)
                     })
                     .then_with(|| right.cmp(left))
             })
@@ -246,7 +248,7 @@ impl AdvancedAi {
     /// one so ties with a missing reading cannot make the ordering cyclic.
     pub(super) fn compare_expedition_clocks(a: Option<f64>, b: Option<f64>) -> Ordering {
         match (a, b) {
-            (Some(a), Some(b)) => a.total_cmp(&b),
+            (Some(a), Some(b)) => a.chip_cmp(&b),
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
             (None, None) => Ordering::Equal,

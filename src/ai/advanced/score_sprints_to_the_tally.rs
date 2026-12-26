@@ -64,6 +64,8 @@
 //! the Aztec seat lost the tally by 27 while its distant assault still lacked
 //! a working breach and several safe city menus had finishable alternatives.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeSet;
@@ -196,7 +198,7 @@ impl AdvancedAi {
             })
             .map(|(name, _)| g.item_cost_for_city(pid, cid, &Item::Building { building: *name }))
             .filter(|cost| cost.is_finite() && *cost > 0.0)
-            .min_by(f64::total_cmp)
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
     }
 
     /// What `item` pays at the tally when `cid` builds it, with `left` turns
@@ -377,7 +379,7 @@ impl AdvancedAi {
                     (*cid, turns)
                 })
                 .collect();
-            priority.sort_by_shared(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+            priority.sort_by_shared(|a, b| a.1.chip_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
             cities = priority.into_iter().map(|(cid, _)| cid).collect();
         }
         for cid in cities {
@@ -587,7 +589,7 @@ impl AdvancedAi {
             for _ in 0..TALLY_SPRINT_MAX_BUYS {
                 let bank = Self::score_sprint_bank(g, pid, currency);
                 let mut buys = Self::score_sprint_buys(g, pid, currency);
-                buys.sort_by_shared(|a, b| a.per_point().total_cmp(&b.per_point()));
+                buys.sort_by_shared(|a, b| a.per_point().chip_cmp(&b.per_point()));
                 // The best offer the bank can still reach before the tally.
                 let saving = buys
                     .iter()

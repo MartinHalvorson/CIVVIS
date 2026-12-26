@@ -1,5 +1,7 @@
 //! Connect resources for a Domination army and a sustainable Bomber wing before surplus shopping.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan};
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
@@ -76,7 +78,7 @@ impl AdvancedAi {
                     .then_some((*cost, *pos, resource, action))
             })
             .collect::<Vec<_>>();
-        options.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        options.sort_by_shared(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         for (_, pos, resource, action) in options {
             let connects = |board: &Game, at| {
                 board.valid_improvements(pid, at).iter().any(|name| {

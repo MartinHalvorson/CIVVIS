@@ -36,6 +36,8 @@
 //! defender's upkeep shortens the runway, and the guard comes back once it
 //! drops under the floor. With the gene off, nothing changes.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::AdvancedAi;
 use crate::game::Game;
 use crate::think;
@@ -75,7 +77,7 @@ impl AdvancedAi {
                 rival.id != pid && rival.alive && rival.is_major() && g.is_at_war(pid, rival.id)
             })
             .map(|rival| (rival.id, g.military_power(rival.id)))
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then(b.0.cmp(&a.0)));
         let Some((rival, power)) = attacker else {
             return false;
         };

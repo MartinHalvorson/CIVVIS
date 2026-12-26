@@ -33,6 +33,8 @@
 //! of 46). The deal goes through a session (`TRIBUTE_BORDERS` in the mod): the
 //! host answered no agreement sent without one.
 
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use super::Order;
 use civvis::mirror::{StateRival, StateSnapshot};
 
@@ -151,7 +153,7 @@ pub(super) fn choose(
             b.neutral
                 .cmp(&a.neutral)
                 .then(a.gold.cmp(&b.gold))
-                .then(b_power.total_cmp(a_power))
+                .then(b_power.chip_cmp(a_power))
                 .then(a.player.cmp(&b.player))
         })
         .map(|(gift, _)| gift)

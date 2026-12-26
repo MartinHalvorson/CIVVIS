@@ -1,4 +1,6 @@
 //! A bounded city assault: preserve sight and a cavalry exit around the volley.
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::{battle_planner, AdvancedAi, GrandStrategy, StrategicPlan};
 use crate::game::{Action, Game};
 use crate::shared_sort::SharedSort;
@@ -543,7 +545,7 @@ impl AdvancedAi {
                 })
                 .map(|pos| (self.air_strike_value(g, pid, uid, *pos, plan), *pos))
                 .filter(|(value, _)| value.is_finite() && (regardless_of_exchange || *value > 0.0))
-                .max_by(|left, right| left.0.total_cmp(&right.0).then(right.1.cmp(&left.1)));
+                .max_by(|left, right| left.0.chip_cmp(&right.0).then(right.1.cmp(&left.1)));
             let Some((_, pos)) = best else {
                 continue;
             };
@@ -687,7 +689,7 @@ impl AdvancedAi {
                 }
                 let spent = g.units[&uid].moves_left - board.units[&uid].moves_left;
                 if best.as_ref().is_none_or(|old| {
-                    spent.total_cmp(&old.spent).is_lt()
+                    spent.chip_cmp(&old.spent).is_lt()
                         || (spent == old.spent
                             && (g.wdist(spot, target), uid, spot)
                                 < (g.wdist(old.spot, target), old.cavalry, old.spot))
@@ -835,7 +837,7 @@ impl AdvancedAi {
                 g.unit_strength(unit, false) * f64::from(unit.hp.clamp(0, 100)) / 100.0
             };
             blow(right)
-                .total_cmp(&blow(left))
+                .chip_cmp(&blow(left))
                 .then_with(|| {
                     g.wdist(g.units[left].pos, target)
                         .cmp(&g.wdist(g.units[right].pos, target))

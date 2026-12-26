@@ -134,6 +134,8 @@
 //! against 108. The Religion lane is left out because it has not been tested
 //! there in this form.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::open_city_objective::open_city_take_turns;
 use super::soft_city_window::SOFT_CITY_GARRISON_BONUS;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
@@ -410,10 +412,10 @@ impl AdvancedAi {
                     .copied()
                     .filter(|cid| g.can_produce(pid, *cid, &item))
                     .map(|cid| g.item_remaining_cost_for_city(pid, cid, &item))
-                    .min_by(f64::total_cmp)
+                    .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
                     .map(|cost| (spec.strength, cost, spec.maintenance))
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.total_cmp(&a.1)))
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then(b.1.chip_cmp(&a.1)))
     }
 
     /// Our standing land melee within `reach` tiles of `pos` that can take a
@@ -484,7 +486,7 @@ impl AdvancedAi {
                 (unit.id, g.unit_strength(unit, false), unit.hp, first)
             })
             .collect();
-        takers.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        takers.sort_by_shared(|a, b| b.1.chip_cmp(&a.1).then(a.0.cmp(&b.0)));
         takers
     }
 
@@ -602,7 +604,7 @@ impl AdvancedAi {
         board.sort_by_shared(|a, b| {
             (a.march > SCORE_TAKE_MUSTER_TURNS)
                 .cmp(&(b.march > SCORE_TAKE_MUSTER_TURNS))
-                .then(b.per_hundred.total_cmp(&a.per_hundred))
+                .then(b.per_hundred.chip_cmp(&a.per_hundred))
                 .then(b.wonders.cmp(&a.wonders))
                 .then(a.march.cmp(&b.march))
                 .then(a.city.cmp(&b.city))

@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::ai::commercial_hub::tests::emperor_governor;
 use crate::game::{install_test_district, Action};
@@ -109,7 +111,7 @@ pub(crate) fn producer_empire(tag: &str, seed: u64, players: usize) -> (Game, Ve
     ranked.sort_by(|a, b| {
         game.city_yields(*b)
             .production
-            .total_cmp(&game.city_yields(*a).production)
+            .chip_cmp(&game.city_yields(*a).production)
             .then(a.cmp(b))
     });
     (game, ranked)

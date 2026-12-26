@@ -47,6 +47,8 @@
 //! Ministry. The Ministry and the Bibliotheque exclude each other, and two
 //! claims for one slot would swap the queue's head every frame.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::{AdvancedAi, StrategicPlan};
 use crate::ai::BasicAi;
 use crate::game::{Action, Game, Item};
@@ -179,7 +181,7 @@ impl AdvancedAi {
                             BasicAi::plaza_site_item(g, pid, cid)
                                 .map(|item| (g.city_yields(cid).production, cid, item))
                         })
-                        .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+                        .max_by(|a, b| a.0.chip_cmp(&b.0).then(b.1.cmp(&a.1)))
                         .map(|(_, cid, item)| (cid, item))
                 })
         });

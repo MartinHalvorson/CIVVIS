@@ -29,6 +29,8 @@
 //! `profitable_industrial_foundation`, behind its defence, recovery, Builder,
 //! Granary and Trader reservations), and the Theater reservation, which
 //! leaves a producer's slot to the zone.
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::BasicAi;
 use crate::game::{Game, Item};
 use crate::shared_sort::SharedSort;
@@ -146,7 +148,7 @@ impl BasicAi {
             })
             .map(|city| (g.city_yields(city).production, city))
             .collect();
-        ranked.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        ranked.sort_by_shared(|a, b| b.0.chip_cmp(&a.0).then(a.1.cmp(&b.1)));
         if !ranked
             .iter()
             .take(Self::producer_zones_wanted(n_cities))
@@ -204,8 +206,8 @@ impl BasicAi {
                 .map(|pos| (pos, g.district_yields(zone, pos)))
                 .max_by(|a, b| {
                     a.1.production
-                        .total_cmp(&b.1.production)
-                        .then(a.1.total().total_cmp(&b.1.total()))
+                        .chip_cmp(&b.1.production)
+                        .then(a.1.total().chip_cmp(&b.1.total()))
                         .then(b.0.cmp(&a.0))
                 })
                 .map(|(pos, _)| pos)
@@ -221,7 +223,7 @@ impl BasicAi {
             .filter(|city| Self::first_campus_item(g, pid, *city).is_none())
             .map(|city| (g.city_yields(city).production, city))
             .collect();
-        ranked.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        ranked.sort_by_shared(|a, b| b.0.chip_cmp(&a.0).then(a.1.cmp(&b.1)));
         if !ranked.iter().take(open).any(|(_, city)| *city == cid) {
             return None;
         }

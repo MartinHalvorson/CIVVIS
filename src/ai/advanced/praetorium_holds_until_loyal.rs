@@ -41,6 +41,8 @@
 //!
 //! Off, nothing changes.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// The Loyalty at or below which a governed city keeps Praetorium in the
@@ -74,7 +76,7 @@ impl AdvancedAi {
             .min_by(|left, right| {
                 g.cities[left]
                     .loyalty
-                    .total_cmp(&g.cities[right].loyalty)
+                    .chip_cmp(&g.cities[right].loyalty)
                     .then(left.cmp(right))
             })
     }

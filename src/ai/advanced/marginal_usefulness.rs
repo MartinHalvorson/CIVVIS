@@ -2,6 +2,8 @@
 //! These corrections belong to the named victory governor. Adaptive genomes
 //! retain their screened behavior; this is not a claim of a global optimum.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::builder_travel_turns::BuilderTravel;
 use super::*;
 
@@ -122,7 +124,7 @@ impl AdvancedAi {
                     city_shortfall,
                 )
             })
-            .max_by(f64::total_cmp)?;
+            .max_by(|a: &f64, b: &f64| a.chip_cmp(b))?;
         for pos in ranked.into_iter().take(BUILDER_ROUTE_ATTEMPTS) {
             if pos == current {
                 break;
@@ -152,7 +154,7 @@ impl AdvancedAi {
                 .map(|(improvement, value)| {
                     Self::builder_job_score(g, pos, improvement, travel, &wanted, *value, distance)
                 })
-                .max_by(f64::total_cmp)?;
+                .max_by(|a: &f64, b: &f64| a.chip_cmp(b))?;
             if best <= here + 1e-9 {
                 // Say when it is the gene that kept the Builder here: the
                 // untreated price would have walked it to `pos`.
@@ -160,7 +162,7 @@ impl AdvancedAi {
                     let untreated = values
                         .iter()
                         .map(|value| BuilderTravel::LEGACY.score(*value, distance))
-                        .max_by(f64::total_cmp)
+                        .max_by(|a: &f64, b: &f64| a.chip_cmp(b))
                         .unwrap_or(f64::NEG_INFINITY);
                     if untreated > here + 1e-9 {
                         think!(self.journal(), Expansion, Decision, "Builder finishes the work here";

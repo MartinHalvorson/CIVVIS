@@ -1,5 +1,7 @@
 //! Defer the preparatory air economy while a native duel can fund a nearer ground upgrade.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::game::MIRRORED_SEAT;
 use crate::setup::{GameSpeed, MapScript};
@@ -132,8 +134,8 @@ impl AdvancedAi {
             .filter(|(_, (bodies, funded_value, _))| *bodies >= 2 && *funded_value > 0.0)
             .max_by(|(a, (_, a_funded, a_gain)), (b, (_, b_funded, b_gain))| {
                 a_funded
-                    .total_cmp(b_funded)
-                    .then_with(|| a_gain.total_cmp(b_gain))
+                    .chip_cmp(b_funded)
+                    .then_with(|| a_gain.chip_cmp(b_gain))
                     .then_with(|| b.cmp(a))
             })
             .map(|(tech, _)| tech)

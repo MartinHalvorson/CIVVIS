@@ -36,6 +36,8 @@
 //! Off, for another target, with one city or three, or past the band turn,
 //! nothing changes.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::early_settler_floor::{EARLY_SETTLER_FLOOR_STANDARD_TURN, EARLY_SETTLER_MAX_BUILD};
 use super::*;
 
@@ -116,7 +118,7 @@ impl AdvancedAi {
                 });
                 (turns <= max_turns).then_some((turns, cid))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)))
             .map(|(_, cid)| cid)
     }
 

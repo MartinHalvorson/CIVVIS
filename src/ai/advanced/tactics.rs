@@ -11,6 +11,8 @@
 //! (2026-11-04). Methods the rest of the controller calls are `pub(super)`;
 //! the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 use crate::small_list::SmallList;
@@ -1413,7 +1415,7 @@ impl AdvancedAi {
         // the higher value, then the lower position, so the same target wins.
         let better = |left: (f64, Pos), right: (f64, Pos)| {
             left.0
-                .total_cmp(&right.0)
+                .chip_cmp(&right.0)
                 .then_with(|| right.1.cmp(&left.1))
         };
         let mut pillages: Vec<(f64, Pos, Action)> = legal
@@ -1635,7 +1637,7 @@ impl AdvancedAi {
             })
             .max_by(|left, right| {
                 left.0
-                    .total_cmp(&right.0)
+                    .chip_cmp(&right.0)
                     .then_with(|| right.1.cmp(&left.1))
             });
         let best_pillage = self.best_air_pillage(g, pid, uid, &legal);
@@ -1651,7 +1653,7 @@ impl AdvancedAi {
             })
             .max_by(|left, right| {
                 left.0
-                    .total_cmp(&right.0)
+                    .chip_cmp(&right.0)
                     .then_with(|| right.1.cmp(&left.1))
             });
         let best_attack = best_strike
@@ -1660,7 +1662,7 @@ impl AdvancedAi {
             .chain(best_priority.clone())
             .max_by(|left, right| {
                 left.0
-                    .total_cmp(&right.0)
+                    .chip_cmp(&right.0)
                     .then_with(|| right.1.cmp(&left.1))
             });
         let best_mission =
@@ -1670,7 +1672,7 @@ impl AdvancedAi {
                 .chain(best_pillage)
                 .max_by(|left, right| {
                     left.0
-                        .total_cmp(&right.0)
+                        .chip_cmp(&right.0)
                         .then_with(|| right.1.cmp(&left.1))
                 });
 
@@ -1713,7 +1715,7 @@ impl AdvancedAi {
                 .filter(|(value, _, _)| *value > 0.0)
                 .max_by(|left, right| {
                     left.0
-                        .total_cmp(&right.0)
+                        .chip_cmp(&right.0)
                         .then_with(|| right.1.cmp(&left.1))
                 })
         });
@@ -1800,7 +1802,7 @@ impl AdvancedAi {
             })
             .max_by(|left, right| {
                 left.0
-                    .total_cmp(&right.0)
+                    .chip_cmp(&right.0)
                     .then_with(|| right.1.cmp(&left.1))
             })
             .map(|(_, _, action)| action);

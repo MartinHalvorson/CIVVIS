@@ -42,6 +42,8 @@
 //! `--rival-mod rhai-5-live` games: the screen adds RHAI's 3 to the rung's own
 //! strength, and the rule read the sum.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::AdvancedAi;
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
@@ -244,7 +246,7 @@ impl AdvancedAi {
                 ((left / made).ceil().max(1.0), cid)
             })
             .filter(|(turns, _)| *turns <= longest)
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)));
         let Some((turns, city)) = pick else {
             return;
         };

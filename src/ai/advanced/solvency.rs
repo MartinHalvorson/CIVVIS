@@ -40,6 +40,8 @@
 //! treasury, and while broke the policy pass traded Liberalism (−10
 //! amenities) for a conquest card.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -323,7 +325,7 @@ impl AdvancedAi {
             })
             .filter(|(_, gold)| *gold >= DRAIN_CARD_MIN_GOLD)
             .collect();
-        cards.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
+        cards.sort_by_shared(|a, b| b.1.chip_cmp(&a.1).then(a.0.cmp(b.0)));
         cards
     }
 
@@ -383,7 +385,7 @@ impl AdvancedAi {
                 })
                 .max_by(|a, b| {
                     a.my_value
-                        .total_cmp(&b.my_value)
+                        .chip_cmp(&b.my_value)
                         .then(b.partner.cmp(&a.partner))
                         .then(b.item.cmp(&a.item))
                 });
@@ -457,7 +459,7 @@ impl AdvancedAi {
                 })
             })
             .collect();
-        candidates.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        candidates.sort_by_shared(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)));
         for (_, uid, upkeep) in candidates.into_iter().take(DRAIN_DISBANDS_PER_TURN) {
             if income >= 0.0 {
                 break;

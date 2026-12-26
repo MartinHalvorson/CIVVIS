@@ -3,6 +3,8 @@
 //! multiplier with no current yield, plus the adjacency card paying for a
 //! peaceful industrial buildup.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -246,7 +248,7 @@ impl AdvancedAi {
         .map(|card| (card, value(card)))
         .filter(|(_, value)| *value > f64::EPSILON)
         .collect();
-        fallbacks.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
+        fallbacks.sort_by_shared(|a, b| b.1.chip_cmp(&a.1).then(a.0.cmp(b.0)));
         for (card, _) in fallbacks {
             if !desired.contains(&card) {
                 desired.push(card);

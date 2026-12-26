@@ -11,6 +11,8 @@
 //! (2026-11-04). Methods the rest of the controller calls are `pub(super)`;
 //! the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::game::EmergencyProposal;
 
@@ -377,7 +379,7 @@ impl AdvancedAi {
                 .max_by(|left, right| {
                     self.base
                         .deal_objective(left)
-                        .total_cmp(&self.base.deal_objective(right))
+                        .chip_cmp(&self.base.deal_objective(right))
                         .then_with(|| right.partner.cmp(&left.partner))
                         .then_with(|| right.item.cmp(&left.item))
                 });
@@ -590,7 +592,7 @@ impl AdvancedAi {
                 .max_by(|left, right| {
                     self.base
                         .deal_objective(left)
-                        .total_cmp(&self.base.deal_objective(right))
+                        .chip_cmp(&self.base.deal_objective(right))
                 });
             if let Some(deal) =
                 best.filter(|deal| deal.my_value >= 2.0 && deal.partner_value >= 2.0)

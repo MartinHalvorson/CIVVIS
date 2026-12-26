@@ -80,6 +80,8 @@
 //! the others for a head: it leaves their work alone and stands off from a city
 //! that took the hull back. See `advanced/space_people_call_the_projects.rs`.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// The longest the faster hull may take in the launching city, in standard
@@ -170,8 +172,8 @@ impl BasicAi {
             .into_iter()
             .filter(|(cost, _, _)| *cost <= 2.0 * cheapest + f64::EPSILON)
             .min_by(|a, b| {
-                b.1.total_cmp(&a.1)
-                    .then_with(|| a.0.total_cmp(&b.0))
+                b.1.chip_cmp(&a.1)
+                    .then_with(|| a.0.chip_cmp(&b.0))
                     .then_with(|| a.2.cmp(&b.2))
             })?;
         let item = Item::Unit {
@@ -416,7 +418,7 @@ impl AdvancedAi {
                 });
                 Some((turns, cid, item))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         let Some((turns, city, item)) = claim else {
             return;
         };
@@ -541,7 +543,7 @@ impl AdvancedAi {
                 self.contact_fleet_hull_may_hold_charted(g, pid, city.id, plan, head, &mut charts)
                     .then(|| (turns(city.id, head), city.id))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
             .map(|(_, city)| city)
             == Some(cid)
     }

@@ -77,6 +77,8 @@
 //! is the exception and not the rule.
 //!
 //! Off (the default) nothing here runs.
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::holdable_land_keeps_settling::{
     HOLDABLE_LAND_PAYBACK_STANDARD_TURNS, HOLDABLE_LAND_RIVAL_CITY_TILES,
 };
@@ -208,7 +210,7 @@ impl AdvancedAi {
                     && !self.holdable_land_loyalty_refuses(g, pid, *site)
             })
             .collect();
-        seats.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        seats.sort_by_shared(|a, b| b.1.chip_cmp(&a.1).then(a.0.cmp(&b.0)));
         seats
     }
 

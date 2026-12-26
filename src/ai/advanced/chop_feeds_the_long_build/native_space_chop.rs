@@ -1,6 +1,8 @@
 //! Use a Builder already standing on a legal chop to accelerate a native
 //! first Spaceport or serial launch. No Builder reroute or new production.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::ai::VictoryTarget;
 
@@ -44,7 +46,7 @@ impl AdvancedAi {
                 (ready && city.hp == 200 && turns.is_finite() && turns > 1.0)
                     .then_some((turns, cid, head))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)))
         else {
             return;
         };
@@ -116,7 +118,7 @@ impl AdvancedAi {
             .filter(|(_, payout)| *payout >= per_turn)
             .max_by(|left, right| {
                 left.1
-                    .total_cmp(&right.1)
+                    .chip_cmp(&right.1)
                     .then_with(|| right.0.cmp(&left.0))
             })?;
         self.native_space_chop.as_mut()?.pick = Some((uid, Name::new(&operation), pos));

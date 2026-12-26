@@ -56,6 +56,8 @@
 //! was. A unit refused [`VALVE`] times in one turn has its moves and attacks
 //! spent, so an AI loop that retries a refused order still ends.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use crate::shared_sort::SharedSort;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -693,7 +695,7 @@ fn exact_targets(g: &Game, uid: u32, victims: &[u32]) -> Vec<Target> {
                 .filter(|(pos, _)| g.wdist(*pos, other.pos) == 1 && g.city_at(*pos).is_none())
                 .max_by(|a, b| {
                     g.tile_defense_bonus(a.0)
-                        .total_cmp(&g.tile_defense_bonus(b.0))
+                        .chip_cmp(&g.tile_defense_bonus(b.0))
                         .then(b.0.cmp(&a.0))
                 })
                 .map(|(pos, _)| *pos)
@@ -805,7 +807,7 @@ fn train_siege(g: &mut Game, pid: usize, host: &HostTactics, counts: &mut GateCo
         .map(|(name, spec)| (spec.bombard_strength.max(spec.ranged_strength), *name))
         .collect();
     guns.sort_by_shared(|a, b| {
-        b.0.total_cmp(&a.0)
+        b.0.chip_cmp(&a.0)
             .then_with(|| a.1.as_str().cmp(b.1.as_str()))
     });
     for (_, cid) in cities {
@@ -968,7 +970,7 @@ fn city_in_reach(g: &Game, uid: u32, foes: &[usize]) -> Option<(Pos, Pos, bool)>
             .filter(|pos| g.wdist(**pos, city) == 1)
             .max_by(|a, b| {
                 g.tile_defense_bonus(**a)
-                    .total_cmp(&g.tile_defense_bonus(**b))
+                    .chip_cmp(&g.tile_defense_bonus(**b))
                     .then(b.cmp(a))
             })
         {
@@ -1128,7 +1130,7 @@ fn step_to(g: &Game, uid: u32, plots: &[Pos], closer: bool) -> Option<Pos> {
                     .cmp(&(gap(g, *b, plots) - wanted).abs())
                     .then(
                         g.tile_defense_bonus(*b)
-                            .total_cmp(&g.tile_defense_bonus(*a)),
+                            .chip_cmp(&g.tile_defense_bonus(*a)),
                     )
                     .then(a.cmp(b))
             })
@@ -1141,7 +1143,7 @@ fn step_to(g: &Game, uid: u32, plots: &[Pos], closer: bool) -> Option<Pos> {
                     .cmp(&gap(g, *b, plots))
                     .then(
                         g.tile_defense_bonus(*a)
-                            .total_cmp(&g.tile_defense_bonus(*b)),
+                            .chip_cmp(&g.tile_defense_bonus(*b)),
                     )
                     .then(b.cmp(a))
             })

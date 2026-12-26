@@ -63,6 +63,8 @@
 //!
 //! Off, every touched path is byte-identical to before.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::civilian_safety::{BarbarianReach, REACH_SCAN_RADIUS};
 use super::settler_fallback_takes_seen_ground::Ground;
 use super::settling::SettlerDecisionCache;
@@ -479,7 +481,7 @@ impl AdvancedAi {
                     .unwrap_or_else(|| g.wdist(from, *position) as f64 * moves.max(1.0) / 2.0);
                 *value -= Self::settle_sooner_walk_cost(turn_price, movement_cost);
             }
-            ranked.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+            ranked.sort_by_shared(|a, b| b.1.chip_cmp(&a.1).then(a.0.cmp(&b.0)));
         }
         self.set_aside_unpriceable_sites_cached(g, pid, cache, &mut ranked);
         // Unseen plots wait until no seen site passes either tier. Without

@@ -30,6 +30,8 @@
 //! order. The governor's rescoring then leaves the claimed Trader alone
 //! ([`AdvancedAi::idle_route_trader_holds`]). Off, nothing runs.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// The longest the claimed Trader may take, in standard turns (8 live turns
@@ -274,7 +276,7 @@ impl AdvancedAi {
                 let turns = g.host_production_turns(cid, item)?;
                 (turns > 0.0 && turns <= 6.0).then_some((turns, cid))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)))
             .map(|(_, cid)| cid)
     }
 

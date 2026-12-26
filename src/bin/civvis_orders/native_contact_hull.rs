@@ -5,6 +5,8 @@
 //! and 9 turns left when a Commercial Hub took the queue. The Aztecs had
 //! already landed a Moon project, but none of their territory was located.
 
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use civvis::ai::AdvancedAi;
 use civvis::mirror::{LiveMirror, StateCity, StateSnapshot};
 
@@ -36,8 +38,8 @@ pub(super) fn paid_scout<'a>(
         })
         .min_by(|a, b| {
             a.production_turns
-                .total_cmp(&b.production_turns)
-                .then_with(|| b.production_progress.total_cmp(&a.production_progress))
+                .chip_cmp(&b.production_turns)
+                .then_with(|| b.production_progress.chip_cmp(&a.production_progress))
                 .then_with(|| a.id.cmp(&b.id))
         })?;
     ai.native_unlocated_launch_needs_contact_hull(&board.game, 0)

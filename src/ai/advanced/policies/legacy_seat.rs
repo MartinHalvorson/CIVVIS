@@ -27,6 +27,8 @@
 //! gave Heritage Tourism's seat to Republican Legacy; in 120 simulated games to the end,
 //! Culture seats ended with 12 fewer foreign tourists of 130 (z -2.0).
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::deck::{Deck, Outlook};
 use super::*;
 
@@ -104,7 +106,7 @@ impl AdvancedAi {
     pub(super) fn least_worth_first(deck: &Deck, replaceable: &mut [Name]) {
         replaceable.sort_by_shared(|first, second| {
             deck.worth_beside_the_legacy(first)
-                .total_cmp(&deck.worth_beside_the_legacy(second))
+                .chip_cmp(&deck.worth_beside_the_legacy(second))
                 .then_with(|| first.cmp(second))
         });
     }

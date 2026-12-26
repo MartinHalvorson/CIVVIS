@@ -15,6 +15,8 @@
 //! (2026-11-05). Methods the rest of the controller calls are `pub(super)`;
 //! the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use std::cell::RefCell;
 
@@ -321,7 +323,7 @@ impl BasicAi {
         let right_incoming = incoming(right);
         (left_incoming == 0.0)
             .cmp(&(right_incoming == 0.0))
-            .then_with(|| right_incoming.total_cmp(&left_incoming))
+            .then_with(|| right_incoming.chip_cmp(&left_incoming))
             .then(left.healing.cmp(&right.healing))
             .then(left.city.cmp(&right.city))
             .then(left.distance_from_danger.cmp(&right.distance_from_danger))

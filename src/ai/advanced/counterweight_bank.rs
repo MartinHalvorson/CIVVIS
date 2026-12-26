@@ -28,6 +28,8 @@
 //!
 //! Off: unchanged. A founder is untouched (its own faith is its defence).
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 impl AdvancedAi {
@@ -88,7 +90,7 @@ impl AdvancedAi {
                 })
             })
             .filter_map(|cid| g.unit_purchase_cost(pid, cid, "missionary", "faith"))
-            .min_by(f64::total_cmp)
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
     }
 
     /// Faith the other Faith sinks (Great Person patronage, Faith-bought

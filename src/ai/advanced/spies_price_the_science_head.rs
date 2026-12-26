@@ -16,6 +16,8 @@
 //! their callers. A native quote is a current forecast, not a guarantee of
 //! future production, unchanged delivery time or victory strength.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -41,13 +43,13 @@ impl AdvancedAi {
                 // `quoted` validated the complete menu before this sort.
                 g.host_production_turns(*left_city, &spy)
                     .unwrap()
-                    .total_cmp(&g.host_production_turns(*right_city, &spy).unwrap())
+                    .chip_cmp(&g.host_production_turns(*right_city, &spy).unwrap())
                     .then_with(|| head_is_science(*left_city).cmp(&head_is_science(*right_city)))
             } else {
                 std::cmp::Ordering::Equal
             };
             native_order
-                .then_with(|| right.total_cmp(left))
+                .then_with(|| right.chip_cmp(left))
                 .then(left_city.cmp(right_city))
         });
     }

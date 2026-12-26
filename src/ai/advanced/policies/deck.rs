@@ -9,6 +9,8 @@
 //! A new reason to want a card goes in the step it belongs to; if it may take a wanted
 //! card's seat, note it in [`Deck`] and give it a rule in `seats.rs`.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::ai::advanced::policy_swap_keeps_the_army_paid::ArmyPay;
 
@@ -866,7 +868,7 @@ impl AdvancedAi {
                     .collect()
             });
             scored.sort_by_shared(|left, right| {
-                right.1.total_cmp(&left.1).then_with(|| left.0.cmp(right.0))
+                right.1.chip_cmp(&left.1).then_with(|| left.0.cmp(right.0))
             });
             for &(card, _) in scored.iter().rev() {
                 deck.lead_with(card);

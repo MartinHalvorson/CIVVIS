@@ -2,6 +2,8 @@
 //! See docs/eval/2026-09-08-higher-level-strategy.md for evidence and limits.
 //! Reserve at most one idle queue per call, after victory-project reservations
 //! and before either generic governor. Never replace work already under way.
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan};
 use crate::game::{Action, Game, Item};
 use crate::reasoning::Level;
@@ -96,7 +98,7 @@ impl AdvancedAi {
                     g.host_remaining_research_cost(pid, node)
                         .unwrap_or_else(|| self.beeline_step_cost(g, node.as_str(), true))
                 };
-                cost(*a).total_cmp(&cost(*b)).then(a.cmp(b))
+                cost(*a).chip_cmp(&cost(*b)).then(a.cmp(b))
             })
     }
 
@@ -318,7 +320,7 @@ impl AdvancedAi {
             }
         }
         if self.culture_building_catchup_3 && !rival_cultures.is_empty() {
-            rival_cultures.sort_by_shared(f64::total_cmp);
+            rival_cultures.sort_by_shared(|a: &f64, b: &f64| a.chip_cmp(b));
             let n = rival_cultures.len();
             best_culture = (rival_cultures[(n - 1) / 2] + rival_cultures[n / 2]) / 2.0;
         }
@@ -505,7 +507,7 @@ impl AdvancedAi {
                     best.as_ref()
                         .is_none_or(|(old_debt, old_cost, old_city, old_key, _)| {
                             debt.cmp(old_debt)
-                                .then_with(|| cost_per_gain.total_cmp(old_cost))
+                                .then_with(|| cost_per_gain.chip_cmp(old_cost))
                                 .then_with(|| cid.cmp(old_city))
                                 .then_with(|| key.cmp(old_key))
                                 .is_lt()

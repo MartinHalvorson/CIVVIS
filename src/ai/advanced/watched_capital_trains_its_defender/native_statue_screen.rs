@@ -1,5 +1,7 @@
 //! Screen a native capital's Statue from a visible armoured siege before war.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 const REACH: i32 = 4;
@@ -138,10 +140,10 @@ impl AdvancedAi {
                     .into_iter()
                     .filter(|(pos, _)| dry.contains(pos))
                     .map(|(_, strength)| strength)
-                    .max_by(f64::total_cmp)
+                    .max_by(|a: &f64, b: &f64| a.chip_cmp(b))
                     .map(|strength| (r.id, strength))
             })
-            .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))?;
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))?;
         let (rival, armor) = armor_threat;
         let enough = |strength| strength >= (armor - COUNTER_STRENGTH_SLACK).max(capital_strength);
         if g.units.values().any(|u| {
@@ -168,8 +170,8 @@ impl AdvancedAi {
                 .then_some((unit, strength, turns))
             })
             .min_by(|a, b| {
-                a.2.total_cmp(&b.2)
-                    .then_with(|| b.1.total_cmp(&a.1))
+                a.2.chip_cmp(&b.2)
+                    .then_with(|| b.1.chip_cmp(&a.1))
                     .then_with(|| a.0.cmp(&b.0))
             })
             .map(|(unit, _, turns)| (capital, rival, unit, turns))

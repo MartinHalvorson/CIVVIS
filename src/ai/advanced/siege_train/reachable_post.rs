@@ -26,6 +26,8 @@
 //! the old one, nobody is asked to step aside and the muster gate is read
 //! as before.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -318,7 +320,7 @@ impl AdvancedAi {
             })
             .collect();
         stands.sort_by_shared(|a, b| {
-            a.0.total_cmp(&b.0)
+            a.0.chip_cmp(&b.0)
                 .then_with(|| a.1.cmp(&b.1))
                 .then_with(|| a.2.cmp(&b.2))
                 .then_with(|| a.3.cmp(&b.3))

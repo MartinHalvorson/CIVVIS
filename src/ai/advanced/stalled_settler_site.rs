@@ -64,6 +64,8 @@
 //! that can still take a city, and never from less than the plan it holds.
 //! See `advanced/settler_walk_standard.rs`.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::settler_walk_deadline::SETTLER_WALK_DEADLINE_STEP_MARGIN;
 use super::{AdvancedAi, SETTLER_STEP_RISK_LIMIT};
 use crate::game::{Action, Game};
@@ -184,7 +186,7 @@ impl AdvancedAi {
                 }
                 Some((pos, worth))
             })
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))?;
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then(b.0.cmp(&a.0)))?;
         // A better site need not cost another turn. On t33 (141023Z)
         // the Settler moved from (11,17) to (10,17) and founded there.
         // Keep the better offer when the walk leaves movement to found.

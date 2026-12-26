@@ -41,6 +41,8 @@
 //! ([`AdvancedAi::grid_plant_claim`]), and keeps it at the queue's head. With
 //! the gene off, nothing changes.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::game::City;
 use crate::rules::BuildingSpec;
@@ -181,7 +183,7 @@ impl AdvancedAi {
                 let (yields, reach) = self.plant_grid_reach(g, city, spec);
                 (reach > 0).then_some((item, reach, yields.total()))
             })
-            .max_by(|a, b| a.2.total_cmp(&b.2))
+            .max_by(|a, b| a.2.chip_cmp(&b.2))
             .map(|(item, reach, _)| (item, reach))
     }
 

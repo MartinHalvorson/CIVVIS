@@ -1,6 +1,8 @@
 //! Credits a regional production benefit once, against completed buildings
 //! and legal active commitments.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 impl AdvancedAi {
@@ -55,7 +57,7 @@ impl AdvancedAi {
                 continue;
             }
             let earlier = eta(source, queued)
-                .total_cmp(&candidate_eta)
+                .chip_cmp(&candidate_eta)
                 .then(source.id.cmp(&city.id))
                 .is_lt();
             if earlier {

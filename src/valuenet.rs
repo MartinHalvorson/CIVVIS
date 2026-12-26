@@ -6,6 +6,8 @@
 //! This module contains the architecture and loader, not trained weights. No
 //! `valuenet.json` is committed or embedded, so normal runtime construction
 //! uses each agent's documented non-neural fallback.
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use std::fs;
 use std::path::Path;
 
@@ -111,7 +113,7 @@ impl ActionPolicy {
             .filter(|index| *index != expert_index)
             .max_by(|left, right| {
                 scores[*left]
-                    .total_cmp(&scores[*right])
+                    .chip_cmp(&scores[*right])
                     .then_with(|| right.cmp(left))
             })?;
         let margin = scores[sibling] - scores[expert_index];

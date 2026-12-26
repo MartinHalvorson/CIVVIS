@@ -14,6 +14,8 @@
 //! the deck prices a Great Person card at zero. The census: 41 founding games
 //! lost to a religion once, 37 without a religion 12 times.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::{AdvancedAi, StrategicPlan, VictoryTarget};
 use crate::game::{Action, Game, Item};
 use crate::think;
@@ -79,7 +81,7 @@ impl AdvancedAi {
                     && g.can_produce(pid, *cid, &item)
             })
             .map(|cid| (g.city_yields(cid).production, cid))
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then(b.1.cmp(&a.1)))
             .map(|(_, cid)| cid)
     }
 

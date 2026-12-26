@@ -34,6 +34,8 @@
 //! improvement still pillages it), so one screen of both genes says whether
 //! the tiles are worth the wars they open.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::army_edge_raids_the_neighbour::RAID_EDGE_MIN_VALUE;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Action, ActionFamilies, Game};
@@ -871,7 +873,7 @@ impl AdvancedAi {
                 (prize.value() / (distance as f64 + 1.0), prize.pos())
             })
             .collect();
-        goals.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        goals.sort_by_shared(|a, b| b.0.chip_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         // A prize does not justify walking a soldier onto a tile where the
         // visible response is expected to kill it next turn. Keep this a
         // lethal-only gate: non-lethal fire can still be the right price for

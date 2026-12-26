@@ -26,6 +26,8 @@
 //!
 //! Off, for another target, or before the seat has founded, nothing changes.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// A city attacked this recently keeps its queue.
@@ -121,7 +123,7 @@ impl AdvancedAi {
                 let follows = g.city_religion(city) == Some(religion.as_str());
                 Some((follows, g.city_yields(cid).production, cid, item))
             })
-            .max_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(b.2.cmp(&a.2)))
+            .max_by(|a, b| a.0.cmp(&b.0).then(a.1.chip_cmp(&b.1)).then(b.2.cmp(&a.2)))
             .map(|(_, _, cid, item)| (cid, item))
     }
 

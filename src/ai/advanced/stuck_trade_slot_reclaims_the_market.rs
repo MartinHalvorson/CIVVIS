@@ -46,6 +46,8 @@
 //!
 //! Grep the journal for `stuck-trade-slot-reclaims-the-market:`.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::trade_district_follows_the_campus::{
     TRADE_CLAIM_KEPT_BUILDINGS, TRADE_FLOOR_CITIES_PER_DISTRICT,
 };
@@ -183,7 +185,7 @@ impl AdvancedAi {
             }
             candidates.push((turns, cid, building, head));
         }
-        candidates.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        candidates.sort_by_shared(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)));
         let capacity = g.trade_capacity(pid);
         let cities = g.player_city_ids(pid).len();
         for (turns, cid, building, head) in candidates

@@ -55,6 +55,8 @@
 //!
 //! Off, nothing changes. Grep the journal for `science-road-builds-its-eurekas:`.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::science_road_eurekas::SCIENCE_ROAD_HORIZON;
 use super::{AdvancedAi, StrategicPlan, VictoryTarget};
 use crate::game::{Action, Game, Item};
@@ -357,7 +359,7 @@ impl AdvancedAi {
                     (turns <= horizon && turns < deadline && cost <= value)
                         .then_some((turns, cost, cid))
                 })
-                .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+                .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
             let Some((turns, cost, cid)) = choice else {
                 continue;
             };

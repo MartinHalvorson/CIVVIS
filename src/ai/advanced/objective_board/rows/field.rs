@@ -1,5 +1,7 @@
 //! Destroy and ClearCamp: hostile forces in the field, and their nests.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::super::super::camps_close_the_age::{
     CAMP_AGE_BODIES, CAMP_AGE_MARGIN, CAMP_AGE_PREMIUM, CAMP_AGE_SHOOTERS,
 };
@@ -237,6 +239,6 @@ fn camp_guard(g: &Game, camp: Pos) -> Option<(f64, f64)> {
             Some(unit.owner) == g.barb_pid && g.rules.units[unit.kind].class == "military"
         })
         .map(|uid| (defending_strength(g, *uid), *uid))
-        .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
+        .max_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
         .map(|(strength, uid)| (strength, g.rules.units[g.units[&uid].kind].cost))
 }

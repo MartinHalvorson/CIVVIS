@@ -1,5 +1,7 @@
 //! Claim and work a quoted first Horse pasture for Mongolia's native duel Keshigs.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 fn horses() -> Name {
@@ -179,7 +181,7 @@ impl AdvancedAi {
         candidates.sort_by_shared(|a, b| {
             a.0.cmp(&b.0)
                 .then(a.1.cmp(&b.1))
-                .then(a.2.total_cmp(&b.2))
+                .then(a.2.chip_cmp(&b.2))
                 .then(a.3.cmp(&b.3))
                 .then(a.4.cmp(&b.4))
         });

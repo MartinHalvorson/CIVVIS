@@ -16,6 +16,8 @@
 //! Methods the rest of `ai` calls are `pub(super)`, the same reach a private
 //! method of `ai` had; the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// `opening-defense-spares-the-holy-site`: a capital attacked within this
@@ -523,8 +525,8 @@ impl BasicAi {
             .filter(|(tech, _)| accepts(*tech))
             .max_by(|(left_name, left), (right_name, right)| {
                 left.0
-                    .total_cmp(&right.0)
-                    .then(left.1.total_cmp(&right.1))
+                    .chip_cmp(&right.0)
+                    .then(left.1.chip_cmp(&right.1))
                     .then(left.2.cmp(&right.2))
                     .then(left_name.cmp(right_name))
             })

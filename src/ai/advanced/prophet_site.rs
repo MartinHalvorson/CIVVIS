@@ -39,6 +39,8 @@
 //! Off: unchanged. A founder, and a seat without the host's exhaustion list
 //! (headless games), keep the shipped behaviour for those parts.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::{AdvancedAi, StrategicPlan};
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
@@ -247,7 +249,7 @@ impl AdvancedAi {
                 });
                 Some((turns, cid, item))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)))
             .map(|(_, cid, item)| (cid, item))
     }
 

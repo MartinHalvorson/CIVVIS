@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::ai::industrial_zones::tests::producer_empire;
 use crate::game::install_test_district;
@@ -277,7 +279,7 @@ fn a_builder_works_its_way_through_the_jobs() {
     let mut ai = armed();
     let best = crews::jobs(&game, 0)
         .into_iter()
-        .max_by(|a, b| a.gain.total_cmp(&b.gain))
+        .max_by(|a, b| a.gain.chip_cmp(&b.gain))
         .expect("fixture: something to improve");
     let uid = game.spawn_test_unit("builder", 0, best.at);
     game.units.get_mut(&uid).unwrap().moves_left = 2.0;

@@ -9,6 +9,8 @@
 //! from turn 90 on, eight Campuses among them. In 60 ladder games of
 //! 2026-12-22 it was 43 of 1,169 (33 with a dry site), and 25 went under.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// Adjacency a dry site may give up. A sunken district loses its adjacency,
@@ -102,8 +104,8 @@ impl AdvancedAi {
             .filter(|(_, worth)| *worth >= floor)
             // Equal sites: the one that covers the poorer ground.
             .max_by(|a, b| {
-                a.1.total_cmp(&b.1)
-                    .then_with(|| ground(b.0).total_cmp(&ground(a.0)))
+                a.1.chip_cmp(&b.1)
+                    .then_with(|| ground(b.0).chip_cmp(&ground(a.0)))
                     .then(a.0.cmp(&b.0))
             })
             .map(|(pos, _)| pos)

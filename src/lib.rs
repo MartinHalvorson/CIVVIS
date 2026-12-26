@@ -120,6 +120,7 @@ mod compiled_in_tests {
     }
 }
 
+pub mod chipcheck;
 pub mod action_space;
 pub mod actionlog;
 pub mod ai;

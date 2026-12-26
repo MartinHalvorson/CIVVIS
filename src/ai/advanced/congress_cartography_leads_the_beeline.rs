@@ -46,6 +46,8 @@
 //! Cartography itself, six of a seat with no coastal city (171031Z), and one
 //! ground-army recovery pick (174658Z t94).
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 impl AdvancedAi {
@@ -87,7 +89,7 @@ impl AdvancedAi {
         } else {
             steps.iter().copied().min_by(|a, b| {
                 self.beeline_step_cost(g, a.as_str(), true)
-                    .total_cmp(&self.beeline_step_cost(g, b.as_str(), true))
+                    .chip_cmp(&self.beeline_step_cost(g, b.as_str(), true))
                     .then(a.cmp(b))
             })
         }?;

@@ -49,6 +49,8 @@
 //! Off, or for a seat not aiming at Culture (or Science under
 //! `science-seat-allies`), nothing changes.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// The ranking bonus for the nearest possible partner.
@@ -105,7 +107,7 @@ impl AdvancedAi {
             .collect();
         let strongest_science = rivals.iter().copied().max_by(|left, right| {
             Self::seat_science_per_turn(g, *left)
-                .total_cmp(&Self::seat_science_per_turn(g, *right))
+                .chip_cmp(&Self::seat_science_per_turn(g, *right))
                 .then_with(|| right.cmp(left))
         });
         let bar_holder = rivals

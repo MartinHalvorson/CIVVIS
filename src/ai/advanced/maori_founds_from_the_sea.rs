@@ -114,6 +114,8 @@
 //! Settler on land, a seat with a city and every board with the gene off are
 //! untouched. Grep the journal for `founding-voyage-3:`.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// `founding-voyage-3`: how far apart two rows of plots stand, in column
@@ -338,7 +340,7 @@ impl AdvancedAi {
                     (Self::voyage_along(g, current, pos, line.toward) > 0.0)
                         .then_some((along - 0.5 * off_line, pos))
                 })
-                .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+                .max_by(|a, b| a.0.chip_cmp(&b.0).then(b.1.cmp(&a.1)))
                 .map(|(_, pos)| pos)
         };
         let (held, at_the_pole) = Self::voyage_turned_at_the_pole(g, current, heading);
@@ -376,7 +378,7 @@ impl AdvancedAi {
             // Of the two turns, first the one toward the middle row.
             turns.sort_by_shared(|a, b| {
                 let toward = |h: &(f64, f64)| (middle_row - row_now) * h.1;
-                toward(b).total_cmp(&toward(a))
+                toward(b).chip_cmp(&toward(a))
             });
             turns.into_iter().enumerate().find_map(|(choice, toward)| {
                 let turned = VoyageLine {

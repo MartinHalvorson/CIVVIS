@@ -50,6 +50,8 @@
 //! off, the co-leaders are empty and the leader every Spy answers is
 //! `racer_spy_leader`'s.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -93,8 +95,8 @@ impl AdvancedAi {
             .collect();
         ranked.sort_by_shared(|left, right| {
             Self::compare_expedition_clocks(left.1, right.1)
-                .then_with(|| right.2.total_cmp(&left.2))
-                .then_with(|| right.3.total_cmp(&left.3))
+                .then_with(|| right.2.chip_cmp(&left.2))
+                .then_with(|| right.3.chip_cmp(&left.3))
                 .then_with(|| left.0.cmp(&right.0))
         });
         ranked.into_iter().map(|(rival, ..)| rival).collect()

@@ -27,6 +27,8 @@
 //! Off, or on any other lane, nothing changes. Grep the journal for
 //! `deterrence-stops-at-a-garrison:`.
 
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 /// A land ranged unit that is not a siege gun: a city's garrison.
@@ -49,7 +51,7 @@ impl AdvancedAi {
             })
             .max_by(|a, b| {
                 a.1.ranged_attack_strength()
-                    .total_cmp(&b.1.ranged_attack_strength())
+                    .chip_cmp(&b.1.ranged_attack_strength())
                     .then(b.0.cmp(a.0))
             })
             .map(|(kind, _)| *kind)

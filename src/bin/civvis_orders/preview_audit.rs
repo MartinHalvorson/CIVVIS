@@ -16,6 +16,8 @@
 //! from there and counted apart (`cities`): orders given earlier in the frame
 //! have moved that board a little. An aircraft over a unit is the same (`air`).
 
+#[allow(unused_imports)]
+use civvis::chipcheck::ChipCmp as _;
 use super::*;
 
 /// The engine's `(attacker, defender)` strengths for `uid` striking `target`,
@@ -59,7 +61,7 @@ fn model_strengths(
             let unit = &game.units[&did];
             Some((unit.kind.to_string(), unit.owner, attack, defense))
         })
-        .max_by(|a, b| a.3.total_cmp(&b.3))
+        .max_by(|a, b| a.3.chip_cmp(&b.3))
         .ok_or("no_defender")
 }
 

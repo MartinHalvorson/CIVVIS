@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::chipcheck::ChipCmp as _;
 use super::*;
 
 pub(super) fn board() -> (Game, Pos) {
@@ -112,7 +114,7 @@ fn movement_risk_forecasts_a_visible_storm_without_foreseeing_random_events() {
         .into_iter()
         .max_by(|a, b| {
             g.storm_strike_chance(&g.storms[0], *a)
-                .total_cmp(&g.storm_strike_chance(&g.storms[0], *b))
+                .chip_cmp(&g.storm_strike_chance(&g.storms[0], *b))
         })
         .unwrap();
     // A tornado family harms no land unit (no `UNIT_DAMAGE_LAND` row); an
