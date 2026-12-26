@@ -1662,7 +1662,7 @@ function debugBuildBar() {
           <button class="dbg-search-open dbg-apart" data-dbg-search="open" aria-expanded="false" title="Autosearch: from the open turn, find which Civ AIs should play your civilization, and when, to make the most of a number you pick. A share of this computer's cores each plays futures up and down the timeline" aria-label="Autosearch"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 10l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="dbg-word">Autosearch</span><span class="dbg-count" id="dbg-search-count"></span></button>
         </div>
         <span class="dbg-group dbg-nav">
-          <button data-dbg="first" title="Turn 1: go to where the timeline begins" aria-label="Go to the first turn"><i class="dbg-sign">⏮</i><span class="dbg-word">Turn 1</span></button>
+          <button data-dbg="first" title="Turn 1: go to where the timeline begins" aria-label="Go to the first turn"><i class="dbg-sign">⏮&#xFE0E;</i><span class="dbg-word">Turn 1</span></button>
           <button data-dbg="era" title="Era Back: back to the first turn of this era, and from there to the first turn of the era before" aria-label="Era Back"><i>◀◀</i>Era</button>
           <button data-dbg="back10" title="Back 10 turns" aria-label="Back 10 turns"><i>◀◀</i>10</button>
           <button data-dbg="back" title="Back 1 turn: the top of this turn, then the turn before" aria-label="Back 1 turn"><i>◀</i>1</button>
@@ -1675,7 +1675,7 @@ function debugBuildBar() {
           <button data-dbg="next" title="Next turn: forward along the turns already played, and past the last of them the Civ AI plays one" aria-label="Next turn">1<i>▶</i></button>
           <button data-dbg="next10" title="10 turns on: forward along the turns already played, and past the last of them the Civ AI plays the rest" aria-label="10 turns on">10<i>▶▶</i></button>
           <button data-dbg="era-next" title="Era Next: on to the first turn of the next era, along the turns already played, and past the last of them the Civ AI plays until a new era begins" aria-label="Era Next">Era<i>▶▶</i></button>
-          <button data-dbg="end" title="Play to End: along the turns already played, and from the last of them the Civ AI plays the game out. A breakpoint stops it, and so does Stop" aria-label="Play to the end of the game"><span class="dbg-word">Play to End</span><i class="dbg-sign">⏭</i></button>
+          <button data-dbg="end" title="Play to End: along the turns already played, and from the last of them the Civ AI plays the game out. A breakpoint stops it, and so does Stop" aria-label="Play to the end of the game"><span class="dbg-word">Play to End</span><i class="dbg-sign">⏭&#xFE0E;</i></button>
         </span>
         <div class="dbg-note" id="dbg-note" role="status"></div>
         <div class="dbg-cluster">
@@ -3023,7 +3023,7 @@ function debugDrawDeck(bar, deck) {
   // turns: of the turns asked for, or so far when it plays until stopped.
   const run = bar.querySelector('[data-dbg="autoplay"]');
   run.disabled = !(deck.running || idle);
-  const runSign = deck.running ? (deck.stopping ? "…" : "⏹") : "▶▶";
+  const runSign = deck.running ? (deck.stopping ? "…" : "⏹\uFE0E") : "▶▶";
   const runCount = !deck.running ? "" : deck.asked === null ? `${deck.played}` : `${deck.played}/${deck.asked}`;
   for (const [id, text] of [["dbg-run-sign", runSign], ["dbg-run-word", deck.running ? "Stop" : "Auto-play"], ["dbg-run-count", runCount]]) debugWords(id, text);
   run.classList.toggle("on", deck.running);
@@ -3658,7 +3658,7 @@ function drawDebugSplit() {
   const reached = Math.max(debugSplit.panes.a.turn ?? 0, debugSplit.panes.b.turn ?? 0);
   host.querySelector("[data-dbg-until]").placeholder = String(reached + 25);
   const run = host.querySelector('[data-dbg-split="versus-run"]');
-  run.textContent = debugSplit.running > 0 ? "⏹" : "▶▶";
+  run.textContent = debugSplit.running > 0 ? "⏹\uFE0E" : "▶▶";
   run.classList.toggle("on", debugSplit.running > 0);
   // The same start again, for another pair of Civ AIs.
   const back = host.querySelector('[data-dbg-split="versus-back"]');
@@ -5517,7 +5517,7 @@ function debugDrawSearch(bar) {
     : `From ${acted ? "the top of " : ""}turn ${from}${letter ? ` of ${letter.toUpperCase()}` : ""}: which Civ AIs should play your civilization, and when, ` +
       `to meet these lists by turn ${from + turns}? This game is left as it is while the search tries them.`);
   const go = panel.querySelector('[data-dbg-search="go"]');
-  const goWords = live ? "⏹ Stop" : search && search.report && search.report.best ? "Search again" : "Search";
+  const goWords = live ? "⏹\uFE0E Stop" : search && search.report && search.report.best ? "Search again" : "Search";
   if (go.textContent !== goWords) go.textContent = goWords;
   go.classList.toggle("on", live);
   go.disabled = !live && (!root || !root.idle || !!(search && search.playing));
@@ -9501,7 +9501,7 @@ function strangeDraw() {
   if (list.strangeDrawn !== chips) { list.strangeDrawn = chips; list.innerHTML = chips; }
   if (list.hidden !== (finished.length === 0)) list.hidden = finished.length === 0;
   const going = split.running > 0 || strange.run !== null;
-  const play = set("play", going ? (strange.run && strange.run.stop ? "⏸ Pausing…" : "⏸ Pause Time") : "▶ Play Time");
+  const play = set("play", going ? (strange.run && strange.run.stop ? "⏸\uFE0E Pausing…" : "⏸\uFE0E Pause Time") : "▶ Play Time");
   play.disabled = !split.shown || split.busy || (!going && (!idle || (limit !== null && turn >= limit)));
   play.title = going ? (!many ? "Stop time on the turn being played"
     : strange.locked ? "Stop the worlds together, on the turn they are all playing" : "Stop the worlds on the turns they are playing")
