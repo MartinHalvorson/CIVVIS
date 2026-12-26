@@ -770,6 +770,9 @@ struct UnreachableComponentEntry {
     city_slots_weak: std::sync::Weak<Vec<u32>>,
     zones_weak: std::sync::Weak<Vec<u32>>,
     border_blockers: Vec<(u32, Option<u32>)>,
+    /// The cliffs along its edge, as (inside, outside). A city or a Golden
+    /// Gate Bridge may open one without moving a zone label.
+    cliff_blockers: Vec<(u32, u32)>,
     bits: TileBits,
 }
 
@@ -1008,6 +1011,9 @@ fn resolve_board_astar_coords(
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 fn astar_cyl_search(
+    g: &Game,
+    uid: u32,
+    map_tiles: &[Tile],
     passable: &[u64],
     coords: &[(i16, i16)],
     table: &[crate::world::NeighborIndices],
@@ -1031,13 +1037,16 @@ fn astar_cyl_search(
             }
             let next_distance = traveled + 1;
             let next_distance_u16 = next_distance as u16;
+            let cur_tile = &map_tiles[cur_index];
             for &neighbor_index in table[cur_index].as_slice() {
                 let index = neighbor_index as usize;
                 if (passable[index >> 6] & (1u64 << (index & 63))) == 0 {
                     continue;
                 }
                 let slot = &mut nodes[index];
-                if slot.gen == cur_gen && next_distance_u16 >= slot.dist {
+                if (slot.gen == cur_gen && next_distance_u16 >= slot.dist)
+                    || g.cliff_ends_road(uid, cur_tile, &map_tiles[index])
+                {
                     continue;
                 }
                 *slot = AStarNode {
@@ -1069,13 +1078,16 @@ fn astar_cyl_search(
         }
         let next_distance = traveled + 1;
         let next_distance_u16 = next_distance as u16;
+        let cur_tile = &map_tiles[cur_index];
         for &neighbor_index in table[cur_index].as_slice() {
             let index = neighbor_index as usize;
             if (passable[index >> 6] & (1u64 << (index & 63))) == 0 {
                 continue;
             }
             let slot = &mut nodes[index];
-            if slot.gen == cur_gen && next_distance_u16 >= slot.dist {
+            if (slot.gen == cur_gen && next_distance_u16 >= slot.dist)
+                || g.cliff_ends_road(uid, cur_tile, &map_tiles[index])
+            {
                 continue;
             }
             *slot = AStarNode {
@@ -1443,6 +1455,10 @@ impl Game {
                         && e.border_blockers
                             .iter()
                             .all(|&(idx, expected)| map_tiles[idx as usize].owner_city == expected)
+                        && e.cliff_blockers.iter().all(|&(inside, outside)| {
+                            let inside = &map_tiles[inside as usize];
+                            self.cliff_ends_road(uid, inside, &map_tiles[outside as usize])
+                        })
                 })?;
                 if pos > 0 {
                     cache[..=pos].rotate_right(1);
@@ -1743,6 +1759,9 @@ impl Game {
                     (passable_slice, coords_slice, cyl_dist, adj)
                 {
                     astar_cyl_search(
+                        self,
+                        uid,
+                        map_tiles,
                         passable,
                         coords,
                         table,
@@ -1787,6 +1806,7 @@ impl Game {
             }
             let Some(mut cursor) = goal else {
                 self.record_unreachable_component(
+                    uid,
                     unit.owner,
                     start_index,
                     tile_count,
@@ -1941,7 +1961,7 @@ impl Game {
         nodes: &mut [AStarNode],
         astar_frontier: &mut super::route_frontier::CompactRouteFrontier,
     ) -> Option<usize> {
-        let _ = (uid, start, start_index);
+        let _ = (start, start_index);
         while let Some((estimate, traveled, cur_index)) = astar_frontier.pop() {
             let cur_node = nodes[cur_index];
             if cur_node.gen != cur_gen || i32::from(cur_node.dist) != traveled {
@@ -1961,6 +1981,7 @@ impl Game {
             }
             let next_distance = traveled + 1;
             let next_distance_u16 = next_distance as u16;
+            let cur_tile = &map_tiles[cur_index];
             let neighbors = match adj {
                 Some(table) => table[cur_index],
                 None => self.map.neighbor_indices(cur_index),
@@ -1973,7 +1994,9 @@ impl Game {
                             continue;
                         }
                         let slot = &mut nodes[index];
-                        if slot.gen == cur_gen && next_distance_u16 >= slot.dist {
+                        if (slot.gen == cur_gen && next_distance_u16 >= slot.dist)
+                            || self.cliff_ends_road(uid, cur_tile, &map_tiles[index])
+                        {
                             continue;
                         }
                         *slot = AStarNode {
@@ -2012,7 +2035,9 @@ impl Game {
                             continue;
                         }
                         let slot = &mut nodes[index];
-                        if slot.gen == cur_gen && next_distance_u16 >= slot.dist {
+                        if (slot.gen == cur_gen && next_distance_u16 >= slot.dist)
+                            || self.cliff_ends_road(uid, cur_tile, &map_tiles[index])
+                        {
                             continue;
                         }
                         *slot = AStarNode {
@@ -2044,7 +2069,9 @@ impl Game {
                         continue;
                     }
                     let slot = nodes[index];
-                    if slot.gen == cur_gen && next_distance_u16 >= slot.dist {
+                    if (slot.gen == cur_gen && next_distance_u16 >= slot.dist)
+                        || self.cliff_ends_road(uid, cur_tile, &map_tiles[index])
+                    {
                         continue;
                     }
                     let enterable = self.can_path_through_index_fast(
@@ -2101,6 +2128,7 @@ impl Game {
     #[allow(clippy::too_many_arguments)]
     fn record_unreachable_component(
         &self,
+        uid: u32,
         unit_owner: usize,
         start_index: usize,
         tile_count: usize,
@@ -2154,6 +2182,7 @@ impl Game {
                 }
             }
             let mut border_blockers = Vec::new();
+            let mut cliff_blockers = Vec::new();
             for index in bits.iter() {
                 let fallback_nbrs;
                 let nbrs = match adj {
@@ -2165,11 +2194,14 @@ impl Game {
                 };
                 for &ni in nbrs {
                     let n_idx = ni as usize;
-                    if !bits.contains(n_idx)
-                        && zones[n_idx] != 0
-                        && map_tiles[n_idx].owner_city.is_some()
-                    {
+                    if bits.contains(n_idx) || zones[n_idx] == 0 {
+                        continue;
+                    }
+                    if map_tiles[n_idx].owner_city.is_some() {
                         border_blockers.push((ni, map_tiles[n_idx].owner_city));
+                    }
+                    if self.cliff_ends_road(uid, &map_tiles[index], &map_tiles[n_idx]) {
+                        cliff_blockers.push((index as u32, ni));
                     }
                 }
             }
@@ -2182,6 +2214,7 @@ impl Game {
                 city_slots_weak: Arc::downgrade(self.city_by_pos.slots()),
                 zones_weak: Arc::downgrade(traversal_zones),
                 border_blockers,
+                cliff_blockers,
                 bits,
             };
             UNREACHABLE_COMPONENT_CACHE.with(|cell| {
@@ -2484,8 +2517,12 @@ impl Game {
                     astar_frontier.push(estimate, next_distance, index);
                 }
             } else {
+                let cur_tile = &map_tiles[cur_index];
                 for index in next {
-                    if next_distance >= distance[index] || zones[index] == 0 {
+                    if next_distance >= distance[index]
+                        || zones[index] == 0
+                        || self.cliff_ends_road(uid, cur_tile, &map_tiles[index])
+                    {
                         continue;
                     }
                     if !self.can_path_through_index_fast(
@@ -2555,14 +2592,18 @@ impl Game {
                         }
                     }
                     let mut border_blockers = Vec::new();
+                    let mut cliff_blockers = Vec::new();
                     for &index in astar_touched.iter() {
                         for &ni in self.map.neighbor_indices(index).as_slice() {
                             let n_idx = ni as usize;
-                            if !bits.contains(n_idx)
-                                && zones[n_idx] != 0
-                                && map_tiles[n_idx].owner_city.is_some()
-                            {
+                            if bits.contains(n_idx) || zones[n_idx] == 0 {
+                                continue;
+                            }
+                            if map_tiles[n_idx].owner_city.is_some() {
                                 border_blockers.push((ni, map_tiles[n_idx].owner_city));
+                            }
+                            if self.cliff_ends_road(uid, &map_tiles[index], &map_tiles[n_idx]) {
+                                cliff_blockers.push((index as u32, ni));
                             }
                         }
                     }
@@ -2575,6 +2616,7 @@ impl Game {
                         city_slots_weak: Arc::downgrade(self.city_by_pos.slots()),
                         zones_weak: Arc::downgrade(traversal_zones),
                         border_blockers,
+                        cliff_blockers,
                         bits,
                     };
                     UNREACHABLE_COMPONENT_CACHE.with(|cell| {
@@ -2695,10 +2737,25 @@ impl Game {
         Some(walk)
     }
 
+    /// Whether a cliff ends a planned road between two neighbouring tiles.
+    ///
+    /// The step itself is refused there ([`Self::unit_can_cross_cliff_between`]),
+    /// and a road that ignored it led a unit to a shore it could not climb, to
+    /// search again next turn and be led to the same one. Every search asks
+    /// this past its first edge, which is a real step and asks it already.
+    /// Most tiles have no cliff, and those two reads are all they pay.
+    #[inline(always)]
+    pub(super) fn cliff_ends_road(&self, uid: u32, from: &Tile, to: &Tile) -> bool {
+        from.cliff_edges != [false; 6]
+            && to.cliff_edges != [false; 6]
+            && !self.unit_can_cross_cliff_between(uid, from, to)
+    }
+
     /// Everything which can change whether this unit may cross a border
-    /// without changing the map itself. Player access is already the complete
-    /// shared predicate; city owners distinguish a same-turn city transfer
-    /// whose tiles retain their existing owner-city ids.
+    /// without changing the map itself, and whether it climbs cliffs. Player
+    /// access is already the complete shared predicate; city owners
+    /// distinguish a same-turn city transfer whose tiles retain their existing
+    /// owner-city ids.
     pub(super) fn route_access_key(&self, unit: &Unit, territory_access: &[bool]) -> u64 {
         let cached_city_owner_key = self.routing.borrow().city_owner_key;
         let city_owner_key = match cached_city_owner_key {
@@ -2712,7 +2769,12 @@ impl Game {
                 *routing.city_owner_key.get_or_insert(key)
             }
         };
-        let mut key = vision_key(&[unit.owner as u64, self.players.len() as u64, city_owner_key]);
+        let mut key = vision_key(&[
+            unit.owner as u64,
+            self.players.len() as u64,
+            city_owner_key,
+            u64::from(self.climbs_cliffs(unit)),
+        ]);
         if territory_access.len() <= 64 {
             let mut bits = 0u64;
             for (owner, &access) in territory_access.iter().enumerate() {
@@ -3335,6 +3397,7 @@ impl Game {
                     self.can_enter_neighbor(uid, cur, n)
                 } else {
                     self.can_path_through_neighbor(uid, n, territory_access.as_slice())
+                        && !self.cliff_ends_road(uid, &map_tiles[cur_index], &map_tiles[index])
                 };
                 if !enterable {
                     continue;
@@ -3492,9 +3555,13 @@ impl Game {
             for _ in 0..layer_len {
                 let (_, cur_index) = scratch.bfs_frontier.pop_front().unwrap();
                 let first_step = scratch.parent[cur_index];
+                let cur_tile = &map_tiles[cur_index];
                 for &neighbor in self.map.neighbor_indices(cur_index).as_slice() {
                     let index = neighbor as usize;
-                    if scratch.seen[index] || zones[index] == 0 {
+                    if scratch.seen[index]
+                        || zones[index] == 0
+                        || self.cliff_ends_road(uid, cur_tile, &map_tiles[index])
+                    {
                         continue;
                     }
                     if index == start_index {
@@ -6722,13 +6789,17 @@ impl Game {
             if let Some(blocked) = blocked_tile_slice {
                 for _ in 0..frontier.len() {
                     let current = frontier.pop_front().unwrap();
+                    let cur_tile = &map_tiles[current];
                     let neighbors = match adj {
                         Some(table) => table[current],
                         None => self.map.neighbor_indices(current),
                     };
                     for &neighbor in neighbors.as_slice() {
                         let index = neighbor as usize;
-                        if distance[index] != i32::MAX || zones[index] == 0 {
+                        if distance[index] != i32::MAX
+                            || zones[index] == 0
+                            || self.cliff_ends_road(uid, cur_tile, &map_tiles[index])
+                        {
                             continue;
                         }
                         let allowed = (blocked[index >> 6] & (1u64 << (index & 63))) == 0;
@@ -6750,13 +6821,17 @@ impl Game {
             } else {
                 for _ in 0..frontier.len() {
                     let current = frontier.pop_front().unwrap();
+                    let cur_tile = &map_tiles[current];
                     let neighbors = match adj {
                         Some(table) => table[current],
                         None => self.map.neighbor_indices(current),
                     };
                     for &neighbor in neighbors.as_slice() {
                         let index = neighbor as usize;
-                        if distance[index] != i32::MAX || zones[index] == 0 {
+                        if distance[index] != i32::MAX
+                            || zones[index] == 0
+                            || self.cliff_ends_road(uid, cur_tile, &map_tiles[index])
+                        {
                             continue;
                         }
                         let allowed = self.can_path_through_index_fast(
@@ -7826,6 +7901,9 @@ fn label_routing_zones_scanline(
 
 #[cfg(test)]
 mod arrival_budget_tests;
+
+#[cfg(test)]
+mod cliff_road_tests;
 
 #[cfg(test)]
 mod kept_zones_tests;
