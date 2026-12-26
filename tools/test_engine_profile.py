@@ -230,8 +230,9 @@ class WhenARecordIsUsed(unittest.TestCase):
 
 class TheJobsAgree(unittest.TestCase):
     KEY = "engine-profile-${{ steps.compiler.outputs.key }}-"
-    # The crates as well: one more renames every function of the engine.
-    NAMED = 'echo "key=$({ rustc -vV; cat Cargo.lock; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"'
+    # The crates as well: one more renames every function of the engine. And the script: a record
+    # made before it counted every crate says nothing about four of them.
+    NAMED = 'echo "key=$({ rustc -vV; cat Cargo.lock tools/engine_profile.py; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"'
 
     def read(self, name: str) -> str:
         return (WORKFLOWS / name).read_text(encoding="utf-8")

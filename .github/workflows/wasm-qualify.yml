@@ -1,89 +1,139 @@
 name: wasm-qualify
-# TEMPORARY, on this branch only: one revision's engine under one changed setting each.
+
+# Build one exact engine through the normal publisher, without deploying.
+# This file checks itself on a PR. Other engine experiments dispatch it after
+# merge with source_ref=<their exact SHA>; the publisher comes from the
+# workflow revision, just as the production pipeline builds a pinned lane.
+# The PR self-test builds the base revision to exercise that cross-ref path.
 on:
+  pull_request:
+    paths:
+      - .github/workflows/wasm-qualify.yml
   workflow_dispatch:
     inputs:
       source_ref:
-        required: true
-        type: string
+        description: Engine source commit, branch or tag (blank uses this revision)
+        default: ""
+      allow_legacy_full_map:
+        description: Accept an old baseline that predates compact map patches
+        type: boolean
+        default: false
+
 permissions:
   contents: read
-  actions: read
+
+# Independent of deployments and of other source refs. Never cancel another
+# manual build merely because a new experiment was requested.
+concurrency:
+  group: wasm-qualify-${{ github.ref }}-${{ inputs.source_ref || github.event.pull_request.number || github.sha }}
+  cancel-in-progress: false
+
 jobs:
-  settings:
+  wasm-qualify:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      max-parallel: 5
-      matrix:
-        include:
-          - {name: simd, guided: '-Ctarget-feature=+simd128'}
-          - {name: savings8, drop: 'inline-savings-(multiplier|profitable-multiplier)=1'}
-          - {name: hotcall3000, limits: 'hot-callsite-threshold=250 hot-callsite-threshold=3000'}
-          - {name: calls100, limits: 'inline-threshold=30 inline-threshold=100'}
-          - {name: nosplit, drop: 'hot-cold-split=true|hotcoldsplit-max-params=24'}
-          - {name: preinline, record: 'yes', every: '-Cllvm-args=-preinline-threshold=900'}
+    timeout-minutes: 60
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
-      CARGO_PROFILE_RELEASE_LTO: thin
+      QUAL_SOURCE_REF: ${{ inputs.source_ref || github.event.pull_request.base.sha }}
+      QUAL_ALLOW_LEGACY: ${{ inputs.allow_legacy_full_map }}
     steps:
+      # The revision this runs from, and then what building a lane reads
+      # beyond it: the ledger's tip without its game logs, which is what the
+      # publish job fetches (.github/scripts/publish-fetch.sh says why that is
+      # everything a lane reads, and how it was measured). This was
+      # `fetch-depth: 0`, every branch and tag with every file, 218 to 586 s
+      # of each of sixteen runs for 38 GB that a lane reads some 2 GB of.
       - uses: actions/checkout@v4
-      - run: bash .github/scripts/publish-fetch.sh
-      - run: git fetch --no-tags --depth=1 origin "${{ inputs.source_ref }}"
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+      - name: Fetch what a lane reads
+        run: bash .github/scripts/publish-fetch.sh
+      - name: Resolve the requested source
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          wanted="${QUAL_SOURCE_REF:-HEAD}"
+          if ! [[ "$wanted" =~ ^[[:alnum:]][[:alnum:]./_-]*$ ]]; then
+            echo "::error::source_ref must be a commit, branch or tag"
+            exit 1
+          fi
+          # A source this clone does not hold is fetched as the one commit
+          # a lane is built from: its history is not read.
+          if ! sha="$(git rev-parse --verify --end-of-options "$wanted^{commit}" 2>/dev/null)"; then
+            git fetch --no-tags --depth=1 origin "$wanted"
+            sha="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-          components: llvm-tools
-      - run: bash .github/scripts/install-apt-packages.sh binaryen brotli
-      - if: matrix.record != 'yes'
-        uses: actions/download-artifact@v4
+      - name: Name the compiler
+        id: compiler
+        run: |
+          echo "version=$(rustc --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+          echo "key=$({ rustc -vV; cat Cargo.lock tools/engine_profile.py; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
         with:
-          name: engine-every-thin
-          path: before
-          run-id: 51885075874
-          github-token: ${{ github.token }}
-      - name: The one setting
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: wasm-qualify-${{ runner.os }}-${{ steps.compiler.outputs.version }}-${{ hashFiles('beta/publish.sh') }}-${{ steps.source.outputs.sha }}
+          restore-keys: wasm-qualify-${{ runner.os }}-${{ steps.compiler.outputs.version }}-
+      - name: Install the normal publishing tools
+        run: |
+          bash .github/scripts/install-apt-packages.sh binaryen brotli
+          python3 -m pip install --quiet --disable-pip-version-check pillow
+          rustc --version
+          wasm-opt --version
+      # The same record of a game the publish job compiles from, so that what is
+      # qualified is what would be published.
+      - name: The newest record of a game this compiler can read
+        uses: actions/cache/restore@v4
+        with:
+          path: engine-profile
+          key: engine-profile-${{ steps.compiler.outputs.key }}-
+          restore-keys: engine-profile-${{ steps.compiler.outputs.key }}-
+      - name: Build one lane with its function map
+        run: ./beta/publish.sh --commit "${{ steps.source.outputs.sha }}" --out "$PWD/qualification" --symbols-out "$PWD/wasm-symbols" --engine-profile "$PWD/engine-profile/engine.profdata"
+      - name: Read back the source and engine identity
         env:
-          GUIDED: ${{ matrix.guided }}
-          DROP: ${{ matrix.drop }}
-          LIMITS: ${{ matrix.limits }}
-          EVERY: ${{ matrix.every }}
+          QUAL_EXPECTED_SHA: ${{ steps.source.outputs.sha }}
         run: |
           python3 - <<'PY'
-          import os, re, pathlib
-          p = pathlib.Path('tools/engine_profile.py'); s = p.read_text(); was = s
-          if os.environ['GUIDED']:
-              s = s.replace('GUIDED = (', 'GUIDED = ("%s", ' % os.environ['GUIDED'], 1)
-          if os.environ['DROP']:
-              at = s.index('GUIDED = ('); end = s.index(')\n', at)
-              s = s[:at] + re.sub(r'"-Cllvm-args=-(%s)",?\s*' % os.environ['DROP'], '', s[at:end]) + s[end:]
-          p.write_text(s)
-          q = pathlib.Path('beta/publish.sh'); t = q.read_text(); then = t
-          if os.environ['LIMITS']:
-              a, b = os.environ['LIMITS'].split()
-              t = re.sub(r'(?<![\w-])' + re.escape(a) + r'(?!\d)', b, t)
-          if os.environ['EVERY']:
-              t = t.replace('inline_args+=(-C "llvm-args=-${knob', 'inline_args+=(-C "llvm-args=-${knob', 1)
-              t = t.replace('\nengine_build=(', '\ninline_args+=(%s)\nengine_build=(' % os.environ['EVERY'], 1)
-          q.write_text(t)
-          assert s != was or t != then
+          import json, os, pathlib, subprocess, sys
+          sys.path.insert(0, 'tools')
+          import site_wasm_symbols
+          _, manifest = site_wasm_symbols.load(pathlib.Path('wasm-symbols'), pathlib.Path('qualification/civvis.wasm'))
+          build = json.loads(pathlib.Path('qualification/build.json').read_text())
+          assert build['commit'] == manifest['source_commit'] == os.environ['QUAL_EXPECTED_SHA']
+          receipt = {
+              'source_commit': build['commit'],
+              'publisher_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+              'rustc': subprocess.check_output(['rustc', '--version'], text=True).strip(),
+              'binaryen': subprocess.check_output(['wasm-opt', '--version'], text=True).strip(),
+              'engine': manifest,
+          }
+          pathlib.Path('qualification-info.json').write_text(json.dumps(receipt, indent=2) + '\n')
           PY
-          git diff -- tools beta
-          if [ -d before ]; then mv before/engine-profile engine-profile; fi
-      - name: The record
-        if: matrix.record == 'yes'
+      - name: Check routing, boot, play and paint
+        shell: bash
         run: |
-          time ./beta/publish.sh --commit "${{ inputs.source_ref }}" --make-engine-profile "$PWD/engine-profile/engine.profdata"
-          cat engine-profile/engine.profdata.json
-      - name: The engine
-        run: |
-          time ./beta/publish.sh --commit "${{ inputs.source_ref }}" --out "$PWD/qualification" --symbols-out "$PWD/wasm-symbols" --engine-profile "$PWD/engine-profile/engine.profdata"
-          ls -l qualification/*.wasm*
+          args=()
+          if [ "$QUAL_ALLOW_LEGACY" = true ]; then
+            args+=(--allow-legacy-full-map)
+          fi
+          ./beta/verify.py --dist qualification --mount root --seconds 40 "${args[@]}"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: engine-${{ matrix.name }}
+          name: civvis-wasm-qualification
           path: |
-            qualification/civvis*.wasm
+            qualification
             wasm-symbols
-          retention-days: 7
+            qualification-info.json
+            beta/verify-root.png
+          if-no-files-found: error
+          retention-days: 14

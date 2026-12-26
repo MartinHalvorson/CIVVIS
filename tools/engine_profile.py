@@ -59,8 +59,8 @@ FLAGS = "CARGO_ENCODED_RUSTFLAGS"
 SEEDS = (7701, 7702)
 TURNS = 165
 
-#: Added to the build that counts. The sizes of copies are not recorded: that
-#: needs the runtime that is left out.
+#: Added to the build that counts, for every crate. The sizes of copies are not
+#: recorded: that needs the runtime that is left out.
 COUNTING = ("-Cprofile-generate", "-Zno-profiler-runtime", "-Cllvm-args=-disable-vp=true")
 
 #: Added to the build that is published, after `-Cprofile-use`. With a
