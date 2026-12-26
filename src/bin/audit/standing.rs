@@ -387,6 +387,8 @@ mod tests {
             .tiles
             .keys()
             .copied()
+            // A ship's speed is not judged, nor is a unit's at sea.
+            .filter(|pos| !fast_ground(&g, *pos))
             .max_by_key(|pos| g.wdist(from, *pos))
             .unwrap();
         g.units.get_mut(&unit).unwrap().pos = far;
