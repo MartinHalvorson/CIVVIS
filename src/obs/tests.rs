@@ -1,5 +1,32 @@
 use super::*;
 
+#[test]
+fn reading_only_the_requested_seats_matches_the_whole_spectator_document() {
+    let mut game = Game::new_full(3, 22, 16, 81_005, 120, 1, false);
+    // Several cities, an unmet rival, a seat with no cities and a city-state.
+    for (owner, start) in [(0, 0), (1, 1), (0, 2)] {
+        let settler = game
+            .player_unit_ids(start)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.found_city_for(owner, game.units[&settler].pos, None);
+        game.remove_unit(settler);
+    }
+    game.players[0].met.clear();
+    game.players[0].bankruptcy_amenity_penalty = 2;
+    for pid in [0, 1] {
+        let mut rows = SpectatorRows::new(&game, pid);
+        let full = observation_spectator(&game, pid);
+        let players = full["players"].as_array().unwrap();
+        for (seat, player) in players.iter().enumerate().rev() {
+            assert_eq!(rows.get(seat), Some(player), "seat {seat} from {pid}");
+        }
+        assert_eq!(rows.get(0), Some(&players[0]));
+        assert_eq!(rows.get(players.len()), None);
+    }
+}
+
 /// The largest arrays of the document are built once and moved in. Named
 /// inside `json!` they are serialized a second time, element by element, which
 /// was an eighth of the worker's time on a spectated turn.
