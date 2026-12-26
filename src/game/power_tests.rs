@@ -578,6 +578,10 @@ fn climate_phases_are_map_scaled_irreversible_and_save_stable() {
     assert_eq!(game.co2_per_climate_point(), 250_000.0);
     assert_eq!(game.climate_points(), 3);
     game.process_climate();
+    assert_eq!(game.climate_phase, 1, "the sea rises once a turn");
+    game.process_climate();
+    assert_eq!(game.climate_phase, 2);
+    game.process_climate();
     assert_eq!(game.climate_phase, 2);
 
     game.players[0].co2_emissions = -100_000.0;
