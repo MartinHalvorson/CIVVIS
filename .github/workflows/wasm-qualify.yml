@@ -15,7 +15,10 @@ on:
       - src/strategies.rs
       # Keep each Rust path that switches implementation for the standalone
       # worker here. test_workshop_worker_ci.py checks for new branches.
+      - crates/civvis-foundation/src/fast_map.rs
+      - crates/civvis-foundation/src/residues.rs
       - crates/civvis-foundation/src/shared_sort.rs
+      - crates/civvis-foundation/src/specmap.rs
       - crates/civvis-rules/src/rules.rs
       - crates/civvis-world/src/world.rs
       - src/ai.rs
@@ -30,6 +33,7 @@ on:
       - src/bin/civvis_orders/host_log.rs
       - src/bin/civvis_orders/native_aluminum_barter.rs
       - src/bin/civvis_orders/session.rs
+      - src/game.rs
       - src/game/new_game.rs
       - src/game/vision_memo.rs
       - src/game/vision_memo/**
