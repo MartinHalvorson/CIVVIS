@@ -6278,9 +6278,12 @@ Two honest boundaries around it:
   citizen, and its HP stops at 0; neither limit was measured.
 - **A warm world ends it.** From the fourth sea-level rise floods and
   storms leave no fertility (`HaltsFloodFertility`,
-  `HaltsStormFertility`). Not modelled: from the fifth, storms and
-  droughts take earlier fertility away (`FertilityRemovalChance` 15, 30
-  and 45); the rows do not say how much of it.
+  `HaltsStormFertility`). From the fifth, storms and droughts take
+  earlier fertility away (`FertilityRemovalChance` 15, 30 and 45). The
+  library (`f8f5f0`) takes that share of each yield a struck tile holds,
+  whole points for certain and the rest by one roll: at 45%, 1 Food goes
+  45 times in 100, and of 4 Food one goes for certain and a second 80
+  times in 100. Floods and eruptions take none.
 - **Science and Culture from a volcano** (2026-12-25). A Catastrophic
   eruption also leaves Science on 10% of its plots and a Megacolossal one
   on 15%; Vesuvius leaves Science on 25% and Culture on 50%. See "Every
@@ -9488,6 +9491,30 @@ ordinary volcano, 40% for Eyjafjallajokull and 50% for the other two, in place o
 each kind of damage's own chance. 🟡 Nothing says whether that ring gains soil: the
 texts speak of "adjacent" tiles, so here it does not. No log has such a game.
 
+**What an eruption reaches** (2026-12-26). Beside a volcano the library (`f90d50`,
+`f915cc`) strikes and enriches bare ground, what a Builder can clear
+(`Features.Removable`: Woods, Rainforest, Marsh) and Volcanic Soil. It takes a Bonus
+resource off such a tile, every time. Water is struck and not enriched. Anything else
+that lies there is left alone. We buried Floodplains and oases, enriched and struck
+fissures, struck Floodplains, passed over water and kept the resources. In 1,200
+logged games, on the turns an eruption laid soil:
+
+| beside the volcano | logged |
+|---|---|
+| Bonus resource on bare ground, Woods, Rainforest or Marsh | gone, 235 of 235 |
+| Bonus resource on water | gone, 7 of 7 |
+| Bonus resource on Floodplains | kept, 10 of 10 |
+| Luxury, strategic resource, Artifact, on any ground | kept, 439 of 439 |
+| Floodplains | still there, 95 of 95, and their improvements whole, 19 of 19 |
+| Geothermal Fissure | still there, 34 of 34 |
+| improvement on water | pillaged or gone, 5 of 5 |
+| improvement whose Bonus resource goes | left standing, pillaged, 52 times; destroyed with it 29 times |
+
+Liang's Reinforced Materials keep the damage out and let the soil and the fertility
+in, from a storm too: the library asks for them inside each kind of damage. The
+second ring (above, Heavy and Hyperreal only) is every passable tile, whatever lies
+on it.
+
 **A later start.** `StartEras_XP2` opens a game with 4, 6, 10 or 14 Diplomatic
 Victory points from the Industrial era on. Nobody had them here.
 
@@ -11492,6 +11519,10 @@ What is left is mostly in the reading:
   such as Isaac Newton with 2 Science on each University.
 - Kilwa Kisiwani's 15% toward the item in production is inside the game's
   Production figure. We apply it to the item.
+- A district project is paid on all the Production banked that turn, what the last
+  item left over included, and shows it a turn later. Solikamsk banked 20 of Holy Site
+  Prayers with 14 Production and was paid 2.9, then 2.0 a turn. We pay so too
+  (`Game::project_work_this_turn`).
 - **Not copied: Kilwa Kisiwani's bonus wears away in the game.** The library keeps
   the 15% in 256ths and cuts downward both when it gives the bonus (38) and when
   it takes it back (39), so each time the owner loses and regains the suzerainty
@@ -11503,10 +11534,6 @@ What is left is mostly in the reading:
   log ends. They can do nothing, and the game still charges their upkeep. We leave
   them off the board, so Hammurabi's unit upkeep reads 6 to 12 Gold low from turn
   227.
-- **Not modelled: overflow in a district project.** The game pays a project's rate
-  on all the Production banked that turn, what the last item left over included,
-  and shows it a turn later. Solikamsk banked 20 of Holy Site Prayers with 14
-  Production and was paid 2.9, then 2.0 a turn. We pay on the 14.
 
 ## Nothing new on a pillaged building (2026-12-26)
 
@@ -12008,10 +12035,28 @@ one.
 The Strength and the Hills are from the rows alone: the log does not say what a
 unit has learned.
 
-**Not modelled:** the Bermuda Triangle moves whoever enters it to another part of
-the ocean, and gives a ship 1 Movement for good. None of our units entered it in
-the 14 games that had one, so where it sends a ship is not known. A live board
-knows only the units that stand beside a wonder now, not those that did before.
+**The Bermuda Triangle** (2026-12-26) moves whoever enters it to the other side of
+the world and gives a ship 1 Movement for good, once. None of our units entered it in
+the 14 games that had one, so this is read in the library (`ce2850`, `dafc4`):
+
+| | |
+|---|---|
+| Who | any unit on the water that steps on it, an escort with what it leads |
+| Where the search starts | half the map's width and half its height away |
+| How far it goes | ring by ring until 37 plots are found, or half the longer side of the map |
+| Which plots count | ocean, not coast or lake, without a feature, that the unit may enter and has room on |
+| Which one | one of those plots, each as likely |
+| None found | the unit stays |
+| Movement left | kept: nothing in the function changes it |
+| 1 Movement more | melee, ranged and raiding ships and carriers (`TypeTags`), not an embarked unit |
+
+`Feature_UnitMovements` lets a unit end a move there and not pass through, so no route
+leads over it, and only a step from beside it goes in. We crossed it like any ocean and
+nothing happened. A move ordered from farther away is refused, where the game would
+walk there. 🟡 Whether a trade route goes around it is not known.
+
+A live board knows only the units that stand beside a wonder now, not those that did
+before.
 
 ## What the sea spares, and what a Flood Barrier costs (2026-12-24)
 
