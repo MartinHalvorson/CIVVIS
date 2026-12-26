@@ -3044,7 +3044,7 @@
         tile("To play it", billions(newest.instructions), "processor instructions", "the agents deciding and the rules applying");
         tile("The path alone", billions(newest.replay_instructions), part(newest.replay_share) + " of playing it", "the same steps with nobody deciding them");
       }
-      const KEYS = [["Steps that stay", ""], ["Steps a walk as one step could save", "is-second"]];
+      const KEYS = [["Steps that stay", ""], ["Steps saved if each walk were one step", "is-second"]];
       const WORK_KEYS = [["The path alone", ""], ["The agents deciding", "is-second"]];
       for (const [id, names] of [["perf-path-keys", KEYS], ["perf-path-work-keys", WORK_KEYS]]) {
         for (const [name, cls] of names) {
@@ -3147,11 +3147,11 @@
         const plot = document.getElementById("perf-path-plot");
         watched(plot, (width) => columns(plot, width, taken, {
           tick: fmt, total: (r) => fmt(r.steps),
-          aria: "The steps in one game on each build: " + fmt(newest.steps) + " on " + day(newest.built) + ", of which a walk as one step could save "
+          aria: "The steps in one game on each build: " + fmt(newest.steps) + " on " + day(newest.built) + ", of which counting each walk as one step would save "
             + fmt(newest.saved) + ". Every reading is in the table below.",
           tip: (r) => [
             { value: fmt(r.steps), name: "steps in one game" + (r.error ? ", ±" + fmt(2 * r.error) : "") },
-            { colour: "var(--series-2)", tall: true, value: fmt(r.saved), name: "a walk as one step could save" },
+            { colour: "var(--series-2)", tall: true, value: fmt(r.saved), name: "saved if each walk were one step" },
             { colour: "var(--series)", tall: true, value: fmt(r.kept), name: "steps that stay" },
           ],
         }));
