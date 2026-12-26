@@ -15227,7 +15227,11 @@ impl Game {
         }
         let files = FILES.get_or_init(|| {
             let list = std::env::var("CIVVIS_FACEFILES").ok()?;
-            let text = std::fs::read_to_string(list).expect("CIVVIS_FACEFILES");
+            let text = if list == "clean" {
+                include_str!("face_clean.txt").to_string()
+            } else {
+                std::fs::read_to_string(list).expect("CIVVIS_FACEFILES")
+            };
             Some(text.lines().map(str::to_string).collect())
         });
         files.as_ref().is_some_and(|files| !files.contains(file))
