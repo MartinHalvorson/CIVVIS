@@ -92,14 +92,24 @@ impl AdvancedAi {
         }
         let percent = Self::culture_race_percent(g, rival);
         percent >= RUNAWAY_AT_PERCENT
-            && g.players
-                .iter()
-                .filter(|other| other.alive && other.is_major() && other.id != rival)
-                .all(|other| {
-                    percent >= Self::culture_race_percent(g, other.id)
-                        && 100 * Self::knows(g, rival)
-                            >= RUNAWAY_KNOWS_PERCENT * Self::knows(g, other.id)
-                })
+            && Self::other_majors(g, rival)
+                .all(|other| percent >= Self::culture_race_percent(g, other))
+            && Self::knows_most(g, rival)
+    }
+
+    /// Whether `rival` knows more than anybody else, ours included: with the lead
+    /// in the Culture race, that is running away with it.
+    pub(super) fn knows_most(g: &Game, rival: usize) -> bool {
+        Self::other_majors(g, rival).all(|other| {
+            100 * Self::knows(g, rival) >= RUNAWAY_KNOWS_PERCENT * Self::knows(g, other)
+        })
+    }
+
+    fn other_majors(g: &Game, rival: usize) -> impl Iterator<Item = usize> + '_ {
+        g.players
+            .iter()
+            .filter(move |other| other.alive && other.is_major() && other.id != rival)
+            .map(|other| other.id)
     }
 
     /// Whether `rival` gets no friendship or alliance from us: its race is one
