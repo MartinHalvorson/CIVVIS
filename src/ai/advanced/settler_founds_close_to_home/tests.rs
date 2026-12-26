@@ -185,6 +185,99 @@ fn a_held_site_follows_its_settler_to_a_new_number() {
     assert_eq!(ai.settler_home_sites.len(), 1);
 }
 
+/// A Settler with one step of movement, the tile its walk takes next, and a
+/// barbarian Warrior two tiles beyond that tile: not beside it, and able to
+/// walk onto it. Returns the board, the rule's agent, the Settler, that tile
+/// and the site.
+fn raider_two_tiles_beyond_the_next_step() -> (Game, AdvancedAi, u32, Pos, Pos) {
+    let (mut game, _, settler) = board();
+    let ai = waiting(&game, settler, patience(&game));
+    let site = site_of(&ai, &game, settler).expect("open ground near home");
+    let start = game.units[&settler].pos;
+    assert!(game.wdist(start, site) >= 2, "a walk of two tiles or more");
+    let step = game.route_step(settler, site, 0).expect("a first step");
+    let barbarians = game.barb_pid.expect("a barbarian seat");
+    let raider = game
+        .wring(step, 2)
+        .into_iter()
+        .filter(|pos| game.wdist(*pos, start) == 3 && game.wdist(*pos, site) > 1)
+        .filter(|pos| game.unit_ids_at(*pos).is_empty() && game.city_at(*pos).is_none())
+        .min()
+        .expect("a tile for the raider");
+    game.spawn_test_unit("warrior", barbarians, raider);
+    game.units.get_mut(&settler).unwrap().moves_left = 1.0;
+    (game, ai, settler, step, site)
+}
+
+fn in_reach(ai: &AdvancedAi, game: &Game, pos: Pos) -> bool {
+    ai.barbarian_reach(game, 0, pos, super::REACH_SCAN_RADIUS)
+        .covers(game, pos)
+}
+
+/// The rule as it merged: a raider two tiles off the next tile does not
+/// stop the step, and the Settler ends its turn where the raider can take it.
+#[test]
+fn the_walk_as_merged_ends_its_turn_in_a_raiders_reach() {
+    let (mut game, mut ai, settler, step, _) = raider_two_tiles_beyond_the_next_step();
+    assert!(in_reach(&ai, &game, step), "the raider is seen and reaches");
+    assert_eq!(
+        ai.settler_founds_close_to_home_step(&mut game, 0, settler),
+        Some(true)
+    );
+    assert_eq!(game.units[&settler].pos, step);
+}
+
+#[test]
+fn the_walk_keeps_out_of_a_raiders_reach() {
+    let (mut game, mut ai, settler, step, _) = raider_two_tiles_beyond_the_next_step();
+    ai.enable_near_home_walk_keeps_out_of_reach();
+    let start = game.units[&settler].pos;
+    ai.settler_founds_close_to_home_step(&mut game, 0, settler);
+    let end = game.units[&settler].pos;
+    assert_ne!(end, step, "the tile the raider can take");
+    assert!(
+        end == start || !in_reach(&ai, &game, end),
+        "it holds or sidesteps to open ground, and ended at {end:?}"
+    );
+}
+
+/// A Settler that arrives with movement left founds before the raider moves.
+#[test]
+fn the_walk_still_founds_inside_a_raiders_reach() {
+    let (mut game, _, settler) = board();
+    let ai = waiting(&game, settler, patience(&game));
+    let site = site_of(&ai, &game, settler).expect("open ground near home");
+    game.remove_unit(settler);
+    let beside = tile_near(&game, site, 1, site);
+    let settler = game.spawn_test_unit("settler", 0, beside);
+    let mut ai = waiting(&game, settler, patience(&game));
+    ai.enable_near_home_walk_keeps_out_of_reach();
+    ai.settler_home_sites.insert(settler, site);
+    let barbarians = game.barb_pid.expect("a barbarian seat");
+    let raider = game
+        .wring(site, 2)
+        .into_iter()
+        .filter(|pos| game.wdist(*pos, beside) >= 2)
+        .filter(|pos| game.unit_ids_at(*pos).is_empty() && game.city_at(*pos).is_none())
+        .min()
+        .expect("a tile for the raider");
+    game.spawn_test_unit("warrior", barbarians, raider);
+    assert!(in_reach(&ai, &game, site), "the raider is seen and reaches");
+    assert_eq!(
+        ai.settler_founds_close_to_home_step(&mut game, 0, settler),
+        Some(true)
+    );
+    let founded = game.city_at(site).expect("the city stands on its site");
+    assert_eq!(game.cities[&founded].owner, 0);
+}
+
+#[test]
+fn the_reach_gene_is_opt_in() {
+    opt_in_off_in_both_controllers("near-home-walk-keeps-out-of-reach", |ai| {
+        ai.near_home_walk_keeps_out_of_reach
+    });
+}
+
 #[test]
 fn the_gene_is_opt_in() {
     opt_in_off_in_both_controllers("settler-founds-close-to-home", |ai| {
