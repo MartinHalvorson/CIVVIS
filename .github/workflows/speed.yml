@@ -369,8 +369,9 @@ jobs:
           # repairs `main` as well (#10760). It is `main` only if its own
           # sources, without the rewrite above, are refused by the compiler:
           # a runner out of memory or of network says no "due to N errors".
+          # `--color never`: `rust-toolchain` asks for colours, inside the line.
           git checkout --force --detach "$BASELINE"
-          if cargo check --bin civvis --locked 2> "$RUNNER_TEMP/main.log"; then
+          if cargo check --color never --bin civvis --locked 2> "$RUNNER_TEMP/main.log"; then
             echo "::error::main compiles, and the program tools/speed_program.py makes of it does not"
             exit 1
           fi

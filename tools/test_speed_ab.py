@@ -970,7 +970,10 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
                 for program, text in (
                         ("git", "exit 0"), ("python3", "exit 0"), ("rustc", "echo rustc"),
                         ("cargo", f'if [ "$1" = build ]; then exit {build}; fi\n'
-                                  f"cat >&2 <<'END'\n{said}\nEND\nexit {check}")):
+                                  f"text='{said}'\n"
+                                  # Coloured unless told not to, as on a runner.
+                                  '[[ "$*" == *"--color never"* ]] || text="${text/error:/$(printf "\\033[1merror\\033[0m:")}"\n'
+                                  f'echo "$text" >&2\nexit {check}')):
                     (tools / program).write_text(f"#!/bin/bash\n{text}\n", encoding="utf-8")
                     (tools / program).chmod(0o755)
                 done = subprocess.run(["bash", "-e", "-c", script], cwd=folder, capture_output=True, text=True,
