@@ -77,11 +77,13 @@ jobs:
           # a file of an old revision. With every historical blob the checkout
           # alone took 5 to 10 minutes of this job's ten (270-596 s over
           # 2026-12-01..11) and ran out on 2026-12-12, cancelling a promotion
-          # before it had looked at anything. As quality.yml and
-          # overwrite-guard.yml do: full ancestry, blobs only for the tree
-          # that is checked out.
+          # before it had looked at anything. The filtered fetch keeps all
+          # ancestry. Exclude every path so checkout doesn't then fetch
+          # the 2 GB at HEAD. The deploy job checks out its own source.
           filter: blob:none
           fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: '!/*'
       - name: Point site-stable at what /test serves
         id: move
         run: |
