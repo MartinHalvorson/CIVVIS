@@ -1031,6 +1031,15 @@ jobs:
       # version would have called that commit green.
       - name: Install Lua 5.1 with a resilient Ubuntu mirror
         run: bash .github/scripts/install-apt-packages.sh lua5.1
+      # Tooling runners may not have Lua. Here the actual interpreter is
+      # required, so translated control flow and memory cannot silently skip.
+      - name: Compare the Workshop planner runtime with WebAssembly
+        run: |
+          set -eu
+          lua5.1 -v
+          node --version
+          python3 -m unittest discover -s tools -p 'test_*planner*.py'
+          python3 -m unittest discover -s tools -p 'test_workshop_strategy_coverage.py'
       - name: Compile every mod script under the game's Lua version
         run: |
           set -eu
