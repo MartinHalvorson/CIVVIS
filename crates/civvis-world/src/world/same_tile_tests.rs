@@ -71,12 +71,16 @@ fn a_tile_that_differs_in_any_field_is_not_the_same() {
         .collect();
     for (at, (what, tile)) in changed.iter().enumerate() {
         assert!(tile.same_contents(tile), "{what}");
+        assert!(tile.compare_contents::<true>(tile), "{what}");
+        assert!(!tile.compare_contents::<true>(&plain), "{what}");
+        assert!(!plain.compare_contents::<true>(tile), "{what}");
         assert!(
             !tile.same_contents(&plain) && !plain.same_contents(tile),
             "{what}"
         );
         for (other, unlike) in &changed[at + 1..] {
             assert!(!tile.same_contents(unlike), "{what} for {other}");
+            assert!(!tile.compare_contents::<true>(unlike), "{what} for {other}");
         }
     }
 
@@ -88,6 +92,43 @@ fn a_tile_that_differs_in_any_field_is_not_the_same() {
     minus.disaster_food = -0.0;
     assert!(plain.same_contents(&elsewhere) && plain != elsewhere);
     assert!(plain.same_contents(&minus), "no silt is no silt");
+    assert!(plain.compare_contents::<true>(&elsewhere));
+    assert!(plain.compare_contents::<true>(&minus));
+    assert!(!cheap.compare_contents::<true>(&dear));
+}
+
+#[test]
+fn lua_and_native_keep_the_same_float_comparisons() {
+    let costs = [
+        0.0,
+        -0.0,
+        80.0,
+        f64::NAN,
+        f64::from_bits(f64::NAN.to_bits() + 1),
+    ];
+    let tile = |cost, silt| {
+        let mut t = Tile::new((0, 0));
+        t.district_foundation = Some(DistrictFoundation {
+            district: Name::new("campus"),
+            cost,
+        });
+        t.disaster_faith = silt;
+        t
+    };
+    for a in costs {
+        for b in costs {
+            let named = tile(a, b);
+            for c in costs {
+                for d in costs {
+                    let other = tile(c, d);
+                    assert_eq!(
+                        named.compare_contents::<true>(&other),
+                        named.compare_contents::<false>(&other)
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// [`Tile::packed`] names the small fields in this order, so that they are read
