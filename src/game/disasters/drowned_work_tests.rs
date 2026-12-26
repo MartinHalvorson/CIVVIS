@@ -166,6 +166,25 @@ fn sunk_land_is_walked_until_it_changes_hands() {
 }
 
 #[test]
+fn a_warrior_can_threaten_from_sunken_ground_until_it_changes_hands() {
+    let (mut game, unit, sunk, dry, _) = sunk_beside_dry("warrior");
+    assert!(walks(&mut game, unit, dry));
+    // The only two-step route to this target goes straight through
+    // the sunken tile. One step to cross, one to strike.
+    let heading = game.map.direction_to(dry, sunk).unwrap();
+    let target = game.map.step(sunk, heading).unwrap();
+    let threatens = |g: &Game| {
+        let key = crate::ai::BasicAi::attack_envelope_fingerprint(g, None);
+        let reach = g.cached_attack_reach_from_flood((g.turn, key), unit);
+        reach.shared_targets().contains(&target)
+    };
+    assert!(threatens(&game));
+    game.map.tiles.get_mut(&sunk).unwrap().change_hands(None);
+    assert!(game.map.tiles[&sunk].submerged);
+    assert!(!threatens(&game));
+}
+
+#[test]
 fn a_ship_enters_sunk_land_at_once() {
     let (mut game, unit, sunk, dry, _) = sunk_beside_dry("warrior");
     game.remove_unit(unit);

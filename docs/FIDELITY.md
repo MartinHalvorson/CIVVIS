@@ -2733,7 +2733,7 @@ rows were read from the installed files on 2026-12-24.
 | Palgum | `Buildings.RequiresAdjacentRiver` | a lake or an Oasis would do |
 | Navigation School | half a Science for each Coast plot, a quarter off ships | also paid its Harbor's adjacency again, as Science |
 | Mausoleum at Halicarnassus | `TERRAIN_COAST` and `PLOT_IS_LAKE` inverted | paid on lakes too |
-| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots, asked of each city (which plots: "What a city has about it") | counted Snow round the station and doubled every city |
+| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots by the row and text, asked of each city. 🟡 The game's library starts that count at one, so four are enough, and CIVVIS follows it (which plots: "What a city has about it") | counted Snow round the station and doubled every city |
 | Colosseum | 2 Loyalty within six plots of the wonder | measured from the City Center |
 | Capital's Citizens | press for 1 more in the Capital, which moves with the Palace | nobody did once the first Capital fell |
 | Vietnam | `TRAIT_PLANT_MEDIEVAL_WOODS`, Medieval Faires | Conservation, like everyone |
@@ -2815,7 +2815,7 @@ holds four or five tiles out does not. Two rules ask, and CIVVIS counted the cit
 plots at any distance for both:
 
 - the Amundsen-Scott Research Station, which doubles its yields in a city with five
-  Snow or Snow Hills plots;
+  Snow or Snow Hills plots (four are enough: the game starts this count at one);
 - Hungary's Thermal Bath, which gives 2 more Amenities and 3 Tourism to a city with a
   Geothermal Fissure. The Tourism is one modifier and comes once. CIVVIS paid it for
   every fissure.
@@ -4331,14 +4331,50 @@ finished Holy Site and one unfinished Aerodrome stood on it, and the host paid
 6 a turn, both sources in full.
 
 Hattusa's bonus (+2 of each strategic resource its Suzerain has none improved
-of) asks a different question, and we answered it with the count above. The
-host asks whether any *improvement* stands on the resource:
+of) asks a different question. `REQUIREMENT_PLAYER_HAS_RESOURCE_IMPROVED`, read
+in the game's own library (2026-12-25), counts the plots with the resource that
+hold an improvement of any kind that is not pillaged:
 
-| On the only source | Host | Ours before |
-|---|---|---|
-| A district (Tokugawa's Niter, Victoria's Aluminum) | bonus paid | paid |
-| An improvement that does not work it (Victoria's farm on Niter) | not paid | paid |
-| A pillaged improvement (Tokugawa's Horses) | not paid | paid |
+| On the only source | Host |
+|---|---|
+| A district (Tokugawa's Niter, Victoria's Aluminum) | bonus paid |
+| A City Center (two games, 49 of 56 turns) | bonus paid |
+| An improvement that does not work it (Victoria's farm on Niter) | not paid |
+| An improvement pillaged before we became its Suzerain (one game, twice) | bonus paid |
+| An improvement pillaged while we were (two games) | paid at once in one, not in 18 turns in the other |
+
+The City Center's row is plain in one game: its Horses gave 2 a turn, and 4 from
+the turn we became Hattusa's Suzerain to the turn we no longer were, three times
+over. CIVVIS withheld the bonus there, and for a pillaged source. 🟡 The game does
+not always ask again when a source is pillaged. CIVVIS always does.
+
+**Taruga** (+5% Science for each kind of strategic resource improved in the city)
+asks the same of one city, on a resource its player can see. CIVVIS wanted the
+improvement that works the resource.
+
+**A Sphinx's +2 Faith** beside a wonder (`REQUIREMENT_PLOT_ADJACENT_TO_WONDER`)
+wants the wonder to be its own player's. CIVVIS took anyone's. What a Château and a
+Theater Square have from a wonder is an adjacency row, which asks for no owner.
+
+**One beside it, or each.** `REQUIREMENT_PLOT_ADJACENT_*_TYPE_MATCHES` is met by one
+neighbour that is finished and not pillaged, whoever owns it. So these pay once however
+many there are: a Stepwell's Faith from a Holy Site and Food from a Farm, and an Ice
+Hockey Rink's 4 Culture from a Stadium. CIVVIS paid for each. 🟡 God of Healing's text
+says "your Holy Site"; the test does not, and CIVVIS now heals beside any.
+
+**Corporate Libertarianism** has two rows, 10% Production for a Commercial Hub and 10%
+for an Encampment (`REQUIREMENT_CITY_HAS_DISTRICT`, which passes over a pillaged one).
+A city with both has 20%. CIVVIS paid 10% once.
+
+**A friendly unit beside it.** `REQUIREMENT_PLOT_ADJACENT_FRIENDLY_UNIT_TYPE_MATCHES` and
+`_TAG_MATCHES` take a unit of the same player, of an ally, or of a city-state the player
+is Suzerain of. So an ally's Hoplite serves a Hoplite. CIVVIS asked for one of its own
+there, and had the rest right. A Llanero counts its own player's only
+(`EFFECT_GRANT_STRENGTH_PER_ADJACENT_UNIT_TYPE`).
+
+**Fighting in a district.** `REQUIREMENT_PLOT_HAS_ANY_DISTRICT`, for Urban Warfare and
+Marauding, takes a City Center and any finished district that is not pillaged. A
+wonder's tile is none (`InternalOnly`). CIVVIS counted a pillaged district.
 
 Not settled by these games: whether the "+1 per improved source" policies and
 governments count such a source, since nobody used them over one. The policies
@@ -4852,7 +4888,7 @@ pantheons set — *one predicate rather than five* — is what decided the shape
 | Dance of the Aurora | …per adjacent Tundra | same predicate, second row |
 | Sacred Path | …per adjacent Rainforest | same predicate, third row |
 | God of War | Faith = 50% of a combat unit's strength, killed within 8 of a Holy Site, by game speed | `kill_rewards`, beside the identical promotion arm |
-| God of Healing | +30 healing on and beside your own Holy Site | `pantheon_holy_site_heal`, added to every branch of `unit_heal_rate` |
+| God of Healing | +30 healing on and beside a Holy Site that works, whoever owns it | `pantheon_holy_site_heal_at`, added to every branch of `unit_heal_rate` |
 | River Goddess | +2 Amenities **and** +2 Housing from a Holy Site on a river | `pantheon_river_holy_site`, one plot test, two callers |
 | City Patron Goddess | +25% district Production while the city has no specialty district | `item_prod_mult`, District arm |
 | Monument to the Gods | +15% Production toward Ancient/Classical wonders | `item_prod_mult`, Wonder arm — the same `era <= 1` window two policy cards already use |

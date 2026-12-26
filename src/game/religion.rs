@@ -240,45 +240,6 @@ impl Game {
         Some((own, total))
     }
 
-    /// God of Healing: `GOD_OF_HEALING_UNIT_HEALING_MODIFIER`,
-    /// `MODIFIER_PLAYER_UNITS_ADJUST_HEAL_PER_TURN` with `Amount 30` and
-    /// `Type ALL`, over `PLOT_ADJACENT_INCLUDE_HOLY_SITE`
-    /// (`REQUIREMENT_PLOT_ADJACENT_DISTRICT_TYPE_MATCHES`, `DISTRICT_HOLY_SITE`,
-    /// `MinRange 0`) — so the Holy Site's own plot counts as well as the ring
-    /// around it, and every class heals, religious units included.
-    ///
-    /// ⚠ The requirement set names no owner; the shipped text does — "in YOUR
-    /// Holy Site district, or any adjacent tiles" — so a rival's Holy Site does
-    /// not heal this army. No id in this belief appears in
-    /// `Expansion2_RemoveData.xml`.
-    pub(super) fn pantheon_holy_site_heal(&self, unit: &Unit) -> i32 {
-        static NAMES: std::sync::OnceLock<(Name, Name)> = std::sync::OnceLock::new();
-        let &(holy_site_heal, holy_site) =
-            NAMES.get_or_init(|| (crate::name!("holy_site_heal"), crate::name!("holy_site")));
-        let amount = self.pantheon_effect(unit.owner, holy_site_heal);
-        if amount == 0.0 {
-            return 0;
-        }
-        let beside_a_holy_site =
-            std::iter::once(unit.pos)
-                .chain(self.nbrs(unit.pos))
-                .any(|position| {
-                    self.map.get(position).is_some_and(|tile| {
-                        tile.working_district()
-                            .is_some_and(|district| self.district_is_family(district, holy_site))
-                            && tile
-                                .owner_city
-                                .and_then(|city_id| self.cities.get(&city_id))
-                                .is_some_and(|city| city.owner == unit.owner)
-                    })
-                });
-        if beside_a_holy_site {
-            amount.round() as i32
-        } else {
-            0
-        }
-    }
-
     pub fn religions_founded(&self) -> usize {
         self.players.iter().filter(|p| p.religion.is_some()).count()
     }
