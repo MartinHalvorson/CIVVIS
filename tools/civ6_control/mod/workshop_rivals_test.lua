@@ -1476,6 +1476,11 @@ end
 for _, mode in ipairs({1161765858, 20463770, -413661464, 3881305832, 285185446}) do
     assert(not world(nil,true,false,mode):active(1,"WORKS"))
     assert(not world("firaxis",true,false,mode):active(1,"WORKS"))
+    for _, choice in ipairs({"mixed","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}) do
+        local rival = world(choice,true,false,mode)
+        rival:start(1)
+        assert(rival:active(1,"WORKS"), choice)
+    end
     local host, peer = world("split",true,false,mode), world("split",true,false,mode)
     local calls = 0
     local function uiCall() calls = calls+1 end
