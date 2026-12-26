@@ -8975,6 +8975,24 @@ within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
 No log shows a lone citizen starving; here it stays. Only Online was measured, and
 the other speeds use their own growth costs.
 
+## Improvements that house more later (2026-12-25)
+
+Six improvements carry a row of `MODIFIER_SINGLE_CITY_ADJUST_IMPROVEMENT_HOUSING`, each for 1
+Housing more once their owner has one technology or civic. CIVVIS had three of them right.
+
+| Improvement | What brings it | CIVVIS before |
+|---|---|---|
+| Stepwell | Sanitation (`STEPWELL_HOUSING_WITHTECH`) | never |
+| Golf Course | Globalization (`GOLFCOURSE_HOUSING_WITHGLOBLIZATION`) | never |
+| Kampung | Mass Production (`KAMPUNG_HOUSING_WITHTECH`) | at Civil Engineering, which brings its Production |
+| Mound | Cultural Heritage | the same |
+| Mekewap | Civil Service | the same |
+| Monastery | Colonialism | the same |
+
+India learned Sanitation on turn 161 of `civvis-t12-20261220T200345Z`. Agra and Delhi had a
+Stepwell each, and `housing_from_improvements` went from 2 to 3 and from 4 to 5 on that turn.
+The Golf Course and the Kampung rest on their rows.
+
 ## What a lake counts for (2026-12-25)
 
 A lake's tiles are Coast in the game, and `Plot:IsLake` tells them apart. The library has
