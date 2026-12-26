@@ -740,6 +740,7 @@ impl Game {
         self.maybe_goody_hut(uid);
         self.collect_pilgrim_charges(uid);
         self.record_move_step_adjacent(pid, uid, from, to);
+        self.leave_the_triangle(uid);
         Ok(())
     }
 
