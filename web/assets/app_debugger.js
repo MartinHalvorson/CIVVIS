@@ -540,6 +540,10 @@ const DEBUG_BAR_STYLE = `
   /* On a split it stands between the two branches, over the turn numbers
      that are said there. */
   #debugbar.dbg-split-on .dbg-travel { z-index: 4; padding: 3px 16px; font-size: 14px; }
+  #debugbar .dbg-travel.dbg-short {
+    width: 90px; padding: 4px 5px; gap: 2px; justify-content: center; white-space: normal; text-align: center;
+    font-size: 12px; line-height: 1.15; letter-spacing: 0;
+  }
   #debugbar .dbg-travel i { font-style: normal; font-size: 10px; animation: dbg-travel-nudge 1.6s ease-in-out infinite; }
   #debugbar .dbg-travel i:first-child { --dbg-nudge: -4px; }
   #debugbar .dbg-travel i:last-child { --dbg-nudge: 4px; }
@@ -2351,16 +2355,18 @@ function debugDrawLane(key, model) {
   // open rail ahead of the marker, or behind it once the marker is far
   // along, and only while a click would travel.
   if (lane.travel) {
-    const from = at(shown ?? model.turn), centre = from <= 60 ? (from + 100) / 2 : from / 2;
-    // On a phone's short rail the words can only stand under the marker, which
-    // left "Click" and "vel" to be read: they wait until there is room.
-    const middle = Math.min(Math.max(120, centre / 100 * travel), travel - 120);
-    const room = !travel || Math.abs(middle - from / 100 * travel) > 120;
-    const call = !debugTravelKnown && !!model.travel && room;
+    const call = !debugTravelKnown && !!model.travel;
     // One that is going is left to go.
     if (call || !lane.travel.classList.contains("dbg-travel-gone")) lane.travel.hidden = !call;
     if (call) {
-      debugPlace(lane.travel, `left:clamp(120px, ${centre.toFixed(1)}%, calc(100% - 120px))`);
+      const from = at(shown ?? model.turn), centre = from <= 60 ? (from + 100) / 2 : from / 2;
+      // A phone's rail has no room for them on one line: the marker stood on
+      // them and left "Click" and "vel". There they stand on two, in the
+      // middle of the longer side.
+      const short = travel > 0 && travel < 570;
+      lane.travel.classList.toggle("dbg-short", short);
+      debugPlace(lane.travel, !short ? `left:clamp(120px, ${centre.toFixed(1)}%, calc(100% - 120px))`
+        : `left:calc(${(from / 2 + (from <= 50 ? 50 : 0)).toFixed(1)}% + ${((from <= 50 ? 22 : -3) - from * .19).toFixed(1)}px)`);
     }
   }
   if (lane.fork) {
