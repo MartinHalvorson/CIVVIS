@@ -356,6 +356,7 @@ impl AdvancedAi {
         // Exact no-op while off. See
         // `advanced/edge_unit_takes_the_soft_city.rs`.
         self.maintain_edge_unit_window(g, pid);
+        self.run_duel_strike(g, pid);
         // `city_campaign`: drop the cities the plan has taken, expire one
         // never launched, draw or refresh one at peace. See
         // `advanced/city_campaign.rs`.

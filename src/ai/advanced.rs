@@ -6407,6 +6407,7 @@ pub struct AdvancedAi {
     endgame_army_takes_the_queue: bool,
     /// The window of `edge-unit-takes-the-soft-city`; `None` with it off.
     edge_unit_window: Option<edge_unit_takes_the_soft_city::EdgeWindow>,
+    duel_strike: Option<duel_strike::Strike>,
     /// `edge-unit-rushes-from-the-capital`: on a Score or Domination seat
     /// whose civilization trains a unique land melee unit on turn one with
     /// no technology and no strategic resource, at least 8 stronger than the
@@ -10760,6 +10761,7 @@ mod early_conquest;
 /// `edge-unit-takes-the-soft-city`: see
 /// `advanced/edge_unit_takes_the_soft_city.rs`.
 mod edge_unit_takes_the_soft_city;
+mod duel_strike;
 /// `emptied-camp-is-taken`: see `advanced/emptied_camp_is_taken.rs`.
 mod emptied_camp_is_taken;
 /// `faith-bank-raises-the-chapel`: see

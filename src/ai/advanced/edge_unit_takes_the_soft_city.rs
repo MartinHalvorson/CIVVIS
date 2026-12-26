@@ -2159,6 +2159,11 @@ impl AdvancedAi {
         friendship: bool,
         peace: bool,
     ) -> bool {
+        if (friendship && self.duel_strike_plans(g, crate::game::MIRRORED_SEAT))
+            || (peace && self.duel_strike_presses())
+        {
+            return true;
+        }
         if friendship && self.edge_rush_spares_friendship(g, other) {
             return true;
         }
@@ -2927,7 +2932,7 @@ impl AdvancedAi {
     /// wait five turns; round 1 lost 1-4 turns to that wait at 7 of 12
     /// musters, and the simulator's chairs raised walls two turns into the
     /// war in the ones that came late. `None` when no declaration is legal.
-    fn edge_rush_opening(&self, g: &Game, pid: usize, rival: usize) -> Option<Action> {
+    pub(super) fn edge_rush_opening(&self, g: &Game, pid: usize, rival: usize) -> Option<Action> {
         if let Some(
             action @ (Action::DeclareWar { .. } | Action::DeclareWarWithCasusBelli { .. }),
         ) = self.preferred_war_opening_ungated(g, pid, rival)
