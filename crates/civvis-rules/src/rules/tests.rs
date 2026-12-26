@@ -665,11 +665,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // the engine's code, at the same values.
     // 2026-12-25: words only: the notes a player reads on policy cards and
     // civilizations lose their code names, which move to `source`.
-    // 2026-12-25: words only: 53 promotions and the 13 governments get their description, and the
-    // beliefs' begin with a capital.
+    // 2026-12-25: Tegh, a Nihang's promotion, is for a Nihang that is flanked and
+    // not for one that flanks.
+    // 2026-12-25: words only: 53 promotions and the 13 governments get their
+    // description, and the beliefs' begin with a capital.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:92a3dc8435081ec2"
+        "fnv1a64:2b7ad7d55f11d1e0"
     );
 }
 

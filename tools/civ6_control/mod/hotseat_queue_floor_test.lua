@@ -113,6 +113,7 @@ end })
 local channel = { ready = {}, orders = {} }
 local readyQueries = 0
 DB = { Query = function(sql)
+	if sql == "SELECT count(*) AS n FROM civvis.ready" then return { { n = #channel.ready } } end
 	if sql:find("civvis.ready", 1, true) then readyQueries = readyQueries + 1; return channel.ready end
 	-- No retire row: the real tick polls for one (`retireAsked`).
 	if sql:find("kind = 'retire'", 1, true) then return {} end
