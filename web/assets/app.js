@@ -29731,10 +29731,10 @@ function civDossier(p, rank, relation) {
   // the campaign and war that doctrine is waging, the forces and cities it
   // wages them with, and the reassessment stamp last.
   const strategyBody = leagueRows + (plan
-    ? row("Victory lane", plan.victory_target ? titleCase(plan.victory_target) : "Opportunistic",
-        plan.victory_target ? "The victory this AI is playing for — the fixed goal every row below serves" : "No committed victory — the plan follows whichever lane is going best") +
-      row("Doctrine", `<span class="ai-plan ${plan.strategy}">${titleCase(plan.strategy)}</span>`,
-        "How the victory lane is being pursued right now — the medium-term plan every department of this AI is serving") +
+    ? row("Victory aimed for", plan.victory_target ? titleCase(plan.victory_target) : "Whichever is going best",
+        plan.victory_target ? "The victory this AI is playing for — the fixed goal every row below serves" : "No committed victory — the plan follows whichever victory is going best") +
+      row("Current plan", `<span class="ai-plan ${plan.strategy}">${titleCase(plan.strategy)}</span>`,
+        "How that victory is being pursued right now — research, production, treasury and armies all serve this plan") +
       row("Campaign target", plan.target_city
         ? `${plan.target_city.name}${plan.target_civ ? ` (${plan.target_civ})` : ""}`
         : plan.target_civ || "None",
@@ -32667,8 +32667,9 @@ const REQUEST_NAMES = {
   nuclear: "Nuclear Emergency", betrayal: "Betrayal Emergency", send_aid: "Aid", send_military_aid: "Military Aid",
 };
 // An id in words, and the name the game prints where the id's own words are not
-// it: "Code of Laws", "Ngao Mbeba" (`names` of /rules, src/shown_names.rs).
-function titleCase(n) { const said = typeof RULES !== "undefined" && RULES && RULES.names; return said && Object.hasOwn(said, n) ? said[n] : (n || "").replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()); }
+// it: "Code of Laws", "Ngao Mbeba" (`names` of /rules, src/shown_names.rs). A
+// war counts its Corps and Armies as "at_crew army": the unit, then the size.
+function titleCase(n) { const said = typeof RULES !== "undefined" && RULES && RULES.names, size = / (corps|army|fleet|armada)$/.exec(n || ""); if (size && said) return `${titleCase(n.slice(0, size.index))} ${titleCase(size[1])}`; return said && Object.hasOwn(said, n) ? said[n] : (n || "").replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()); }
 // A tech or civic by name. Three civics share an id with a government of
 // another name, and `names` keeps those under `civics/`.
 function studyName(tree, n) {
@@ -32825,12 +32826,12 @@ function strategyPlanHtml(p) {
     : plan?.target_civ ? reasonEscape(plan.target_civ) : "";
   return `<div class="strategy-plan">` +
     (state.spectate ? row("Agent", siteAgentName(p), SITE_AGENT_STORY) : "") +
-    (plan ? row("Victory lane", plan.victory_target ? titleCase(plan.victory_target) : "Adaptive",
+    (plan ? row("Victory aimed for", plan.victory_target ? titleCase(plan.victory_target) : "Whichever is going best",
       plan.victory_target
-        ? "The victory this seat was assigned. Every row below serves it"
-        : "No victory assigned. Each reassessment follows this seat's best available victory, " +
+        ? "The victory this AI was told to aim for. Every row below serves it"
+        : "No victory assigned. Each time it reassesses, it follows its own best chance of a victory, " +
           "unless a threat at home, open land to settle, or a rival close to winning comes first") : "") +
-    row("Doctrine", strategy
+    row("Current plan", strategy
       ? `<span class="ai-plan ${reasonEscape(strategy)}">${titleCase(strategy)}</span>` : "",
       DOCTRINE_STORY[strategy] || "The medium-term plan research, production, treasury and armies are all serving") +
     (plan ? row("Campaign", target,
@@ -33054,8 +33055,10 @@ function tacticsSideHtml(p, picked) {
 let GENE_PROGRAM = null;
 
 // The registry publishes kebab-case tags; the panel speaks words.
+// The code calls a player a seat and the victory it aims for its lane.
 function geneTitle(tag) {
-  return titleCase(String(tag).replaceAll("-", "_"));
+  return titleCase(String(tag).replace(/\bseat\b/g, "player").replace(/\blane\b/g, "victory_plan")
+    .replace(/\bdiplo\b/g, "diplomacy").replaceAll("-", "_"));
 }
 
 const GENE_KIND_STORY = {
@@ -33519,19 +33522,20 @@ function reasonItemHtml(thought) {
       `onclick='centerOn(${JSON.stringify(thought.pos)});draw()' ` +
       `title="Show this on the map" aria-label="Show this on the map">⌖</button>`
     : "";
-  const detail = thought.detail
-    ? `<div class="reason-detail"><span class="reason-factor-label">Factors</span>` +
-      `${reasonEscape(thought.detail)}</div>`
-    : "";
-  const shift = thought.strategyShiftFrom
-    ? `<span class="reason-shift-label" title="Changed from ${reasonEscape(thought.strategyShiftFrom)}">` +
-      `Shift from ${reasonEscape(thought.strategyShiftFrom)}</span>`
+  // In plain words (`noteParts`, app_setup.js): the engine writes ids and tags.
+  const head = noteParts(thought.headline), why = noteParts(thought.detail);
+  const line = (label, words) => words
+    ? `<div class="reason-detail"><span class="reason-factor-label">${label}</span>${reasonEscape(words)}</div>` : "";
+  const detail = line("Rule", why.rule) + line("Factors", why.words);
+  const from = thought.strategyShiftFrom && reasonEscape(titleCase(thought.strategyShiftFrom));
+  const shift = from
+    ? `<span class="reason-shift-label" title="Changed from ${from}">Shift from ${from}</span>`
     : "";
   return `<div class="reason-item level-${thought.level}${thought.strategyShiftFrom ? " strategy-shift" : ""}" style="--reason-tint:${tint}" ` +
     `data-thought-id="${thought.id}">` +
     `<div class="reason-head"><span><span class="reason-topic">${reasonEscape(topic)}</span>${shift}</span>` +
     `<span class="reason-turn">Turn ${thought.turn}${locate}</span></div>` +
-    `<div class="reason-headline">${reasonEscape(thought.headline)}</div>${detail}</div>`;
+    `<div class="reason-headline">${reasonEscape((head.rule ? `${head.rule}: ` : "") + head.words)}</div>${detail}</div>`;
 }
 
 function drawReasoning() {
@@ -34712,6 +34716,7 @@ function drawPedia() {
   }
   if (mentioned.length) html += `<div class="pedia-cat">Mentioned on</div>` + mentioned.map(button).join("");
   list.innerHTML = html || `<div class="empty-state">Nothing matches.</div>`;
+  pediaListTo(list);
   const entry = (PEDIA || []).find(e => e.key === pediaKey) || best;
   const detail = document.getElementById("pediadetail");
   if (!entry) { detail.innerHTML = `<div class="empty-state">Nothing matches.</div>`; return; }

@@ -94,6 +94,15 @@ Each new item still needs a subscribed play test of its own.
      judged together.
    - **Windows** SmartScreen says "Windows protected your PC": choose
      *More info* then *Run anyway*. Expected, not measured.
+     **Microsoft Defender** finds nothing in the app. Measured on 2026-12-26 on
+     GitHub's Windows runners, x86-64 and ARM, on the published `3c08742a9`
+     with that day's signatures and the cloud check on: the zip and the
+     unpacked folder are clean, and with live protection on a fresh copy
+     passes 12 of 12 and keeps every file. Each build is scanned the same way
+     (the zip and the folder) before it can be published. If one is refused:
+     build again from the next commit; if that is refused too, report the file
+     to Microsoft as wrongly detected (the owner's to send) and leave the
+     published version up. Other antivirus programs are not tested.
 
    **Single-command install & launch (recommended, no browser security stop).**
    A copy fetched from a terminal carries no browser quarantine/Mark-of-the-Web

@@ -2,8 +2,9 @@
 -- tourism and military strength) are available only in the UI on some builds.
 -- Return plain values. Never share a player, city or map object across contexts.
 local function read(object, method, fallback, ...)
-    if object and object[method] then
-        local ok, value = pcall(object[method], object, ...)
+    local fn = object and object[method]
+    if fn then
+        local ok, value = pcall(fn, object, ...)
         if ok and value ~= nil then return value end
     end
     return fallback
@@ -120,18 +121,19 @@ end
 
 -- Give each CIVVIS rival its place in the opening rotation, including
 -- those the app plays. The mod may have to take over later.
-local function inLineup(player)
-    return player and player:IsAlive() and player:IsMajor()
-        and civvisSeat(player:GetID()) and inTest(player:GetID())
+local function inLineup(player, id)
+    if not player or not player:IsAlive() or not player:IsMajor() then return false end
+    id = id or player:GetID()
+    return civvisSeat(id) and inTest(id)
 end
 
 -- CivvisAiFixRest lists the seats left to the mod this turn. It goes
 -- away when the app stops. Never play a turn that is still marked.
-local function eligible(player)
-    if not inLineup(player) or player:IsHuman() then return false end
+local function eligible(player, id)
+    if not inLineup(player, id) or player:IsHuman() then return false end
     if not localGame then return true end
     local rest = ExposedMembers and ExposedMembers.CivvisAiFixRest
-    return type(rest) ~= "string" or string.find(rest, "," .. player:GetID() .. ",", 1, true) ~= nil
+    return type(rest) ~= "string" or string.find(rest, "," .. (id or player:GetID()) .. ",", 1, true) ~= nil
 end
 
 local districtFields = {
@@ -183,7 +185,8 @@ local function forces(s, player)
                     s.navy = s.navy + 1
                 elseif info.Domain == "DOMAIN_LAND" and info.PromotionClass ~= "PROMOTION_CLASS_RECON" then
                     s.troops = s.troops + 1
-                    if (info.Combat or 0) > 0 and (info.RangedCombat or 0) == 0 then s.melee = true end
+                    -- A Catapult fights from afar too, by a number of its own.
+                    if (info.Combat or 0) > 0 and (info.RangedCombat or 0) == 0 and (info.Bombard or 0) == 0 then s.melee = true end
                 end
             end
         end
@@ -291,6 +294,32 @@ local rangedClasses = {
     PROMOTION_CLASS_NAVAL_RANGED = true, PROMOTION_CLASS_NAVAL_RAIDER = true,
 }
 
+-- City sites do not move. Ask the map once for the coordinates in each
+-- direction (including wraps and missing plots at the poles). Keep only
+-- numbers, never a plot, a sight result or the units that were there.
+local approaches = {}
+local function adjacent(x, y, dir)
+    local plot = Map.GetAdjacentPlot(x, y, dir)
+    if plot then return plot:GetX(), plot:GetY() end
+end
+
+local function cityRings(x, y)
+    local row = approaches[y]
+    if not row then row = {} approaches[y] = row end
+    if row[x] then return row[x] end
+    local rings = {}
+    for dir = 0, 5 do
+        local sx, sy = adjacent(x, y, dir)
+        if sx then
+            local cx, cy = adjacent(sx, sy, dir)
+            local ax, ay = adjacent(sx, sy, (dir+1)%6)
+            rings[dir] = {sx, sy, cx, cy, ax, ay}
+        end
+    end
+    row[x] = rings
+    return rings
+end
+
 -- The visibility checks mirror WorldInput.lua:1041, including stealth.
 -- Never ask for another player's unit list or query units on a fogged tile.
 local function homeFront(s, player)
@@ -300,9 +329,11 @@ local function homeFront(s, player)
         and Units and Units.GetUnitsInPlot) then return end
     local diplo = player:GetDiplomacy()
     local all, majors, approaching, ranged
-    local function inspect(plot, outer)
-        if not plot or sight:IsVisible(plot:GetX(), plot:GetY()) ~= true then return end
-        for _, unit in ipairs(Units.GetUnitsInPlot(plot) or {}) do
+    local function inspect(x, y, outer)
+        if sight:IsVisible(x, y) ~= true then return end
+        local units = Units.GetUnitsInPlot(Map.GetPlot(x, y))
+        if not units or not units[1] then return end
+        for _, unit in ipairs(units) do
             if sight:IsUnitVisible(unit) == true and not read(unit, "IsDead", false)
                 and not read(unit, "IsDelayedDeath", false) and not read(unit, "IsEmbarked", false) then
                 local owner = unit:GetOwner()
@@ -328,18 +359,26 @@ local function homeFront(s, player)
     local near, enemy = 0, 0
     for _, city in player:GetCities():Members() do
         all, majors = 0, 0
-        local x, y = city:GetX(), city:GetY()
+        local rings = cityRings(city:GetX(), city:GetY())
         for dir = 0, 5 do
-            local step = Map.GetAdjacentPlot(x, y, dir)
-            if step then
-                inspect(step)
-                local corner = Map.GetAdjacentPlot(step:GetX(), step:GetY(), dir)
-                inspect(corner)
-                inspect(Map.GetAdjacentPlot(step:GetX(), step:GetY(), (dir+1)%6))
-                if s.atWar and corner and not approaching and majors == 0 then
-                    for turn = -1, 1 do
-                        inspect(Map.GetAdjacentPlot(corner:GetX(), corner:GetY(), (dir+turn)%6), true)
+            local path = rings[dir]
+            if path then
+                inspect(path[1], path[2])
+                local cx, cy = path[3], path[4]
+                if cx then inspect(cx, cy) end
+                if path[5] then inspect(path[5], path[6]) end
+                if s.atWar and cx and not approaching and majors == 0 then
+                    -- Leave the outer ring unbuilt until a war calls for it.
+                    if not path.outer then
+                        local outer = {}
+                        for turn = -1, 1 do
+                            local ox, oy = adjacent(cx, cy, (dir+turn)%6)
+                            if ox then outer[#outer+1], outer[#outer+2] = ox, oy end
+                        end
+                        path.outer = outer
                     end
+                    local outer = path.outer
+                    for i = 1, #outer, 2 do inspect(outer[i], outer[i+1], true) end
                 end
             end
         end
@@ -464,8 +503,9 @@ local function cultureRace(s, teams)
 end
 
 -- The strongest of those who live near, as far as it has seen: a city within twelve tiles of one of ours. A friend or an ally
--- cannot attack.
+-- cannot attack. A network game does not tell the strength of anybody: nobody is known to be weak then.
 local function neighbours(s, player)
+    if s.strength <= 0 then return end
     local sight, council = PlayersVisibility and PlayersVisibility[player:GetID()], read(player, "GetDiplomaticAI")
     s.neighbour = 0
     for id, strength in pairs(s.rivals) do
@@ -554,7 +594,7 @@ end
 
 local function observe(id, religion)
     local player = Players[id]
-    if not eligible(player) then return nil end
+    if not eligible(player, id) then return nil end
     replacements()
     local stats = read(player, "GetStats")
     local treasury = read(player, "GetTreasury")

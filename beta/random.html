@@ -2738,6 +2738,12 @@
     // nothing but rounds to it.
     const pct = (x) => (x > 0 && x < 0.0005 ? "<0.1%" : (100 * x).toFixed(x >= 0.1 || !x ? 0 : 1) + "%");
     const plural = (n, one, many) => fmt(n) + " " + (n === 1 ? one : many);
+    // A rule's name in words. The code calls a player a seat, and the victory
+    // it was told to chase its lane.
+    const ruleWords = (tag) => {
+      const said = tag.replace(/-\d+$/, "").replace(/\bseat\b/g, "player").replace(/\blane\b/g, "victory-plan").replace(/\bdiplo\b/g, "diplomacy").replace(/-/g, " ");
+      return said[0].toUpperCase() + said.slice(1);
+    };
     const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const day = (iso) => { const [, m, d] = String(iso).split("-").map(Number); return MONTHS[m - 1] + " " + d; };
     // "Nov 18–21", or "Oct 25–Nov 21" across a month.
@@ -2948,7 +2954,7 @@
       const UNITS = { production: ["Production", " Production a turn", 1], districts: ["districts", " districts", 2], science: ["science", " science a turn", 1], cities: ["cities", " cities", 2] };
       const WHERE = { on: "", live: " \u00b7 on only in live games", off: " \u00b7 off" };
       const signed = (v, places) => { const said = Math.abs(v).toFixed(places); return (Number(said) ? (v < 0 ? "\u2212" : "+") : "") + said; };
-      const named = (tag) => (tag[0].toUpperCase() + tag.slice(1)).replace(/-/g, " ").replace(/ \d+$/, "");
+      const named = ruleWords;
       const looks = ([points, margin]) => (points - margin > 0 ? "is-better" : points + margin < 0 ? "is-worse" : "");
       const share = ([rules, more]) => (rules ? more / rules : 0), thing = (one) => UNITS[one.name][0];
       const often = (one) => { const part = share(one.adds[first]); return part >= 0.8 ? "nearly always" : part >= 0.6 ? "mostly" : part >= 0.4 ? "often" : "seldom"; };
@@ -3027,7 +3033,6 @@
     // A tested rule by its words and what it does. A block of rules switched
     // together is named for the first and counts the rest ("x + 42 more").
     const blockOf = (name) => /^(.+) \+ (\d+) more$/.exec(name);
-    const ruleWords = (tag) => (tag[0].toUpperCase() + tag.slice(1)).replace(/-/g, " ").replace(/ \d+$/, "");
     const ruleName = (name) => { const block = blockOf(name); return block ? ruleWords(block[1]) + " and " + plural(+block[2], "more rule", "more rules") : ruleWords(name); };
     const ruleSays = (name) => { const block = blockOf(name); return block ? fmt(+block[2] + 1) + " rules switched on and off together." : (data.tested_rules || {})[name] || ""; };
     const F = (name) => GAMES.fields.indexOf(name);
@@ -6389,7 +6394,7 @@
       document.getElementById("elo-levels-note").textContent =
         "Every game is one CIVVIS agent against five AI of the level, on 6P Continents at Online speed. Real: Civilization VI’s own AI, over each"
         + " kind of game’s last " + data.days + " days, played by the CIVVIS of the day. Simulated: the same strategies, played for this chart on "
-        + data.taken + ". The rivals there are CIVVIS’s own AI with the level’s bonuses: nothing of Firaxis’s plays. The answer weighs each strategy by how many real games it played."
+        + new Date(data.taken + "T00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) + ". The rivals there are CIVVIS’s own AI with the level’s bonuses: nothing of Firaxis’s plays. The answer weighs each strategy by how many real games it played."
         + " A rival’s Science win is counted at a level with ten or more of them on each side, both kinds of game and both strategies together.";
       document.getElementById("elo-levels").hidden = false;
     })(data.simulated_levels);
@@ -6739,10 +6744,10 @@
       // names the level chosen.
       for (const node of record.querySelectorAll("[data-say]")) node.textContent = worded(node.dataset.say);
       document.getElementById("res-note-self").textContent = "Self-play: CIVVIS AI agents play all six civs, in the simulator; these are the "
-        + "tournament batches the agents' rules are tested in, a game counted once whichever of them won it"
-        + (data.self_play_taken ? ", from a snapshot taken " + day(data.self_play_taken) : "") + ".";
+        + "tournament batches the agents' rules are tested in. Each game counts once, whichever of them won it"
+        + (data.self_play_taken ? ". Counted " + day(data.self_play_taken) : "") + ".";
       document.getElementById("res-note-ai").textContent = "Against the AI: one CIVVIS AI agent inside Civilization VI against the game's own AI "
-        + "at the level chosen, the verification games. A victory by either side counts; an elimination or a stopped game has no "
+        + "at the level chosen. A victory by either side counts; an elimination or a stopped game has no "
         + "victory and is left out, and so is a game played to a turn limit short of 250. "
         + "The small charts leave out turns by which under one win in 200 had come; the table of spans holds every one.";
     };
@@ -6855,11 +6860,11 @@
       const [a, b] = [day(from), day(to)];
       return a.split(" ")[0] === b.split(" ")[0] ? a + "–" + b.split(" ")[1] : a + "–" + b;
     };
-    // A batch is named for the moment it began, `20261121T184151Z-b41a`: as
-    // the Tournaments page writes a moment, `2026-11-21 18:41`.
+    // A batch is named for the moment it began, `20261121T184151Z-b41a`,
+    // and said as `Nov 21, 18:41`.
     const began = (batch) => {
       const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/.exec(String(batch.batch));
-      return m ? m[1] + "-" + m[2] + "-" + m[3] + " " + m[4] + ":" + m[5] : String(batch.began);
+      return m ? day(m[1] + "-" + m[2] + "-" + m[3]) + ", " + m[4] + ":" + m[5] : String(batch.began);
     };
     // A chart is drawn when its plot is first laid out and again when it
     // changes width.
@@ -6960,7 +6965,7 @@
       const newest = walked[walked.length - 1];
       const part = (x) => (100 * x).toFixed(x < 0.0995 ? 1 : 0) + "%";
       const keys = document.getElementById("rnd-path-keys");
-      for (const [name, cls] of [["Steps that stay", ""], ["Steps a walk as one step could save", "is-second"]]) {
+      for (const [name, cls] of [["Steps that stay", ""], ["Steps saved if each walk were one step", "is-second"]]) {
         const item = el("li");
         item.append(el("i", "is-block" + (cls ? " " + cls : "")), name);
         keys.append(item);
@@ -6996,9 +7001,9 @@
         }
         steps.append(el("div", "perf-step-name", name), track, count);
       }
-      document.getElementById("rnd-path-note").textContent = (trail.setup ? "One game: " + text(trail.setup) + ". " : "")
-        + "The newest reading, " + day(newest.taken) + (newest.build ? ", build " + text(newest.build) : "")
-        + ". A reading is the mean of " + fmt(newest.games) + " games on fixed seeds, so two builds are counted on the same worlds.";
+      document.getElementById("rnd-path-note").textContent = (trail.setup ? "One game: " + text(trail.setup).replace("the stock agent on every seat", "the standard CIVVIS agent plays all six") + ". " : "")
+        + "The newest reading, " + day(newest.taken)
+        + ". A reading is the mean of " + fmt(newest.games) + " games on the same maps every time, so any two versions of the program can be compared.";
       document.getElementById("rnd-perf-steps").hidden = false;
     }
 
@@ -7317,7 +7322,7 @@
       for (const h of HOURS.slice().reverse()) {
         const tr = el("tr"), made = el("td");
         made.append(build(h.build));
-        tr.append(el("td", "", String(h.taken).replace("T", " ")), made, el("td", "", fmt(h.games)));
+        tr.append(el("td", "", day(h.taken.slice(0, 10)) + ", " + h.taken.slice(11, 16)), made, el("td", "", fmt(h.games)));
         for (const value of [null, ...h.p, null, null]) tr.append(el("td", "", value == null ? "—" : secs(Number(value))));
         tr.append(el("td", "", h.turns ? fmt(h.turns) + " turns" : "—"), el("td", "", h.turns ? (h.p[1] / h.turns).toFixed(3) + " s" : "—"));
         body.append(tr);
@@ -7331,7 +7336,7 @@
         tr.append(el("td", "", secs(Number((b.fastest || {}).secs))), el("td", "", fmt(b.turns) + " turns"), el("td", "", Number(b.a_turn).toFixed(2) + " s"));
         body.append(tr);
       }
-      const said = { latest: "The batch on the wash, and marked in the table, is the one counted above.", "7": "The batches on the wash, and marked in the table, are the ones counted above.", all: "" };
+      const said = { latest: "The shaded batch, also marked in the table, is the one counted above.", "7": "The shaded batches, also marked in the table, are the ones counted above.", all: "" };
       document.getElementById("perf-batches-counted").textContent = w.batches.length < BATCHES.length ? said[state.window] || "" : "";
       // The answer: the last batch's median beside the newest hour's.
       const was = BATCHES[BATCHES.length - 1], now = HOURS[HOURS.length - 1];
