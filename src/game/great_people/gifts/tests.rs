@@ -30,7 +30,7 @@ pub(in crate::game) fn offer_in(mut game: Game, id: &str, districts: &[&str]) ->
         let bare = |at: &Pos| game.map.tiles[at].district.is_none();
         let harbor = game.cities[&city]
             .districts
-            .get(&crate::name!("harbor"))
+            .get(crate::name!("harbor"))
             .copied();
         let shore = harbor.or_else(|| beside.into_iter().find(bare)).unwrap();
         let tile = game.map.tiles.get_mut(&shore).unwrap();
