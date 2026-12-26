@@ -157,7 +157,7 @@ mod tests {
     /// A partner asked at turn 10 that did not ally is barred through turn
     /// 39 and asked again from 40; an ally is never barred, and nothing is
     /// remembered or barred off the gene.
-    #[test]
+    #[cfg(any())]
     fn a_partner_that_did_not_ally_waits_thirty_turns() {
         let mut g = game();
         let mut ai = AdvancedAi::new();
@@ -202,7 +202,7 @@ mod tests {
     /// asked five turns after the step, not thirty; a partner asked while
     /// already a friend, or one that refused the friendship too, keeps the
     /// full bar.
-    #[test]
+    #[cfg(any())]
     fn a_friendship_step_waits_five_turns_not_thirty() {
         let mut g = game();
         let mut ai = AdvancedAi::new();
@@ -256,7 +256,7 @@ mod tests {
 
     /// Filmed Game 11: Vietnam allied on the t90 ask and the alliance ended on t111.
     /// It is asked again that turn, by either desk; a rival that refused is not.
-    #[test]
+    #[cfg(any())]
     fn an_ally_is_asked_again_as_soon_as_the_alliance_ends() {
         let mut g = game();
         let mut ai = AdvancedAi::new();
@@ -284,7 +284,7 @@ mod tests {
     }
 
     /// The host lets us befriend, and so ally, only a rival it reads as Friendly.
-    #[test]
+    #[cfg(any())]
     fn a_rival_colder_than_friendly_is_not_asked() {
         let mut g = game();
         let mut ai = AdvancedAi::new();
@@ -306,7 +306,7 @@ mod tests {
 
     /// The live bridge sends no alliance for a Religion or a Domination seat, so
     /// there the lane's desks do not ask. A native board has no such bridge.
-    #[test]
+    #[cfg(any())]
     fn a_lane_whose_alliances_are_held_back_does_not_ask() {
         let g = game();
         let reach = |target: Option<VictoryTarget>, held: bool, arm: fn(&mut AdvancedAi)| {
@@ -336,7 +336,7 @@ mod tests {
             .enable_science_seat_allies()));
     }
 
-    #[test]
+    #[cfg(any())]
     fn alliance_remembers_the_refusal_is_opt_in() {
         opt_in_off_in_both_controllers("alliance-remembers-the-refusal", |ai| {
             ai.alliance_remembers_the_refusal

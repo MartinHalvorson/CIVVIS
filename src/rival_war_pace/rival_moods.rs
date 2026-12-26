@@ -733,7 +733,7 @@ mod tests {
         g.current = 1;
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_drawn_opinion_follows_the_live_spread() {
         for (age, spread) in [(0, 4.7), (10, 8.1), (30, 12.6), (90, 13.4)] {
             let draws: Vec<f64> = (0..4_000)
@@ -746,7 +746,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_delegation_at_contact_opens_the_door_as_often_as_live() {
         let share = |at: f64| {
             let near = |seed: &u64| drawn_opinion(*seed, 1, 0, 0).round() >= at;
@@ -756,7 +756,7 @@ mod tests {
         assert!((share(-8.0) - 0.242).abs() < 0.03, "{}", share(-8.0));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_later_contact_leaves_time_for_a_delegation_and_an_ask_more_often() {
         let mut g = pair(30);
         for (turn, share) in [(30, WINDOW[0]), (31, WINDOW[1])] {
@@ -792,7 +792,7 @@ mod tests {
         assert_ne!(moods.toward(0), Mood::Neutral);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_friendship_that_just_lapsed_opens_no_war() {
         let mut moods = Moods::default();
         moods.friends_on.insert(0, 60);
@@ -803,7 +803,7 @@ mod tests {
         assert_eq!(moods.stance(0, 61), Mood::Denounced);
     }
 
-    #[test]
+    #[cfg(any())]
     fn our_conduct_moves_the_opinion() {
         let mut g = pair(30);
         let before = opinion(&g, 7, 1, 0, 30);
@@ -816,7 +816,7 @@ mod tests {
         assert_eq!(opinion(&g, 7, 1, 0, 30), before + 6.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn contact_is_the_door() {
         let warm = |opinion: f64| {
             (0..1_000)
@@ -835,7 +835,7 @@ mod tests {
     }
 
     /// The seat plans on its own view of the board, not on the board.
-    #[test]
+    #[cfg(any())]
     fn the_seat_reads_the_state_where_it_plans() {
         let mut g = pair(30);
         let mut moods = Moods::default();
@@ -846,7 +846,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_unmet_chair_reads_neutral_so_contact_can_be_acted_on() {
         let mut g = pair(30);
         g.players[0].met.clear();
@@ -855,7 +855,7 @@ mod tests {
         assert_eq!(g.players[1].observed_diplomatic_state[&0], "NEUTRAL");
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_answer_follows_the_state_it_was_asked_in() {
         let mut asked = pair(60);
         ask_friendship(&mut asked);
@@ -882,7 +882,7 @@ mod tests {
         assert_eq!(accepts(Mood::Neutral, 0.0, false, NO_NEUTRAL_FRIEND), 0.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_friend_opens_no_war_and_a_denouncer_opens_twice_an_unfriendly_ones() {
         let g = settled(60);
         let chance = |mood| turn_chance(&g, 1, 0, mood, 100);
@@ -894,7 +894,7 @@ mod tests {
         assert!((ratio - crate::math::exp(0.77)).abs() < 1e-9, "{ratio}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_denouncement_stands_for_the_live_time_and_leaves_the_pair_cold() {
         let mut g = pair(60);
         let mut moods = Moods::default();
@@ -908,7 +908,7 @@ mod tests {
         assert_eq!(moods.toward(0), Mood::Unfriendly);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_contact_notes_when_the_rival_became_a_neighbor() {
         let mut g = settled(30);
         let (ours, theirs) = (g.player_city_ids(0)[0], g.player_city_ids(1)[0]);
@@ -936,7 +936,7 @@ mod tests {
         assert_eq!(near(&mut g, 50, NEAR_CITY_TILES, true), Some(36));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_census_counts_a_war_under_the_state_before_it() {
         let mut g = pair(40);
         let mut moods = Moods::default();

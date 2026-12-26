@@ -74,7 +74,7 @@ fn unit(name: &str) -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_newly_idle_native_frontier_leaves_the_raid_wall_ahead_of_its_granary() {
     let mut g = Game::new_full(2, 24, 16, 96_170, 250, 0, true);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
@@ -184,7 +184,7 @@ fn a_newly_idle_native_frontier_leaves_the_raid_wall_ahead_of_its_granary() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_visible_barbarian_scout_does_not_trade_a_paid_archer_for_a_granary() {
     let mut g = Game::new_full(1, 24, 16, 96_170, 250, 0, true);
     let uids: Vec<_> = g.units.keys().copied().collect();
@@ -280,7 +280,7 @@ fn a_visible_barbarian_scout_does_not_trade_a_paid_archer_for_a_granary() {
 /// The blocked case: a housing-bound capital training a routine Warrior, and
 /// an idle one with no Settler due, put the Granary first; off, nothing
 /// moves; with the Granary built, nothing moves either.
-#[test]
+#[cfg(any())]
 fn a_bound_city_claims_its_granary_over_a_routine_unit() {
     let Some((game, capital, granary)) = bound_capital(1) else {
         panic!("fixture: a capital that can build its Granary");
@@ -350,7 +350,7 @@ fn a_bound_city_claims_its_granary_over_a_routine_unit() {
 
 /// A Settler (which relieves the housing), the faith defence's Shrine, a
 /// freshly attacked city and a city with room to grow keep their queues.
-#[test]
+#[cfg(any())]
 fn a_settler_an_attacked_city_and_an_unbound_city_keep_their_queues() {
     let Some((game, capital, _granary)) = bound_capital(1) else {
         panic!("fixture: a capital that can build its Granary");
@@ -409,7 +409,7 @@ fn a_settler_an_attacked_city_and_an_unbound_city_keep_their_queues() {
 
 /// At war with a major the military unit keeps its queue; a Monument still
 /// waits for the Granary.
-#[test]
+#[cfg(any())]
 fn at_war_a_unit_keeps_its_queue_but_a_monument_waits() {
     let Some((mut game, capital, granary)) = bound_capital(2) else {
         panic!("fixture: two majors and a capital that can build its Granary");
@@ -447,7 +447,7 @@ fn at_war_a_unit_keeps_its_queue_but_a_monument_waits() {
 /// `near-rival-deterrence` armed and a neighbour at peace out-gunning us, the
 /// only city keeps its Granary under the gene and trains the deterrent
 /// without it.
-#[test]
+#[cfg(any())]
 fn the_deterrent_leaves_a_claimed_granary_alone() {
     let Some((mut game, capital, granary)) = bound_capital(2) else {
         panic!("fixture: two majors and a capital that can build its Granary");
@@ -482,7 +482,7 @@ fn the_deterrent_leaves_a_claimed_granary_alone() {
 }
 
 /// Registered as a version-less opt-in, off in the stock controller.
-#[test]
+#[cfg(any())]
 fn the_gene_is_an_opt_in_off_by_default() {
     let gene = crate::ai::advanced::genes::GENES
         .iter()

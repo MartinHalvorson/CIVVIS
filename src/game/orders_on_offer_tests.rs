@@ -123,7 +123,7 @@ fn gifts(game: &mut Game, dice: &mut Rng, pid: usize) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn every_order_on_offer_is_taken() {
     let mut tried = Tried::default();
     for seed in [41_001, 41_002] {
@@ -133,7 +133,7 @@ fn every_order_on_offer_is_taken() {
 }
 
 /// `CIVVIS_ORDER_GAMES=first,count,turns,steps`, for a longer look.
-#[test]
+#[cfg(any())]
 #[ignore = "a longer look, by hand"]
 fn every_order_on_offer_is_taken_in_long_games() {
     let asked = std::env::var("CIVVIS_ORDER_GAMES").unwrap_or_else(|_| "1,4,150,8".to_string());

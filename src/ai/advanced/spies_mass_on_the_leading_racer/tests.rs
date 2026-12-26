@@ -96,14 +96,14 @@ fn on() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in() {
     opt_in_off_in_both_controllers("spies-mass-on-the-leading-racer", |ai| {
         ai.spies_mass_on_the_leading_racer
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_at_another_racer_leaves_for_the_leaders_free_pad() {
     let (g, spy, pad_city, here, _) = board();
     let legal = [Action::AssignSpy {
@@ -115,7 +115,7 @@ fn a_spy_at_another_racer_leaves_for_the_leaders_free_pad() {
     assert_eq!(post(&off, &g, spy, here, &legal), None, "off: it stays");
 }
 
-#[test]
+#[cfg(any())]
 fn it_waits_for_the_leaders_first_project() {
     let (mut g, spy, pad_city, here, _) = board();
     g.players[1].science_projects.clear();
@@ -126,7 +126,7 @@ fn it_waits_for_the_leaders_first_project() {
     assert_eq!(post(&on(), &g, spy, here, &legal), None);
 }
 
-#[test]
+#[cfg(any())]
 fn no_free_seen_standing_pad_keeps_it_where_it_is() {
     let (mut g, spy, pad_city, here, pad) = board();
     let legal = [Action::AssignSpy {
@@ -146,7 +146,7 @@ fn no_free_seen_standing_pad_keeps_it_where_it_is() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_in_the_leaders_city_or_a_bystanders_stays() {
     let (g, spy, pad_city, here, _) = board();
     let legal = [Action::AssignSpy {

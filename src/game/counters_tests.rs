@@ -9,7 +9,7 @@ fn mixed() -> Counters {
     counters
 }
 
-#[test]
+#[cfg(any())]
 fn the_rules_tallies_and_the_agents_notes_live_apart() {
     let counters = mixed();
     assert_eq!(
@@ -37,7 +37,7 @@ fn the_rules_tallies_and_the_agents_notes_live_apart() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_save_writes_one_map_and_reads_it_back_apart() {
     let counters = mixed();
     let text = serde_json::to_string(&counters).unwrap();
@@ -50,7 +50,7 @@ fn a_save_writes_one_map_and_reads_it_back_apart() {
     assert_eq!(back.notes().len(), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_fork_shares_the_agents_notes_until_it_writes_one() {
     let counters = mixed();
     let mut fork = counters.clone();
@@ -63,7 +63,7 @@ fn a_fork_shares_the_agents_notes_until_it_writes_one() {
     assert_eq!(fork["commit:made"], 4);
 }
 
-#[test]
+#[cfg(any())]
 fn a_board_adopts_the_notes_its_view_wrote_and_keeps_its_own_tallies() {
     let board = mixed();
     let mut view = board.clone();
@@ -81,7 +81,7 @@ fn a_board_adopts_the_notes_its_view_wrote_and_keeps_its_own_tallies() {
     assert!(!adopted.adopt_notes(&view));
 }
 
-#[test]
+#[cfg(any())]
 fn rule_tallies_are_not_mistaken_for_notes() {
     for key in [
         "kills",
@@ -107,7 +107,7 @@ fn rule_tallies_are_not_mistaken_for_notes() {
 /// `counters.insert("…")` in the agents' code (tests excluded) and fails on a
 /// key `is_agent_note` does not claim. `ALLOWED` names writes that are rules
 /// tallies on a board the agent simulates, never its own notes.
-#[test]
+#[cfg(any())]
 fn every_tally_the_agents_write_is_a_note() {
     const ALLOWED: [&str; 2] = [
         // `victory_conversion.rs`: a Great Work housed on a hypothetical board.

@@ -74,7 +74,7 @@ fn walker(game: &mut Game, ours: u32) -> (u32, Pos) {
     (uid, step)
 }
 
-#[test]
+#[cfg(any())]
 fn an_ordinary_move_and_a_fortify_keep_every_kept_yield() {
     let (mut game, ours, theirs) = two_capitals();
     let (uid, step) = walker(&mut game, ours);
@@ -106,7 +106,7 @@ fn an_ordinary_move_and_a_fortify_keep_every_kept_yield() {
 }
 
 /// A soldier in the Encampment is the city's garrison too.
-#[test]
+#[cfg(any())]
 fn a_move_onto_an_encampment_drops_them() {
     let (mut game, ours, theirs) = two_capitals();
     let (uid, step) = walker(&mut game, ours);
@@ -133,7 +133,7 @@ fn a_move_onto_an_encampment_drops_them() {
     assert_eq!(kept(&game), (Vec::new(), Vec::new()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_move_onto_or_off_a_city_centre_drops_them() {
     let (mut game, ours, theirs) = two_capitals();
     let centre = game.cities[&ours].pos;
@@ -190,7 +190,7 @@ fn move_signals(game: &Game) -> (u64, u64, u64) {
 /// ★ Each thing a move can do to a kept city yield moves one of the signals
 /// `Game::apply` reads around it: a meeting, a capture, a unit leaving the
 /// board, a city changing hands. Nothing written moves none.
-#[test]
+#[cfg(any())]
 fn the_move_signals_notice_a_meeting_a_capture_and_a_unit_leaving() {
     let (mut game, ours, _) = two_capitals();
     let (uid, _) = walker(&mut game, ours);

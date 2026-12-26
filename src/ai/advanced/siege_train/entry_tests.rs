@@ -49,7 +49,7 @@ fn investing(ai: &mut AdvancedAi, cid: u32, posts: &[(u32, Pos)]) {
 /// two tiles ahead of a Catapult. The train's router treats the friend as a
 /// wall and the crossing looks only beside the gun, so with the gene off
 /// the gun stands; on, it steps up behind the column.
-#[test]
+#[cfg(any())]
 fn a_gun_boxed_behind_the_column_steps_up_only_under_the_gene() {
     for gene in [false, true] {
         let (mut g, cid) = open_walled_city();

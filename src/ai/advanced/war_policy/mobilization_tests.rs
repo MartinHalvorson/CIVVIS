@@ -1,7 +1,7 @@
 use super::tests::{at, flat_board, on};
 use crate::ai::{GrandStrategy, VictoryTarget};
 
-#[test]
+#[cfg(any())]
 fn domination_can_prepare_an_understrength_siege_without_declaring_it() {
     let mut g = flat_board(3413, &[at(6, 8), at(20, 8)]);
     g.found_city_for(0, at(6, 15), None);

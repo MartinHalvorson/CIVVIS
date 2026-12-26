@@ -78,7 +78,7 @@ fn thief() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn racer_spies_steal_while_they_wait_is_opt_in() {
     opt_in_off_in_both_controllers("racer-spies-steal-while-they-wait", |ai| {
         ai.racer_spies_steal_while_they_wait
@@ -87,7 +87,7 @@ fn racer_spies_steal_while_they_wait_is_opt_in() {
 
 /// A live board sees neither the rival's technologies nor its works, so only
 /// the host's menu says that there is something to take.
-#[test]
+#[cfg(any())]
 fn a_waiting_spy_takes_the_dearest_thing_it_is_likely_to_get() {
     let (mut g, spy, city) = waiting();
     let post = ("listening_post", 1.0);

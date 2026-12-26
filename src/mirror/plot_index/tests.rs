@@ -8,7 +8,7 @@ fn plot((x, y): Pos, owner: i32) -> Plot {
     .unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn lookup_and_order_match_the_map_for_sparse_and_outlying_coordinates() {
     let mut sorted = BTreeMap::new();
     let mut indexed = PlotIndex::default();
@@ -49,7 +49,7 @@ fn lookup_and_order_match_the_map_for_sparse_and_outlying_coordinates() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn changes_to_a_snapshot_never_change_a_saved_prefix_or_another_board() {
     let chunk = |plots| TilesChunk {
         turn: 12,

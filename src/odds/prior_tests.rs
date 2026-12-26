@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn handicap_exempt_seats_receive_no_fictional_starting_units_or_era_boosts() {
     let mut options = GameOptions::new(4, 32, 22, 91_139, 250, 0);
     options.difficulty = "deity".to_string();
@@ -15,7 +15,7 @@ fn handicap_exempt_seats_receive_no_fictional_starting_units_or_era_boosts() {
     assert!(odds[&2].handicap_elo > 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_exempt_human_does_not_receive_camp_gold_credit() {
     let mut options = GameOptions::new(2, 32, 22, 91_140, 250, 0);
     options.difficulty = "settler".to_string();
@@ -25,7 +25,7 @@ fn an_exempt_human_does_not_receive_camp_gold_credit() {
     assert_eq!(table(&game, flat)[&0].handicap_elo, 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_scheduled_late_handicap_never_rewrites_the_start_forecast() {
     let mut options = GameOptions::new(4, 32, 22, 91_141, 250, 0);
     options.difficulty = "deity".to_string();

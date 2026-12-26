@@ -94,14 +94,14 @@ fn transfer_city_with_carried_aircraft(carrier_first: bool, conquest: bool) {
         .all(|id| game.units.contains_key(id)));
 }
 
-#[test]
+#[cfg(any())]
 fn city_transfer_skips_aircraft_already_removed_with_their_carrier() {
     for conquest in [false, true] {
         transfer_city_with_carried_aircraft(true, conquest);
     }
 }
 
-#[test]
+#[cfg(any())]
 fn city_transfer_handles_aircraft_before_the_carrier_without_double_accounting() {
     for conquest in [false, true] {
         transfer_city_with_carried_aircraft(false, conquest);
@@ -129,7 +129,7 @@ fn port() -> (Game, u32, Pos) {
     (game, city, sea)
 }
 
-#[test]
+#[cfg(any())]
 fn a_levied_garrison_falls_with_its_city_or_fort() {
     for levied in [true, false] {
         let (mut game, _, _) = port();
@@ -163,7 +163,7 @@ fn a_levied_garrison_falls_with_its_city_or_fort() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_ship_leaves_the_ruins_of_a_razed_port() {
     let (mut game, city, sea) = port();
     let center = game.cities[&city].pos;

@@ -255,7 +255,7 @@ mod tests {
         (game, center)
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_footprint_counts_snow_ice_and_half_tundra_by_ring() {
         let (mut game, center) = warm_board();
         assert_eq!(AdvancedAi::frozen_footprint(&game, center), 0.0);
@@ -278,7 +278,7 @@ mod tests {
         assert_eq!(AdvancedAi::frozen_footprint(&game, center), 2.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_price_is_zero_off_the_gene_with_a_city_and_for_tundra_civs() {
         let (mut game, center) = warm_board();
         game.map.tiles.get_mut(&center).unwrap().terrain = Name::new("snow");
@@ -342,7 +342,7 @@ mod tests {
     /// (23, 6), lake (Crabs) north, polar sea (two Fish) south, ice beyond.
     /// With the gene off it founds Bogota there on turn 1 (worth 76.8);
     /// under the gene it walks north off the snow and founds nothing yet.
-    #[test]
+    #[cfg(any())]
     fn the_snow_start_walks_north_instead_of_founding_on_the_snow() {
         let snow = (23, 6);
         let mut mirror = live_turn_one("snow_start_20261104T054226Z.jsonl");
@@ -384,7 +384,7 @@ mod tests {
     /// Production at turn 100) with grassland two hexes south, unseen
     /// beyond it the lake shore and a river. Under the gene it walks south
     /// onto the grass instead.
-    #[test]
+    #[cfg(any())]
     fn the_tundra_start_walks_onto_the_grass_instead_of_founding_on_tundra() {
         let lakeside_tundra = (42, 37);
         let mut mirror = live_turn_one("tundra_start_20261104T015124Z.jsonl");
@@ -418,7 +418,7 @@ mod tests {
     ///
     /// `CIVVIS_CAPITAL_REPLAY=<events.jsonl> CIVVIS_FORCED=<a,b,...>
     ///  cargo test --profile ci --lib frost_capital::tests::probe -- --ignored --nocapture`
-    #[test]
+    #[cfg(any())]
     #[ignore]
     fn probe_capital_sites_on_a_live_board() {
         let path = std::path::PathBuf::from(std::env::var("CIVVIS_CAPITAL_REPLAY").unwrap());

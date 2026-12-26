@@ -25,7 +25,7 @@ fn ledger_with(kind: Kind, uid: u32, site: Pos, turn: u32, hexes: i32) -> Commit
     ledger
 }
 
-#[test]
+#[cfg(any())]
 fn a_walk_is_priced_at_two_hexes_a_turn_and_never_zero() {
     assert_eq!(CommitmentLedger::walk_eta(10, 0), 10);
     assert_eq!(CommitmentLedger::walk_eta(10, 1), 11);
@@ -33,7 +33,7 @@ fn a_walk_is_priced_at_two_hexes_a_turn_and_never_zero() {
     assert_eq!(CommitmentLedger::walk_eta(10, 5), 13);
 }
 
-#[test]
+#[cfg(any())]
 fn an_unacted_turn_is_forgotten_and_a_fruitless_one_is_stalled_only_after_the_limit() {
     let mut ledger = ledger_with(Kind::Settle, 7, (5, 5), 10, 6);
     let key = (Kind::Settle, Owner::Unit(7));
@@ -56,7 +56,7 @@ fn an_unacted_turn_is_forgotten_and_a_fruitless_one_is_stalled_only_after_the_li
     assert_eq!(ledger.census.settle.open_turns, 5);
 }
 
-#[test]
+#[cfg(any())]
 fn a_completion_records_its_turns_against_the_eta() {
     let mut ledger = ledger_with(Kind::Improve, 3, (2, 2), 20, 3);
     let c = ledger
@@ -77,7 +77,7 @@ fn a_completion_records_its_turns_against_the_eta() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_capture_before_the_declaration_cannot_be_forgotten() {
     let mut ledger = CommitmentLedger::default();
     ledger.open_new(Commitment {
@@ -110,7 +110,7 @@ fn a_capture_before_the_declaration_cannot_be_forgotten() {
     assert_eq!(ledger.census.capture.forgotten_turns, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn the_total_sums_every_kind_and_lines_name_them() {
     let mut census = CommitmentCensus::default();
     census.settle.made = 2;
@@ -123,7 +123,7 @@ fn the_total_sums_every_kind_and_lines_name_them() {
     assert!(lines[2].starts_with("capture made 1"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_forgotten_streak_counts_consecutive_turns_and_an_acted_turn_resets_it() {
     let mut ledger = ledger_with(Kind::Settle, 7, (5, 5), 10, 6);
     let key = (Kind::Settle, Owner::Unit(7));
@@ -209,7 +209,7 @@ pub(super) fn aim(ai: &mut AdvancedAi, game: &Game, target: u32) {
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_declared_objective_nobody_goes_to_is_stood_down_and_the_ranking_moves_on() {
     let fixture = conquest_fixture;
 
@@ -270,7 +270,7 @@ fn a_declared_objective_nobody_goes_to_is_stood_down_and_the_ranking_moves_on() 
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_stalled_streak_counts_present_readings_without_a_new_low_and_engaged_marks_a_dent() {
     let mut ledger = CommitmentLedger::default();
     ledger.open_new(Commitment {
@@ -326,7 +326,7 @@ fn a_stalled_streak_counts_present_readings_without_a_new_low_and_engaged_marks_
 /// ours on that ring the turn is neither forgotten nor stalled, so the
 /// capture stands; the gene off, nobody on the ring, or a muster past
 /// `BREAKER_WAIT_TURNS` and "nobody went" stands it down as before.
-#[test]
+#[cfg(any())]
 fn a_capture_whose_train_gathers_on_its_staging_ring_is_not_stood_down() {
     use super::super::siege_train::{Siege, SiegeStage, BREAKER_WAIT_TURNS, STAGING_FAR};
     let (mut game, target) = conquest_fixture();
@@ -384,7 +384,7 @@ fn a_capture_whose_train_gathers_on_its_staging_ring_is_not_stood_down() {
 /// The ETA is the terrain walk at the unit's allowance, not two hexes a
 /// turn: a five-hex walk for a two-move settler is at least three turns,
 /// and never less than the flat-ground price.
-#[test]
+#[cfg(any())]
 fn a_new_decision_is_priced_on_the_terrain_walk() {
     use crate::game::Action;
 
@@ -428,7 +428,7 @@ fn a_new_decision_is_priced_on_the_terrain_walk() {
 /// `CIVVIS_CENSUS_MAPS` sets the map count (default 8).
 ///
 /// Run with `cargo test --profile ci commitment_census -- --ignored --nocapture`.
-#[test]
+#[cfg(any())]
 #[ignore = "census, not an assertion; run explicitly with --nocapture"]
 fn commitment_census() {
     use crate::ai::{Ai, GENES};

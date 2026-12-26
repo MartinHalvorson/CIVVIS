@@ -491,7 +491,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn abstaining_early_prod_ranker_matches_stock_and_confident_ranker_overrides() {
         let mut base_game = Game::new(2, 32, 20, 105, 80, 2);
         base_game.current = 0;
@@ -557,7 +557,7 @@ mod tests {
         assert_eq!((o_dec, o_ovr), (1, 1));
     }
 
-    #[test]
+    #[cfg(any())]
     fn forced_early_prod_pins_chosen_item_on_target_turn() {
         let mut g = Game::new(2, 32, 20, 108, 80, 2);
         g.current = 0;

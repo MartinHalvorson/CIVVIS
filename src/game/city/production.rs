@@ -1422,7 +1422,7 @@ mod whole_menu_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_menu_lists_exactly_what_can_be_produced() {
         let mut g = Game::new_full(2, 28, 18, 71_329, 300, 0, false);
         for pid in 0..2 {

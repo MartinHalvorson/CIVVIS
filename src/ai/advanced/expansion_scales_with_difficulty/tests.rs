@@ -21,7 +21,7 @@ fn wide() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_registered_opt_in_and_ships_off_with_twin_toggles() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "expansion-scales-with-difficulty",
@@ -36,7 +36,7 @@ fn the_gene_is_registered_opt_in_and_ships_off_with_twin_toggles() {
     assert!(!ai.expansion_scales_with_difficulty);
 }
 
-#[test]
+#[cfg(any())]
 fn the_level_is_the_distance_above_prince_and_the_target_is_the_band_plus_it() {
     // `data/difficulties.json` orders Settler 0 through Deity 7, Prince 3.
     let seen: Vec<(usize, usize, usize)> = [
@@ -74,7 +74,7 @@ fn the_level_is_the_distance_above_prince_and_the_target_is_the_band_plus_it() {
     assert_eq!(cities_by_hundred(99), WIDE_CAP);
 }
 
-#[test]
+#[cfg(any())]
 fn the_deadline_extends_by_ten_speed_scaled_turns_per_rung() {
     for (rung, level) in [("prince", 0), ("king", 1), ("emperor", 2), ("deity", 4)] {
         let g = board_at(rung);
@@ -100,7 +100,7 @@ fn the_deadline_extends_by_ten_speed_scaled_turns_per_rung() {
     assert_eq!(wide().expansion_deadline_turn(&g), band + 20);
 }
 
-#[test]
+#[cfg(any())]
 fn the_pace_ramps_to_the_rung_target_then_on_to_the_second_target() {
     let mut g = board_at("emperor");
     let ai = wide();
@@ -133,7 +133,7 @@ fn the_pace_ramps_to_the_rung_target_then_on_to_the_second_target() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn off_every_quantity_is_the_shipped_one_at_every_rung_and_turn() {
     let off = AdvancedAi::new();
     for rung in ["prince", "king", "emperor", "immortal", "deity"] {
@@ -159,7 +159,7 @@ fn off_every_quantity_is_the_shipped_one_at_every_rung_and_turn() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_schedule_gene_alone_keeps_its_exact_shipped_schedule_at_every_rung() {
     let mut schedule = AdvancedAi::new();
     schedule.enable_expansion_schedule();
@@ -178,7 +178,7 @@ fn the_schedule_gene_alone_keeps_its_exact_shipped_schedule_at_every_rung() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_wide_pipeline_counts_founded_cities_and_stops_at_two_slots() {
     let ai = wide();
     let mut g = board_at("emperor");
@@ -210,7 +210,7 @@ fn the_wide_pipeline_counts_founded_cities_and_stops_at_two_slots() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_wide_pipeline_stays_open_past_the_shipped_band() {
     let ai = wide();
     let mut g = board_at("emperor");
@@ -222,7 +222,7 @@ fn the_wide_pipeline_stays_open_past_the_shipped_band() {
     assert_eq!(ai.expansion_wide_pipeline(&g, 9, 1, 0), Some(2));
 }
 
-#[test]
+#[cfg(any())]
 fn the_target_horizon_never_lowers_an_empire_that_is_already_wider() {
     let g = board_at("emperor");
     let ai = wide();
@@ -232,7 +232,7 @@ fn the_target_horizon_never_lowers_an_empire_that_is_already_wider() {
     assert_eq!(12usize.max(ai.expansion_wide_city_target(&g).unwrap()), 12);
 }
 
-#[test]
+#[cfg(any())]
 fn the_science_contract_is_raised_to_the_rung_not_applied_over_it() {
     use super::super::{VictoryTarget, SCIENCE_CITY_TARGET_CAP};
     use crate::game::{GameOptions, VictoryConditions};

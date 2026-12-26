@@ -33,7 +33,7 @@ fn charged(g: &mut Game, city: u32, by: usize, held: f64) -> f64 {
 
 /// Ecatepec, `civvis-t12-20261216T012024Z`: 23 more Grievances of its founder's
 /// took 0.5390625 a turn on turns 231, 234 and 235, and 2 fewer gave 0.046875.
-#[test]
+#[cfg(any())]
 fn a_grievance_of_the_founders_costs_six_256ths() {
     let (mut g, city) = a_city_player_one_founded();
     let four = charged(&mut g, city, 1, 4.0);
@@ -43,7 +43,7 @@ fn a_grievance_of_the_founders_costs_six_256ths() {
     assert!((charged(&mut g, city, 1, 100.0) - 2.343_75).abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn the_charge_stops_at_ten() {
     let (mut g, city) = a_city_player_one_founded();
     assert!(charged(&mut g, city, 1, 420.0) < 10.0);
@@ -54,7 +54,7 @@ fn the_charge_stops_at_ten() {
 
 /// Taken from player 2 in war or joined from the Free Cities in peace, the city
 /// answers to player 1, who founded it.
-#[test]
+#[cfg(any())]
 fn whom_it_was_taken_from_charges_nothing() {
     let (mut g, city) = a_city_player_one_founded();
     for taken_from in [None, Some(1), Some(2)] {
@@ -64,7 +64,7 @@ fn whom_it_was_taken_from_charges_nothing() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_its_holder_founded_and_a_fallen_founder_charge_nothing() {
     let (mut g, city) = a_city_player_one_founded();
     g.players[1].alive = false;

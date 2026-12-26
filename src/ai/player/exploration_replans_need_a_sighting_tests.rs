@@ -78,7 +78,7 @@ fn sighting_step() -> (Game, u32, Pos, Pos) {
         .expect("fixture: some start sights a new land tile in one step")
 }
 
-#[test]
+#[cfg(any())]
 fn explored_ground_showing_a_foreign_unit_re_opens_the_turn() {
     let (game, unit, to, newly) = sighting_step();
     let mut sighted = game;

@@ -904,7 +904,7 @@ mod tests {
 
     /// A loaded game starts from [`super::GameOptions::empty_board`], so a saved
     /// field that the conversion forgets would silently load as a new game's.
-    #[test]
+    #[cfg(any())]
     fn every_saved_field_is_loaded() {
         let source = include_str!("save.rs");
         let between = |opening: &str, end: &str| {

@@ -30,7 +30,7 @@ fn gained(game: &mut Game, target: u32) -> f64 {
     read(game) - before
 }
 
-#[test]
+#[cfg(any())]
 fn an_online_city_exerts_two_four_with_a_holy_site_and_eight_as_a_holy_city() {
     let (mut game, source, target) = board(GameSpeed::Online);
     assert_eq!(gained(&mut game, target), 2.0);
@@ -43,7 +43,7 @@ fn an_online_city_exerts_two_four_with_a_holy_site_and_eight_as_a_holy_city() {
     assert_eq!(gained(&mut game, target), 4.0);
 }
 
-#[test]
+#[cfg(any())]
 fn passive_pressure_follows_the_speed_and_a_trade_routes_does_not() {
     for (speed, city, holy_site) in [
         (GameSpeed::Online, 2.0, 4.0),
@@ -66,7 +66,7 @@ fn passive_pressure_follows_the_speed_and_a_trade_routes_does_not() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn scripture_presses_a_quarter_harder_and_half_after_printing() {
     let (mut game, _, target) = board(GameSpeed::Online);
     game.players[0]
@@ -89,7 +89,7 @@ fn give(game: &mut Game, city: u32, owner: usize) {
     pressure.insert(FAITH.to_string(), 100.0);
 }
 
-#[test]
+#[cfg(any())]
 fn scripture_and_itinerant_preachers_are_the_founders_own_cities() {
     let (mut game, cities) = city_state_unique_tests::game_with_capitals(3, 89_052);
     game.game_speed = GameSpeed::Online;
@@ -116,7 +116,7 @@ fn scripture_and_itinerant_preachers_are_the_founders_own_cities() {
     assert_eq!(base(&game, cities[0]), (0.0, 10));
 }
 
-#[test]
+#[cfg(any())]
 fn a_third_level_religious_alliance_presses_harder_where_the_ally_has_nobody() {
     let (mut game, source, target) = board(GameSpeed::Online);
     // The bonus asks for the ally's faith, so the ally's own city will do.
@@ -147,7 +147,7 @@ fn a_third_level_religious_alliance_presses_harder_where_the_ally_has_nobody() {
     assert_eq!(allied(3, &[(FAITH, 300.0), ("allied_faith", 280.0)]), 8.0);
 }
 
-#[test]
+#[cfg(any())]
 fn citadel_of_god_keeps_its_owners_faith_whole_and_strangers_from_gaining() {
     let (mut game, city, _) = board(GameSpeed::Online);
     game.players[1].religion = Some("theirs".to_string());

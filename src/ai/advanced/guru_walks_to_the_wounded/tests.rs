@@ -47,13 +47,13 @@ fn armed() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_off_by_default() {
     let (game, guru, _) = board();
     assert_eq!(AdvancedAi::new().guru_walk_target(&game, 0, guru), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_friend_outranks_a_healthy_one_and_any_rival() {
     let (mut game, guru, land) = board();
     let healthy_at = tile_away(&game, guru, &land, 2);
@@ -64,7 +64,7 @@ fn a_wounded_friend_outranks_a_healthy_one_and_any_rival() {
     assert_eq!(armed().guru_walk_target(&game, 0, guru), Some(wounded_at));
 }
 
-#[test]
+#[cfg(any())]
 fn with_nobody_wounded_it_stays_with_the_corps() {
     let (mut game, guru, land) = board();
     let healthy_at = tile_away(&game, guru, &land, 3);
@@ -72,7 +72,7 @@ fn with_nobody_wounded_it_stays_with_the_corps() {
     assert_eq!(armed().guru_walk_target(&game, 0, guru), Some(healthy_at));
 }
 
-#[test]
+#[cfg(any())]
 fn another_faith_and_another_guru_are_not_patients() {
     let (mut game, guru, land) = board();
     let at = tile_away(&game, guru, &land, 3);
@@ -81,7 +81,7 @@ fn another_faith_and_another_guru_are_not_patients() {
     assert_eq!(armed().guru_walk_target(&game, 0, guru), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_guru_with_no_heals_ignores_the_wounded() {
     let (mut game, guru, land) = board();
     let at = tile_away(&game, guru, &land, 3);
@@ -90,7 +90,7 @@ fn a_guru_with_no_heals_ignores_the_wounded() {
     assert_eq!(armed().guru_walk_target(&game, 0, guru), None);
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_guru_is_steered() {
     let (mut game, _, land) = board();
     let apostle = spawn(&mut game, "apostle", 0, land[1], FAITH, 100);

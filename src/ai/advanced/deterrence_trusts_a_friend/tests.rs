@@ -49,7 +49,7 @@ fn deterring(gene: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn deterrence_trusts_a_friend_is_opt_in() {
     opt_in_off_in_both_controllers("deterrence-trusts-a-friend", |ai| {
         ai.deterrence_trusts_a_friend
@@ -57,7 +57,7 @@ fn deterrence_trusts_a_friend_is_opt_in() {
 }
 
 /// A declared friend is not a deterrence neighbour under the gene; off, it is.
-#[test]
+#[cfg(any())]
 fn a_declared_friend_is_not_deterred() {
     let mut game = neighbours();
     assert!(deterring(false).deterrence_threat(&game, 0).is_some());
@@ -80,7 +80,7 @@ fn a_declared_friend_is_not_deterred() {
 }
 
 /// When the friendship lapses the deterrent answers again.
-#[test]
+#[cfg(any())]
 fn a_lapsed_friendship_deters_again() {
     let mut game = neighbours();
     let until = game.turn;

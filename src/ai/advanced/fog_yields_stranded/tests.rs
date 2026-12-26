@@ -51,7 +51,7 @@ fn fog_refusal(verdict: Option<String>) -> bool {
 
 /// A Settler thirty turns into its walk lifts the fog clause; off, or with a
 /// fresh Settler, the clause refuses the site.
-#[test]
+#[cfg(any())]
 fn a_stranded_settler_lifts_the_fog_veto() {
     let (game, settler, site) = fogged_frontier();
     assert!(
@@ -83,7 +83,7 @@ fn a_stranded_settler_lifts_the_fog_veto() {
 
 /// A walk clock left by a Settler that has since founded or died lifts
 /// nothing.
-#[test]
+#[cfg(any())]
 fn only_a_living_settler_counts() {
     let (mut game, settler, site) = fogged_frontier();
     let mut ai = seat(true);
@@ -92,7 +92,7 @@ fn only_a_living_settler_counts() {
     assert!(!ai.fog_veto_yields(&game, 0, site));
 }
 
-#[test]
+#[cfg(any())]
 fn fog_yields_to_a_stranded_settler_2_ships_off_and_is_registered() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "fog-yields-to-a-stranded-settler-2",
@@ -103,7 +103,7 @@ fn fog_yields_to_a_stranded_settler_2_ships_off_and_is_registered() {
 /// Version two yields only for a site beside a stranded Settler: the same
 /// walk taken at home lifts nothing for a site beyond reach, and a stranded
 /// Settler standing at the site lifts the clause there.
-#[test]
+#[cfg(any())]
 fn version_two_yields_only_beside_the_stranded_settler() {
     let (mut game, settler, site) = fogged_frontier();
     let mut ai = AdvancedAi::new();

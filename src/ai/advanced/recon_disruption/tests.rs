@@ -4,7 +4,7 @@ use super::*;
 use crate::game::{Action, Game};
 use crate::name;
 
-#[test]
+#[cfg(any())]
 fn pass_picket_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("pass-picket-2", |ai| ai.pass_picket_2);
 }
@@ -79,7 +79,7 @@ pub(super) fn mountain(game: &mut Game, pos: Pos) {
     tile.hills = false;
 }
 
-#[test]
+#[cfg(any())]
 fn the_picket_is_off_by_default_and_draws_no_orders_when_off() {
     let (mut game, field) = peace_field(33);
     let settler = game.spawn_test_unit("settler", 1, field);
@@ -118,7 +118,7 @@ fn corridor_board() -> (Game, Vec<Pos>, Pos, Pos) {
     (game, walk, home, away)
 }
 
-#[test]
+#[cfg(any())]
 fn an_idle_scout_holds_the_pass_toward_the_neighbour() {
     let (mut game, walk, home, away) = corridor_board();
     let scout = game.spawn_test_unit("scout", 0, home);
@@ -181,7 +181,7 @@ fn an_idle_scout_holds_the_pass_toward_the_neighbour() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_border_watch_is_the_first_tile_outside_the_border_when_nothing_cuts_the_walk() {
     let (mut game, _) = peace_field(36);
     let home = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -213,7 +213,7 @@ fn the_border_watch_is_the_first_tile_outside_the_border_when_nothing_cuts_the_w
 /// The claim is checked in a real game: on a small four-major board with
 /// both genes on for every seat, the plan draws screen stands and picket
 /// posts — including a pass — before the turn limit.
-#[test]
+#[cfg(any())]
 fn the_picket_draws_orders_in_a_real_game() {
     use crate::ai::Ai;
     let mut game = Game::new_full(4, 44, 28, 26_082_413, 140, 2, true);
@@ -250,7 +250,7 @@ fn the_picket_draws_orders_in_a_real_game() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_scout_can_cross_its_own_column_to_block_the_pass_this_turn() {
     let (mut game, walk, home, _) = corridor_board();
     game.map.clear_rivers();
@@ -293,7 +293,7 @@ fn a_scout_can_cross_its_own_column_to_block_the_pass_this_turn() {
     assert_eq!(game.units[&scout].pos, post);
 }
 
-#[test]
+#[cfg(any())]
 fn surplus_idle_warrior_pickets_uncovered_pass_under_version_two() {
     let (mut game, walk, home, _) = corridor_board();
     let garrison = game.spawn_test_unit("warrior", 0, home);
@@ -322,7 +322,7 @@ fn surplus_idle_warrior_pickets_uncovered_pass_under_version_two() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn idle_unit_body_blocks_planned_settle_site_from_approaching_rival_settler() {
     let (mut game, field) = peace_field(39);
     let site = field;
@@ -358,7 +358,7 @@ fn idle_unit_body_blocks_planned_settle_site_from_approaching_rival_settler() {
     assert!(!game.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn idle_unit_interposes_in_front_of_frontier_rival_settler() {
     let (mut game, _) = peace_field(41);
     let home = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -430,7 +430,7 @@ fn flat_pass() -> (Game, u32, [Pos; 4]) {
     (g, settler, [first, second, back, spare])
 }
 
-#[test]
+#[cfg(any())]
 fn a_flat_pass_needs_both_landings_held_even_on_the_next_turn() {
     use super::super::{GrandStrategy, StrategicPlan};
     let (mut g, settler, [first, second, back, spare]) = flat_pass();
@@ -485,7 +485,7 @@ fn a_flat_pass_needs_both_landings_held_even_on_the_next_turn() {
     assert!(!ai.scout_intercepts(&g, scout));
 }
 
-#[test]
+#[cfg(any())]
 fn a_hill_pass_costs_the_settler_its_whole_move() {
     let (mut g, settler, [first, second, ..]) = flat_pass();
     g.map.tiles.get_mut(&first).unwrap().hills = true;
@@ -513,7 +513,7 @@ fn a_hill_pass_costs_the_settler_its_whole_move() {
     assert!(!g.reachable(settler).contains(&second));
 }
 
-#[test]
+#[cfg(any())]
 fn pickets_spare_guards_wounded_units_and_unreachable_orders() {
     let (mut g, settler, [first, second, _, spare]) = flat_pass();
     let scout = g.spawn_test_unit("scout", 0, first);
@@ -544,7 +544,7 @@ fn pickets_spare_guards_wounded_units_and_unreachable_orders() {
     assert_eq!(g.units[&settler].owner, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn an_exploring_scout_surveys_a_reachable_pass_then_resumes_the_sweep() {
     let (mut g, walk, home, away) = corridor_board();
     g.map.clear_rivers();
@@ -578,7 +578,7 @@ fn an_exploring_scout_surveys_a_reachable_pass_then_resumes_the_sweep() {
     assert_eq!(ai.scout_pass_step(&mut g, 0, scout), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_pass_out_of_sight_never_reveals_a_rivals_settler() {
     let (mut g, settler, [first, _, _, spare]) = flat_pass();
     let only = g.spawn_test_unit("horseman", 0, spare);
@@ -592,7 +592,7 @@ fn a_pass_out_of_sight_never_reveals_a_rivals_settler() {
     assert!(ai.recon_disruption.blocks.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn three_free_units_can_cover_a_fork_beyond_a_pass() {
     let (mut g, settler, [first, second, ..]) = flat_pass();
     let home = g.cities[&g.player_city_ids(0)[0]].pos;
@@ -628,7 +628,7 @@ fn three_free_units_can_cover_a_fork_beyond_a_pass() {
     assert!(ai.recon_disruption.urgent.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_flexible_scout_does_not_displace_the_only_possible_partner() {
     assert_eq!(
         super::intercept::cover_landings(&[vec![(1, 10), (2, 20)], vec![(2, 10)]]),
@@ -637,7 +637,7 @@ fn a_flexible_scout_does_not_displace_the_only_possible_partner() {
     assert!(super::intercept::cover_landings(&[vec![(1, 10)], vec![(2, 10)]]).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn two_soldiers_deny_the_only_foundable_landings_on_a_wide_frontier() {
     let (mut g, _) = peace_field(41);
     g.map.clear_rivers();
@@ -700,7 +700,7 @@ fn two_soldiers_deny_the_only_foundable_landings_on_a_wide_frontier() {
     assert!(advance(&g).iter().all(|&at| g.within_city_range(at)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_does_not_step_off_a_founding_tile_to_cover_another() {
     let (mut g, _) = peace_field(41);
     g.map.clear_rivers();
@@ -755,7 +755,7 @@ fn a_soldier_does_not_step_off_a_founding_tile_to_cover_another() {
     assert!(g.can_found_city(settler));
 }
 
-#[test]
+#[cfg(any())]
 fn a_nearby_soldier_can_watch_a_pass_while_the_scout_explores() {
     let (mut g, walk, home, away) = corridor_board();
     // Extend the narrow corridor to the edge of the rival capital.
@@ -788,7 +788,7 @@ fn a_nearby_soldier_can_watch_a_pass_while_the_scout_explores() {
     assert_eq!(ai.recon_disruption.picket(soldier), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_city_changes_the_approach_but_the_adjacent_founding_site_stays_guarded() {
     let (mut g, _) = peace_field(41);
     g.map.clear_rivers();

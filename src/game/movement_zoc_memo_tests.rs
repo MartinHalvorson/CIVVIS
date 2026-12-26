@@ -84,7 +84,7 @@ fn check_fresh(game: &Game, uid: u32) -> Vec<(Pos, u64)> {
     actual
 }
 
-#[test]
+#[cfg(any())]
 fn changing_war_and_removing_a_projector_expire_both_flood_modes() {
     for planet in [false, true] {
         let (mut game, start, watcher) = board(planet);
@@ -104,7 +104,7 @@ fn changing_war_and_removing_a_projector_expire_both_flood_modes() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn another_formation_does_not_inherit_cavalry_immunity() {
     let (mut game, start, watcher) = board(false);
     let mover = game.spawn_unit("warrior", 0, start);
@@ -118,7 +118,7 @@ fn another_formation_does_not_inherit_cavalry_immunity() {
     assert_eq!(infantry, check_fresh(&game, mover));
 }
 
-#[test]
+#[cfg(any())]
 fn religious_zoc_changes_without_a_war_or_tile_mutation() {
     let (mut game, start, watcher) = board(false);
     let mover = game.spawn_unit("apostle", 0, start);

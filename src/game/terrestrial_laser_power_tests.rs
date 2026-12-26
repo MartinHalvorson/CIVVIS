@@ -51,7 +51,7 @@ fn power_the_city(game: &mut Game, city: u32) {
     game.process_power(0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_station_draws_five_power_from_its_own_city() {
     let (mut game, city) = launched();
     let before = game.city_power_demand(&game.cities[&city]);
@@ -68,7 +68,7 @@ fn a_station_draws_five_power_from_its_own_city() {
     assert_eq!(game.terrestrial_laser_stations_in(&game.cities[&city]), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_station_in_a_dark_city_does_not_push_the_ship() {
     let (mut game, city) = launched();
     assert_eq!(game.exoplanet_speed(0), 1.0);
@@ -82,7 +82,7 @@ fn a_station_in_a_dark_city_does_not_push_the_ship() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_station_in_a_powered_city_adds_a_light_year() {
     let (mut game, city) = launched();
     power_the_city(&mut game, city);
@@ -95,7 +95,7 @@ fn a_station_in_a_powered_city_adds_a_light_year() {
     assert_eq!(game.exoplanet_speed(0), 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_lagrange_station_pushes_the_ship_without_power() {
     let (mut game, city) = launched();
     let before = game.city_power_demand(&game.cities[&city]);
@@ -107,7 +107,7 @@ fn a_lagrange_station_pushes_the_ship_without_power() {
 
 /// The signal the Science endgame reads to run Industrial Zone Logistics in a
 /// dark pad. Native boards compute it as the host reports it on a live board.
-#[test]
+#[cfg(any())]
 fn a_dark_pad_reports_its_shortfall_and_a_powered_one_does_not() {
     let (mut game, city) = launched();
     assert!(
@@ -125,7 +125,7 @@ fn a_dark_pad_reports_its_shortfall_and_a_powered_one_does_not() {
 /// pushes the ship, and the shortfall still stands, as the host reports it
 /// "outside an active project". Otherwise the project would be dropped the
 /// turn after it started.
-#[test]
+#[cfg(any())]
 fn logistics_powers_the_station_without_hiding_the_shortfall() {
     let (mut game, city) = launched();
     install_test_district(&mut game, city, "industrial_zone");

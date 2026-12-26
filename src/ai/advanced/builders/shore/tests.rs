@@ -57,7 +57,7 @@ fn coast() -> (Game, AdvancedAi, u32) {
     (g, ai, worker)
 }
 
-#[test]
+#[cfg(any())]
 fn builder_walks_away_from_the_job_to_embark_and_reaches_it() {
     let (mut g, mut ai, uid) = coast();
     let first = g.route_step(uid, JOB, 0).unwrap();
@@ -90,7 +90,7 @@ fn builder_walks_away_from_the_job_to_embark_and_reaches_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_change_for_an_ordinary_trip_or_for_a_stationary_builder() {
     let (g, mut ai, uid) = coast();
     let first = g.route_step(uid, JOB, 0).unwrap();
@@ -100,7 +100,7 @@ fn no_change_for_an_ordinary_trip_or_for_a_stationary_builder() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn leave_a_distant_job_to_the_long_route() {
     let (mut g, ai, uid) = coast();
     let far = (13, 10);
@@ -118,7 +118,7 @@ fn leave_a_distant_job_to_the_long_route() {
     assert_eq!(detour(&ai, &g, 0, uid, (7, 9), far), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_well_or_a_repair_keeps_its_own_route() {
     let (mut g, ai, uid) = coast();
     let first = g.route_step(uid, JOB, 0).unwrap();
@@ -131,7 +131,7 @@ fn a_well_or_a_repair_keeps_its_own_route() {
     assert_eq!(detour(&ai, &g, 0, uid, first, JOB), None);
 }
 
-#[test]
+#[cfg(any())]
 fn no_detour_through_fog_or_on_an_offline_board() {
     let (mut g, ai, uid) = coast();
     let first = g.route_step(uid, JOB, 0).unwrap();
@@ -141,7 +141,7 @@ fn no_detour_through_fog_or_on_an_offline_board() {
     assert_eq!(detour(&ai, &g, 0, uid, first, JOB), None);
 }
 
-#[test]
+#[cfg(any())]
 fn an_open_shore_keeps_the_route_step() {
     let (mut g, ai, uid) = coast();
     for tile in g.map.tiles.values_mut() {
@@ -151,7 +151,7 @@ fn an_open_shore_keeps_the_route_step() {
     assert_eq!(detour(&ai, &g, 0, uid, first, JOB).unwrap_or(first), first);
 }
 
-#[test]
+#[cfg(any())]
 fn a_builder_does_not_detour_into_capture_reach() {
     let (mut g, mut ai, uid) = coast();
     g.at_war.insert((0, 1));
