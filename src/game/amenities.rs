@@ -1847,31 +1847,44 @@ impl Game {
         (wonder, improvement_supply, mound_count, near_artemis)
     }
 
-    /// How many different kinds of a class of resource `city` has improved: an
-    /// improvement of any sort that is not pillaged stands on it, and its owner
-    /// can see it (`REQUIREMENT_CITY_HAS_RESOURCE_TYPE_IMPROVED`). One under a
-    /// City Center or a district is not improved.
+    /// The resources `city` has improved, and how many plots of each: within
+    /// the 3 tiles it can work, under an improvement of any sort that is not
+    /// pillaged, and of a kind its owner can see. One under a City Center or a
+    /// district is not improved. The game asks this one count (library,
+    /// `331bbc`) for the Grand Bazaar, Taruga, Johannesburg and Ethiopia.
     #[cold]
     #[inline(never)]
-    pub(super) fn kinds_improved_in(&self, city: &City, class: &str) -> usize {
-        let mut kinds = SmallList::<Name, 8>::new(crate::name!("mine"));
-        for position in &city.owned_tiles {
-            let tile = &self.map.tiles[position];
-            if tile.improvement.is_none() || tile.pillaged {
-                continue;
-            }
+    pub(super) fn resources_improved_in(&self, city: &City) -> SmallList<(Name, u32), 8> {
+        let mut kinds = SmallList::<(Name, u32), 8>::new((crate::name!("mine"), 0));
+        for &position in &city.owned_tiles {
+            let tile = &self.map.tiles[&position];
             let Some(resource) = tile.resource else {
                 continue;
             };
-            let spec = self.rules.resources.get_interned(resource);
-            if spec.is_some_and(|spec| spec.class == class)
-                && !kinds.contains(&resource)
-                && self.resource_visible_to(city.owner, resource)
+            if tile.improvement.is_none()
+                || tile.pillaged
+                || tile.district.is_some()
+                || self.wdist(city.pos, position) > 3
+                || !self.resource_visible_to(city.owner, resource)
             {
-                kinds.push(resource);
+                continue;
+            }
+            match kinds.iter_mut().find(|(kind, _)| *kind == resource) {
+                Some((_, plots)) => *plots += 1,
+                None => kinds.push((resource, 1)),
             }
         }
-        kinds.len()
+        kinds
+    }
+
+    /// How many different kinds of a class of resource `city` has improved.
+    pub(super) fn kinds_improved_in(&self, city: &City, class: &str) -> usize {
+        let improved = self.resources_improved_in(city);
+        let of_class = improved.iter().filter(|(kind, _)| {
+            let spec = self.rules.resources.get_interned(*kind);
+            spec.is_some_and(|spec| spec.class == class)
+        });
+        of_class.count()
     }
 
     #[cold]

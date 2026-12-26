@@ -1887,7 +1887,7 @@ the default leader in `data/civs.json`.
 `MODIFIER_PLAYER_CITIES_ADJUST_RESOURCE_YIELD_BY_COUNT` is the surprise: its
 Amount is 1, and three improved Stone paid 9. The square of the count fits 2,118
 of 2,234 logged city-turns of Menelik's; a Faith an improved resource fits 1,678.
-Of the 116 misses, 111 are one city a constant 1 higher, unexplained.
+Which plots count is under "Whose luxuries, and in what order".
 
 Menelik's 15% reads the city's *finished* Faith: Harar's 8, at -10% Amenities,
 paid 1.08. It joins the base of Science and of Culture, under their own
@@ -10957,9 +10957,23 @@ as well (1,170 of 1,174).
 
 🟡 With more than 32 cities the game's sort may move level cities about; ours never does.
 
-**The Grand Bazaar** asks what its city has *improved*: an improvement of any sort, not
-pillaged. A luxury under the City Center brings no Amenity (library, `331bbc`; we counted
-it). Its Strategic half is "1 extra Strategic resource for every different type of
+**What a city has improved** is one count in the library (`331bbc`), asked for the Grand
+Bazaar, Johannesburg, Taruga and Ethiopia: plots within the 3 tiles the city can work,
+under an improvement of any sort that is not pillaged, of a kind the owner can see. We
+counted every tile the city owned, and only the improvement that works the resource. The
+game prints Ethiopia's Faith and Johannesburg's Production as "+N from Resources". How
+many readings each way of counting gives exactly (200 games):
+
+| Plots | Improvement | Faith, of 29,547 | Production, of 4,666 |
+|---|---|---:|---:|
+| within 3 tiles | any | 29,041 | 4,644 |
+| within 3 tiles | the one that works it | 28,190 | 4,466 |
+| all the city owns | the one that works it (ours) | 27,244 | 4,405 |
+
+🟡 Most of the misses are a constant 1 more in a few cities, unexplained.
+
+**The Grand Bazaar** gives no Amenity for a luxury under the City Center (we did). Its
+Strategic half is "1 extra Strategic resource for every different type of
 Strategic resource this city has improved", and every source in the city has that much
 more. We gave 1 a turn for each kind, whatever stood there. The rise in the logged income
 two turns after a bazaar was finished, no source having changed:

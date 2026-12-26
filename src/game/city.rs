@@ -10,7 +10,6 @@
 //! the rules moved, only the text.  See `docs/VERSION_CONTROL.md`.
 
 use super::*;
-use crate::small_list::SmallList;
 
 type ImprovementFilter<'a> = &'a dyn Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool;
 
@@ -4973,29 +4972,12 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn add_johannesburg_production(&self, city: &City, names: &CityYieldNames, ys: &mut Yields) {
-        let mut seen = SmallList::<Name, 16>::new(names.mine);
-        let map_tiles = self.map.tiles.values().as_slice();
-        for &position in &city.owned_tiles {
-            let Some(idx) = self.map.tiles.index_of(position) else {
-                continue;
-            };
-            let tile = &map_tiles[idx];
-            let Some(resource) = tile.resource else {
-                continue;
-            };
-            // Only an improvement counts, not the City Center standing on a
-            // resource: 158 of 158 live city-turns, 2026-12-24.
-            if !self.tile_connects_resource(tile, resource, false) {
-                continue;
-            }
-            seen.push_new(resource);
-        }
         let per_resource = if self.has_tech(city.owner, names.industrialization) {
             2.0
         } else {
             1.0
         };
-        ys.production += per_resource * seen.len() as f64;
+        ys.production += per_resource * self.resources_improved_in(city).len() as f64;
     }
 
     #[cold]
