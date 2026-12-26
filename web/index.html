@@ -3097,6 +3097,12 @@
      hash sat on top of the End Turn panel, so it stands down (the text stays
      in the document for the build checks that read it). */
   body.civ6-frame #buildmark { visibility: hidden; }
+  /* The whole line reaches the map controls in a window under 880 pixels, an
+     upright iPad for one, and took the clicks meant for them. There the
+     commit stands alone. Narrower still, the controls fill the corner
+     themselves and the tag stands down, as it does on a phone. */
+  @media (max-width: 880px) { #buildmark-details { display: none; } }
+  @media (max-width: 720px) { #buildmark { display: none; } }
   #buildmark-commit {
     color: #c6d9d1; cursor: pointer; pointer-events: auto; text-decoration-color: transparent;
     text-underline-offset: 2px;
