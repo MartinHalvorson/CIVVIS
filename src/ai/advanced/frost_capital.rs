@@ -227,6 +227,7 @@ impl AdvancedAi {
 mod tests {
     use super::super::AdvancedAi;
     use super::FROST_CAPITAL_TILE_PRICE;
+    use crate::chipcheck::ChipCmp as _;
     use crate::game::Game;
     use crate::name::Name;
     use crate::Pos;
