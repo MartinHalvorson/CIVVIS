@@ -49,7 +49,8 @@
 //! objective city, and it stands down when the objective changes hands, the
 //! target dies, diplomacy makes the war illegal, the launch slips past the
 //! endgame reserve, or home Recovery persists. It never opens a second front — [`AdvancedAi::air_surge_open`]
-//! refuses while two or more major wars are already on.
+//! refuses while two or more independent major wars are already on.
+//! A team declaration can put multiple majors on one front.
 //!
 //! Off by default: registry row `air-surge`. It reaches the genome
 //! unmeasured and stays off until a screen says it helps (`gene_ledger`);
@@ -1026,7 +1027,32 @@ impl AdvancedAi {
         // arms against the civilization already fighting us and needs no
         // declaration at all. Two fronts is a war the empire is losing, and a
         // three-technology beeline is not the answer to it.
+        // A remote teammate's early war must not divert our economy to a
+        // wing we cannot fund. Korea on Continents and Islands 735038
+        // appointed Aachen at eleven missing techs and a goal of zero
+        // Bombers. By the time its ground escort arrived, it had left
+        // Domination. Wait for the launch metal or the actual technology.
         fronts.len() <= 1
+            || (self.air_surge_team_front(g, pid, &fronts)
+                && (Self::air_surge_missing_techs(g, pid) == 0
+                    || self.air_wing_bomber_goal(g, pid) >= AIR_SURGE_LAUNCH_BOMBERS))
+    }
+
+    /// On a team board the same declaration puts every opposing seat at
+    /// war. One war still gets one wing. The existing checks for threats,
+    /// industry, staging and the clock apply to the whole assignment.
+    fn air_surge_team_front(&self, g: &Game, pid: usize, fronts: &[usize]) -> bool {
+        let [first, rest @ ..] = fronts else {
+            return false;
+        };
+        !rest.is_empty()
+            && self.air_surge_2
+            && self.forced_target_player.is_none()
+            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            && rest.iter().all(|&other| g.same_team(*first, other))
+            && fronts
+                .iter()
+                .any(|&enemy| self.only_opposing_team(g, pid, enemy))
     }
 
     /// The majors already at war with us.
@@ -1145,10 +1171,14 @@ impl AdvancedAi {
         // civilization already fighting us, never against a third party.
         let fronts = Self::air_surge_fronts(g, pid);
         let context = self.air_surge_objective_context(g, pid);
+        let team = self.air_surge_team_front(g, pid, &fronts);
+        // On one opposing team, price all the reachable objectives.
+        // Choosing the first player by seat can strand a wing on a
+        // different continent. A running denial still fixes the rival.
         let front = context
             .denial
             .filter(|rival| fronts.contains(rival))
-            .or_else(|| fronts.first().copied());
+            .or_else(|| fronts.first().copied().filter(|_| !team));
         let mut best: Option<(f64, usize, u32, AirSurge)> = None;
         let mut coverage = None;
         for target in g.players.iter().filter(|player| {
@@ -1156,12 +1186,16 @@ impl AdvancedAi {
                 && player.alive
                 && player.is_major()
                 && front.is_none_or(|enemy| player.id == enemy)
+                && (!team || fronts.contains(&player.id))
                 && self.campaign_target_legal(g, pid, player.id)
         }) {
             let objectives: Vec<_> = g
                 .cities
                 .values()
-                .filter(|city| city.owner == target.id)
+                .filter(|city| {
+                    city.owner == target.id
+                        && (!team || g.players[pid].explored.contains(&city.pos))
+                })
                 .collect();
             let mut objectives: Vec<(f64, &crate::game::City)> = objectives
                 .into_iter()
@@ -1187,17 +1221,18 @@ impl AdvancedAi {
                 {
                     continue;
                 }
+                let opened_at_war = fronts.contains(&target.id);
                 let plan = AirSurge {
                     target_player: target.id,
                     objective_city: city.id,
                     objective_pos: city.pos,
                     body_unit,
                     body_is_cavalry,
-                    opened_at_war: front == Some(target.id),
+                    opened_at_war,
                     // A counter is fighting already, and production and
                     // diplomacy both read the phase later in this same turn.
                     // The lifecycle recomputes it every turn afterwards.
-                    phase: if front == Some(target.id) {
+                    phase: if opened_at_war {
                         AirSurgePhase::Exploit
                     } else {
                         AirSurgePhase::Beeline
@@ -1421,7 +1456,7 @@ impl AdvancedAi {
             // the wing to Hastings. Gisborne was left at 76 of 200 behind
             // fallen walls and nothing was taken.
             if target_alive
-                && fronts.len() == 1
+                && (fronts.len() == 1 || self.air_surge_team_front(g, pid, &fronts))
                 && !declaration_in_flight
                 && (!at_war || objective_owner != Some(plan.target_player) || urgent_counter)
             {
@@ -3184,6 +3219,9 @@ mod research_milestone_tests;
 
 #[cfg(test)]
 mod war_retarget_tests;
+
+#[cfg(test)]
+mod team_tests;
 
 #[cfg(test)]
 mod wartime_research_tests;
