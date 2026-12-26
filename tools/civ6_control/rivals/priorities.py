@@ -256,8 +256,8 @@ for _job in ("STAGE", "TOUR"):
 # With no free place left Civ VI's AI still opens settling parties, and each of them orders a Settler.
 PRIORITIES["FULL"] = {"AiOperationTypes": {"OP_SETTLE": -1}, "PseudoYields": {"UNIT_SETTLER": -100}}
 
-# Soldiers, ships and walls took a quarter of what our rivals made from turn 30 to turn 110 in our Deity test games. In peace,
-# with a soldier for every city and no neighbor much stronger, they are worth less. Of twelve levers dealt to random computer
+# Soldiers, ships and walls took a quarter of what our rivals made from turn 30 to turn 110 in our Deity test games. With no
+# enemy near, a soldier for every city and no neighbor much stronger they are worth less. Of twelve levers dealt to random computer
 # seats the smaller army won 11 games of 14, and made easy prey of whoever had it: so only while it is safe (`calm` in Plan.lua).
 PRIORITIES["CALM"] = {"PseudoYields": {"UNIT_COMBAT": -50, "STANDING_ARMY_NUMBER": -50, "STANDING_ARMY_VALUE": -50}}
 

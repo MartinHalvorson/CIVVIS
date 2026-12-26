@@ -36,7 +36,7 @@
 "GetAliveMajors": "brg",
 "GetAliveMinors": "brg",
 "GetAnarchyTurns": "brg",
-"GetArea": "brg",
+"GetAreaID": "brg",
 "GetAssignedCity": "rg",
 "GetAssignedGovernor": "rg",
 "GetAt": "brga",

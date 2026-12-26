@@ -309,7 +309,8 @@ impl Game {
     #[inline]
     pub fn tree_effect(&self, pid: usize, effect: impl SpecKey) -> f64 {
         let Some((_, sources)) = self.rules.tree_effects.get_key_value(effect) else {
-            return 0.0;
+            // An empty sum, as `worth` gives when the player knows none of them.
+            return -0.0;
         };
         let player = &self.players[pid];
         sources.worth(&player.techs, &player.civics)

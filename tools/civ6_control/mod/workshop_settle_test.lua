@@ -6,12 +6,12 @@ local file = assert(io.open(here .. "/workshop_rivals_test.lua"))
 local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"), "expected the Workshop game fixture before its first match")
 file:close()
 local script, report = assert(loadstring(setup .. "\nreturn script, report"))()
-local picks = assert(report:match("(local settleOrders, openPlaces\ndo\n.-\nfunction settleOrders%(id%).-\nend\nend\n)"))
+local picks = assert(report:match("(local settleOrders, openPlaces\ndo\n.-\nfunction settleOrders%(id, denied%).-\nend\nend\n)"))
 local does = assert(script:match("(local function stepCost%(from, to%).-\n)local workKey"))
-    .. assert(script:match("(local function leadSettlers%(player%).-\nend\n)"))
+    .. assert(script:match("(local barred = {}\nlocal function leadSettlers%(player%).-\nend\n)"))
 local stands = assert(report:match("(local function enemyNear%(player, plot.-\nend\n)")) .. assert(report:match("(local function occupied%(id, plot%).-\nend\n)"))
 local escorts = picks:find("local function freeSoldiers", 1, true)
-if escorts then stands = stands .. assert(report:match("(local peril, holds, refuge\ndo\n.-\nend\nend\n)")) end
+if escorts then stands = stands .. assert(report:match("(local peril, holds, refuge, nearbyPlots\ndo\n.-\nend\nend\n)")) end
 local reads = assert(report:match("(local function read%(.-\nend\n)")) .. (report:match("(local function behind%(player%).-\nend\n)") or "")
 
 local function constant(value) return function() return value end end
@@ -35,7 +35,8 @@ local info = {
     Terrains = rows("TerrainType", {{TerrainType = "TERRAIN_PLAINS"}, {TerrainType = "TERRAIN_PLAINS_HILLS", Hills = true}, {TerrainType = "TERRAIN_DESERT"},
         {TerrainType = "TERRAIN_COAST"}, {TerrainType = "TERRAIN_OCEAN"}, {TerrainType = "TERRAIN_PLAINS_MOUNTAIN"}}),
     Technologies = rows("TechnologyType", {{TechnologyType = "TECH_SHIPBUILDING"}, {TechnologyType = "TECH_CARTOGRAPHY"}}),
-    Features = rows("FeatureType", {{FeatureType = "FEATURE_JUNGLE"}, {FeatureType = "FEATURE_GEOTHERMAL_FISSURE"}}),
+    Features = rows("FeatureType", {{FeatureType = "FEATURE_JUNGLE", Settlement = true}, {FeatureType = "FEATURE_GEOTHERMAL_FISSURE", Settlement = true},
+        {FeatureType = "FEATURE_OASIS", Settlement = false}}),
     -- What a Campus gets from the land beside it, some of Civ VI's own rows.
     Adjacency_YieldChanges = rows("ID", {{ID = "Mountains_Science", YieldType = "YIELD_SCIENCE", YieldChange = 1, TilesRequired = 1, AdjacentTerrain = "TERRAIN_PLAINS_MOUNTAIN"},
         {ID = "Jungle_Science", YieldType = "YIELD_SCIENCE", YieldChange = 1, TilesRequired = 2, AdjacentFeature = "FEATURE_JUNGLE"},
@@ -99,6 +100,19 @@ local function world(lines, more)
         end
         return list
     end
+    -- Land that hangs together has one number, and so has each sea.
+    local areas = 0
+    for index = 0, h.wide * #lines - 1 do
+        local list, first = {h.plots[index]}, 1
+        if not h.plots[index].area then areas = areas + 1 h.plots[index].area = areas end
+        while list[first] do
+            for _, other in ipairs(near(list[first])) do
+                if not other.area and other:IsWater() == list[first]:IsWater() then other.area, list[#list+1] = list[first].area, other end
+            end
+            first = first + 1
+        end
+    end
+    for _, plot in pairs(h.plots) do plot.GetAreaID = constant(plot.area) end
     for _, plot in pairs(h.plots) do
         local coastal = false
         for _, other in ipairs(near(plot)) do coastal = coastal or other:IsWater() end
@@ -192,11 +206,15 @@ local function world(lines, more)
             GetAliveMajors = function() local list = {} for id = 0, 4 do list[#list+1] = h.players[id] end return list end},
         PlayersVisibility = setmetatable({}, {__index = function()
             local function seen(_, where, y) local plot = plotOf(where, y) return plot ~= nil and plot.seen end
-            return {IsRevealed = seen, IsVisible = function(self, where, y) return seen(self, where, y) and not plotOf(where, y).foggy end, IsUnitVisible = function(_, unit) return not unit.hidden end}
+            return {IsRevealed = seen, IsVisible = function(self, where, y)
+                h.sights = (h.sights or 0) + 1
+                return seen(self, where, y) and not plotOf(where, y).foggy
+            end, IsUnitVisible = function(_, unit) return not unit.hidden end}
         end}),
         Units = {GetUnitsInPlotLayerID = function(x, y) return on(x, y) end, GetUnitsInPlot = function(plot) return on(plot.x, plot.y) end},
         Map = {GetPlotCount = constant(h.wide * #lines), GetPlotByIndex = function(index) return h.plots[index] end, GetPlot = function(x, y) return at(x, y) end, GetPlotDistance = apart,
             GetPlotXYWithRangeCheck = function(x, y, dx, dy, range)
+                if range == 4 then h.looks = (h.looks or 0) + 1 end
                 local q, r = axial(x, y)
                 q, r = q + dx, r + dy
                 local col = q + math.floor(r / 2)
@@ -240,14 +258,14 @@ local function world(lines, more)
     end
     h.settle, h.places, h.peril = setfenv(assert(loadstring(reads .. stands .. picks .. "return settleOrders, openPlaces, peril", "=Settle.lua")), env)()
     local settle = h.settle
-    h.settle = function(id)
+    h.settle = function(id, denied)
         h.asks = true
-        local orders = settle(id)
+        local orders = settle(id, denied)
         h.asks = false
         return orders
     end
     -- What the game half was told this turn stays readable.
-    env.ExposedMembers.CivvisRivalsSettle = function(id) h.told = h.settle(id) return h.told end
+    env.ExposedMembers.CivvisRivalsSettle = function(id, denied) h.told = h.settle(id, denied) return h.told end
     h.lead = setfenv(assert(loadstring(does .. "return leadSettlers", "=Work.lua")), env)()
     -- Some turns of seat 1.
     function h:go(turns, each)
@@ -393,6 +411,18 @@ if escorts then
     end
     local spot, w = lost(1)
     assert(w.peril(w.players[1], spot) == 0.5, "it may be there yet")
+    local looks = w.looks
+    assert(w.peril(w.players[1], spot, true) == 0.12, "the escort can change")
+    assert(looks > 0 and w.looks == looks, "the same center adds no more tiles this turn")
+    local sights = w.sights
+    w.turn = w.turn + 1
+    assert(w.peril(w.players[1], spot) == 0 and w.sights > sights, "look again next turn")
+    assert(w.looks == looks, "only the plot indices survive across turns")
+    -- These centers are 1,024 indices apart. Reusing the slot must not
+    -- send a search on the other end of the map back to the first center.
+    local tall = world(plain(16, 68), {cities = {{1, 3, 5}}, units = {{6, WARRIOR, 6, 65}}})
+    assert(tall.peril(tall.players[1], tall.at(5, 1)) == 0)
+    assert(tall.peril(tall.players[1], tall.at(5, 65)) == 0.5)
     spot, w = lost(2)
     assert(w.peril(w.players[1], spot) == 0)
     -- What a soldier on the tile is worth, and that ships threaten only who is at sea.
@@ -462,6 +492,79 @@ assert(other.goal ~= first and #other.steps > 0, "somewhere else")
 h = world(put(plain(16, 11), 7, 5, "P"), {cities = {{1, 3, 5}}, units = {{1, SETTLER, 3, 5}}, refuses = {["7,5"] = true}})
 h:go(8)
 assert(h.founded and not (h.founded.x == 7 and h.founded.y == 5))
+-- Civ VI's own AI has its turn after the script: a Settler that still has moves is led away by the time the rival's next turn
+-- comes. In one game of three a Settler walked to and fro like that to the end, beside a city-state it had not seen.
+local function restless(w)
+    for _, unit in pairs(w.units) do
+        if unit.owner == 1 and unit.kind == SETTLER and unit.moves > 0 then unit.x, unit.moves = unit.x + (unit.x >= 7 and -2 or 2), 0 end
+    end
+end
+for _, science in ipairs({0, 99}) do
+    h = world(put(plain(16, 11), 7, 5, "P"), {cities = {{1, 3, 5}}, units = {{1, SETTLER, 3, 5}}, refuses = {["7,5"] = true}})
+    h.science = science
+    h:go(12, restless)
+    assert(h.founded and not (h.founded.x == 7 and h.founded.y == 5), "a city elsewhere")
+end
+
+-- An oasis, a natural wonder that one can walk on or burnt forest: the game has no city there, so nobody goes.
+h = world(put(plain(16, 11), 7, 5, "P"), {cities = {{1, 3, 5}}, units = {{1, SETTLER, 3, 5}}, feature = {["7,5"] = 2}})
+assert(info.Features[2].Settlement == false and h.settle(1)[1].goal ~= h.at(7, 5).index)
+h = world(put(plain(16, 11), 7, 5, "P"), {cities = {{1, 3, 5}}, units = {{1, SETTLER, 3, 5}}, feature = {["7,5"] = 0}})
+assert(h.settle(1)[1].goal == h.at(7, 5).index, "in a jungle it may stand")
+
+-- Good land in sight over a strait does not hide the one place that it can reach.
+local shores = {}
+for y = 1, 4 do shores[y] = ("p"):rep(26) end
+for y = 5, 7 do shores[y] = ("c"):rep(26) end
+for y = 8, 12 do shores[y] = ("P"):rep(26) end
+h = world(shores, {cities = {{1, 13, 1}}, units = {{1, SETTLER, 13, 1}}})
+assert(h.settle(1)[1] and h.plots[h.settle(1)[1].goal].y < 4, "on its own island")
+h = world(shores, {cities = {{1, 13, 1}}, units = {{1, SETTLER, 13, 3}}, techs = {TECH_SHIPBUILDING = true}})
+assert(h.plots[h.settle(1)[1].goal].y > 6, "over the strait once its people go to sea")
+
+-- At sea it keeps out of an enemy ship's reach on the water too. It used to wait beside the ship until it was taken, for only
+-- land counted as safe, and that of a rival that is not behind did not look at ships at all.
+local sound = {}
+for y = 1, 2 do sound[y] = ("d"):rep(20) end
+for y = 3, 11 do sound[y] = ("c"):rep(20) end
+for y = 12, 14 do sound[y] = ("P"):rep(20) end
+for _, science in ipairs({0, 99}) do
+    h = world(sound, {cities = {{1, 3, 0}}, units = {{1, SETTLER, 6, 6}, {6, 3, 6, 9}}, techs = {TECH_SHIPBUILDING = true}})
+    h.science = science
+    h:go(8, function(w)
+        local settler, ship = w.units[1], w.units[2]
+        if not settler then return end
+        assert(not w.at(settler.x, settler.y):IsWater() or apart(settler.x, settler.y, ship.x, ship.y) > 2, "out of its reach")
+        local x, y, far
+        for _, plot in pairs(w.plots) do -- the galley comes after it, three tiles a turn
+            local rest = apart(plot.x, plot.y, settler.x, settler.y)
+            if plot:IsWater() and apart(plot.x, plot.y, ship.x, ship.y) <= 3 and rest > 0 and (not far or rest < far) then x, y, far = plot.x, plot.y, rest end
+        end
+        ship.x, ship.y = x, y
+    end)
+    assert(h.founded and h.founded.y > 10, "and it lands")
+end
+h = world(sound, {cities = {{1, 3, 0}}, units = {{1, SETTLER, 6, 6}, {6, 3, 5, 7}}, techs = {TECH_SHIPBUILDING = true}})
+order = h.settle(1)[1]
+assert(order.steps[1] and apart(h.plots[order.steps[#order.steps]].x, h.plots[order.steps[#order.steps]].y, 5, 7) > 2, "away from a ship beside it")
+
+-- A barbarian in his camp guards the only way round the mountains. Every other turn the Settler stepped to the tile nearest to
+-- its goal, a dead end, and back, to the end of the game. Now it gives that land up and founds its city on this side.
+local ridge = plain(16, 12, "d")
+for y = 0, 8 do put(ridge, 8, y, "m") end
+for y = 3, 7 do for x = 9, 13 do put(ridge, x, y, "p") end end
+put(ridge, 10, 5, "P")
+for y = 9, 11 do for x = 0, 3 do put(ridge, x, y, "p") end end
+for _, science in ipairs({0, 99}) do
+    h = world(ridge, {cities = {{1, 3, 5}}, units = {{1, SETTLER, 6, 5}, {6, WARRIOR, 8, 10}}})
+    h.science = science
+    h:go(14)
+    assert(h.founded and h.founded.x < 8, "a city on this side of the mountains")
+    h = world(ridge, {cities = {{1, 3, 5}}, units = {{1, SETTLER, 6, 5}}})
+    h.science = science
+    h:go(8)
+    assert(h.founded and h.founded.x == 10 and h.founded.y == 5, "with the way open it goes there")
+end
 
 -- No good place: two looks later a poor one will do, and it does not look every turn.
 h = world(plain(9, 5, "d"), {cities = {{1, 0, 2}}, units = {{1, SETTLER, 1, 2}}})
@@ -475,6 +578,22 @@ for turn = 1, 8 do poor[turn] = h.settle(1)[1] and h.settle(1)[1].goal or false 
 assert(not poor[1] and not poor[6] and poor[7], "the third look takes it")
 
 -- Free places: how many more cities there is room for, less the Settlers that have none yet.
+do
+    local w = world(plain(24, 11, "P"), {cities = {{1, 3, 5}}, silk = {["7,5"] = true}})
+    local player, asks = w.players[1], 0
+    player:GetResources().GetResourceAmount = function() asks = asks + 1 return 0 end
+    w.places(player, 3)
+    assert(asks == 1, "overlapping sites ask about the same silk once")
+    w.at(7, 5).seen, w.turn = false, w.turn + 4
+    w.places(player, 3)
+    assert(asks == 1, "no resource from an unrevealed plot")
+    w.at(7, 5).seen, w.turn = true, w.turn + 4
+    w.places(player, 3)
+    assert(asks == 2, "a new search checks the stock again")
+    w.land["7,5"], w.turn = 2, w.turn + 4
+    w.places(player, 3)
+    assert(asks == 2, "a rival's new border takes the silk out of the running")
+end
 h = world(plain(24, 11, "P"), {cities = {{1, 3, 5}}})
 assert(h.places(h.players[1], 3) == 3, "room for as many as it is asked about")
 h = world(plain(12, 9, "P"), {cities = {{1, 3, 4}}})

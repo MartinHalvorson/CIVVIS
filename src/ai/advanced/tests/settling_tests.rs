@@ -3093,7 +3093,7 @@ fn campus_adjacency_threshold_2_credits_only_sites_with_a_threshold_plot() {
     let before_values: BTreeMap<Pos, f64> = before.iter().copied().collect();
     for (pos, value) in &after {
         let was = before_values[pos];
-        let near = AdvancedAi::campus_threshold_plot_near(&game, *pos);
+        let near = settling::StrongCampusPlots::new(&game).any_near(*pos);
         if near
             && before.iter().position(|(p, _)| p == pos).unwrap()
                 < CAMPUS_THRESHOLD_SETTLE_CANDIDATES

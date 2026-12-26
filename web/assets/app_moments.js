@@ -695,7 +695,7 @@ const congressTarget = target => state.players[target] ? state.players[target].c
 // What a side of a resolution does (`congress_words` of /rules).
 function congressWords(resolution, side, target) {
   const sides = (RULES.congress_words || {})[resolution];
-  return sides ? sides[side === "B" ? 1 : 0].replaceAll("{}", congressTarget(target))
+  return sides ? sides[side === "B" ? 1 : 0].replaceAll("{}", congressTarget(target)).replace(/\b([Aa]) (?=[AEIO])/g, "$1n ")
     : `Option ${side}: ${congressTarget(target)}`;
 }
 // The ballot: a resolution each, with its target and how many votes to cast.
@@ -802,6 +802,17 @@ function cityStateGains(player, mine) {
     const has = /^\d/.test(label) ? mine >= parseInt(label, 10) : player.suzerain === 0;
     return `<div class="cs-gain${has ? " has" : ""}"><b>${has ? "✓ " : ""}${label}:</b> ${escapeAttr(words)}</div>`;
   }).join("");
+}
+
+// The Civilopedia's list follows the page that is open: a link from a unit or a
+// tile opened its page and left the list at the first of 1,400 names.
+function pediaListTo(list) {
+  const on = list.querySelector("button.on");
+  if (!on) { list.scrollTop = 0; return; }
+  // Places in the layout: on screen the opening panel is drawn at 99% for a
+  // moment, and 1% of this list is a panel's height.
+  const at = on.offsetTop - list.offsetTop, high = list.clientHeight;
+  if (at < list.scrollTop || at + on.offsetHeight > list.scrollTop + high) list.scrollTop = at - high / 3;
 }
 
 // The Civilopedia's search: the pages a word names (`named`), those that only

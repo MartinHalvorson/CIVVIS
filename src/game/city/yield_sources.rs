@@ -154,12 +154,11 @@ impl Game {
                 yields.gold += cards.at(BuildingCard::LateGold as usize);
             }
             if row.coast_or_lake_science != 0.0 {
-                let is_shore = |terrain: Name| {
-                    terrain == crate::name!("coast") || terrain == crate::name!("lake")
-                };
-                let owned = city.owned_tiles.iter();
-                let shore = owned.filter(|position| is_shore(self.map.tiles[position].terrain));
-                yields.science += row.coast_or_lake_science * shore.count() as f64;
+                let shore = self.count_tiles_in_reach(city, |tile| {
+                    tile.terrain == crate::name!("coast") || tile.terrain == crate::name!("lake")
+                });
+                // One for every two: an odd tile over adds nothing.
+                yields.science += (row.coast_or_lake_science * shore).floor();
             }
             yields.culture += row.culture_per_population * city.pop as f64;
             if row.electricity_culture != 0.0

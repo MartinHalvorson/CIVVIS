@@ -204,7 +204,7 @@ end
 
 local function current(id)
     local player = Players[id]
-    if not eligible(player) then return nil end
+    if not eligible(player, id) then return nil end
     local turn = Game.GetCurrentGameTurn()
     local entry = cache[id]
     if not entry or entry.turn ~= turn then
@@ -225,14 +225,22 @@ end
 local function active(id, threshold)
     local key = conditions[threshold]
     if not key then return false end
-    local choice = current(id)
+    -- Most conditions cannot match this turn's plan. Changing hands can
+    -- veto a match, but it cannot turn a nonmatch into an active strategy.
+    local entry = cache[id]
+    local cached = entry and entry.turn == Game.GetCurrentGameTurn()
+    local choice
+    if cached then choice = entry.choice else choice = current(id) end
     if not choice then return false end
     local yes = key == choice.support or (choice.support ~= "GUARD" and key == choice.job)
         or (key == "SETTLE" and choice.settling) or key == "WORKS"
         or (key == "STAGES" and choice.lane == "tourist")
         or (key == "FULL" and choice.full)
         or (key == "WARY" and choice.fears ~= nil) or (key == "CALM" and choice.calm)
-    if yes then answered = Game.GetCurrentGameTurn() end
+    if yes then
+        if cached and not eligible(Players[id], id) then return false end
+        answered = cache[id].turn
+    end
     return yes
 end
 
@@ -308,7 +316,7 @@ if civvisGame then
             order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job, turn)
         end
         order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support,
-            choice.mode == choice.lane or choice.mode == "foundry")
+            choice.mode == choice.lane or choice.mode == "foundry", choice.settlerLimit)
         order(player, turn, "found a pantheon", foundPantheon, player, choice.lane)
         order(player, turn, "lead Settlers", leadSettlers, player)
         order(player, turn, "put Builders to work", putToWork, player)

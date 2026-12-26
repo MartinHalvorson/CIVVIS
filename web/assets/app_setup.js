@@ -7199,6 +7199,208 @@ function planetGpuMapMarksAhead(gl, map, want, {wanted, plan, stage}, context) {
   return true;
 }
 
+// ------------------------------------------- the AI's notes, in plain words
+//
+// A decision factor is written where the decision is made, for the people who
+// tune the agent: a rule's tag in front, ids for names, the engine's own
+// debug print of an order. The engine's text stays as it is (the live tools
+// read it); these are the words a visitor reads it in.
+//
+// Ids with spaces for underscores, to the name the game prints. `anywhere` are
+// words that are never plain English in a note; the rest ("mine", "camp",
+// "engineering", "walls") are read as names only where a name is due.
+let noteNames = null;
+const NOTE_PLAIN_WORDS = new Set(["bath", "camp", "canal", "corporation", "dam", "digger", "farm", "fort", "grove", "industry",
+  "legion", "mine", "mission", "mound", "oracle", "palace", "preserve", "ranger", "sanctuary", "stable", "walls"]);
+function noteNamesRead() {
+  if (noteNames && noteNames.rules === RULES) return noteNames;
+  const all = new Map(), anywhere = [];
+  for (const kind of ["resources", "governors", "great_people", "beliefs", "governments", "policies", "civics", "techs", "projects",
+    "improvements", "wonders", "buildings", "districts", "units"]) {
+    const free = ["governors", "great_people", "projects", "improvements", "wonders", "buildings", "districts", "units"].includes(kind);
+    for (const id of Object.keys(RULES?.[kind] || {})) {
+      const said = id.replaceAll("_", " ");
+      all.set(said, titleCase(id));
+      if (free && !NOTE_PLAIN_WORDS.has(said) && (kind !== "improvements" || said.includes(" "))) anywhere.push(said);
+    }
+  }
+  anywhere.sort((a, b) => b.length - a.length);
+  const units = new Set(Object.keys(RULES?.units || {}).map(titleCase));
+  noteNames = {rules: RULES, all, units, anywhere: anywhere.length ? new RegExp(`(?<![\\w-])(${anywhere.join("|")})(s?)(?![\\w-])`, "g") : null};
+  return noteNames;
+}
+function noteName(said) {
+  const {all} = noteNamesRead(), plain = String(said).replaceAll("_", " ");
+  return all.get(plain) || said;
+}
+// What a deal is about: a resource, a treaty, or a kind of Great Work, two of
+// which share their id with a technology.
+const noteGoods = item => ["writing", "art", "music", "artifact", "relic"].includes(item)
+  ? `a Great Work (${titleCase(item)})` : titleCase(item);
+// A technology or civic, by the name of its own tree where the note says which.
+function noteStudy(tree, said) {
+  const id = String(said).replaceAll(" ", "_");
+  const own = tree || (RULES.techs?.[id] ? "techs" : RULES.civics?.[id] ? "civics" : "");
+  return own && RULES[own]?.[id] ? studyName(own, id) : noteName(said);
+}
+// "B:forest on deforestation treaty": the side and target of a ballot.
+function noteVote(side, target, resolution, votes) {
+  const id = resolution.replaceAll(" ", "_"), cast = votes || "";
+  if (target === "support" || target === "oppose") {
+    const event = id.startsWith("competition:") ? id.slice(12) : "";
+    const what = event ? `the ${COMPETITION_NAMES[event] || titleCase(event.toLowerCase())}` : "the emergency";
+    return `Voting ${target === "support" ? "for" : "against"} ${what}${cast}`;
+  }
+  return `Voting on ${titleCase(id)}${cast}: ${congressWords(id, side, target.replaceAll(" ", "_"))}`;
+}
+const NOTE_PHRASES = [
+  [/^The frame stepped past (\d+) refused order\(s\) and ran the rest$/, "The game refused $1 order(s); the rest went through"],
+  [/ stands down; it is going nowhere$/, " stops here: it was getting nowhere"],
+  [/ acts on the decision the unit pass left standing$/, " takes the step it had already decided on"],
+  [/ holds its decision for a turn$/, " waits a turn before its next step"],
+  [/ releases the decision it was not acting on$/, " drops a plan it was not carrying out"],
+  [/ stops re-asking a move the host keeps refusing$/, " stops asking for a move the game keeps refusing"],
+  [/^sell of (.+) priced at the counterparty's ceiling$/, (_, item) => `Selling ${noteGoods(item)} for the most the buyer would pay`],
+  [/^buy of (.+) priced at the counterparty's ceiling$/, (_, item) => `Buying ${noteGoods(item)} on the best terms the seller would take`],
+  [/^Budgeting (\d+) votes? for ([AB]):(.+) on (.+)$/, (_, votes, side, target, about) =>
+    noteVote(side, target, about, ` (${votes} vote${votes === "1" ? "" : "s"})`)],
+  [/^Adopting the (.+) civic$/, (_, civic) => `Studying the ${noteStudy("civics", civic)} civic`],
+  [/\bthe most valuable step toward (.+), which (\w+) needs$/, (_, goal, plan) =>
+    `the most valuable step toward ${noteStudy("", goal)}, which the ${plan} plan needs`],
+  [/^(worth -?\d+ to the \w+ plan, ahead of )(.+)( at -?\d+)$/, (_, lead, other, worth) => lead + noteStudy("", other) + worth],
+  [/; (.+) was the oldest card the plan does not want$/, (_, card) => `; ${noteName(card)} was the oldest card the plan does not want`],
+  [/^Slotted ((?!.* over ).+)$/, (_, card) => `Slotted ${noteName(card)}`],
+  [/^Keeping (.+) while income is not positive$/, (_, card) => `Keeping ${noteName(card)} while income is not positive`],
+  [/; (.+) would have taken its slot$/, (_, card) => `; ${noteName(card)} would have taken its slot`],
+  [/ repairs first: repairs to the (.+)$/, (_, item) => ` puts repairs first: the ${noteName(item)}`],
+  [/\b1 blow\(s\) finish\b/, "1 blow finishes"],
+  [/\bbest of 1 that fit this tile\b/, "the only one that fits this tile"],
+  [/^(Free shot: )(\w+) (\d+)\b/, (_, lead, unit, id) => `${lead}${titleCase(unit)} #${id}`],
+  [/ for ([a-z]+(?:-[a-z0-9]+){2,})$/, (_, tag) => ` for the rule ${geneTitle(tag)}`],
+  [/ -> /g, " to "],
+  [/\bthe city is below settler_min_pop\b/i, "the city is too small for one"],
+  [/\bpast settler_stop_turn\b/i, "it is too late in the game for another"],
+  [/\bafter a host queue release\b/, "after the game cleared the city's build list"],
+  [/\bunquoted host turn\(s\) left\b/, "with no word yet on the turns left"],
+  [/^the religion lane still needs a religion\b/, "a Religious victory still needs a religion"],
+  [/\bahead of the lane's portfolio\b/, "ahead of the plan's other cards"],
+  [/\bthe assigned lane\b/, "the victory it was told to aim for"],
+  [/\bTrade \{ player: (\d+), offer: .*? \} \}/, (_, id) => `a deal with ${state?.players?.[id]?.civ || `player ${id}`}`],
+  [/^Settler HELD short of /, "Settler held up short of "],
+  [/\ba long-wandering settler holds the delegated pipeline\b/i, "a Settler is still on a long walk to its site"],
+  [/\bthe settler pipeline is full\b/i, "enough Settlers are on their way"],
+  [/\bfollowing the assigned victory lane\b/, "following the victory it was told to aim for"],
+  [/\bits best available victory lane\b/, "its best chance of a victory"],
+  [/\balready well down its best victory lane\b/, "already well on the way to its best victory"],
+  [/ for the (\w+) (?:lane|seat)$/, " for a $1 victory"],
+  [/\b(keeps its|pauses .+ for) walls\b/g, "$1 Ancient Walls"],
+  [/^Handing the (\w+) lane to (\w+)$/, (_, from, to) => `Aiming for ${titleCase(to)} instead of ${from}`],
+  // 100 there says only that this victory was chosen for the agent, on turn 1 as on turn 200.
+  [/; best lane \w+ at 100% progress$/, ""],
+  [/; best lane (\w+) at (\d+)% progress$/, (_, lane, share) => `; nearest victory: ${titleCase(lane)}, ${share}% of the way`],
+  [/\bthe native nearby-city pressure\b/, "the pull of nearby cities"],
+  [/\bthe host('s)?\b/g, "the game$1"],
+  [/\b(our |my )?power (?=\d)/g, "$1military strength "],
+  [/(\d) power\b/g, "$1 military strength"],
+  [/\b(holds|held|hold) (\d+) military for\b/, "$1 $2 military units for"],
+];
+const NOTE_LAST_ORDER = {battle_planner: "its battle plan", immediate_kills: "a sure kill", guns_out_of_reach: "keeping guns out of reach",
+  falling_city: "a city about to fall", stand_down: "standing down", swap_rotation: "swapping with a fresh unit", upgrade_return: "going home to upgrade",
+  siege_doctrine: "the siege", civilian_capture: "capturing a civilian", raid_prize: "a raid", raids: "a raid", hunts: "a hunt",
+  centre_garrison: "guarding a City Center", garrison: "guarding a city", defend_hold: "holding a city", tactical_attack: "an attack", tactical: "the fighting nearby",
+  barbarian_response: "answering barbarians", coordinated: "a joint advance", peacetime: "a peacetime move", turn_start: "the start of the turn",
+  escort: "escorting", healing: "healing", explorer: "exploring", rotation: "pulling back to heal", positions: "taking position", air: "an air mission",
+  withdraw: "a retreat", staging: "gathering for a siege", picket: "standing watch", reinforcement: "reinforcing", hold: "holding still"};
+const noteSaid = new Map();
+function noteWords(text) {
+  const raw = String(text ?? "");
+  if (!raw || typeof RULES === "undefined" || !RULES) return raw;
+  if (noteSaid.has(raw)) return noteSaid.get(raw);
+  const {all, anywhere, units} = noteNamesRead();
+  let said = raw;
+  const vote = /^Voting ([AB]):(.+?) on (.+?)( \(\d+ votes?\))?$/.exec(raw);
+  const lost = /^Lost (\w+) (\d+): last ordered by `(\w+)`$/.exec(raw);
+  if (vote) said = noteVote(vote[1], vote[2], vote[3], vote[4]);
+  else if (lost) said = `Lost ${titleCase(lost[1])} #${lost[2]}` +
+    (lost[3] === "unordered" || lost[3] === "other" ? "" : `. Its last order was for ${NOTE_LAST_ORDER[lost[3]] || lost[3].replaceAll("_", " ")}`);
+  else {
+    for (const [from, to] of NOTE_PHRASES) said = said.replace(from, to);
+    said = said
+      .replace(/^(Grand strategy: |Policy portfolio for the |Handing .* to )(\w+)/, (_, lead, plan) => lead + titleCase(plan))
+      .replace(/^Researching (.+)$/, (_, item) => `Researching ${noteStudy("", item)}`)
+      .replace(/^Slotted (.+) over (.+)$/, (_, card, old) => `Slotted ${noteName(card)} in place of ${noteName(old)}`)
+      .replace(/^(wants, in order: )(.+)$/, (_, lead, cards) => lead + cards.split(", ").map(noteName).join(", "))
+      .replace(/^(Building )an? (.+?)( (?:at|on) \(.*)$/, (_, lead, item, at) => {
+        const name = noteName(item);
+        return `${lead}${/s$/.test(name) ? "" : /^[AEIOU]/.test(name) ? "an " : "a "}${name}${at}`;
+      })
+      .replace(/^(.+? (?:starts|resumes|buys|claims)|Buying) (an? |the |its )?(.+?)( district| project)?( (?:at|for|to|as|with|under|before|after) .*)?$/, (_, lead, article, item, tail, rest) => {
+        const name = noteName(item);
+        const a = !article || !/^an? $/.test(article) || name === item ? article || "" : /^[AEIOU]/.test(name) ? "an " : "a ";
+        return `${lead} ${a}${name}${tail || ""}${rest || ""}`;
+      })
+      // An order as the engine prints it: "Move { unit: 250, to: (24, 32) }".
+      .replace(/\bSome\(([^()]*)\)/g, "$1").replace(/\bNone\b/g, "none")
+      .replace(/\bitem: (\w+) \{ ([^{}]*) \}/g, "$2")
+      .replace(/\b([A-Z][A-Za-z]+) \{ ([^{}]*) \}/g, (_, order, fields) =>
+        `${order.replace(/(?<=[a-z])(?=[A-Z])/g, " ")} (${fields.replaceAll(": ", " ")})`)
+      .replace(/\[\]/g, "none").replace(/\["([^\]]*)"\]/g, (_, list) => list.split('", "').map(titleCase).join(", "))
+      .replace(/"([^"]*)"/g, (_, id) => noteName(id))
+      .replace(/\bcivilization (\d+)\b/g, (words, id) => state?.players?.[id]?.civ || words)
+      .replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/g, id => titleCase(id))
+      .replace(/(^|[^\w.])-0(?![.\d])/g, "$10")
+      .replace(/(\d+\.\d)\d{2,}/g, "$1")
+      .replace(/(\d+)((?: [\w'-]+){1,4}?)\((e?s)\)/g, (_, count, words, s) => count + words + (count === "1" ? "" : s));
+    if (anywhere) said = said.replace(anywhere, (_, name, s) => all.get(name) + s);
+    // A unit by its number on the board.
+    said = said.replace(/^([A-Z][^\d]*?) (\d+)(?= [a-z])/, (words, unit, number) => units.has(unit) ? `${unit} #${number}` : words)
+      .replace(/\b(Settler|Builder|guard|unit) (\d+)\b(?! [a-z]+ (?:out|or) )/g, "$1 #$2")
+      .replace(/\b([Aa]) (?=[aeio](?!ne\b|nce\b|u[r])|[AEIO](?!ne\b|ur)|un(?!i)|up)/g, "$1n ").replace(/\b([Aa])n (?=[BCDFGHJKLMNPQRSTVWXYZ][a-z])/g, "$1 ");
+  }
+  said = said.charAt(0).toUpperCase() + said.slice(1);
+  if (noteSaid.size > 4000) noteSaid.clear();
+  noteSaid.set(raw, said);
+  return said;
+}
+// The tag a note opens with is the rule that made the decision, by the name
+// the gene program lists it under: "score-seat-keeps-friends: Cree: ...".
+function noteParts(text) {
+  const tag = /^([a-z0-9]+(?:-[a-z0-9]+)+)(?: \w+)?: (.+)$/s.exec(String(text ?? ""));
+  return tag ? {rule: geneTitle(tag[1]), words: noteWords(tag[2])} : {rule: "", words: noteWords(text)};
+}
+
+// The Government panel's lines for a running emergency and a running World
+// Congress competition, as the civilization `seat` stands in each. A player
+// reads "your"; a spectator reads the name of the civilization being watched.
+function seatOwn(seat) { return SPEC ? `${state.players[seat]?.civ || "This civilization"}'s` : "your"; }
+function turnsLeftWords(ends) {
+  const turns = Math.max(0, ends - state.turn);
+  return `${turns} turn${turns === 1 ? "" : "s"} left`;
+}
+function emergencyRow(emergency, seat) {
+  const target = state.players[emergency.target]?.civ || `player ${emergency.target}`;
+  const progress = (emergency.kind === "religious"
+    ? ` · held off ${emergency.turns_held || 0} of ${Math.floor((emergency.ends - emergency.started) / 2)} turns` : "") +
+    (emergency.members?.includes(seat)
+      ? ` · ${seatOwn(seat)} score ${compactStat(emergency.contributions?.[seat] ?? 0)}` : "");
+  return `<div class="row"><span class="muted">${titleCase(emergency.kind)}</span>` +
+    `<b>${target} · ${turnsLeftWords(emergency.ends)}${progress}</b></div>`;
+}
+function competitionRow(running, seat) {
+  const scores = running.scores || {};
+  const [leader, best] = Object.entries(scores).sort((a, b) => b[1] - a[1])[0] || [];
+  const ours = running.target === seat ? `${seatOwn(seat)} request`
+    : running.members?.length && !running.members.includes(seat)
+      ? SPEC ? `${state.players[seat]?.civ || "This civilization"} takes no part` : "you take no part"
+      : `${seatOwn(seat)} score ${compactStat(scores[seat] || 0)}`;
+  const ahead = best > 0 && Number(leader) !== seat
+    ? ` · ${state.players[leader]?.civ || `player ${leader}`} leads with ${compactStat(best)}` : "";
+  const asker = Number.isInteger(running.target) && running.target !== seat
+    ? ` for ${state.players[running.target]?.civ || `player ${running.target}`}` : "";
+  return `<div class="row"><span class="muted">${COMPETITION_NAMES[running.kind] || titleCase(running.kind)}${asker}</span>` +
+    `<b>${ours}${ahead} · ${turnsLeftWords(running.ends)}</b></div>`;
+}
+
 // The markup of one entry of the AI strategy log, made once: a turn adds a few
 // and shows 240.
 const reasonRowsMade = new WeakMap();

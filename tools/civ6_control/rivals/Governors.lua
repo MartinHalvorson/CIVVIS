@@ -249,8 +249,7 @@ local function cityFacts(city)
     local kinds, palace = governorLookupTables()
     local info = {
         pop = tonumber(read(city, "GetPopulation", 0)) or 0,
-        siege = read(city, "IsUnderSiege", false) == true,
-        damage = 0,
+        siege = false, damage = 0,
         capital = false,
         campus = false, theater = false, holy = false, industry = false, spaceport = false,
     }
@@ -264,6 +263,7 @@ local function cityFacts(city)
             local dType = read(district, "GetType")
             local kind = dType and kinds[dType]
             if kind == "center" then
+                info.siege = read(district, "IsUnderSiege", false) == true
                 info.damage = tonumber(read(district, "GetDamage", 0)) or 0
             elseif kind and read(district, "IsComplete", false) == true and read(district, "IsPillaged", false) ~= true then
                 info[kind] = true
@@ -310,7 +310,8 @@ local function findThreatenedCity(player, support)
             end
         end
     end
-    return best, (best ~= nil) or guard or (atWar and count > 0 and support == "SCREEN")
+    -- The last answer: whether that city is besieged or damaged, and not only the best place to wait in.
+    return best, (best ~= nil) or guard or (atWar and count > 0 and support == "SCREEN"), bestScore >= 300
 end
 
 local function cityScoreForGovernor(govType, lane, f)
@@ -436,7 +437,7 @@ local function chooseGovernors(id, lane, support)
     local plan = governorPlans[normalized] or governorPlans.score
     local sets, prereqs = governorSchema()
     local available = governorAvailableTitles(governors)
-    local threatenedCity, underThreat = findThreatenedCity(player, support)
+    local threatenedCity, underThreat, pressed = findThreatenedCity(player, support)
 
     -- 1. Defense override: when under active siege/GUARD threat, prioritize Victor
     --    (appoint if unappointed and title available, else rush Victor to the threatened city).
@@ -454,7 +455,9 @@ local function chooseGovernors(id, lane, support)
                     local curCity = read(victorObj, "GetAssignedCity", nil)
                     local threatId = read(threatenedCity, "GetID")
                     local curId = curCity and read(curCity, "GetID")
-                    if curId ~= threatId
+                    -- He takes turns to settle in, so he stays where the fighting is, and where it was until it breaks out elsewhere.
+                    local held = curCity and cityFacts(curCity)
+                    if curId ~= threatId and not (held and (not pressed or held.siege or held.damage > 0))
                         and read(governors, "CanAssignGovernor", false, victorRow.Hash, threatenedCity) == true then
                         return submitAssign(id, victorRow, id, threatenedCity)
                     end

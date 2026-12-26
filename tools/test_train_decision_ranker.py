@@ -10,6 +10,7 @@ import random
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import train_decision_ranker as tdr
@@ -279,6 +280,30 @@ def _synthetic_early_prod_corpus(
 
 
 class TrainDecisionRankerTests(unittest.TestCase):
+    def test_reuse_logits_only_for_the_remaining_candidates(self):
+        rows = ((0.5, 2.0), (-1.0, 3.0), (0.0, -1.0), (4.0, 1.0))
+        steps = (
+            tdr.ListwiseStep(17, rows, (0.5, 0.5, 0.0, 0.0), 2.0, True),
+            tdr.ListwiseStep(17, rows[1:], (1.0, 0.0, 0.0), 1.0, False),
+            tdr.ListwiseStep(17, rows[2:], (1.0, 0.0), 0.5, False),
+        )
+        # The last pair can also belong to another decision on the same seed.
+        changed = tdr.ListwiseStep(17, (rows[2], rows[0]), (1.0, 0.0), 0.5, False)
+        for sequence, dots in ((steps, 4), (steps[:2] + (changed,), 6)):
+            for weights in ((0.1, -2.5), (-0.75, 0.25)):
+                with patch.object(tdr, "_dot", wraps=tdr._dot) as score:
+                    loss, grad = tdr._plackett_luce_loss_and_grad(weights, sequence, 0.0)
+                self.assertEqual(score.call_count, dots)
+                # Independently scored stages have the same weighted objective.
+                single = [tdr._plackett_luce_loss_and_grad(weights, (s,), 0.0)
+                          for s in sequence]
+                total = sum(s.weight for s in sequence)
+                expected_loss = sum(s.weight * loss_i for s, (loss_i, _) in zip(sequence, single))
+                self.assertAlmostEqual(loss, expected_loss / total)
+                for k, value in enumerate(grad):
+                    expected = sum(s.weight * g[k] for s, (_, g) in zip(sequence, single))
+                    self.assertAlmostEqual(value, expected / total)
+
     def test_disjoint_seed_split_never_leaks_and_rejects_overlap(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

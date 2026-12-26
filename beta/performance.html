@@ -1387,7 +1387,7 @@
                 <span class="speed-dot" aria-hidden="true"></span>
                 <span class="speed-label">
                   <b class="speed-name">CIVVIS self-play</b>
-                  <small class="speed-what">One simulator game on one core, every seat a CIVVIS AI agent.</small>
+                  <small class="speed-what">One simulator game on one core, every player a CIVVIS AI agent.</small>
                   <span class="speed-read"><b data-speed="time"></b> <i data-speed="times"></i></span>
                   <small class="speed-where" data-speed="where" hidden></small>
                   <small class="speed-goal" data-speed="goal" hidden></small>
@@ -1998,7 +1998,7 @@
       control: ["CIVVIS → Firaxis computer control", "Civilization VI itself, Firaxis’s game, with CIVVIS at the controls of one seat."],
       firaxis_self_play: ["Firaxis self-play", "Civilization VI itself with Firaxis’s own AI in every seat."],
       deity_sim: ["CIVVIS against Deity rivals", "The simulator, one core: a CIVVIS seat against five Deity rivals that play as Civilization VI’s AI does. Not on the line under the tables."],
-      self_play: ["CIVVIS self-play", "The simulator, one core: every seat a CIVVIS AI agent."],
+      self_play: ["CIVVIS self-play", "The simulator, one core: every player a CIVVIS AI agent."],
       all_cores: ["Parallel games", "CIVVIS self-play, many games at once on one machine: the time from one finished game to the next."],
     };
     const way = (key) => (WAYS[key] || [String(key), ""])[0];
@@ -3044,7 +3044,7 @@
         tile("To play it", billions(newest.instructions), "processor instructions", "the agents deciding and the rules applying");
         tile("The path alone", billions(newest.replay_instructions), part(newest.replay_share) + " of playing it", "the same steps with nobody deciding them");
       }
-      const KEYS = [["Steps that stay", ""], ["Steps a walk as one step could save", "is-second"]];
+      const KEYS = [["Steps that stay", ""], ["Steps saved if each walk were one step", "is-second"]];
       const WORK_KEYS = [["The path alone", ""], ["The agents deciding", "is-second"]];
       for (const [id, names] of [["perf-path-keys", KEYS], ["perf-path-work-keys", WORK_KEYS]]) {
         for (const [name, cls] of names) {
@@ -3147,11 +3147,11 @@
         const plot = document.getElementById("perf-path-plot");
         watched(plot, (width) => columns(plot, width, taken, {
           tick: fmt, total: (r) => fmt(r.steps),
-          aria: "The steps in one game on each build: " + fmt(newest.steps) + " on " + day(newest.built) + ", of which a walk as one step could save "
+          aria: "The steps in one game on each build: " + fmt(newest.steps) + " on " + day(newest.built) + ", of which counting each walk as one step would save "
             + fmt(newest.saved) + ". Every reading is in the table below.",
           tip: (r) => [
             { value: fmt(r.steps), name: "steps in one game" + (r.error ? ", ±" + fmt(2 * r.error) : "") },
-            { colour: "var(--series-2)", tall: true, value: fmt(r.saved), name: "a walk as one step could save" },
+            { colour: "var(--series-2)", tall: true, value: fmt(r.saved), name: "saved if each walk were one step" },
             { colour: "var(--series)", tall: true, value: fmt(r.kept), name: "steps that stay" },
           ],
         }));
@@ -3169,8 +3169,8 @@
           }));
         }
       }
-      document.getElementById("perf-path-note").textContent = (trail.setup ? "One game: " + text(trail.setup) + ". " : "")
-        + "A reading is the mean of " + fmt(newest.games) + " games on fixed seeds, so two builds are counted on the same worlds."
+      document.getElementById("perf-path-note").textContent = (trail.setup ? "One game: " + text(trail.setup).replace("the stock agent on every seat", "the standard CIVVIS agent plays all six") + ". " : "")
+        + "A reading is the mean of " + fmt(newest.games) + " games on the same maps every time, so any two versions of the program can be compared."
         + (newest.steps_error ? " The line through a column’s top is the margin luck leaves." : "");
     }
 
@@ -3583,10 +3583,10 @@
         + "A game counts when it was played to a victory, ours or a rival’s"
         + (all.games ? ": " + count(all.games) + (all.from && all.to ? ", " + days(all.from, all.to) : "") : "") + ". "
         + (control.min_games ? "A day is drawn from " + fmt(control.min_games) + " games. " : "")
-        + (CBUSY.length ? "The rings are the median of " + count(CBUSY.reduce((sum, d) => sum + Number(d.games), 0)) + " whose computer had at least 2.5 times the work it could do. They time that work, so no figure counts them. " : "")
-        + "A game is timed by the harness’s own clock where its runs carry one" + (all.clocked ? " (" + count(all.clocked) + " so far)" : "")
-        + ", and otherwise from the launch stamp in its tag to the stamp of its result."
-        + (all.untimed ? " " + count(all.untimed) + " reloaded from an autosave before the clock have no time and are left out." : "");
+        + (CBUSY.length ? "The rings are the median of " + count(CBUSY.reduce((sum, d) => sum + Number(d.games), 0)) + " played while the computer had at least 2.5 times the work it could do. Those times say more about the computer than the game, so no figure counts them. " : "")
+        + "A game is timed by our own clock where it has one" + (all.clocked ? " (" + count(all.clocked) + " so far)" : "")
+        + ", and otherwise from its launch to the moment its result was saved."
+        + (all.untimed ? " " + count(all.untimed) + " that were reloaded from an autosave, before we had the clock, have no time and are left out." : "");
 
       // Every day as a table, the newest first (including busy-only days marked as uncounted).
       const body = document.querySelector("#perf-control-table tbody");
