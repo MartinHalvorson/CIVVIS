@@ -310,10 +310,14 @@ HIDDEN_MAP_MONSTER_ATLAS.onload = () => {
   HIDDEN_MAP_MONSTER_ATLAS_READY = true; if (typeof state !== "undefined" && state) draw();
 };
 // Fetched the first time a chart asks for it: 881 KB that nobody watching the AI
-// game ever sees, since a known world has no blank reaches to illustrate.
+// game ever sees, since a known world has no blank reaches to illustrate. A chart
+// drawn ahead of its engine leaves the line to the engine and asks once that has
+// answered (docs/VIEWER_SMOOTHNESS.md, "The unknown's drawings and the engine").
 function hiddenMapMonstersReady() {
-  if (!HIDDEN_MAP_MONSTER_ATLAS_READY && !HIDDEN_MAP_MONSTER_ATLAS.getAttribute("src"))
-    HIDDEN_MAP_MONSTER_ATLAS.src = "/assets/hidden-map-monsters.png";
+  if (!HIDDEN_MAP_MONSTER_ATLAS_READY && !HIDDEN_MAP_MONSTER_ATLAS.getAttribute("src")) {
+    if (engineLoading()) window.addEventListener("civvis-engine-ready", hiddenMapMonstersReady, {once: true});
+    else HIDDEN_MAP_MONSTER_ATLAS.src = "/assets/hidden-map-monsters.png";
+  }
   return HIDDEN_MAP_MONSTER_ATLAS_READY;
 }
 const HIDDEN_MAP_MONSTER_CELL = 256, HIDDEN_MAP_MONSTER_COLUMNS = 6,
