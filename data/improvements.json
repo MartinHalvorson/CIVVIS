@@ -50,7 +50,7 @@
   "effects": {
    "adjacent_appeal": 2,
    "adjacent_water_amenity": 1,
-   "liang_total_culture": 3
+   "liang_culture": 3
   },
   "civic": "games_recreation",
   "same_adjacent_valid": false,

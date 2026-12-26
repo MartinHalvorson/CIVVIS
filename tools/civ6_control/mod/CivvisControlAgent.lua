@@ -306,6 +306,26 @@ function CivvisWarDeclarations.permissions(diplomacy, target)
     return facts;
 end
 
+-- Read the choices the acting seat sees, even while the camera still
+-- belongs to the person (Solo). DiplomacyStatementSupport.lua:167 checks
+-- each action separately. Only the expansions have typed alliances
+-- (Expansion1_Alliances.xml:32-36,49-53). A disabled choice can still
+-- have a tooltip, so only a positive answer counts.
+function CivvisK.allianceOffers(diplomacy, target, state)
+	local offers = {};
+	if state ~= "DIPLO_STATE_DECLARED_FRIEND" then return offers; end
+	for _, kind in ipairs({ "ALLIANCE_RESEARCH", "ALLIANCE_CULTURAL", "ALLIANCE_RELIGIOUS",
+			"ALLIANCE_MILITARY", "ALLIANCE_ECONOMIC" }) do
+		local ok, valid = pcall(function()
+			local action = "DIPLOACTION_" .. kind;
+			if not GameInfo.DiplomaticActions[action] then return false; end
+			return diplomacy:IsDiplomaticActionValid(action, target, true);
+		end);
+		if ok and valid == true then offers[#offers + 1] = kind; end
+	end
+	return offers;
+end
+
 -- ★★ `peace-asks-a-city`: A PEACE MADE FROM STRENGTH ASKS FOR A TOWN.
 -- The planner offers peace to rivals it outguns three times over to free the
 -- army ("one war at a time", "the required capital is secure"): 239 such
@@ -11111,6 +11131,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 		if otherId ~= pid and diplomacy ~= nil
 				and try(function() return diplomacy:HasMet(otherId); end, false) then
 			local other = Players[otherId];
+			local relationship = try(function()
+				local index = other:GetDiplomaticAI():GetDiplomaticStateIndex(pid);
+				local row = GameInfo.DiplomaticStates[index];
+				return row ~= nil and row.StateType or nil;
+			end, nil);
 			local otherPublicStats = publicEmpireStats(other, suzerainCounts);
 			otherPublicStats.religious_conversion = religionVictory ~= nil and religionVictory[otherId] or nil;
 			local theirCities = {};
@@ -11349,11 +11374,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 				--   DiplomacyActionView_AllianceRow.lua:61-70 IsPromiseMade(other, PromiseTypes.*)
 				-- `nil` wherever the host cannot be asked; the mirror keeps its
 				-- `can_declare` fallback whenever `diplomatic_state` is absent.
-				diplomatic_state = try(function()
-					local index = other:GetDiplomaticAI():GetDiplomaticStateIndex(pid);
-					local row = GameInfo.DiplomaticStates[index];
-					return row ~= nil and row.StateType or nil;
-				end, nil),
+				diplomatic_state = relationship,
+				alliance_offers = CivvisK.allianceOffers(diplomacy, otherId, relationship),
 				our_grievances_against_them = try(function()
 					if not diplomacy.GetGrievancesAgainst then return nil; end
 					local balance = diplomacy:GetGrievancesAgainst(otherId);
@@ -16055,7 +16077,7 @@ CivvisAllianceStep = function(player, pid, subject, verb, turn, config)
 	if state == "DIPLO_STATE_DECLARED_FRIEND" then
 		if try(function()
 			return diplomacy:IsDiplomaticActionValid("DIPLOACTION_" .. verb, subject, true);
-		end) == false then
+		end) ~= true then
 			return nil, "alliance_not_offered";
 		end
 		CivvisTrade.noteAskMarker("alliance", subject, asked);
