@@ -6885,7 +6885,7 @@ impl Game {
                     if appeal < 4
                         || !nbrs!()
                             .iter()
-                            .any(|&idx| self.rules.is_water(&map_tiles[idx as usize]))
+                            .any(|&idx| self.makes_a_coast(&map_tiles[idx as usize]))
                     {
                         continue;
                     }
