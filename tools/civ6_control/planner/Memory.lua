@@ -143,6 +143,21 @@ do
     function M.write(m,a,s)
         if a+#s>m.limit then trap() end
         local i=1
+        -- Both the heap image and most requests start on a word. Read
+        -- four words per Lua string call, retaining each 4 KiB yield.
+        if a%4==0 then
+            local j=a/4
+            for pos=1,#s-15,16 do
+                local b0,b1,b2,b3,c0,c1,c2,c3,d0,d1,d2,d3,e0,e1,e2,e3=byte(s,pos,pos+15)
+                m[j]  =b0+b1*256+b2*65536+b3*16777216
+                m[j+1]=c0+c1*256+c2*65536+c3*16777216
+                m[j+2]=d0+d1*256+d2*65536+d3*16777216
+                m[j+3]=e0+e1*256+e2*65536+e3*16777216
+                j=j+4
+                if m~=base and (pos+15)%4096==0 then M.step(m,1024) end
+            end
+            a,i=j*4,#s-#s%16+1
+        end
         while i+3<=#s do
             local b,c,d,e=byte(s,i,i+3)
             store32(m,a,b+c*256+d*65536+e*16777216)
