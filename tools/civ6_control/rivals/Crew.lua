@@ -128,6 +128,14 @@ function nearbyPlots(plot, radius)
     return plots
 end
 
+-- A person who sees a Settler walk alone can declare a surprise war and take it in one turn. One did in a test game, after a
+-- Warrior had kept beside the Settler for four turns of peace. So Settlers also keep from a person's soldiers, unless a
+-- friendship, an alliance or a new treaty rules out that war.
+local function mayStrike(diplo, owner)
+    local other = Players[owner]
+    return other:IsMajor() and other:IsHuman() and not civvisSeat(owner) and diplo:CanDeclareWarOn(owner)
+end
+
 local watch = {}
 local function look(id, own, at, sight, diplo)
     local x, y = at:GetX(), at:GetY()
@@ -136,10 +144,10 @@ local function look(id, own, at, sight, diplo)
     if not units or not units[1] then return end
     for _, unit in ipairs(units) do
         local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
-        local wild = owner ~= id and Players[owner]:IsBarbarian()
-        if (wild and kind.PromotionClass ~= "PROMOTION_CLASS_RECON" or owner ~= id and diplo:IsAtWarWith(owner)) and sight:IsUnitVisible(unit)
-            and (kind.Combat > 0 or kind.RangedCombat > 0) then
-            own.last[owner .. "," .. unit:GetID()] = {x = x, y = y, field = kind.Domain, turn = own.turn}
+        if owner ~= id and (kind.Combat > 0 or kind.RangedCombat > 0) and sight:IsUnitVisible(unit) then
+            local foe = Players[owner]:IsBarbarian() and kind.PromotionClass ~= "PROMOTION_CLASS_RECON" or diplo:IsAtWarWith(owner)
+            local calm = not foe and mayStrike(diplo, owner)
+            if foe or calm then own.last[owner .. "," .. unit:GetID()] = {x = x, y = y, field = kind.Domain, turn = own.turn, calm = calm} end
         end
     end
 end
@@ -153,8 +161,9 @@ function holds(player, plot)
     return false
 end
 
--- `guarded`: a fit soldier goes there too.
-function peril(player, plot, guarded)
+-- `guarded`: a fit soldier goes there too. `wary`: soldiers of a person at peace count as well. The second answer is whether
+-- one of those is within four tiles.
+function peril(player, plot, guarded, wary)
     local id, x, y, turn = player:GetID(), plot:GetX(), plot:GetY(), Game.GetCurrentGameTurn()
     local own = watch[id] or {last = {}}
     if own.turn ~= turn then
@@ -175,25 +184,29 @@ function peril(player, plot, guarded)
         end
         own.checked[center] = true
     end
-    if not next(own.last) or plot:IsCity() and plot:GetOwner() == id then return 0 end
-    local field, chance = plot:IsWater() and "DOMAIN_SEA" or "DOMAIN_LAND", 0
-    guarded = guarded or holds(player, plot)
+    if not next(own.last) then return 0, false end
+    local field, chance, watched = plot:IsWater() and "DOMAIN_SEA" or "DOMAIN_LAND", 0, false
+    local home = plot:IsCity() and plot:GetOwner() == id
+    guarded = guarded or not home and holds(player, plot)
     for _, foe in pairs(own.last) do
         local far = foe.field == field and Map.GetPlotDistance(x, y, foe.x, foe.y) or 9
-        if far <= 2 then chance = chance + (far == 2 and (guarded and 0.01 or 0.14) or guarded and 0.12 or 0.5) end
+        watched = watched or foe.calm and far <= 4
+        if far <= 2 and not home and (wary or not foe.calm) then
+            chance = chance + (far == 2 and (guarded and 0.01 or 0.14) or guarded and 0.12 or 0.5)
+        end
     end
-    return math.min(chance, 0.9)
+    return math.min(chance, 0.9), watched
 end
 
 -- Where one of our people in danger goes this turn: the safest tile it reaches, of several the one nearest to `goal`. nil: it is
 -- no safer anywhere. Only one that is at sea looks for a tile there too.
-function refuge(player, unit, busy, goal)
+function refuge(player, unit, busy, goal, wary)
     local here, to = Map.GetPlot(unit:GetX(), unit:GetY()), goal and Map.GetPlotByIndex(goal)
-    local best, least, near = nil, peril(player, here) - 0.05, 99
+    local best, least, near = nil, peril(player, here, false, wary) - 0.05, 99
     for _, index in ipairs(UnitManager.GetReachableMovement(unit) or {}) do
         local plot = Map.GetPlotByIndex(index)
         if not busy[index] and (here:IsWater() or not plot:IsWater()) and not occupied(player:GetID(), plot) then
-            local chance, far = peril(player, plot), Map.GetPlotDistance(plot:GetX(), plot:GetY(), (to or here):GetX(), (to or here):GetY())
+            local chance, far = (peril(player, plot, false, wary)), Map.GetPlotDistance(plot:GetX(), plot:GetY(), (to or here):GetX(), (to or here):GetY())
             if chance < least or chance == least and (far < near or best and far == near and index < best) then best, least, near = index, chance, far end
         end
     end
