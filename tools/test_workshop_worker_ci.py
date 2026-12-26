@@ -33,7 +33,10 @@ class WorkshopCertification(unittest.TestCase):
         self.assertIn("github.event_name == 'workflow_dispatch' && inputs.release != 'none'", replay)
         self.assertIn(f"bash {CHECK} --build-browser", replay)
         self.assertNotIn("contents: write", replay)
-        self.assertIn("needs: [hotseat-bundle, workshop-planner]", publish)
+        comparison = replay.partition("\n  archive-parity:")[2]
+        self.assertIn("needs: [hotseat-bundle, workshop-planner]", comparison)
+        self.assertIn("needs.workshop-planner.result == 'success'", comparison)
+        self.assertIn("needs: archive-parity", publish)
 
     def test_an_unrelated_pr_does_not_wait_for_a_replay(self):
         def row(name, conclusion="SUCCESS"):

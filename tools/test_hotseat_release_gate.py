@@ -767,6 +767,16 @@ class WorkflowParityTest(unittest.TestCase):
         self.assertEqual(report["pr_paths"]["uncovered_runtime_paths"], [])
         self.assertEqual(list(no_pii.findings(json.dumps(report).encode("utf-8"))), [])
 
+    def test_release_checks_cannot_skip_an_archive_replay_or_its_checksum(self):
+        orig = (pack.REPO / gate.WORKFLOW_REL_PATH).read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "bundle.yml"
+            for step in ("capture", "reference", "compare", "needs: archive-parity", "sha256sum -c -"):
+                with self.subTest(step=step):
+                    path.write_text(orig.replace(step, "omitted"), encoding="utf-8")
+                    report = gate.check_workflow_parity(workflow_path=path, repo_root=Path(scratch))
+                    self.assertFalse(report["permissions_and_guards"]["ok"])
+
     def test_workflow_parity_catches_secret_asset_permission_and_path_drift(self):
         orig = (pack.REPO / gate.WORKFLOW_REL_PATH).read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as scratch:
