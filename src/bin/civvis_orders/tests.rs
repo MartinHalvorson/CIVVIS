@@ -918,14 +918,14 @@ fn host_peace_backoff_matches_the_mods_floor() {
     assert_eq!(orders.len(), 1, "the first host request is legal");
     assert!(deferred.is_empty());
 
-    state.turn = 59;
+    state.frame = 1;
     let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
-    assert!(orders.is_empty(), "the next turn is inside the mod's floor");
+    assert!(orders.is_empty(), "the same turn is inside the mod's floor");
     assert_eq!(deferred, vec![2]);
 
-    state.turn = 60;
+    state.turn = 59;
     let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
-    assert_eq!(orders.len(), 1, "the second turn is legal again");
+    assert_eq!(orders.len(), 1, "the next turn is legal again");
     assert!(deferred.is_empty());
 }
 
@@ -7863,6 +7863,7 @@ fn final_aid_request_gold_gift_takes_an_affordable_first_place_without_raiding_t
         target: 4,
         turns_left: AID_GIFT_FINISH_WINDOW,
         begun: true,
+        members: Vec::new(),
         scores: vec![StateEmergencyScore {
             player: 2,
             score: 200.0,
@@ -7925,6 +7926,7 @@ fn an_aid_gift_to_a_cold_rival_is_one_it_takes() {
                 target: 1,
                 turns_left: 3,
                 begun: true,
+                members: Vec::new(),
                 scores: vec![StateEmergencyScore {
                     player: 2,
                     score: -64.0,
@@ -7961,6 +7963,7 @@ fn aid_gifts_require_a_live_authoritative_finish_line_and_safe_recipient() {
         target: 4,
         turns_left: 2,
         begun: true,
+        members: Vec::new(),
         scores: vec![StateEmergencyScore {
             player: 2,
             score: 100.0,

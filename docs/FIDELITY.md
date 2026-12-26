@@ -233,8 +233,8 @@ in 49 of 50 cases and at the accelerated rate immediately in none. All
 who launched later within 25 turns started at four or more.
 These checks use public standings, which can still change before resolution.
 
-**International Space Station and project production.** Gold and Silver
-earn +40% towards Space Race projects. Bronze earns +20%. The two
+**International Space Station and project production.** The top band
+earns +40% towards Space Race projects, the bottom band +20%. The two
 `ISS_*_TIER_SPACE_RACE_PRODUCTION` rewards apply to the four launches and
 both lasers. Train Astronauts earns points but has no Space Race flag.
 The bonus adds to other production modifiers in every city. It is
@@ -278,7 +278,7 @@ mistake.
 **The congress's choice among eligible competitions** is a draw, and nothing
 is offered before its lockout is over. See "Aid Requests are voted on".
 
-**Every player tied for the highest positive score gets Gold.** A competition
+**Every player tied for the highest positive score has first place.** A competition
 with no positive scores awards no points or Favor. Settlement still starts
 its lockout. The host records below distinguish an empty contest from a tie.
 
@@ -304,17 +304,29 @@ every other kind for sixty turns.
 ### Competition ranks and Favor
 
 Sort the positive scores in descending order, then by ascending player ID.
-Number the places from zero. All leaders get Gold, even if they occupy
-several places. Of the remaining players, those through `floor(n / 4)`
-inclusive get Silver and those through `floor(n / 2)` inclusive get Bronze.
-Here `n` counts positive scorers. With six distinct positive scores, the
-awards are Gold, Silver, Bronze, Bronze and two places without a prize.
+Number the places from zero. `EmergencyRewards` has three prizes, each with a
+requirement of its own, and the installed library shows what they ask (2026-12-25).
+`n` counts positive scorers:
 
-`EmergencyRewards` and `ModifierArguments` supply the amounts. Gold earns
-the first-place points and the top-tier Favor. Silver earns the top-tier
-Favor. Bronze earns the bottom-tier Favor.
+| Prize | `REQUIREMENT_PLAYER_GOT_…_IN_EMERGENCY` | Met by |
+|---|---|---|
+| `FirstPlace` | `FIRST_PLACE` | every score that equals the best |
+| `TopTier` | `HIGH_TIER_SCORE` | places through `floor(n / 4)` inclusive |
+| `BottomTier` | `LOW_TIER_SCORE` | the places after those, through `floor(n / 2)` inclusive |
 
-| Competition | Gold points | Gold or Silver Favor | Bronze Favor |
+A sole leader has the first two. **A co-leader has first place and the band of its
+place**: of two equal scores the second has the bottom band, of three the third has no
+band. The engine gave every leader the top one. In 420 live games 101 competitions
+ended with a tie for the lead, and in 41 of them a leader stood outside the top band.
+The panel hides it, because it shows a leader as first whatever its band; its bands
+agree with this table at all 94,942 places in those games. 🟡 The Favor of a leader
+outside the top band is read from the library alone: the logs show no Favor but our
+own seat's, which comes first in every tie.
+
+With six distinct positive scores, the first two have the top band, the next two the
+bottom one and the last two nothing. `ModifierArguments` supplies the amounts.
+
+| Competition | First-place points | Top-band Favor | Bottom-band Favor |
 |---|---:|---:|---:|
 | Aid requests and Climate Accords | 2 | 100 | 50 |
 | World's Fair, World Games and International Space Station | 1 | 50 | 0 |
@@ -359,22 +371,23 @@ carry the rivals' emissions.
 
 ### What the World's Fair pays
 
-Gold earns 100 points in every Great Person class
-(`WORLD_FAIR_FIRST_PLACE_GREAT_PERSON_POINTS`, Amount 100). Gold and Silver earn two
+First place earns 100 points in every Great Person class
+(`WORLD_FAIR_FIRST_PLACE_GREAT_PERSON_POINTS`, Amount 100). The top band earns two
 random Inspirations among the Industrial to Information civics
-(`WORLD_FAIR_TOP_TIER_CULTURE`, Amount 2) and Bronze earns one
+(`WORLD_FAIR_TOP_TIER_CULTURE`, Amount 2) and the bottom band one
 (`WORLD_FAIR_BOTTOM_TIER_CULTURE`, Amount 1). We paid only the Diplomatic Victory
 Point and the Favor until 2026-12-24.
 
 The logged games are all at Online speed, so the speed does not scale the points:
 in 37 of 39 wins at least five classes rose by 100 on the turn of the award, and
-the Prophet's points rose by 100 in as many. On award turns that finished no civic of our own, Gold gained
-two Inspirations 25 times of 26, Silver 6 of 6, and Bronze one 21 times of 23.
+the Prophet's points rose by 100 in as many. On award turns that finished no civic of our own, first place
+gained two Inspirations 25 times of 26, the rest of the top band 6 of 6, and the
+bottom band one 21 times of 23.
 
 ### World Games Tourism
 
-Gold earns 2 Tourism per Campus and the top venue award. Gold and Silver
-earn 2 per Stadium and Aquatics Center. Bronze earns 1 per venue. The
+First place earns 2 Tourism per Campus. The top band earns 2 per Stadium
+and Aquatics Center, the bottom band 1. The
 five World Games district modifiers in `EmergencyRewards` check the
 district type and, for a venue, the building in that city. The award
 follows the player's completed districts, including replacements, before
@@ -514,6 +527,31 @@ the expansions replaced; no such action is in the table.
 
 `research_agreements` is gone from `data/tree_effects.json`, and with it the wait
 for Scientific Theory in `research-alliance-first`.
+
+## What a Research Alliance pays (2026-12-25)
+
+The rows hold a 30 for the second level and a 10 for the third. What the numbers do is
+in the installed `GameCore_XP2.dll`.
+
+| Rule | Shipped | CIVVIS before |
+|---|---|---|
+| When the second level shares a Eureka | 30 turns (20 on Online) after the alliance was signed or renewed (`58f6c8`). It runs that long, so the Eureka comes once, on its last turn, if level 2 is reached by then | on turns 20, 40, 60 of the game |
+| Which technology | of those the ally knows or has a Eureka for, and we have neither of: the last in the order of the `Technologies` rows, those marked `Critical` before all others, and never Future Tech (`a3d0e8`) | the oldest and cheapest |
+| What the Eureka is worth | what any Eureka is, so the whole technology for Babylon (`a3b250`) | it was marked, and paid nothing |
+| The third level's 10% | of one's own Science, added to the percentages of city-states and Great People (`a391dc`, "+10% Science") | a tenth of the ally's cities' Science |
+| The Cultural Alliance's 10% | a tenth of the ally's cities' Culture, turned into a percentage of our finished total and added to the other percentages (`8ddeb4`), so with 30% from Antananarivo it is worth 1/1.3 of itself | the tenth, whole |
+
+Refining and Buttress are rows of Gathering Storm, behind all of the older game's, so
+they are shared before anything that is not `Critical`. `Critical` are Rocketry, Nuclear
+Fission, Lasers, Stealth Technology, Nuclear Fusion and the Future era's seven.
+
+In the newest 330 games six Research Alliances of level 2 were seen on their last turn.
+Two gave us a Eureka on it, Rocketry and Nanotechnology; on the other 81 turns at level 2
+three came. The other four gave nothing, and the logs do not say what those allies knew.
+No alliance in them reached the third level, so its percentage rests on the library alone.
+
+The Tourism share of a Cultural Alliance (`925a28`, 20% of the ally's cities' Tourism) is
+as we had it.
 
 ## Online Space Race production
 
@@ -1224,7 +1262,14 @@ What was wrong:
 - **Diplomatic Visibility is between major civilizations**: named in none of
   2,292 strikes on barbarians, Free Cities and city-states.
 - **An Emergency takes strength from its target's units against a member's
-  units** (2, or 3 for a Betrayal) and gives its members none.
+  units** (2, or 3 for a Betrayal) and gives its members none. Attacking and
+  defending: `*_COMBAT_STRENGTH_ATTACK` and `_DEFEND` are a pair of rows with
+  the sides exchanged. Previews name it on the target's attacks (780 of 784
+  while one ran against us). No log can name it on the target's defense: we
+  never joined one, and **the game previews our own attacks only** (none of the
+  189,231 logged attacks by anyone else has one, so a bonus not named there is no
+  evidence). A live board has it from `state.emergencies`
+  (`src/mirror/emergencies.rs`), against us and against a rival.
 - **City-states' units have nothing for the suzerain's Envoys.** The city's own
   strength still does; no preview of one names it either way.
 - **The AI's bonus is 1, 2 and 3 at King, Emperor and Immortal**, not 0, 1 and
@@ -8679,12 +8724,10 @@ order given.
 `DIPLO_STATE_DECLARED_FRIEND` alone): all 78 of ours were signed by one, 3 of them on the
 turn of the friendship itself. One offer may still ask for both.
 
-**The third level of a Research Alliance** pays a tenth of the ally's Science "when you
+**The third level of a Research Alliance** pays "when you
 or your ally are researching a tech that the other has completed, or are researching the
-same tech" (`LOC_ALLIANCE_LV3_RESEARCH_EFFECT_1`); we paid it always. 🟡 From the
-text alone: the row holds only the 10, the logs do not carry an Alliance's level, and
-whose Science the tenth is taken from is read off the modifier's name
-(`SCIENCE_FROM_ALLY`).
+same tech" (`LOC_ALLIANCE_LV3_RESEARCH_EFFECT_1`); we paid it always. What it pays is
+under "What a Research Alliance pays" below.
 
 The controllers do not yet count the allies who would answer when they choose a war.
 
@@ -11415,3 +11458,50 @@ not the fuel. A city's own shot at one follows the same rule here, which no prev
 
 **Not measured:** fights between aircraft, which still have none of these but the two
 cards.
+
+## A wounded aircraft pays for its wounds twice (2026-12-25)
+
+A unit loses a tenth of a point of Strength for each hit point it lacks. An aircraft on a
+strike loses that **twice**: once for the wounds it took off with, and once more for the
+wounds it has over the target, after anti-air guns have fired at it. When nobody fired,
+those are the same wounds.
+
+The preview names the first as "Damaged unit" and the second as "due to damage from
+anti-air", and prints that line only if there is anti-air fire. Without any, its total is
+lower than all it names. Over the 888 logged games:
+
+| Strikes by our aircraft | The total is what this says |
+|---|---|
+| wounded, no anti-air fire | 684 of 693: at 85 hit points -1 is named and 3 are gone, at 20 it is -8 and 16 |
+| anti-air fire on the way | 156 of 170 (the other 14 also miss a promotion or the -17 against land units) |
+| unwounded, no anti-air fire | nothing to lose |
+
+Land and sea units pay once: of 2,373 wounded attackers in 40 games none lost more than
+its preview names.
+
+**The blow is struck with it.** Damage done, against what the game's own totals say it
+should be with one penalty and with both (natural logarithm, unit targets that lived):
+
+| Hit points | Strikes | One penalty | Both |
+|---|---|---|---|
+| 100 | 516 | +0.013 +- 0.013 | the same |
+| 80 to 99 | 56 | -0.017 +- 0.040 | +0.035 +- 0.040 |
+| 60 to 79 | 26 | -0.059 +- 0.053 | +0.059 +- 0.051 |
+| under 60 | 35 | -0.171 +- 0.067 | +0.051 +- 0.060 |
+
+By regression 0.95 +- 0.33 of the second penalty reaches the damage. A Bomber at half
+health therefore strikes at -10, not -5: a third of its damage gone instead of a sixth.
+
+Not known: what a wounded aircraft has in a fight with another aircraft or against the
+guns themselves. Neither is ever previewed; both keep the single penalty.
+
+In the engine: `air_strike_strength` (`src/game/actions/combat.rs`), read by the strike and
+by every forecast through `ranged_strike_strengths`, `ranged_city_strengths` and
+`shot_strength`.
+
+**Marauding and Urban Warfare count against a city.** Their rows ask that the player
+attacks (or, for Urban Warfare, fights in melee) and that the tile fought over has a
+district (`REQUIREMENT_PLOT_HAS_ANY_DISTRICT`). A City Center and an Encampment are
+districts. The previews name Marauding on 61 attacks on cities; in the 26 of them compared
+with the engine it was the whole +7 that was missing. Urban Warfare is in no log and is
+read the same way.

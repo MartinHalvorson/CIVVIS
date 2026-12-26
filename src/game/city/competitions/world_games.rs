@@ -1,33 +1,42 @@
 //! District Tourism earned in the World Games.
-use super::{CompetitionTier, Game};
+use super::{CompetitionFinish, CompetitionTier, Game};
 
+/// The best band so far: 2 the top one, 3 the bottom one. Saves from before
+/// first place was counted apart have 1 for first place with the top band.
 const MEDAL: &str = "competition:world_games_medal";
+const FIRST: &str = "competition:world_games_first";
 
 impl Game {
-    /// Keep the strongest finish on the player's record. The host's tier
-    /// numbers start at one. Repeated prizes currently do not stack.
-    pub(super) fn award_world_games_tourism(&mut self, pid: usize, tier: CompetitionTier) {
-        let medal = match tier {
-            CompetitionTier::Gold => 1,
-            CompetitionTier::Silver => 2,
-            CompetitionTier::Bronze => 3,
+    /// Keep the strongest finish on the player's record. Repeated prizes
+    /// currently do not stack.
+    pub(super) fn award_world_games_tourism(&mut self, pid: usize, finish: CompetitionFinish) {
+        let counters = &mut self.players[pid].counters;
+        if finish.first {
+            counters.insert(FIRST.to_owned(), 1);
+        }
+        let medal = match finish.tier {
+            Some(CompetitionTier::Top) => 2,
+            Some(CompetitionTier::Bottom) => 3,
+            None => return,
         };
-        self.players[pid]
-            .counters
+        counters
             .entry(MEDAL.to_owned())
             .and_modify(|best| *best = (*best).min(medal))
             .or_insert(medal);
     }
 
-    /// Per Campus and per qualifying venue, respectively. Gold receives
-    /// WORLD_GAMES_FIRST_PLACE_CAMPUS_TOURISM and both top-tier modifiers.
+    /// Per Campus and per qualifying venue, respectively:
+    /// `WORLD_GAMES_FIRST_PLACE_CAMPUS_TOURISM` and the two rows for a band.
     pub(in crate::game) fn world_games_tourism(&self, pid: usize) -> (i64, i64) {
-        match self.players[pid].counters.get(MEDAL) {
-            Some(1) => (2, 2),
-            Some(2) => (0, 2),
-            Some(3) => (0, 1),
-            _ => (0, 0),
-        }
+        let counters = &self.players[pid].counters;
+        let medal = counters.get(MEDAL).copied();
+        let first = medal == Some(1) || counters.contains_key(FIRST);
+        let venue = match medal {
+            Some(1 | 2) => 2,
+            Some(3) => 1,
+            _ => 0,
+        };
+        (if first { 2 } else { 0 }, venue)
     }
 }
 
@@ -80,7 +89,8 @@ mod tests {
         let mut game = contest(&[3., 3., 0.]);
         game.close_native_competition();
         assert_eq!(game.world_games_tourism(0), (2, 2));
-        assert_eq!(game.world_games_tourism(1), (2, 2));
+        // As good a score, but the second of two is in the bottom band.
+        assert_eq!(game.world_games_tourism(1), (2, 1));
     }
 
     #[test]
@@ -145,14 +155,15 @@ mod tests {
     #[test]
     fn a_later_medal_keeps_the_strongest_rates() {
         let mut game = contest(&[1., 2., 3., 4.]);
-        for (tier, expected) in [
-            (CompetitionTier::Bronze, (0, 1)),
-            (CompetitionTier::Silver, (0, 2)),
-            (CompetitionTier::Gold, (2, 2)),
-            (CompetitionTier::Bronze, (2, 2)),
-            (CompetitionTier::Gold, (2, 2)),
+        let (top, bottom) = (CompetitionTier::Top, CompetitionTier::Bottom);
+        for (first, tier, expected) in [
+            (false, Some(bottom), (0, 1)),
+            (true, None, (2, 1)),
+            (false, Some(top), (2, 2)),
+            (false, Some(bottom), (2, 2)),
+            (true, Some(top), (2, 2)),
         ] {
-            game.award_world_games_tourism(0, tier);
+            game.award_world_games_tourism(0, CompetitionFinish { first, tier });
             assert_eq!(game.world_games_tourism(0), expected);
         }
     }

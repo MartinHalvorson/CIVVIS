@@ -153,6 +153,17 @@ class GameTest(unittest.TestCase):
             self.assertLessEqual({"CivvisControlSolo.lua", "CivvisHotseatHandicap.lua",
                                   "CivvisHotseatHandicap.sql"}, names)
 
+    def test_a_rival_raise_only_falls_back_to_a_known_native_package(self):
+        for host in (*ai_bonuses.LOW_DIFFICULTIES, *ai_bonuses.DIFFICULTIES):
+            with self.subTest(host=host):
+                cfg = play.build_config(game("--difficulty", host, "--players", "2",
+                                             "--rival-cheat-level", "5", "--cheat-level", "match"))
+                self.assertEqual(ai_bonuses.asked(cfg), {0: 5, 1: 5})
+                if host in ai_bonuses.LOW_DIFFICULTIES:
+                    self.assertNotIn("HotseatFiraxisBaseLevel", cfg)
+                else:
+                    self.assertEqual(cfg["HotseatFiraxisBaseLevel"], ai_bonuses.DIFFICULTIES.index(host))
+
     def test_our_steam_mod_gives_them_by_its_own_setting(self):
         """`--ai-fix-bonuses`: the option a player picks, not the control mod's script."""
         config = play.build_config(game("--rival-mods", "civvis-ai-fix", "--ai-fix-bonuses", "5"))
@@ -720,6 +731,43 @@ class ClimbTest(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("lua5.1") or shutil.which("lua"), "no Lua here")
 class ScriptTest(unittest.TestCase):
+    def test_an_unreadable_low_row_waits_for_the_real_difficulty(self):
+        # A requested low difficulty is no proof that the game gave the
+        # rival nothing. Check the actual installed script on the first turn.
+        cfg = play.build_config(game("--difficulty", "DIFFICULTY_SETTLER", "--players", "2",
+                                     "--rival-cheat-level", "1"))
+        with tempfile.TemporaryDirectory() as folder:
+            install._write_mod(Path(folder), cfg)
+            done = subprocess.run([shutil.which("lua5.1") or shutil.which("lua"), "-"], cwd=folder,
+                                  capture_output=True, text=True, input="""
+local turn, attached, saved = nil, {}, {}
+GameEvents = { PlayerTurnStarted = { Add = function(fn) turn = fn end } }
+Game = { GetCurrentGameTurn = function() return 1 end }
+GameConfiguration = { GetStartTurn = function() return 1 end, GetStartEra = function() return 0 end }
+GameInfo = { Eras = { [0] = { EraType = "ERA_ANCIENT" } },
+    Modifiers = setmetatable({}, { __index = function() return true end }),
+    Difficulties = { [1] = { DifficultyType = "DIFFICULTY_SETTLER" } } }
+ExposedMembers = {}
+Players = { [1] = {
+    IsHuman = function() return false end, GetStartingPlot = function() return nil end,
+    GetCities = function() return { GetCapitalCity = function() return nil end } end,
+    GetProperty = function(_, key) return saved[key] end,
+    SetProperty = function(_, key, value) saved[key] = value end,
+    AttachModifierByID = function(_, id) attached[#attached + 1] = id end,
+} }
+dofile("CivvisHotseatHandicap.lua")
+turn(1)
+local reports = ExposedMembers.CivvisHandicapReports
+assert(reports[#reports].status == "refused" and reports[#reports].why:find("Difficulty"))
+assert(#attached == 0 and next(saved) == nil)
+PlayerConfigurations = { [1] = { GetHandicapTypeID = function() return 1 end } }
+turn(1)
+turn(1)
+assert(reports[#reports].status == "applied")
+assert(#attached == 9 and attached[1] == "CIVVIS_HANDICAP_1_HIGH_DIFFICULTY_SCIENCE_SCALING")
+""")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
     def test_the_script_in_a_single_player_game(self):
         done = subprocess.run([shutil.which("lua5.1") or shutil.which("lua"),
                                "tools/civ6_control/mod/single_player_bonus_test.lua"],

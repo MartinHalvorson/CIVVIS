@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import shutil
 import sqlite3
@@ -169,6 +170,23 @@ class InPlace(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
+    def test_record_the_selected_script_even_if_steam_has_a_different_version(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        expected = hashlib.sha256(solo.solo.body().encode("utf-8")).hexdigest()
+        self.assertEqual(solo.solo.body_sha256(helper), expected)
+        item = self.root / "steam" / rivals.PUBLIC_ITEM
+        rivals.build(item)
+        script = item / "CivvisSoloBody.lua"
+        script.write_bytes(b"-- Steam version\r\nreturn 42\r\n")
+        selected, _ = solo.mod_in_place(lambda _: None)
+        self.assertEqual(selected, item)
+        digest = hashlib.sha256(b"-- Steam version\nreturn 42\n").hexdigest()
+        self.assertEqual(solo.solo.body_sha256(selected), digest)
+        with mock.patch.object(Path, "read_bytes", side_effect=PermissionError("busy")):
+            self.assertIsNone(solo.solo.body_sha256(selected))
+        script.unlink()
+        self.assertIsNone(solo.solo.body_sha256(selected))
+
     def test_only_a_changed_folder_needs_a_restart(self) -> None:
         said: list[str] = []
         folder, changed = solo.mod_in_place(said.append)
@@ -282,6 +300,7 @@ class InPlace(unittest.TestCase):
             helper, changed = solo.mod_in_place(lambda _: None)
             self.assertTrue(changed)
             self.assertEqual(solo.mod_in_place(lambda _: None), (helper, False))
+        self.assertEqual(solo.solo.body_sha256(helper), hashlib.sha256(solo.solo.body().encode("utf-8")).hexdigest())
         self.assertEqual({file.name: file.read_text(encoding="utf-8") for file in item.iterdir()}, old)
         info = ET.parse(helper / solo.solo.MANIFEST)
         self.assertEqual(info.find("References/Mod").get("id"), rivals.MOD_ID)
@@ -662,6 +681,28 @@ class Reload(unittest.TestCase):
         lines = (self.root / f"t-p{seat}" / f"{name}.jsonl").read_text().splitlines()
         return [(event["kind"], event.get("turn")) for event in map(json.loads, lines)]
 
+    def test_the_log_can_appear_late_but_a_refused_read_reaches_the_retry_loop(self):
+        self.assertEqual(self.relay.pump(), 0)
+        self.log.write_text("starting game\n")
+        for operation in ("stat", "open"):
+            with self.subTest(operation=operation), mock.patch.object(Path, operation, side_effect=PermissionError("busy")):
+                with self.assertRaisesRegex(PermissionError, "busy"):
+                    self.relay.pump()
+        self.send(self.loaded(1), self.game(1), self.board(1, 3))
+        offset = self.relay.offset
+        with self.log.open("a") as log:
+            log.write("CIVVISJSON " + json.dumps(self.board(1, 4)) + "\n")
+        for operation in ("stat", "open"):
+            with self.subTest(operation=operation), mock.patch.object(Path, operation, side_effect=OSError(1450, "busy")):
+                with self.assertRaisesRegex(OSError, "busy"):
+                    self.relay.pump()
+                self.assertEqual(self.relay.offset, offset)
+        self.relay.pump()
+        self.assertEqual(self.journal(1), [("loaded", None), ("state", 3), ("state", 4)])
+        self.log.unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.relay.pump()
+
     def test_a_new_agent_keeps_its_first_board_even_in_the_same_log_read(self):
         self.send(self.game())
         self.send(self.loaded(1), self.game(1), self.board(1, 12))
@@ -684,8 +725,9 @@ class Reload(unittest.TestCase):
         self.assertFalse(self.conn.execute("SELECT * FROM orders").fetchall())
 
     def test_a_backlog_starts_only_the_latest_game_and_wakes_its_worker(self):
-        self.send(self.loaded(1), self.game(1), self.board(1, 7), self.game(),
-                  self.loaded(2), self.game(2), self.board(2, 5))
+        with mock.patch.object(solo.watch, "_READ_BYTES", 17):
+            self.send(self.loaded(1), self.game(1), self.board(1, 7), self.game(),
+                      self.loaded(2), self.game(2), self.board(2, 5))
         self.start.assert_called_once()
         self.assertEqual(self.table.brains.seats, [2])
         self.assertEqual(self.journal(1), [])
@@ -698,6 +740,33 @@ class Reload(unittest.TestCase):
         self.send(self.game(), self.game(), self.loaded(1))
         self.send(self.game(1), self.board(1, 12))
         self.assertEqual(self.journal(1), [("loaded", None), ("state", 12)])
+
+    def test_repeated_refusals_during_a_backlog_cannot_seat_an_older_game(self):
+        before = [self.loaded(1), self.game(1), self.board(1, 7)]
+        after = [self.loaded(2), self.game(2), self.board(2, 5)]
+        records = [("CIVVISJSON " + json.dumps(r) + "\n").encode() for r in before + after]
+        self.log.write_bytes(b"".join(records))
+        original = self.relay._extract_raw
+
+        def refuse_second(line):
+            if '"t-p2"' in line:
+                raise MemoryError
+            return original(line)
+
+        with mock.patch.object(solo.watch, "_READ_BYTES", len(b"".join(records[:3]))), \
+                mock.patch.object(self.relay, "_extract_raw", refuse_second):
+            with self.assertRaises(MemoryError):
+                self.relay.pump()
+        self.start.assert_not_called()
+        with mock.patch.object(Path, "stat", side_effect=OSError(1450, "insufficient resources")):
+            with self.assertRaises(OSError):
+                self.relay.pump()
+        self.start.assert_not_called()
+        self.relay.pump()
+        self.start.assert_called_once()
+        self.assertEqual(self.table.brains.seats, [2])
+        self.assertEqual(self.journal(1), [])
+        self.assertEqual(self.journal(2), [("loaded", None), ("state", 5)])
 
     def test_a_failed_reset_cannot_start_workers_with_the_previous_games_answers(self):
         self.send(self.loaded(1), self.game(1), self.board(1, 12))
@@ -847,6 +916,7 @@ class Sessions(unittest.TestCase):
         replace(solo.signal, "signal")
         replace(solo, "engine")
         replace(solo, "seat_settings", return_value=({}, [], {}))
+        (self.root / "CivvisSoloBody.lua").write_bytes(b"-- selected script\n")
         replace(solo, "mod_in_place", return_value=(self.root, False))
         replace(solo.solo, "publish")
         replace(solo.gamelock, "acquire", return_value=True)
@@ -866,6 +936,61 @@ class Sessions(unittest.TestCase):
         ended = json.loads((run / solo.STATUS).read_text())
         self.assertEqual(ended["phase"], "ended")
         return code, ended
+
+    def test_the_selected_controller_is_identified_for_each_rival(self) -> None:
+        run = self.root / "mine"
+
+        def on_read(*_args):
+            (run / "stop.json").touch()
+            return 0
+
+        self.assertEqual(self.play_with(on_read)[0], 0)
+        config = json.loads((run / "config.json").read_text())
+        digest = hashlib.sha256(b"-- selected script\n").hexdigest()
+        self.assertEqual(config["AgentBodySha256"], digest)
+        settings = solo.solo.seat_sets(config, {})
+        for seat in solo.solo.SEATS:
+            self.assertEqual(settings[seat]["AgentBodySha256"], digest)
+
+    def test_a_stale_heartbeat_ends_play_even_when_the_log_is_quiet(self) -> None:
+        self.enterContext(mock.patch.object(solo, "PATIENCE_S", 0.0))
+        original = solo.hotseat.HarnessBeat.beat
+
+        def lose_beat(beat):
+            return original(beat) if beat.last is None else False
+
+        reads = []
+        def on_read(*_args):
+            reads.append(True)
+            if len(reads) > 1:  # bound the session even if it ignores the failed beat
+                (self.root / "mine" / "stop.json").touch()
+            return 0
+
+        self.enterContext(mock.patch.object(solo.hotseat.HarnessBeat, "beat", lose_beat))
+        code, ended = self.play_with(on_read)
+        self.assertEqual(code, 1)
+        self.assertIn("heartbeat", ended["reason"])
+
+    def test_retry_the_first_heartbeat_before_advertising_readiness(self) -> None:
+        original = solo.hotseat.HarnessBeat.beat
+        attempts = []
+
+        def refused(beat):
+            run = self.root / "mine"
+            attempts.append(((run / solo.STATUS).exists(), (run / "config.json").exists()))
+            return len(attempts) > 1 and original(beat)
+
+        def on_read(*_args):
+            (self.root / "mine" / "stop.json").touch()
+            return 0
+
+        self.enterContext(mock.patch.object(solo.hotseat.HarnessBeat, "beat", refused))
+        self.enterContext(mock.patch.object(solo.time, "sleep"))
+        code, ended = self.play_with(on_read)
+        self.assertEqual((code, ended["reason"]), (0, "stopped"))
+        self.assertEqual(attempts[:2], [(False, False)] * 2)
+        self.assertTrue((self.root / "mine" / "config.json").exists())
+        self.assertIn("goes on after", (self.root / "test.log").read_text())
 
     def test_a_lasting_failure_ends_the_session_and_closes_its_log(self) -> None:
         self.enterContext(mock.patch.object(solo, "PATIENCE_S", 0.0))
