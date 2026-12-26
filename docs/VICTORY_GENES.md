@@ -1865,32 +1865,45 @@ Immortal above, was played on a build 13 commits older:
 What is left at King is Science: that rival wins about 60% of the games around
 turn 150, twelve turns before our Diplomatic Victory.
 
-### A Culture race that runs away is fought, whoever runs it (2026-12-26)
+### A rival that runs away with the Culture race is fought, whoever it is (2026-12-26)
 
 A person has no bonuses, however strong they play, so nothing above ever answered
-one. Now a rival's Culture race is answered in the same way when it **runs away**:
-it has at least three visitors and a tenth of what it needs, and stands at least
-twice as far along as anybody else's. War still comes at a quarter. Three or more
-civilizations, no teams, no live board.
+one. Now a rival is answered in the same way when it **runs away**: it leads the
+Culture race, has at least three visitors and a tenth of what it needs, and has at
+least 4% more technologies and civics than anybody else. War still comes at a
+quarter. Three or more civilizations, no teams, no live board.
 
 The test is one default player with King's bonuses, on the plan it picks itself,
 against default players without them who cannot see that it has them. Games it
 won, the same maps, every victory open, 250 turns:
 
-| Players | Games | Before | Now | By Culture, before | Now |
-|---|---|---:|---:|---:|---:|
-@@S@@
+| Players | Games | Before | Now | With an 8% lead asked for |
+|---|---:|---:|---:|---:|
+| 4 | 100 | 86 | **64** | 67 |
+| 6 | 100 | 88 | **58** | 65 |
 
-On level terms at Prince everybody answers but one seat. That seat won as often as
-before, so the answer costs those who give it nothing:
+It wins fewer games by Culture: 62 before and 35 now with four players, 68 and 32
+with six. The three others are at war with it by about turn 100, and it wins some
+15 turns later.
 
-| Players | Games | One untreated seat won, before | Now | Games ending by Culture, before | Now |
-|---|---|---:|---:|---:|---:|
-@@L@@
+**Why technologies and civics.** The first version answered any Culture race twice
+as far along as the others'. It held the strong player as well (68 of 100 with
+four players), but it also answered the ordinary leader among equals: the
+tournament's own six-player games grew 6 turns longer and 11% dearer. A strong
+player leads in science too, and an ordinary Culture leader trails. At turn 100 a
+lead of 8% held for 69% to 82% of the strong players and for 6% of the players
+that won tournament games by Culture.
 
-War from 40% and no pacts from 20% did about as well: with one King rival assigned
-Culture at four players the default seats won 11 of 80 games without the answer,
-46 with it, and 44 with it that late.
+What it costs among equals, at Prince:
+
+- The tournament's games, 184 on the same maps, end at turn 168 and not 164, and
+  take 7% more CPU time (5% with the 8% lead).
+- With four players, every victory open and one seat that never answers, that seat
+  won 46 of 177 games with the rule at the table and 57 of 200 without.
+
+Free seats that vote against a leader's World Leader award were tried beside it and
+did nothing: the strong player won 70 and 78 of 100 with six and twenty votes, and
+68 without.
 
 ### So a duel opens on Diplomacy (2026-12-24)
 
