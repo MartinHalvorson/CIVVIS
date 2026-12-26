@@ -84,9 +84,10 @@ fn a_scout_keeps_out_of_reach_of_soldiers_it_sees() {
     game.spawn_unit("warrior", 0, at(22, 15));
     game.refresh_all_visibility();
     let threatened = game.threatened_tiles(barbarian, at(20, 15));
-    assert!(threatened.contains(&at(20, 15)), "two tiles from a Warrior");
+    let threatened = |place: Pos| threatened.contains(game.map.tiles.index_of(place).unwrap());
+    assert!(threatened(at(20, 15)), "two tiles from a Warrior");
     let stop = game.tile_that_uncovers_most(scout, &[]).unwrap();
-    assert!(!threatened.contains(&stop), "{stop:?}");
+    assert!(!threatened(stop), "{stop:?}");
 }
 
 /// With all in reach seen it makes for the nearest tile nobody has seen.
