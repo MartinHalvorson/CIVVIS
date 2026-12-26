@@ -20,6 +20,11 @@ jobs:
         with:
           ref: ${{ inputs.source_ref }}
           fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
       - uses: dtolnay/rust-toolchain@stable
       - run: bash .github/scripts/install-apt-packages.sh valgrind || (sudo apt-get update -q && sudo apt-get install -y -q valgrind)
       - run: cargo build --release --bin civvis && mkdir out && cp target/release/civvis out/
