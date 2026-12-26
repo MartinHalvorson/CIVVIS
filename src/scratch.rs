@@ -545,3 +545,53 @@ pub fn onlux_note(g: &crate::game::Game, pid: usize) {
         on.join(",")
     );
 }
+
+/// The fork this thread's game plays: from turn `.0` on with dice `.1` and plan `.2`.
+/// `CIVVIS_FORK=turn:first seed:maps:plans` plays game `first + k` on the map of
+/// `first + k % maps`, with plan `k / maps % plans` and dice `k / maps / plans`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Fork {
+    pub turn: u32,
+    pub dice: u64,
+    pub plan: usize,
+}
+
+thread_local! {
+    static FORK: std::cell::Cell<Fork> = const { std::cell::Cell::new(Fork { turn: 0, dice: 0, plan: 0 }) };
+}
+
+/// This thread's fork, `turn` 0 when there is none.
+pub fn fork() -> Fork {
+    FORK.with(std::cell::Cell::get)
+}
+
+/// The game index and map seed a game is really played on; sets this thread's fork.
+pub fn unfold(game: usize, seed: u64) -> (usize, u64) {
+    static DIAL: std::sync::OnceLock<Option<[u64; 4]>> = std::sync::OnceLock::new();
+    let dial = DIAL.get_or_init(|| {
+        let word = std::env::var("CIVVIS_FORK").ok()?;
+        let part: Vec<u64> = word.split(':').filter_map(|p| p.parse().ok()).collect();
+        part.try_into().ok()
+    });
+    let Some([turn, first, maps, plans]) = *dial else {
+        return (game, seed);
+    };
+    let k = seed - first;
+    FORK.with(|cell| {
+        cell.set(Fork {
+            turn: turn as u32,
+            dice: k / maps / plans,
+            plan: (k / maps % plans) as usize,
+        });
+    });
+    ((k % maps) as usize, first + k % maps)
+}
+
+/// `seed` with this fork's dice from its turn on.
+pub fn reroll(seed: u64, turn: u32) -> u64 {
+    let fork = fork();
+    if fork.turn == 0 || turn < fork.turn {
+        return seed;
+    }
+    seed ^ (fork.dice + 1).wrapping_mul(0xD1B5_4A32_D192_ED03)
+}

@@ -1018,6 +1018,13 @@ impl Game {
     }
 
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        if self.planning_role == PlanningRole::Off {
+            let fork = crate::scratch::fork();
+            if fork.turn > 0 && self.turn == fork.turn && self.scratch_forked != self.turn {
+                self.scratch_forked = self.turn;
+                self.rng = crate::rng::Rng::new(crate::scratch::reroll(self.seed, self.turn));
+            }
+        }
         self.scratch_growth_gifts(pid);
         self.scratch_settler(pid);
         self.scratch_victor(pid);
@@ -1029,6 +1036,7 @@ impl Game {
         self.scratch_favor_sale(pid);
         if self.planning_role == PlanningRole::Off {
             self.scratch_know_capital(pid);
+            self.scratch_find_log(pid);
         }
         self.scratch_last_copy_sale(pid);
         self.scratch_luxury_round(pid);

@@ -67,6 +67,16 @@ struct Openings {
 impl AdvancedAi {
     pub(super) fn take_turn_inner(&mut self, g: &mut Game, pid: usize) {
         crate::scratch::deny(g, pid);
+        let fork = crate::scratch::fork();
+        if fork.turn > 0 && g.turn >= fork.turn && !self.scratch_forked && g.handicap_exempt.contains(&pid) {
+            self.scratch_forked = true;
+            match fork.plan {
+                1 => self.retarget(VictoryTarget::Science),
+                2 => self.retarget(VictoryTarget::Culture),
+                3 => self.retarget(VictoryTarget::Domination),
+                _ => {}
+            }
+        }
         crate::scratch::production_ledger(g, pid);
         crate::scratch::onlux_note(g, pid);
         // An earlier planning pass may write a different local queue. Read

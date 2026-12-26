@@ -1311,6 +1311,7 @@ impl Game {
             visibility_suppressed: self.visibility_suppressed,
             // A view plans and never plays, so a blow on it lands at its mean, as
             // on the board a live decision plans on (`mirror::native_base_game`).
+            scratch_forked: 0,
             rng: Rng::new(seed).with_mean_blows(),
             seed,
             difficulty: self.difficulty.clone(),

@@ -514,7 +514,13 @@ impl AdvancedAi {
                 part.get(2)?.parse().ok()?,
             ))
         });
-        let Some((from, to, ratio)) = *set else {
+        let fork = crate::scratch::fork();
+        let set = if fork.turn > 0 && fork.plan == 4 {
+            Some((fork.turn, fork.turn + 70, 1.5))
+        } else {
+            *set
+        };
+        let Some((from, to, ratio)) = set else {
             return;
         };
         if !g.handicap_exempt.contains(&pid) || g.turn < from || g.turn > to {

@@ -12294,6 +12294,9 @@ pub struct Game {
     /// visibility sweeps that no caller can read.
     #[serde(skip)]
     visibility_suppressed: bool,
+    /// SCRATCH: the turn this game's dice were changed.
+    #[serde(skip)]
+    pub scratch_forked: u32,
     pub rng: Rng,
     pub seed: u64,
     /// Key into `rules.difficulties`. Prince is the unhandicapped reference.

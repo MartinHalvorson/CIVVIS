@@ -229,6 +229,7 @@ impl GameOptions {
     /// A game by these options on `map` before anyone is on it.
     pub(super) fn empty_board(&self, rules: Arc<Rules>, map: WorldMap, rng: Rng) -> Game {
         Game {
+            scratch_forked: 0,
             rules,
             vision: std::cell::RefCell::new(VisionCache::default()),
             vision_frames: VisionFrameCache::default(),

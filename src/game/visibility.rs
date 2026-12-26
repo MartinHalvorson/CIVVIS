@@ -6453,6 +6453,42 @@ impl Game {
         });
     }
 
+    /// SCRATCH: where our Scouts are and how far from the rival's capital.
+    pub(super) fn scratch_find_log(&self, pid: usize) {
+        if std::env::var_os("CIVVIS_FINDLOG").is_none()
+            || !self.handicap_exempt.contains(&pid)
+            || self.turn > 60
+        {
+            return;
+        }
+        let Some(theirs) = self.cities.values().find(|c| {
+            c.is_capital && c.original_owner != pid && self.players[c.original_owner].is_major()
+        }) else {
+            return;
+        };
+        let Some(home) = self.cities.values().find(|c| c.is_capital && c.original_owner == pid) else {
+            return;
+        };
+        let scouts: Vec<String> = self
+            .units
+            .values()
+            .filter(|u| u.owner == pid && self.rules.units[u.kind].promotion_class == "recon")
+            .map(|u| format!("{}:{},{}:{}hp", self.wdist(u.pos, theirs.pos), u.pos.0, u.pos.1, u.hp))
+            .collect();
+        let shut = self.players[theirs.owner].civics.contains(&crate::name!("early_empire"));
+        eprintln!(
+            "FINDLOG {} t={} known {} apart {} home {:?} theirs {:?} shut {} scouts [{}]",
+            self.seed,
+            self.turn,
+            self.players[pid].remembered_cities.contains_key(&theirs.id),
+            self.wdist(home.pos, theirs.pos),
+            crate::hex::axial_to_offset(home.pos.0, home.pos.1),
+            crate::hex::axial_to_offset(theirs.pos.0, theirs.pos.1),
+            shut,
+            scouts.join(" ")
+        );
+    }
+
     /// SCRATCH: from turn `CIVVIS_KNOW` on our seat knows where the original
     /// capital of every major it has met stands, as if a Scout had been there.
     pub(super) fn scratch_know_capital(&mut self, pid: usize) {

@@ -30,6 +30,8 @@ pub(super) fn play_game_with_target(
 ) -> Vec<Row> {
     let started = Instant::now();
     let cpu_started = thread_cpu_seconds();
+    let named = (game, seed);
+    let (game, seed) = civvis::scratch::unfold(game, seed);
     let table = Table::new(profile, genes, game, seed, genomes, change);
     let mut world = table.world();
     let seating = table.seating(&world);
@@ -87,7 +89,7 @@ pub(super) fn play_game_with_target(
             continue;
         }
         let genome = table.genome_on_the_row(index);
-        let mut row = row_for_seat(&world, game, seed, seat, genome, secs);
+        let mut row = row_for_seat(&world, named.0, named.1, seat, genome, secs);
         row.cpu_secs = cpu_secs;
         row.victories_off = closed.clone();
         row.difficulty = table.difficulty.clone();

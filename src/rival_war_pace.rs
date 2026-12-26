@@ -1061,6 +1061,7 @@ pub fn roll(seed: u64, turn: u32, rival: usize, target: usize) -> f64 {
 /// [`roll`] under another `salt`, so the friendship draws never move a war
 /// roll.
 pub fn keyed_roll(seed: u64, turn: u32, rival: usize, target: usize, salt: u64) -> f64 {
+    let seed = crate::scratch::reroll(seed, turn);
     let mut z = seed
         ^ (turn as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ ((rival as u64) << 48)
