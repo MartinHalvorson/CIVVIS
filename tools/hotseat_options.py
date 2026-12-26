@@ -309,9 +309,17 @@ def _running_game_options(ap: argparse.ArgumentParser) -> None:
 def _seat_options(ap: argparse.ArgumentParser) -> None:
     """Who sits where, and what they play with."""
     ap.add_argument("--civvis-seats", type=int, default=None, metavar="N",
-                    help="unattended: CIVVIS plays seats 0..N-1 and the other seats up to "
-                         "--players are Firaxis AI (no person at the Mac); the run stops at "
-                         "the game's ending with the result in summary.json and closes Civ VI")
+                    help="unattended: CIVVIS plays seats 0..N-1 (or --civvis-slots) and the "
+                         "other seats up to --players are Firaxis AI (no person at the Mac); "
+                         "the run stops at the game's ending with the result in summary.json "
+                         "and closes Civ VI")
+    ap.add_argument("--civvis-slots", default=None, metavar="SEAT[,...]",
+                    help="unattended: 0-indexed player numbers CIVVIS plays, in --agents order "
+                         "(e.g. `4,0,3` for 3 seats among 6 players, including Row 0 = Computer "
+                         "when 0 is omitted); count must match --civvis-seats")
+    ap.add_argument("--randomize-seats", action="store_true",
+                    help="unattended: draw --civvis-seats distinct player numbers from "
+                         "0..--players-1 at random before launch (recorded as civvis_slots)")
     ap.add_argument("--firaxis-seats", type=int, default=0, metavar="N",
                     help="a person's table: the last N seats are Civ VI's own AI at "
                          "--difficulty, CIVVIS plays the seats between yours and theirs "
