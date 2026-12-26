@@ -18,6 +18,10 @@
 //! 170-280 direct `produce` orders, so consumed hints decide about a quarter
 //! of live production choices. The native board has no hint.
 //!
+//! That share is out of date. In 162 recorded games of December 2026 the queue
+//! was empty at the next turn's first frame after 30,156 of 30,326 finished
+//! items, so the main path chose; a hint chose the other 170 (0.6%).
+//!
 //! An earlier version of this note said two thirds, comparing hints issued
 //! with direct orders, and blamed this gap for the Korea-seat sim holding
 //! 7.5 cities at t100 against 5 live. That was wrong: only about 15% of issued
