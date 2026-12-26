@@ -140,7 +140,7 @@ local function city(id, spec)
             return spec.pillaged
         end
     end
-    return {spec = spec, GetID = constant(id), GetDistricts = constant(owned),
+    return {spec = spec, GetID = constant(id), GetDistricts = constant(owned), GetPopulation = constant(spec.size or 3),
         GetReligion = constant({GetMajorityReligion = constant(spec.majority and info.Religions[spec.majority].Index or -1)}),
         GetBuildings = constant({HasBuilding = function(_, index)
             for _, name in ipairs(spec.built or {}) do if info.Buildings[name].Index == index then return true end end
@@ -152,8 +152,9 @@ local function city(id, spec)
         GetBuildQueue = constant({GetCurrentProductionTypeHash = constant(spec.now and find(spec.now).Hash or 0),
             GetTurnsLeft = function(_, hash)
                 if spec.broken and info.Buildings[spec.broken].Hash == hash then return spec.repairTurns end
-                return -1
+                return spec.turns or -1
             end,
+            GetUnitCost = constant(spec.unitCost or 50), GetUnitProgress = function(_, index) return done(index, info.Units) end,
             GetBuildingCost = constant(spec.cost or 300), GetBuildingProgress = function(_, index) return done(index, info.Buildings) end,
             GetProjectCost = constant(100), GetDistrictCost = constant(200), HasBeenPlaced = constant(spec.placed or false),
             GetProjectProgress = function(_, index) return done(index, info.Projects) end,
@@ -178,6 +179,7 @@ local function direct(cities, options)
     local list, orders = {}, {}
     for i, spec in ipairs(cities) do list[i] = city(i, spec) end
     local crew = {}
+    if options.walking then crew[1] = {GetType = constant(info.Units.UNIT_SETTLER.Index)} end
     for i, charges in ipairs(options.crew or {}) do
         crew[i] = {GetType = constant(info.Units.UNIT_BUILDER.Index), GetBuildCharges = constant(charges)}
     end
@@ -686,6 +688,41 @@ info.Buildings[BARRIER] = flood
 gets({has = {PORT}, site = 2, can = {EARTH, BARRIER}}, coast, EARTH)
 gets({has = {PORT}, site = 2, can = {ORBITAL, BARRIER}}, {job = "LASER", low = coast.low}, ORBITAL)
 race({{has = {PORT}, site = 2, can = {BARRIER, EARTH}, pace = 6}, port}, coast, {BARRIER, EARTH})
+
+-- An expansion request turns into one legal order before the school.
+do
+    local request = {support = "EXPAND"}
+    local settler = "UNIT_SETTLER"
+    local waiting = {can = {settler, LIBRARY}}
+    gets(waiting, request, settler)
+    gets(waiting, {support = "GUARD"}, nil)
+    gets(waiting, {support = "TRADE"}, LIBRARY)
+    gets(waiting, {support = "EXPAND", walking = true}, LIBRARY)
+    gets({can = {settler, LIBRARY}, size = 1}, request, LIBRARY)
+    gets({ever = {settler}, can = {LIBRARY}}, request, LIBRARY)
+    gets({can = {settler}, now = LIBRARY}, request, nil)
+    race({waiting, {now = settler}}, request, {LIBRARY, nil})
+    race({waiting, waiting}, request, {settler, LIBRARY})
+    race({waiting, {can = {settler}, done = {[settler] = 30}}}, request, {LIBRARY, settler})
+    race({waiting, {can = {settler}, pace = 5, turns = 2}}, request, {LIBRARY, settler})
+end
+
+-- ProdMaxxer funds one Builder before a Settler, including in the opening.
+do
+    local plan = {lane = "foundry", support = "EXPAND", count = 1, turn = 20, speed = 100, knows = {TECH_MINING = true}}
+    local both = {can = {"UNIT_BUILDER", "UNIT_SETTLER", LIBRARY}, land = {HILL, HILL}, unitCost = 60}
+    gets(both, plan, "UNIT_BUILDER") -- 6 turns to build + 30 to repay
+    plan.crew = {1}
+    gets(both, plan, "UNIT_SETTLER")
+    plan.crew, plan.speed = nil, 50
+    gets(both, plan, "UNIT_SETTLER") -- the Online clock leaves only 20 turns
+    plan.speed, both.land = 100, {FIELD, FIELD}
+    gets(both, plan, "UNIT_SETTLER") -- less gain per worked Farm
+    both.land = {HILL, HILL, HILL, HILL, HILL, HILL}
+    race({both, {can = {"UNIT_BUILDER", "UNIT_SETTLER"}, pace = 20}}, plan, {"UNIT_SETTLER", "UNIT_BUILDER"})
+    gets({can = {"DISTRICT_INDUSTRIAL_ZONE", LIBRARY}, tiles = {1, 2}},
+        {lane = "foundry", count = 2, turn = 20}, "DISTRICT_INDUSTRIAL_ZONE 2")
+end
 
 -- A Builder for every three tiles of bare land that citizens work.
 local BUILDER = "UNIT_BUILDER"
