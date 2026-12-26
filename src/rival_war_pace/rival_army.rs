@@ -385,6 +385,19 @@ mod tests {
     }
 
     #[test]
+    fn a_duel_reads_its_own_curve() {
+        for (order, army, soldiers) in [(3, 405.0, 12.7), (4, 566.0, 15.7), (7, 1582.0, 32.0)] {
+            assert_eq!(in_a_duel(&DUEL_ARMY, order, 100), army);
+            assert_eq!(in_a_duel(&DUEL_SOLDIERS, order, 100), soldiers);
+        }
+        assert_eq!(in_a_duel(&DUEL_ARMY, 4, 35), (135.0 + 191.0) / 2.0);
+        assert_eq!(in_a_duel(&DUEL_ARMY, 7, 400), 14447.0);
+        assert!(is_a_duel(&chair_with_a_city(1)));
+        let six = Game::new_full(6, 40, 30, 44_800_000, 250, 0, false);
+        assert!(!is_a_duel(&six));
+    }
+
+    #[test]
     fn a_chair_short_of_the_live_army_buys_and_trains_soldiers() {
         let mut g = chair_with_a_city(50);
         g.players[1].gold = 1_000.0;

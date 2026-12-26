@@ -78,3 +78,70 @@ pub fn keep(g: &mut Game, pid: usize) {
         let _ = g.apply(pid, &Action::Produce { city, item });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two or more majors on a map, the chair (seat 1) with its Capital, every
+    /// technology and civic, at King on `turn`.
+    fn chair_with_a_capital(majors: usize, turn: u32) -> Game {
+        let mut g = Game::new_full(majors, 40, 30, 44_800_000, 250, 0, false);
+        g.difficulty = "king".into();
+        g.current = 1;
+        let settler = g
+            .player_unit_ids(1)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .expect("fixture: a settler");
+        g.apply(1, &Action::FoundCity { unit: settler })
+            .expect("fixture: a city");
+        let techs: Vec<_> = g.rules.techs.keys().copied().collect();
+        let civics: Vec<_> = g.rules.civics.keys().copied().collect();
+        g.players[1].techs.extend(techs);
+        g.players[1].civics.extend(civics);
+        g.turn = turn;
+        g
+    }
+
+    fn head(g: &Game) -> Option<Item> {
+        g.cities[&g.player_city_ids(1)[0]].queue.first().cloned()
+    }
+
+    #[test]
+    fn the_curve_is_the_live_one_and_rises_with_the_level() {
+        assert_eq!(live_wonders(4, 100), 4.3);
+        assert_eq!(live_wonders(7, 150), 18.9);
+        assert_eq!(live_wonders(0, 100), live_wonders(3, 100));
+        assert_eq!(live_wonders(4, 1), 0.0);
+        for turn in [60, 80, 100, 150, 200] {
+            let levels = [3, 4, 5, 6, 7].map(|order| live_wonders(order, turn));
+            assert!(levels.windows(2).all(|two| two[0] < two[1]), "{levels:?}");
+        }
+    }
+
+    #[test]
+    fn a_chair_behind_the_live_count_turns_a_city_to_a_wonder() {
+        let mut g = chair_with_a_capital(2, 120);
+        let city = g.player_city_ids(1)[0];
+        g.cities.get_mut(&city).unwrap().pop = 20;
+        keep(&mut g, 1);
+        let started = head(&g);
+        assert!(matches!(started, Some(Item::Wonder { .. })), "{started:?}");
+        // One under way counts, and the city keeps it.
+        keep(&mut g, 1);
+        assert_eq!(head(&g), started);
+    }
+
+    #[test]
+    fn an_early_chair_and_one_of_six_are_left_alone() {
+        for (majors, turn) in [(2, 5), (6, 120)] {
+            let mut g = chair_with_a_capital(majors, turn);
+            let city = g.player_city_ids(1)[0];
+            g.cities.get_mut(&city).unwrap().pop = 20;
+            let before = head(&g);
+            keep(&mut g, 1);
+            assert_eq!(head(&g), before, "{majors} majors on turn {turn}");
+        }
+    }
+}
