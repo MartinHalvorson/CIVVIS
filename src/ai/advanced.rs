@@ -23173,13 +23173,10 @@ impl AdvancedAi {
             let candidates: Vec<Action> = g
                 .legal_city_disposition_actions(pid)
                 .into_iter()
-                .filter(|action| {
-                    matches!(
-                        action,
-                        Action::KeepCity { .. }
-                            | Action::RazeCity { .. }
-                            | Action::LiberateCity { .. }
-                    )
+                .filter(|action| match action {
+                    Action::KeepCity { .. } | Action::RazeCity { .. } => true,
+                    Action::LiberateCity { city } => g.league_allows_liberation(pid, *city),
+                    _ => false,
                 })
                 .collect();
             if candidates.is_empty() {
@@ -23433,6 +23430,9 @@ impl AdvancedAi {
     /// projected revolt is imminent; eliminating the defender or completing
     /// Domination remains decisive enough to take immediately.
     fn should_defer_city_capture(g: &Game, pid: usize, city_id: u32) -> bool {
+        if g.league_city_state_kept(pid) && g.players[g.cities[&city_id].owner].is_city_state() {
+            return true;
+        }
         if Self::native_revolt_retaking_would_not_hold(g, pid, city_id) {
             return true;
         }
