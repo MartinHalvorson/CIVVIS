@@ -166,7 +166,7 @@ fn campus_slots_are_worked_and_tier_three_yield_applies_to_every_scientist() {
         .insert(crate::name!("research_lab"));
     let jobs = game.city_specialist_jobs(&game.cities[&city]);
     assert_eq!(jobs.len(), 2);
-    assert!(jobs.iter().all(|(_, yields)| yields.science == 2.0));
+    assert!(jobs.iter().all(|(_, yields)| yields.science == 3.0));
     assert_eq!(game.city_citizen_plan(city).specialists.len(), 2);
 
     game.map.tiles.get_mut(&position).unwrap().pillaged = true;
