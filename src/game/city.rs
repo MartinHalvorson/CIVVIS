@@ -10,7 +10,6 @@
 //! the rules moved, only the text.  See `docs/VERSION_CONTROL.md`.
 
 use super::*;
-use crate::small_list::SmallList;
 
 type ImprovementFilter<'a> = &'a dyn Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool;
 
@@ -4973,29 +4972,12 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn add_johannesburg_production(&self, city: &City, names: &CityYieldNames, ys: &mut Yields) {
-        let mut seen = SmallList::<Name, 16>::new(names.mine);
-        let map_tiles = self.map.tiles.values().as_slice();
-        for &position in &city.owned_tiles {
-            let Some(idx) = self.map.tiles.index_of(position) else {
-                continue;
-            };
-            let tile = &map_tiles[idx];
-            let Some(resource) = tile.resource else {
-                continue;
-            };
-            // Only an improvement counts, not the City Center standing on a
-            // resource: 158 of 158 live city-turns, 2026-12-24.
-            if !self.tile_connects_resource(tile, resource, false) {
-                continue;
-            }
-            seen.push_new(resource);
-        }
         let per_resource = if self.has_tech(city.owner, names.industrialization) {
             2.0
         } else {
             1.0
         };
-        ys.production += per_resource * seen.len() as f64;
+        ys.production += per_resource * self.resources_improved_in(city).len() as f64;
     }
 
     #[cold]
@@ -5585,14 +5567,7 @@ impl Game {
 
     #[cold]
     #[inline(never)]
-    fn add_cs_bonus_yield_pct(
-        &self,
-        city: &City,
-        tables: &WorkedYieldTables,
-        names: &CityYieldNames,
-        cs_mask: u16,
-        pct: &mut Yields,
-    ) {
+    fn add_cs_bonus_yield_pct(&self, city: &City, cs_mask: u16, pct: &mut Yields) {
         if (cs_mask & CS_BONUS_GENEVA) != 0 && !self.at_war_with_a_major(city.owner) {
             pct.science += 15.0;
         }
@@ -5602,33 +5577,7 @@ impl Game {
             // improvement will do, as for Hattusa
             // (`REQUIREMENT_CITY_HAS_RESOURCE_TYPE_IMPROVED`), on a resource its
             // player can see.
-            let mut seen = SmallList::<Name, 8>::new(names.mine);
-            let map_tiles = self.map.tiles.values().as_slice();
-            let res_classes = &tables.resource_class;
-            for &position in &city.owned_tiles {
-                let Some(idx) = self.map.tiles.index_of(position) else {
-                    continue;
-                };
-                let tile = &map_tiles[idx];
-                if tile.improvement.is_none() || tile.pillaged {
-                    continue;
-                }
-                let Some(resource) = tile.resource else {
-                    continue;
-                };
-                if res_classes
-                    .get(resource.id() as usize)
-                    .copied()
-                    .unwrap_or(0)
-                    != 3
-                {
-                    continue;
-                }
-                if !seen.contains(&resource) && self.resource_visible_to(city.owner, resource) {
-                    seen.push(resource);
-                }
-            }
-            pct.science += 5.0 * seen.len() as f64;
+            pct.science += 5.0 * self.kinds_improved_in(city, "strategic") as f64;
         }
     }
 
@@ -6071,7 +6020,7 @@ impl Game {
             pct.production -= 50.0;
         }
         if (cs_mask & (CS_BONUS_GENEVA | CS_BONUS_TARUGA)) != 0 {
-            self.add_cs_bonus_yield_pct(city, tables, names, cs_mask, &mut pct);
+            self.add_cs_bonus_yield_pct(city, cs_mask, &mut pct);
         }
         if has_any_wonder {
             self.add_kilwa_yield_pct(city, &mut pct);

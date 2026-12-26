@@ -1097,6 +1097,14 @@ do
     local q = {can={"DISTRICT_DIPLOMATIC_QUARTER",LIBRARY},tiles={1}}
     local built = direct({q,q},{lane="swing",job="ENVOYS",count=4,picked=true})
     assert(built[1]=="DISTRICT_DIPLOMATIC_QUARTER 1" and built[2]==LIBRARY)
+    -- The first city is at work and could only lay the site on a tile that somebody works: then the other one is asked.
+    built = direct({{now=LIBRARY,left=3,can={"DISTRICT_DIPLOMATIC_QUARTER",LIBRARY},tiles={1}},{can={"DISTRICT_DIPLOMATIC_QUARTER"},tiles={2}}},
+        {lane="swing",picked=true,worked={[1]=1},count=5})
+    assert(not built[1] and not built.sites[1] and built[2]=="DISTRICT_DIPLOMATIC_QUARTER 2")
+    -- On a free tile it lays the site and goes on with its Library. One Quarter is enough.
+    built = direct({{now=LIBRARY,left=3,can={"DISTRICT_DIPLOMATIC_QUARTER",LIBRARY},tiles={1}},{can={"DISTRICT_DIPLOMATIC_QUARTER",LIBRARY},tiles={2}}},
+        {lane="swing",picked=true,count=5})
+    assert(built[1]==LIBRARY and built.sites[1]=="DISTRICT_DIPLOMATIC_QUARTER 1" and built[2]==LIBRARY and not built.sites[2])
     gets({can={"BUILDING_BROADCAST_CENTER",LIBRARY}},{lane="tourist",job="TOUR",picked=true},"BUILDING_BROADCAST_CENTER")
     gets({can={"BUILDING_FACTORY",LIBRARY}},{lane="foundry",picked=true},"BUILDING_FACTORY")
     gets({can={"BUILDING_CONSULATE",LIBRARY}},{lane="swing",picked=true},"BUILDING_CONSULATE")
@@ -1349,6 +1357,18 @@ race({works(0, 40), works(3, 30, {has = {ZONE}, built = {SHOP, FACTORY}, can = {
     {knows = KNOW, fuel = {RESOURCE_COAL = 1}}, {LIBRARY, PLANT, LIBRARY})
 race({works(0, 40), works(3, 30, {has = {ZONE}, built = {SHOP, FACTORY}, can = {PLANT, LIBRARY}}), works(6, 40)},
     {knows = KNOW, fuel = {RESOURCE_OIL = 1}}, {LIBRARY, LIBRARY, LIBRARY})
+-- The base game and Rise and Fall have one kind of plant, and it burns nothing.
+do
+    local all, old = info.Buildings, "BUILDING_POWER_PLANT"
+    local city = works(3, 30, {has = {ZONE}, built = {SHOP, FACTORY}, can = {old, LIBRARY}})
+    race({works(0, 40), city, works(6, 40)}, {knows = KNOW}, {LIBRARY, LIBRARY, LIBRARY})
+    race({works(0, 40), city, works(6, 40)}, {knows = KNOW, fuel = {RESOURCE_URANIUM = 1}}, {LIBRARY, old, LIBRARY})
+    info.Buildings = setmetatable({}, {__index = function(_, key)
+        if key ~= "BUILDING_COAL_POWER_PLANT" and key ~= "BUILDING_FOSSIL_FUEL_POWER_PLANT" then return all[key] end
+    end, __call = getmetatable(all).__call})
+    race({works(0, 40), city, works(6, 40)}, {knows = KNOW}, {LIBRARY, old, LIBRARY})
+    info.Buildings = all
+end
 -- The rival that makes the most Science of all it has met builds the Great Library, then Oxford University.
 local GREAT, OXFORD = "BUILDING_GREAT_LIBRARY", "BUILDING_OXFORD_UNIVERSITY"
 local HISTORY = {CIVIC_RECORDED_HISTORY = true}
@@ -1365,6 +1385,21 @@ gets({can = {GREAT, LIBRARY}, shore = {7}, pace = 16, done = {[GREAT] = 20}}, {s
 gets({can = {GREAT, LIBRARY}, placed = true, pace = 30}, {science = 30, knows = HISTORY}, GREAT)
 gets({can = {GREAT, LIBRARY}, shore = {}, pace = 30}, {science = 30, knows = HISTORY}, LIBRARY)
 gets({now = GREAT, can = {LIBRARY}}, {science = 30, knows = HISTORY}, nil)
+-- Neither of them puts aside the Statue of Liberty, a launch or its Spaceport. The best city of the leader in Science used to
+-- begin the Spaceport and Oxford University in turns, and no other city was asked for the wonder.
+do
+    local THEORY = {TECH_SCIENTIFIC_THEORY = true, TECH_ROCKETRY = true, CIVIC_CIVIL_ENGINEERING = true}
+    local PORT, STATUE = "DISTRICT_SPACEPORT", "BUILDING_STATUE_LIBERTY"
+    local other = {now = WALLS, can = {OXFORD}, shore = {8}, pace = 45}
+    for _, job in ipairs({"PORT", "RESEARCH", "LAUNCH", "CONGRESS"}) do
+        race({{now = PORT, left = 10, can = {OXFORD, PORT}, shore = {7}, placed = true, begun = PORT, pace = 60}, other},
+            {science = 30, knows = THEORY, job = job, count = 6}, {nil, OXFORD .. " 8"})
+    end
+    race({{now = STATUE, left = 10, can = {OXFORD, STATUE}, shore = {7}, placed = true, begun = STATUE, pace = 60}, other},
+        {science = 30, knows = THEORY, job = "CONGRESS", own = 10, count = 6}, {nil, OXFORD .. " 8"})
+    race({{now = EARTH, left = 10, can = {OXFORD}, shore = {7}, pace = 60}, other}, {science = 30, knows = THEORY, count = 6}, {nil, OXFORD .. " 8"})
+    race({{now = CAMPUS, left = 10, can = {OXFORD}, shore = {7}, pace = 60}, other}, {science = 30, knows = THEORY, count = 6}, {OXFORD .. " 7", nil})
+end
 gets({now = SETTLER, can = {GREAT}, shore = {7}, pace = 30}, {science = 30, knows = HISTORY}, nil)
 gets({now = GRANARY, left = 3, can = {GREAT}, shore = {7}, pace = 30}, {science = 30, knows = HISTORY}, nil) -- nearly done
 gets({now = GRANARY, left = 4, can = {GREAT}, shore = {7}, pace = 30}, {science = 30, knows = HISTORY}, GREAT .. " 7")
@@ -1427,8 +1462,13 @@ do
     -- A wonder, a school and a launch go on, soldiers only while there is one for every city; an idle city is free.
     earns({works({now = "BUILDING_COLOSSEUM"}), works({now = "BUILDING_LIBRARY"}), works({now = "PROJECT_LAUNCH_EARTH_SATELLITE"}), works({now = false}), works()}, {}, {nil, nil, nil, DRONE, DRONE}, {[LASERS] = true})
     earns({works({now = "UNIT_WARRIOR"}), works({now = "UNIT_WARRIOR"})}, {}, {DRONE, DRONE}, {[LASERS] = true})
-    -- On the defensive nothing of it.
+    -- On the defensive nothing of it, and a technology that waited for its boost waits no longer.
     earns({works(), works()}, {support = "GUARD"}, {})
+    local same = {}
+    earns({works(), works(), works()}, {match = same}, {DRONE, DRONE}, {[LASERS] = true})
+    earns({works(), works(), works()}, {match = same, support = "GUARD"}, {})
+    earns({works(), works(), works()}, {match = same}, {DRONE, DRONE}, {[LASERS] = true})
+    earns({works(), works(), works()}, {match = same, job = "LASER"}, {})
     -- An Ironclad counts with a Mine on coal alone.
     local function harbor(tile)
         local all = {}
