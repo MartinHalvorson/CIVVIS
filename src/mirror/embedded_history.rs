@@ -2,14 +2,36 @@
 //!
 //! A full board is needed for planning and as evidence on the next turn.
 //! Older boards supply a much smaller set of historical observations. Keep
-//! those observations in their original order alongside all non-board events.
+//! those observations in their original order alongside the other events that
+//! are still read ([`SETTLED`] ones are not).
 //! The tile reader already holds an exact merged prefix, including deltas.
+//!
+//! ⚠ A reader of earlier boards has to live with this: the app keeps its log
+//! whole, and the planner inside the game does not. Read each board once, while
+//! it is new (`climate_history::Kept`), or keep the field in [`Record`].
 
-use super::{EventsRead, EVENTS_READ, SNAPSHOT_PREFIX};
+use super::{json_may_have_value, EventsRead, EVENTS_READ, SNAPSHOT_PREFIX};
 use crate::shared_sort::SharedSort;
 use serde_json::Value;
 mod record;
 use record::Record;
+
+/// Rows about the orders of their own turn. Once those are settled nobody reads
+/// them again, and they were half of a long game's log. The last kind is not
+/// read at all.
+const SETTLED: [&str; 8] = [
+    "host_move",
+    "orders_peek_wake",
+    "combat_policy_applied",
+    "settlement_loyalty",
+    "order_verified",
+    "order_failed",
+    "turn_verified",
+    "builder_naval_land_clear",
+];
+
+/// What the barter ledgers look for in them. A ledger may not have come that far.
+const BARTERED: [&str; 2] = ["barter_short", "LUXURY_ANY;"];
 
 #[derive(Default)]
 pub(super) struct History {
@@ -82,10 +104,9 @@ pub fn embedded_cached_state(
         let receipt = if let Some(receipt) = &history.decoded[i].receipt {
             receipt.clone()
         } else {
-            let line = &raw[start..end];
-            let record = serde_json::from_str::<Record>(line).ok()?;
-            let (receipt, text) = record.evidence(line, turn)?;
-            history.queue(start, end, turn, text);
+            let record = serde_json::from_str::<Record>(&raw[start..end]).ok()?;
+            let receipt = (record.board() == Some(turn)).then(|| record.receipt())?;
+            history.queue(start, end, turn, record);
             receipt
         };
         // Older boards leave the cache on their way into the receipt list.
@@ -101,16 +122,13 @@ pub fn embedded_cached_state(
 }
 
 impl History {
-    fn queue(&mut self, start: usize, end: usize, turn: u32, text: String) {
-        if start >= self.through
-            && self.pending.last().is_none_or(|last| last.start < start)
-            && text.len() < end - start
-        {
+    fn queue(&mut self, start: usize, end: usize, turn: u32, record: Record) {
+        if start >= self.through && self.pending.last().is_none_or(|last| last.start < start) {
             self.pending.push(Board {
                 start,
                 end,
                 turn,
-                text,
+                record,
             });
         }
     }
@@ -120,7 +138,7 @@ struct Board {
     start: usize,
     end: usize,
     turn: u32,
-    text: String,
+    record: Record,
 }
 
 /// Reuse the value the receipt reader has already parsed. Save a projection
@@ -136,7 +154,7 @@ pub fn embedded_ledger_state(
     let state = serde_json::from_value::<super::StateSnapshot>(value)?;
     let turn = state.turn;
     // A row with an unusual shape can always keep its original bytes.
-    let Some((_, text)) = record.and_then(|r| r.evidence(&raw[start..end], turn)) else {
+    let Some(record) = record.filter(|record| record.board() == Some(turn)) else {
         return Ok(state);
     };
     EVENTS_READ.with(|cell| {
@@ -144,7 +162,7 @@ pub fn embedded_ledger_state(
         let Some(read) = slot.as_mut().filter(|r| r.is_current_text(raw)) else {
             return;
         };
-        read.history.queue(start, end, turn, text);
+        read.history.queue(start, end, turn, record);
     });
     Ok(state)
 }
@@ -155,9 +173,16 @@ struct Tile<'a> {
     turn: u32,
 }
 
+/// A span of the log and what stands there from now on.
+struct Edit {
+    start: usize,
+    end: usize,
+    text: String,
+}
+
 /// All positions are at line boundaries except SnapshotPrefix::covered, one
 /// byte past a tile line's start. If that line vanished it now ends at its start.
-fn shifted(at: usize, edits: &[Board]) -> usize {
+fn shifted(at: usize, edits: &[Edit]) -> usize {
     let mut removed = 0;
     for edit in edits {
         if at <= edit.start {
@@ -172,6 +197,99 @@ fn shifted(at: usize, edits: &[Board]) -> usize {
 }
 
 impl EventsRead {
+    /// Take a whole line out, with its end.
+    fn without(&self, (start, end): (usize, usize)) -> Edit {
+        let newline = if self.text[end..].starts_with("\r\n") {
+            2
+        } else {
+            1
+        };
+        Edit {
+            start,
+            end: end + newline,
+            text: String::new(),
+        }
+    }
+
+    /// Cut the boards of settled turns, up to byte `through`, down to what is
+    /// still read of them. `pending` are those among them that were parsed
+    /// already. Their cities and boosts are read here for the last time.
+    fn cut_boards(&mut self, pending: Vec<Board>, through: usize, oldest: u32) -> Vec<Edit> {
+        let boards = self.lines_with("\"state\"");
+        let previews = self.lines_with("\"preview\"");
+        let mut pending = pending.into_iter().peekable();
+        let mut edits = Vec::new();
+        let first = boards.partition_point(|line| line.0 < self.history.through);
+        for (i, &(start, end)) in boards.iter().enumerate().skip(first) {
+            if start >= through {
+                break;
+            }
+            let line = &self.text[start..end];
+            let known = pending.next_if(|board| board.start == start);
+            let record = known
+                .map(|board| board.record)
+                .or_else(|| serde_json::from_str::<Record>(line).ok());
+            let Some(mut record) = record else {
+                // An unusual shape. It keeps its bytes, and may still say what
+                // the one other reader asks of it.
+                if let Ok(observation) = serde_json::from_str(line) {
+                    self.dedications.history.observe(observation);
+                }
+                continue;
+            };
+            if record.board().is_some_and(|turn| turn < oldest) {
+                let next = boards.get(i + 1).map_or(self.text.len(), |board| board.0);
+                let after = previews.partition_point(|preview| preview.0 < end);
+                let asked = previews.get(after).is_some_and(|preview| preview.0 < next);
+                if let Some(text) = record.text(line, asked) {
+                    if text.len() < end - start {
+                        edits.push(Edit { start, end, text });
+                    }
+                }
+            }
+            if let Some(observation) = record.observation() {
+                self.dedications.history.observe(observation);
+            }
+        }
+        edits
+    }
+
+    /// Take out what no later turn reads, up to byte `through`.
+    fn drop_settled(&mut self, through: usize, edits: &mut Vec<Edit>) {
+        for kind in SETTLED {
+            let kind = format!("\"{kind}\"");
+            let lines = self.lines_with(&kind);
+            let first = lines.partition_point(|line| line.0 < self.history.through);
+            for &line in lines[first..].iter().take_while(|line| line.0 < through) {
+                let row = &self.text[line.0..line.1];
+                if json_may_have_value(row, "\"kind\"", &kind)
+                    && !BARTERED.iter().any(|mark| row.contains(mark))
+                {
+                    edits.push(self.without(line));
+                }
+            }
+        }
+    }
+
+    /// Take out the tiles that the kept snapshot holds: all before `covered`.
+    fn drop_merged_tiles(&self, covered: usize, oldest: u32, edits: &mut Vec<Edit>) {
+        let Some(tiles) = self.hits.get("\"tiles\"") else {
+            return;
+        };
+        let first = tiles
+            .lines
+            .partition_point(|line| line.0 < self.history.through);
+        for &line in tiles.lines[first..]
+            .iter()
+            .take_while(|line| line.0 < covered)
+        {
+            let tile = serde_json::from_str::<Tile>(&self.text[line.0..line.1]);
+            if tile.is_ok_and(|tile| tile.kind == "tiles" && tile.turn < oldest) {
+                edits.push(self.without(line));
+            }
+        }
+    }
+
     fn retire(&mut self, oldest: u32, ledgers: &mut [&mut u64]) {
         let n = self
             .history
@@ -182,44 +300,29 @@ impl EventsRead {
         if n == 0 {
             return;
         }
-        let mut edits: Vec<_> = self.history.pending.drain(..n).collect();
-        let through = edits.last().unwrap().end;
+        let boards: Vec<_> = self.history.pending.drain(..n).collect();
+        let through = boards.last().unwrap().end;
+        let mut edits = self.cut_boards(boards, through, oldest);
+        self.drop_settled(through, &mut edits);
         SNAPSHOT_PREFIX.with(|cell| {
             let mut slot = cell.borrow_mut();
-            let Some(prefix) = slot
+            let prefix = slot
                 .as_mut()
-                .filter(|p| p.generation == self.generation && p.path == self.path)
-            else {
-                return;
-            };
-            if let Some(tiles) = self.hits.get("\"tiles\"") {
-                let first = tiles.lines.partition_point(|r| r.0 < self.history.through);
-                for &(start, end) in &tiles.lines[first..] {
-                    if start >= prefix.covered.min(through) {
-                        break;
-                    }
-                    let Ok(tile) = serde_json::from_str::<Tile>(&self.text[start..end]) else {
-                        continue;
-                    };
-                    if tile.kind == "tiles" && tile.turn < oldest {
-                        let newline = if self.text[end..].starts_with("\r\n") {
-                            2
-                        } else {
-                            1
-                        };
-                        edits.push(Board {
-                            start,
-                            end: end + newline,
-                            turn: tile.turn,
-                            text: String::new(),
-                        });
-                    }
-                }
-                edits.sort_by_key_shared(|edit| edit.start);
+                .filter(|p| p.generation == self.generation && p.path == self.path);
+            if let Some(prefix) = &prefix {
+                self.drop_merged_tiles(prefix.covered.min(through), oldest, &mut edits);
             }
-            prefix.covered = shifted(prefix.covered, &edits);
+            edits.sort_by_key_shared(|edit| edit.start);
+            edits.dedup_by_key(|edit| edit.start);
+            if let Some(prefix) = prefix {
+                prefix.covered = shifted(prefix.covered, &edits);
+            }
         });
-        let start = edits[0].start;
+        let Some(start) = edits.first().map(|edit| edit.start) else {
+            self.history.through = through;
+            self.dedications.seen = through;
+            return;
+        };
         let mut suffix = String::with_capacity(shifted(self.text.len(), &edits) - start);
         let mut at = start;
         for edit in &edits {
@@ -250,10 +353,15 @@ impl EventsRead {
             true
         });
         self.history.through = shifted(through, &edits);
+        self.dedications.seen = self.history.through;
         // The boards keep their climate, and no blow is ever taken out.
         self.deaths.seen = shifted(self.deaths.seen, &edits);
         self.climate.seen = shifted(self.climate.seen, &edits);
-        // Who was really used is known by now, and the cut rows no longer say.
+        // Who was really used and who won a competition is known by now, and
+        // the cut rows no longer say.
+        if let Some(prizes) = &mut self.prizes {
+            prizes.seen = shifted(prizes.seen, &edits);
+        }
         if let Some(people) = &mut self.people {
             people.read.rows = shifted(people.read.rows, &edits);
             people.read.states = shifted(people.read.states, &edits);

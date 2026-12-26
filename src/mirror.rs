@@ -989,6 +989,8 @@ struct EventsRead {
     deaths: host_deaths::Kept,
     people: Option<great_people_used::Kept>,
     climate: climate_history::Kept,
+    prizes: Option<competition_prizes::Kept>,
+    dedications: dedication_history::Kept,
     /// The tile reader must validate the selected state even though it only
     /// needs its frame stamp. Hand that decoded board to the state reader
     /// only if it independently read the same bytes and asked for the same
@@ -1014,6 +1016,27 @@ impl EventsRead {
             || hints
                 .iter()
                 .any(|&(start, end)| wanted.iter().any(|want| &raw[start..end] == want))
+    }
+
+    /// The lines of the kept text that contain `needle`.
+    fn lines_with(&mut self, needle: &str) -> std::rc::Rc<Vec<(usize, usize)>> {
+        let raw = self.text.as_str();
+        let found = self
+            .hits
+            .entry(needle.to_string())
+            .or_insert_with(|| NeedleHits {
+                scanned: 0,
+                lines: std::rc::Rc::new(Vec::new()),
+            });
+        if found.scanned < raw.len() {
+            let lines = std::rc::Rc::make_mut(&mut found.lines);
+            #[cfg(target_arch = "wasm32")]
+            let scanned = self.recent.hits(raw, found.scanned, needle, lines);
+            #[cfg(not(target_arch = "wasm32"))]
+            let scanned = line_hits(raw, found.scanned, needle, lines);
+            found.scanned = scanned;
+        }
+        found.lines.clone()
     }
 
     fn is_current_text(&self, raw: &str) -> bool {
@@ -1072,12 +1095,19 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
                 deaths: Default::default(),
                 people: None,
                 climate: Default::default(),
+                prizes: None,
+                dedications: Default::default(),
                 requested_state: None,
             });
         }
         let read = slot.as_mut().unwrap();
         let text = std::rc::Rc::make_mut(&mut read.text);
         let from = text.len();
+        // Settled turns leave the log, so it soon stops growing. Doubling it
+        // would hold twice the room, and the game never gives memory back.
+        if text.capacity() - from <= lines.len() {
+            text.reserve_exact(lines.len() + (256 << 10));
+        }
         text.push_str(lines);
         if !lines.is_empty() && !lines.ends_with('\n') {
             text.push('\n');
@@ -1089,11 +1119,12 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
 }
 
 fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc<String>> {
-    #[cfg(target_arch = "wasm32")]
+    // The planner inside the game has no file. Its log is what it was sent.
+    #[cfg(any(target_arch = "wasm32", test))]
     if let Some(text) = EVENTS_READ.with(|cell| {
         cell.borrow()
             .as_ref()
-            .filter(|read| read.path == path)
+            .filter(|read| read.path == path && (cfg!(target_arch = "wasm32") || !path.exists()))
             .map(|read| read.text.clone())
     }) {
         return Ok(text);
@@ -1190,6 +1221,8 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             deaths: Default::default(),
             people: None,
             climate: Default::default(),
+            prizes: None,
+            dedications: Default::default(),
             requested_state: None,
         })
     });
@@ -1238,26 +1271,8 @@ fn line_ranges_containing_rc(raw: &str, needle: &str) -> std::rc::Rc<Vec<(usize,
     EVENTS_READ
         .with(|cell| {
             let mut slot = cell.borrow_mut();
-            let read = slot.as_mut()?;
-            if !std::ptr::eq(read.text.as_ptr(), raw.as_ptr()) || read.text.len() != raw.len() {
-                return None;
-            }
-            let found = read
-                .hits
-                .entry(needle.to_string())
-                .or_insert_with(|| NeedleHits {
-                    scanned: 0,
-                    lines: std::rc::Rc::new(Vec::new()),
-                });
-            if found.scanned < raw.len() {
-                let lines = std::rc::Rc::make_mut(&mut found.lines);
-                #[cfg(target_arch = "wasm32")]
-                let scanned = read.recent.hits(raw, found.scanned, needle, lines);
-                #[cfg(not(target_arch = "wasm32"))]
-                let scanned = line_hits(raw, found.scanned, needle, lines);
-                found.scanned = scanned;
-            }
-            Some(found.lines.clone())
+            let read = slot.as_mut().filter(|read| read.is_current_text(raw))?;
+            Some(read.lines_with(needle))
         })
         .unwrap_or_else(|| {
             let mut lines = Vec::new();

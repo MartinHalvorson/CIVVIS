@@ -113,7 +113,10 @@ impl Frame {
         self.heads.clear();
         self.heads.resize(BUCKETS, 0);
         if self.previous.len() < words.len() / 4 {
-            self.previous.resize(words.len() / 4, 0);
+            // The old links are no use. Give them back first, and take no more
+            // than this text needs: the game never gives memory back.
+            self.previous = Vec::new();
+            self.previous = vec![0; words.len() / 4];
         }
         let heads = self.heads.as_mut_slice().try_into().unwrap();
         link_words(words, heads, &mut self.previous);
