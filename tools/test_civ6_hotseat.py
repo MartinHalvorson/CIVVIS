@@ -4901,9 +4901,11 @@ class WindowsPathAndLogParityTest(unittest.TestCase):
 
 
 class FlexibleStagingRoom(StagingRoom):
-    """StagingRoom that also offers Computer and enforces Civ VI's Hot Seat rule
-    (`StagingRoom.lua:1420-1463`): row 0 may become Computer only when at least
-    one other row is already Human (`g_hotseatNumHumanPlayers >= 1`)."""
+    """StagingRoom whose lists read as the live ones do, AI, Closed, Human
+    (seatorder-20261226T1928, `setup/slot-11-open.png`): a row set to AI then
+    reads "Computer", and no list ever offers that word. Row 0 may become AI
+    only when at least one other row is already Human
+    (`g_hotseatNumHumanPlayers >= 1`)."""
 
     def __init__(self, kinds: list[str], **kw):
         super().__init__(kinds, **kw)
@@ -4913,14 +4915,14 @@ class FlexibleStagingRoom(StagingRoom):
         bounds, rows = super().read(_run_dir, name, _fallback)
         if self.open_list is not None:
             base = self.type_y(self.open_list)
-            rows = [*rows, *ocr(("Computer", 508, base + 92))]
+            rows = [*rows, *ocr(("AI", 508, base + 23))]
         return bounds, rows
 
     def click(self, _log, point) -> None:
         if self.open_list is not None:
             x, y = point
             base, index = self.type_y(self.open_list), self.open_list
-            if abs(y - (base + 92)) <= 8:
+            if abs(y - (base + 23)) <= 8:
                 self.clicks.append((x, y))
                 self.open_list = None
                 other_humans = sum(1 for i, kind in enumerate(self.kinds)
@@ -4968,6 +4970,13 @@ class CivvisSlotsAndRandomizeSeatsTest(unittest.TestCase):
             config["HotseatNames"],
             {"4": "CIVVIS HolyRoller", "0": "CIVVIS TouristTrap", "3": "CIVVIS MoonshotMaven"},
         )
+        # Every seat with a player of ours has its log relayed. Live
+        # (seatorder-20261226T1933) seats 3 and 4 were not, and got no order.
+        table_run = hotseat.ScriptedTable.__new__(hotseat.ScriptedTable)
+        table_run.args, table_run.config, table_run.run_dir = args, config, Path("/tmp/hs")
+        with patch.object(hotseat.watch, "EventLogBridge", side_effect=lambda _dir, tag: tag):
+            table_run.open_bridges()
+        self.assertEqual(sorted(table_run.bridges), ["hs-slots", "hs-slots-p0", "hs-slots-p3", "hs-slots-p4"])
         table = hotseat.table_settings(args, {"started": "2026-12-26T00:00:00Z"})
         self.assertEqual(table["civvis_slots"], [4, 0, 3])
         self.assertIn("civvis_slots", hotseat.SAVE_OWN)
