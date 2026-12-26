@@ -29,6 +29,15 @@
 //! 1.8 Settlers standing from turn 50 on and ended with 1.8 that never founded
 //! (60 games to turn 150): by turn 100 the land a chair can walk to is full.
 //!
+//! **A chair short of the curve walks its Settlers itself** ([`walk`]). Left
+//! to the chair, half of them had a Settler out for forty turns or more beyond
+//! its twelfth: it sheltered, changed its site or stood, as our own seat's do,
+//! and no other started meanwhile. So while the chair is short, the pace takes
+//! each of its Settlers a turn's walk towards the nearest tile of its own
+//! landmasses a city may stand on, and founds there. Live RHAI packs its
+//! cities the same way: four tiles from the nearest in 77% of the rival
+//! cities our seat saw. A chair at the curve keeps its Settlers to itself.
+//!
 //! **What it is not.** It gives nothing away: the Settler costs the city its
 //! Production and a citizen, as it costs RHAI. It does not hold a chair back
 //! that is ahead of the curve, and it takes no part in what a chair conquers.
@@ -46,6 +55,7 @@
 //! stand off their capital's landmass, where this pace sends no Settler.
 use crate::game::{Action, Game, Item};
 use crate::shared_sort::SharedSort;
+use std::collections::HashSet;
 
 /// The mean city count of a live RHAI v5 rival at Deity, by raw turn: every
 /// rival our seat had met in 46 six-player games of 2026-12-16 to 12-24 (46
@@ -144,11 +154,81 @@ pub fn has_room(g: &Game, pid: usize) -> bool {
     })
 }
 
+/// The tiles a city of chair `pid` may stand on, on the landmasses it holds a
+/// city on: what [`has_room`] asks about.
+pub fn open_sites(g: &Game, pid: usize) -> HashSet<crate::Pos> {
+    let areas = g.founding_land_areas();
+    let grid = &g.map.tiles;
+    let area_of = |pos| grid.index_of(pos).map_or(0, |slot| areas[slot]);
+    let home: Vec<u32> = g
+        .player_city_ids(pid)
+        .iter()
+        .map(|city| area_of(g.cities[city].pos))
+        .filter(|&area| area != 0)
+        .collect();
+    grid.iter()
+        .filter(|(pos, tile)| {
+            home.contains(&area_of(**pos))
+                && g.terrain_allows_founding(tile)
+                && tile
+                    .owner_city
+                    .and_then(|city| g.cities.get(&city))
+                    .is_none_or(|city| city.owner == pid)
+                && !g.within_city_range(**pos)
+        })
+        .map(|(pos, _)| *pos)
+        .collect()
+}
+
+/// The most steps a Settler takes in one turn of [`walk`]: its two moves, and
+/// room for a road.
+const STEPS: usize = 4;
+
+/// Take every Settler of chair `pid` a turn's walk towards the nearest of its
+/// [`open_sites`], and found where it stands on one. How many cities it
+/// founded. The chair's own AI plays after this and finds the Settler moved.
+pub fn walk(g: &mut Game, pid: usize) -> usize {
+    let settlers: Vec<u32> = g
+        .player_unit_ids(pid)
+        .into_iter()
+        .filter(|uid| g.units.get(uid).is_some_and(|unit| unit.kind == "settler"))
+        .collect();
+    let mut founded = 0;
+    for uid in settlers {
+        for _ in 0..STEPS {
+            if !g.units.contains_key(&uid) {
+                break;
+            }
+            if g.can_found_city(uid) {
+                if g.apply(pid, &Action::FoundCity { unit: uid }).is_ok() {
+                    founded += 1;
+                }
+                break;
+            }
+            if g.units[&uid].moves_left <= 0.0 {
+                break;
+            }
+            // Founding moves the sites, so they are read for every step.
+            let sites = open_sites(g, pid);
+            let Some(to) = g.route_step_to_any(uid, &sites) else {
+                break;
+            };
+            if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
+                break;
+            }
+        }
+    }
+    founded
+}
+
 /// Start a Settler for chair `pid` when it is short of the live curve
-/// [`LEAD`] turns ahead, has none out and has room. Whether it did. See the
-/// module.
+/// [`LEAD`] turns ahead, has none out and has room, and walk the Settlers of a
+/// chair that is short ([`walk`]). Whether it started one. See the module.
 pub fn keep(g: &mut Game, pid: usize) -> bool {
     let want = live_cities(g.turn + LEAD).round() as usize;
+    if g.player_city_ids(pid).len() < want {
+        walk(g, pid);
+    }
     if g.player_city_ids(pid).len() >= want || settlers_out(g, pid) > 0 || !has_room(g, pid) {
         return false;
     }
@@ -335,6 +415,76 @@ mod tests {
         duel.difficulty = "deity".into();
         duel.speed = "online".into();
         assert!(!follows(&duel), "a duel keeps its own pace");
+    }
+
+    /// A tile of the chair's landmass a city may stand on, the first in map
+    /// order.
+    fn a_site(g: &Game) -> crate::Pos {
+        let mut sites: Vec<crate::Pos> = open_sites(g, 1).into_iter().collect();
+        sites.sort_unstable();
+        *sites.first().expect("fixture: an open site")
+    }
+
+    #[test]
+    fn a_settler_on_an_open_site_founds_there() {
+        let mut g = chair(60);
+        let site = a_site(&g);
+        let settler = g.spawn_unit("settler", 1, site);
+        assert_eq!(walk(&mut g, 1), 1);
+        assert!(!g.units.contains_key(&settler));
+        assert_eq!(g.player_city_ids(1).len(), 2);
+        assert!(g.cities.values().any(|city| city.pos == site));
+        assert!(
+            !open_sites(&g, 1).contains(&site),
+            "a city stands there now"
+        );
+    }
+
+    #[test]
+    fn a_settler_at_home_walks_towards_the_nearest_site_turn_after_turn() {
+        let mut g = chair(60);
+        let home = g.cities[&g.player_city_ids(1)[0]].pos;
+        let settler = g.spawn_unit("settler", 1, home);
+        assert!(
+            !open_sites(&g, 1).contains(&home),
+            "a city's own tile is no site"
+        );
+        assert_eq!(walk(&mut g, 1), 0, "not there in one turn");
+        assert_ne!(g.units[&settler].pos, home);
+        // The turns after: its moves come back, and it founds within a few.
+        for _ in 0..12 {
+            if !g.units.contains_key(&settler) {
+                break;
+            }
+            g.units.get_mut(&settler).unwrap().moves_left = 2.0;
+            walk(&mut g, 1);
+        }
+        assert!(!g.units.contains_key(&settler), "it founded");
+        assert_eq!(g.player_city_ids(1).len(), 2);
+    }
+
+    #[test]
+    fn a_chair_short_of_the_curve_walks_its_settler_and_one_at_the_curve_does_not() {
+        let mut g = chair(60);
+        let home = g.cities[&g.player_city_ids(1)[0]].pos;
+        let settler = g.spawn_unit("settler", 1, home);
+        assert!(!keep(&mut g, 1), "a Settler is out: none is started");
+        assert_ne!(
+            g.units[&settler].pos, home,
+            "one city where live RHAI has ten"
+        );
+        // Turn 1: live RHAI has three cities by turn 13, and so has this chair.
+        let mut g = chair(1);
+        for _ in 0..2 {
+            let site = a_site(&g);
+            let founder = g.spawn_unit("settler", 1, site);
+            g.apply(1, &Action::FoundCity { unit: founder })
+                .expect("fixture: a city");
+        }
+        let home = g.cities[&g.player_city_ids(1)[0]].pos;
+        let settler = g.spawn_unit("settler", 1, home);
+        keep(&mut g, 1);
+        assert_eq!(g.units[&settler].pos, home, "its Settler is its own");
     }
 
     #[test]
