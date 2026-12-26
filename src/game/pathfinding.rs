@@ -7906,6 +7906,9 @@ mod arrival_budget_tests;
 mod cliff_road_tests;
 
 #[cfg(test)]
+mod turns_wasted_probe;
+
+#[cfg(test)]
 mod kept_zones_tests;
 
 #[cfg(test)]
