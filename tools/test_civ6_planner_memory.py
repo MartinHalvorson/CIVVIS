@@ -94,15 +94,24 @@ do
     local held = M.i64_load(one,65533)
     assert(held == N.i64(5,high))
     assert(not pcall(M.i64_load,two,65533))
+    -- Neither an unaligned nor a word-aligned split store may partially
+    -- change the first page before trapping on the missing second page.
+    for off=1,7 do
+        assert(not pcall(M.i64_store,two,65536-off,held))
+        if off<4 then assert(not pcall(M.i32_store,two,65536-off,high)) end
+    end
+    assert(M.read(two,65528,8)==string.rep(string.char(0),8))
     assert(M.grow(two,1)==1)
+    local slots = 16381
     for i=1,32 do
-        local lo = 5 + i*16384
+        local lo = 5 + i*slots
         M.i64_store(two,65533,N.i64(lo,high))
         assert(N.lo(M.i64_load(two,65533))==lo)
     end
+    assert(held ~= N.i64(5,high))  -- The original pair was evicted.
     assert(N.lo(held)==5 and N.hi(held)==high)
     assert(N.lo(M.i64_load(one,65533))==5)
-    assert(N.lo(M.i64_load(two,65533))==5+32*16384)
+    assert(N.lo(M.i64_load(two,65533))==5+32*slots)
     local bytes = string.rep(seed,16)
     M.write(one,513,bytes)
     assert(M.read(one,513,#bytes)==bytes)
