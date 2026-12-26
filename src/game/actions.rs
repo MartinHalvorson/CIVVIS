@@ -255,6 +255,33 @@ impl Game {
             || self.rules.units[unit.kind].domain.as_deref() == Some("air")
     }
 
+    /// CPL Premier League, Banned Exploits, "Priority targeting anti-air
+    /// units". An aircraft cannot know before combat how much interception
+    /// damage it will take. Never select the anti-air support directly.
+    /// Ordinary air strikes on the escort and ground Spec Ops are legal.
+    pub(crate) fn league_air_priority_blocked(
+        &self,
+        pid: usize,
+        attacker: u32,
+        defender: u32,
+    ) -> bool {
+        self.league_team_seat(pid)
+            && self.units.get(&attacker).is_some_and(|u| {
+                u.owner == pid && self.rules.units[u.kind].domain.as_deref() == Some("air")
+            })
+            && self.rules.units[self.units[&defender].kind].anti_air_strength > 0.0
+    }
+
+    /// Preserve the game's choice of support unit. Skipping a forbidden
+    /// defender and picking a different one would change the order.
+    fn priority_target_for(&self, pid: usize, uid: u32, pos: Pos) -> Option<u32> {
+        self.priority_support_target_at(pid, pos)
+            .filter(|&defender| {
+                self.planning_role != PlanningRole::Seat
+                    || !self.league_air_priority_blocked(pid, uid, defender)
+            })
+    }
+
     pub(crate) fn priority_support_target_at(&self, pid: usize, pos: Pos) -> Option<u32> {
         let mut supports: Vec<u32> = self
             .unit_ids_at(pos)
@@ -4751,7 +4778,7 @@ impl Game {
         if !self.combat_target_visible_at(pid, target, visible.as_ref(), &viewers) {
             return Err("unit cannot priority target there".into());
         }
-        let Some(defender_id) = self.priority_support_target_at(pid, target) else {
+        let Some(defender_id) = self.priority_target_for(pid, uid, target) else {
             return Err("no escorted support unit to priority target".into());
         };
 
