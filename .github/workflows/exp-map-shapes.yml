@@ -1,7 +1,7 @@
 name: exp-map-shapes
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): the opening card against the page under it
+# runner"): the opening card kept until the world is drawn, by turns
 
 on:
   pull_request:
@@ -26,9 +26,9 @@ jobs:
         shell: bash
         env:
           PYTHONUTF8: '1'
-          PAGES: 'moneyball,edge-of-tomorrow,debugger,doctor-strange,at-worlds-end,three-fronts,'
+          PAGES: 'moneyball,edge-of-tomorrow,debugger,doctor-strange,at-worlds-end,'
           KIND: 'laptop,phone'
-          ROUNDS: '1'
+          ROUNDS: '2'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
           """The opening card against what is under it: when the world is handed over, when the card goes, when the page has drawn its world, by turns with the page as published and with a patch in shim.js; pictures around the moment (artifact)."""
@@ -36,7 +36,7 @@ jobs:
           sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
           EDGE = next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p)); SITE = "https://www.civvis.ai"; out = pathlib.Path("out"); out.mkdir(exist_ok=True)
           KINDS = {"phone": dict(cpu=4, down=1.6e6, ms=.15, w=412, h=823, mobile=True, wait=16), "laptop": dict(cpu=2, down=10e6, ms=.04, w=1366, h=720, mobile=False, wait=9), "slow laptop": dict(cpu=4, down=10e6, ms=.04, w=1366, h=720, mobile=False, wait=11)}
-          PATCH = [tuple(p) for p in json.loads(pathlib.Path(os.environ["PATCH"]).read_text(encoding="utf-8"))] if os.environ.get("PATCH") else []
+          PATCH = [('document.addEventListener("DOMContentLoaded",finishLoading,{once:!0}):finishLoading()}const ENGINE_NOTE_DELAY_MS=800;', 'document.addEventListener("DOMContentLoaded",finishLoadingOnceDrawn,{once:!0}):finishLoadingOnceDrawn()}  const CURTAIN_WAITS_MS = 4000;\n  let curtainWaits = false;\n  function finishLoadingOnceDrawn() {\n    const page = document.documentElement.classList;\n    if (!curtain.isConnected || report.error || page.contains("exhibition-boot")) return finishLoading();\n    if (curtainWaits) return;\n    curtainWaits = true;\n    const limit = setTimeout(finishLoading, CURTAIN_WAITS_MS);\n    const look = () => {\n      if (!page.contains("seat-known")) return;\n      watch.disconnect();\n      clearTimeout(limit);\n      requestAnimationFrame(() => requestAnimationFrame(finishLoading));\n    };\n    const watch = new MutationObserver(look);\n    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });\n    look();\n  }\nconst ENGINE_NOTE_DELAY_MS=800;'), ('ms:Math.round(performance.now())},finishLoading(),engineNoteSoon()', 'ms:Math.round(performance.now())},finishLoadingOnceDrawn(),engineNoteSoon()')]
           kept, lock, line, rate, arm = {}, threading.Lock(), threading.Lock(), [1e9, 0.0], ["now"]
           class Site(http.server.BaseHTTPRequestHandler):
               protocol_version = "HTTP/1.1"
