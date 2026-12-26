@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Report rules-data effect keys the engine never reads.
 
-CIVVIS' data files name effects; the engine consumes them by string. Nothing
+CIVVIS' data files, the game's in ``data/`` and the league's in
+``mods/better-balanced-game/``, name effects; the engine consumes them by string. Nothing
 enforces the join, so a key can sit in ``data/*.json`` doing nothing -- because
 it was mistyped, because the code that read it was refactored away, or because
 a rebase in a shared checkout dropped the consumer and left the data behind.
@@ -47,7 +48,8 @@ A key counts as consumed when the engine contains it as a string literal, or
 when a ``format!`` template could build it. The template check is deliberately
 loose in one direction: a single-segment placeholder such as ``"{prefix}food"``
 matches any key ending in ``food``, so a key that only *looks* like one of
-those will be credited. It is tight in the other -- a template must carry at
+those will be credited, and so is every key behind a prefix that some code
+strips off by its constant. It is tight in the other -- a template must carry at
 least three literal characters, so a bare ``"{}"`` credits nothing.
 """
 
@@ -71,7 +73,22 @@ EFFECT_HOLDERS = ("effects", "adjacency", "adjacent_yields", "great_person_point
 SKIP_FILES = {"governments.json"}
 
 
-def effect_keys() -> dict[str, set[str]]:
+# The two folders of rules the engine ships: the game's, and the league's changes
+# to it, which `Rules::better_balanced_game` embeds. An effect only a league card
+# has is as real as one of the game's, and one nobody reads is as dead.
+SHIPPED_RULES = (REPO / "data", REPO / "mods" / "better-balanced-game")
+
+
+def rules_files(root: Path | None = None) -> list[Path]:
+    """The top-level data files of ``root``, or of every ruleset that ships."""
+    roots = (root,) if root else SHIPPED_RULES
+    return [
+        path for folder in roots for path in sorted(folder.glob("*.json"))
+        if path.name != "mod.json"
+    ]
+
+
+def effect_keys(root: Path | None = None) -> dict[str, set[str]]:
     keys: dict[str, set[str]] = collections.defaultdict(set)
 
     def walk(node, source: str) -> None:
@@ -87,10 +104,10 @@ def effect_keys() -> dict[str, set[str]]:
             for value in node:
                 walk(value, source)
 
-    for path in sorted((REPO / "data").glob("*.json")):
+    for path in rules_files(root):
         if path.name in SKIP_FILES:
             continue
-        walk(json.loads(path.read_text(encoding="utf-8")), path.name)
+        walk(json.loads(path.read_text(encoding="utf-8")), f"{path.parent.name}/{path.name}")
     return keys
 
 
@@ -166,8 +183,16 @@ def belief_yield_keys(source: str) -> set[str]:
 
 
 def format_templates(source: str) -> list[re.Pattern]:
-    patterns = []
+    constants = dict(re.findall(r'\bconst ([A-Z_]+): &str\s*=\s*"([^"]*)"', source))
+    # A key taken apart is read as surely as one put together, when what is taken
+    # off is a constant with a prefix.
+    patterns = [
+        re.compile(f"^{re.escape(constants[name])}[a-z0-9_:]+$")
+        for name in sorted(set(re.findall(r"strip_prefix\(\s*(?:\w+::)*([A-Z_]+)\s*\)", source)))
+        if len(constants.get(name, "")) >= 3
+    ]
     for template in re.findall(r'format!\(\s*"([^"]+)"', source):
+        template = re.sub(r"\{([A-Z_]+)\}", lambda at: constants.get(at[1], at[0]), template)
         literal = re.sub(r"\{[^}]*\}", "", template)
         if "{" not in template or len(literal) < 3:
             continue
@@ -213,7 +238,7 @@ def data_strings(root: Path | None = None) -> set[str]:
         elif isinstance(node, str):
             strings.add(node)
 
-    for path in sorted((root or REPO / "data").glob("*.json")):
+    for path in rules_files(root):
         walk(json.loads(path.read_text(encoding="utf-8")))
     if not strings:
         raise SystemExit("civvis_inert: the data files held no strings; the scrape broke")
@@ -429,7 +454,7 @@ def main() -> int:
         )
         return 1
 
-    duplicates = duplicate_keys()
+    duplicates = [name for root in SHIPPED_RULES for name in duplicate_keys(root)]
     print(f"{len(duplicates)} keys written twice in one JSON object")
     for duplicate in duplicates:
         print(f"  {duplicate}")

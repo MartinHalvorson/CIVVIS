@@ -159,6 +159,40 @@ fn a_card_pays_a_city_for_having_the_district() {
 }
 
 #[test]
+fn a_card_pays_a_city_for_a_building() {
+    let paid = |card: &str, district: &str, building: &str| {
+        let at = |card: &str| {
+            let (mut game, city) = holder(card);
+            if !district.is_empty() {
+                install_test_district(&mut game, city, district);
+            }
+            let buildings = &mut game.cities.get_mut(&city).unwrap().buildings;
+            buildings.push(Name::new(building));
+            game.city_yields(city)
+        };
+        let mut gain = at(card);
+        gain.add_scaled(at(""), -1.0);
+        gain
+    };
+    for (district, building, science) in [
+        ("encampment", "armory", 1.0),
+        ("encampment", "barracks", 0.0),
+        ("encampment", "military_academy", 2.0),
+        ("harbor", "shipyard", 1.0),
+        ("harbor", "seaport", 2.0),
+        ("aerodrome", "hangar", 2.0),
+        ("", "medieval_walls", 1.0),
+        ("", "renaissance_walls", 2.0),
+    ] {
+        let card = paid("military_research", district, building);
+        near(card.science, science, building);
+    }
+    let seaport = paid("third_alternative", "harbor", "seaport");
+    near(seaport.culture, 2.0, "a Seaport's Culture");
+    near(seaport.gold, 4.0, "a Seaport's Gold");
+}
+
+#[test]
 fn a_resource_card_pays_before_there_is_a_source() {
     let rate = |card: &str, resource: &str, seen: bool| {
         gain(

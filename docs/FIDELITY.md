@@ -5263,7 +5263,7 @@ price them.
 ### Data the engine never reads
 
 `tools/civvis_inert.py` joins the other direction: every effect key in
-`data/*.json` against the engine that should consume it. Nothing enforces that
+`data/*.json` and in the league's `mods/better-balanced-game/*.json` against the engine that should consume it. Nothing enforces that
 join, so a key can sit in the data doing nothing -- mistyped, refactored away,
 or dropped by a rebase in a shared checkout. The last is not hypothetical: the
 Sphinx's Floodplains Culture and Wonder-adjacency Faith survived in data for
