@@ -4828,9 +4828,11 @@ pub struct AdvancedAi {
     /// `diplomat-founds-for-the-mahabodhi`: see
     /// `advanced/diplomat_founds_for_the_mahabodhi.rs`. Off by default.
     diplomat_founds_for_the_mahabodhi: bool,
-    /// Whether that rule holds the Religion target for a seat assigned
-    /// Diplomacy.
+    /// Whether that rule holds the Religion target for the seat.
     diplomat_founding: bool,
+    /// Whether that rule has given the seat Diplomacy, after which it leaves
+    /// the seat's lane alone.
+    diplomacy_taken: bool,
     /// The rival of the war `advanced/culture_leader_war.rs` opened.
     culture_leader_war: Option<usize>,
     /// The appointment turn of the air surge under way when this seat's conquest
@@ -11757,6 +11759,7 @@ impl AdvancedAi {
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
             diplomat_founding: false,
+            diplomacy_taken: false,
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
             duel_capital_calls_the_garrisons: false,
