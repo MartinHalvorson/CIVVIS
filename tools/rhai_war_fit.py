@@ -19,8 +19,16 @@ a rival city once its plot is revealed), the rival's soldiers IN THE SEAT'S
 SIGHT within four tiles of its cities, whether another major is at war with it,
 and the turn.
 
-Games: Deity, six players, a rival mod whose name holds "rhai", 40 turns or more.
-A `<tag>-contN` continuation is joined to its game.
+Games: Deity, six players, the rival mod `rhai-5`, 40 turns or more. A
+`<tag>-contN` continuation is joined to its game. The ledger also holds games
+against the RHAI of early December (`rhai`), which opened wars half as often:
+they are another rival and are left out.
+
+A rival cannot declare on every one of those turns, and the chairs do not roll
+on them either: a declared friend or ally (no war in 933 turns), and a rival
+inside the peace treaty of its last war on us, which the game holds for ten
+turns (no war came sooner than `TREATY_TURNS` turns after the peace). The fit
+leaves both out.
 
 ⚠ It reads and prints. It starts no game and changes nothing.
 
@@ -51,6 +59,10 @@ WIDTH = {"MAPSIZE_DUEL": 44, "MAPSIZE_TINY": 60, "MAPSIZE_SMALL": 74,
 #: `SOLDIER_TILES` and `SOLDIER_CAP` in `src/rival_war_pace.rs`.
 SOLDIER_TILES, SOLDIER_CAP = 4, 4
 FRIENDS = ("DIPLO_STATE_DECLARED_FRIEND", "DIPLO_STATE_ALLIED")
+#: The rival mod the chairs of `--rival-mod rhai-5-live` play.
+MOD = "rhai-5"
+#: Turns from the first frame at peace again in which no rival declared anew.
+TREATY_TURNS = 8
 #: The raw-turn bands of `BOND_BANDS` in `src/rival_war_pace.rs`, which the
 #: simulated census (`rival_friend_census`) uses too.
 BANDS = ((1, 30), (31, 60), (61, 90), (91, 120), (121, 150), (151, 10 ** 6))
@@ -78,13 +90,14 @@ def wanted(summary: dict) -> bool:
         return False
     if "diagnostic" in summary:
         return False
-    if not any("rhai" in str(mod) for mod in summary.get("rival_mods") or []):
+    if MOD not in (summary.get("rival_mods") or []):
         return False
     return (summary.get("seat") or {}).get("players") == 6
 
 
 def games(root: Path) -> list[dict]:
-    """Each wanted game: its tag, map width and the last `state` frame of every turn."""
+    """Each wanted game: its tag, map width, the last `state` frame of every turn, and
+    whether the log has it from its start (a continuation alone does not)."""
     segments: dict[str, list[tuple[int, Path, dict]]] = defaultdict(list)
     for run in live_ledger.run_dirs(root):
         try:
@@ -115,7 +128,7 @@ def games(root: Path) -> list[dict]:
                             and isinstance(event.get("rivals"), list):
                         frames[turn] = event
         if frames and max(frames) >= 40:
-            out.append({"tag": stem, "width": WIDTH.get(size, 74),
+            out.append({"tag": stem, "width": WIDTH.get(size, 74), "whole": min(frames) <= 5,
                         "frames": [frames[turn] for turn in sorted(frames)]})
     return out
 
@@ -172,13 +185,17 @@ def rival_turns(game: dict) -> tuple[list[dict], dict]:
             })
     rows = []
     for series in per_rival.values():
+        peace = None
         for now, after in zip(series, series[1:]):
+            if now["at_war"] and not after["at_war"]:
+                peace = after["turn"]
             # A gap in the log is not a next turn.
             if now["at_war"] or after["turn"] - now["turn"] > 3:
                 continue
-            rows.append({**now, "war": after["at_war"]})
+            treaty = peace is not None and now["turn"] - peace < TREATY_TURNS
+            rows.append({**now, "war": after["at_war"], "treaty": treaty})
     marks = {"tag": game["tag"], "last": game["frames"][-1]["turn"], "first_war": first_war,
-             "met": met, "near": near}
+             "met": met, "near": near, "whole": game.get("whole", True)}
     return rows, marks
 
 
@@ -248,9 +265,14 @@ def logistic(xs: list[list[float]], ys: list[int], groups: list) -> tuple[list[f
     return beta, errors
 
 
+def free(row: dict) -> bool:
+    """Whether the rival of this row could declare: no friend, and no treaty in force."""
+    return not row["friend"] and not row.get("treaty")
+
+
 def fit(rows: list[dict]) -> dict:
-    """The chairs' terms fitted on `rows` without the declared friends: name -> (value, error)."""
-    kept = [row for row in rows if not row["friend"]]
+    """The chairs' terms fitted on the rows of rivals that could declare: name -> (value, error)."""
+    kept = [row for row in rows if free(row)]
     beta, errors = logistic([features(row) for row in kept], [int(row["war"]) for row in kept],
                             [row["game"] for row in kept])
     return {name: (b, e) for (name, _), b, e in zip(TERMS, beta, errors)}
@@ -286,16 +308,17 @@ def report(root: Path) -> dict:
                          "run `python3 tools/live_ledger.py pull` first")
     print(f"{len(played)} live six-player Deity games against RHAI: {len(rows)} rival-turns met "
           f"and at peace, {sum(row['war'] for row in rows)} wars opened on our seat\n")
-    print("A war on our seat by turn T (games that got there):")
+    print("A war on our seat by turn T (games logged from their start that got there):")
     first = {}
     for turn in (30, 45, 60, 75, 100, 150):
-        there = [m for m in marks if m["last"] >= turn or (m["first_war"] or 10 ** 6) <= turn]
+        there = [m for m in marks if m["whole"]
+                 and (m["last"] >= turn or (m["first_war"] or 10 ** 6) <= turn)]
         hit = sum(1 for m in there if (m["first_war"] or 10 ** 6) <= turn)
         first[turn] = 100 * hit / len(there)
         print(f"  T{turn:3d}: {hit:3d} of {len(there):3d} = {first[turn]:5.1f}%")
     print("\nRivals met by turn T, a game:")
     for turn in (30, 45, 60, 100):
-        there = [m for m in marks if m["last"] >= turn]
+        there = [m for m in marks if m["whole"] and m["last"] >= turn]
         if there:
             mean = sum(sum(1 for t in m["met"].values() if t <= turn) for m in there) / len(there)
             print(f"  T{turn:3d}: {mean:.2f}")
@@ -322,6 +345,20 @@ def report(root: Path) -> dict:
     for state in states:
         print(f"  {str(state).replace('DIPLO_STATE_', '').lower():16s}: "
               f"{rate([row for row in rows if row['state'] == state])}")
+    print("\nA rival that could not declare:")
+    print(f"  a declared friend or ally : {rate([row for row in rows if row['friend']])}")
+    print(f"  inside a peace treaty     : "
+          f"{rate([row for row in rows if row['treaty'] and not row['friend']])}")
+    able = [row for row in rows if free(row)]
+    print(f"  the rest, which the fit reads: {rate(able)}")
+    print("\nIts soldiers in our sight near our cities, a rival-turn in which it could declare "
+          "(uncapped):")
+    soldiers = []
+    for low, high in ((1, 30), (31, 60), (61, 100), (101, 150)):
+        part = [row for row in able if low <= row["turn"] <= high]
+        soldiers.append(sum(row["soldiers"] for row in part) / len(part) if part else None)
+        if part:
+            print(f"  turns {low:3d}-{high:3d}: {soldiers[-1]:.2f}")
     makers = defaultdict(int)
     for m in marks:
         for _, who in m["near"].values():
@@ -331,7 +368,7 @@ def report(root: Path) -> dict:
     print("  " + ", ".join(f"{who} {count}" for who, count in sorted(makers.items())))
     fitted = fit(rows)
     chairs = chair_terms()
-    print("\nThe chairs' terms (`rhai_logit`), log-odds a turn, declared friends left out:")
+    print("\nThe chairs' terms (`rhai_logit`), log-odds a turn in which the rival could declare:")
     print("  term        live fit   (error)   the chairs   apart by")
     worst = 0.0
     for name, _ in TERMS:
@@ -345,7 +382,7 @@ def report(root: Path) -> dict:
                   "in docs/CHEAT_SCALE.md."))
     return {"games": len(played), "rival_turns": len(rows),
             "wars": sum(row["war"] for row in rows), "first_war_pct": first,
-            "wars_per_100_by_band": bands,
+            "wars_per_100_by_band": bands, "soldiers_near_by_band": soldiers,
             "fit": {name: {"value": value, "error": error} for name, (value, error) in fitted.items()},
             "chairs": chairs}
 
