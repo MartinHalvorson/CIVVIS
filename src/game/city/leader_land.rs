@@ -113,22 +113,8 @@ impl Game {
         }
     }
 
-    /// What `pid`'s own rows add to `improvement` on the plot at `pos`.
-    pub(crate) fn leader_land_yields(
-        &self,
-        pid: usize,
-        pos: Pos,
-        resource: Option<Name>,
-        improvement: Name,
-    ) -> Yields {
-        match self.leader_land(pid) {
-            Some(land) => self.leader_land_plot(land, pos, resource, improvement),
-            None => Yields::default(),
-        }
-    }
-
-    /// [`Game::leader_land_yields`] for a Builder choosing a job: only a
-    /// resource `pid` can see counts, Korea's rows are left out because
+    /// [`Game::leader_land_plot`] for a Builder choosing a job: only a resource
+    /// `pid` can see counts, Korea's rows are left out because
     /// `korea-mines-beside-the-seowon` prices them, and any job on a Maori wood
     /// costs what the wood pays while it stands.
     pub(crate) fn leader_land_job_yields(&self, pid: usize, pos: Pos, improvement: Name) -> Yields {
@@ -149,8 +135,8 @@ impl Game {
         }
     }
 
-    /// [`Game::leader_land_yields`] for a caller that knows the row. The caller
-    /// passes no resource its owner cannot see.
+    /// What `land` adds to `improvement` on the plot at `pos`. The caller passes
+    /// no resource its owner cannot see.
     pub(super) fn leader_land_plot(
         &self,
         land: LeaderLand,

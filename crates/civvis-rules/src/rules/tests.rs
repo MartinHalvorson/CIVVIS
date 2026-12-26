@@ -725,9 +725,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `giants_causeway`) into `data/modifiers.json` (`86 -> 101` bundles).
     // 2026-12-26: two beliefs say in two numbers what was one: Divine Spark's
     // Scientist (`library_gpp`) and Dance of the Aurora's Tundra Hills. Same rules.
+    // 2026-12-25, words only: the promotions say what they do, and seven Great People
+    // have the accents of their names.
+    // 2026-12-25: Catherine's Court Festival and Yongle's three Lijia projects.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:6ccd867593ff1781"
+        "fnv1a64:1fd7e8a8e08e83e3"
     );
 }
 
@@ -1772,7 +1775,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     assert_eq!(rules.wonders.len(), 53);
     assert_eq!(rules.improvements.len(), 76);
     assert_eq!(rules.resources.len(), 52);
-    assert_eq!(rules.projects.len(), 33);
+    assert_eq!(rules.projects.len(), 37);
     let aid = rules
         .projects
         .get(&crate::name!("send_aid"))

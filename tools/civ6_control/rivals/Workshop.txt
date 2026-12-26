@@ -2,7 +2,7 @@
 
 (Previously called CIVVIS Rivals. Your subscription and saves carry over.)
 
-Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. CIVVIS AI fix adapts strategies from CIVVIS tournaments. Civ VI carries out the moves. You can choose how much help CIVVIS gets.
+Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. CIVVIS AI fix adapts strategies from CIVVIS tournaments. The mod leads their Builders, Settlers and Scouts. Civ VI fights their battles.
 
 [b]How strong are they?[/b] We tested version 8 against the original Firaxis AI. CIVVIS won 3 of 6 games on Deity and 3 of 6 on Prince. Each game used a fresh Continents map. Both sides got the same difficulty bonuses and the human slot ran on autoplay. These small samples don’t predict how often a person will win.
 
@@ -19,33 +19,43 @@ For the base AI, choose [b]Advanced Setup → CIVVIS bonuses → Lv 4 (Prince) -
 
 [list]
 [*][b]Match game difficulty[/b] is the default. It keeps the usual game rules.
-[*][b]Lv 1 (Settler) through Lv 4 (Prince)[/b] give CIVVIS no difficulty bonuses. The first three levels differ in the help Civ VI gives people. Choose your own difficulty separately to get that help.
+[*][b]Lv 1 (Settler) through Lv 4 (Prince)[/b] give CIVVIS no difficulty bonuses. The first three differ only in the help people get, so set that with your own difficulty.
 [*][b]Prince with Firaxis bonuses[/b] gives the original +8% Science, Culture and Faith, +20% Production and Gold and +10% unit XP.
-[*][b]Lv 5 (King) through Lv 8 (Deity)[/b] increase those bonuses and add Combat Strength, military units, Builders and Settlers. Civilians arrive as cities are founded. Standard Rules also grant technology and civic boosts from assisted Prince up.
-[*]Levels 9 and 10 go beyond Deity.
+[*][b]Lv 5 (King) through Lv 8 (Deity)[/b] increase those bonuses and add Combat Strength, military units, Builders and Settlers. Civilians arrive as cities are founded. Standard Rules add technology and civic boosts from assisted Prince up. Levels 9 and 10 go beyond Deity.
 [/list]
 
-Try [b]CIVVIS + Firaxis[/b] with the game on Deity and CIVVIS on Lv 4. In an Ancient start the CIVVIS opponents get an ordinary Warrior and Settler. Their Firaxis neighbours start with five Warriors and a Settler. Human players and city-states keep their usual rules.
+Try [b]CIVVIS + Firaxis[/b] with the game on Deity and CIVVIS on Lv 4. In an Ancient start CIVVIS then has one Warrior and a Settler, and its Firaxis neighbours have five Warriors and a Settler. Human players and city-states keep their usual rules.
 
 In [b]Reports → Global → CIVVIS AI fix[/b], hover over a level to see what an opponent received.
 
 For all five specialties, try Gathering Storm with five computer opponents and all victories enabled. If Choose AI is missing, check Additional Content → Mods and make sure CIVVIS AI fix is enabled.
 
 [h2]Multiplayer[/h2]
-For [b]Hot Seat[/b], leave at least one player set to Computer and pass the game between human players as usual.
+[b]Multiplayer is experimental.[/b] For Hot Seat, leave at least one player set to Computer and pass the game between human players as usual.
 
-[b]Network play is experimental.[/b] In a new LAN, Internet, cross-play or Play by Cloud game, the host changes [b]Choose AI[/b] from Firaxis to a CIVVIS lineup in game options, then sets [b]CIVVIS bonuses[/b]. Everyone needs the same version. Keep computer slots with the AI. CIVVIS sets strategy priorities and bonuses. Civ VI gives the orders. The desktop engine, open playbooks and extra alerts stay off.
+In a new LAN, Internet, cross-play or Play by Cloud game, the host changes [b]Choose AI[/b] from Firaxis to a CIVVIS lineup in game options, then sets [b]CIVVIS bonuses[/b]. Everyone needs the same version. Leave computer slots to the AI. CIVVIS sets priorities and bonuses there, and Civ VI gives the orders. The desktop engine, open playbooks and extra alerts stay off.
+
+[h2]What changed in version 11[/h2]
+[list]
+[*]Cities finish what they begin instead of starting something else every few turns.
+[*]Builders no longer stand idle: each goes where its work is worth most.
+[*]Settlers leave at once for good land they have seen, and found cities sooner.
+[*]On the easier levels a soldier goes with them, and Settlers and Builders in danger go to safety.
+[*]They swap spare luxuries with each other.
+[*]The space race is faster from Rocketry to the last launch.
+[*]Under Standard Rules and Rise and Fall they now choose policy cards. Before, they never did.
+[*]You get a notification when an opponent comes close to a religious, scientific or diplomatic victory.
+[/list]
 
 [h2]What changed in version 10[/h2]
 [list]
-[*]Choose Lv 4 for no difficulty bonuses. Existing Prince saves keep their bonuses.
-[*]Set CIVVIS levels independently in all regular start eras from Ancient through Information.
+[*]Choose Lv 4 for no difficulty bonuses. Existing Prince saves keep theirs.
+[*]CIVVIS levels work in every start era from Ancient through Information.
 [*]Network hosts can opt in. A disconnect no longer reshuffles a split lineup.
-[*]ProdMaxxer builds industry first and can train an early Builder when improvements pay off.
-[*]ForwardSettle joins JackOfAllTrades. Both can expand past their initial city target.
+[*]New strategies to choose: ProdMaxxer and ForwardSettle.
 [*]Specialists stick to their chosen race unless it closes or another victory is within reach.
 [*]SiegeTheDay can declare war near your original capital when it has the troops.
-[*]TouristTrap pursues tourism civics, HolyRoller can reach Theology sooner, and SwingVote prepares for the Statue of Liberty.
+[*]TouristTrap, HolyRoller and SwingVote learn the civics of their own victory sooner.
 [/list]
 Keep the mod enabled when you load an existing save. Start a new game to change lineups or levels.
 
@@ -58,7 +68,7 @@ The CIVVIS engine plans every city, unit and deal of each opponent, every turn. 
 [/list]
 The engine plays the opponents Choose AI gives to CIVVIS. They keep your CIVVIS bonuses setting and see only what their own civilization has seen. Close the app at any time and this mod plays on without it. Single Player with Gathering Storm only.
 
-The engine has played whole games on a Mac. On Windows it is new: so far we have tested the first turns of a game on one Snapdragon laptop, and not yet on an Intel or AMD computer. Please tell us how it runs for you.
+The engine has played whole games on a Mac. On Windows it is new: we have tested the first turns of a game on one Snapdragon laptop, not yet on an Intel or AMD computer. Please tell us how it runs for you.
 
 [h2]Choose your opponents[/h2]
 Play Now uses the default mix.
@@ -81,9 +91,9 @@ After a CIVVIS opponent plays, open Reports → Global → CIVVIS AI fix. Connec
 
 [b]Your Elo[/b] estimates your performance in this game. In an Ancient Era start, check back from turn 40 on Standard speed or turn 20 on Online speed. Compare your score, Science and Culture with recorded Prince and Deity games. In Single Player, the result and opponent difficulties also count at the end. The estimate stays on your computer.
 
-Compare your pace with simulated victories and browse the counterplay guides. For a closer look, enable CIVVIS open playbooks in Advanced Setup to see recent decisions by rivals you have met. It is off by default.
+Compare your pace with simulated victories and browse the counterplay guides. To see recent decisions by rivals you have met, enable CIVVIS open playbooks in Advanced Setup.
 
 [b]Beta scope[/b]
-The standalone mod supports Standard Rules, Rise and Fall and Gathering Storm on ordinary maps. We tested Single Player on macOS. Hot Seat and network games are experimental. Use one major AI overhaul at a time. To host without asking everyone to install this mod, disable it under Additional Content → Mods before creating the game.
+The standalone mod supports Standard Rules, Rise and Fall and Gathering Storm on ordinary maps. We tested Single Player on macOS. Use one major AI overhaul at a time. To host without asking everyone to install this mod, disable it under Additional Content → Mods before creating the game.
 
 If a rival makes a puzzling choice, please share the turn, ruleset, difficulty and what happened.

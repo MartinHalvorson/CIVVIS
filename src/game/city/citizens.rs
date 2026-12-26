@@ -664,8 +664,7 @@ impl Game {
             }
         }
         let Some(ctx) = *tls_ctx_val else {
-            return self
-                .district_yields_for_city_site(city, dname, dpos, idx, nan_madol, map_tiles);
+            return self.district_yields_for_city_site(city, dname, idx, nan_madol, map_tiles);
         };
         let key = DistrictYieldKey {
             dname,
@@ -755,8 +754,8 @@ impl Game {
         });
         if let Some(hit) = tls_hit {
             if audit {
-                let fresh = self
-                    .district_yields_for_city_site(city, dname, dpos, idx, nan_madol, map_tiles);
+                let fresh =
+                    self.district_yields_for_city_site(city, dname, idx, nan_madol, map_tiles);
                 let bits = |y: Yields| {
                     [
                         y.food.to_bits(),
@@ -776,8 +775,7 @@ impl Game {
             }
             return hit;
         }
-        let fresh =
-            self.district_yields_for_city_site(city, dname, dpos, idx, nan_madol, map_tiles);
+        let fresh = self.district_yields_for_city_site(city, dname, idx, nan_madol, map_tiles);
         DISTRICT_YIELD_CACHE.with(|cell| {
             let mut sets = cell.borrow_mut();
             let set = &mut sets[set_idx];
@@ -1489,26 +1487,26 @@ impl Game {
     /// capital: expansion is gated by capital growth, and the shipped weights
     /// value production at 1.55 against food at 1.25.
     pub fn city_citizen_plan_weighted(&self, cid: u32, weights: Option<Yields>) -> CitizenPlan {
-        let mut city_ctx: Option<CityTileYieldContext> = None;
-        self.city_citizen_plan_weighted_with_ctx(cid, weights, &mut city_ctx)
+        let mut tile_bonuses: Option<CityTileBonuses> = None;
+        self.city_citizen_plan_weighted_with_ctx(cid, weights, &mut tile_bonuses)
     }
 
     pub(super) fn city_citizen_plan_weighted_with_ctx(
         &self,
         cid: u32,
         weights: Option<Yields>,
-        city_ctx: &mut Option<CityTileYieldContext>,
+        tile_bonuses: &mut Option<CityTileBonuses>,
     ) -> CitizenPlan {
         // The city's own plan is kept beside its yields from one read-only
         // pass to the next; see `KeptDerivations`. A weighted probe is a
         // what-if and is neither kept nor answered from what is.
         if weights.is_some() {
-            return self.city_citizen_plan_derived(cid, weights, city_ctx);
+            return self.city_citizen_plan_derived(cid, weights, tile_bonuses);
         }
         if let Some(plan) = self.kept_citizen_plan(cid) {
             return plan;
         }
-        let plan = self.city_citizen_plan_derived(cid, None, city_ctx);
+        let plan = self.city_citizen_plan_derived(cid, None, tile_bonuses);
         self.keep_citizen_plan(cid, &plan);
         plan
     }
@@ -1529,7 +1527,7 @@ impl Game {
         center: Yields,
         weights: Option<Yields>,
         farm_food: f64,
-        city_ctx: &mut Option<CityTileYieldContext>,
+        tile_bonuses: &mut Option<CityTileBonuses>,
         cs_mask: Option<u16>,
         ys: &mut Yields,
     ) -> usize {
@@ -1539,7 +1537,7 @@ impl Game {
 
         let apply_existing_plan = |worked_tiles: &[Pos],
                                    specialists: &[String],
-                                   city_ctx: &mut Option<CityTileYieldContext>,
+                                   tile_bonuses: &mut Option<CityTileBonuses>,
                                    ys: &mut Yields|
          -> usize {
             if !worked_tiles.is_empty() {
@@ -1559,7 +1557,7 @@ impl Game {
                         tile_idx,
                         tile,
                         tables,
-                        city_ctx,
+                        tile_bonuses,
                         tile_memo_guard.as_mut(),
                         has_tile_adj,
                         cs_mask,
@@ -1591,7 +1589,7 @@ impl Game {
                 )
             });
             if let Some((worked, specialists)) = kept {
-                return apply_existing_plan(&worked, &specialists, city_ctx, ys);
+                return apply_existing_plan(&worked, &specialists, tile_bonuses, ys);
             }
             if !self.observed_city_worked_tiles.is_empty() {
                 if let Some(worked_tiles) = self.observed_city_worked_tiles.get(&cid) {
@@ -1609,7 +1607,7 @@ impl Game {
                         };
                         self.keep_citizen_plan_owned(cid, plan);
                     }
-                    return apply_existing_plan(worked_tiles, &specialists, city_ctx, ys);
+                    return apply_existing_plan(worked_tiles, &specialists, tile_bonuses, ys);
                 }
             }
             let keep_plan = self.kept_derivations_for(city.owner).is_some();
@@ -1621,7 +1619,7 @@ impl Game {
                 strategy.food_target,
                 Some(center),
                 Some((district_food, building_food)),
-                city_ctx,
+                tile_bonuses,
                 cs_mask,
                 keep_plan,
                 farm_food,
@@ -1645,7 +1643,7 @@ impl Game {
                     food_target,
                     Some(center),
                     None,
-                    city_ctx,
+                    tile_bonuses,
                     cs_mask,
                     false,
                     farm_food,
@@ -1661,7 +1659,7 @@ impl Game {
                     strategy.food_target,
                     Some(center),
                     Some((district_food, building_food)),
-                    city_ctx,
+                    tile_bonuses,
                     cs_mask,
                     false,
                     farm_food,
@@ -1679,7 +1677,7 @@ impl Game {
         &self,
         cid: u32,
         weights: Option<Yields>,
-        city_ctx: &mut Option<CityTileYieldContext>,
+        tile_bonuses: &mut Option<CityTileBonuses>,
     ) -> CitizenPlan {
         // A live Firaxis mirror has already made its citizen assignment. Use that
         // exact baseline for ordinary planning and yields; weighted probes remain
@@ -1708,7 +1706,7 @@ impl Game {
             strategy.food_target,
             None,
             Some((district_food, building_food)),
-            city_ctx,
+            tile_bonuses,
             None,
             true,
             0.0,
@@ -1730,7 +1728,7 @@ impl Game {
         food_target: f64,
         precomputed_center: Option<Yields>,
         precomputed_food: Option<(f64, f64)>,
-        city_ctx: &mut Option<CityTileYieldContext>,
+        tile_bonuses: &mut Option<CityTileBonuses>,
         cs_mask: Option<u16>,
         materialize_plan: bool,
         farm_food: f64,
@@ -1770,7 +1768,7 @@ impl Game {
                     center_idx,
                     center_tile,
                     tables,
-                    city_ctx,
+                    tile_bonuses,
                     tile_memo_guard.as_mut(),
                     has_tile_adj,
                     cs_mask,
@@ -1870,7 +1868,7 @@ impl Game {
                     tile_idx,
                     tile,
                     tables,
-                    city_ctx,
+                    tile_bonuses,
                     tile_memo_guard.as_mut(),
                     has_tile_adj,
                     cs_mask,

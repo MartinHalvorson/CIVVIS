@@ -127,16 +127,22 @@ jobs:
 
 
 class WhatEachJobReads(unittest.TestCase):
-    def test_the_daily_release_asks_about_commits_and_reads_no_file(self):
-        pick = job("release-auto-daily.yml", "pick")
-        self.assertEqual(checkouts(pick), [{"fetch-depth": "0", "filter": "blob:none"}])
-        # Which commit a tag holds, whether one commit contains another. A
-        # command that reads a file's content (`show <rev>:<path>`, `diff`,
-        # `grep`, `blame`) would fetch it then, one request a file: give the
-        # checkout the files it needs before adding one here.
-        self.assertEqual(set(re.findall(r"\bgit ([a-z-]+)", pick)), {"cat-file", "merge-base", "tag", "rev-parse"})
-        self.assertNotIn("git cat-file -p", pick)
-        self.assertNotIn("git cat-file blob", pick)
+    def test_release_and_promotion_use_commits_and_tags_without_a_working_tree(self):
+        history = {"cat-file", "merge-base", "tag", "rev-parse"}
+        for workflow, name, commands in (
+                ("release-auto-daily.yml", "pick", history),
+                ("to-prod-auto-6h.yml", "move-the-tag", history | {"push"}),
+                ("to-prod-manual-only.yml", "move-the-tag", {"rev-parse", "tag", "push"})):
+            with self.subTest(workflow=workflow):
+                pick = job(workflow, name)
+                self.assertEqual(checkouts(pick), [{
+                    "fetch-depth": "0", "filter": "blob:none",
+                    "sparse-checkout-cone-mode": "false", "sparse-checkout": "'!/*'",
+                }])
+                # A command reading file contents would fetch them on demand.
+                self.assertEqual(set(re.findall(r"\bgit ([a-z-]+)", pick)), commands)
+                self.assertNotIn("git cat-file -p", pick)
+                self.assertNotIn("git cat-file blob", pick)
 
     def test_the_hotspot_check_asks_which_paths_merges_changed_and_reads_no_file(self):
         objective = job("census.yml", "objective")
@@ -291,17 +297,29 @@ class ACheckoutWithoutTheFiles(unittest.TestCase):
         self.assertEqual(self.at_first["none"], set())
 
     def test_what_the_release_asks_is_answered_from_the_commits(self):
-        """The `pick` step's own questions, with git told to fetch nothing."""
-        def asked(clone):
-            at = self.clones[clone]
+        """Select a release and move a tag against the local fixture with no file blobs."""
+        def asked(at):
             self.git("cat-file", "-e", f"{self.front}^{{commit}}", at=at, lazy=False)
             self.git("merge-base", "--is-ancestor", self.front, "origin/main", at=at, lazy=False)
             tags = self.git("tag", "--list", "v*", "--sort=-v:refname", at=at, lazy=False)
             held = self.git("rev-parse", "v0.7.0^{commit}", at=at, lazy=False)
             self.git("merge-base", "--is-ancestor", held, self.front, at=at, lazy=False)
             return tags, held
-        self.assertEqual(asked("none"), ("v0.7.0", self.first))
-        self.assertEqual(asked("none"), asked("full"))
+        source = self.scratch / "source"
+        at = self.scratch / "pick"
+        self.git("clone", "--filter=blob:none", "--no-checkout", source.as_uri(), str(at), at=self.scratch)
+        # checkout@v4 writes the non-cone patterns before the first checkout.
+        self.git("config", "core.sparseCheckout", "true", at=at)
+        (at / ".git/info/sparse-checkout").write_text("!/*\n", encoding="utf-8")
+        self.git("checkout", "--detach", "HEAD", at=at, lazy=False)
+        self.assertEqual(list(at.iterdir()), [at / ".git"])
+        self.assertEqual(asked(at), ("v0.7.0", self.first))
+        self.assertEqual(asked(at), asked(self.clones["full"]))
+        self.git("tag", "-f", "site-stable", self.front, at=at, lazy=False)
+        self.git("push", "-f", source.as_uri(), "refs/tags/site-stable", at=at, lazy=False)
+        self.assertEqual(self.git("rev-parse", "site-stable^{commit}", at=source), self.front)
+        kinds = self.git("cat-file", "--batch-all-objects", "--batch-check=%(objecttype)", at=at, lazy=False)
+        self.assertNotIn("blob", kinds.splitlines())
 
     def test_the_paths_a_merge_changed_are_read_from_its_directories(self):
         """`conflict_hotspots.touched` and `recent_merges`, as the tool asks."""
