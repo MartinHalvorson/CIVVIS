@@ -851,7 +851,7 @@ failure is read in `cargo-test`'s log then.
 A pull request that changes what publishes civvis.ai (a script in `beta/`, or
 the publish workflow) also gets `site-rehearsal`: the publish itself, both
 lanes with their real engines, checked in a browser, with nothing sent. `ship`
-waits for it where it was started. It takes about twelve minutes, and it fails
+waits for it where it was started. It takes about eleven minutes, and it fails
 while `main` cannot be published either; `.github/workflows/site-rehearsal.yml`
 says what it caught and what to do then.
 

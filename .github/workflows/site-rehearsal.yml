@@ -15,7 +15,7 @@ name: site-rehearsal
 #
 # `ship` waits for it where it was started (`HELD_WHERE_STARTED` in
 # tools/civvis_collab.py). About 26 merges a day change these files, and a
-# rehearsal takes one runner for some twelve minutes.
+# rehearsal takes one runner for some eleven minutes.
 #
 # It fails too while `main` itself cannot be published. Mend that first, then
 # run it again: `gh run rerun --failed <run-id>`.
