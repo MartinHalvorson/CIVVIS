@@ -439,6 +439,80 @@ fn a_gun_in_reach_is_shot_before_a_soldier() {
     assert_eq!(g.units[&archer].pos, home, "it fired from the centre");
 }
 
+// Stockholm, turn 63 of civvis-t12-20261224T194046Z. No walls and
+// 20 HP. Two Trebuchets could reduce the city to zero, but only one
+// Warrior could enter. The capital watch split its fire.
+#[test]
+fn a_warrior_landing_at_a_broken_capital_comes_before_the_gun() {
+    let (mut g, home) = watch_board();
+    war(&mut g, 0, 1);
+    let city = g.city_at(home).unwrap();
+    g.cities.get_mut(&city).unwrap().hp = 20;
+    let archer = spawn(&mut g, "archer", 0, home);
+    let gun = spawn_east(&mut g, "trebuchet", 1, home, 2);
+    let coast = west(home, &g, 1);
+    g.map.tiles.get_mut(&coast).unwrap().terrain = name!("coast");
+    let warrior = spawn(&mut g, "warrior", 1, coast);
+    g.units.get_mut(&warrior).unwrap().hp = 70;
+    assert!(g.is_embarked(&g.units[&warrior]));
+    let held = gene_on().plan_shooters_man_the_capital(&mut g, 0);
+    assert!(held.contains(&archer));
+    assert_eq!(g.units[&archer].pos, home);
+    assert!(g.units.get(&warrior).is_none_or(|unit| unit.hp < 70));
+    assert_eq!(g.units[&gun].hp, 100);
+}
+
+#[test]
+fn the_second_shooter_uses_its_shot_before_moving_toward_a_gun() {
+    let (mut g, home) = watch_board();
+    war(&mut g, 0, 1);
+    let city = g.city_at(home).unwrap();
+    g.cities.get_mut(&city).unwrap().hp = 20;
+    let archer = spawn_west(&mut g, "archer", 0, home, 2);
+    let stand = g.units[&archer].pos;
+    let gun = spawn_east(&mut g, "catapult", 1, home, 2);
+    let attacker = spawn_west(&mut g, "swordsman", 1, home, 1);
+    let held = gene_on().plan_shooters_man_the_capital(&mut g, 0);
+    assert!(held.contains(&archer));
+    assert_eq!(g.units[&archer].pos, stand);
+    assert!(g.units[&attacker].hp < 100);
+    assert_eq!(g.units[&gun].hp, 100);
+}
+
+#[test]
+fn after_the_only_taker_falls_the_next_archer_hits_the_gun() {
+    let (mut g, home) = watch_board();
+    war(&mut g, 0, 1);
+    let city = g.city_at(home).unwrap();
+    g.cities.get_mut(&city).unwrap().hp = 20;
+    spawn(&mut g, "archer", 0, home);
+    spawn_east(&mut g, "archer", 0, home, 1);
+    let gun = spawn_east(&mut g, "catapult", 1, home, 2);
+    let warrior = spawn_west(&mut g, "warrior", 1, home, 1);
+    g.units.get_mut(&warrior).unwrap().hp = 1;
+    gene_on().plan_shooters_man_the_capital(&mut g, 0);
+    assert!(!g.units.contains_key(&warrior));
+    assert!(g.units[&gun].hp < 100);
+}
+
+#[test]
+fn keep_shooting_the_gun_with_walls_health_or_no_melee_threat() {
+    for (hp, wall, kind) in [(20, 45, "warrior"), (20, 0, "archer"), (41, 0, "warrior")] {
+        let (mut g, home) = watch_board();
+        war(&mut g, 0, 1);
+        let city = g.city_at(home).unwrap();
+        let capital = g.cities.get_mut(&city).unwrap();
+        capital.hp = hp;
+        capital.wall_hp = wall;
+        spawn(&mut g, "archer", 0, home);
+        let gun = spawn_east(&mut g, "catapult", 1, home, 2);
+        let neighbour = spawn_west(&mut g, kind, 1, home, 1);
+        gene_on().plan_shooters_man_the_capital(&mut g, 0);
+        assert_eq!(g.units[&neighbour].hp, 100);
+        assert!(g.units[&gun].hp < 100);
+    }
+}
+
 #[test]
 fn without_a_gun_in_reach_it_takes_its_best_shot() {
     let (mut g, home) = watch_board();
