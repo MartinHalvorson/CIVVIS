@@ -4255,6 +4255,21 @@ impl Game {
         Ok(())
     }
 
+    /// The tiles `unit` may raid from where it is. A Coastal Raid plunders the land; an
+    /// improvement at sea is pillaged by the ship that stands on it.
+    pub(super) fn coastal_raid_targets(&self, pid: usize, unit: &Unit) -> Vec<Pos> {
+        if !self.can_coastal_raid(pid, unit) || unit.moves_left <= 0.0 {
+            return Vec::new();
+        }
+        let on_land = |target: &Pos| {
+            let tile = self.map.get(*target);
+            tile.is_some_and(|tile| !self.rules.is_water(tile))
+        };
+        let mut targets = self.nbrs(unit.pos).to_vec();
+        targets.retain(|target| on_land(target) && self.pillageable_at(pid, *target));
+        targets
+    }
+
     pub(super) fn can_coastal_raid(&self, pid: usize, unit: &Unit) -> bool {
         let spec = &self.rules.units[unit.kind];
         spec.promotion_class == "naval_raider"
@@ -4823,17 +4838,8 @@ impl Game {
             return Err("cannot afford".into());
         }
         let unit = Name::new(unit);
-        let item = match formation {
-            0 => Item::Unit { unit },
-            _ => Item::Formation { unit, formation },
-        };
-        let strategic_payment = self.rules.units[unit]
-            .requires_resource
-            .map(|resource| (resource, self.unit_resource_cost(cid, &item)))
-            .filter(|(_, amount)| *amount > 0.0);
-        if strategic_payment.is_some_and(|(resource, amount)| {
-            self.strategic_stockpile(pid, resource) + f64::EPSILON < amount
-        }) {
+        let strategic_payment = self.purchase_resource(cid, unit, formation);
+        if !self.has_purchase_resource(cid, unit, formation) {
             return Err("insufficient strategic resources".into());
         }
         let placed = self
@@ -4855,6 +4861,36 @@ impl Game {
             bump(&mut self.players[pid], &format!("purchased:{unit}"));
         }
         Ok(())
+    }
+
+    /// The strategic resource that `cid` charges for a bought unit beside its price, and how
+    /// much of it.
+    fn purchase_resource(&self, cid: u32, unit: Name, formation: u8) -> Option<(Name, f64)> {
+        let item = match formation {
+            0 => Item::Unit { unit },
+            _ => Item::Formation { unit, formation },
+        };
+        self.rules.units[unit]
+            .requires_resource
+            .map(|resource| (resource, self.unit_resource_cost(cid, &item)))
+            .filter(|(_, amount)| *amount > 0.0)
+    }
+
+    /// Whether the owner of `cid` holds the resource it charges for the unit. What a paused
+    /// build of the same unit has set aside pays for that build alone.
+    pub(super) fn has_purchase_resource(&self, cid: u32, unit: Name, formation: u8) -> bool {
+        let owner = self.cities[&cid].owner;
+        self.purchase_resource(cid, unit, formation)
+            .is_none_or(|(resource, amount)| {
+                self.strategic_stockpile(owner, resource) + f64::EPSILON >= amount
+            })
+    }
+
+    /// Whether a unit bought in `cid` finds a tile to stand on.
+    pub(super) fn has_room_for_purchase(&self, cid: u32, unit: Name) -> bool {
+        let religious = self.rules.units[unit].class == "religious";
+        (religious && self.open_holy_site(cid).is_some())
+            || self.city_unit_start(&self.cities[&cid], unit).is_some()
     }
 
     /// Put a bought unit on the map: a religious one on the city's Holy Site while that has

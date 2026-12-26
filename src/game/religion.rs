@@ -1573,22 +1573,27 @@ impl Game {
         self.enter_tile(uid, target);
     }
 
+    /// The wounded a Guru can heal from where it stands: its owner's religious units of its
+    /// own religion, itself among them.
+    pub(super) fn patients_of(&self, guru: &Unit) -> Vec<u32> {
+        self.player_unit_ids(guru.owner)
+            .into_iter()
+            .filter(|id| {
+                let other = &self.units[id];
+                other.hp < 100
+                    && other.religion == guru.religion
+                    && self.rules.units[other.kind].class == "religious"
+                    && self.wdist(guru.pos, other.pos) <= 1
+            })
+            .collect()
+    }
+
     pub(super) fn do_heal_religious(&mut self, pid: usize, uid: u32) -> Result<(), String> {
         let guru = self.own_unit(pid, uid)?;
         if guru.kind != "guru" || guru.charges <= 0 || guru.moves_left <= 0.0 {
             return Err("not a Guru with a healing charge".into());
         }
-        let religion = guru.religion.clone();
-        let targets: Vec<u32> = self
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter(|other_id| self.wdist(guru.pos, self.units[other_id].pos) <= 1)
-            .filter(|other_id| {
-                self.rules.units[self.units[other_id].kind].class == "religious"
-                    && self.units[other_id].religion == religion
-                    && self.units[other_id].hp < 100
-            })
-            .collect();
+        let targets = self.patients_of(&guru);
         if targets.is_empty() {
             return Err("no damaged adjacent religious units".into());
         }
@@ -1613,6 +1618,17 @@ impl Game {
         } else {
             APOSTLE_UNSPENT_CHARGES
         }
+    }
+
+    /// Whether `apostle` can launch its owner's Inquisition, wherever it stands: it preaches
+    /// their religion, has the spreads left, and they have not launched one before.
+    pub(super) fn may_launch_an_inquisition(&self, apostle: &Unit) -> bool {
+        let owner = &self.players[apostle.owner];
+        apostle.kind == "apostle"
+            && apostle.moves_left > 0.0
+            && apostle.religion == owner.religion
+            && apostle.charges >= self.inquisition_launch_charges(apostle.owner)
+            && owner.counters.get("inquisition").copied().unwrap_or(0) == 0
     }
 
     /// Where `pid`'s Apostle may launch the Inquisition: at the Holy City or

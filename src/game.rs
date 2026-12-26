@@ -15425,17 +15425,7 @@ impl Game {
 
     fn do_launch_inquisition(&mut self, pid: usize, uid: u32) -> Result<(), String> {
         let apostle = self.own_unit(pid, uid)?;
-        if apostle.kind != "apostle"
-            || apostle.moves_left <= 0.0
-            || apostle.religion != self.players[pid].religion
-            || apostle.charges < self.inquisition_launch_charges(pid)
-            || self.players[pid]
-                .counters
-                .get("inquisition")
-                .copied()
-                .unwrap_or(0)
-                > 0
-        {
+        if !self.may_launch_an_inquisition(&apostle) {
             return Err("cannot launch an inquisition".into());
         }
         if !self.is_an_inquisition_seat(pid, apostle.pos) {

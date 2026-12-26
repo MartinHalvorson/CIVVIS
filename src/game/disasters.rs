@@ -1884,6 +1884,8 @@ impl Game {
                         .retain(|building| !removed_buildings.contains(building));
                     city.pillaged_buildings
                         .retain(|building| !removed_buildings.contains(building));
+                    // An Oppidum's strength goes under with it.
+                    self.restore_other_defending_districts(city_id);
                 }
                 if let Some(wonder) = wonder {
                     self.cities
