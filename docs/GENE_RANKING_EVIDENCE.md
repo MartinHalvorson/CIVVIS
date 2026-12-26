@@ -151,6 +151,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `diplomat-founds-for-the-mahabodhi` | off (unmeasured) | At Deity a seat assigned Diplomacy plays the Religion opening until the Mahabodhi Temple is settled. | 1 \| 1 |
+| `obsolete-army-holds-its-upgrade-gold` | off (unmeasured) | Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold purchases while a standing land combat unit has a legal, resource-ready upgrade within four turns of income; see `advanced/obsolete_army_holds_its_upgrade_gold.rs`. | 1 \| 1 |
 | `racer-spies-steal-while-they-wait` | off (unmeasured) | A Spy waiting in a space racer's city steals from it at good odds. | 1 \| 1 |
 | `republican-legacy-claims-its-seat` | off (unmeasured) | Republican Legacy takes the seat of any card worth less to the empire. | 1 \| 1 |
 

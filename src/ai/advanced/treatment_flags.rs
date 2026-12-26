@@ -1184,6 +1184,11 @@ impl AdvancedAi {
         /// option B World Congress targeting and peacetime heretic hunt; see
         /// `advanced/world_religion_condemns_2.rs`.
         world_religion_condemns_the_faith_2 => enable_world_religion_condemns_the_faith_2, disable_world_religion_condemns_the_faith_2;
+        /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
+        /// discretionary Gold purchases while a standing land combat unit has
+        /// a legal, resource-ready upgrade within four turns of income; see
+        /// `advanced/obsolete_army_holds_its_upgrade_gold.rs`.
+        obsolete_army_holds_its_upgrade_gold => enable_obsolete_army_holds_its_upgrade_gold, disable_obsolete_army_holds_its_upgrade_gold;
     }
 
     toggles! {
