@@ -1997,21 +1997,25 @@ impl Game {
         Ok(())
     }
 
-    /// Great People are recruited and expended immediately in this rules
-    /// model. When more than one city could host the activation, use the
-    /// largest eligible city (stable city ID breaks ties).
+    /// A city with a Lavra takes a tile when a Great Person is used up in it.
+    /// In this rules model they are used the moment they are recruited, so their
+    /// owner has them act in the largest such city that still has a tile to take
+    /// (stable city ID breaks ties).
     pub(super) fn apply_great_person_district_effects(&mut self, pid: usize) {
-        let target = self.cities.with_ids_for_owner(pid, |cids| {
+        let mut hosts: Vec<u32> = self.cities.with_ids_for_owner(pid, |cids| {
             cids.iter()
                 .copied()
                 .filter(|cid| {
                     self.city_district_effect(&self.cities[cid], "border_growth_on_great_person")
                         > 0.0
                 })
-                .max_by_key(|cid| (self.cities[cid].pop, Reverse(*cid)))
+                .collect()
         });
-        if let Some(city) = target {
-            self.expand_borders(city);
+        hosts.sort_by_key_shared(|cid| (Reverse(self.cities[cid].pop), *cid));
+        for city in hosts {
+            if self.expand_borders(city) {
+                break;
+            }
         }
     }
 

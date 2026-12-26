@@ -4006,3 +4006,16 @@ The engine before this change measures **15,544 decisions /
 `0xff15_2078_3ebb_6ba0`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v148 (2026-12-26) — a tile that came free does not raise the price of the next
+
+A Wonder's two tiles, a Lavra's, an Envoy's and a liberated city's no longer count among the
+tiles a city's Culture has taken, so the next one costs less. A Lavra's tile goes to the
+largest city with a Lavra that still has land to take. The rule is in `FIDELITY.md`, "What a
+city's next tile costs in Culture".
+
+The engine before this change measures **15,529 decisions /
+`0xff15_2078_3ebb_6ba0`**. The corrected engine measures **15,490 decisions /
+`0xaa19_bd17_b73d_d714`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
