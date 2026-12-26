@@ -22,6 +22,7 @@ mod native_holdout_missionary;
 mod native_prewar_capital_posts;
 mod native_wartime_trade;
 mod strike_in_reach;
+mod unwalled_assault;
 use crate::shared_sort::SharedSort;
 use native_wartime_trade::TraderDeparture;
 
@@ -1575,6 +1576,16 @@ impl AdvancedAi {
         // take, before the planner's positions plan. Nothing with the version
         // off. See `advanced/defend_force_holds_the_city.rs`.
         self.preview_hold_members(g, pid);
+        // Before the individual attacks scatter the field army, check
+        // whether it can take a visible town together. The empire keeps
+        // its objective, including a different siege already in progress.
+        if self.battle_planner_3
+            && self.owned_pass(g, OrderStep::SiegeDoctrine, |ai, g| {
+                ai.unwalled_assault(g, pid, plan)
+            })
+        {
+            self.rebuild_force_groups(g, pid, plan);
+        }
         // Give the existing attack solvers the common objective first.
         // No civilian task or empire-wide commitment is rewritten.
         let empire_plan = plan;
