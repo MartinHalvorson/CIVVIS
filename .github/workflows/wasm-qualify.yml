@@ -9,6 +9,27 @@ on:
   pull_request:
     paths:
       - .github/workflows/wasm-qualify.yml
+      # Full replay belongs on changes to the boundary, deployment roster or
+      # release checks. Ordinary strategy work still takes the fast PR gate.
+      - .github/scripts/workshop-worker-ci.sh
+      - src/strategies.rs
+      - src/bin/civvis_orders/embedded.rs
+      - src/bin/civvis_orders/session.rs
+      - src/mirror/embedded*.rs
+      - src/mirror/embedded_history/**
+      - tools/civ6_embedded_orders.py
+      - tools/civ6_control/planner/**
+      - tools/civ6_control/solo.py
+      - tools/civ6_control/workshop.py
+      - tools/civ6_control/rivals/__init__.py
+      - tools/civ6_control/mod/CivvisSoloEmbedded.lua
+      - tools/civ6_control/rivals/CivvisSetup.sql
+      - tools/workshop_planner.py
+      - tools/workshop_parity.mjs
+      - tools/test_workshop_worker_ci.py
+      - tools/test_workshop_planner*.py
+      - tools/test_workshop_parity.py
+      - tests/fixtures/differential/live_mirror*events.jsonl
   workflow_dispatch:
     inputs:
       source_ref:
@@ -63,6 +84,11 @@ jobs:
           if ! sha="$(git rev-parse --verify --end-of-options "$wanted^{commit}" 2>/dev/null)"; then
             git fetch --no-tags --depth=1 origin "$wanted"
             sha="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
+          fi
+          # Preserve the cross-ref test for changes to this workflow. A
+          # planner PR instead needs the site built from that same PR.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet "$sha" HEAD -- .github/workflows/wasm-qualify.yml; then
+            sha="$(git rev-parse HEAD)"
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
@@ -126,6 +152,20 @@ jobs:
             args+=(--allow-legacy-full-map)
           fi
           ./beta/verify.py --dist qualification --mount root --seconds 40 "${args[@]}"
+      # Historical engine experiments must remain independent of today's
+      # release. Never compare their website against the current planner.
+      - name: Certify the Workshop planner against the app and site
+        if: github.event_name == 'pull_request' || inputs.source_ref == ''
+        env:
+          QUAL_SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/install-apt-packages.sh lua5.1
+          site=qualification/civvis.wasm
+          if [[ "$QUAL_SOURCE_SHA" != "$(git rev-parse HEAD)" ]]; then
+            site=--build-browser
+          fi
+          bash .github/scripts/workshop-worker-ci.sh "$site"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -134,6 +174,7 @@ jobs:
             qualification
             wasm-symbols
             qualification-info.json
+            workshop-reports/*.json
             beta/verify-root.png
           if-no-files-found: error
           retention-days: 14
