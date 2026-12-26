@@ -33,6 +33,8 @@
 //! and nothing happens without `frontier-walls-before-the-surprise`.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const FRONTIER_WATCH_TILES: i32 = 8;
 const FRONTIER_WATCH_STANDARD: u32 = 15;
@@ -423,7 +425,7 @@ impl AdvancedAi {
                 *ratio >= FRONTIER_WALLS_RATIO
                     || self.frontier_massings.contains_key(&(cid, *rival))
             })
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
 
     pub(super) fn frontier_walls_research_threat(
@@ -440,7 +442,7 @@ impl AdvancedAi {
                 self.frontier_walls_threat(g, pid, cid)
                     .map(|(rival, ratio)| (cid, rival, ratio))
             })
-            .max_by(|a, b| a.2.total_cmp(&b.2).then(b.0.cmp(&a.0)).then(b.1.cmp(&a.1)))
+            .max_by(|a, b| a.2.chip_cmp(&b.2).then(b.0.cmp(&a.0)).then(b.1.cmp(&a.1)))
     }
 
     pub(super) fn frontier_walls_research_goal(&self, g: &Game, pid: usize) -> Option<Name> {

@@ -4,6 +4,8 @@ use super::*;
 use crate::ai::advanced::{
     assault_forecast::AirVolley, declaration_needs_a_capture::WALLED_WINDOW, CITY_MAX_HP,
 };
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use std::collections::BTreeMap;
 
 const MAX_AIR_BREACH_TURNS: usize = 4;
@@ -86,7 +88,7 @@ impl AdvancedAi {
                 g.unit_ranged_attack_strength(unit) * f64::from(unit.hp)
             };
             strength(right)
-                .total_cmp(&strength(left))
+                .chip_cmp(&strength(left))
                 .then(left.cmp(right))
         });
         wing.truncate(MAX_PROOF_BOMBERS);

@@ -42,6 +42,8 @@
 //! Off, nothing changes.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// The Loyalty at or below which a governed city keeps Praetorium in the
 /// deck: the engine's Loyal band starts above 75 (`Game::loyalty_state`), and
@@ -74,7 +76,7 @@ impl AdvancedAi {
             .min_by(|left, right| {
                 g.cities[left]
                     .loyalty
-                    .total_cmp(&g.cities[right].loyalty)
+                    .chip_cmp(&g.cities[right].loyalty)
                     .then(left.cmp(right))
             })
     }

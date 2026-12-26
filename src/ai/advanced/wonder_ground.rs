@@ -13,6 +13,8 @@
 //! plot changes, and only before any work has gone into it.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// A tile must be missed less by this much a turn before the Wonder moves.
 const GROUND_MARGIN: f64 = 1.0;
@@ -81,7 +83,7 @@ impl AdvancedAi {
                     pos,
                 )
             })
-            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)))?;
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.chip_cmp(&b.1)).then(a.2.cmp(&b.2)))?;
         let better = if best.0 == now.0 {
             best.1 <= now.1 - GROUND_MARGIN
         } else {

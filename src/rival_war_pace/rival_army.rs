@@ -33,6 +33,8 @@
 //! **A duel has its own army (2026-12-26).** With two civilizations the chair
 //! keeps [`DUEL_ARMY`]: read off the six-player tables it had 40% more than the
 //! live rival at King to turn 100.
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::shared_sort::SharedSort;
@@ -238,7 +240,7 @@ fn hold_to(g: &mut Game, pid: usize, most: usize) -> bool {
         })
         .collect();
     let over = soldiers.len().saturating_sub(most);
-    soldiers.sort_by_shared(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+    soldiers.sort_by_shared(|a, b| a.0.cmp(&b.0).then(a.1.chip_cmp(&b.1)).then(a.2.cmp(&b.2)));
     for &(_, _, unit) in soldiers.iter().take(over) {
         let _ = g.apply(pid, &Action::DisbandUnit { unit });
     }
@@ -291,7 +293,7 @@ fn upgrade_the_oldest(g: &mut Game, pid: usize) {
             (spec.class == "military").then(|| (spec.strength.max(spec.ranged_strength), uid))
         })
         .collect();
-    oldest.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    oldest.sort_by_shared(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)));
     for (_, unit) in oldest {
         if g.players[pid].gold < RESERVE {
             break;
@@ -322,7 +324,7 @@ fn soldiers(g: &Game, pid: usize, city: u32, draw: f64) -> Vec<Name> {
         .filter(|(name, _)| g.can_produce(pid, city, &Item::Unit { unit: *name }))
         .collect();
     picks.sort_by_shared(|a, b| {
-        b.1.total_cmp(&a.1)
+        b.1.chip_cmp(&a.1)
             .then_with(|| a.0.as_str().cmp(b.0.as_str()))
     });
     picks.into_iter().map(|(name, _)| name).collect()

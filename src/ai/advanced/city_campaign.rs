@@ -104,6 +104,8 @@
 //! screen says which half pays.
 
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{effective_strength, Action, City, Game};
 use crate::think;
 use crate::Pos;
@@ -634,7 +636,7 @@ impl AdvancedAi {
         if gap <= 0.0 {
             return 1.0;
         }
-        (gap / TIER_GAP_SCALE).exp().min(TIER_GAP_FACTOR_CAP)
+        (gap / TIER_GAP_SCALE).pm_exp().min(TIER_GAP_FACTOR_CAP)
     }
 
     /// [`NeighbourAppraisal::weak_enough`], except that under
@@ -1615,7 +1617,7 @@ mod tests {
         ai.enable_war_bill_prices_the_tier_gap();
         assert_eq!(ai.war_bill_tier_gap(&game, 0, 1), 5.0);
         let factor = ai.war_bill_tier_factor(&game, 0, 1);
-        assert!((factor - (5.0f64 / TIER_GAP_SCALE).exp()).abs() < 1e-12);
+        assert!((factor - (5.0f64 / TIER_GAP_SCALE).pm_exp()).abs() < 1e-12);
         let on = ai.campaign_city_requirement(&game, 0, target, &appraisal, 20.0);
         assert!((on.strength - off.strength * factor).abs() < 1e-9);
         assert_eq!(

@@ -10,6 +10,8 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 mod asked_to_join;
 mod captured_and_governed;
 
@@ -1569,8 +1571,8 @@ impl Game {
             })
             .max_by(|(left_name, left), (right_name, right)| {
                 left.strength
-                    .total_cmp(&right.strength)
-                    .then_with(|| left.cost.total_cmp(&right.cost))
+                    .chip_cmp(&right.strength)
+                    .then_with(|| left.cost.chip_cmp(&right.cost))
                     .then_with(|| right_name.cmp(left_name))
             })
             .map(|(unit, _)| *unit)
@@ -1700,7 +1702,7 @@ impl Game {
                             .is_some_and(|player| player.alive && player.is_major())
                     })
                     .max_by(|(left_owner, left), (right_owner, right)| {
-                        left.total_cmp(right)
+                        left.chip_cmp(right)
                             .then_with(|| right_owner.cmp(left_owner))
                     })
                     .map(|(owner, _)| *owner);

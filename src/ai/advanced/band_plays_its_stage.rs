@@ -28,6 +28,8 @@
 //! still outranks it and later promotions keep their career valuation.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 
 /// Seen stages by family, foreign and unpillaged, that a band might play.
@@ -349,7 +351,7 @@ impl AdvancedAi {
         ranked.sort_by_shared(|left, right| {
             right
                 .0
-                .total_cmp(&left.0)
+                .chip_cmp(&left.0)
                 .then(left.1.as_str().cmp(right.1.as_str()))
         });
         ranked.first().map(|(_, name)| *name)

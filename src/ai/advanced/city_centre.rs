@@ -5,6 +5,8 @@
 //! (`Game::city_strength`).
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{effective_strength, expected_damage};
 use std::cmp::Reverse;
 
@@ -78,7 +80,7 @@ impl AdvancedAi {
                             && spec.class == "military"
                             && spec.domain.as_deref() != Some("air")
                     })
-                    .max_by(|a, b| reading(a).total_cmp(&reading(b)))?;
+                    .max_by(|a, b| reading(a).chip_cmp(&reading(b)))?;
                 let (att, def) = g.ranged_strike_strengths(uid, defender.id, tile)?;
                 let damage = expected_damage(att, def);
                 let kills = damage >= f64::from(defender.hp);

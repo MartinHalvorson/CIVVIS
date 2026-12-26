@@ -38,6 +38,8 @@
 //! Exact no-op when off.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Maximum turns to finish a claimed Government Plaza / Royal Society step.
 const ROYAL_SOCIETY_MAX_TURNS: f64 = 24.0;
@@ -340,7 +342,7 @@ impl AdvancedAi {
                 city_ids.iter().copied().max_by(|a, b| {
                     g.city_yields(*a)
                         .production
-                        .total_cmp(&g.city_yields(*b).production)
+                        .chip_cmp(&g.city_yields(*b).production)
                         .then_with(|| b.cmp(a))
                 })
             })

@@ -59,6 +59,8 @@
 //! Off, or on any other lane, nothing changes.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::expected_damage;
 
 /// Standard turns before a land capital the plan does not target yet is named
@@ -259,7 +261,7 @@ impl AdvancedAi {
                         g.rules.units[unit].moves,
                     )
             })
-            .min_by(f64::total_cmp);
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b));
         (held, queued)
     }
 

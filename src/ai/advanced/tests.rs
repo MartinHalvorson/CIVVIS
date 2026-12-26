@@ -14,6 +14,8 @@
 //! `super` still resolves to `advanced`, so nothing about writing a test here
 //! changes. A new test belongs in this file, not back in the controller.
 
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 /// The registry, the bundle and the evaluator's arm list are one list.
 ///
 /// ⚠⚠⚠ THIS IS THE BINDING THAT WAS MISSING FOR FIFTEEN TREATMENTS.
@@ -11496,7 +11498,7 @@ fn occupation_garrison_matches_routing_every_candidate() {
             .collect();
         demand.sort_by(|left, right| {
             ai.conversion_garrison_priority(g, left)
-                .total_cmp(&ai.conversion_garrison_priority(g, right))
+                .chip_cmp(&ai.conversion_garrison_priority(g, right))
                 .then_with(|| left.id.cmp(&right.id))
         });
         let mut available: BTreeSet<u32> = g
@@ -13509,7 +13511,7 @@ fn settle_siting_census() {
         }
     }
 
-    ratios.sort_by(f64::total_cmp);
+    ratios.sort_by(|a: &f64, b: &f64| a.chip_cmp(b));
     let mean = ratios.iter().sum::<f64>() / ratios.len().max(1) as f64;
     println!("\n=== settle siting census: {founded} cities founded over 8 maps ===");
     let near_mean = near_ratios.iter().sum::<f64>() / near_ratios.len().max(1) as f64;
@@ -13647,7 +13649,7 @@ fn settle_search_reach_census() {
         }
     }
 
-    best_gap.sort_by(f64::total_cmp);
+    best_gap.sort_by(|a: &f64, b: &f64| a.chip_cmp(b));
     println!("\n=== settle search reach census: {settler_turns} settler-turns over 8 maps ===");
     println!("  the search returned NOTHING on {search_returned_nothing} of them");
     println!("  candidates the generator offered above what the search returned: {better_offered}");
@@ -13912,7 +13914,7 @@ fn expansion_funnel_at(label: &str, players: usize, width: i32, height: i32) {
     println!("    serialization {sole_serial}   pop<2 {sole_pop}   window {sole_window}   no site {sole_site}");
     if !settler_turns_when_clear.is_empty() {
         let mut t = settler_turns_when_clear.clone();
-        t.sort_by(f64::total_cmp);
+        t.sort_by(|a: &f64, b: &f64| a.chip_cmp(b));
         println!(
                 "  when allowed, a settler costs a median {:.1} turns of this city's production (p90 {:.1})",
                 t[t.len() / 2],
@@ -14233,7 +14235,7 @@ fn idle_treasury_census() {
         let mean = |v: &Vec<f64>| v.iter().sum::<f64>() / v.len().max(1) as f64;
         let median = |v: &Vec<f64>| {
             let mut c = v.clone();
-            c.sort_by(f64::total_cmp);
+            c.sort_by(|a: &f64, b: &f64| a.chip_cmp(b));
             c[c.len() / 2]
         };
         println!(
@@ -18696,12 +18698,7 @@ mod forcing_reply_lazy_key_tests {
                 (*score, AdvancedAi::forcing_reply_label(reply, followup))
             })
             .collect();
-        eager.sort_by(|left, right| {
-            right
-                .0
-                .total_cmp(&left.0)
-                .then_with(|| left.1.cmp(&right.1))
-        });
+        eager.sort_by(|left, right| right.0.chip_cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
         eager.into_iter().map(|(_, label)| label).collect()
     }
 
@@ -18710,7 +18707,7 @@ mod forcing_reply_lazy_key_tests {
     fn lazy_order(candidates: &[(f64, Action, Option<Action>)]) -> Vec<String> {
         let mut lazy = candidates.to_vec();
         lazy.sort_by(|left, right| {
-            right.0.total_cmp(&left.0).then_with(|| {
+            right.0.chip_cmp(&left.0).then_with(|| {
                 AdvancedAi::forcing_reply_label(&left.1, &left.2)
                     .cmp(&AdvancedAi::forcing_reply_label(&right.1, &right.2))
             })

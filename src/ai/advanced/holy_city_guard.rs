@@ -44,6 +44,8 @@
 //! warning memory, purchase behavior and spread cooldown are independent.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Standard turns a rival faith named as the Holy City's next majority keeps
 /// the guard up after the host stops naming it: the host's next faith comes and
@@ -111,7 +113,7 @@ impl AdvancedAi {
                 .pressure
                 .iter()
                 .filter(|(name, _)| name.as_str() != religion)
-                .max_by(|a, b| a.1.total_cmp(b.1))?;
+                .max_by(|a, b| a.1.chip_cmp(b.1))?;
             (own, threat.as_str(), *pressure)
         } else {
             let rows = g.observed_city_faiths.get(&cid)?;
@@ -125,7 +127,7 @@ impl AdvancedAi {
                     let faith = row.religion.as_deref()?;
                     (faith != religion).then_some((faith, row.pressure))
                 })
-                .max_by(|a, b| a.1.total_cmp(&b.1))?;
+                .max_by(|a, b| a.1.chip_cmp(&b.1))?;
             (own, threat, pressure)
         };
         if !own.is_finite()

@@ -142,6 +142,8 @@
 //! Off, or for a seat not assigned Diplomacy, nothing changes.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// `religion-seat-claims-the-mahabodhi`: the one wonder a Religious seat's
 /// claim takes for its own lane.
@@ -464,8 +466,8 @@ impl AdvancedAi {
                 (early || turns <= bar).then_some((item, points, turns))
             })
             .max_by(|a, b| {
-                a.1.total_cmp(&b.1)
-                    .then_with(|| b.2.total_cmp(&a.2))
+                a.1.chip_cmp(&b.1)
+                    .then_with(|| b.2.chip_cmp(&a.2))
                     .then_with(|| format!("{:?}", b.0).cmp(&format!("{:?}", a.0)))
             })
     }
@@ -595,7 +597,7 @@ impl AdvancedAi {
                     })
                     .collect::<Vec<_>>()
             })
-            .min_by(f64::total_cmp)
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
     }
 
     /// Why a finisher worth `points` is completed now, if it is: our points
@@ -661,7 +663,7 @@ impl AdvancedAi {
                     .cmp(&rank(b))
                     .then_with(|| {
                         g.item_cost_for_city(pid, cid, a)
-                            .total_cmp(&g.item_cost_for_city(pid, cid, b))
+                            .chip_cmp(&g.item_cost_for_city(pid, cid, b))
                     })
                     .then_with(|| format!("{a:?}").cmp(&format!("{b:?}")))
             })

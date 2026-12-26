@@ -13,6 +13,8 @@
 //! the rest of the controller.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 mod city_target;
 mod front;
@@ -342,7 +344,7 @@ impl AdvancedAi {
             })
             .min_by(|left, right| {
                 left.0
-                    .total_cmp(&right.0)
+                    .chip_cmp(&right.0)
                     .then(left.1.cmp(&right.1))
                     .then(left.2.cmp(&right.2))
             })

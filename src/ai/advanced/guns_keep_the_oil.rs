@@ -49,6 +49,8 @@
 
 use super::gun_resource::{land_gun, GUN_RESOURCE_FUEL_TURNS};
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl AdvancedAi {
     /// `guns-keep-the-oil`: the fuel of the siege train's next gun, with that
@@ -82,7 +84,7 @@ impl AdvancedAi {
             .map(|(_, spec)| spec)
             .max_by(|left, right| {
                 left.ranged_attack_strength()
-                    .total_cmp(&right.ranged_attack_strength())
+                    .chip_cmp(&right.ranged_attack_strength())
             })?;
         let fuel = gun.requires_resource?;
         (gun.resource_maintenance > 0.0).then_some((

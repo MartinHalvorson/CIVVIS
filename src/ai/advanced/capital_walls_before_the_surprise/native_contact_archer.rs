@@ -1,6 +1,8 @@
 //! A quoted second Archer while extreme early contact still leaves time to post it.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const CONTACT_FIRST_TURN: u32 = 15;
 const CONTACT_LAST_TURN: u32 = 28;
@@ -97,7 +99,7 @@ impl AdvancedAi {
                 let ratio = *g.observed_military_power.get(&rival)? / ours;
                 (ratio.is_finite() && ratio >= CONTACT_POWER_RATIO).then_some((rival, ratio, price))
             })
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
 
     /// Babylon's host quote at turn 22 was 120 Gold with 126 in the bank.

@@ -5,6 +5,8 @@
 //! name the concrete city whose capture interrupts the rival's victory work.
 
 use super::{AdvancedAi, GrandStrategy, VictoryFocus, VictoryTarget};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeMap;
@@ -632,7 +634,7 @@ impl AdvancedAi {
             })
             .min_by(|left, right| {
                 left.2
-                    .total_cmp(&right.2)
+                    .chip_cmp(&right.2)
                     .then_with(|| left.0.cmp(&right.0))
                     .then_with(|| left.1.cmp(&right.1))
             })
@@ -692,7 +694,7 @@ impl AdvancedAi {
             .filter(|city| !Self::should_defer_city_capture(g, pid, city.id))
             .min_by(|left, right| {
                 self.campaign_city_value(g, pid, left, GrandStrategy::Conquest)
-                    .total_cmp(&self.campaign_city_value(g, pid, right, GrandStrategy::Conquest))
+                    .chip_cmp(&self.campaign_city_value(g, pid, right, GrandStrategy::Conquest))
                     .then_with(|| left.id.cmp(&right.id))
             })
             .map(|city| city.id)

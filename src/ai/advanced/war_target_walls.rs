@@ -21,6 +21,8 @@
 
 use super::siege_train::{SiegeStage, MUSTER_BREACH_FAR};
 use super::{AdvancedAi, VictoryTarget};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{expected_damage, Game};
 use crate::Pos;
 use std::collections::{BTreeMap, VecDeque};
@@ -249,7 +251,7 @@ impl AdvancedAi {
             .min_by(|left, right| {
                 left.1
                     .turns()
-                    .total_cmp(&right.1.turns())
+                    .chip_cmp(&right.1.turns())
                     .then(left.0.cmp(&right.0))
             });
         let default_turns = default

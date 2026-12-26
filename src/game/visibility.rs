@@ -11,6 +11,8 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use std::sync::OnceLock;
 
 use super::*;
@@ -1234,7 +1236,7 @@ impl Game {
             .map(|(a, b)| a * b)
             .sum::<f64>()
             .clamp(-1.0, 1.0)
-            .acos();
+            .pm_acos();
         let mut arc = crate::sphere::ShortSightArc {
             positions: [(0, 0); 4],
             len: 0,
@@ -1246,8 +1248,8 @@ impl Game {
                 (1.0 - t, t)
             } else {
                 (
-                    ((1.0 - t) * angle).sin() / angle.sin(),
-                    (t * angle).sin() / angle.sin(),
+                    ((1.0 - t) * angle).pm_sin() / angle.pm_sin(),
+                    (t * angle).pm_sin() / angle.pm_sin(),
                 )
             };
             let sample = [
@@ -1288,7 +1290,7 @@ impl Game {
             .map(|(a, b)| a * b)
             .sum::<f64>()
             .clamp(-1.0, 1.0)
-            .acos();
+            .pm_acos();
         let mut previous: Option<Pos> = None;
         let mut at = from;
         let mut distinct = 0usize;
@@ -1300,8 +1302,8 @@ impl Game {
                 (1.0 - t, t)
             } else {
                 (
-                    ((1.0 - t) * angle).sin() / angle.sin(),
-                    (t * angle).sin() / angle.sin(),
+                    ((1.0 - t) * angle).pm_sin() / angle.pm_sin(),
+                    (t * angle).pm_sin() / angle.pm_sin(),
                 )
             };
             let sample = [

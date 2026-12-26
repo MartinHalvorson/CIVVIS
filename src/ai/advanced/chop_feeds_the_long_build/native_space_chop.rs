@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::ai::VictoryTarget;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl AdvancedAi {
     pub(super) fn native_space_chop_is_scoped(&self, g: &Game, pid: usize) -> bool {
@@ -44,7 +46,7 @@ impl AdvancedAi {
                 (ready && city.hp == 200 && turns.is_finite() && turns > 1.0)
                     .then_some((turns, cid, head))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)))
         else {
             return;
         };
@@ -114,11 +116,7 @@ impl AdvancedAi {
                 (op, payout)
             })
             .filter(|(_, payout)| *payout >= per_turn)
-            .max_by(|left, right| {
-                left.1
-                    .total_cmp(&right.1)
-                    .then_with(|| right.0.cmp(&left.0))
-            })?;
+            .max_by(|left, right| left.1.chip_cmp(&right.1).then_with(|| right.0.cmp(&left.0)))?;
         self.native_space_chop.as_mut()?.pick = Some((uid, Name::new(&operation), pos));
         think!(self.journal(), Economy, Decision,
                "A ready Builder can chop for {}'s observed space queue", city.name;

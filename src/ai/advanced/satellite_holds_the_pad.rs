@@ -22,6 +22,8 @@
 //! not over a head item the host finishes this turn. Off, nothing runs.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Turns since the pad city was last attacked under which the hold leaves
 /// the queue to the defence.
@@ -61,7 +63,7 @@ impl AdvancedAi {
         let cid = pads.into_iter().max_by(|left, right| {
             g.city_yields(*left)
                 .production
-                .total_cmp(&g.city_yields(*right).production)
+                .chip_cmp(&g.city_yields(*right).production)
                 .then_with(|| right.cmp(left))
         })?;
         Some((cid, item))

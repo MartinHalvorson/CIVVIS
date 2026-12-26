@@ -15,6 +15,8 @@
 //! says what that does and does not prove.
 use crate::ai::player::scripted::ScriptedSeat;
 use crate::ai::{AdvancedAi, Ai, BasicAi, VictoryTarget};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use serde::Deserialize;
@@ -577,7 +579,7 @@ pub fn ranked() -> Vec<&'static PlayerStrategy> {
             .map_or(f64::NEG_INFINITY, |rating| rating.elo)
     };
     let mut rows: Vec<&'static PlayerStrategy> = ROSTER.iter().collect();
-    rows.sort_by_shared(|a, b| elo(b).total_cmp(&elo(a)));
+    rows.sort_by_shared(|a, b| elo(b).chip_cmp(&elo(a)));
     rows
 }
 
@@ -901,7 +903,7 @@ pub fn nearest_rung(file: &RatingFile, elo: f64) -> Option<&'static str> {
     CIV6_RUNGS
         .iter()
         .filter_map(|(id, name)| Some(((file.ladder.get(*id)? - elo).abs(), *name)))
-        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .min_by(|a, b| a.0.chip_cmp(&b.0))
         .map(|(_, name)| name)
 }
 
@@ -1024,14 +1026,14 @@ pub fn fit(entrants: usize, tables: &[Table]) -> Vec<f64> {
         let mut moved = 0.0_f64;
         for index in 0..entrants {
             let next = wins[index] / exposure[index];
-            moved = moved.max((next / strength[index]).ln().abs());
+            moved = moved.max((next / strength[index]).pm_ln().abs());
             strength[index] = next;
         }
         if moved < 1e-10 {
             break;
         }
     }
-    strength.iter().map(|s| 400.0 * s.log10()).collect()
+    strength.iter().map(|s| 400.0 * s.pm_log10()).collect()
 }
 
 /// The standard deviation of each entrant's Elo relative to `anchor`, from
@@ -1668,7 +1670,7 @@ mod tests {
             })
             .collect();
         let both: Vec<Table> = crowded.iter().chain(&alone).cloned().collect();
-        let truth = 400.0 * 4.0_f64.log10();
+        let truth = 400.0 * 4.0_f64.pm_log10();
         for tables in [&crowded, &alone, &both] {
             let elo = fit(2, tables);
             assert!((elo[1] - elo[0] - truth).abs() < 12.0, "{elo:?}");

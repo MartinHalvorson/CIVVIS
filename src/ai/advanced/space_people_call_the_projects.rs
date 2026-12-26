@@ -46,6 +46,8 @@
 //! one-frame replay cannot show this: judge carriers on claims per game.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 
 /// Who the space race wants, the class that earns them and the project that
@@ -221,7 +223,7 @@ impl AdvancedAi {
                     },
                 ))
             })
-            .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)))
+            .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.chip_cmp(&b.1)))
             .map(|(_, _, call)| call)
     }
 
@@ -314,7 +316,7 @@ impl AdvancedAi {
                     })
                     .map(|cid| (g.city_yields(cid).production, cid))
                     .collect();
-                open.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                open.sort_by_shared(|a, b| b.0.chip_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
                 for (_, city) in open.into_iter().take(wanted - running) {
                     let displaced = g.cities[&city]
                         .queue
@@ -386,8 +388,8 @@ impl AdvancedAi {
             })
             .max_by(|a, b| {
                 a.1.cmp(&b.1)
-                    .then_with(|| a.2.total_cmp(&b.2))
-                    .then_with(|| a.3.total_cmp(&b.3))
+                    .then_with(|| a.2.chip_cmp(&b.2))
+                    .then_with(|| a.3.chip_cmp(&b.3))
                     .then_with(|| b.0.cmp(&a.0))
             })
             .map(|(pos, ..)| pos)?;
@@ -438,8 +440,8 @@ impl AdvancedAi {
                 (pos, adj.culture, adj.total())
             })
             .max_by(|a, b| {
-                a.1.total_cmp(&b.1)
-                    .then_with(|| a.2.total_cmp(&b.2))
+                a.1.chip_cmp(&b.1)
+                    .then_with(|| a.2.chip_cmp(&b.2))
                     .then_with(|| b.0.cmp(&a.0))
             })
             .map(|(pos, ..)| pos)?;
@@ -479,7 +481,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|&pos| g.can_produce(pid, cid, &Item::District { district, pos }))
             .map(|pos| (pos, g.district_amenity(&district, pos)))
-            .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
             .map(|(pos, _)| pos)?;
         let item = Item::District {
             district,

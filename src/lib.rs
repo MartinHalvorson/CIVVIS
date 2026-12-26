@@ -125,6 +125,7 @@ pub mod actionlog;
 pub mod ai;
 pub mod belief;
 pub mod chaos_monkey;
+pub mod chipcheck;
 pub mod doctrine;
 pub mod elo;
 pub mod evolve;

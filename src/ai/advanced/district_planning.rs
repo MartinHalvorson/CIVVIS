@@ -38,6 +38,8 @@
 
 use super::{AdvancedAi, EmpireCounts, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::ai::BasicAi;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::adjacency::PlanAssumption;
 use crate::game::{Game, Item};
 use crate::name::Name;
@@ -265,7 +267,7 @@ impl AdvancedAi {
                 .filter(|(site, _)| Self::keeps_dry_ground(g, cid, pos, *site))
                 .max_by(|left, right| {
                     left.1
-                        .total_cmp(&right.1)
+                        .chip_cmp(&right.1)
                         .then_with(|| {
                             Self::site_lowland_risk(g, right.0)
                                 .cmp(&Self::site_lowland_risk(g, left.0))
@@ -393,7 +395,7 @@ impl AdvancedAi {
                     && Self::same_neighbor_yields(g, cid, district, from, site))
                 .then_some((site, ground.total()))
             })
-            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+            .min_by(|a, b| a.1.chip_cmp(&b.1).then(a.0.cmp(&b.0)))
             .map(|(site, _)| site)
     }
 
@@ -898,7 +900,7 @@ impl AdvancedAi {
                     })
             })
             .map(|pos| self.yield_value(g.modeled_tile_yields(pos), plan.strategy))
-            .max_by(f64::total_cmp);
+            .max_by(|a: &f64, b: &f64| a.chip_cmp(b));
 
         let science_campus_first = (plan.strategy == GrandStrategy::Science
             || self.active_victory_target(g) == Some(VictoryTarget::Science))
@@ -1122,11 +1124,7 @@ impl AdvancedAi {
                     };
                     (pos, lane - lost)
                 })
-                .max_by(|left, right| {
-                    left.1
-                        .total_cmp(&right.1)
-                        .then_with(|| right.0.cmp(&left.0))
-                })
+                .max_by(|left, right| left.1.chip_cmp(&right.1).then_with(|| right.0.cmp(&left.0)))
                 .map(|(pos, _)| pos);
             if let Some(pos) = row.owned_fallback {
                 reserved.push(pos);
@@ -1360,7 +1358,7 @@ impl AdvancedAi {
                         .total(),
                 )
             })
-            .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)));
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then_with(|| b.0.cmp(&a.0)));
         if let Some((_, owned)) = best_owned {
             if here + f64::EPSILON < owned + min_edge {
                 return None;

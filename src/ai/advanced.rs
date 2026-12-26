@@ -8,6 +8,8 @@ use super::{
     Weights, BUILDER_ROUTE_ATTEMPTS,
 };
 use crate::belief::{BeliefState, CitySighting};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, ActionFamilies, CongressResolution, DiplomaticDeal, Game, Item};
 use crate::name::Name;
 use crate::name_set::NameSet;
@@ -12769,8 +12771,8 @@ impl AdvancedAi {
             .max_by(|left, right| {
                 left.0
                     .cmp(&right.0)
-                    .then_with(|| left.1.total_cmp(&right.1))
-                    .then_with(|| left.2.total_cmp(&right.2))
+                    .then_with(|| left.1.chip_cmp(&right.1))
+                    .then_with(|| left.2.chip_cmp(&right.2))
                     .then_with(|| left.3.cmp(&right.3))
                     .then_with(|| right.4.cmp(&left.4))
             })
@@ -13762,7 +13764,7 @@ impl AdvancedAi {
             })
             .min_by(|left, right| {
                 self.campaign_city_value(g, pid, left, strategy)
-                    .total_cmp(&self.campaign_city_value(g, pid, right, strategy))
+                    .chip_cmp(&self.campaign_city_value(g, pid, right, strategy))
                     .then(left.id.cmp(&right.id))
             })
             .map(|city| city.id)
@@ -14078,7 +14080,7 @@ impl AdvancedAi {
             .filter(|other| other.id != pid && other.alive && other.is_major())
             .map(|other| (g.tourism_per_turn(other.id), other.id))
             .collect();
-        rivals.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        rivals.sort_by_shared(|a, b| b.0.chip_cmp(&a.0).then(a.1.cmp(&b.1)));
         let (best, leader) = *rivals.first()?;
         let runner_up = rivals.get(1).map_or(0.0, |(tourism, _)| *tourism);
         (best >= TOURISM_LEADER_FLOOR && best >= TOURISM_LEADER_MARGIN * runner_up)
@@ -14597,7 +14599,7 @@ impl AdvancedAi {
                     .iter()
                     .any(|built| g.building_is_family(*built, *name))
             })
-            .min_by(|left, right| left.0.total_cmp(&right.0).then_with(|| left.1.cmp(right.1)))
+            .min_by(|left, right| left.0.chip_cmp(&right.0).then_with(|| left.1.cmp(right.1)))
             .map(|(_, name)| *name)
     }
 
@@ -16064,7 +16066,7 @@ impl AdvancedAi {
                 plot_options.sort_by_shared(|left, right| {
                     right
                         .0
-                        .total_cmp(&left.0)
+                        .chip_cmp(&left.0)
                         .then_with(|| format!("{:?}", right.2).cmp(&format!("{:?}", left.2)))
                 });
                 plot_options.truncate(4);
@@ -16089,11 +16091,7 @@ impl AdvancedAi {
             // Only the argmax is tried; a refusal ends the turn's spending.
             let mut ranked: Vec<(f64, std::cmp::Reverse<String>, Action)> = candidates
                 .into_iter()
-                .max_by(|left, right| {
-                    left.0
-                        .total_cmp(&right.0)
-                        .then_with(|| left.1.cmp(&right.1))
-                })
+                .max_by(|left, right| left.0.chip_cmp(&right.0).then_with(|| left.1.cmp(&right.1)))
                 .into_iter()
                 .collect();
             let mut applied = None;
@@ -16379,7 +16377,7 @@ impl AdvancedAi {
         quoted.sort_by_shared(|left, right| {
             right
                 .0
-                .total_cmp(&left.0)
+                .chip_cmp(&left.0)
                 .then_with(|| {
                     format!("{:?}", options[left.2].0).cmp(&format!("{:?}", options[right.2].0))
                 })
@@ -16568,7 +16566,7 @@ impl AdvancedAi {
                 let right_turns = g.item_remaining_cost_for_city(pid, *right, &builder)
                     / g.city_yields(*right).production.max(1.0);
                 left_turns
-                    .total_cmp(&right_turns)
+                    .chip_cmp(&right_turns)
                     .then_with(|| left.cmp(right))
             })
     }
@@ -16953,11 +16951,7 @@ impl AdvancedAi {
         drop(memo);
         candidates
             .into_iter()
-            .max_by(|left, right| {
-                left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| left.1.cmp(&right.1))
-            })
+            .max_by(|left, right| left.0.chip_cmp(&right.0).then_with(|| left.1.cmp(&right.1)))
             .is_some_and(|(_, _, action)| g.apply(pid, &action).is_ok())
     }
 
@@ -17384,7 +17378,7 @@ impl AdvancedAi {
             })
             .max_by(|a, b| {
                 a.0.cmp(&b.0)
-                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| a.1.chip_cmp(&b.1))
                     .then(a.2.cmp(&b.2))
             });
         if let Some((_, _, _, uid)) = best {
@@ -17536,9 +17530,7 @@ impl AdvancedAi {
                         (score, std::cmp::Reverse(format!("{item:?}")), item)
                     })
                     .max_by(|left, right| {
-                        left.0
-                            .total_cmp(&right.0)
-                            .then_with(|| left.1.cmp(&right.1))
+                        left.0.chip_cmp(&right.0).then_with(|| left.1.cmp(&right.1))
                     })
             };
             if let Some((score, _, item)) = best {
@@ -17732,9 +17724,7 @@ impl AdvancedAi {
             })
             .collect::<Vec<_>>();
         endangered.sort_by_shared(|left, right| {
-            left.2
-                .total_cmp(&right.2)
-                .then_with(|| left.0.cmp(&right.0))
+            left.2.chip_cmp(&right.2).then_with(|| left.0.cmp(&right.0))
         });
 
         for (city, loyalty_per_turn, turns_to_flip, completion_turns) in endangered {
@@ -17828,11 +17818,7 @@ impl AdvancedAi {
                 let score = self.production_value(g, pid, cid, &settler, plan, &counts);
                 (score > 0.0).then_some((score, std::cmp::Reverse(cid)))
             })
-            .max_by(|left, right| {
-                left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| left.1.cmp(&right.1))
-            });
+            .max_by(|left, right| left.0.chip_cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
         let Some((score, std::cmp::Reverse(city))) = best else {
             return;
         };
@@ -18112,7 +18098,7 @@ impl AdvancedAi {
                         _ => 0.0,
                     };
                     site_yields(left)
-                        .total_cmp(&site_yields(right))
+                        .chip_cmp(&site_yields(right))
                         .then_with(|| format!("{right:?}").cmp(&format!("{left:?}")))
                 });
             let Some(item) = item else {
@@ -19067,7 +19053,7 @@ impl AdvancedAi {
                             .max_by(|left, right| {
                                 upkeep_free(&left.0)
                                     .cmp(&upkeep_free(&right.0))
-                                    .then_with(|| left.1.total_cmp(&right.1))
+                                    .then_with(|| left.1.chip_cmp(&right.1))
                                     .then_with(|| {
                                         format!("{:?}", right.0).cmp(&format!("{:?}", left.0))
                                     })
@@ -19123,7 +19109,7 @@ impl AdvancedAi {
                                 .max_by(|left, right| {
                                     fallback_rank(&left.0)
                                         .cmp(&fallback_rank(&right.0))
-                                        .then_with(|| left.1.total_cmp(&right.1))
+                                        .then_with(|| left.1.chip_cmp(&right.1))
                                         .then_with(|| {
                                             format!("{:?}", right.0).cmp(&format!("{:?}", left.0))
                                         })
@@ -19590,9 +19576,7 @@ impl AdvancedAi {
                                 (value, std::cmp::Reverse(format!("{item:?}")), item)
                             })
                             .max_by(|left, right| {
-                                left.0
-                                    .total_cmp(&right.0)
-                                    .then_with(|| left.1.cmp(&right.1))
+                                left.0.chip_cmp(&right.0).then_with(|| left.1.cmp(&right.1))
                             });
                         if let Some((_, _, item)) = alternate {
                             let _ = g.apply(pid, &Action::Produce { city, item });
@@ -20074,7 +20058,7 @@ impl AdvancedAi {
             .map(|candidate| (self.settler_factory_turns(g, pid, candidate), candidate))
             .collect::<Vec<_>>();
         factories
-            .sort_by_shared(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
+            .sort_by_shared(|left, right| left.0.chip_cmp(&right.0).then(left.1.cmp(&right.1)));
         let Some(fastest) = factories.first().map(|factory| factory.0) else {
             return false;
         };
@@ -20297,8 +20281,8 @@ impl AdvancedAi {
                     let better = match best {
                         None => true,
                         Some((best_pos, best_score)) => {
-                            score.total_cmp(&best_score) == std::cmp::Ordering::Greater
-                                || (score.total_cmp(&best_score) == std::cmp::Ordering::Equal
+                            score.chip_cmp(&best_score) == std::cmp::Ordering::Greater
+                                || (score.chip_cmp(&best_score) == std::cmp::Ordering::Equal
                                     && position < best_pos)
                         }
                     };
@@ -20339,7 +20323,7 @@ impl AdvancedAi {
             .filter(|city| g.cities[city].queue.first() == Some(&settler))
             .map(|city| (self.settler_factory_turns(g, pid, city), city))
             .collect::<Vec<_>>();
-        queued.sort_by_shared(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
+        queued.sort_by_shared(|left, right| left.0.chip_cmp(&right.0).then(left.1.cmp(&right.1)));
         for (_, city) in queued {
             let site = self.coordinated_site_from(g, pid, g.cities[&city].pos, &reserved);
             if city == cid {
@@ -21690,7 +21674,7 @@ impl AdvancedAi {
             return false;
         }
         let needed = if stand.is_finite() && stand > 0.0 {
-            stand * per_turn * (turns as f64).powf(1.5)
+            stand * per_turn * (turns as f64).pm_powf(1.5)
         } else {
             0.0
         };
@@ -22047,11 +22031,7 @@ impl AdvancedAi {
                     city.id,
                 )
             })
-            .max_by(|left, right| {
-                left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| right.1.cmp(&left.1))
-            })
+            .max_by(|left, right| left.0.chip_cmp(&right.0).then_with(|| right.1.cmp(&left.1)))
     }
 
     /// Best city in which an idle or newly completed Trader can begin a
@@ -22076,11 +22056,7 @@ impl AdvancedAi {
                         )
                     })
             })
-            .max_by(|left, right| {
-                left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| right.1.cmp(&left.1))
-            })
+            .max_by(|left, right| left.0.chip_cmp(&right.0).then_with(|| right.1.cmp(&left.1)))
     }
 
     /// Test-only valuation without a known route origin. Production callers
@@ -23059,8 +23035,8 @@ impl AdvancedAi {
                 }
                 let key = (city, source);
                 if best.get(&key).is_none_or(|old| {
-                    target_value.total_cmp(&old.0).is_gt()
-                        || (target_value.total_cmp(&old.0).is_eq() && target < old.1)
+                    target_value.chip_cmp(&old.0).is_gt()
+                        || (target_value.chip_cmp(&old.0).is_eq() && target < old.1)
                 }) {
                     best.insert(key, (target_value, target, action));
                 }
@@ -23118,7 +23094,7 @@ impl AdvancedAi {
                 .collect();
             let best = candidates.into_iter().max_by(|left, right| {
                 self.defensive_strike_value(g, pid, left)
-                    .total_cmp(&self.defensive_strike_value(g, pid, right))
+                    .chip_cmp(&self.defensive_strike_value(g, pid, right))
                     .then_with(|| format!("{right:?}").cmp(&format!("{left:?}")))
             });
             let Some(action) = best else { break };

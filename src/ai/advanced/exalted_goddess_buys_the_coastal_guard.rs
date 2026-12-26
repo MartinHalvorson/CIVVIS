@@ -18,6 +18,8 @@
 //! Off, nothing runs.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// How near a hostile soldier or ship must stand to the coastal city.
 pub(super) const COASTAL_GUARD_REACH: i32 = 3;
@@ -129,8 +131,8 @@ impl AdvancedAi {
                 .max_by(|left, right| {
                     left.0
                         .cmp(&right.0)
-                        .then_with(|| left.1.total_cmp(&right.1))
-                        .then_with(|| right.2.total_cmp(&left.2))
+                        .then_with(|| left.1.chip_cmp(&right.1))
+                        .then_with(|| right.2.chip_cmp(&left.2))
                         .then_with(|| right.3.cmp(&left.3))
                 });
             let Some((_, _, price, unit, action)) = candidate else {

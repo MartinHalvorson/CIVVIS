@@ -71,6 +71,8 @@
 //! it with a Museum in the same pass; the University first stood at t129.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 pub(super) type CultureSiteReservation = (
     Arc<BTreeMap<u32, BTreeSet<String>>>,
@@ -147,7 +149,7 @@ impl AdvancedAi {
                 if choice.is_none_or(|old| {
                     candidate
                         .0
-                        .total_cmp(&old.0)
+                        .chip_cmp(&old.0)
                         .then_with(|| candidate.1.cmp(&old.1))
                         .then_with(|| candidate.2.cmp(&old.2))
                         .is_lt()
@@ -856,7 +858,7 @@ impl AdvancedAi {
                 };
                 Some((turns, cid))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         if let Some((turns, cid)) = choice {
             if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
                 think!(self.journal(), Cities, Decision,

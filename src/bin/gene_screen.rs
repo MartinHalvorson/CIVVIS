@@ -2124,6 +2124,9 @@ struct Row {
     unit_turns: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     unordered_unit_turns: Option<u32>,
+    /// SCRATCH: `civvis::chipcheck::report` for this game.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    chip_census: Vec<String>,
     /// ⭐ THE OPENING BAND: cities held at the start of the turn equivalent to
     /// Standard turn `OPENING_BAND_STANDARD_TURN`, or the final count when the
     /// game ended before it. `None` in every file written before the field
@@ -3803,6 +3806,7 @@ fn row_for_seat(
         chair_tactics: BTreeMap::new(),
         unit_turns: None,
         unordered_unit_turns: None,
+        chip_census: Vec::new(),
         victories_off: Vec::new(),
         difficulty: String::new(),
         rival_mix: String::new(),
@@ -8802,6 +8806,7 @@ mod tests {
             chair_tactics: BTreeMap::new(),
             unit_turns: None,
             unordered_unit_turns: None,
+            chip_census: Vec::new(),
             science_end: None,
             wonders: 0,
             military: 0.0,

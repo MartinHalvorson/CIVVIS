@@ -31,6 +31,7 @@ pub(super) fn play_game_with_target(
     let started = Instant::now();
     let cpu_started = thread_cpu_seconds();
     let table = Table::new(profile, genes, game, seed, genomes, change);
+    civvis::chipcheck::reset();
     let mut world = table.world();
     let seating = table.seating(&world);
     let mut host_only_off: Vec<Vec<String>> = vec![Vec::new(); seating.majors.len()];
@@ -75,6 +76,20 @@ pub(super) fn play_game_with_target(
         VIEW_YIELD_READS[1].fetch_add(seat.derived, Ordering::Relaxed);
     }
     test_observe(&world);
+    // SCRATCH, NOT FOR MERGE: every action of the game and the ordering census.
+    if let Ok(dir) = std::env::var("CIVVIS_DUMP_ACTIONS") {
+        use std::io::Write;
+        let file = std::fs::File::create(format!("{dir}/{seed}.actions.txt")).expect("dump file");
+        let mut out = std::io::BufWriter::new(file);
+        for (seat, action) in world.log.iter() {
+            writeln!(out, "{seat} {action:?}").expect("dump line");
+        }
+        std::fs::write(
+            format!("{dir}/{seed}.census.txt"),
+            civvis::chipcheck::report().join("\n"),
+        )
+        .expect("census file");
+    }
     readings.write_journal(&format!("{}.journal.{seed}.txt", profile.journal_base));
     let secs = started.elapsed().as_secs_f64();
     let cpu_secs = cpu_started
@@ -89,6 +104,9 @@ pub(super) fn play_game_with_target(
         let genome = table.genome_on_the_row(index);
         let mut row = row_for_seat(&world, game, seed, seat, genome, secs);
         row.cpu_secs = cpu_secs;
+        if !seating.chairs.contains(&seat) {
+            row.chip_census = civvis::chipcheck::report();
+        }
         row.victories_off = closed.clone();
         row.difficulty = table.difficulty.clone();
         row.host_only_off = std::mem::take(&mut host_only_off[index]);

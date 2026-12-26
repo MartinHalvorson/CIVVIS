@@ -75,6 +75,8 @@
 //! bodies the plan wants, and does not move a unit.
 
 use super::{AdvancedAi, EmpireCounts};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::Game;
 use crate::name::Name;
 use crate::rules::UnitSpec;
@@ -198,7 +200,7 @@ impl AdvancedAi {
             .filter(|spec| spec.buildable && Self::early_archers_shooter(spec))
             .filter(|spec| spec.unique_to.as_ref().is_none_or(|unique| unique == civ))
             .filter_map(|spec| spec.tech.map(|tech| (spec.cost, tech)))
-            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .min_by(|a, b| a.0.chip_cmp(&b.0))
             .map(|(_, tech)| tech)
     }
 

@@ -1,6 +1,8 @@
 //! Start one short first Campus and keep it ahead of deferrable native duel queues.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const FIRST_CAMPUS_CITIES: usize = 4;
 const CAMPUS_DEBT_RATIO: f64 = 1.5;
@@ -111,7 +113,7 @@ impl AdvancedAi {
                     (turns.is_finite() && turns > 0.0 && turns <= MAX_NATIVE_CAMPUS_TURNS)
                         .then_some((turns, cid, item.clone()))
                 })
-                .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
+                .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
                 .map(|(_, cid, item)| (cid, item));
         let idle = if Self::native_duel_has_campus(g, &cities) {
             Vec::new()
@@ -262,7 +264,7 @@ impl AdvancedAi {
                             && !Self::empire_has_a_campus(g, pid))))
                 .then_some((turns, cid, item, monument))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         drop(memo);
         let Some((turns, city, item, monument)) = best else {
             return;

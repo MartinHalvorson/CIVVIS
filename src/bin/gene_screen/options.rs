@@ -367,6 +367,13 @@ impl Profile {
         // disabling is a nonstandard probe.
         self.native_competitions = !present(args, "--no-native-competitions");
         self.trace = present(args, "--trace");
+        // SCRATCH, NOT FOR MERGE: see `civvis::chipcheck`.
+        if present(args, "--chip-libm") {
+            civvis::chipcheck::LIBM.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        if present(args, "--chip-canon") {
+            civvis::chipcheck::CANON.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         // ⭐ `--seat-pace`: every measured seat settles to the live seat's own
         // city curve. Opt-in, for absolute-rate reads of genes that do not
         // change expansion: it masks any gene that does.

@@ -35,6 +35,8 @@ use super::{
     MAX_CLOCK_TURNS,
 };
 use crate::ai::AdvancedAi;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Game, Item, MIRRORED_SEAT};
 use crate::name::Name;
 use crate::rules::Yields;
@@ -1025,7 +1027,7 @@ impl FaithPurse {
                 g.unit_purchase_cost(pid, *cid, "missionary", "faith")
                     .or_else(|| g.unit_purchase_cost(pid, *cid, "apostle", "faith"))
             })
-            .min_by(f64::total_cmp);
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b));
         Self {
             units,
             charges,
@@ -1871,7 +1873,7 @@ pub(super) fn fitted_clocks(
         .saturating_sub(banked.map_or(0, |types| types.len()));
     if short > 1 {
         let mut soonest_first: Vec<usize> = (0..fitted.len()).collect();
-        soonest_first.sort_by_shared(|&a, &b| fitted[a].1.total_cmp(&fitted[b].1));
+        soonest_first.sort_by_shared(|&a, &b| fitted[a].1.chip_cmp(&fitted[b].1));
         for (ahead, at) in soonest_first.into_iter().enumerate() {
             fitted[at].1 += WAIT_BEHIND * stretch(g) * ahead.min(short - 1) as f64;
         }

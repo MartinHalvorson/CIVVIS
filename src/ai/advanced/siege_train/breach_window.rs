@@ -5,6 +5,8 @@
 
 use super::*;
 use crate::ai::advanced::GrandStrategy;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Limit the expensive movement forecasts to a small number of choices.
 const BODIES: usize = 4;
@@ -410,7 +412,7 @@ impl AdvancedAi {
                         && after.wdist(p, target) == 1
                         && after.map.get(p).is_some_and(|t| !after.rules.is_water(t))
                 })
-                .max_by(|(a, left), (b, right)| left.total_cmp(right).then_with(|| b.cmp(a)))?;
+                .max_by(|(a, left), (b, right)| left.chip_cmp(right).then_with(|| b.cmp(a)))?;
             after
                 .apply(
                     pid,

@@ -5,6 +5,8 @@
 //! This opt-in changes a proposed site without adding a district claim.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl AdvancedAi {
     pub fn native_campus_above_sea_position(
@@ -82,7 +84,7 @@ impl AdvancedAi {
             .max_by(|a, b| {
                 site_yields(*a)
                     .total()
-                    .total_cmp(&site_yields(*b).total())
+                    .chip_cmp(&site_yields(*b).total())
                     .then(a.cmp(b))
             })
     }

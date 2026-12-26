@@ -41,6 +41,8 @@
 //! With no alternative the pick stands. Off, the chooser is byte-identical.
 
 use super::{AdvancedAi, GrandStrategy};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Game, Item};
 use crate::name::Name;
 use crate::reasoning::plain;
@@ -169,7 +171,7 @@ impl AdvancedAi {
                 });
                 Some(turns.ceil().max(1.0))
             })
-            .min_by(f64::total_cmp)
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
     }
 
     /// Live turns to finish `civic` from scratch at today's Culture.
@@ -263,7 +265,7 @@ impl AdvancedAi {
             } else {
                 steps.into_iter().min_by(|a, b| {
                     self.beeline_step_cost(g, a.as_str(), false)
-                        .total_cmp(&self.beeline_step_cost(g, b.as_str(), false))
+                        .chip_cmp(&self.beeline_step_cost(g, b.as_str(), false))
                         .then(a.cmp(b))
                 })
             }?;
@@ -288,7 +290,7 @@ impl AdvancedAi {
             .filter(|civic| Self::civic_misses_its_inspiration(g, pid, civic.as_str()).is_none())
             .map(|civic| (self.civic_value(g, pid, civic.as_str(), strategy), *civic))
             .filter(|(value, _)| *value >= floor)
-            .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
             .map(|(_, civic)| civic)?;
         think!(self.journal(), Research, Decision,
             "Adopting {} before {}", plain(&choice), plain(pick);

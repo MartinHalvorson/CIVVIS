@@ -51,6 +51,8 @@
 //! `science-road-earns-its-eurekas:`.
 
 use super::{AdvancedAi, GrandStrategy, VictoryTarget};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Game, Item};
 use crate::name::Name;
 use crate::reasoning::plain;
@@ -302,7 +304,7 @@ impl AdvancedAi {
                 Some(turns.ceil().max(1.0))
             })
             .collect();
-        turns.sort_by_shared(f64::total_cmp);
+        turns.sort_by_shared(|a: &f64, b: &f64| a.chip_cmp(b));
         usize::try_from(count)
             .ok()
             .filter(|count| *count >= 1)
@@ -379,7 +381,7 @@ impl AdvancedAi {
         } else {
             free.into_iter().min_by(|a, b| {
                 self.beeline_step_cost(g, a.as_str(), true)
-                    .total_cmp(&self.beeline_step_cost(g, b.as_str(), true))
+                    .chip_cmp(&self.beeline_step_cost(g, b.as_str(), true))
                     .then(a.cmp(b))
             })
         };
@@ -392,7 +394,7 @@ impl AdvancedAi {
                         self.science_road_waits(g, pid, tech.as_str())
                             .map(|(eta, _)| (eta, *tech))
                     })
-                    .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))?;
+                    .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))?;
                 if eta >= pick_eta {
                     return None;
                 }
@@ -467,10 +469,10 @@ impl AdvancedAi {
                             *tech,
                         )
                     })
-                    .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
+                    .max_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
                     .map(|(beakers, tech)| (beakers, tech, *civic))
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.2.cmp(&a.2)));
+            .max_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| b.2.cmp(&a.2)));
         let Some((beakers, tech, civic)) = best else {
             return goal_pick;
         };

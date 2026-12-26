@@ -10,6 +10,8 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 
 impl Game {
@@ -115,7 +117,7 @@ impl Game {
         let best_score = scored
             .iter()
             .map(|(_, score)| *score)
-            .min_by(f64::total_cmp)
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
             .unwrap();
         scored.retain(|(_, score)| *score == best_score);
         // Stock chooses randomly among exactly tied influence scores. Sort

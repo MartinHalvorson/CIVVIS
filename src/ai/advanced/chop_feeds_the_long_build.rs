@@ -156,6 +156,8 @@
 
 use super::chop_for_expansion::CHOP_OPERATIONS;
 use super::{Action, AdvancedAi, Game, GrandStrategy, Item, Pos};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::name::Name;
 use crate::reasoning::plain;
 use crate::think;
@@ -405,8 +407,8 @@ impl AdvancedAi {
             .space_race
             .cmp(&left.space_race)
             .then(right.diplo_wonder.cmp(&left.diplo_wonder))
-            .then(right.turns_saved.total_cmp(&left.turns_saved))
-            .then(left.improvement_value.total_cmp(&right.improvement_value))
+            .then(right.turns_saved.chip_cmp(&left.turns_saved))
+            .then(left.improvement_value.chip_cmp(&right.improvement_value))
             .then(left.distance.cmp(&right.distance))
             .then(left.pos.cmp(&right.pos))
     }
@@ -535,7 +537,7 @@ impl AdvancedAi {
                 .filter(|operation| CHOP_OPERATIONS.contains(&operation.as_str()))
                 .max_by(|left, right| {
                     self.long_build_chop_payout(g, pid, from, left, best.diplo_wonder)
-                        .total_cmp(&self.long_build_chop_payout(
+                        .chip_cmp(&self.long_build_chop_payout(
                             g,
                             pid,
                             from,

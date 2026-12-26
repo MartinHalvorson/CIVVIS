@@ -85,6 +85,8 @@
 //! `the_storming` and `the_relief`); the whole-game screen is the no-harm
 //! check (`docs/DOCTRINE_ARENA.md`, "The gate for a tactical gene").
 
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -618,7 +620,7 @@ impl AdvancedAi {
                 ));
             }
         }
-        melee.sort_by_shared(|a, b| b.total_cmp(a));
+        melee.sort_by_shared(|a, b| b.chip_cmp(a));
         Some(ranged + melee.into_iter().take(slots).sum::<f64>())
     }
 
@@ -1076,7 +1078,7 @@ fn strongest_hostile_at(g: &Game, pid: usize, pos: Pos) -> Option<u32> {
         })
         .max_by(|a, b| {
             unit_power(g, *a)
-                .total_cmp(&unit_power(g, *b))
+                .chip_cmp(&unit_power(g, *b))
                 .then_with(|| b.cmp(a))
         })
 }
@@ -1199,7 +1201,7 @@ fn approaching_breach_taker(g: &Game, pid: usize, city: &CityView, force: &[u32]
         .min_by(|left, right| {
             g.wdist(g.units[left].pos, city.pos)
                 .cmp(&g.wdist(g.units[right].pos, city.pos))
-                .then_with(|| unit_power(g, *right).total_cmp(&unit_power(g, *left)))
+                .then_with(|| unit_power(g, *right).chip_cmp(&unit_power(g, *left)))
                 .then_with(|| left.cmp(right))
         })
 }
@@ -3744,7 +3746,7 @@ impl AdvancedAi {
                     })
                     .filter(|(risk, _, _)| *risk + 1.0 < risk_here)
                     .min_by(|a, b| {
-                        a.0.total_cmp(&b.0)
+                        a.0.chip_cmp(&b.0)
                             .then_with(|| a.1.cmp(&b.1))
                             .then_with(|| a.2.cmp(&b.2))
                     });
@@ -3849,7 +3851,7 @@ impl AdvancedAi {
                             .filter(|(_, risk, _)| *risk <= gun_risk_limit)
                             .min_by(|a, b| {
                                 a.0.cmp(&b.0)
-                                    .then_with(|| a.1.total_cmp(&b.1))
+                                    .then_with(|| a.1.chip_cmp(&b.1))
                                     .then_with(|| a.2.cmp(&b.2))
                             });
                         if let Some((_, _, pos)) = safe {

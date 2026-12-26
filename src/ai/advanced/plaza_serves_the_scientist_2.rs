@@ -97,6 +97,8 @@
 //! city.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// The Plaza tier buildings of a seat aiming at the Diplomatic Victory, in
 /// order. The Hall has no drawback; the Ministry is 3 Favor a turn.
@@ -194,7 +196,7 @@ impl AdvancedAi {
                     BasicAi::plaza_site_item(g, pid, cid)
                         .map(|item| (g.city_yields(cid).production, cid, item))
                 })
-                .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+                .max_by(|a, b| a.0.chip_cmp(&b.0).then(b.1.cmp(&a.1)))
                 .map(|(_, cid, item)| (cid, item))
         });
         let Some((city, item)) = claim else {

@@ -2,6 +2,8 @@
 
 use super::super::super::siege_train::SiegeStage;
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl AdvancedAi {
     /// The Siege rows in order, each behind the one before it, and where the
@@ -141,7 +143,7 @@ impl AdvancedAi {
                 .get(cid)
                 .map_or(0.0, |rate| survey.city_value(*cid) * rate)
         };
-        cities.sort_by_shared(|a, b| weight(b).total_cmp(&weight(a)));
+        cities.sort_by_shared(|a, b| weight(b).chip_cmp(&weight(a)));
         if !rates.is_empty() {
             let read: Vec<String> = cities
                 .iter()

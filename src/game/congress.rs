@@ -11,6 +11,8 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::rules::ResolutionSide;
 
 #[cfg(test)]
@@ -634,7 +636,7 @@ impl Game {
                             self.congress_vote_cost(*votes) / available
                         }
                     })
-                    .max_by(f64::total_cmp)
+                    .max_by(|a: &f64, b: &f64| a.chip_cmp(b))
                     .unwrap_or(0.0)
             };
             let mut outcome_totals: BTreeMap<String, u32> = BTreeMap::new();
@@ -646,7 +648,7 @@ impl Game {
                 left.1
                     .cmp(&right.1)
                     .then_with(|| {
-                        tie_break_share(&left.0, None).total_cmp(&tie_break_share(&right.0, None))
+                        tie_break_share(&left.0, None).chip_cmp(&tie_break_share(&right.0, None))
                     })
                     .then_with(|| right.0.cmp(&left.0))
             }) else {
@@ -664,7 +666,7 @@ impl Game {
                     .cmp(&right.1)
                     .then_with(|| {
                         tie_break_share(&winning_outcome, Some(&left.0))
-                            .total_cmp(&tie_break_share(&winning_outcome, Some(&right.0)))
+                            .chip_cmp(&tie_break_share(&winning_outcome, Some(&right.0)))
                     })
                     .then_with(|| right.0.cmp(&left.0))
             }) else {

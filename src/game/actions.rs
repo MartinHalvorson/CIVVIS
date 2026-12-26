@@ -12,6 +12,8 @@
 
 use super::experience::MAX_LEVEL;
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
 use std::rc::Rc;
@@ -2171,7 +2173,7 @@ impl Game {
                         })
                         .filter_map(|spec| spec.effects.get("rock_concert_tourism").copied())
                         .filter(|value| value.is_finite() && *value > 0.0)
-                        .min_by(f64::total_cmp)
+                        .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
                         .unwrap_or(0.0)
                 } else {
                     building_tourism
@@ -5730,10 +5732,7 @@ impl Game {
             })
             .collect();
         candidates.sort_by_shared(|left, right| {
-            right
-                .1
-                .total_cmp(&left.1)
-                .then_with(|| left.0.cmp(&right.0))
+            right.1.chip_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
         });
         for (unit, _) in candidates.into_iter().take(disbands as usize) {
             self.remove_unit(unit);

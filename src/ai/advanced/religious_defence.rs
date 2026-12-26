@@ -69,6 +69,8 @@
 //! Diff, while the standard screen can still price it like every other opt-in.
 
 use super::AdvancedAi;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, City, Game};
 use crate::Pos;
 
@@ -427,7 +429,7 @@ impl AdvancedAi {
             .filter(|(share, _)| *share >= HERESY_WORTH_A_CHARGE)
             .max_by(|left, right| {
                 left.0
-                    .total_cmp(&right.0)
+                    .chip_cmp(&right.0)
                     .then_with(|| g.wdist(here, right.1).cmp(&g.wdist(here, left.1)))
                     .then_with(|| right.1.cmp(&left.1))
             })

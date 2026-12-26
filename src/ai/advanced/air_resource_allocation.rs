@@ -2,6 +2,8 @@
 //! land units may spend only what the wing does not need.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 mod defender_upgrades;
 mod native_lake_upgrade;
@@ -65,7 +67,7 @@ impl AdvancedAi {
             .max_by(|left, right| {
                 g.rules.units[*left]
                     .strength
-                    .total_cmp(&g.rules.units[*right].strength)
+                    .chip_cmp(&g.rules.units[*right].strength)
                     .then_with(|| right.cmp(left))
             })
             .map(|kind| {

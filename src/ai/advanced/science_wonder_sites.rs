@@ -25,6 +25,8 @@
 
 use super::settling::{board_wonder_proximity, BoardWonderProximity};
 use super::{AdvancedAi, SETTLEMENT_FORECAST_POPULATION};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::Game;
 use crate::rules::Yields;
 use crate::shared_sort::SharedSort;
@@ -168,7 +170,7 @@ impl AdvancedAi {
             }
         }
         if science.len() > 1 {
-            science.sort_by_shared(|left, right| right.total_cmp(left));
+            science.sort_by_shared(|left, right| right.chip_cmp(left));
             science.truncate(SETTLEMENT_FORECAST_POPULATION);
         }
         science

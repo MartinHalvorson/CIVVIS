@@ -73,6 +73,8 @@
 //! Off, or for a seat aiming elsewhere, nothing changes.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Bound on concurrent Apostles; the estimated remaining workload raises the
 /// target up to this ceiling. Charges alone do not guarantee conversions.
@@ -204,7 +206,7 @@ impl AdvancedAi {
                 .iter()
                 .filter_map(|cid| g.unit_purchase_cost(pid, *cid, unit, "faith"))
                 .map(|price| price * scale)
-                .min_by(f64::total_cmp)
+                .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
         };
         quote("apostle", 1.0).or_else(|| quote("missionary", APOSTLE_PRICE_RATIO))
     }
@@ -578,8 +580,8 @@ impl AdvancedAi {
                     best.as_ref()
                         .is_none_or(|(old_turns, old_faith, old_city, old_pos, _)| {
                             old_turns
-                                .total_cmp(&turns)
-                                .then(faith.total_cmp(old_faith))
+                                .chip_cmp(&turns)
+                                .then(faith.chip_cmp(old_faith))
                                 .then(old_city.cmp(&cid))
                                 .then(old_pos.cmp(pos))
                                 .is_gt()
@@ -634,11 +636,7 @@ impl AdvancedAi {
                 }
                 let faith = g.district_yields(*district, *pos).faith;
                 let better = best.as_ref().is_none_or(|(f, p, c, _)| {
-                    faith
-                        .total_cmp(f)
-                        .then(pop.cmp(p))
-                        .then(c.cmp(&cid))
-                        .is_gt()
+                    faith.chip_cmp(f).then(pop.cmp(p)).then(c.cmp(&cid)).is_gt()
                 });
                 if better {
                     best = Some((faith, pop, cid, item.clone()));

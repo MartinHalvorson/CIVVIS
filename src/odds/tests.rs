@@ -1,4 +1,6 @@
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Game, GameOptions};
 use std::collections::BTreeSet;
 
@@ -618,7 +620,7 @@ fn the_now_odds_beat_the_start_forecast() {
             score.games += 1;
             let favourite = odds
                 .iter()
-                .max_by(|a, b| a.1.now.total_cmp(&b.1.now))
+                .max_by(|a, b| a.1.now.chip_cmp(&b.1.now))
                 .map(|(pid, _)| *pid)
                 .expect("a table has seats");
             score.favourite_wins += u32::from(winners.contains(&favourite));

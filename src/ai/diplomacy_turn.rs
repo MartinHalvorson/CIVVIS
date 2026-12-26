@@ -11,6 +11,8 @@
 //! the code is otherwise unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::EmergencyProposal;
 
 impl BasicAi {
@@ -362,7 +364,7 @@ impl BasicAi {
                         .get(first)
                         .copied()
                         .unwrap_or(0.0)
-                        .total_cmp(
+                        .chip_cmp(
                             &g.players[pid]
                                 .grievances
                                 .get(second)

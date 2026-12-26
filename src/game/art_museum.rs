@@ -18,6 +18,8 @@
 use super::automatic_themes::{printed_yields, AutomaticThemes};
 use super::tourism::printed_work_tourism;
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// The types of an artist's three works, from `GreatWorks`.
 fn art_types(artist: &str) -> Option<[&'static str; 3]> {
@@ -458,7 +460,7 @@ impl Game {
         // New artists take the slots that would pay their next work least.
         open.sort_by_shared(|a, b| {
             let pays = |hall: Name| repeated_artist_pays(hall).0;
-            pays(a.0).total_cmp(&pays(b.0))
+            pays(a.0).chip_cmp(&pays(b.0))
         });
         let first = halls.len();
         halls.extend(open.iter().map(|(hall, _)| (*hall, Vec::new())));

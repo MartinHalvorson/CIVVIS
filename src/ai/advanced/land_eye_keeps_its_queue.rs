@@ -55,6 +55,8 @@
 //! Journal: "to give the empire a land eye". Counter: `land_eye_claims`.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use std::collections::{HashSet, VecDeque};
 
 /// The longest a replacement eye may take and still keep or take a queue, in
@@ -240,7 +242,7 @@ impl AdvancedAi {
                 g.can_produce(pid, cid, &item)
                     .then(|| (Self::land_eye_launch_turns(g, pid, cid, &item), cid, item))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         let Some((turns, city, item)) = claim else {
             return;
         };

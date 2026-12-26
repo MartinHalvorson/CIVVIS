@@ -203,6 +203,8 @@
 //! the kill plan's own vetoes and values are unchanged. Census
 //! `battle_plan_doomed`; one Decision line per plan when it fires.
 
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 use crate::small_list::SmallList;
 use std::collections::{BTreeMap, BTreeSet};
@@ -2385,7 +2387,7 @@ fn search_kill_sequence(
         // function of the board alone.
         next.sort_by_shared(|a, b| {
             b.score
-                .total_cmp(&a.score)
+                .chip_cmp(&a.score)
                 .then_with(|| a.blows().cmp(b.blows()))
         });
         next.truncate(BEAM_WIDTH);
@@ -2970,7 +2972,7 @@ impl AdvancedAi {
             })
             .collect();
         ranked.sort_by_shared(|a, b| {
-            b.0.total_cmp(&a.0)
+            b.0.chip_cmp(&a.0)
                 .then_with(|| a.1.cmp(&b.1))
                 .then_with(|| a.2.cmp(&b.2))
                 .then_with(|| a.3.cmp(&b.3))
@@ -3415,8 +3417,8 @@ impl AdvancedAi {
                     .collect();
                 keyed.sort_by_shared(|a, b| {
                     a.0.cmp(&b.0)
-                        .then_with(|| a.1.total_cmp(&b.1))
-                        .then_with(|| a.2.total_cmp(&b.2))
+                        .then_with(|| a.1.chip_cmp(&b.1))
+                        .then_with(|| a.2.chip_cmp(&b.2))
                         .then_with(|| a.3.cmp(&b.3))
                         .then_with(|| a.4.cmp(&b.4))
                         .then_with(|| a.5.cmp(&b.5))
@@ -3459,9 +3461,9 @@ impl AdvancedAi {
             // targets trimmed away. Constant false with the gene off.
             targets[*b]
                 .wall_threat
-                .total_cmp(&targets[*a].wall_threat)
+                .chip_cmp(&targets[*a].wall_threat)
                 .then_with(|| targets[*a].hp.cmp(&targets[*b].hp))
-                .then_with(|| targets[*b].kill_value.total_cmp(&targets[*a].kill_value))
+                .then_with(|| targets[*b].kill_value.chip_cmp(&targets[*a].kill_value))
                 .then_with(|| targets[*a].uid.cmp(&targets[*b].uid))
         });
         target_order.truncate(MAX_TARGETS);
@@ -3481,7 +3483,7 @@ impl AdvancedAi {
             (0..shooters.len()).filter(|&s| heaviest[s] > 0.0).collect();
         shooter_order.sort_by_shared(|&a, &b| {
             heaviest[b]
-                .total_cmp(&heaviest[a])
+                .chip_cmp(&heaviest[a])
                 .then_with(|| shooters[a].uid.cmp(&shooters[b].uid))
         });
         shooter_order.truncate(MAX_SHOOTERS);
@@ -4772,7 +4774,7 @@ impl AdvancedAi {
                     .then_with(|| b.1.cmp(&a.1))
                     .then_with(|| b.2.cmp(&a.2))
                     .then_with(|| b.3.cmp(&a.3))
-                    .then_with(|| b.4.total_cmp(&a.4))
+                    .then_with(|| b.4.chip_cmp(&a.4))
                     .then_with(|| a.5.cmp(&b.5))
                     .then_with(|| a.6.cmp(&b.6))
             });
@@ -4850,7 +4852,7 @@ impl AdvancedAi {
                     .collect();
                 blockers.sort_by_shared(|a, b| {
                     b.0.cmp(&a.0)
-                        .then_with(|| b.1.total_cmp(&a.1))
+                        .then_with(|| b.1.chip_cmp(&a.1))
                         .then_with(|| a.2.cmp(&b.2))
                         .then_with(|| a.3.cmp(&b.3))
                         .then_with(|| a.4.cmp(&b.4))
@@ -4893,7 +4895,7 @@ impl AdvancedAi {
                     .collect();
                 candidates.sort_by_shared(|a, b| {
                     a.0.cmp(&b.0)
-                        .then_with(|| b.1.total_cmp(&a.1))
+                        .then_with(|| b.1.chip_cmp(&a.1))
                         .then_with(|| a.2.cmp(&b.2))
                         .then_with(|| a.3.cmp(&b.3))
                 });
@@ -4937,7 +4939,7 @@ impl AdvancedAi {
             candidates.sort_by_shared(|a, b| {
                 b.0.cmp(&a.0)
                     .then_with(|| b.1.cmp(&a.1))
-                    .then_with(|| b.2.total_cmp(&a.2))
+                    .then_with(|| b.2.chip_cmp(&a.2))
                     .then_with(|| a.3.cmp(&b.3))
                     .then_with(|| a.4.cmp(&b.4))
             });
@@ -5283,7 +5285,7 @@ impl AdvancedAi {
                     })
                     .collect();
                 candidates.sort_by_shared(|a, b| {
-                    b.0.total_cmp(&a.0)
+                    b.0.chip_cmp(&a.0)
                         .then_with(|| a.1.cmp(&b.1))
                         .then_with(|| a.2.cmp(&b.2))
                 });
@@ -5357,7 +5359,7 @@ impl AdvancedAi {
                     .collect();
                 candidates.sort_by_shared(|a, b| {
                     a.0.cmp(&b.0)
-                        .then_with(|| b.1.total_cmp(&a.1))
+                        .then_with(|| b.1.chip_cmp(&a.1))
                         .then_with(|| a.2.cmp(&b.2))
                         .then_with(|| a.3.cmp(&b.3))
                 });
@@ -5404,7 +5406,7 @@ impl AdvancedAi {
                 candidates.sort_by_shared(|a, b| {
                     b.0.cmp(&a.0)
                         .then_with(|| b.1.cmp(&a.1))
-                        .then_with(|| b.2.total_cmp(&a.2))
+                        .then_with(|| b.2.chip_cmp(&a.2))
                         .then_with(|| a.3.cmp(&b.3))
                         .then_with(|| a.4.cmp(&b.4))
                 });
@@ -5441,7 +5443,7 @@ impl AdvancedAi {
                     .collect();
                 candidates.sort_by_shared(|a, b| {
                     b.0.cmp(&a.0)
-                        .then_with(|| b.1.total_cmp(&a.1))
+                        .then_with(|| b.1.chip_cmp(&a.1))
                         .then_with(|| a.2.cmp(&b.2))
                         .then_with(|| a.3.cmp(&b.3))
                 });

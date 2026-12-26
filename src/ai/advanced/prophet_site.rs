@@ -40,6 +40,8 @@
 //! (headless games), keep the shipped behaviour for those parts.
 
 use super::{AdvancedAi, StrategicPlan};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::think;
@@ -247,7 +249,7 @@ impl AdvancedAi {
                 });
                 Some((turns, cid, item))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then(a.1.cmp(&b.1)))
             .map(|(_, cid, item)| (cid, item))
     }
 

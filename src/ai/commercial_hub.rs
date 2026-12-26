@@ -15,6 +15,8 @@
 //! and units the turn they are threatened, and our own purchases are
 //! Gold-limited.
 use super::BasicAi;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Game, Item};
 use crate::shared_sort::SharedSort;
 use crate::think;
@@ -205,8 +207,8 @@ impl BasicAi {
                 .map(|pos| (pos, g.district_yields(hub, pos)))
                 .max_by(|a, b| {
                     a.1.gold
-                        .total_cmp(&b.1.gold)
-                        .then(a.1.total().total_cmp(&b.1.total()))
+                        .chip_cmp(&b.1.gold)
+                        .then(a.1.total().chip_cmp(&b.1.total()))
                         .then(b.0.cmp(&a.0))
                 })
                 .map(|(pos, _)| pos)
@@ -230,7 +232,7 @@ impl BasicAi {
                     .then(|| (g.city_yields(city).production, city, pos))
             })
             .collect();
-        ranked.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        ranked.sort_by_shared(|a, b| b.0.chip_cmp(&a.0).then(a.1.cmp(&b.1)));
         let pos = ranked
             .iter()
             .take(open)

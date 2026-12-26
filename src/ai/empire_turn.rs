@@ -13,6 +13,8 @@
 //! the code is otherwise unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 
 impl BasicAi {
@@ -728,7 +730,7 @@ impl BasicAi {
             .into_iter()
             .filter(|city| !g.players[pid].governors.contains(city))
             .filter_map(|city| self.loyalty_emergency(g, city).map(|emerg| (emerg, city)))
-            .min_by(|(le, lc), (re, rc)| le.total_cmp(re).then(lc.cmp(rc)))
+            .min_by(|(le, lc), (re, rc)| le.chip_cmp(re).then(lc.cmp(rc)))
             .map(|(_, city)| city);
         let Some(target) = target else { return false };
         let target_loyalty = g.cities[&target].loyalty;
@@ -794,7 +796,7 @@ impl BasicAi {
                 left.0
                     .cmp(&right.0)
                     .then(left.1.cmp(&right.1))
-                    .then(left.2.total_cmp(&right.2))
+                    .then(left.2.chip_cmp(&right.2))
                     .then(left.3.cmp(&right.3))
             })
             .map(|(_, _, _, _, action)| action);

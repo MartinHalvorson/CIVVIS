@@ -1,6 +1,8 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::ai::advanced::VictoryTarget;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Seat 0 with three idle cities and the Diplomatic Service and Nationalism
 /// civics (Spy capacity 2); seat 1 a met rival with one city, a Spaceport we
@@ -110,7 +112,7 @@ fn top(g: &Game, among: &[u32], n: usize) -> BTreeSet<u32> {
         .iter()
         .map(|cid| (g.city_yields(*cid).production, *cid))
         .collect();
-    ranked.sort_by(|(l, lc), (r, rc)| r.total_cmp(l).then(lc.cmp(rc)));
+    ranked.sort_by(|(l, lc), (r, rc)| r.chip_cmp(l).then(lc.cmp(rc)));
     ranked.into_iter().take(n).map(|(_, cid)| cid).collect()
 }
 
@@ -190,7 +192,7 @@ fn walls_settlers_and_threatened_cities_keep_their_queues() {
     by_rank.sort_by(|l, r| {
         g.city_yields(*r)
             .production
-            .total_cmp(&g.city_yields(*l).production)
+            .chip_cmp(&g.city_yields(*l).production)
             .then(l.cmp(r))
     });
     let (first, second, third) = (by_rank[0], by_rank[1], by_rank[2]);

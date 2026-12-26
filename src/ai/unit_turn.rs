@@ -16,6 +16,8 @@
 //! the code is otherwise unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use std::cell::RefCell;
 
 mod exploration;
@@ -321,7 +323,7 @@ impl BasicAi {
         let right_incoming = incoming(right);
         (left_incoming == 0.0)
             .cmp(&(right_incoming == 0.0))
-            .then_with(|| right_incoming.total_cmp(&left_incoming))
+            .then_with(|| right_incoming.chip_cmp(&left_incoming))
             .then(left.healing.cmp(&right.healing))
             .then(left.city.cmp(&right.city))
             .then(left.distance_from_danger.cmp(&right.distance_from_danger))

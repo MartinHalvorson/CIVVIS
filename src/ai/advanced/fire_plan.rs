@@ -45,6 +45,8 @@
 //! no-harm check afterwards. See `docs/DOCTRINE_ARENA.md`, "The gate for a
 //! tactical gene".
 
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeMap;
 
@@ -133,7 +135,7 @@ impl AdvancedAi {
                         let other = &g.units[id];
                         crate::game::effective_strength(g.unit_strength(other, true), other.hp)
                     };
-                    strength(a).total_cmp(&strength(b)).then_with(|| a.cmp(b))
+                    strength(a).chip_cmp(&strength(b)).then_with(|| a.cmp(b))
                 })
             else {
                 continue;
@@ -196,7 +198,7 @@ impl AdvancedAi {
                 available.sort_by_shared(|a, b| {
                     a.unit
                         .cmp(&b.unit)
-                        .then_with(|| b.damage.total_cmp(&a.damage))
+                        .then_with(|| b.damage.chip_cmp(&a.damage))
                 });
                 available.dedup_by_key(|shot| shot.unit);
                 // Ranged first — a shot returns nothing — then the heaviest
@@ -205,7 +207,7 @@ impl AdvancedAi {
                 available.sort_by_shared(|a, b| {
                     b.ranged
                         .cmp(&a.ranged)
-                        .then_with(|| b.damage.total_cmp(&a.damage))
+                        .then_with(|| b.damage.chip_cmp(&a.damage))
                         .then_with(|| a.unit.cmp(&b.unit))
                 });
                 let mut chosen: Vec<&Shot> = Vec::new();

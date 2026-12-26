@@ -91,6 +91,8 @@
 //! `duel-peace-takes-the-bargain-wonders:`.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// The fewest cities the claim acts for, as the Diplomatic-point wonder
 /// claim and the live race's ordinary lane.
@@ -240,7 +242,7 @@ impl AdvancedAi {
                     .then_some((item, turns))
             })
             .min_by(|a, b| {
-                a.1.total_cmp(&b.1)
+                a.1.chip_cmp(&b.1)
                     .then_with(|| format!("{:?}", a.0).cmp(&format!("{:?}", b.0)))
             })
     }

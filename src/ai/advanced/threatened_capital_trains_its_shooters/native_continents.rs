@@ -1,6 +1,8 @@
 //! Protect one short capital shooter against a local Deity Continents breach.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::MIRRORED_SEAT;
 use crate::setup::{GameSpeed, MapScript};
 
@@ -114,8 +116,8 @@ impl AdvancedAi {
                 .then_some((spec.ranged_attack_strength(), turns, *unit, item))
             })
             .max_by(|a, b| {
-                a.0.total_cmp(&b.0)
-                    .then_with(|| b.1.total_cmp(&a.1))
+                a.0.chip_cmp(&b.0)
+                    .then_with(|| b.1.chip_cmp(&a.1))
                     .then_with(|| b.2.cmp(&a.2))
             })
             .map(|(_, _, _, item)| item)?;

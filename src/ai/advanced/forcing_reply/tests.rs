@@ -1,4 +1,6 @@
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 fn board(globe: bool) -> Game {
     let mut g = Game::new_full(2, 24, 18, 73_730_001, 120, 0, false);
@@ -146,7 +148,7 @@ fn expanded(position: &Game, victim: u32, depth: usize) -> f64 {
         let label = AdvancedAi::forcing_reply_label(&action, &followup);
         scored.push((value, label, branch));
     }
-    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    scored.sort_by(|a, b| b.0.chip_cmp(&a.0).then(a.1.cmp(&b.1)));
     scored
         .into_iter()
         .take(AdvancedAi::FORCING_REPLY_WIDTH)

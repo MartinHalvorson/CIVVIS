@@ -46,6 +46,8 @@
 //! Off, nothing changes.
 
 use super::{AdvancedAi, StrategicPlan, VictoryTarget};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::reasoning::plain;
@@ -139,7 +141,7 @@ impl AdvancedAi {
         improvements
             .chain(buildings)
             .filter(|(value, _, civic)| *value > 0.0 && on_road(*civic))
-            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .max_by(|a, b| a.0.chip_cmp(&b.0))
             .map(|(_, source, civic)| (source, civic))
     }
 
@@ -254,7 +256,7 @@ impl AdvancedAi {
                 });
                 Some((turns, cid))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            .min_by(|a, b| a.0.chip_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         let Some((turns, cid)) = choice else {
             return;
         };

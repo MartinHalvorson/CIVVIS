@@ -49,6 +49,8 @@
 
 use super::{AdvancedAi, StrategicPlan};
 use crate::ai::BasicAi;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, Game, Item};
 use crate::think;
 
@@ -179,7 +181,7 @@ impl AdvancedAi {
                             BasicAi::plaza_site_item(g, pid, cid)
                                 .map(|item| (g.city_yields(cid).production, cid, item))
                         })
-                        .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+                        .max_by(|a, b| a.0.chip_cmp(&b.0).then(b.1.cmp(&a.1)))
                         .map(|(_, cid, item)| (cid, item))
                 })
         });

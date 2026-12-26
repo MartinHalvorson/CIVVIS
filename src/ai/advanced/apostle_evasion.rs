@@ -55,6 +55,8 @@
 //! Exactly the shipped behaviour with the gene off or no threat in sight.
 
 use super::{AdvancedAi, VictoryTarget};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, Game};
 use crate::shared_sort::SharedSort;
 use crate::Pos;
@@ -261,7 +263,7 @@ impl AdvancedAi {
             .filter_map(|threat| Self::threat_exchange_at(g, threat, ours, pos))
             .map(|(dealt, _, _)| dealt * BLOW_AT_THE_QUARTILE)
             .collect();
-        blows.sort_by_shared(|a, b| b.total_cmp(a));
+        blows.sort_by_shared(|a, b| b.chip_cmp(a));
         let heaviest: f64 = blows.iter().take(BLOWS_IN_A_TURN).sum();
         if heaviest >= f64::from(unit.hp) {
             blows.len()

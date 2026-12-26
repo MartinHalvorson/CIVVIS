@@ -19,6 +19,8 @@
 //! code is otherwise unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::adjacency::PlotAdjacencies;
 use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
@@ -862,7 +864,7 @@ impl AdvancedAi {
         ) {
             let keep = best.as_ref().is_some_and(|kept| {
                 kept.accumulated
-                    .total_cmp(&state.accumulated)
+                    .chip_cmp(&state.accumulated)
                     .then_with(|| {
                         state.selected[..state.selected_len]
                             .cmp(&kept.selected[..kept.selected_len])
@@ -922,7 +924,7 @@ impl AdvancedAi {
                             total.add(tile.yields);
                             let output = Self::settlement_output_value(total, population);
                             let acc = state.accumulated + remaining * output;
-                            if best.is_none() || acc.total_cmp(&best_acc).is_ge() {
+                            if best.is_none() || acc.chip_cmp(&best_acc).is_ge() {
                                 let mut branch = *state;
                                 branch.selected[branch.selected_len] = index;
                                 branch.selected_len += 1;
@@ -966,7 +968,7 @@ impl AdvancedAi {
                                 sel[3] as u8,
                             ]);
                             fast_keys.push((rank, sel_pack, parent_i as u16, index as u16));
-                        } else if best.is_none() || acc.total_cmp(&best_acc).is_ge() {
+                        } else if best.is_none() || acc.chip_cmp(&best_acc).is_ge() {
                             let mut branch = *state;
                             branch.selected[branch.selected_len] = index;
                             branch.selected_len += 1;
@@ -985,7 +987,7 @@ impl AdvancedAi {
                     |&(left_rank, left_pack, _, _): &(f64, u32, u16, u16),
                      &(right_rank, right_pack, _, _): &(f64, u32, u16, u16)| {
                         right_rank
-                            .total_cmp(&left_rank)
+                            .chip_cmp(&left_rank)
                             .then_with(|| left_pack.cmp(&right_pack))
                     };
                 if fast_keys.len() > SETTLEMENT_FORECAST_BEAM {
@@ -1052,7 +1054,7 @@ impl AdvancedAi {
                         total.add(tile.yields);
                         let output = Self::settlement_output_value(total, population);
                         let acc = state.accumulated + remaining * output;
-                        if best.is_none() || acc.total_cmp(&best_acc).is_ge() {
+                        if best.is_none() || acc.chip_cmp(&best_acc).is_ge() {
                             let mut branch = state;
                             branch.selected[branch.selected_len] = index;
                             branch.selected_len += 1;
@@ -1102,7 +1104,7 @@ impl AdvancedAi {
                         let state_idx = next_states.len() as u16;
                         next_states.push((0, branch));
                         next_keys.push((rank, sel_pack, state_idx));
-                    } else if best.is_none() || acc.total_cmp(&best_acc).is_ge() {
+                    } else if best.is_none() || acc.chip_cmp(&best_acc).is_ge() {
                         let mut branch = state;
                         branch.selected[branch.selected_len] = index;
                         branch.selected_len += 1;
@@ -1122,7 +1124,7 @@ impl AdvancedAi {
                     |&(left_rank, left_pack, _): &(f64, u32, u16),
                      &(right_rank, right_pack, _): &(f64, u32, u16)| {
                         right_rank
-                            .total_cmp(&left_rank)
+                            .chip_cmp(&left_rank)
                             .then_with(|| left_pack.cmp(&right_pack))
                     };
                 if next_keys.len() > SETTLEMENT_FORECAST_BEAM {
@@ -1136,7 +1138,7 @@ impl AdvancedAi {
                      &(right_rank, _, ri): &(f64, u32, u16)| {
                         let left = &next_states[li as usize].1;
                         let right = &next_states[ri as usize].1;
-                        right_rank.total_cmp(&left_rank).then_with(|| {
+                        right_rank.chip_cmp(&left_rank).then_with(|| {
                             left.selected[..left.selected_len]
                                 .cmp(&right.selected[..right.selected_len])
                         })

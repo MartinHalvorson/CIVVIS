@@ -42,6 +42,8 @@
 //! each step still passes the danger check. Off, nothing changes.
 
 use super::{AdvancedAi, StrategicPlan};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeSet;
@@ -179,7 +181,7 @@ impl AdvancedAi {
                     g.unit_strength(unit, false) * f64::from(unit.hp.clamp(0, 100)) / 100.0
                 };
                 blow(right)
-                    .total_cmp(&blow(left))
+                    .chip_cmp(&blow(left))
                     .then_with(|| left.cmp(right))
             });
             if let Some((taker, actions)) = self

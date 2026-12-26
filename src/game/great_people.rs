@@ -12,6 +12,8 @@
 
 use super::leader_grants::PrizePoints;
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::small_list::SmallList;
 
 mod errands;
@@ -2300,7 +2302,7 @@ impl Game {
                     (left, city)
                 })
             })
-            .max_by(|(a, a_id), (b, b_id)| a.total_cmp(b).then(b_id.cmp(a_id)));
+            .max_by(|(a, a_id), (b, b_id)| a.chip_cmp(b).then(b_id.cmp(a_id)));
         let Some((left, city)) = target else {
             return;
         };

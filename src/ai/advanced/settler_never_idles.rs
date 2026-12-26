@@ -71,6 +71,8 @@ use super::{
     SETTLEMENT_GLOBAL_PREFILTER_LIMIT, SETTLER_STEP_RISK_LIMIT,
 };
 use crate::ai::BasicAi;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, Game};
 use crate::shared_sort::SharedSort;
 use crate::think;
@@ -479,7 +481,7 @@ impl AdvancedAi {
                     .unwrap_or_else(|| g.wdist(from, *position) as f64 * moves.max(1.0) / 2.0);
                 *value -= Self::settle_sooner_walk_cost(turn_price, movement_cost);
             }
-            ranked.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+            ranked.sort_by_shared(|a, b| b.1.chip_cmp(&a.1).then(a.0.cmp(&b.0)));
         }
         self.set_aside_unpriceable_sites_cached(g, pid, cache, &mut ranked);
         // Unseen plots wait until no seen site passes either tier. Without

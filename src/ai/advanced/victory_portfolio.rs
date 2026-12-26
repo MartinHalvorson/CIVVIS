@@ -12,6 +12,8 @@
 //! percentages from different victory conditions are never compared as clocks.
 
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Game, Item};
 use crate::name::Name;
 use crate::rules::Yields;
@@ -700,7 +702,7 @@ impl AdvancedAi {
                 g.unit_purchase_cost(pid, *cid, "missionary", "faith")
                     .or_else(|| g.unit_purchase_cost(pid, *cid, "apostle", "faith"))
             })
-            .min_by(f64::total_cmp);
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b));
         let Some(price) = price.or_else(|| (needed_charges == 0.0).then_some(0.0)) else {
             forecast.bottleneck = "religious_purchase_capacity".into();
             return forecast;
@@ -869,13 +871,13 @@ impl AdvancedAi {
                         .map(|finish| (finish, estimate.confidence))
                 })
                 .filter(|(finish, _)| *finish <= f64::from(g.turn) + horizon)
-                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .min_by(|a, b| a.0.chip_cmp(&b.0))
         };
         let ours = best(pid);
         let rival = opponents(&view, pid)
             .into_iter()
             .filter_map(best)
-            .min_by(|a, b| a.0.total_cmp(&b.0));
+            .min_by(|a, b| a.0.chip_cmp(&b.0));
         let (race, confidence) = match (ours, rival) {
             (Some((ours, a)), Some((theirs, b))) => {
                 ((0.5 + (theirs - ours) / horizon).clamp(0.0, 1.0), a.min(b))

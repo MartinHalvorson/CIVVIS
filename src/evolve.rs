@@ -5,6 +5,8 @@
 //! Artifacts in evolved/: best.json (validated champion), archive.json
 //! (opponent hall of fame), population.json (resume state), history.csv
 //! (training, uncertainty, and fixed-seed holdout fitness per generation).
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 use std::fs;
 use std::io::Write;
@@ -96,8 +98,8 @@ impl PromotionGate {
         PromotionGate {
             p0,
             p1,
-            win_log_likelihood: (p1 / p0).ln(),
-            loss_log_likelihood: ((1.0 - p1) / (1.0 - p0)).ln(),
+            win_log_likelihood: (p1 / p0).pm_ln(),
+            loss_log_likelihood: ((1.0 - p1) / (1.0 - p0)).pm_ln(),
             max_games,
         }
     }

@@ -26,6 +26,8 @@
 //!   so a 1-2 city survivor can still establish its core.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 
 /// Turns the post-peace defense hold lasts after a routed/outmatched peace.
@@ -228,7 +230,7 @@ impl AdvancedAi {
                     })
             })
             .map(|other| (other.id, g.military_power(other.id)))
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))?;
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then(b.0.cmp(&a.0)))?;
         (my_power < strongest.1 * POST_PEACE_SAFE_RATIO).then_some(strongest)
     }
 
@@ -630,7 +632,7 @@ impl AdvancedAi {
                     defender_picks.push((has_local_shooter, turns, cid, item));
                 }
                 defender_picks.sort_by_shared(|a, b| {
-                    a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2))
+                    a.0.cmp(&b.0).then(a.1.chip_cmp(&b.1)).then(a.2.cmp(&b.2))
                 });
                 for (_, turns, cid, item) in defender_picks {
                     if queued_defenders >= POST_PEACE_DEFENDERS_AT_ONCE {

@@ -47,6 +47,8 @@
 //! ground-army recovery pick (174658Z t94).
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl AdvancedAi {
     /// The goal step this gene puts in place of `goal_pick` on the way to
@@ -87,7 +89,7 @@ impl AdvancedAi {
         } else {
             steps.iter().copied().min_by(|a, b| {
                 self.beeline_step_cost(g, a.as_str(), true)
-                    .total_cmp(&self.beeline_step_cost(g, b.as_str(), true))
+                    .chip_cmp(&self.beeline_step_cost(g, b.as_str(), true))
                     .then(a.cmp(b))
             })
         }?;

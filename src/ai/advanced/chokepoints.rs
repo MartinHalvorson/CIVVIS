@@ -40,6 +40,8 @@
 //! clone starts empty.
 
 use super::AdvancedAi;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::fast_map::FastMap;
 use crate::game::Game;
 use crate::hex::Neighbors;
@@ -953,7 +955,7 @@ impl AdvancedAi {
             fn score_cmp(&self, other: &Self) -> std::cmp::Ordering {
                 self.is_war
                     .cmp(&other.is_war)
-                    .then_with(|| self.pass.total_cmp(&other.pass))
+                    .then_with(|| self.pass.chip_cmp(&other.pass))
                     .then_with(|| self.rival_dist.cmp(&other.rival_dist))
                     .then_with(|| self.cost_centis.cmp(&other.cost_centis))
                     .then_with(|| self.cid_key.cmp(&other.cid_key))
@@ -1351,7 +1353,7 @@ impl AdvancedAi {
         impl WarBuyoutPick {
             fn score_cmp(&self, other: &Self) -> std::cmp::Ordering {
                 self.pass
-                    .total_cmp(&other.pass)
+                    .chip_cmp(&other.pass)
                     .then_with(|| self.rival_dist.cmp(&other.rival_dist))
                     .then_with(|| self.cost_centis.cmp(&other.cost_centis))
                     .then_with(|| self.cid_key.cmp(&other.cid_key))
@@ -1732,7 +1734,7 @@ impl AdvancedAi {
                     ))
                 })
                 .max_by(|a, b| {
-                    a.0.total_cmp(&b.0)
+                    a.0.chip_cmp(&b.0)
                         .then_with(|| a.1.cmp(&b.1))
                         .then_with(|| a.2.cmp(&b.2))
                 });
@@ -1857,7 +1859,7 @@ impl AdvancedAi {
                     ))
                 })
                 .max_by(|a, b| {
-                    a.0.total_cmp(&b.0)
+                    a.0.chip_cmp(&b.0)
                         .then_with(|| a.1.cmp(&b.1))
                         .then_with(|| a.2.cmp(&b.2))
                 });

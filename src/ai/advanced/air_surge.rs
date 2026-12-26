@@ -61,6 +61,8 @@
 //! not a change to which victory the planner aims at.
 
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::reasoning::plain;
@@ -492,7 +494,7 @@ impl AdvancedAi {
             .max_by(|left, right| {
                 g.rules.units[*left]
                     .ranged_attack_strength()
-                    .total_cmp(&g.rules.units[*right].ranged_attack_strength())
+                    .chip_cmp(&g.rules.units[*right].ranged_attack_strength())
                     .then_with(|| right.cmp(left))
             })
             .or(Some(base))
@@ -538,7 +540,7 @@ impl AdvancedAi {
                 .max_by(|left, right| {
                     g.rules.units[*left]
                         .strength
-                        .total_cmp(&g.rules.units[*right].strength)
+                        .chip_cmp(&g.rules.units[*right].strength)
                         .then_with(|| right.cmp(left))
                 })
         };
@@ -1206,7 +1208,7 @@ impl AdvancedAi {
                 })
                 .collect();
             objectives.sort_by_shared(|left, right| {
-                left.0.total_cmp(&right.0).then(left.1.id.cmp(&right.1.id))
+                left.0.chip_cmp(&right.0).then(left.1.id.cmp(&right.1.id))
             });
             for (score, city) in objectives {
                 // The wing has to be able to hit it from home, and the escort
@@ -2408,7 +2410,7 @@ impl AdvancedAi {
             .max_by(|a, b| {
                 g.city_yields(*a)
                     .production
-                    .total_cmp(&g.city_yields(*b).production)
+                    .chip_cmp(&g.city_yields(*b).production)
                     .then_with(|| b.cmp(a))
             })
     }
@@ -2496,7 +2498,7 @@ impl AdvancedAi {
                 )
             })
             .collect();
-        rates.sort_by_shared(|left, right| right.0.total_cmp(&left.0).then(left.1.cmp(&right.1)));
+        rates.sort_by_shared(|left, right| right.0.chip_cmp(&left.0).then(left.1.cmp(&right.1)));
         rates
             .into_iter()
             .find(|(_, cid)| match item {
@@ -2814,7 +2816,7 @@ impl AdvancedAi {
                             });
                             Some(waiting + wing_turns(cid)?)
                         })
-                        .min_by(f64::total_cmp)
+                        .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
                 })
                 .flatten();
         // ★★ ONE AIRFIELD TRAINED THE WHOLE LAUNCH WING. Live King
@@ -2852,7 +2854,7 @@ impl AdvancedAi {
                         });
                         Some(waiting.max(eta) + wing_turns(cid)?)
                     })
-                    .min_by(f64::total_cmp)
+                    .min_by(|a: &f64, b: &f64| a.chip_cmp(b))
                     .map(|deadline| (deadline, eta, per_bomber))
             })
             .flatten();

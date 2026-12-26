@@ -13,6 +13,8 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use std::cell::RefCell;
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -181,7 +183,7 @@ impl Game {
                 let knowers = majors.iter().filter(|set| set.contains(*node)).count();
                 knowers > 0 && knowers * 100 >= majors.len() * CITY_STATE_LEARNS_PERCENT
             })
-            .min_by(|(a, x), (b, y)| x.cost.total_cmp(&y.cost).then_with(|| a.cmp(b)))
+            .min_by(|(a, x), (b, y)| x.cost.chip_cmp(&y.cost).then_with(|| a.cmp(b)))
             .map(|(node, _)| *node)
     }
 

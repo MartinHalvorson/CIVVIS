@@ -35,6 +35,8 @@
 //! chair made 110 and a Culture chair 640, and how often a rival won by
 //! Culture followed how many chairs a published genome sent there.
 use super::Game;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::rules::Yields;
 use serde::{Deserialize, Serialize};
 
@@ -274,7 +276,7 @@ impl Game {
         for ((factor, made), live) in factors.into_iter().zip(made).zip(live) {
             if made > 0.0 {
                 let gap = live * citizens / made;
-                *factor = (*factor * gap.powf(STEP)).clamp(BOUNDS.0, BOUNDS.1);
+                *factor = (*factor * gap.pm_powf(STEP)).clamp(BOUNDS.0, BOUNDS.1);
             }
         }
         // RHAI's own Tourism has not been measured, so its field keeps what the
@@ -288,7 +290,7 @@ impl Game {
                 .sum();
             if tourism > 0.0 {
                 let gap = live * citizens / tourism;
-                curve.tourism = (curve.tourism * gap.powf(STEP)).clamp(BOUNDS.0, BOUNDS.1);
+                curve.tourism = (curve.tourism * gap.pm_powf(STEP)).clamp(BOUNDS.0, BOUNDS.1);
             }
         }
         self.ai_yield_curve = Some(curve);

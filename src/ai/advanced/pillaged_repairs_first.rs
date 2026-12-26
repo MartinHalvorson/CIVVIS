@@ -71,6 +71,8 @@
 //! host finished it at t135).
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// A hostile soldier this close to the pillaged site holds its repair: it
 /// would pillage the site again.
@@ -129,7 +131,7 @@ impl AdvancedAi {
                     .cmp(&rank(right))
                     .then_with(|| {
                         g.item_cost_for_city(pid, cid, left)
-                            .total_cmp(&g.item_cost_for_city(pid, cid, right))
+                            .chip_cmp(&g.item_cost_for_city(pid, cid, right))
                     })
                     .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
             })

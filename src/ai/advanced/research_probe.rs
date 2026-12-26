@@ -5,6 +5,8 @@
 
 use super::*;
 use crate::ai::Ai;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, Game};
 use crate::setup::GameSpeed;
 
@@ -1122,7 +1124,7 @@ fn live_seat_races_for_one_wonder_at_a_time_and_stock_still_refuses() {
         .filter(|item| matches!(item, Item::Wonder { wonder, .. } if wonder != "pyramids"))
         .min_by(|left, right| {
             game.item_remaining_cost_for_city(0, other, left)
-                .total_cmp(&game.item_remaining_cost_for_city(0, other, right))
+                .chip_cmp(&game.item_remaining_cost_for_city(0, other, right))
         });
     if let Some(another) = &another {
         assert!(

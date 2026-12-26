@@ -1,6 +1,8 @@
 //! What the board asks for this turn: every row, and the order they stand in.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 mod defend;
 mod field;
@@ -252,7 +254,7 @@ impl AdvancedAi {
     pub(super) fn order_board_rows(rows: &mut Vec<Objective>) {
         rows.sort_by_shared(|a, b| {
             b.score()
-                .total_cmp(&a.score())
+                .chip_cmp(&a.score())
                 .then_with(|| a.key.cmp(&b.key))
         });
         // Urgency holds back offense, not a more valuable or earlier-due

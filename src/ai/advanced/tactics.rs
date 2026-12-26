@@ -12,6 +12,8 @@
 //! the code is otherwise unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 use crate::small_list::SmallList;
 
@@ -1412,9 +1414,7 @@ impl AdvancedAi {
         // value found. The order of comparison is the `max_by` this replaced:
         // the higher value, then the lower position, so the same target wins.
         let better = |left: (f64, Pos), right: (f64, Pos)| {
-            left.0
-                .total_cmp(&right.0)
-                .then_with(|| right.1.cmp(&left.1))
+            left.0.chip_cmp(&right.0).then_with(|| right.1.cmp(&left.1))
         };
         let mut pillages: Vec<(f64, Pos, Action)> = legal
             .iter()
@@ -1633,11 +1633,7 @@ impl AdvancedAi {
                 )),
                 _ => None,
             })
-            .max_by(|left, right| {
-                left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| right.1.cmp(&left.1))
-            });
+            .max_by(|left, right| left.0.chip_cmp(&right.0).then_with(|| right.1.cmp(&left.1)));
         let best_pillage = self.best_air_pillage(g, pid, uid, &legal);
         let best_priority = legal
             .iter()
@@ -1649,30 +1645,17 @@ impl AdvancedAi {
                 )),
                 _ => None,
             })
-            .max_by(|left, right| {
-                left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| right.1.cmp(&left.1))
-            });
+            .max_by(|left, right| left.0.chip_cmp(&right.0).then_with(|| right.1.cmp(&left.1)));
         let best_attack = best_strike
             .clone()
             .into_iter()
             .chain(best_priority.clone())
-            .max_by(|left, right| {
-                left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| right.1.cmp(&left.1))
-            });
-        let best_mission =
-            best_attack
-                .clone()
-                .into_iter()
-                .chain(best_pillage)
-                .max_by(|left, right| {
-                    left.0
-                        .total_cmp(&right.0)
-                        .then_with(|| right.1.cmp(&left.1))
-                });
+            .max_by(|left, right| left.0.chip_cmp(&right.0).then_with(|| right.1.cmp(&left.1)));
+        let best_mission = best_attack
+            .clone()
+            .into_iter()
+            .chain(best_pillage)
+            .max_by(|left, right| left.0.chip_cmp(&right.0).then_with(|| right.1.cmp(&left.1)));
 
         let objective = match doctrine {
             UnitDoctrine::AirDefense => plan.threatened_city.or(plan.target_city),
@@ -1711,11 +1694,7 @@ impl AdvancedAi {
                     _ => None,
                 })
                 .filter(|(value, _, _)| *value > 0.0)
-                .max_by(|left, right| {
-                    left.0
-                        .total_cmp(&right.0)
-                        .then_with(|| right.1.cmp(&left.1))
-                })
+                .max_by(|left, right| left.0.chip_cmp(&right.0).then_with(|| right.1.cmp(&left.1)))
         });
 
         if doctrine == UnitDoctrine::AirStrike {
@@ -1798,11 +1777,7 @@ impl AdvancedAi {
                 }
                 _ => None,
             })
-            .max_by(|left, right| {
-                left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| right.1.cmp(&left.1))
-            })
+            .max_by(|left, right| left.0.chip_cmp(&right.0).then_with(|| right.1.cmp(&left.1)))
             .map(|(_, _, action)| action);
         let hostile_air_threat = g
             .units

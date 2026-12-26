@@ -12,6 +12,8 @@
 //!   free: Russia's opening five, a finished Wonder's two, a Lavra's.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// `CULTURE_COST_FIRST_PLOT`.
 const FIRST_PLOT: f64 = 10.0;
@@ -24,7 +26,7 @@ impl Game {
     /// Culture a city pays for its next tile once its Culture has already
     /// taken `grown` of them.
     pub(super) fn border_tile_price(&self, grown: u32) -> f64 {
-        let later = (LATER_PLOT_MULTIPLIER * f64::from(grown)).powf(LATER_PLOT_EXPONENT);
+        let later = (LATER_PLOT_MULTIPLIER * f64::from(grown)).pm_powf(LATER_PLOT_EXPONENT);
         self.game_speed.scale(FIRST_PLOT + later).floor()
     }
 }

@@ -2,6 +2,8 @@
 //! alliances, Embassies and Delegations.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl AdvancedAi {
     /// Accept or refuse every deal a rival has put to us.
@@ -174,7 +176,7 @@ impl AdvancedAi {
             })
             .max_by(|left, right| {
                 g.relationship_opinion(pid, left.id)
-                    .total_cmp(&g.relationship_opinion(pid, right.id))
+                    .chip_cmp(&g.relationship_opinion(pid, right.id))
                     .then(right.id.cmp(&left.id))
             })
             .map(|other| other.id);

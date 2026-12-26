@@ -4,6 +4,8 @@ use super::{
     AdvancedAi, Game, GrandStrategy, Name, GOVERNMENT_LADDER_BEHIND_WINDOW,
     GOVERNMENT_LADDER_WINDOW,
 };
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use std::collections::BTreeSet;
 
 /// A late government must leave twenty Standard turns to use its extra slots.
@@ -132,8 +134,8 @@ impl AdvancedAi {
                 (research_turns > 0 && affordable).then_some((cost / extra as f64, cost, goal))
             })
             .min_by(|a, b| {
-                a.0.total_cmp(&b.0)
-                    .then(a.1.total_cmp(&b.1))
+                a.0.chip_cmp(&b.0)
+                    .then(a.1.chip_cmp(&b.1))
                     .then(a.2.cmp(&b.2))
             })
             .map(|(_, _, goal)| goal.as_str())

@@ -22,6 +22,8 @@
 //! The defence handoffs that run after this claim still have the last word.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 pub(super) const WAR_FRONT_TILES: i32 = 8;
 const WAR_FRONT_STANDARD: u32 = 10;
@@ -147,7 +149,7 @@ impl AdvancedAi {
             })
             .map(|((_, rival), _)| (*rival, g.military_power(*rival) / ours))
             .filter(|(_, ratio)| *ratio >= WAR_FRONT_RATIO)
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+            .max_by(|a, b| a.1.chip_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
 
     pub(super) fn claim_walls_for_the_war_front(&self, g: &mut Game, pid: usize) {

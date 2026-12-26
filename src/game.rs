@@ -1,4 +1,6 @@
 //! Core turn engine (mirrors civvis/game.py — same mechanics and action protocol).
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 use serde::ser::SerializeMap;
 #[cfg(test)]
@@ -963,7 +965,7 @@ mod government_runtime_tests;
 mod district_building_wonder_runtime_tests;
 
 pub fn growth_threshold(pop: i32) -> f64 {
-    15.0 + 8.0 * (pop - 1) as f64 + ((pop - 1) as f64).powf(1.5).trunc()
+    15.0 + 8.0 * (pop - 1) as f64 + ((pop - 1) as f64).pm_powf(1.5).trunc()
 }
 
 /// Gathering Storm victory thresholds on standard speed.
@@ -1406,7 +1408,7 @@ const LN_BLOW_STEP: f64 = 0.039_220_713_153_281_33;
 /// How much harder than an even blow one lands at these strengths.
 #[inline]
 pub fn blow_scale(att: f64, def: f64) -> f64 {
-    ((att - def) * LN_BLOW_STEP).exp()
+    ((att - def) * LN_BLOW_STEP).pm_exp()
 }
 
 /// The mean blow, before any rounding or clamp.
@@ -12667,7 +12669,7 @@ impl Game {
         }
         let pick = self.available_techs(pid).into_iter().min_by(|a, b| {
             self.tech_cost(a.as_str())
-                .total_cmp(&self.tech_cost(b.as_str()))
+                .chip_cmp(&self.tech_cost(b.as_str()))
                 .then_with(|| a.cmp(b))
         });
         if let Some(tech) = pick {
@@ -16451,7 +16453,7 @@ impl Game {
             .max_by(|a, b| {
                 a.grade
                     .cmp(&b.grade)
-                    .then(b.light_years.total_cmp(&a.light_years))
+                    .then(b.light_years.chip_cmp(&a.light_years))
             })
             .map(|target| target.id)
             .unwrap_or(EXOPLANET_DEFAULT_TARGET)

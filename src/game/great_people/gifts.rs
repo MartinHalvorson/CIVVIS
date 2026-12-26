@@ -8,6 +8,8 @@
 //! eight of eight logged games and Imhotep's 175 Production paid 87.5.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::rules::{CityKeepsakes, GreatPersonBuildingYields, GreatPersonGifts, GreatPersonSpec};
 
 #[cfg(test)]
@@ -404,7 +406,7 @@ impl Game {
             .iter()
             .filter(|(_, spec)| spec.promotion_class == class && spec.unique_to.is_none())
             .filter(|(_, spec)| self.unlocked(pid, &spec.tech, &spec.civic))
-            .max_by(|a, b| a.1.cost.total_cmp(&b.1.cost).then(b.0.cmp(a.0)))
+            .max_by(|a, b| a.1.cost.chip_cmp(&b.1.cost).then(b.0.cmp(a.0)))
             .map(|(name, _)| *name)
     }
 

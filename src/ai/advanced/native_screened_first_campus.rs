@@ -1,6 +1,8 @@
 //! One short native opening Campus in a screened secondary city before a fresh Monument.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const FIRST_TURN: u32 = 28;
 const LAST_TURN: u32 = 52;
@@ -205,8 +207,8 @@ impl AdvancedAi {
                     Some((cid, campus, turns, loyalty))
                 })
                 .min_by(|a, b| {
-                    a.2.total_cmp(&b.2)
-                        .then(b.3.total_cmp(&a.3))
+                    a.2.chip_cmp(&b.2)
+                        .then(b.3.chip_cmp(&a.3))
                         .then(a.0.cmp(&b.0))
                 })
         };

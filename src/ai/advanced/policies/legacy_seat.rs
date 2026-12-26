@@ -29,6 +29,8 @@
 
 use super::deck::{Deck, Outlook};
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const LEGACY: &str = "gov_classical_republic";
 
@@ -104,7 +106,7 @@ impl AdvancedAi {
     pub(super) fn least_worth_first(deck: &Deck, replaceable: &mut [Name]) {
         replaceable.sort_by_shared(|first, second| {
             deck.worth_beside_the_legacy(first)
-                .total_cmp(&deck.worth_beside_the_legacy(second))
+                .chip_cmp(&deck.worth_beside_the_legacy(second))
                 .then_with(|| first.cmp(second))
         });
     }

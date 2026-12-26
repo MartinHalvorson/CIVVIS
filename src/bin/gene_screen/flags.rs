@@ -30,6 +30,8 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--append", "", "Add to the file at --out."),
             flag("--quiet", "", "Print no progress."),
             flag("--trace", "", "Write every major's economy at set turns onto its row, as `trace`."),
+            flag("--chip-libm", "", "SCRATCH: the platform's math calls go through the libm crate."),
+            flag("--chip-canon", "", "SCRATCH: orderings see one not-a-number and one zero."),
             flag("--journal", "SEED,...", "Write the reasoning of these seeds' measured and pinned seats to OUT.journal.SEED.txt."),
         ],
     ),

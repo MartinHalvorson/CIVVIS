@@ -55,6 +55,8 @@
 //! instead of competing.
 
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{expected_damage, Game};
 use crate::name::Name;
 use crate::rules::UnitSpec;
@@ -628,7 +630,7 @@ impl AdvancedAi {
                 )
                 .min_by(|left, right| {
                     Self::war_remaining_research_cost(g, pid, *left)
-                        .total_cmp(&Self::war_remaining_research_cost(g, pid, *right))
+                        .chip_cmp(&Self::war_remaining_research_cost(g, pid, *right))
                         .then_with(|| left.cmp(right))
                 });
                 let civic_goal = [
@@ -662,8 +664,8 @@ impl AdvancedAi {
                 };
                 let better = best.as_ref().is_none_or(|(best_price, held)| {
                     price
-                        .total_cmp(best_price)
-                        .then_with(|| held.margin.total_cmp(&window.margin))
+                        .chip_cmp(best_price)
+                        .then_with(|| held.margin.chip_cmp(&window.margin))
                         .then_with(|| window.assault.cmp(&held.assault))
                         .then_with(|| window.breaker.cmp(&held.breaker))
                         .is_lt()

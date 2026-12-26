@@ -13,6 +13,8 @@
 //! answer nothing rather than something approximate.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// One blow, as the player should expect it. The roll lands 19% either
 /// side of the centre at most (`damage`), which is what `low`/`high` report.
@@ -89,7 +91,7 @@ impl Game {
                     && spec.domain.as_deref() != Some("air")
                     && (!ranged || self.unit_currently_visible_to(unit.id, pid))
             })
-            .max_by(|a, b| reading(a).total_cmp(&reading(b)))?;
+            .max_by(|a, b| reading(a).chip_cmp(&reading(b)))?;
         let (attacker_strength, defender_strength) = if ranged {
             self.ranged_strike_strengths(uid, defender.id, target)?
         } else {

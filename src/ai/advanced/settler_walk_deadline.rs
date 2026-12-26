@@ -151,6 +151,8 @@
 
 use super::settler_never_idles::STRANDED_SITE_MIN_HOLD_TURNS;
 use super::{AdvancedAi, SiteForecast, VictoryTarget};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, Game};
 use crate::think;
 use crate::Pos;
@@ -340,7 +342,7 @@ impl AdvancedAi {
             .max_by(|a, b| {
                 (Some(a.0) == approach)
                     .cmp(&(Some(b.0) == approach))
-                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| a.1.chip_cmp(&b.1))
                     .then_with(|| b.0.cmp(&a.0))
             })
     }

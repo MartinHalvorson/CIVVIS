@@ -77,6 +77,8 @@
 //! it neither spends Envoys nor asks for a Joint War, so a ready army never
 //! waits on a speculative diplomatic answer.
 
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeMap;
 
@@ -528,8 +530,8 @@ impl AdvancedAi {
                         .unwrap_or(0.0)
                 };
                 g.military_power(*right)
-                    .total_cmp(&g.military_power(*left))
-                    .then_with(|| grievance(*right).total_cmp(&grievance(*left)))
+                    .chip_cmp(&g.military_power(*left))
+                    .then_with(|| grievance(*right).chip_cmp(&grievance(*left)))
                     .then_with(|| left.cmp(right))
             });
             partners.truncate(1);

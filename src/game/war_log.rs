@@ -13,6 +13,8 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl Game {
     pub(super) fn allocate_conflict_id(&mut self) -> u32 {
@@ -291,7 +293,7 @@ impl Game {
             })
             .max_by(|first, second| {
                 self.unit_unembarked_strength(first)
-                    .total_cmp(&self.unit_unembarked_strength(second))
+                    .chip_cmp(&self.unit_unembarked_strength(second))
             })
             .cloned();
         if let Some(garrison) = garrison {

@@ -77,6 +77,8 @@
 //! mean it failed. The profile is for reading beside a swing, to say what a
 //! change to the tactical layer actually changed about its behaviour.
 
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeMap;
 

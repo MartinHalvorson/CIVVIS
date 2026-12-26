@@ -73,6 +73,8 @@
 //! hopeless streak is kept by the city's tile, as live city ids change
 //! between frames.
 
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
@@ -2320,7 +2322,7 @@ fn best_kind(
         .filter(|(_, spec)| fits(spec))
         .map(|(kind, spec)| (*kind, key(spec)))
         .collect();
-    kinds.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    kinds.sort_by_shared(|a, b| b.1.chip_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     kinds
         .into_iter()
         .find(|(kind, _)| {
@@ -2342,7 +2344,7 @@ fn body_kind(g: &Game, members: &[u32]) -> Option<Name> {
                 .then_with(|| {
                     g.rules.units[a.0]
                         .strength
-                        .total_cmp(&g.rules.units[b.0].strength)
+                        .chip_cmp(&g.rules.units[b.0].strength)
                 })
                 .then_with(|| b.0.cmp(&a.0))
         })

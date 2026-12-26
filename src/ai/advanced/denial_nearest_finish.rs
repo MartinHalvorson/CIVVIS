@@ -16,6 +16,8 @@
 //! the same way at turn 182.
 
 use super::{AdvancedAi, GrandStrategy, VictoryFocus, VictoryTarget};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::Game;
 use std::collections::BTreeMap;
 
@@ -177,7 +179,7 @@ impl AdvancedAi {
         let finish = finishes
             .iter()
             .map(|(_, finish)| *finish)
-            .min_by(f64::total_cmp);
+            .min_by(|a: &f64, b: &f64| a.chip_cmp(b));
         Some(finish.map(|finish| (finish - f64::from(g.turn)).max(0.0)))
     }
 
@@ -267,10 +269,10 @@ impl AdvancedAi {
         if foreign as f64 >= target {
             return Some(0.0);
         }
-        let growth = ((foreign as f64 / first_foreign as f64).ln()
-            - (bar.max(1) as f64 / first_bar.max(1) as f64).ln())
+        let growth = ((foreign as f64 / first_foreign as f64).pm_ln()
+            - (bar.max(1) as f64 / first_bar.max(1) as f64).pm_ln())
             / f64::from(span);
-        (growth > 0.0).then(|| (target / foreign as f64).ln() / growth)
+        (growth > 0.0).then(|| (target / foreign as f64).pm_ln() / growth)
     }
 
     /// The culture clock a Domination army answers when `rival`'s race is

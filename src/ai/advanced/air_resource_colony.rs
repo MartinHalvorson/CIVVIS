@@ -1,6 +1,8 @@
 //! Acquire one guarded city-center resource for the committed Bomber wing.
 
 use super::{AdvancedAi, StrategicPlan};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::shared_sort::SharedSort;
@@ -199,7 +201,7 @@ impl AdvancedAi {
                 }
             }
         }
-        options.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+        options.sort_by_shared(|a, b| a.0.chip_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
         options
     }
 

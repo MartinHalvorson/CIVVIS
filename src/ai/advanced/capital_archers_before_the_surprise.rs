@@ -115,6 +115,8 @@
 
 use super::capital_walls_before_the_surprise::{CAPITAL_WALLS_SETTLER_TURNS, CAPITAL_WATCH_TILES};
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// A watched major's military power over ours that arms the capital's
 /// spending legs (research, Gold, production, purchase, and the keeper
@@ -466,9 +468,9 @@ impl AdvancedAi {
                     .cmp(&b.range)
                     .then(
                         a.ranged_attack_strength()
-                            .total_cmp(&b.ranged_attack_strength()),
+                            .chip_cmp(&b.ranged_attack_strength()),
                     )
-                    .then(b.cost.total_cmp(&a.cost))
+                    .then(b.cost.chip_cmp(&a.cost))
                     .then(b_name.as_str().cmp(a_name.as_str()))
             })
             .map(|(name, _)| *name)
@@ -529,9 +531,9 @@ impl AdvancedAi {
                     .cmp(&b.range)
                     .then(
                         a.ranged_attack_strength()
-                            .total_cmp(&b.ranged_attack_strength()),
+                            .chip_cmp(&b.ranged_attack_strength()),
                     )
-                    .then(b_price.total_cmp(a_price))
+                    .then(b_price.chip_cmp(a_price))
                     .then(b_name.as_str().cmp(a_name.as_str()))
             })
             .map(|(name, _, price)| (name, price))

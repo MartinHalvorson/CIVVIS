@@ -16,6 +16,8 @@
 
 use super::assault_forecast::Recruit;
 use super::*;
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 
 /// One city's row of the census.
@@ -123,7 +125,7 @@ impl AdvancedAi {
             .collect();
         rows.sort_by_shared(|a, b| {
             b.recruited[1]
-                .total_cmp(&a.recruited[1])
+                .chip_cmp(&a.recruited[1])
                 .then(a.distance.cmp(&b.distance))
                 .then(a.city.cmp(&b.city))
         });
