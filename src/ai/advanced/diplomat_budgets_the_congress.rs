@@ -45,8 +45,8 @@
 //!      leader).
 //! 2. **Split remaining Favor across remaining resolutions**: divide current
 //!    Favor evenly by the count of unvoted non-`world_leader` resolutions and
-//!    convert via the exact quadratic vote curve (`2k(k+1)` Online, `5k(k+1)`
-//!    otherwise), capped at `living_rivals + 1` (minimum 4) so surplus Favor is
+//!    convert via the exact quadratic vote curve (`2k(k+1)` Online, `3k(k+1)`
+//!    Quick, `5k(k+1)` Standard), capped at `living_rivals + 1` (minimum 4) so surplus Favor is
 //!    banked instead of overpaying on one resolution. Preserves
 //!    `world-religion-condemns-the-faith-2` overrides on `world_religion`.
 //!
@@ -63,7 +63,6 @@
 
 use super::*;
 use crate::game::{CongressResolution, CongressSession, DIPLOMATIC_VICTORY_POINTS};
-use crate::setup::GameSpeed;
 
 /// Minimum cap on votes spent on a single non-`world_leader` resolution so a
 /// small table still puts credible weight behind its prediction without
@@ -86,10 +85,7 @@ const WORLD_LEADER_WORTH: i64 = 3;
 /// host's quadratic Congress curve (`Game::congress_affordable_votes`).
 pub(super) fn votes_for_favor_budget(g: &Game, budget: f64) -> u32 {
     let favor = budget.max(0.0);
-    let factor = match g.game_speed {
-        GameSpeed::Online => 2.0,
-        _ => 5.0,
-    };
+    let factor = g.congress_paid_vote_cost_factor();
     let paid = ((1.0 + 4.0 * favor / factor).sqrt() - 1.0) / 2.0;
     paid.floor().clamp(0.0, (u32::MAX - 1) as f64) as u32 + 1
 }
@@ -97,10 +93,7 @@ pub(super) fn votes_for_favor_budget(g: &Game, budget: f64) -> u32 {
 /// Exact Favor cost of casting `votes` on one resolution (`1` vote is free).
 fn favor_cost_of_votes(g: &Game, votes: u32) -> f64 {
     let paid = votes.saturating_sub(1) as f64;
-    let factor = match g.game_speed {
-        GameSpeed::Online => 2.0,
-        _ => 5.0,
-    };
+    let factor = g.congress_paid_vote_cost_factor();
     factor * paid * (paid + 1.0)
 }
 

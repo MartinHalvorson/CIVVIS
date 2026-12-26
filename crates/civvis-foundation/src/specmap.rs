@@ -49,6 +49,7 @@ pub struct SpecMap<T> {
 /// Ruleset keys are short identifiers, so this is two multiplies for a
 /// typical name — cheaper than the tree descent it replaces. The name
 /// registry hashes with it too (`name::NameHasher`).
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
 #[inline]
 pub fn hash_bytes(state: u64, bytes: &[u8]) -> u64 {
     const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -61,6 +62,22 @@ pub fn hash_bytes(state: u64, bytes: &[u8]) -> u64 {
         hash = (hash ^ short_word(rest)).wrapping_mul(SEED);
     }
     hash ^ (hash >> 31)
+}
+
+/// See [`crate::residues`]. The tag of a slot is the whole hash.
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+#[inline]
+pub fn hash_bytes(state: u64, bytes: &[u8]) -> u64 {
+    let mut key = crate::residues::Key::from(state).with(bytes.len() as u64);
+    let (words, rest) = bytes.as_chunks::<8>();
+    for word in words {
+        key = key.with(u64::from_le_bytes(*word));
+    }
+    if !rest.is_empty() {
+        key = key.with(short_word(rest));
+    }
+    let hash = u64::from(key.hash());
+    hash | (hash << 32)
 }
 
 #[inline]
