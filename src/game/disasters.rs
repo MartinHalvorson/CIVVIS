@@ -264,8 +264,7 @@ impl Game {
     pub(in crate::game) fn pillage_every_building(&mut self, city_id: u32, district: Name) {
         let mut fallen = self.standing_buildings(city_id, district);
         fallen.retain(|building| !self.rules.buildings[building].not_pillaged());
-        let city = self.cities.get_mut(&city_id).unwrap();
-        city.pillaged_buildings.extend(fallen);
+        self.pillage_buildings(city_id, fallen);
     }
 
     /// `BUILDING_PILLAGED` takes one building, the dearest that stands. Where
@@ -277,8 +276,7 @@ impl Game {
         }
         let dearest = self.standing_buildings(city_id, district).pop();
         if let Some(building) = dearest.filter(|b| !self.rules.buildings[b].not_pillaged()) {
-            let city = self.cities.get_mut(&city_id).unwrap();
-            city.pillaged_buildings.insert(building);
+            self.pillage_buildings(city_id, [building]);
         }
     }
 
@@ -404,11 +402,7 @@ impl Game {
                 })
                 .cloned()
                 .collect();
-            self.cities
-                .get_mut(&city_id)
-                .unwrap()
-                .pillaged_buildings
-                .extend(buildings);
+            self.pillage_buildings(city_id, buildings);
         }
         let units = self.units_at(position);
         for unit_id in units {

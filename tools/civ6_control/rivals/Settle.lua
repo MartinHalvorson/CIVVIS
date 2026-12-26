@@ -129,10 +129,11 @@ end
 
 -- The Settlers of a rival that is behind go by the measured chances (`peril` in Crew.lua): they walk beside a soldier, and in
 -- danger they go to safety. In 96 test games on Prince that brought half a city more to each rival by turn 100. In 96 on
--- Deity it brought none and cost half a technology, so there a Settler only keeps away from every enemy in sight.
+-- Deity it brought none and cost half a technology, so there a Settler only keeps away from every enemy in sight, until
+-- a person's soldiers come within four tiles of one.
 local led = {}
 local function risk(player, plot, guarded)
-    if led[player:GetID()] then return peril(player, plot, guarded) end
+    if led[player:GetID()] then return (peril(player, plot, guarded, true)) end
     return dangerous(player, plot) and 0.5 or 0
 end
 
@@ -310,6 +311,7 @@ function settleOrders(id, denied)
         if GameInfo.Units[unit:GetType()].FoundCity and Map.GetPlot(unit:GetX(), unit:GetY()) then free[#free+1] = unit end
     end
     if #free == 0 then return orders end
+    for _, unit in ipairs(free) do led[id] = led[id] or select(2, peril(player, Map.GetPlot(unit:GetX(), unit:GetY()))) end
     cities = knownCities(player)
     local soldiers = led[id] and freeSoldiers(player) or {}
     table.sort(free, function(a, b)
@@ -361,7 +363,7 @@ function settleOrders(id, denied)
             if moves then stuck[id][uid] = steps[1] and trail[steps[#steps]] and (stuck[id][uid] or 0) + 1 or 0
             else
                 stuck[id][uid] = goal and (stuck[id][uid] or 0) + 1 or 0
-                steps = led[id] and danger and refuge(player, unit, busy, goal) or {}
+                steps = led[id] and danger and refuge(player, unit, busy, goal, true) or {}
             end
             if steps[1] then busy[steps[#steps]] = true end
             local job, to = {unit = uid, steps = steps, goal = goal or here, wait = not moves, lost = not goal}, steps[#steps] or here

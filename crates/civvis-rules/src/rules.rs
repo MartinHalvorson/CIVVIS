@@ -1322,6 +1322,11 @@ pub struct CityKeepsakes {
     pub water_came_late: i16,
     #[serde(skip_serializing_if = "is_zero")]
     pub lighthouse_came_first: i16,
+    /// How often its Electronics Factory was pillaged while Electricity had it
+    /// pay Culture. Each time the game leaves that Culture with the city and
+    /// adds it once more when the factory is repaired.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub electronics_left: i16,
 }
 
 fn is_zero(count: &i16) -> bool {
@@ -1353,7 +1358,7 @@ fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 27] {
+    fn fields(&self) -> [i16; 28] {
         [
             self.housing,
             self.amenities,
@@ -1382,6 +1387,7 @@ impl CityKeepsakes {
             self.sea_came_late,
             self.water_came_late,
             self.lighthouse_came_first,
+            self.electronics_left,
         ]
     }
 
