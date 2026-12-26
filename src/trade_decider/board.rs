@@ -6,7 +6,7 @@
 //! deals waiting for this seat (`incoming`), the ones it has waiting with
 //! others (`outgoing`), how its recent proposals ended (`outcomes`), which
 //! the person refused (`refused_by_person`) and who each counterpart is
-//! (`counterparts`: `person`, `civvis` or `ai`).
+//! (`counterparts`: `person`, `civvis`, `ai` or `unavailable`).
 //!
 //! ⚠ READ LENIENTLY, ON PURPOSE. A new typed field that fails to deserialize
 //! loses the WHOLE board (the warning on `StateRival::techs`), and a Lua empty
@@ -95,7 +95,9 @@ pub struct DealBoard {
     /// Ids of our proposals the person refused, with the turn and (when the
     /// board carries them) the terms.
     pub refused_by_person: Vec<(i64, i64, Terms)>,
-    /// Who each counterpart is, by host player id.
+    /// Who each counterpart is, by host player id. In a split Single Player
+    /// game an `unavailable` rival has neither an engine to read our offers
+    /// nor a native deal session we can use from another computer seat.
     pub counterparts: BTreeMap<usize, String>,
     /// Free Great Work slots by the object class they take (decider need 5).
     pub great_work_room: BTreeMap<String, i64>,

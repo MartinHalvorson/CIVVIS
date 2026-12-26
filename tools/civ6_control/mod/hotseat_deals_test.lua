@@ -348,6 +348,27 @@ check("the listener is registered in hotseat only", source:find(
 	"if cfg.Hotseat == true and CivvisSeat.seat ~= nil then\n\t\tpcall(function() Events.DiplomacyIncomingDeal.Add(CivvisTrade.seatHeard); end);",
 	1, true) ~= nil, true)
 
+-- Split Single Player installs a copy for seats 1 and 3. Only 3 is
+-- listening. Keep the person regardless of which slot they took.
+CivvisControlConfig.SoloSeat = true
+local present = { [3] = true }
+CivvisSolo = { person = function() return 0 end, fellow = function(id) return present[id] == true end }
+local kinds = {}
+for _, seat in ipairs(board().counterparts) do kinds[seat.player] = seat.kind end
+check("split person", kinds[0], "person")
+check("no other engine in seat 1", kinds[1], "unavailable")
+check("seat 3 can read the offer", kinds[3], "civvis")
+check("no native pricing session from a Solo seat", kinds[4], "unavailable")
+local sent, why = trade.seatOrder(player, 2, 1, "PROPOSE;give=GOLD=5", nil, turn)
+check("a stale proposal stays unsent", sent, false)
+check("the missing recipient is recorded", why, "deal_no_recipient")
+present[1] = true
+check("read the current lineup", trade.seatKind(1), "civvis")
+CivvisSolo.person = function() return 1 end
+check("person in an installed slot", trade.seatKind(1), "person")
+CivvisControlConfig.SoloSeat = nil
+check("ordinary Hot Seat still has a deal AI", trade.seatKind(4), "ai")
+
 print = realPrint
 if failures > 0 then
 	print(string.format("%d hotseat deal check(s) failed", failures))

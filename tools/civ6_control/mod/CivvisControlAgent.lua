@@ -16743,9 +16743,16 @@ end;
 -- CivvisTrade: the main chunk is at its local ceiling.
 CivvisTrade.seat = { v = 1, seen = {}, mine = {}, outcomes = {}, heard = {},
 	refused = {}, counter = {}, proposed = {}, probed = nil };
--- Who plays `other`: a CIVVIS seat (`HotseatSeats`), a Firaxis AI, or else the
--- person (their seat, or the test stand-in that plays it).
+-- In Single Player the install lists every possible seat. Only a rival with
+-- its own engine can answer the mail (CivvisSoloSeat.lua, SendWorkingDeal).
+-- In seven split games 221 proposals went to seats with no such recipient.
+-- The ordinary Hot Seat deal AI is unavailable here too. Never ask it to
+-- accept on a computer player's behalf (DiplomacyDealView.lua:178).
 CivvisTrade.seatKind = function(other)
+	if cfg.SoloSeat == true and CivvisSolo ~= nil then
+		if other == CivvisSolo.person() then return "person"; end
+		return CivvisSolo.fellow(other) and "civvis" or "unavailable";
+	end
 	for _, seat in ipairs(cfg.HotseatSeats or {}) do
 		if tonumber(seat) == other then return "civvis"; end
 	end
@@ -17263,6 +17270,7 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 	other = tonumber(other);
 	if other == nil or other < 0 or other == pid then return false, "deal_target_unmapped"; end
 	local kind = CivvisTrade.seatKind(other);
+	if kind == "unavailable" then return false, "deal_no_recipient"; end
 	if kind == "ai" then
 		if cfg.HotseatAcceptsAiDeals ~= false and CivvisTrade.seatParse(verb) == "ACCEPT" then
 			return CivvisTrade.seatAcceptAi(player, pid, other, x, turn);

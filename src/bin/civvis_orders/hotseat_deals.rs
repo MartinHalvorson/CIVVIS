@@ -73,7 +73,7 @@ pub(super) fn answer_orders(
     let turn = i64::from(state.turn);
     let mut seen: BTreeSet<usize> = BTreeSet::new();
     for deal in &board.incoming {
-        if !seen.insert(deal.from) {
+        if deal.from_kind == "unavailable" || !seen.insert(deal.from) {
             continue;
         }
         let Ok(id) = i32::try_from(deal.id) else {
@@ -407,7 +407,7 @@ pub(super) fn withheld_deal_orders(
 /// one unsent as `deal_human_seat`, every turn it is planned. At a hotseat
 /// table a trade goes as a `deal` order. Only a board that carries `deals`
 /// (hotseat) is touched, and only orders whose counterpart the board calls
-/// `person` or `civvis`. Returns how many were dropped.
+/// `person`, `civvis` or `unavailable`. Returns how many were dropped.
 pub(super) fn drop_human_seat_asks(
     state: &civvis::mirror::StateSnapshot,
     orders: &mut Vec<super::Order>,
@@ -430,10 +430,17 @@ pub(super) fn answers_asks(state: &civvis::mirror::StateSnapshot, player: usize)
 }
 
 pub(super) fn human_counterpart(board: &DealBoard, subject: Option<i64>) -> bool {
+    matches!(
+        counterpart(board, subject),
+        Some("person" | "civvis" | "unavailable")
+    )
+}
+
+fn counterpart(board: &DealBoard, subject: Option<i64>) -> Option<&str> {
     subject
         .and_then(|player| usize::try_from(player).ok())
         .and_then(|player| board.counterparts.get(&player))
-        .is_some_and(|kind| kind == "person" || kind == "civvis")
+        .map(String::as_str)
 }
 
 /// Either deal gene: drop the session asks a hotseat human seat
@@ -460,20 +467,17 @@ pub(super) fn hold_human_sessions(
     };
     let before = orders.len();
     orders.retain(|order| {
-        !(matches!(order.kind, "friendship" | "delegation" | "alliance")
-            && human_counterpart(&board, order.subject))
-            || (state.seat.computer
-                && order.kind != "delegation"
-                && (order.kind == "friendship" || fellow_rival(&board, order.subject)))
+        if !matches!(order.kind, "friendship" | "delegation" | "alliance") {
+            return true;
+        }
+        match counterpart(&board, order.subject) {
+            Some("unavailable") => false,
+            Some("person") => state.seat.computer && order.kind == "friendship",
+            Some("civvis") => state.seat.computer && order.kind != "delegation",
+            _ => true,
+        }
     });
     before - orders.len()
-}
-
-fn fellow_rival(board: &DealBoard, subject: Option<i64>) -> bool {
-    subject
-        .and_then(|player| usize::try_from(player).ok())
-        .and_then(|player| board.counterparts.get(&player))
-        .is_some_and(|kind| kind == "civvis")
 }
 
 /// Once a turn, the other CIVVIS rivals whose friendship this computer player's seat
@@ -546,6 +550,46 @@ mod tests {
         state.seat.speed = "GAMESPEED_ONLINE".to_string();
         state.seat.max_turns = 250;
         state
+    }
+
+    #[test]
+    fn split_seats_use_the_next_partner_who_can_answer() {
+        let mut state = ottoman_with_table();
+        state.seat.computer = true;
+        let deals = state.deals.as_mut().unwrap();
+        deals["counterparts"][1]["kind"] = "unavailable".into();
+        deals["counterparts"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"player": 5, "kind": "civvis"}));
+        let mut partner = state.rivals.iter().find(|r| r.player == 3).unwrap().clone();
+        partner.player = 5;
+        state.rivals.push(partner);
+        let (order, _) = propose_order(
+            &state,
+            Some(civvis::ai::VictoryTarget::Religion),
+            &Default::default(),
+        )
+        .expect("another seller has Furs");
+        assert_eq!(order.subject, Some(5));
+        assert!(!answers_asks(&state, 3), "no native pricing session either");
+        assert_eq!(
+            pact_welcome(&state, |_| true).unwrap().verb.as_deref(),
+            Some("FROM=5")
+        );
+        let mut orders = Vec::from(
+            ["friendship", "delegation", "alliance", "denounce", "war"].map(|kind| {
+                super::super::Order {
+                    kind,
+                    subject: Some(3),
+                    verb: None,
+                    pos: None,
+                }
+            }),
+        );
+        assert_eq!(hold_human_sessions(&state, &mut orders), 3);
+        assert_eq!(orders[0].kind, "denounce");
+        assert_eq!(orders[1].kind, "war");
     }
 
     #[test]
@@ -707,6 +751,17 @@ mod tests {
         let mut newer = canada_with_deals(0);
         newer.deals = Some(serde_json::json!({"v": 2, "incoming": []}));
         assert!(answer_orders(&newer, None).0.is_empty());
+    }
+
+    #[test]
+    fn a_split_rival_without_an_engine_never_receives_an_answer() {
+        let mut state = canada_with_deals(0);
+        let deals = state.deals.as_mut().unwrap();
+        deals["counterparts"][1]["kind"] = "unavailable".into();
+        deals["incoming"][0]["from_kind"] = "unavailable".into();
+        let (orders, _) = answer_orders(&state, Some(civvis::ai::VictoryTarget::Science));
+        assert!(!orders.is_empty());
+        assert!(orders.iter().all(|order| order.subject == Some(0)));
     }
 
     #[test]
