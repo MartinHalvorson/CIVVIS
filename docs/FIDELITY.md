@@ -8129,9 +8129,10 @@ Eight tiles, with the nearer side taken as the guest, names the logged offer in
 does better.
 
 Two things are taken, not measured: the ring around a shown city is seen with
-it, and every seat accepts the offer. Our live seat declines to show a guest its
-own city, so a rival that meets it there may know less than the engine says. A
-contact the World Congress makes shows nothing.
+it, and every seat accepts the offer. Our live seat shows no rival where it
+lives (operator, 2026-12-25): it declines to show a guest its own city and to
+exchange capitals, so a rival may know less than the engine says, and so may we.
+A contact the World Congress makes shows nothing.
 
 ## Combat experience by difficulty (2026-12-25)
 
@@ -11011,6 +11012,22 @@ Another city's Archaeologist is no hindrance (699 listed). What one digs up goes
 the museum of the city that trained it: 99 of 99 Artifacts, and three more came with
 a captured museum. The engine still houses works anywhere in the empire. The rule is
 `Game::museum_wants_an_archaeologist`, for training and buying alike.
+
+## Pillage leaves Great Works alone (2026-12-25)
+
+A pillaged building stops paying its own yields. CIVVIS closed its Great Work slots too,
+so the works in it paid no Culture, Faith or Tourism until it was repaired, and a full
+museum lost its theme. The game does neither.
+
+| What was read | What it says |
+|---|---|
+| The host's own ledger of each city's yields, on the 260 city-turns in the logged games when a building holding works was pillaged or repaired and the works did not change | the line "from GreatWorks", Culture and Faith, was the same on 254; it rose on the other six, two of them for works in the Palace. A museum with all three slots full was in 99 of them, and the line was the same on 98 |
+| The library's sum of a city's Great Work Tourism (`2a23dc`, `2a2448`) and its search for a free slot (`2a1bc0`, `2a1c64`) | neither asks whether the building is pillaged |
+
+So a work in a pillaged building goes on paying, a full hall stays themed, and a new work
+can go in. The building's own Culture goes, as before. An Archaeological Museum still
+trains nobody while it is pillaged (above). For Sundiata's Market the live board goes on
+reading a pillaged one as closed, which only makes its orders more careful.
 
 **A tied score.** The expansion's three lines of the score have places in the order
 that breaks a tie: `TieBreakerPriority` is 1030 for buildings, 1020 for foreign
