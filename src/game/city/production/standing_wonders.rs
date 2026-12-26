@@ -1,7 +1,8 @@
 //! Which wonders the world has, for the menus of every city that could build one.
 
-use super::menu::NameSet;
+use super::menu::NameList;
 use super::*;
+use std::cell::RefCell;
 
 /// A wonder on a tile, by the tile's index: whether it stands or is under way.
 type OnTile = (usize, Name, bool);
@@ -27,8 +28,8 @@ thread_local! {
 
 impl Game {
     /// Every wonder that stands in a city or on a tile of the map.
-    pub(super) fn standing_wonders(&self) -> NameSet<32> {
-        let mut standing = NameSet::new();
+    pub(super) fn standing_wonders(&self) -> NameList<32> {
+        let mut standing = NameList::new();
         for city in self.cities.values() {
             city.wonders
                 .keys()
@@ -66,25 +67,6 @@ impl Game {
                 .filter(|&&(_, begun, stands)| !stands && begun == wonder)
                 .map(|&(index, _, _)| tiles[index].pos)
                 .collect()
-        })
-    }
-
-    /// A number for the set of wonders on the map's tiles, standing or under way. A player's
-    /// own board can lose one that no city on it held: the sea took the tile, and the player
-    /// has just seen it.
-    pub(super) fn tile_wonders_sig(&self) -> u64 {
-        self.with_tile_wonders(|wonders| {
-            let spread = |name: Name| {
-                let id = (u64::from(name.id()) + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-                (id ^ (id >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9)
-            };
-            wonders.iter().fold(0, |sig, &(index, wonder, stands)| {
-                let site = if stands { 0 } else { index as u64 + 1 };
-                spread(wonder)
-                    .rotate_left((site % 63) as u32)
-                    .wrapping_add(site)
-                    .wrapping_add(sig)
-            })
         })
     }
 
