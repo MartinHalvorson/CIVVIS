@@ -148,6 +148,44 @@ fn a_rival_that_runs_away_is_answered_without_any_bonuses() {
 }
 
 #[test]
+fn a_science_seat_answers_an_ordinary_culture_leader() {
+    let mut g = board(4);
+    g.handicap_exempt.clear();
+    let reads = |g: &mut Game, first: usize, second: usize, target: Option<VictoryTarget>| {
+        race(g, first, second, 50);
+        let mut ai = seat();
+        ai.victory_target = target;
+        (
+            ai.culture_leader_bars_pact(g, 0, 1),
+            ai.culture_leader_race(g, 0, 1),
+        )
+    };
+    let science = Some(VictoryTarget::Science);
+    assert_eq!(reads(&mut g, 3, 0, science), (false, None), "hardly begun");
+    assert_eq!(reads(&mut g, 4, 0, science), (true, None));
+    assert_eq!(reads(&mut g, 10, 10, science), (true, Some(25)));
+    assert_eq!(
+        reads(&mut g, 10, 11, science),
+        (false, None),
+        "it does not lead"
+    );
+    for other in [
+        None,
+        Some(VictoryTarget::Culture),
+        Some(VictoryTarget::Diplomacy),
+    ] {
+        assert_eq!(reads(&mut g, 10, 0, other), (false, None), "{other:?}");
+    }
+
+    let mut duel = board(2);
+    duel.handicap_exempt.clear();
+    tourists(&mut duel, 20, 40);
+    let mut ai = seat();
+    ai.victory_target = science;
+    assert_eq!(ai.culture_leader_race(&duel, 0, 1), None, "a duel");
+}
+
+#[test]
 fn the_war_is_opened_kept_and_forgotten() {
     let mut g = board(4);
     tourists(&mut g, 20, 40);

@@ -19,12 +19,18 @@
 //! held a city fewer.
 //!
 //! A person has no bonuses, however strong they play, so **a rival that runs
-//! away** gets the same answer whoever it is ([`AdvancedAi::runs_away`]): one
+//! away** gets the same answer whoever it is ([`AdvancedAi::knows_most`]): one
 //! that leads the Culture race and has more technologies and civics than anybody
 //! else. An ordinary Culture leader is behind on those. No new pact from a tenth
 //! of the race on, war from a quarter. The default player with King's bonuses,
 //! which its rivals could not see, won 86 of 100 four-player games before and
 //! 64 now. `docs/VICTORY_GENES.md`, section 12, has the tables.
+//!
+//! **A seat that plays for Science answers whoever leads the Culture race**, the
+//! ordinary leader too (2026-12-26). Among equals Culture is won some 15 turns
+//! before Science, so that race is what beats such a seat most often. One
+//! MoonshotMaxxer among three players at King won 84 of 270 games this way and 61
+//! of the same games without it.
 //!
 //! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
 //! genes it was given.
@@ -36,8 +42,8 @@ const WAR_AT_PERCENT: i64 = 25;
 /// Fewer visitors than this are no race yet, whatever the percentage.
 const WAR_AT_VISITORS: i64 = 3;
 
-/// Percent of its Culture race from which a rival can run away with it.
-const RUNAWAY_AT_PERCENT: i64 = 10;
+/// Percent of its Culture race from which the leader of it can be answered.
+const LEADER_AT_PERCENT: i64 = 10;
 
 /// Technologies and civics of a runaway rival, in percent of the most any other
 /// civilization has.
@@ -45,8 +51,8 @@ const RUNAWAY_KNOWS_PERCENT: usize = 104;
 
 impl AdvancedAi {
     /// Whether `rival`'s Culture race is one we answer: it runs away with it, or
-    /// has more bonuses than we have and a third civilization without them is
-    /// there to cut it off too. Teams are left out: a teammate may be the one
+    /// leads it while we play for Science, or has more bonuses than we have and a
+    /// third civilization without them is there to cut it off too. Teams are left out: a teammate may be the one
     /// that answers it. So are duels, where nobody else is there.
     fn answers_the_culture_race_of(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.adaptive_early_victory
@@ -59,7 +65,9 @@ impl AdvancedAi {
             && !self.plays_as_a_live_seat(g, pid)
             && ((Self::has_more_bonuses(g, pid, rival)
                 && Self::another_is_no_stronger(g, pid, rival))
-                || Self::runs_away(g, rival))
+                || Self::leads_the_culture_race(g, rival)
+                    && (self.victory_target == Some(VictoryTarget::Science)
+                        || Self::knows_most(g, rival)))
     }
 
     /// Percent of the way to a Culture Victory: its visitors against the most
@@ -84,22 +92,30 @@ impl AdvancedAi {
         techs.unwrap_or(g.players[pid].techs.len()) + civics.unwrap_or(g.players[pid].civics.len())
     }
 
-    /// Whether `rival` leads the Culture race and knows more than anybody else,
-    /// ours included.
-    fn runs_away(g: &Game, rival: usize) -> bool {
+    /// Whether the Culture race of `rival` is under way and nobody's is further.
+    fn leads_the_culture_race(g: &Game, rival: usize) -> bool {
         if g.foreign_tourists(rival) < WAR_AT_VISITORS {
             return false;
         }
         let percent = Self::culture_race_percent(g, rival);
-        percent >= RUNAWAY_AT_PERCENT
-            && g.players
-                .iter()
-                .filter(|other| other.alive && other.is_major() && other.id != rival)
-                .all(|other| {
-                    percent >= Self::culture_race_percent(g, other.id)
-                        && 100 * Self::knows(g, rival)
-                            >= RUNAWAY_KNOWS_PERCENT * Self::knows(g, other.id)
-                })
+        percent >= LEADER_AT_PERCENT
+            && Self::other_majors(g, rival)
+                .all(|other| percent >= Self::culture_race_percent(g, other))
+    }
+
+    /// Whether `rival` knows more than anybody else, ours included: with the lead
+    /// in the Culture race, that is running away with it.
+    fn knows_most(g: &Game, rival: usize) -> bool {
+        Self::other_majors(g, rival).all(|other| {
+            100 * Self::knows(g, rival) >= RUNAWAY_KNOWS_PERCENT * Self::knows(g, other)
+        })
+    }
+
+    fn other_majors(g: &Game, rival: usize) -> impl Iterator<Item = usize> + '_ {
+        g.players
+            .iter()
+            .filter(move |other| other.alive && other.is_major() && other.id != rival)
+            .map(|other| other.id)
     }
 
     /// Whether `rival` gets no friendship or alliance from us: its race is one
@@ -144,7 +160,7 @@ impl AdvancedAi {
             self.culture_leader_war = Some(rival);
             think!(self.journal(), Military, Strategy,
                    "Going to war with {} over its Culture race", g.players[rival].civ;
-                   "it is {percent}% run, and it has more bonuses than we do or knows more than anybody else; the war ends its Open Borders and its trade routes with us, which bring it our tourists; no siege is sent");
+                   "it is {percent}% run, and it has more bonuses than we do, knows more than anybody else or would finish before our Science Victory; the war ends its Open Borders and its trade routes with us, which bring it our tourists; no siege is sent");
             return true;
         }
         false
