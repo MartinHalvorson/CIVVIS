@@ -233,8 +233,8 @@ in 49 of 50 cases and at the accelerated rate immediately in none. All
 who launched later within 25 turns started at four or more.
 These checks use public standings, which can still change before resolution.
 
-**International Space Station and project production.** Gold and Silver
-earn +40% towards Space Race projects. Bronze earns +20%. The two
+**International Space Station and project production.** The top band
+earns +40% towards Space Race projects, the bottom band +20%. The two
 `ISS_*_TIER_SPACE_RACE_PRODUCTION` rewards apply to the four launches and
 both lasers. Train Astronauts earns points but has no Space Race flag.
 The bonus adds to other production modifiers in every city. It is
@@ -278,7 +278,7 @@ mistake.
 **The congress's choice among eligible competitions** is a draw, and nothing
 is offered before its lockout is over. See "Aid Requests are voted on".
 
-**Every player tied for the highest positive score gets Gold.** A competition
+**Every player tied for the highest positive score has first place.** A competition
 with no positive scores awards no points or Favor. Settlement still starts
 its lockout. The host records below distinguish an empty contest from a tie.
 
@@ -304,17 +304,29 @@ every other kind for sixty turns.
 ### Competition ranks and Favor
 
 Sort the positive scores in descending order, then by ascending player ID.
-Number the places from zero. All leaders get Gold, even if they occupy
-several places. Of the remaining players, those through `floor(n / 4)`
-inclusive get Silver and those through `floor(n / 2)` inclusive get Bronze.
-Here `n` counts positive scorers. With six distinct positive scores, the
-awards are Gold, Silver, Bronze, Bronze and two places without a prize.
+Number the places from zero. `EmergencyRewards` has three prizes, each with a
+requirement of its own, and the installed library shows what they ask (2026-12-25).
+`n` counts positive scorers:
 
-`EmergencyRewards` and `ModifierArguments` supply the amounts. Gold earns
-the first-place points and the top-tier Favor. Silver earns the top-tier
-Favor. Bronze earns the bottom-tier Favor.
+| Prize | `REQUIREMENT_PLAYER_GOT_…_IN_EMERGENCY` | Met by |
+|---|---|---|
+| `FirstPlace` | `FIRST_PLACE` | every score that equals the best |
+| `TopTier` | `HIGH_TIER_SCORE` | places through `floor(n / 4)` inclusive |
+| `BottomTier` | `LOW_TIER_SCORE` | the places after those, through `floor(n / 2)` inclusive |
 
-| Competition | Gold points | Gold or Silver Favor | Bronze Favor |
+A sole leader has the first two. **A co-leader has first place and the band of its
+place**: of two equal scores the second has the bottom band, of three the third has no
+band. The engine gave every leader the top one. In 420 live games 101 competitions
+ended with a tie for the lead, and in 41 of them a leader stood outside the top band.
+The panel hides it, because it shows a leader as first whatever its band; its bands
+agree with this table at all 94,942 places in those games. 🟡 The Favor of a leader
+outside the top band is read from the library alone: the logs show no Favor but our
+own seat's, which comes first in every tie.
+
+With six distinct positive scores, the first two have the top band, the next two the
+bottom one and the last two nothing. `ModifierArguments` supplies the amounts.
+
+| Competition | First-place points | Top-band Favor | Bottom-band Favor |
 |---|---:|---:|---:|
 | Aid requests and Climate Accords | 2 | 100 | 50 |
 | World's Fair, World Games and International Space Station | 1 | 50 | 0 |
@@ -359,22 +371,23 @@ carry the rivals' emissions.
 
 ### What the World's Fair pays
 
-Gold earns 100 points in every Great Person class
-(`WORLD_FAIR_FIRST_PLACE_GREAT_PERSON_POINTS`, Amount 100). Gold and Silver earn two
+First place earns 100 points in every Great Person class
+(`WORLD_FAIR_FIRST_PLACE_GREAT_PERSON_POINTS`, Amount 100). The top band earns two
 random Inspirations among the Industrial to Information civics
-(`WORLD_FAIR_TOP_TIER_CULTURE`, Amount 2) and Bronze earns one
+(`WORLD_FAIR_TOP_TIER_CULTURE`, Amount 2) and the bottom band one
 (`WORLD_FAIR_BOTTOM_TIER_CULTURE`, Amount 1). We paid only the Diplomatic Victory
 Point and the Favor until 2026-12-24.
 
 The logged games are all at Online speed, so the speed does not scale the points:
 in 37 of 39 wins at least five classes rose by 100 on the turn of the award, and
-the Prophet's points rose by 100 in as many. On award turns that finished no civic of our own, Gold gained
-two Inspirations 25 times of 26, Silver 6 of 6, and Bronze one 21 times of 23.
+the Prophet's points rose by 100 in as many. On award turns that finished no civic of our own, first place
+gained two Inspirations 25 times of 26, the rest of the top band 6 of 6, and the
+bottom band one 21 times of 23.
 
 ### World Games Tourism
 
-Gold earns 2 Tourism per Campus and the top venue award. Gold and Silver
-earn 2 per Stadium and Aquatics Center. Bronze earns 1 per venue. The
+First place earns 2 Tourism per Campus. The top band earns 2 per Stadium
+and Aquatics Center, the bottom band 1. The
 five World Games district modifiers in `EmergencyRewards` check the
 district type and, for a venue, the building in that city. The award
 follows the player's completed districts, including replacements, before
