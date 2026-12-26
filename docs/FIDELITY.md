@@ -4523,11 +4523,11 @@ before and the turn after our seat gained or lost the city-state.
 | Hunza | 1 Gold for every 5 tiles of the way, the first tile counted | the line plus one in 240 of 326, more in 85 where the road bends, less in 1 | every 5 of the line between the cities |
 | Ayutthaya | a tenth of the price as asked: a Granary 3.2 on Online | 8 of 9 Granaries on quiet turns | 3.25 |
 | Vatican City | the faith you founded, or that of more than half your cities; a city that Citadel of God shields takes none | library, `0x9fb1c0` | the faith of the largest city, shielded or not |
+| Chinguetti | Faith at home and abroad for each follower of the religion you founded, or else of the one more than half your cities follow | Faith alone in 166 of the 176 that changed; whose followers from the library, `0xa4e9c4` | without a religion of your own, followers of the sending city's |
 | Bandar Brunei | 1 Gold for each foreign Trading Post on the way | 666 of 727 | the same |
 | Kumasi | 2 Culture and 1 Gold for each specialty district, city-states only | 109 of 115 to a city-state, nothing at home or to a major in 127 of 143 | the same |
 | Singapore | 2 Production for each civilization a city trades with, not each route | two civilizations by three routes 4, one by four routes 2 | the same |
 | Venice | Gold abroad only | nothing at home in 153 | the same |
-| Chinguetti | Faith at home and abroad | Faith alone in 166 of the 176 that changed | the same |
 
 - **The levy price.** The sum of what the units cost at the game's speed, a Corps or Army
   as one unit: 1,803 of the 1,815 quotes in 120 games where we saw any of the army. In

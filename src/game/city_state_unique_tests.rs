@@ -2762,12 +2762,8 @@ fn ayutthaya_pays_a_tenth_of_the_price_as_it_is_asked() {
     assert_close(game.players[0].civic_overflow - before, 3.2);
 }
 
-#[test]
-fn vatican_city_spreads_the_faith_of_most_of_the_empire() {
-    let (mut game, cities) = game_with_capitals(2, 89_125);
-    let home = game.cities[&cities[0]].pos;
-    let minor = add_city_state(&mut game, "Vatican City");
-    make_suzerain(&mut game, 0, minor);
+/// Two more cities for `player`, near `home`.
+fn two_cities_near(game: &mut Game, player: usize, home: Pos) -> Vec<u32> {
     let mut near = Vec::new();
     for _ in 0..2 {
         let site = game
@@ -2784,18 +2780,28 @@ fn vatican_city_spreads_the_faith_of_most_of_the_empire() {
                     .all(|city| game.wdist(city.pos, position) >= 4)
             })
             .expect("room for two more cities near the capital");
-        near.push(game.found_city_for(0, site, None));
+        near.push(game.found_city_for(player, site, None));
     }
-    let faith = |game: &mut Game, city: u32, religion: &str| {
-        game.cities.get_mut(&city).unwrap().pressure =
-            BTreeMap::from([(religion.to_string(), 1_000.0)]);
-        game.cities.get_mut(&city).unwrap().pop = 5;
-    };
-    game.cities.get_mut(&cities[0]).unwrap().pop = 9;
-    faith(&mut game, cities[0], "Theirs");
-    game.cities.get_mut(&cities[0]).unwrap().pop = 9;
+    near
+}
+
+/// `citizens` of `city`, all of them of `religion`.
+fn convert_whole(game: &mut Game, city: u32, religion: &str, citizens: i32) {
+    let city = game.cities.get_mut(&city).unwrap();
+    city.pressure = BTreeMap::from([(religion.to_string(), 1_000.0)]);
+    city.pop = citizens;
+}
+
+#[test]
+fn vatican_city_spreads_the_faith_of_most_of_the_empire() {
+    let (mut game, cities) = game_with_capitals(2, 89_125);
+    let home = game.cities[&cities[0]].pos;
+    let minor = add_city_state(&mut game, "Vatican City");
+    make_suzerain(&mut game, 0, minor);
+    let near = two_cities_near(&mut game, 0, home);
+    convert_whole(&mut game, cities[0], "Theirs", 9);
     for &city in &near {
-        faith(&mut game, city, "Ours");
+        convert_whole(&mut game, city, "Ours", 5);
     }
     let held = |game: &Game, city: u32, religion: &str| {
         let pressure = &game.cities[&city].pressure;
@@ -2815,6 +2821,41 @@ fn vatican_city_spreads_the_faith_of_most_of_the_empire() {
     split.vatican_great_person_pressure(0);
     assert_close(held(&split, near[0], "Ours"), 1_000.0);
     assert_close(held(&split, cities[0], "Theirs"), 1_000.0);
+}
+
+#[test]
+fn chinguetti_counts_the_faith_of_most_of_the_empire() {
+    let (mut game, cities) = game_with_capitals(2, 89_127);
+    let home = game.cities[&cities[0]].pos;
+    let minor = add_city_state(&mut game, "Chinguetti");
+    make_suzerain(&mut game, 0, minor);
+    let near = two_cities_near(&mut game, 0, home);
+    convert_whole(&mut game, cities[0], "Theirs", 9);
+    for &city in &near {
+        convert_whole(&mut game, city, "Ours", 5);
+    }
+    let paid = |game: &Game, origin: u32| {
+        let route = TradeRoute {
+            owner: 0,
+            origin,
+            dest: cities[1],
+            ends: game.turn + 20,
+        };
+        let with = game.clone().whole_route_yields(&route).faith;
+        let mut without = game.clone();
+        without.players[minor].civ = "Hattusa".to_string();
+        with - without.whole_route_yields(&route).faith
+    };
+    let followers = game.religious_followers_in_city(&game.cities[&near[0]], "Ours");
+    assert!(followers > 0.0);
+    assert_close(paid(&game, near[0]), followers);
+    assert_close(paid(&game, cities[0]), 0.0);
+
+    // The religion you founded comes first.
+    game.players[0].religion = Some("Theirs".to_string());
+    let theirs = game.religious_followers_in_city(&game.cities[&cities[0]], "Theirs");
+    assert_close(paid(&game, near[0]), 0.0);
+    assert_close(paid(&game, cities[0]), theirs);
 }
 
 #[test]
