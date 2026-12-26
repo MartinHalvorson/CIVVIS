@@ -784,7 +784,7 @@ impl Game {
         let visiting_elsewhere = self
             .players
             .iter()
-            .filter(|source| source.id != pid && source.is_major())
+            .filter(|source| source.id != pid)
             .map(|source| self.visiting_tourists_from(source.id, pid, divisor))
             .sum::<i64>();
         // A civilization's tourists abroad come out of its own pool, which
@@ -972,8 +972,7 @@ impl Game {
         {
             return observed as i64;
         }
-        let player = &self.players[pid];
-        if !player.alive || !player.is_major() {
+        if self.starting_major_count() == 0 || !self.players[pid].alive {
             return 0;
         }
         // Each rival owns a separate integer tourist pool. Fractions do not
@@ -982,7 +981,7 @@ impl Game {
         let divisor = self.tourism_per_visitor();
         self.players
             .iter()
-            .filter(|rival| rival.id != pid && rival.is_major())
+            .filter(|rival| rival.id != pid && !self.same_team(pid, rival.id))
             .map(|rival| self.visiting_tourists_from(pid, rival.id, divisor))
             .sum()
     }
