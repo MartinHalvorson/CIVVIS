@@ -129,6 +129,12 @@
       document.documentElement.classList.toggle("phone-stage", window.CIVVIS_PHONE_STAGE);
     }
     if (window.CIVVIS_PUBLISHED_SITE) {
+      // Only the public simulator and debugger have these controls. A split
+      // view's embedded games, the desktop program and special modes differ.
+      if (window.parent === window && query.get("display") !== "dedicated") {
+        const mode = window.CIVVIS_PAGE_MODE || "watch";
+        if (mode === "watch" || mode === "play") document.documentElement.dataset.guide = mode;
+      }
       document.addEventListener("DOMContentLoaded", () => {
         const links = document.getElementById("headlinks");
         if (links) links.hidden = false;
@@ -927,6 +933,17 @@
   #side > .side-scroll { position: relative; z-index: 4; }
   #side::-webkit-scrollbar, .side-scroll::-webkit-scrollbar { width: 7px; }
   #side::-webkit-scrollbar-thumb, .side-scroll::-webkit-scrollbar-thumb { background: #385148; border-radius: 9px; }
+  /* The short guide scrolls away. Keep it out of an open settings or log
+     panel, where the panel's own Back button belongs at the top. */
+  .sim-guide { display: none; flex: none; color: #cbd4d0; font: 400 13px/1.5 var(--font-ui); }
+  html[data-guide="watch"] body:not(.watching-tactics) .sim-guide.watch,
+  html[data-guide="play"] .sim-guide.play { display: block; }
+  #side:not(.deck-open-unshown) .side-scroll:has(> .sidebar-section[open]) > .sim-guide { display: none; }
+  .sim-guide summary { padding: 10px 4px 0; color: var(--gold-bright); cursor: pointer; font-weight: 650; }
+  .sim-guide summary:focus-visible, .sim-guide a:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+  .sim-guide p { margin: 7px 4px 0; }
+  .sim-guide b { color: var(--text); }
+  .sim-guide a { color: #a8d8f5; text-underline-offset: 3px; }
   /* The command card (Pause/Restart while watching, End turn while playing)
      holds the top of the deck: scrolling the sections must never push the
      controls off screen. The card is opaque, so sections slide in under it. */
@@ -3934,6 +3951,10 @@
   }
   .politics-none { color: var(--faint); font-size: var(--type-secondary); font-style: italic; }
   .politics-caveat { padding: 6px 0 0; color: var(--faint); font-size: var(--type-label); }
+  .politics-laws { display: grid; gap: 5px; padding: 10px 0 0; font-size: var(--type-label); line-height: 1.4; }
+  .politics-laws[hidden] { display: none; }
+  .politics-laws-title { color: var(--gold-bright); font-weight: 700; }
+  .politics-laws span { color: var(--muted); white-space: nowrap; }
   .war-moments { padding: 6px 8px 7px; display: flex; flex-direction: column; gap: 3px; }
   .war-moment { display: grid; grid-template-columns: 34px 1fr; gap: 6px; color: #cad5cf; font-size: var(--type-label); }
   .war-moment em { color: var(--faint); font-style: normal; font-weight: 800; letter-spacing: .04em; }
@@ -6666,7 +6687,18 @@
     color: var(--muted); font-size: var(--type-label); font-weight: 750;
     letter-spacing: .03em; white-space: nowrap; font-variant-numeric: tabular-nums;
   }
+  .action-option-detail {
+    grid-column: 2 / -1; color: var(--muted); font-size: var(--type-label); font-weight: 600; line-height: 1.35;
+  }
   .action-option .boost { color: var(--gold-bright); }
+  /* A World Congress ballot: what each side does, its target and its price. */
+  .ballot { display: grid; gap: 5px; padding: 6px 0; min-width: 0; }
+  .ballot-title { color: var(--gold-bright); font-size: var(--type-secondary); font-weight: 700; }
+  .ballot-menus { display: flex; flex-wrap: wrap; gap: 5px 10px; color: var(--muted); font-size: var(--type-label); }
+  .ballot-menus select { width: auto; max-width: 100%; margin: 0; }
+  .ballot button, button.worded { width: 100%; margin: 0; text-align: left; white-space: normal; line-height: 1.35; }
+  button.worded { margin-bottom: 5px; }
+  button.worded small { display: block; margin-top: 2px; color: var(--muted); font-weight: 600; }
   .action-option.action-more-btn { background: none; border-style: dashed; }
   .action-more {
     padding: 2px 0; color: var(--muted); font-size: var(--type-label);
@@ -7749,6 +7781,18 @@
     </div>
   </div>
   <div class="side-scroll">
+    <details class="sim-guide watch">
+      <summary>AI vs. AI · How to watch</summary>
+      <p>CIVVIS runs this game in your browser. AI controls every civilization.</p>
+      <p>Press <b>Pause</b>, then open <b>AI strategy</b> and pick a civilization to see its plan. <b>Game setup</b> lets you start a new world.</p>
+      <p><a href="debugger" target="_top">Try a strategy yourself</a> or <a href="/home" target="_top">learn about CIVVIS</a>.</p>
+    </details>
+    <details class="sim-guide play">
+      <summary>AI Debugger · First steps</summary>
+      <p>Choose a strategy under <b>Civ AI</b>. Pick a turn on the timeline to let it play your civilization up to that point.</p>
+      <p>Go back to an earlier turn and choose <b>Branch</b> to compare two strategies from the same position.</p>
+      <p><a href="./" target="_top">Watch an AI game instead</a></p>
+    </details>
     <div class="side-actions" aria-label="Simulation controls">
       <div id="specbar" style="display:none">
         <!-- Two new games the settings are often asked for, over Start new
@@ -8173,7 +8217,7 @@
           <div class="advanced-settings-body">
             <div class="mod-options" role="group" aria-labelledby="mod-options-title">
               <h2 id="mod-options-title">Game mods</h2>
-              <div class="small mod-help">Better Balanced Game plays the next game with that mod's numbers: costs, strengths, yields, Amenities and the amounts of about a hundred abilities. The abilities it rebuilds and its new policy cards are not in yet. The other boxes change nothing yet: your choice is only saved.</div>
+              <div class="small mod-help">Better Balanced Game plays the next game with that mod's numbers and policy cards: costs, strengths, yields, Amenities, 14 new cards and what many abilities are worth. The beliefs, governments and leaders it rebuilds are not in yet. The other boxes change nothing yet: your choice is only saved.</div>
               <div class="mod-tier">
                 <div class="mod-tier-title">Civ 6 tournament defaults</div>
                 <div class="mod-option-grid">
@@ -8220,6 +8264,7 @@
       <div class="sec">
         <div id="worldpolitics" class="politics-list"></div>
         <div id="politicskey" class="politics-key" hidden></div>
+        <div id="politicslaws" class="politics-laws" hidden></div>
         <div id="politicscaveat" class="politics-caveat" hidden>Civ VI reports pacts and attitudes for our own seat only, so those cells between rivals are blank.</div>
       </div>
     </details>

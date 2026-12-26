@@ -412,9 +412,7 @@ impl Game {
             0.0
         };
         let mut pressure_per_citizen = self.citizen_age_factor(source.owner) + project_pressure;
-        // The Capital is where the Palace is, and that moves when the first one
-        // falls. A city-state's seat has never been read as one here.
-        if !owner.is_minor && self.city_has_palace(source) {
+        if self.presses_as_a_capital(source) {
             pressure_per_citizen += 1.0;
         }
         // `NUCLEAR_EMERGENCY_TARGET_CULTURAL_IDENTITY_REWARD`.
@@ -666,16 +664,21 @@ impl Game {
                 self.policy_effect(pid, names.governor_loyalty)
             };
             delta += 8.0 + gov_policy;
-        } else if let Some(c) = ctx {
-            delta += c.no_gov_loyalty;
-        } else {
-            delta += self.cities.with_ids_for_owner(pid, |cids| {
+        }
+        // `GOV_TALL_LOYALTY_DEBUFF` asks for a Governor who is established. The 8
+        // above is there from the turn they arrive.
+        let without_governor = match ctx {
+            Some(c) => c.no_gov_loyalty,
+            None => self.cities.with_ids_for_owner(pid, |cids| {
                 cids.iter()
                     .map(|cid| &self.cities[cid])
                     .filter(|source| !source.buildings.is_empty())
                     .map(|source| self.city_building_effect(source, names.no_governor_loyalty))
                     .sum::<f64>()
-            });
+            }),
+        };
+        if without_governor != 0.0 && !self.city_has_established_governor(pid, cid) {
+            delta += without_governor;
         }
         if let Some(c) = ctx {
             if let Some((victor_pos, bonus)) = c.victor {
@@ -837,10 +840,10 @@ impl Game {
             });
         if has_preslav {
             let held = usize::from(
-                self.city_has_building_family(city, names.barracks)
-                    || self.city_has_building_family(city, names.stable),
-            ) + usize::from(self.city_has_building_family(city, names.armory))
-                + usize::from(self.city_has_building_family(city, names.military_academy));
+                self.city_has_active_building_family(city, names.barracks)
+                    || self.city_has_active_building_family(city, names.stable),
+            ) + usize::from(self.city_has_active_building_family(city, names.armory))
+                + usize::from(self.city_has_active_building_family(city, names.military_academy));
             delta += 2.0 * held as f64;
         }
         // Improvement loyalty is city-scoped even when the tile is not being
@@ -890,12 +893,15 @@ impl Game {
                     delta += per_mission;
                 }
             }
-            if has_policy_effects {
-                delta += if let Some(c) = ctx.filter(|_| !trace_policy_reads) {
-                    c.foreign_continent_city_loyalty_policy
-                } else {
-                    self.policy_effect(pid, names.foreign_continent_city_loyalty)
-                };
+        }
+        if has_policy_effects {
+            let colonial = if let Some(c) = ctx.filter(|_| !trace_policy_reads) {
+                c.foreign_continent_city_loyalty_policy
+            } else {
+                self.policy_effect(pid, names.foreign_continent_city_loyalty)
+            };
+            if colonial != 0.0 && self.is_colony_ground(pid, cpos) {
+                delta += colonial;
             }
         }
         // Automated Workforce's ADJUST_IDENTITY_PER_TURN (-5), every city.
@@ -1210,15 +1216,12 @@ impl Game {
                     1
                 };
                 let mut per_citizen = self.citizen_age_factor(pid);
-                let is_palace = if !self.observed_city_palaces.is_empty() {
-                    self.observed_city_palaces
-                        .get(&next_id)
-                        .copied()
-                        .unwrap_or(is_capital)
-                } else {
-                    is_capital
-                };
-                if is_palace {
+                let first = !is_minor
+                    && self
+                        .cities
+                        .with_ids_for_owner(pid, |cities| cities.is_empty());
+                let is_palace = self.observed_city_palaces.get(&next_id).copied();
+                if is_palace.unwrap_or(is_capital || first) {
                     per_citizen += 1.0;
                 }
                 domestic += citizen_pressure_at(pop, 0, per_citizen);
@@ -1372,9 +1375,12 @@ impl Game {
                     delta += per_mission;
                 }
             }
-            if ctx.has_policy_effects {
-                delta += ctx.foreign_continent_city_loyalty_policy;
-            }
+        }
+        if ctx.has_policy_effects
+            && ctx.foreign_continent_city_loyalty_policy != 0.0
+            && self.is_colony_ground(pid, site)
+        {
+            delta += ctx.foreign_continent_city_loyalty_policy;
         }
         if ctx.has_policy_effects {
             delta += ctx.city_loyalty_policy;
@@ -1600,6 +1606,7 @@ impl Game {
             free_city_pressure: BTreeMap::new(),
             captured_from: None,
             religion_next_seen: None,
+            palace: self.palace_passes_by_a_new_city(pid).then_some(false),
             occupied_from: None,
             occupation_grievance: None,
             won_in_war: false,
@@ -1630,7 +1637,7 @@ impl Game {
         for tpos in claim {
             if let Some(t) = self.map.tiles.get_mut(&tpos) {
                 if t.owner_city.is_none() {
-                    t.owner_city = Some(cid);
+                    t.change_hands(Some(cid));
                     city.owned_tiles.push(tpos);
                 }
             }

@@ -1,8 +1,8 @@
 {
   "pantheon": {
-    "fertility_rites": {"note":"receive a free Builder in the capital; city growth +10%","effects":{"growth_pct":10,"free_builder":1}},
+    "fertility_rites": {"note":"Receive a free Builder in the capital; city growth +10%","effects":{"growth_pct":10,"free_builder":1}},
     "god_of_the_forge": {"note":"+25% production toward ancient/classical military units","effects":{"early_military_production_pct":25}},
-    "religious_settlements": {"note":"receive a free Settler in the capital; border expansion 15% faster","effects":{"border_growth_pct":15,"free_settler":1}},
+    "religious_settlements": {"note":"Receive a free Settler in the capital; border expansion 15% faster","effects":{"border_growth_pct":15,"free_settler":1}},
     "god_of_the_open_sky": {"note":"+1 culture per pasture","effects":{"pasture_culture":1}},
     "god_of_the_sea": {"note":"+1 production per fishing boats","effects":{"fishing_boats_production":1}},
     "divine_spark": {"note":"+1 Great Scientist point from Campuses with a Library, +1 Great Prophet point from Holy Sites, and +1 Great Writer point from Theater Squares with an Amphitheater","effects":{"district_gpp":1}},
@@ -29,10 +29,10 @@
     "world_church": {"note":"+1 Culture per 4 followers","effects":{"culture_per_followers":0.25}},
     "cross_cultural_dialogue": {"note":"+1 Science per 4 followers","effects":{"science_per_followers":0.25}},
     "pilgrimage": {"note":"+2 Faith per city following the religion","effects":{"faith_per_city":2}},
-    "religious_unity": {"note":"first conversion of a city-state grants an Envoy","effects":{"envoy_first_city_state_conversion":1}},
+    "religious_unity": {"note":"First conversion of a city-state grants an Envoy","effects":{"envoy_first_city_state_conversion":1}},
     "lay_ministry": {"note":"+1 Faith for each Holy Site and +1 Culture for each Theater Square in cities following this religion","effects":{"faith_per_holy_site":1,"culture_per_theater_square":1}},
     "sacred_places": {"note":"Each following city that holds a Wonder gives +2 each of Science, Culture, Gold and Faith","effects":{"yield_per_wonder_city":2}},
-    "papal_primacy": {"note":"sending an Envoy to a City-State adds 200 Religious pressure","effects":{"envoy_religious_pressure":200}},
+    "papal_primacy": {"note":"Sending an Envoy to a City-State adds 200 Religious pressure","effects":{"envoy_religious_pressure":200}},
     "stewardship": {"note":"+1 Science per Campus and +1 Gold per Commercial Hub in cities following this religion","effects":{"science_per_campus":1,"gold_per_commercial_hub":1}}
   },
   "follower": {
@@ -40,7 +40,7 @@
     "work_ethic": {"note":"Holy Site adjacency also provides Production","effects":{"holy_site_production_from_adjacency":1}},
     "feed_the_world": {"note":"Shrines and Temples each provide +3 Food and +2 Housing","effects":{"shrine_food":3,"temple_food":3,"shrine_housing":2,"temple_housing":2}},
     "jesuit_education": {"note":"Campus and Theater buildings may be purchased with Faith","effects":{"faith_purchase_science_culture_buildings":1}},
-    "religious_community": {"note":"international routes gain +2 Gold from the origin Holy Site and each of its buildings","effects":{"trade_gold_per_holy_building":2}},
+    "religious_community": {"note":"International routes gain +2 Gold from the origin Holy Site and each of its buildings","effects":{"trade_gold_per_holy_building":2}},
     "warrior_monks": {"note":"Warrior Monks may be purchased with Faith; completing a Holy Site triggers a Culture Bomb","effects":{"warrior_monk_purchase":1,"holy_site_culture_bomb":1}},
     "zen_meditation": {"note":"+1 Amenity in cities with two specialty districts","effects":{"amenity_two_specialty":1}},
     "divine_inspiration": {"note":"Wonders provide +4 Faith","effects":{"wonder_faith":4}},
@@ -48,24 +48,24 @@
   },
   "enhancer": {
     "holy_order": {"note":"Missionary and Apostle purchases cost 30% less","effects":{"religious_unit_faith_discount_pct":30}},
-    "itinerant_preachers": {"note":"religious pressure reaches 30% farther","effects":{"pressure_range_pct":30}},
-    "scripture": {"note":"religious pressure from adjacent cities is 25% stronger, and 50% once the founder has Printing","effects":{"pressure_strength_pct":25,"pressure_strength_printing_pct":25}},
-    "missionary_zeal": {"note":"religious units ignore terrain movement costs","effects":{"religious_flat_movement":1}},
-    "religious_colonization": {"note":"new cities begin with this religion","effects":{"new_city_religion":1}},
+    "itinerant_preachers": {"note":"Religious pressure from the founder's own cities reaches 30% farther","effects":{"pressure_range_pct":30}},
+    "scripture": {"note":"Religious pressure from the founder's own cities is 25% stronger, and 50% with Printing","effects":{"pressure_strength_pct":25,"pressure_strength_printing_pct":25}},
+    "missionary_zeal": {"note":"Religious units ignore terrain movement costs","effects":{"religious_flat_movement":1}},
+    "religious_colonization": {"note":"New cities begin with this religion","effects":{"new_city_religion":1}},
     "just_war": {"note":"+10 Combat Strength near foreign cities following this religion","effects":{"foreign_city_combat_strength":10}},
     "defender_of_the_faith": {"note":"+5 Combat Strength near friendly cities following this religion","effects":{"friendly_city_combat_strength":5}},
-    "holy_waters": {"note":"religious units heal +10 in or adjacent to Holy Sites in cities following this religion","effects":{"holy_waters_heal":10}},
-    "monastic_isolation": {"note":"this religion loses no pressure from Theological Combat","effects":{"theological_combat_loss_reduction_pct":100}}
+    "holy_waters": {"note":"Religious units heal +10 in or adjacent to Holy Sites in cities following this religion","effects":{"holy_waters_heal":10}},
+    "monastic_isolation": {"note":"This religion loses no pressure from Theological Combat","effects":{"theological_combat_loss_reduction_pct":100}}
   },
   "worship": {
-    "cathedral": {"note":"unlocks the Cathedral worship building","effects":{"building":1}},
-    "dar_e_mehr": {"note":"unlocks the Dar-e Mehr worship building","effects":{"building":1}},
-    "gurdwara": {"note":"unlocks the Gurdwara worship building","effects":{"building":1}},
-    "meeting_house": {"note":"unlocks the Meeting House worship building","effects":{"building":1}},
-    "mosque": {"note":"unlocks the Mosque worship building","effects":{"building":1}},
-    "pagoda": {"note":"unlocks the Pagoda worship building","effects":{"building":1}},
-    "stupa": {"note":"unlocks the Stupa worship building","effects":{"building":1}},
-    "synagogue": {"note":"unlocks the Synagogue worship building","effects":{"building":1}},
-    "wat": {"note":"unlocks the Wat worship building","effects":{"building":1}}
+    "cathedral": {"note":"Unlocks the Cathedral worship building","effects":{"building":1}},
+    "dar_e_mehr": {"note":"Unlocks the Dar-e Mehr worship building","effects":{"building":1}},
+    "gurdwara": {"note":"Unlocks the Gurdwara worship building","effects":{"building":1}},
+    "meeting_house": {"note":"Unlocks the Meeting House worship building","effects":{"building":1}},
+    "mosque": {"note":"Unlocks the Mosque worship building","effects":{"building":1}},
+    "pagoda": {"note":"Unlocks the Pagoda worship building","effects":{"building":1}},
+    "stupa": {"note":"Unlocks the Stupa worship building","effects":{"building":1}},
+    "synagogue": {"note":"Unlocks the Synagogue worship building","effects":{"building":1}},
+    "wat": {"note":"Unlocks the Wat worship building","effects":{"building":1}}
   }
 }

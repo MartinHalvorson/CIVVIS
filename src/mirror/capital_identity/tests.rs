@@ -191,7 +191,7 @@ fn legacy_exports_and_saves_keep_their_fallback_and_do_not_retain_stale_palaces(
 }
 
 #[test]
-fn hypothetical_liberation_releases_observed_palace_placement_for_affected_seats() {
+fn a_hypothetical_liberation_leaves_the_palace_where_it_had_moved() {
     let (snapshot, mut state) = fixture();
     state.cities[1].captured_from = Some(2);
     let mut game = rebuild_from_state(&snapshot, &state, 3, 364005, 500, 0).game;
@@ -199,8 +199,8 @@ fn hypothetical_liberation_releases_observed_palace_placement_for_affected_seats
     game.apply(0, &Action::LiberateCity { city: london })
         .unwrap();
     assert_eq!(game.cities[&london].owner, 1);
-    assert!(game.city_has_palace(&game.cities[&london]));
-    assert!(!game.city_has_palace(&game.cities[&named(&game, "Plymouth")]));
+    assert!(!game.city_has_palace(&game.cities[&london]));
+    assert!(game.city_has_palace(&game.cities[&named(&game, "Plymouth")]));
     assert_eq!(
         game.observed_city_palaces.get(&named(&game, "Next")),
         Some(&true)
