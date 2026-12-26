@@ -1381,6 +1381,16 @@ Gold, envoys) are not repeated: the host's own readings already hold them.
 James Watt (+2 Production on every Factory), used in 4 of those 65 games, and
 the Coal of Yi Sun-sin and Franz von Hipper joined them in #8788.
 
+**The row says an order was given, not that it was carried out** (2026-12-26). In 400
+logged games, after 2,623 of 10,022 such rows the person still stood on the map on the
+next turn with every charge. 1,037 people had such a row, and 444 of them have rows in
+more than one place. The board gave their bonus too early, or to a city that never had
+it: Jane Drew's Housing and Amenities went to (31, 15), and she was used in Ankara. A
+row counts now unless the state rows after it still show the person with as many
+charges as before. The first row of a later turn settles it; one of the same turn can
+be written before the person goes: of 1,880 rows of the same turn that still showed them
+unused, in 300 games, 495 were wrong by the next turn.
+
 ### A city taken later gets nothing from Newton (2026-12-25)
 
 Hypatia, Newton, Einstein, Leonardo and Watt give something to every Library,
