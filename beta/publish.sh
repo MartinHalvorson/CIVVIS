@@ -1185,6 +1185,26 @@ else
   echo "   node is not installed; no baked openings (a first visit waits for the engine)"
 fi
 
+# A first visit's engine, in two parts: its world plays once the first is in,
+# little over half of the download, and the second is fetched behind it
+# (`engine_halves.mjs`, "worker.js", "an engine in two parts"). The functions
+# an opening uses are counted on the worlds baked above, so this comes after
+# them; it writes the parts' addresses into shim.js, so before cache_bust. The
+# engine itself is left as it is, and a visit that holds one is sent no part.
+# A failure costs only the head start: a first visit waits for all of it.
+# `CIVVIS_ENGINE_HALVES=0` leaves the step out.
+if [ "${CIVVIS_ENGINE_HALVES:-1}" != "0" ] && command -v node >/dev/null \
+    && grep -q "const ENGINE_HALVES = null;" "$out/shim.js"; then
+  echo "==> the engine in two parts, for a first visit"
+  cp "$out/shim.js" "$out/shim.js.before-halves"
+  node "$repo_root/beta/engine_halves.mjs" "$out" || {
+    echo "::warning::the engine could not be had in two parts; a first visit waits for all of it (beta/engine_halves.mjs)"
+    rm -rf "$out/assets/engine-halves"
+    cp "$out/shim.js.before-halves" "$out/shim.js"
+  }
+  rm -f "$out/shim.js.before-halves"
+fi
+
 # A returning visit's engine, as the difference from the one its browser
 # holds. `engine_delta.mjs` learns the engines the site serves and has served
 # from the site itself, writes what turns each into this lane's, and fills
@@ -1262,10 +1282,11 @@ fi
 # The baked openings are a bank a visit takes one file of, so they are left
 # out here and the largest is added to the count below; bake_openings.mjs
 # has written their brotli copies itself. The engine's differences are left
-# out too: a visit takes one in place of the engine, never beside it.
+# out too, and its two parts: a visit takes one or the other in place of the
+# engine, never beside it.
 viewer_files() {
   { find "$out/civvis.wasm" "$out/index.html" "$out/shim.js" "$out/worker.js" "$out/assets" \
-      \( -path "$out/assets/openings" -o -path "$out/assets/engine-deltas" \) -prune \
+      \( -path "$out/assets/openings" -o -path "$out/assets/engine-deltas" -o -path "$out/assets/engine-halves" \) -prune \
       -o -type f ! -name '*.br' -print 2>/dev/null || true; } | sort
 }
 page_files() {
@@ -1277,6 +1298,10 @@ page_files() {
       [ ! -f "$sidecar" ] || printf '%s\n' "$sidecar"
     done
   done
+}
+# What only the packing below needs: the engine's two parts.
+engine_part_files() {
+  [ ! -d "$out/assets/engine-halves" ] || find "$out/assets/engine-halves" -type f -name '*.wasm'
 }
 page_copies=false
 if command -v brotli >/dev/null; then
@@ -1306,7 +1331,7 @@ if command -v brotli >/dev/null; then
         pids=()
       fi
     fi
-  done < <({ viewer_files; page_files; } | sort -u | python3 -c '
+  done < <({ viewer_files; page_files; engine_part_files; } | sort -u | python3 -c '
 import os, sys
 paths = [line.rstrip("\n") for line in sys.stdin if line.strip()]
 paths.sort(key=lambda path: os.path.getsize(path) if os.path.exists(path) else 0, reverse=True)
@@ -1418,10 +1443,11 @@ fi
 wasm_bytes=$(wc -c < "$out/civvis.wasm" | tr -d ' ')
 # The engine's differences are not part of the bundle either: they are the
 # engine again, in the form a browser that holds an older one takes it, and
-# beta/engine_delta.mjs holds them to a budget of their own.
+# beta/engine_delta.mjs holds them to a budget of their own. Nor are its two
+# parts, which are the engine again in the form a first visit takes it.
 # Nor is the engine's gzip copy, for the reason its brotli copy is not.
 # --- the bundle's weight: tools/test_bundle_budget.py runs from here ---
-bundle_bytes=$(find "$out" -path "$out/assets/engine-deltas" -prune -o -type f ! -name '*.br' ! -name 'civvis.wasm.gz' -exec wc -c {} + | tail -1 | awk '{print $1}')
+bundle_bytes=$(find "$out" \( -path "$out/assets/engine-deltas" -o -path "$out/assets/engine-halves" \) -prune -o -type f ! -name '*.br' ! -name 'civvis.wasm.gz' -exec wc -c {} + | tail -1 | awk '{print $1}')
 # --- the bundle's weight: to here ---
 # The largest single file of everything that is uploaded, whatever it is:
 # the budget below is held to the bundle, and this to Cloudflare's own limit.
@@ -1496,6 +1522,9 @@ if [ -f "$out/civvis.wasm.br" ]; then
     echo "              $(printf "%'d" "$(wc -c < "$out/civvis.wasm.gz" | tr -d ' ')") bytes gzip, for what does not read brotli"
   fi
 fi
+for part in "$out"/assets/engine-halves/*.wasm.br; do
+  [ ! -f "$part" ] || echo "  a part      $(printf "%'d" "$(wc -c < "$part" | tr -d ' ')") bytes brotli, of the engine a first visit takes in two"
+done
 echo "  download    $(printf "%'d" "$download_bytes") bytes for the whole game page"
 echo "  bundle      $(printf "%'d" "$bundle_bytes") bytes on disk"
 if [ "$delta_count" -gt 0 ]; then

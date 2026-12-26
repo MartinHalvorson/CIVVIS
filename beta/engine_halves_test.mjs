@@ -1,0 +1,281 @@
+// The engine in two parts, checked in node on an engine made by hand
+// (`engine_halves_test.py` runs this; `beta/engine_halves.mjs` has what the
+// parts are). worker.js is run as it ships, in a world of its own whose
+// `fetch` sends what a check says, when it says.
+
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+import { make } from "./engine_delta.mjs";
+import * as tool from "./engine_halves.mjs";
+import { counting, hinted, hints, leb, sections, text } from "../tools/engine_hints.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const WORKER = fs.readFileSync(path.join(HERE, "worker.js"), "utf8");
+const sha256 = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
+
+// ------------------------------------------------------ an engine made by hand
+//
+// It counts what it is asked at 512 and answers `{"k":"C","n":<how many>}`,
+// or `"R"` to a request longer than 100 bytes, by way of functions that
+// nothing else calls: one called by its name, and one through the table. A
+// request that is stopped on that way has been counted, and has left the
+// stack's variable where it was.
+
+const LONG = "x".repeat(80);
+const I32 = 0x7f, section = (id, ...body) => [id, ...leb(body.flat(Infinity).length), ...body.flat(Infinity)];
+const list = (...items) => [leb(items.length), ...items];
+const COUNT = [0x41, 0x80, 0x04], STACK = [0x23, 0], ANSWER = [0x41, 0x80, 0x10];
+const FUNCTIONS = {
+  alloc: [1, [0x41, 0x80, 0x08]],
+  free: [3, []],
+  request: [2, [
+    ...COUNT, ...COUNT, 0x28, 2, 0, 0x41, 1, 0x6a, 0x36, 2, 0,         // one more
+    ...STACK, 0x41, 16, 0x6b, 0x24, 0,                                 // room on the stack
+    0x20, 1, 0x41, 0xe4, 0x00, 0x4a, 0x04, I32,                        // longer than 100?
+    0x41, 0xd2, 0x00, 0x10, 4, 0x05, 0x41, 0xc3, 0x00, 0x10, 3, 0x0b,  // rare('R') : common('C')
+    ...STACK, 0x41, 16, 0x6a, 0x24, 0]],                               // and back
+  common: [1, [
+    ...ANSWER, 0x20, 0, 0x3a, 0, 10, ...ANSWER, 0x41, 48, ...COUNT, 0x28, 2, 0, 0x6a, 0x3a, 0, 17, ...ANSWER]],
+  rare: [1, [0x20, 0, 0x41, 1, 0x11, 1, 0]],                           // through the table's place 1
+  rarer: [1, [0x20, 0, 0x45, 0x04, 0x40, 0x00, 0x0b, 0x20, 0, 0x10, 3]],  // back to common
+  panic: [4, [0x41, 0x80, 0x18]],
+  unused: [0, []],
+};
+const NAMES = Object.keys(FUNCTIONS);
+const ENGINE = Uint8Array.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0,
+  section(1, list([0x60, 0, 0], [0x60, 1, I32, 1, I32], [0x60, 2, I32, I32, 1, I32], [0x60, 2, I32, I32, 0], [0x60, 0, 1, I32])),
+  section(3, list(...NAMES.map((name) => FUNCTIONS[name][0]))),
+  section(4, list([0x70, 0, 4])),
+  section(5, list([0, 1])),
+  section(6, list([I32, 1, 0x41, 0x80, 0x80, 0x02, 0x0b], [I32, 0, 0x41, 7, 0x0b])),
+  section(7, list([text("memory"), 2, 0], [text("civvis_alloc"), 0, 0], [text("civvis_free"), 0, 1],
+    [text("civvis_request"), 0, 2], [text("civvis_last_panic"), 0, 6])),
+  section(9, list([0, 0x41, 1, 0x0b, list(5, 3, 7)])),
+  section(10, list(...NAMES.map((name) => { const body = [0, ...FUNCTIONS[name][1], 0x0b]; return [leb(body.length), body]; }))),
+  section(11, list([0, 0x41, 0x80, 0x10, 0x0b, list(...Buffer.from("\x0f\0\0\0{\"k\":\"?\",\"n\":0}"))])),
+].flat(Infinity));
+assert.ok(WebAssembly.validate(ENGINE));
+
+const asked = (extra = "") => ({ method: "GET", path: "/n", body: extra, seed: 1 });
+const ask = (wasm, extra) => tool.asking(wasm, 1)("GET", "/n", extra ? { extra } : null);
+const alone = async (bytes, imports = {}) => (await WebAssembly.instantiate(bytes, imports)).instance.exports;
+
+// ------------------------------------------------------------- what is counted
+
+const engine = tool.engineOf(ENGINE);
+const noted = await alone(tool.noting(engine)), notes = tool.placeNotes(noted, engine.bodies.length);
+assert.deepEqual([ask(noted), ask(noted)], [{ k: "C", n: 1 }, { k: "C", n: 2 }], "an engine that takes notes answers as it did");
+const wanted = notes();
+assert.deepEqual([...wanted], [1, 1, 1, 1, 0, 0, 0, 0], "a function is noted when it is entered, and no other");
+ask(noted, LONG);
+assert.deepEqual([...notes()], [1, 1, 1, 1, 1, 1, 0, 0]);
+
+// ------------------------------------------------------------------- two parts
+
+const whole = tool.workersWhole(WORKER);
+const { first, second, early, late, links } = tool.halved(engine, wanted);
+assert.ok(WebAssembly.validate(first) && WebAssembly.validate(second));
+// What is called from outside stays in the first part, called yet or not.
+assert.deepEqual([early, late, links], [5, 3, 2]);
+assert.deepEqual(Buffer.from(whole(first, second)), Buffer.from(ENGINE), "the two parts are the engine again, byte for byte");
+{
+  const one = await alone(first);
+  assert.deepEqual([ask(one), ask(one)], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
+  assert.throws(() => ask(one, LONG), WebAssembly.RuntimeError);
+  const both = await tool.together(first, second);
+  assert.deepEqual([ask(both), ask(both, LONG), ask(both), ask(both, LONG)],
+    [{ k: "C", n: 1 }, { k: "R", n: 2 }, { k: "C", n: 3 }, { k: "R", n: 4 }]);
+}
+// With what it says of its rare branches: each part has its own functions'.
+{
+  const { module, where } = counting(ENGINE), counts = where.flatMap((_, at) => [5000 * (at % 2), 5000 * (1 - at % 2)]);
+  const said = new Uint8Array(hinted(ENGINE, hints(where, counts))), parts = tool.halved(tool.engineOf(said), wanted);
+  assert.ok(module.length && WebAssembly.validate(parts.first) && WebAssembly.validate(parts.second));
+  assert.deepEqual(Buffer.from(whole(parts.first, parts.second)), Buffer.from(said));
+  const section_ = sections(parts.second).find((one) => one.name === "metadata.code.branch_hint");
+  assert.deepEqual([...parts.second.subarray(section_.from + 1 + 25, section_.from + 1 + 25 + 2)], [1, 5], "one function, the late one");
+}
+// A part of another build's engine is not taken for this one's.
+const other = Uint8Array.from(ENGINE);
+other[other.length - 2] = 0x31;
+const others = tool.halved(tool.engineOf(other), wanted);
+await assert.rejects(tool.together(first, others.second), WebAssembly.LinkError);
+// An engine that is not as this knows it is not taken apart.
+assert.throws(() => tool.engineOf(Uint8Array.from([...ENGINE.subarray(0, 8), ...section(2, list([text("a"), text("b"), 0, 0])), ...ENGINE.subarray(8)])),
+  /imports something/);
+
+// ------------------------------------------------------------------- worker.js
+
+/// worker.js with a page to talk to. `sends[address]` is what is sent for an
+/// address: the bytes, a status, or a promise of either.
+function thread(sends, cached = {}) {
+  const fetched = [], told = [], waiting = new Map();
+  const self = {
+    location: { href: "https://civvis.test/" }, navigator: {}, crypto: crypto.webcrypto,
+    postMessage(message) {
+      if (message.loading) told.push(structuredClone(message.loading));
+      else { waiting.get(message.id)(message); waiting.delete(message.id); }
+    },
+  };
+  const context = vm.createContext({
+    self, performance, setTimeout: (run) => setTimeout(run, 1), clearTimeout, TextEncoder, TextDecoder, URL, WebAssembly, AbortController,
+    Blob, DecompressionStream, Uint8Array, DataView, Map, Response, console,
+    async fetch(address, options) {
+      const name = String(address).split("?")[0], from = options.cache === "only-if-cached" ? cached : sends;
+      fetched.push([name, options.cache]);
+      const sent = await from[name];
+      if (typeof sent === "number" || !sent) return new Response("no", { status: sent || 504 });
+      return new Response(sent, { headers: { "Content-Type": "application/wasm" } });
+    },
+  });
+  vm.runInContext(WORKER, context, { filename: "worker.js" });
+  let ids = 0;
+  const post = (message) => new Promise((done) => {
+    waiting.set(++ids, done);
+    self.onmessage({ data: { id: ids, wasmUrl: "engine.wasm", ...message } });
+  });
+  const say = (message) => self.onmessage({ data: message });
+  const answer = async (extra) => {
+    const got = await post(asked(extra));
+    return got.ok ? JSON.parse(Buffer.from(got.answer).toString("utf8")) : got.error;
+  };
+  return { fetched, told, post, say, answer };
+}
+const parts = (more = {}) => ({ first: "first.wasm", second: "second.wasm", bytes: [first.length, second.length], held: false, ...more });
+const later = () => { let done; const promise = new Promise((resolve) => { done = resolve; }); return { promise, done }; };
+const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((done) => setTimeout(done, ms, "waiting"))]);
+
+// The engine plays before its second part has come, and is whole once it has.
+{
+  const rest = later(), one = thread({ "first.wasm": first, "second.wasm": rest.promise });
+  one.say({ engineHalves: parts() });
+  assert.deepEqual([await one.answer(), await one.answer()], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
+  assert.deepEqual(one.fetched, [["first.wasm", "default"], ["second.wasm", "default"]], "and the whole engine is not asked for");
+  assert.ok(one.told.some((told) => told.done && !told.held && !told.behind) && !one.told.some((told) => told.held));
+  rest.done(second);
+  while (!one.told.some((told) => told.held)) await new Promise((done) => setTimeout(done, 5));
+  assert.deepEqual(one.told.at(-1), { behind: true, attempt: 0, held: true });
+  assert.ok(!one.told.some((told) => told.wanted), "nothing waited for it");
+  assert.deepEqual([await one.answer(LONG), await one.answer()], [{ k: "R", n: 3 }, { k: "C", n: 4 }], "on the same engine");
+}
+
+// A request that needs the second part waits for it, and what is asked after
+// that one waits behind it; then each is answered as the whole engine would
+// have, though the first engine was stopped with the count one too far.
+{
+  const rest = later(), one = thread({ "first.wasm": first, "second.wasm": rest.promise });
+  one.say({ engineHalves: parts() });
+  const all = [one.answer(), one.answer(LONG), one.answer(), one.answer(LONG)];
+  assert.deepEqual(await all[0], { k: "C", n: 1 });
+  assert.equal(await settled(Promise.race(all.slice(1))), "waiting");
+  const more = one.answer();
+  assert.ok(one.told.some((told) => told.behind && told.wanted), "the page is told that something waits");
+  assert.equal(await settled(more), "waiting");
+  rest.done(second);
+  assert.deepEqual(await Promise.all([...all, more]), [
+    { k: "C", n: 1 }, { k: "R", n: 2 }, { k: "C", n: 3 }, { k: "R", n: 4 }, { k: "C", n: 5 }]);
+}
+
+// A copy of the engine is a copy of all of it, as it was when it was asked for.
+{
+  const rest = later(), one = thread({ "first.wasm": first, "second.wasm": rest.promise });
+  one.say({ engineHalves: parts() });
+  await one.answer();
+  const left = one.post({ fork: "leave" }), after = one.answer();
+  assert.equal(await settled(left), "waiting");
+  rest.done(second);
+  const { ok, answer: { module, memory } } = await left;
+  assert.ok(ok);
+  assert.deepEqual(await after, { k: "C", n: 2 });
+  const copy = thread({});
+  assert.ok((await copy.post({ fork: "adopt", module, memory })).ok);
+  assert.deepEqual([await copy.answer(LONG), await copy.answer()], [{ k: "R", n: 2 }, { k: "C", n: 3 }]);
+  assert.deepEqual(copy.fetched, []);
+}
+
+// Both parts in the browser's cache: no start on one of them.
+{
+  const one = thread({ "first.wasm": first, "second.wasm": second });
+  one.say({ engineHalves: parts({ held: true }) });
+  assert.deepEqual([await one.answer(LONG), await one.answer()], [{ k: "R", n: 1 }, { k: "C", n: 2 }]);
+  assert.ok(!one.told.some((told) => told.wanted));
+}
+
+// A second part that breaks on its way is asked for again. One that is gone,
+// or is another build's, stops only what needs it.
+{
+  let tries = 0;
+  const one = thread({ "first.wasm": first, get "second.wasm"() { return tries++ ? second : 503; } });
+  one.say({ engineHalves: parts() });
+  assert.deepEqual(await one.answer(LONG), { k: "R", n: 1 });
+  assert.deepEqual(one.told.filter((told) => told.retrying).map(({ behind, attempt, why }) => [behind, attempt, why]),
+    [[true, 0, "could not load CIVVIS (503)"]]);
+  for (const [sent, why] of [[404, /could not load CIVVIS \(404\)/], [others.second, /unknown import|not (an object|a function)|import/i]]) {
+    const two = thread({ "first.wasm": first, "second.wasm": sent });
+    two.say({ engineHalves: parts() });
+    assert.deepEqual([await two.answer(), await two.answer()], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
+    assert.match(await two.answer(LONG), why);
+    assert.ok(two.told.some((told) => told.behind && told.failed));
+  }
+}
+
+// The next build's engine is made of the parts of this one's a browser holds.
+{
+  const next = Uint8Array.from(ENGINE);
+  next[next.length - 2] = 0x32;
+  const cached = { "first.wasm": first, "second.wasm": second }, one = thread({ "delta.bin": make(ENGINE, next) }, cached);
+  one.say({ engineFrom: { held: ["first.wasm", "second.wasm"], delta: "delta.bin" } });
+  const got = await one.post({ ...asked(), wasmUrl: `engine.wasm?v=${sha256(next)}` });
+  assert.ok(got.ok, got.error);
+  assert.deepEqual(one.told.at(-1), { attempt: 0, done: true, patched: true });
+  assert.ok(!one.fetched.some(([name]) => name === "engine.wasm"));
+}
+
+// ------------------------------------------------------------------- publishing
+
+{
+  const lane = fs.mkdtempSync(path.join(os.tmpdir(), "civvis-halves-")), read = (name) => fs.readFileSync(path.join(lane, name));
+  const shim = `  const OPENING_BANK = null;\n  ${tool.PLACEHOLDER}\n`;
+  try {
+    fs.writeFileSync(path.join(lane, "civvis.wasm"), ENGINE);
+    fs.writeFileSync(path.join(lane, "worker.js"), WORKER);
+    fs.writeFileSync(path.join(lane, "shim.js"), shim);
+    // This engine has no worlds to play: it is asked, and has no turns to go on to.
+    const world = { seed: 1, play: (ask_) => ask_("GET", "/n") };
+    const made = await tool.publish(lane, { worlds: [world, { ...world, seed: 2 }] });
+    const table = JSON.parse(/const ENGINE_HALVES = (.*);$/m.exec(read("shim.js").toString("utf8"))[1]);
+    assert.deepEqual(table, made.table);
+    const sent = [table.first, table.second].map((address) => {
+      const [, name, version] = /^(assets\/engine-halves\/[0-9a-f]{16}\.wasm)\?v=([0-9a-f]{64})$/.exec(address), bytes = new Uint8Array(read(name));
+      assert.equal(sha256(bytes), version);
+      assert.ok(name.includes(version.slice(0, 16)));
+      return bytes;
+    });
+    assert.deepEqual(table.bytes, sent.map((bytes) => bytes.length));
+    assert.deepEqual(Buffer.from(whole(...sent)), Buffer.from(ENGINE));
+    assert.deepEqual(read("civvis.wasm"), Buffer.from(ENGINE), "the engine itself is as it was");
+    // A lane whose page or thread knows nothing of parts has none.
+    fs.writeFileSync(path.join(lane, "shim.js"), "nothing of parts\n");
+    assert.equal(await tool.publish(lane, { worlds: [world] }), null);
+    assert.ok(!fs.existsSync(path.join(lane, tool.FOLDER)));
+  } finally {
+    fs.rmSync(lane, { recursive: true, force: true });
+  }
+}
+// The worlds that are counted are the bank's: each page's, asked as that page asks.
+{
+  const preset = JSON.stringify({ spectate: true, force: true });
+  const bank = { settings: { ms: 0, between_game_countdown_ms: 5000 }, engine_pace: 0, seeds: { 5: "a", 6: "b" },
+    modes: { fronts: { preset, at: "c-", seeds: { 9: "d" }, view: 3 } } };
+  const worlds = tool.openingsOf(`  const OPENING_BANK = ${JSON.stringify(bank)};\n`), said = [];
+  worlds.at(-1).play((method, target, body) => said.push([method, target, body]));
+  assert.deepEqual(worlds.map(({ page, seed }) => [page, seed]), [["", 5], ["", 6], ["fronts", 9]]);
+  assert.deepEqual(said.slice(0, 2), [["POST", "/new", JSON.parse(preset)], ["POST", "/view", { player: 3 }]]);
+}
+
+console.log("the engine's two parts: the same answers, before the second has come, while it is waited for and after; and the engine again");

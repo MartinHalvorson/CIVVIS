@@ -62,19 +62,37 @@
   // engine, patched"), or downloads it as before if it cannot.
   const ENGINE_SEEN_KEY = "civvis-engine-seen";
   const ENGINE_DELTAS = null;
+  // And the engine in two parts, for a browser that holds none: a world plays
+  // from the moment the first is in, a little over half of the download
+  // (`worker.js`, "an engine in two parts"; beta/engine_halves.mjs makes them
+  // and writes their addresses and sizes over the `null`). A browser that has
+  // both has the engine they are parts of, noted beside the other key as
+  // `{whole, first, second}`: the engine's address and the parts'.
+  const ENGINE_PARTS_KEY = "civvis-engine-parts";
+  const ENGINE_HALVES = null;
+  const ENGINE_HELD = (() => {
+    const kept = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
+    let parts = null;
+    try { parts = JSON.parse(kept(ENGINE_PARTS_KEY)); } catch (_) {}
+    const said = parts && [parts.whole, parts.first, parts.second].every((url) => typeof url === "string");
+    return { whole: kept(ENGINE_SEEN_KEY), parts: said ? parts : null };
+  })();
+  // This build's engine is in the browser's cache already, one way or the other.
+  const ENGINE_KEPT = ENGINE_HELD.whole === WASM_URL || ENGINE_HELD.parts?.whole === WASM_URL;
   const ENGINE_FROM = (() => {
-    if (!ENGINE_DELTAS) return null;
-    try {
-      const held = localStorage.getItem(ENGINE_SEEN_KEY);
-      if (!held || held === WASM_URL) return null;
-      const at = new URL(held);
-      if (at.origin !== window.location.origin || !at.pathname.endsWith("/civvis.wasm")) return null;
-      const version = at.searchParams.get("v") || "";
-      if (!Object.hasOwn(ENGINE_DELTAS, version)) return null;
-      return { held, delta: new URL(ENGINE_DELTAS[version], here).href };
-    } catch (_) {
-      return null;
-    }
+    if (!ENGINE_DELTAS || ENGINE_KEPT) return null;
+    const made = (whole, held) => {
+      try {
+        const urls = [whole, ...[held].flat()].map((url) => new URL(url));
+        if (urls.some((url) => url.origin !== window.location.origin) || !urls[0].pathname.endsWith("/civvis.wasm")) return null;
+        const version = urls[0].searchParams.get("v") || "";
+        return Object.hasOwn(ENGINE_DELTAS, version) ? { held, delta: new URL(ENGINE_DELTAS[version], here).href } : null;
+      } catch (_) {
+        return null;
+      }
+    };
+    const { whole, parts } = ENGINE_HELD;
+    return made(whole, whole) || (parts && made(parts.whole, [parts.first, parts.second]));
   })();
 
   // Everything the engine answers. A path not in here is a real file, such as
@@ -222,8 +240,19 @@
   // `let`: Doctor Strange's split closed onto a world with an engine of its
   // own makes that engine the page's (`adoptHome`).
   let worker = PANE === null ? new Worker(ENGINE_SCRIPT) : null;
-  // Said before the engine is first asked for anything.
+  // Said before the engine is first asked for anything. Moneyball plays its
+  // columns' futures on copies of the engine before it shows its first figure,
+  // and a copy takes all of it: there the two parts would come a little later
+  // than the one.
+  const ENGINE_PARTS = (() => {
+    if (!ENGINE_HALVES || LOCAL_DESKTOP_HOST || ENGINE_HELD.whole === WASM_URL) return null;
+    const held = ENGINE_HELD.parts?.whole === WASM_URL;
+    if (PAGE_MODE === "moneyball" && !held) return null;
+    const { first, second, bytes } = ENGINE_HALVES;
+    return { first: new URL(first, here).href, second: new URL(second, here).href, bytes, held };
+  })();
   if (worker && ENGINE_FROM) worker.postMessage({ engineFrom: ENGINE_FROM });
+  if (worker && ENGINE_PARTS) worker.postMessage({ engineHalves: ENGINE_PARTS });
   const pending = new Map();
   let nextId = 1;
 
@@ -1206,11 +1235,7 @@
     if (world === null) return null;
     if (new URL(window.location.href).searchParams.has("game")) return null;
     if (typeof DecompressionStream !== "function") return null;
-    try {
-      if (localStorage.getItem(ENGINE_SEEN_KEY) === WASM_URL) return null;
-    } catch (_) {
-      return null;
-    }
+    if (ENGINE_KEPT) return null;
     // The engine keeps its own pace when the shim names none (off the
     // published site), and the bank records which that is. A page with a
     // world of its own names no pace at all, and its world was baked so.
@@ -2045,6 +2070,10 @@
   // visible. center of screen when that needs to happen").
   const ENGINE_NOTE_DELAY_MS = 800;
   let engineLoad = null;
+  // How the second of the engine's two parts comes on, and whether something
+  // the visitor did waits for it (`worker.js`, "an engine in two parts").
+  let engineRest = null;
+  let engineWanted = false;
   let engineNote = null;
   let engineNoteTimer = null;
   let engineBytes = null;
@@ -2052,27 +2081,30 @@
     if (Number.isSafeInteger(manifest?.wasm_bytes) && manifest.wasm_bytes > 0) engineBytes = manifest.wasm_bytes;
   });
   function engineWords() {
-    const load = engineLoad;
+    const load = engineWanted ? engineRest : engineLoad;
     if (!load) return "";
     if (load.failed) return "The game engine could not load. Reload the page to try again";
     if (load.retrying) return /stopped/.test(load.why || "")
       ? "The download stalled · trying again"
       : "The connection dropped · trying again";
     if (load.done) return "Starting the game engine";
-    if (!load.bytes) return "Loading the game engine";
-    return engineBytes
-      ? `Loading the game engine · ${Math.min(99, Math.floor(100 * load.bytes / engineBytes))}%`
-      : `Loading the game engine · ${(load.bytes / 1048576).toFixed(1)} MB`;
+    const loading = load.behind ? "Loading the rest of the game engine" : "Loading the game engine";
+    if (!load.bytes) return loading;
+    const all = load.of || engineBytes;
+    return all
+      ? `${loading} · ${Math.min(99, Math.floor(100 * load.bytes / all))}%`
+      : `${loading} · ${(load.bytes / 1048576).toFixed(1)} MB`;
   }
   // How much of the engine has arrived, of 1; `null` while that is not known.
   function engineShare() {
-    const load = engineLoad;
+    const load = engineWanted ? engineRest : engineLoad;
     if (!load || load.failed) return null;
     if (load.done) return 1;
-    return load.bytes && engineBytes ? Math.min(0.99, load.bytes / engineBytes) : null;
+    const all = load.of || engineBytes;
+    return load.bytes && all ? Math.min(0.99, load.bytes / all) : null;
   }
   function engineSay() {
-    if (report.ready) return;
+    if (report.ready && !engineWanted) return;
     const share = engineShare();
     for (const progress of [curtainProgress, engineNote && engineNote.firstChild]) {
       if (!progress) continue;
@@ -2118,6 +2150,7 @@
   }
   function engineLoading(loading) {
     if (loading.codeKept) { report.codeKept = true; return; }
+    if (loading.behind) return engineRestLoading(loading);
     engineLoad = loading;
     report.download = loading;
     if (loading.held) engineHeld();
@@ -2128,10 +2161,30 @@
     }
     engineSay();
   }
+  // The world plays on the first part, and the second comes in behind it with
+  // nothing said, unless something was asked that waits for it.
+  function engineRestLoading(loading) {
+    report.rest = loading;
+    if (loading.wanted) {
+      report.restWanted = true;
+      engineWanted = true;
+      engineNoteSoon();
+    } else {
+      engineRest = loading;
+    }
+    if (loading.held) {
+      engineWanted = false;
+      if (report.ready) dropEngineNote();
+      const { first, second } = ENGINE_PARTS;
+      try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second })); } catch (_) {}
+    }
+    engineSay();
+  }
   function engineNoteSoon() {
-    if (report.ready || engineNoteTimer !== null) return;
+    const needless = () => report.ready && !engineWanted;
+    if (needless() || engineNoteTimer !== null) return;
     engineNoteTimer = setTimeout(() => {
-      if (report.ready || engineNote || !document.body) return;
+      if (needless() || engineNote || !document.body) return;
       engineNote = document.createElement("div");
       engineNote.id = "civvis-engine-note";
       engineNote.setAttribute("role", "status");
