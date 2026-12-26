@@ -1,0 +1,112 @@
+"""Stateful Rust-to-Workshop transport and incremental native replay."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import civ6_embedded_orders as worker  # noqa: E402
+
+
+class Transport(unittest.TestCase):
+    def test_frames_keep_the_exact_published_bytes_and_only_the_fresh_suffix(self):
+        rows = [
+            b'{"kind":"seat","local_player":2}\n',
+            '{"kind":"city","name":"Białystok"}\n'.encode(),
+            b'{"kind":"state","turn":50}\n',
+            b'{"kind": "order_verified","turn":50}\n',
+            b'{"kind":"state","turn":50,"frame":0}\n',  # a repeated wake
+            b'{"kind": "tiles_delta","turn":50,"frame":1}\n',
+            b'{"kind":"state","turn":50,"frame":1}\n',
+            b'{"kind":"state","turn":51}\n',
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "events.jsonl"
+            path.write_bytes(b"".join(rows))
+            self.assertEqual(list(worker.frames(path, 2)), [
+                (dict(seat=2, turn=50, frame=0), b"".join(rows[:3])),
+                (dict(seat=2, turn=50, frame=1), b"".join(rows[3:7])),
+            ])
+            path.write_bytes(b"".join(rows + rows))
+            with self.assertRaisesRegex(ValueError, "restarts"):
+                list(worker.frames(path, 0))
+
+    def test_tsv_preserves_order_zero_null_and_position(self):
+        data = b"21\t2\t2\nunit\t0\tMOVE_TO\t0\t17\nresearch\t\tTECH_ASTROLOGY\t\t\n"
+        stamp = dict(turn=21, frame=2)
+        self.assertEqual(worker.tsv_orders(data, stamp), [
+            dict(kind="unit", subject=0, verb="MOVE_TO", x=0, y=17),
+            dict(kind="research", subject=None, verb="TECH_ASTROLOGY", x=None, y=None),
+        ])
+        for invalid in (data[:-1], data[1:], data.replace(b"2\n", b"0\n"), b"21\t1\t0\n"):
+            with self.assertRaises(ValueError):
+                worker.tsv_orders(invalid, stamp)
+
+    def test_build_tracks_the_decider_and_genome_sources(self):
+        sources = worker.inputs()
+        self.assertEqual(sources, sorted(set(sources)))
+        for rel in ("src/bin/civvis_orders/decision.rs", "src/bin/civvis_orders/embedded.rs",
+                    "src/mirror.rs", "src/game/new_game.rs", "tools/civ6_control/vocab.json",
+                    "Cargo.lock", "data/evolved/best.json", "deploy/live-force-on.txt",
+                    "deploy/hotseat-force-on.txt", "deploy/lane-force-on/religious.txt"):
+            self.assertIn(rel, sources)
+        self.assertTrue(all((worker.ROOT / rel).is_file() and not Path(rel).is_absolute()
+                            for rel in sources))
+
+    def test_snapshot_replaces_static_data_and_reserves_initialized_pages(self):
+        def section(tag, data):
+            return bytes([tag]) + worker.uint(len(data)) + data
+
+        version = b"\0asm\1\0\0\0"
+        addr = b"\x41" + worker.uint(worker.STACK, True) + b"\x0b"
+        global_ = section(6, b"\x01\x7f\x01" + addr)
+        data = b"\x01\0" + addr
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dest = Path(tmp) / "cold.wasm", Path(tmp) / "warm.wasm"
+            src.write_bytes(version + section(5, b"\x01\0\x21") + global_ + section(11, data + b"\1A"))
+            memory = (bytes(worker.STACK) + b"AB").ljust(worker.PAGE * 34, b"\0")
+            with mock.patch.object(worker.subprocess, "check_output", return_value=memory):
+                worker.snapshot(src, dest)
+                self.assertEqual(dest.read_bytes(), version + section(5, b"\x01\0\x22") + global_
+                                 + section(11, data + b"\2AB"))
+                src.write_bytes(src.read_bytes() + section(8, b"\0"))
+                with self.assertRaisesRegex(ValueError, "start function"):
+                    worker.snapshot(src, dest)
+
+
+@unittest.skipUnless(os.getenv("CIVVIS_EMBEDDED_WASM"), "build a decision module for replay")
+class RealWorker(unittest.TestCase):
+    def setUp(self):
+        self.wasm = Path(os.environ["CIVVIS_EMBEDDED_WASM"])
+
+    def test_full_roster_matches_native_genomes_and_orders(self):
+        native = Path(os.environ.get("CIVVIS_NATIVE_ORDERS", worker.NATIVE))
+        compared = worker.verify(self.wasm, native, worker.FIXTURE, [], 0, "tsv")
+        self.assertGreaterEqual(len(compared), 8)
+        self.assertTrue(all(stats["replans"] and stats["orders"] for stats in compared.values()))
+
+    def test_duplicate_and_wrong_seat_rejected_and_reset_matches_fresh_instance(self):
+        ((q, data), (q2, more)) = worker.frames(worker.FIXTURE, 2)
+        first = dict(q, plan="workshop:jack", format="tsv")
+        with worker.Instance(self.wasm) as vm:
+            with self.assertRaisesRegex(ValueError, "wrong seat"):
+                vm.ask(dict(first, seat=7), data)
+            vm.reset()
+            initial = vm.ask(first, data)
+            with self.assertRaisesRegex(ValueError, "already answered"):
+                vm.ask(first, data)
+            with self.assertRaisesRegex(ValueError, "reset required"):
+                vm.ask(dict(q2, plan="workshop:holy"), more)
+            second = vm.ask(dict(q2, plan="workshop:jack"), more)
+            self.assertEqual(json.loads(second)["decision"]["frame"], q2["frame"])
+            vm.reset()
+            self.assertEqual(vm.ask(first, data), initial)
+
+
+if __name__ == "__main__":
+    unittest.main()

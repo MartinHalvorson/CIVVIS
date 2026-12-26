@@ -15,20 +15,42 @@
 use super::*;
 
 impl Game {
+    /// The standalone bridge rebuilds a planning board from the host on every
+    /// frame. Allocate an unobserved cylinder and the selected player slots
+    /// directly. The regular constructor generates a throwaway map, units and
+    /// cities here, and the native mirror erases them before any order.
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    pub(crate) fn empty_mirror(options: GameOptions) -> Game {
+        let (options, rules, majors, city_states) = options.roster_and_rules();
+        let mut map = WorldMap::new(options.width, options.height);
+        let unknown = Name::new("unknown");
+        for tile in map.tiles.values_mut() {
+            tile.terrain = unknown;
+        }
+        let mut game = options.empty_board(rules, map, Rng::new(options.seed));
+        for civ in majors.iter().take(options.players) {
+            game.players
+                .push(Player::new(game.players.len(), civ, false));
+        }
+        for index in city_states.into_iter().take(options.city_states) {
+            let name = &game.rules.city_states.roster[index].name;
+            game.players
+                .push(Player::new(game.players.len(), name, true));
+        }
+        game.ensure_free_city_player();
+        game.loose_the_barbarians();
+        game.open_in_start_era();
+        game.maori_know_the_sea();
+        game.open_age_thresholds();
+        game.pay_start_era();
+        game.refresh_great_person_offers();
+        game
+    }
+
     /// The one real constructor. Everything the setup screen can choose lives
     /// in [`GameOptions`]; the older positional constructors delegate here.
     pub fn new_with(options: GameOptions) -> Game {
-        let mut rules =
-            Rules::for_game(options.seed, None, options.base_ruleset, options.future_era);
-        let options = options.settled(&rules);
-        let majors = options.draw_the_majors(&rules);
-        if majors
-            .iter()
-            .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
-        {
-            leader_roster::install_neutral_identities(Rules::edit(&mut rules), &majors);
-        }
-        let city_states = options.draw_the_city_states(&rules);
+        let (options, rules, majors, city_states) = options.roster_and_rules();
         let mut rng = Rng::new(options.seed);
         let (map, mut starts) = options.generate_the_world(&rules, &majors, &city_states, &mut rng);
         // After the world, deliberately: a ruleset with nothing on the Moon
@@ -78,6 +100,22 @@ impl Game {
 }
 
 impl GameOptions {
+    fn roster_and_rules(self) -> (Self, Arc<Rules>, Vec<String>, Vec<usize>) {
+        let options = self;
+        let mut rules =
+            Rules::for_game(options.seed, None, options.base_ruleset, options.future_era);
+        let options = options.settled(&rules);
+        let majors = options.draw_the_majors(&rules);
+        if majors
+            .iter()
+            .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
+        {
+            leader_roster::install_neutral_identities(Rules::edit(&mut rules), &majors);
+        }
+        let city_states = options.draw_the_city_states(&rules);
+        (options, rules, majors, city_states)
+    }
+
     /// These options with every value brought into the range the rules have.
     fn settled(mut self, rules: &Rules) -> Self {
         let script = self.map_script;
