@@ -573,10 +573,9 @@ notice later. Run this from the task worktree:
 python3 tools/civvis_collab.py ship
 ```
 
-`ship` is the completion boundary. It merges the latest `main` once (it
-compiles nothing here: `rust-warnings` says within minutes whether the merged
-result builds), pushes the finished commit, marks the PR ready, arms squash auto-merge, and waits for `cargo-test` and
-`collaboration-policy`. While the gate runs it deliberately **leaves the head
+`ship` is the completion boundary. It merges the latest `main` when needed,
+pushes the finished commit, marks the PR ready and waits for the required
+checks before arming squash auto-merge. While the gate runs it **leaves the head
 alone**. `main` advancing in the meantime is the normal state of this trunk,
 not something to chase: protection runs with `strict: false`, so a green run
 merges even when the head trails `main` by a few commits, and the gate on
@@ -587,12 +586,22 @@ killed 58 of 133 cargo-test runs (44%). It looks every ten seconds at first and
 less often the longer it has waited, up to once a minute, because every
 computer's requests come out of one hourly allowance; when GitHub says that is
 used up, `ship` asks again every five minutes instead of stopping. `ship`
-refreshes the head in exactly
-two cases: GitHub reports a real conflict (resolved by a local merge, then
-revalidation), or the branch has fallen `STALE_BASE_LIMIT` (150) commits
-behind, where a merge would be a tree no CI run has approximated. It never
-invents a summary, checks validation boxes, resolves conflicts, or accepts a
-failed gate.
+refreshes a running head only for a Git conflict or a branch that has
+fallen `STALE_BASE_LIMIT` (150) commits behind.
+
+Once the checks pass, `ship` looks for a Rust change that Git can merge
+cleanly even though the combination can break the build. In #10740 one
+branch listed every field of `Tile` in a pattern. In #10743 another added a
+field to `Tile`. Both passed independently. When both sides changed the
+same Rust file, `ship` reads which revision of `main` the gate actually
+tested. If one side edited a struct or enum and the other changed an
+explicit use of that type, `ship` takes in the untested change and runs
+the gate on both together. It recognizes type names in Git hunk headers
+and uses such as `Tile {` and `Kind::` on changed lines. It uses the
+branch point when the gate did not record its base. This catches some
+combinations within one file. The build on `main` still checks the full
+result. `ship` never invents a summary, checks validation boxes, resolves
+conflicts, or accepts a failed gate.
 
 Before any of that, `ship` asks of the PR what `collaboration-policy` will ask
 of it once it is ready, with the same function, and refuses in a few seconds what
