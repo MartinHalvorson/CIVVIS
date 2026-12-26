@@ -1,4 +1,4 @@
-//! What six civilizations' land pays over everybody else's, and the Nubian
+//! What seven civilizations' land pays over everybody else's, and the Nubian
 //! Pyramid's districts.
 //!
 //! The shipped rows:
@@ -18,18 +18,26 @@
 //!   pay the Maori 1 Production, 1 more from Mercantilism and 2 more from
 //!   Conservation, and Fishing Boats pay 1 Food;
 //! - `CLEOPATRA_FLOODPLAINS_RESOURCE_YIELD`: a resource on Floodplains pays the
-//!   Ptolemaic Cleopatra 1 Food and 1 Culture.
+//!   Ptolemaic Cleopatra 1 Food and 1 Culture;
+//! - `TRAIT_LEADER_MAGNIFICENCES`: an improved luxury beside a Theater Square or
+//!   a Château pays the second Catherine de Medici 2 Culture, once however many
+//!   there are.
 //!
 //! `docs/FIDELITY.md`, "Four civilizations' land", has the tile-turns of the live
 //! games of 2026-12-22 that agree. No Korean game was among them.
 
 use super::*;
 
+/// `MAGNIFICENCES_CULTURE_LUXURY_ADJACENT_TO_THEATER_SQUARE_OR_CHATEAU`.
+const MAGNIFICENCE_CULTURE: f64 = 2.0;
+
 /// The civilizations with a row on their land.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LeaderLand {
     Khmer,
     Korea,
+    /// Catherine de Medici of the Magnificences, and no other leader of France.
+    Magnificence,
     /// The Production a standing wood pays with the civics they have.
     Maori {
         woods: u8,
@@ -49,6 +57,7 @@ impl LeaderLand {
             "Maya" => Self::Maya,
             "Nubia" => Self::Nubia,
             "Egypt" => Self::Ptolemaic,
+            "France" => Self::Magnificence,
             _ => return None,
         })
     }
@@ -60,6 +69,12 @@ impl Game {
         let mut land = LeaderLand::of_civ(civ).filter(|_| self.owns_civ_unique(pid, civ))?;
         if land == LeaderLand::Ptolemaic && !self.led_by_the_ptolemaic_cleopatra(pid) {
             return None;
+        }
+        if land == LeaderLand::Magnificence {
+            let leader = self.observed_leader_types.get(&pid)?;
+            if leader != "LEADER_CATHERINE_DE_MEDICI_ALT" {
+                return None;
+            }
         }
         if let LeaderLand::Maori { woods } = &mut land {
             let civics = &self.players[pid].civics;
@@ -151,6 +166,12 @@ impl Game {
             }
             return yields;
         }
+        if land == LeaderLand::Magnificence {
+            if self.is_a_magnificence(pos, resource, improvement) {
+                yields.culture = MAGNIFICENCE_CULTURE;
+            }
+            return yields;
+        }
         let farm = improvement == crate::name!("farm");
         let mine = improvement == crate::name!("mine");
         if !farm && !mine {
@@ -190,6 +211,18 @@ impl Game {
             _ => {}
         }
         yields
+    }
+
+    /// `PLOT_LUXURY_ADJACENT_TO_THEATER_SQUARE_OR_CHATEAU_REQUIREMENTS`: a luxury
+    /// under the improvement that works it, beside a Theater Square or a Château
+    /// that is not pillaged, whoever has it.
+    fn is_a_magnificence(&self, pos: Pos, resource: Option<Name>, improvement: Name) -> bool {
+        let chateau = Some(crate::name!("chateau"));
+        resource.is_some_and(|resource| {
+            self.rules.resources[resource].class == "luxury"
+                && self.improvement_connects_resource(improvement, resource)
+        }) && (self.districts_beside(pos, crate::name!("theater_square")) > 0.0
+            || self.plot_borders(pos, |tile| tile.improvement == chateau && !tile.pillaged))
     }
 
     /// How many districts of `family` are at work beside `pos`. The Seowon
