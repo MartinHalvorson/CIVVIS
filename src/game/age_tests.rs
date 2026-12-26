@@ -1,7 +1,8 @@
 //! Rise & Fall Ages: the Normal-Age half of every Dedication, the era each
 //! Dedication can be chosen in, and the Dark/Normal/Golden/Heroic ladder.
-use super::{Action, Emergency, Game, GameSpeed, Item, TradeRoute};
+use super::{Action, Emergency, Game, GameSpeed, GreatCommander, Item, Leads, TradeRoute};
 use crate::name::Name;
+use std::sync::Arc;
 
 fn two_player_game() -> Game {
     let seed = crate::rng::fixture_seed("AGETWOPLAYER", 516);
@@ -1233,9 +1234,16 @@ fn distinguished_units_and_underdog_kills_pay_their_rows() {
         "superior formation +1 and two-more-promotions +3 stack"
     );
 
-    game.players[0]
-        .great_people
-        .push("hannibal_barca".to_string());
+    let leads = |person: &str, leads| GreatCommander {
+        owner: 0,
+        pos: position,
+        leads,
+        unit: None,
+        person: Some(Name::new(person)),
+    };
+    game.great_commanders = Arc::new(vec![leads("hannibal_barca", Leads::Land(1))]);
+    let mut attacker = attacker;
+    attacker.kind = crate::name!("swordsman");
     game.players[0].era_score = 0;
     game.note_great_person_assisted_kill(0, &attacker);
     game.note_great_person_assisted_kill(0, &attacker);
@@ -1244,11 +1252,9 @@ fn distinguished_units_and_underdog_kills_pay_their_rows() {
         "each Great General pays only for the first land offensive they oversee"
     );
 
-    game.players[0]
-        .great_people
-        .push("gaius_duilius".to_string());
+    Arc::make_mut(&mut game.great_commanders).push(leads("gaius_duilius", Leads::Sea(1)));
     let mut galley = attacker.clone();
-    galley.kind = crate::name!("galley");
+    galley.kind = crate::name!("quadrireme");
     game.note_great_person_assisted_kill(0, &galley);
     assert_eq!(
         game.players[0].era_score, 4,

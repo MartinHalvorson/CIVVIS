@@ -43,6 +43,8 @@ pub(super) fn apply(ctx: &mut HostStepCtx<'_>) {
                 owner,
                 pos: crate::hex::offset_to_axial(unit.x, unit.y),
                 leads: leads(ctx.game, unit)?,
+                unit: None,
+                person: None,
             })
         })
         .collect();

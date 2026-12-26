@@ -2810,7 +2810,7 @@ fn vatican_city_spreads_the_faith_of_most_of_the_empire() {
 
     // The largest city follows another faith than the other two.
     let mut spread = game.clone();
-    spread.vatican_great_person_pressure(0);
+    spread.vatican_great_person_pressure(0, None);
     assert_close(held(&spread, near[0], "Ours"), 1_400.0);
     assert_close(held(&spread, cities[0], "Ours"), 400.0);
     assert_close(held(&spread, cities[0], "Theirs"), 1_000.0);
@@ -2818,7 +2818,7 @@ fn vatican_city_spreads_the_faith_of_most_of_the_empire() {
     // Without a faith in more than half the cities there is none to spread.
     let mut split = game.clone();
     split.cities.get_mut(&near[1]).unwrap().pressure.clear();
-    split.vatican_great_person_pressure(0);
+    split.vatican_great_person_pressure(0, None);
     assert_close(held(&split, near[0], "Ours"), 1_000.0);
     assert_close(held(&split, cities[0], "Theirs"), 1_000.0);
 }
