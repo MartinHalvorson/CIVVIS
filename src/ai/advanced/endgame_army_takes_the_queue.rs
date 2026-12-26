@@ -417,6 +417,98 @@ impl AdvancedAi {
             || !g.producible_repairs(pid, cid).is_empty()
     }
 
+    /// SCRATCH: `CIVVIS_ARMY=from:to:ratio`: between those turns, while the strongest living
+    /// rival's army is over `ratio` times ours, cities train soldiers in place of the
+    /// builds that make no Gold and are under half paid.
+    pub(crate) fn scratch_army(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        static ARMY: std::sync::OnceLock<Option<(u32, u32, f64)>> = std::sync::OnceLock::new();
+        let set = ARMY.get_or_init(|| {
+            let word = std::env::var("CIVVIS_ARMY").ok()?;
+            let part: Vec<&str> = word.split(':').collect();
+            Some((
+                part.first()?.parse().ok()?,
+                part.get(1)?.parse().ok()?,
+                part.get(2)?.parse().ok()?,
+            ))
+        });
+        let Some((from, to, ratio)) = *set else {
+            return;
+        };
+        if !g.handicap_exempt.contains(&pid) || g.turn < from || g.turn > to {
+            return;
+        }
+        let theirs = g
+            .players
+            .iter()
+            .filter(|other| other.id != pid && other.alive && other.is_major())
+            .map(|other| g.military_power(other.id))
+            .fold(0.0_f64, f64::max);
+        let mut city_ids = g.player_city_ids(pid);
+        let strength = |g: &Game, unit: Name| Game::unit_military_strength(&g.rules.units[unit]);
+        let mut ours = g.military_power(pid);
+        for cid in &city_ids {
+            if let Some(Item::Unit { unit }) = g.cities[cid].queue.first() {
+                if g.rules.units[*unit].class == "military" {
+                    ours += strength(g, *unit);
+                }
+            }
+        }
+        if ours * ratio >= theirs {
+            return;
+        }
+        let mut army = EndgameArmy::of(g, pid, &city_ids);
+        let mut room = g.players[pid].gold_per_turn + g.players[pid].gold.max(0.0) / 30.0;
+        city_ids.sort_by_shared(|a, b| {
+            g.city_yields(*b)
+                .production
+                .total_cmp(&g.city_yields(*a).production)
+                .then(a.cmp(b))
+        });
+        for cid in city_ids {
+            if ours * ratio >= theirs {
+                break;
+            }
+            let head = g.cities[&cid].queue.first().cloned();
+            let mut freed = 0.0;
+            if let Some(item) = head.as_ref() {
+                if !self.endgame_long_payback(g, item)
+                    || g.item_invested_production(cid, item)
+                        >= 0.5 * g.item_cost_for_city(pid, cid, item).max(1.0)
+                {
+                    continue;
+                }
+                freed = Self::item_added_upkeep(g, item);
+            }
+            if Self::endgame_city_keeps_its_queue(g, pid, cid, plan) {
+                continue;
+            }
+            let Some(unit) = self
+                .base
+                .combined_arms_unit(g, pid, cid, army.melee, army.ranged)
+            else {
+                continue;
+            };
+            let unit = Name::new(&unit);
+            let item = Item::Unit { unit };
+            let upkeep = Self::item_added_upkeep(g, &item);
+            if room + freed - upkeep < 0.0 {
+                break;
+            }
+            if self.production_build_turns(g, pid, cid, &item) > 12.0
+                || g.apply(pid, &Action::Produce { city: cid, item }).is_err()
+            {
+                continue;
+            }
+            room += freed - upkeep;
+            army.count(g, unit);
+            ours += strength(g, unit);
+            eprintln!(
+                "ARMY t={} city {cid} trains {unit} for {head:?} ours {ours:.0} theirs {theirs:.0}",
+                g.turn
+            );
+        }
+    }
+
     /// `endgame-army-takes-the-queue`: inside the window, while the land army
     /// is under its endgame target, each city (fastest producer first) that
     /// is idle or holds a fresh long-payback start trains the delegated
