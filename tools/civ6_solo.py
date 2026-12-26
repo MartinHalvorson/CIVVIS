@@ -37,6 +37,7 @@ import random
 import re
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -435,6 +436,24 @@ class Table:
 
     def goals(self, seats: list[int], event: dict) -> str | dict[int, str]:
         """Translate Choose AI into the victory target each decision worker receives."""
+        dealt = self.openings(seats, event)
+        saved = event.get("saved_plans")
+        if (not isinstance(saved, dict) or self.victory != "civvis"
+                or event.get("lineup") not in ("mixed", "split", "strong")):
+            return dealt
+        # A save can have been played by the standalone mod. Carry the
+        # current plan, not the opening it may have left dozens of turns ago.
+        enabled = {RACES[key] for key in event.get("open", RACES) if key in RACES}
+        plans = dict(dealt) if isinstance(dealt, dict) else dict.fromkeys(seats, dealt)
+        for seat in seats:
+            key = saved.get(str(seat))
+            lane = hotseat_options.AGENT_LANES.get(key) if isinstance(key, str) else None
+            if lane in enabled and not (lane == "religious" and seat in event.get("no_religion", ())):
+                plans[seat] = lane
+        return plans
+
+    def openings(self, seats: list[int], event: dict) -> str | dict[int, str]:
+        """Deal a new table or fill seats with no usable saved plan."""
         choice = str(event.get("lineup"))
         if choice == "foundry":
             return "production"
@@ -497,6 +516,21 @@ class Table:
                      f"{event.get('lineup') or 'not set'})")
             return seats
         goals = self.goals(seats, event)
+        load = event.get("plan_load")
+        if isinstance(load, str) and re.fullmatch(r"[0-9-]{1,64}", load):
+            # The gameplay script can keep these in the save, even when
+            # the app closes before the next load. Older mods omit the key.
+            names = {lane: key for key, lane in hotseat_options.AGENT_LANES.items()
+                     if lane in RACES.values()}
+            plans = goals if isinstance(goals, dict) else dict.fromkeys(seats, goals)
+            try:
+                with contextlib.closing(sqlite3.connect(self.orders_db, timeout=0.3)) as db, db:
+                    db.execute("CREATE TABLE IF NOT EXISTS solo_plans (load_key TEXT, seat INTEGER, plan TEXT)")
+                    db.execute("DELETE FROM solo_plans")
+                    db.executemany("INSERT INTO solo_plans VALUES (?, ?, ?)",
+                                   [(load, seat, names[lane]) for seat, lane in plans.items() if lane in names])
+            except sqlite3.Error as exc:
+                self.log(f"Could not save rival plans for AI fix: {exc}")
         self.brains = hotseat.Brains(self.run_dir, self.tag, seats, self.orders_db, self.binary,
                                      goals, self.log, self.genes, 0.01, wake_stdin=True,
                                      prewarm=True, explain=False)
