@@ -109,3 +109,28 @@ fn the_hosts_count_and_a_clients_copy_agree_on_the_view() {
     let view = check(&game, home);
     assert!(view.empire_luxury_names(0).contains(&silk));
 }
+
+/// A Great Merchant sends home a luxury the seat lacks. The view knows of its
+/// client's by name alone, and lacks them no more than the board does.
+#[test]
+fn a_great_merchant_passes_over_what_a_client_gives() {
+    let (mut game, home, minor, plot) = a_silk_client();
+    lead(&mut game, 0, minor);
+    let center = game.cities[&home].pos;
+    let away = |at: &Pos| game.wdist(*at, center);
+    let beside = game.nbrs(plot).into_iter();
+    let farther = beside.max_by_key(away).unwrap();
+    assert!(away(&farther) > away(&plot));
+    let tile = game.map.tiles.get_mut(&farther).unwrap();
+    tile.resource = Some(crate::name!("wine"));
+    game.players[0].explored.extend([plot, farther]);
+    game.board_written();
+    let view = game.player_decision_view(0);
+    assert_eq!(
+        view.map.tiles[&farther].resource,
+        Some(crate::name!("wine"))
+    );
+    for board in [&game, &view] {
+        assert_eq!(board.luxury_to_send_home(0), Some(crate::name!("wine")));
+    }
+}
