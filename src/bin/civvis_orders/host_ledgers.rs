@@ -279,11 +279,10 @@ enum SpyRemoval {
 impl SpyLossLedger {
     pub(super) fn refresh(&mut self, events: &Path) {
         use std::io::{BufRead, Seek, SeekFrom};
-        let Ok(mut file) = std::fs::File::open(events) else {
+        let Ok((mut file, length)) = super::host_log::open_events(events) else {
             return;
         };
-        let length = file.metadata().map_or(0, |meta| meta.len());
-        if length < self.offset {
+        if length.unwrap_or(0) < self.offset {
             *self = Self::default();
         }
         if file.seek(SeekFrom::Start(self.offset)).is_err() {
@@ -374,11 +373,10 @@ pub(super) struct BarterShortLedger {
 impl BarterShortLedger {
     pub(super) fn refresh(&mut self, events: &Path) {
         use std::io::{BufRead, Seek, SeekFrom};
-        let Ok(mut file) = std::fs::File::open(events) else {
+        let Ok((mut file, length)) = super::host_log::open_events(events) else {
             return;
         };
-        let length = file.metadata().map_or(0, |meta| meta.len());
-        if length < self.offset {
+        if length.unwrap_or(0) < self.offset {
             *self = Self::default();
         }
         if file.seek(SeekFrom::Start(self.offset)).is_err() {
@@ -485,11 +483,10 @@ pub(super) struct DeclarationLedger {
 impl DeclarationLedger {
     pub(super) fn refresh(&mut self, events: &Path) {
         use std::io::{BufRead, Seek, SeekFrom};
-        let Ok(mut file) = std::fs::File::open(events) else {
+        let Ok((mut file, length)) = super::host_log::open_events(events) else {
             return;
         };
-        let length = file.metadata().map_or(0, |meta| meta.len());
-        if length < self.offset {
+        if length.unwrap_or(0) < self.offset {
             *self = Self::default();
         }
         if file.seek(SeekFrom::Start(self.offset)).is_err() {

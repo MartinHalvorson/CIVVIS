@@ -8,6 +8,7 @@
 //!
 
 use super::*;
+use crate::game::city::parks::is_unimproved;
 use crate::small_list::SmallList;
 
 #[derive(Clone)]
@@ -485,7 +486,7 @@ impl BoostTurnCache {
                         if tile.pillaged {
                             continue;
                         }
-                        if let Some(imp) = tile.improvement {
+                        if let Some(imp) = tile.improvement.filter(|_| !is_unimproved(tile)) {
                             self.improved_tiles += 1;
                             bump_name_count(&mut self.imp_counts, imp);
                             if let Some(res) = tile.resource {
@@ -584,7 +585,7 @@ impl Game {
 
     /// Science waiting on a technology that is not under study: its Eureka,
     /// and what was put into it before the player turned to another.
-    pub(super) fn banked_science(&self, pid: usize, tech: Name) -> f64 {
+    pub(crate) fn banked_science(&self, pid: usize, tech: Name) -> f64 {
         let player = &self.players[pid];
         match player.banked_eurekas.get(&tech) {
             Some(&bank) => bank,
@@ -595,7 +596,7 @@ impl Game {
     }
 
     /// Culture waiting on a civic that is not under study.
-    pub(super) fn banked_culture(&self, pid: usize, civic: Name) -> f64 {
+    pub(crate) fn banked_culture(&self, pid: usize, civic: Name) -> f64 {
         let player = &self.players[pid];
         match player.banked_inspirations.get(&civic) {
             Some(&bank) => bank,
@@ -840,6 +841,11 @@ impl Game {
         if first {
             self.better_roads_for_a_new_era(pid, technology, node);
             self.note_era_first_tree_node(pid, technology, node);
+            if technology {
+                self.pay_sejong_for_an_era(pid, node);
+            } else if node == "defensive_tactics" {
+                self.defensive_tactics_bring_a_spy(pid);
+            }
             if let Some(&grant) = effects.get("urban_defenses").filter(|&&grant| grant > 0.0) {
                 let total = self.tree_effect(pid, "urban_defenses");
                 // The node is already recorded. Only grant the new capacity
@@ -1753,7 +1759,7 @@ impl Game {
             ParsedBoostTrigger::Tech(t) => flag(p.techs.contains(t)),
             ParsedBoostTrigger::Civic(c) => flag(p.civics.contains(c)),
             ParsedBoostTrigger::ImprovedTiles => (
-                self.boost_owned_tiles_where(pid, |tile| tile.improvement.is_some()),
+                self.boost_owned_tiles_where(pid, |tile| !is_unimproved(tile)),
                 n,
             ),
             ParsedBoostTrigger::Improvement(imp_name) => (

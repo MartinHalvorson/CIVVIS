@@ -68,6 +68,9 @@ pub(super) struct Standings<'a> {
     /// for a rival whose cities a mirrored board cannot all see, and an empire
     /// the seat has not met is on no ledger, this one included.
     city_total: usize,
+    /// The living civilizations and city-states this seat has not met. Each
+    /// holds a city or more that `city_total` leaves out.
+    unmet: usize,
     /// The religion count is global, even in a host's fogged view. Only
     /// pair it with the city total when that ledger covers the whole map.
     religious_city_total: Option<usize>,
@@ -97,6 +100,11 @@ impl<'a> Standings<'a> {
                     .unwrap_or(cities[player.id].len())
             })
             .sum();
+        let unmet = g
+            .players
+            .iter()
+            .filter(|player| player.alive && !omniscient && !g.has_met(pid, player.id))
+            .count();
         let knows_everyone = omniscient
             || g.players
                 .iter()
@@ -130,6 +138,7 @@ impl<'a> Standings<'a> {
                 .max()
                 .unwrap_or(0),
             city_total,
+            unmet,
             religious_city_total: knows_everyone.then_some(city_total),
             cities,
         }
@@ -264,6 +273,7 @@ impl<'a> Standings<'a> {
                     self.leading_score,
                     city_count,
                     self.city_total,
+                    self.unmet,
                     self.religious_city_total,
                 ))
             } else {

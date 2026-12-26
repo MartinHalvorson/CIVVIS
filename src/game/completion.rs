@@ -60,7 +60,7 @@ impl TrainingClass {
 }
 
 /// `WONDER_FREE_TILES_UPON_COMPLETION`.
-const WONDER_FREE_TILES: usize = 2;
+pub(in crate::game) const WONDER_FREE_TILES: usize = 2;
 
 impl Game {
     pub(super) fn apply_wonder_completion_effects(
@@ -166,6 +166,11 @@ impl Game {
             ("battering_ram", "free_battering_rams"),
             ("warrior_monk", "free_warrior_monks"),
         ] {
+            // "Warrior Monks can only be received if player has founded a religion
+            // or if there is a majority religion for this player or city."
+            if unit == "warrior_monk" && self.faith_of_new_monks(pid, city_pos).is_none() {
+                continue;
+            }
             for _ in 0..effect(key) as usize {
                 self.place_new_unit(unit, pid, city_pos);
             }

@@ -482,8 +482,18 @@ class Table:
 
     def goals(self, seats: list[int], event: dict) -> str | dict[int, str]:
         """Translate Choose AI into the victory target each decision worker receives."""
-        dealt = self.openings(seats, event)
         saved = event.get("saved_plans")
+        if (self.named and self.victory == "civvis" and event.get("complete_plans") is True
+                and event.get("lineup") in GOAL_LINEUPS):
+            # This game already dealt every original seat, including an
+            # adaptive Jack when specialties run out. Never shuffle again.
+            # Reject partial, extra or ineligible names before starting a worker.
+            agents = self.site_agents(seats, {**event, "site_agents": saved})
+            if (saved != {str(seat): name for seat, name in agents.items()}
+                    or any(name not in hotseat_options.AGENT_LANES for name in agents.values())):
+                raise ValueError("inconsistent Workshop opponent assignments")
+            return {seat: hotseat_options.AGENT_LANES[name] for seat, name in agents.items()}
+        dealt = self.openings(seats, event)
         if (not isinstance(saved, dict) or self.victory != "civvis"
                 or event.get("lineup") not in GOAL_LINEUPS):
             return dealt

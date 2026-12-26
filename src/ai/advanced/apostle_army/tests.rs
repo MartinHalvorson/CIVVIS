@@ -633,15 +633,46 @@ fn a_wounded_spreader_far_from_home_spends_beside_a_rival_city() {
         g.wdist(beside, site) > FAR_FROM_HOME,
         "fixture: home is far"
     );
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_corps_comes_home_alive();
     assert_eq!(
-        home_alive().wounded_preacher_goes_home(&mut g, 0, walker),
+        legacy.wounded_preacher_goes_home(&mut g, 0, walker),
         Some(true)
     );
     assert_eq!(
         g.units[&walker].charges, 3,
-        "off, it walks home and spends nothing"
+        "legacy controller walks home and spends nothing"
     );
     assert!(g.wdist(g.units[&walker].pos, site) < g.wdist(beside, site));
+
+    let (mut g, _, site, abroad) = field();
+    let rival = g.cities[&abroad].pos;
+    let beside = (rival.0 - 1, rival.1);
+    let frozen_walker = spawn(&mut g, "missionary", 0, beside, 40, 3);
+    let mut frozen = home_alive();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.wounded_preacher_goes_home(&mut g, 0, frozen_walker),
+        Some(true)
+    );
+    assert_eq!(
+        g.units[&frozen_walker].charges, 3,
+        "frozen rival chair stays off and walks home"
+    );
+    assert!(g.wdist(g.units[&frozen_walker].pos, site) < g.wdist(beside, site));
+
+    let (mut g, _, _, abroad) = field();
+    let planning_spender = spawn(&mut g, "missionary", 0, beside, 40, 3);
+    let before = g.cities[&abroad].pressure.get(OURS).copied().unwrap_or(0.0);
+    assert_eq!(
+        home_alive().wounded_preacher_goes_home(&mut g, 0, planning_spender),
+        Some(true)
+    );
+    assert_eq!(
+        g.units[&planning_spender].charges, 2,
+        "planning seat activates the rule and spends the charge here"
+    );
+    assert!(g.cities[&abroad].pressure.get(OURS).copied().unwrap_or(0.0) > before);
 
     let (mut g, _, _, abroad) = field();
     let spender = spawn(&mut g, "missionary", 0, beside, 40, 3);

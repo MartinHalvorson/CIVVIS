@@ -73,7 +73,7 @@ impl Game {
             if holds(&WETLANDS, tile.feature) {
                 paid.production += ground.wetland_production;
             }
-            let settled = pos == center || tile.improvement.is_some() && !tile.pillaged;
+            let settled = pos == center || !parks::is_unimproved(tile) && !tile.pillaged;
             if settled && holds(&FLOODPLAINS, tile.feature) {
                 paid.production += ground.improved_floodplains_production;
             }

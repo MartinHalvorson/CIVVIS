@@ -176,10 +176,10 @@ DEFAULT_TOP_AGENTS = ("holy", "tourist", "jack", "siege", "moonshot", "swing")
 #: What a quick game is, said before Play: our single-player game, not Civ
 #: VI's own Hot Seat defaults (`civ6_hotseat.QUICK_TABLE`; its words,
 #: `QUICK_TABLE_WORDS`, are held here by `test_the_quick_game_says_what_game_it_is`).
-QUICK_NOTE = ("A quick game is our single-player game: 6 players on a Small Continents "
-              "map at Online speed, every row at Deity, no game modes, with a random "
-              "leader for you. CIVVIS seats play fairly with no AI cheats or difficulty "
-              "bonuses.")
+QUICK_NOTE = ("A quick game has the settings of our single-player games: 6 players on a "
+              "Small Continents map at Online speed, Deity difficulty, no game modes, with a "
+              "random leader for you. CIVVIS seats play fairly whatever the difficulty, with "
+              "no AI cheats or difficulty bonuses.")
 #: How long after the game opened its setup page a quick game may take to say
 #: what it did (it says within 13 s) before the steps are shown instead.
 QUICK_LATE_S = 40.0
@@ -705,8 +705,9 @@ def quick_note(options: "Options", leaders: dict[str, str] | None = None) -> str
     map_desc = (map_word if map_word.lower().startswith(size_word.lower() + " ")
                 else f"{size_word} {map_word}")
     text = (f"{players} players on a {map_desc} map at {speed_word} speed, "
-            f"every row at {diff_word}, no game modes, {who}."
-            " CIVVIS seats play fairly with no AI cheats or difficulty bonuses.")
+            f"{diff_word} difficulty, no game modes, {who}."
+            " CIVVIS seats play fairly whatever the difficulty, with no AI cheats or"
+            " difficulty bonuses.")
     if players > SEATS + 1:
         text += f" CIVVIS takes up to {SEATS} opponent rows; the rest play as Civ VI's own AI."
     if options.bbs:

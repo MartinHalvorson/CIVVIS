@@ -1,4 +1,4 @@
-//! What seven civilizations' land pays over everybody else's, and the Nubian
+//! What eight civilizations' land pays over everybody else's, and the Nubian
 //! Pyramid's districts.
 //!
 //! The shipped rows:
@@ -21,7 +21,10 @@
 //!   Ptolemaic Cleopatra 1 Food and 1 Culture;
 //! - `TRAIT_LEADER_MAGNIFICENCES`: an improved luxury beside a Theater Square or
 //!   a Château pays the second Catherine de Medici 2 Culture, once however many
-//!   there are.
+//!   there are;
+//! - `TRAIT_LEADER_ANTIQUES_AND_PARKS`: a Breathtaking plot pays Theodore
+//!   Roosevelt (Bull Moose) 2 Science beside a Mountain or a Natural Wonder and
+//!   2 Culture beside Woods or a Wonder.
 //!
 //! `docs/FIDELITY.md`, "Four civilizations' land", has the tile-turns of the live
 //! games of 2026-12-22 that agree. No Korean game was among them.
@@ -31,9 +34,15 @@ use super::*;
 /// `MAGNIFICENCES_CULTURE_LUXURY_ADJACENT_TO_THEATER_SQUARE_OR_CHATEAU`.
 const MAGNIFICENCE_CULTURE: f64 = 2.0;
 
+/// `TRAIT_ANTIQUES_AND_PARKS_*`, and the Appeal their plots need.
+const ANTIQUES_AND_PARKS: f64 = 2.0;
+const BREATHTAKING: i32 = 4;
+
 /// The civilizations with a row on their land.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LeaderLand {
+    /// Theodore Roosevelt (Bull Moose), and no other leader of America.
+    BullMoose,
     Khmer,
     Korea,
     /// Catherine de Medici of the Magnificences, and no other leader of France.
@@ -58,6 +67,7 @@ impl LeaderLand {
             "Nubia" => Self::Nubia,
             "Egypt" => Self::Ptolemaic,
             "France" => Self::Magnificence,
+            "America" => Self::BullMoose,
             _ => return None,
         })
     }
@@ -70,11 +80,17 @@ impl Game {
         if land == LeaderLand::Ptolemaic && !self.led_by_the_ptolemaic_cleopatra(pid) {
             return None;
         }
-        if land == LeaderLand::Magnificence {
-            let leader = self.observed_leader_types.get(&pid)?;
-            if leader != "LEADER_CATHERINE_DE_MEDICI_ALT" {
-                return None;
-            }
+        let observed = match land {
+            LeaderLand::Magnificence => Some("LEADER_CATHERINE_DE_MEDICI_ALT"),
+            LeaderLand::BullMoose => Some("LEADER_T_ROOSEVELT"),
+            _ => None,
+        };
+        if observed.is_some_and(|leader| {
+            self.observed_leader_types
+                .get(&pid)
+                .is_none_or(|seen| seen != leader)
+        }) {
+            return None;
         }
         if let LeaderLand::Maori { woods } = &mut land {
             let civics = &self.players[pid].civics;
@@ -84,12 +100,19 @@ impl Game {
         Some(land)
     }
 
-    /// What `land` pays a plot whatever stands on it: a wood nobody has
-    /// improved, or a resource on Floodplains. The caller passes no resource its
-    /// owner cannot see.
-    pub(super) fn leader_ground_yields(land: LeaderLand, tile: &crate::world::Tile) -> Yields {
+    /// What `land` pays the plot at `pos` whatever stands on it: a wood nobody
+    /// has improved, a resource on Floodplains, or a view. The caller passes no
+    /// resource its owner cannot see.
+    pub(super) fn leader_ground_yields(
+        &self,
+        land: LeaderLand,
+        pos: Pos,
+        tile: &crate::world::Tile,
+    ) -> Yields {
         let mut yields = Yields::default();
-        if land != LeaderLand::Ptolemaic {
+        if land == LeaderLand::BullMoose {
+            self.add_antiques_and_parks(pos, &mut yields);
+        } else if land != LeaderLand::Ptolemaic {
             yields.production = Self::standing_wood_production(land, tile);
         } else if tile.resource.is_some()
             && tile.feature.is_some_and(|feature| {
@@ -103,6 +126,21 @@ impl Game {
             yields.culture = 1.0;
         }
         yields
+    }
+
+    /// Each once, however many of them stand beside the plot.
+    fn add_antiques_and_parks(&self, pos: Pos, yields: &mut Yields) {
+        if self.tile_appeal(pos) < BREATHTAKING {
+            return;
+        }
+        for tile in self.nbrs(pos).into_iter().filter_map(|at| self.map.get(at)) {
+            if tile.terrain == crate::name!("mountain") || self.tile_is_natural_wonder(tile) {
+                yields.science = ANTIQUES_AND_PARKS;
+            }
+            if tile.feature == Some(crate::name!("forest")) || tile.wonder.is_some() {
+                yields.culture = ANTIQUES_AND_PARKS;
+            }
+        }
     }
 
     /// Production `land` pays a wood nobody has improved. A park is no

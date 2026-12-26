@@ -68,8 +68,15 @@ pub(super) fn tile_fortification(rules: &Rules, tile: &crate::world::Tile) -> i3
 }
 
 impl Player {
-    /// Remember a unit its cities defend and strike with, if it is one.
-    pub(super) fn arm_cities(&mut self, spec: &crate::rules::UnitSpec, formation: f64) {
+    /// Remember a unit its cities defend and strike with, if it is one:
+    /// `strength` for the defence, and its own ranged strength with the
+    /// `formation` bonus for the strike.
+    pub(super) fn arm_cities(
+        &mut self,
+        spec: &crate::rules::UnitSpec,
+        strength: f64,
+        formation: f64,
+    ) {
         if !spec.arms_cities() {
             return;
         }
@@ -77,7 +84,7 @@ impl Player {
             let best = self.counters.entry(counter.to_string()).or_insert(0);
             *best = (*best).max(strength.round() as i64);
         };
-        remember("strongest_unit_built", spec.strength + formation);
+        remember("strongest_unit_built", strength);
         if spec.ranged_strength > 0.0 {
             remember("strongest_ranged_built", spec.ranged_strength + formation);
         }
@@ -115,11 +122,21 @@ impl Game {
         charges
     }
 
+    /// `ADJUST_UNIT_GRANT_EXPERIENCE` at -1 on the unit's own ability: a Nau, an
+    /// Okihtcitaw, a Hetairoi and a Janissary come with the experience for their
+    /// next promotion, trained or upgraded into.
+    pub(super) fn kind_starts_promoted(&self, kind: &str) -> bool {
+        self.rules.units[kind]
+            .effects
+            .get_name(crate::name!("free_promotion"))
+            .is_some_and(|free| free > 0.0)
+    }
+
     /// `pub(crate)` for `oracle.rs`, which places units directly the same way
     /// `relocate` was widened for it. Nothing outside the crate can reach it.
     pub fn spawn_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> u32 {
         let spec = &self.rules.units[kind];
-        self.players[owner].arm_cities(spec, 0.0);
+        self.players[owner].arm_cities(spec, spec.strength, 0.0);
         let mut charges = if kind == "builder" {
             self.builder_charges(owner)
         } else {
@@ -157,13 +174,10 @@ impl Game {
                 .map(|city_id| &self.cities[&city_id])
                 .filter(|city| city.owner == owner)
                 .and_then(|city| self.city_religion(city))
+                .or_else(|| self.religion_or_majority_of(owner))
                 .map(str::to_string)
-                .or_else(|| self.players[owner].religion.clone())
         } else if kind == "warrior_monk" {
-            self.city_at(pos)
-                .and_then(|city_id| self.city_religion(&self.cities[&city_id]))
-                .map(str::to_string)
-                .or_else(|| self.players[owner].religion.clone())
+            self.faith_of_new_monks(owner, pos).map(str::to_string)
         } else {
             None
         };
@@ -208,13 +222,7 @@ impl Game {
             // purchase instead of first earning combat experience.
             u.xp = Self::promotion_threshold(1);
         }
-        // `ADJUST_UNIT_GRANT_EXPERIENCE` at -1 on the unit's own ability.
-        if spec
-            .effects
-            .get_name(crate::name!("free_promotion"))
-            .unwrap_or(0.0)
-            > 0.0
-        {
+        if self.kind_starts_promoted(kind) {
             u.xp = u.xp.max(Self::promotion_threshold(u.level));
         }
         if spec.class == "military"

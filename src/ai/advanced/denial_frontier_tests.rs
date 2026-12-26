@@ -93,7 +93,11 @@ fn prewar_suppression_prefers_reachable_infrastructure_over_a_cheaper_far_city()
 
 #[test]
 fn distant_culture_infrastructure_falls_back_to_the_selected_rivals_frontier() {
-    let (mut g, mut ai, near, _) = board("theater_square");
+    let (mut g, mut ai, near, far) = board("theater_square");
+    // Give the rival a defender outside the frontier so our two observer scouts
+    // stay below the `culture-counter-declares` power ratio (0.75x); this keeps
+    // the test isolating the unstaged-objective declaration gate.
+    g.spawn_test_unit("knight", 1, g.cities[&far].pos);
     let stats = std::sync::Arc::make_mut(&mut g.observed_public_empire_stats);
     for pid in 0..2 {
         stats.insert(
@@ -111,6 +115,7 @@ fn distant_culture_infrastructure_falls_back_to_the_selected_rivals_frontier() {
     assert_eq!(plan.target_city, Some(near));
     assert!(g.player_city_ids(0).len() >= 2);
     assert!(ai.urgent_victory_threat(&g, 1));
+    assert!(!ai.culture_counter_due(&g, 0, 1));
     assert!(!ai.campaign_staged_for_war(&g, 0, 1, g.cities[&near].pos, true));
     ai.advanced_diplomacy(&mut g, 0, &plan);
     assert!(

@@ -1741,7 +1741,7 @@
         return { most: !best ? "most at no level" : best === top ? "most at every level" : "most up to " + named(best), top: pct(c.wins / c.games) + " against " + named(top) };
       });
       node.replaceChildren(el("b", "", (days[at] ? "In the last " + days[at] + " days" : "In all its games") + ", CIVVIS won " + said[0].most.replace("most", "most games") + ", and " + said[0].top + "."),
-        " With the Diplomatic victory off: " + said[1].most + ", and " + said[1].top.split(" ")[0] + ".");
+        " With the Diplomatic victory off, it won " + said[1].most + ", and " + said[1].top.replace(/ Lv \d+ (?=\S)/, " ") + ".");
     };
     const drawRates = () => {
       document.getElementById("res-side-tourney").hidden = !BENCH;

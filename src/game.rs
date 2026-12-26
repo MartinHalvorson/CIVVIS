@@ -626,6 +626,8 @@ mod leader_reach;
 /// The parts of eight leaders' traits that were still missing. See
 /// `game/leader_remainders.rs`.
 mod leader_remainders;
+/// Saladin the Sultan, Sejong, Ramses II and Wu Zetian.
+mod leader_scholars;
 /// Caesar's, the Varangian Harald's and Victoria's rewards for war, levies and
 /// new continents. See `game/leader_spoils.rs`.
 mod leader_spoils;
@@ -698,6 +700,7 @@ mod governor_posts;
 mod healing;
 /// Housing: a city's housing, its sources, and its effect on growth. See
 /// `game/housing.rs`.
+mod holdings;
 mod housing;
 /// Loyalty: city loyalty, its pressures and effects, and Free Cities. See
 /// `game/loyalty.rs`.
@@ -832,6 +835,9 @@ mod housing_source_tests;
 
 #[cfg(test)]
 mod city_state_unique_tests;
+
+#[cfg(test)]
+mod whose_religion_tests;
 
 #[cfg(test)]
 mod modifier_tests;
@@ -3842,15 +3848,6 @@ struct PlannedRoute {
     /// stopping tile. Looking up the unit's live position makes repeated
     /// calls before a move harmless and advances naturally after one.
     path: Vec<Pos>,
-}
-
-/// Everything a player's luxury access is counted from, taken once rather
-/// than once per luxury: their own connected resources, those of the
-/// city-states they are suzerain of, and those of an Amani host.
-struct LuxuryHoldings {
-    own: crate::fast_map::FastMap<Name, i32>,
-    clients: Vec<crate::fast_map::FastMap<Name, i32>>,
-    amani: Option<crate::fast_map::FastMap<Name, i32>>,
 }
 
 /// Everything one Loyalty tick needs to apply atomically. Free Cities keep
@@ -8707,7 +8704,7 @@ const RULE_HOT_GP_LIBRARY: u16 = 1 << 4;
 const RULE_HOT_GP_UNIVERSITY: u16 = 1 << 5;
 const RULE_HOT_GP_RESEARCH_LAB: u16 = 1 << 6;
 const RULE_HOT_GP_WORKSHOP: u16 = 1 << 7;
-/// Rockefeller and Raja Todar Mal, by what stands at a route's destination.
+/// Rockefeller, Raja Todar Mal and Ibn Fadlan, by where a route goes.
 const RULE_HOT_GP_ROUTE: u16 = 1 << 8;
 const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
 const RULE_HOT_TRADING_POST: u16 = 1 << 10;
@@ -8755,13 +8752,14 @@ fn rule_hot_bit(key: &str) -> u16 {
                 RULE_HOT_GREAT_WORK
             } else if let Some(rest) = bytes.strip_prefix(b"great_person:") {
                 match rest {
-                    b"oil_per_turn" => RULE_HOT_GP_OIL,
+                    b"oil_per_turn" | b"reveals_oil" => RULE_HOT_GP_OIL,
                     b"library_science" => RULE_HOT_GP_LIBRARY,
                     b"university_science" => RULE_HOT_GP_UNIVERSITY,
                     b"research_lab_science" => RULE_HOT_GP_RESEARCH_LAB,
                     b"workshop_culture" => RULE_HOT_GP_WORKSHOP,
                     b"factory_production" => RULE_HOT_GP_FACTORY,
                     b"strategic_destination_trade_gold"
+                    | b"city_state_route_faith"
                     | b"domestic_route_gold_per_specialty_pct" => RULE_HOT_GP_ROUTE,
                     b"land_unit_heal" => RULE_HOT_GP_HEALER,
                     b"naval_ocean_access" | b"naval_sight" | b"naval_combat_strength" => {
@@ -12999,7 +12997,8 @@ impl Game {
 
     /// Announce agenda stances that have changed since last turn. A leader
     /// says nothing while merely indifferent, which keeps the log to the
-    /// moments a relationship actually turned.
+    /// moments a relationship actually turned, and nothing to a civilization
+    /// it has not met: what it makes of them is told when they meet.
     fn process_agendas(&mut self) {
         const THRESHOLD: f64 = 15.0;
         let majors: Vec<usize> = self
@@ -13054,7 +13053,7 @@ impl Game {
                 1.0
             };
             for subject in majors.iter().copied() {
-                if subject == observer {
+                if subject == observer || !self.has_met(observer, subject) {
                     continue;
                 }
                 let raw = match measure.as_str() {
@@ -13089,7 +13088,14 @@ impl Game {
                 let message = match stance {
                     1 => format!("{observer_civ} approves of {subject_civ} ({agenda_name})"),
                     -1 => format!("{observer_civ} disapproves of {subject_civ} ({agenda_name})"),
-                    _ => format!("{observer_civ}'s view of {subject_civ} has cooled"),
+                    _ if previous < 0 => {
+                        format!(
+                            "{observer_civ} no longer disapproves of {subject_civ} ({agenda_name})"
+                        )
+                    }
+                    _ => format!(
+                        "{observer_civ} no longer approves of {subject_civ} ({agenda_name})"
+                    ),
                 };
                 self.note(subject, "Diplomacy", message.clone(), None);
                 self.note(observer, "Diplomacy", message, None);
@@ -14994,6 +15000,10 @@ impl Game {
     /// works it out once rather than re-deciding every city-state's patron for
     /// each luxury in the ruleset.
     fn suzerained_minors(&self, pid: usize) -> Vec<usize> {
+        let player = &self.players[pid];
+        if player.envoys.is_empty() && player.governor_roster.is_empty() {
+            return Vec::new();
+        }
         self.players
             .iter()
             .filter(|player| player.is_city_state() && self.suzerain_of(player.id) == Some(pid))
@@ -16843,6 +16853,19 @@ impl Game {
         }
         if let Some(kind) = weapon {
             self.tally_kill_with(pid, kind);
+            // `GARDE_GREAT_GENERAL_POINTS` and `HETAIROI_GREAT_GENERAL_POINTS`:
+            // for any kill, Barbarians too, and the same at every game speed.
+            let points = self.rules.units.get(kind).and_then(|spec| {
+                spec.effects
+                    .get_name(crate::name!("kill_general_points"))
+                    .filter(|&points| points > 0.0)
+            });
+            if let Some(points) = points {
+                *self.players[pid]
+                    .gpp
+                    .entry("general".to_string())
+                    .or_insert(0.0) += points;
+            }
         }
         if self.players[victim.owner].is_barbarian {
             let need_barbs = !self.visibility_suppressed || {
@@ -16878,16 +16901,19 @@ impl Game {
                     .and_then(wolin_great_person_class)
             });
             if let Some(point_kind) = point_kind {
+                // A Corps' 10 and a unit at sea count here as they do for any
+                // other reward: so paid in all 42 logged kills.
+                // It is cut to a whole number before the game's speed and after.
+                let quarter = (self.strength_a_kill_pays_on(victim) * 0.25).floor();
+                let points = self.one_time_yield(quarter);
                 *self.players[pid]
                     .gpp
                     .entry(point_kind.to_string())
-                    .or_insert(0.0) += self
-                    .game_speed
-                    .scale(self.rules.units[victim.kind].strength * 0.25);
+                    .or_insert(0.0) += points;
             }
         }
         if !self.players[victim.owner].is_barbarian && self.has_ability(pid, "taxis") {
-            if let Some(religion) = self.players[pid].religion.clone() {
+            if let Some(religion) = self.religion_or_majority_of(pid).map(str::to_string) {
                 let pressure = self.civ_effect(pid, crate::name!("unit_kill_religious_pressure"));
                 let targets: Vec<u32> = self
                     .cities
@@ -17009,6 +17035,9 @@ mod host_resource_price_tests;
 
 #[cfg(test)]
 mod host_upgrade_resource_tests;
+
+#[cfg(test)]
+mod unit_ability_gifts_tests;
 
 #[cfg(test)]
 mod regional_building_tests;

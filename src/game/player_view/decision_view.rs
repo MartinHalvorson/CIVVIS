@@ -23,7 +23,7 @@ impl<'a> LockedResources<'a> {
         let mut names = SmallList::new(ViewNames::get().unknown);
         let mut mask = 0u64;
         for &(name, tech, civic) in &table.gated_resources {
-            if !game.unlocked(pid, &tech, &civic) {
+            if !game.unlocked(pid, &tech, &civic) && !game.shown_by_a_great_person(pid, name) {
                 mask |= 1u64 << (name.id() & 63);
                 names.push(name);
             }
@@ -52,7 +52,6 @@ struct OwnCities {
     kept: Option<(KeptDerivations, u64)>,
     luxuries: Option<BTreeMap<u32, i64>>,
     stamps: Option<OwnerRatesStamp>,
-    sigs: Vec<(u32, u64)>,
 }
 
 /// What a player's strategic income depends on.
@@ -215,7 +214,6 @@ impl Game {
             carry_yields,
             rates.as_deref(),
             own.stamps,
-            &own.sigs,
             tiles.view_tiles_delta.as_ref(),
         );
         let readings: Vec<((f64, f64), Option<String>)> = met_others
@@ -407,7 +405,6 @@ impl Game {
             kept,
             luxuries,
             stamps,
-            sigs,
         }
     }
 
@@ -749,10 +746,8 @@ impl Game {
         let mut missed: BTreeMap<Name, f64> = resources.iter().map(|&name| (name, 0.0)).collect();
         let mut unlocked = SmallList::<Name, 16>::new(ViewNames::get().unknown);
         for &resource in resources {
-            if let Some(spec) = self.rules.resources.get_interned(resource) {
-                if self.unlocked(pid, &spec.tech, &spec.civic) {
-                    unlocked.push(resource);
-                }
+            if self.resource_visible_to(pid, resource) {
+                unlocked.push(resource);
             }
         }
         if !unlocked.is_empty() {

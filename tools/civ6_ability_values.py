@@ -477,7 +477,7 @@ KEYED: dict[str, Ability] = {
     # Policy cards and governments.
     "policies/bastions/effects/city_defense": by("BASTIONS_OUTERDEFENSE"),
     "policies/bastions/effects/city_ranged": by("BASTIONS_RANGEDSTRIKE"),
-    "policies/communications_office/effects/governor_loyalty":
+    "policies/communications_office/effects/governor_loyalty_per_title":
         by("COMMUNICATIONS_OFFICE_GOVERNOR_IDENTITY_PER_TITLE"),
     "policies/defense_of_motherland/effects/home_war_weariness_reduction_pct":
         by("DEFENSEOFMOTHERLAND_DOMESTICWARWEARINESS", scale=-1),

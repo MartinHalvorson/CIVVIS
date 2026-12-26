@@ -1023,14 +1023,7 @@ impl Game {
                 continue;
             }
             self.players[founder].counters.insert(key, 1);
-            match self.players[founder]
-                .envoys
-                .iter_mut()
-                .find(|(city_state, _)| *city_state == minor)
-            {
-                Some((_, envoys)) => *envoys += 1,
-                None => self.players[founder].envoys.push((minor, 1)),
-            }
+            self.envoy_arrives(founder, minor);
         }
     }
 
@@ -1363,7 +1356,7 @@ impl Game {
     /// Flanking for whoever attacks `ground`, and Support for whoever defends
     /// it: 2 for each other religious unit of the same player beside it. Neither
     /// waits for Military Tradition here (137 logged fights had Flanking before
-    /// it), and neither counts soldiers.
+    /// it), and neither counts soldiers. The Sultan's count twice.
     fn religious_company(&self, unit: &Unit, ground: Pos) -> f64 {
         let beside = self
             .nbrs(ground)
@@ -1376,7 +1369,7 @@ impl Game {
                     && self.rules.units[other.kind].class == "religious"
             })
             .count();
-        2.0 * beside as f64
+        2.0 * beside as f64 * (1.0 + self.leader_company_pct(unit.owner) / 100.0)
     }
 
     /// `unit`'s strength against `foe` over `ground`, before its wounds, less
@@ -1418,6 +1411,7 @@ impl Game {
         effective_strength(
             self.theological_strength_against(defender, attacker, ground)
                 + holy_ground
+                + self.rules.parameters.fortification(defender.fortify_turns)
                 + self.religious_company(defender, ground),
             defender.hp,
         )

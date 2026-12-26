@@ -78,8 +78,11 @@ python3 tools/civvis_collab.py start <task-slug> --machine <machine-id> \
 ## Finding code
 
 `python3 tools/codemap.py <words>` searches every module, tool and doc by what
-each says about itself. `--gene TAG` gives a gene's flag, every read of it and
-whether it is armed live. `--turn` prints the order an AI seat plays its turn.
+each says about itself. `--gene TAG` gives a gene's flag, every read of it,
+whether it is armed live and what it was worth in the newest 200,000 games of
+self-play. Read that before you test a gene or turn one on: most effects are
+under half a point of win rate, which a test of a few hundred games cannot see.
+`--turn` prints the order an AI seat plays its turn.
 It reads the source each time and writes no file, so it cannot be stale.
 Every shipping Rust module opens with a `//!` line saying what it is for, and
 `tools/test_codemap.py` fails when one does not. For what live games actually

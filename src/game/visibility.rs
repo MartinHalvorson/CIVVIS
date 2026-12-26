@@ -687,11 +687,7 @@ impl Game {
                         && other.met.contains(&subject)
                 });
                 if first_discovery {
-                    let envoys = &mut self.players[observer].envoys;
-                    match envoys.iter_mut().find(|(minor, _)| *minor == subject) {
-                        Some((_, count)) => *count += 1,
-                        None => envoys.push((subject, 1)),
-                    }
+                    self.envoy_arrives(observer, subject);
                 }
             }
             if between_majors {
@@ -808,12 +804,23 @@ impl Game {
             && self.diplomatic_visibility(pid, city.owner) >= level
     }
 
-    /// Whether a resource is revealed to a player by its technology/civic.
+    /// Whether a resource is revealed to a player by its technology/civic, or
+    /// by a Great Person they have used.
     pub fn resource_visible_to(&self, pid: usize, res: impl crate::specmap::SpecKey) -> bool {
-        self.rules
-            .resources
-            .get(res)
-            .is_some_and(|spec| self.unlocked(pid, &spec.tech, &spec.civic))
+        (self.rules.resources.get_key_value(res)).is_some_and(|(name, spec)| {
+            self.unlocked(pid, &spec.tech, &spec.civic) || self.shown_by_a_great_person(pid, *name)
+        })
+    }
+
+    /// James Young shows his owner Oil, whatever they have researched
+    /// (`GREATPERSON_REVEAL_OIL`).
+    #[inline]
+    pub(super) fn shown_by_a_great_person(&self, pid: usize, resource: Name) -> bool {
+        resource == crate::name!("oil")
+            && self.players[pid]
+                .counters
+                .get("great_person:reveals_oil")
+                .is_some_and(|shown| *shown > 0)
     }
 
     /// Borrow a warm thread-local [`HeightField`] keyed on `(vision_geometry_stamp,

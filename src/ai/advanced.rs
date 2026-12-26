@@ -7597,6 +7597,12 @@ pub struct AdvancedAi {
     /// `gene_screen --rival-mod rhai-5-live`: and on World Leader each chair
     /// votes by itself, as RHAI v5 does. `false` everywhere else.
     rival_votes_as_rhai_five: bool,
+    /// `gene_screen --rival-mod rhai-5-live`: this chair's rules are the list
+    /// it was matched to live RHAI v5 with (`rhai_live_chairs.txt`), frozen.
+    /// A rule switched on for every victory-planning seat is not on that list
+    /// and stays off here ([`Self::plays_planning_rules`]). `false` everywhere
+    /// else.
+    rival_rules_frozen: bool,
     /// `gene_screen --rivals firaxis-faithful`: this chair enters the Great
     /// Prophet race on every lane, as the live Deity field does. `false`
     /// everywhere but a calibrated rival chair, which no gene and no measured
@@ -8036,6 +8042,10 @@ pub struct AdvancedAi {
     /// `religion-founder-heads-for-the-ocean`: see
     /// `advanced/religion_founder_heads_for_the_ocean.rs`. Off by default.
     religion_founder_heads_for_the_ocean: bool,
+    /// `republican-legacy-claims-its-seat`: Republican Legacy takes the seat
+    /// of any card worth less to the empire. See
+    /// `advanced/policies/legacy_seat.rs`. Off by default.
+    republican_legacy_claims_its_seat: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -11760,6 +11770,7 @@ impl AdvancedAi {
             queue_claim_turns: BTreeMap::new(),
             religious_veto_defence_2: false,
             religion_founder_heads_for_the_ocean: false,
+            republican_legacy_claims_its_seat: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -12086,6 +12097,29 @@ impl AdvancedAi {
     /// does, each chair by itself; see `diplomacy/host_world_leader.rs`.
     pub fn set_rival_votes_as_rhai_five(&mut self) {
         self.rival_votes_as_rhai_five = true;
+    }
+
+    /// `gene_screen --rival-mod rhai-5-live`: keep this chair to its frozen
+    /// rule list; see [`Self::plays_planning_rules`].
+    pub fn set_rival_rules_frozen(&mut self) {
+        self.rival_rules_frozen = true;
+    }
+
+    /// Whether this seat plays the rules that are on for every
+    /// victory-planning seat whatever their own switches say. A rule added
+    /// for our seats asks this, never `victory_planning` itself.
+    ///
+    /// ⚠ The five chairs of a `rhai-5-live` field are victory-planning seats
+    /// too (`AdvancedAi::new()`), on a rule list frozen on 2026-12-22 so that
+    /// "live RHAI stays as it is when our defaults move". A rule keyed on
+    /// `victory_planning` went around that list: by 2026-12-26 the chairs
+    /// played 45 such additions from about thirty changes, so a test of any
+    /// of them compared all six seats with the rule against all six without
+    /// it. 600 maps on each of two shapes showed no gain in our wins from 22
+    /// of them together (-0.7 points, standard error 1.5) and rivals winning
+    /// two turns sooner.
+    pub fn plays_planning_rules(&self) -> bool {
+        self.victory_planning && !self.rival_rules_frozen
     }
 
     /// `gene_screen --seat-pace`: hold this measured seat's city horizon to

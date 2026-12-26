@@ -230,7 +230,8 @@ impl AdvancedAi {
         // legacy, in fewer cities. Both can still stack with it.
         // The slot check must have room for the wildcard.
         if claim.card == "gov_classical_republic" {
-            return Some(matches!(current, "liberalism" | "insulae"));
+            return Self::legacy_takes_the_seat(deck, current)
+                .or(Some(matches!(current, "liberalism" | "insulae")));
         }
         if current == "gov_classical_republic" && matches!(claim.card, "liberalism" | "insulae") {
             return Some(false);
@@ -661,6 +662,9 @@ impl AdvancedAi {
         });
         if deck.medina.is_some() && card == "medina_quarter" {
             Self::medina_quarter_weakest_first(g, &deck.cards, replaceable);
+        }
+        if card == "gov_classical_republic" && !deck.beside_the_legacy.is_empty() {
+            Self::least_worth_first(deck, replaceable);
         }
         // `diplo-wonder-takes-skyscrapers`: the seat the deck's own
         // reading misses least, not the oldest card's.

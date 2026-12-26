@@ -4580,7 +4580,7 @@ def quick_table_words(table: dict) -> str:
     if any(v != base_diff for v in seat_diffs.values()):
         diff_phrase = f"mixed difficulties (base {diff})"
     else:
-        diff_phrase = f"every row at {diff}"
+        diff_phrase = f"{diff} difficulty"
     words = (f"{players} players on a {map_desc} map at {speed} speed, "
              f"{diff_phrase}, no game modes")
     if table.get("Leader"):

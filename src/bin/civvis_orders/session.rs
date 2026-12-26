@@ -18,8 +18,8 @@ use civvis::reasoning::Journal;
 
 use super::*;
 
-pub(super) struct Session<'a> {
-    options: &'a Options,
+pub(super) struct Session {
+    options: Options,
     ai: AdvancedAi,
     /// The board of the last turn answered.
     board: Option<LiveMirror>,
@@ -80,12 +80,23 @@ fn no_board(turn: u32) -> String {
     format!(r#"{{"turn":{turn},"orders":[],"note":"no revealed terrain or no state yet"}}"#)
 }
 
-impl<'a> Session<'a> {
-    pub(super) fn new(
-        options: &'a Options,
-        mut ai: AdvancedAi,
-        capture: Option<InputCapture>,
-    ) -> Self {
+impl Session {
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn compact_journal(&mut self, turn: u32) {
+        let oldest = self.pending.iter().fold(turn, |t, frame| t.min(frame.turn));
+        mirror::compact_embedded_history(
+            oldest,
+            &mut [
+                &mut self.host.spy_losses.offset,
+                &mut self.host.barter_shorts.offset,
+                &mut self.host.declarations.offset,
+                &mut self.memory.host_move_refusals.closed_ground.offset,
+                &mut self.memory.host_order_refusals.aluminum_barter.offset,
+            ],
+        );
+    }
+
+    pub(super) fn new(options: Options, mut ai: AdvancedAi, capture: Option<InputCapture>) -> Self {
         let journal = options.explain.then(|| {
             let journal = Journal::recording();
             ai.attach_journal(journal.handle());
@@ -142,7 +153,7 @@ impl<'a> Session<'a> {
     }
 
     fn only_turn(&mut self, want: Option<u32>) -> String {
-        let options = self.options;
+        let options = &self.options;
         let Some((snapshot, state)) = options.recording.load(want) else {
             return no_board(0);
         };
@@ -159,29 +170,86 @@ impl<'a> Session<'a> {
         self.decide(&mut board, &snapshot, &state)
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn embedded_turn(
+        &mut self,
+        stamp: (u32, u32),
+        seat: u32,
+        compact: bool,
+    ) -> Result<String, String> {
+        let (snapshot, mut state) = self
+            .options
+            .recording
+            .load(Some(stamp.0))
+            .ok_or("missing board")?;
+        if (state.turn, state.frame) != stamp || u32::try_from(state.seat.local_player) != Ok(seat)
+        {
+            return Err("wrong seat, turn or frame".to_owned());
+        }
+        if !compact {
+            return Ok(self.answer_frame(snapshot, state));
+        }
+        let (mut board, verdicts) = self.prepare_frame(&snapshot, &mut state);
+        let mut rows = decision::order_rows(
+            &mut board,
+            &mut self.ai,
+            &snapshot,
+            &state,
+            self.options.arm(),
+            &mut self.memory,
+        );
+        self.board = Some(board);
+        let issued = rows
+            .iter()
+            .filter(|row| !VERDICT_ROW_KINDS.contains(&row.kind))
+            .map(|row| IssuedOrder {
+                kind: row.kind.to_owned(),
+                subject: row.subject,
+                verb: row.verb.clone(),
+                pos: row.pos,
+            })
+            .collect();
+        self.record_issued(issued, state);
+        rows.extend(verdicts);
+        embedded::tsv(stamp, &rows)
+    }
+
     fn next_turn(&mut self, want: Option<u32>) -> String {
-        let Some((snapshot, mut state)) = self.options.recording.load(want) else {
+        let Some((snapshot, state)) = self.options.recording.load(want) else {
             return no_board(want.unwrap_or(0));
         };
-        self.host.buildable_menus.carry_or_record(&mut state);
-        self.host.attack_cooldowns.observe(&state);
-        // Before the orders are settled: an upgrade gives a unit a new id, and its siege
-        // or escort goes on.
-        let upgraded = unit_identity::replacement_ids(&self.pending, &state);
-        let verdicts = self.settle_orders(&snapshot, &state);
-        let board = self.board.as_ref();
-        let majors = board.map_or(0, |board| mirror::modeled_major_player_count(&board.game));
-        self.read_the_log(&state, majors);
-        self.host.spy_posts.observe(&state, &self.host.spy_losses);
+        self.answer_frame(snapshot, state)
+    }
 
-        let mut board = self.next_board(&snapshot, &state, &upgraded);
-        let moves = &self.memory.host_move_refusals;
-        let city_fire = self.options.city_fire_memory;
-        self.host.put_on(&mut board, &state, moves, city_fire);
+    fn answer_frame(&mut self, snapshot: Snapshot, mut state: StateSnapshot) -> String {
+        let (mut board, verdicts) = self.prepare_frame(&snapshot, &mut state);
         let reply = self.decide(&mut board, &snapshot, &state);
         self.board = Some(board);
-        self.note_orders(&reply, state);
+        self.record_issued(IssuedOrder::from_reply(&reply), state);
         append_rows_to_reply(&reply, &verdicts)
+    }
+
+    fn prepare_frame(
+        &mut self,
+        snapshot: &Snapshot,
+        state: &mut StateSnapshot,
+    ) -> (LiveMirror, Vec<Order>) {
+        self.host.buildable_menus.carry_or_record(state);
+        self.host.attack_cooldowns.observe(state);
+        // Before the orders are settled: an upgrade gives a unit a new id, and its siege
+        // or escort goes on.
+        let upgraded = unit_identity::replacement_ids(&self.pending, state);
+        let verdicts = self.settle_orders(snapshot, state);
+        let board = self.board.as_ref();
+        let majors = board.map_or(0, |board| mirror::modeled_major_player_count(&board.game));
+        self.read_the_log(state, majors);
+        self.host.spy_posts.observe(state, &self.host.spy_losses);
+
+        let mut board = self.next_board(snapshot, state, &upgraded);
+        let moves = &self.memory.host_move_refusals;
+        let city_fire = self.options.city_fire_memory;
+        self.host.put_on(&mut board, state, moves, city_fire);
+        (board, verdicts)
     }
 
     fn decide(
@@ -257,9 +325,9 @@ impl<'a> Session<'a> {
         state: &StateSnapshot,
         upgraded: &std::collections::BTreeMap<i64, i64>,
     ) -> LiveMirror {
-        let recording = &self.options.recording;
         let last = self.board.take();
         if !self.options.fresh_board {
+            let recording = &self.options.recording;
             let Some(mut board) = last else {
                 return recording.board(snapshot, state);
             };
@@ -269,7 +337,7 @@ impl<'a> Session<'a> {
         if last.is_none() {
             self.take_over(state);
         }
-        let mut board = recording.board(snapshot, state);
+        let mut board = self.options.recording.board(snapshot, state);
         self.carry_memory(last.as_ref(), &board, state, upgraded);
         // `gold_per_turn` is read against the last treasury; without it no answer to a
         // bankruptcy ever comes.
@@ -304,8 +372,7 @@ impl<'a> Session<'a> {
         ai.remap_unit_memory(&carried);
     }
 
-    fn note_orders(&mut self, reply: &str, state: StateSnapshot) {
-        let orders = IssuedOrder::from_reply(reply);
+    fn record_issued(&mut self, orders: Vec<IssuedOrder>, state: StateSnapshot) {
         self.host.spy_posts.note_orders(&state, &orders);
         self.host.city_strikes.observe(state.turn, &orders);
         self.host.air_strikes.observe(state.turn, &orders);

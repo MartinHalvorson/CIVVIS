@@ -100,7 +100,6 @@ struct DistrictSiteNames {
     grassland_floodplains: Name,
     plains_floodplains: Name,
     city_center: Name,
-    free_warrior_monks: Name,
     thanh: Name,
     preserve: Name,
     government_plaza: Name,
@@ -128,7 +127,6 @@ impl DistrictSiteNames {
             grassland_floodplains: crate::name!("grassland_floodplains"),
             plains_floodplains: crate::name!("plains_floodplains"),
             city_center: crate::name!("city_center"),
-            free_warrior_monks: crate::name!("free_warrior_monks"),
             thanh: crate::name!("thanh"),
             preserve: crate::name!("preserve"),
             government_plaza: crate::name!("government_plaza"),
@@ -209,7 +207,6 @@ struct SiteRuleTables {
     district_placement: Vec<DistrictPlacement>,
     district_uniform_base: Vec<bool>,
     wonder_placement: Vec<WonderPlacement>,
-    wonder_free_monks: Vec<bool>,
 }
 
 impl SiteRuleTables {
@@ -277,20 +274,12 @@ impl SiteRuleTables {
                         .is_none_or(|&gold| gold == 0.0));
         }
         let mut wonder_placement = Vec::new();
-        let mut wonder_free_monks = Vec::new();
         for (&w, spec) in &rules.wonders {
             let id = w.id() as usize;
             if id >= wonder_placement.len() {
                 wonder_placement.resize(id + 1, WonderPlacement::Other);
-                wonder_free_monks.resize(id + 1, false);
             }
             wonder_placement[id] = WonderPlacement::parse(spec.placement.as_str());
-            wonder_free_monks[id] = !spec.effects.is_empty()
-                && spec
-                    .effects
-                    .get_name(names.free_warrior_monks)
-                    .unwrap_or(0.0)
-                    > 0.0;
         }
         Self {
             feature_flags,
@@ -300,7 +289,6 @@ impl SiteRuleTables {
             district_placement,
             district_uniform_base,
             wonder_placement,
-            wonder_free_monks,
         }
     }
 }
@@ -921,9 +909,11 @@ impl Game {
                             .copied()
                             .flatten()
                             .unwrap_or_else(|| self.district_family(d));
-                        scan.adj_districts.push(fam);
-                        if !scan.city_adj_districts.contains(&fam) {
-                            scan.city_adj_districts.push(fam);
+                        if self.can_host_a_wonder_beside(nt, fam) {
+                            scan.adj_districts.push(fam);
+                            if !scan.city_adj_districts.contains(&fam) {
+                                scan.city_adj_districts.push(fam);
+                            }
                         }
                     }
                     if nt.resource.is_some() {
@@ -1002,26 +992,12 @@ impl Game {
             return;
         }
         let names = DistrictSiteNames::get();
-        let (placement, free_monks) = with_site_rule_tables(&self.rules, |stables| {
-            let wid = wname.id() as usize;
-            let p = stables
+        let placement = with_site_rule_tables(&self.rules, |stables| {
+            stables
                 .wonder_placement
-                .get(wid)
+                .get(wname.id() as usize)
                 .copied()
-                .unwrap_or_else(|| WonderPlacement::parse(spec.placement.as_str()));
-            let fm = stables
-                .wonder_free_monks
-                .get(wid)
-                .copied()
-                .unwrap_or_else(|| {
-                    !spec.effects.is_empty()
-                        && spec
-                            .effects
-                            .get_name(names.free_warrior_monks)
-                            .unwrap_or(0.0)
-                            > 0.0
-                });
-            (p, fm)
+                .unwrap_or_else(|| WonderPlacement::parse(spec.placement.as_str()))
         });
         if (spec.water && !scan.any_water)
             || (!spec.water && !scan.any_land)
@@ -1046,13 +1022,6 @@ impl Game {
                 return;
             }
         }
-        if free_monks
-            && self.players[city.owner].religion.is_none()
-            && self.city_religion(city).is_none()
-        {
-            return;
-        }
-
         let tiles_slice = self.map.tiles.values().as_slice();
         let mut found = 0usize;
         for st in &scan.tiles {
@@ -1552,7 +1521,7 @@ impl Game {
             .resources
             .get_interned(resource)
             .is_some_and(|spec| {
-                self.unlocked(pid, &spec.tech, &spec.civic)
+                self.resource_visible_to(pid, resource)
                     && spec.harvest.as_ref().is_none_or(|harvest| {
                         harvest
                             .tech
@@ -1880,12 +1849,12 @@ impl Game {
                 || spec
                     .requires_buildings
                     .iter()
-                    .any(|required| !self.city_has_building_family(city, *required))
+                    .any(|required| !self.city_has_whole_building(city, *required))
                 || (!spec.requires_any_buildings.is_empty()
                     && !spec
                         .requires_any_buildings
                         .iter()
-                        .any(|required| self.city_has_building_family(city, *required)))
+                        .any(|required| self.city_has_whole_building(city, *required)))
                 || self.wonder_built(wname.as_str()))
         {
             return Vec::new();
@@ -1895,17 +1864,6 @@ impl Game {
             return site.into_iter().collect();
         }
         let names = DistrictSiteNames::get();
-        if !spec.effects.is_empty()
-            && spec
-                .effects
-                .get_name(names.free_warrior_monks)
-                .unwrap_or(0.0)
-                > 0.0
-            && self.players[city.owner].religion.is_none()
-            && self.city_religion(city).is_none()
-        {
-            return Vec::new();
-        }
         let national_park = names.national_park;
         let coast = names.coast;
         let mountain = names.mountain;
@@ -1999,9 +1957,7 @@ impl Game {
                             .any(|&ni| self.city_by_pos.get_index(ni as usize).is_some())
                     } else {
                         nbrs_slice.iter().any(|&ni| {
-                            tiles_slice[ni as usize]
-                                .district
-                                .is_some_and(|district| self.district_is_family(district, required))
+                            self.is_wonder_neighbour(&tiles_slice[ni as usize], required)
                         })
                     };
                     if !has_required {
@@ -2081,11 +2037,9 @@ impl Game {
                         .any(|neighbor| self.city_at(*neighbor).is_some())
                 } else {
                     neighbors.iter().any(|neighbor| {
-                        self.map.get(*neighbor).is_some_and(|candidate| {
-                            candidate
-                                .district
-                                .is_some_and(|district| self.district_is_family(district, required))
-                        })
+                        self.map
+                            .get(*neighbor)
+                            .is_some_and(|candidate| self.is_wonder_neighbour(candidate, required))
                     })
                 };
                 if !has_required {

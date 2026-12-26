@@ -324,10 +324,10 @@ impl Game {
     /// Which of the resources a technology or civic reveals `pid` can see, a
     /// bit for each in ruleset order.
     pub(crate) fn deposits_in_sight(&self, pid: usize) -> u64 {
-        let hidden = (self.rules.resources.values())
-            .filter(|spec| spec.tech.is_some() || spec.civic.is_some());
-        hidden.enumerate().fold(0, |seen, (bit, spec)| {
-            seen | (u64::from(self.unlocked(pid, &spec.tech, &spec.civic)) << (bit & 63))
+        let hidden = (self.rules.resources.iter())
+            .filter(|(_, spec)| spec.tech.is_some() || spec.civic.is_some());
+        hidden.enumerate().fold(0, |seen, (bit, (name, _))| {
+            seen | (u64::from(self.resource_visible_to(pid, *name)) << (bit & 63))
         })
     }
 

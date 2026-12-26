@@ -128,7 +128,17 @@ class SetupPage(unittest.TestCase):
     def test_site_lineup_explains_which_opponents_use_the_app(self):
         card = said(PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0])
         engine = said(PAGE.split('id="full-engine"', 1)[1].split("</section>", 1)[0])
+        intro = said(PAGE.split('id="bt-setup"', 1)[1].split('id="steam-workshop"', 1)[0])
+        for fact in ("Additional Content → Mods", "version 13 or later", "all eight CIVVIS strategies",
+                     "unit tactics run inside the game", "version 12", "Civ VI moves the units",
+                     "desktop app", "Gathering Storm"):
+            self.assertIn(fact, intro)
+        for status in ("CIVVIS active", "Connected", "CIVVIS app", "CIVVIS stopped"):
+            self.assertIn(status, card)
         self.assertIn("keeps its strategy when you reload a save", card)
+        self.assertIn("In multiplayer", card)
+        self.assertIn("reload the save", engine)
+        self.assertNotIn("A Civ 6 mod cannot start a program", engine)
         self.assertIn("leaves combat to the game", card)
         self.assertIn("version 12 of the mod and the latest app", engine)
         self.assertIn("same planners that play on civvis.ai", engine)
@@ -173,6 +183,14 @@ class SetupPage(unittest.TestCase):
             self.assertRegex(PAGE, rf'<section class="bt-panel" role="tabpanel" id="bt-{os}" aria-labelledby="bt-tab-{os}" hidden>')
         # Without a script every panel shows.
         self.assertIn("<noscript><style>.bt-panel[hidden] { display: block; }", PAGE)
+
+    def test_a_phone_is_told_what_can_be_done_from_it(self):
+        note = re.search(r'<div class="bt-phone" id="bt-phone" hidden>(.*?)</div>', PAGE, re.DOTALL)
+        self.assertIsNotNone(note, "the note is there, and a computer never sees it")
+        self.assertIn("subscribe on Steam from here", note.group(1))
+        self.assertIn("Send this page to my computer", note.group(1))
+        self.assertLess(note.start(), PAGE.index('id="steam-workshop"'))
+        self.assertIn('note.hidden = false;', PAGE)
 
     def test_there_is_no_linux_panel(self):
         self.assertNotIn('id="bt-linux"', PAGE)

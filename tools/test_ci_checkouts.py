@@ -32,6 +32,7 @@ takes just its scripts and the machine registry.
 """
 
 from pathlib import Path
+import hashlib
 import os
 import re
 import subprocess
@@ -305,6 +306,53 @@ class ReleaseCheckouts(unittest.TestCase):
         for subcommand in ("build", "run"):
             invocation, = [line for line in build.splitlines() if f"run: cargo {subcommand} " in line]
             self.assertIn("${{ env.VIEWER_FLAGS }}", invocation.split(" -- simulate")[0])
+
+    def test_intel_download_is_built_on_arm_and_checked_on_intel_before_publishing(self):
+        build = self.jobs["build"]
+        asset = "civvis-macos-x86_64"
+        entry, = [row for row in build.split("- os: ")[1:] if "asset: " + asset in row]
+        self.assertEqual(entry.splitlines()[0], "macos-15")
+        self.assertIn("target: x86_64-apple-darwin", entry)
+        self.assertIn("cache_suffix: -arm64-host", entry)
+        self.assertIn("${{ hashFiles('Cargo.lock') }}${{ matrix.cache_suffix }}", build)
+        self.assertIn("targets: ${{ matrix.target }}", build)
+        self.assertIn("name: ${{ matrix.asset }}", build)
+        verify = self.jobs["verify-intel"]
+        self.assertIn("needs: build", verify)
+        self.assertIn("runs-on: macos-15-intel", verify)
+        self.assertIn("uses: actions/download-artifact@", verify)
+        self.assertIn("name: " + asset, verify)
+        self.assertNotIn("checkout@", verify)
+        self.assertIn("needs: [build, verify-intel]", self.jobs["publish"])
+
+    def test_intel_check_runs_the_verified_bytes_and_propagates_failure(self):
+        # Run the workflow's shell with a fake runner and a tiny stand-in for the download.
+        check = self.jobs["verify-intel"].split("run: |", 1)[1]
+        args = "simulate --players 4 --width 24 --height 16 --turns 20 --seed 1"
+        with tempfile.TemporaryDirectory() as folder:
+            exe = Path(folder) / "civvis-macos-x86_64"
+            ran = Path(folder) / "args"
+            exe.write_text('#!/bin/sh\necho "$*" >args\nexit "$STATUS"\n', encoding="utf-8")
+            checksum = hashlib.sha256(exe.read_bytes()).hexdigest()
+            exe.with_suffix(".sha256").write_text(f"{checksum}  {exe.name}\n", encoding="utf-8")
+
+            def run(host="x86_64", arch="x86_64", status=0):
+                ran.unlink(missing_ok=True)
+                stubs = 'uname() { echo "$HOST_ARCH"; }\nlipo() { echo "$EXE_ARCH"; }\n'
+                env = dict(os.environ, HOST_ARCH=host, EXE_ARCH=arch, STATUS=str(status))
+                return subprocess.run(["bash", "-c", stubs + check], env=env,
+                                      cwd=folder, capture_output=True).returncode
+
+            self.assertEqual(run(), 0)
+            self.assertEqual(ran.read_text().strip(), args)
+            self.assertNotEqual(run(status=1), 0)
+            self.assertTrue(ran.exists())
+            for change in ({"host": "arm64"}, {"arch": "arm64"}):
+                self.assertNotEqual(run(**change), 0)
+                self.assertFalse(ran.exists())
+            exe.write_bytes(exe.read_bytes() + b"\n")
+            self.assertNotEqual(run(), 0)
+            self.assertFalse(ran.exists())
 
     def test_workspace_outputs_leave_after_upload_and_only_on_cache_miss(self):
         build = self.jobs["build"]

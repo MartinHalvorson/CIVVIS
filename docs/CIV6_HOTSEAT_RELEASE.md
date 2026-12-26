@@ -195,7 +195,7 @@ Each new item still needs a subscribed play test of its own.
    Pangaea** in the current menu), confirms it, seats CIVVIS in the opponent
    rows under yours, and starts. Under the original 6P Continents preset the
    game you get is said under the choice before you press Play: 6 players on
-   a Small Continents map at Online speed, every row at Deity, no game modes,
+   a Small Continents map at Online speed, Deity difficulty, no game modes,
    with a random leader for you (Gathering Storm rules), and CIVVIS seats
    playing fairly with no AI cheats or difficulty bonuses (only Civ VI's own AI
    rows receive Civ VI's difficulty bonuses; explicit `--agent-cheat-level`
