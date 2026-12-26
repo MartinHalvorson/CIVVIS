@@ -8,7 +8,7 @@ import {createHash} from 'node:crypto';
 import {existsSync, mkdtempSync, readFileSync, realpathSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -62,6 +62,7 @@ env.include("CivvisPlanner")
 local planner = assert(env.CivvisPlanner)
 assert(planner.version == 1)
 print(planner.module)
+print(planner.shared or '-')
 for i=2,#arg do
   local seat = planner.new(0)
   print(seat:decide(arg[i].."\n"))
@@ -82,14 +83,33 @@ function builtIn(content, roster, hasApp) {
   const request = (format, plan) => JSON.stringify({seat: 0, turn: 0, frame: 0, plan, format});
   const requests = [request('roster', 'civvis'), ...roster.map(r => request('genome', 'workshop:' + r.name))];
   const output = run('lua5.1', ['-', content, ...requests], embedded, 120000).stdout.trim().split(/\r?\n/);
-  assert.equal(output.length, requests.length + 1, 'incomplete built-in planner replies');
+  assert.equal(output.length, requests.length + 2, 'incomplete built-in planner replies');
   const module = output.shift();
   assert.match(module, /^[a-f0-9]{64}$/, 'missing planner module ID');
+  const shared = output.shift();
+  assert.match(shared, /^(?:-|[a-f0-9]{64})$/, 'invalid shared source ID');
   const names = JSON.parse(output.shift());
   assert.deepEqual(names, Object.fromEntries(roster.map(row => [row.name, row.username])),
     'built-in planner roster differs from the site');
   const plans = new Map(roster.map(({name}, i) => [name, JSON.parse(output[i])]));
-  return {module, plans};
+  return {module, plans, shared: shared === '-' ? null : shared};
+}
+
+// Equal settings can still invoke different tactical code. A published
+// module knows its source commit. A local development build may not.
+function committedPolicy(commit) {
+  const tool = fileURLToPath(new URL('workshop_sources.py', import.meta.url));
+  return run('python3', [tool, commit], '', 120000).stdout.trim();
+}
+
+export function compareSources(commit, shared, required, fingerprint = committedPolicy) {
+  if (!shared || !/^[0-9a-f]{40}$/.test(commit ?? '')) {
+    assert.ok(!required, 'release comparison requires a stamped site and packaged strategy source ID');
+    return {site_commit: commit ?? null, shared_source_match: null};
+  }
+  assert.match(shared, /^[0-9a-f]{64}$/, 'invalid shared source ID');
+  assert.equal(shared, fingerprint(commit), 'different game or strategy sources at site commit ' + commit);
+  return {site_commit: commit, shared_source_match: true};
 }
 
 // Run only the shipped assignment functions. Anchor on the deal's own
@@ -176,22 +196,28 @@ export function check(content, ask, probe) {
     assert.equal(seats.length, n);
     assert.deepEqual(hands[i].split(','), seats, 'Workshop deal differs for ' + n + ' seats on seed ' + seed);
   }
-  return {agents, planner_sha256: planner?.module, deals: trials.length, setup_sha256: digest(sql), rivals_sha256: digest(readFileSync(rivals))};
+  return {agents, planner_sha256: planner?.module, shared_sha256: planner?.shared, deals: trials.length,
+    setup_sha256: digest(sql), rivals_sha256: digest(readFileSync(rivals))};
 }
 
 if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
-  if (![4, 5].includes(process.argv.length)) {
-    console.error('Usage: node tools/workshop_parity.mjs civvis.wasm [civvis_orders] content');
+  const paths = process.argv.slice(2);
+  const strict = paths[0] === '--release';
+  if (strict) paths.shift();
+  if (![2, 3].includes(paths.length)) {
+    console.error('Usage: node tools/workshop_parity.mjs [--release] civvis.wasm [civvis_orders] content');
     process.exit(2);
   }
-  const [wasm, ...args] = process.argv.slice(2).map(p => resolve(p));
+  const [wasm, ...args] = paths.map(p => resolve(p));
   const content = args.pop(), [binary] = args;
   assert.ok(existsSync(join(content, 'CivvisRivals.modinfo')), 'missing Workshop manifest');
   const mirror = mkdtempSync(join(tmpdir(), 'civvis-parity-'));
   try {
     const bytes = readFileSync(wasm);
-    const result = check(content, website(bytes), binary && (name => companion(binary, mirror, name)));
-    console.log(JSON.stringify({...result, wasm_sha256: digest(bytes),
+    const ask = website(bytes);
+    const result = check(content, ask, binary && (name => companion(binary, mirror, name)));
+    const sources = compareSources(ask('/status').commit, result.shared_sha256, strict);
+    console.log(JSON.stringify({...result, ...sources, wasm_sha256: digest(bytes),
       orders_sha256: binary && digest(readFileSync(binary))}, null, 2));
   } finally {
     rmSync(mirror, {recursive: true, force: true});

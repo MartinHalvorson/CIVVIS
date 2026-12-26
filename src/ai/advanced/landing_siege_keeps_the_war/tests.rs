@@ -34,12 +34,14 @@ fn power(g: &mut Game, of: [f64; 2]) {
 fn a_siege_about_to_land_keeps_the_war() {
     let (mut g, ai, _) = board();
     assert!(ai.landing_siege_keeps_the_war(&g, 0, 1));
-    g.turn = 101;
-    assert!(
-        ai.landing_siege_keeps_the_war(&g, 0, 1),
-        "the desk reads last turn's forecast"
-    );
-    g.turn = 102;
+    for turn in 101..=100 + LANDING_GAP {
+        g.turn = turn;
+        assert!(
+            ai.landing_siege_keeps_the_war(&g, 0, 1),
+            "turn {turn}: a forecast swings, and the desk still remembers it"
+        );
+    }
+    g.turn += 1;
     assert!(
         !ai.landing_siege_keeps_the_war(&g, 0, 1),
         "the forecast has gone quiet"
@@ -71,6 +73,14 @@ fn it_does_not_keep_these_wars() {
             city.hp = 1;
         }),
         "a city of ours is falling"
+    );
+    assert!(
+        !kept(|g, ai| {
+            let pos = g.cities[&g.player_city_ids(1)[0]].pos;
+            let run = ai.siege_forecast_hopeless.entry(pos).or_default();
+            run.down_until = g.turn + 1;
+        }),
+        "the forecast has stood the siege down"
     );
 }
 

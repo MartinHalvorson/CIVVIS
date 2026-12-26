@@ -259,7 +259,10 @@ impl AdvancedAi {
                         0.0
                     })
                     * STRATEGIC_WONDER_FREE_UNIT;
-                direct += effect("free_warrior_monks") * STRATEGIC_WONDER_FREE_UNIT * 0.5;
+                // Without a religion Kotoku-in brings no Monks.
+                if g.faith_of_new_monks(pid, g.cities[&cid].pos).is_some() {
+                    direct += effect("free_warrior_monks") * STRATEGIC_WONDER_FREE_UNIT * 0.5;
+                }
                 direct += effect("guru_purchase_discount_pct") / 100.0 * STRATEGIC_WONDER_FREE_UNIT;
                 // A religion the agent does not have is a religious victory it
                 // cannot start, so Stonehenge's Prophet is priced in the same

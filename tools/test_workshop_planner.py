@@ -186,7 +186,7 @@ class PlannerDifferential(unittest.TestCase):
     def test_wide_function_frame_and_chunking(self):
         # Exceed both Lua's local limit and our per-function code limit.
         step = bytes.fromhex("20 01 41 25 6c 20 02 73 21 01")
-        self.check(step * 8000 + bytes.fromhex("20 01 22 7f"), slots=230, pages=True)
+        self.check(step * 12000 + bytes.fromhex("20 01 22 7f"), slots=230, pages=True)
 
     def test_signed_zero_survives_constant_folding(self):
         # f64 -1 * 0, interpreted as bits, shifted to return its sign word.

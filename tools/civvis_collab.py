@@ -276,6 +276,9 @@ HELD_UNLESS_RED_ON_MAIN = {
 #: minutes, so it is on the list long before `ship` could merge without it.
 HELD_WHERE_STARTED = {
     "site-rehearsal": "site-rehearsal / publish",
+    # The targeted planner and release PRs must pass the real native,
+    # WebAssembly, packaged Lua and browser replay. Other PRs never start it.
+    "wasm-qualify": "wasm-qualify",
 }
 
 
@@ -303,12 +306,10 @@ ADVISORY_CHECKS = {
         "red on a merged pull request in three days (#7398, a change to "
         "documents) was the package install, not the Lua. Promote it when "
         "there is evidence it can be red for what a change did.",
-    "wasm-qualify":
-        "A manual build of an explicitly requested snapshot, which may be "
-        "historical or broken independently of the workflow revision. Its PR "
-        "self-test runs only when its workflow file changes, so it cannot be "
-        "required on every PR. Source CI remains required; workflow edits "
-        "must record a successful qualification self-test before shipping.",
+    "workshop-planner":
+        "Only a manual Hot Seat draft or publication runs this job. Its "
+        "success is a prerequisite for hotseat-release. Pull requests skip "
+        "it and run wasm-qualify for changes to the planner boundary.",
     "hotseat-bundle":
         "Builds and runs the hotseat companion download on macOS and Windows "
         "runners (docs/CIV6_HOTSEAT_RELEASE.md). It runs only when the "
@@ -405,6 +406,7 @@ FIELD_LABELS = {
     "task": "Task",
     "paths": "Claimed paths",
     "coordinated": "Coordinated with",
+    "readme": "Owner's README request",
 }
 PLACEHOLDERS = {"", "todo", "tbd", "fill me", "n/a"}
 
@@ -1249,7 +1251,17 @@ def validate_pr(
         )
     for key, label in FIELD_LABELS.items():
         value = claims.get(key, "").strip().lower()
-        if value in PLACEHOLDERS:
+        if key == "readme":
+            # The launcher's generic "operator request" covers no README edits.
+            if "README.md" in files and (
+                not has_ownership_heading or value in PLACEHOLDERS | {"none", "operator request"}
+            ):
+                errors.append(
+                    "Leave the root README.md unchanged unless the owner explicitly requested "
+                    "this edit. Record the specific request under '## Ownership claim' on a "
+                    f"'- {label}:' line."
+                )
+        elif value in PLACEHOLDERS:
             errors.append(f"PR body field '{label}' must be filled")
 
     if branch_match:

@@ -248,7 +248,7 @@ impl AdvancedAi {
         site: Pos,
         religion: &str,
     ) -> bool {
-        if !self.wounded_spreader_spends_far_from_home {
+        if !self.wounded_spreader_spends_far_from_home && !self.plays_planning_rules() {
             return false;
         }
         let Some(unit) = g.units.get(&uid) else {

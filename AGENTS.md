@@ -3,6 +3,17 @@
 These rules apply to every human and automated coding agent in this repository.
 Read [docs/VERSION_CONTROL.md](docs/VERSION_CONTROL.md) before changing files.
 
+## The owner writes the root README
+
+Keep `README.md` in the owner's words. Change it only when the owner explicitly
+asks for a README edit. Preserve supplied wording exactly and limit any other
+edits to the requested change. Put routine updates in the relevant docs.
+If a test fails or a link breaks, flag it to the owner. Neither a failing check
+nor a general request to update documentation authorizes a README edit.
+
+For an authorized change, summarize the specific request on a single
+`- Owner's README request:` line in the PR's ownership block.
+
 ## Current objective
 
 - Run `python3 tools/live_status.py` first. It prints where the live seat

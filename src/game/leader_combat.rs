@@ -331,13 +331,10 @@ impl Game {
     /// Religion agree, where either reading alone has 35 or 31 wrong. No log
     /// says which comes first when a player has both.
     pub(super) fn of_another_religion(&self, owner: usize, opponent: usize) -> bool {
-        let of = |player: usize| {
-            self.players[player]
-                .religion
-                .as_deref()
-                .or_else(|| self.majority_religion_of(player))
-        };
-        of(owner).is_some_and(|ours| of(opponent).is_some_and(|theirs| ours != theirs))
+        self.religion_or_majority_of(owner).is_some_and(|ours| {
+            self.religion_or_majority_of(opponent)
+                .is_some_and(|theirs| ours != theirs)
+        })
     }
 
     /// What `owner`'s units have of its leader's trait against this very unit.

@@ -2376,6 +2376,26 @@ def green_rows_for_unmentioned_required(rows):
 class PolicyTests(unittest.TestCase):
     branch = "agent/render-win-02/codex-47/government-cleanup-20260723T210500Z-a31f"
 
+    def test_only_a_root_readme_edit_needs_the_owners_specific_request(self):
+        claim = body(paths="`README.md`, `docs/README.md`")
+        label = "- Owner's README request: "
+        request = label + "Restore the owner's December 25 wording."
+
+        def check(line="", *, path="README.md", draft=False):
+            text = claim.replace("## Validation", line + "\n\n## Validation")
+            return collab.validate_pr(pr(self.branch, text, draft=draft), files=[path], commit_subjects=[])
+
+        self.assertEqual(check(path="docs/README.md"), [])
+        self.assertEqual(check(request), [])
+        for line in ("", "- Related issue/request: operator request", label + "TBD",
+                     label + "none", label + "operator request", f"```\n{request}\n```",
+                     "## Example\n" + request):
+            with self.subTest(line=line):
+                self.assertIn("Owner's README request", " ".join(check(line)))
+        self.assertIn("Owner's README request", " ".join(check(draft=True)))
+        claim = claim.removeprefix("## Ownership claim\n")
+        self.assertIn("Owner's README request", " ".join(check(request)))
+
     def test_valid_draft_claim_passes(self):
         errors = collab.validate_pr(
             pr(self.branch, body()),

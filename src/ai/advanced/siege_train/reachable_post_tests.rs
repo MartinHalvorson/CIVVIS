@@ -106,7 +106,16 @@ fn off_the_gun_keeps_its_post_across_the_city() {
     let kept = siege_posts_keeping(&g, 0, &city, &[gun], None, &previous);
     assert_eq!(kept.get(&gun), Some(&far), "and keeps it there");
     assert_eq!(
-        siege_posts_reaching(&g, 0, &city, &[gun], None, &previous, &BTreeSet::new()),
+        siege_posts_reaching(
+            &g,
+            0,
+            &city,
+            &[gun],
+            None,
+            &previous,
+            &BTreeSet::new(),
+            false
+        ),
         (kept, BTreeSet::new()),
         "no stalled gun is the old search, and nothing is drawn again"
     );
@@ -139,7 +148,8 @@ fn a_gun_blocked_by_our_own_unit_gets_a_reachable_post() {
     );
     let stalled = stalled_guns(&g, 0, city.pos, &previous, &held, 30);
     assert_eq!(stalled, [gun].into_iter().collect());
-    let (posts, drawn) = siege_posts_reaching(&g, 0, &city, &[gun], None, &previous, &stalled);
+    let (posts, drawn) =
+        siege_posts_reaching(&g, 0, &city, &[gun], None, &previous, &stalled, false);
     assert_eq!(
         posts.get(&gun),
         Some(&near),
@@ -189,8 +199,16 @@ fn a_shooter_on_the_band_is_never_asked_to_step_off() {
     let city = CityView::of(&g, cid).unwrap();
     let previous: BTreeMap<u32, Pos> = [(gun, far)].into_iter().collect();
     let stalled: BTreeSet<u32> = [gun].into_iter().collect();
-    let (posts, drawn) =
-        siege_posts_reaching(&g, 0, &city, &[gun, crossbow], None, &previous, &stalled);
+    let (posts, drawn) = siege_posts_reaching(
+        &g,
+        0,
+        &city,
+        &[gun, crossbow],
+        None,
+        &previous,
+        &stalled,
+        false,
+    );
     assert_ne!(posts.get(&gun), Some(&near), "the shooter keeps its tile");
     assert_eq!(posts.get(&crossbow), Some(&near), "and fires from it");
     assert!(
