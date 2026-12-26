@@ -16,7 +16,7 @@ fn city(seed: u64) -> (Game, u32) {
 
 #[test]
 fn the_sultans_company_counts_twice() {
-    let (mut game, target, ring) = controlled_game(1_226_01);
+    let (mut game, target, ring) = controlled_game(122_601);
     let attacker = game.spawn_unit("warrior", 0, ring[0]);
     let defender = game.spawn_unit("warrior", 1, target);
     game.spawn_unit("archer", 0, ring[1]);
@@ -48,7 +48,7 @@ fn the_sultans_company_counts_twice() {
 
 #[test]
 fn sejong_is_paid_for_the_first_technology_of_an_era() {
-    let (mut game, capital) = city(1_226_02);
+    let (mut game, capital) = city(122_602);
     led_by(&mut game, 0, "Korea", "LEADER_SEJONG");
     game.players[0].techs.clear();
     let learn = |game: &mut Game, tech: &str| {
@@ -75,7 +75,7 @@ fn sejong_is_paid_for_the_first_technology_of_an_era() {
 
 #[test]
 fn ramses_is_paid_for_what_he_builds() {
-    let (mut game, capital) = city(1_226_03);
+    let (mut game, capital) = city(122_603);
     game.game_speed = GameSpeed::Online;
     let finish = |game: &mut Game, item: &Item| {
         let before = game.players[0].civic_overflow;
@@ -106,7 +106,7 @@ fn ramses_is_paid_for_what_he_builds() {
 
 #[test]
 fn wu_zetian_has_a_better_spy_and_what_it_brings() {
-    let (mut game, capital) = city(1_226_04);
+    let (mut game, capital) = city(122_604);
     let spies = |game: &Game| game.spies.values().filter(|spy| spy.owner == 0).count();
     led_by(&mut game, 0, "China", "LEADER_WU_ZETIAN");
     let room = game.spy_capacity(0);
