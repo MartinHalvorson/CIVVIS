@@ -500,11 +500,12 @@ fn no_run_left_out_would_have_won() {
                 ((1 + next(6)) as f64, job)
             })
             .collect();
-        let mut walks = vec![vec![0.0; 12]; 12];
+        let mut walks = BTreeMap::new();
         for a in 0..12 {
             for b in 0..a {
-                walks[a][b] = (1 + next(7)) as f64;
-                walks[b][a] = walks[a][b];
+                let turns = (1 + next(7)) as f64;
+                walks.insert((a, b), turns);
+                walks.insert((b, a), turns);
             }
         }
         for more in 0..3 {
@@ -519,12 +520,12 @@ fn no_run_left_out_would_have_won() {
                 }
                 for next in (0..open.len()).filter(|next| run.len() <= more && !run.contains(next))
                 {
-                    let walk = walks[run[run.len() - 1]][next];
+                    let walk = walks[&(run[run.len() - 1], next)];
                     let longer = run.iter().copied().chain([next]).collect();
                     runs.push((longer, turns + walk + 1.0, gain + open[next].1.gain));
                 }
             }
-            let walk = |a: Pos, b: Pos| walks[a.0 as usize][b.0 as usize];
+            let walk = |a: Pos, b: Pos| walks[&(a.0 as usize, b.0 as usize)];
             assert_eq!(
                 crews::Runs::new(&open, more, walk)
                     .opener()
