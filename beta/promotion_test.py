@@ -190,9 +190,9 @@ class Site:
                     extra = ', "ledger": "%s"' % self.commits.get(test_ledger, test_ledger)
                 path.write_text('{"commit": "%s"%s}' % (self.commits.get(commit, commit), extra), encoding="utf-8")
 
-    def tag(self) -> str | None:
+    def tag(self, name: str = "site-stable") -> str | None:
         found = subprocess.run(
-            ["git", "rev-parse", "--verify", "--quiet", "refs/tags/site-stable^{commit}"],
+            ["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{name}^{{commit}}"],
             cwd=self.origin, env=self.env, capture_output=True, text=True,
         ).stdout.strip()
         return next((name for name, sha in self.commits.items() if sha == found), found or None)
@@ -271,6 +271,24 @@ class TheTagStep(unittest.TestCase):
                 self.assertEqual(outputs, {"moved": "false"})
                 self.assertEqual(self.site.tag(), "a")
                 self.assertIn("could not read", said)
+
+    def test_after_going_back_nothing_is_promoted_until_a_person_does(self):
+        # `b` was broken and `/` is on `a` again (site-back-manual-only).
+        self.site.git("update-ref", "refs/tags/site-held", self.site.commits["b"], at=self.site.origin)
+        for test in ("b", "c"):
+            outputs, said = self.promote(tag="a", root="a", test=test)
+            self.assertEqual(outputs, {"moved": "false"})
+            self.assertEqual(self.site.tag(), "a")
+            self.assertIn("run to-prod-manual-only", said)
+        by_hand = step(MANUAL, "Point site-stable at the chosen revision").replace("${{ inputs.ref }}", "origin/main")
+        self.assertNotIn("${{", by_hand)
+        for _ in range(2):  # and again, with no `site-held` to take away
+            self.site.state(tag="a", root="a", test="c")
+            code, _, said = self.site.run(by_hand)
+            self.assertEqual(code, 0, said)
+            self.assertEqual((self.site.tag(), self.site.tag("site-held")), ("c", None))
+        outputs, _ = self.promote(tag="a", root="a", test="c")
+        self.assertEqual(outputs["moved"], "true")
 
     def test_the_first_promotion_needs_no_tag(self):
         outputs, _ = self.promote(tag=None, root="a", test="b")
