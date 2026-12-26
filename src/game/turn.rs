@@ -249,11 +249,16 @@ impl Game {
     pub fn unit_turn_moves_model(&self, uid: u32) -> f64 {
         let unit = &self.units[&uid];
         let policy = |effect| self.policy_effect(unit.owner, effect);
+        let unarmed = if self.rules.units[unit.kind].class == "military" {
+            0.0
+        } else {
+            self.government_sum(unit.owner, |effects| effects.civilian_home_start_movement)
+        };
         self.unit_base_max_moves_for(unit, unit.pos)
             + self.start_territory_movement(
                 unit.owner,
                 &self.map.tiles[&unit.pos],
-                policy(crate::name!("friendly_start_movement")),
+                unarmed + policy(crate::name!("friendly_start_movement")),
                 policy(crate::name!("enemy_start_movement")),
             )
     }
@@ -277,6 +282,10 @@ impl Game {
             } else {
                 (0.0, 0.0)
             };
+            // Civilians, religious units, support units and Spies: every
+            // `FORMATION_CLASS_CIVILIAN` and `_SUPPORT`.
+            let unarmed_start_bonus =
+                self.government_sum(pid, |effects| effects.civilian_home_start_movement);
             let heal_after_attack_name = crate::name!("heal_after_attack");
             let heal_on_patrol_name = crate::name!("heal_on_patrol");
             let war_mask = self.war_mask_cached(pid);
@@ -295,6 +304,13 @@ impl Game {
                         let u = &self.units[&uid];
                         let pos_index = self.map.tiles.index_of(u.pos);
                         let pos_tile = pos_index.map(|i| &map_tiles[i]);
+                        let friendly_start_bonus = if unarmed_start_bonus != 0.0
+                            && self.rules.units[u.kind].class != "military"
+                        {
+                            friendly_start_bonus + unarmed_start_bonus
+                        } else {
+                            friendly_start_bonus
+                        };
                         let territory_bonus =
                             if friendly_start_bonus == 0.0 && enemy_start_bonus == 0.0 {
                                 0.0
@@ -557,6 +573,7 @@ impl Game {
         gold += founder_yields.gold;
         faith += founder_yields.faith;
         faith += self.leader_peaceful_founder_faith(pid);
+        faith += self.faith_from_an_allys_religion(pid);
         // Policy income paid to the player, not to a city — see
         // `player_policy_yields`.
         let policy_yields = self.player_policy_yields(pid);
@@ -600,19 +617,12 @@ impl Game {
             faith = 0.0;
         }
         if !self.players[pid].is_minor {
-            let (mut tourism, film_studio_tourism) = self.tourism_components_per_turn(pid);
-            if let Some(partner) = cultural_alliance_partner {
-                tourism += self.tourism_components_per_turn(partner).0 * 0.20;
-            }
-            let (religious_tourism, film_studio_religious) =
-                self.religious_tourism_components_per_turn(pid);
-            self.add_passive_tourism(
-                pid,
-                tourism,
-                religious_tourism,
-                film_studio_tourism,
-                film_studio_religious,
-            );
+            let cities = self.city_tourism(pid);
+            let from_ally = cultural_alliance_partner.map_or(0.0, |partner| {
+                let theirs = self.city_tourism(partner);
+                theirs.iter().map(|city| city.total()).sum::<f64>() * 0.20
+            });
+            self.add_passive_tourism(pid, &cities, from_ally);
         }
         if !anarchy {
             gold += self.monopoly_bonuses(pid).0;

@@ -74,7 +74,10 @@ impl AdvancedAi {
         pid: usize,
         rival: usize,
     ) -> Option<(&'a str, usize, usize)> {
-        if !self.fights_the_converter() || !g.victory_conditions.religious || rival == pid {
+        if !g.victory_conditions.religious
+            || rival == pid
+            || !self.answers_the_faith_of(g, pid, rival)
+        {
             return None;
         }
         let faith = Self::faith_war_faith(g, rival)?;

@@ -874,7 +874,8 @@ fn synthetic_technocracy_powers_cities_boosts_projects_and_reduces_tourism() {
         .wonders
         .insert(crate::name!("pyramids"), city_position);
     let baseline = without_government(&game);
-    assert!((game.tourism_per_turn(0) - baseline.tourism_per_turn(0) * 0.90).abs() < 1e-9);
+    let whole = (baseline.tourism_per_turn(0) * 0.90).trunc();
+    assert_eq!(game.tourism_per_turn(0), whole);
 }
 
 /// `GovernmentTierRequirement` (`Expansion1_Buildings.xml`): the Plaza's

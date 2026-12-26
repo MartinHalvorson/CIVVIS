@@ -786,3 +786,20 @@ function spyMissionRow(offer) {
   return `<div class="spy-mission">${empireAct(offer, `⚙ ${titleCase(offer.mission)}${where}`, "primary")}` +
     `<span>${terms ? `<b>${terms}.</b> ` : ""}${SPY_MISSIONS[offer.mission] || ""}</span></div>`;
 }
+
+// The Civilopedia's prices are Standard speed's, and most games here run faster.
+function pediaSpeedNote(entry) {
+  const percent = gameSpeedPercent();
+  if (percent === 100 || !state || !entry.facts.some(([label, value]) => label === "Cost" && /\d/.test(value))) return "";
+  return `<div class="pedia-note">Costs are for Standard speed. This game runs at ${titleCase(state.game_speed)} speed, where they are ${percent}% of that.</div>`;
+}
+
+// What a city-state brings at 1, 3 and 6 Envoys and to its Suzerain, in the
+// Civilopedia's own words, with a tick on what the player already has.
+function cityStateGains(player, mine) {
+  const rows = (RULES.city_state_words || {})[player.civ] || [];
+  return rows.filter(([label]) => /^\d|^As /.test(label)).map(([label, words]) => {
+    const has = /^\d/.test(label) ? mine >= parseInt(label, 10) : player.suzerain === 0;
+    return `<div class="cs-gain${has ? " has" : ""}"><b>${has ? "✓ " : ""}${label}:</b> ${escapeAttr(words)}</div>`;
+  }).join("");
+}

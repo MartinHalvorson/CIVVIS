@@ -60,6 +60,7 @@ mod era_history;
 pub use era_history::EraClock;
 mod great_people;
 use great_people::*;
+mod emergencies;
 mod great_commanders;
 mod great_people_used;
 mod host_deaths;
@@ -3389,7 +3390,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "faith", "faith_per_turn",
         "faith_sources", "science",
         "culture", "public_stats", "score", "dvp", "favor", "congress_dvp",
-        "spy_capacity",
+        "spy_capacity", "spies_travelling", "spies_captured",
         // Consumed since the stockpile import (`seat.strategic_resources`) and
         // absent here until 2026-08-26, so every live state record filed a
         // `schema:state.strategic_resources` gap that was not one.
@@ -3956,6 +3957,8 @@ fn apply_host_research(
         .map(|name| crate::name::Name::new(&name))
         .filter(|name| !player.civics.contains(name))
         .collect();
+    game.recall_resource_builds(0);
+    let player = &mut game.players[0];
     // GetCulturalProgress includes the Inspiration. Keep only outstanding
     // amounts for this seat and snapshot, even when refreshing an old save.
     player.banked_inspirations.clear();
@@ -4508,15 +4511,57 @@ pub(crate) fn grow_frontier(game: &mut crate::game::Game, _snapshot: &Snapshot, 
 /// ⚠ Reads the settler's ACTUAL position from the event, not the site CIVVIS aimed
 /// at. Those differ whenever the settler has not arrived, and blocking the tile the
 /// order named would blacklist good ground the settler simply had not reached.
+///
+/// A `found_refused` on the plot and the turn of a `found` row is no verdict on
+/// the ground either: the order went out twice and the second came to a plot
+/// that already held the city. In 144 live games all 1,037 `found` rows had
+/// their city there on the next turn, and 35 of the 71 refusals were such
+/// repeats. Run `civvis-t12-20261220T105534Z` lost that city at turn 55, razed,
+/// and its next Settler circled the plot from turn 61 until it was captured.
 fn refused_sites_of_kind_through(
     path: &std::path::Path,
     kind: &str,
     turn: Option<u32>,
 ) -> std::collections::BTreeSet<crate::Pos> {
-    refusals_of_kind_through(path, kind, turn)
+    let refusals = refusals_of_kind_through(path, kind, turn);
+    let founded = if kind == "found_refused" && !refusals.is_empty() {
+        founded_plots_through(path)
+    } else {
+        Default::default()
+    };
+    refusals
         .into_iter()
-        .map(|(pos, _)| pos)
+        .filter(|refusal| !founded.contains(&(refusal.turn, refusal.pos)))
+        .map(|refusal| refusal.pos)
         .collect()
+}
+
+/// The turn and the plot, AXIAL, of every `found` row: a FOUND_CITY the mod
+/// placed for a Settler that could start it.
+fn founded_plots_through(
+    path: &std::path::Path,
+) -> std::collections::BTreeSet<(Option<u64>, crate::Pos)> {
+    let Ok(raw) = read_events(path) else {
+        return Default::default();
+    };
+    lines_containing(&raw, "\"found\"")
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|event| event.get("kind").and_then(|kind| kind.as_str()) == Some("found"))
+        .filter_map(|event| {
+            let x = event.get("x")?.as_i64()? as i32;
+            let y = event.get("y")?.as_i64()? as i32;
+            let turn = event.get("turn").and_then(|turn| turn.as_u64());
+            Some((turn, crate::hex::offset_to_axial(x, y)))
+        })
+        .collect()
+}
+
+/// One refusal the host logged: its turn, its plot, AXIAL, and the `want` it
+/// names.
+struct Refusal {
+    turn: Option<u64>,
+    pos: crate::Pos,
+    want: Option<String>,
 }
 
 /// `improve_refused`, split: a refusal naming its improvement (`want`)
@@ -4534,7 +4579,7 @@ fn refused_improvements_through(
         crate::Pos,
         std::collections::BTreeSet<crate::name::Name>,
     > = Default::default();
-    for (pos, want) in refusals_of_kind_through(path, "improve_refused", turn) {
+    for Refusal { pos, want, .. } in refusals_of_kind_through(path, "improve_refused", turn) {
         match want {
             Some(want) => {
                 named
@@ -4550,12 +4595,8 @@ fn refused_improvements_through(
     (tiles, named)
 }
 
-/// Every refusal of `kind` through `turn`, AXIAL, with the `want` it names.
-fn refusals_of_kind_through(
-    path: &std::path::Path,
-    kind: &str,
-    turn: Option<u32>,
-) -> Vec<(crate::Pos, Option<String>)> {
+/// Every refusal of `kind` through `turn`.
+fn refusals_of_kind_through(path: &std::path::Path, kind: &str, turn: Option<u32>) -> Vec<Refusal> {
     let mut refused = Vec::new();
     let Ok(raw) = read_events(path) else {
         return refused;
@@ -4632,7 +4673,11 @@ fn refusals_of_kind_through(
             .and_then(|v| v.as_str())
             .filter(|want| !want.is_empty())
             .map(str::to_string);
-        refused.push((crate::hex::offset_to_axial(x as i32, y as i32), want));
+        refused.push(Refusal {
+            turn: event.get("turn").and_then(|turn| turn.as_u64()),
+            pos: crate::hex::offset_to_axial(x as i32, y as i32),
+            want,
+        });
     }
     refused
 }
@@ -5349,8 +5394,15 @@ fn blocked_production_from(
 
 /// Keep the production block and the AI's count of remaining Spy slots in
 /// agreement, including for leaders who earn a slot outside the civic tree.
-fn block_live_spy_production(game: &mut crate::game::Game, capacity: Option<i64>) {
+///
+/// The host takes a Spy off the map while it travels and while a rival holds it, and
+/// either keeps its slot (`docs/FIDELITY.md`, "Spies the unit list leaves out"). One on
+/// its way is still ours to post; a captured one is a slot less.
+fn block_live_spy_production(game: &mut crate::game::Game, state: &StateSnapshot) {
     use crate::game::MIRRORED_SEAT;
+    let captured = state.spies_captured.unwrap_or(0).max(0);
+    let travelling = state.spies_travelling.filter(|&count| count > 0);
+    let capacity = state.spy_capacity.filter(|&limit| limit >= 0);
     // Each rebuild and sync replaces blocked_production with the host's
     // current refusals before seating the Spies. Only add a capacity block.
     // Removing a block here would undo an actual refusal in that city.
@@ -5358,8 +5410,10 @@ fn block_live_spy_production(game: &mut crate::game::Game, capacity: Option<i64>
         .spies
         .values()
         .filter(|spy| spy.owner == MIRRORED_SEAT && spy.captured_by.is_none())
-        .count() as i64;
-    game.observed_spy_capacity = capacity.filter(|&limit| limit >= 0);
+        .count() as i64
+        + travelling.unwrap_or(0);
+    game.observed_spies_travelling = travelling;
+    game.observed_spy_capacity = capacity.map(|limit| (limit - captured).max(0));
     if game.observed_spy_capacity.is_some_and(|limit| held < limit) {
         return;
     }
@@ -6544,7 +6598,7 @@ fn civvis_production_item(
     }
     // Firaxis's repeatable district grants use implementation names while
     // CIVVIS keeps their player-facing names. The outbound bridge already
-    // translates these seven aliases; mirror the same vocabulary inbound so a
+    // translates these aliases; mirror the same vocabulary inbound so a
     // city actively running one never appears idle and gets its queue replaced.
     let project_alias = match civ6.to_ascii_uppercase().as_str() {
         "PROJECT_ENHANCE_DISTRICT_CAMPUS" => Some("campus_research_grants"),
@@ -6554,6 +6608,9 @@ fn civvis_production_item(
         "PROJECT_ENHANCE_DISTRICT_ENCAMPMENT" => Some("encampment_training"),
         "PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE" => Some("industrial_zone_logistics"),
         "PROJECT_ENHANCE_DISTRICT_THEATER" => Some("theater_square_festival"),
+        // A Water Park runs these under rows of its own.
+        "PROJECT_WATER_BREAD_AND_CIRCUSES" => Some("bread_and_circuses"),
+        "PROJECT_WATER_CARNIVAL" => Some("carnival"),
         // The three space-race rows `civvis_orders` spells the other way; the
         // fourth, `PROJECT_TERRESTRIAL_LASER`, reaches its CIVVIS name through
         // the unique-prefix rule in `civvis_node_name`.
@@ -7561,6 +7618,7 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             ("great_person_points", BOTH, step_great_person_points),
             ("great_people_used", BOTH, great_people_used::apply),
             ("great_commanders", BOTH, great_commanders::apply),
+            ("emergencies", BOTH, emergencies::apply),
             ("strategic_stockpiles", BOTH, step_strategic_stockpiles),
             ("player_ages", BOTH, step_player_ages),
             ("host_congress", BOTH, step_host_congress),
@@ -9100,7 +9158,7 @@ pub fn rebuild_from_state(
     game.host_plot_purchases = std::sync::Arc::new(menus.plot_purchases);
     game.replace_host_menus(menus.buildable, menus.purchasable, menus.district_plots);
     seat_live_spies(&mut game, state);
-    block_live_spy_production(&mut game, state.spy_capacity);
+    block_live_spy_production(&mut game, state);
     let blocked_purchases =
         blocked_production_from(&state.refused_purchases, &city_ids, &game.rules);
     if std::env::var("CIVVIS_DEBUG_PURCHASE_BLOCK").is_ok() {
@@ -10355,7 +10413,7 @@ impl LiveMirror {
         // no plan of ours worth preserving.
         if skip_rivals {
             seat_live_spies(&mut self.game, state);
-            block_live_spy_production(&mut self.game, state.spy_capacity);
+            block_live_spy_production(&mut self.game, state);
             apply_governor_state(&mut self.game, state, &mut self.unmapped);
             apply_great_person_points(&mut self.game, state, &mut self.unmapped);
             apply_strategic_stockpiles(&mut self.game, state, &mut self.unmapped);
@@ -10749,7 +10807,7 @@ impl LiveMirror {
         // The posting can name a newly observed foreign city. Resolve it
         // after the same whole-board reconstruction as the district itself.
         seat_live_spies(&mut self.game, state);
-        block_live_spy_production(&mut self.game, state.spy_capacity);
+        block_live_spy_production(&mut self.game, state);
     }
 }
 

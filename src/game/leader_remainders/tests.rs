@@ -76,6 +76,23 @@ fn a_kill_pays_tamar_faith_and_gorgo_culture() {
     assert_eq!(a_kill_pays("Rome", None), (0.0, 0.0));
 }
 
+/// By the league's rules Tamar has all of the 45 and Alexander 40% of it.
+#[test]
+fn a_kill_pays_more_in_the_league() {
+    for (civ, faith, science) in [("Georgia", 45.0, 0.0), ("Macedon", 0.0, 18.0)] {
+        let (mut g, ..) = seat(civ, None);
+        let mut rules = (*g.rules).clone();
+        rules.abilities.trait_leader_faith_kills = 100.0;
+        rules.abilities.bbg_science_on_kills = 40.0;
+        g.rules = rules.into();
+        let before = (g.players[0].faith, g.players[0].research_overflow);
+        g.pay_leader_for_a_kill(0, 45.0);
+        let paid = (g.players[0].faith, g.players[0].research_overflow);
+        assert_eq!(paid.0 - before.0, g.one_time_yield(faith), "{civ}");
+        assert_eq!(paid.1 - before.1, g.one_time_yield(science), "{civ}");
+    }
+}
+
 #[test]
 fn a_levy_brings_the_raven_king_two_envoys() {
     for (civ, envoys) in [("Hungary", 8), ("Rome", 6)] {

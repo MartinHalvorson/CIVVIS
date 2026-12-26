@@ -403,14 +403,23 @@ fn tesla_adds_to_every_regional_building_of_his_district_and_its_reach() {
     let plant = crate::name!("coal_power_plant");
     install_test_district(&mut game, near, "industrial_zone");
     game.cities.get_mut(&near).unwrap().buildings.push(plant);
-    let mut own = Yields::default();
-    game.add_building_adjacency(&game.cities[&near], &game.rules.buildings[&plant], &mut own);
-    let slot = slots.iter().find(|slot| slot.building == plant).unwrap();
-    assert_eq!(
-        game.regional_gift_reaching(&game.cities[&near], slot),
-        (2.0 - own.production).max(0.0)
+    let own = game.own_power_plant_production(&game.cities[&near]);
+    let better = |game: &Game| has[1] - regional(game, near);
+    assert_eq!(better(&game), own.min(2.0));
+    assert_eq!(regional(&game, city), has[0]);
+    // Both, in a city with Vertical Integration: 54 of 54 live readings.
+    game.turn = 10;
+    game.players[0].governor_roster.insert(
+        "magnus".to_string(),
+        GovernorState {
+            city: Some(near),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: ["vertical_integration".to_string()].into(),
+        },
     );
-    assert_eq!(game.regional_gift_reaching(&game.cities[&city], slot), 2.0);
+    game.sync_governor_cities(0);
+    assert_eq!(better(&game), 0.0);
 }
 
 #[test]
@@ -789,7 +798,9 @@ fn kenzo_tange_pays_adjacency_in_tourism() {
         let at = *game.cities[&city].districts.get(district).unwrap();
         game.district_adjacency(district, at, None)
     };
-    let expected = beside(&game, "campus").science + beside(&game, "commercial_hub").gold / 2.0;
+    // Each yield pays in whole numbers.
+    let expected = beside(&game, "campus").science.trunc()
+        + (beside(&game, "commercial_hub").gold / 2.0).trunc();
     assert!(expected >= 2.0, "{expected}");
     let before = game.tourism_per_turn(0);
     retire(&mut game, "kenzo_tange");
@@ -923,9 +934,11 @@ fn a_live_board_is_told_what_the_new_people_left() {
                 ("marina_raskova".into(), at),
                 ("stamford_raffles".into(), at),
                 ("dwight_eisenhower".into(), at),
+                ("zhang_qian".into(), at),
             ],
         );
     }
+    assert_eq!(game.cities[&city].great_person_foreign_route_gold, 2.0);
     let counters = &game.players[0].counters;
     for (key, amount) in [
         ("naval_sight", 1),
@@ -1069,5 +1082,5 @@ fn medicis_bank_holds_two_great_works() {
     let bank = crate::name!("bank");
     let there = game.cities.get_mut(&city).unwrap();
     there.pillaged_buildings.insert(bank);
-    assert_eq!(any(&game), before, "none in a pillaged Bank");
+    assert_eq!(any(&game), before + 2, "and keeps them through pillage");
 }

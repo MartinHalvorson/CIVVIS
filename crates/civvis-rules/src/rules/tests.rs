@@ -679,9 +679,18 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: words only: Corporate Libertarianism pays a Commercial Hub and an
     // Encampment 10% each.
     // 2026-12-25: Kupe opens at sea (`Leaders_XP2.OceanStart`).
+    // 2026-12-25: the Combat Strength of a dozen leaders stands in
+    // `data/abilities.json`, at the amounts it had in code.
+    // 2026-12-25: Stepwells house 1 more at Sanitation, Golf Courses at
+    // Globalization, and Kampungs at Mass Production, not Civil Engineering.
+    // 2026-12-25: a government says in numbers what its Strength is for, what its
+    // Palace pays and how little it tolerates others: amounts it had in code.
+    // 2026-12-25: Brazil's Carnival (`PROJECT_CARNIVAL`, `PROJECT_WATER_CARNIVAL`).
+    // 2026-12-25: words only: each leader's agenda has its own name and says what
+    // the leader goes by, here and in the game; four beliefs' sentences.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:703f1e502e1b7475"
+        "fnv1a64:f9fb2b87e100bcb6"
     );
 }
 
@@ -1630,7 +1639,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     assert_eq!(rules.wonders.len(), 53);
     assert_eq!(rules.improvements.len(), 76);
     assert_eq!(rules.resources.len(), 52);
-    assert_eq!(rules.projects.len(), 32);
+    assert_eq!(rules.projects.len(), 33);
     let aid = rules
         .projects
         .get(&crate::name!("send_aid"))
@@ -1812,7 +1821,10 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
         check_gate("wonder", id, &spec.tech, &spec.civic);
     }
     for (id, spec) in &rules.improvements {
-        check_gate("improvement", id, &spec.tech, &spec.civic);
+        // The tree promises only what a game can have.
+        if spec.is_in_play(id) {
+            check_gate("improvement", id, &spec.tech, &spec.civic);
+        }
         for resource in &spec.resources {
             assert!(
                 rules.resources.contains_key(resource),

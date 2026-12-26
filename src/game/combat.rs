@@ -304,7 +304,8 @@ impl Game {
 
     /// Before wounds or a landing penalty. City Centers and freestanding
     /// defending districts share the opponent-is-district rule. Never also
-    /// add the stronger-unit bonus for the unit stationed inside.
+    /// add the stronger-unit bonus for the unit stationed inside. Marauding and
+    /// Urban Warfare ask only that the tile attacked has a district.
     pub(super) fn melee_strength_against_district(
         &self,
         unit: &Unit,
@@ -316,6 +317,8 @@ impl Game {
             + self.vs_bonus(unit, owner)
             + self.matchup_bonus_against_player(unit.owner, owner)
             + self.ability_against_district(unit)
+            + self.promotion_effect(unit, crate::name!("vs_unit_in_district"))
+            + self.promotion_effect(unit, crate::name!("district_melee"))
             - self.enemy_beside_penalty(unit)
     }
 
@@ -390,24 +393,11 @@ impl Game {
         )
     }
 
-    /// The government's Combat Strength, with the two conditions the shipped
-    /// abilities carry. Oligarchy's +4 reaches melee, anti-cavalry, naval
-    /// melee and Warrior Monks. Fascism's is `FASCISM_ATTACK_BUFF`, whose
-    /// `FASCISM_REQUIREMENTS` is a single `REQUIREMENT_PLAYER_IS_ATTACKING` —
-    /// it is an attacking bonus, and paying it on defence made the domination
-    /// government strictly stronger than the one Civ VI ships.
+    /// The government's Combat Strength, wherever the fight is.
     pub(super) fn government_combat_bonus(&self, u: &Unit, attacking: bool) -> f64 {
-        let bonus = self.gov_effects(u.owner).combat_strength;
-        let government = match self.players[u.owner].government.as_deref() {
-            Some("oligarchy") if !Self::oligarchy_applies(&self.rules.units[u.kind]) => 0.0,
-            Some("fascism") if !attacking => 0.0,
-            Some("fascism" | "digital_democracy") if !self.reaches(Reach::Card, u) => 0.0,
-            _ => bonus,
-        };
-        government
-            + self.oligarchic_legacy_strength(u)
+        self.government_strength(u)
             + if attacking {
-                self.fascist_legacy_strength(u)
+                self.government_attack_strength(u)
             } else {
                 0.0
             }

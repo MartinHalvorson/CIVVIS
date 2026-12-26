@@ -896,46 +896,26 @@ if NAME == "DiplomacyActionView" and type(DefaultHandlers) == "table" then
             dialogueCallback = handler.OnSelectionButtonClicked;
             return;
         end
-        -- Every lane trades capitals on neutral ground. A rival we know only
-        -- by a unit is a rival we cannot plan against: the settle model, the
-        -- border walls, the pickets and the lead scout all read its CITIES.
-        -- 42 live games (12-10..12-12, 162 first meetings): where we took
-        -- their hospitality we knew a city of theirs a turn later (median, 49
-        -- meetings); where the exchange was declined the first city came 19.5
-        -- turns later and the capital 40 (34 meetings, the capital still
-        -- unseen at t140 in 11) -- a rival's borders close with Early Empire
-        -- and a capital three tiles inside them is seen from no border tile
-        -- (live Macedon met a same-land rival at t30 and first saw its
-        -- capital, 24 tiles away, at t97). The one exchange a Domination seat
-        -- took live (civvis-t12-20261212T022540Z, t35) charted the capital on
-        -- t36. DiplomacySelections FIRST_MEET_NO_MANS answers the greeting
-        -- with CHOICE_POSITIVE LOC_DIPLO_CHOICE_NO_MANS_POSITIVE;
-        -- FIRST_MEET_NO_MANS_INFO_EXCHANGE then offers CHOICE_POSITIVE
-        -- LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO ("Exchanging information on
-        -- our capitals"). What it costs is our capital's position, told to a
-        -- rival that has already met one of our units.
+        -- Our location stays a secret (operator, 2026-12-25): no lane tells a
+        -- rival where we live, and every lane goes to see where it lives.
+        -- Taken: their hospitality (VISIT_RECIPIENT, NEAR_RECIPIENT), which
+        -- shows us their city and them nothing, and the greeting on neutral
+        -- ground (FIRST_MEET_NO_MANS), which shows neither side anything.
+        -- Declined: the exchange that follows that greeting
+        -- (FIRST_MEET_NO_MANS_INFO_EXCHANGE, "Exchanging information on our
+        -- capitals") and our own invitation (NEAR_INITIATOR, "Would you like
+        -- to visit our nearby city").
         --
-        -- Our own invitation (NEAR_INITIATOR, "Would you like to visit our
-        -- nearby city") is made too. It shows us nothing, but the rival is
-        -- already beside that city, and the game scores a friendly meeting
-        -- (Leaders.xml STANDARD_DIPLOMATIC_HAD_FRIENDLY_MEETING, +2 for ten
-        -- turns, then +1) on the one turn a point counts most: in 102 live
-        -- games against RHAI v5 a rival met at -8 or worse, our Delegation
-        -- counted, was our friend within 20 turns 7 times in 131, at -7 or -6
-        -- 14 in 48, at -5 to -3 21 in 39. The exchange above earned the +2 in
-        -- 19 of 52 meetings; an invitation was never sent, so what it earns is
-        -- read from the "Friendly meeting" row of `rivals[].opinion_modifiers`.
+        -- What the two paid while they were taken (#7098, #9992): an exchange
+        -- showed us the rival's capital a turn later and earned the game's
+        -- "friendly meeting" (+2 opinion for ten turns) in 19 of 52 meetings
+        -- against RHAI v5. Embassies are still accepted: rivals ask for one at
+        -- a median turn 90 (56 asks in 37 games), when a neighbour knows us.
         for _, selection in ipairs(parsed.Selections or {}) do
             if not selection.IsDisabled then
-                -- Greeting their nearby scout reveals nothing; the follow-up
-                -- invitation is accepted, and so is the exchange on neutral
-                -- ground. A rival met near our city is invited in; its reply
-                -- offers CHOICE_EXIT alone.
                 local safePositive = selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_VISIT"
                     or selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_NEAR_RECIPIENT_POSITIVE"
-                    or selection.Text == "LOC_DIPLO_CHOICE_NO_MANS_POSITIVE"
-                    or selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO"
-                    or selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_NEAR_INITIATOR_POSITIVE";
+                    or selection.Text == "LOC_DIPLO_CHOICE_NO_MANS_POSITIVE";
                 if selection.Key == "CHOICE_EXIT" and firstMeetChoice == nil then
                     firstMeetChoice, firstMeetText = selection.Key, selection.Text;
                 elseif selection.Key == "CHOICE_POSITIVE" and safePositive then
@@ -2643,15 +2623,17 @@ else
 			pcall(function() if type(ms_currentViewMode) == "number" then mode = ms_currentViewMode; end end);
 			local session = -1;
 			pcall(function() if type(ms_ActiveSessionID) == "number" then session = ms_ActiveSessionID; end end);
-			local fading = "nil";
+			-- A view may have neither control. Emit JSON null so its close
+			-- remains readable between a visit and the queued deal.
+			local fading = "null";
 			pcall(function()
-				if Controls ~= nil and Controls.BlackFadeAnim ~= nil then
-					fading = tostring(not Controls.BlackFadeAnim:IsStopped());
-				end
+				local stopped = Controls and Controls.BlackFadeAnim and Controls.BlackFadeAnim:IsStopped();
+				if type(stopped) == "boolean" then fading = tostring(not stopped); end
 			end);
-			local popup = "nil";
+			local popup = "null";
 			pcall(function()
-				if m_PopupDialog ~= nil then popup = tostring(m_PopupDialog:IsOpen()); end
+				local open = m_PopupDialog and m_PopupDialog:IsOpen();
+				if type(open) == "boolean" then popup = tostring(open); end
 			end);
 			detail = string.format(',"rung":%d,"mode":%d,"session":%d,"fading":%s,"popup":%s',
 			                       rung, mode, session, fading, popup);

@@ -2359,7 +2359,7 @@ fn the_next_production_hint_survives_the_seat_having_ended_its_turn() {
         .find(|order| order.kind == "produce_next")
         .expect("a produce_next order");
     assert_eq!(hint.subject, Some(7));
-    assert_eq!(hint.verb, civ6_live_build_name(&expected, &planned));
+    assert_eq!(hint.verb, civ6_live_build_name(&expected, &planned, cid));
     assert_eq!(hint.pos, civ6_build_pos(&expected));
     assert!(
         ours.get(&7)
@@ -7863,6 +7863,7 @@ fn final_aid_request_gold_gift_takes_an_affordable_first_place_without_raiding_t
         target: 4,
         turns_left: AID_GIFT_FINISH_WINDOW,
         begun: true,
+        members: Vec::new(),
         scores: vec![StateEmergencyScore {
             player: 2,
             score: 200.0,
@@ -7925,6 +7926,7 @@ fn an_aid_gift_to_a_cold_rival_is_one_it_takes() {
                 target: 1,
                 turns_left: 3,
                 begun: true,
+                members: Vec::new(),
                 scores: vec![StateEmergencyScore {
                     player: 2,
                     score: -64.0,
@@ -7961,6 +7963,7 @@ fn aid_gifts_require_a_live_authoritative_finish_line_and_safe_recipient() {
         target: 4,
         turns_left: 2,
         begun: true,
+        members: Vec::new(),
         scores: vec![StateEmergencyScore {
             player: 2,
             score: 100.0,
@@ -10375,7 +10378,7 @@ fn wall_production_and_repairs_use_firaxis_internal_type_ids() {
         };
         let game = civvis::game::Game::new(2, 12, 12, 1, 50, 0);
         assert_eq!(
-            civ6_live_build_name(&repair, &game).as_deref(),
+            civ6_live_build_name(&repair, &game, 0).as_deref(),
             Some(firaxis)
         );
     }

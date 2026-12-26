@@ -62,19 +62,42 @@
   // engine, patched"), or downloads it as before if it cannot.
   const ENGINE_SEEN_KEY = "civvis-engine-seen";
   const ENGINE_DELTAS = null;
+  // And the engine in two parts, for a browser that holds none: a world plays
+  // from the moment the first is in, seven tenths of the download
+  // (`worker.js`, "an engine in two parts"; beta/engine_halves.mjs makes them
+  // and writes their addresses and sizes over the `null`). A browser that has
+  // both has the engine they are parts of, noted beside the other key as
+  // `{whole, first, second}`: the engine's address and the parts'.
+  const ENGINE_PARTS_KEY = "civvis-engine-parts";
+  const ENGINE_HALVES = null;
+  const ENGINE_HELD = (() => {
+    const kept = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
+    let parts = null;
+    try { parts = JSON.parse(kept(ENGINE_PARTS_KEY)); } catch (_) {}
+    const said = parts && [parts.whole, parts.first, parts.second].every((url) => typeof url === "string");
+    return { whole: kept(ENGINE_SEEN_KEY), parts: said ? parts : null };
+  })();
+  // This build's engine is in the browser's cache already, whole or in the
+  // two parts this build has it in: the same engine cut for other worlds is
+  // two other files.
+  const ENGINE_CUT = ENGINE_HALVES && ["first", "second"].map((part) => new URL(ENGINE_HALVES[part], here).href);
+  const ENGINE_IN_PARTS = Boolean(ENGINE_CUT && ENGINE_HELD.parts && ENGINE_HELD.whole !== WASM_URL &&
+    [WASM_URL, ...ENGINE_CUT].join() === [ENGINE_HELD.parts.whole, ENGINE_HELD.parts.first, ENGINE_HELD.parts.second].join());
+  const ENGINE_KEPT = ENGINE_HELD.whole === WASM_URL || ENGINE_IN_PARTS;
   const ENGINE_FROM = (() => {
-    if (!ENGINE_DELTAS) return null;
-    try {
-      const held = localStorage.getItem(ENGINE_SEEN_KEY);
-      if (!held || held === WASM_URL) return null;
-      const at = new URL(held);
-      if (at.origin !== window.location.origin || !at.pathname.endsWith("/civvis.wasm")) return null;
-      const version = at.searchParams.get("v") || "";
-      if (!Object.hasOwn(ENGINE_DELTAS, version)) return null;
-      return { held, delta: new URL(ENGINE_DELTAS[version], here).href };
-    } catch (_) {
-      return null;
-    }
+    if (!ENGINE_DELTAS || ENGINE_KEPT) return null;
+    const made = (whole, held) => {
+      try {
+        const urls = [whole, ...[held].flat()].map((url) => new URL(url));
+        if (urls.some((url) => url.origin !== window.location.origin) || !urls[0].pathname.endsWith("/civvis.wasm")) return null;
+        const version = urls[0].searchParams.get("v") || "";
+        return Object.hasOwn(ENGINE_DELTAS, version) ? { held, delta: new URL(ENGINE_DELTAS[version], here).href } : null;
+      } catch (_) {
+        return null;
+      }
+    };
+    const { whole, parts } = ENGINE_HELD;
+    return made(whole, whole) || (parts && made(parts.whole, [parts.first, parts.second]));
   })();
 
   // Everything the engine answers. A path not in here is a real file, such as
@@ -1160,12 +1183,12 @@
   //
   // On a first visit the engine is ~3.2 MB of the ~4 MB the page fetches, and
   // nothing could be drawn until it had downloaded, compiled and answered.
-  // But the answers the first frame needs — the opening `/state`, `/rules`
-  // and `/gene-program` — are fixed by the build and the seed, so publish.sh
-  // asks the lane's own engine for them ahead of time for a small bank of
-  // seeds (`beta/bake_openings.mjs`, which fills `OPENING_BANK` in). A visit
+  // But the answers the first frame needs — the opening `/state` and
+  // `/rules` — are fixed by the build and the seed, so publish.sh asks the
+  // lane's own engine for them ahead of time for a small bank of seeds
+  // (`beta/bake_openings.mjs`, which fills `OPENING_BANK` in). A visit
   // that would open on the stock world with the settings the bank was baked
-  // at takes one of those seeds, fetches its ~190 KB of answers, and draws
+  // at takes one of those seeds, fetches its ~100 KB of answers, and draws
   // the world from them. The engine is still asked every request, in the
   // same order, so the world it builds is the one on screen; whichever
   // answers a read first is the answer, and every turn is the engine's.
@@ -1194,6 +1217,75 @@
   // controls shut until the engine has said whose turn it is, and a watched
   // one (CIVVIS: Three Fronts, seen as `modeEyes` says) stands as the stock
   // world does until the engine plays it.
+  // <globe-grid>
+  // The grid of a globe world, out of the little its file says of it: which
+  // of a cell's corners a cell before it had too. The engine sends each cell
+  // with its corners by number, and where every corner lies. That was 55 KB
+  // of the file's 176, and all but which corners are shared can be told from
+  // how often the globe is divided: where a cell's middle lies
+  // (`rhombus_point` in crates/civvis-foundation/src/sphere.rs), and that a
+  // corner is the middle of the three cells it is shared by.
+  //
+  // `seams` has a list a cell, in the map's order, and in it a number a
+  // corner: 0 for one no cell before had, else how many places back it was
+  // last named, at six places a cell. The bake runs this very function and
+  // writes a grid so only if every number of it comes out as the engine's
+  // (`withSeams`, beta/bake_openings.mjs). Only roots and sums are taken
+  // here, which every browser works out to the same last bit.
+  function globeGrid({ frequency, scale, seams }) {
+    const n = frequency, root = Math.sqrt(5), ring = 2 / root, high = 1 / root;
+    const c1 = ring * (root - 1) / 4, c2 = ring * (root + 1) / 4;
+    const s1 = ring * Math.sqrt(10 + 2 * root) / 4, s2 = ring * Math.sqrt(10 - 2 * root) / 4;
+    // The twelve corners of the solid: a pole, five round it, five more
+    // half a step on round the other, and that.
+    const X = [0, ring, c1, -c2, -c2, c1, c2, -c1, -ring, -c1, c2, 0];
+    const Y = [0, 0, s1, s2, -s2, -s1, s2, s1, 0, -s1, -s2, 0];
+    const Z = [1, high, high, high, high, high, -high, -high, -high, -high, -high, -1];
+    const cells = [], corners = [];
+    let made = 0;
+    for (let column = -n; column < 5 * n; column++) {
+      for (let row = 0; row < 2 * n + 2; row++) {
+        const along = column + (row >> 1), pole = row === 0 || row === 2 * n + 1;
+        if (pole ? along !== 0 : along < 0 || along >= 5 * n) continue;
+        let x = 0, y = 0, z = row === 0 ? 1 : -1;
+        if (!pole) {
+          // The rhombus of two of the solid's faces it lies in, and where.
+          const five = Math.floor(along / n), next = (five + 1) % 5, south = row > n;
+          const u = along % n + 1, v = (row - 1) % n, far = u + v > n;
+          const corner = south ? [1 + next, 6 + five, 6 + next, 11] : [6 + five, 1 + five, 1 + next, 0];
+          const [A, B, C] = far ? corner.slice(1) : corner;
+          const a = far ? n - v : n - u - v, b = far ? n - u : u, c = far ? u + v - n : v;
+          x = a * X[A] + b * X[B] + c * X[C];
+          y = a * Y[A] + b * Y[B] + c * Y[C];
+          z = a * Z[A] + b * Z[B] + c * Z[C];
+          const length = Math.sqrt(x * x + y * y + z * z);
+          x /= length; y /= length; z /= length;
+        }
+        const at = cells.length, cell = [column, row], seam = seams[at];
+        for (let side = 0; side < seam.length; side++) {
+          if (seam[side] === 0) {
+            cell.push(made++);
+            corners.push(x, y, z);
+            continue;
+          }
+          const was = at * 6 + side - seam[side], of = was % 6, corner = cells[(was - of) / 6][2 + of];
+          cell.push(corner);
+          corners[3 * corner] += x; corners[3 * corner + 1] += y; corners[3 * corner + 2] += z;
+        }
+        cells.push(cell);
+      }
+    }
+    for (let at = 0; at < corners.length; at += 3) {
+      const x = corners[at], y = corners[at + 1], z = corners[at + 2];
+      const out = scale / Math.sqrt(x * x + y * y + z * z);
+      // `+ 0`: no number of the engine's is a minus nought.
+      corners[at] = Math.round(x * out) + 0;
+      corners[at + 1] = Math.round(y * out) + 0;
+      corners[at + 2] = Math.round(z * out) + 0;
+    }
+    return { cells, corners, frequency, scale };
+  }
+  // </globe-grid>
   let baked = (() => {
     if (!OPENING_BANK || PANE !== null) return null;
     let world = null;
@@ -1206,11 +1298,7 @@
     if (world === null) return null;
     if (new URL(window.location.href).searchParams.has("game")) return null;
     if (typeof DecompressionStream !== "function") return null;
-    try {
-      if (localStorage.getItem(ENGINE_SEEN_KEY) === WASM_URL) return null;
-    } catch (_) {
-      return null;
-    }
+    if (ENGINE_KEPT) return null;
     // The engine keeps its own pace when the shim names none (off the
     // published site), and the bank records which that is. A page with a
     // world of its own names no pace at all, and its world was baked so.
@@ -1222,9 +1310,12 @@
     if (!seeds.length) return null;
     const seed = seeds[Math.floor(Math.random() * seeds.length)];
     const url = new URL(`assets/openings/${world.at || ""}${seed}.json.gz?v=${world.seeds[seed]}`, here).href;
-    const read = bakedFile(url)
-      .then((opening) => (opening && opening.state && opening.rules && opening.gene_program ? opening : null))
-      .catch(() => null);
+    const read = bakedFile(url).then((opening) => {
+      if (!opening || !opening.state || !opening.rules) return null;
+      const map = opening.state.map;
+      if (map?.planet?.seams) map.planet = globeGrid(map.planet);
+      return opening;
+    }).catch(() => null);
     // The page is told that this file is on its way, and when it is in or
     // lost. Until then it does not ask for what it would ask for at the
     // file's own priority, the first frame's picture sheets
@@ -1234,8 +1325,21 @@
     window.CIVVIS_WORLD_FILE = read.then(() => {});
     // Whose eyes the world was baked through, on a page that watches so.
     const view = world !== OPENING_BANK && modeEyes(PAGE_MODE) && Number.isSafeInteger(world.view) ? world.view : null;
-    return { seed: Number(seed), read, left: new Set(["state", "rules", "gene_program"]), view };
+    return { seed: Number(seed), read, left: new Set(["state", "rules"]), view };
   })();
+  // The engine's two parts, for a visit that has none of it: said to its
+  // thread before it is first asked for anything. The first part is made for
+  // the bank's worlds (beta/engine_halves.mjs), so only a visit that opens on
+  // one of them starts on it: most others would stop for the second part within
+  // a few turns, and the two together are 6% more than the engine. Nor does
+  // Moneyball, which plays its columns' futures on copies of the engine before
+  // it shows its first figure, and a copy takes all of it.
+  const ENGINE_PARTS = (() => {
+    if (!ENGINE_CUT || LOCAL_DESKTOP_HOST || ENGINE_HELD.whole === WASM_URL) return null;
+    if (!ENGINE_IN_PARTS && (baked === null || PAGE_MODE === "moneyball")) return null;
+    return { first: ENGINE_CUT[0], second: ENGINE_CUT[1], bytes: ENGINE_HALVES.bytes, held: ENGINE_IN_PARTS };
+  })();
+  if (worker && ENGINE_PARTS) worker.postMessage({ engineHalves: ENGINE_PARTS });
   // One file of the bank: gzip the page decodes itself, so it reads the same
   // from any static host, or the JSON as a host that sent it encoded has
   // already left it. The site is such a host: a browser that reads brotli is
@@ -1278,14 +1382,13 @@
 
   // Which baked answer a request is, the first time it is asked: the page's
   // opening read of the world (whatever its viewer id, which the answer does
-  // not depend on), the rules, the gene program.
+  // not depend on), or the rules.
   function bakedAnswerFor(method, target) {
     if (!baked || method !== "GET") return null;
     const url = new URL(target, "https://engine.invalid");
     const query = url.searchParams;
     let name = null;
     if (url.pathname === "/rules" && !url.search) name = "rules";
-    else if (url.pathname === "/gene-program" && !url.search) name = "gene_program";
     else if (url.pathname === "/state" &&
              [...query.keys()].sort().join(",") === "painted,planet,think,viewer" &&
              query.get("painted") === "" && query.get("think") === "0" && query.get("planet") === "1") {
@@ -1303,11 +1406,12 @@
   //
   // The engine is always asked for its world: it answers a turn with what
   // changed since the world it last gave, and one that has given none answers
-  // the first turn with the whole map. The rules and the gene program are the
-  // same all game and asking for them leaves nothing behind, so the engine is
-  // asked for those only if it is in before the file is, or the file is lost.
-  // Asked every time, it made 940 KB of them that nobody read, between the
-  // world and the first turn.
+  // the first turn with the whole map. The rules are the same all game and
+  // asking for them leaves nothing behind, so the engine is asked for those
+  // only if it is in before the file is, or the file is lost. Asked every
+  // time, it made 860 KB of them that nobody read, between the world and the
+  // first turn. The gene program is not in the file: a panel shows it that a
+  // first frame does without, and the engine says it when it is in.
   function askOpening(method, target, body) {
     const name = bakedAnswerFor(method, target);
     if (name === null) return ask(method, target, body);
@@ -2045,6 +2149,10 @@
   // visible. center of screen when that needs to happen").
   const ENGINE_NOTE_DELAY_MS = 800;
   let engineLoad = null;
+  // How the second of the engine's two parts comes on, and whether something
+  // the visitor did waits for it (`worker.js`, "an engine in two parts").
+  let engineRest = null;
+  let engineWanted = false;
   let engineNote = null;
   let engineNoteTimer = null;
   let engineBytes = null;
@@ -2052,27 +2160,30 @@
     if (Number.isSafeInteger(manifest?.wasm_bytes) && manifest.wasm_bytes > 0) engineBytes = manifest.wasm_bytes;
   });
   function engineWords() {
-    const load = engineLoad;
+    const load = engineWanted ? engineRest : engineLoad;
     if (!load) return "";
     if (load.failed) return "The game engine could not load. Reload the page to try again";
     if (load.retrying) return /stopped/.test(load.why || "")
       ? "The download stalled · trying again"
       : "The connection dropped · trying again";
     if (load.done) return "Starting the game engine";
-    if (!load.bytes) return "Loading the game engine";
-    return engineBytes
-      ? `Loading the game engine · ${Math.min(99, Math.floor(100 * load.bytes / engineBytes))}%`
-      : `Loading the game engine · ${(load.bytes / 1048576).toFixed(1)} MB`;
+    const loading = load.behind ? "Loading the rest of the game engine" : "Loading the game engine";
+    if (!load.bytes) return loading;
+    const all = load.of || engineBytes;
+    return all
+      ? `${loading} · ${Math.min(99, Math.floor(100 * load.bytes / all))}%`
+      : `${loading} · ${(load.bytes / 1048576).toFixed(1)} MB`;
   }
   // How much of the engine has arrived, of 1; `null` while that is not known.
   function engineShare() {
-    const load = engineLoad;
+    const load = engineWanted ? engineRest : engineLoad;
     if (!load || load.failed) return null;
     if (load.done) return 1;
-    return load.bytes && engineBytes ? Math.min(0.99, load.bytes / engineBytes) : null;
+    const all = load.of || engineBytes;
+    return load.bytes && all ? Math.min(0.99, load.bytes / all) : null;
   }
   function engineSay() {
-    if (report.ready) return;
+    if (report.ready && !engineWanted) return;
     const share = engineShare();
     for (const progress of [curtainProgress, engineNote && engineNote.firstChild]) {
       if (!progress) continue;
@@ -2118,6 +2229,7 @@
   }
   function engineLoading(loading) {
     if (loading.codeKept) { report.codeKept = true; return; }
+    if (loading.behind) return engineRestLoading(loading);
     engineLoad = loading;
     report.download = loading;
     if (loading.held) engineHeld();
@@ -2128,10 +2240,32 @@
     }
     engineSay();
   }
+  // The world plays on the first part, and the second comes in behind it with
+  // nothing said, unless something was asked that waits for it.
+  function engineRestLoading(loading) {
+    report.rest = loading;
+    if (loading.wanted) {
+      report.restWanted = true;
+      engineWanted = true;
+      engineNoteSoon();
+    } else {
+      engineRest = loading;
+    }
+    if (loading.held) {
+      engineWanted = false;
+      if (report.ready) dropEngineNote();
+      // `whole`: the second part was not to be had, and the engine came whole.
+      if (loading.whole) engineHeld();
+      const { first, second } = ENGINE_PARTS;
+      if (!loading.whole) try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second })); } catch (_) {}
+    }
+    engineSay();
+  }
   function engineNoteSoon() {
-    if (report.ready || engineNoteTimer !== null) return;
+    const needless = () => report.ready && !engineWanted;
+    if (needless() || engineNoteTimer !== null) return;
     engineNoteTimer = setTimeout(() => {
-      if (report.ready || engineNote || !document.body) return;
+      if (needless() || engineNote || !document.body) return;
       engineNote = document.createElement("div");
       engineNote.id = "civvis-engine-note";
       engineNote.setAttribute("role", "status");

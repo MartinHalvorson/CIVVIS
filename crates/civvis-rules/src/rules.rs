@@ -667,6 +667,15 @@ pub struct ImprovementSpec {
     pub effects: BTreeMap<String, f64>,
 }
 
+impl ImprovementSpec {
+    /// Whether a game can have this improvement. Traps, barricades and the
+    /// like belong to scenarios and modes no game here is played in, and a
+    /// Rock Band plays and leaves nothing on the tile, so its row is unused.
+    pub fn is_in_play(&self, id: &str) -> bool {
+        id != "rock_concert" && !self.effects.contains_key("scenario_only")
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct UnitSpec {
     pub class: String,
@@ -1205,6 +1214,30 @@ pub struct CityKeepsakes {
     pub happiness_yield_pct: i16,
     /// Percent more Production toward military units.
     pub military_unit_production_pct: i16,
+    /// What its owner's Great People had already given every building of a
+    /// kind when this city came to them from somebody else. It never gets it.
+    #[serde(skip_serializing_if = "GreatPersonBuildingYields::is_none")]
+    pub missed: GreatPersonBuildingYields,
+}
+
+/// What Great People give every building of a kind in an empire: Hypatia 1
+/// Science to a Library, Newton 2 to a University, Einstein 4 to a Research
+/// Lab, Leonardo 3 Culture to a Workshop, Watt 2 Production to a Factory.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GreatPersonBuildingYields {
+    pub library_science: i16,
+    pub university_science: i16,
+    pub research_lab_science: i16,
+    pub workshop_culture: i16,
+    pub factory_production: i16,
+}
+
+impl GreatPersonBuildingYields {
+    #[inline]
+    pub fn is_none(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
@@ -1212,7 +1245,7 @@ fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 19] {
+    fn fields(&self) -> [i16; 24] {
         [
             self.housing,
             self.amenities,
@@ -1233,6 +1266,11 @@ impl CityKeepsakes {
             self.happiness_yield_pct,
             self.military_unit_production_pct,
             self.bank_works,
+            self.missed.library_science,
+            self.missed.university_science,
+            self.missed.research_lab_science,
+            self.missed.workshop_culture,
+            self.missed.factory_production,
         ]
     }
 
@@ -1260,6 +1298,7 @@ impl CityKeepsakes {
         *self == Self::default()
     }
 
+    /// `missed` is a city's own past, and no Great Person's gift.
     #[inline]
     pub fn add(&mut self, other: &Self) {
         self.housing += other.housing;
@@ -1552,7 +1591,25 @@ pub struct GovEffects {
     pub improved_strategic_resource_rate: f64,
     pub power_per_city: f64,
     pub tourism_pct: f64,
+    /// Combat Strength of every unit: no robot, Monk or Aircraft Carrier unless
+    /// the two fields after next say so, for this and the next two alike.
     pub combat_strength: f64,
+    /// ... of a unit that attacks (Fascism).
+    pub attack_combat_strength: f64,
+    /// ... in a fight outside the owner's own land (Fascism's card, league).
+    pub away_combat_strength: f64,
+    pub strength_reaches_robots: f64,
+    pub strength_reaches_carriers: f64,
+    /// ... of melee, anti-cavalry, naval melee and Warrior Monks (Oligarchy).
+    pub melee_combat_strength: f64,
+    /// ... for each promotion a unit has, a Giant Death Robot's aside.
+    pub promotion_combat_strength: f64,
+    pub unit_xp_pct: f64,
+    /// Movement for a civilian or support unit whose turn starts on friendly
+    /// land, for a ship and for an embarked unit.
+    pub civilian_home_start_movement: f64,
+    pub naval_movement: f64,
+    pub embarked_movement: f64,
     pub amenity: f64,
     pub housing: f64,
     pub district_city_amenity: f64,
@@ -1561,6 +1618,7 @@ pub struct GovEffects {
     /// Diplomatic Favor per turn for every city holding Renaissance Walls,
     /// which Gathering Storm ships as `BUILDING_STAR_FORT`. Monarchy alone.
     pub walled_city_diplomatic_favor: f64,
+    pub renaissance_walls_culture: f64,
     pub influence_pct: f64,
     pub great_people_pct: f64,
     pub production_per_pop: f64,
@@ -1570,17 +1628,54 @@ pub struct GovEffects {
     pub trade_production: f64,
     pub allied_suzerain_trade_food: f64,
     pub allied_suzerain_trade_production: f64,
+    pub allied_suzerain_trade_gold: f64,
+    /// `ADJUST_ALLIANCE_POINTS_FOR_MODIFIER`, in quarters of a point a turn.
+    pub alliance_points: f64,
     pub project_production_pct: f64,
+    /// Toward the projects of the space race, the laser stations among them.
+    pub space_project_production_pct: f64,
+    /// Toward the Campus, Harbor, Industrial Zone and Spaceport and what is
+    /// built in them.
+    pub works_production_pct: f64,
+    /// Toward military units in a city with a Harbor, Encampment or Aerodrome.
+    pub armed_city_unit_production_pct: f64,
+    /// Science of a city with a Campus, and Gold of one with a Commercial Hub.
+    pub campus_science_pct: f64,
+    pub commercial_hub_gold_pct: f64,
+    /// Gold, Culture and Faith of a city 8 or more Amenities over its need.
+    pub euphoric_yield_pct: f64,
+    /// Oil, Aluminum and Uranium a turn, of each.
+    pub fuel_per_turn: f64,
+    pub tourism_per_district: f64,
+    /// Added to the Tourism of every other civilization here.
+    pub incoming_tourism_pct: f64,
     pub religious_strength: f64,
     pub trade_route_capacity: f64,
     pub capital_yields: Yields,
+    /// For each building of a Government Plaza or Diplomatic Quarter, and for
+    /// each of the two districts itself.
     pub government_building_yields: Yields,
+    pub government_district_yields: Yields,
+    /// For a Monument in a city with a specialty district.
+    pub monument_yields: Yields,
 }
 
 impl GovEffects {
+    /// Whether any of it goes to a city for a district, a building or the
+    /// Amenities it has, as only the league's governments pay.
+    #[inline]
+    pub fn pays_a_city_by_what_it_holds(&self) -> bool {
+        self.campus_science_pct != 0.0
+            || self.commercial_hub_gold_pct != 0.0
+            || self.euphoric_yield_pct != 0.0
+            || self.renaissance_walls_culture != 0.0
+            || self.government_district_yields != Yields::default()
+            || self.monument_yields != Yields::default()
+    }
+
     /// Add what the card of a government left behind still pays. Combat
     /// Strength is not here: which units it reaches depends on the government,
-    /// so `game/government_legacies.rs` adds it unit by unit.
+    /// and on the unit, so `game/government_legacies.rs` adds it to each.
     #[inline]
     pub fn add_legacy(&mut self, card: &GovEffects) {
         self.governor_gold_pct += card.governor_gold_pct;
@@ -1591,9 +1686,19 @@ impl GovEffects {
         self.walled_city_diplomatic_favor += card.walled_city_diplomatic_favor;
         self.allied_suzerain_trade_food += card.allied_suzerain_trade_food;
         self.allied_suzerain_trade_production += card.allied_suzerain_trade_production;
+        self.allied_suzerain_trade_gold += card.allied_suzerain_trade_gold;
+        self.alliance_points += card.alliance_points;
+        self.renaissance_walls_culture += card.renaissance_walls_culture;
+        self.unit_xp_pct += card.unit_xp_pct;
+        self.naval_movement += card.naval_movement;
+        self.embarked_movement += card.embarked_movement;
         self.religious_strength += card.religious_strength;
+        self.capital_yields.add(card.capital_yields);
         self.government_building_yields
             .add(card.government_building_yields);
+        self.government_district_yields
+            .add(card.government_district_yields);
+        self.monument_yields.add(card.monument_yields);
     }
 }
 
@@ -1621,6 +1726,10 @@ pub struct GovSpec {
     pub envoys_per_threshold: i64,
     #[serde(default)]
     pub diplomatic_favor_per_turn: f64,
+    /// `OtherGovernmentIntolerance`: what it takes off the Tourism between its
+    /// people and those of a civilization under another government, in percent.
+    #[serde(default)]
+    pub tourism_intolerance: f64,
     #[serde(default)]
     pub effects: GovEffects,
     #[serde(default)]
@@ -2285,8 +2394,13 @@ fn compile_modifier_selectors(
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct AgendaSpec {
+    /// The agenda's name in Civilization VI.
     pub name: String,
+    /// What the leader goes by here: the sentence of its `measure`.
     pub description: String,
+    /// What the leader goes by in Civilization VI, where that is something
+    /// else than `measure`. Empty where it is the same.
+    pub in_civ6: String,
     /// What the leader measures other civilizations by. Each value has an
     /// engine handler in `Game::agenda_measure`.
     pub measure: String,
@@ -4928,7 +5042,9 @@ impl Rules {
             add("district", id, &spec.tech, &spec.civic);
         }
         for (id, spec) in &self.improvements {
-            add("improvement", id, &spec.tech, &spec.civic);
+            if spec.is_in_play(id) {
+                add("improvement", id, &spec.tech, &spec.civic);
+            }
         }
         for (id, spec) in &self.resources {
             add("resource", id, &spec.tech, &spec.civic);

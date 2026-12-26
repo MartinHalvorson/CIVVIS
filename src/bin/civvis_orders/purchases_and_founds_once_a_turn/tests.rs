@@ -295,3 +295,85 @@ fn another_site_another_settler_or_a_new_turn_founds() {
     assert!(founded.is_empty());
     assert_eq!(next_turn.len(), 1, "turn 10 founds");
 }
+
+fn kongo(frame: u32) -> StateSnapshot {
+    let mut state = board(2, frame, 5);
+    state.units.push(civvis::mirror::StateUnit {
+        id: 65_536,
+        kind: "UNIT_SETTLER".to_string(),
+        x: 28,
+        y: 26,
+        ..Default::default()
+    });
+    if frame > 0 {
+        state.cities.push(StateCity {
+            id: 65_536,
+            x: 28,
+            y: 26,
+            ..Default::default()
+        });
+    }
+    state
+}
+
+fn found_kongo(memory: &mut PurchasesAndFounds, board: &StateSnapshot) {
+    let mut first = vec![order("unit", 65_536, "FOUND_CITY", Some((28, 26)))];
+    let (_, dropped) = memory.keep(&mut first, board);
+    assert!(dropped.is_empty());
+    assert_eq!(first.len(), 1);
+}
+
+#[test]
+fn mbanza_kongo_keeps_production_and_the_escort_but_its_settler_is_spent() {
+    let mut memory = PurchasesAndFounds::default();
+    found_kongo(&mut memory, &kongo(0));
+    found_kongo(&mut memory, &kongo(0));
+    for frame in [1, 1, 2] {
+        let state = kongo(frame);
+        let mut orders = vec![
+            order("unit", 65_536, "MOVE_TO", Some((27, 26))),
+            order("produce", 65_536, "UNIT_SLINGER", None),
+            order("unit", 131_073, "MOVE_TO", Some((27, 26))),
+        ];
+        assert_eq!(
+            memory.drop_spent_settlers(&mut orders, &state),
+            ["65536@28,26"]
+        );
+        memory.keep(&mut orders, &state);
+        assert_eq!(orders.len(), 2);
+        assert_eq!(orders[0].kind, "produce");
+        assert_eq!(orders[1].subject, Some(131_073));
+    }
+}
+
+#[test]
+fn an_unconfirmed_founding_does_not_trap_a_settler() {
+    let check = |memory: &PurchasesAndFounds, state: &StateSnapshot| {
+        let mut orders = vec![order("unit", 65_536, "MOVE_TO", Some((27, 26)))];
+        assert!(memory.drop_spent_settlers(&mut orders, state).is_empty());
+        assert_eq!(orders.len(), 1);
+    };
+    let mut memory = PurchasesAndFounds::default();
+    check(&memory, &kongo(1));
+    let mut existing = kongo(1);
+    existing.frame = 0;
+    found_kongo(&mut memory, &existing);
+    check(&memory, &kongo(1));
+    let mut memory = PurchasesAndFounds::default();
+    found_kongo(&mut memory, &kongo(0));
+    check(&memory, &existing);
+    let mut state = kongo(1);
+    state.turn += 1;
+    check(&memory, &state);
+    let mut state = kongo(1);
+    state.units[0].x += 1;
+    check(&memory, &state);
+    let mut state = kongo(1);
+    state.units[0].kind = "UNIT_WARRIOR".to_string();
+    check(&memory, &state);
+    let mut state = kongo(1);
+    state.cities[0].x += 1;
+    check(&memory, &state);
+    state.cities.clear();
+    check(&memory, &state);
+}

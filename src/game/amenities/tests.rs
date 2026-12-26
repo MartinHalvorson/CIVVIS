@@ -26,6 +26,22 @@ fn check_luxuries(game: &Game, pid: usize) -> BTreeSet<Name> {
     expected
 }
 
+/// A luxury's Civilopedia page has the number of cities it serves.
+#[test]
+fn a_luxurys_page_has_the_number_of_cities_it_serves() {
+    let game = Game::new_full(1, 24, 16, 774_255, 120, 0, false);
+    let luxuries = game.rules.resources.iter();
+    let mut luxuries = luxuries.filter(|(_, spec)| spec.class == "luxury");
+    let pages = crate::pedia::entries(&game.rules);
+    assert!(luxuries.all(|(&id, _)| {
+        let served = game.cities_served(AmenityNames::get(), id, false);
+        let said = format!("+1 Amenity in {served} of your cities");
+        let key = format!("resources/{id}");
+        let page = pages.iter().find(|page| page.key == key).unwrap();
+        page.facts.iter().any(|(_, words)| words.starts_with(&said))
+    }));
+}
+
 #[test]
 fn luxury_candidates_include_both_sides_of_current_deals() {
     let mut game = Game::new_full(2, 26, 16, 91_780, 200, 0, false);
@@ -414,4 +430,104 @@ fn huey_teocalli_counts_the_lake_it_stands_on() {
         game.map.tiles.get_mut(&near).unwrap().terrain = crate::name!("lake");
         assert_eq!(paid(&game), before + 1, "Lake {beside}");
     }
+}
+
+/// Bare grassland with one city of each player on it.
+fn two_cities_on_grass(sites: [Pos; 2]) -> (Game, [u32; 2]) {
+    let mut game = Game::new_full(2, 44, 26, 102_190, 250, 0, false);
+    for id in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(id);
+    }
+    game.map.clear_rivers();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.improvement = None;
+        tile.resource = None;
+        tile.owner_city = None;
+    }
+    for player in game.players.iter_mut() {
+        player.civ = "Rome".into();
+    }
+    let cities = [0, 1].map(|pid| game.found_city_for(pid, sites[pid], None));
+    (game, cities)
+}
+
+#[test]
+fn the_temple_of_artemis_pays_the_city_that_owns_the_camp() {
+    let (mut game, [host, rival]) = two_cities_on_grass([(10, 10), (15, 10)]);
+    let temple = crate::name!("temple_artemis");
+    let at = (11, 10);
+    let own_camp = (9, 10);
+    let (near_camp, far_camp) = ((14, 10), (16, 10));
+    assert_eq!(game.wdist(near_camp, at), 3);
+    assert_eq!(game.wdist(far_camp, at), 5);
+    for (camp, kind) in [
+        (own_camp, "camp"),
+        (near_camp, "pasture"),
+        (far_camp, "plantation"),
+    ] {
+        assert!(game.map.tiles[&camp].owner_city.is_some());
+        game.map.tiles.get_mut(&camp).unwrap().improvement = Some(Name::new(kind));
+    }
+    let amenities = |game: &Game| {
+        [host, rival].map(|city| game.city_local_amenities_uncached(&game.cities[&city]))
+    };
+    let [own, theirs] = amenities(&game);
+    game.map.tiles.get_mut(&at).unwrap().wonder = Some(temple);
+    game.cities
+        .get_mut(&host)
+        .unwrap()
+        .wonders
+        .insert(temple, at);
+    assert_eq!(amenities(&game), [own + 1, theirs + 1]);
+
+    // A second one in reach, then pillaged.
+    let another = (15, 9);
+    assert_eq!(game.wdist(another, at), 4);
+    game.map.tiles.get_mut(&another).unwrap().improvement = Some(crate::name!("camp"));
+    assert_eq!(amenities(&game), [own + 1, theirs + 2]);
+    game.map.tiles.get_mut(&another).unwrap().pillaged = true;
+    assert_eq!(amenities(&game), [own + 1, theirs + 1]);
+
+    // The Temple's own city has nothing for a camp it does not own, and a
+    // Temple in ruins pays nobody.
+    game.map.tiles.get_mut(&own_camp).unwrap().improvement = None;
+    assert_eq!(amenities(&game), [own, theirs + 1]);
+    game.cities.get_mut(&host).unwrap().ruined.insert(temple);
+    assert_eq!(amenities(&game), [own, theirs]);
+}
+
+#[test]
+fn pamukkale_pays_a_city_once_and_again_with_entertainment_beside_the_center() {
+    let center = (10, 10);
+    let (mut game, [city, _]) = two_cities_on_grass([center, (30, 10)]);
+    let amenities = |game: &Game| game.city_local_amenities_uncached(&game.cities[&city]);
+    let without = amenities(&game);
+    let around = game.nbrs(center);
+    let pools = [around[0], around[1]];
+    game.map.tiles.get_mut(&pools[0]).unwrap().feature = Some(crate::name!("pamukkale"));
+    assert_eq!(amenities(&game), without + 1);
+    game.map.tiles.get_mut(&pools[1]).unwrap().feature = Some(crate::name!("pamukkale"));
+    assert_eq!(amenities(&game), without + 1, "two tiles, one wonder");
+
+    // Beside the wonder is not enough.
+    let beyond = game
+        .nbrs(pools[0])
+        .into_iter()
+        .find(|at| game.wdist(*at, center) == 2)
+        .unwrap();
+    game.map.tiles.get_mut(&beyond).unwrap().district = Some(crate::name!("entertainment_complex"));
+    assert_eq!(amenities(&game), without + 1);
+    game.map.tiles.get_mut(&beyond).unwrap().district = None;
+
+    // Beside the City Center it pays, of either make, while it works.
+    let beside = around[3];
+    for kind in ["entertainment_complex", "street_carnival"] {
+        game.map.tiles.get_mut(&beside).unwrap().district = Some(Name::new(kind));
+        assert_eq!(amenities(&game), without + 2, "{kind}");
+    }
+    game.map.tiles.get_mut(&beside).unwrap().pillaged = true;
+    assert_eq!(amenities(&game), without + 1);
 }
