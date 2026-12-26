@@ -26,6 +26,7 @@
 
 use super::super::AdvancedAi;
 use crate::game::Game;
+use crate::math::powf;
 
 /// Production of one city at one Science and one Score, before the bonus of
 /// the rival's difficulty, and the power of each figure.
@@ -39,9 +40,9 @@ const BY_SCORE: f64 = 0.628;
 fn from_figures(bonus_pct: f64, cities: usize, science: f64, score: i64) -> f64 {
     (1.0 + bonus_pct / 100.0)
         * SCALE
-        * (cities as f64).powf(BY_CITIES)
-        * science.powf(BY_SCIENCE)
-        * (score as f64).powf(BY_SCORE)
+        * powf(cities as f64, BY_CITIES)
+        * powf(science, BY_SCIENCE)
+        * powf(score as f64, BY_SCORE)
 }
 
 /// `rival`'s Production a turn from its public figures. `None` in a game of two
