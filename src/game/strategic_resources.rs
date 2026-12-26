@@ -34,6 +34,9 @@ struct StrategicNames {
     early_strategic_resource_rate: Name,
     industrial_strategic_resource_rate: Name,
     modern_strategic_resource_rate: Name,
+    early_strategic_resource_income: Name,
+    industrial_strategic_resource_income: Name,
+    modern_strategic_resource_income: Name,
     spaceport_aluminum: Name,
     iron_per_turn: Name,
     amani: Name,
@@ -58,6 +61,11 @@ impl StrategicNames {
             early_strategic_resource_rate: crate::name!("early_strategic_resource_rate"),
             industrial_strategic_resource_rate: crate::name!("industrial_strategic_resource_rate"),
             modern_strategic_resource_rate: crate::name!("modern_strategic_resource_rate"),
+            early_strategic_resource_income: crate::name!("early_strategic_resource_income"),
+            industrial_strategic_resource_income: crate::name!(
+                "industrial_strategic_resource_income"
+            ),
+            modern_strategic_resource_income: crate::name!("modern_strategic_resource_income"),
             spaceport_aluminum: crate::name!("spaceport_aluminum"),
             iron_per_turn: crate::name!("iron_per_turn"),
             amani: crate::name!("amani"),
@@ -410,6 +418,7 @@ impl Game {
             + hattusa
             + great_person
             + per_turn
+            + self.card_resource_income(pid, resource, names)
     }
 
     /// Compute [`Self::modeled_strategic_resource_rate`] for several unlocked
@@ -787,8 +796,24 @@ impl Game {
                 + amani
                 + hattusa
                 + great_person
-                + per_turn;
+                + per_turn
+                + self.card_resource_income(pid, resource, names);
         }
+    }
+
+    /// What a policy card pays each turn of a resource its owner can see,
+    /// with or without a source of it. Only the league's rules have such cards.
+    fn card_resource_income(&self, pid: usize, resource: Name, names: &StrategicNames) -> f64 {
+        let card = if resource == names.horses || resource == names.iron {
+            names.early_strategic_resource_income
+        } else if resource == names.niter || resource == names.coal {
+            names.industrial_strategic_resource_income
+        } else if resource == names.oil || resource == names.aluminum {
+            names.modern_strategic_resource_income
+        } else {
+            return 0.0;
+        };
+        self.policy_effect(pid, card)
     }
 
     /// Gathering Storm Resource_Consumption.StockpileCap is 50 for every

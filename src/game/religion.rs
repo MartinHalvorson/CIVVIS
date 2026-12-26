@@ -1232,8 +1232,13 @@ impl Game {
         let base = self.rules.units[unit.kind].religious_spread;
         let mut pressure = (base - f64::from(damage)).max(0.0);
         if foreign {
-            pressure *=
-                1.0 + self.promotion_effect(unit, crate::name!("foreign_spread_pct")) / 100.0;
+            // Religious Orders adds to the promotion in the league's rules.
+            let more = self.promotion_effect(unit, crate::name!("foreign_spread_pct"))
+                + self.policy_effect(
+                    unit.owner,
+                    crate::name!("religious_unit_foreign_spread_pct"),
+                );
+            pressure *= 1.0 + more / 100.0;
         }
         let eviction: f64 = match unit.kind.as_str() {
             "apostle" => 0.25,

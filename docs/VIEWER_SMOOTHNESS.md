@@ -1706,6 +1706,13 @@ record was made of), the middle difference:
 | module, before `wasm-opt` | 23.7 MB | 20.6 MB |
 | same games | | yes, all six |
 
+⚠ And on 2026-12-25, when #10034 split two crates off the engine. The compiler puts what a crate
+depends on into the names of its functions, so all 27,000 had another name and the day's record said
+nothing about any of them. The same revision built with the record of before and with one made after
+the split, 12 pairs of whole games on GitHub's Macs, all the same games: the second takes 15% less
+processor time (the middle one; they read from 41% less to 19% more). Records are now kept under the
+compiler and `Cargo.lock`, so a publish that finds none for its crates makes one.
+
 A record need not be fresh. One made of a revision 118 engine commits newer
 than the engine compiled from it (three days, 13,000 lines) still gave -5.3% of
 the engine's time and -2.4% of all cycles, in the same six pairs.
