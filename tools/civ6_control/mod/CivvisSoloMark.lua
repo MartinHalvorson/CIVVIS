@@ -15,7 +15,8 @@ local rest = nil;
 -- answered the announcement. A stale reply must not seed another game.
 local planLoad = nil;
 local function plans()
-	if not planLoad or X.CivvisSoloPlans or not cfg.SoloRoster then return; end
+	if not planLoad or X.CivvisSoloPlans then return; end
+	if type(CivvisStatic) ~= "table" or type(CivvisStatic.attach) ~= "function" then return; end
 	local path = string.gsub(tostring(cfg.OrdersDb or ""), "['\\]", "");
 	if not CivvisStatic.attach(path, "civvisplans") then return; end
 	local ok, rows = pcall(function()
@@ -24,7 +25,11 @@ local function plans()
 	pcall(function() DB.Query("DETACH DATABASE civvisplans"); end);
 	if not ok or type(rows) ~= "table" or not rows[1] then return; end
 	local found = {};
-	for _, row in ipairs(rows) do found[tonumber(row.seat)] = row.plan; end
+	local valid = { holy = true, tourist = true, moonshot = true, swing = true, siege = true };
+	for _, row in ipairs(rows) do
+		local seat = tonumber(row.seat);
+		if seat and valid[row.plan] then found[seat] = row.plan; end
+	end
 	X.CivvisSoloPlans = found;
 end
 local function standIn()
@@ -869,11 +874,7 @@ local function announce(list, lineup)
 				if lane then saved[#saved + 1] = string.format('"%d":"%s"', id, lane); end
 			end
 			if #saved > 0 then races = ',"saved_plans":{' .. table.concat(saved, ",") .. '}'; end
-			if cfg.SoloRoster then
-				X.CivvisSoloLoadCount = (X.CivvisSoloLoadCount or 0) + 1;
-				planLoad = string.format("%d-%d", math.floor(clock() * 1000), X.CivvisSoloLoadCount);
-				races = races .. ',"plan_load":"' .. planLoad .. '"';
-			end
+			if cfg.SoloRoster then planLoad = X.CivvisSoloLoad; end
 		end);
 	end
 	-- In brackets: a save from before the setting has no value at all for it, not nil,

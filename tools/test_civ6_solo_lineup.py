@@ -44,12 +44,13 @@ class ChooseAI(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             db = root / "orders.sqlite"
+            brain.connect(db).close()
             t = solo.Table(root, "test", db, Path("/b"), [], {}, mock.Mock())
             with mock.patch.object(solo.hotseat.Brains, "start_all"):
-                t.seat(dict(lineup="mixed", seats=[1, 3], plan_load="123-1", saved_plans=saved), mock.Mock())
+                t.seat(dict(lineup="mixed", seats=[1, 3], load_id="B" * 32, saved_plans=saved), mock.Mock())
             with solo.contextlib.closing(sqlite3.connect(db)) as conn:
                 self.assertEqual(conn.execute("SELECT * FROM solo_plans ORDER BY seat").fetchall(),
-                                 [("123-1", 1, "siege"), ("123-1", 3, "moonshot")])
+                                 [("B" * 32, 1, "siege"), ("B" * 32, 3, "moonshot")])
 
     def test_strongest_matches_the_mods_seed_and_original_computer_order(self):
         # Older games did not report the races. Keep Plan.lua's original deal.
