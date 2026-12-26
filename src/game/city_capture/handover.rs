@@ -335,7 +335,7 @@ impl Game {
 
     /// Nobody's Governor stays in the city, and no Trader goes on to or from it.
     fn recall_governors_and_routes(&mut self, cid: u32) {
-        for player in &mut self.players {
+        for player in self.players.iter_mut() {
             player.governors.retain(|city| *city != cid);
             for governor in player.governor_roster.values_mut() {
                 if governor.city == Some(cid) {
