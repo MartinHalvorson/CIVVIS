@@ -870,6 +870,9 @@ mod monopoly_census_tests;
 mod natural_wonder_permanence_tests;
 
 #[cfg(test)]
+mod kupe_at_sea_tests;
+
+#[cfg(test)]
 mod national_park_tests;
 
 #[cfg(test)]

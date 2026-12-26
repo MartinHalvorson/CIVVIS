@@ -208,7 +208,7 @@ class Graph(unittest.TestCase):
                     return Math.round(to - from); })]; })()"""
         met = "HolyRoller, our best by self-play, is 13 below Lv 8 (Deity) in Civilization VI itself."
         most = "↓ Lv 4 (Prince) is a ceiling (“at most”): no win over us."
-        why = "↑ CIVVIS ratings are floors (“at least”) since Dec 13: the simulator’s Lv 4 (Prince), which sets the scale, won no table. " + most
+        why = "↑ CIVVIS ratings are floors (“at least”) since Dec 13: the simulator’s Lv 4 (Prince), which sets the scale, won none of its games. " + most
         said, floor, arrows, room = self.picked("6p", "off", read)
         self.assertEqual((said, floor, arrows), (met, why, 2))
         self.assertGreater(min(room), 20)

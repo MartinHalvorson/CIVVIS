@@ -2549,9 +2549,9 @@ plot one further on for four of its six directions. 🟡 `GetInlandCorner` and
 `FindWater` are compiled; CIVVIS's read of them is unchanged. `StampContinents` has
 [its own section](#how-land-becomes-continents-2026-12-25). 🟡 `InlandSea.lua` lays its rivers outward from its sea and
 `Lakes.lua` places its own lakes; both worlds still take the common passes.
-🟡 The division of the land into one region for each start is compiled, and so
-is the score that puts a region's plots in order. Both remain CIVVIS's own. What
-a site has to pass is the script's ([start sites](#closed-the-tests-a-start-site-has-to-pass)).
+The division of the land among the starts, and the score that puts a part's
+plots in order, have [their own section](#how-the-land-is-dealt-among-the-starts-2026-12-25).
+What a site has to pass is the script's ([start sites](#closed-the-tests-a-start-site-has-to-pass)).
 
 ## Closed: continent seams, volcanoes, fissures, lakes and the Woods roll
 
@@ -2758,7 +2758,7 @@ rows were read from the installed files on 2026-12-24.
 | Palgum | `Buildings.RequiresAdjacentRiver` | a lake or an Oasis would do |
 | Navigation School | half a Science for each Coast plot, a quarter off ships | also paid its Harbor's adjacency again, as Science |
 | Mausoleum at Halicarnassus | `TERRAIN_COAST` and `PLOT_IS_LAKE` inverted | paid on lakes too |
-| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots, asked of each city (which plots: "What a city has about it") | counted Snow round the station and doubled every city |
+| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots by the row and text, asked of each city. 🟡 The game's library starts that count at one, so four are enough, and CIVVIS follows it (which plots: "What a city has about it") | counted Snow round the station and doubled every city |
 | Colosseum | 2 Loyalty within six plots of the wonder | measured from the City Center |
 | Capital's Citizens | press for 1 more in the Capital, which moves with the Palace | nobody did once the first Capital fell |
 | Vietnam | `TRAIT_PLANT_MEDIEVAL_WOODS`, Medieval Faires | Conservation, like everyone |
@@ -2840,7 +2840,7 @@ holds four or five tiles out does not. Two rules ask, and CIVVIS counted the cit
 plots at any distance for both:
 
 - the Amundsen-Scott Research Station, which doubles its yields in a city with five
-  Snow or Snow Hills plots;
+  Snow or Snow Hills plots (four are enough: the game starts this count at one);
 - Hungary's Thermal Bath, which gives 2 more Amenities and 3 Tourism to a city with a
   Geothermal Fissure. The Tourism is one modifier and comes once. CIVVIS paid it for
   every fissure.
@@ -3053,16 +3053,10 @@ passes every test below, in this order. Where none does, it takes the best of
 those that got furthest. CIVVIS took bare Grassland and Plains by its own score
 and asked none of it. The code is `src/mapgen/starts/sites.rs`.
 
-**What "best" means** is `StartPositioner.GetPlotFertility`, which is compiled.
-455 recorded starts, each set against the plots within four of it that pass the
-same tests, say it is the ground of the site itself. The game takes a site on
-Hills 3.7 times as often as a bare one, on a river 3.1 times, beside a Mountain
-3.0 times, and in Woods or Rainforest 2.2 times. Grassland or Plains,
-Floodplains, the coast and the yields of the rings make no difference that can
-be measured. Knowing the four does not name the start: the recorded choice is
-spread as a draw by those odds would be, so CIVVIS draws. It no longer moves a
-start afterwards to even out the regions, which the game's Standard start
-positions do not do.
+**What "best" means** is `StartPositioner.GetPlotFertility`, which is read in
+[the next section](#how-the-land-is-dealt-among-the-starts-2026-12-25). CIVVIS
+does not move a start afterwards to even out the regions, which the game's
+Standard start positions do not do.
 
 | Test | Major | City-state |
 |---|---|---|
@@ -3082,18 +3076,17 @@ World here, which the game does not have.
 
 | Major starts | Live | CIVVIS before | CIVVIS now |
 |---|---:|---:|---:|
-| no fresh water and no coast | 0 of 982 | 8% | 0 of 432 |
-| 2 or more impassable neighbors | 0 | 4% | 0 |
-| no luxury within 2 | 2% | 31% | 0 |
-| on Hills | 55% | 21% | 46% |
-| on Woods, Rainforest, Marsh or another feature | 63% | 0 | 56% |
+| no fresh water and no coast | 0 of 982 | 8% | 0 of 720 |
+| 2 or more impassable neighbors | 0 | 4% | 1 |
+| no luxury within 2 | 2% | 31% | 1 |
+| on Hills | 55% | 21% | 47% |
+| on Woods, Rainforest, Marsh or another feature | 63% | 0 | 70% |
 
-CIVVIS's six stock scripts at Small, 12 worlds each. In a later count, 24 worlds
-each, 858 of 864 starts pass every test; two have no luxury in reach, and one of
-those no water either. The nearest rival Capital is 11 to 17 tiles away for four in
-five on Continents, with a median of 12; 71 recorded six-player games give 11
-to 18 and 13. 🟡 Why fewer stand on Hills than in the
-recorded games is not settled.
+CIVVIS now is 120 worlds of Continents at Small; before it was six stock scripts, 12
+worlds each. Of those 720 starts 717 pass every test, and so do 862 of 864 on
+Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas and Water World, 24 worlds
+each. Island Plates has 138 of 144. 🟡 Why fewer stand on Hills than in the recorded
+games, and more on a feature, is not settled.
 
 **Production is topped up and Food is not.** A major that passed every test, and
 whose six neighbours pay less than 5 Production between them or 2 at best, is
@@ -3112,6 +3105,84 @@ the same.
 🟡 The Secret Societies mode puts a Ley Line within two plots of each major
 (`__AddLeyLine`). CIVVIS does not.
 
+## How the land is dealt among the starts (2026-12-25)
+
+`StartPositioner` is compiled, and is read here in the installed game's own
+library. The order `table.sort` leaves equals in is read in its executable, and
+the rest in `AssignStartingPlots.lua`. CIVVIS grew one region a seat out of each
+landmass and drew a plot by odds taken from recorded starts. The code is
+`crates/civvis-mapgen/src/mapgen/starts/regions.rs`.
+
+**What a plot is worth.** Two for each point of its own yields and one for Gold,
+its resource's yield counted, seen or not. On top: 2 for fresh water, 1 for a river, 1
+for each Mountain beside it, 1 beside a Natural Wonder, 5 for a luxury and 5 for a
+strategic resource that shows within one era of the start (Horses and Iron in an
+Ancient one). Tundra takes 5 off. Snow, a Mountain and any plot beside Ice are
+worth nothing.
+
+**How the land is cut.**
+
+1. Plots are added up by continent and landmass. Land under a floor is no
+   civilization's: 300 on Pangaea, 200 on Inland Sea, 175 on Primordial, 150 on
+   Continents and most others, 110 on Small Continents and Seven Seas, 85 on
+   Island Plates. City-states take land from 50 up, 25 and 5 on the last three.
+2. Each seat goes to the land with the most worth for each seat it would hold.
+3. Land with more than one is cut across its longer side in two or three, and so
+   on by a fixed table until no part holds more than one. Five seats are cut six
+   ways, seven eight, and ten to twelve twelve.
+4. The richest parts get the civilizations. The poorest of those settles first.
+
+**Which plot of its part.** The best, by worth less up to a tenth for its rows
+from the middle and a tenth for its columns, that passes
+[the tests](#closed-the-tests-a-start-site-has-to-pass). Nothing within four plots
+of a cut is worth anything. For a cut between west and east the library compares
+the plot's *row* with the cut's column, so on most eastern parts no plot is worth
+anything, and the first in the sort's own order that passes is taken. CIVVIS does
+the same.
+
+**City-states** are dealt every part over again and the poor land besides, by
+what it is worth once ground near a civilization is written down. The library
+halves that zone again for each start it asks after: 3 plots about the first, 1
+about the second, none from the third on. They take the plot that is worth most
+in itself. On a water map they may stand 6 plots from a civilization, not 7.
+
+| Continents, Small, six civilizations and nine city-states | Live | CIVVIS |
+|---|---:|---:|
+| Worlds | 228 | 120 |
+| No better ground within three | 52% | 55% |
+| Nearest rival Capital: 10%, median, 90% | 11, 13, 18 | 11, 13, 18 |
+| Nearest city-state: median, 90%, most | 8, 10, 19 | 7, 10, 19 |
+| City-states 5 plots or less from another | 2.7% of 1,538 | 2.1% of 1,080 |
+| City-states 6 plots or less from a civilization | 5.2% of 1,543 | 0.5% of 1,080 |
+| Civilizations that are the nearest to no city-state | 16% of 504 | 16% of 720 |
+
+The best-ground row asks whether any plot within three that passes the same tests
+is worth more. By chance it would be 15%. The distances live are between Capitals,
+and between starts here; a Settler that walks before it founds is the likely cause
+of the 5.2%. The live rows about the nearest city-state are from the 84 games with
+all fifteen seen. CIVVIS used to promise every civilization its share of the
+city-states, which the game does not.
+
+🟡 On Island Plates, Small Continents and Water World about a quarter of the
+city-states stand at the 6 plots that a water map allows.
+
+🟡 A site under four plots from another start is never taken, as no city could be
+founded there; the game takes one where a part has nothing better. 🟡 More than 24
+seats on one land are cut in thirds, where the game's table ends. 🟡 A globe with no
+chart has no rows to cut by, and keeps CIVVIS's own division with the plots ranked
+by worth.
+
+**Kupe opens at sea** (`Leaders_XP2.OceanStart`): all 9 of his recorded starts.
+Eight of them have open water three plots every way. The ninth map, a Pangaea, had
+no such place. CIVVIS dealt him land. Now he takes no part in the
+division, and is placed last (`PlaceOceanStartCivs`, `crates/civvis-mapgen/src/mapgen/starts/at_sea.rs`):
+of the plots with open Ocean three plots every way, the one farthest from every
+other civilization. City-states are not asked after. A map with fewer than eight
+such stretches of Ocean gives him land, and so do CIVVIS's own Tenins Ball with
+four seats, a globe with no chart and a board smaller than Duel. True Start Earth
+keeps him in New Zealand. 🟡 Of plots equally far the library's sort may take
+another than the first. That he goes farthest from the others was read in the library
+and not checked against the logs.
 
 ## Seven Seas, Continents & Islands and Primordial (2026-12-25)
 
@@ -3302,13 +3373,11 @@ ground around it (`__AddResourcesBalanced`):
 - **Each strategic resource of the opening era and the eras beside it is within
   three plots,** laid within two where one of them can take it. From the Ancient
   era that is Horses and Iron (`RevealedEra` files Iron under Classical).
-- 🟡 **No luxury and no bonus resource is added.** The script has a loop for each,
+- **No luxury and no bonus resource is added.** The script has a loop for each,
   which runs while the fertility of the start's own plot is at least 250 or 75.
-  `GetPlotFertility` is compiled. Its shipped terms are 1 for a river or a
-  Mountain, 2 for fresh water and 5 for a luxury, `Continents.lua` asks 150 of a
-  whole region, and 455 recorded starts were chosen by their own plot alone. So
-  a plot cannot come near 75. This is read from the script and not checked against
-  a recorded Balanced game.
+  A plot's fertility is [twice its yields and at most 15 more](#how-the-land-is-dealt-among-the-starts-2026-12-25),
+  so it never comes near either. This is not checked against a recorded Balanced
+  game.
 
 **Legendary** keeps Standard's tests, asks for no distance from a Natural Wonder,
 lays the same strategic resources, and shares out three luxuries and five bonus
@@ -4287,14 +4356,50 @@ finished Holy Site and one unfinished Aerodrome stood on it, and the host paid
 6 a turn, both sources in full.
 
 Hattusa's bonus (+2 of each strategic resource its Suzerain has none improved
-of) asks a different question, and we answered it with the count above. The
-host asks whether any *improvement* stands on the resource:
+of) asks a different question. `REQUIREMENT_PLAYER_HAS_RESOURCE_IMPROVED`, read
+in the game's own library (2026-12-25), counts the plots with the resource that
+hold an improvement of any kind that is not pillaged:
 
-| On the only source | Host | Ours before |
-|---|---|---|
-| A district (Tokugawa's Niter, Victoria's Aluminum) | bonus paid | paid |
-| An improvement that does not work it (Victoria's farm on Niter) | not paid | paid |
-| A pillaged improvement (Tokugawa's Horses) | not paid | paid |
+| On the only source | Host |
+|---|---|
+| A district (Tokugawa's Niter, Victoria's Aluminum) | bonus paid |
+| A City Center (two games, 49 of 56 turns) | bonus paid |
+| An improvement that does not work it (Victoria's farm on Niter) | not paid |
+| An improvement pillaged before we became its Suzerain (one game, twice) | bonus paid |
+| An improvement pillaged while we were (two games) | paid at once in one, not in 18 turns in the other |
+
+The City Center's row is plain in one game: its Horses gave 2 a turn, and 4 from
+the turn we became Hattusa's Suzerain to the turn we no longer were, three times
+over. CIVVIS withheld the bonus there, and for a pillaged source. 🟡 The game does
+not always ask again when a source is pillaged. CIVVIS always does.
+
+**Taruga** (+5% Science for each kind of strategic resource improved in the city)
+asks the same of one city, on a resource its player can see. CIVVIS wanted the
+improvement that works the resource.
+
+**A Sphinx's +2 Faith** beside a wonder (`REQUIREMENT_PLOT_ADJACENT_TO_WONDER`)
+wants the wonder to be its own player's. CIVVIS took anyone's. What a Château and a
+Theater Square have from a wonder is an adjacency row, which asks for no owner.
+
+**One beside it, or each.** `REQUIREMENT_PLOT_ADJACENT_*_TYPE_MATCHES` is met by one
+neighbour that is finished and not pillaged, whoever owns it. So these pay once however
+many there are: a Stepwell's Faith from a Holy Site and Food from a Farm, and an Ice
+Hockey Rink's 4 Culture from a Stadium. CIVVIS paid for each. 🟡 God of Healing's text
+says "your Holy Site"; the test does not, and CIVVIS now heals beside any.
+
+**Corporate Libertarianism** has two rows, 10% Production for a Commercial Hub and 10%
+for an Encampment (`REQUIREMENT_CITY_HAS_DISTRICT`, which passes over a pillaged one).
+A city with both has 20%. CIVVIS paid 10% once.
+
+**A friendly unit beside it.** `REQUIREMENT_PLOT_ADJACENT_FRIENDLY_UNIT_TYPE_MATCHES` and
+`_TAG_MATCHES` take a unit of the same player, of an ally, or of a city-state the player
+is Suzerain of. So an ally's Hoplite serves a Hoplite. CIVVIS asked for one of its own
+there, and had the rest right. A Llanero counts its own player's only
+(`EFFECT_GRANT_STRENGTH_PER_ADJACENT_UNIT_TYPE`).
+
+**Fighting in a district.** `REQUIREMENT_PLOT_HAS_ANY_DISTRICT`, for Urban Warfare and
+Marauding, takes a City Center and any finished district that is not pillaged. A
+wonder's tile is none (`InternalOnly`). CIVVIS counted a pillaged district.
 
 Not settled by these games: whether the "+1 per improved source" policies and
 governments count such a source, since nobody used them over one. The policies
@@ -4808,7 +4913,7 @@ pantheons set — *one predicate rather than five* — is what decided the shape
 | Dance of the Aurora | …per adjacent Tundra | same predicate, second row |
 | Sacred Path | …per adjacent Rainforest | same predicate, third row |
 | God of War | Faith = 50% of a combat unit's strength, killed within 8 of a Holy Site, by game speed | `kill_rewards`, beside the identical promotion arm |
-| God of Healing | +30 healing on and beside your own Holy Site | `pantheon_holy_site_heal`, added to every branch of `unit_heal_rate` |
+| God of Healing | +30 healing on and beside a Holy Site that works, whoever owns it | `pantheon_holy_site_heal_at`, added to every branch of `unit_heal_rate` |
 | River Goddess | +2 Amenities **and** +2 Housing from a Holy Site on a river | `pantheon_river_holy_site`, one plot test, two callers |
 | City Patron Goddess | +25% district Production while the city has no specialty district | `item_prod_mult`, District arm |
 | Monument to the Gods | +15% Production toward Ancient/Classical wonders | `item_prod_mult`, Wonder arm — the same `era <= 1` window two policy cards already use |

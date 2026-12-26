@@ -159,6 +159,29 @@ const BREACH_WALL_HP_CEILING: i32 = 55;
 /// `battle_planner::wall_breach_imminent`.
 const BREACH_STATIC_WALL_HP: i32 = 40;
 const BREACH_STATIC_WALL_RATIO_DEN: i32 = 3;
+/// Outer wall HP ceiling (inclusive, covering breached `0` and hanging-on
+/// `1..=25` walls) under which ranged defenders and city/Encampment strikes
+/// focus-fire 1–2 immediate ring-1 enemy melee capturers instead of spreading
+/// fire onto siege engines after walls are already doomed.
+pub(crate) const BREACH_RELIEF_WALL_HP: i32 = 25;
+/// Remaining HP ceiling below which an adjacent melee capturer is no longer
+/// capture-viable against a living city (city retaliation kills it on attack
+/// and any single follow-up shot finishes it).
+pub(crate) const BREACH_CAPTURE_VIABLE_HP: i32 = 30;
+/// Maximum count of immediate ring-1 enemy melee capturers for breach-relief
+/// focus-fire: eliminating 1–2 sole takers directly prevents city capture.
+const BREACH_RELIEF_MAX_CAPTURERS: usize = 2;
+/// Unwalled city HP ceiling under which 1–2 adjacent melee capturers also
+/// trigger focus-fire relief for defending shooters.
+const BREACH_RELIEF_UNWALLED_HP: i32 = 120;
+/// Maximum remaining wall HP for one-turn wall-collapse breach focus-fire:
+/// catches the city's final strike turn before walls drop `35 -> 0` without
+/// pulling fire off siege engines on healthy 50–200 HP walls.
+const BREACH_RELIEF_ONE_TURN_WALL_HP: i32 = 40;
+/// Maximum strength deficit below city combat strength for an adjacent melee
+/// unit to count as a serious breach capturer while `city.hp > 40` (ignores
+/// hopelessly obsolete Ancient Warriors standing beside Industrial cities).
+const BREACH_RELIEF_MAX_STRENGTH_GAP: f64 = 25.0;
 
 /// What a post is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -308,10 +331,30 @@ fn can_reach(g: &Game, uid: u32, pos: Pos) -> bool {
     g.units.get(&uid).is_some_and(|unit| unit.pos == pos) || g.reachable(uid).contains(&pos)
 }
 
-/// How a blow from a post ranks: killing an enemy beside the city,
-/// killing or striking a siege engine threatening standing walls, killing any
-/// enemy in range, enemies beside the city, damage, then the tile.
-type BlowKey = (bool, bool, bool, bool, bool, i64, std::cmp::Reverse<Pos>);
+/// How a blow from a post ranks:
+/// 0. killing one of 1–2 immediate ring-1 melee capturers at a breached / low-wall city
+/// 1. killing any enemy beside the city
+/// 2. knocking one of those 1–2 melee capturers below capture-viable HP (`<= 30`)
+/// 3. killing a siege engine threatening standing walls
+/// 4. focusing fire on one of those 1–2 melee capturers when walls are doomed/down
+/// 5. striking a siege engine threatening standing non-doomed walls
+/// 6. killing any enemy in range
+/// 7. enemies beside the city
+/// 8. focus-fire convergence on the lowest-remaining-HP breach capturer
+/// 9. expected damage, then the tile.
+type BlowKey = (
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    i64,
+    i64,
+    std::cmp::Reverse<Pos>,
+);
 
 /// Effective combat strength of `unit` defending on `tile`: drops current
 /// fortification when stepping off `unit.pos` and adds `tile`'s terrain
@@ -1161,13 +1204,15 @@ impl AdvancedAi {
             .cities
             .get(&post.city)
             .is_some_and(|city| city.wall_hp > 0);
+        let (walls_doomed_or_down, breach_capturers) =
+            self.breach_relief_capturers_at(g, pid, post.city);
         // Lazily compute local threats only when v2 needs to verify post-strike
         // survival for a Ring melee attack.
         let mut ring_threats: Option<Vec<Threat>> = None;
-        let mut best: Option<(BlowKey, Action, bool)> = None;
-        let mut consider = |key: BlowKey, action: Action, advances: bool| {
-            if best.as_ref().is_none_or(|(k, _, _)| key > *k) {
-                best = Some((key, action, advances));
+        let mut best: Option<(BlowKey, Action, bool, bool)> = None;
+        let mut consider = |key: BlowKey, action: Action, advances: bool, breach_focus: bool| {
+            if best.as_ref().is_none_or(|(k, _, _, _)| key > *k) {
+                best = Some((key, action, advances, breach_focus));
             }
         };
         if spec.has_ranged_attack() {
@@ -1185,17 +1230,36 @@ impl AdvancedAi {
                 let Some((att, def)) = g.ranged_strike_strengths(uid, did, tile) else {
                     continue;
                 };
+                let target_hp = f64::from(g.units[&did].hp);
                 let dealt = expected_damage(att, def);
-                let kills = dealt >= f64::from(g.units[&did].hp);
+                let kills = dealt >= target_hp;
+                let hp_after = (target_hp - dealt).max(0.0);
                 let beside = g.wdist(tile, centre) <= 1;
-                let wall_siege = city_has_walls && g.rules.units[g.units[&did].kind].siege;
+                let is_breach_taker = breach_capturers.contains(&did);
+                let cripples_taker =
+                    is_breach_taker && !kills && hp_after <= f64::from(BREACH_CAPTURE_VIABLE_HP);
+                let breach_focus_wound = is_breach_taker && walls_doomed_or_down;
+                let wall_siege_kill =
+                    city_has_walls && g.rules.units[g.units[&did].kind].siege && kills;
+                let wall_siege_chip = city_has_walls
+                    && !walls_doomed_or_down
+                    && g.rules.units[g.units[&did].kind].siege;
+                let focus_priority = if is_breach_taker {
+                    ((100.0 - hp_after).max(0.0) * 100.0) as i64
+                } else {
+                    0
+                };
                 consider(
                     (
+                        is_breach_taker && kills,
                         beside && kills,
-                        wall_siege && kills,
-                        wall_siege,
+                        cripples_taker,
+                        wall_siege_kill,
+                        breach_focus_wound,
+                        wall_siege_chip,
                         kills,
                         beside,
+                        focus_priority,
                         (dealt * 100.0) as i64,
                         std::cmp::Reverse(tile),
                     ),
@@ -1204,6 +1268,7 @@ impl AdvancedAi {
                         target: tile,
                     },
                     false,
+                    is_breach_taker,
                 );
             }
         } else if spec.is_melee_capable() {
@@ -1259,14 +1324,29 @@ impl AdvancedAi {
                     continue;
                 }
                 let beside = g.wdist(tile, centre) <= 1;
-                let wall_siege = city_has_walls && target_spec.siege;
+                let is_breach_taker = breach_capturers.contains(&did);
+                let hp_after = (target_hp - dealt).max(0.0);
+                let cripples_taker =
+                    is_breach_taker && !kills && hp_after <= f64::from(BREACH_CAPTURE_VIABLE_HP);
+                let breach_focus_wound = is_breach_taker && walls_doomed_or_down;
+                let wall_siege_kill = city_has_walls && target_spec.siege && kills;
+                let wall_siege_chip = city_has_walls && !walls_doomed_or_down && target_spec.siege;
+                let focus_priority = if is_breach_taker {
+                    ((100.0 - hp_after).max(0.0) * 100.0) as i64
+                } else {
+                    0
+                };
                 consider(
                     (
+                        is_breach_taker && kills,
                         beside && kills,
-                        wall_siege && kills,
-                        wall_siege,
+                        cripples_taker,
+                        wall_siege_kill,
+                        breach_focus_wound,
+                        wall_siege_chip,
                         kills,
                         beside,
+                        focus_priority,
                         (dealt * 100.0) as i64,
                         std::cmp::Reverse(tile),
                     ),
@@ -1275,10 +1355,11 @@ impl AdvancedAi {
                         target: tile,
                     },
                     may_kill,
+                    false,
                 );
             }
         }
-        let (_, action, may_advance) = best?;
+        let (_, action, may_advance, used_breach_focus) = best?;
         // The centre's melee leaves the centre only when another candidate
         // of this city steps into it this same turn.
         let refill = if role == HoldRole::Centre && may_advance {
@@ -1316,6 +1397,24 @@ impl AdvancedAi {
             return None;
         }
         self.force_groups_dirty = true;
+        if used_breach_focus && self.journal().wants(crate::reasoning::Level::Decision) {
+            if let Action::Ranged { target, .. } = action {
+                let unit_kind = g
+                    .units
+                    .get(&uid)
+                    .map(|u| plain(u.kind.as_str()).to_string())
+                    .unwrap_or_else(|| "shooter".to_string());
+                let (city_name, wall_hp) = g
+                    .cities
+                    .get(&post.city)
+                    .map(|c| (c.name.clone(), c.wall_hp))
+                    .unwrap_or_else(|| ("the city".to_string(), 0));
+                think!(self.journal(), Military, Decision,
+                    "{} focus-fires breach capturer at {:?}", unit_kind, target;
+                    "breach-relief focus-fire: {} wall_hp={}, {} adjacent melee capturer(s)",
+                    city_name, wall_hp, breach_capturers.len(); target);
+            }
+        }
         if let Some(other) = refill {
             if g.units.get(&uid).is_none_or(|unit| unit.pos != centre) {
                 let _ = g.apply(
@@ -1632,6 +1731,26 @@ impl AdvancedAi {
         CAPTURE_TURNS * per_turn >= f64::from(city.hp.max(0) + city.wall_hp.max(0))
     }
 
+    /// Whether walls are already thin/breached (`wall_hp <= 25`) or two turns
+    /// of visible fire can drop both walls and city HP, justifying the
+    /// death-chance-ignoring `full_ring` last stand. While outer walls still
+    /// hold (`wall_hp > 25`), survivable ring posts (`post_death_chance < limit`)
+    /// still form, but outnumbered defenders do not sacrifice themselves on a
+    /// full-ring last stand before the city can actually fall.
+    fn full_ring_last_stand_justified(g: &Game, cid: u32, at: Pos, threats: &[Threat]) -> bool {
+        let city = &g.cities[&cid];
+        if city.wall_hp <= BREACH_RELIEF_WALL_HP {
+            return true;
+        }
+        let defence = g.city_strength(cid);
+        let per_turn: f64 = threats
+            .iter()
+            .filter(|threat| threat.capturer && threat_strikes(g, threat, at).is_some())
+            .map(|threat| expected_damage(threat.attack, defence))
+            .sum();
+        CAPTURE_TURNS * per_turn >= f64::from(city.hp.max(0) + city.wall_hp.max(0))
+    }
+
     /// Version two: whether a walled city's outer defense is breach-imminent
     /// (able to fall within 1–2 enemy turns to visible besiegers, or already
     /// thin/breached with city HP threatened) while an approaching land melee
@@ -1729,6 +1848,185 @@ impl AdvancedAi {
             && CAPTURE_TURNS * wall_dmg_per_turn >= f64::from(city.wall_hp);
         let tower_breach = CAPTURE_TURNS * tower_city_dmg_per_turn >= f64::from(city.hp.max(0));
         one_turn_wall_drop || two_turn_wall_drop || tower_breach
+    }
+
+    /// Immediate ring-1 enemy melee capturers around `cid` when walls are
+    /// breached (`wall_hp == 0`), low (`wall_hp <= BREACH_RELIEF_WALL_HP`),
+    /// breach-imminent, or an unwalled city is hurt (`hp <= 150`) AND only
+    /// 1–2 adjacent melee capturers exist. Returns `(walls_doomed_or_down,
+    /// capturers)` so defending shooters, city/Encampment strikes, and the
+    /// battle planner focus-fire the sole taker(s) instead of spreading fire
+    /// onto siege engines after walls are already doomed.
+    pub(super) fn breach_relief_capturers_at(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+    ) -> (bool, BTreeSet<u32>) {
+        let Some(city) = g.cities.get(&cid).filter(|c| c.owner == pid) else {
+            return (false, BTreeSet::new());
+        };
+        let at = city.pos;
+        let coastal = city_is_coastal(g, at);
+        let city_cs = g.city_strength(cid);
+        let mut capturers = BTreeSet::new();
+        for tile in g.nbrs(at) {
+            for id in g.unit_ids_at(tile) {
+                let Some(enemy) = g.units.get(id) else {
+                    continue;
+                };
+                if enemy.owner == pid || enemy.hp <= 0 || !g.is_at_war(pid, enemy.owner) {
+                    continue;
+                }
+                let player = &g.players[enemy.owner];
+                if player.is_barbarian || player.is_free_city {
+                    continue;
+                }
+                let spec = &g.rules.units[enemy.kind];
+                let sea = spec.domain.as_deref() == Some("sea");
+                if spec.class != "military"
+                    || spec.domain.as_deref() == Some("air")
+                    || (sea && !coastal)
+                    || !spec.is_melee_capable()
+                    || spec.has_ranged_attack()
+                    || !self.battlefront_unit_visible(g, pid, *id)
+                {
+                    continue;
+                }
+                if city.hp > 40
+                    && g.unit_strength(enemy, false) + BREACH_RELIEF_MAX_STRENGTH_GAP < city_cs
+                {
+                    continue;
+                }
+                capturers.insert(*id);
+                if capturers.len() > BREACH_RELIEF_MAX_CAPTURERS {
+                    return (false, BTreeSet::new());
+                }
+            }
+        }
+        if capturers.is_empty() {
+            return (false, BTreeSet::new());
+        }
+        let max_wall_hp = g.city_max_wall_hp(city).max(city.wall_hp);
+        if max_wall_hp > 0 {
+            if city.wall_hp <= BREACH_RELIEF_WALL_HP {
+                return (true, capturers);
+            }
+            // Ahead of `wall_hp <= 25`, shift fire only when walls are thin
+            // (`<= 40`) and visible besiegers will drop them to 0 on the very
+            // next enemy turn (catching the city's final city strike!), or when
+            // a Siege Tower is actively bypassing walls onto a hurt city.
+            if city.wall_hp <= BREACH_RELIEF_ONE_TURN_WALL_HP || city.hp <= 150 {
+                let threats = self.hold_threats(g, pid, at, true);
+                let mut wall_dmg_per_turn = 0.0;
+                let mut tower_city_dmg = 0.0;
+                for threat in &threats {
+                    if !threat.capturer || threat_strikes(g, threat, at).is_none() {
+                        continue;
+                    }
+                    let Some(unit) = g.units.get(&threat.uid) else {
+                        continue;
+                    };
+                    let spec = &g.rules.units[unit.kind];
+                    if spec.has_ranged_attack() {
+                        if let Some((att, def)) = g.ranged_city_strengths(threat.uid, cid) {
+                            let dmg = expected_damage(att, def);
+                            wall_dmg_per_turn += dmg * if spec.siege { 1.0 } else { 0.5 };
+                        }
+                    } else if threat.melee {
+                        if let Some((att, def)) = g.city_melee_exchange_strengths(threat.uid, cid) {
+                            let dmg = expected_damage(att, def);
+                            let (ram, tower) =
+                                g.siege_support_effects(unit.owner, cid, at, &spec.promotion_class);
+                            wall_dmg_per_turn += dmg * if ram { 1.0 } else { 0.15 };
+                            if tower {
+                                tower_city_dmg += dmg;
+                            }
+                        }
+                    }
+                }
+                let one_turn_wall_drop = city.wall_hp <= BREACH_RELIEF_ONE_TURN_WALL_HP
+                    && wall_dmg_per_turn >= f64::from(city.wall_hp);
+                let tower_imminent =
+                    tower_city_dmg > 0.0 && CAPTURE_TURNS * tower_city_dmg >= f64::from(city.hp);
+                if one_turn_wall_drop || tower_imminent {
+                    return (true, capturers);
+                }
+            }
+            return (false, BTreeSet::new());
+        }
+        if city.hp <= BREACH_RELIEF_UNWALLED_HP {
+            (true, capturers)
+        } else {
+            (false, BTreeSet::new())
+        }
+    }
+
+    /// Focus-fire bonus for a City Center or Encampment strike hitting one of
+    /// 1–2 immediate ring-1 enemy melee capturers next to a breached,
+    /// low-wall (`wall_hp <= 25`), or 1-turn-to-collapse walled city of `pid`.
+    /// Keeps `AdvancedAi::legacy()` unchanged (requires `dfh2` or `battle-planner-2/3`).
+    pub(super) fn breach_relief_strike_bonus(
+        &self,
+        g: &Game,
+        pid: usize,
+        source_city: u32,
+        enemy_uid: u32,
+        hp_before: i32,
+        hp_after: Option<i32>,
+    ) -> f64 {
+        if !(self.defend_force_holds_the_city_2 || self.battle_planner_2 || self.battle_planner_3) {
+            return 0.0;
+        }
+        let Some(enemy) = g.units.get(&enemy_uid) else {
+            return 0.0;
+        };
+        let spec = &g.rules.units[enemy.kind];
+        let player = &g.players[enemy.owner];
+        if enemy.owner == pid
+            || player.is_barbarian
+            || player.is_free_city
+            || !spec.is_melee_capable()
+            || spec.has_ranged_attack()
+        {
+            return 0.0;
+        }
+        let mut best_bonus = 0.0_f64;
+        let check_city = |cid: u32, best: &mut f64| {
+            let Some(city) = g.cities.get(&cid) else {
+                return;
+            };
+            if city.owner != pid || g.wdist(city.pos, enemy.pos) != 1 {
+                return;
+            }
+            let (walls_doomed_or_down, capturers) = self.breach_relief_capturers_at(g, pid, cid);
+            if !walls_doomed_or_down || !capturers.contains(&enemy_uid) {
+                return;
+            }
+            let bonus = match hp_after {
+                None => 550.0,
+                Some(left) => {
+                    let dealt = (hp_before - left).max(0);
+                    if dealt <= 0 {
+                        0.0
+                    } else if left <= BREACH_CAPTURE_VIABLE_HP {
+                        340.0 + f64::from(BREACH_CAPTURE_VIABLE_HP - left) * 4.0
+                    } else {
+                        180.0 + f64::from((100 - left).max(0)) * 1.5
+                    }
+                }
+            };
+            *best = best.max(bonus);
+        };
+        check_city(source_city, &mut best_bonus);
+        // An Encampment strike may protect a different adjacent friendly city
+        // whose walls have already fallen.
+        for cid in g.player_city_ids(pid) {
+            if cid != source_city {
+                check_city(cid, &mut best_bonus);
+            }
+        }
+        best_bonus
     }
 
     /// Whether the visible capturers can take our city `cid` within
@@ -1851,7 +2149,11 @@ impl AdvancedAi {
             // be staffed. Two soldiers in range of the same gap may both be
             // unable to reach the next one.
             let tiles: Vec<_> = ring.iter().map(|&(_, _, tile)| tile).collect();
-            let cover = full_ring_posts(g, pid, &tiles, &candidates, &posted);
+            let cover = if Self::full_ring_last_stand_justified(g, cid, at, &threats) {
+                full_ring_posts(g, pid, &tiles, &candidates, &posted)
+            } else {
+                BTreeMap::new()
+            };
             full_ring = !cover.is_empty();
             for (_, _, tile) in ring {
                 if let Some(holder) = g.unit_ids_at(tile).iter().copied().find(|id| {
