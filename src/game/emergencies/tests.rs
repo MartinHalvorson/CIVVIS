@@ -540,3 +540,35 @@ fn a_request_waits_until_somebody_pays_to_call_a_session() {
     game.turn += 1;
     assert_eq!(open(&game, 1), [ids[1]]);
 }
+
+/// 435 live games held 714 hostile Emergencies, and our seat voted on none.
+#[test]
+fn a_seat_that_plays_as_the_live_one_votes_on_aid_alone() {
+    let mut game = two_ask_for_aid();
+    game.players[2].dvp = 5;
+    game.call_nuclear_emergency(2);
+    let aid = game.pending_emergencies[0].clone();
+    let hostile = game.pending_emergencies.last().unwrap().clone();
+    game.players[3].diplomatic_favor = 500.0;
+    let seat_may = |game: &Game, request: &EmergencyProposal| {
+        ["A:support", "B:oppose"].map(|choice| game.emergency_vote_open_to(3, request, choice))
+    };
+    assert_eq!(seat_may(&game, &hostile), [true, true]);
+    assert!(!game.requests_open_to(3).is_empty());
+
+    game.congress_host_joiners.insert(3);
+    assert_eq!(seat_may(&game, &hostile), [false, false]);
+    assert_eq!(seat_may(&game, &aid), [true, true]);
+    assert!(game.requests_open_to(3).is_empty());
+
+    // The Emergency passes on another's vote, and the seat is in no war.
+    game.call_every_request();
+    game.process_congress();
+    let ballot = Game::emergency_resolution_id(hostile.id);
+    assert!(game.do_congress_vote(3, &ballot, "A:support", 1).is_err());
+    game.do_congress_vote(1, &ballot, "A:support", 1).unwrap();
+    game.turn = game.congress.as_ref().unwrap().closes;
+    game.process_congress();
+    assert!(game.is_at_war(1, 2));
+    assert!(!game.is_at_war(3, 2));
+}
