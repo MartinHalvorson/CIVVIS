@@ -150,9 +150,8 @@ const IMPROVEMENTS: Words = &[
     ),
     (
         "adjacent_reef_culture",
-        "+{} Culture and +{adjacent_reef_tourism} Tourism for each Reef beside it",
+        "+{} Culture, and as much Tourism, for each Reef beside it",
     ),
-    ("adjacent_reef_tourism", ""),
     (
         "adjacent_city_center_gold",
         "+{} Gold for each City Center beside it",
@@ -355,7 +354,7 @@ const IMPROVEMENTS: Words = &[
     ),
     (
         "city_distinct_terrain_culture",
-        "+{} Culture for each kind of terrain inside the city's borders",
+        "+{} Culture, and as much Tourism, for each kind of terrain that at least one of your cities stands on",
     ),
     ("power", "+{} Power for the city"),
     ("great_merchant_points", "+{} Great Merchant point{s} a turn"),
@@ -962,14 +961,6 @@ fn engine_words(id: &str) -> &'static [&'static str] {
     }
 }
 
-/// Whether Flight turns this improvement's Culture into Tourism, as
-/// `TourismTables` reads it.
-fn earns_culture(id: &str, spec: &ImprovementSpec) -> bool {
-    spec.yields.culture != 0.0
-        || spec.effects.keys().any(|key| key.contains("culture"))
-        || matches!(id, "sphinx" | "ziggurat" | "great_wall" | "city_park")
-}
-
 /// Everything an improvement's page says after its yields and what unlocks it.
 pub(super) fn improvement_facts(rules: &Rules, id: &str, spec: &ImprovementSpec) -> Facts {
     let mut facts: Facts = Vec::new();
@@ -1035,7 +1026,7 @@ pub(super) fn improvement_facts(rules: &Rules, id: &str, spec: &ImprovementSpec)
     for line in tree_words(rules, id) {
         say("Effect", line);
     }
-    if earns_culture(id, spec) {
+    if crate::rules::CULTURE_DRAWS_AFTER_FLIGHT.contains(&id) {
         for (node, _) in rules
             .tree_effects
             .get("improvement_culture_tourism")

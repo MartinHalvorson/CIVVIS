@@ -35,7 +35,6 @@ struct TourismNames {
     coast: Name,
     lake: Name,
     geothermal_fissure: Name,
-    reef: Name,
     seaside_resort_tourism_pct: Name,
     golden_gate_bridge: Name,
     renewable_power_bonus: Name,
@@ -64,7 +63,6 @@ impl TourismNames {
             coast: crate::name!("coast"),
             lake: crate::name!("lake"),
             geothermal_fissure: crate::name!("geothermal_fissure"),
-            reef: crate::name!("reef"),
             seaside_resort_tourism_pct: crate::name!("seaside_resort_tourism_pct"),
             golden_gate_bridge: crate::name!("golden_gate_bridge"),
             renewable_power_bonus: crate::name!("renewable_power_bonus"),
@@ -105,14 +103,14 @@ struct ImpTourismRow {
     after_flight: f64,
     faith_after_flight: f64,
     food_after_flight: f64,
-    adjacent_reef: f64,
     power: f64,
     is_national_park: bool,
-    is_seastead: bool,
     is_seaside_resort: bool,
     is_renewable_gen: bool,
     any_direct_tourism: bool,
-    can_add_culture: bool,
+    /// Its Culture is Tourism too, from Flight or from the day it is built.
+    culture_after_flight: bool,
+    culture_at_once: bool,
     is_mine: bool,
 }
 
@@ -268,10 +266,8 @@ impl TourismRuleTables {
                 .unwrap_or(0.0);
             // `TOURISMSOURCE_FOOD`: the Kampung, and nothing else.
             let food_after_flight = eff.get("food_tourism_after_flight").copied().unwrap_or(0.0);
-            let adjacent_reef = eff.get("adjacent_reef_tourism").copied().unwrap_or(0.0);
             let power = eff.get("power").copied().unwrap_or(0.0);
             let is_national_park = s == "national_park";
-            let is_seastead = s == "seastead";
             let is_seaside_resort = s == "seaside_resort";
             let is_renewable_gen = matches!(
                 s,
@@ -282,14 +278,12 @@ impl TourismRuleTables {
                 || after_flight != 0.0
                 || faith_after_flight != 0.0
                 || food_after_flight != 0.0
-                || (is_seastead && adjacent_reef != 0.0)
                 || is_national_park;
             let is_mine = s == "mine";
-            let can_add_culture = spec.yields.culture != 0.0
-                || eff.keys().any(|k| k.as_str().contains("culture"))
-                || matches!(s, "sphinx" | "ziggurat" | "great_wall" | "city_park");
-            if any_direct_tourism || power != 0.0 || is_renewable_gen || can_add_culture || is_mine
-            {
+            let culture_after_flight = crate::rules::CULTURE_DRAWS_AFTER_FLIGHT.contains(&s);
+            let culture_at_once = crate::rules::CULTURE_DRAWS_AT_ONCE.contains(&s);
+            let any_culture = culture_after_flight || culture_at_once || is_mine;
+            if any_direct_tourism || power != 0.0 || is_renewable_gen || any_culture {
                 if let Ok(slot) = u16::try_from(improvements.len()) {
                     if slot != u16::MAX {
                         imp_slot[imp.id() as usize] = slot;
@@ -299,14 +293,13 @@ impl TourismRuleTables {
                             after_flight,
                             faith_after_flight,
                             food_after_flight,
-                            adjacent_reef,
                             power,
                             is_national_park,
-                            is_seastead,
                             is_seaside_resort,
                             is_renewable_gen,
                             any_direct_tourism,
-                            can_add_culture,
+                            culture_after_flight,
+                            culture_at_once,
                             is_mine,
                         });
                     }

@@ -520,8 +520,7 @@
   "water": true,
   "effects": {
    "adjacent_fishing_boats_production": 1,
-   "adjacent_reef_culture": 1,
-   "adjacent_reef_tourism": 1
+   "adjacent_reef_culture": 1
   },
   "housing": 2
  },

@@ -114,6 +114,30 @@ pub fn volcanic_soil_valid_terrain(tile: &impl RuleTile) -> bool {
     )
 }
 
+/// The improvements whose Culture is Tourism too once Flight is known: the
+/// `TOURISMSOURCE_CULTURE` rows of `Improvement_Tourism`. A Pasture or a
+/// Plantation has Culture only from a pantheon or a leader. Gaul's Mines are
+/// a row of 0 that a trait raises.
+pub const CULTURE_DRAWS_AFTER_FLIGHT: [&str; 14] = [
+    "alcazar",
+    "batey",
+    "chateau",
+    "chemamull",
+    "city_park",
+    "golf_course",
+    "great_wall",
+    "ice_hockey_rink",
+    "moai",
+    "pairidaeza",
+    "pasture",
+    "plantation",
+    "sphinx",
+    "ziggurat",
+];
+
+/// The rows of the same kind that name no `PrereqTech`.
+pub const CULTURE_DRAWS_AT_ONCE: [&str; 2] = ["open_air_museum", "seastead"];
+
 pub const ERA_NAMES: [&str; 9] = [
     "ancient",
     "classical",
