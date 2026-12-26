@@ -145,6 +145,27 @@ for _, id in ipairs({0,6,9}) do
 end
 assert(not h:active(1,"GUARD"))
 assert(not h.env.GameEvents.CivvisRivalsActive(1,999))
+do
+    -- The game asks about every strategy. A cached no needs no player
+    -- calls. A cached yes must still yield to the app or a human immediately.
+    local row, reads = world(), 0
+    assert(not row:active(1,"GUARD"))
+    local alive = row.p.IsAlive
+    row.p.IsAlive = function(...) reads = reads + 1 return alive(...) end
+    assert(not row:active(1,"GUARD") and reads == 0)
+    assert(row:active(1,"WORKS") and reads == 1)
+    row.env.ExposedMembers.CivvisAiFixRest = ",2,"
+    assert(not row:active(1,"WORKS"))
+    row:start(1)
+    assert(next(row.p.properties) == nil)
+    row.env.ExposedMembers.CivvisAiFixRest = nil
+    row.p.IsHuman = constant(true)
+    assert(not row:active(1,"WORKS"))
+    row.p.IsHuman = constant(false)
+    assert(row:active(1,"WORKS"))
+    row.turn, reads = row.turn + 1, 0
+    assert(not row:active(1,"GUARD") and reads > 0)
+end
 local seen = {}
 for id=1,5 do
     h:start(id)

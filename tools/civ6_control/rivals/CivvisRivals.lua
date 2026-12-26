@@ -201,12 +201,20 @@ end
 local function active(id, threshold)
     local key = conditions[threshold]
     if not key then return false end
-    local choice = current(id)
+    -- Most conditions cannot match this turn's plan. Changing hands can
+    -- veto a match, but it cannot turn a nonmatch into an active strategy.
+    local entry = cache[id]
+    local cached = entry and entry.turn == Game.GetCurrentGameTurn()
+    local choice
+    if cached then choice = entry.choice else choice = current(id) end
     if not choice then return false end
     local yes = key == choice.support or (choice.support ~= "GUARD" and key == choice.job)
         or (key == "SETTLE" and choice.settling) or key == "WORKS"
         or (key == "WARY" and choice.fears ~= nil)
-    if yes then answered = Game.GetCurrentGameTurn() end
+    if yes then
+        if cached and not eligible(Players[id], id) then return false end
+        answered = cache[id].turn
+    end
     return yes
 end
 
