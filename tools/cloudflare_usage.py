@@ -18,8 +18,10 @@ stays under again. When the count cannot be read, the issue says that instead
 and which permission the token lacks: a meter that reads nothing must not look
 like a quiet day.
 
-Reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Without them it says
-so and reads nothing (exit 0: a repository without the secrets is not broken).
+Reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The token needs
+Account Analytics: Read, which a token made only to publish does not have.
+Without the two it says so and reads nothing (exit 0: a repository without the
+secrets is not broken).
 
 Usage:
     python3 tools/cloudflare_usage.py --dry-run    # read and print, touch no issue
@@ -46,7 +48,8 @@ API = "https://api.cloudflare.com/client/v4"
 #: Runs of a Worker or a Pages Function a day on the free plan, account-wide.
 ALLOWANCE = 100_000
 PROJECT = "civvis"
-ZONE = "civvis.ai"
+#: The names the site answers at through Cloudflare's edge.
+HOSTS = ("civvis.ai", "www.civvis.ai")
 ROUTES = Path(__file__).resolve().parent.parent / "beta" / "_routes.json"
 #: What counts a run, by the name Cloudflare's analytics gives the count.
 DATASETS = (("Pages Functions", "pagesFunctionsInvocationsAdaptiveGroups"),
@@ -176,45 +179,49 @@ def excluded() -> List[str]:
         return []
 
 
-def zone_of(call: Call, name: str) -> Optional[str]:
-    status, reply = call("GET", f"/zones?name={name}")
-    found = reply.get("result") or []
-    return str(found[0].get("id")) if status == 200 and found else None
+def traffic_query(account: str, since: str, until: str) -> str:
+    """The account's requests of the last day, by address and by how the edge
+    answered, and by what kind of browser asked. Asked of the account and not
+    of the zone, so the one permission that reads the count reads this too."""
+    span = f'datetime_geq: "{since}", datetime_leq: "{until}", requestSource: "eyeball"'
+    return (f'{{ viewer {{ accounts(filter: {{accountTag: "{account}"}}) {{ '
+            f'asked: httpRequestsAdaptiveGroups(limit: 1000, filter: {{{span}}}, orderBy: [count_DESC]) '
+            f'{{ count dimensions {{ clientRequestHTTPHost clientRequestPath cacheStatus }} }} '
+            f'who: httpRequestsAdaptiveGroups(limit: 12, filter: {{{span}}}, orderBy: [count_DESC]) '
+            f'{{ count dimensions {{ userAgentBrowser }} }} }} }} }}')
 
 
-def traffic_query(zone: str, since: str, until: str) -> str:
-    return (f'{{ viewer {{ zones(filter: {{zoneTag: "{zone}"}}) {{ '
-            f'asked: httpRequestsAdaptiveGroups(limit: 500, filter: {{datetime_geq: "{since}", '
-            f'datetime_leq: "{until}"}}, orderBy: [count_DESC]) '
-            f'{{ count dimensions {{ clientRequestPath cacheStatus }} }} }} }} }}')
-
-
-def traffic(call: Call, now: datetime, rules: Sequence[str], rows: int = 25):
-    """The last 24 hours on the public address: how the edge answered, and the
-    addresses asked for most that it did not answer from its cache. Lines to
-    print, or one line saying why there are none."""
-    zone = zone_of(call, ZONE)
-    if zone is None:
-        return [f"The zone {ZONE} could not be found with this token: what was asked for is not listed."]
+def traffic(call: Call, account: str, now: datetime, rules: Sequence[str], rows: int = 25) -> List[str]:
+    """The last 24 hours at the site's public names: how the edge answered,
+    the addresses asked for most that it did not answer from its cache, and
+    what asked. Lines to print, or one line saying why there are none."""
     until = now.astimezone(timezone.utc).replace(microsecond=0)
     stamp = "%Y-%m-%dT%H:%M:%SZ"
-    data, said = asked(call, traffic_query(zone, (until - timedelta(hours=24)).strftime(stamp),
+    data, said = asked(call, traffic_query(account, (until - timedelta(hours=24)).strftime(stamp),
                                            until.strftime(stamp)))
     if data is None:
         return [f"What was asked for could not be read: {said}"]
-    found = (((data.get("viewer") or {}).get("zones") or [{}])[0]).get("asked") or []
+    found = ((data.get("viewer") or {}).get("accounts") or [{}])[0]
     by_answer: Dict[str, int] = {}
     by_path: Dict[str, int] = {}
-    for row in found:
-        answer = str(row["dimensions"].get("cacheStatus") or "none").lower()
+    for row in found.get("asked") or []:
+        said_of = row.get("dimensions") or {}
+        if str(said_of.get("clientRequestHTTPHost") or "").lower() not in HOSTS:
+            continue
+        answer = str(said_of.get("cacheStatus") or "none").lower()
         by_answer[answer] = by_answer.get(answer, 0) + int(row["count"])
         if answer not in FROM_THE_EDGE:
-            path = str(row["dimensions"].get("clientRequestPath") or "?")
+            path = str(said_of.get("clientRequestPath") or "?")
             by_path[path] = by_path.get(path, 0) + int(row["count"])
-    lines = ["How the edge answered, last 24 hours (the 500 largest groups): "
-             + ", ".join(f"{name} {count:,}" for name, count in sorted(by_answer.items(), key=lambda item: -item[1])),
+    largest = lambda counts: sorted(counts.items(), key=lambda item: -item[1])  # noqa: E731
+    who = {str((row.get("dimensions") or {}).get("userAgentBrowser") or "unnamed"): int(row["count"])
+           for row in found.get("who") or []}
+    lines = ["How the edge answered, last 24 hours (the 1,000 largest groups): "
+             + (", ".join(f"{name} {count:,}" for name, count in largest(by_answer)) or "nothing was asked"),
+             "What asked, all of the account's names: "
+             + (", ".join(f"{name} {count:,}" for name, count in largest(who)) or "not said"),
              "", "| Asked of Pages, not answered from the edge's cache | Requests | Runs the Worker |", "|---|---:|---|"]
-    for path, count in sorted(by_path.items(), key=lambda item: -item[1])[:rows]:
+    for path, count in largest(by_path)[:rows]:
         lines.append(f"| `{path}` | {count:,} | {'no (`_routes.json`)' if kept_from_the_worker(path, rules) else 'yes'} |")
     return lines
 
@@ -244,6 +251,13 @@ def table(counts, dates: Sequence[date], now: datetime) -> List[str]:
     return lines
 
 
+def refused(unread: Dict[str, str]) -> bool:
+    """Whether Cloudflare said the token may not read, as against a question it
+    could not answer. 2026-12-26, the token that publishes the site: both
+    counts came back `authorization denied`."""
+    return any(re.search(r"(?i)authori[sz]|permission|forbidden|HTTP 40[13]", said) for said in unread.values())
+
+
 def compose(why: Sequence[str], unread: Dict[str, str], body: Sequence[str]) -> str:
     """The issue's words: what is wrong first, then what was read."""
     lines = [MARKER]
@@ -251,9 +265,11 @@ def compose(why: Sequence[str], unread: Dict[str, str], body: Sequence[str]) -> 
         lines += ["The usage meter cannot read how many Worker requests the account has used, so nothing here warns "
                   f"before the day's {ALLOWANCE:,} are gone:", "",
                   *(f"- **{name}**: {said}" for name, said in unread.items()), "",
-                  "The token in the `CLOUDFLARE_API_TOKEN` secret needs **Account → Account Analytics → Read** "
-                  "(Cloudflare dashboard → My Profile → API Tokens → the token → Edit). For the list of addresses, "
-                  "also **Zone → Analytics → Read** and **Zone → Zone → Read** on the site's zone.", ""]
+                  *(["The token in the `CLOUDFLARE_API_TOKEN` secret needs one more permission, **Account → Account "
+                     "Analytics → Read** (Cloudflare dashboard → My Profile → API Tokens → the token → Edit). The same "
+                     "permission reads the list of addresses.", ""] if refused(unread) else
+                    ["That is not a refusal of the token: the question itself was not understood, and "
+                     "`tools/cloudflare_usage.py` has to ask it another way.", ""])]
     if why:
         lines += [f"Cloudflare's free plan runs the site's Worker {ALLOWANCE:,} times a day, midnight to midnight UTC. "
                   "Past that the Worker stops until the next day:", "", *(f"- {reason}" for reason in why), ""]
@@ -320,7 +336,7 @@ def main(argv: Optional[Sequence[str]] = None, *, now: Optional[datetime] = None
              + {True: "goes on without its Worker: Pages answers with the files alone (fail open).",
                 False: "answers with an error page until midnight UTC (fail closed).",
                 None: "does what its Pages setting says, which this token could not read."}[open_],
-             "", *traffic(call, now, excluded())]
+             "", *traffic(call, account, now, excluded())]
     for name, said in unread.items():
         print(f"::warning title=Cloudflare's count of {name} could not be read::{said}")
     for reason in why:

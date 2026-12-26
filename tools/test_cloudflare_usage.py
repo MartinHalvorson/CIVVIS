@@ -28,13 +28,11 @@ class Cloudflare:
 
     def __init__(self, pages=None, workers=None, refused=()):
         self.pages, self.workers, self.refused = pages or {}, workers or {}, set(refused)
-        self.zone, self.asked, self.fail_open, self.queries = "z" * 32, [], True, []
+        self.asked, self.who, self.fail_open, self.queries = [], [], True, []
 
     def __call__(self, method, path, body=None):
         if path == "/graphql":
             return 200, self.graphql(body["query"])
-        if path.startswith("/zones"):
-            return (200, {"result": [{"id": self.zone}]}) if self.zone else (403, {"result": None})
         return 200, {"result": {"deployment_configs": {"production": {"fail_open": self.fail_open}}}}
 
     def graphql(self, query):
@@ -47,7 +45,14 @@ class Cloudflare:
                 days = re.findall(r'd(\d+): \w+\(limit: 1000, filter: \{datetime_geq: "([\d-]+)T', query)
                 return {"data": {"viewer": {"accounts": [{
                     f"d{index}": rows(**counts.get(day, {})) for index, day in days}]}}, "errors": None}
-        return {"data": {"viewer": {"zones": [{"asked": self.asked}]}}, "errors": None}
+        if "Traffic" in self.refused:
+            return {"data": None, "errors": [{"message": "authorization denied"}]}
+        return {"data": {"viewer": {"accounts": [{"asked": self.asked, "who": self.who}]}}, "errors": None}
+
+
+def group(count, path, answer, host="civvis.ai"):
+    return {"count": count, "dimensions": {"clientRequestHTTPHost": host, "clientRequestPath": path,
+                                           "cacheStatus": answer}}
 
 
 class TheCount(unittest.TestCase):
@@ -116,22 +121,33 @@ class WhatIsAskedFor(unittest.TestCase):
 
     def test_only_what_the_edge_did_not_answer_is_listed_and_the_worker_is_named(self):
         site = Cloudflare()
-        site.asked = [
-            {"count": 900, "dimensions": {"clientRequestPath": "/assets/app.js", "cacheStatus": "hit"}},
-            {"count": 300, "dimensions": {"clientRequestPath": "/", "cacheStatus": "dynamic"}},
-            {"count": 200, "dimensions": {"clientRequestPath": "/build.json", "cacheStatus": "dynamic"}},
-            {"count": 50, "dimensions": {"clientRequestPath": "/assets/app.js", "cacheStatus": "miss"}},
-        ]
-        lines = usage.traffic(site, NOON, ["/build.json"])
-        self.assertIn("hit 900, dynamic 500, miss 50", lines[0])
-        self.assertEqual(lines[4:], ["| `/` | 300 | yes |", "| `/build.json` | 200 | no (`_routes.json`) |",
+        site.asked = [group(900, "/assets/app.js", "hit"), group(300, "/", "dynamic"),
+                      group(200, "/build.json", "dynamic"), group(50, "/assets/app.js", "miss"),
+                      group(40, "/", "dynamic", host="www.civvis.ai")]
+        site.who = [{"count": 1200, "dimensions": {"userAgentBrowser": "Chrome"}},
+                    {"count": 330, "dimensions": {"userAgentBrowser": "Googlebot"}}]
+        lines = usage.traffic(site, ACCOUNT, NOON, ["/build.json"])
+        self.assertIn("hit 900, dynamic 540, miss 50", lines[0])
+        self.assertIn("Chrome 1,200, Googlebot 330", lines[1])
+        self.assertEqual(lines[5:], ["| `/` | 340 | yes |", "| `/build.json` | 200 | no (`_routes.json`) |",
                                      "| `/assets/app.js` | 50 | yes |"])
 
-    def test_a_token_that_cannot_see_the_zone_says_so(self):
+    def test_another_site_of_the_account_is_not_this_one(self):
         site = Cloudflare()
-        site.zone = None
-        (line,) = usage.traffic(site, NOON, [])
-        self.assertIn("could not be found", line)
+        site.asked = [group(5_000, "/", "dynamic", host="elsewhere.example")]
+        lines = usage.traffic(site, ACCOUNT, NOON, [])
+        self.assertIn("nothing was asked", lines[0])
+        self.assertEqual(len(lines), 5)
+
+    def test_the_one_question_reads_addresses_and_askers_of_the_account(self):
+        query = usage.traffic_query(ACCOUNT, "2026-12-25T12:00:00Z", "2026-12-26T12:00:00Z")
+        self.assertIn(f'accounts(filter: {{accountTag: "{ACCOUNT}"}})', query)
+        self.assertEqual(query.count('datetime_geq: "2026-12-25T12:00:00Z", datetime_leq: "2026-12-26T12:00:00Z"'), 2)
+        self.assertNotIn("zones(", query)
+
+    def test_a_list_that_cannot_be_read_says_so(self):
+        (line,) = usage.traffic(Cloudflare(refused={"Traffic"}), ACCOUNT, NOON, [])
+        self.assertIn("could not be read: authorization denied", line)
 
 
 class TheIssue(unittest.TestCase):
@@ -186,6 +202,12 @@ class TheIssue(unittest.TestCase):
         self.assertIn("Account Analytics", body)
         self.assertIn("not authorized", body)
         self.assertIn("cannot read", self.calls[1][2]["body"])
+
+    def test_a_question_cloudflare_did_not_understand_is_not_laid_on_the_token(self):
+        usage.update("owner/repo", [], {"Pages Functions": "unknown field requests"}, [])
+        body = self.calls[0][2]["body"]
+        self.assertNotIn("Account Analytics", body)
+        self.assertIn("ask it another way", body)
 
     def test_an_issue_somebody_else_wrote_is_not_ours(self):
         self.issues = [dict(self.issue("open"), body="no marker")]

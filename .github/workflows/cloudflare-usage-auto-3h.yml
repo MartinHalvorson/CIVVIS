@@ -45,40 +45,6 @@ jobs:
             /tools/site_watch.py
             /tools/_common.py
             /beta/_routes.json
-      - name: PROBE the analytics schema (temporary, removed before this merges)
-        if: github.event_name == 'pull_request'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          python3 - <<'PY'
-          import json, os, re, urllib.error, urllib.request
-
-          def ask(query):
-              request = urllib.request.Request(
-                  "https://api.cloudflare.com/client/v4/graphql", data=json.dumps({"query": query}).encode(),
-                  headers={"Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"],
-                           "Content-Type": "application/json"})
-              try:
-                  return json.load(urllib.request.urlopen(request, timeout=30))
-              except urllib.error.HTTPError as error:
-                  return {"http": error.code, "body": error.read().decode()[:300]}
-
-          def of(kind, name, keep):
-              shown = ask('{ __type(name: "%s") { %s { name } } }' % (name, kind))
-              rows = ((shown.get("data") or {}).get("__type") or {}).get(kind) or []
-              print(name, kind, "->", ", ".join(row["name"] for row in rows if re.search(keep, row["name"])) or str(shown)[:300])
-
-          wanted = r"(?i)^(cacheStatus|clientRequestPath|clientRequestHTTPHost|zoneTag|zoneName|requestSource|edgeResponseStatus|userAgentBrowser|botScoreSrcName|clientRequestHTTPMethodName|workersZoneName|originResponseStatus|upperTierColoName|sampleInterval|xRequestedWith|zoneVersion)$"
-          of("fields", "AccountHttpRequestsAdaptiveGroups", r".")
-          of("fields", "AccountHttpRequestsAdaptiveGroupsDimensions", wanted)
-          of("fields", "ZoneHttpRequestsAdaptiveGroupsDimensions", wanted)
-          of("inputFields", "AccountHttpRequestsAdaptiveGroupsFilter_InputObject", r"(?i)^(zoneTag|clientRequestHTTPHost|datetime_geq|datetime_leq|cacheStatus|requestSource)$")
-          of("enumValues", "AccountHttpRequestsAdaptiveGroupsOrderBy", r"^count_|^sum_visits")
-          of("enumValues", "ZoneHttpRequestsAdaptiveGroupsOrderBy", r"^count_|^sum_visits")
-          settings = ask('{ viewer { accounts(filter: {accountTag: "%s"}) { settings { pagesFunctionsInvocationsAdaptiveGroups { enabled maxDuration notOlderThan maxPageSize } workersInvocationsAdaptive { enabled maxDuration notOlderThan maxPageSize } httpRequestsAdaptiveGroups { enabled maxDuration notOlderThan maxPageSize } } } } }' % os.environ["CLOUDFLARE_ACCOUNT_ID"])
-          print("settings ->", json.dumps(settings)[:900])
-          PY
       - name: Read the day's Worker requests
         env:
           GH_TOKEN: ${{ github.token }}
