@@ -2462,7 +2462,7 @@ impl WorldMap {
     }
 
     /// The globe, if its cell numbers are this grid's tile indices.
-    fn cells_are_tiles(&self) -> Option<&crate::sphere::Sphere> {
+    pub fn cells_are_tiles(&self) -> Option<&crate::sphere::Sphere> {
         self.sphere().filter(|_| {
             self.cells_in_order && std::sync::Arc::ptr_eq(&self.adjacency_slot, &self.tiles.slot)
         })

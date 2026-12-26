@@ -1911,6 +1911,30 @@ impl Game {
                 return visible;
             }
         }
+        // The globe keeps these rays together. A sweep can read each
+        // target by cell number on a grid still in cell order. Only ask
+        // how high it stands when some cover rises above the observer.
+        if !flying {
+            if let Some(sphere) = self.map.cells_are_tiles() {
+                let done = sphere.visit_short_sight(
+                    from,
+                    radius,
+                    |to, steps| self.draw_short_sight_arc(sphere, from, to, steps),
+                    |index, interior| {
+                        if interior.iter().all(|&pos| {
+                            let cover = self.blocker_height_via(heights, pos, see_through_woods);
+                            cover <= viewer_height
+                                || cover < self.sight_height_via_index(heights, index)
+                        }) {
+                            visible.insert(index);
+                        }
+                    },
+                );
+                if done {
+                    return visible;
+                }
+            }
+        }
         // Sight range is a hard cap in Civ VI. Elevation decides what a unit can
         // see *past*, never how far it can see: a Mountain outside a Settler's
         // three tiles stays dark until something walks close enough to it.

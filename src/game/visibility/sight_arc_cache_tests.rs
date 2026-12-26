@@ -124,3 +124,58 @@ fn long_sight_arcs_retain_original_scalar_path() {
         }
     }
 }
+
+#[test]
+fn short_globe_sweeps_see_exactly_the_individual_rays() {
+    let mut game = globe_game();
+    for map in [
+        crate::world::WorldMap::globe(3),
+        crate::world::WorldMap::solid(crate::sphere::Solid::Tetrahedron, 5),
+    ] {
+        game.map = map;
+        for pass in 0..2 {
+            for (i, tile) in game.map.tiles.values_mut().enumerate() {
+                tile.terrain = if (i + pass) % 7 == 0 {
+                    crate::name!("mountain")
+                } else {
+                    crate::name!("plains")
+                };
+                tile.hills = (i + pass) % 3 == 0;
+                tile.feature = ((i + pass) % 4 == 0).then_some(crate::name!("forest"));
+            }
+            let mut field = HeightField::for_map(1, game.map.tiles.len());
+            for &from in game.map.tiles.keys() {
+                for radius in [2, 3, 1, 4] {
+                    for (height, woods, flying) in [
+                        (0, false, false),
+                        (1, true, false),
+                        (-1, true, false),
+                        (0, false, true),
+                    ] {
+                        let got = game
+                            .visible_tiles_from(&mut field, from, radius, height, woods, flying);
+                        let mut expected = TileBits::with_capacity(game.map.tiles.len());
+                        for to in game.wdisk(from, radius) {
+                            let d = game.wdist(from, to);
+                            if flying
+                                || d <= 1
+                                || game.arc_is_clear_uncached(
+                                    &mut HeightField::none(),
+                                    from,
+                                    to,
+                                    d,
+                                    height,
+                                    game.sight_height(to),
+                                    woods,
+                                )
+                            {
+                                game.mark_visible(&mut expected, to);
+                            }
+                        }
+                        assert!(got == expected, "{from:?} radius {radius} height {height} woods {woods} flying {flying}");
+                    }
+                }
+            }
+        }
+    }
+}
