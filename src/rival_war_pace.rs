@@ -202,6 +202,8 @@ use crate::game::{Action, DiplomaticDeal, Game, Item};
 use crate::reasoning::Journal;
 
 pub mod rival_army;
+pub mod rival_cities;
+pub mod rival_eras;
 pub mod rival_moods;
 pub mod rival_wonders;
 
@@ -288,7 +290,9 @@ pub struct Pace {
     pub own_wars: bool,
     /// `--rival-mod rhai-5-live`: the chair keeps the live army
     /// (`rival_army`) and joins a war just opened on a measured seat at
-    /// [`JOINS`].
+    /// [`JOINS`]. At Deity among four players or more it also settles at the
+    /// live pace (`rival_cities`) and reaches each era when a live rival does
+    /// (`rival_eras`).
     pub live_army: bool,
     /// `--rival-mod rhai-5-moods`: the chair's wars and friendships follow its
     /// relationship with each measured seat (`rival_moods`), in place of the
@@ -773,6 +777,11 @@ impl Ai for PacedSeat {
                 self.vetoed_walls += veto_walls(g, pid, pace.seed, walls_pct);
             }
             if pace.live_army {
+                // Ahead of the army: it leaves a city alone that trains a unit.
+                if rival_cities::follows(g) {
+                    rival_cities::keep(g, pid);
+                    rival_eras::keep(g, pid, pace.seed);
+                }
                 rival_army::keep(g, pid, pace.seed);
                 rival_wonders::keep(g, pid);
             }
