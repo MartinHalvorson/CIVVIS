@@ -22,7 +22,7 @@ fn two_major_board() -> Game {
 // Every native read reports the minimum establishment age, even when the
 // same governor has been in this city for decades. Refresh before every
 // decision, including an extra frame while the assignment is in flight.
-fn check_live_move(template: &Game, plan: &StrategicPlan, name: &str, wait: u32, to: u32) {
+fn check_live_post(template: &Game, plan: &StrategicPlan, name: &str, wait: u32, to: u32) {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.live_governor_assignment_adapter = true;
     ai.disable_pingala_earns_the_launch();
@@ -46,7 +46,7 @@ fn check_live_move(template: &Game, plan: &StrategicPlan, name: &str, wait: u32,
         assert_eq!(decide(&mut ai, turn), from);
         assert_eq!(decide(&mut ai, turn), from);
     }
-    assert_eq!(decide(&mut ai, due), to, "{name} should move at age {wait}");
+    assert_eq!(decide(&mut ai, due), to, "{name} at age {wait}");
     assert_eq!(decide(&mut ai, due), from, "one request on a lagging host");
     assert_eq!(
         decide(&mut ai, due + 1),
@@ -124,7 +124,7 @@ fn amani_targets_contested_suzerain_flip_over_locked_lead_and_legacy_stays_uncha
         target_city: None,
         assessed_turn: 80,
     };
-    check_live_move(&g, &plan, "amani", 10, flip_city);
+    check_live_post(&g, &plan, "amani", 10, flip_city);
     // A planned Envoy may never cross the bridge. Without this one the
     // destination would only tie 3-3, or we would leave a one-Envoy lead.
     for player in [flip, locked] {
@@ -212,7 +212,10 @@ fn vertical_integration_magnus_relocates_to_spaceport_with_overlapping_izs() {
         target_city: None,
         assessed_turn: 80,
     };
-    check_live_move(&g, &plan, "magnus", 12, sp_city);
+    check_live_post(&g, &plan, "magnus", 12, sp_city);
+    let mut endangered = plan.clone();
+    endangered.threatened_city = Some(sp_city);
+    check_live_post(&g, &endangered, "magnus", 12, cap);
     modern.relocate_governors_for_payoff(&mut g, 0, &plan);
     assert_eq!(
         g.players[0].governor_roster["magnus"].city,
@@ -271,5 +274,26 @@ fn curator_pingala_scores_great_work_hub_above_empty_city() {
         target_city: None,
         assessed_turn: g.turn,
     };
-    check_live_move(&g, &plan, "pingala", 12, city_b);
+    check_live_post(&g, &plan, "pingala", 12, city_b);
+
+    // Turn 225 in the recorded game ending 20261214T224818Z: Olympia
+    // had more works but needed loyalty relief, and Washington had one
+    // turn left on its laser. Test each reason to stay independently.
+    let mut captured = g.clone();
+    captured.cities.get_mut(&city_b).unwrap().loyalty = 50.0;
+    check_live_post(&captured, &plan, "pingala", 12, city_a);
+    g.players[0]
+        .governor_roster
+        .get_mut("pingala")
+        .unwrap()
+        .promotions
+        .insert("space_initiative".into());
+    let capital = g.cities.get_mut(&city_a).unwrap();
+    capital
+        .districts
+        .insert(crate::name!("spaceport"), capital.pos);
+    capital.queue = vec![Item::Project {
+        project: crate::name!("terrestrial_laser_station"),
+    }];
+    check_live_post(&g, &plan, "pingala", 12, city_a);
 }
