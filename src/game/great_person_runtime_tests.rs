@@ -1567,9 +1567,9 @@ fn the_opening_offer_of_every_class_is_pinned() {
     }
 }
 
-/// The class lists built at load name, at every step, the person the walk
-/// over the whole ruleset names: for every class, retiring its people one at
-/// a time in the order offered, and with a ruleset that has no lists at all.
+/// The class lists name, at every step, the person the walk over the whole
+/// ruleset names: for every class, retiring its people one at a time in the
+/// order offered, and after the rules were edited.
 #[test]
 fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     let (mut game, _, _) = scientist_game(7);
@@ -1591,7 +1591,6 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
         .map(|spec| spec.kind.clone())
         .collect();
     assert!(kinds.len() >= 9, "{kinds:?}");
-    assert!(!game.rules.great_people_by_kind.is_empty());
     let mut offered = 0;
     for kind in kinds.iter().map(String::as_str).chain(["no_such_class"]) {
         loop {
@@ -1606,9 +1605,8 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     }
     assert_eq!(offered, game.rules.great_people.len());
 
-    // A ruleset edited after load no longer matches its lists, and walks:
-    // trimmed, added to, and with one person swapped for another (the
-    // totals agree, a listed person is gone).
+    // Edited rules list the people they have: trimmed, added to, and with one
+    // person swapped for another.
     game.retired_great_people.clear();
     game.great_person_offer_costs.clear();
     let loaded = game.rules.clone();
@@ -1645,17 +1643,6 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
                 .map(|(id, _)| id.to_string());
             assert_eq!(asked, walk(&game, kind), "edit {index}, {kind}");
         }
-    }
-
-    // A ruleset put together without the loader carries no lists, and walks.
-    game.rules = loaded;
-    game.edit_rules().great_people_by_kind = Default::default();
-    for kind in &kinds {
-        let walked = game
-            .current_great_person(kind)
-            .map(|(id, _)| id.to_string());
-        assert_eq!(walked, walk(&game, kind), "{kind}");
-        assert!(walked.is_some(), "{kind}");
     }
 }
 

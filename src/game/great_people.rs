@@ -162,7 +162,9 @@ struct GpPolicyInfo {
 }
 
 pub(super) struct GpKindIndex {
-    listed_total: usize,
+    /// The classes and their people ([`crate::rules::RuleSheet::great_people_by_kind`]).
+    people: crate::specmap::SpecMap<Vec<Name>>,
+    /// The people of the nine classes the game ships.
     by_slot: [Box<[Name]>; 9],
     /// `0` = absent, `1..=N` -> index into `buildings`.
     building_slot: Box<[u16]>,
@@ -229,10 +231,9 @@ impl GpKindIndex {
     #[cold]
     #[inline(never)]
     fn build(rules: &crate::rules::Rules) -> Self {
-        let listed_total: usize = rules.great_people_by_kind.values().map(Vec::len).sum();
+        let people = rules.great_people_by_kind();
         let by_slot = std::array::from_fn(|i| {
-            rules
-                .great_people_by_kind
+            people
                 .get(GP_KIND_NAMES[i])
                 .cloned()
                 .unwrap_or_default()
@@ -404,7 +405,7 @@ impl GpKindIndex {
         }
 
         Self {
-            listed_total,
+            people,
             by_slot,
             building_slot: building_slot.into_boxed_slice(),
             buildings: buildings.into_boxed_slice(),
@@ -754,59 +755,30 @@ impl Game {
         left
     }
 
-    /// Everybody of a class, by era and then id. The list made at load serves
-    /// unless the ruleset was edited since (tests trim it with `retain` or add
-    /// to it with `insert`).
-    fn great_people_of(&self, kind: &str) -> std::borrow::Cow<'_, [Name]> {
-        let rules = &self.rules;
-        let lists = &rules.great_people_by_kind;
-        let listed = lists.values().map(Vec::len).sum::<usize>();
-        let people = lists.get(kind).map_or(&[][..], Vec::as_slice);
-        if listed == rules.great_people.len()
-            && people
-                .iter()
-                .all(|id| rules.great_people.get_interned(*id).is_some())
-        {
-            return people.into();
-        }
-        let mut people: Vec<Name> = rules
-            .great_people
-            .iter()
-            .filter(|(_, spec)| spec.kind == kind)
-            .map(|(id, _)| *id)
-            .collect();
-        people.sort_by_key_shared(|id| (rules.great_people[*id].era, *id));
-        people.into()
+    /// The Great Person classes of these rules.
+    pub(crate) fn great_person_classes(&self) -> impl Iterator<Item = Name> + '_ {
+        gp_kind_index(&self.rules).people.keys().copied()
+    }
+
+    /// Everybody of a class, by era and then id.
+    fn great_people_of(&self, kind: &str) -> &[Name] {
+        let people = &gp_kind_index(&self.rules).people;
+        people.get(kind).map_or(&[], Vec::as_slice)
     }
 
     fn current_great_person_with_id(
         &self,
         kind: &str,
-    ) -> Option<(Option<Name>, &str, &crate::rules::GreatPersonSpec)> {
-        let rules = &self.rules;
-        let cached = gp_kind_slot(kind).and_then(|slot| {
-            self.with_gp_market_cache_mut(|entry| {
-                if let Some(found) = entry.current[slot] {
-                    return Some(found);
-                }
-                let idx = gp_kind_index(rules);
-                if idx.listed_total != rules.great_people.len() {
-                    return None;
-                }
-                let found = self.person_on_offer(&idx.by_slot[slot]);
-                entry.current[slot] = Some(found);
-                Some(found)
-            })
-        });
-        let listed = |id: Name| {
-            let spec = rules.great_people.get_interned(id)?;
-            Some((Some(id), id.as_str(), spec))
-        };
-        match cached {
-            Some(None) => None,
-            Some(Some(id)) if rules.great_people.get_interned(id).is_some() => listed(id),
-            _ => listed(self.person_on_offer(&self.great_people_of(kind))?),
-        }
+    ) -> Option<(Name, &crate::rules::GreatPersonSpec)> {
+        let id = match gp_kind_slot(kind) {
+            Some(slot) => self.with_gp_market_cache_mut(|entry| {
+                *entry.current[slot].get_or_insert_with(|| {
+                    self.person_on_offer(&gp_kind_index(&self.rules).by_slot[slot])
+                })
+            }),
+            None => self.person_on_offer(self.great_people_of(kind)),
+        }?;
+        Some((id, self.rules.great_people.get_interned(id)?))
     }
 
     pub fn current_great_person(
@@ -814,7 +786,7 @@ impl Game {
         kind: &str,
     ) -> Option<(&str, &crate::rules::GreatPersonSpec)> {
         self.current_great_person_with_id(kind)
-            .map(|(_, id, spec)| (id, spec))
+            .map(|(id, spec)| (id.as_str(), spec))
     }
 
     /// A class can run out through recruitment or the Great Merchant
@@ -890,7 +862,7 @@ impl Game {
                 self.great_person_offer_costs.contains_key(id.as_str())
                     && !self.retired_great_people.contains(id.as_str())
             });
-            let next = self.next_in_class(&people);
+            let next = self.next_in_class(people);
             if waiting || next.is_empty() {
                 continue;
             }
@@ -912,7 +884,7 @@ impl Game {
         });
         let id = match known {
             Some(id) => {
-                for other in self.great_people_of(kind).into_owned() {
+                for other in self.great_people_of(kind).to_vec() {
                     if !self.retired_great_people.contains(other.as_str())
                         && self.great_person_offer_costs.contains_key(other.as_str())
                     {
@@ -953,13 +925,9 @@ impl Game {
                 }
                 self.great_person_market_cost(person)
             });
-            let listed = gp_kind_index(&self.rules).listed_total;
-            let can_cache = listed == self.rules.great_people.len();
-            if can_cache {
-                self.with_gp_market_cache_mut(|entry| {
-                    entry.offer_cost[slot] = Some(resolved);
-                });
-            }
+            self.with_gp_market_cache_mut(|entry| {
+                entry.offer_cost[slot] = Some(resolved);
+            });
             if let Some(cost) = resolved {
                 return cost;
             }
@@ -1005,13 +973,9 @@ impl Game {
                 } else {
                     self.great_person_market_cost(person)
                 };
-                let listed = gp_kind_index(&self.rules).listed_total;
-                let can_cache = listed == self.rules.great_people.len();
-                if can_cache {
-                    self.with_gp_market_cache_mut(|entry| {
-                        entry.offer_cost[slot] = Some(Some(c));
-                    });
-                }
+                self.with_gp_market_cache_mut(|entry| {
+                    entry.offer_cost[slot] = Some(Some(c));
+                });
                 c
             }
         } else {
@@ -1748,8 +1712,8 @@ impl Game {
     /// them to the client so a card with enough points but no Recruit button
     /// can say what is missing instead of looking broken.
     pub(crate) fn great_person_blocker(&self, pid: usize, kind: &str) -> Option<String> {
-        let (gp_id, _, spec) = self.current_great_person_with_id(kind)?;
-        self.validate_great_person_activation_status(pid, kind, gp_id, spec)
+        let (gp_id, spec) = self.current_great_person_with_id(kind)?;
+        self.validate_great_person_activation_status(pid, kind, Some(gp_id), spec)
             .err()
             .map(GpActivationBlocker::into_message)
     }
@@ -1807,11 +1771,7 @@ impl Game {
             GpActivationReqs::default()
         } else if let Some(id) = gp_id {
             let idx = gp_kind_index(&self.rules);
-            if idx.listed_total == self.rules.great_people.len() {
-                idx.activation_reqs(id)
-            } else {
-                GpActivationReqs::from_effects(&spec.effects)
-            }
+            idx.activation_reqs(id)
         } else {
             GpActivationReqs::from_effects(&spec.effects)
         };
@@ -1931,8 +1891,8 @@ impl Game {
 
     pub(crate) fn can_activate_current_great_person(&self, pid: usize, kind: &str) -> bool {
         self.current_great_person_with_id(kind)
-            .is_some_and(|(gp_id, _, spec)| {
-                self.validate_great_person_activation_status(pid, kind, gp_id, spec)
+            .is_some_and(|(gp_id, spec)| {
+                self.validate_great_person_activation_status(pid, kind, Some(gp_id), spec)
                     .is_ok()
             })
     }
