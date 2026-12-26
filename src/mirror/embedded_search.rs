@@ -90,7 +90,7 @@ impl Frame {
         self.heads.resize(1 << 14, 0);
         self.previous.clear();
         self.previous.reserve(bytes.len() / 4);
-        for (i, word) in bytes.chunks_exact(4).enumerate() {
+        for (i, word) in bytes.as_chunks::<4>().0.iter().enumerate() {
             let head = &mut self.heads[bucket(word)];
             self.previous.push(*head);
             *head = i as u32 + 1;
