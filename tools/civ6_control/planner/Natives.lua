@@ -2,8 +2,6 @@
 -- compare a machine word at a time with carries and masks, which is the one
 -- thing Lua is worst at. Each keeps the original's arguments and results.
 do
-    local W = 4294967296
-
     -- memchr::memchr(out: *mut Option<usize>, needle, haystack, length)
     function X.memchr(m,out,needle,a,n)
         needle = needle%256
@@ -59,7 +57,7 @@ do
         local load8 = M.load8
         for i=0,n-1 do
             local x, y = load8(m,a+i), load8(m,b+i)
-            if x~=y then return (x-y)%W end
+            if x~=y then return (x-y)%4294967296 end
         end
         return 0
     end
