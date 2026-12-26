@@ -142,3 +142,7 @@ idle-army-takes-the-open-city
 # power ratio. Live Hot Seat games to 2026-12-25: 5 of 12 massed-on cities without Walls
 # fell inside 30 turns of the war, and 5 of 60 with their first Walls.
 frontier-walls-read-the-massing
+
+# A coastal Religion founder with a rival still to meet researches Cartography first. The
+# filmed Religion seats learned it on turns 94 to 100 and met their last rivals after it.
+religion-founder-heads-for-the-ocean
