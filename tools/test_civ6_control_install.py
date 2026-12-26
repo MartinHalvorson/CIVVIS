@@ -28,7 +28,8 @@ class InstalledScriptSizeTest(unittest.TestCase):
     def test_every_installed_script_keeps_sixteen_kib_of_headroom(self) -> None:
         for name in install.SCRIPTS:
             source = (install.MOD_SOURCE / name).read_text()
-            size = len(install.installed_lua(source).encode("utf-8")) + self.PRELUDE_ALLOWANCE
+            body = install.agent_body() if name == "CivvisControlAgent.lua" else install.installed_lua(source)
+            size = len(body.encode("utf-8")) + self.PRELUDE_ALLOWANCE
             self.assertLess(size, install.LUA_SIZE_KNOWN_GOOD - self.HEADROOM,
                             f"{name} installs at ~{size} bytes")
 
@@ -52,8 +53,16 @@ class InstalledScriptSizeTest(unittest.TestCase):
             self.assertEqual(install.installed_lua(source, compact=True), source)
 
     def test_single_player_body_leaves_room_for_crlf(self) -> None:
-        self.assertLess(len(solo.body().replace("\n", "\r\n").encode("utf-8")),
+        self.assertEqual(install.agent_body(), solo.body())
+        self.assertLess(len(solo.body().replace("\n", "\r\n").encode("utf-8")) + self.PRELUDE_ALLOWANCE,
                         install.LUA_SIZE_KNOWN_GOOD - self.HEADROOM)
+
+    def test_script_on_disk_has_the_exact_bytes_checked_for_size(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "seat.lua"
+            script = 'local seat = "São Paulo"\nreturn seat\n'
+            install._write_script(path, script)
+            self.assertEqual(path.read_bytes(), script.encode("utf-8"))
 
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_single_player_body_compiles_identically(self) -> None:
@@ -93,7 +102,7 @@ class InstalledScriptSizeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             mod = Path(tmp) / "mod"
             mod.mkdir()
-            big = "local x = 1\n" * (install.LUA_SIZE_KNOWN_GOOD // 12 + 10)
+            big = 'local x="' + "a" * install.LUA_SIZE_KNOWN_GOOD + '"\n'
             (mod / "CivvisControlAgent.lua").write_text(big)
             with patch.object(install, "MOD_SOURCE", mod), \
                     patch.object(install, "check_syntax", return_value=None):
