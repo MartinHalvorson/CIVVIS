@@ -2137,6 +2137,8 @@ impl Game {
         // India's cities follow every religion with a follower, not only the
         // majority: an Amenity from each, and each one's follower belief.
         let reads_every_faith = self.gains_every_follower_belief(other);
+        // Any empire's Temple of Artemis pays the Camps of this one.
+        let temple = self.cities.temple_of_artemis();
         let cache = self.query_memo.public_city_rates.borrow();
         out_city_sigs.clear();
         self.cities.with_ids_for_owner(other, |cids| {
@@ -2197,6 +2199,8 @@ impl Game {
                 // Complete per-city signature: everything local to `cid` plus
                 // its per-city tile epoch, garrison flag, and touching routes.
                 let mut ch = StampMix::new(0x636c_6f63_3031);
+                ch.bool(temple.is_some());
+                ch.pos(temple.unwrap_or_default());
                 ch.u64(u64::from(c.id));
                 ch.pos(c.pos);
                 ch.u64(c.pop as i64 as u64);
@@ -2511,6 +2515,9 @@ impl Game {
         cgk.u64(owner_tile_epoch);
         cgk.u64(per_city_player_stamp);
         cgk.u64(ctx.routes_stamp[other].finish());
+        let temple = self.cities.temple_of_artemis();
+        cgk.bool(temple.is_some());
+        cgk.pos(temple.unwrap_or_default());
         if need_garrison {
             cgk.u64(self.units.sight_epoch());
         }
@@ -5057,6 +5064,10 @@ impl Game {
         if any_hidden_unit_on_own_tile || self.game_mode("monopolies") {
             return false;
         }
+        // It pays the Camps of every empire, and the view may not know of it.
+        if self.cities.temple_of_artemis() != view.cities.temple_of_artemis() {
+            return false;
+        }
         let player = &self.players[pid];
         if player.alliances.values().any(|a| a.ends > self.turn) {
             return false;
@@ -5091,12 +5102,8 @@ impl Game {
         pid: usize,
         cid: u32,
         need_route_walk: bool,
-        temple_artemis: Name,
     ) -> bool {
         let city = &self.cities[&cid];
-        if city.wonders.contains_key(&temple_artemis) {
-            return false;
-        }
         for r in &self.routes {
             if r.dest == cid && r.owner != pid {
                 return false;
@@ -5421,7 +5428,6 @@ impl Game {
                             view.query_memo.own_yields_stamp.set(kept_stamp);
                         }
                     }
-                    let temple_artemis = crate::name!("temple_artemis");
                     let can_bridge_emp = !changed_cids.is_empty()
                         && self.can_bridge_own_yields_to_view(
                             view,
@@ -5452,13 +5458,7 @@ impl Game {
                                         .is_some_and(|(k, _)| k.plans.contains_key(&cid));
                                 if same_lux
                                     && kept_ready
-                                    && self.own_city_view_equiv(
-                                        view,
-                                        pid,
-                                        cid,
-                                        need_route_walk,
-                                        temple_artemis,
-                                    )
+                                    && self.own_city_view_equiv(view, pid, cid, need_route_walk)
                                 {
                                     bridged_any_partial = true;
                                     if carry_yields {
@@ -5540,7 +5540,6 @@ impl Game {
                 }
             } else {
                 let _memo = view.query_memo();
-                let temple_artemis = crate::name!("temple_artemis");
                 let can_bridge_emp =
                     self.can_bridge_own_yields_to_view(view, pid, any_hidden_unit_on_own_tile);
                 let (view_lux_opt_pre, self_lux_pre) = if can_bridge_emp {
@@ -5572,13 +5571,7 @@ impl Game {
                                     .is_some_and(|(k, _)| k.plans.contains_key(&cid));
                             if same_lux
                                 && kept_ready
-                                && self.own_city_view_equiv(
-                                    view,
-                                    pid,
-                                    cid,
-                                    need_route_walk,
-                                    temple_artemis,
-                                )
+                                && self.own_city_view_equiv(view, pid, cid, need_route_walk)
                             {
                                 any_bridged = true;
                                 if carry_yields {

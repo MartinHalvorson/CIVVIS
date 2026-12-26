@@ -139,8 +139,12 @@ const IMP_AMENITY_NATIONAL_PARK: u8 = 1;
 const IMP_AMENITY_MOUND: u8 = 2;
 const IMP_AMENITY_LOCAL: u8 = 4;
 const IMP_AMENITY_CITY_PARK_WATER: u8 = 8;
+/// A Camp, a Pasture or a Plantation: an Amenity near the Temple of Artemis.
+const IMP_AMENITY_NEAR_ARTEMIS: u8 = 16;
 
 pub(crate) struct AmenityRuleTables {
+    /// How far the Temple of Artemis reaches, in tiles.
+    artemis_range: i32,
     /// Dense slot index (`u16::MAX` = no amenity/geothermal flags) keyed by feature `Name::id()`.
     feature_slot: Vec<u16>,
     feature_entries: Box<[FeatureAmenityEntry]>,
@@ -259,6 +263,11 @@ impl AmenityRuleTables {
         for (name, _) in &rules.improvements {
             max_imp = max_imp.max(name.id() as usize);
         }
+        let artemis_range = rules
+            .wonders
+            .get("temple_artemis")
+            .and_then(|spec| spec.effects.get("improvement_amenity_range"))
+            .map_or(0, |range| *range as i32);
         let mut imp_slot = vec![u16::MAX; max_imp + 1];
         let mut imp_meta: Vec<ImpMeta> = Vec::with_capacity(rules.improvements.len() + 2);
         let mut imp_amenity_entries: Vec<ImpAmenityEntry> = Vec::new();
@@ -270,6 +279,11 @@ impl AmenityRuleTables {
             }
             if *name == mound {
                 aflags |= IMP_AMENITY_MOUND;
+            }
+            if artemis_range > 0
+                && (*name == names.camp || *name == names.pasture || *name == names.plantation)
+            {
+                aflags |= IMP_AMENITY_NEAR_ARTEMIS;
             }
             let mut ia = 0.0;
             let mut wa = 0.0;
@@ -645,15 +659,11 @@ impl AmenityRuleTables {
                 0.0
             };
             let has_special_amenity = !spec.effects.is_empty()
-                && (spec
+                && spec
                     .effects
-                    .get_name(names.improvement_amenity_range)
-                    .is_some()
-                    || spec
-                        .effects
-                        .get_name(names.adjacent_lake_amenity)
-                        .unwrap_or(0.0)
-                        != 0.0);
+                    .get_name(names.adjacent_lake_amenity)
+                    .unwrap_or(0.0)
+                    != 0.0;
             let regional_faith = if spec.effects.is_empty() {
                 0.0
             } else {
@@ -761,6 +771,7 @@ impl AmenityRuleTables {
         }
 
         Self {
+            artemis_range,
             feature_slot,
             feature_entries: feature_entries.into_boxed_slice(),
             imp_slot,
@@ -986,7 +997,6 @@ struct AmenityNames {
     city_park: Name,
     geothermal_fissure_amenity: Name,
     city_luxury_amenity: Name,
-    improvement_amenity_range: Name,
     adjacent_lake_amenity: Name,
     natural_history: Name,
     amenity_two_specialty: Name,
@@ -1035,7 +1045,6 @@ impl AmenityNames {
             city_park: Name::new("city_park"),
             geothermal_fissure_amenity: Name::new("geothermal_fissure_amenity"),
             city_luxury_amenity: Name::new("city_luxury_amenity"),
-            improvement_amenity_range: Name::new("improvement_amenity_range"),
             adjacent_lake_amenity: Name::new("adjacent_lake_amenity"),
             natural_history: Name::new("natural_history"),
             amenity_two_specialty: Name::new("amenity_two_specialty"),
@@ -2760,20 +2769,56 @@ impl Game {
         self.city_local_amenities_inner(city, None, None, &mut ignored_park_flag)
     }
 
+    /// Pamukkale's second Amenity: `PAMUKKALE_AMENITY_ENTERTAINMENT_COMPLEX`
+    /// asks for a working Entertainment Complex beside the plot of its
+    /// subject, and its subject is the city. So it is the City Center that
+    /// has to stand beside one, whoever's it is, and not the wonder.
     #[cold]
     #[inline(never)]
-    fn tile_is_adjacent_to_ent_complex(&self, index: usize, ent_complex: Name) -> bool {
-        let tiles = self.map.tiles.values().as_slice();
-        let fallback_nbrs;
-        let nbrs = match self.map.cached_neighbor_indices() {
-            Some(adj) => adj[index].as_slice(),
-            None => {
-                fallback_nbrs = self.map.neighbor_indices(index);
-                fallback_nbrs.as_slice()
-            }
+    fn center_is_beside_an_entertainment_complex(&self, center: Pos) -> bool {
+        self.nbrs(center).into_iter().any(|beside| {
+            self.map.get(beside).is_some_and(|tile| {
+                !tile.pillaged
+                    && tile.district.is_some_and(|district| {
+                        self.district_is_family(district, crate::name!("entertainment_complex"))
+                    })
+            })
+        })
+    }
+
+    fn natural_wonder_amenities(&self, center: Pos, entry: FeatureAmenityEntry) -> f64 {
+        let mut supply = 0.0;
+        if entry.flags & FEAT_AMENITY_LOCAL != 0 {
+            supply += entry.city_amenity;
+        }
+        if entry.flags & FEAT_AMENITY_ENT_ADJ != 0
+            && self.center_is_beside_an_entertainment_complex(center)
+        {
+            supply += entry.ent_adj_amenity;
+        }
+        supply
+    }
+
+    /// An Amenity for each of the city's own Camps, Pastures and Plantations
+    /// within reach of the Temple of Artemis, whoever built it. The rows sit
+    /// on the improvement and name `SINGLE_CITY`: the city that owns it.
+    fn amenities_near_artemis(&self, city: &City, tables: &AmenityRuleTables) -> f64 {
+        let Some(temple) = self.cities.temple_of_artemis() else {
+            return 0.0;
         };
-        nbrs.iter()
-            .any(|&nb| tiles[nb as usize].district == Some(ent_complex))
+        city.owned_tiles
+            .iter()
+            .filter(|&&at| {
+                self.wdist(at, temple) <= tables.artemis_range
+                    && self.map.get(at).is_some_and(|tile| {
+                        !tile.pillaged
+                            && tile
+                                .improvement
+                                .and_then(|improvement| tables.imp_amenity_entry(improvement))
+                                .is_some_and(|entry| entry.flags & IMP_AMENITY_NEAR_ARTEMIS != 0)
+                    })
+            })
+            .count() as f64
     }
 
     #[cold]
@@ -2799,28 +2844,19 @@ impl Game {
         index: usize,
         tile: &Tile,
         tables: &AmenityRuleTables,
-        ent_complex: Name,
-        feature_supply: &mut f64,
+        wonder: &mut Option<FeatureAmenityEntry>,
         improvement_supply: &mut f64,
         mound_count: &mut usize,
+        near_artemis: &mut bool,
         saw_national_park: &mut bool,
     ) {
         if tile.feature.is_none() && tile.improvement.is_none() {
             return;
         }
         if let Some(feature) = tile.feature {
+            // Pamukkale covers two tiles and pays the city that has it once.
             if let Some(fe) = tables.feature_entry(feature) {
-                let ff = fe.flags;
-                if ff & FEAT_AMENITY_LOCAL != 0 {
-                    *feature_supply += fe.city_amenity;
-                }
-                // Pamukkale grants one more Amenity while its plot is adjacent to
-                // an Entertainment Complex.
-                if ff & FEAT_AMENITY_ENT_ADJ != 0
-                    && self.tile_is_adjacent_to_ent_complex(index, ent_complex)
-                {
-                    *feature_supply += fe.ent_adj_amenity;
-                }
+                *wonder = Some(fe);
             }
         }
         if let Some(improvement) = tile.improvement {
@@ -2830,6 +2866,7 @@ impl Game {
                     *saw_national_park = true;
                 }
                 if !tile.pillaged {
+                    *near_artemis |= imf & IMP_AMENITY_NEAR_ARTEMIS != 0;
                     if imf & IMP_AMENITY_MOUND != 0 {
                         *mound_count += 1;
                     }
@@ -2852,13 +2889,13 @@ impl Game {
         &self,
         city: &City,
         tables: &AmenityRuleTables,
-        ent_complex: Name,
         saw_national_park: &mut bool,
-    ) -> (f64, f64, usize) {
+    ) -> (Option<FeatureAmenityEntry>, f64, usize, bool) {
         let tiles = self.map.tiles.values().as_slice();
-        let mut feature_supply = 0.0_f64;
+        let mut wonder = None;
         let mut improvement_supply = 0.0_f64;
         let mut mound_count = 0_usize;
+        let mut near_artemis = false;
         for &position in &city.owned_tiles {
             let Some(index) = self.map.tiles.index_of(position) else {
                 continue;
@@ -2867,14 +2904,14 @@ impl Game {
                 index,
                 &tiles[index],
                 tables,
-                ent_complex,
-                &mut feature_supply,
+                &mut wonder,
                 &mut improvement_supply,
                 &mut mound_count,
+                &mut near_artemis,
                 saw_national_park,
             );
         }
-        (feature_supply, improvement_supply, mound_count)
+        (wonder, improvement_supply, mound_count, near_artemis)
     }
 
     #[cold]
@@ -2924,7 +2961,6 @@ impl Game {
     #[inline(never)]
     fn add_wonder_special_amenities(
         &self,
-        pid: usize,
         city: &City,
         tables: &AmenityRuleTables,
         names: &AmenityNames,
@@ -2942,26 +2978,6 @@ impl Game {
             let spec = &self.rules.wonders[wonder];
             if spec.effects.is_empty() {
                 continue;
-            }
-            if let Some(range) = spec.effects.get_name(names.improvement_amenity_range) {
-                let mut count = 0usize;
-                self.map
-                    .for_each_disk(*position, range as i32, |candidate| {
-                        if self.map.get(candidate).is_some_and(|tile| {
-                            tile.owner_city
-                                .and_then(|owner_city| self.cities.get(&owner_city))
-                                .is_some_and(|owner_city| owner_city.owner == pid)
-                                && tile.improvement.is_some_and(|imp| {
-                                    imp == names.camp
-                                        || imp == names.pasture
-                                        || imp == names.plantation
-                                })
-                                && !tile.pillaged
-                        }) {
-                            count += 1;
-                        }
-                    });
-                extra += count as f64;
             }
             let lake_amenity = spec
                 .effects
@@ -3310,11 +3326,11 @@ impl Game {
         // Scan owned tiles once, accumulating feature, improvement,
         // and mound contributions separately so floating-point addition order
         // stays identical to the separate passes.
-        let ent_complex = names.entertainment_complex;
-        let (feature_supply, improvement_supply, mound_count) = if dense_cyl {
-            let mut feature_supply = 0.0_f64;
+        let (natural_wonder, improvement_supply, mound_count, near_artemis) = if dense_cyl {
+            let mut natural_wonder = None;
             let mut improvement_supply = 0.0_f64;
             let mut mound_count = 0_usize;
+            let mut near_artemis = false;
             for &position in &city.owned_tiles {
                 if position.1 < 0 || position.1 >= map_height {
                     continue;
@@ -3336,18 +3352,25 @@ impl Game {
                     index,
                     &tiles[index],
                     tables,
-                    ent_complex,
-                    &mut feature_supply,
+                    &mut natural_wonder,
                     &mut improvement_supply,
                     &mut mound_count,
+                    &mut near_artemis,
                     saw_national_park,
                 );
             }
-            (feature_supply, improvement_supply, mound_count)
+            (
+                natural_wonder,
+                improvement_supply,
+                mound_count,
+                near_artemis,
+            )
         } else {
-            self.scan_owned_tiles_local_amenities_slow(city, tables, ent_complex, saw_national_park)
+            self.scan_owned_tiles_local_amenities_slow(city, tables, saw_national_park)
         };
-        supply += feature_supply;
+        if let Some(entry) = natural_wonder {
+            supply += self.natural_wonder_amenities(city.pos, entry);
+        }
         // The Thermal Bath's own: `CITY_HAS_X_FEATURE_TYPE`.
         if geo_building_amenity != 0.0
             && self.held_plots_about(city, |tile| tile.feature == Some(names.geothermal_fissure))
@@ -3359,7 +3382,10 @@ impl Game {
             supply += self.add_per_luxury_building_amenities(city, tables, per_luxury);
         }
         if !city.wonders.is_empty() {
-            supply += self.add_wonder_special_amenities(pid, city, tables, names);
+            supply += self.add_wonder_special_amenities(city, tables, names);
+        }
+        if near_artemis {
+            supply += self.amenities_near_artemis(city, tables);
         }
         supply += improvement_supply;
         if mound_count > 0 {
@@ -4358,27 +4384,12 @@ impl Game {
         }
 
         let names = AmenityNames::get();
-        let ent_complex = names.entertainment_complex;
-        let mut feature_supply = 0.0_f64;
+        let mut natural_wonder = None;
 
         // City center tile (`prepare_city_center` clears forest/jungle/marsh and improvements).
         if let Some(feature) = site_tile.feature {
             if !matches!(feature.as_str(), "forest" | "jungle" | "marsh") {
-                if let Some(fe) = tables.feature_entry(feature) {
-                    if fe.flags & FEAT_AMENITY_LOCAL != 0 {
-                        feature_supply += fe.city_amenity;
-                    }
-                    if fe.flags & FEAT_AMENITY_ENT_ADJ != 0
-                        && self
-                            .map
-                            .neighbor_indices(site_idx)
-                            .as_slice()
-                            .iter()
-                            .any(|&nb| tiles[nb as usize].district == Some(ent_complex))
-                    {
-                        feature_supply += fe.ent_adj_amenity;
-                    }
-                }
+                natural_wonder = natural_wonder.or(tables.feature_entry(feature));
             }
         }
 
@@ -4395,21 +4406,7 @@ impl Game {
                 return None;
             }
             if let Some(feature) = nb_tile.feature {
-                if let Some(fe) = tables.feature_entry(feature) {
-                    if fe.flags & FEAT_AMENITY_LOCAL != 0 {
-                        feature_supply += fe.city_amenity;
-                    }
-                    if fe.flags & FEAT_AMENITY_ENT_ADJ != 0
-                        && self
-                            .map
-                            .neighbor_indices(nb_idx)
-                            .as_slice()
-                            .iter()
-                            .any(|&adj| tiles[adj as usize].district == Some(ent_complex))
-                    {
-                        feature_supply += fe.ent_adj_amenity;
-                    }
-                }
+                natural_wonder = natural_wonder.or(tables.feature_entry(feature));
             }
             if let Some(improvement) = nb_tile.improvement {
                 if tables.imp_amenity_entry(improvement).is_some() {
@@ -4449,7 +4446,9 @@ impl Game {
             });
             supply += wonder_amenities;
         }
-        supply += feature_supply;
+        if let Some(entry) = natural_wonder {
+            supply += self.natural_wonder_amenities(site, entry);
+        }
         supply += leader_amenities;
         supply += self.gov_effects(pid).amenity;
         let player = &self.players[pid];

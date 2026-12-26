@@ -3998,15 +3998,14 @@ fn cultural_religious_and_economic_alliance_levels_execute() {
     let mut religious_baseline = religion.clone();
     religious_baseline.players[0].alliances.clear();
     religious_baseline.players[1].alliances.clear();
-    // A difference of two sums, so the last bit of the mantissa depends on
-    // what else the city happens to be producing. Compare the number, not
-    // its representation.
-    let allied_faith =
-        religion.city_yields(own_city).faith - religious_baseline.city_yields(own_city).faith;
-    assert!(
-        (allied_faith - 3.2).abs() < 1e-9,
-        "four allied-religion followers pass through the city's 80% yield modifier, got {allied_faith}"
+    // Four followers of the ally's religion pay the player 4: the city's 80%
+    // of its yields does not touch it.
+    assert_eq!(
+        religion.city_yields(own_city).faith,
+        religious_baseline.city_yields(own_city).faith
     );
+    let extras = |game: &Game| game.player_yield_extras(0).faith;
+    assert_eq!(extras(&religion) - extras(&religious_baseline), 4.0);
     religion.routes.push(TradeRoute {
         origin: own_city,
         dest: allied_city,
