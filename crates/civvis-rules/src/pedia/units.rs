@@ -158,7 +158,7 @@ fn engine_words(id: &str) -> &'static [&'static str] {
             "+10 Combat Strength against a unit whose own Combat Strength is higher",
             "+5 Combat Strength when it attacks a city or an Encampment",
         ],
-        "hetairoi" => &["+5 Combat Strength when it attacks or defends within 1 tile of a Great General on the map"],
+        "hetairoi" => &["+5 Combat Strength when it attacks or defends within 1 tile of a Great General on the map. A simulated game has none there: a General is used the turn it is recruited"],
         "highlander" => &["+5 Combat Strength when the fight is on Hills or in Woods"],
         "hulche" => &["+5 Combat Strength when it attacks a wounded unit"],
         "huszar" => &["+3 Combat Strength for each alliance you have"],

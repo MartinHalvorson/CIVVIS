@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pure-stdlib reproducible trainer for CIVVIS fog-honest decision rankers.
 
-Supports two fog-honest decision domains emitted by ``decision_corpus collect``:
+Supports three fog-honest decision domains emitted by ``decision_corpus collect``:
 
 1. ``city-site`` (26 features, ``src/ai/decision_ranker.rs``):
    - Default ``--objective listwise`` fits an L2-regularized Plackett-Luce
@@ -16,6 +16,11 @@ Supports two fog-honest decision domains emitted by ``decision_corpus collect``:
    - Fits a calibrated listwise Plackett-Luce / softmax-margin scorer over
      ``StayAtPeace`` vs legal ``Declare(target)`` actions
      (schema ``civvis-war-decision-ranker-v2``).
+3. ``early-prod-queue`` (32 features, ``src/ai/decision_ranker.rs``):
+   - Fits a calibrated listwise Plackett-Luce / softmax-margin scorer over
+     turns 1–60 city production candidates across strategic buckets (Settler,
+     Military, Walls, District, Building, Civilian)
+     (schema ``civvis-early-prod-ranker-v2``).
 
 Guarantees:
 - Zero external ML dependencies (Python standard library only).
@@ -43,9 +48,11 @@ from typing import Sequence
 CITY_SITE_SCHEMA_V1 = "civvis-city-site-ranker-v1"
 CITY_SITE_SCHEMA_V2 = "civvis-city-site-ranker-v2"
 WAR_DECISION_SCHEMA_V2 = "civvis-war-decision-ranker-v2"
+EARLY_PROD_SCHEMA_V2 = "civvis-early-prod-ranker-v2"
 
 CITY_SITE_CORPUS_SCHEMA = "civvis-city-site-corpus-v1"
 WAR_DECISION_CORPUS_SCHEMA = "civvis-war-decision-corpus-v1"
+EARLY_PROD_CORPUS_SCHEMA = "civvis-early-prod-corpus-v1"
 
 # Backward-compatible module constants for callers importing v1 defaults.
 SCHEMA = CITY_SITE_SCHEMA_V2
@@ -110,6 +117,42 @@ WAR_FEATURE_NAMES: tuple[str, ...] = (
 )
 WAR_FEATURE_COUNT = len(WAR_FEATURE_NAMES)
 
+EARLY_PROD_FEATURE_NAMES: tuple[str, ...] = (
+    "is_scripted_choice",
+    "scripted_rank_inv",
+    "bucket_settler",
+    "bucket_military",
+    "bucket_walls",
+    "bucket_district",
+    "bucket_building",
+    "bucket_civilian",
+    "is_ranged_military",
+    "is_campus_or_holy_site",
+    "is_encampment",
+    "is_builder",
+    "is_scout",
+    "is_trader",
+    "turns_to_complete",
+    "item_cost_norm",
+    "ix_walls_x_threat",
+    "ix_walls_x_frontier",
+    "ix_military_x_threat",
+    "ix_military_x_power_gap",
+    "ix_military_x_early",
+    "ix_settler_x_safe_early",
+    "ix_settler_x_pop",
+    "ix_settler_x_capital",
+    "ix_settler_x_threat",
+    "ix_district_x_peace",
+    "ix_district_x_infra",
+    "ix_building_x_capital",
+    "ix_building_x_infra",
+    "ix_builder_x_tile_pressure",
+    "ix_scout_x_early",
+    "ix_turns_x_threat",
+)
+EARLY_PROD_FEATURE_COUNT = len(EARLY_PROD_FEATURE_NAMES)
+
 DOMAIN_SPECS: dict[str, dict[str, object]] = {
     "city-site": {
         "corpus_schema": CITY_SITE_CORPUS_SCHEMA,
@@ -117,6 +160,13 @@ DOMAIN_SPECS: dict[str, dict[str, object]] = {
         "schema_v2": CITY_SITE_SCHEMA_V2,
         "feature_names": CITY_SITE_FEATURE_NAMES,
         "heuristic_scale": 100.0,
+    },
+    "early-prod-queue": {
+        "corpus_schema": EARLY_PROD_CORPUS_SCHEMA,
+        "schema_v1": None,
+        "schema_v2": EARLY_PROD_SCHEMA_V2,
+        "feature_names": EARLY_PROD_FEATURE_NAMES,
+        "heuristic_scale": 1.0,
     },
     "war-go-no-go": {
         "corpus_schema": WAR_DECISION_CORPUS_SCHEMA,
@@ -152,6 +202,9 @@ class Candidate:
     features: tuple[float, ...]
     payoff: float
     survived: bool
+    payoff_std: float = 0.0
+    payoff_spread: float = 0.0
+    repeat_payoffs: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -163,6 +216,8 @@ class Decision:
     decision_id: int
     own_cities: int
     candidates: tuple[Candidate, ...]
+    rollout_repeats: int = 1
+    scripted_target: int | None = None
 
 
 @dataclass(frozen=True)
@@ -209,7 +264,11 @@ class RankerModel:
 
     @property
     def is_listwise(self) -> bool:
-        return self.schema in (CITY_SITE_SCHEMA_V2, WAR_DECISION_SCHEMA_V2)
+        return self.schema in (
+            CITY_SITE_SCHEMA_V2,
+            EARLY_PROD_SCHEMA_V2,
+            WAR_DECISION_SCHEMA_V2,
+        )
 
     def score(self, features: Sequence[float]) -> float:
         expected = len(self.feature_names)
@@ -369,8 +428,22 @@ def load_corpus(
                     if domain == "city-site":
                         pos_raw = cand["pos"]
                         label = f"{int(pos_raw[0])},{int(pos_raw[1])}"
+                    elif domain == "early-prod-queue":
+                        label = str(cand.get("item", ""))
                     else:
                         label = str(cand.get("action", ""))
+                    raw_repeats = cand.get("repeat_payoffs", ())
+                    repeat_payoffs = tuple(float(v) for v in raw_repeats)
+                    if not all(math.isfinite(v) for v in repeat_payoffs):
+                        raise RankerTrainError(
+                            f"{path}:{line_no}: non-finite repeat_payoffs"
+                        )
+                    payoff_std = float(cand.get("payoff_std", 0.0))
+                    payoff_spread = float(cand.get("payoff_spread", 0.0))
+                    if not (math.isfinite(payoff_std) and math.isfinite(payoff_spread)):
+                        raise RankerTrainError(
+                            f"{path}:{line_no}: non-finite payoff dispersion"
+                        )
                     parsed_candidates.append(
                         Candidate(
                             label=label,
@@ -379,17 +452,29 @@ def load_corpus(
                             features=feats,
                             payoff=payoff,
                             survived=bool(cand.get("survived", True)),
+                            payoff_std=payoff_std,
+                            payoff_spread=payoff_spread,
+                            repeat_payoffs=repeat_payoffs,
                         )
                     )
+                raw_scripted_target = row.get("scripted_target")
+                scripted_target = (
+                    int(raw_scripted_target) if raw_scripted_target is not None else None
+                )
+                decision_id = int(
+                    row.get("settler_uid", row.get("city_id", row["turn"]))
+                )
                 decisions.append(
                     Decision(
                         domain=domain,
                         profile=str(row.get("profile", "unknown")),
                         seed=int(row["seed"]),
                         turn=int(row["turn"]),
-                        decision_id=int(row.get("settler_uid", row["turn"])),
+                        decision_id=decision_id,
                         own_cities=int(row.get("own_cities", 0)),
                         candidates=tuple(parsed_candidates),
+                        rollout_repeats=max(1, int(row.get("rollout_repeats", 1))),
+                        scripted_target=scripted_target,
                     )
                 )
     if not decisions:
@@ -1212,6 +1297,23 @@ def train_and_evaluate(
         reverse=True,
     )[:10]
 
+    def _split_stats(split: Sequence[Decision]) -> dict[str, object]:
+        cands = [c for d in split for c in d.candidates]
+        n_cands = max(len(cands), 1)
+        mean_std = sum(c.payoff_std for c in cands) / n_cands
+        mean_spread = sum(c.payoff_spread for c in cands) / n_cands
+        repeats = sorted({d.rollout_repeats for d in split})
+        stats: dict[str, object] = {
+            "rollout_repeats": repeats[0] if len(repeats) == 1 else repeats,
+            "mean_candidate_payoff_std": mean_std,
+            "mean_candidate_payoff_spread": mean_spread,
+        }
+        if domain == "war-go-no-go":
+            stats["scripted_war_decisions"] = sum(
+                1 for d in split if d.scripted_target is not None
+            )
+        return stats
+
     report: dict[str, object] = {
         "domain": domain,
         "objective": objective,
@@ -1230,6 +1332,10 @@ def train_and_evaluate(
             "train_decisions": len(train_decisions),
             "val_decisions": len(val_decisions),
             "disjoint_verified": True,
+        },
+        "corpus_stats": {
+            "train": _split_stats(train_decisions),
+            "val": _split_stats(val_decisions),
         },
         "train_pairwise": train_pair_metrics,
         "val_pairwise": val_pair_metrics,

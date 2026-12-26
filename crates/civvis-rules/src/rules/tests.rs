@@ -692,12 +692,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // and the amounts that stood in code.
     // 2026-12-25: words only: the 50 civilizations' notes, one line for their own
     // ability and one for their leader's.
+    // 2026-12-25, words only: the policy cards say what they pay, and to whom.
     // 2026-12-26: promoted `ADJUST_UNIT_IGNORE_RIVERS`, `ADJUST_UNIT_POST_COMBAT_YIELD`,
     // and Natural Wonder proximity unit abilities (`matterhorn`, `mount_everest`,
     // `giants_causeway`) into `data/modifiers.json` (`86 -> 101` bundles).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:42f958b50d92f22a"
+        "fnv1a64:dc1016076e8f0a8a"
     );
 }
 
