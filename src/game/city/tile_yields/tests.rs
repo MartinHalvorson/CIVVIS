@@ -1,4 +1,5 @@
 use super::*;
+use crate::game::combat_scenarios::controlled_game;
 
 const CENTER: Pos = (12, 12);
 
@@ -119,4 +120,58 @@ fn a_grove_pays_the_tiles_of_every_city_of_its_empire() {
     g.board_written();
     let one = if g.tile_appeal(meadow) >= 4 { 2.0 } else { 1.0 };
     assert_eq!(faith(&g), one, "a plundered one pays nothing");
+}
+
+/// Portsmouth, `civvis-t12-20261222T181724Z`: 3 Production from its worked plots
+/// before its National Park was founded on turn 137 and 3 after.
+#[test]
+fn a_national_park_leaves_the_yields_of_its_plots_alone() {
+    let (mut game, center, ring) = controlled_game(727_840);
+    let city = game.found_city_for(0, center, None);
+    for tech in game.rules.techs.keys().copied().collect::<Vec<_>>() {
+        game.players[0].techs.insert(tech);
+    }
+    for civic in game.rules.civics.keys().copied().collect::<Vec<_>>() {
+        game.players[0].civics.insert(civic);
+    }
+    let plot = ring[0];
+    assert_eq!(game.map.tiles[&plot].owner_city, Some(city));
+    let civs: Vec<String> = game.rules.civs.keys().map(|civ| civ.to_string()).collect();
+    let resources: Vec<Option<Name>> = std::iter::once(None)
+        .chain(game.rules.resources.keys().copied().map(Some))
+        .collect();
+    let features: Vec<Option<Name>> = [None, Some("forest"), Some("jungle"), Some("marsh")]
+        .map(|feature| feature.map(Name::new))
+        .to_vec();
+    let mut wrong = BTreeSet::new();
+    for civ in civs {
+        game.players[0].civ = civ.as_str().into();
+        for terrain in ["snow", "tundra", "grassland", "plains", "desert"] {
+            for hills in [false, true] {
+                for &feature in &features {
+                    for &resource in &resources {
+                        let tile = game.map.tiles.get_mut(&plot).unwrap();
+                        tile.terrain = Name::new(terrain);
+                        (tile.hills, tile.feature, tile.resource) = (hills, feature, resource);
+                        tile.improvement = None;
+                        game.board_written();
+                        let bare = game.player_tile_yields(0, plot, &game.map.tiles[&plot]);
+                        game.map.tiles.get_mut(&plot).unwrap().improvement =
+                            Some(crate::name!("national_park"));
+                        game.board_written();
+                        let park = game.player_tile_yields(0, plot, &game.map.tiles[&plot]);
+                        if park != bare {
+                            wrong.insert(format!("{civ} {terrain} {hills} {feature:?} {resource:?}: {bare:?} {park:?}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} {:#?}",
+        wrong.len(),
+        wrong.iter().take(12).collect::<Vec<_>>()
+    );
 }

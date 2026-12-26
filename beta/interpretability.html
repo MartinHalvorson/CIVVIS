@@ -1893,7 +1893,7 @@
       gSearch.setAttribute("aria-label", "Search rules by name or description");
       const gSort = el("select", "int-search");
       gSort.setAttribute("aria-label", "Sort matching rules");
-      for (const [val, label] of [["pos", "Most positive"], ["neg", "Most negative"], ["abs", "Largest |effect|"], ["cert", "Most certain"], ["az", "A–Z"]]) {
+      for (const [val, label] of [["pos", "Most positive"], ["neg", "Most negative"], ["abs", "Largest either way"], ["cert", "Most certain"], ["az", "A–Z"]]) {
         const opt = el("option", "", label);
         opt.value = val;
         gSort.append(opt);
