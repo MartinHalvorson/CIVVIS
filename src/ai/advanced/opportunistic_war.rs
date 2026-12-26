@@ -692,6 +692,7 @@ impl AdvancedAi {
         if peace_pending
             || self.peace_offers.contains(&raid.target)
             || g.fight_to_the_last(pid, raid.target)
+            || self.team_siege_keeps_the_war(g, pid, raid.target)
         {
             return;
         }
