@@ -230,6 +230,10 @@ pub struct Plot {
     pub i: bool,
     #[serde(default)]
     pub fw: Option<bool>,
+    /// Whether Woods were ever planted here (`Plot:HasFeatureBeenAdded`). Absent
+    /// elsewhere, and in every log from before 2026-12-26.
+    #[serde(default)]
+    pub fa: bool,
     /// Improvement type name already built here, e.g. `IMPROVEMENT_FARM`.
     #[serde(default)]
     pub im: Option<String>,
@@ -8381,6 +8385,7 @@ fn step_host_climate(ctx: &mut HostStepCtx<'_>) {
                 tile.still_walked = submerged;
             }
             tile.fallout_until = plot.fo.unwrap_or(0);
+            tile.second_growth = plot.fa;
         }
     }
 }

@@ -603,8 +603,7 @@ fn city_state_trade_route_and_sovereignty_match_gathering_storm_host() {
 
     let ordinary = game.trade_route_yields(0, city);
     assert_close(ordinary.gold, 3.0);
-    // The installed Gathering Storm host does not apply its shipped
-    // city-state SEND_TRADE_ROUTE_BONUS trait rows to route origins. This
+    // The shipped city-state SEND_TRADE_ROUTE_BONUS rows wait for Sovereignty. This
     // destination has no district, so there is no other source of Science.
     assert_close(ordinary.science, 0.0);
 
@@ -616,9 +615,11 @@ fn city_state_trade_route_and_sovereignty_match_gathering_storm_host() {
     });
     let sovereign = game.trade_route_yields(0, city);
     assert_close(sovereign.gold, ordinary.gold);
-    // Sovereignty A modifies that host-side city-state bonus, which is already
-    // absent in Gathering Storm; it must not invent a Science yield.
-    assert_close(sovereign.science, ordinary.science);
+    assert_close(sovereign.science, 2.0);
+    for (kind, paid) in [("cultural", 0.0), ("scientific", 2.0)] {
+        game.active_congress_effects[0].target = kind.into();
+        assert_close(game.trade_route_yields(0, city).science, paid);
+    }
 
     let suzerain = add_city_state(&mut game, "Hattusa");
     make_suzerain(&mut game, 0, suzerain);

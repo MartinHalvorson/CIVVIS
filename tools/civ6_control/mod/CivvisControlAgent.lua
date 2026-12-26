@@ -14111,6 +14111,8 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						lk = water and shared.lake or nil,
 						i = try(function() return plot:IsImpassable(); end, false),
 						fw = try(function() return plot:IsFreshWater(); end, false),
+						-- Woods were planted here once: clearing them pays nothing.
+						fa = try(function() return plot:HasFeatureBeenAdded(); end, false) or nil,
 						-- ★★★★ WHAT IS ALREADY BUILT HERE. Without it the mirror shows a
 						-- permanently unimproved world, so CIVVIS re-orders the same
 						-- development every turn and never moves on. Measured on run
@@ -15444,11 +15446,19 @@ end;
 -- DiplomacyDealView.lua:1356-1421,1431-1476,1782-1797. The seat sees
 -- an available agreement, then specific targets and war types. No rival
 -- research or private contacts are needed. Never clear a working deal here.
+--
+-- At a free-for-all table (`HotseatFreeForAll`) every civilization plays for
+-- itself: two CIVVIS seats think alike and would take each other's invitation,
+-- which is a team. They may ask a player of another mod.
+CivvisTrade.playsApart = function(other)
+	return cfg.HotseatFreeForAll == true and CivvisTrade.seatKind(other) == "civvis";
+end;
 CivvisTrade.jointOptions = function(pid, other)
 	local war = DealAgreementTypes and DealAgreementTypes.JOINT_WAR;
 	if not war or not other or pid == other or not Players[other]:IsAlive()
 			or not Players[other]:IsMajor() then return; end
 	if cfg.SoloSeat == true and other ~= CivvisSolo.person() and not CivvisSolo.fellow(other) then return; end
+	if CivvisTrade.playsApart(other) then return; end
 	local player = Players[pid];
 	local foreign = GameInfo.Civics["CIVIC_FOREIGN_TRADE"];
 	if not foreign or not player:GetCulture():HasCivic(foreign.Index) then return; end
@@ -17555,7 +17565,8 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 			for _, side in ipairs({ giveNow, getNow }) do
 				for _, term in ipairs(side) do
 					if term.type == "AGREEMENT" and term.name == "JOINT_WAR" then
-						if count ~= 1 or side ~= getNow or x == nil or type(term.war_type) ~= "number"
+						if CivvisTrade.playsApart(other)
+								or count ~= 1 or side ~= getNow or x == nil or type(term.war_type) ~= "number"
 								or type(term.target) ~= "number" or term.target == pid or term.target == other
 								or CivvisHotseatTeammate(pid, term.target) or CivvisHotseatTeammate(other, term.target)
 								or try(function() return diplomacy:HasMet(term.target)
@@ -25719,12 +25730,19 @@ end
 -- final points median 3 (Culture) and 4 (Religious) against 8 on the Science
 -- seats that race, none of them at 16+; the Religious seats cast no join vote
 -- and banked their Favor. Off unless the tag is armed.
+--
+-- `domination-and-adaptive-race-the-congress`: and a seat assigned Domination
+-- or left to choose its own victory (`civvis`), under `OtherCongressRacer`.
+-- Filmed games against RHAI, 2026-12-24 to 12-26: four of these seats' eight
+-- World Leader ballots put 3 votes against the leader with 169 to 325 Favor in
+-- the bank, and none claimed the points. Off unless the tag is armed.
 CivvisCongressRacer = function(config)
 	if CivvisDiploRacer(config) then return true; end
 	if type(config) ~= "table" or config.DiploRacer == false then return false; end
 	local lane = config.VictoryLane;
 	return (lane == "science" and config.ScienceCongressRacer == true)
-		or ((lane == "culture" or lane == "religious") and config.LaneCongressRacer == true);
+		or ((lane == "culture" or lane == "religious") and config.LaneCongressRacer == true)
+		or ((lane == "domination" or lane == "civvis") and config.OtherCongressRacer == true);
 end
 
 -- ★ FOUR COUNTS RE-READ ON THE DEITY LANE (106 live games, 2026-11-12/13;

@@ -243,6 +243,12 @@ impl AdvancedAi {
         /// `CivvisCongressRacer` in `CivvisControlAgent.lua`.
         culture_and_religion_race_the_congress => enable_culture_and_religion_race_the_congress,
             disable_culture_and_religion_race_the_congress;
+        /// Opt-in gene `domination-and-adaptive-race-the-congress`: the same
+        /// live-only ballot change for a Domination seat and for one that
+        /// chooses its own victory; see `CivvisCongressRacer` in
+        /// `CivvisControlAgent.lua`.
+        domination_and_adaptive_race_the_congress => enable_domination_and_adaptive_race_the_congress,
+            disable_domination_and_adaptive_race_the_congress;
         /// `domination-seat-appoints-pingala-first`: Pingala and Researcher
         /// take a Domination seat's first Governor titles. See
         /// `advanced/domination_governors.rs`.

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .emit import Output
 from .lower import I32, LIMIT, closing, lower, real
+from .templates import share_bodies
 from .wasm import Module
 
 HERE = Path(__file__).resolve().parent
@@ -71,6 +72,7 @@ NATIVE = {
     "memmem": (re.compile(r"6memmem8searcher(21searcher_kind_two_way|36searcher_kind_two_way_with_prefilter)$"),
                (I * 7, b"")),
     "link_words": (re.compile(r"6mirror15embedded_search10link_words$"), (I * 5, b"")),
+    "line_break": (re.compile(r"6mirror15embedded_search10line_break$"), (I * 3, b"")),
     "memcmp": (re.compile(r"^memcmp$"), (I * 3, I)),
     "skip_to_escape": (re.compile(r"9SliceRead14skip_to_escape$"), (I * 2, b"")),
     "ignore_value": (re.compile(r"10serde_json2deINt\w*_12DeserializerNtNt\w*_4read7StrReadE12ignore_value"),
@@ -140,7 +142,7 @@ def _chunks(m: Module):
 def _pages(m: Module):
     footer = "D.pages=D.pages+1\n"
     current, size = [BIND], len(BIND) + len(footer)
-    for chunk in _chunks(m):
+    for chunk in share_bodies(_chunks(m), MAX_SOURCE - size):
         if len(chunk) + len(BIND) + len(footer) > MAX_SOURCE:
             raise ValueError(f"single fragment exceeds Lua page size: {chunk[:64]!r}")
         if size + len(chunk) > MAX_SOURCE:
