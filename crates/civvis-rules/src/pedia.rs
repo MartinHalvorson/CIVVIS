@@ -21,8 +21,13 @@ use crate::shown_names::shown_name;
 
 mod effects;
 mod land;
+mod people;
 mod units;
 mod wonders_of_nature;
+mod work;
+
+pub use people::{city_state_words, governor_words};
+pub use work::{project_words, tree_words};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Entry {
@@ -157,6 +162,7 @@ fn unlock_key(kind: &str, id: &str) -> Option<String> {
         "policy" => "policies",
         "government" => "governments",
         "resource" => "resources",
+        "project" => "projects",
         _ => return None,
     };
     Some(format!("{category}/{id}"))
@@ -378,6 +384,9 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
         });
         links.extend(built.map(|id| format!("improvements/{id}")));
         links.extend((spec.upgrade_to.iter()).map(|id| format!("units/{id}")));
+        if id == "nihang" {
+            links.extend(people::city_state_link(rules, "Lahore"));
+        }
         if let Some(civ) = &spec.unique_to {
             facts.push(("Unique to".to_string(), units::owner_words(id, civ)));
             // Content can name a civilization the ruleset has not defined yet
@@ -470,6 +479,9 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
                 "Requires".to_string(),
                 format!("The {} belief in the city's religion", title(belief)),
             ));
+            if rules.beliefs.worship.contains_key(belief) {
+                links.push(format!("beliefs/{belief}"));
+            }
         }
         for line in effects::requirement_words(&spec.effects) {
             facts.push(("Requires".to_string(), line));
@@ -543,6 +555,9 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
                 links.push(format!("civs/{civ}"));
             }
         }
+        // A civilization's own district runs the projects of the one it replaces.
+        let family = spec.replaces.as_ref().unwrap_or(id);
+        links.extend(work::projects_of(rules, family));
         let summary = if spec.specialty {
             "Specialty district"
         } else {
@@ -654,21 +669,23 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
                     format!("{} × {}", title(&boost.trigger), boost.count),
                 ));
             }
-            if !spec.unlocks.is_empty() {
-                facts.push((
-                    "Unlocks".to_string(),
-                    spec.unlocks
-                        .iter()
-                        .map(|unlock| title(&unlock.id))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                ));
-                links.extend(
-                    spec.unlocks
-                        .iter()
-                        .filter_map(|unlock| unlock_key(&unlock.kind, &unlock.id)),
-                );
+            for (label, shows) in [("Unlocks", false), ("Reveals", true)] {
+                let named: Vec<String> = spec
+                    .unlocks
+                    .iter()
+                    .filter(|unlock| (unlock.kind == "resource") == shows)
+                    .map(|unlock| title(&unlock.id))
+                    .collect();
+                if !named.is_empty() {
+                    facts.push((label.to_string(), named.join(", ")));
+                }
             }
+            links.extend(
+                spec.unlocks
+                    .iter()
+                    .filter_map(|unlock| unlock_key(&unlock.kind, &unlock.id)),
+            );
+            facts.extend(work::tree_facts(rules, id, spec));
             let summary = if tree == "techs" {
                 format!("{} technology", era_name(spec.era))
             } else {
@@ -728,6 +745,12 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
         {
             facts.push(("Unique improvement".to_string(), title(improvement)));
             links.push(format!("improvements/{improvement}"));
+        }
+        for (governor, spec) in &rules.governors {
+            if spec.unique_to.as_deref() == Some(id.as_str()) {
+                facts.push(("Unique Governor".to_string(), spec.name.clone()));
+                links.push(format!("governors/{governor}"));
+            }
         }
         b.push("civs", id, spec.note.clone(), facts, links);
     }
@@ -838,6 +861,7 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
                 links.push(format!("civs/{owner}"));
             } else {
                 facts.push(("Unique to".to_string(), format!("The Suzerain of {owner}")));
+                links.extend(people::city_state_link(rules, owner));
             }
         }
         b.push("improvements", id, "Tile improvement", facts, links);
@@ -845,6 +869,10 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
 
     for (id, spec) in &rules.resources {
         let (mut facts, mut links) = gates(&spec.tech, &spec.civic);
+        // It lies there from the start, and nobody sees it before.
+        for (label, _) in &mut facts {
+            *label = "Revealed by".to_string();
+        }
         facts.insert(0, ("Class".to_string(), title(&spec.class)));
         if let Some(yields) = yields_summary(spec.yields) {
             facts.push(("Yields".to_string(), yields));
@@ -853,6 +881,7 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
             facts.push(("Improved by".to_string(), title(&spec.improvement)));
             links.push(format!("improvements/{}", spec.improvement));
         }
+        facts.extend(work::resource_facts(id, spec));
         b.push(
             "resources",
             id,
@@ -1034,6 +1063,11 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
             Vec::new(),
         );
     }
+
+    people::beliefs(rules, &mut b);
+    people::city_states(rules, &mut b);
+    people::governors(rules, &mut b);
+    work::projects(rules, &mut b);
 
     b.entries.sort_by_shared(|left, right| {
         (&left.category, &left.name).cmp(&(&right.category, &right.name))

@@ -12595,6 +12595,67 @@ fn the_mirrored_seat_is_the_human_and_takes_no_ai_handicap() {
     );
 }
 
+/// In parity-xpn4-20261225T084041Z three Prince AI Warriors earned 11 XP
+/// for a 10 XP fight before the human met any of them.
+#[test]
+fn prince_computers_keep_their_experience_before_first_contact() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 10,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![plot(5, 5, "TERRAIN_GRASS")],
+    }]);
+    let mut state = StateSnapshot {
+        turn: 10,
+        ..StateSnapshot::default()
+    };
+    state.seat.difficulty = "DIFFICULTY_PRINCE".to_string();
+    state.seat.computer = true;
+    state.seat.players = 4;
+    state.seat.local_player = 2;
+    state.rivals.push(StateRival {
+        player: 3,
+        ..StateRival::default()
+    });
+    let mut live = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    assert!(live.game.human_seats.is_empty());
+    let bonuses = |game: &crate::game::Game, seat| {
+        let pct = game.handicap_yield_pct(seat);
+        (pct.production, pct.science, game.handicap_xp_pct(seat))
+    };
+    let prince = (20.0, 8.0, 10.0);
+    let none = (0.0, 0.0, 0.0);
+    let saved = serde_json::to_string(&live.game).unwrap();
+    let loaded: crate::game::Game = serde_json::from_str(&saved).unwrap();
+    for game in [&live.game, &loaded] {
+        assert_eq!(bonuses(game, 0), prince);
+        assert_eq!(bonuses(game, 3), prince);
+    }
+    state.turn += 1;
+    state.bonus_difficulty = Some(1);
+    live.sync(&snapshot, &state, 0);
+    assert_eq!(bonuses(&live.game, 0), none);
+    assert_eq!(bonuses(&live.game, 3), prince);
+    state.turn += 1;
+    state.bonus_difficulty = None;
+    state.rivals.push(StateRival {
+        player: 0,
+        person: Some(true),
+        ..StateRival::default()
+    });
+    live.sync(&snapshot, &state, 0);
+    assert_eq!(bonuses(&live.game, 0), prince);
+    assert_eq!(bonuses(&live.game, 3), prince);
+    assert_eq!(bonuses(&live.game, 1), none);
+
+    // Calibrating only the yields of an all-computer simulation leaves XP alone.
+    let mut field = crate::game::Game::new(2, 20, 20, 1, 250, 0);
+    assert_eq!(bonuses(&field, 0), none);
+    field.ai_yield_rung = Some("prince".to_string());
+    assert_eq!(bonuses(&field, 0), (20.0, 8.0, 0.0));
+}
+
 /// `--cheat-level` and `--rival-cheat-level`: the bonuses the control mod gives a seat
 /// itself are on the board, for the yields and for the fights, on both passes.
 #[test]
@@ -12657,6 +12718,10 @@ fn a_seat_given_the_ai_bonuses_plans_with_them() {
     // As much as Prince's AI gets, which is one step of yields.
     let prince = board("DIFFICULTY_PRINCE", Some(0), None, None);
     assert_eq!(paid(&prince), [(20.0, 8.0, 0.0); 3]);
+    assert_eq!(
+        [0, 1, 2].map(|seat| prince.handicap_xp_pct(seat)),
+        [10.0; 3]
+    );
     let prince = (20.0, 8.0, 0.0);
     let mixed = board("DIFFICULTY_DEITY", Some(0), Some(0), None);
     assert_eq!(paid(&mixed), [prince, prince, deity]);
