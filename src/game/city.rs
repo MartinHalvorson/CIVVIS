@@ -3817,7 +3817,8 @@ impl Game {
                 }
                 if need_any_neighbor_extra {
                     if count_sea_resources
-                        && neighbor.resource.is_some()
+                        && (neighbor.resource)
+                            .is_some_and(|resource| self.resource_pays_beside(pid, resource))
                         && (tables.terrain_flag(neighbor.terrain) & WYT_T_WATER != 0)
                     {
                         adjacent_sea_resources += 1;
