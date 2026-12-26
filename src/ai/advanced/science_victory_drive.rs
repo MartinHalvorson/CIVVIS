@@ -363,7 +363,7 @@ impl AdvancedAi {
     /// v2 adaptive lead/hold discipline, and launch-city research funnel with
     /// v1's assigned-Science economy pricing while preserving `AdvancedAi::legacy()`.
     fn science_drive_uses_hybrid(&self) -> bool {
-        self.science_victory_drive && self.victory_planning && !self.science_victory_drive_2
+        self.science_victory_drive && self.plays_planning_rules() && !self.science_victory_drive_2
     }
 
     /// Whether an adaptive seat has a queued or completed launch of its own.

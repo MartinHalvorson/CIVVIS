@@ -76,7 +76,7 @@ impl AdvancedAi {
     ) -> Option<&'static str> {
         let player = &g.players[pid];
         let slots = g.gov_slots(pid);
-        let min_slots = if self.victory_planning { 6 } else { 8 };
+        let min_slots = if self.plays_planning_rules() { 6 } else { 8 };
         if !self.culture_cold_war_window
             || self.lane_lost
             || !g.victory_conditions.culture
