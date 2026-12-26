@@ -18,12 +18,13 @@
 //! among three King rivals won 27 of 150 games with the war and without it, and
 //! held a city fewer.
 //!
-//! A person has no bonuses, however strong they play, so **a race that runs
-//! away** gets the same answer whoever runs it ([`AdvancedAi::runs_away`]): no
-//! new pact from a tenth of the race on, war from a quarter, while it stands at
-//! least twice as far along as anybody else's. The default player with King's
-//! bonuses, which its rivals could not see, won 80 of 100 four-player games
-//! before and 60 now. `docs/VICTORY_GENES.md`, section 12, has the tables.
+//! A person has no bonuses, however strong they play, so **a rival that runs
+//! away** gets the same answer whoever it is ([`AdvancedAi::runs_away`]): one
+//! that leads the Culture race and has more technologies and civics than anybody
+//! else. An ordinary Culture leader is behind on those. No new pact from a tenth
+//! of the race on, war from a quarter. The default player with King's bonuses,
+//! which its rivals could not see, won 86 of 100 four-player games before and
+//! 64 now. `docs/VICTORY_GENES.md`, section 12, has the tables.
 //!
 //! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
 //! genes it was given.
@@ -38,8 +39,9 @@ const WAR_AT_VISITORS: i64 = 3;
 /// Percent of its Culture race from which a rival can run away with it.
 const RUNAWAY_AT_PERCENT: i64 = 10;
 
-/// How many times as far along as anybody else's a runaway race is.
-const RUNAWAY_LEAD: i64 = 2;
+/// Technologies and civics of a runaway rival, in percent of the most any other
+/// civilization has.
+const RUNAWAY_KNOWS_PERCENT: usize = 104;
 
 impl AdvancedAi {
     /// Whether `rival`'s Culture race is one we answer: it runs away with it, or
@@ -74,8 +76,16 @@ impl AdvancedAi {
         100 * g.foreign_tourists(runner) / at_home
     }
 
-    /// Whether the Culture race of `rival` stands far ahead of everybody
-    /// else's, ours included.
+    /// Technologies and civics together. Both counts are public.
+    fn knows(g: &Game, pid: usize) -> usize {
+        let seen = g.observed_public_empire_stats.get(&pid);
+        let techs = seen.and_then(|stats| stats.techs);
+        let civics = seen.and_then(|stats| stats.civics);
+        techs.unwrap_or(g.players[pid].techs.len()) + civics.unwrap_or(g.players[pid].civics.len())
+    }
+
+    /// Whether `rival` leads the Culture race and knows more than anybody else,
+    /// ours included.
     fn runs_away(g: &Game, rival: usize) -> bool {
         if g.foreign_tourists(rival) < WAR_AT_VISITORS {
             return false;
@@ -85,7 +95,11 @@ impl AdvancedAi {
             && g.players
                 .iter()
                 .filter(|other| other.alive && other.is_major() && other.id != rival)
-                .all(|other| percent >= RUNAWAY_LEAD * Self::culture_race_percent(g, other.id))
+                .all(|other| {
+                    percent >= Self::culture_race_percent(g, other.id)
+                        && 100 * Self::knows(g, rival)
+                            >= RUNAWAY_KNOWS_PERCENT * Self::knows(g, other.id)
+                })
     }
 
     /// Whether `rival` gets no friendship or alliance from us: its race is one
@@ -130,7 +144,7 @@ impl AdvancedAi {
             self.culture_leader_war = Some(rival);
             think!(self.journal(), Military, Strategy,
                    "Going to war with {} over its Culture race", g.players[rival].civ;
-                   "it is {percent}% run, and it has more bonuses than we do or nobody else is half as far along; the war ends its Open Borders and its trade routes with us, which bring it our tourists; no siege is sent");
+                   "it is {percent}% run, and it has more bonuses than we do or knows more than anybody else; the war ends its Open Borders and its trade routes with us, which bring it our tourists; no siege is sent");
             return true;
         }
         false
@@ -171,10 +185,10 @@ impl AdvancedAi {
     }
 
     /// Whether we make no peace with `rival`: the war was opened here and its
-    /// race still stands that far along.
+    /// race still stands that far along, whether or not it still knows the most.
     pub(super) fn culture_leader_war_is_kept(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.culture_leader_at_war(g, pid) == Some(rival)
-            && self.culture_leader_race(g, pid, rival).is_some()
+            && Self::culture_race_percent(g, rival) >= WAR_AT_PERCENT
     }
 }
 

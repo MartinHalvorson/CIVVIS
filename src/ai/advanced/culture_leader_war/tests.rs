@@ -104,14 +104,23 @@ fn it_is_fought_only_where_it_can_win_and_we_are_not_alone() {
     assert!(!reads(&g), "a live seat keeps the genes it was given");
 }
 
+/// The second civilization's visitors and the third's, of 40 needed, and what
+/// the second knows where everybody else knows 50 technologies and civics.
+fn race(g: &mut Game, first: usize, second: usize, knows: usize) {
+    tourists(g, first, 40);
+    let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+    for (pid, row) in stats.iter_mut() {
+        row.techs = Some(if *pid == 1 { knows - 20 } else { 30 });
+        row.civics = Some(20);
+    }
+    stats.get_mut(&2).unwrap().foreign_tourists = Some(second);
+    g.board_written();
+}
+
 #[test]
-fn a_race_that_runs_away_is_answered_without_any_bonuses() {
-    // The rival's visitors and the third civilization's, of 40 needed.
-    let reads = |g: &mut Game, first: usize, second: usize| {
-        tourists(g, first, 40);
-        let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
-        stats.get_mut(&2).unwrap().foreign_tourists = Some(second);
-        g.board_written();
+fn a_rival_that_runs_away_is_answered_without_any_bonuses() {
+    let reads = |g: &mut Game, first: usize, second: usize, knows: usize| {
+        race(g, first, second, knows);
         let ai = seat();
         (
             ai.culture_leader_bars_pact(g, 0, 1),
@@ -123,18 +132,19 @@ fn a_race_that_runs_away_is_answered_without_any_bonuses() {
     let mut alone = board(4);
     alone.handicap_exempt = [0].into();
     for g in [&mut level, &mut alone] {
-        assert_eq!(reads(g, 3, 0), (false, None), "it has hardly begun");
-        assert_eq!(reads(g, 4, 0), (true, None));
-        assert_eq!(reads(g, 10, 5), (true, Some(25)));
-        assert_eq!(reads(g, 10, 6), (false, None), "the race is close");
+        assert_eq!(reads(g, 3, 0, 60), (false, None), "it has hardly begun");
+        assert_eq!(reads(g, 4, 0, 60), (true, None));
+        assert_eq!(reads(g, 10, 10, 60), (true, Some(25)));
+        assert_eq!(reads(g, 10, 11, 60), (false, None), "it does not lead");
+        assert_eq!(reads(g, 10, 0, 50), (false, None), "it knows no more");
     }
     let mut duel = board(2);
     duel.handicap_exempt.clear();
     tourists(&mut duel, 20, 40);
     assert_eq!(seat().culture_leader_race(&duel, 0, 1), None);
 
-    // More bonuses are answered in a close race too.
-    assert_eq!(reads(&mut board(4), 10, 6), (true, Some(25)));
+    // More bonuses are answered in any race.
+    assert_eq!(reads(&mut board(4), 10, 11, 50), (true, Some(25)));
 }
 
 #[test]
@@ -154,6 +164,10 @@ fn the_war_is_opened_kept_and_forgotten() {
     assert!(!g.is_at_war(0, 2) && !g.is_at_war(0, 3));
     assert!(ai.culture_leader_war_is_kept(&g, 0, 1));
     assert!(ai.no_front_rivals(&g, 0).contains(&1), "no siege is sent");
+    let mut caught_up = g.clone();
+    caught_up.handicap_exempt.clear();
+    race(&mut caught_up, 20, 0, 50);
+    assert!(ai.culture_leader_war_is_kept(&caught_up, 0, 1));
 
     tourists(&mut g, 4, 40);
     assert!(
