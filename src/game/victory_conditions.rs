@@ -2834,24 +2834,19 @@ fn tourism_is_served_from_the_memo_only_while_its_scope_is_open() {
         uncached[0].modern_pct > 0.0 && uncached[0].total() > 0.0,
         "the reading must not be trivially zero"
     );
-    assert!(g.query_memo.tourism.borrow().is_none());
+    assert!(!g.memo.tourism.is_open());
 
     let memo = g.query_memo();
     assert_eq!(g.city_tourism(0), uncached);
     assert!(
-        g.query_memo
-            .tourism
-            .borrow()
-            .as_ref()
-            .unwrap()
-            .contains_key(&0),
+        g.memo.tourism.entries().unwrap().contains_key(&0),
         "the first read inside a scope must be remembered"
     );
     assert_eq!(g.city_tourism(0), uncached, "on the memoized read");
     drop(memo);
 
     // The scope really closed, so a later board cannot read this answer.
-    assert!(g.query_memo.tourism.borrow().is_none());
+    assert!(!g.memo.tourism.is_open());
 }
 
 #[test]

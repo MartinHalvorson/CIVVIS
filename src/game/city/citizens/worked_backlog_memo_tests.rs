@@ -74,7 +74,7 @@ fn nested_scopes_reuse_separate_player_counts_and_zero() {
     let (game, _) = cities();
     let expected = [reference(&game, 0), reference(&game, 1)];
     assert!(expected[0] > expected[1]);
-    assert!(game.query_memo.worked_backlog.borrow().is_none());
+    assert!(!game.memo.worked_backlog.is_open());
     {
         let _outer = game.query_memo();
         for _ in 0..3 {
@@ -87,11 +87,11 @@ fn nested_scopes_reuse_separate_player_counts_and_zero() {
             }
             assert_eq!(game.unimproved_worked_tiles(99), 0);
         }
-        let memo = game.query_memo.worked_backlog.borrow();
-        assert_eq!(memo.as_ref().unwrap().len(), 3);
-        assert_eq!(memo.as_ref().unwrap().get(&99), Some(&0));
+        let kept = game.memo.worked_backlog.entries().unwrap();
+        assert_eq!(kept.len(), 3);
+        assert_eq!(kept.get(&99), Some(&0));
     }
-    assert!(game.query_memo.worked_backlog.borrow().is_none());
+    assert!(!game.memo.worked_backlog.is_open());
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn a_changed_search_clone_does_not_inherit_the_parent_census() {
     let parent = game.unimproved_worked_tiles(0);
     assert!(parent > 0);
     let mut branch = game.clone();
-    assert!(branch.query_memo.worked_backlog.borrow().is_none());
+    assert!(!branch.memo.worked_backlog.is_open());
     improve(&mut branch, ids[0]);
     assert_eq!(branch.unimproved_worked_tiles(0), 0);
     assert_eq!(game.unimproved_worked_tiles(0), parent);
