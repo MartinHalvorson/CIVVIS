@@ -432,6 +432,8 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Moved again by `data/cheat_scale.json`, a new file beside the ladder:
     // the two steps of the scale of cheating past Deity (Lv 9, Lv 10). No
     // shipped rung, number or rule changed.
+    // Moved again (2026-12-26) by the Aztecs' note: only luxuries of their own
+    // serve two more cities and add to an attack. No number changed.
     // Republican Legacy adds the wildcard and both specialty district
     // effects from Expansion2/Data/Expansion1_Governments.xml.
     // Tata and Ibuka extend the Information Era merchant queue. They grant
@@ -731,7 +733,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25, words only: the beliefs say what they pay, for what, and to whom.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:1cfec0bcb665f49c"
+        "fnv1a64:f3100ea04b30ad23"
     );
 }
 
