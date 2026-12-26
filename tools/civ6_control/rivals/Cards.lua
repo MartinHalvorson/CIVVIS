@@ -81,15 +81,26 @@ end
 -- Science and two Culture per city-state, even before its Gold and Faith. The
 -- later cards each add 5% per city-state. Estimate from the rival's own top bar
 -- (TopPanel.lua:107,119) and factor out the card's boost if already active.
-local function cityStateCards(player, culture, held, worth)
+local function cityStateCards(player, culture, held, worth, idleLeague)
     if not (PlayerManager and PlayerManager.GetAliveMinors) then return end
     local id, diplo = player:GetID(), player:GetDiplomacy()
-    local count = 0
+    local count, met, represented = 0, false, idleLeague
     for _, minor in ipairs(PlayerManager.GetAliveMinors() or {}) do
-        if read(diplo, "HasMet", false, minor:GetID())
-            and read(read(minor, "GetInfluence"), "GetSuzerain", -1) == id then count = count + 1 end
+        local known = read(diplo, "HasMet", nil, minor:GetID())
+        if known == true then
+            met = true
+            local influence = read(minor, "GetInfluence")
+            if read(influence, "GetSuzerain", -1) == id then count = count + 1 end
+            if represented then
+                -- CityStates.lua:1452 displays this player's own Envoys.
+                local sent = read(influence, "GetTokensReceived", nil, id)
+                represented = type(sent) == "number" and sent >= 1
+            end
+        elseif known ~= false then
+            represented = false
+        end
     end
-    if count == 0 then return end
+    if count == 0 then return met and represented end
     local function bonus(card, yield, weight)
         if type(yield) ~= "number" or yield <= 0 then return end
         local rate = 0.05 * count
@@ -98,6 +109,7 @@ local function cityStateCards(player, culture, held, worth)
     worth.POLICY_RAJ = (1.25 * 2 + 2) * count
     bonus("POLICY_INTERNATIONAL_SPACE_AGENCY", read(read(player, "GetTechs"), "GetScienceYield"), 1.25)
     bonus("POLICY_COLLECTIVE_ACTIVISM", read(culture, "GetCultureYield"), 1)
+    return met and represented
 end
 
 -- The rest cannot be counted here. A Settler is not even allowed under Isolationism.
@@ -322,13 +334,16 @@ local function betterCards(player, culture, job)
     -- Claim a wildcard before the yield cards take the same opening.
     local changed = supply and not held[supply.PolicyType] and canSlot(culture, supply)
         and equipContractors(slots, total, supply, short)
-    cityStateCards(player, culture, held, worth)
     -- Only consider switching from Diplomatic League to another diplomatic card
     -- if the rival is out of Envoys (CityStates.lua:635).
-    local idleLeague = held.POLICY_DIPLOMATIC_LEAGUE and read(read(player, "GetInfluence"), "GetTokensToGive") == 0
-    local settlerSlot, limes
+    local influence = held.POLICY_DIPLOMATIC_LEAGUE and read(player, "GetInfluence")
+    local idleLeague = influence and read(influence, "GetTokensToGive") == 0
+    local represented = cityStateCards(player, culture, held, worth, idleLeague)
+    local settlerSlot, limes, league
     for _, slot in pairs(slots) do
         local name = slot.row and slot.row.PolicyType
+        if represented and name == "POLICY_DIPLOMATIC_LEAGUE"
+            and (slot.kind == "SLOT_DIPLOMATIC" or slot.kind == "SLOT_WILDCARD") then league = slot end
         if name == "POLICY_LIMES" and (slot.kind == "SLOT_MILITARY" or slot.kind == "SLOT_WILDCARD") then
             limes = slot
         end
@@ -389,6 +404,19 @@ local function betterCards(player, culture, job)
     end
     if not short and limes and limes.row.PolicyType == "POLICY_LIMES"
         and cutUpkeep(player, culture, slots, total, held, limes) then changed = true end
+    -- The League doubles only the first Envoy. If every known city-state
+    -- has one already, earn +4 or +2 Influence per turn instead, as in
+    -- src/ai/policy_deck.rs. Give the yield and defense choices first pick.
+    if league and league.row.PolicyType == "POLICY_DIPLOMATIC_LEAGUE"
+        and not held.POLICY_GUNBOAT_DIPLOMACY and not held.POLICY_CHARISMATIC_LEADER then
+        for _, name in ipairs({"POLICY_GUNBOAT_DIPLOMACY", "POLICY_CHARISMATIC_LEADER"}) do
+            local card = GameInfo.Policies[name]
+            if canSlot(culture, card) and card.GovernmentSlotType == "SLOT_DIPLOMATIC" then
+                league.row, changed = card, true
+                break
+            end
+        end
+    end
     if not changed then return nil end
     local clear, add = {}, {}
     for i = 0, total - 1 do

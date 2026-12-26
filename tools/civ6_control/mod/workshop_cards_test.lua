@@ -28,7 +28,8 @@ for _, name in ipairs({"NATURAL_PHILOSOPHY", "FIVE_YEAR_PLAN", "RATIONALISM", "A
         name == "LIMES" and "SLOT_MILITARY" or name == "DIPLOMATIC_LEAGUE" and "SLOT_DIPLOMATIC"
         or name == "ISOLATIONISM" and "SLOT_WILDCARD" or "SLOT_ECONOMIC"}
 end
-for _, name in ipairs({"RAJ", "COLLECTIVE_ACTIVISM", "INTERNATIONAL_SPACE_AGENCY", "WISSELBANKEN"}) do
+for _, name in ipairs({"RAJ", "COLLECTIVE_ACTIVISM", "INTERNATIONAL_SPACE_AGENCY", "WISSELBANKEN",
+    "CHARISMATIC_LEADER", "GUNBOAT_DIPLOMACY"}) do
     policies[#policies+1] = {PolicyType = "POLICY_" .. name, GovernmentSlotType = "SLOT_DIPLOMATIC"}
 end
 for _, name in ipairs({"CONSCRIPTION", "LEVEE_EN_MASSE", "AGOGE", "INTEGRATED_SPACE_CELL", "BASTIONS"}) do
@@ -151,7 +152,11 @@ local function choose(slots, cities, options)
             local id = 10 + i
             minors[i] = {GetID = constant(id), GetInfluence = function()
                 assert(id ~= options.unmet, "no contact")
-                if owner ~= false then return {GetSuzerain = constant(owner)} end
+                if owner ~= false then return {GetSuzerain = constant(owner),
+                    GetTokensReceived = function(_, playerID)
+                        assert(playerID == 1, "only read this rival's own Envoys")
+                        if options.sent then return options.sent[i] end
+                    end} end
             end}
         end
         manager.GetAliveMinors = function()
@@ -403,6 +408,35 @@ end
 assert(not choose({{DIP, "WISSELBANKEN"}}, {}, council()))
 assert(not choose({{ECO}, {MIL}}, {}, council()))
 assert(not choose({{DIP, "RAJ"}}, {}, council()))
+
+-- A free window while the League has no first Envoy to double.
+do
+    local early, late, old = "CHARISMATIC_LEADER", "GUNBOAT_DIPLOMACY", "DIPLOMATIC_LEAGUE"
+    local function represented(changes)
+        local options = council({known = {early}, holders = {-1, 2}, sent = {1, 3}})
+        for k, v in pairs(changes or {}) do options[k] = v end
+        return options
+    end
+    for _, ruleset in ipairs({"RULESET_STANDARD", "RULESET_EXPANSION_1", "RULESET_EXPANSION_2"}) do
+        same(choose(league, {}, represented({ruleset = ruleset})), {early})
+        same(choose({{WILD, old}}, {}, represented({known = {late}, ruleset = ruleset})), {late})
+    end
+    -- Ignore the unmet city-state without reading it. Keep the League with
+    -- no contacts, missing information or an actual first Envoy opportunity.
+    same(choose(league, {}, represented({unmet = 12, sent = {1, 0}})), {early})
+    for _, block in ipairs({{sent = {0, 1}}, {sent = {1, 0}}, {sent = {1}}, {sent = {false, 2}},
+        {holders = {}}, {holders = {-1}, unmet = 11}, {holders = {false, -1}}, {noList = true},
+        {known = {}}, {envoys = 1}, {envoys = -1}, {eligible = false}, {permission = false},
+        {government = true}, {civic = false}, {cost = 1}, {obsolete = early}, {banned = early}, {unfit = early}}) do
+        assert(not choose(league, {}, represented(block)))
+    end
+    assert(not choose({{DIP, early}, {DIP, old}}, {}, represented()))
+    assert(not choose({{DIP, "WISSELBANKEN"}}, {}, represented()))
+    same(choose(league, {}, represented({known = {early, late}})), {late})
+    same(choose(league, {}, represented({holders = {1, 1}, known = {early, "RAJ"}})), {"RAJ"})
+    same(choose({{WILD, old}}, scholar, represented({known = {early, "NATURAL_PHILOSOPHY"}})),
+        {"NATURAL_PHILOSOPHY"})
+end
 
 -- Compare the two late cards on this rival's own yields. Preserve valuable
 -- cards already in wildcards and request the whole change only once.
