@@ -104,19 +104,42 @@ end
 -- alone was gone within a turn in 52 of 100 cases with a barbarian beside it, in 14 with one two tiles away and in 2 with one
 -- farther off; with a soldier on its tile it was 15 and 1. So known enemies count within two tiles: those in sight, and where
 -- they stood a turn ago those that have gone out of sight. Barbarian Scouts take nobody, and nobody takes them in our city.
-local peril, holds, refuge
+local peril, holds, refuge, nearbyPlots
 do
+-- Both searches visit the same neighborhoods many times. Keep only
+-- the map's ordered plot indices, never its objects or an observation.
+-- Limit each radius to 1,024 centers even on the largest maps. A slot
+-- reused by another center is rebuilt from the game's own range check.
+local neighborhoods = {[3] = {}, [4] = {}}
+function nearbyPlots(plot, radius)
+    local index, cache = plot:GetIndex(), neighborhoods[radius]
+    local slot = index % 1024
+    local plots = cache[slot]
+    if plots and plots.center == index then return plots end
+    local x, y = plot:GetX(), plot:GetY()
+    plots = {center = index}
+    for dx = -radius, radius do
+        for dy = -radius, radius do
+            local at = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, radius)
+            if at then plots[#plots+1] = at:GetIndex() end
+        end
+    end
+    cache[slot] = plots
+    return plots
+end
+
 local watch = {}
-local function look(id, own, at)
-    if own.tiles[at:GetIndex()] then return end
-    own.tiles[at:GetIndex()] = true
-    local sight, diplo = PlayersVisibility[id], Players[id]:GetDiplomacy()
-    for _, unit in ipairs(sight:IsVisible(at:GetX(), at:GetY()) and Units.GetUnitsInPlotLayerID(at:GetX(), at:GetY(), MapLayers.ANY) or {}) do
+local function look(id, own, at, sight, diplo)
+    local x, y = at:GetX(), at:GetY()
+    if not sight:IsVisible(x, y) then return end
+    local units = Units.GetUnitsInPlotLayerID(x, y, MapLayers.ANY)
+    if not units or not units[1] then return end
+    for _, unit in ipairs(units) do
         local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
         local wild = owner ~= id and Players[owner]:IsBarbarian()
         if (wild and kind.PromotionClass ~= "PROMOTION_CLASS_RECON" or owner ~= id and diplo:IsAtWarWith(owner)) and sight:IsUnitVisible(unit)
             and (kind.Combat > 0 or kind.RangedCombat > 0) then
-            own.last[owner .. "," .. unit:GetID()] = {x = at:GetX(), y = at:GetY(), field = kind.Domain, turn = own.turn}
+            own.last[owner .. "," .. unit:GetID()] = {x = x, y = y, field = kind.Domain, turn = own.turn}
         end
     end
 end
@@ -136,15 +159,23 @@ function peril(player, plot, guarded)
     local own = watch[id] or {last = {}}
     if own.turn ~= turn then
         for key, foe in pairs(own.last) do if turn - foe.turn > 1 then own.last[key] = nil end end
-        own.turn, own.tiles, watch[id] = turn, {}, own
+        own.turn, own.tiles, own.checked, watch[id] = turn, {}, {}, own
     end
-    for dx = -4, 4 do
-        for dy = -4, 4 do
-            local at = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, 4)
-            if at then look(id, own, at) end
+    -- Each tile is already examined at most once this turn. A second
+    -- route through the same center cannot add a tile, but it can have a
+    -- different escort or new sightings from a search elsewhere.
+    local center = plot:GetIndex()
+    if not own.checked[center] then
+        local sight, diplo = PlayersVisibility[id], player:GetDiplomacy()
+        for _, index in ipairs(nearbyPlots(plot, 4)) do
+            if not own.tiles[index] then
+                own.tiles[index] = true
+                look(id, own, Map.GetPlotByIndex(index), sight, diplo)
+            end
         end
+        own.checked[center] = true
     end
-    if plot:IsCity() and plot:GetOwner() == id then return 0 end
+    if not next(own.last) or plot:IsCity() and plot:GetOwner() == id then return 0 end
     local field, chance = plot:IsWater() and "DOMAIN_SEA" or "DOMAIN_LAND", 0
     guarded = guarded or holds(player, plot)
     for _, foe in pairs(own.last) do
@@ -172,6 +203,10 @@ function refuge(player, unit, busy, goal)
 end
 end
 
+-- Only the entry point is needed by the rest of the report. Let the
+-- builder's private helpers and tables leave the main chunk's registers.
+local crewOrders
+do
 -- The tiles of the way there that the unit enters this turn, up to the last one where it may stop. It passes our own
 -- people, but does not stop where another civilian stands or will stand, and goes no farther than the first tile where
 -- it should not be. nil: there is no such tile.
@@ -232,7 +267,7 @@ end
 -- the best one that is near (`steps`), improve a tile (`plot`, `build`), or both. `denied` are the tiles that the game did not
 -- let them improve a turn ago (Work.lua): nobody goes there for ten turns.
 local refused, aims = {}, {}
-local function crewOrders(id, ready, denied)
+function crewOrders(id, ready, denied)
     local player, turn, orders, crew, sites, ways = Players[id], Game.GetCurrentGameTurn(), {}, {}, {}, {}
     if not eligible(player) then return orders end
     local closed, aimed, aim = refused[id] or {}, aims[id] or {}, {}
@@ -288,4 +323,5 @@ local function crewOrders(id, ready, denied)
         end
     end
     return orders
+end
 end

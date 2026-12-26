@@ -87,9 +87,11 @@ class RivalsBuild(unittest.TestCase):
             "if ImprovementBuilder.CanHaveImprovement(plot, job.build, player:GetTeam()) then ImprovementBuilder.SetImprovementType(plot, job.build, id) end",
             "if unit:GetBuildCharges() > used then UnitManager.FinishMoves(unit) else UnitManager.Kill(unit) end",
             # A city only where the game allows one, for the Settler.
-            "and cities:IsValidFoundLocation(goal:GetX(), goal:GetY()) then",
-            "cities:Create(goal:GetX(), goal:GetY())\n"
-            "            if cities:GetCount() > before then UnitManager.Kill(unit) end",
+            "if cities:IsValidFoundLocation(goal:GetX(), goal:GetY()) then\n"
+            "                local before = cities:GetCount()\n"
+            "                cities:Create(goal:GetX(), goal:GetY())\n"
+            "                founded = cities:GetCount() > before\n"
+            "                if founded then UnitManager.Kill(unit) end",
             # A pantheon once it has the Faith: the call takes the price itself.
             "if own:GetPantheon() >= 0 or not own:CanCreatePantheon() then return end",
             "if own:GetFaithBalance() < price then return end",
