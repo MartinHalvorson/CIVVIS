@@ -324,6 +324,23 @@ impl AdvancedAi {
         {
             return;
         }
+        // A conquest that outweighs its target twice has 20 Online turns more.
+        let target = self
+            .plan
+            .as_ref()
+            .and_then(|plan| plan.target_player)
+            .filter(|rival| {
+                g.players
+                    .get(*rival)
+                    .is_some_and(|p| p.is_major() && p.alive)
+            });
+        if g.turn < g.standard_duration(STALLED_CONQUEST_STANDARD + 30)
+            && target.is_some_and(|rival| {
+                g.military_power(pid) >= 2.0 * self.steady_rival_power(g, rival).max(1.0)
+            })
+        {
+            return;
+        }
         let grace_until = self
             .stalled_conquest_handover_turn(g)
             .saturating_add(g.standard_duration(STALLED_CONQUEST_SIEGE_GRACE_STANDARD));
