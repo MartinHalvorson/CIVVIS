@@ -1243,7 +1243,7 @@ real traits are in `src/game/leader_combat.rs`:
 | Gorgo | +1 for each Military policy slotted | yes |
 | Philip II | +5 against players of another religion | yes |
 | Lautaro | +10 against civilizations in a Golden Age, and Free Cities | yes |
-| Hojo Tokimune | +5 over land beside the Coast, and for ships over Coast | no, database only |
+| Hojo Tokimune | +5 over land beside the Coast and over shallow water, for land units and ships | yes (2026-12-25): 1 of 1 strike at coastal land, and none of 7 inland |
 | Theodore Roosevelt (Rough Rider) | +5 over the Capital's continent | no, database only |
 | Suleiman the Magnificent | +4 outside Golden Ages against civilizations outside them | no, database only |
 | Nader Shah | +5 attacking a unit at full health | no, database only |
@@ -1542,7 +1542,7 @@ decided by whose city it is:
 | "Intel on opponent's movements", +3 a level of Diplomatic Visibility | 40 | 40 | 1, a battleship short of Coal |
 | Wars of Religion, +4 | 4 | 4 | 0 |
 
-`matchup_bonus` had both, and the rest of its kind (Cyber Warfare's +10), but takes a unit as its opponent, so a city or an
+`matchup_bonus` had both, but takes a unit as its opponent, so a city or an
 Encampment was fought without them. `matchup_bonus_against_player` is the part
 that asks only for the owner, and every attack on a city or an Encampment reads
 it: melee, ranged and from the air, the fight model's bases included. The
@@ -1930,27 +1930,27 @@ an `effects` key in `data/units.json`.
 | Khevsureti | +7 on Hills, which cost it 1 Movement | `KHEVSURETI_HILLS_BUFF`, `KHEVSURETI_IGNORE_HILLS` |
 | Highlander | +5 on Hills or in Woods | `HIGHLANDER_COMBAT_BONUS_FOREST_AND_HILLS` |
 | Rough Rider | +10 on Hills; a kill on its Capital's continent pays half the loser's strength in Culture | `ROUGH_RIDER_BONUS_ON_HILLS`, `ROUGH_RIDER_POST_COMBAT_CULTURE` |
-| Redcoat | +10 off its Capital's continent | `REDCOAT_FOREIGN_COMBAT` |
+| Redcoat | +10 off its Capital's continent, the sea included | `REDCOAT_FOREIGN_COMBAT` |
 | Garde Impériale | +10 on it | `GARDE_CONTINENT_COMBAT` |
-| Digger | +10 on coastal land, and +5 outside its own territory | `DIGGER_BONUS_ON_COAST`, `DIGGER_NON_DOMESTIC_BONUS` |
-| Cossack | +5 in its own territory or beside it; moves after attacking | `COSSACK_LOCAL_COMBAT`, `COSSACK_MOVE_AND_ATTACK` |
-| Malón Raider | +5 within 4 tiles of its own territory | `MALON_RAIDER_TERRITORY_COMBAT_BONUS` |
+| Digger | +10 on coastal land and against a ship in shallow water, and +5 outside its own territory | `DIGGER_BONUS_ON_COAST`, `DIGGER_NON_DOMESTIC_BONUS` |
+| Cossack | +5 against a unit in its own territory, or from beside that territory; moves after attacking | `COSSACK_LOCAL_COMBAT`, `COSSACK_MOVE_AND_ATTACK` |
+| Malón Raider | +5 within 4 tiles of friendly territory | `MALON_RAIDER_TERRITORY_COMBAT_BONUS` |
 | U-Boat | +10 on Ocean | `UBOAT_OCEAN_COMBAT` |
 | Mountie | +5 within 2 tiles of a National Park, and 5 more if it is its own; founds two National Parks and stays a soldier | `ALL_PARK_COMBAT_BONUS`, `OWNER_PARK_COMBAT_BONUS`; `Units.ParkCharges` 2 |
 | Berserker | +10 attacking, -5 under a melee blow | `UNIT_STRONG_WHEN_ATTACKING`, `UNIT_WEAK_WHEN_DEFENDING` |
-| Hul'che | +5 against a wounded unit | `HULCHE_BONUS_VS_WOUNDED_UNITS` |
+| Hul'che | +5 attacking a wounded unit | `HULCHE_BONUS_VS_WOUNDED_UNITS` |
 | Sabum Kibittum | +17 against light and heavy cavalry, the War Cart included | `SABUM_KIBITTUM_ANTI_CAVALRY` |
 | Dromon | +10 against units | `DROMON_COMBAT_STRENGTH_AGAINST_UNITS` |
 | P-51 Mustang | +5 against fighters, +50% experience | `ANTI_FIGHTER_AIRCRAFT_COMBAT_BONUS`, `MUSTANG_MORE_EXPERIENCE` |
 | Hypaspist | +5 attacking a city or an Encampment, +50% Support | `HYPASPIST_SIEGE_BONUS`, `HYPASPIST_SUPPORT_BONUS` |
 | De Zeven Provinciën | +7 attacking a city or an Encampment | `ZEVEN_PROVINCIEN_BONUS_VS_DEF_DISTRICTS` |
 | Carolean | +3 for each point of Movement it has not used | `CAROLEAN_UNUSED_MOVEMENT_COMBAT` |
-| Conquistador | +10 with its owner's religious unit on its tile or beside it | `CONQUISTADOR_SPECIFIC_UNIT_COMBAT` |
+| Conquistador | +10 with a friendly religious unit on its tile or beside it | `CONQUISTADOR_SPECIFIC_UNIT_COMBAT` |
 | Huszár | +3 for each Alliance in force | `HUSZAR_ALLIES_COMBAT_BONUS` |
 | Black Army | +3 for each levied unit beside it | `BLACK_ARMY_ADJACENT_LEVY` |
 | Llanero | +2 for each Llanero beside it | `LLANERO_ADJACENCY_STRENGTH` |
 | Jong | +5 in a formation | `JONG_BONUS_IN_FORMATION` |
-| Hetairoi | +5 with a Great General on its tile or beside it; a free promotion | `HETAIROI_GREAT_GENERAL_COMBAT_BONUS`, `HETAIROI_FREE_PROMOTION` |
+| Hetairoi | +5 with a friendly Great General on the tile under attack or beside it; a free promotion | `HETAIROI_GREAT_GENERAL_COMBAT_BONUS`, `HETAIROI_FREE_PROMOTION` |
 | Toa | an enemy beside it has 5 less, as beside a Varu | `TOA_NEGATIVE_COMBAT_MODIFIER` |
 | Samurai | its wounds take nothing from its strength | `SAMURAI_NO_REDUCTION_DAMAGE` |
 | Impi | twice the Flanking bonus, +25% experience | `IMPI_INCREASED_FLANKING_BONUS`, `IMPI_FASTER_COMBAT_XP` |
@@ -1961,18 +1961,31 @@ an `effects` key in `data/units.json`.
 
 How each is read:
 
-- **The ground is the tile under attack, for the attacker too.** That is what
-  the host's previews say of every plot requirement ("What the host's combat
-  previews say"). It is applied here to Hills, Woods, coast, Ocean, continent,
-  territory and parks. No log has a preview of one of these units.
-- **Neighbors are counted from the unit's own tile**, as a Hoplite's are. No
-  log says otherwise.
+- **The ground is the tile under attack, for the attacker too**: Hills, Woods,
+  coast, Ocean, continent and territory. Parks, the border a Cossack stands
+  beside and most neighbors are the unit's own tile's. "Whose tile a combat row
+  asks about" has the list and how each was read.
 - **An embarked unit defends with none of it**, as it does without Oligarchy's.
 - **A Carolean fights by the Movement it has before the blow**, so the strengths
   of a melee attack are read before the attack is paid for. Fortifying takes a
   unit's Movement here and not in the host: a Carolean that dug in without
   moving counts all of it. A rival's Movement is not known on a live board, and
   it is taken as full.
+- **An "opponent is wounded" or "fortified" row is for attacks alone (2026-12-25).**
+  The library's `OPPONENT_IS_WOUNDED` and `OPPONENT_IS_FORTIFIED` read the defender
+  when the row's owner attacks and fail otherwise. The Hul'che's text says "when
+  fighting a wounded opponent" and CIVVIS paid it both ways. The logs quote 100 blows
+  by a Hul'che with it and none at one, because the host quotes only our attacks. The
+  other opponent rows (class, domain, tag, stronger, district, religion, Barbarian)
+  read whoever is across.
+- **The sea is on no continent, so it is never home (2026-12-25).** The Redcoat's row
+  is the home-continent test turned round, and it compares two numbers. CIVVIS gave
+  nothing against a target on water. The Royal Navy Dockyard's 2 Gold abroad asks
+  where its city is; CIVVIS asked about the Dockyard's own tile, which is water, and so
+  never paid it.
+- **Tegh is for a Nihang that is flanked (2026-12-25)**: +7 in every fight while two
+  or more fighting units of other players stand beside it, at war with it or not
+  (`PLOT_UNIT_FLANKED`). CIVVIS paid it for a Nihang whose own side flanked its target.
 - **A unit's `Percent` adds to its promotion's**: a Hypaspist cannot take
   Square, but a unit with both would have 2.5 times the Support bonus.
 - **An enemy's Varu or Toa now weakens a unit in every exchange**: against a
@@ -1987,6 +2000,69 @@ the Malón Raider's cheaper pillaging, the Jong's shared Movement, the
 Conquistador's conversion of a captured city, the Impi's cheaper Corps and
 Armies, the Mandekalu Cavalry's guard over Traders, and a free promotion for a
 unit upgraded into one of the four.
+
+## Whose tile a combat row asks about (2026-12-25)
+
+A modifier's requirements are tested on its owner, the unit that has it, or on
+its subject, and in a fight the subject is the tile under attack. Which of the
+two a requirement asks is in the installed library, one test a requirement. We
+had asked the tile under attack of nearly all of them.
+
+| asks the tile under attack | asks the unit's own tile |
+|---|---|
+| `UNIT_IN_OWNER_TERRITORY` | `UNIT_ADJACENT_TO_OWNER_TERRITORY`, which its owner's own land fails |
+| `UNIT_ON_HOME_CONTINENT` | `NEAR_RELIGIOUS_CITY` |
+| `UNIT_ON_COAST` | `UNIT_PLOT_HAS_NATIONAL_PARK` |
+| terrain, feature and Hills | `UNIT_IN_ENEMY_TERRITORY` |
+| `PLOT_ADJACENT_FRIENDLY_TERRITORY` | `UNIT_IN_FORMATION` |
+| `PLOT_ADJACENT_FRIENDLY_UNIT_TYPE_MATCHES` | `PLOT_ADJACENT_FRIENDLY_UNIT_TAG_MATCHES` |
+
+*Friendly* territory and units are the player's, its allies' and those of the
+city-states it is Suzerain of. *Owner* is the player alone.
+
+What the logged previews of our own strikes say, by the tile the unit stood on
+when it was ordered to strike and the tile it struck:
+
+| strikes | stood on | struck | bonus |
+|---|---|---|---|
+| Cossack, 3 | own land | own land | +5 |
+| Cossack, 4 | own land | off it | none |
+| Cossack, 1 | beside own land | off it | +5 |
+| Cossack, 21 | farther out | off it | none |
+| Finest Hour, 2 | own land | own land | +5 |
+| Finest Hour, 1 | own land | off it | none |
+| Digger, 19 | own land or not | off it | +5 |
+| Digger, 2 | own land or beside it | own land | none |
+
+A Digger had its +10 in 49 of 49 previews of a fight on coastal land, 41 of them
+struck, and in none of 39 farther inland or beside a lake. The 7 struck while
+embarked had no bonus of any kind. Defender of the Faith was in 163 strikes from
+its owner's land, 62 of them at targets off it.
+
+What changed:
+
+- **A Cossack that strikes out of its own land has nothing**, and one standing
+  just outside the border has its 5 against anything. We gave both by the tile
+  struck and its neighbors.
+- **Finest Hour is the Cossack's rule** (`border_combat`), and now counts for
+  Ranged and Bombard Strength too, where it was in melee strength only.
+- **Global Coalition is another rule** (`friendly_ground_combat`): its row allows
+  a distance of 0, so the tile struck must itself be friendly land. We paid it a
+  tile beyond the border and left out allies and city-states.
+- **A Malón Raider** counts an ally's and a client city-state's land, **a
+  Conquistador** their religious units, and **a siege gun** their Observation
+  Balloons and Drones.
+- **A Mountie's park** is within 2 of the Mountie. **A Hetairoi's Great General**
+  is within 1 of the tile struck.
+- **Coast is one test for every unit**: a Digger or a land unit of Hojo's has its
+  bonus against a ship in shallow water, and his ships against a unit ashore.
+- **Crusade and Defender of the Faith** ask whether the city is the unit's
+  owner's. An ally's, a declared friend's or a client's city is foreign: Crusade
+  counts there, as in the 4 logged fights on a city-state's land, and Defender of
+  the Faith does not. We had both the other way round.
+
+Not seen in a log, and from the library alone: a Mountie beside a park, a
+Hetairoi with a general near, an ally's land or Balloon, and Global Coalition.
 
 ## Mother Russia (2026-12-23)
 
@@ -2143,7 +2219,6 @@ Eight rows, all of them unique-district or unique-civilization projects.
   `UnlocksFromEffect="true"` — they become available through a civilization's
   own modifier rather than a tech or civic gate, which is a project-availability
   surface CIVVIS does not have.
-- `cothon_capital_move` needs the capital to be movable at all.
 
 ### Policies
 
@@ -2592,6 +2667,46 @@ In 330 logged games, districts of ours other than City Centers:
 The logs do not say what struck. The first figure holds disasters, stormed
 Encampments and nuclear strikes together.
 
+## Closed: what a pillaged district is still worth (2026-12-25)
+
+The library's own tests say when a bonus wants a district or a building that works:
+
+| Test | A pillaged one |
+|---|---|
+| `CITY_HAS_DISTRICT`, `PLOT_DISTRICT_TYPE_MATCHES` | fails, unless the row sets `MustBeFunctioning` to 0 |
+| `CITY_HAS_BUILDING` | fails |
+| `PLOT_ADJACENT_DISTRICT_TYPE_MATCHES`, `PLOT_ADJACENT_BUILDING_TYPE_MATCHES`, `PLOT_ADJACENT_IMPROVEMENT_TYPE_MATCHES` | fails |
+| `Improvement_Adjacencies` | pays nothing: it is the routine that pays a district for its neighbours |
+| `PLAYER_HAS_BUILDING` | passes |
+| `DISTRICT_TYPE_MATCHES` (Tata's Campuses, Ibuka's Industrial Zones, Holy Waters) | passes: it reads the type alone, once |
+
+CIVVIS asked only whether the district or building was there in these, and now asks
+whether it works:
+
+- improvements beside a district: the Mission, Mahavihara, Pairidaeza, Stepwell, Nubian
+  Pyramid, Batey, Golf Course, Ice Hockey Rink, Monastery, Mound and Terrace Farm;
+- farms and mines beside a Seowon or an Observatory, and Khmer farms beside an Aqueduct
+  or a Holy Site;
+- God of Healing beside a Holy Site, and God of War within 8 tiles of one;
+- Preslav's Loyalty for a Barracks or Stable, an Armory and a Military Academy;
+- the Stadium and Aquatics Center in the Tourism of a World Games host;
+- the boosts Macedon takes from a captured city's districts.
+
+Two of the rows were read wrongly in another way as well:
+
+- `FUTURE_VICTORY_SCIENCE` (Aerospace Contractors) attaches to every city with a
+  Spaceport. Each pays 3 Aluminum and 3 Power; CIVVIS paid the Aluminum once.
+- Stockholm and Bologna name one building for each kind of Great Person: Barracks or
+  Stable, Lighthouse, Workshop, Market, Shrine, Library, Amphitheater. CIVVIS took any
+  building of the district, so a University paid while its Library lay pillaged.
+
+The logs export each plot's yields. In 330 games a district was pillaged or repaired
+beside an improvement of ours that its row names 37 times, with nothing else about the
+tile changed. The improvement lost the row's yield and got it back each time. In four of
+them the tile was logged without it before the district was logged as pillaged. These were
+Farms and Mines beside a Seowon or Observatory, Mahaviharas, Pairidaezas, Missions and a
+Golf Course; the other rows rest on the library alone.
+
 ## Closed: who buys soldiers with Faith (2026-12-24)
 
 The base game's Theocracy buys land combat units with Faith. Gathering Storm's
@@ -2627,6 +2742,47 @@ rows were read from the installed files on 2026-12-24.
 
 🟡 No recorded game has sold a district for Faith, so that price rests on the
 rule units and buildings follow, which recorded games do show.
+
+## Where the Palace goes when a Capital falls (2026-12-25)
+
+The rule is compiled. It was read in the game's own library and checked against 330
+logged games.
+
+| | The game | CIVVIS before |
+|---|---|---|
+| A Capital is lost | the Palace goes to the most populous city left (161 of 162 losses, 131 with one largest city) | to the oldest city left |
+| Two are as large | the first in the player's list (31 of 31) | the oldest |
+| A city is occupied | passed over; if all are, there is no Palace | could get it |
+| The first Capital is taken back | the Palace stays where it went | went back |
+| The only city of its owner | has the Palace, unless they are the Free Cities | same, the Free Cities too |
+| "The Capital" in a leader's rule | the city with the Palace | the first city, in a rival's hands too |
+| The home continent | the first city's, for good (`m_eHomeContinent`) | followed the Palace on a live board |
+
+The one loss that differs is a city that lost most of its people the same turn. Six
+Sky, Tokugawa, the Apadana, the spies' and the Great People's "Capital" all ask for
+the city with the Palace. What Domination counts is still the first Capital
+(`City::is_capital`), which never moves.
+
+"On your home continent" and "not on your Capital's continent" are one number in the
+library, set when a player's first city stands. Spain's Missions, the Royal Navy
+Dockyard, Colonial Offices, Redcoats and Phoenicia's loyal coast all read it.
+
+**Phoenicia's Move Capital** (`PROJECT_COTHON_CAPITAL_MOVE`) puts the Palace in the
+city that finishes it, and is the one thing that moves the home continent. In the five
+logged games as Dido it was on the menu in 6,827 of 6,830 readings of a city with a
+standing Cothon, in none of 959 of a Capital with one and in none of 79 of a pillaged
+one, at four times the cost of the Harbor's project. CIVVIS did not have it. 🟡 The three
+are one reading of one game, right after its Capital fell: no city was offered it. Its row allows one at a time (`MaxSimultaneousInstances`), taken
+here as one to a player. No AI starts it: nobody has priced a new seat.
+
+🟡 Ties go to the older city here; the game's list reuses the places of cities that
+are gone. 🟡 A player who loses every city and founds again gets a new home continent
+in the game and keeps the old one here. 🟡 With no Palace at all, the game's cities
+abroad stop being paid for it.
+
+**The Audience Chamber's 2 Loyalty** (`GOV_TALL_LOYALTY_DEBUFF`) go when the Governor
+is established. The 8 a Governor brings come on arrival: in both clean cases logged,
+the city gained 8 that turn, not 10. CIVVIS gave 10.
 
 ## A soldier in the Encampment garrisons the city (2026-12-25)
 
@@ -3372,18 +3528,54 @@ Continents, Online, Deity):
 
 | By turn | Land soldiers | Ships | Scouts and their successors | Seats that met siege, support or heavy cavalry |
 |---|---:|---:|---:|---:|
-| 20 | 1.8 / 2.5 | 0.3 / 0.3 | 1.3 / 2.3 | 0% / 0% |
-| 60 | 9.0 / 10.5 | 2.0 / 1.4 | 3.0 / 5.6 | 4% / 6% |
-| 100 | 14.6 / 16.0 | 3.8 / 3.7 | 4.2 / 7.9 | 12% / 8% |
-| 150 | 22.9 / 21.0 | 6.3 / 7.9 | 5.6 / 10.0 | 24% / 13% |
+| 20 | 1.8 / 2.2 | 0.3 / 0.3 | 1.3 / 1.8 | 0% / 0% |
+| 60 | 9.0 / 9.7 | 2.0 / 1.4 | 3.0 / 5.1 | 4% / 0% |
+| 100 | 14.6 / 15.0 | 3.8 / 3.7 | 4.2 / 7.0 | 12% / 6% |
+| 150 | 22.9 / 20.5 | 6.3 / 7.4 | 5.6 / 9.6 | 24% / 6% |
 
-🟡 Our seats meet nearly twice the Scouts. Why is not settled. Ours walk straight at
-the nearest city from their first turn.
+🟡 A seat still meets more Scouts here than in the game, and fewer city assaults reach
+it. Neither has been explained.
 
 Two things are ours. A party still on the road, or still on its way home, after 15
 turns is given up, because the trees set no limit. And the pause between two reports
 follows the Barbarians' own level (`barbarian_difficulty`, as their party sizes do),
 where the library takes that of the player reported.
+
+## How a Barbarian Scout looks for cities (2026-12-25)
+
+The Scouting tree of `BarbarianTribes` only takes a Scout home with its news. Until
+it has any, it moves by the exploring every computer player's units share, which is
+compiled and was read in the game's own library. CIVVIS sent it straight to the
+nearest city of a full civilization, wherever that was. The code is
+`src/game/barbarians/scouting.rs`.
+
+- It weighs the tiles it can stop on this turn, and takes the one from which it would
+  see the most tiles no Barbarian has seen. A tile that overlooks a road goes before
+  the first that does not. If it has movement left it chooses again, three times at
+  most.
+- It never stops on a player's land, because Barbarians are at war with every owner.
+  Nor does it stop where a unit it sees could attack next turn, within reach of
+  standing walls it sees, or where another Scout is going.
+- With nothing new in reach it makes for the nearest tile no Barbarian has seen.
+- With more than half its health gone it stays where it is.
+
+🟡 The game looks for that nearest tile region by region, its own first. Here it is
+the nearest of the landmass, or of the sea for a Galley.
+
+The same 24 simulated games beside 299 logged ones, for Scouts seen on two turns
+running:
+
+| | Live | Simulated |
+|---|---:|---:|
+| Stays where it is | 37% | 42% |
+| Moves 1, 2, 3 tiles | 32%, 24%, 6% | 31%, 21%, 5% |
+| 4 to 8 tiles from the seat's nearest city: comes nearer | 31% | 32% |
+| keeps its distance | 54% | 52% |
+| goes farther off | 15% | 16% |
+
+🟡 A Scout is seen on somebody's land 15% of the time in the logs and 6% here, nearly
+always within 2 tiles of a city of ours. It is seen within 3 tiles of one 54% of
+the time there and 28% here, so the game's Scouts stay about a city that ours leave.
 
 ## Where a Barbarian camp stands (2026-12-25)
 
@@ -4467,8 +4659,8 @@ matched; only the Dark Age set did not:
   State (Atomic+: +50% toward the Manhattan Project, Operation Ivy and the
   nuclear/thermonuclear devices; no Influence), Flower Power (Atomic+: −100%
   unit Production, +100% unit purchase cost, free Rock Bands, +50% concert
-  Tourism), Cyber Warfare (Information+: +10 Combat against Information-era
-  civilizations; Grievances against you never decay), Automated Workforce
+  Tourism), Cyber Warfare (Information+: +10 Combat against units of the
+  Information and Future Eras; Grievances against you never decay), Automated Workforce
   (Information+: +20% project Production, −1 Amenity, −5 Loyalty per turn),
   Disinformation Campaign (Information+: −10% Science, −10% Culture, +3
   Favor per Broadcast Center).
@@ -4937,6 +5129,13 @@ projects it onto CIVVIS' schema, and reports every divergence:
 python tools/civ6_fidelity.py                      # markdown report
 python tools/civ6_fidelity.py --max-divergences 0  # CI ratchet
 ```
+
+What an ability is worth is an argument of a row of `Modifiers`, and the table
+`Abilities` compares 114 of them with the numbers the engine reads.
+`tools/civ6_ability_values.py` pairs each with its modifier. It has the abilities
+that a ruleset CIVVIS plays gives another amount, not all of them. Those whose
+rule is code have their amount in `data/abilities.json`, under the modifier's own
+name. A modifier that no card, trait, building or unit has any more is worth 0.
 
 It needs a local installation (auto-detected, or `--civ6` / `$CIV6_DIR`). It
 reads the game files and never copies them into the repository; only the
@@ -5964,6 +6163,31 @@ A submerged tile is ordinary coast from then on ("will become submerged and
 become coastal water tiles", the Civilopedia). In four Single Player games of
 2026-12-24 a Harbor and two Water Parks were begun on one, so the engine allows
 a district or a Wonder there. Before, it listed the tile and refused the order.
+
+### Sunk land is still walked (2026-12-25)
+
+A submerged tile is coast in everything but this: land units go on walking it,
+without embarking, until it changes hands. From then on it is sea to them. Ships may
+enter at once. A unit standing there when it sinks is neither hurt nor embarked: of
+143 in the logs, 142 were alive a turn later, 139 of them with the hit points they
+had. CIVVIS drowned every one.
+
+The game keeps for every tile which kinds of unit may enter it, and works it out
+again when the tile changes owner. It does so for a sinking tile too, but before it
+turns the terrain to Coast, so the answer is still the one for land. This was read
+in the installed library and then looked for in 330 logged games:
+
+| One step of a land unit onto sunk land | walked | embarked |
+|---|---:|---:|
+| the tile has the owner it sank with, or still none | 1,464 | 2 |
+| it has another owner, or was claimed since | 0 | 111 |
+
+Ships took 431 steps onto tiles of the first kind. CIVVIS embarked every land unit
+there, which cost it more of its move, and turned away those that could not embark.
+The code is `Tile::still_walked` and `Tile::change_hands`.
+
+🟡 On a live board every sunk tile is taken for one that has not changed hands,
+because the host does not say.
 
 **The Power each city has (2026-12-22).** Per own city, `power = {free,
 temporary, required, fully_powered, fully_powered_by_active_project}`. The
@@ -7979,6 +8203,14 @@ In 149 live games our own seat, which calls nothing, had a request for aid waiti
 tens of turns. The engine put every request, for nothing. 🟡 The AI calls whatever it
 would vote for and can pay.
 
+**Our live seat votes on no hostile Emergency.** The control mod joins Aid Requests and
+the peaceful competitions only. In 435 games there were 714 hostile Emergencies
+(Military 279, City-State 188, Religious 161, Nuclear 64, Betrayal 22) and it voted on
+none, 44 of them aimed at us. The simulated seat voted for them, and a member is at war
+with the target: on 24 Deity maps as Canada, on whom nobody may declare a Surprise War,
+12 of its 14 wars began with its own vote. A seat in `Game::congress_host_joiners` now
+calls no Special Session and votes on aid alone.
+
 **A disaster gives a request for aid only from four losses** (2026-12-25).
 `WORLD_CONGRESS_REQUEST_FOR_AID_DAMAGE_MIN` is 4. The files do not say what counts. The live
 seat logs the turn its menu first offers the request (`wc_available`), so 44 games of
@@ -8561,6 +8793,23 @@ within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
 
 No log shows a lone citizen starving; here it stays. Only Online was measured, and
 the other speeds use their own growth costs.
+
+## Whom Cyber Warfare and an alliance's strength are against (2026-12-25)
+
+Both tests are compiled, and were read in the game's own library.
+
+- **Cyber Warfare** (`REQUIREMENT_OPPONENT_ERA_AT_LEAST`) looks up the era of the unit
+  type it meets, by the later of its technology and civic, and is not met where there is
+  no unit. So its +10 is for a Modern Armor and not for a Warrior of a rival in the
+  Information Era, nor for that rival's city. CIVVIS asked the era of the owner. Its text
+  says "against units from the Information and Future Eras".
+- **A Military Alliance's +5, and Gilgamesh's** (`ALLIANCE_AT_WAR_WITH_COMBAT_TARGET`)
+  are against a civilization or a city-state that both allies are at war with. The
+  Free Cities are neither, and CIVVIS paid it against them.
+
+The same reading found these right: the Golden Age of an opponent (Lautaro, Suleiman), an
+opponent of a religion that is neither ally's, a Varu or Toa next to a unit, and
+"wounded", "fortified" and "stronger" opponents.
 
 ## Historic Moments that come once (2026-12-25)
 

@@ -881,7 +881,7 @@ impl AmenityRuleTables {
     }
 
     #[inline]
-    fn sum_policy_amenities(&self, policies: &BTreeSet<Name>) -> [f64; 8] {
+    fn sum_policy_amenities(&self, policies: &NameSet) -> [f64; 8] {
         let mut sums = [0.0f64; 8];
         if self.policy_amenity_cards.is_empty() {
             return sums;
@@ -915,7 +915,7 @@ impl AmenityRuleTables {
     }
 
     #[inline]
-    pub(super) fn sum_policy_housing(&self, policies: &BTreeSet<Name>) -> [f64; 5] {
+    pub(super) fn sum_policy_housing(&self, policies: &NameSet) -> [f64; 5] {
         let mut sums = [0.0f64; 5];
         if self.policy_housing_cards.is_empty() {
             return sums;
@@ -1523,7 +1523,6 @@ impl Game {
         unpowered: Yields,
         mut powered: Yields,
     ) -> Yields {
-        const ENGLAND_POWERED_YIELD: f64 = 4.0;
         if self.players[owner].civ == "England" {
             for (paid, before) in [
                 (&mut powered.food, unpowered.food),
@@ -1533,7 +1532,7 @@ impl Game {
                 (&mut powered.culture, unpowered.culture),
             ] {
                 if *paid > before {
-                    *paid += ENGLAND_POWERED_YIELD;
+                    *paid += self.rules.abilities.trait_powered_buildings_more_production;
                 }
             }
         }
@@ -3688,7 +3687,7 @@ impl Game {
                     | (c.pos.1 as u32 as u64)
                     | (u64::from(c.encampment_pillaged) << 63)))
                 .key_mix();
-            oc = (oc ^ (c.original_owner as u64)).key_mix();
+            oc = (oc ^ (c.original_owner as u64) ^ (c.palace_key() << 32)).key_mix();
             let proj_id = match c.queue.first() {
                 Some(Item::Project { project }) => project.id(),
                 _ => u32::MAX,
@@ -4302,7 +4301,8 @@ impl Game {
         if is_capital && existing_palace.is_some() {
             return None;
         }
-        let is_palace = is_capital || existing_palace.is_none();
+        let is_palace =
+            is_capital || (existing_palace.is_none() && !self.palace_passes_by_a_new_city(pid));
         let leader_amenities = self.leader_amenities_once_founded(pid, site, is_palace)?;
         let site_idx = self.map.tiles.index_of(site)?;
         let tiles = self.map.tiles.values().as_slice();

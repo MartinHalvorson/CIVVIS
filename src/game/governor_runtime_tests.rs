@@ -887,13 +887,13 @@ fn late_great_person_cards_pay_their_shipped_amounts_per_building() {
     // Districts and buildings pay their own Great Person points, so
     // measure what each card adds on top rather than the total.
     let earned = |game: &mut Game, card: &str, kind: &str| {
-        let mut collect = |policies: BTreeSet<Name>| {
+        let mut collect = |policies: NameSet| {
             game.players[0].policies = policies;
             game.players[0].gpp.clear();
             game.process_great_people(0);
             game.players[0].gpp.get(kind).copied().unwrap_or(0.0)
         };
-        let baseline = collect(BTreeSet::new());
+        let baseline = collect(NameSet::new());
         collect([Name::new(card)].into_iter().collect()) - baseline
     };
     // None of these three cards grants a flat, empire-wide point. Every
@@ -1277,7 +1277,7 @@ fn finest_hour_and_the_pillage_cards_pay_what_they_ship_with() {
     // the description Gathering Storm shows no longer names them.
     assert_eq!(air(&game, "bomber"), bomber);
     assert_eq!(
-        game.rules.policies["finest_hour"].effects["friendly_combat"],
+        game.rules.policies["finest_hour"].effects["border_combat"],
         5.0
     );
 
@@ -2806,6 +2806,30 @@ fn a_city_is_governed_once_established_and_civil_prestige_wants_two_titles() {
     game.cities.get_mut(&city).unwrap().buildings.push(chamber);
     assert_eq!(read(&game), (bare.0 + 4.0, bare.1 + 2));
     assert_eq!(read(&arrive(&game)), bare, "arrived, not established");
+}
+
+/// Live: a Governor who comes to a city of an owner with the Audience Chamber
+/// brings 8 Loyalty a turn on arrival, and lifts its 2 only when established.
+#[test]
+fn the_audience_chamber_costs_loyalty_until_the_governor_is_established() {
+    let mut game = Game::new_full(1, 24, 16, 91_780, 200, 0, false);
+    let city = found_capital(&mut game, 0);
+    crate::game::install_test_district(&mut game, city, "government_plaza");
+    // What the building does to the city's Loyalty.
+    let cost = |game: &Game| {
+        let mut built = game.clone();
+        let chamber = crate::name!("audience_chamber");
+        built.cities.get_mut(&city).unwrap().buildings.push(chamber);
+        let loyalty = |game: &Game| game.city_loyalty_per_turn(&game.cities[&city]);
+        loyalty(&built) - loyalty(game)
+    };
+    assert!((cost(&game) + 2.0).abs() < 1e-9, "{}", cost(&game));
+    appoint_established(&mut game, 0, "magnus", city, &[]);
+    // Its Amenities can only help.
+    assert!(cost(&game) > -1e-9, "{}", cost(&game));
+    let magnus = game.players[0].governor_roster.get_mut("magnus");
+    magnus.unwrap().assigned_turn = game.turn;
+    assert!((cost(&game) + 2.0).abs() < 1e-9, "{}", cost(&game));
 }
 
 /// Whether the city's own list sells its owner the unit in this formation for Gold.

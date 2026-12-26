@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The site list is one row across the top of every page, and its folders,
-Charts/ and Thought exercises/, drop their pages down.
+"""The site list is one row across the top of every page, and its folder,
+Other, drops its pages down.
 
 Operator, 2026-11-24: "try putting the vertical menu from home... civ across
 the top instad. charts/ can drop down folder style and the user can pick the
@@ -8,20 +8,22 @@ right chart". Until then the list stood in a column to the left of the title,
 and the pages of Charts/ were listed under it only on those pages.
 
 So every page `publish.sh` publishes with a header (Home, Tournaments and the
-pages of Charts/) carries the list first in its header, over the title, and
-in it Charts/ is a folder: its own link still opens the folder's first page,
+pages of charts) carries the list first in its header, over the title, and
+in it the charts are a folder: its own link still opens the folder's first page,
 and a list of all its pages, the same on every page, drops down from it when
 it is pointed at, tabbed to or, on a touch screen, tapped. The page on screen
-is ringed in white, and on a page of Charts/ so is the folder.
+is ringed in white, and on a page of charts so is the folder.
 
-Operator, 2026-11-28: "move our minigames into a new folder: minigames/ that
-can sit below civ 6 in the list. the order in the minigames should be edge
-..., doc...., moneyball...". So the row ends in a second folder, Thought exercises/,
-after Civ 6: the three games played on the simulator, which until then stood
-in the row between Charts/ and CIVVIS, drop down from it in that order, and
-its own link opens the first of them. They keep the addresses they had. A
-list that would drop past the right edge of the page, as the last name's
-would at some widths, is moved left until it is on the page.
+Operator, 2026-12-25: "lets change charts/ to Other and lets move thought
+exercises to the bottom of other. lets remove civ 6 link too", then "first
+lets have battle civvis... then civvis, then ai debugger, then home, then
+other". So the folder, named Charts/ until then, is Other and ends the row,
+and at its foot, under a caption of their own, stand the three games played on
+the simulator, which had been a second folder since 2026-11-28 (operator: "the
+order in the minigames should be edge ..., doc...., moneyball..."). They keep
+that order and the addresses they had. A list that would drop past the right
+edge of the page, as the last name's would at some widths, is moved left until
+it is on the page.
 
 The simulator keeps its list behind a button in a column: the map has the
 top of the screen. (So does Wizard Chess's page, which is set aside since
@@ -43,7 +45,8 @@ PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
 SOURCES = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH))
                  if (BETA / source).is_file())
 
-#: Charts/'s pages, in the order its list gives them, by address (operator,
+#: The pages of charts under Other (Charts/ until 2026-12-25), in the order
+#: its list gives them, by address (operator,
 #: 2026-11-24: "move ai interpretablity to the top of the charts/ then civ
 #: analytics, win analytics. elo rankings.. civvis performanc"; and, later
 #: that day, "we want a new ai insights", which is listed over them; and,
@@ -73,7 +76,7 @@ CHARTS = [
     ("project-chronology", "Project Chronology"),
     ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"),
 ]
-#: Thought exercises/'s games, in the order its list gives them, by address
+#: The thought exercises at the foot of Other, in their order, by address
 #: (operator, 2026-11-28: "the order in the minigames should be edge ...,
 #: doc...., moneyball...").
 GAMES = [
@@ -132,24 +135,24 @@ class Row(unittest.TestCase):
                 for name in ("  .site-nav {", "  .site-link {", "  .site-menu {"):
                     self.assertLess(page.index("\n" + name), rule)
 
-    def test_charts_drops_the_same_list_down_on_every_page(self):
+    def test_other_drops_the_same_list_down_on_every_page(self):
         for source, page in headed().items():
             here = address(page)
             nav = page[page.index('<nav class="site-nav"'):page.index("</nav>")]
             with self.subTest(page=source):
-                # Two folders: Charts/, and Thought exercises/ at the end of the row.
+                # One folder, at the end of the row.
                 self.assertEqual(nav.count('<div class="site-folder">'), 1)
-                self.assertEqual(nav.count('<div class="site-folder'), 2)
+                self.assertEqual(nav.count('<div class="site-folder'), 1)
                 folder = nav[nav.index('<div class="site-folder">'):]
                 top = LINK.search(folder)
-                self.assertEqual((top.group(1), top.group(4)), ("site-link", "Charts/"))
-                menu = folder[folder.index('<div class="site-menu">'):folder.index("</div>")]
+                self.assertEqual((top.group(1), top.group(4)), ("site-link", "Other"))
+                menu = folder[folder.index('<div class="site-menu">'):folder.index('<span class="site-group">')]
                 listed = LINK.findall(menu)
                 self.assertEqual([name for _, _, _, name in listed], [name for _, name in CHARTS])
                 self.assertTrue(all(cls == "site-link sub-link" for cls, _, _, _ in listed))
                 # Each entry is lane-relative and lands on its page: `./` on
-                # the page itself, a sibling from a page of Charts/, and
-                # down into charts/ from Home and Tournaments.
+                # the page itself, a sibling from a page of charts, and
+                # down into charts/ from Home and the setup page.
                 for (_, href, rest, name), (slug, _) in zip(listed, CHARTS):
                     if here == f"charts/{slug}/":
                         self.assertEqual((href, rest), ("./", ' aria-current="page"'))
@@ -157,38 +160,31 @@ class Row(unittest.TestCase):
                         self.assertEqual(href, f"../{slug}/")
                     else:
                         self.assertEqual(href, f"../charts/{slug}/")
-                # Charts/ itself opens the folder's first page.
+                # Other itself opens the folder's first page.
                 self.assertEqual(top.group(2), listed[0][1])
-                # Nothing but the two folders' pages is set in as a sub-link.
+                # Nothing but the folder's pages is set in as a sub-link.
                 self.assertEqual(nav.count("sub-link"), len(CHARTS) + len(GAMES))
 
-    def test_thought_exercises_ends_the_row_and_drops_the_three_games_down(self):
+    def test_the_row_is_in_order_and_the_three_games_end_the_folder(self):
         for source, page in headed().items():
             here = address(page)
             # Every game is the viewer at the lane's own level: one up from
-            # Home and Tournaments, two from a page of Charts/.
+            # Home and the setup page, two from a page of charts.
             up = "../../" if here.startswith("charts/") else "../"
             nav = page[page.index('<nav class="site-nav"'):page.index("</nav>")]
             with self.subTest(page=source):
-                self.assertEqual(nav.count('<div class="site-folder game-folder">'), 1)
-                before, folder = nav.split('<div class="site-folder game-folder">')
-                # The way to play the agents in Civilization VI itself follows
-                # AI Debugger as a name of the row like the others, on one line
-                # (operator, 2026-12-01: "fix the positioning of the new
-                # 'Play against CIVVIS.ai Agents in Civ 6' (and update
-                # wording)"). From 2026-12-01 until then the two stood in a
-                # box of their own, the link on two lines under Civ 6: the
-                # row centres what is in it, so the box lifted Civ 6 above
-                # the other names and hung the link under them, and on a
-                # phone it ran Thought exercises/ off the screen.
-                self.assertNotIn("civ6-links", page)
-                # The row in the order asked for on 2026-12-22 (operator:
-                # "lets reorder to: home, civvis, ai debugger, battle
-                # civvis..., civ 6, charts/, thought exercises/").
+                before, folder = nav.split('<div class="site-folder">')
+                # The row in the order asked for on 2026-12-25 (operator:
+                # "first lets have battle civvis... then civvis, then ai
+                # debugger, then home, then other"), every name on one line
+                # of it. Civ 6, on Steam, left it the same day ("lets remove
+                # civ 6 link too. don't really need that").
                 row = [link for link in LINK.findall(before) if link[0] == "site-link"]
                 self.assertEqual([name for _, _, _, name in row],
-                                 ["Home", "CIVVIS", "AI Debugger", "Battle CIVVIS AI in Civ 6 ⚔️", "Civ 6", "Charts/"])
-                beta = row[3]
+                                 ["Battle CIVVIS AI in Civ 6 ⚔️", "CIVVIS", "AI Debugger", "Home"])
+                self.assertNotIn("store.steampowered.com", nav)
+                self.assertNotIn("civ6-links", page)
+                beta = row[0]
                 # It opens the setup page on the site, lane-relative, not the
                 # README on GitHub (operator, 2026-12-03: "the online page
                 # should have instruction on how to help setup visually ...
@@ -199,32 +195,23 @@ class Row(unittest.TestCase):
                 # 2026-12-03: "Change button wording to: Battle CIVVIS AI
                 # in Civ 6 (swords emoji)").
                 self.assertEqual(beta[3], 'Battle CIVVIS AI in Civ 6 ⚔️')
-                self.assertRegex(before, r'>AI Debugger</a>\n      <a class="site-link" href="(\.\./)+battle-civvis-ai-in-civ-6/"[^>]*>[^<\n]+</a>\n      <a class="site-link" [^>]*>Civ 6</a>\n')
+                self.assertRegex(before, r'aria-label="CIVVIS sites">\n      <a class="site-link" href="(\.\./)+battle-civvis-ai-in-civ-6/"[^>]*>[^<\n]+</a>\n')
                 # The label keeps its own case and stays on one line.
                 self.assertRegex(page, r'\.site-link\[href\$="/battle-civvis-ai-in-civ-6/"\] \{'
                                        r'\s*text-transform: none; letter-spacing: normal;')
                 self.assertNotIn("white-space: pre", page[page.index(".site-link {"):page.index(".site-folder {")])
-                self.assertRegex(folder, r'^\s*<a class="site-link" [^>]*>Thought exercises/</a>\s*<div class="site-menu">'
-                                         r'(\s*<a class="site-link sub-link" [^>]*>[^<]+</a>){%d}\s*</div>\s*</div>\s*$' % len(GAMES))
-                top, *listed = LINK.findall(folder)
-                self.assertEqual((top[0], top[3]), ("site-link", "Thought exercises/"))
-                self.assertEqual([(cls, href, name) for cls, href, _, name in listed],
+                # The three games are the last of the list, under a caption
+                # that is a name for them and not a link.
+                self.assertEqual(folder.count('<span class="site-group">'), 1)
+                games = folder[folder.index('<span class="site-group">'):]
+                self.assertRegex(games, r'^<span class="site-group">Thought exercises</span>'
+                                        r'(\s*<a class="site-link sub-link" [^>]*>[^<]+</a>){%d}\s*</div>\s*</div>\s*$' % len(GAMES))
+                self.assertEqual([(cls, href, name) for cls, href, _, name in LINK.findall(games)],
                                  [("site-link sub-link", up + slug, name) for slug, name in GAMES])
-                # Thought exercises/ itself opens the folder's first game, as
-                # Charts/ opens its first page.
-                self.assertEqual(top[1], listed[0][1])
                 # No game is ever the page on screen here.
-                self.assertNotIn("aria-current", folder)
-                # The folder does not wear the colours of the game it opens:
-                # its own rule, the simulator's black, follows the games'
-                # rules, which weigh the same, and comes before the ring.
-                own = ("  .game-folder > .site-link { background: #050607; color: #c9cecb; box-shadow: inset 0 0 0 1px #30363a; }\n"
-                       "  .game-folder > .site-link:hover, .game-folder > .site-link:focus-visible "
-                       "{ background: #181c1f; color: #fff; box-shadow: inset 0 0 0 1px #30363a; }\n")
-                self.assertEqual(page.count(own), 1)
-                for slug, _ in GAMES:
-                    self.assertLess(page.index(f'  .site-link[href$="/{slug}"]:focus-visible {{'), page.index(own))
-                self.assertLess(page.index(own), page.index('  .site-link[aria-current="page"],'))
+                self.assertNotIn("aria-current", games)
+                self.assertEqual(page.count("  .site-group {\n"), 1)
+                self.assertNotIn("game-folder", page)
 
     def test_the_list_opens_by_pointer_keyboard_and_touch(self):
         for source, page in headed().items():

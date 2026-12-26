@@ -22,8 +22,6 @@ use super::*;
 
 /// `TRAIT_LEADER_FAITH_KILLS` and `UNIQUE_LEADER_CULTURE_KILLS`.
 const KILL_PCT: f64 = 50.0;
-/// `LEVY_MILITARY_TWO_FREE_ENVOYS`.
-const RAVEN_KING_ENVOYS: i64 = 2;
 /// What `LEVY_UNITUPGRADEDISCOUNT` leaves of an upgrade's price.
 const RAVEN_KING_UPGRADE_SHARE: f64 = 0.25;
 /// The base Remove Heresy's `ReligionEvictPercent`, 75, as what is left.
@@ -66,10 +64,11 @@ impl Game {
         if !self.led_by_the_raven_king(pid) {
             return;
         }
+        let brought = self.rules.abilities.levy_military_two_free_envoys as i64;
         let envoys = &mut self.players[pid].envoys;
         match envoys.iter_mut().find(|(at, _)| *at == minor) {
-            Some((_, sent)) => *sent += RAVEN_KING_ENVOYS,
-            None => envoys.push((minor, RAVEN_KING_ENVOYS)),
+            Some((_, sent)) => *sent += brought,
+            None => envoys.push((minor, brought)),
         }
     }
 

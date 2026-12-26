@@ -38,7 +38,7 @@ impl Game {
             return;
         }
         let city = &self.cities[&cid];
-        let holds = |family: Name| usize::from(self.city_has_district_family(city, family));
+        let holds = |family: Name| usize::from(self.city_has_active_district_family(city, family));
         let eurekas = holds(crate::name!("encampment")) + holds(crate::name!("campus"));
         let inspirations = holds(crate::name!("holy_site")) + holds(crate::name!("theater_square"));
         let wonder = !city.wonders.is_empty();

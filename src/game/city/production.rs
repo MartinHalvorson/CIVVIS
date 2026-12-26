@@ -52,6 +52,8 @@ const P_IS_LASER: u8 = 1 << 3;
 const P_HAS_REQ_PROJECTS: u8 = 1 << 4;
 /// The project has a `Project_ResourceCosts` row.
 const P_COSTS_RESOURCE: u8 = 1 << 5;
+/// Phoenicia's Move Capital, which `Game::may_move_the_palace_to` gates.
+const P_MOVES_THE_PALACE: u8 = 1 << 6;
 
 const NO_BIT: u8 = 127;
 const FALLBACK_BIT: u8 = 254;
@@ -333,6 +335,7 @@ struct ProducibleFastKey {
     spy_existing: usize,
     trader_slot: bool,
     museum_is_ready: bool,
+    palace_can_come: bool,
     unavailable_wonders_sig: u64,
     worship_houses_sig: u64,
 }
@@ -348,10 +351,7 @@ struct ProducibleFastEntry {
 const PRODUCIBLE_FAST_CAP: usize = 32;
 
 #[inline]
-fn hash_prod_policies(
-    policies: &std::collections::BTreeSet<Name>,
-    tables: &ProductionRuleTables,
-) -> u64 {
+fn hash_prod_policies(policies: &NameSet, tables: &ProductionRuleTables) -> u64 {
     const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut h = 0xcbf2_9ce4_8422_2325_u64;
     let mut count = 0u64;
@@ -687,6 +687,9 @@ impl ProductionRuleTables {
             }
             if pname == names.lagrange_laser_station || pname == names.terrestrial_laser_station {
                 flags |= P_IS_LASER;
+            }
+            if pname == crate::name!("cothon_capital_move") {
+                flags |= P_MOVES_THE_PALACE;
             }
             if !spec.requires.is_empty() {
                 flags |= P_HAS_REQ_PROJECTS;
@@ -2258,12 +2261,6 @@ impl Game {
             .find(|wall| self.can_produce(pid, cid, wall))
     }
 
-    /// [`Self::can_produce`] for something bought rather than built. An arena that grants
-    /// Gold and no Production still sells.
-    pub(in crate::game) fn can_supply(&self, pid: usize, cid: u32, item: &Item) -> bool {
-        Menu::of(self, pid, cid).for_sale().offers(item)
-    }
-
     /// Whether an order for `unit` may take over the city's order for the older unit it
     /// succeeds, with `refund` of its resource coming back from that order.
     pub(in crate::game) fn can_take_over_order(
@@ -2506,6 +2503,7 @@ impl Game {
             &mut sig,
             u64::from(self.museum_wants_an_archaeologist(pid, cid)),
         );
+        mix(&mut sig, u64::from(self.may_move_the_palace_to(pid, city)));
 
         // Active World Congress effects and native competitions.
         if !self.active_congress_effects.is_empty() {
@@ -3189,6 +3187,7 @@ impl Game {
             spy_existing,
             trader_slot: self.kept_trader_slot(pid, cid),
             museum_is_ready: self.museum_wants_an_archaeologist(pid, cid),
+            palace_can_come: self.may_move_the_palace_to(pid, city),
             unavailable_wonders_sig,
             worship_houses_sig: self.worship_houses_sig(city),
         };

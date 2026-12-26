@@ -82,7 +82,7 @@ impl Game {
                 .filter_map(|(viewer, host)| {
                     self.cities
                         .values()
-                        .find(|city| city.owner == host && city.is_capital)
+                        .find(|city| city.owner == host && self.city_has_palace(city))
                         .map(|city| (viewer, city.id))
                 })
                 .collect(),

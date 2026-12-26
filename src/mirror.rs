@@ -33,6 +33,7 @@
 //! `ValueNet::load` is a single cwd-relative read. A translation table that
 //! silently comes back empty would put the simulator on ground that does not
 //! exist, which is a worse failure than any of those.
+use crate::name_set::NameSet;
 use crate::shared_sort::SharedSort;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -8085,6 +8086,8 @@ fn step_host_climate(ctx: &mut HostStepCtx<'_>) {
             }
             if let Some(submerged) = plot.submerged {
                 tile.submerged = submerged;
+                // The host does not say whether it has changed hands since.
+                tile.still_walked = submerged;
             }
             tile.fallout_until = plot.fo.unwrap_or(0);
         }
@@ -9887,7 +9890,7 @@ impl LiveMirror {
                 self.game.players[0].religion_beliefs.push(belief);
             }
         }
-        let mut policies = std::collections::BTreeSet::new();
+        let mut policies = NameSet::new();
         for civ6 in &state.policies {
             if let Some(name) = civvis_node_name(&self.game.rules.policies, civ6, "POLICY_") {
                 policies.insert(crate::name::Name::new(&name));

@@ -200,7 +200,7 @@ impl Game {
         let accumulation_effect = names.strategic_resource_accumulation;
         let spaceport_family = names.spaceport;
         let check_spaceport = resource == names.aluminum;
-        let mut has_spaceport = false;
+        let mut spaceport_cities = 0.0;
         let mut improved = 0.0;
         let mut any_improvement = false;
         let mut government_improved = 0.0;
@@ -222,11 +222,10 @@ impl Game {
             for &cid in cids {
                 let c = &self.cities[&cid];
                 if check_spaceport
-                    && !has_spaceport
                     && !c.districts.is_empty()
-                    && self.city_has_district_family(c, spaceport_family)
+                    && self.city_has_active_district_family(c, spaceport_family)
                 {
-                    has_spaceport = true;
+                    spaceport_cities += 1.0;
                 }
                 let mut city_connected = false;
                 let mut city_gov_accum: Option<f64> = None;
@@ -295,8 +294,9 @@ impl Game {
         } else {
             0.0
         };
-        let spaceport = if has_spaceport {
-            self.policy_effect(pid, names.spaceport_aluminum)
+        // Aerospace Contractors pays each city with a working Spaceport.
+        let spaceport = if spaceport_cities > 0.0 {
+            spaceport_cities * self.policy_effect(pid, names.spaceport_aluminum)
         } else {
             0.0
         };
@@ -496,7 +496,7 @@ impl Game {
         let has_governors = !player.governor_roster.is_empty();
         let accumulation_effect = names.strategic_resource_accumulation;
         let spaceport_family = names.spaceport;
-        let mut has_spaceport = false;
+        let mut spaceport_cities = 0.0;
         let mut improved = [0.0f64; 8];
         let mut any_improvement = [false; 8];
         let mut government_improved = [0.0f64; 8];
@@ -516,11 +516,10 @@ impl Game {
             for &cid in cids {
                 let c = &self.cities[&cid];
                 if check_spaceport
-                    && !has_spaceport
                     && !c.districts.is_empty()
-                    && self.city_has_district_family(c, spaceport_family)
+                    && self.city_has_active_district_family(c, spaceport_family)
                 {
-                    has_spaceport = true;
+                    spaceport_cities += 1.0;
                 }
                 let mut city_connected = [false; 8];
                 let mut any_city_connected = false;
@@ -739,8 +738,8 @@ impl Game {
             } else {
                 0.0
             };
-            let spaceport = if resource == names.aluminum && has_spaceport {
-                self.policy_effect(pid, names.spaceport_aluminum)
+            let spaceport = if resource == names.aluminum && spaceport_cities > 0.0 {
+                spaceport_cities * self.policy_effect(pid, names.spaceport_aluminum)
             } else {
                 0.0
             };

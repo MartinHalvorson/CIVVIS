@@ -528,7 +528,7 @@ impl Game {
         // Gathering Storm's CLASS_TARGETTING_ASSIST includes only these two
         // units (Expansion1_Units.xml:37-38), not every Bombard-stat attacker.
         bs + if matches!(u.kind.as_str(), "artillery" | "rocket_artillery") {
-            self.adjacent_support_effect(u, "adjacent_siege_bombard")
+            self.adjacent_spotter_effect(u, crate::name!("adjacent_siege_bombard"))
         } else {
             0.0
         }
@@ -767,7 +767,7 @@ impl Game {
             m.base_range
                 + ct.promo_range_bonus(unit)
                 + if (m.flags & CU_SIEGE_PROMO) != 0 {
-                    self.adjacent_support_effect(unit, "adjacent_siege_range") as i32
+                    self.adjacent_spotter_effect(unit, crate::name!("adjacent_siege_range")) as i32
                 } else {
                     0
                 }
@@ -789,7 +789,7 @@ impl Game {
             // marks Bombers for city-targeting, but they receive no Balloon
             // or Drone range bonus (Base Units.xml:611-623).
             + if spec.promotion_class == "siege" {
-                self.adjacent_support_effect(unit, "adjacent_siege_range") as i32
+                self.adjacent_spotter_effect(unit, crate::name!("adjacent_siege_range")) as i32
             } else {
                 0
             }
@@ -1450,7 +1450,7 @@ impl Game {
             let range = m.base_range
                 + range_bonus
                 + if (m.flags & CU_SIEGE_PROMO) != 0 {
-                    self.adjacent_support_effect(unit, "adjacent_siege_range") as i32
+                    self.adjacent_spotter_effect(unit, crate::name!("adjacent_siege_range")) as i32
                 } else {
                     0
                 };
@@ -1955,19 +1955,28 @@ impl Game {
         self.leader_strength_against(owner, opponent) + self.common_vs_bonus(owner, opponent)
     }
 
+    /// `REQUIREMENT_ALLIANCE_AT_WAR_WITH_COMBAT_TARGET` counts a civilization or a
+    /// city-state, so not the Free Cities, that the unit's owner and an ally are
+    /// both at war with. The caller has to look at the ally.
+    pub(super) fn is_a_common_foe(&self, owner: usize, opponent: usize) -> bool {
+        let foe = &self.players[opponent];
+        !foe.is_barbarian && !foe.is_free_city && self.is_at_war(owner, opponent)
+    }
+
     pub(super) fn common_vs_bonus(&self, owner: usize, opponent: usize) -> f64 {
         if self.players[opponent].is_barbarian {
             self.policy_effect(owner, crate::name!("barbarian_combat"))
                 + self.caesar_strength_against_barbarians(owner)
-        } else if self.players[owner]
-            .alliances
-            .iter()
-            .any(|(ally, alliance)| {
-                alliance.ends > self.turn
-                    && alliance.kind == "military"
-                    && alliance.level >= 1
-                    && self.is_at_war(*ally, opponent)
-            })
+        } else if self.is_a_common_foe(owner, opponent)
+            && self.players[owner]
+                .alliances
+                .iter()
+                .any(|(ally, alliance)| {
+                    alliance.ends > self.turn
+                        && alliance.kind == "military"
+                        && alliance.level >= 1
+                        && self.is_at_war(*ally, opponent)
+                })
         {
             5.0
         } else {

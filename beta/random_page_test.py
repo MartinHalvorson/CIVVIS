@@ -82,7 +82,8 @@ class ThePage(unittest.TestCase):
         self.assertIn("<title>Unreviewed Gen AI Charts · CIVVIS.ai</title>", PAGE)
         self.assertIn('<link rel="canonical" href="https://civvis.ai/charts/unreviewed-gen-ai-charts/">', PAGE)
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
-        menu = nav[nav.index('<div class="site-menu">'):nav.index("</div>", nav.index('<div class="site-menu">'))]
+        # The charts: the thought exercises stand under them since 2026-12-25.
+        menu = nav[nav.index('<div class="site-menu">'):nav.index('<span class="site-group">')]
         names = re.findall(r'<a class="site-link sub-link" href="([^"]+)"[^>]*>([^<]+)</a>', menu)
         # The last page under Charts/ until 2026-11-28, when Project
         # Chronology was put after it (operator: "add a project chronology
@@ -107,7 +108,7 @@ class ThePage(unittest.TestCase):
 
     def test_it_opens_on_one_line(self):
         intro = re.search(r'<p class="intro">\s*(.*?)\s*</p>', PAGE, re.S)[1]
-        self.assertEqual(intro, "Charts the AI agents building this site added on their own, gathered here until they are asked for.")
+        self.assertEqual(intro, "AI coding tools created these charts from CIVVIS game data. They still need review, so treat the findings as preliminary.")
 
     def test_the_publish_places_it_last_under_charts_and_fills_its_slots(self):
         self.assertIn('random_page="$source_tree/beta/random.html"', PUBLISH)

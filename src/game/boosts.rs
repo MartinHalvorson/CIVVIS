@@ -670,7 +670,12 @@ impl Game {
         let units = (base * 256.0 / cost).floor();
         let mut bonus = 0.0;
         if self.has_ability(pid, "dynastic_cycle") {
-            bonus += 10.0;
+            let amounts = &self.rules.abilities;
+            bonus += if techs {
+                amounts.trait_technology_boost
+            } else {
+                amounts.trait_civic_boost
+            };
         }
         // COMMEMORATION_SCIENTIFIC_GA_BOOSTS and its CULTURAL counterpart
         // add ten percentage points in the age when the boost is earned.
