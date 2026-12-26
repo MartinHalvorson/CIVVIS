@@ -30936,75 +30936,9 @@ function empireGreatPeople() {
     empireGroup("Your Great People", `${earned.length} recruited`, empireGrid(earned, "None yet."));
 }
 
-// What a Governor or a promotion does, from the ruleset's own figures
-// (`data/governors.json`) in the words of the game's promotion cards. An effect
-// added to the ruleset tomorrow reads as its id until it has a line here.
-const GOVERNOR_EFFECTS = {
-  air_defense: n => `+${n} Combat Strength for anti-air units defending here`,
-  apostle_extra_promotion: n => `Apostles and Warrior Monks trained here get ${n} extra promotion`,
-  appeal: n => `+${n} Appeal on tiles beside unimproved features`,
-  border_growth_pct: n => `Borders grow ${n}% faster`,
-  builder_charges: n => `Builders trained here get ${n} extra charge`,
-  building_completion_faith_pct: n => `Finishing a building pays ${n}% of its cost in Faith`,
-  canal_dam_amenity: n => `+${n} Amenity from each Canal and Dam`,
-  city_extra_strike: n => `${n} extra Ranged Strike a turn`,
-  city_park: () => "The city can build City Parks",
-  city_siege_immunity: () => "The city cannot be put under siege",
-  city_state_envoys: n => `Counts as ${n} Envoys in a city-state`,
-  city_state_envoys_multiplier: n => `Your Envoys in the city-state count ${n} times`,
-  city_state_resource_access: () => "You collect the city-state's Strategic resources",
-  city_unit_defense: n => `+${n} Combat Strength for your units fighting in the city's territory`,
-  commercial_harbor_adjacency_pct: n => `+${n}% adjacency bonuses of Commercial Hubs and Harbors`,
-  culture_pct: n => `+${n}% Culture`,
-  culture_per_pop: n => `+${n} Culture for each Citizen`,
-  disaster_immunity: () => "Disasters cannot damage its improvements, buildings and districts",
-  district_attack_strength_nearby: n => `+${n} Combat Strength against defended districts, for units within 10 tiles`,
-  district_production_pct: n => `+${n}% Production toward districts`,
-  enemy_spy_level: n => `Enemy Spies here work ${Math.abs(n)} levels lower`,
-  faith_purchase_districts: () => "Districts can be bought with Faith",
-  fishery: () => "The city can build Fisheries",
-  foreign_city_loyalty: n => `Cities within 9 tiles that are not yours lose ${Math.abs(n)} Loyalty a turn`,
-  garrison_strength: n => `+${n} Combat Strength for the garrison`,
-  gold_per_pop: n => `+${n} Gold for each Citizen`,
-  gold_purchase_districts: () => "Districts can be bought with Gold",
-  great_people_pct: n => `+${n}% Great People points`,
-  great_work_tourism_pct: n => `+${n}% Tourism from Great Works`,
-  growth_pct: n => `+${n}% growth`,
-  harvest_pct: n => `+${n}% yields from harvests and removed features`,
-  host_alliance_points: n => `+${n} Alliance Points a turn with the ally whose Capital this is`,
-  host_grievance_fade: n => `The city's owner's Grievances against you fade ${n} faster a turn`,
-  host_loyalty_pressure_ignored: () => "The city's owner puts no Loyalty pressure on your cities",
-  ignore_foreign_religious_pressure: () => "Religions you did not found put no pressure on the city",
-  incoming_foreign_trade_gold: n => `+${n} Gold from each foreign Trade Route to the city`,
-  incoming_trade_food: n => `Your Trade Routes ending here give their starting city +${n} Food`,
-  loyalty: n => `+${n} Loyalty a turn`,
-  luxury_resources: () => "You get a copy of the city-state's Luxury resources",
-  military_free_promotion: () => "Military units trained here start with a promotion",
-  military_unit_production_pct: n => `+${n}% Production toward military units`,
-  nearby_city_loyalty: n => `+${n} Loyalty a turn in your other cities within 9 tiles`,
-  neighborhood_aqueduct_housing: n => `+${n} Housing from each Neighborhood and Aqueduct`,
-  nuclear_armament_production_pct: n => `+${n}% Production toward nuclear projects`,
-  power_per_resource_bonus: n => `Power Plants make ${n} more Power from each resource`,
-  power_plant_production: n => `+${n} Production from Power Plants`,
-  regional_industry_all: () => "The city gains from every Industrial Zone in range, not only the best",
-  religious_pressure_pct: n => `+${n}% religious pressure from the city`,
-  renewable_gold: n => `+${n} Gold from each renewable power source`,
-  renewable_power_bonus: n => `+${n} Power from each renewable power source`,
-  science_pct: n => `+${n}% Science`,
-  science_per_pop: n => `+${n} Science for each Citizen`,
-  settler_no_population: () => "Settlers trained here cost no Population",
-  space_project_production_pct: n => `+${n}% Production toward space race projects`,
-  specialty_district_faith: n => `+${n} Faith from each specialty district`,
-  strategic_resource_accumulation: n => `+${n} a turn of each Strategic resource the city collects`,
-  strategic_resource_discount_pct: n => `Units need ${n}% less of their Strategic resource`,
-  theological_strength: n => `+${n} Religious Strength in theological combat here`,
-  unimproved_feature_gold: n => `+${n} Gold from each unimproved feature`,
-  unit_heal_full: () => "Your units here heal fully in one turn",
-};
-function governorEffects(effects) {
-  return Object.entries(effects || {}).map(([effect, amount]) =>
-    GOVERNOR_EFFECTS[effect] ? GOVERNOR_EFFECTS[effect](amount) : titleCase(effect));
-}
+// What a Governor (`amani`) or a promotion (`amani/emissary`) does, in the
+// Civilopedia's own words (crates/civvis-rules/src/pedia/people.rs).
+const governorWords = key => ((RULES.governor_words || {})[key] || []).join(" · ");
 function empireGovernors() {
   const me = state.me, specs = RULES.governors || {};
   const appoint = legalFor("appoint_governor");
@@ -31026,7 +30960,7 @@ function empireGovernors() {
       : `${assignment ? governorStatus(assignment) : "Assigned"} in ${cityName(posting.city)}.<br>`;
     const promotions = promote.filter(a => a.governor === id).map(a =>
       empireAct(a, `⬆ ${titleCase(a.promotion)}`, "",
-        governorEffects(((spec.promotions || {})[a.promotion] || {}).effects).join(" · ")));
+        governorWords(`${id}/${a.promotion}`)));
     const appointHere = appoint.filter(a => a.governor === id)
       .map(a => empireAct(a, `Appoint to ${cityName(a.city)}`, "primary"));
     const moveHere = reassign.filter(a => a.governor === id)
@@ -31038,8 +30972,8 @@ function empireGovernors() {
       note: postingNote +
         (posting && posting.promotions && posting.promotions.length
           ? posting.promotions.map(taken => `<b>${titleCase(taken)}</b>: ` +
-              governorEffects(((spec.promotions || {})[taken] || {}).effects).join(" · ")).join("<br>") + "<br>" : "") +
-        governorEffects(spec.effects).join(" · "),
+              governorWords(`${id}/${taken}`)).join("<br>") + "<br>" : "") +
+        governorWords(id),
       actions: appointHere.concat(moveHere, promotions),
     });
   });
@@ -31077,11 +31011,13 @@ function empireCityStates() {
         title: player.civ, kind: titleCase(player.cs_type || "city-state"),
         cls: player.suzerain === 0 ? "filled" : "",
         note: `<div class="empire-meter"><b>${mine}</b> envoy${mine === 1 ? "" : "s"} · ${suzerain}</div>` +
-          (quests.has(player.id) ? `Quest, for an Envoy: ${escapeAttr(quests.get(player.id))}` : ""),
+          (quests.has(player.id) ? `Quest, for an Envoy: ${escapeAttr(quests.get(player.id))}` : "") +
+          cityStateGains(player, mine),
         actions,
       });
     });
-  return empireGroup("City-states", `${me.envoys_free || 0} envoy${me.envoys_free === 1 ? "" : "s"} unspent`,
+  return empireGroup("City-states", `${me.envoys_free || 0} envoy${me.envoys_free === 1 ? "" : "s"} unspent · ` +
+    "3 or more in one place, and more than anyone else, make you its Suzerain",
     empireGrid(cards, "You have met no city-states yet."));
 }
 
@@ -31334,6 +31270,7 @@ function drawEmpire() {
     return `<button class="${candidate.id === tab.id ? "on" : ""}" onclick="openEmpire('${candidate.id}')">` +
       `${candidate.icon} ${candidate.name}${badge ? ` · ${badge}` : ""}</button>`;
   }).join("");
+  document.querySelector("#empire-tabs .on").scrollIntoView({block: "nearest", inline: "nearest"});
   let body;
   try { body = EMPIRE_BUILDERS[tab.id](); }
   catch (error) { body = `<div class="empty-state">This screen could not be drawn: ${error.message}</div>`; }
@@ -31899,8 +31836,8 @@ function itemNote(item) {
   if (item.repair) return "Pillaged. It pays nothing until it is mended.";
   if (item.product) return "A product of this city's corporation.";
   if (item.project) {
-    const spec = RULES.projects[item.project];
-    return spec && spec.repeatable ? "Repeatable." : "";
+    const words = (RULES.project_words || {})[item.project] || [];
+    return words.join(" · ");
   }
   const spec = item.building ? RULES.buildings[item.building]
     : item.wonder ? RULES.wonders[item.wonder]
@@ -34778,7 +34715,7 @@ function drawPedia() {
   detail.innerHTML =
     `<h3>${entry.name}</h3><div class="pedia-summary">${entry.summary || titleCase(entry.category)}</div>` +
     entry.facts.map(([label, value], i) =>
-      `<div class="pedia-fact"><span>${label === (entry.facts[i - 1] || [])[0] ? "" : label}</span><span>${boost && /^(Eureka|Inspiration)$/.test(label) ? escapeAttr(boost) : value}</span></div>`).join("") +
+      `<div class="pedia-fact"><span>${label === (entry.facts[i - 1] || [])[0] ? "" : label}</span><span>${boost && /^(Eureka|Inspiration)$/.test(label) ? escapeAttr(boost) : value}</span></div>`).join("") + pediaSpeedNote(entry) +
     (entry.links.length
       ? `<div class="pedia-links">` + entry.links.map(link => {
           const target = byKey.get(link);
@@ -34931,7 +34868,8 @@ function treeAbilityText(key, value) {
 // keeps the sentence for the tooltip. Here each unlock is a chip coloured by
 // its kind — a policy in its slot's colour — so a column reads at a glance
 // rather than as a wall of "Unlocks Building: … · District: …".
-function treeChips(spec) {
+function treeChips(spec, node) {
+  const words = (RULES.tree_words || {})[node] || {};
   const chips = (spec.unlocks || []).map(unlock => {
     const cls = unlock.kind === "policy"
       ? `k-policy slot-${escapeAttr(policySlotOf(unlock.id))}` : `k-${escapeAttr(unlock.kind)}`;
@@ -34945,7 +34883,7 @@ function treeChips(spec) {
     const shown = yieldKey
       ? escapeAttr(text.slice(0, text.lastIndexOf(" "))) + policyMeasureMark(yieldKey[1], "")
       : escapeAttr(text);
-    chips.push(`<span class="tn-chip k-ability" title="${escapeAttr(text)}">${shown}</span>`);
+    chips.push(`<span class="tn-chip k-ability" title="${escapeAttr(words[key] || text)}">${shown}</span>`);
   }
   return chips.length ? `<div class="tn-chips">${chips.join("")}</div>` : "";
 }
@@ -35040,7 +34978,7 @@ function openTree(kind) {
         (boosted.has(n) ? `<div class="tn-boost got">⚡ ${techs ? "Eureka" : "Inspiration"} earned</div>`
           : wants ? `<div class="tn-boost">⚡ ${escapeAttr(wants)}</div>` : "") +
         (missing.length ? `<div class="tn-needs">Needs ${escapeAttr(missing.map(r => studyName(kind, r)).join(", "))}</div>` : "") +
-        treeChips(s) + `</div>`;
+        treeChips(s, n) + `</div>`;
     });
     if (!col.length) return "";
     const here = col.includes(current) || col.some(n => !known.has(n) && specs[n].requires.every(r => known.has(r)));

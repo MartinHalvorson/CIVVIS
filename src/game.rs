@@ -447,6 +447,9 @@ mod domestic_tourist_tests;
 #[cfg(test)]
 mod military_power_tests;
 
+#[cfg(test)]
+mod pedia_figures_tests;
+
 /// Put `district` on a free tile of a test city and register it.
 ///
 /// One copy for the whole repository: `src/ai/advanced/tests.rs` carried a
@@ -706,7 +709,7 @@ pub(crate) use movement::MovementTables;
 mod new_game;
 /// Pathfinding: unit routes, route steps, movement relaxation, reach and
 /// flow fields. See `game/pathfinding.rs`.
-mod pathfinding;
+pub(crate) mod pathfinding;
 /// Policy cards: government slots, fitting and pruning a deck, and the cards
 /// available. See `game/policy_cards.rs`.
 mod policy_cards;
@@ -2300,6 +2303,7 @@ const GREAT_WORK_COUNTERS: [(&str, &str); 6] = [
     ("music", "great_work:music"),
     ("relic", "great_work:relic"),
 ];
+type TourismByPlayer = crate::fast_map::FastMap<usize, Arc<[tourism::CityTourism]>>;
 type HousedWorksByPlayer = crate::fast_map::FastMap<usize, Arc<GreatWorksByCity>>;
 type GreatWorkPiecesByCity = BTreeMap<u32, Vec<GreatWorkPiece>>;
 type HousedPiecesByPlayer = crate::fast_map::FastMap<usize, Arc<GreatWorkPiecesByCity>>;
@@ -2936,10 +2940,10 @@ pub struct QueryCache {
     // once per effect key. The scope is what makes this safe: callers cannot
     // mutate a city or transfer a wonder while the guard is alive.
     wonder_effects: std::cell::RefCell<Option<WonderEffectsByPlayer>>,
-    /// `tourism_components_per_turn` per player. A Culture seat's Trader prices
+    /// `city_tourism` per player. A Culture seat's Trader prices
     /// every origin and destination pair, and each pair asks for the whole
     /// empire's Tourism.
-    tourism: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, (f64, f64)>>>,
+    tourism: std::cell::RefCell<Option<TourismByPlayer>>,
     /// `player_yield_extras` per player. The standings read every rival's
     /// income for each seat, from two forecasts.
     yield_extras: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, Yields>>>,
@@ -3700,7 +3704,7 @@ struct QueryMemoSpares {
     national_parks: NationalParksByPlayer,
     regional_slots: RegionalSlotsByPlayer,
     wonder_effects: WonderEffectsByPlayer,
-    tourism: crate::fast_map::FastMap<usize, (f64, f64)>,
+    tourism: TourismByPlayer,
     domestic_tourists: crate::fast_map::FastMap<usize, i64>,
     yield_extras: crate::fast_map::FastMap<usize, Yields>,
 }
@@ -6586,6 +6590,9 @@ mod city_roster {
         /// bit `pid`; any `pid >= 63` sets bit `63`). Invalidated alongside
         /// every mutable roster access so wonderless seats skip all-city scans.
         wonder_owners: std::cell::Cell<Option<u64>>,
+        /// Where the working Temple of Artemis stands: read by every city
+        /// with a Camp, a Pasture or a Plantation. Set with `wonder_owners`.
+        temple_of_artemis: std::cell::Cell<Option<crate::Pos>>,
         /// Bitmask of owners currently holding at least one city (`pid < 63` in
         /// bit `pid`; any `pid >= 63` sets bit `63`). Cleared on every mutable
         /// roster access so peacetime ZOC skips adjacent city & district reads.
@@ -6792,18 +6799,34 @@ mod city_roster {
                 Some(mask) => mask,
                 None => {
                     let mut mask = 0u64;
+                    let artemis = crate::name!("temple_artemis");
+                    let mut temple = None;
                     for city in self.map.values() {
                         if !city.wonders.is_empty() {
+                            if city.wonder_works(&artemis) {
+                                temple = city.wonders.get(&artemis).copied();
+                            }
                             let bit = if city.owner < 63 { city.owner } else { 63 };
                             mask |= 1u64 << bit;
                         }
                     }
+                    self.temple_of_artemis.set(temple);
                     self.wonder_owners.set(Some(mask));
                     mask
                 }
             };
             let bit = if pid < 63 { pid } else { 63 };
             (mask & (1u64 << bit)) != 0
+        }
+
+        /// Where the Temple of Artemis stands, if it is built and not in
+        /// ruins. Whose it is does not matter to those that ask.
+        #[inline]
+        pub(crate) fn temple_of_artemis(&self) -> Option<crate::Pos> {
+            if self.wonder_owners.get().is_none() {
+                self.player_has_any_wonder(0);
+            }
+            self.temple_of_artemis.get()
         }
 
         /// Bitmask of owners currently holding at least one city (`pid < 63` in
@@ -7016,6 +7039,7 @@ mod city_roster {
                 memory: std::cell::Cell::new(self.memory.get()),
                 locations: std::cell::Cell::new(self.locations.get()),
                 wonder_owners: std::cell::Cell::new(self.wonder_owners.get()),
+                temple_of_artemis: std::cell::Cell::new(self.temple_of_artemis.get()),
                 city_owners: std::cell::Cell::new(self.city_owners.get()),
                 ids_by_owner: std::cell::RefCell::new(self.ids_by_owner.borrow().clone()),
                 palace_by_owner: std::cell::RefCell::new(self.palace_by_owner.borrow().clone()),
@@ -7058,6 +7082,7 @@ mod city_roster {
                 memory: std::cell::Cell::new(None),
                 locations: std::cell::Cell::new(None),
                 wonder_owners: std::cell::Cell::new(None),
+                temple_of_artemis: std::cell::Cell::new(None),
                 city_owners: std::cell::Cell::new(None),
                 ids_by_owner: std::cell::RefCell::new(None),
                 palace_by_owner: std::cell::RefCell::new(None),
@@ -12135,6 +12160,9 @@ pub struct HostMirror {
     /// launch (`mirror::Seat::rival_mods`). False on every board that is not a
     /// reconstruction. Not carried in a save: the run's seat event has it.
     pub rivals_play_rhai_5: bool,
+    /// Civ VI pays computer players Prince yields and combat XP even when
+    /// the mirrored seat has yet to meet a human. Self-play leaves this off.
+    pub(crate) host_prince_bonuses: bool,
     /// Exact foreign Spaceport parents carried by the native plot export.
     /// A nearby reconstructed city is not evidence that it hosts this pad.
     /// No row for inferred or unknown parents, or for the model board.
@@ -13364,14 +13392,15 @@ impl Game {
         self.difficulty == "prince"
             && self.human_seats.is_empty()
             && self.handicap_exempt.is_empty()
+            && !self.host_prince_bonuses
     }
 
     /// The percentage the game's rung adds to an undealt AI seat's yields,
     /// before the calibration knobs of [`Game::handicap_yield_pct`].
     ///
     /// Prince pays Civilization VI's AI one step (+8% Science, Culture and
-    /// Faith, +20% Production and Gold) and its human nothing. A Prince table
-    /// with no person and no exempt seat is this project's base-rules table:
+    /// Faith, +20% Production and Gold) and its human nothing. In self-play
+    /// Prince with no person and no exempt seat is our base-rules table:
     /// every chair stands for a CIVVIS seat, which the game pays nothing, so
     /// nobody is paid there. From King up such a table asks for the rung's
     /// bonuses and gets them.
@@ -15693,13 +15722,14 @@ impl Game {
         if include_point_faith {
             extras.faith += self.unused_great_person_faith(pid);
             extras.faith += self.leader_peaceful_founder_faith(pid);
+            extras.faith += self.faith_from_an_allys_religion(pid);
         }
         extras.add(self.player_policy_yields(pid));
         extras
     }
 
     /// Policy income paid to the PLAYER rather than to any city: Merchant
-    /// Confederation's and an Emergency's Gold per placed Envoy
+    /// Confederation's and an Emergency's Gold per Envoy
     /// (`MODIFIER_PLAYER_ADJUST_YIELD_CHANGE_PER_USED_INFLUENCE_TOKEN`) and
     /// Raj's Science, Culture, Faith and Gold per tributary
     /// (`MODIFIER_PLAYER_ADJUST_YIELD_CHANGE_PER_TRIBUTARY`). None of it is a
@@ -15714,14 +15744,23 @@ impl Game {
         if player.is_minor || player.is_barbarian {
             return yields;
         }
-        let envoys: i64 = player.envoys.iter().map(|(_, count)| *count).sum();
-        yields.gold += envoys as f64 * self.policy_effect(pid, crate::name!("gold_per_envoy"));
-        yields.gold += envoys as f64
-            * player
+        let gold_per_envoy = self.policy_effect(pid, crate::name!("gold_per_envoy"))
+            + player
                 .counters
                 .get("emergency_gold_per_envoy")
                 .copied()
                 .unwrap_or(0) as f64;
+        if gold_per_envoy != 0.0 {
+            // Every Envoy that counts there, Amani's two and Puppeteer's doubling
+            // with those sent (0x9a8714).
+            let envoys: i64 = self
+                .players
+                .iter()
+                .filter(|minor| minor.is_city_state() && minor.alive)
+                .map(|minor| self.envoys_at(pid, minor.id))
+                .sum();
+            yields.gold += envoys as f64 * gold_per_envoy;
+        }
         let raj_rate = self.policy_effect(pid, crate::name!("suzerain_all_yields"));
         if raj_rate != 0.0 {
             let suzerains = self
@@ -18386,19 +18425,14 @@ impl Game {
             + religious * self.international_tourism_multiplier(source, target, true)
     }
 
-    fn add_passive_tourism(
-        &mut self,
-        pid: usize,
-        tourism: f64,
-        religious: f64,
-        film_studio_tourism: f64,
-        film_studio_religious: f64,
-    ) {
+    /// Bank a turn of `cities`' Tourism against every rival `pid` has met. What
+    /// a Cultural Alliance shares, `from_ally`, reaches each of them whole: the
+    /// library adds it behind the percentages (0x8e8694).
+    fn add_passive_tourism(&mut self, pid: usize, cities: &[tourism::CityTourism], from_ally: f64) {
         // A per-turn total is a sum of percentage-scaled sources and can come
-        // out a hair below zero (-7e-5 on a mirrored board), and `clamp`
-        // panics whenever its upper bound is below its lower one.
-        let tourism = tourism.max(0.0);
-        let religious = religious.clamp(0.0, tourism);
+        // out below zero.
+        let made = cities.iter().map(|city| city.total()).sum::<f64>().max(0.0);
+        let religious: f64 = cities.iter().map(|city| city.religious).sum();
         let pressure: Vec<(usize, f64)> = self
             .players
             .iter()
@@ -18410,34 +18444,17 @@ impl Game {
                     && self.has_met(pid, target.id)
             })
             .map(|target| {
-                let modern_target = self.player_era(target.id) >= 5;
-                let target_tourism = tourism
-                    + if modern_target {
-                        film_studio_tourism
-                    } else {
-                        0.0
-                    };
-                let target_religious = (religious
-                    + if modern_target {
-                        film_studio_religious
-                    } else {
-                        0.0
-                    })
-                .clamp(0.0, target_tourism.max(0.0));
-                let target_secular = (target_tourism - target_religious).max(0.0);
-                let added = target_secular
-                    * self.international_tourism_multiplier(pid, target.id, false)
-                    + target_religious
-                        * self.international_tourism_multiplier(pid, target.id, true);
                 (
                     target.id,
-                    self.tourism_pressure_against(pid, target.id) + added,
+                    self.tourism_pressure_against(pid, target.id)
+                        + self.tourism_toward(pid, target.id, cities)
+                        + from_ally,
                 )
             })
             .collect();
         let player = &mut self.players[pid];
-        player.tourism_lifetime += tourism;
-        player.religious_tourism_lifetime += religious;
+        player.tourism_lifetime += made + from_ally;
+        player.religious_tourism_lifetime += religious.clamp(0.0, made);
         for (target, total) in pressure {
             player.tourism_pressure.insert(target, total);
         }
