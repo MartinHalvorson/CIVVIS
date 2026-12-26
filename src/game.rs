@@ -10090,6 +10090,10 @@ pub struct Player {
     pub levy_contract: Option<(usize, u32)>,
     #[serde(default)]
     pub boosted_techs: NameSet,
+    /// How many improvements of each kind this player has built on a resource it
+    /// could see, for the Eurekas that ask for one there.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub resource_builds: BTreeMap<Name, u32>,
     /// Science waiting on technologies that are not under study: a Eureka's,
     /// and what was worked before the player turned to another. Old saves only
     /// recorded the set of Eurekas above.
@@ -10237,6 +10241,7 @@ impl Player {
             quests: BTreeMap::new(),
             levy_contract: None,
             boosted_techs: NameSet::new(),
+            resource_builds: BTreeMap::new(),
             banked_eurekas: CowMap::new(),
             boosted_civics: NameSet::new(),
             banked_inspirations: CowMap::new(),
