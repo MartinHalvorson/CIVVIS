@@ -8,95 +8,11 @@
 use super::{EventsRead, EVENTS_READ, SNAPSHOT_PREFIX};
 use crate::shared_sort::SharedSort;
 use serde_json::Value;
-mod record;
-use record::Record;
 
 #[derive(Default)]
 pub(super) struct History {
     pending: Vec<Board>,
     through: usize,
-    decoded: std::collections::VecDeque<Decoded>,
-}
-
-struct Decoded {
-    range: (usize, usize),
-    state: Box<super::StateSnapshot>,
-    // The current opening is evidence on two consecutive turns.
-    receipt: Option<Value>,
-}
-
-/// Keep the exported frame before seat identity, memory and menu carry-over
-/// are attached. Receipt checks need this raw board, not the planning board.
-pub(super) fn remember(raw: &str, range: (usize, usize), state: &super::StateSnapshot) {
-    EVENTS_READ.with_borrow_mut(|slot| {
-        let Some(read) = slot.as_mut().filter(|r| r.is_current_text(raw)) else {
-            return;
-        };
-        let recent = &mut read.history.decoded;
-        if recent.back().is_some_and(|last| last.range == range) {
-            return;
-        }
-        if recent.len() == 8 {
-            recent.pop_front();
-        }
-        recent.push_back(Decoded {
-            range,
-            state: Box::new(state.clone()),
-            receipt: None,
-        });
-    });
-}
-
-/// Reuse a recently decoded state when settling a turn. Missing or unusual
-/// rows use the existing general-purpose decoder unchanged.
-pub fn embedded_cached_state(
-    raw: &str,
-    start: usize,
-    end: usize,
-) -> Option<(Value, super::StateSnapshot)> {
-    EVENTS_READ.with_borrow_mut(|slot| {
-        let read = slot.as_mut().filter(|r| r.is_current_text(raw))?;
-        let history = &mut read.history;
-        let i = history
-            .decoded
-            .iter()
-            .position(|s| s.range == (start, end))?;
-        let turn = history.decoded[i].state.turn;
-        let receipt = if let Some(receipt) = &history.decoded[i].receipt {
-            receipt.clone()
-        } else {
-            let line = &raw[start..end];
-            let record = serde_json::from_str::<Record>(line).ok()?;
-            let (receipt, text) = record.evidence(line, turn)?;
-            history.queue(start, end, turn, text);
-            receipt
-        };
-        // Older boards leave the cache on their way into the receipt list.
-        // Today's opening frame must still be available tomorrow.
-        let state = if i + 1 == history.decoded.len() {
-            history.decoded[i].receipt = Some(receipt.clone());
-            (*history.decoded[i].state).clone()
-        } else {
-            *history.decoded.remove(i)?.state
-        };
-        Some((receipt, state))
-    })
-}
-
-impl History {
-    fn queue(&mut self, start: usize, end: usize, turn: u32, text: String) {
-        if start >= self.through
-            && self.pending.last().is_none_or(|last| last.start < start)
-            && text.len() < end - start
-        {
-            self.pending.push(Board {
-                start,
-                end,
-                turn,
-                text,
-            });
-        }
-    }
 }
 
 struct Board {
@@ -104,6 +20,26 @@ struct Board {
     end: usize,
     turn: u32,
     text: String,
+}
+
+fn fields(row: &Value, keys: &[&str]) -> Value {
+    if !row.is_object() {
+        return row.clone();
+    }
+    Value::Object(
+        keys.iter()
+            .filter_map(|&key| row.get(key).map(|v| (key.into(), v.clone())))
+            .collect(),
+    )
+}
+
+fn rows(parent: &mut Value, source: &Value, name: &str, project: impl Fn(&Value) -> Value) {
+    if let Some(value) = source.get(name) {
+        parent[name] = match value.as_array() {
+            Some(rows) => Value::Array(rows.iter().map(project).collect()),
+            None => value.clone(),
+        };
+    }
 }
 
 /// Reuse the value the receipt reader has already parsed. Save a projection
@@ -115,21 +51,82 @@ pub fn embedded_ledger_state(
     end: usize,
     value: Value,
 ) -> serde_json::Result<super::StateSnapshot> {
-    let record = <Record as serde::Deserialize>::deserialize(&value).ok();
+    let text = historical_state(&value, &raw[start..end]);
     let state = serde_json::from_value::<super::StateSnapshot>(value)?;
     let turn = state.turn;
-    // A row with an unusual shape can always keep its original bytes.
-    let Some((_, text)) = record.and_then(|r| r.evidence(&raw[start..end], turn)) else {
-        return Ok(state);
-    };
     EVENTS_READ.with(|cell| {
         let mut slot = cell.borrow_mut();
         let Some(read) = slot.as_mut().filter(|r| r.is_current_text(raw)) else {
             return;
         };
-        read.history.queue(start, end, turn, text);
+        if start < read.history.through
+            || read
+                .history
+                .pending
+                .last()
+                .is_some_and(|last| last.start >= start)
+        {
+            return;
+        }
+        if text.len() < end - start {
+            read.history.pending.push(Board {
+                start,
+                end,
+                turn,
+                text,
+            });
+        }
     });
     Ok(state)
+}
+
+fn historical_state(value: &Value, line: &str) -> String {
+    // Era, climate and dedication histories. The declaration ledger uses
+    // the turn immediately preceding unit_maintenance_discount.
+    let mut kept = fields(
+        value,
+        &[
+            "kind",
+            "run",
+            "turn",
+            "frame",
+            "unit_maintenance_discount",
+            "world_era",
+            "climate",
+            "boosted_techs",
+            "boosted_civics",
+        ],
+    );
+    // Great Person activation ownership, and construction for dedications.
+    rows(&mut kept, value, "cities", |city| {
+        let mut entry = fields(city, &["id", "name", "original_owner", "buildings"]);
+        rows(&mut entry, city, "districts", |d| {
+            fields(d, &["type", "x", "y", "complete"])
+        });
+        entry
+    });
+    // A combat preview is interpreted against its preceding rival positions.
+    rows(&mut kept, value, "rivals", |rival| {
+        let mut entry = fields(rival, &["player", "government"]);
+        rows(&mut entry, rival, "units", |u| {
+            fields(u, &["x", "y", "class", "combat", "embarked"])
+        });
+        rows(&mut entry, rival, "cities", |c| fields(c, &["x", "y"]));
+        entry
+    });
+    let mut text = kept.to_string();
+    // era_history's lexical filter distinguishes compact exports from spaced
+    // relays. Do not make an old relay row newly eligible by re-encoding it.
+    if let Some(era) = value["world_era"].as_u64() {
+        let key = "\"world_era\":";
+        let literal = format!("{key}{era}");
+        if !line.contains(&literal) {
+            if let Some(at) = text.rfind(&literal) {
+                text.insert(at + key.len(), ' ');
+            }
+        }
+    }
+    text
 }
 
 #[derive(serde::Deserialize)]
@@ -224,14 +221,6 @@ impl EventsRead {
             board.start = shifted(board.start, &edits);
             board.end = shifted(board.end, &edits);
         }
-        self.history.decoded.retain_mut(|cached| {
-            if cached.state.turn < oldest {
-                return false;
-            }
-            cached.range.0 = shifted(cached.range.0, &edits);
-            cached.range.1 = shifted(cached.range.1, &edits);
-            true
-        });
         self.history.through = shifted(through, &edits);
         self.requested_state = None;
         self.turn_hints.retain(|k, _| k.0 < start);

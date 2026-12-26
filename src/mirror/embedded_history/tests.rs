@@ -82,79 +82,18 @@ fn retain_dedication_presence_climate_people_preview_and_era_spelling() {
         "boosted_techs":["TECH_FLIGHT"], "boosted_civics":[],
         "cities":[{"id":9,"name":"Salé","original_owner":2,
                    "buildings":["BUILDING_LIBRARY"],
-                   "districts":[{"type":"DISTRICT_CAMPUS","x":5,"y":8},
-                                {"type":"DISTRICT_HARBOR","x":2,"y":9,"complete":null}]}],
+                   "districts":[{"type":"DISTRICT_CAMPUS","x":5,"y":8}]}],
         "rivals":[{"player":1,"government":"GOVERNMENT_OLIGARCHY",
             "cities":[{"x":2,"y":3}],
             "units":[{"x":8,"y":2,"class":"PROMOTION_CLASS_MELEE",
                       "combat":25,"embarked":false}]}]
     });
     for line in [board.to_string(), board.to_string().replace(":", ": ")] {
-        let record = serde_json::from_str::<Record>(&line).unwrap();
-        let (receipt, text) = record.evidence(&line, 31).unwrap();
-        let fallback = serde_json::from_value::<Record>(board.clone()).unwrap();
-        let (uncached_receipt, uncached_text) = fallback.evidence(&line, 31).unwrap();
-        assert_eq!(receipt, uncached_receipt);
-        assert_eq!(text, uncached_text);
+        let text = historical_state(&board, &line);
         assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), board);
         assert_eq!(
             text.contains("\"world_era\":2"),
             line.contains("\"world_era\":2")
         );
     }
-}
-
-#[test]
-fn cached_boards_keep_the_raw_frame_and_same_history_even_after_an_offset_shift() {
-    let path = Path::new("/seat/events.jsonl");
-    let journal = include_str!("../../../tests/fixtures/differential/live_mirror_events.jsonl");
-    let boards: Vec<_> = journal
-        .lines()
-        .filter_map(|line| {
-            let mut event = serde_json::from_str::<Value>(line).ok()?;
-            if event["kind"] != "state" {
-                return None;
-            }
-            event["ctx"] = Value::String("agent".to_string());
-            event["run"] = Value::String("test".to_string());
-            Some(event)
-        })
-        .take(3)
-        .collect();
-    let lines: String = boards.iter().map(|state| format!("{state}\n")).collect();
-    append_embedded_events(path, &lines, true);
-    let raw = log();
-    let ranges = line_ranges_containing(&raw, "\"state\"");
-    assert_eq!(ranges.len(), 3);
-    for (&range, event) in ranges.iter().zip(&boards) {
-        let mut state = serde_json::from_value(event.clone()).unwrap();
-        remember(&raw, range, &state);
-        state.frame += 11;
-        assert_ne!(
-            state.frame,
-            event["frame"].as_u64().unwrap_or_default() as u32
-        );
-    }
-    for (&(start, end), event) in ranges.iter().zip(&boards) {
-        let (receipt, state) = embedded_cached_state(&raw, start, end).unwrap();
-        assert_eq!(
-            state.frame,
-            event["frame"].as_u64().unwrap_or_default() as u32
-        );
-        assert_eq!(receipt["ctx"], "agent");
-        assert_eq!(receipt["run"], "test");
-        assert_eq!(receipt["turn"], event["turn"]);
-        assert_eq!(receipt.get("frame"), event.get("frame"));
-    }
-    compact_embedded_history(2, &mut []);
-    let shifted = log();
-    let &(start, end) = line_ranges_containing(&shifted, "\"state\"")
-        .last()
-        .unwrap();
-    assert!(start < ranges[2].0);
-    let (_, state) = embedded_cached_state(&shifted, start, end).unwrap();
-    assert_eq!(state.turn, 2);
-    assert!(embedded_cached_state(&raw, start, end).is_none());
-    append_embedded_events(path, "", true);
-    assert!(embedded_cached_state(&shifted, start, end).is_none());
 }

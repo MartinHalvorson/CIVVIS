@@ -2024,11 +2024,7 @@ impl Game {
         }
     }
 
-    /// Vatican City: 400 pressure to every city within 10 tiles of a Great
-    /// Person as they act, for the religion their player founded or, without
-    /// one, that of more than half their cities (`0x9fb1c0`). A person has no
-    /// place on the map here, so their player's largest city stands in for it.
-    pub(super) fn vatican_great_person_pressure(&mut self, pid: usize) {
+    fn vatican_great_person_pressure(&mut self, pid: usize) {
         if !self.grants_city_state_unique_bonus(pid, "Vatican City") {
             return;
         }
@@ -2039,17 +2035,18 @@ impl Game {
         }) else {
             return;
         };
-        let founded = self.players[pid].religion.as_deref();
-        let Some(religion) = founded.or_else(|| self.majority_religion_of(pid)) else {
+        let religion = self.players[pid].religion.clone().or_else(|| {
+            self.city_religion(&self.cities[&source])
+                .map(str::to_string)
+        });
+        let Some(religion) = religion else {
             return;
         };
-        let religion = religion.to_string();
         let source_pos = self.cities[&source].pos;
         let targets: Vec<u32> = self
             .cities
             .values()
             .filter(|city| self.wdist(source_pos, city.pos) <= 10)
-            .filter(|city| !self.city_ignores_foreign_religion(city, &religion))
             .map(|city| city.id)
             .collect();
         for cid in targets {

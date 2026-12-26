@@ -921,10 +921,13 @@ impl Game {
         let mut key_buf = [0u8; 32];
         const PREFIX: &[u8] = b"trading_post_city:";
         key_buf[..PREFIX.len()].copy_from_slice(PREFIX);
+        // The way of a route on the road, or the one a new route would take.
         let offered;
-        let way: &[Pos] = match self.way_on_the_road(origin_city.id, dest_city.id) {
-            Some(way) => &way.tiles,
-            None => {
+        let on_the_road =
+            |route: &TradeRoute| (route.origin, route.dest) == (origin_city.id, dest_city.id);
+        let way: &[Pos] = match self.kept_way(origin_city.id, dest_city.id) {
+            Some(way) if self.routes.iter().any(on_the_road) => &way.tiles,
+            _ => {
                 offered = self.trade_route_way(owner, origin_city.pos, dest_city.pos);
                 offered.as_ref().map_or(&[], |way| &way.tiles)
             }

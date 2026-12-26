@@ -114,7 +114,6 @@ impl Session {
             self.run.jobs,
             |at| {
                 let game = mine[at];
-                let _room = room::wait_for_room();
                 play_game(
                     &self.profile,
                     &self.genes,

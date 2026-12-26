@@ -54,8 +54,8 @@ do
 		local plans = CivvisControlConfig.SoloDeploymentLanes;
 		assert(type(plans) == "table");
 		if CivvisSoloLive() then
-			-- Use the confirmed Mixed, Split and Strong assignments from
-			-- the app for this load. For fixed strategies and the Site
+			-- The app determines Mixed, Split and Strong. Use only its
+			-- assignment for this load. For fixed strategies and the Site
 			-- table the game has the exact same name it announced to the app.
 			if CivvisControlConfig.SoloNamed == true then
 				X.CivvisRivalsAppLane = function(id)
@@ -190,14 +190,8 @@ do
 				-- already requested handoff. Keep receipts for the next turn.
 				if kind == "state" and port.closing(payload.turn) then return; end
 				if kind == "orders" and payload.source == "civvis" and w.answer
-						and w.answer.turn == payload.turn and w.answer.frame == (payload.frame or 0) then
-					if X.CivvisRivalsEngine == "ready" then diagnostic("active"); end
-					-- Counts from the dispatcher, not the board, plan or order details.
-					pcall(function()
-						Automation.Log(string.format("CIVVIS_SOLO decided seat=%d turn=%d frame=%d seen=%d applied=%d refused=%d\n",
-							seat, w.answer.turn, w.answer.frame, payload.seen or 0, payload.applied or 0, payload.refused or 0));
-					end);
-				end
+						and w.answer.turn == payload.turn and w.answer.frame == (payload.frame or 0)
+						and X.CivvisRivalsEngine == "ready" then diagnostic("active"); end
 				if kind == "seat" and payload.local_player ~= seat then stop("wrong seat"); return; end
 				w.bytes = w.bytes + #line;
 				if w.bytes > 24 * 1024 * 1024 then stop("board limit"); return; end
@@ -257,7 +251,6 @@ do
 			end
 			X.CivvisSoloPlans, started = assigned, true;
 			diagnostic("ready");
-			pcall(function() Automation.Log("CIVVIS_SOLO module " .. code.module .. "\n"); end);
 			return true;
 		end
 		CivvisEmbedded = {

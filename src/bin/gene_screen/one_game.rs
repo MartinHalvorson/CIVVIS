@@ -331,6 +331,11 @@ impl<'a> Table<'a> {
             return self.rival(index, offset);
         }
         let mut ai = seat_with_genome(self.genes, &self.genomes[index]);
+        // EXPERIMENT, NOT FOR MERGE: the measured seat goes without the rules
+        // added for victory-planning seats since the rival field was frozen,
+        // as the chairs do. Against the same tree without this line, it says
+        // what those rules are worth to our seat alone.
+        ai.set_rival_rules_frozen();
         if let Some(&keep) = HOST_ONLY_KEEP.get() {
             *host_only_off = withhold_host_only(keep, self.seed, index, &mut ai);
         }
