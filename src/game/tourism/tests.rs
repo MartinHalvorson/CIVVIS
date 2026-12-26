@@ -32,10 +32,10 @@ fn palace_and_monument_culture_do_not_send_tourists_abroad() {
         if flight {
             game.players[0].techs.insert(crate::name!("flight"));
         }
-        let (total, studio) = game.tourism_components_per_turn(0);
-        assert_eq!((total, studio), (0.0, 0.0));
+        let paid = game.city_tourism(0);
+        assert_eq!(paid.iter().map(|city| city.total()).sum::<f64>(), 0.0);
         assert!(game.tourism_by_tile(0).is_empty());
-        game.add_passive_tourism(0, total, 0.0, studio, 0.0);
+        game.add_passive_tourism(0, &paid, 0.0);
         assert_eq!(game.tourism_pressure_against(0, 1), 0.0);
     }
 }
@@ -104,4 +104,195 @@ fn acquired_wonders_keep_the_base_and_use_the_new_owners_starting_era_floor() {
         game.tourism_by_tile(1),
         BTreeMap::from([(oracle, 4.0), (taj_mahal, 2.0)])
     );
+}
+
+/// `GameCore_XP2.dll` 0x2dc458: a city's sources are added up, the empire's
+/// percentages taken of the sum and the fraction dropped. Computers' 25% of the
+/// 2 a book pays is nothing.
+#[test]
+fn a_citys_tourism_is_a_whole_number() {
+    let (mut game, city) = capital();
+    let pos = game.cities[&city].pos;
+    game.grant_great_work(0, "writing", 1, "Homer");
+    game.players[0].techs.insert(crate::name!("computers"));
+    assert_eq!(game.tourism_per_turn(0), 2.0);
+    assert_eq!(game.tourism_by_tile(0), BTreeMap::from([(pos, 2.0)]));
+    game.players[0].techs.insert(crate::name!("printing"));
+    assert_eq!(game.tourism_per_turn(0), 5.0);
+    // The religious part is rounded by itself: 8 of the Holy City make 10.
+    game.players[0].holy_city = Some(city);
+    assert_eq!(game.religious_tourism_per_turn(0), 10.0);
+    assert_eq!(game.tourism_per_turn(0), 15.0);
+}
+
+/// 0x2a2448 adds up every percentage on a work, those of the empire with those
+/// of its city.
+#[test]
+fn the_percentages_on_a_great_work_are_added() {
+    let (mut game, city) = capital();
+    assert_eq!(game.great_work_tourism_with(0, "art", 100.0), 4.0);
+    game.players[0]
+        .policies
+        .insert(crate::name!("heritage_tourism"));
+    assert_eq!(game.great_work_tourism_with(0, "art", 100.0), 6.0);
+    // The Cathedral with Reliquaries makes 400% of a Relic, not 600%.
+    assert_eq!(game.great_work_tourism_with(0, "relic", 300.0), 32.0);
+    let pos = game.cities[&city].pos;
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .wonders
+        .insert(crate::name!("st_basils_cathedral"), pos);
+    assert_eq!(game.relic_tourism_pct(&game.cities[&city]), 100.0);
+}
+
+/// 0x9ff860 asks for the Holy City of the owner's own religion.
+#[test]
+fn a_holy_city_pays_its_founder_alone() {
+    let (mut game, city) = capital();
+    game.players[1].holy_city = Some(city);
+    assert_eq!(game.religious_tourism_per_turn(0), 0.0);
+    game.players[0].holy_city = Some(city);
+    assert_eq!(game.religious_tourism_per_turn(0), 8.0);
+}
+
+/// Bare land `distance` from the city, among coast, in the city's hands.
+fn beach(game: &mut Game, city: u32, distance: i32) -> Pos {
+    let centre = game.cities[&city].pos;
+    let site = (game.map.tiles.values())
+        .map(|tile| tile.pos)
+        .find(|pos| game.wdist(centre, *pos) == distance && game.nbrs(*pos).len() == 6)
+        .unwrap();
+    for pos in game.nbrs(site).into_iter().chain([site]) {
+        let terrain = if pos == site {
+            crate::name!("grassland")
+        } else {
+            crate::name!("coast")
+        };
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = terrain;
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.pillaged = false;
+    }
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.owner_city = Some(city);
+    tile.improvement = Some(crate::name!("seaside_resort"));
+    let there = game.cities.get_mut(&city).unwrap();
+    if !there.owned_tiles.contains(&site) {
+        there.owned_tiles.push(site);
+    }
+    site
+}
+
+/// 0x2dc7b8 looks for improvements in the 37 plots about the City Center.
+#[test]
+fn an_improvement_pays_within_three_tiles_of_its_city() {
+    for (distance, pays) in [(3, true), (4, false)] {
+        let (mut game, city) = capital();
+        let site = beach(&mut game, city, distance);
+        let appeal = f64::from(game.tile_appeal(site));
+        assert!(appeal >= 4.0);
+        let expected = if pays { appeal } else { 0.0 };
+        assert_eq!(game.tourism_per_turn(0), expected, "{distance} tiles away");
+    }
+}
+
+/// In the live games a Seaside Resort's pillage cost 1 Tourism in 6 of 14 cases
+/// and 2 or 3 in another 3, not the 4 or more it was built on.
+#[test]
+fn a_pillaged_resort_pays_the_appeal_it_has_left() {
+    let (mut game, city) = capital();
+    let site = beach(&mut game, city, 2);
+    let whole = game.tile_appeal(site);
+    game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert_eq!(game.tile_appeal(site), whole - 1);
+    assert_eq!(game.tourism_per_turn(0), f64::from(whole - 1));
+}
+
+fn paying(secular: f64, religious: f64, modern_pct: f64) -> CityTourism {
+    CityTourism {
+        secular,
+        religious,
+        modern_pct,
+    }
+}
+
+/// 0x8e8694, city by city: each cut of the religious part drops its fraction,
+/// and so does the Film Studio's share.
+#[test]
+fn what_reaches_a_rival_is_counted_city_by_city() {
+    let (mut game, _) = capital();
+    let settler = game
+        .player_unit_ids(1)
+        .into_iter()
+        .find(|id| game.units[id].kind == "settler")
+        .unwrap();
+    let theirs = game.found_city_for(1, game.units[&settler].pos, None);
+    game.record_contact(0, 1);
+    let cities = [paying(3.0, 7.0, 0.0), paying(0.0, 7.0, 0.0)];
+    assert_eq!(game.tourism_toward(0, 1, &cities), 17.0);
+
+    game.players[0].religion = Some("ours".to_string());
+    let there = game.cities.get_mut(&theirs).unwrap();
+    there.pressure = [("theirs".to_string(), 1_000.0)].into_iter().collect();
+    there.atheist_pressure = 0.0;
+    // 7 leaves 3 each time, not 7 of the 14 together.
+    assert_eq!(game.tourism_toward(0, 1, &cities), 9.0);
+    game.players[1]
+        .civics
+        .insert(crate::name!("the_enlightenment"));
+    assert_eq!(game.tourism_toward(0, 1, &cities), 5.0);
+
+    // Half as much again of 3 is 4, and only from the Modern era.
+    let studio = [paying(3.0, 0.0, 50.0)];
+    assert_eq!(game.tourism_toward(0, 1, &studio), 3.0);
+    game.players[1].techs.insert(crate::name!("radio"));
+    assert_eq!(game.tourism_toward(0, 1, &studio), 4.0);
+}
+
+/// The share of a Cultural Alliance is added behind the percentages, to every
+/// rival alike.
+#[test]
+fn what_an_ally_shares_reaches_each_rival_whole() {
+    let (mut game, _) = capital();
+    game.record_contact(0, 1);
+    game.players[1].open_borders_until.insert(0, game.turn + 30);
+    game.add_passive_tourism(0, &[paying(8.0, 0.0, 0.0)], 1.6);
+    assert_eq!(game.tourism_pressure_against(0, 1), 11.6);
+    assert_eq!(game.players[0].tourism_lifetime, 9.6);
+}
+
+/// Governments differ where both have one.
+#[test]
+fn a_civilization_without_a_government_keeps_no_tourists_from_another() {
+    let (mut game, _) = capital();
+    game.players[0].government = Some("democracy".to_string());
+    game.players[1].government = None;
+    assert_eq!(game.international_tourism_multiplier(0, 1, false), 1.0);
+    game.players[1].government = Some("communism".to_string());
+    assert_eq!(game.international_tourism_multiplier(0, 1, false), 0.6);
+}
+
+/// A nuclear strike leaves a Wonder standing in ruins: it pays nothing, and
+/// what it added to others is gone with it.
+#[test]
+fn a_wonder_in_ruins_pays_no_tourism() {
+    let (mut game, city) = capital();
+    let ring = game.nbrs(game.cities[&city].pos);
+    let oracle = crate::name!("oracle");
+    let cathedral = crate::name!("st_basils_cathedral");
+    let wonders = &mut game.cities.get_mut(&city).unwrap().wonders;
+    wonders.insert(oracle, ring[0]);
+    wonders.insert(cathedral, ring[1]);
+    game.players[0].holy_city = Some(city);
+    assert_eq!(game.religious_tourism_per_turn(0), 16.0);
+    let both = game.tourism_per_turn(0) - 16.0;
+    let one = game.tourism_by_tile(0)[&ring[0]];
+    game.cities.get_mut(&city).unwrap().ruined.insert(oracle);
+    assert_eq!(game.tourism_per_turn(0) - 16.0, both - one);
+    game.cities.get_mut(&city).unwrap().ruined.insert(cathedral);
+    assert_eq!(game.tourism_per_turn(0), 8.0);
 }

@@ -151,7 +151,7 @@ impl Game {
                 }
                 None => {}
             }
-            let mut appeal = i32::from(tile.has_river());
+            let mut appeal = i32::from(tile.has_river()) - i32::from(tile.pillaged);
             for &ni in self.map.neighbor_indices(index).as_slice() {
                 appeal += edge[ni as usize];
             }
@@ -267,7 +267,8 @@ impl Game {
         if let Some(SetAppeal::Base(base)) = set {
             appeal += base;
         } else {
-            appeal += i32::from(tile.has_river());
+            // Pillage takes 1 from the tile itself as it does from each beside it.
+            appeal += i32::from(tile.has_river()) - i32::from(tile.pillaged);
             for &ni in self.map.neighbor_indices(index).as_slice() {
                 appeal = self.add_neighbor_appeal(
                     appeal,

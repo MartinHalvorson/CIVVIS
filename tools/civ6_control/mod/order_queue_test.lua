@@ -98,7 +98,9 @@ local function unitObject(u)
 		GetMovesRemaining = function() return u.moves end,
 		GetUnitType = function() return u.kind end,
 		GetType = function() return u.kind end,
-		GetDamage = function() return 0 end,
+		GetDamage = function() return u.damage or 0 end,
+		GetReligionType = function() return u.faith end,
+		GetReligiousHealCharges = function() return u.heals end,
 		GetGreatPerson = function() return nil end,
 		GetFortifyTurns = function() return 0 end,
 		GetFormationUnitCount = function() return 1 end,
@@ -435,6 +437,72 @@ do
 	check("a landing-only wake issues no order", ops(10), "")
 	rawset(config, "CivvisDecides", prev_decides)
 	rawset(config, "Hotseat", prev_hotseat)
+end
+
+-- single-20261225T185725Z-p3 t126. Inquisitor 4718610 still had two
+-- steps to take when the host refused Guru 13500468's first order.
+do
+	local function party()
+		reset()
+		host.units[41] = { id = 41, kind = "UNIT_INQUISITOR", x = 10, y = 13, moves = 4, damage = 6, faith = 3 }
+		host.units[42] = { id = 42, kind = "UNIT_GURU", x = 13, y = 14, moves = 4, heals = 2, faith = 3 }
+		host.refuse[42] = {UNITOPERATION_RELIGIOUS_HEAL = true}
+	end
+	local function orders()
+		applyOrders(player, PID, 7, { row(41, "MOVE_TO", 12, 14), row(42, "RELIGIOUS_HEAL") })
+	end
+	party()
+	orders()
+	check("a walk and its waiting Guru", queue.pendingCount(), 2)
+	queue.drain(player, PID, 7)
+	check("a Guru does not heal an empty plot", ops(42), "")
+	host.arrive(41)
+	host.refuse[42] = nil
+	queue.drain(player, PID, 7)
+	queue.drain(player, PID, 7)
+	check("the Guru heals once when the Inquisitor arrives", ops(42), "UNITOPERATION_RELIGIOUS_HEAL")
+	check("the Guru leaves no pending work", queue.pendingCount(), 0)
+	check("the wait is recorded for this Guru", field(lastEvent("queue_guru_wait"), "unit"), 42)
+	check("the wait ended after two ticks", field(lastEvent("queue_guru_wait_ended"), "waited"), 2)
+
+	party()
+	host.refuse[42] = nil
+	orders()
+	check("a legal heal never waits", ops(42), "UNITOPERATION_RELIGIOUS_HEAL")
+	for _, case in ipairs({"healthy", "other faith", "walk refused", "no charges", "no moves",
+			"out of range", "unknown faith", "already adjacent"}) do
+		party()
+		if case == "healthy" then host.units[41].damage = 0
+		elseif case == "other faith" then host.units[41].faith = 5
+		elseif case == "walk refused" then host.refuse[41] = {UNITOPERATION_MOVE_TO = true}
+		elseif case == "no charges" then host.units[42].heals = 0
+		elseif case == "no moves" then host.units[42].moves = 0
+		elseif case == "unknown faith" then host.units[42].faith = nil
+		elseif case == "already adjacent" then host.units[41].x = 12
+		else host.units[42].x = 15 end
+		orders()
+		check("no Guru wait for " .. case, queue.pending[42], nil)
+	end
+	party()
+	applyOrders(player, PID, 7, {row(42, "RELIGIOUS_HEAL"), row(41, "MOVE_TO", 12, 14)})
+	check("a later walk is not a dependency", queue.pending[42], nil)
+	party()
+	orders()
+	host.units[41].gone = true
+	queue.drain(player, PID, 7)
+	check("a lost patient releases the waiting Guru", queue.pendingCount(), 0)
+	check("a lost patient cannot force a heal", ops(42), "")
+	party()
+	applyOrders(player, PID, 7, { row(41, "MOVE_TO", 12, 14), row(42, "RELIGIOUS_HEAL"), row(42, "MOVE_TO", 14, 14) })
+	host.arrive(41)
+	for _ = 1, 35 do queue.drain(player, PID, 7) end
+	check("an arrival cannot override the host's refusal or send the tail", ops(42), "")
+	check("a refused heal drains", queue.pendingCount(), 0)
+	party()
+	orders()
+	for _ = 1, 65 do queue.drain(player, PID, 7) end
+	check("a stuck Inquisitor cannot hold the Guru", queue.pending[42], nil)
+	check("a timeout grants no heal", ops(42), "")
 end
 
 -- 1 + 2. Walk then strike: the strike waits for the walk, then fires.
@@ -1856,6 +1924,95 @@ do
 		check("a prior attack is not reordered into a first-step swap", ops(ARCHER), "UNITOPERATION_RANGE_ATTACK")
 		check("a prior attack prevents duplicate movement", lastEvent("queue_reciprocal_swap_sent"), nil)
 
+		-- In the six-player recordings both opening walks got move_no_path.
+		-- The damaged unit was meant to keep walking after the exchange.
+		config.MapScript, config.MapSize = "Continents.lua", "MAPSIZE_SMALL"
+		config.RunTag = "civvis-20261223T170821Z"
+		victories.VICTORY_TECHNOLOGY = true
+		local six = function() return { PID, 1, 2, 3, 4, 5 } end
+		local rivals = {}
+		for id = 2, 5 do
+			rivals[id] = rawget(Players, id)
+			Players[id] = { GetScore = function() return 0 end }
+		end
+		PlayerManager.GetAliveMajorIDs = six
+		local HURT, FRESH = 1835024, 851975
+		GameInfo.Units.UNIT_HEAVY_CHARIOT = {
+			UnitType = "UNIT_HEAVY_CHARIOT", Domain = "DOMAIN_LAND",
+			FormationClass = "FORMATION_CLASS_LAND_COMBAT", Combat = 28,
+		}
+		local function relief()
+			reset(); LOG = {}
+			host.units[HURT] = { id = HURT, kind = "UNIT_HEAVY_CHARIOT", x = 43, y = 32, moves = 3, damage = 77 }
+			host.units[FRESH] = { id = FRESH, kind = "UNIT_HEAVY_CHARIOT", x = 43, y = 33, moves = 3 }
+			return { row(HURT, "MOVE_TO", 43, 33), row(HURT, "MOVE_TO", 43, 34),
+				row(HURT, "MOVE_TO", 42, 35), row(FRESH, "MOVE_TO", 43, 32) }
+		end
+		applyOrders(player, PID, 67, relief())
+		check("both blocked chariot walks need just one exchange", ops(), SWAP)
+		check("the retreat waits for both positions", lastEvent("queue_reciprocal_swap_landed"), nil)
+		host.units[HURT].y = 33
+		queue.drain(player, PID, 67)
+		check("one observed arrival cannot release a chariot", ops(), SWAP)
+		host.units[FRESH].y = 32
+		queue.drain(player, PID, 67)
+		check("the confirmed exchange releases just the first retreat step", ops(), SWAP .. "," .. MOVE)
+		check("first retreat stays on course", host.units[HURT].pendingY, 34)
+		host.arrive(HURT)
+		queue.drain(player, PID, 67)
+		check("the second retreat still follows the first", host.units[HURT].pendingY, 35)
+		host.arrive(HURT)
+		queue.drain(player, PID, 67)
+		check("exchange and withdrawal finished", queue.pendingCount(), 0)
+
+		local stand = relief()
+		host.units[HURT].damage = 0
+		applyOrders(player, PID, 67, stand)
+		check("two healthy walkers keep their usual orders", lastEvent("queue_reciprocal_swap_sent"), nil)
+		stand = relief()
+		host.units[FRESH].damage = 65
+		applyOrders(player, PID, 67, stand)
+		check("the covering unit has to be fit", lastEvent("queue_reciprocal_swap_sent"), nil)
+		PlayerManager.GetAliveMajorIDs = function() return { PID, 1 } end
+		applyOrders(player, PID, 67, relief())
+		check("a different field on this map keeps the ordinary walks", lastEvent("queue_reciprocal_swap_sent"), nil)
+		PlayerManager.GetAliveMajorIDs = six
+		stand = relief()
+		host.refuse[HURT] = { [SWAP] = true }
+		applyOrders(player, PID, 67, stand)
+		check("a chariot may leave only after an accepted exchange", ops(), "")
+		check("no retreat through a refused exchange", queue.pendingCount(), 0)
+		local hotseat = config.Hotseat
+		config.Hotseat = true
+		check("a hotseat command stream is unchanged", queue.reciprocalFirsts(relief()), nil)
+		config.Hotseat = hotseat
+
+		-- The second pair on t93 used different unit types and only one
+		-- further step. A full-health guard can stand in for the Courser.
+		config.RunTag = "civvis-20261224T012700Z"
+		GameInfo.Units.UNIT_COURSER = {
+			UnitType = "UNIT_COURSER", Domain = "DOMAIN_LAND",
+			FormationClass = "FORMATION_CLASS_LAND_COMBAT", Combat = 46,
+		}
+		GameInfo.Units.UNIT_HORSEMAN = {
+			UnitType = "UNIT_HORSEMAN", Domain = "DOMAIN_LAND",
+			FormationClass = "FORMATION_CLASS_LAND_COMBAT", Combat = 36,
+		}
+		reset(); LOG = {}
+		local runner, guard = 3538971, 1900557
+		host.units[runner] = {id = runner, kind = "UNIT_COURSER", x = 21, y = 23, damage = 74, moves = 5}
+		host.units[guard] = {id = guard, kind = "UNIT_HORSEMAN", x = 21, y = 22, moves = 4}
+		applyOrders(player, PID, 93, { row(runner, "MOVE_TO", 21, 22),
+			row(runner, "MOVE_TO", 20, 22), row(guard, "MOVE_TO", 21, 23) })
+		check("a Horseman may cover a Courser", ops(), SWAP)
+		host.units[runner].y, host.units[guard].y = 22, 23
+		queue.drain(player, PID, 93)
+		check("the Courser finishes the withdrawal", host.units[runner].pendingX, 20)
+		check("the replacement stays at the front", ops(guard), "")
+		GameInfo.Units.UNIT_COURSER, GameInfo.Units.UNIT_HORSEMAN = nil, nil
+		GameInfo.Units.UNIT_HEAVY_CHARIOT = nil
+		for id = 2, 5 do Players[id] = rivals[id] end
+
 		for k, prior in pairs(saved) do config[k] = prior[1] end
 		Game.IsVictoryEnabled, PlayerManager.GetAliveMajorIDs = oldVictory, oldMajors
 		Players[1] = oldRival
@@ -1923,13 +2080,35 @@ do
 		(lastEvent("queue_move_departure_released") or ""):find('"grace":true', 1, true) ~= nil, true)
 	check("t114: queue drains", queue.pendingCount(), 0)
 
+	-- civvis-t12-20261224T191127Z t107. The original Archer's walk
+	-- and shot both disappeared at 1.247 s. Its blocker left at 1.803 s.
+	column()
+	applyOrders(player, PID, 7, {follow(), row(BEHIND, "RANGE_ATTACK", 7, 5), lead()})
+	firstSix()
+	tickAt(1.247)
+	check("t107: retain the Archer's orders while the blocker leaves", queue.pending[BEHIND] ~= nil, true)
+	check("t107: neither action fires through the blocker", ops(BEHIND), "")
+	host.arrive(AHEAD)
+	tickAt(1.803)
+	check("t107: dispatch the walk only", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+	host.arrive(BEHIND)
+	tickAt(1.9)
+	check("t107: shoot once from the new position", ops(BEHIND), "UNITOPERATION_MOVE_TO,UNITOPERATION_RANGE_ATTACK")
+	check("t107: queue drains", queue.pendingCount(), 0)
+
 	-- A genuinely stuck departure still fails within the bounded grace.
 	column()
 	applyOrders(player, PID, 7, {follow(), lead()})
 	firstSix()
-	tickAt(1.14)
-	check("timed out: accepted unit did not clear within a real second", queue.pending[BEHIND], nil)
+	tickAt(1.84)
+	check("timed out: accepted unit did not clear within the grace period", queue.pending[BEHIND], nil)
 	check("timed out: follower has no speculative move", ops(BEHIND), "")
+
+	column()
+	applyOrders(player, PID, 7, {follow(), lead()})
+	for _ = 1, 6 do tickAt(0.08) end
+	check("frozen clock: no grace beyond six callbacks", queue.pending[BEHIND], nil)
+	check("frozen clock: no speculative move", ops(BEHIND), "")
 
 	-- A high-frequency callback burst cannot outrun the hard total cap.
 	column()

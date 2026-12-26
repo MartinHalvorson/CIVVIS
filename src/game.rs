@@ -657,8 +657,9 @@ mod enkidu;
 /// The follower beliefs India gains from religions that are not a city's
 /// majority. See `game/follower_beliefs.rs`.
 mod follower_beliefs;
+mod research_alliance;
 pub use emergencies::EmergencyMarks;
-pub(crate) use emergencies::{emergency_is_a_war, emergency_is_aid};
+pub(crate) use emergencies::{emergency_is_a_war, emergency_is_aid, emergency_strength_loss};
 /// What a nuclear detonation does to one tile of ground. See
 /// `game/nuclear_blast.rs`.
 mod nuclear_blast;
@@ -705,7 +706,7 @@ pub(crate) use movement::MovementTables;
 mod new_game;
 /// Pathfinding: unit routes, route steps, movement relaxation, reach and
 /// flow fields. See `game/pathfinding.rs`.
-mod pathfinding;
+pub(crate) mod pathfinding;
 /// Policy cards: government slots, fitting and pruning a deck, and the cards
 /// available. See `game/policy_cards.rs`.
 mod policy_cards;
@@ -2299,6 +2300,7 @@ const GREAT_WORK_COUNTERS: [(&str, &str); 6] = [
     ("music", "great_work:music"),
     ("relic", "great_work:relic"),
 ];
+type TourismByPlayer = crate::fast_map::FastMap<usize, Arc<[tourism::CityTourism]>>;
 type HousedWorksByPlayer = crate::fast_map::FastMap<usize, Arc<GreatWorksByCity>>;
 type GreatWorkPiecesByCity = BTreeMap<u32, Vec<GreatWorkPiece>>;
 type HousedPiecesByPlayer = crate::fast_map::FastMap<usize, Arc<GreatWorkPiecesByCity>>;
@@ -2935,10 +2937,10 @@ pub struct QueryCache {
     // once per effect key. The scope is what makes this safe: callers cannot
     // mutate a city or transfer a wonder while the guard is alive.
     wonder_effects: std::cell::RefCell<Option<WonderEffectsByPlayer>>,
-    /// `tourism_components_per_turn` per player. A Culture seat's Trader prices
+    /// `city_tourism` per player. A Culture seat's Trader prices
     /// every origin and destination pair, and each pair asks for the whole
     /// empire's Tourism.
-    tourism: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, (f64, f64)>>>,
+    tourism: std::cell::RefCell<Option<TourismByPlayer>>,
     /// `player_yield_extras` per player. The standings read every rival's
     /// income for each seat, from two forecasts.
     yield_extras: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, Yields>>>,
@@ -3699,7 +3701,7 @@ struct QueryMemoSpares {
     national_parks: NationalParksByPlayer,
     regional_slots: RegionalSlotsByPlayer,
     wonder_effects: WonderEffectsByPlayer,
-    tourism: crate::fast_map::FastMap<usize, (f64, f64)>,
+    tourism: TourismByPlayer,
     domestic_tourists: crate::fast_map::FastMap<usize, i64>,
     yield_extras: crate::fast_map::FastMap<usize, Yields>,
 }
@@ -18395,19 +18397,14 @@ impl Game {
             + religious * self.international_tourism_multiplier(source, target, true)
     }
 
-    fn add_passive_tourism(
-        &mut self,
-        pid: usize,
-        tourism: f64,
-        religious: f64,
-        film_studio_tourism: f64,
-        film_studio_religious: f64,
-    ) {
+    /// Bank a turn of `cities`' Tourism against every rival `pid` has met. What
+    /// a Cultural Alliance shares, `from_ally`, reaches each of them whole: the
+    /// library adds it behind the percentages (0x8e8694).
+    fn add_passive_tourism(&mut self, pid: usize, cities: &[tourism::CityTourism], from_ally: f64) {
         // A per-turn total is a sum of percentage-scaled sources and can come
-        // out a hair below zero (-7e-5 on a mirrored board), and `clamp`
-        // panics whenever its upper bound is below its lower one.
-        let tourism = tourism.max(0.0);
-        let religious = religious.clamp(0.0, tourism);
+        // out below zero.
+        let made = cities.iter().map(|city| city.total()).sum::<f64>().max(0.0);
+        let religious: f64 = cities.iter().map(|city| city.religious).sum();
         let pressure: Vec<(usize, f64)> = self
             .players
             .iter()
@@ -18419,34 +18416,17 @@ impl Game {
                     && self.has_met(pid, target.id)
             })
             .map(|target| {
-                let modern_target = self.player_era(target.id) >= 5;
-                let target_tourism = tourism
-                    + if modern_target {
-                        film_studio_tourism
-                    } else {
-                        0.0
-                    };
-                let target_religious = (religious
-                    + if modern_target {
-                        film_studio_religious
-                    } else {
-                        0.0
-                    })
-                .clamp(0.0, target_tourism.max(0.0));
-                let target_secular = (target_tourism - target_religious).max(0.0);
-                let added = target_secular
-                    * self.international_tourism_multiplier(pid, target.id, false)
-                    + target_religious
-                        * self.international_tourism_multiplier(pid, target.id, true);
                 (
                     target.id,
-                    self.tourism_pressure_against(pid, target.id) + added,
+                    self.tourism_pressure_against(pid, target.id)
+                        + self.tourism_toward(pid, target.id, cities)
+                        + from_ally,
                 )
             })
             .collect();
         let player = &mut self.players[pid];
-        player.tourism_lifetime += tourism;
-        player.religious_tourism_lifetime += religious;
+        player.tourism_lifetime += made + from_ally;
+        player.religious_tourism_lifetime += religious.clamp(0.0, made);
         for (target, total) in pressure {
             player.tourism_pressure.insert(target, total);
         }

@@ -34778,7 +34778,7 @@ function drawPedia() {
   detail.innerHTML =
     `<h3>${entry.name}</h3><div class="pedia-summary">${entry.summary || titleCase(entry.category)}</div>` +
     entry.facts.map(([label, value], i) =>
-      `<div class="pedia-fact"><span>${label === (entry.facts[i - 1] || [])[0] ? "" : label}</span><span>${boost && /^(Eureka|Inspiration)$/.test(label) ? escapeAttr(boost) : value}</span></div>`).join("") +
+      `<div class="pedia-fact"><span>${label === (entry.facts[i - 1] || [])[0] ? "" : label}</span><span>${boost && /^(Eureka|Inspiration)$/.test(label) ? escapeAttr(boost) : value}</span></div>`).join("") + pediaSpeedNote(entry) +
     (entry.links.length
       ? `<div class="pedia-links">` + entry.links.map(link => {
           const target = byKey.get(link);

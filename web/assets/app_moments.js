@@ -786,3 +786,10 @@ function spyMissionRow(offer) {
   return `<div class="spy-mission">${empireAct(offer, `⚙ ${titleCase(offer.mission)}${where}`, "primary")}` +
     `<span>${terms ? `<b>${terms}.</b> ` : ""}${SPY_MISSIONS[offer.mission] || ""}</span></div>`;
 }
+
+// The Civilopedia's prices are Standard speed's, and most games here run faster.
+function pediaSpeedNote(entry) {
+  const percent = gameSpeedPercent();
+  if (percent === 100 || !state || !entry.facts.some(([label, value]) => label === "Cost" && /\d/.test(value))) return "";
+  return `<div class="pedia-note">Costs are for Standard speed. This game runs at ${titleCase(state.game_speed)} speed, where they are ${percent}% of that.</div>`;
+}

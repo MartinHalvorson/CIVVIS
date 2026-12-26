@@ -210,6 +210,13 @@ the league: Colonial Offices and Colonial Taxes pay in a city 8 or more tiles fr
 the Capital, on any continent. That is the mod's database. Its text for Colonial
 Taxes also promises Loyalty, which no modifier of the card gives.
 
+The computer players' plans name the cards they want, and the names are the stock
+game's. In a league game a card the plan does not name keeps its seat while it
+measures better than the one that asks for it
+(`src/ai/advanced/policies/measured.rs`). On 72 maps, each played from both sides, a
+team with this has 4% more Science, 11% more Culture, 5% more Production and 14%
+more Gold at turn 180. It wins half of the games, as before.
+
 The mod's options (victory speed, City Center yields, settler capture) are at
 their defaults. The computer players still weigh a fight by the game's own die,
 whose mean is 29.5 where BBG's blow is 30, and by its two steps of fortifying.

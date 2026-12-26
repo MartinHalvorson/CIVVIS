@@ -179,8 +179,8 @@ def config(args: argparse.Namespace, majors: int) -> dict:
 
     # Only the exact package moves the stock opening to the script. Every
     # ordinary computer must get back its own effects, including on Prince.
+    base = stock_level(args.difficulty)
     if partial and (item.get("HandicapExact") or item.get("AiFixExactDifficulty")):
-        base = stock_level(args.difficulty)
         selected = item.get("AiFixBonuses") or theirs
         if base is not None:
             item["AiFixStockBonuses"] = {str(s): base for s in range(1, majors) if str(s) not in selected}
@@ -211,8 +211,10 @@ def config(args: argparse.Namespace, majors: int) -> dict:
             # A loaded save has the bonuses it was started with, and is given no others.
             "HotseatAgentCheatNewGame": not getattr(args, "load_save", None),
             "HotseatAgentCheatLevels": {} if ours is None else {"0": ours},
-            **({"HotseatFiraxisCheatLevels": theirs,
-                "HotseatFiraxisBaseLevel": stock_level(args.difficulty) or 0} if theirs else {})}
+            **({"HotseatFiraxisCheatLevels": theirs} if theirs else {}),
+            # Zero means Prince already paid a step. Below Prince the script
+            # must see the actual row before granting the entire package.
+            **({"HotseatFiraxisBaseLevel": base} if theirs and base is not None else {})}
 
 
 def asked(settings: dict) -> dict[int, int]:

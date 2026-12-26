@@ -37,6 +37,12 @@ impl AdvancedAi {
         {
             return true;
         }
+        Self::base_survives_first_sortie(g, pid, to)
+    }
+
+    /// A capital assault can be the winning move even after the empire
+    /// changes lanes. The forward base still has to last two ticks.
+    pub(super) fn base_survives_first_sortie(g: &Game, pid: usize, to: Pos) -> bool {
         Self::aircraft_city_base(g, pid, to)
             .is_none_or(|city| Self::air_base_survives_ticks(g, city, 2.0))
     }
