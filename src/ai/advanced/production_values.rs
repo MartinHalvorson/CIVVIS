@@ -1503,7 +1503,7 @@ impl AdvancedAi {
             primary_result = Some((city, defence));
         }
         if multi_bleed && bleeding_rescues.len() > 1 {
-            bleeding_rescues.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            bleeding_rescues.sort_by_shared(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
             for (extra_damage, extra_city, extra_committed, extra_defence) in bleeding_rescues
                 .into_iter()
                 .filter(|(_, cid, _, _)| *cid != city)
