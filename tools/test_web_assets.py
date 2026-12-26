@@ -2886,7 +2886,8 @@ class PlayerScreens(unittest.TestCase):
         code = "\n".join([line("function titleCase("), block("function escapeAttr("), block("function boostArticle("),
                           block("function dealWords("), line("const congressTarget"), block("function congressWords("),
                           line("const congressPicks"), block("function pickBallot("), block("function congressBallots("),
-                          block("function congressLaws("), block("function dedicationWords(")])
+                          block("function congressLaws("), block("function dedicationWords("),
+                          source[source.index("const SPY_RANKS"):]])
         done = subprocess.run([NODE, "-e", CHOICE_SCENARIOS.replace(
             "__RULES__", json.dumps({"congress_words": table, "dedications": dedications, "names": {}}))
             .replace("__CODE__", code)], capture_output=True, text=True, timeout=60)
@@ -2910,12 +2911,22 @@ const state = {turn: 61, me: {id: 0, age: "heroic"}, players: [{civ: "Rome"}, {c
       ["A:support", "B:oppose"].map(c => vote("emergency:7", c, 3, 30)))};
 const legalFor = type => state.legal_actions.filter(action => action.type === type);
 const PROMISE_WORDS = {};
+const key = pos => pos.join(","), TMAP = new Map([["3,4", {district: "campus"}], ["3,5", {}]]);
+const empireAct = (action, label) => `<button>${label}</button>`;
 __CODE__
 const eq = (actual, wanted, note) => {
   if (JSON.stringify(actual) !== JSON.stringify(wanted))
     throw new Error(`${note}: got ${JSON.stringify(actual)}, wanted ${JSON.stringify(wanted)}`);
 };
 const has = (text, part) => { if (!text.includes(part)) throw new Error(`missing ${part} in ${text}`); };
+// The engine counts a Spy's level from 0, the game from 1.
+eq(spyRank({level: 0}), "Level 1 of 4 · Recruit", "a new Spy");
+eq(spyRank({level: 1}), "Level 2 of 4 · Agent", "a Spy with one success");
+// A mission says its odds, its length and what it does; a Counterspy says where.
+const siphon = spyMissionRow({mission: "siphon_funds", target: [3, 5], turns: 4, odds: .7234});
+has(siphon, "72% to succeed · 4 turns."); has(siphon, "Steals the Gold");
+has(spyMissionRow({mission: "counterspy", target: [3, 4], turns: 8, odds: null}), "Counterspy: Campus</button>");
+has(spyMissionRow({mission: "counterspy", target: [3, 5], turns: 8, odds: null}), "<b>8 turns.</b>");
 // Who pays whom, from this seat, whoever wrote the offer.
 eq(dealWords({give_gold: 50}), "you pay them 50 Gold", "our offer");
 eq(dealWords({give_gold: 50}, true), "they pay you 50 Gold", "a rival's offer");
