@@ -23,8 +23,8 @@ CIVVIS treats "tournament rules" as two distinct layers:
 - Headless agent tournaments, paired-seat evaluation, and replayable action
   logs.
 - Ruleset overlays through `--mods`, with reference validation before play, and
-  the league's rules mod as a ruleset a game can be started on: its numbers and
-  what about a hundred abilities are worth, not yet the abilities it rebuilds
+  the league's rules mod as a ruleset a game can be started on: its numbers,
+  its policy cards and the abilities it re-values, not yet the ones it rebuilds
   ([Better Balanced Game](#better-balanced-game)).
 - The Gathering Storm world systems a tournament lobby actually configures:
   Ages with both halves of every Dedication, climate change and sea-level
@@ -179,15 +179,16 @@ it on. The numbers are built in from `mods/better-balanced-game/`, which
 The overlay is written by `tools/civ6_bbg_overlay.py`. It runs the mod's 4,277
 SQL statements on a copy of the game's own database, in the order the mod's
 manifest gives, compares the result with the stock game table by table, and
-writes 898 changed numbers. It then reads the overlay back through the rules
+writes 983 changed numbers. It then reads the overlay back through the rules
 audit, which must agree with the modded database on every field it compares
 except the ones below.
 
 | In the overlay | Not in it yet |
 |---|---|
-| Unit Combat Strength, cost, Movement, range, sight, resources and prerequisites | An ability, policy card, belief, governor or Great Person that the mod rebuilds: 1,394 new rows of `Modifiers`, 179 removed and 134 with another value |
-| 108 amounts of abilities the mod only re-values: beliefs, cards, governors, Great People, promotions, unique units, leaders, city-states | |
-| Costs and prerequisites of technologies, districts, buildings, wonders and projects | 14 new policy cards |
+| Unit Combat Strength, cost, Movement, range, sight, resources and prerequisites | A belief, a governor, a government with its legacy card, a leader or a Great Person that the mod rebuilds: 1,349 new rows of `Modifiers`, 174 removed and 127 with another value |
+| Every policy card: 38 that do something else than in the game, 14 new ones and one that is gone | Gold for a Neighborhood that replaces a Farm (Public Transport), which the engine does not have for the stock card either |
+| The amounts of abilities the mod only re-values: beliefs, governors, Great People, promotions, unique units, leaders, city-states | |
+| Costs and prerequisites of technologies, districts, buildings, wonders and projects | |
 | Yields of buildings, improvements, resources, Natural Wonders and district adjacency | Adjacency from the Nubian Pyramid, an oasis and single Natural Wonders |
 | Eurekas and Inspirations, tribal villages, disasters at each setting (no droughts, tornadoes or meteor showers at any), government slots, what a raid pays | One Inspiration (Nationalism) with a trigger the engine does not have |
 | The game's constants, from `data/parameters.json`: every blow between equals does 30 (the game draws 24 to 35), a free Amenity in every city and one less from the Palace, Amenity levels and their rates, one turn of peace instead of ten, fortifying, what a held capital pays, technologies ahead of the world | A level over Ecstatic, from 8 Amenities, that two abilities ask for. Its rates are Ecstatic's |
@@ -199,6 +200,15 @@ Eleven are carried by the amount although the mod changed something small beside
 it, such as who counts as a target; the tool prints them with what is left out,
 and fails on one that is not on its list. The notes that the site shows beside a
 belief, a card or a civilization state the league's number.
+
+A policy card is carried whole. The tool lists every modifier that a card gains,
+loses or has under another condition, and fails when no number of ours says it.
+What the cards needed in the engine is in effects that only they have, such as
+`city_yield_with:campus:science` (Natural Philosophy pays a city that has a
+Campus) or `foreign_land_heal` (Battlefield Medicine). "Overseas" is a distance in
+the league: Colonial Offices and Colonial Taxes pay in a city 8 or more tiles from
+the Capital, on any continent. That is the mod's database. Its text for Colonial
+Taxes also promises Loyalty, which no modifier of the card gives.
 
 The mod's options (victory speed, City Center yields, settler capture) are at
 their defaults. The computer players still weigh a fight by the game's own die,

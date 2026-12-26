@@ -1542,7 +1542,7 @@ decided by whose city it is:
 | "Intel on opponent's movements", +3 a level of Diplomatic Visibility | 40 | 40 | 1, a battleship short of Coal |
 | Wars of Religion, +4 | 4 | 4 | 0 |
 
-`matchup_bonus` had both, and the rest of its kind (Cyber Warfare's +10), but takes a unit as its opponent, so a city or an
+`matchup_bonus` had both, but takes a unit as its opponent, so a city or an
 Encampment was fought without them. `matchup_bonus_against_player` is the part
 that asks only for the owner, and every attack on a city or an Encampment reads
 it: melee, ranged and from the air, the fight model's bases included. The
@@ -4688,8 +4688,8 @@ matched; only the Dark Age set did not:
   State (Atomic+: +50% toward the Manhattan Project, Operation Ivy and the
   nuclear/thermonuclear devices; no Influence), Flower Power (Atomic+: −100%
   unit Production, +100% unit purchase cost, free Rock Bands, +50% concert
-  Tourism), Cyber Warfare (Information+: +10 Combat against Information-era
-  civilizations; Grievances against you never decay), Automated Workforce
+  Tourism), Cyber Warfare (Information+: +10 Combat against units of the
+  Information and Future Eras; Grievances against you never decay), Automated Workforce
   (Information+: +20% project Production, −1 Amenity, −5 Loyalty per turn),
   Disinformation Campaign (Information+: −10% Science, −10% Culture, +3
   Favor per Broadcast Center).
@@ -5160,11 +5160,15 @@ python tools/civ6_fidelity.py --max-divergences 0  # CI ratchet
 ```
 
 What an ability is worth is an argument of a row of `Modifiers`, and the table
-`Abilities` compares 114 of them with the numbers the engine reads.
+`Abilities` compares 175 of them with the numbers the engine reads.
 `tools/civ6_ability_values.py` pairs each with its modifier. It has the abilities
 that a ruleset CIVVIS plays gives another amount, not all of them. Those whose
 rule is code have their amount in `data/abilities.json`, under the modifier's own
 name. A modifier that no card, trait, building or unit has any more is worth 0.
+The table `UnitProductionCards` compares the cards that hurry units, class by class
+and era by era. It found one: Maritime Industries, Press Gangs and International
+Waters have no row for `PROMOTION_CLASS_NAVAL_CARRIER`, and International Waters
+hurried an Aircraft Carrier here.
 
 It needs a local installation (auto-detected, or `--civ6` / `$CIV6_DIR`). It
 reads the game files and never copies them into the repository; only the
@@ -5368,7 +5372,7 @@ price them.
 ### Data the engine never reads
 
 `tools/civvis_inert.py` joins the other direction: every effect key in
-`data/*.json` against the engine that should consume it. Nothing enforces that
+`data/*.json` and in the league's `mods/better-balanced-game/*.json` against the engine that should consume it. Nothing enforces that
 join, so a key can sit in the data doing nothing -- mistyped, refactored away,
 or dropped by a rebase in a shared checkout. The last is not hypothetical: the
 Sphinx's Floodplains Culture and Wonder-adjacency Faith survived in data for
@@ -8822,6 +8826,23 @@ within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
 
 No log shows a lone citizen starving; here it stays. Only Online was measured, and
 the other speeds use their own growth costs.
+
+## Whom Cyber Warfare and an alliance's strength are against (2026-12-25)
+
+Both tests are compiled, and were read in the game's own library.
+
+- **Cyber Warfare** (`REQUIREMENT_OPPONENT_ERA_AT_LEAST`) looks up the era of the unit
+  type it meets, by the later of its technology and civic, and is not met where there is
+  no unit. So its +10 is for a Modern Armor and not for a Warrior of a rival in the
+  Information Era, nor for that rival's city. CIVVIS asked the era of the owner. Its text
+  says "against units from the Information and Future Eras".
+- **A Military Alliance's +5, and Gilgamesh's** (`ALLIANCE_AT_WAR_WITH_COMBAT_TARGET`)
+  are against a civilization or a city-state that both allies are at war with. The
+  Free Cities are neither, and CIVVIS paid it against them.
+
+The same reading found these right: the Golden Age of an opponent (Lautaro, Suleiman), an
+opponent of a religion that is neither ally's, a Varu or Toa next to a unit, and
+"wounded", "fortified" and "stronger" opponents.
 
 ## Historic Moments that come once (2026-12-25)
 
