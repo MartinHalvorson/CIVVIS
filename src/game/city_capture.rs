@@ -13,6 +13,8 @@
 
 use super::*;
 
+mod league;
+
 impl Game {
     /// Begin a military conquest. Ownership changes immediately so the melee
     /// unit can enter, but victory and elimination are deferred until the
@@ -688,6 +690,7 @@ impl Game {
         if self.players[pid].is_minor && self.city_can_be_razed_by(pid, &self.cities[&cid]) {
             return Err("city-states must raze captured cities when possible".into());
         }
+        self.note_league_city_state_keep(pid, cid, defeated);
         let city = self.cities.get_mut(&cid).unwrap();
         city.captured_from = None;
         city.held_before = None;

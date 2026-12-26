@@ -414,8 +414,13 @@ impl Game {
     /// turn. See `Game::blocked_strikes`: one refusal is enough — the host has
     /// already answered this (unit, target) pair for this turn, and asking it
     /// again in a later frame can only be refused again.
+    /// A simultaneous BBG team planner also spares city-states after its
+    /// first conquest. This never restricts the authoritative game.
     pub fn strike_blocked(&self, uid: u32, target: Pos) -> bool {
-        !self.blocked_strikes.is_empty() && self.blocked_strikes.contains(&(uid, target))
+        (!self.blocked_strikes.is_empty() && self.blocked_strikes.contains(&(uid, target)))
+            || (self.planning_role == PlanningRole::Seat
+                && self.base_ruleset == BaseRuleset::Bbg
+                && self.league_city_state_strike_spent(uid, target))
     }
 
     /// The host's own simulation of `uid` striking `target` this turn, if a
