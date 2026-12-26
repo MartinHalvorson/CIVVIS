@@ -149,7 +149,7 @@ fn a_rival_that_runs_away_is_answered_without_any_bonuses() {
 
 #[test]
 fn a_science_seat_answers_an_ordinary_culture_leader() {
-    let mut g = board(4);
+    let mut g = board(3);
     g.handicap_exempt.clear();
     let reads = |g: &mut Game, first: usize, second: usize, target: Option<VictoryTarget>| {
         race(g, first, second, 50);
@@ -177,9 +177,11 @@ fn a_science_seat_answers_an_ordinary_culture_leader() {
         assert_eq!(reads(&mut g, 10, 0, other), (false, None), "{other:?}");
     }
 
-    let mut large = board(6);
-    large.handicap_exempt.clear();
-    assert_eq!(reads(&mut large, 10, 0, science), (false, None), "six");
+    for seats in [4, 6] {
+        let mut more = board(seats);
+        more.handicap_exempt.clear();
+        assert_eq!(reads(&mut more, 10, 0, science), (false, None), "{seats}");
+    }
 
     let mut duel = board(2);
     duel.handicap_exempt.clear();

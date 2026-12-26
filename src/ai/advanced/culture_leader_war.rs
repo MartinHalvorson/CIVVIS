@@ -26,9 +26,9 @@
 //! which its rivals could not see, won 86 of 100 four-player games before and
 //! 64 now. `docs/VICTORY_GENES.md`, section 12, has the tables.
 //!
-//! **Among three or four, a seat that plays for Science answers whoever leads the
-//! Culture race**, the ordinary leader too (2026-12-26). Among equals Culture is won some 15 turns
-//! before Science, so that race is what beats such a seat most often. One
+//! **Among three, a seat that plays for Science answers whoever leads the Culture
+//! race**, the ordinary leader too (2026-12-26). Among equals Culture is won some
+//! 15 turns before Science, so that race is what beats such a seat most often. One
 //! MoonshotMaxxer among three players at King won 96 of 300 games this way and 72
 //! of the same games without it.
 //!
@@ -51,7 +51,7 @@ const RUNAWAY_KNOWS_PERCENT: usize = 104;
 
 impl AdvancedAi {
     /// Whether `rival`'s Culture race is one we answer: it runs away with it, or
-    /// leads it while we play for Science at a small table, or has more bonuses
+    /// leads it while we play for Science among three, or has more bonuses
     /// than we have and a third civilization without them is there to cut it off
     /// too. Teams are left out: a teammate may be the one that answers it. So are
     /// duels, where nobody else is there.
@@ -67,16 +67,16 @@ impl AdvancedAi {
             && ((Self::has_more_bonuses(g, pid, rival)
                 && Self::another_is_no_stronger(g, pid, rival))
                 || Self::leads_the_culture_race(g, rival)
-                    && (self.science_seat_at_a_small_table(g, pid) || Self::knows_most(g, rival)))
+                    && (self.science_seat_among_three(g, pid) || Self::knows_most(g, rival)))
     }
 
-    /// Whether we play for Science among three or four, where the leader of the
-    /// Culture race is fought even when it is an ordinary one. With six that made
-    /// the tournament's games 3% dearer and won a Science seat nothing (25 of 169
-    /// against 26).
-    fn science_seat_at_a_small_table(&self, g: &Game, pid: usize) -> bool {
+    /// Whether we play for Science among three, where the leader of the Culture
+    /// race is fought even when it is an ordinary one. With four that gained too
+    /// little to tell from chance, and with six it made the tournament's games 3%
+    /// dearer and won an assigned Science seat nothing.
+    fn science_seat_among_three(&self, g: &Game, pid: usize) -> bool {
         self.victory_target == Some(VictoryTarget::Science)
-            && matches!(Self::rivals_without_teams(g, pid), Some(2 | 3))
+            && Self::rivals_without_teams(g, pid) == Some(2)
     }
 
     /// Percent of the way to a Culture Victory: its visitors against the most
