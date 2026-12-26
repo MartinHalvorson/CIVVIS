@@ -324,6 +324,14 @@ class Function:
             return v.cond
         return self.norm(v).lo + "~=0"
 
+    def condition(self) -> Value:
+        """The operand on top, read only after the ones below went to their slots.
+        That cannot change it: a value reads slots from its own place upwards."""
+        c = self.norm(self.stack.pop())
+        if any(n[0] in "st" and int(n[1:]) < len(self.stack) for n in c.deps):
+            raise AssertionError("a condition reads a slot below its own")
+        return c
+
     def branch(self, op: int) -> None:
         r = self.r
         if op == 14:
@@ -335,15 +343,7 @@ class Function:
         if self.here is None:
             return
         if op in (13, 14):
-            # The operands below are about to be written to their slots.
-            # Do so first if the condition would then read something else.
-            c = self.stack[-1]
-            self.norm(c)
-            below = self.stack[:-1]
-            writes = {n for i, v in enumerate(below) if v.lo != f"s{i}" for n in (f"s{i}", f"t{i}")}
-            if c.deps & writes:
-                self.spill(len(self.stack) - 1)
-            c = self.stack.pop()
+            c = self.condition()
             self.here.condition = c.lo if op == 14 else self.test(c)
         self.sync()
         self.here.targets = [self.edge(d) for d in depths]
@@ -362,12 +362,7 @@ class Function:
             raise ValueError(f"unsupported block type {ty:#x}")
         condition = ""
         if self.here and op == 4:
-            c = self.stack[-1]
-            self.norm(c)
-            writes = {n for i, v in enumerate(self.stack[:-1]) if v.lo != f"s{i}" for n in (f"s{i}", f"t{i}")}
-            if c.deps & writes:
-                self.spill(len(self.stack) - 1)
-            condition = self.test(self.stack.pop())
+            condition = self.test(self.condition())
         label = Label(op, len(self.stack), 0 if ty == 64 else ty, Block())
         self.labels.append(label)
         if self.here is None:

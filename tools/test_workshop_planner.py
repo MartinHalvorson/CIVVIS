@@ -310,6 +310,17 @@ class Program:
             if rng.random() < 0.5:
                 near = self.value(ty, depth) + near + bytes([FIRST[ty] + 7])
             return field + near + bytes([FIRST[ty] + rng.choice((0, 1, 7, 8, 9))])
+        if roll < 0.10 and ty == I32:
+            # Sums that pass 2^53 before anyone takes them modulo 2^32.
+            a, b, c = (self.value(I32, depth) + i32(rng.randint(18, 23)) + b"\x74" for _ in "abc")
+            return a + b + rng.choice((b"\x6a", b"\x6b")) + c + rng.choice((b"\x6a", b"\x6b"))
+        if roll < 0.13 and ty == I32:
+            # Less, equal, greater as -1, 0, 1, from two comparisons.
+            source = rng.choice((I32, I32, I64))
+            pair = get(self.local(source)) + (self.constant(source) if rng.random() < 0.4 else get(self.local(source)))
+            sign = rng.randrange(2)
+            return (pair + bytes([TEST[source] + 4 + sign]) + pair + bytes([TEST[source] + 2 + sign])
+                    + rng.choice((b"\x6b", b"\x6b", b"\x6a", b"\x73")))
         if roll < 0.45:
             op = rng.choice(INTEGER)
             a = self.value(ty, depth)
@@ -355,7 +366,11 @@ class Program:
         ty = rng.choice((I32, I32, I32, I64, I64, F64, F32))
         if rng.random() < 0.2 and self.budget > 0:
             self.budget -= 1
-            return self.condition(depth) + b"\x45"
+            code = self.condition(depth)
+            roll = rng.random()
+            if roll < 0.5:              # not
+                return code + rng.choice((b"\x45", i32(1) + b"\x73", i32(0) + b"\x46", i32(0) + b"\x47"))
+            return code + self.condition(depth) + rng.choice((b"\x71", b"\x72", b"\x73", b"\x46"))
         if ty in (I32, I64):
             if rng.random() < 0.25:
                 return self.value(ty, depth) + (b"\x45" if ty == I32 else b"\x50")
@@ -430,7 +445,17 @@ class Program:
             self.labels.append((0, counter))
             code = i32(rng.randint(1, 4)) + put(counter) + b"\x03\x40" + self.block(depth) + self.again(counter, 0)
             self.labels.pop()
-            return code + b"\x0b"
+            code += b"\x0b"
+            if rng.random() < 0.7:
+                return code
+            # Another shape: out at the top or in the middle, and back from the end.
+            counter = self.own(I32)
+            self.labels += [(0, -1), (0, counter)]
+            code += i32(rng.randint(1, 5)) + put(counter) + b"\x02\x40\x03\x40" + get(counter) + i32(1) + b"\x6b"
+            code += tee(counter) + i32(1) + b"\x48\x0d\x01" + (self.block(depth) if rng.random() < 0.5 else b"\x01")
+            code += self.condition(depth) + b"\x0d\x01\x0c\x00\x0b\x0b"
+            del self.labels[-2:]
+            return code
         if roll < 0.89:
             return self.leave(depth)
         if roll < 0.92:
@@ -465,6 +490,12 @@ class Program:
 
     def leave(self, depth: int) -> bytes:
         """A conditional jump out of any block around here, or on to a loop's next round."""
+        if self.rng.random() < 0.05:
+            code = get(self.frame) + i32(48) + b"\x6a\x24\x00" if self.frame is not None else b""
+            self.labels.append((0, -1))
+            code += self.value(self.result, depth) + b"\x0f\x0b"
+            self.labels.pop()
+            return self.condition(depth) + b"\x04\x40" + code
         k = self.rng.randrange(len(self.labels))
         ty, counter = self.labels[-1 - k]
         if counter >= 0:
@@ -653,7 +684,7 @@ class Differential(unittest.TestCase):
 
     def test_a_function_too_large_for_one_chunk_or_for_the_registers(self):
         # Lua allows 200 locals and jumps of 131071 instructions.
-        for size, mark in ((6000, "local r={}"), (9000, "while p do p,result,high=L[")):
+        for size, mark in ((6000, "local r={}"), (20000, "while p do p,result,high=L[")):
             for seed in (1, 2):
                 binary, roots = random_module(seed, functions=4, size=size)
                 self.assertIn(mark, "".join(planner.render(binary).values()))

@@ -47,7 +47,8 @@ def samples(ty: int, rng: random.Random, trials: int) -> list[int]:
             if n < width:
                 out += [2**n - 1, 2**n, 2**n + 1]
         if width == 64:         # half way between two floats, and just beside
-            out += [2**63 + 2**39 - 1, 2**63 + 2**39, 2**63 + 2**39 + 1, 2**64 - 2**32]
+            out += [2**n + 2**(n - 24) * k + off for n in (53, 54, 55, 63) for k in (1, 3) for off in (-1, 0, 1)]
+            out.append(2**64 - 2**32)
     else:
         out = [float_bits(x, width) for x in (0.0, -0.0, 0.5, -0.5, 1.5, -2.5, float("inf"), -float("inf"), float("nan"))]
         for x in (1.0, 2.0**31, 2.0**32, 2.0**63, 2.0**64, 2.0**-126):
@@ -55,8 +56,28 @@ def samples(ty: int, rng: random.Random, trials: int) -> list[int]:
                 out += [float_bits(sign * x, width) + off for off in (-1, 0, 1)]
         out += [1, 2**(width - 1) + 1, float_bits(float("inf"), width) - 1]
         if width == 64:         # half way between two floats of single precision, and just beside
-            out += [float_bits(1 + 2.0**-24, 64) + off for off in (-1, 0, 1)] + [float_bits(2.0**-150, 64), 1 << 52]
+            for x in (1 + 2.0**-24, 1 + 3 * 2.0**-24, 2 - 2.0**-24):
+                for n in (0, 127, -125, -126, -127, -128, -130):
+                    step = 2.0**max(n, -126)
+                    out += [float_bits(2.0**n + (x - 1) * step, 64) + off for off in (-1, 0, 1)]
+            out += [float_bits(2.0**-150, 64), 1 << 52]
     return out + [rng.getrandbits(rng.randint(1, width)) for _ in range(trials)]
+
+
+def number(ty: int, bits: int) -> float:
+    layout = "<f" if ty == F32 else "<d"
+    return struct.unpack(layout, bits.to_bytes(struct.calcsize(layout), "little"))[0]
+
+
+def is_nan(ty: int, bits: int) -> bool:
+    return ty in (F32, F64) and number(ty, bits) != number(ty, bits)
+
+
+def literal(ty: int, bits: int) -> bytes:
+    """A constant instruction. Every NaN becomes the usual one."""
+    if ty in (I32, I64):
+        return const(ty, bits)
+    return const(ty, float("nan") if is_nan(ty, bits) else number(ty, bits))
 
 
 def operand(ty: int, index: int) -> bytes:
@@ -104,8 +125,9 @@ class Numbers(unittest.TestCase):
                 root = module.add(ROOT, I64, extra, operand(source, 1) + code + tail)
                 for a in one:
                     ask(root, a)
+                for a in rng.sample(one, 8):
+                    ask(module.add(ROOT, I64, extra, literal(source, a) + code + tail), 0)
                 continue
-            nan = float("nan")
             clean = b""
             if name.endswith("copysign"):         # a NaN's sign is not Lua's to see
                 t = 5 if source == F32 else 6
@@ -116,15 +138,14 @@ class Numbers(unittest.TestCase):
                 ask(root, a, rng.choice(one))
                 ask(root, rng.choice(one[:30]), a)
                 ask(root, a, a if rng.random() < 0.5 else a ^ 1)
+            for _ in range(12):                     # two constants, which nobody may fold wrongly
+                a, b = rng.choice(one[:30]), rng.choice(one)
+                if not (name.endswith("copysign") and is_nan(source, b)):
+                    ask(module.add(ROOT, I64, extra, literal(source, a) + literal(source, b) + code + tail), 0)
             for b in [*rng.sample(one[:30], 4), *rng.sample(one, 5)]:
-                if source in (I32, I64):
-                    fixed = const(source, b)
-                else:
-                    layout = "<f" if source == F32 else "<d"
-                    value = struct.unpack(layout, b.to_bytes(struct.calcsize(layout), "little"))[0]
-                    if name.endswith("copysign") and value != value:
-                        continue
-                    fixed = const(source, nan if value != value else value)
+                if name.endswith("copysign") and is_nan(source, b):
+                    continue
+                fixed = literal(source, b)
                 root = module.add(ROOT, I64, extra, operand(source, 1) + fixed + code + tail)
                 for a in rng.sample(one, 24):
                     ask(root, a)
