@@ -270,7 +270,7 @@ impl AdvancedAi {
                 .get(&uid)
                 .and_then(|facts| facts.maintenance)
                 .unwrap_or(g.rules.units[unit.kind].maintenance);
-            bill > discount
+            Game::upkeep_after(bill, discount) > 0.0
         });
         if !saves_upkeep {
             return false;
