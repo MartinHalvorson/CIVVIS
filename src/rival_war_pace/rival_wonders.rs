@@ -6,13 +6,24 @@
 //! wonder rules wait for peace and a lane that wants them. At King the chair
 //! held 1.5 wonders at turn 150 where 15 live rivals held 9.1. Our seat took
 //! what was left, 27 to 8 by the end, and won 107 of the 134 simulated games
-//! that went to turn 250; live it won 2 of 10. With six players the chairs hold
-//! as many as live, so nothing changes there.
+//! that went to turn 250; live it won 2 of 10.
 //!
-//! **What it does.** At the start of its turn a chair short of [`live_wonders`]
+//! **Among six at Deity (2026-12-26)** the chairs held as many wonders as live
+//! by turn 150 and came to them late: 0.1 at turn 50 and 2.0 at turn 100, where
+//! a live rival holds 1.1 and 4.5. And the chair with the most held 62% of the
+//! rivals' wonders where the live leader holds 36%. Our seat met no race for a
+//! wonder before turn 80. So where the chairs follow the live city count
+//! ([`super::rival_cities::follows`]) they follow the live wonder count too
+//! ([`live_wonders_of_six`]), and a chair leaves a wonder another chair has
+//! under way to it: five chairs that all start the cheapest wonder finish one
+//! between them, and the one with the most Production takes them all. A wonder
+//! of a measured seat's is raced, as a live rival races ours.
+//!
+//! **What it does.** At the start of its turn a chair short of the live count
 //! turns one city to the wonder it finishes soonest, at most [`MOST_TURNS`]
 //! away. Wonders under way count, and the chair builds for the count of
-//! [`LEAD`] turns ahead. It pays the full price.
+//! [`LEAD`] turns ahead. It pays the full price. Among six a city that trains a
+//! unit keeps it: the Settler of the pace, or a soldier.
 use crate::game::{Action, Game, Item};
 
 use super::rival_army::{in_a_duel, is_a_duel};
@@ -48,23 +59,88 @@ pub fn live_wonders(order: usize, turn: u32) -> f64 {
     in_a_duel(&DUEL_WONDERS, order, turn)
 }
 
-/// Bring the chair of a duel toward [`live_wonders`]. See the module.
-pub fn keep(g: &mut Game, pid: usize) {
-    if !is_a_duel(g) {
+/// The mean wonders of a live RHAI v5 rival among six players at Deity, by
+/// raw turn: 46 games of 2026-12-16 to 12-24, 78 rivals our seat had met at
+/// turn 50, 138 at turn 100 and 93 at turn 150.
+const SIX_WONDERS: [(u32, f64); 13] = [
+    (1, 0.0),
+    (20, 0.04),
+    (30, 0.28),
+    (40, 0.66),
+    (50, 1.08),
+    (60, 1.53),
+    (70, 2.12),
+    (80, 2.91),
+    (90, 3.64),
+    (100, 4.46),
+    (125, 5.80),
+    (150, 6.37),
+    (175, 6.93),
+];
+
+/// [`SIX_WONDERS`] on a straight line between its points, level after the
+/// last.
+pub fn live_wonders_of_six(turn: u32) -> f64 {
+    let after = SIX_WONDERS.partition_point(|&(at, _)| at < turn);
+    if after == 0 {
+        return SIX_WONDERS[0].1;
+    }
+    let Some(&(to, high)) = SIX_WONDERS.get(after) else {
+        return SIX_WONDERS[after - 1].1;
+    };
+    let (from, low) = SIX_WONDERS[after - 1];
+    low + (high - low) * f64::from(turn - from) / f64::from(to - from)
+}
+
+/// Bring the chair of a duel toward [`live_wonders`], and one of six at Deity
+/// toward [`live_wonders_of_six`]. `ours` are the measured seats. See the
+/// module.
+pub fn keep(g: &mut Game, pid: usize, ours: &[usize]) {
+    let six = !is_a_duel(g);
+    if six && !super::rival_cities::follows(g) {
         return;
     }
     let cities = g.player_city_ids(pid);
     let built: usize = cities.iter().map(|cid| g.cities[cid].wonders.len()).sum();
     let racing = |cid: &u32| matches!(g.cities[cid].queue.first(), Some(Item::Wonder { .. }));
     let under_way = cities.iter().filter(|cid| racing(cid)).count();
-    let want = live_wonders(g.difficulty_spec().order, g.turn + LEAD).round() as usize;
+    let want = if six {
+        live_wonders_of_six(g.turn + LEAD)
+    } else {
+        live_wonders(g.difficulty_spec().order, g.turn + LEAD)
+    }
+    .round() as usize;
     if built + under_way >= want {
         return;
     }
+    // Among six, a wonder another chair has under way is left to it: five
+    // chairs that all start the cheapest wonder finish one between them.
+    let raced: Vec<crate::name::Name> = if six {
+        g.cities
+            .values()
+            .filter(|city| city.owner != pid && !ours.contains(&city.owner))
+            .filter_map(|city| match city.queue.first() {
+                Some(Item::Wonder { wonder, .. }) => Some(*wonder),
+                _ => None,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut soonest: Option<(f64, u32, Item)> = None;
-    for city in cities.into_iter().filter(|cid| !racing(cid)) {
+    // Among six a city that trains a unit keeps it: a Settler of the pace
+    // (`rival_cities`) or a soldier of the army.
+    let training =
+        |cid: &u32| six && matches!(g.cities[cid].queue.first(), Some(Item::Unit { .. }));
+    for city in cities
+        .into_iter()
+        .filter(|cid| !racing(cid) && !training(cid))
+    {
         for item in g.producible_items(pid, city) {
-            if !matches!(item, Item::Wonder { .. }) {
+            let Item::Wonder { wonder, .. } = &item else {
+                continue;
+            };
+            if raced.contains(wonder) {
                 continue;
             }
             let turns = g.item_remaining_cost_for_city(pid, city, &item)
@@ -125,12 +201,100 @@ mod tests {
         let mut g = chair_with_a_capital(2, 120);
         let city = g.player_city_ids(1)[0];
         g.cities.get_mut(&city).unwrap().pop = 20;
-        keep(&mut g, 1);
+        keep(&mut g, 1, &[0]);
         let started = head(&g);
         assert!(matches!(started, Some(Item::Wonder { .. })), "{started:?}");
         // One under way counts, and the city keeps it.
-        keep(&mut g, 1);
+        keep(&mut g, 1, &[0]);
         assert_eq!(head(&g), started);
+    }
+
+    /// Six majors at Deity and Online speed on `turn`: the game the live curve
+    /// of six was read in. Seat 1 is the chair, with a large Capital.
+    fn chair_of_six(turn: u32) -> Game {
+        let mut g = chair_with_a_capital(6, turn);
+        g.difficulty = "deity".into();
+        g.speed = "online".into();
+        let city = g.player_city_ids(1)[0];
+        g.cities.get_mut(&city).unwrap().pop = 20;
+        g
+    }
+
+    /// Found the Capital of `seat` where its Settler stands.
+    fn capital_of(g: &mut Game, seat: usize) -> u32 {
+        let settler = g
+            .player_unit_ids(seat)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .expect("fixture: a settler");
+        let playing = std::mem::replace(&mut g.current, seat);
+        g.apply(seat, &Action::FoundCity { unit: settler })
+            .expect("fixture: a city");
+        g.current = playing;
+        g.player_city_ids(seat)[0]
+    }
+
+    #[test]
+    fn the_curve_of_six_passes_through_the_live_points() {
+        assert_eq!(live_wonders_of_six(1), 0.0);
+        assert_eq!(live_wonders_of_six(50), 1.08);
+        assert_eq!(live_wonders_of_six(100), 4.46);
+        assert!((live_wonders_of_six(75) - 2.515).abs() < 1e-9, "halfway");
+        assert_eq!(live_wonders_of_six(175), 6.93);
+        assert_eq!(live_wonders_of_six(400), 6.93);
+        let rising =
+            (1..250).all(|turn| live_wonders_of_six(turn + 1) >= live_wonders_of_six(turn));
+        assert!(rising);
+    }
+
+    #[test]
+    fn a_chair_of_six_at_deity_behind_the_live_count_turns_a_city_to_a_wonder() {
+        let mut g = chair_of_six(90);
+        keep(&mut g, 1, &[0]);
+        let started = head(&g);
+        assert!(matches!(started, Some(Item::Wonder { .. })), "{started:?}");
+        // Turn 20: a live rival of six has none yet, and none is started.
+        let mut g = chair_of_six(10);
+        let before = head(&g);
+        keep(&mut g, 1, &[0]);
+        assert_eq!(head(&g), before);
+    }
+
+    #[test]
+    fn a_wonder_another_chair_has_under_way_is_left_to_it() {
+        let mut g = chair_of_six(90);
+        keep(&mut g, 1, &[0]);
+        let Some(Item::Wonder { wonder: first, .. }) = head(&g) else {
+            panic!("fixture: a wonder is started");
+        };
+        let racing = head(&g).unwrap();
+        // The same game again, with that wonder under way in another chair.
+        let mut g = chair_of_six(90);
+        let theirs = capital_of(&mut g, 2);
+        g.cities.get_mut(&theirs).unwrap().queue = vec![racing.clone()];
+        keep(&mut g, 1, &[0]);
+        match head(&g) {
+            Some(Item::Wonder { wonder, .. }) => assert_ne!(wonder, first, "left to chair 2"),
+            other => panic!("another wonder is there to start: {other:?}"),
+        }
+        // Under way in a measured seat's city, it is raced as live rivals race ours.
+        let mut g = chair_of_six(90);
+        let ours = capital_of(&mut g, 0);
+        g.cities.get_mut(&ours).unwrap().queue = vec![racing];
+        keep(&mut g, 1, &[0]);
+        assert!(matches!(head(&g), Some(Item::Wonder { wonder, .. }) if wonder == first));
+    }
+
+    #[test]
+    fn among_six_a_city_that_trains_a_unit_keeps_it() {
+        let mut g = chair_of_six(90);
+        let city = g.player_city_ids(1)[0];
+        let settler = Item::Unit {
+            unit: crate::name!("settler"),
+        };
+        g.cities.get_mut(&city).unwrap().queue = vec![settler.clone()];
+        keep(&mut g, 1, &[0]);
+        assert_eq!(head(&g), Some(settler), "the pace's Settler comes first");
     }
 
     #[test]
@@ -140,7 +304,7 @@ mod tests {
             let city = g.player_city_ids(1)[0];
             g.cities.get_mut(&city).unwrap().pop = 20;
             let before = head(&g);
-            keep(&mut g, 1);
+            keep(&mut g, 1, &[0]);
             assert_eq!(head(&g), before, "{majors} majors on turn {turn}");
         }
     }
