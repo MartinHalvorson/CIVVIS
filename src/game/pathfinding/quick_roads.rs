@@ -1,28 +1,71 @@
 //! Experiment only: the road that takes the fewest turns, not the fewest tiles.
 use super::*;
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 
 /// 1: the measured seat plans by turns. 2: everybody does.
 pub static QUICK_ROADS: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
 
-/// Best cost and the tile before, for one search.
+/// The best way found to one tile: what it spends, and the tile before it.
+#[derive(Clone, Copy, Default)]
+struct Reached {
+    gen: u32,
+    spent: u32,
+    before: u32,
+}
+
+/// One search's tiles, and those still to look from by the least a road through each can
+/// spend past the start. The newest of a kind goes first: it has gone furthest.
 #[derive(Default)]
 struct Scratch {
     gen: u32,
-    seen: Vec<u32>,
-    best: Vec<u32>,
-    before: Vec<u32>,
-    heap: BinaryHeap<Reverse<(u32, u32, u32)>>,
+    reached: Vec<Reached>,
+    waiting: Vec<Vec<(u32, u32)>>,
+    /// The first and last kinds that may hold a tile.
+    held: (usize, usize),
+}
+
+impl Scratch {
+    fn begin(&mut self, tiles: usize) {
+        if self.reached.len() < tiles {
+            self.reached.resize(tiles, Reached::default());
+        }
+        self.gen = self.gen.wrapping_add(1);
+        if self.gen == 0 {
+            self.reached.fill(Reached::default());
+            self.gen = 1;
+        }
+        let end = self.waiting.len().min(self.held.1 + 1);
+        self.waiting[self.held.0.min(end)..end].iter_mut().for_each(Vec::clear);
+    }
+
+    #[inline]
+    fn wait(&mut self, kind: usize, spent: u32, tile: u32) {
+        if kind >= self.waiting.len() {
+            self.waiting.resize_with(kind + 64, Vec::new);
+        }
+        self.waiting[kind].push((spent, tile));
+        self.held = (self.held.0.min(kind), self.held.1.max(kind));
+    }
+
+    #[inline]
+    fn next(&mut self) -> Option<(usize, u32, u32)> {
+        while self.held.0 <= self.held.1 {
+            let kind = self.held.0;
+            if let Some((spent, tile)) = self.waiting.get_mut(kind).and_then(Vec::pop) {
+                return Some((kind, spent, tile));
+            }
+            self.held.0 += 1;
+        }
+        None
+    }
 }
 
 thread_local! {
     static SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::new(Scratch::default());
 }
 
-/// Movement in hundredths.
-fn hundredths(moves: f64) -> u32 {
-    (moves * 100.0).round() as u32
+/// Movement in quarters: a Railroad's step, the least there is.
+fn quarters(moves: f64) -> u32 {
+    (moves * 4.0).round() as u32
 }
 
 impl Game {
@@ -52,7 +95,7 @@ impl Game {
         let terms = self.step_terms(unit);
         let position = self.step_on_tile(unit);
         let mut allowance = self.flood_allowance_for(unit);
-        let mut whole_on = |at: movement::StepPosition<'_>| hundredths(allowance(at)).max(1);
+        let mut whole_on = |at: movement::StepPosition<'_>| quarters(allowance(at)).max(1);
         let here = &tiles[start_index];
         let wet = tables.is_water(here);
         let whole = [here]
@@ -65,7 +108,7 @@ impl Game {
         // Some ground gives a unit more movement than the two tiles asked (a chariot's open
         // start), so a day is longer than the most of them, and no day's movement reaches it:
         // a step that cost nothing at all would send the search round for ever.
-        let day = whole + 300;
+        let day = whole + 12;
         let per_tile = PER_TILE.load(std::sync::atomic::Ordering::Relaxed);
         let ahead = |pos: Pos| (self.wdist(pos, to) - range).max(0) as u32 * per_tile;
         let denied = access.iter().any(|&open| !open);
@@ -74,36 +117,28 @@ impl Game {
         let city_slots = self.city_by_pos.slots().as_slice();
         let adjacent = self.map.cached_neighbor_indices();
         SCRATCH.with(|cell| {
-            let mut scratch = cell.borrow_mut();
-            let Scratch { gen, seen, best, before, heap } = &mut *scratch;
-            if seen.len() < tiles.len() {
-                seen.resize(tiles.len(), 0);
-                best.resize(tiles.len(), 0);
-                before.resize(tiles.len(), 0);
-            }
-            *gen = gen.wrapping_add(1);
-            if *gen == 0 {
-                seen.fill(0);
-                *gen = 1;
-            }
-            heap.clear();
-            let spent = day - hundredths(unit.moves_left).min(day - 1);
-            seen[start_index] = *gen;
-            best[start_index] = spent;
-            before[start_index] = u32::MAX;
-            heap.push(Reverse((spent + ahead(unit.pos), spent, start_index as u32)));
-            while let Some(Reverse((sum, spent, at))) = heap.pop() {
+            let scratch = &mut *cell.borrow_mut();
+            scratch.begin(tiles.len());
+            let gen = scratch.gen;
+            let spent = day - quarters(unit.moves_left).min(day - 1);
+            // No road spends less than this, so none is of a kind before the first.
+            let least = spent;
+            scratch.reached[start_index] = Reached { gen, spent, before: u32::MAX };
+            let kind = ahead(unit.pos) as usize;
+            scratch.held = (kind, kind);
+            scratch.wait(kind, spent, start_index as u32);
+            while let Some((kind, spent, at)) = scratch.next() {
                 let at = at as usize;
-                if best[at] != spent {
+                if scratch.reached[at].spent != spent {
                     continue;
                 }
                 let from = &tiles[at];
-                if sum == spent {
+                if kind as u32 + least == spent {
                     let mut road = vec![from.pos];
-                    let mut at = before[at];
+                    let mut at = scratch.reached[at].before;
                     while at != u32::MAX {
                         road.push(tiles[at as usize].pos);
-                        at = before[at as usize];
+                        at = scratch.reached[at as usize].before;
                     }
                     road.reverse();
                     return Some(road);
@@ -129,12 +164,13 @@ impl Game {
                 };
                 for &next in nbrs {
                     let index = next as usize;
-                    let known = seen[index] == *gen;
-                    if zones[index] == 0 || known && spent >= best[index] {
+                    let there = scratch.reached[index];
+                    let known = there.gen == gen;
+                    if zones[index] == 0 || known && spent >= there.spent {
                         continue;
                     }
                     let tile = &tiles[index];
-                    let cost = hundredths(self.price_step_for_flood(
+                    let cost = quarters(self.price_step_for_flood(
                         &terms, tables, source, at, from.road, river, bridge, &mut facility,
                         position(tile), index, city_slots,
                     ));
@@ -145,7 +181,7 @@ impl Game {
                         night - left.saturating_sub(cost)
                     };
                     debug_assert!(after >= spent && (left > 0 || after > spent));
-                    if known && after >= best[index] {
+                    if known && after >= there.spent {
                         continue;
                     }
                     let open = if at == start_index {
@@ -159,10 +195,9 @@ impl Game {
                     if !open {
                         continue;
                     }
-                    seen[index] = *gen;
-                    best[index] = after;
-                    before[index] = at as u32;
-                    heap.push(Reverse((after + ahead(tile.pos), after, next)));
+                    scratch.reached[index] = Reached { gen, spent: after, before: at as u32 };
+                    let kind = after + ahead(tile.pos) - least;
+                    scratch.wait(kind as usize, after, next);
                 }
             }
             None
@@ -170,6 +205,6 @@ impl Game {
     }
 }
 
-/// What the search takes a tile still to go to cost at least, in hundredths. Under the
+/// What the search takes a tile still to go to cost at least, in quarters. Under the
 /// true least it finds the quickest road of all; over it, a road nearly as quick sooner.
-pub static PER_TILE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+pub static PER_TILE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(4);
