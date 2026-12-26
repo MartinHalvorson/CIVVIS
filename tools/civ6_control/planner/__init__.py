@@ -72,6 +72,7 @@ NATIVE = {
     "memmem": (re.compile(r"6memmem8searcher(21searcher_kind_two_way|36searcher_kind_two_way_with_prefilter)$"),
                (I * 7, b"")),
     "link_words": (re.compile(r"6mirror15embedded_search10link_words$"), (I * 5, b"")),
+    "line_break": (re.compile(r"6mirror15embedded_search10line_break$"), (I * 3, b"")),
     "memcmp": (re.compile(r"^memcmp$"), (I * 3, I)),
     "skip_to_escape": (re.compile(r"9SliceRead14skip_to_escape$"), (I * 2, b"")),
     "ignore_value": (re.compile(r"10serde_json2deINt\w*_12DeserializerNtNt\w*_4read7StrReadE12ignore_value"),
