@@ -34,7 +34,7 @@ const NEAR_A_CITY: i32 = 8;
 impl Game {
     /// Record a contact `observer`'s sight has just made, and what the first
     /// meeting shows if both are major civilizations.
-    pub(super) fn record_contact_in_sight(&mut self, observer: usize, other: usize) {
+    pub(in crate::game) fn record_contact_in_sight(&mut self, observer: usize, other: usize) {
         let major = |player: &Player| player.alive && player.is_major();
         let first_meeting = !self.has_met(observer, other)
             && self.players.get(observer).is_some_and(major)

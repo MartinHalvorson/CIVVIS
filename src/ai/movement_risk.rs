@@ -302,7 +302,7 @@ impl BasicAi {
             let distance = g.wdist(pos, target);
             // A routed detour is actual progress even if hex distance grows.
             let progress = if Some(pos) == routed {
-                distance.min(g.wdist(here, target) - 1)
+                distance.min(g.wdist(here, target) - 1 - i32::from(g.plans_by_turns(pid)))
             } else {
                 distance
             };

@@ -1130,6 +1130,7 @@ impl MovementFloodOutput<f64> for IndexedReach {
 }
 
 mod hidden_routes;
+pub mod quick_roads;
 pub(crate) mod route_lengths;
 
 /// Each tile a movement flood improved, with the tile it was improved from.
@@ -1530,6 +1531,23 @@ impl Game {
         let _memo = self.movement_query_memo();
         let tile_count = self.map.tiles.len();
         let tunnels = self.tunnels();
+        if tunnels.is_none() && self.plans_by_turns(unit.owner) {
+            if let Some(path) = self.quickest_road(
+                unit,
+                start_index,
+                to,
+                range,
+                territory_access.as_slice(),
+                traversal_zones.as_slice(),
+            ) {
+                let step = *path.get(1)?;
+                let remaining = path.len() - 1;
+                let mut routing = self.routing.borrow_mut();
+                routing.paths.retain(|route| route.unit != uid);
+                routing.paths.push(PlannedRoute { unit: uid, target: to, range, access_key, path });
+                return Some((step, remaining));
+            }
+        }
         if tile_count >= usize::from(u16::MAX) || tunnels.is_some() {
             return self.route_step_and_len_fallback(
                 uid,
@@ -7902,6 +7920,9 @@ mod arrival_budget_tests;
 
 #[cfg(test)]
 mod cliff_road_tests;
+
+#[cfg(test)]
+mod turns_wasted_probe;
 
 #[cfg(test)]
 mod kept_zones_tests;
