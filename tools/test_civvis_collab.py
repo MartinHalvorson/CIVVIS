@@ -367,7 +367,8 @@ class ShipResumeTests(unittest.TestCase):
             "layout_errors": mock.Mock(return_value=layout),
             "what_github_knows": mock.Mock(return_value={}),
             "wait_for_pr_head": mock.Mock(
-                side_effect=([ready] if gate_state or rollups is not None else
+                return_value=ready,
+                side_effect=(None if gate_state or rollups is not None else
                              [ready, merged] if conflict or stale else [merged])),
             "ref_contains": mock.Mock(return_value=False),
             "failed_on_older_main": mock.Mock(return_value=failed_before),
@@ -547,6 +548,25 @@ class ShipResumeTests(unittest.TestCase):
         calls["merge_current_main"].assert_called_once()
         self.assertTrue(any(c.args[1:2] == ("push",)
                             for c in calls["git"].call_args_list))
+
+    def test_a_type_changed_under_the_green_run_is_tested_before_arming(self):
+        reason = "Tile in src/tile.rs"
+        with mock.patch.object(collab, "shared_rust_type", side_effect=[reason, None]):
+            calls = self.run_ship(gate_state="success")
+        calls["merge_current_main"].assert_called_once()
+        self.assertEqual(len(self.pushes(calls)), 1)
+        calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
+    def test_a_type_change_leaves_running_checks_alone(self):
+        with mock.patch.object(collab, "shared_rust_type") as check:
+            calls = self.run_ship(gate_state="pending")
+            check.assert_not_called()
+            self.assertFalse(self.pushes(calls))
+        busy = self.policy_rows("SUCCESS") + [{"name": "another", "status": "IN_PROGRESS"}]
+        with mock.patch.object(collab, "shared_rust_type", return_value="Tile in src/tile.rs"):
+            calls = self.run_ship(rollups=[busy])
+        self.assertFalse(self.pushes(calls))
+        calls["merge_pr_or_observe_auto_merge"].assert_not_called()
 
     KEPT = "its gate passed against main 2 commits ago"
 
@@ -4347,6 +4367,47 @@ class KeepableGateTests(unittest.TestCase):
 
     def origin_main(self, commit):
         self.git("update-ref", "refs/remotes/origin/main", commit)
+
+    def test_an_exhaustive_pattern_and_a_new_field_in_either_order(self):
+        source = self.repo / "tile.rs"
+        original = "pub struct Tile {\n    x: usize,\n}\n\nfn inspect(t: Tile) {\n}\n"
+        source.write_text(original)
+        base = self.commit("old tile")
+        source.write_text(original.replace("    x:", "    y: usize,\n    x:"))
+        field = self.commit("a new field")
+        self.git("checkout", "--quiet", "--detach", base)
+        source.write_text(original.replace("t: Tile) {\n", "t: Tile) {\n    let Tile { x } = t;\n"))
+        pattern = self.commit("the old fields are all there is")
+        for head, main in ((pattern, field), (field, pattern)):
+            self.git("checkout", "--quiet", "--detach", head)
+            self.origin_main(main)
+            for tested in (None, base, main):
+                with mock.patch.object(collab, "gate_tested_main", return_value=tested):
+                    expected = None if tested == main else "Tile in tile.rs"
+                    self.assertEqual(collab.shared_rust_type(self.repo, self.rollup()), expected)
+
+        self.git("checkout", "--quiet", "--detach", base)
+        source.write_text(original + "// Tile { x } was here\nstruct Other {}\n")
+        self.commit("same file, no use of Tile")
+        self.origin_main(field)
+        self.assertIsNone(collab.shared_rust_type(self.repo, []))
+
+    def test_other_paths_do_not_cost_a_request_for_the_gate_notice(self):
+        with mock.patch.object(collab, "gate_tested_main") as ask:
+            self.assertIsNone(collab.shared_rust_type(self.repo, self.rollup()))
+            ask.assert_not_called()
+
+    def test_an_enum_gains_a_variant_while_a_match_is_added(self):
+        source = self.repo / "kind.rs"
+        old = "pub(crate) enum Kind {\n    First,\n}\n"
+        source.write_text(old)
+        base = self.commit("first kind")
+        source.write_text(old.replace("First,", "First,\n    Second,"))
+        self.origin_main(self.commit("another kind"))
+        self.git("checkout", "--quiet", "--detach", base)
+        source.write_text(old + "fn score(k: Kind) -> u8 { match k { Kind::First => 1 } }\n")
+        self.commit("score the first kind")
+        self.assertEqual(collab.shared_rust_type(self.repo, []), "Kind in kind.rs")
 
     def row(self, name, conclusion="SUCCESS", *, status="COMPLETED",
             started="2026-12-13T12:00:00Z", job=1):
