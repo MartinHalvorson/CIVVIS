@@ -10957,8 +10957,32 @@ as well (1,170 of 1,174).
 
 🟡 With more than 32 cities the game's sort may move level cities about; ours never does.
 
-`deal_luxuries`, `Game::helping` and `Game::luxuries_of_their_own` in
-`src/game/amenities.rs`; `Game::move_to_the_list_of` in `src/game/city/founding.rs`.
+**The Grand Bazaar** asks what its city has *improved*: an improvement of any sort, not
+pillaged. A luxury under the City Center brings no Amenity (library, `331bbc`; we counted
+it). Its Strategic half is "1 extra Strategic resource for every different type of
+Strategic resource this city has improved", and every source in the city has that much
+more. We gave 1 a turn for each kind, whatever stood there. The rise in the logged income
+two turns after a bazaar was finished, no source having changed:
+
+| Sources of the kind in the city | Kinds improved | Rise | Seen |
+|---|---:|---:|---:|
+| 1 | 1 | 1 | 27 |
+| 1 | 2 | 2 | 5 |
+| 1 | 3 | 3 | 3 |
+| 2 | 1 | 2 | 1 |
+| 2 | 2 | 4 | 2 |
+| 1 | none (a Wonder on Coal) | 0 | 1 |
+| 1 | 1 | 0 | 1 |
+
+The last one had risen the turn before.
+
+**The Court Festival** does not count a luxury the World Congress has banned as a spare
+one (library, `a16430`).
+
+`deal_luxuries`, `Game::helping`, `Game::luxuries_of_their_own` and `Game::kinds_improved_in`
+in `src/game/amenities.rs`; `Game::bazaar_source_bonus` in
+`src/game/strategic_resources.rs`; `Game::move_to_the_list_of` in
+`src/game/city/founding.rs`.
 
 ## The first ten turns of a leader's war (2026-12-24)
 

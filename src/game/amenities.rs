@@ -1847,40 +1847,31 @@ impl Game {
         (wonder, improvement_supply, mound_count, near_artemis)
     }
 
+    /// How many different kinds of a class of resource `city` has improved: an
+    /// improvement of any sort that is not pillaged stands on it, and its owner
+    /// can see it (`REQUIREMENT_CITY_HAS_RESOURCE_TYPE_IMPROVED`). One under a
+    /// City Center or a district is not improved.
     #[cold]
     #[inline(never)]
-    fn add_per_luxury_building_amenities(
-        &self,
-        city: &City,
-        tables: &AmenityRuleTables,
-        per_luxury: f64,
-    ) -> f64 {
-        let mut seen_bits = [0u64; 8];
-        let mut distinct_lux = 0usize;
-        let mut overflow: Option<BTreeSet<Name>> = None;
-        for &position in &city.owned_tiles {
-            let tile = &self.map.tiles[&position];
+    pub(super) fn kinds_improved_in(&self, city: &City, class: &str) -> usize {
+        let mut kinds = SmallList::<Name, 8>::new(crate::name!("mine"));
+        for position in &city.owned_tiles {
+            let tile = &self.map.tiles[position];
+            if tile.improvement.is_none() || tile.pillaged {
+                continue;
+            }
             let Some(resource) = tile.resource else {
                 continue;
             };
-            let rid = resource.id() as usize;
-            let is_lux = (tables.resources.get_interned(resource))
-                .is_some_and(|row| row.class == ResourceClass::Luxury);
-            if !is_lux || !self.tile_connects_resource(tile, resource, position == city.pos) {
-                continue;
-            }
-            if rid < 512 {
-                let word = &mut seen_bits[rid >> 6];
-                let bit = 1u64 << (rid & 63);
-                if (*word & bit) == 0 {
-                    *word |= bit;
-                    distinct_lux += 1;
-                }
-            } else if overflow.get_or_insert_with(BTreeSet::new).insert(resource) {
-                distinct_lux += 1;
+            let spec = self.rules.resources.get_interned(resource);
+            if spec.is_some_and(|spec| spec.class == class)
+                && !kinds.contains(&resource)
+                && self.resource_visible_to(city.owner, resource)
+            {
+                kinds.push(resource);
             }
         }
-        per_luxury * distinct_lux as f64
+        kinds.len()
     }
 
     #[cold]
@@ -2264,7 +2255,7 @@ impl Game {
             supply += geo_building_amenity;
         }
         if per_luxury != 0.0 {
-            supply += self.add_per_luxury_building_amenities(city, tables, per_luxury);
+            supply += per_luxury * self.kinds_improved_in(city, "luxury") as f64;
         }
         if !city.wonders.is_empty() {
             supply += self.add_wonder_special_amenities(city, tables, names);
