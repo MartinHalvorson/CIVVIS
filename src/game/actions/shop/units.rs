@@ -237,7 +237,8 @@ impl Shop<'_, '_> {
         })
     }
 
-    /// The purchase of `unit`, where the city sells it and its owner has the price.
+    /// The purchase of `unit`, where the city sells it, its owner has the price and the
+    /// resource it takes, and there is room for it.
     /// `keep` shares the price with whoever asks next under the same [`QueryMemo`].
     pub(in crate::game::actions) fn unit_purchase(
         &self,
@@ -253,7 +254,11 @@ impl Shop<'_, '_> {
         } else {
             price()
         };
-        self.is_affordable(price?, currency).then(|| Action::Buy {
+        let game = self.buyer.game;
+        let sold = self.is_affordable(price?, currency)
+            && game.has_purchase_resource(self.cid, unit, formation)
+            && game.has_room_for_purchase(self.cid, unit);
+        sold.then(|| Action::Buy {
             city: self.cid,
             unit,
             formation,

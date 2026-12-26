@@ -3,12 +3,16 @@
 if not civvisGame or not localGame then
     if ExposedMembers then
         ExposedMembers.CivvisRivalsObserve = nil
+        ExposedMembers.CivvisRivalsSwaps = nil
         ExposedMembers.CivvisRivalsBeyond = nil
         ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = nil, nil
         ExposedMembers.CivvisRivalsWars, ExposedMembers.CivvisRivalsOriginal = nil, nil
         ExposedMembers.CivvisRivalsGovernments = nil
         ExposedMembers.CivvisRivalsCards = nil
         ExposedMembers.CivvisRivalsCities = nil
+        ExposedMembers.CivvisRivalsEarning = nil
+        ExposedMembers.CivvisRivalsCrew = nil
+        ExposedMembers.CivvisRivalsSettle = nil
         ExposedMembers.CivvisRivalsWarnings = nil
     end
     if not civvisGame then return end
@@ -18,34 +22,74 @@ end
 -- to that rival (TechTree.lua:1248, :1423). If the path is hidden, also
 -- return the visible, unfinished Future Era choices separately from the
 -- Information Era branches. Only plain indexes cross into gameplay.
-local function beyond(id)
+-- Where to look for what is still hidden. A technology of the Future Era shows itself once one of its prerequisites is
+-- known. On all 47 maps we looked at, the game had drawn it alike: six technologies in two columns, the first behind
+-- Nanotechnology, Robotics and Nuclear Fusion, the second behind the first, and Offworld Mission behind the second.
+-- Stealth Technology and Telecommunications led nowhere. What is shown on the way comes first, then the shortest
+-- of the places that can uncover the rest: the answer is a list of groups in that order. `needs` gives a technology's
+-- prerequisites, and only a shown one is asked for them.
+local function search(has, needs, sure, visible, ship)
+    local first, second = {}, {}
+    for _, index in ipairs(visible) do
+        local column = first
+        for _, prereq in ipairs(needs[index] or {}) do
+            if GameInfo.Technologies[prereq].EraType == "ERA_FUTURE" then column = second end
+        end
+        column[#column+1] = index
+    end
+    local function branch(name)
+        local found, seen = {}, {}
+        local function need(index)
+            if seen[index] or has(index) then return end
+            seen[index], found[#found+1] = true, index
+            for _, prereq in ipairs(needs[index] or {}) do need(GameInfo.Technologies[prereq].Index) end
+        end
+        need(GameInfo.Technologies[name].Index)
+        return found
+    end
+    local fusion, robotics = branch("TECH_NUCLEAR_FUSION"), branch("TECH_ROBOTICS")
+    return ship and {sure, first, fusion, robotics, second} or {sure, second, first, fusion, robotics}
+end
+
+-- The interface hears of a technology finished this turn only on the next one. `known` is what the game script sees
+-- already: without it a turn's Science went to whatever Civ VI's AI had picked meanwhile.
+local function beyond(id, known)
     local techs, needs, list, seen, hidden = Players[id]:GetTechs(), {}, {}, {}, false
     -- The live tree names a technology by its hash, the player's calls by its index.
     for _, node in ipairs(Game.GetTechs():GetActiveTechNodes()) do
         needs[GameInfo.Technologies[node.TechType].Index] = node.PrereqTechTypes
     end
+    local function has(index) return known and known[index] or techs:HasTech(index) end
+    local function shown(index)
+        if techs:IsTechRevealed(index) then return true end
+        for _, prereq in ipairs(needs[index] or {}) do
+            if known and known[GameInfo.Technologies[prereq].Index] then return true end
+        end
+        return false
+    end
     local function need(index)
-        if seen[index] or techs:HasTech(index) then return end
+        if seen[index] or has(index) then return end
         seen[index] = true
-        if not techs:IsTechRevealed(index) then hidden = true return end
+        if not shown(index) then hidden = true return end
         list[#list+1] = index
         for _, prereq in ipairs(needs[index] or {}) do need(GameInfo.Technologies[prereq].Index) end
     end
     for _, name in ipairs({"TECH_SMART_MATERIALS", "TECH_OFFWORLD_MISSION"}) do
         local info = GameInfo.Technologies[name]
-        if info and not techs:HasTech(info.Index) then need(info.Index) break end
+        if info and not has(info.Index) then need(info.Index) break end
     end
     if hidden then
-        local visible = {}
+        local visible, sure = {}, {}
+        for place, index in ipairs(list) do sure[place] = index end
         for row in GameInfo.Technologies() do
             if row.EraType == "ERA_INFORMATION" then
                 need(row.Index)
             elseif row.EraType == "ERA_FUTURE" and not row.Repeatable
-                and techs:IsTechRevealed(row.Index) and not techs:HasTech(row.Index) then
+                and shown(row.Index) and not has(row.Index) then
                 visible[#visible+1] = row.Index
             end
         end
-        return list, visible
+        return list, visible, search(has, needs, sure, visible, not has(GameInfo.Technologies.TECH_SMART_MATERIALS.Index))
     end
     return list
 end
@@ -75,11 +119,19 @@ if localGame and ExposedMembers then
         city = CityManager.GetCity(owner, city)
         return city ~= nil and city:IsOriginalCapital()
     end
-    ExposedMembers.CivvisRivalsObserve = observe
+    ExposedMembers.CivvisRivalsObserve = function(id, religion)
+        local s = observe(id, religion)
+        s.places = openPlaces(Players[id], 3)
+        return s
+    end
+    ExposedMembers.CivvisRivalsSwaps = swapLuxuries
     ExposedMembers.CivvisRivalsBeyond = beyond
     ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = civicOpen, modern
     ExposedMembers.CivvisRivalsCards = chooseCards
     ExposedMembers.CivvisRivalsCities = directCities
+    ExposedMembers.CivvisRivalsEarning = boostsUnderWay
+    ExposedMembers.CivvisRivalsCrew = crewOrders
+    ExposedMembers.CivvisRivalsSettle = settleOrders
     ExposedMembers.CivvisRivalsWarnings = warnings
 end
 
@@ -147,7 +199,7 @@ local labels = {holy="Religion", tourist="Culture", moonshot="Science", swing="D
 
 -- Loading a report or restoring old history does not prove that the active
 -- player AI is evaluating our lists. Only a true strategy callback counts.
-local lineups = {mixed="Mixed AI Strategies", split="CIVVIS + Firaxis", strong="Strongest",
+local lineups = {site="civvis.ai lineup", mixed="Mixed AI Strategies", split="CIVVIS + Firaxis", strong="Strongest",
     jack="JackOfAllTrades", forward="ForwardSettle", foundry="ProdMaxxer"}
 for i, key in ipairs(lanes) do lineups[key] = books[i][1] end
 -- Only the opponents CIVVIS plays count here. A person can also be

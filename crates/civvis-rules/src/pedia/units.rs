@@ -394,7 +394,7 @@ fn words_for(id: &str, key: &str) -> Option<&'static str> {
 }
 
 /// Whether nobody but Barbarians ever has it.
-fn is_barbarian(id: &str) -> bool {
+pub(super) fn is_barbarian(id: &str) -> bool {
     id.starts_with("barbarian_")
 }
 

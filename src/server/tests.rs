@@ -4124,7 +4124,7 @@ fn browser_keeps_ai_strategy_and_its_decision_factors_together() {
     assert!(EMBEDDED_INDEX.contains("function strategyShiftOrigins(player)"));
     assert!(EMBEDDED_INDEX.contains("const match = /^Grand strategy:\\s*(.+)$/.exec("));
     assert!(EMBEDDED_INDEX.contains("strategyShiftFrom"));
-    assert!(EMBEDDED_INDEX.contains("Shift from ${reasonEscape(thought.strategyShiftFrom)}"));
+    assert!(EMBEDDED_INDEX.contains("Shift from ${from}</span>"));
     assert!(EMBEDDED_INDEX.contains("saved[\"ai-reasoning\"]"));
     assert!(EMBEDDED_INDEX.contains("<option value=\"all\">All topics</option>"));
     // Depth is a floor, not an equality — a decision read without the plan

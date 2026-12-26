@@ -48,6 +48,18 @@ fn an_ordinary_library_needs_no_power_or_district_yield_calculation() {
 }
 
 #[test]
+fn an_ikanda_adds_to_each_building_in_it_while_it_works() {
+    let (mut game, id, site) = city_with_building("ikanda", "barracks");
+    let mut expected = game.rules.buildings["barracks"].yields;
+    expected.gold += 2.0;
+    expected.science += 1.0;
+    assert_eq!(income(&game, id), expected);
+
+    game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert_eq!(income(&game, id), Yields::default());
+}
+
+#[test]
 fn powered_income_depends_on_the_effect_even_for_a_custom_building() {
     let (mut game, id, _) = city_with_building("campus", "library");
     let mut expected = income(&game, id);
@@ -152,6 +164,20 @@ fn navigation_school_counts_owned_coast_and_lake_but_excludes_ocean_and_pillage(
         income(&game, id).science - income(&without, id).science,
         1.0
     );
+    // Coast the city owns and cannot work adds nothing, and nor does an odd tile.
+    let center = game.cities[&id].pos;
+    for (tiles_away, science) in [(4, 1.0), (4, 1.0), (3, 1.0), (3, 2.0)] {
+        let owned = &game.cities[&id].owned_tiles;
+        let ring = game.map.tiles.keys().copied();
+        let far = ring.filter(|at| game.wdist(center, *at) == tiles_away && !owned.contains(at));
+        let far = far.min().unwrap();
+        for board in [&mut game, &mut without] {
+            board.map.tiles.get_mut(&far).unwrap().terrain = crate::name!("coast");
+            board.cities.get_mut(&id).unwrap().owned_tiles.push(far);
+        }
+        let paid = income(&game, id).science - income(&without, id).science;
+        assert_eq!(paid, science, "{tiles_away} tiles away");
+    }
     game.cities
         .get_mut(&id)
         .unwrap()

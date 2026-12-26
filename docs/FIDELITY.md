@@ -554,6 +554,81 @@ The Tourism share of a Cultural Alliance (`925a28`) is 20% of the ally's cities'
 CIVVIS multiplied it by the percentages toward each rival; it is added whole after them
 ("Tourism, city by city").
 
+## An ally's Trade Route pays both ends alike (2026-12-25)
+
+`Expansion1_Alliances.xml` gives the city a route is sent to half of what its sender
+gets: 1 Science or Culture or Faith against 2, and 2 Gold against 4. The host pays both
+ends the same. In the newest 240 games, the "Incoming Trade Routes" line of our cities,
+divided by the routes from allies of that kind:
+
+| Alliance | Row for the far end | Logged for each route | City-turns | Games |
+|---|---:|---:|---:|---:|
+| Research | 1 | 2 | 375 of 378 | 15 |
+| Cultural | 1 | 2 | 125 of 125 | 4 |
+| Economic | 2 | 4 | 175 of 195 | 9 |
+| Religious | 1 | not seen | | |
+
+Of the other 20 readings of Gold, 19 are Pest's, where Marco Polo adds exactly 2 for each
+foreign route, and one is not explained. The other 3 of Science are from the turn the
+alliance was signed, before it paid. Our own routes gained 2 or 4 when an alliance began
+and lost it when it ended, as their rows say.
+
+`GameCore_XP2.dll` shows why. A route keeps one list of additions for each end
+(`+0x28`, `+0x48`), and an alliance fills both from its rows. The sum for the far city
+(`b5e33c`) then calls the reader of the sender's list (`b74394`), as the sum for the
+sender does (`b5ccc4`). So a Religious Alliance pays 2 Faith at both ends too, which
+rests on the library alone.
+
+A Betrayal Emergency adds its 2 Production to a route between two members the same way.
+CIVVIS paid only the sender, and now pays the city it goes to as well.
+
+## What a city is paid for the routes that reach it (2026-12-25)
+
+**The percents are those of the city's own owner.** `adf63c` multiplies what a route
+brings the far city by its owner's International percent and by the far end's half of
+Letters of Marque. The sender's sum (`adf1cc`) has the two as well, one after the other,
+so a Portuguese route abroad under that card keeps three quarters and not all, as we had
+it. Portugal's cities get half as much again from what arrives, and Tokugawa's a quarter
+less. CIVVIS applied neither, and took Letters of Marque from the sender. In the 45
+commonest readings of 103 games as Portugal, a research ally's route brought 3 Science in
+all 403 city-turns and a cultural ally's 3 Culture in all 58. Zhang Qian's 2 Gold were 3
+there and 1.5 at Tokugawa's Nagano. Reyna's 3 Gold stand on a line of their own, "Foreign
+Routes Passing Through", and no percent touches them.
+
+**Reyna's 3 Gold are for every foreign route that crosses her city** (2026-12-25), as her
+text says: "passing through the city". When a route starts, `b59834` adds one to
+`m_iNumForeignRoutesPassingThrough` of each City Center on its way that is not its owner's,
+the last one too, and takes it off when it ends. CIVVIS counted the routes that end there.
+In the newest 260 games of 80 turns or more, an established Reyna's line was never below 3
+for each foreign route to her city in 3,464 city-turns, and in 362 of them it was above, as
+at Cherson, which no route reached. Here it goes by the way each Trader walks
+(`foreign_routes_through`). Two things differ. A city that changes hands under a route is
+counted anew, where the host keeps its old count. And a mirrored board knows the ways of no
+rival's Traders, so there it still counts the routes that end in the city.
+
+**Poundmaker's Gold is for his own cities.** `a4e4b4` asks the owner of the city a route
+reaches. CIVVIS asked who sent it, so his routes paid foreign cities and foreign routes did
+not pay his. The Gold, against the Camps and Pastures times the routes, in 24 of his games:
+
+| Routes to the city | City-turns with a Camp or Pasture | The product exactly | The product, and 2 or 4 a foreign route |
+|---|---:|---:|---:|
+| only from home | 1,609 | 1,609 | |
+| foreign too | 1,577 | 1,374 | 203 |
+
+The 2 are Zhang Qian's or Marco Polo's and the 4 an economic ally's.
+
+**A pillaged Camp counts, and a far one does not.** 212 of those city-turns had a pillaged
+one, and it paid in all of them. 62 had one more than 3 tiles from the city, where no
+citizen works, and it never did. The other rows that count a city's tiles by terrain are
+the same: when Mali's cities gained or lost a Desert tile beyond 3, 29 times, their routes'
+Gold stayed, and so did the Food of the Inca's when they gained such a Mountain, 3 times.
+Feitorias follow the Camps' row, from the library alone.
+
+**The University of Sankoré** pays its city 2 Science for each foreign route and none for
+its owner's: that row, `SANKORE_TRADE_DOMESTIC_SCIENCE`, is the sender's. CIVVIS paid its
+city for both. Of 194 readings in 5 cities, 138 had only routes from home and showed none,
+and the other 56 had 2 for each foreign route.
+
 ## A bonus for each district is for the specialty districts that work (2026-12-25)
 
 Three rows share `EFFECT_ADJUST_CITY_YIELD_PER_DISTRICT`: Pen, Brush, and Voice in a Golden
@@ -794,7 +869,7 @@ the model expected. All 26 of Tokugawa's districts in
 fits a whole point beside it. Every Khmer Holy Site on a river was paid exactly
 2 more (doubled under a card), and no dry one was.
 
-One table, `src/game/city/districts/leader_adjacency.rs`, serves the yields, the
+One table, `src/game/adjacency/leaders.rs`, serves the yields, the
 site calculator and the settling scan. Theodora's Farms are beside it, since "What
 a pillaged neighbour is worth to a district"; Ludwig's Wonders and the Food that
 Khmer Holy Sites mirror from their Faith are in `leader_yields.rs`.
@@ -1812,7 +1887,7 @@ the default leader in `data/civs.json`.
 `MODIFIER_PLAYER_CITIES_ADJUST_RESOURCE_YIELD_BY_COUNT` is the surprise: its
 Amount is 1, and three improved Stone paid 9. The square of the count fits 2,118
 of 2,234 logged city-turns of Menelik's; a Faith an improved resource fits 1,678.
-Of the 116 misses, 111 are one city a constant 1 higher, unexplained.
+Which plots count is under "Whose luxuries, and in what order".
 
 Menelik's 15% reads the city's *finished* Faith: Harar's 8, at -10% Amenities,
 paid 1.08. It joins the base of Science and of Culture, under their own
@@ -1846,7 +1921,7 @@ Two rules that belong to no civilization were wrong as well:
 
 What the comparison found right already: the Food a citizen costs, what Housing
 and happiness do to growth, the Amenities a city needs, and how luxuries are
-split (each to the four neediest cities, one luxury at a time; six for Montezuma).
+split (each to the four neediest cities, one luxury at a time; six for Montezuma's own).
 
 Still open: Housing of a city whose center is pillaged (61 of 5,509 city-turns),
 and a coast tile that gives the host's city no Housing (9).
@@ -2040,7 +2115,7 @@ AI choosing a destination read the same rule.
 | Ethiopia | | half a Faith for each resource of the origin its owner can see, artifacts left out |
 | Portugal | | half as much again of all six |
 | Cleopatra | | 4 Gold; a foreign route to her pays her 2 Gold and its sender 2 Food |
-| Poundmaker | a Food, and a Gold for the destination, for each Camp and Pasture there | the same |
+| Poundmaker | a Food for each Camp and Pasture there; any route to a city of his pays it a Gold for each | the same |
 | Wilhelmina | | 2 Culture, and 2 for each foreign route to her |
 | Pachacuti | a Food for each Mountain of the origin | |
 | Tokugawa | 1 Culture, 1 Science, 2 Gold for each specialty district there | a quarter less of all six |
@@ -2060,7 +2135,7 @@ rule from what the host paid:
   and Adigrat were paid for one or two more than the log shows them. We count
   every resource the city owns, one under a district too, and have not shown
   that those are the ones.
-- Wilhelmina and Poundmaker: both ends.
+- Wilhelmina: both ends.
 
 **Two rows beside the yields** (from the rows and the texts alone): Elizabeth has
 two Trade Routes more once she has had a Great Admiral
@@ -2358,24 +2433,10 @@ Nine rows, and neither group should be added as it stands.
 
 ### Projects
 
-Eight rows, all of them unique-district or unique-civilization projects.
-
-- `water_bread_and_circuses` is **already modelled**. CIVVIS represents the two
-  shipped rows — one for the Entertainment Complex, one for the Water Park — as
-  a single `bread_and_circuses` with `alternate_districts: ["water_park"]`. The
-  audit cannot see a two-rows-to-one-row merge, so it will keep reporting this
-  one; that is the audit's limit, not a gap.
-- `carnival` and `water_carnival` are the genuine gap of the eight, and the
-  cheapest: CIVVIS already has both the `street_carnival` and `copacabana`
-  districts, so only the project is missing. Each grants `AmenitiesWhileActive
-  = 1`, and no project effect key carries an amenity today — `ProjectSpec` has
-  `ongoing_yields`, `completion_gpp`, `full_power_while_active` and a small
-  `effects` map, none of which reaches the amenity balance. One new effect key
-  wired into the city amenity sum closes both rows.
-- `court_festival` and the three `lijia_*` projects carry
-  `UnlocksFromEffect="true"` — they become available through a civilization's
-  own modifier rather than a tech or civic gate, which is a project-availability
-  surface CIVVIS does not have.
+No project is missing. The game has two rows where CIVVIS has one, for a project
+of two districts: `water_bread_and_circuses` is in `bread_and_circuses`
+(`alternate_districts: ["water_park"]`), and `water_carnival` in `carnival`
+(`["copacabana"]`). The audit cannot see such a merge and may report either.
 
 ### Policies
 
@@ -5109,7 +5170,7 @@ pantheons set — *one predicate rather than five* — is what decided the shape
 
 | pantheon | Gathering Storm | engine surface |
 |---|---|---|
-| Desert Folklore | Holy Sites +1 Faith per adjacent Desert | `PANTHEON_HOLY_SITE_ADJACENCY`, one loop in `district_adjacency` |
+| Desert Folklore | Holy Sites +1 Faith per adjacent Desert | `PANTHEON_ROWS` in `src/game/adjacency/tables.rs` |
 | Dance of the Aurora | …per adjacent Tundra | same predicate, second row |
 | Sacred Path | …per adjacent Rainforest | same predicate, third row |
 | God of War | Faith = 50% of a combat unit's strength, killed within 8 of a Holy Site, by game speed | `kill_rewards`, beside the identical promotion arm |
@@ -9269,17 +9330,38 @@ Neighborhood and 2 for an Aqueduct, or with a Dam, 3 more.
 ## What a lake counts for (2026-12-25)
 
 A lake's tiles are Coast in the game, and `Plot:IsLake` tells them apart. The library has
-two tests, and a lake passes one of them.
+three tests, and a lake passes two of them.
 
 | Test | Asks for | Who uses it |
 |---|---|---|
 | `REQUIREMENT_PLOT_ADJACENT_TO_COAST` (`d0838c`, `a8ea78`) | a neighbour whose terrain is shallow water, so a lake counts | the Lighthouse's 2 more Housing, the City Park's Amenity, the Moai, Nan Madol, Gitarja's Faith and her Entertainment Complexes, the Aquatics Center's Wonders |
-| Coastal land (`a8e338`) | a passable water neighbour in a body of water of a least size, so a lake does not | Australia's coastal Housing |
+| Coastal land (`a8e338`, size `-1`) | a neighbour of water a ship can enter, in a body of `OCEAN_MIN_WATER_SIZE` (10) plots or more, so neither a lake nor the sea under Ice counts | the Housing of the site, Australia's coastal Housing, Sailing's Eureka, the Seaside Resort, Kilwa Kisiwani, fighting on the coast |
+| A port (`82450c`: the same test, size `1`) | the same neighbour in a body of any size, so a lake counts and Ice does not | whether a City Center trains and holds ships without a Harbor |
 
 CIVVIS asked for the sea in three of the first row: the Lighthouse, Gitarja's Entertainment
 Complexes and the Aquatics Center. In 240 logged games a Lighthouse finished beside a lake
 and no sea raised its city's Housing by 3 in 43 of 46 cities, and beside the sea in 272 of
 285 (other sources of Housing can change on the same turn).
+
+**Ice makes no coast, and a wonder that is a lake does** (2026-12-25). In the newest 420
+logged games of 60 turns or more, by the best water beside the plot:
+
+| Beside | Housing from water of a dry city | Ships on the menu, no Harbor | Kilwa offered to a city with such a plot | Seaside Resorts standing |
+|---|---|---|---|---:|
+| the open sea | 3 | yes | 1,044 of 1,398 | 480 |
+| nothing but Ice | 2, in 8 of 8 cities | in none of 1,541 readings | 0 of 5 | 0 |
+| an ordinary lake | 5, being fresh | yes | 2 of 163 | 0 |
+| Crater Lake, the Dead Sea or Lake Retba | 3, in 4 of 4 | | 13 of 16 | 21 |
+
+The Mayans' 2 is left out of the last row, as their cities get nothing from any water. Those
+three wonders are one or two plots of water, so they should fail the test for size. But none
+of the 14 Gathering Storm map scripts calls `AreaBuilder.Recalculate` after it lays the
+wonders, as the base game's do, so their plots keep the size of the land they were laid on.
+
+CIVVIS took Ice for the sea in all of these but the resort, which it allowed by any water,
+and it took the three wonders for lakes. A city between Ice and dry land had 3 Housing for 2
+and trained ships that had nowhere to go. The Lighthouse, Gitarja's Faith and the others of
+the first row ask for the terrain alone, so for them Ice and lakes still count.
 
 **Sailing's Eureka** ("Found a city on the Coast") asks for the sea. In the same games the
 first city with water beside it brought the Eureka 117 times of 117 by the sea and 2 times
@@ -9448,9 +9530,7 @@ over 330 games:
 
 All Amenity sources count toward a city's need, war weariness included.
 
-Not known: why the other 271 settled turns differ. One likely cause is that the
-game's list goes by when a city joined the empire, and ours by when it was founded,
-which is not the same for a captured city.
+Why the other 271 differed is settled in "Whose luxuries, and in what order".
 
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
@@ -10664,6 +10744,54 @@ and the Wonder not ours. The treasury then moved by its own income, within 5
 Gold, 34 times, fell further 12 times (purchases) and rose further 8 times, by 27
 at most. The two largest, about 780 and 580 Production in, brought 0.3 and 5.8.
 
+## What a project turns into yields (2026-12-25)
+
+A district project pays its city a share of Production every turn it runs. The
+engine took the share of what the city makes. The game takes it of the work that
+goes in: "equal to {3_ConversionPercent}% of any Production contributed to this
+project" (`LOC_PROJECT_YIELD_CONVERSIONS`). In the library (`GameCore_XP2.dll`,
+arm64 `2ac6dc`) that is the city's Production and what its last build left over,
+and no more than the project costs. A bonus to building projects adds none.
+
+In the newest 160 logged games of 120 turns or more, 86 ran such projects, for
+1,932 turns with the project's own line in the city's ledger. Where the project
+was still running the turn after, its progress says how much work went in:
+
+| | Turns | The line is the share of the work | The line is the share of the city's Production |
+|---|---|---|---|
+| First turn of a project | 619 | 581 | 130 |
+| Later turns | 686 | 660 | 568 |
+
+Rome's Commercial Hub Investment paid 7.5 Gold on its first turn and 4.5 on the
+second, on 15.3 Production both times. First turns paid 7,426 in all, where the
+share of Production alone comes to 5,517.
+
+Most of these games had RHAI in them, a mod that rewrites some rules for every
+player (`docs/CHEAT_SCALE.md`). The 24 without it say the same: of the first turns
+that fit one reading alone, 51 fit the work and 3 the city's Production.
+
+**No more than the cost.** Of 53 projects begun and finished in one turn, 38 paid
+the share of exactly their cost, 11 of less and 4 of up to 2 Production more. In
+22 of the 38 the city made more than that on its own.
+
+**Four projects belong to a leader** (`UnlocksFromEffect`), and we had none of them:
+
+| Project | Whose | Cost | Pays |
+|---|---|---|---|
+| Lijia (Food), Lijia (Faith), Lijia (Gold) | Yongle, in every city from the first turn | 1,000, growing to 15 times that | 50%, 50% and 100% of the work each turn |
+| Court Festival | the Magnificence Catherine de Medici, with a Theater Square | 65, growing to 15 times that | once done, 50 Culture for each spare Luxury, and as much Tourism toward every other major civilization |
+
+In the newest 420 logged games of 60 turns or more, only these two leaders were
+offered them. Taiyuan, on 37.8 Production, was paid "+18.8 from Lijia (Food)". A
+spare Luxury is a copy past the first: a copy bought counts and a copy sold does
+not (`a16430`). Both rewards follow the speed of the game, so Online pays 25.
+
+🟡 Nobody finished a Court Festival in a logged game, so its reward rests on the
+library and the shipped rows. A Luxury the World Congress has banned counts here;
+the library asks about one only when every copy of it was bought.
+
+The computer players leave all four alone: nobody has priced them yet.
+
 ## What is in sight (2026-12-24)
 
 Sight was set from the shipped `SightModifier` and `SightThroughModifier` values
@@ -10744,13 +10872,11 @@ What changed in between:
   aircraft was stronger than every other unit. Counting it matched none of them and
   leaving it out matches 163. Nearly all the others read 4 to 10 more than ours, as an
   upgraded Corps would give. A Bomber parked in a city is no garrison (13 city-turns).
-- **The district discount counts finished districts at a technology or civic.** The
-  total and each family's count are taken when one completes, and districts under
-  construction count at once. So a district that finishes makes the next one of its
-  family cheap again until then. A district finished in the turn processing that also
-  completes the technology joins its family's count and not the total. Of 10,953 offers
-  in 14 games, 169 differed before and 59 differ now. Founding a city counts
-  them again too: see "Three rules from a reader's list".
+- **The district discount is kept per kind of district.** The game compares every kind
+  with the average at a technology, a civic and a new city, and one kind alone when a
+  district of it is placed or finished. So a district that finishes can make the next one
+  of its kind cheap at once, while the others wait. See "When a district's price is
+  compared again".
 
 What is left is in the reading, or known:
 
@@ -10782,6 +10908,163 @@ them, each checked here on 330 of our own logged games before anything changed:
 The first state after a founding often still shows the old prices (82 of 138), so
 those are left out of the last row. The other rules on the list: aircraft and robots
 in a city's Strength are done (#9952), and the rest is being checked.
+
+## Units nobody trained (2026-12-26)
+
+The price of a Settler, a Builder, a Naturalist, a Rock Band and the religious units
+rises with each one before it. The game counts every such unit that a city makes or
+is given. CIVVIS counted those trained and bought. The next menu price after a unit
+had appeared, in the 200 newest suitable games without a rule-changing mod:
+
+| A unit appears | Builder | Settler |
+|---|---|---|
+| trained | up 4,428, the same 8 | up 1,838, the same 6 |
+| free, in a city its owner held | up 282, the same 0 | up 61, the same 0 |
+| free, in a city just founded (Ancestral Hall) | up 47, the same 0 | none seen |
+| taken with a conquered city | up 0, the same 11 | up 0, the same 2 |
+| taken outside a city | up 0, the same 127 | up 0, the same 34 |
+
+Bought ones go up too, once those captured on the turn of another purchase are told
+apart: 9 of 9 Settlers that appeared in a city, and none of 18 that did not.
+
+**A village's unit appears in the nearest city.** The shipped rewards are
+`MODIFIER_SINGLE_CITY_GRANT_UNIT_IN_NEAREST_CITY`, and the Scout's names the class: the
+strongest unit of it that the player can train. While a unit of ours stood on a known
+village, the free Builder was in a city 25 times of 25 and the free Scout 24 of 24.
+CIVVIS put them beside the village, and always a Scout.
+
+## When a district's price is compared again (2026-12-26)
+
+A specialty district is 40% cheaper (the Government Plaza and Diplomatic Quarter 25%)
+while a player has fewer of that kind than the average kind they have unlocked. The
+installed game's own library keeps one price per kind for each player, and works it out
+again only at these moments:
+
+| Moment | What is compared again |
+|---|---|
+| a technology or a civic completes | every kind |
+| a city is founded or taken | every kind, before a taken city's districts join |
+| a district is placed, or finishes | that kind alone, with all that stand by then |
+
+Losing a city changes no price until the next of these. Districts under construction
+count for their own kind and not for the average, and pillaged ones count.
+
+CIVVIS kept one total for all kinds, taken at a technology, a civic or a founding. On the
+first menu of each turn in the 150 newest suitable games without a rule-changing mod,
+517,778 prices are the full one or the discounted one of that turn. The old rule picked the
+wrong one of the two 1,097 times and this one does 127 times, 79 of them prices the log
+repeats from the turn before. Another 2,334 prices are neither: 2,267 of them are the
+price of one step of the tree earlier.
+
+**A district bought with Gold or Faith costs the same price times 4 or 2.** CIVVIS took no
+discount off the first district of a kind when it was bought. In 420 games the shop
+offered such a district 393 times, by the discounted price each time.
+
+## Whose luxuries, and in what order (2026-12-26)
+
+"Luxuries go down one queue" left 271 settled turns unexplained, and the World
+Congress and Montezuma unmeasured. The installed game's own function was read
+(`Player::Resources`, `m_aLuxuryAllocations`), then each point tested on the logs.
+
+**The order of the list is by the city's place in it.** The low half of a city's id in
+the log is that place. A city lost leaves its place empty, and the next one, founded or
+taken, has the place left last (160 of 162 times a place was empty) or else the next
+number (2,544 of 2,544). On 875 settled turns when that is not the order they joined in,
+it gives the whole split on 874; the order they joined in gives it on 787. CIVVIS went by
+when a city was founded, by anybody. A city now keeps its place (`City::roster_place`).
+
+**A luxury whose copies the World Congress counts is one helping, not several.** With
+Luxury Policy's option A every copy gives its Amenities. The game adds them up and goes
+down the queue once, starting again at its head when it runs out, and only then sorts
+it. CIVVIS dealt each copy by itself and sorted between them:
+
+| Settled turns with the resolution in force | Turns | The game's way | Ours |
+|---|---:|---:|---:|
+| Option A, and we hold two copies or more | 175 | 167 | 26 |
+| Option A, one copy or none | 887 | 863 | 863 |
+| Option B, and we hold the luxury | 340 | 317 | 317 |
+
+**Montezuma's own luxuries, not every one he has.** "Luxury resources in his territory
+provide an Amenity to 2 extra cities." In 46 logged games of his, on settled turns with
+eight cities or more, no such resolution, and nothing from Buenos Aires:
+
+| Where the luxury comes from | Boards | The two extra cities |
+|---|---:|---|
+| his own land | 246 | 246 of 246 |
+| a Great Merchant | 11 | 11 of 11 |
+| a city-state he leads | 47 | none on 44; on 3, in one game, yes (not explained) |
+| Zanzibar's Cinnamon and Cloves | 14 | none |
+| a deal, or not known | 84 | none on 72; 12 fit neither |
+
+They are added once for a kind, however many copies the Congress counts, and to six for
+a luxury that serves six. A kind he trades away the last copy of has none.
+
+**His attacks count the same luxuries.** The preview prints "Per Luxury Attack Bonus".
+Where he had others too it was the number of his own on 4,405 of 4,485 readings, and the
+number of them all on 31. CIVVIS counted them all. The Great Merchants' are his own here
+as well (1,170 of 1,174).
+
+🟡 With more than 32 cities the game's sort may move level cities about; ours never does.
+
+**What a city has improved** is one count in the library (`331bbc`), asked for the Grand
+Bazaar, Johannesburg, Taruga and Ethiopia: plots within the 3 tiles the city can work,
+under an improvement of any sort that is not pillaged, of a kind the owner can see. We
+counted every tile the city owned, and only the improvement that works the resource. The
+game prints Ethiopia's Faith and Johannesburg's Production as "+N from Resources". How
+many readings each way of counting gives exactly (200 games):
+
+| Plots | Improvement | Faith, of 29,547 | Production, of 4,666 |
+|---|---|---:|---:|
+| within 3 tiles | any | 29,041 | 4,644 |
+| within 3 tiles | the one that works it | 28,190 | 4,466 |
+| all the city owns | the one that works it (ours) | 27,244 | 4,405 |
+
+🟡 Most of the misses are a constant 1 more in a few cities, unexplained.
+
+**What a route finds at a city** is the other count (`331a64`), the same for either end:
+resources within those 3 tiles that the city's owner can see, improved or not. Ethiopia's
+Faith, Market Economy, Amsterdam, Antioch, Venice, the Torre de Belém and John Rockefeller
+use it. We counted all the city owned, wanted an improvement for Rockefeller, and paid for
+resources the far city's owner could not see. Where the two ways differ by an odd number,
+Ethiopia's half a Faith tells them apart: 2,974 readings fit the 3 tiles and 29 all the
+land. When Market Economy came in or went out, in 62 readings where the counts differ:
+
+| Luxury and Strategic resources there | Readings it gives exactly |
+|---|---:|
+| in sight within 3 tiles | 55 |
+| all the city owns (ours) | 30 |
+| improved within 3 tiles (the card's text) | 23 |
+
+**The Navigation School** counts coast and lake within those 3 tiles too (`2f8a04`), and
+pays "+1 Science for every two", so an odd tile over adds nothing. We paid half a point
+for each tile the city owned. In the 3,792 readings where some of its coast lay farther
+out, the 3 tiles gave the printed "from Terrain" in 3,770 and all of it in 493.
+
+**The Grand Bazaar** gives no Amenity for a luxury under the City Center (we did). Its
+Strategic half is "1 extra Strategic resource for every different type of
+Strategic resource this city has improved", and every source in the city has that much
+more. We gave 1 a turn for each kind, whatever stood there. The rise in the logged income
+two turns after a bazaar was finished, no source having changed:
+
+| Sources of the kind in the city | Kinds improved | Rise | Seen |
+|---|---:|---:|---:|
+| 1 | 1 | 1 | 27 |
+| 1 | 2 | 2 | 5 |
+| 1 | 3 | 3 | 3 |
+| 2 | 1 | 2 | 1 |
+| 2 | 2 | 4 | 2 |
+| 1 | none (a Wonder on Coal) | 0 | 1 |
+| 1 | 1 | 0 | 1 |
+
+The last one had risen the turn before.
+
+**The Court Festival** does not count a luxury the World Congress has banned as a spare
+one (library, `a16430`).
+
+`deal_luxuries`, `Game::helping`, `Game::luxuries_of_their_own` and `Game::kinds_improved_in`
+in `src/game/amenities.rs`; `Game::bazaar_source_bonus` in
+`src/game/strategic_resources.rs`; `Game::move_to_the_list_of` in
+`src/game/city/founding.rs`.
 
 ## The first ten turns of a leader's war (2026-12-24)
 
@@ -11941,6 +12224,14 @@ one-turn jump shows it. Jumps with one project of the class running:
 What a player holds steps by the same amount in 128,802 of 129,899 readings. Not known: a
 project finished while Patronage stops the class. None is logged, and it still pays none.
 
+**A district project's price is cut from the exact number** (2026-12-25). It costs 25 at the
+start of the tree and 15 times that at the end, by the whole percent of the leading tree, and
+half of it on Online. At 58% that is 114 exactly. CIVVIS multiplied by 0.58, got a hair less
+and asked 113. In 16 logged games without RHAI the menu said 114 there on all 130 readings, in
+9 games. At every other step it agreed with CIVVIS, but for 10 turns on which a technology came
+in after the menu was read. Prices of this kind, and the Great Person points a project pays,
+now go by the whole percent (`game_progress_percent`), as districts and Traders did.
+
 **Brazil's Carnival** (`PROJECT_CARNIVAL`, and `PROJECT_WATER_CARNIVAL` in the
 Copacabana) was missing. It costs what a district project costs, gives the city an Amenity
 while it runs, and pays 5 points, growing like the others, to Engineers, Merchants,
@@ -11952,3 +12243,28 @@ there.
 In the engine: `great_person_points_per_turn_slots` (`src/game/great_people.rs`) and
 `project_completion_gpp_awards` (`src/game/city.rs`), which the AI's price of a project
 reads too.
+
+## Every order on the menu can be carried out (2026-12-26)
+
+`Game::legal_actions` is what a person, the site and every computer player choose from, and
+`Game::apply` does what they chose. The rule checker (`src/bin/audit/offers.rs`) now tries the
+offers on copies of the board, and compares a loaded save with the game it was saved from.
+In 72 whole games of all setups it found these offered and then refused, and none of them since:
+
+- 🟢 A unit for Gold or Faith without the strategic resource in stock. The menu took the
+  resource set aside for a paused build of the same unit as payment; it pays for that build alone.
+- 🟢 An aircraft or a religious unit where no tile had room for it.
+- 🟢 A Coastal Raid on an improvement at sea. A raid plunders the land; a ship pillages Fishing
+  Boats by standing on them. A computer raider takes the first raid on its list, so such an offer
+  cost it the turn's raid.
+- 🟢 A Guru's healing when the only wounded were another empire's, or not religious units.
+- 🟢 An Inquisition by an Apostle of a faith that is not its owner's.
+- 🟢 Friendship, alone or with an alliance, between two who have denounced each other.
+- 🟢 Peace, while an Emergency binds a teammate of either side to the war. A peace covers both
+  teams, so a peace deal is held to the same rule now; it asked about the two signatories alone.
+
+Each offer now asks the function that the order itself asks. The save check found one more:
+
+- 🟢 An Oppidum that the rising sea took left its strength behind in the city's record.
+- 🟡 In 2 of the 72 games one unit was gone a round later in the game that played on and not in
+  the one that was loaded (seeds 75045 at turn 200, 75051 at turn 120). The cause is not found.

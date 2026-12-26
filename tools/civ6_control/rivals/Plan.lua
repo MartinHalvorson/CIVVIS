@@ -77,11 +77,53 @@ local function proven(s)
     if s.mode == "strong" and not s.duel and (s.enabled.moonshot or s.enabled.tourist) then return record end
 end
 
--- Close enough to another victory to finish that one first.
-local function finishing(s, lane)
-    if lane == "swing" then return s.dvp >= 0.7 * s.goal end
-    if lane == "tourist" then return (s.tourOwn or 0) >= 0.7 end
-    return lane == "holy" and s.majors ~= nil and 3 * (s.faithOwn or 0) >= 2 * s.majors
+-- Close enough to another victory to finish that one first. `nearly`: a step away from it, with one civilization left to
+-- convert, one session of the World Congress to go or nine tenths of the visitors.
+local function finishing(s, lane, nearly)
+    if lane == "swing" then return s.dvp >= (nearly and s.goal - 3 or 0.7 * s.goal) end
+    if lane == "tourist" then return (s.tourOwn or 0) >= (nearly and 0.9 or 0.7) end
+    local won = s.faithOwn or 0
+    return lane == "holy" and s.majors ~= nil and 3 * won >= 2 * s.majors and (not nearly or won >= s.majors - 1)
+end
+
+-- adaptive_early_victory.rs, split_opening. Only the public roster
+-- determines the scarce races. Count from the last computer seat so
+-- two Jacks do not both spend the opening chasing the same Prophet.
+local function adaptiveOpening(s)
+    if s.mode ~= "jack" or s.age >= 50 or s.turnLimit < 400 then return end
+    local open, majors = s.enabled, s.originalMajors
+    if majors < 2 or (majors >= 4 and s.era > 2 and not open.swing) then return end
+    if open.moonshot and not (open.swing or open.tourist or open.holy) then return "moonshot" end
+    if majors == 2 then
+        if open.swing and (s.era >= 4 or open.holy) then return "swing" end
+        if available(s, "holy") then return "holy" end
+        if open.tourist then return "tourist" end
+        return
+    end
+    local scarce
+    if s.era >= 2 then
+        scarce = {"swing", "holy", "swing"}
+    elseif majors <= 4 and open.tourist and s.difficulty >= majors + 2 then
+        scarce = {"holy"}
+    elseif majors <= 4 then
+        scarce = {"holy", "swing"}
+    else
+        scarce = {"swing", "holy"}
+    end
+    local after = s.seats - s.seat - 1
+    for _, key in ipairs(scarce) do
+        if open[key] then
+            if after == 0 then
+                if available(s, key) then return key end
+                break
+            end
+            after = after - 1
+        end
+    end
+    if open.tourist then return "tourist" end
+    if open.moonshot and majors >= 4 and s.scoreEnabled then return "moonshot" end
+    if open.swing then return "swing" end
+    if available(s, "holy") then return "holy" end
 end
 
 -- JackOfAllTrades compares the opening prior to investments that can still
@@ -106,8 +148,15 @@ local function choose(s, old)
             opening = culture and "tourist" or "moonshot"
         else
             opening = (s.mode == "mixed" or s.mode == "split" or s.mode == "strong") and draft(s, elo) or s.mode
+            -- Between two players a religion needs only the other one's cities. In our Deity test duels it won five games of
+            -- eight, the first on turn 58 (Online), and the simulator's ratings do not know that.
+            if s.duel and opening ~= s.mode and available(s, "holy") then opening = "holy" end
         end
     end
+    -- Remember the identity separately from its current target. Keep
+    -- an opening already written into a save while it remains possible.
+    local adaptive = adaptiveOpening(s)
+    if adaptive and old.lane and available(s, old.lane) then adaptive = old.lane end
     local pressure = {
         holy = (s.founded and 42 or 0) + (s.prophet and 30 or 0) + math.min(s.sites * 7, 21),
         tourist = math.min(s.theaters * 9, 36) + math.min(35, s.tourism / 4)
@@ -136,6 +185,7 @@ local function choose(s, old)
     -- higher score. Keep the two immediate finishes above, and adapt if
     -- the chosen victory is disabled or the Prophet race has closed.
     if score[s.mode] then return s.mode, opening end
+    if adaptive and score[adaptive] and not s.rocketry then return adaptive, opening end
     -- Every win of these rivals in our recorded Deity games was a space win. The
     -- game's own AI orders a Spaceport one to three turns after Rocketry whatever
     -- the plan, but under another plan nothing hurries it: the seat with the most
@@ -144,7 +194,8 @@ local function choose(s, old)
         return "moonshot", opening
     end
     if old.lane and score[old.lane] then
-        if s.age < old.since + 18 or top < score[old.lane] + 14 then return old.lane, opening end
+        -- From a Spaceport it is fifty turns to the win, so a victory that is only a step away comes first.
+        if s.age < old.since + 18 or top < score[old.lane] + 14 or finishing(s, old.lane, true) then return old.lane, opening end
     end
     return best, opening
 end
@@ -208,9 +259,11 @@ end
 -- ForwardSettle's par-site payback calculation (no_city_limit.rs). Both
 -- sides are in Standard turns, cost comes from the city's actual queue.
 -- Use the early quartile for this race as a conservative deadline when
--- available. An observed frontier is required even if the math works.
+-- available. In a local game openPlaces already checked quality, reach and
+-- spacing on revealed land. Without that report keep the scout test.
 local function canRepay(s, lane)
-    if not s.frontier or not s.settlerCost or s.walkers > 0 then return false end
+    if not s.settlerCost then return false end
+    if not s.places and (lane == "tourist" or not s.frontier or s.walkers > 0) then return false end
     local band = windows[reference(s.duel, s.enabled)][lane]
     local horizon = math.min(0.78 * s.turnLimit, band and 2 * band.early or math.huge)
     local left = horizon - s.age
@@ -226,7 +279,19 @@ end
 -- the later winners are the seats with the most cities at turns 75 to 100, and
 -- the stock AI has six by turn 75 without being asked.
 local function wantsCity(s, lane)
-    return s.age < 200 and s.era <= 4 and s.cities + s.walkers < (lane == "tourist" and 8 or 10)
+    return s.age < 200 and s.era <= 4 and s.cities + s.walkers + (s.queuedSettlers or 0) < (lane == "tourist" and 8 or 10)
+end
+
+-- no_city_limit_width_for counts both trained Settlers and those in
+-- production. openPlaces has already reserved the walkers' destinations.
+-- Without this local report keep the one-queue rule.
+local function settlerQueues(s)
+    if not s.places then return 1 end
+    local width = 1
+    if s.cities >= 2 and s.troops >= s.cities then
+        width = math.min(6, 1 + math.floor(s.cities / 2))
+    end
+    return math.min(s.places, width - s.walkers)
 end
 
 -- A war with nobody near is no reason to stay home. An exposed seat, or one with
@@ -248,18 +313,19 @@ local function response(s, lane, job, guardUntil, screen)
     if answer then return answer end
     if s.coast > 0 and s.coast * 2 >= s.cities and s.atWar and s.navy < 2 then return "FLEET" end
     if s.cities == 0 then return nil end
-    -- early_settler_floor.rs and culture_core_ends_expansion.rs. A walker
-    -- counts toward the target. Leave a paid first Campus and a Prophet race
-    -- alone. Civ VI still evaluates sites and decides where to send the unit.
-    local reserved = (lane == "moonshot" and s.cities >= 2 and s.campuses == 0)
+    -- Count walkers and queues toward the opening target. Respect a Prophet
+    -- race and the first Campus under construction. Before that Campus is
+    -- placed a rival can still reach two cities before Writing.
+    local reserved = (lane == "moonshot" and s.cities >= 2 and s.campusStarted)
         or job == "FOUND" or (lane == "siege" and s.troops < 3)
-    local ready = not reserved and canTravel(s) and s.canSettle and not s.queuedSettler
-    local another = ready and wantsCity(s, lane) and s.walkers <= 1
-    if another and s.age < 90 then return "EXPAND" end
-    if ready and lane ~= "tourist" and canRepay(s, lane) then return "EXPAND" end
+    local limit = settlerQueues(s)
+    local ready = not reserved and canTravel(s) and s.canSettle and (s.queuedSettlers or 0) < limit
+    local another = ready and wantsCity(s, lane) and (s.places ~= nil or s.walkers <= 1)
+    if another and s.age < 90 then return "EXPAND", limit end
     -- After the opening a Trader costs less than a city and pays at once.
+    if ready and (s.frontier or s.tradeGap <= 0) and canRepay(s, lane) then return "EXPAND", limit end
     if s.tradeGap > 0 then return "TRADE" end
-    if another then return "EXPAND" end
+    if another then return "EXPAND", limit end
     return nil
 end
 
@@ -322,21 +388,27 @@ local function plan(s, old)
         guardUntil = 0
     end
     local screen = exposed or enemy > 0 or near >= 2 or (near > 0 and thin)
-    local support = response(s, lane, job, guardUntil, screen)
+    local support, settlerLimit = response(s, lane, job, guardUntil, screen)
     -- A settling party that starts while the only city has one citizen never asks
     -- for its Settler: Civ VI waits 11 turns, gives it up and starts another. So
     -- the second party waits for the second citizen and gets the first Settler.
-    local settling = support ~= "GUARD" and canTravel(s) and (s.walkers > 0 or s.queuedSettler
+    local settling = support ~= "GUARD" and canTravel(s) and s.places ~= 0 and (s.walkers > 0 or (s.queuedSettlers or 0) > 0
         or ((s.cities > 1 or s.canSettle) and wantsCity(s, lane)))
     local rival, now = leader(s)
+    local target = now and attacks(s, rival, support) and rival or nil
+    -- With no enemy near, a soldier for every city is enough, unless a neighbor is much stronger or it is time to stop a winner.
+    local calm = not target and lane ~= "siege" and support ~= "GUARD" and support ~= "SCREEN" and support ~= "FLEET" and not screen
+        and s.troops >= math.max(3, s.cities) and s.neighbour ~= nil and 4 * s.strength >= 3 * s.neighbour
     return {
-        fears = rival, urgent = now, attacks = now and attacks(s, rival, support) and rival or nil,
+        calm = calm,
+        fears = rival, urgent = now, attacks = target,
+        full = s.places == 0,
         -- A separate offensive must never divert a counter-war or a home defence.
         campaign = lane == "siege" and not now and not s.launched and not s.atWar
             and not s.bankrupt and not s.attacked and s.nearby == 0 and support ~= "GUARD"
             and s.cities >= 3 and s.troops >= math.max(4, s.cities) and s.melee
             and {strength = s.strength, rivals = s.rivals} or nil,
-        lane = lane, opening = opening, job = job, support = support, guardUntil = guardUntil,
+        lane = lane, opening = opening, job = job, support = support, guardUntil = guardUntil, settlerLimit = settlerLimit,
         -- The expansion operation must run even beyond the opening
         -- city target when the payback test asked for another Settler.
         settling = settling or support == "EXPAND",

@@ -524,7 +524,7 @@ use actions::Currency;
 mod build_speed;
 mod built_from_beside;
 mod city;
-pub(crate) use city::{BuildingYieldTable, CITY_WORK_RANGE};
+pub(crate) use city::CITY_WORK_RANGE;
 /// The World Congress: resolutions, emergencies, votes and favor. See
 /// `game/congress.rs`.
 mod congress;
@@ -557,7 +557,6 @@ pub(crate) use route_avoidance::RouteReach;
 /// Amenities: luxuries, required and local amenities, war weariness. See
 /// `game/amenities.rs`.
 mod amenities;
-pub(crate) use amenities::AmenityRuleTables;
 /// Barbarians: camps, raids, scouts, and clearing a camp. See
 /// `game/barbarians.rs`.
 mod barbarians;
@@ -630,6 +629,9 @@ mod leader_spoils;
 mod leader_wars;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
+/// What a project turns into yields, Catherine's Court Festival and Yongle's
+/// Lijia. See `game/project_work.rs`.
+mod project_work;
 pub use combat_forecast::CombatForecast;
 pub use previewed_cards::PreviewedCard;
 /// Combat ledger: units each player killed and lost in combat, civilians it
@@ -1127,30 +1129,6 @@ pub const TOURISM_PER_VISITOR: f64 = 200.0;
 /// scaled by the game's speed, and using the constant raw is the defect that hid
 /// here for the whole project.
 pub const PANTHEON_FAITH_STANDARD: f64 = 25.0;
-
-/// The pantheons that pay a Holy Site for the ground around it: the effect, the
-/// plot each row is paid for, and whether it asks for Hills or for flat land.
-///
-/// Every row is the same shipped modifier — `DISTRICT_HOLY_SITE`,
-/// `YIELD_FAITH`, `Amount 1`, subject `CITY_FOLLOWS_PANTHEON_REQUIREMENTS` —
-/// differing only in its `TerrainType`/`FeatureType`, which is why the engine
-/// carries one predicate and a table rather than a branch each. The plot
-/// name is matched against a terrain OR a feature so both shipped modifier
-/// types (`MODIFIER_ALL_CITIES_TERRAIN_ADJACENCY` and
-/// `MODIFIER_ALL_CITIES_FEATURE_ADJACENCY`) read the same way.
-const PANTHEON_HOLY_SITE_ADJACENCY: [(&str, &str, Option<bool>); 6] = [
-    // DESERT_FOLKLORE_FAITHDESERT{,HILLS}ADJACENCY
-    ("holy_site_desert_faith", "desert", None),
-    // DANCE_OF_THE_AURORA_FAITHTUNDRAADJACENCY, and its HILLS row, which the
-    // league's rules leave out.
-    ("holy_site_tundra_faith", "tundra", Some(false)),
-    ("holy_site_tundra_hills_faith", "tundra", Some(true)),
-    // SACRED_PATH_FAITHFEATUREADJACENCY, FEATURE_JUNGLE
-    ("holy_site_jungle_faith", "jungle", None),
-    // BBG_SACRED_PATH_{WOODS,MARSHES}_FAITH_ADJACENCY, the league's.
-    ("holy_site_forest_faith", "forest", None),
-    ("holy_site_marsh_faith", "marsh", None),
-];
 
 /// How far from a Holy Site a kill still pays God of War.
 /// `PLOT_EIGHT_INCLUDE_HOLY_SITE`: `REQUIREMENT_PLOT_ADJACENT_DISTRICT_TYPE_MATCHES`
@@ -3292,11 +3270,11 @@ enum ActionReach {
     /// Anything can.
     Board,
     /// Only the acting unit was written, or nothing was: nothing kept is
-    /// dropped. See the ordinary-move and refused-card notes in `Game::apply`.
+    /// dropped. See `actions/reach.rs`.
     UnitOnly,
     /// Only one of the acting seat's own cities was written, and only what
     /// it builds: that city's kept answers are dropped and its seat's luxury
-    /// split, nothing else. See the `Produce` note in `Game::apply`.
+    /// split, nothing else.
     OwnCity(u32),
 }
 
@@ -7194,19 +7172,6 @@ pub struct Spy {
     pub captured_by: Option<usize>,
 }
 
-/// A player's completed districts as the district discount counts them.
-#[derive(Clone, Serialize, Deserialize, PartialEq, Debug, Default)]
-pub struct DistrictTally {
-    /// Completed districts of the specialty families unlocked at the time.
-    pub completed: u16,
-    /// Completed districts by family.
-    pub families: Vec<(Name, u16)>,
-}
-
-fn is_zero_u16(count: &u16) -> bool {
-    *count == 0
-}
-
 /// The host's own verdict on a mirrored unit's upgrade — the loose and strict
 /// `UnitManager.CanStartCommand(unit, UNITCOMMAND_UPGRADE, …)` reads the
 /// shipped `Base/Assets/UI/Panels/UnitPanel.lua:468-483` makes, with
@@ -7835,6 +7800,10 @@ pub struct City {
     /// The civilization that gave this city back to its present owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freed_by: Option<usize>,
+    /// Its place in its owner's list of cities. A new city takes the place left
+    /// empty last ([`Player::empty_roster_places`]), or the next one.
+    #[serde(default)]
+    pub roster_place: u16,
     /// Loyalty brought this city to its owner, who has not said yet whether to
     /// keep it. Ending the turn keeps it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -8059,6 +8028,24 @@ pub struct AllianceState {
     pub points: f64,
     pub level: i32,
     pub ends: u32,
+}
+
+impl AllianceState {
+    /// What the alliance adds to a Trade Route between the two, for the city
+    /// that sends it and for the city it goes to alike. The rows give the
+    /// second half as much, but `GameCore_XP2.dll` adds up both ends from the
+    /// sender's rows (`b74394`), and so do the logged cities.
+    pub(crate) fn route_yields(&self) -> Yields {
+        let mut yields = Yields::default();
+        match self.kind.as_str() {
+            "research" => yields.science = 2.0,
+            "cultural" => yields.culture = 2.0,
+            "economic" => yields.gold = 4.0,
+            "religious" => yields.faith = 2.0,
+            _ => {}
+        }
+        yields
+    }
 }
 
 /// A bilateral diplomatic presence sent by its owner to one other leader.
@@ -9910,13 +9897,19 @@ pub struct Player {
     pub secret_society: Option<String>,
     #[serde(default)]
     pub prophet_pending: bool,
-    /// What the district discount counts, as of the last technology or civic.
-    /// `None` on a board that has completed neither since it was set up.
+    /// The district families whose next district is discounted, as last compared
+    /// (`Game::district_underbuilt_discount_name`). `None` on a board that has
+    /// completed no technology or civic since it was set up: it compares afresh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub district_tally: Option<DistrictTally>,
-    /// Districts finished in the turn processing under way.
-    #[serde(default, skip_serializing_if = "is_zero_u16")]
-    pub districts_finished_now: u16,
+    pub underbuilt_districts: Option<Vec<Name>>,
+    /// The families of the districts finished in the turn processing under way,
+    /// in the order they finished.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub district_families_finished_now: Vec<Name>,
+    /// The places in the list of cities ([`City::roster_place`]) that a city lost or
+    /// razed has left empty, the last one last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub empty_roster_places: Vec<u16>,
     #[serde(default)]
     pub era_score: i64,
     #[serde(default)]
@@ -10184,8 +10177,9 @@ impl Player {
             religion_beliefs: Vec::new(),
             secret_society: None,
             prophet_pending: false,
-            district_tally: None,
-            districts_finished_now: 0,
+            underbuilt_districts: None,
+            district_families_finished_now: Vec::new(),
+            empty_roster_places: Vec::new(),
             era_score: 0,
             era_score_baseline: 0,
             normal_age_threshold: 12,
@@ -12929,6 +12923,9 @@ impl Game {
             .cities
             .get(&cid)
             .is_some_and(|city| city.owner != owner);
+        if changed {
+            self.move_to_the_list_of(cid, owner);
+        }
         if let Some(city) = self.cities.get_mut(&cid) {
             city.owner = owner;
         }
@@ -12943,6 +12940,9 @@ impl Game {
         let Some(city) = self.cities.remove(&cid) else {
             return;
         };
+        self.players[city.owner]
+            .empty_roster_places
+            .push(city.roster_place);
         self.invalidate_routing_paths();
         let mut infrastructure: BTreeSet<Pos> = city
             .districts
@@ -15422,17 +15422,7 @@ impl Game {
 
     fn do_launch_inquisition(&mut self, pid: usize, uid: u32) -> Result<(), String> {
         let apostle = self.own_unit(pid, uid)?;
-        if apostle.kind != "apostle"
-            || apostle.moves_left <= 0.0
-            || apostle.religion != self.players[pid].religion
-            || apostle.charges < self.inquisition_launch_charges(pid)
-            || self.players[pid]
-                .counters
-                .get("inquisition")
-                .copied()
-                .unwrap_or(0)
-                > 0
-        {
+        if !self.may_launch_an_inquisition(&apostle) {
             return Err("cannot launch an inquisition".into());
         }
         if !self.is_an_inquisition_seat(pid, apostle.pos) {
@@ -18149,7 +18139,7 @@ impl Game {
 
     /// Consult the installed [`ActionGate`] (if any) without keeping a second
     /// mutable borrow across `self`. Kept cold so the common `None` fast path
-    /// in `apply_unbracketed` stays a single branch.
+    /// in `Game::may_take` stays a single branch.
     #[cold]
     #[inline(never)]
     pub fn check_host_gate(&mut self, pid: usize, action: &Action) -> Option<&'static str> {

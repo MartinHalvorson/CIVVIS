@@ -17,6 +17,7 @@
 //! `pub(in crate::game)`, the same reach; the code is otherwise unchanged.
 
 use super::*;
+use crate::game::adjacency::AdjacencyFamily;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
 use std::sync::OnceLock;
@@ -54,6 +55,8 @@ const P_HAS_REQ_PROJECTS: u8 = 1 << 4;
 const P_COSTS_RESOURCE: u8 = 1 << 5;
 /// Phoenicia's Move Capital, which `Game::may_move_the_palace_to` gates.
 const P_MOVES_THE_PALACE: u8 = 1 << 6;
+/// One leader's own project, which `Game::runs_the_projects_of` gates.
+const P_OF_ONE_LEADER: u8 = 1 << 7;
 
 const NO_BIT: u8 = 127;
 const FALLBACK_BIT: u8 = 254;
@@ -693,6 +696,9 @@ impl ProductionRuleTables {
             if pname == crate::name!("cothon_capital_move") {
                 flags |= P_MOVES_THE_PALACE;
             }
+            if spec.leader.is_some() {
+                flags |= P_OF_ONE_LEADER;
+            }
             if !spec.requires.is_empty() {
                 flags |= P_HAS_REQ_PROJECTS;
             }
@@ -870,18 +876,12 @@ impl ProductionRuleTables {
                 resource_base_costs_len[s] = u8::MAX;
             }
         }
-        let adj_names = crate::game::adjacency::AdjacencyNames::get();
-        let prod_policy_keys = [
+        let mut prod_policy_keys = vec![
             names.no_settling,
             crate::name!("strategic_unit_cost_discount_pct"),
             crate::name!("player_corps_army_discount_pct"),
-            adj_names.campus_adj_pct,
-            adj_names.holy_site_adj_pct,
-            adj_names.commercial_hub_adj_pct,
-            adj_names.harbor_adj_pct,
-            adj_names.theater_square_adj_pct,
-            adj_names.industrial_zone_adj_pct,
         ];
+        prod_policy_keys.extend(AdjacencyFamily::ALL.map(AdjacencyFamily::card_effect));
         let mut policy_affects_producible: Vec<bool> = Vec::new();
         let mut any_policy_strategic_discount = false;
         let mut any_policy_corps_discount = false;
@@ -1206,7 +1206,8 @@ impl Game {
     }
 
     /// Number of prior copies counted by `COST_PROGRESSION_PREVIOUS_COPIES`
-    /// for `unit`. Spies use `previous_spies` (covering the Intelligence
+    /// for `unit`: those a city trained or sold, and those given to a city by a
+    /// village, a wonder, a building or a belief. Spies use `previous_spies` (covering the Intelligence
     /// Agency grant and older saves); Naturalists and Rock Bands also check
     /// their legacy `purchased:*` counters for save/test compatibility.
     pub(in crate::game) fn previous_unit_copies(&self, pid: usize, unit: &str) -> i64 {
@@ -1236,7 +1237,9 @@ impl Game {
                 .copied()
                 .unwrap_or(0),
         };
-        copies.max(0)
+        // The game counts a unit given to a city with those trained and bought.
+        let given = counters.get(&format!("given:{unit}")).copied().unwrap_or(0);
+        copies.max(0) + given
     }
 
     pub fn item_cost_for(&self, pid: usize, item: &Item) -> f64 {
@@ -1248,7 +1251,7 @@ impl Game {
                     // Units.CostProgressionModel = COST_PROGRESSION_GAME_PROGRESS,
                     // Param1 = 400 for UNIT_TRADER and UNIT_LAHORE_NIHANG. Their
                     // price runs from 1x to 4x as the leading tree advances.
-                    let percent = (100.0 * self.game_progress_ratio(pid)).round();
+                    let percent = self.game_progress_percent(pid);
                     let progressed = (standard
                         * (100.0 + (spec.cost_progression_max_pct / 100.0 - 1.0) * percent)
                         / 100.0)
@@ -1276,12 +1279,9 @@ impl Game {
                 } else {
                     // GAME_PROGRESS linearly interpolates from the base to
                     // Param1 percent of base; 1500 therefore caps at 15x.
-                    self.game_speed
-                        .scale(
-                            standard
-                                * (1.0 + (maximum / 100.0 - 1.0) * self.game_progress_ratio(pid)),
-                        )
-                        .floor()
+                    let percent = self.game_progress_percent(pid);
+                    let progressed = standard * (100.0 + (maximum / 100.0 - 1.0) * percent) / 100.0;
+                    self.game_speed.scale(progressed).floor()
                 }
             }
             _ => self.item_cost(item),
@@ -1356,7 +1356,7 @@ impl Game {
         if let Item::District { district, .. } = item {
             return self
                 .game_speed
-                .scale(self.district_cost_for_placement(pid, district, false))
+                .scale(self.district_cost_for_placement(pid, district))
                 .floor();
         }
         // Nothing was ever paid for a City Center, so its repair is the whole
@@ -1813,25 +1813,19 @@ impl Game {
         })
     }
 
+    /// `REQUIREMENT_PLOT_ADJACENT_TO_COAST` of the City Center: water beside it, a
+    /// lake's or the sea's under Ice too.
     #[inline]
     pub(in crate::game) fn city_is_coastal(&self, city: &City) -> bool {
-        let Some(index) = self.map.tiles.index_of(city.pos) else {
-            return false;
-        };
-        let tiles = self.map.tiles.values().as_slice();
         let mtables = crate::game::movement::movement_tables(&self.rules);
-        match self.map.cached_neighbor_indices() {
-            Some(adj) => adj[index]
-                .as_slice()
-                .iter()
-                .any(|&nb| mtables.is_water(&tiles[nb as usize])),
-            None => self
-                .map
-                .neighbor_indices(index)
-                .as_slice()
-                .iter()
-                .any(|&nb| mtables.is_water(&tiles[nb as usize])),
-        }
+        self.plot_borders(city.pos, |tile| mtables.is_water(tile))
+    }
+
+    /// Whether a ship may lie in the City Center: water it can enter beside it, a
+    /// lake's too, and not under Ice.
+    #[inline]
+    pub(in crate::game) fn city_center_is_a_port(&self, city: &City) -> bool {
+        self.plot_borders(city.pos, |tile| self.is_open_water(tile))
     }
 
     #[inline]

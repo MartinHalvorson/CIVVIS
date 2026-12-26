@@ -87,7 +87,7 @@
     "leader": "Montezuma",
     "ability": "gifts_for_the_tlatoani",
     "unique_unit": "eagle_warrior",
-    "note": "Legend of the Five Suns: A Builder's charge can pay 20% of a district.\nGifts for the Tlatoani: Each Luxury serves six cities, not four. +1 Combat Strength when attacking for each different Luxury the Aztecs have.",
+    "note": "Legend of the Five Suns: A Builder's charge can pay 20% of a district.\nGifts for the Tlatoani: Each Luxury of their own serves two more cities. +1 Combat Strength when attacking for each different Luxury of their own. One from a city-state or a deal does neither.",
     "agenda": "tlatoani",
     "traits": [
       "aggressive_military"

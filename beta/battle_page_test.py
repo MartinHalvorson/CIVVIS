@@ -112,7 +112,9 @@ class SetupPage(unittest.TestCase):
         for label in ("CIVVIS AI fix", "Steam Workshop", "Public beta", "Subscribe", "Single Player",
                       "Create Game", "Computer", "from Prince up", "Reports", "Global", "Connected"):
             self.assertIn(label, said(guide))
-        self.assertIn("default CIVVIS - Mixed AI Strategies", said(guide))
+        # The Workshop's version moves on its own (9 on 2026-12-26, with 12
+        # written here), so the steps hold for all of them.
+        self.assertNotIn("ersion", said(guide).replace("Civilization VI", ""))
         self.assertIn("Choose AI", said(guide))
         self.assertIn("below Game Modes", said(guide))
         self.assertIn("Gathering Storm", said(guide))
@@ -122,6 +124,15 @@ class SetupPage(unittest.TestCase):
         self.assertNotIn(RELEASE, guide)
         self.assertIn("Hot Seat", said(top[stop:]))
         self.assertNotIn("no Steam Workshop step", said(main))
+
+    def test_site_lineup_explains_which_opponents_use_the_app(self):
+        card = said(PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0])
+        engine = said(PAGE.split('id="full-engine"', 1)[1].split("</section>", 1)[0])
+        self.assertIn("keeps its strategy when you reload a save", card)
+        self.assertIn("leaves combat to the game", card)
+        self.assertIn("version 12 of the mod and the latest app", engine)
+        self.assertIn("same planners that play on civvis.ai", engine)
+        self.assertNotIn("default mix", engine)
 
     def test_workshop_help_names_the_menu_choices_and_fallback(self):
         card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
@@ -144,6 +155,8 @@ class SetupPage(unittest.TestCase):
                      "Advanced Setup → CIVVIS bonuses", "Lv 4 (Prince) - No bonuses", "Lv 8 (Deity)"):
             self.assertIn(fact, tips)
             self.assertNotIn(fact, said(main))
+        self.assertIn("Additional Content → Mods shows your version. From version 12 the default is CIVVIS - civvis.ai lineup. "
+                      "In earlier versions it is CIVVIS - Mixed AI Strategies.", tips)
 
     def test_windows_and_mac_are_tabs_at_the_top(self):
         main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]

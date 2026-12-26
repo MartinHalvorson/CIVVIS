@@ -44,6 +44,9 @@ jobs:
           # this job at its ten-minute limit on 2026-12-03.
           filter: blob:none
           fetch-depth: 0
+          # As in the scheduled promotion, leave files for the deploy job.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: '!/*'
       - name: Point site-stable at the chosen revision
         run: |
           set -euo pipefail

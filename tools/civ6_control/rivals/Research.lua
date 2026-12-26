@@ -3,10 +3,10 @@
 -- recorded science winners held all 77 technologies when they won. Expanding
 -- each lane's milestone chain through `GameInfo.TechnologyPrereqs()` skips
 -- off-path branches (49%-87% of total tree science saved in Gathering Storm).
--- A rival on a technology past the cheap opening ones that its next goal does
--- not need is put on the cheapest one that it does. This is the choice a player
--- makes on the research screen: only a technology the game lets this rival
--- research now (`CanResearch`), and nothing is given.
+-- It begins with what brings most for its price (firstStep). Later a rival on a
+-- technology that its next goal does not need is put on the cheapest one that it
+-- does. This is the choice a player makes on the research screen: only a technology
+-- the game lets this rival research now (`CanResearch`), and nothing is given.
 --
 -- Shipped Civ VI API & data lines:
 --   Base/Assets/UI/Choosers/ResearchChooser.lua:71,335 (`CanResearch`, `GetResearchingTech`)
@@ -29,6 +29,7 @@ local techGoals = {
         "TECH_SHIPBUILDING",
         "TECH_EDUCATION",
         "TECH_MACHINERY",
+        "TECH_INDUSTRIALIZATION",
         "TECH_CHEMISTRY",
         "TECH_ROCKETRY",
         "TECH_SATELLITES",
@@ -109,10 +110,6 @@ local function techPath(lane)
     return stages
 end
 
-local function toMars()
-    return techPath("moonshot")
-end
-
 -- The Future Era's prerequisites are drawn for each game and hidden until a
 -- player uncovers them. Only the interface knows what this rival can see, so
 -- the report's context answers (ExposedMembers.CivvisRivalsBeyond), and without
@@ -120,39 +117,24 @@ end
 local function pastMars(id, techs)
     local found, shown = {}, ExposedMembers and ExposedMembers.CivvisRivalsBeyond
     if not shown then return found end
-    local path, visible = shown(id)
+    local known = techs and {}
+    if known then
+        for row in GameInfo.Technologies() do known[row.Index] = techs:HasTech(row.Index) or nil end
+    end
+    local path, visible, places = shown(id, known)
     for _, index in ipairs(path or {}) do found[index] = GameInfo.Technologies[index] end
     if not techs or not visible then return found end
 
-    -- Offworld Mission can be visible while one of its prerequisites is
-    -- hidden. The report adds Information Era branches to the search in
-    -- that case. A Future technology on the path is a known step toward
-    -- lasers. Take it first if the chooser offers it.
-    local smart = GameInfo.Technologies.TECH_SMART_MATERIALS
-    local lasers = smart and techs:HasTech(smart.Index)
-    local preferred, ready, steps = {}, false, {}
-    for index, info in pairs(found) do
-        local name = info.TechnologyType
-        if info.EraType == "ERA_FUTURE" then
-            if not lasers then return found end
-            if techs:CanResearch(index) then steps[index] = info end
-        elseif name ~= "TECH_STEALTH_TECHNOLOGY" and name ~= "TECH_TELECOMMUNICATIONS" then
-            preferred[index] = info
-            ready = ready or techs:CanResearch(index)
+    -- Only the space race looks for the hidden rest of the way. The interface knows where (CivvisReport.lua, search).
+    -- The first place counts in which the game lets this rival research something.
+    for _, group in ipairs(places or {}) do
+        local open = {}
+        for _, index in ipairs(group) do
+            if techs:CanResearch(index) then open[index] = GameInfo.Technologies[index] end
         end
+        if next(open) then return open end
     end
-    if next(steps) then return steps end
-    -- Look for Smart Materials through Nanotechnology, Robotics and
-    -- Nuclear Fusion. Once we have it, the next discovery needed for
-    -- lasers often lies beyond a Future technology already in view.
-    if ready and not lasers then return preferred end
-
-    local open = {}
-    for _, index in ipairs(visible) do
-        if techs:CanResearch(index) then open[index] = GameInfo.Technologies[index] end
-    end
-    if next(open) then return open end
-    return ready and preferred or found
+    return found
 end
 
 -- Gathering Storm's Seasteads grants +1 Diplomatic Victory Point
@@ -166,7 +148,6 @@ local function pastSeasteads(id, techs)
     if not goal or techs:HasTech(goal.Index) then return {} end
     if techs:CanResearch(goal.Index) then return {[goal.Index] = goal} end
     local shown = pastMars(id)
-    if next(shown) == nil then return {} end
     if shown[goal.Index] then
         local found = {}
         for index, info in pairs(shown) do
@@ -190,6 +171,8 @@ local function pastSeasteads(id, techs)
             need(row.TechnologyType)
         end
     end
+    -- Nothing shown while the Information Era still has something to research: no answer, or nothing to look for.
+    if next(shown) == nil and next(infoEra) ~= nil then return {} end
     if next(ready) ~= nil then return ready end
     if next(infoEra) ~= nil then return infoEra end
     local future = {}
@@ -203,10 +186,99 @@ local function pastSeasteads(id, techs)
     return future
 end
 
--- The first technologies are cheap and feed growth. They stay the AI's own choice,
--- except Astrology while a Religious rival is still racing for a Great Prophet.
+-- Past its goals a rival finishes a cheap technology that Civ VI's AI has begun.
 local expensiveTech = 120
-local activeLane, activeFounding
+local activeLane, activeFounding, activeFull
+
+-- Timber. A Lumber Mill gives a forest two Production, twice what a Mine gives a hill, and asks for no more than
+-- Construction. The way to space passes that only before Chemistry, around turn 95 at Online speed, so that until then one
+-- worked tile in seven was a forest that no Builder could improve. A rival with three such forests learns it early: once it
+-- knows Writing, for its schools come first. Only one that is behind: on Deity it lost more by the delay than it won.
+local function timber(id, techs)
+    local mill, writing = GameInfo.Improvements.IMPROVEMENT_LUMBER_MILL, GameInfo.Technologies.TECH_WRITING
+    local goal = mill and mill.PrereqTech and GameInfo.Technologies[mill.PrereqTech]
+    if not goal or techs:HasTech(goal.Index) or writing and not techs:HasTech(writing.Index) or not behind(Players[id]) then return end
+    local fits, seen, count = {}, {}, 0
+    for row in GameInfo.Improvement_ValidFeatures() do
+        if row.ImprovementType == mill.ImprovementType and not row.PrereqTech and not row.PrereqCivic then fits[row.FeatureType] = true end
+    end
+    for _, city in Players[id]:GetCities():Members() do
+        for dx = -3, 3 do
+            for dy = -3, 3 do
+                local plot = Map.GetPlotXYWithRangeCheck(city:GetX(), city:GetY(), dx, dy, 3)
+                local grows = plot and plot:GetOwner() == id and not seen[plot:GetIndex()] and GameInfo.Features[plot:GetFeatureType()]
+                if grows and fits[grows.FeatureType] and plot:GetResourceType() < 0 and plot:GetImprovementType() < 0 and plot:GetDistrictType() < 0 then
+                    seen[plot:GetIndex()], count = true, count + 1
+                end
+            end
+        end
+    end
+    if count < 3 then return end
+    local found = {}
+    local function need(name)
+        local info = GameInfo.Technologies[name]
+        if not info or found[info.Index] or techs:HasTech(info.Index) then return end
+        found[info.Index] = info
+        for _, prereq in ipairs(techBefore[name] or {}) do need(prereq) end
+    end
+    need(goal.TechnologyType)
+    return found
+end
+
+-- The first technologies. Civ VI's AI begins with Astrology: at Prince our test rivals knew Writing on turn 42 and had the
+-- first Campus after turn 50, twenty turns after a good player. Here a rival takes what brings most for its price: Writing,
+-- which opens its schools, and what its own land asks for (a resource that waits for an improvement, hills for Mines).
+-- Archery and Masonry come with them, for barbarians and walls. A rival that is not behind goes its usual way.
+local firstWorth, landTechs = {TECH_WRITING = 8, TECH_ARCHERY = 1.5, TECH_MASONRY = 1.5}
+local resourceClass = {RESOURCECLASS_LUXURY = 3, RESOURCECLASS_BONUS = 1.5, RESOURCECLASS_STRATEGIC = 1}
+local function missing(techs, name, found)
+    local info = GameInfo.Technologies[name]
+    if not info or found[info.Index] or techs:HasTech(info.Index) then return 0 end
+    found[info.Index] = info
+    local left = math.max(1, techs:GetResearchCost(info.Index) - techs:GetResearchProgress(info.Index)) -- a boost counts as progress
+    for _, prereq in ipairs(techBefore[name] or {}) do left = left + missing(techs, prereq, found) end
+    return left
+end
+
+local function firstStep(id, techs)
+    if not behind(Players[id]) then return end
+    if not landTechs then
+        landTechs = {}
+        for row in GameInfo.Improvement_ValidResources() do
+            local made = GameInfo.Improvements[row.ImprovementType]
+            local tech = made and not made.TraitType and made.PrereqTech and GameInfo.Technologies[made.PrereqTech]
+            if tech and tech.EraType == "ERA_ANCIENT" then landTechs[row.ResourceType] = tech.TechnologyType end
+        end
+    end
+    local worth, seen, hills = {}, {}, 0
+    for name, value in pairs(firstWorth) do worth[name] = value end
+    for _, city in Players[id]:GetCities():Members() do
+        for dx = -3, 3 do
+            for dy = -3, 3 do
+                local plot = Map.GetPlotXYWithRangeCheck(city:GetX(), city:GetY(), dx, dy, 3)
+                if plot and plot:GetOwner() == id and not seen[plot:GetIndex()] and plot:GetImprovementType() < 0 and plot:GetDistrictType() < 0 then
+                    seen[plot:GetIndex()] = true
+                    local kind = GameInfo.Resources[plot:GetResourceType()]
+                    if kind and kind.PrereqTech and not techs:HasTech(GameInfo.Technologies[kind.PrereqTech].Index) then kind = nil end
+                    local tech = kind and landTechs[kind.ResourceType]
+                    if tech then worth[tech] = (worth[tech] or 0) + (resourceClass[kind.ResourceClassType] or 0)
+                    elseif not kind and plot:IsHills() and plot:GetFeatureType() < 0 then hills = hills + 1 end
+                end
+            end
+        end
+    end
+    worth.TECH_MINING = (worth.TECH_MINING or 0) + 0.5 * math.min(6, hills)
+    local best, most
+    for name, value in pairs(worth) do
+        local found = {}
+        local left = missing(techs, name, found)
+        if left > 0 then
+            local rate = value * GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].CostMultiplier / 100 / left
+            if rate >= 0.018 and (not most or rate > most or rate == most and name < best.name) then best, most = {name = name, found = found}, rate end
+        end
+    end
+    return best and best.found
+end
 
 local function nextGoal(id, techs)
     local lane = activeLane or "moonshot"
@@ -216,14 +288,65 @@ local function nextGoal(id, techs)
             return {[astrology.Index] = astrology}, 0
         end
     end
-    for _, stage in ipairs(techPath(lane)) do
+    local stages, slow = techPath(lane), behind(Players[id])
+    local first = firstStep(id, techs)
+    if first then return first, 0 end
+    local wood = timber(id, techs)
+    if wood then return wood, 0 end
+    for _, stage in ipairs(stages) do
+        local ship, school = GameInfo.Technologies.TECH_SHIPBUILDING, GameInfo.Technologies.TECH_EDUCATION
+        local later = slow and ship and school and stage[ship.Index] and not stage[school.Index] and not activeFull and not techs:HasTech(school.Index)
         for index in pairs(stage) do
-            if not techs:HasTech(index) then return stage, expensiveTech end
+            if not later and not techs:HasTech(index) then return stage, slow and 0 or expensiveTech end
         end
     end
     if lane == "moonshot" then return pastMars(id, techs), expensiveTech end
     if lane == "swing" then return pastSeasteads(id, techs), expensiveTech end
     return {}, expensiveTech
+end
+
+-- What will be researched next and in which order, the technology under way first: the cities earn boosts by it (Cities.lua, boostJobs).
+-- The same rule as below, followed for up to fourteen technologies; it ends where the Future Era still hides what comes next.
+local function coming(id)
+    local techs, known, plan = Players[id]:GetTechs(), {}, {}
+    local ahead = {}
+    function ahead:HasTech(index) return known[index] or techs:HasTech(index) end
+    function ahead:GetResearchCost(index) return techs:GetResearchCost(index) end
+    function ahead:GetResearchProgress(index) return techs:GetResearchProgress(index) end
+    function ahead:CanResearch(index)
+        if self:HasTech(index) then return false end
+        if techs:CanResearch(index) then return true end
+        local before = techBefore and techBefore[GameInfo.Technologies[index].TechnologyType]
+        for _, name in ipairs(before or {}) do if not self:HasTech(GameInfo.Technologies[name].Index) then return false end end
+        return before ~= nil
+    end
+    local now = techs:GetResearchingTech()
+    if now and now >= 0 then plan[1], known[now] = now, true end
+    while #plan < 14 do
+        local best
+        for index, info in pairs((nextGoal(id, ahead))) do
+            if ahead:CanResearch(index) and (not best or info.Cost < best.Cost or info.Cost == best.Cost and index < best.Index) then best = info end
+        end
+        if not best then break end
+        plan[#plan+1], known[best.Index] = best.Index, true
+    end
+    return plan
+end
+-- The cities may be earning a boost right now (Cities.lua, boostJobs). Such a technology waits while another one can be researched,
+-- of this stage or of the next ones up to Mars.
+local function earningNow(id)
+    local ask = ExposedMembers and ExposedMembers.CivvisRivalsEarning
+    return ask and ask(id) or {}
+end
+local function meanwhile(techs, later)
+    for _, stage in ipairs(techPath(activeLane or "moonshot")) do
+        local best
+        for index, info in pairs(stage) do
+            if not later[index] and not techs:HasTech(index) and techs:CanResearch(index) and (not best or info.Cost < best.Cost
+                or info.Cost == best.Cost and index < best.Index) then best = info end
+        end
+        if best then return best end
+    end
 end
 
 local function researchOrder(id, techs, lastPoint)
@@ -235,13 +358,22 @@ local function researchOrder(id, techs, lastPoint)
     end
     local needed, floor = nextGoal(id, techs)
     local current = now and now >= 0 and GameInfo.Technologies[now]
-    if current and (needed[now] or current.Cost < floor) then return nil end
+    local later = earningNow(id)
+    if current and (needed[now] and not later[now] or current.Cost < floor) then return nil end
     local best
     for index, info in pairs(needed) do
-        if not techs:HasTech(index) and techs:CanResearch(index) and (not best or info.Cost < best.Cost
+        if not later[index] and not techs:HasTech(index) and techs:CanResearch(index) and (not best or info.Cost < best.Cost
             or info.Cost == best.Cost and index < best.Index) then best = info end
     end
-    return best and (current or best.Cost >= floor) and best.Index or nil
+    best = best or next(later) and meanwhile(techs, later)
+    if not best then
+        if current and needed[now] then return nil end
+        for index, info in pairs(needed) do
+            if not techs:HasTech(index) and techs:CanResearch(index) and (not best or info.Cost < best.Cost
+                or info.Cost == best.Cost and index < best.Index) then best = info end
+        end
+    end
+    return best and best.Index ~= now and (current or best.Cost >= floor) and best.Index or nil
 end
 
 -- The way to the first launch is everyone's, for the Research Lab lies on it and
@@ -262,11 +394,13 @@ end
 
 -- A coastal diplomat or founder still missing a civilization needs ocean
 -- passage. Use only this player's cities and contacts, never a rival's map.
+-- One that is behind learns Education first (nextGoal), unless its land is full.
 local function chartOcean(player, lane, choice)
     if lane ~= "swing" and lane ~= "holy" then return false end
     if choice.support == "GUARD" or choice.lastPoint or choice.job == "FOUND"
         or not trained(player, "TECH_SHIPBUILDING") or trained(player, "TECH_CARTOGRAPHY")
-        or not GameInfo.Technologies.TECH_CARTOGRAPHY then return false end
+        or not GameInfo.Technologies.TECH_CARTOGRAPHY
+        or behind(player) and not choice.full and not trained(player, "TECH_EDUCATION") then return false end
     local diplomacy = player:GetDiplomacy()
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         if other:GetID() ~= player:GetID() and not diplomacy:HasMet(other:GetID()) then
@@ -286,8 +420,7 @@ local function directResearch(player, choice, enabled, mode)
     local techs = player and player.GetTechs and player:GetTechs()
     if not (techs and techs.HasTech and techs.CanResearch and techs.GetResearchingTech
         and techs.SetResearchingTech and GameInfo.Technologies and GameInfo.TechnologyPrereqs) then return end
-    if choice and choice.lane == "siege" and enabled and enabled.moonshot and not techGoals[mode] then return end
-    activeLane, activeFounding = techLane(choice, enabled, mode, techs), choice and choice.job == "FOUND"
+    activeLane, activeFounding, activeFull = techLane(choice, enabled, mode, techs), choice and choice.job == "FOUND", choice and choice.full
     if chartOcean(player, activeLane, choice) then activeLane = "ocean" end
     local order = researchOrder(player:GetID(), techs, choice and choice.lastPoint)
     if order then techs:SetResearchingTech(order) end

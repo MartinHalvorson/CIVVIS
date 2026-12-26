@@ -181,6 +181,41 @@ event.write_text(json.dumps({"pull_request": {
 sys.exit(policy.check_pr_action(event, "token", "o/r"))
 """], cwd=tmp, check=True, stdout=subprocess.DEVNULL)
 
+    def test_triage_can_render_and_update_the_queue_from_its_checkout(self):
+        job = workflow_jobs(WORKFLOWS / "pr-triage-timer.yml")["report"]
+        self.assertIn("run: python3 tools/pr_triage_timer.py", job)
+        self.assertIn("          sparse-checkout-cone-mode: false", job)
+        self.assertIn("          persist-credentials: false", job)
+        files = sparse_patterns(job)
+        self.assertCountEqual(files, [
+            "/tools/pr_triage_timer.py", "/tools/_common.py",
+            "/tools/impersonal.py", "/tools/test_no_personal_information.py",
+        ])
+        # The name filter is imported only when the report is rendered.
+        # Run the queue tests with just the runner's files and a mocked API.
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "tools").mkdir()
+            for pattern in [*files, "/tools/test_pr_triage_timer.py"]:
+                (Path(tmp) / pattern[1:]).write_bytes((ROOT / pattern[1:]).read_bytes())
+            result = subprocess.run([sys.executable, "-E", "-S", "-m", "unittest", "test_pr_triage_timer"],
+                                    cwd=Path(tmp) / "tools", capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_companion_keeps_its_guide_and_windows_installer_and_publishes_from_archives(self):
+        jobs = workflow_jobs(WORKFLOWS / "hotseat-bundle.yml")
+        build = jobs["hotseat-bundle"]
+        self.assertIn("          sparse-checkout-cone-mode: false", build)
+        self.assertEqual(sparse_patterns(build), [
+            # Windows exercises the actual install command from this page.
+            "/*", "!/beta/", "/beta/battle.html", "!/docs/", "/docs/CIV6_HOTSEAT_RELEASE.md",
+        ])
+        # Without a checkout, gh needs the repository to be explicit.
+        publish = jobs["hotseat-release"]
+        self.assertNotIn("uses: actions/checkout@", publish)
+        self.assertIn("      GH_REPO: ${{ github.repository }}\n", publish)
+        self.assertIn("uses: actions/download-artifact@", publish)
+        self.assertIn("sha256sum -c SHA256SUMS.txt", publish)
+
     def test_the_tooling_suite_has_every_report_when_it_answers_for_the_tree(self):
         """`CIVVIS_CHANGED_FILES` is what narrows the personal-information
         check. The step comes after it is set, and without it asks for all."""

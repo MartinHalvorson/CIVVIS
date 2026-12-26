@@ -39,18 +39,27 @@ copy does not have.
 
 ## Choosing between CIVVIS AI fix and the desktop controller
 
-[CIVVIS AI fix](CIV6_WORKSHOP.md) is the standalone Steam Workshop build.
-Its strategy scripts run inside Civ VI and guide regular computer opponents.
-It needs no desktop download. See the Workshop guide for release status.
+1. [Subscribe to CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+   with Civ VI closed. For [standalone play](https://civvis.ai/battle-civvis-ai-in-civ-6/#steam-workshop),
+   start **Single Player → Create Game** with **Computer** opponents. Leave
+   **Choose AI** on its default, **CIVVIS - civvis.ai lineup** in version 12
+   or **CIVVIS - Mixed AI Strategies** in earlier releases. The mod adapts
+   the strategies inside Civ VI. The game handles combat.
+2. To use the [full engine in Gathering Storm](https://civvis.ai/battle-civvis-ai-in-civ-6/#full-engine),
+   open the free CIVVIS app, choose **Single Player** and press **Play**
+   before starting or loading your game. With version 12 and the current app,
+   the civvis.ai lineup and named strategies use the same planners as the site.
+   A saved game keeps each rival's strategy. Network games default to Firaxis.
 
-The desktop version described here plays with the Rust engine: human Hot Seat
-slots, or, with **Single Player** chosen in its window, the computer rivals of an
-ordinary Single Player game ([how](CIV6_WORKSHOP.md#the-full-engine-in-single-player)).
-A mod on its own cannot start that program: Civ VI's scripts have no way to run one
-([control measurements](CIV6_COMPUTER_CONTROL.md)), so it runs beside the game and the
-two talk through the game's log and a small database. The download includes the
-controller, its mod and the launcher. A separate Workshop companion can
-supply the mod for a manual lobby. The controller still makes each move.
+With AI fix enabled, check **Reports → Global → CIVVIS AI fix** after a
+computer turn. Look for **Connected** when playing with the mod alone or
+**CIVVIS app** when the engine is playing.
+
+The app can also play human Hot Seat slots or all computer opponents in
+Single Player without a Workshop subscription. It includes the controller,
+its mod and the launcher. [Civ VI scripts cannot start the engine](https://civvis.ai/github/blob/main/docs/CIV6_COMPUTER_CONTROL.md).
+The app runs beside the game and exchanges orders through the game log and
+a small database.
 
 The Mac build's `Logs/Modding.log` recorded nine subscriptions on 2026-11-29.
 For example, it loaded `steamapps/workshop/content/289070/871712879/MoreLenses.modinfo`
@@ -85,6 +94,15 @@ Each new item still needs a subscribed play test of its own.
      judged together.
    - **Windows** SmartScreen says "Windows protected your PC": choose
      *More info* then *Run anyway*. Expected, not measured.
+     **Microsoft Defender** finds nothing in the app. Measured on 2026-12-26 on
+     GitHub's Windows runners, x86-64 and ARM, on the published `3c08742a9`
+     with that day's signatures and the cloud check on: the zip and the
+     unpacked folder are clean, and with live protection on a fresh copy
+     passes 12 of 12 and keeps every file. Each build is scanned the same way
+     (the zip and the folder) before it can be published. If one is refused:
+     build again from the next commit; if that is refused too, report the file
+     to Microsoft as wrongly detected (the owner's to send) and leave the
+     published version up. Other antivirus programs are not tested.
 
    **Single-command install & launch (recommended, no browser security stop).**
    A copy fetched from a terminal carries no browser quarantine/Mark-of-the-Web
@@ -339,8 +357,11 @@ the game: Civ VI and your game stay up, and within seconds every seat is a
 person's again (the mod acts only while it hears the harness). Along the bottom
 of the window: **Remove CIVVIS from Civ VI** (with the game closed), **Game
 records** (the folder below), **Details** (bundle build version and what the
-harness is saying), **Help** (this document) and **Open CIVVIS.ai** (the site, in
-your default browser).
+harness is saying), **Help** (this document), **Report a problem** and **Open
+CIVVIS.ai** (the site, in your default browser). **Report a problem** copies the
+build, the kind of computer, what the window says and the end of the log, with
+the names in its folders taken out, and opens the site's report form to paste
+them into. It sends nothing by itself.
 
 ### From a terminal instead
 

@@ -909,15 +909,15 @@
         <details class="fine">
         <summary>How it is counted</summary>
         <p class="rank-note">
-          Finished benchmark games from the <a href="../tournaments/">Tournaments</a> page and subsequent single-seat series, by the level Civilization VI&#8217;s own AI played at (games against AI mods and multi-CIVVIS tables are excluded).
-          Each six-player Continents Online game stands in the table of its own Diplomatic and Religious victory switches across Lv 8 down to Lv 4.
-          2P Pangaea counts only Online Pangaea duels whose board reports Domination and Score as the only victories.
+          Finished benchmark games from the <a href="../tournaments/">Tournaments</a> page and later series with one CIVVIS player, by the level Civilization VI&#8217;s own AI played at. Games against AI mods and games with more than one CIVVIS player are left out.
+          Each six-player Continents game at Online speed is in the table for the victories it allowed, from Lv 8 down to Lv 4.
+          2P Pangaea counts only duels on Pangaea at Online speed that allowed no victory but Domination and Score.
           A cell is CIVVIS&#8217;s win rate and, in brackets, the games it is a share of.
           White marks par: 16.7% for a six-player game and 50% for a duel, deepening to dark green at 100% and to red at 0%.
           A cell of fewer than 5 games is left out: a grey tile with no rate, only its games in brackets.
           A win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.
           A day is 24 hours, counted back from the newest tournament game.
-          The charts below count every verification game that ended in a victory, in a tournament or not, so their counts differ.
+          The charts below count every test game that ended in a victory, in a tournament or not, so their counts differ.
         </p>
         </details>
       </section>
@@ -927,7 +927,7 @@
           <header class="res-side-head">
             <div class="res-side-name">
               <h2 class="res-side-title" id="res-title-self_play">CIVVIS self-play</h2>
-              <p class="res-counted" id="res-counted-self_play">Every seat a CIVVIS AI agent, in the simulator.</p>
+              <p class="res-counted" id="res-counted-self_play">Every player a CIVVIS AI agent, in the simulator.</p>
             </div>
             <div class="res-control" role="group" aria-label="Self-play games counted">
               <span>Games</span>
@@ -1414,7 +1414,7 @@
     // chart above, which counts the sets together, cannot show it move.
     const RULES = { none: "Every victory", diplomatic: "Diplomatic off", "diplomatic+religious": "Diplomatic and Religious off" };
     const ruleSets = (Array.isArray(data.self_play_rules) ? data.self_play_rules : []).filter(([off, held]) => RULES[off] && held.length);
-    if (ruleSets.length > 1) document.getElementById("res-counted-self_play").textContent += " The games are dealt " + (["two", "three"][ruleSets.length - 2] || ruleSets.length) + " sets of victories in turn.";
+    if (ruleSets.length > 1) document.getElementById("res-counted-self_play").textContent += " The games take turns at " + (["two", "three"][ruleSets.length - 2] || ruleSets.length) + " sets of allowed victories.";
     const drawRules = () => {
       const box = document.getElementById("res-rules-kind"), charts = document.getElementById("res-rules"), node = document.getElementById("res-say-rules");
       box.hidden = !ruleSets.length;
@@ -1452,12 +1452,12 @@
       node.replaceChildren(el("b", "", "With " + (said[0].off === "none" ? "every victory allowed" : RULES[said[0].off]) + ", " + pct(top.share) + " now end in a " + NAMES[top.v] + " victory"
         + (moved ? "; on " + day(then) + " it was " + pct(was) : "") + "."),
         why && why.until ? (within(why.since) ? " Between the dashed lines, " + days({ from: why.since, to: iso(Math.ceil(at(why.until)) - 1) }) + "," : " Until " + day(why.until.slice(0, 10)) + ", the dashed line,")
-          + " every seat moved its World Congress votes to the winning side, and " + pct(why.between[0] / why.between[1]) + " ended in a Diplomatic victory"
+          + " every player moved its World Congress votes to the winning side, and " + pct(why.between[0] / why.between[1]) + " ended in a Diplomatic victory"
             + (top.v === "diplomatic" ? "." : "; " + pct(said[0].won[VICTORIES.indexOf("diplomatic")] / plus(said[0].won)) + " do now.")
-          : why ? " Since " + day(why.since) + ", the dashed line, every seat moves its World Congress votes to the winning side. Played without it, " + pct(why.still[0] / why.still[1]) + " of the same games do." : "",
+          : why ? " Since " + day(why.since) + ", the dashed line, every player moves its World Congress votes to the winning side. Played without it, " + pct(why.still[0] / why.still[1]) + " of the same games do." : "",
         free.map(([off, was, now], i) => (i ? "; with Religious off too, " : " With " + RULES[off] + ", Culture wins ") + pct(now[0] / now[1])
           + (i ? "" : " since " + day(turned.since.slice(0, 10))) + ", up from " + pct(was[0] / was[1])).join("")
-          + (free.length ? ". A seat with no victory to play for now opens on Culture, not Science." : ""),
+          + (free.length ? ". A player with no victory of its own to aim for now tries for Culture first, not Science." : ""),
         said.slice(1).filter((one) => !free.some(([off]) => off === one.off)).map((one) => " With " + RULES[one.off] + ", " + pct(one.top.share) + " end in " + NAMES[one.top.v] + ".").join(""));
       charts.replaceChildren(...ruleSets.map(() => el("div")));
       ruleSets.forEach(([off, held], place) => {

@@ -165,7 +165,8 @@ NOTES = {
     "beliefs/follower/feed_the_world":
         "Shrines provide +2 Food and Temples +4, and each +1 Housing",
     "beliefs/enhancer/defender_of_the_faith":
-        "+3 Combat Strength when defending near friendly cities following this religion",
+        "+3 Combat Strength for your units that are attacked on the land of your own cities "
+        "that follow this religion",
     "beliefs/enhancer/holy_waters":
         "+20 healing for the founder's units near any city following this religion",
     "beliefs/follower/jesuit_education":
@@ -179,7 +180,21 @@ NOTES = {
     "beliefs/follower/zen_meditation": "+1 Amenity in cities with at least 1 specialty district",
     "beliefs/enhancer/holy_order": "Missionary and Apostle purchases cost 25% less",
     "beliefs/enhancer/just_war":
-        "+5 Combat Strength near foreign cities following this religion",
+        "+5 Combat Strength for your units on the land of another player's city that follows "
+        "this religion",
+    "beliefs/worship/cathedral":
+        "Unlocks the Cathedral: +3 Faith, and a slot for any Great Work",
+    "beliefs/worship/dar_e_mehr":
+        "Unlocks the Dar-e Mehr: +3 Faith and +3 Culture, and +1 Faith more for each era "
+        "since it was built or last repaired",
+    "beliefs/worship/gurdwara":
+        "Unlocks the Gurdwara: +3 Faith, +3 Food and +1 Housing",
+    "beliefs/worship/meeting_house":
+        "Unlocks the Meeting House: +3 Faith and +3 Production",
+    "beliefs/worship/synagogue":
+        "Unlocks the Synagogue: +9 Faith",
+    "beliefs/worship/wat":
+        "Unlocks the Wat: +3 Faith and +3 Science",
     "policies/agoge":
         "+50% Production toward Ancient and Classical melee, anti-cavalry, ranged and recon"
         " units.",
@@ -934,7 +949,7 @@ FILES = {
 }
 
 # What a district can be next to, besides another district
-# (``Rules::adjacency_count_of``).
+# (``Kinds::of_key``).
 ADJACENCY_KINDS = frozenset(
     """self river mountain forest rainforest natural_wonder reef
     great_barrier_reef geothermal_fissure pamukkale district city_center wonder

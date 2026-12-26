@@ -222,6 +222,21 @@ impl Game {
             .find(|way| (way.origin, way.dest) == (origin, dest))
     }
 
+    /// Foreign routes that cross the City Center of `city` and go on. As one
+    /// starts, the host adds it to `m_iNumForeignRoutesPassingThrough` of each
+    /// foreign City Center on its way (`b59834`), the one it ends in too.
+    pub(in crate::game) fn foreign_routes_through(&self, city: &City) -> f64 {
+        let crosses = |way: &&RouteWay| way.dest != city.id && way.tiles.contains(&city.pos);
+        let foreign = |way: &RouteWay| {
+            self.routes.iter().any(|route| {
+                (route.origin, route.dest) == (way.origin, way.dest) && route.owner != city.owner
+            })
+        };
+        (self.route_ways.iter().filter(crosses))
+            .filter(|way| foreign(way))
+            .count() as f64
+    }
+
     fn way_gold(&self, dest: &City, share: u16) -> f64 {
         if share == 0 {
             return 0.0;

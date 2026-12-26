@@ -9406,6 +9406,8 @@ fn advanced_trade_routes_value_named_great_person_destination_gold() {
         "great_person:strategic_destination_trade_gold".to_string(),
         2,
     );
+    assert_eq!(value(&game), city_bonus, "its owner cannot see the Iron");
+    game.players[1].techs.insert(crate::name!("bronze_working"));
     assert!(value(&game) > city_bonus);
 }
 

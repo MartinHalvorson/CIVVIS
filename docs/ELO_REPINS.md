@@ -3953,3 +3953,28 @@ The engine before this change measures **15,889 decisions /
 `0x4869_b978_5bf6_872d`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v144 (2026-12-25) — water under Sea Ice is no coast
+
+A city between Sea Ice and dry land has the Housing of a dry one and launches no ship
+without a Harbor. Seaside Resorts and Kilwa Kisiwani stand by the sea or by a Natural Wonder
+that is a lake, and such a lake makes a city coastal. The rules are in `FIDELITY.md`, "What
+a lake counts for".
+
+The engine before this change measures **16,075 decisions /
+`0x4869_b978_5bf6_872d`**. The corrected engine measures **15,759 decisions /
+`0xe29b_583d_305b_f82e`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v145 (2026-12-26) — a village's unit comes to the nearest city, and free units count
+
+A Builder, Trader or Scout from a village appears in the nearest city, and the Scout's reward
+is the strongest unit of its class. A Builder or Settler a city is given makes the next one
+dearer, as a trained one does. The rules are in `FIDELITY.md`, "Units nobody trained".
+
+The engine before this change measures **15,759 decisions /
+`0xe29b_583d_305b_f82e`**. The corrected engine measures **15,666 decisions /
+`0x8a0a_96be_63c3_9cce`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

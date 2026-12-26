@@ -432,6 +432,8 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Moved again by `data/cheat_scale.json`, a new file beside the ladder:
     // the two steps of the scale of cheating past Deity (Lv 9, Lv 10). No
     // shipped rung, number or rule changed.
+    // Moved again (2026-12-26) by the Aztecs' note: only luxuries of their own
+    // serve two more cities and add to an attack. No number changed.
     // Republican Legacy adds the wildcard and both specialty district
     // effects from Expansion2/Data/Expansion1_Governments.xml.
     // Tata and Ibuka extend the Information Era merchant queue. They grant
@@ -560,7 +562,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // belief; the rule is in `game/follower_beliefs.rs`.
     // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
     // abilities do; the rules are in `game/leader_learning.rs` and
-    // `game/city/districts/leader_adjacency.rs`.
+    // `game/adjacency/leaders.rs`.
     // 2026-12-24: America's, Byzantium's, China's, Phoenicia's and Sweden's notes
     // say what `game/leader_grants.rs` now gives them.
     // 2026-12-24: the Statue of Liberty brings no Settlers, the Chancery no spy
@@ -713,6 +715,8 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: Brazil's Carnival (`PROJECT_CARNIVAL`, `PROJECT_WATER_CARNIVAL`).
     // 2026-12-25: words only: each leader's agenda has its own name and says what
     // the leader goes by, here and in the game; four beliefs' sentences.
+    // 2026-12-25: the University of Sankore's 2 Science for a route from home are
+    // the sender's.
     // 2026-12-26: `parameters.json` has the World Congress's resolutions: the eras
     // and the amounts that stood in code.
     // 2026-12-25: words only: the 50 civilizations' notes, one line for their own
@@ -723,9 +727,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `giants_causeway`) into `data/modifiers.json` (`86 -> 101` bundles).
     // 2026-12-26: two beliefs say in two numbers what was one: Divine Spark's
     // Scientist (`library_gpp`) and Dance of the Aurora's Tundra Hills. Same rules.
+    // 2026-12-25, words only: the promotions say what they do, and seven Great People
+    // have the accents of their names.
+    // 2026-12-25: Catherine's Court Festival and Yongle's three Lijia projects.
+    // 2026-12-25, words only: the beliefs say what they pay, for what, and to whom.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:c7504d279c0ad392"
+        "fnv1a64:f3100ea04b30ad23"
     );
 }
 
@@ -1770,7 +1778,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     assert_eq!(rules.wonders.len(), 53);
     assert_eq!(rules.improvements.len(), 76);
     assert_eq!(rules.resources.len(), 52);
-    assert_eq!(rules.projects.len(), 33);
+    assert_eq!(rules.projects.len(), 37);
     let aid = rules
         .projects
         .get(&crate::name!("send_aid"))

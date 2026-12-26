@@ -281,7 +281,7 @@ impl Game {
             .map(|(_, _, _, luxury)| luxury)
     }
 
-    pub(super) fn keep_luxury_at_the_capital(&mut self, pid: usize, luxury: Name) {
+    pub(in crate::game) fn keep_luxury_at_the_capital(&mut self, pid: usize, luxury: Name) {
         if let Some(home) = self.home_capital(pid).map(|city| city.id) {
             let capital = self.cities.get_mut(&home).unwrap();
             capital.keepsakes.send_home(luxury);
@@ -385,12 +385,12 @@ impl Game {
     }
 
     /// Largest first; an Admiral's ship needs water beside the city, or a Harbor.
-    pub(super) fn cities_to_muster_in(&self, pid: usize, kind: &str) -> Vec<u32> {
+    pub(in crate::game) fn cities_to_muster_in(&self, pid: usize, kind: &str) -> Vec<u32> {
         let mut cities = self.player_city_ids(pid);
         if kind == "admiral" {
             cities.retain(|city| {
                 let city = &self.cities[city];
-                self.city_is_coastal(city)
+                self.city_center_is_a_port(city)
                     || self.city_has_active_district_family(city, crate::name!("harbor"))
             });
         }
