@@ -105,6 +105,10 @@ const _: () = {
 
 /// A city as the sender of Trade Routes. What does not depend on where a route goes is worked
 /// out once, for the first route that needs it.
+///
+/// Every amount here is a whole number of 256ths, which `f64` adds without rounding, so it does
+/// not matter in which order they are added. The percentages come last, in
+/// `with_leader_route_yields`.
 struct RouteSender<'a> {
     game: &'a Game,
     city: &'a City,
