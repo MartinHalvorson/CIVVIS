@@ -684,8 +684,9 @@ class Reload(unittest.TestCase):
         self.assertFalse(self.conn.execute("SELECT * FROM orders").fetchall())
 
     def test_a_backlog_starts_only_the_latest_game_and_wakes_its_worker(self):
-        self.send(self.loaded(1), self.game(1), self.board(1, 7), self.game(),
-                  self.loaded(2), self.game(2), self.board(2, 5))
+        with mock.patch.object(solo.watch, "_READ_BYTES", 17):
+            self.send(self.loaded(1), self.game(1), self.board(1, 7), self.game(),
+                      self.loaded(2), self.game(2), self.board(2, 5))
         self.start.assert_called_once()
         self.assertEqual(self.table.brains.seats, [2])
         self.assertEqual(self.journal(1), [])
@@ -698,6 +699,33 @@ class Reload(unittest.TestCase):
         self.send(self.game(), self.game(), self.loaded(1))
         self.send(self.game(1), self.board(1, 12))
         self.assertEqual(self.journal(1), [("loaded", None), ("state", 12)])
+
+    def test_repeated_refusals_during_a_backlog_cannot_seat_an_older_game(self):
+        before = [self.loaded(1), self.game(1), self.board(1, 7)]
+        after = [self.loaded(2), self.game(2), self.board(2, 5)]
+        records = [("CIVVISJSON " + json.dumps(r) + "\n").encode() for r in before + after]
+        self.log.write_bytes(b"".join(records))
+        original = self.relay._extract_raw
+
+        def refuse_second(line):
+            if '"t-p2"' in line:
+                raise MemoryError
+            return original(line)
+
+        with mock.patch.object(solo.watch, "_READ_BYTES", len(b"".join(records[:3]))), \
+                mock.patch.object(self.relay, "_extract_raw", refuse_second):
+            with self.assertRaises(MemoryError):
+                self.relay.pump()
+        self.start.assert_not_called()
+        with mock.patch.object(Path, "stat", side_effect=OSError(1450, "insufficient resources")):
+            with self.assertRaises(OSError):
+                self.relay.pump()
+        self.start.assert_not_called()
+        self.relay.pump()
+        self.start.assert_called_once()
+        self.assertEqual(self.table.brains.seats, [2])
+        self.assertEqual(self.journal(1), [])
+        self.assertEqual(self.journal(2), [("loaded", None), ("state", 5)])
 
     def test_a_failed_reset_cannot_start_workers_with_the_previous_games_answers(self):
         self.send(self.loaded(1), self.game(1), self.board(1, 12))

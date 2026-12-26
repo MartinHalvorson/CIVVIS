@@ -233,8 +233,8 @@ in 49 of 50 cases and at the accelerated rate immediately in none. All
 who launched later within 25 turns started at four or more.
 These checks use public standings, which can still change before resolution.
 
-**International Space Station and project production.** Gold and Silver
-earn +40% towards Space Race projects. Bronze earns +20%. The two
+**International Space Station and project production.** The top band
+earns +40% towards Space Race projects, the bottom band +20%. The two
 `ISS_*_TIER_SPACE_RACE_PRODUCTION` rewards apply to the four launches and
 both lasers. Train Astronauts earns points but has no Space Race flag.
 The bonus adds to other production modifiers in every city. It is
@@ -278,7 +278,7 @@ mistake.
 **The congress's choice among eligible competitions** is a draw, and nothing
 is offered before its lockout is over. See "Aid Requests are voted on".
 
-**Every player tied for the highest positive score gets Gold.** A competition
+**Every player tied for the highest positive score has first place.** A competition
 with no positive scores awards no points or Favor. Settlement still starts
 its lockout. The host records below distinguish an empty contest from a tie.
 
@@ -304,17 +304,29 @@ every other kind for sixty turns.
 ### Competition ranks and Favor
 
 Sort the positive scores in descending order, then by ascending player ID.
-Number the places from zero. All leaders get Gold, even if they occupy
-several places. Of the remaining players, those through `floor(n / 4)`
-inclusive get Silver and those through `floor(n / 2)` inclusive get Bronze.
-Here `n` counts positive scorers. With six distinct positive scores, the
-awards are Gold, Silver, Bronze, Bronze and two places without a prize.
+Number the places from zero. `EmergencyRewards` has three prizes, each with a
+requirement of its own, and the installed library shows what they ask (2026-12-25).
+`n` counts positive scorers:
 
-`EmergencyRewards` and `ModifierArguments` supply the amounts. Gold earns
-the first-place points and the top-tier Favor. Silver earns the top-tier
-Favor. Bronze earns the bottom-tier Favor.
+| Prize | `REQUIREMENT_PLAYER_GOT_…_IN_EMERGENCY` | Met by |
+|---|---|---|
+| `FirstPlace` | `FIRST_PLACE` | every score that equals the best |
+| `TopTier` | `HIGH_TIER_SCORE` | places through `floor(n / 4)` inclusive |
+| `BottomTier` | `LOW_TIER_SCORE` | the places after those, through `floor(n / 2)` inclusive |
 
-| Competition | Gold points | Gold or Silver Favor | Bronze Favor |
+A sole leader has the first two. **A co-leader has first place and the band of its
+place**: of two equal scores the second has the bottom band, of three the third has no
+band. The engine gave every leader the top one. In 420 live games 101 competitions
+ended with a tie for the lead, and in 41 of them a leader stood outside the top band.
+The panel hides it, because it shows a leader as first whatever its band; its bands
+agree with this table at all 94,942 places in those games. 🟡 The Favor of a leader
+outside the top band is read from the library alone: the logs show no Favor but our
+own seat's, which comes first in every tie.
+
+With six distinct positive scores, the first two have the top band, the next two the
+bottom one and the last two nothing. `ModifierArguments` supplies the amounts.
+
+| Competition | First-place points | Top-band Favor | Bottom-band Favor |
 |---|---:|---:|---:|
 | Aid requests and Climate Accords | 2 | 100 | 50 |
 | World's Fair, World Games and International Space Station | 1 | 50 | 0 |
@@ -359,22 +371,23 @@ carry the rivals' emissions.
 
 ### What the World's Fair pays
 
-Gold earns 100 points in every Great Person class
-(`WORLD_FAIR_FIRST_PLACE_GREAT_PERSON_POINTS`, Amount 100). Gold and Silver earn two
+First place earns 100 points in every Great Person class
+(`WORLD_FAIR_FIRST_PLACE_GREAT_PERSON_POINTS`, Amount 100). The top band earns two
 random Inspirations among the Industrial to Information civics
-(`WORLD_FAIR_TOP_TIER_CULTURE`, Amount 2) and Bronze earns one
+(`WORLD_FAIR_TOP_TIER_CULTURE`, Amount 2) and the bottom band one
 (`WORLD_FAIR_BOTTOM_TIER_CULTURE`, Amount 1). We paid only the Diplomatic Victory
 Point and the Favor until 2026-12-24.
 
 The logged games are all at Online speed, so the speed does not scale the points:
 in 37 of 39 wins at least five classes rose by 100 on the turn of the award, and
-the Prophet's points rose by 100 in as many. On award turns that finished no civic of our own, Gold gained
-two Inspirations 25 times of 26, Silver 6 of 6, and Bronze one 21 times of 23.
+the Prophet's points rose by 100 in as many. On award turns that finished no civic of our own, first place
+gained two Inspirations 25 times of 26, the rest of the top band 6 of 6, and the
+bottom band one 21 times of 23.
 
 ### World Games Tourism
 
-Gold earns 2 Tourism per Campus and the top venue award. Gold and Silver
-earn 2 per Stadium and Aquatics Center. Bronze earns 1 per venue. The
+First place earns 2 Tourism per Campus. The top band earns 2 per Stadium
+and Aquatics Center, the bottom band 1. The
 five World Games district modifiers in `EmergencyRewards` check the
 district type and, for a venue, the building in that city. The award
 follows the player's completed districts, including replacements, before
@@ -514,6 +527,31 @@ the expansions replaced; no such action is in the table.
 
 `research_agreements` is gone from `data/tree_effects.json`, and with it the wait
 for Scientific Theory in `research-alliance-first`.
+
+## What a Research Alliance pays (2026-12-25)
+
+The rows hold a 30 for the second level and a 10 for the third. What the numbers do is
+in the installed `GameCore_XP2.dll`.
+
+| Rule | Shipped | CIVVIS before |
+|---|---|---|
+| When the second level shares a Eureka | 30 turns (20 on Online) after the alliance was signed or renewed (`58f6c8`). It runs that long, so the Eureka comes once, on its last turn, if level 2 is reached by then | on turns 20, 40, 60 of the game |
+| Which technology | of those the ally knows or has a Eureka for, and we have neither of: the last in the order of the `Technologies` rows, those marked `Critical` before all others, and never Future Tech (`a3d0e8`) | the oldest and cheapest |
+| What the Eureka is worth | what any Eureka is, so the whole technology for Babylon (`a3b250`) | it was marked, and paid nothing |
+| The third level's 10% | of one's own Science, added to the percentages of city-states and Great People (`a391dc`, "+10% Science") | a tenth of the ally's cities' Science |
+| The Cultural Alliance's 10% | a tenth of the ally's cities' Culture, turned into a percentage of our finished total and added to the other percentages (`8ddeb4`), so with 30% from Antananarivo it is worth 1/1.3 of itself | the tenth, whole |
+
+Refining and Buttress are rows of Gathering Storm, behind all of the older game's, so
+they are shared before anything that is not `Critical`. `Critical` are Rocketry, Nuclear
+Fission, Lasers, Stealth Technology, Nuclear Fusion and the Future era's seven.
+
+In the newest 330 games six Research Alliances of level 2 were seen on their last turn.
+Two gave us a Eureka on it, Rocketry and Nanotechnology; on the other 81 turns at level 2
+three came. The other four gave nothing, and the logs do not say what those allies knew.
+No alliance in them reached the third level, so its percentage rests on the library alone.
+
+The Tourism share of a Cultural Alliance (`925a28`, 20% of the ally's cities' Tourism) is
+as we had it.
 
 ## Online Space Race production
 
@@ -2524,9 +2562,9 @@ plot one further on for four of its six directions. 🟡 `GetInlandCorner` and
 `FindWater` are compiled; CIVVIS's read of them is unchanged. `StampContinents` has
 [its own section](#how-land-becomes-continents-2026-12-25). 🟡 `InlandSea.lua` lays its rivers outward from its sea and
 `Lakes.lua` places its own lakes; both worlds still take the common passes.
-🟡 The division of the land into one region for each start is compiled, and so
-is the score that puts a region's plots in order. Both remain CIVVIS's own. What
-a site has to pass is the script's ([start sites](#closed-the-tests-a-start-site-has-to-pass)).
+The division of the land among the starts, and the score that puts a part's
+plots in order, have [their own section](#how-the-land-is-dealt-among-the-starts-2026-12-25).
+What a site has to pass is the script's ([start sites](#closed-the-tests-a-start-site-has-to-pass)).
 
 ## Closed: continent seams, volcanoes, fissures, lakes and the Woods roll
 
@@ -3028,16 +3066,10 @@ passes every test below, in this order. Where none does, it takes the best of
 those that got furthest. CIVVIS took bare Grassland and Plains by its own score
 and asked none of it. The code is `src/mapgen/starts/sites.rs`.
 
-**What "best" means** is `StartPositioner.GetPlotFertility`, which is compiled.
-455 recorded starts, each set against the plots within four of it that pass the
-same tests, say it is the ground of the site itself. The game takes a site on
-Hills 3.7 times as often as a bare one, on a river 3.1 times, beside a Mountain
-3.0 times, and in Woods or Rainforest 2.2 times. Grassland or Plains,
-Floodplains, the coast and the yields of the rings make no difference that can
-be measured. Knowing the four does not name the start: the recorded choice is
-spread as a draw by those odds would be, so CIVVIS draws. It no longer moves a
-start afterwards to even out the regions, which the game's Standard start
-positions do not do.
+**What "best" means** is `StartPositioner.GetPlotFertility`, which is read in
+[the next section](#how-the-land-is-dealt-among-the-starts-2026-12-25). CIVVIS
+does not move a start afterwards to even out the regions, which the game's
+Standard start positions do not do.
 
 | Test | Major | City-state |
 |---|---|---|
@@ -3057,18 +3089,17 @@ World here, which the game does not have.
 
 | Major starts | Live | CIVVIS before | CIVVIS now |
 |---|---:|---:|---:|
-| no fresh water and no coast | 0 of 982 | 8% | 0 of 432 |
-| 2 or more impassable neighbors | 0 | 4% | 0 |
-| no luxury within 2 | 2% | 31% | 0 |
-| on Hills | 55% | 21% | 46% |
-| on Woods, Rainforest, Marsh or another feature | 63% | 0 | 56% |
+| no fresh water and no coast | 0 of 982 | 8% | 0 of 720 |
+| 2 or more impassable neighbors | 0 | 4% | 1 |
+| no luxury within 2 | 2% | 31% | 1 |
+| on Hills | 55% | 21% | 47% |
+| on Woods, Rainforest, Marsh or another feature | 63% | 0 | 70% |
 
-CIVVIS's six stock scripts at Small, 12 worlds each. In a later count, 24 worlds
-each, 858 of 864 starts pass every test; two have no luxury in reach, and one of
-those no water either. The nearest rival Capital is 11 to 17 tiles away for four in
-five on Continents, with a median of 12; 71 recorded six-player games give 11
-to 18 and 13. 🟡 Why fewer stand on Hills than in the
-recorded games is not settled.
+CIVVIS now is 120 worlds of Continents at Small; before it was six stock scripts, 12
+worlds each. Of those 720 starts 717 pass every test, and so do 862 of 864 on
+Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas and Water World, 24 worlds
+each. Island Plates has 138 of 144. 🟡 Why fewer stand on Hills than in the recorded
+games, and more on a feature, is not settled.
 
 **Production is topped up and Food is not.** A major that passed every test, and
 whose six neighbours pay less than 5 Production between them or 2 at best, is
@@ -3087,6 +3118,84 @@ the same.
 🟡 The Secret Societies mode puts a Ley Line within two plots of each major
 (`__AddLeyLine`). CIVVIS does not.
 
+## How the land is dealt among the starts (2026-12-25)
+
+`StartPositioner` is compiled, and is read here in the installed game's own
+library. The order `table.sort` leaves equals in is read in its executable, and
+the rest in `AssignStartingPlots.lua`. CIVVIS grew one region a seat out of each
+landmass and drew a plot by odds taken from recorded starts. The code is
+`crates/civvis-mapgen/src/mapgen/starts/regions.rs`.
+
+**What a plot is worth.** Two for each point of its own yields and one for Gold,
+its resource's yield counted, seen or not. On top: 2 for fresh water, 1 for a river, 1
+for each Mountain beside it, 1 beside a Natural Wonder, 5 for a luxury and 5 for a
+strategic resource that shows within one era of the start (Horses and Iron in an
+Ancient one). Tundra takes 5 off. Snow, a Mountain and any plot beside Ice are
+worth nothing.
+
+**How the land is cut.**
+
+1. Plots are added up by continent and landmass. Land under a floor is no
+   civilization's: 300 on Pangaea, 200 on Inland Sea, 175 on Primordial, 150 on
+   Continents and most others, 110 on Small Continents and Seven Seas, 85 on
+   Island Plates. City-states take land from 50 up, 25 and 5 on the last three.
+2. Each seat goes to the land with the most worth for each seat it would hold.
+3. Land with more than one is cut across its longer side in two or three, and so
+   on by a fixed table until no part holds more than one. Five seats are cut six
+   ways, seven eight, and ten to twelve twelve.
+4. The richest parts get the civilizations. The poorest of those settles first.
+
+**Which plot of its part.** The best, by worth less up to a tenth for its rows
+from the middle and a tenth for its columns, that passes
+[the tests](#closed-the-tests-a-start-site-has-to-pass). Nothing within four plots
+of a cut is worth anything. For a cut between west and east the library compares
+the plot's *row* with the cut's column, so on most eastern parts no plot is worth
+anything, and the first in the sort's own order that passes is taken. CIVVIS does
+the same.
+
+**City-states** are dealt every part over again and the poor land besides, by
+what it is worth once ground near a civilization is written down. The library
+halves that zone again for each start it asks after: 3 plots about the first, 1
+about the second, none from the third on. They take the plot that is worth most
+in itself. On a water map they may stand 6 plots from a civilization, not 7.
+
+| Continents, Small, six civilizations and nine city-states | Live | CIVVIS |
+|---|---:|---:|
+| Worlds | 228 | 120 |
+| No better ground within three | 52% | 55% |
+| Nearest rival Capital: 10%, median, 90% | 11, 13, 18 | 11, 13, 18 |
+| Nearest city-state: median, 90%, most | 8, 10, 19 | 7, 10, 19 |
+| City-states 5 plots or less from another | 2.7% of 1,538 | 2.1% of 1,080 |
+| City-states 6 plots or less from a civilization | 5.2% of 1,543 | 0.5% of 1,080 |
+| Civilizations that are the nearest to no city-state | 16% of 504 | 16% of 720 |
+
+The best-ground row asks whether any plot within three that passes the same tests
+is worth more. By chance it would be 15%. The distances live are between Capitals,
+and between starts here; a Settler that walks before it founds is the likely cause
+of the 5.2%. The live rows about the nearest city-state are from the 84 games with
+all fifteen seen. CIVVIS used to promise every civilization its share of the
+city-states, which the game does not.
+
+🟡 On Island Plates, Small Continents and Water World about a quarter of the
+city-states stand at the 6 plots that a water map allows.
+
+🟡 A site under four plots from another start is never taken, as no city could be
+founded there; the game takes one where a part has nothing better. 🟡 More than 24
+seats on one land are cut in thirds, where the game's table ends. 🟡 A globe with no
+chart has no rows to cut by, and keeps CIVVIS's own division with the plots ranked
+by worth.
+
+**Kupe opens at sea** (`Leaders_XP2.OceanStart`): all 9 of his recorded starts.
+Eight of them have open water three plots every way. The ninth map, a Pangaea, had
+no such place. CIVVIS dealt him land. Now he takes no part in the
+division, and is placed last (`PlaceOceanStartCivs`, `crates/civvis-mapgen/src/mapgen/starts/at_sea.rs`):
+of the plots with open Ocean three plots every way, the one farthest from every
+other civilization. City-states are not asked after. A map with fewer than eight
+such stretches of Ocean gives him land, and so do CIVVIS's own Tenins Ball with
+four seats, a globe with no chart and a board smaller than Duel. True Start Earth
+keeps him in New Zealand. 🟡 Of plots equally far the library's sort may take
+another than the first. That he goes farthest from the others was read in the library
+and not checked against the logs.
 
 ## Seven Seas, Continents & Islands and Primordial (2026-12-25)
 
@@ -3277,13 +3386,11 @@ ground around it (`__AddResourcesBalanced`):
 - **Each strategic resource of the opening era and the eras beside it is within
   three plots,** laid within two where one of them can take it. From the Ancient
   era that is Horses and Iron (`RevealedEra` files Iron under Classical).
-- 🟡 **No luxury and no bonus resource is added.** The script has a loop for each,
+- **No luxury and no bonus resource is added.** The script has a loop for each,
   which runs while the fertility of the start's own plot is at least 250 or 75.
-  `GetPlotFertility` is compiled. Its shipped terms are 1 for a river or a
-  Mountain, 2 for fresh water and 5 for a luxury, `Continents.lua` asks 150 of a
-  whole region, and 455 recorded starts were chosen by their own plot alone. So
-  a plot cannot come near 75. This is read from the script and not checked against
-  a recorded Balanced game.
+  A plot's fertility is [twice its yields and at most 15 more](#how-the-land-is-dealt-among-the-starts-2026-12-25),
+  so it never comes near either. This is not checked against a recorded Balanced
+  game.
 
 **Legendary** keeps Standard's tests, asks for no distance from a Natural Wonder,
 lays the same strategic resources, and shares out three luxuries and five bonus
@@ -8656,12 +8763,10 @@ order given.
 `DIPLO_STATE_DECLARED_FRIEND` alone): all 78 of ours were signed by one, 3 of them on the
 turn of the friendship itself. One offer may still ask for both.
 
-**The third level of a Research Alliance** pays a tenth of the ally's Science "when you
+**The third level of a Research Alliance** pays "when you
 or your ally are researching a tech that the other has completed, or are researching the
-same tech" (`LOC_ALLIANCE_LV3_RESEARCH_EFFECT_1`); we paid it always. 🟡 From the
-text alone: the row holds only the 10, the logs do not carry an Alliance's level, and
-whose Science the tenth is taken from is read off the modifier's name
-(`SCIENCE_FROM_ALLY`).
+same tech" (`LOC_ALLIANCE_LV3_RESEARCH_EFFECT_1`); we paid it always. What it pays is
+under "What a Research Alliance pays" below.
 
 The controllers do not yet count the allies who would answer when they choose a war.
 
