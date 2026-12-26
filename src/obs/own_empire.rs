@@ -2,6 +2,35 @@
 
 use super::*;
 
+/// The Science and Culture already paid toward each technology and civic that
+/// is neither known nor under study.
+fn banked_study(g: &Game, pid: usize) -> Value {
+    let p = &g.players[pid];
+    let techs: BTreeSet<Name> = p
+        .boosted_techs
+        .iter()
+        .chain(p.banked_eurekas.keys())
+        .copied()
+        .collect();
+    let civics: BTreeSet<Name> = p
+        .boosted_civics
+        .iter()
+        .chain(p.banked_inspirations.keys())
+        .copied()
+        .collect();
+    let techs: BTreeMap<&str, f64> = techs
+        .iter()
+        .filter(|node| !p.techs.contains(*node) && p.research.as_deref() != Some(node.as_str()))
+        .map(|node| (node.as_str(), round1(g.banked_science(pid, *node))))
+        .collect();
+    let civics: BTreeMap<&str, f64> = civics
+        .iter()
+        .filter(|node| !p.civics.contains(*node) && p.civic.as_deref() != Some(node.as_str()))
+        .map(|node| (node.as_str(), round1(g.banked_culture(pid, *node))))
+        .collect();
+    json!({ "techs": techs, "civics": civics })
+}
+
 /// The document's `me`: the seat's own treasury, research, government,
 /// diplomacy and holdings, as only it or a spectator of it is told them.
 pub(super) fn own_empire(viewer: &Viewer) -> Value {
@@ -43,6 +72,9 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
         "outer_system_great_person": OUTER_SYSTEM_GREAT_PERSON,
         "sees_exoplanet": omniscient || p.science_projects.contains(EXOPLANET_EYE),
         "exoplanet_eye": EXOPLANET_EYE,
+        // What waits on each technology and civic not under study: its boost,
+        // and what was put into it before the player turned to another.
+        "banked_study": banked_study(g, pid),
         "civics": p.civics, "civic": p.civic,
         "civic_progress": round1(p.civic_progress),
         "government": p.government,

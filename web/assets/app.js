@@ -861,13 +861,20 @@ const INTERFACE_MODE_NOTE = {
   paradrop: "PARADROP — click a lit tile to come down on (Esc to cancel)",
   airlift: "AIRLIFT — click a lit tile by another Airport or Airstrip (Esc to cancel)",
 };
+// The tiles across a tile's edges, by key: on a globe the next tile can be a
+// distant row and column.
+function besideKeys(pos) {
+  const cell = planetMap() && PLANET?.cells?.get(key(pos));
+  return cell ? cell.nbrs : DIRS.map(d => key(canonPos([pos[0] + d[0], pos[1] + d[1]])));
+}
 // The selected unit's orders to fly somewhere, for `mode` "paradrop" or
 // "airlift"; null for every other mode. An airlift is a move past the next tile.
 function flightOrders(mode) {
   if (!sel || !state || (mode !== "paradrop" && mode !== "airlift")) return null;
+  const beside = new Set(besideKeys(sel.pos));
   return (state.legal_actions || []).filter(action => action.unit === sel.id &&
     (mode === "paradrop" ? action.type === "paradrop"
-      : action.type === "move" && whexDist(sel.pos, action.to) > 1));
+      : action.type === "move" && !beside.has(key(action.to))));
 }
 // The tiles the map lights for the selected unit: where it can walk this turn,
 // or where the flight that is armed can take it.
@@ -30140,23 +30147,25 @@ function empireBadge(tab) {
         !(city.queue && city.queue.length) &&
         state.legal_actions.some(a => a.type === "produce" && a.city === city.id)).length;
     case "government":
-      return emptyPolicySlots() + legalFor("government").length;
+      return (legalFor("slot_policy").length ? emptyPolicySlots() : 0) +
+        (!me.government && legalFor("government").length ? 1 : 0);
     case "religion":
       return (legalFor("choose_pantheon").length ? 1 : 0) +
         (legalFor("found_religion").length ? 1 : 0) +
-        legalFor("evangelize_belief").length;
+        (legalFor("evangelize_belief").length ? 1 : 0);
     case "people":
-      return legalFor("recruit_great_person").length;
+      return new Set(legalFor("recruit_great_person").map(act => act.kind)).size;
     case "governors":
-      return (me.governor_titles_available || 0) + legalFor("assign_governor").length;
+      return (me.governor_titles_available || 0) + (!legalFor("assign_governor").length ? 0
+        : Object.values(me.governor_roster || {}).filter(posting => posting.city === null).length);
     case "states":
       return me.envoys_free || 0;
     case "trade":
       return Math.max(0, (me.trade_capacity || 0) - (me.routes || []).length);
     case "spies":
-      return legalFor("assign_spy").length + legalFor("promote_spy").length;
+      return new Set([...legalFor("assign_spy"), ...legalFor("promote_spy")].map(act => act.spy)).size;
     case "era":
-      return legalFor("choose_dedication").length;
+      return legalFor("choose_dedication").length ? me.dedication_choices || 1 : 0;
     default: return 0;
   }
 }
@@ -32426,7 +32435,7 @@ function unitPlaque(u, {linked, escortName}) {
     linked ? `🔗 Escort with ${escortName || `#${u.linked_to}`}` : "",
     u.religion ? titleCase(u.religion) : "",
     u.charges ? `${u.charges} charge${u.charges === 1 ? "" : "s"}` : "",
-    u.obsolete ? `<span class="obsolete">Obsolete</span>` : "",
+    u.obsolete ? `<span class="obsolete" title="A newer unit has taken its place, so no more can be built">Obsolete</span>` : "",
   ].filter(Boolean);
   return `<div class="ubar-head">` +
     `<span class="ubar-name">${escapeAttr(titleCase(u.type))}` +
@@ -32476,9 +32485,9 @@ function drawUbar() {
     if (a.type === "found_city")
       h += `<button onclick='send({type:"found_city",unit:${u.id}})'>🏛 Found city</button>`;
     if (a.type === "improve")
-      h += `<button onclick='send({type:"improve",unit:${u.id},improvement:"${a.improvement}"})'>⚒ ${a.improvement.replaceAll("_"," ")}</button>`;
+      h += `<button onclick='send({type:"improve",unit:${u.id},improvement:"${a.improvement}"})'>⚒ ${titleCase(a.improvement)}</button>`;
     if (a.type === "improve_beside")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ ${a.improvement.replaceAll("_"," ")} @ ${a.pos.join(",")}</button>`;
+      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ ${titleCase(a.improvement)} on the next tile, ${targetWords(a.pos)}</button>`;
     if (a.type === "contribute_project") {
       const city = state.cities.find(candidate => candidate.id === a.city);
       h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>🚀 Contribute to ${city ? city.name : "project"}</button>`;
@@ -32492,15 +32501,15 @@ function drawUbar() {
     if (a.type === "clear_contamination")
       h += `<button onclick='send(${JSON.stringify(a)})'>☢ Clear contamination</button>`;
     if (a.type === "coastal_raid")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☠ Coastal raid @ ${a.target.join(",")}</button>`;
+      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☠ Coastal raid: ${targetWords(a.target)}</button>`;
     if (a.type === "air_rebase")
-      h += `<button onclick='send(${JSON.stringify(a)})'>✈ Rebase @ ${a.to.join(",")}</button>`;
+      h += `<button onclick='send(${JSON.stringify(a)})'>✈ Rebase to ${targetWords(a.to)}</button>`;
     if (a.type === "air_strike")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✈ Air strike @ ${a.target.join(",")}</button>`;
+      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✈ Air strike: ${targetWords(a.target)}</button>`;
     if (a.type === "air_pillage")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✈ Air pillage @ ${a.target.join(",")}</button>`;
+      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✈ Air pillage: ${targetWords(a.target)}</button>`;
     if (a.type === "priority_target")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⌖ Priority target @ ${a.target.join(",")}</button>`;
+      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⌖ Priority target: ${targetWords(a.target)}</button>`;
     if (a.type === "air_patrol")
       h += `<button onclick='send(${JSON.stringify(a)})'>✈ Air patrol</button>`;
     if (a.type === "swap") {
@@ -32516,7 +32525,7 @@ function drawUbar() {
     if (a.type === "disband_unit")
       h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✖ Disband</button>`;
     if (a.type === "fortify")
-      h += `<button title="Fortify (F)" onclick='send({type:"fortify",unit:${u.id}})'>⛨ Fortify</button>`;
+      h += `<button title="Dig in: stronger in defence until it moves (F)" onclick='send({type:"fortify",unit:${u.id}})'>⛨ Fortify</button>`;
     if (a.type === "upgrade_unit")
       h += `<button class="primary" onclick='send({type:"upgrade_unit",unit:${u.id}})'>⬆ Upgrade to ${titleCase(u.upgrade.to)} (${Math.round(u.upgrade.gold)} gold)</button>`;
     if (a.type === "promote") {
@@ -32526,7 +32535,7 @@ function drawUbar() {
     if (a.type === "upgrade")
       h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>⬆ Upgrade to ${titleCase(a.to)}</button>`;
     if (a.type === "combine_units")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚔ Form ${formationName(u.type, u.formation === 1 ? 2 : 1)} with #${a.unit === u.id ? a.with : a.unit}</button>`;
+      h += `<button onclick='send(${JSON.stringify(a)})'>⚔ Form ${formationName(u.type, u.formation === 1 ? 2 : 1)} with the ${titleCase(u.type)} beside it</button>`;
     if (a.type === "link_units") {
       const peerId = a.unit === u.id ? a.with : a.unit;
       const peer = state.units.find(candidate => candidate.id === peerId);
@@ -32538,9 +32547,9 @@ function drawUbar() {
     if (a.type === "spread")
       h += `<button onclick='send(${JSON.stringify(a)})'>☼ Spread religion</button>`;
     if (a.type === "theological_attack")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☼ Theological attack @ ${a.target.join(",")}</button>`;
+      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☼ Theological attack: ${targetWords(a.target)}</button>`;
     if (a.type === "condemn_heretic")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⚔ Condemn Heretic #${a.target_unit}</button>`;
+      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⚔ Condemn Heretic: ${titleCase((state.units.find(unit => unit.id === a.target_unit) || {}).type || "unit")}</button>`;
     if (a.type === "plunder_trade_route")
       h += `<button class="primary" title="Ends the Trade Route on this tile and takes Gold for it; uses the rest of this unit's turn" onclick='send(${JSON.stringify(a)})'>⚔ Plunder Trade Route</button>`;
     if (a.type === "heal_religious")
@@ -34943,7 +34952,7 @@ function treeAbilityText(key, value) {
 // rather than as a wall of "Unlocks Building: … · District: …".
 function treeChips(spec, node) {
   const words = (RULES.tree_words || {})[node] || {};
-  const chips = (spec.unlocks || []).map(unlock => {
+  const chips = treeUnlocks(spec).map(unlock => {
     const cls = unlock.kind === "policy"
       ? `k-policy slot-${escapeAttr(policySlotOf(unlock.id))}` : `k-${escapeAttr(unlock.kind)}`;
     return `<span class="tn-chip ${cls}" title="${escapeAttr(`${titleCase(unlock.kind)}: ${titleCase(unlock.id)}`)}">` +
@@ -34995,7 +35004,7 @@ function openTree(kind) {
   const speed = gameSpeedPercent() / 100;
   const nodeTurns = (cost, name) => {
     if (perTurn <= 0) return null;
-    const banked = name === current ? progress : 0;
+    const banked = name === current ? progress : studyBanked(kind, name);
     return Math.max(1, Math.ceil((cost * speed - banked) / perTurn));
   };
   const turnsText = turns => turns ? `${turns} turn${turns === 1 ? "" : "s"}` : "";
@@ -35019,7 +35028,7 @@ function openTree(kind) {
       const canPick = avail && !current;
       const planned = plan.indexOf(n);
       const turns = completed ? null : nodeTurns(s.cost, n);
-      const unlocks = (s.unlocks || []).map(u => titleCase(u.id));
+      const unlocks = treeUnlocks(s).map(u => titleCase(u.id));
       const why = completed
         ? `Already ${techs ? "researched" : "studied"}`
         : n === current
@@ -38499,7 +38508,7 @@ function standingNotices() {
     if (!Array.isArray(alert.camp)) continue;
     out.push({kind: `barb:${key(alert.camp)}`, icon: "☠", tone: "bad",
       label: "A barbarian camp has your scent",
-      detail: alert.target ? `Raiders are heading for ${alert.target.join(",")}.`
+      detail: alert.target ? `Raiders are heading for ${targetWords(alert.target)}.`
         : "Its scouts have found you.", pos: alert.camp});
   }
   for (const city of state.cities) {
@@ -38533,7 +38542,10 @@ function captureTurnNotices() {
     noticeLog.push({kind: `law:${law.key}`, turn: state.turn, icon: "⚖", tone: "good",
       label: `World Congress passed ${law.title}`, detail: law.words, act: () => focusSection("politicssec")});
   knownLaws = new Set(laws.map(law => law.key));
+  // Another leader's opinion is news. Our own leader's is the player's to have.
+  const ours = new RegExp(`^${(state.players[0] || {}).civ} (?:no longer )?(?:dis)?approves of `);
   for (const event of fresh) {
+    if (event.category === "Diplomacy" && ours.test(event.text)) continue;
     const kind = `ev:${event.turn}:${event.text}`;
     if (noticeDismissed.has(kind)) continue;
     noticeLog.push({kind, turn: event.turn, pos: event.pos,
@@ -38695,13 +38707,14 @@ function actionOptionsFor(next) {
     return names.slice(0, ACTION_OPTION_CAP).map(n => {
       const cost = science ? techCost(n) : civicCost(n);
       const has = boosted.includes(n);
-      const turns = perTurn > 0 ? Math.max(1, Math.ceil(cost / perTurn)) : null;
+      const paid = studyBanked(tree, n);
+      const turns = perTurn > 0 ? Math.max(1, Math.ceil((cost - paid) / perTurn)) : null;
       return actionOption({icon: science ? "⌬" : "❦",
         name: escapeAttr(studyName(tree, n)) + (has ? ` <span class="boost">⚡</span>` : ""),
         note: `${Math.round(cost)} · ${turns ? `${turns}t` : "∞"}`,
         onclick: `pickTree(${JSON.stringify(tree)},${JSON.stringify(n)})`,
         title: `${studyName(tree, n)} — ${Math.round(cost)} ${science ? "science" : "culture"}` +
-          (has ? ", boosted" : "")});
+          (paid ? `, ${Math.round(paid)} already paid${has ? " by its boost" : ""}` : has ? ", boosted" : "")});
     }).join("") + actionMore(names.length, `openTree(${JSON.stringify(tree)})`,
       science ? "Technology tree" : "Civics tree");
   }
@@ -38746,7 +38759,8 @@ function actionOptionsFor(next) {
     const waiting = unitsNeedingOrders();
     return waiting.slice(0, ACTION_OPTION_CAP).map(unit => actionOption({icon: "⚑",
       name: escapeAttr(titleCase(unit.type)) + (unit.level > 1 ? ` <small>★${unit.level}</small>` : ""),
-      note: `${Math.round(unit.hp)} hp · ${Math.round(unit.moves_left * 10) / 10} mp · ${unit.pos.join(",")}`,
+      note: `${unitHasHealth(unit) ? `${Math.round(unit.hp)} health · ` : ""}` +
+        `${Math.round(unit.moves_left * 10) / 10} move${+unit.moves_left === 1 ? "" : "s"} left`,
       onclick: `selectUnitById(${unit.id})`, cls: sel && sel.id === unit.id ? "primary" : "",
       title: "Select this unit — its orders are on the unit panel"})).join("") +
       (waiting.length > ACTION_OPTION_CAP
@@ -39072,9 +39086,7 @@ function exploreFrontier(from) {
   let best = null, bestDist = Infinity;
   for (const t of state.map.tiles) {
     if (t.terrain === "mountain") continue;
-    let frontier = false;
-    for (const d of DIRS) if (!nbrTile(t.pos, d)) { frontier = true; break; }
-    if (!frontier) continue;
+    if (besideKeys(t.pos).every(beside => TMAP.has(beside))) continue;
     const dist = whexDist(from, t.pos);
     if (dist > 0 && dist < bestDist) { bestDist = dist; best = t.pos; }
   }

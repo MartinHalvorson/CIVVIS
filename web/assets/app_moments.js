@@ -155,6 +155,31 @@ const MOMENT_KINDS = [
   {kicker: "Civic completed", test: /^(.+?) completed (?:the )?(.+) civic$/, sound: "civic",
    name: match => match[2], category: "Culture", unlocks: "civics"},
 ];
+// What a technology or civic unlocks for the civilization on screen. As in
+// Civilization VI, another people's unique units and buildings are not among
+// it, nor is anything our own unique ones take the place of.
+function treeUnlocks(spec) {
+  const civ = state?.players?.[state.player ?? state.view_player]?.civ;
+  const tables = ["units", "buildings", "districts", "improvements"];
+  const rule = entry => RULES[`${entry.kind}s`]?.[entry.id];
+  const replaced = new Set(!civ ? [] : tables.flatMap(table => Object.values(RULES[table] || {}))
+    .filter(row => row.unique_to === civ && row.replaces).map(row => row.replaces));
+  return (spec?.unlocks || []).filter(entry =>
+    !civ || !rule(entry) || (rule(entry).unique_to ? rule(entry).unique_to === civ : !replaced.has(entry.id)));
+}
+// Who or what stands on a tile an order is aimed at. A row and a column of the
+// map tell a player nothing.
+function targetWords(pos) {
+  const at = thing => thing.pos[0] === pos[0] && thing.pos[1] === pos[1];
+  const city = (state.cities || []).find(at), unit = city ? null : (state.units || []).find(u => at(u) && u.owner !== 0);
+  if (city) return city.name;
+  const tile = unit ? null : TMAP.get(key(pos));
+  return unit ? `${(state.players[unit.owner] || {}).civ || ""} ${titleCase(unit.type)}`.trim()
+    : titleCase(tile?.wonder || tile?.district || tile?.improvement || tile?.terrain || "tile");
+}
+// The turns a technology or civic takes from here, with its Eureka or
+// Inspiration and any earlier work on it already paid.
+const studyBanked = (tree, name) => Number(state.me?.banked_study?.[tree]?.[name]) || 0;
 let momentUnlocksRules = null, momentUnlocksIndex = null;
 function momentUnlocks(table, name) {
   if (momentUnlocksRules !== RULES) {
@@ -169,7 +194,7 @@ function momentUnlocks(table, name) {
     momentUnlocksIndex.set(table, byName);
   }
   const spec = byName.get(name.toLowerCase());
-  const list = (spec?.unlocks || []).map(entry => titleCase(entry.id)).slice(0, 4);
+  const list = treeUnlocks(spec).map(entry => titleCase(entry.id)).slice(0, 4);
   return list.length ? `Unlocks ${list.join(", ")}` : "";
 }
 function momentFrom(event) {
@@ -229,8 +254,8 @@ function boostMoments() {
   if (!before) return [];
   return [...held].filter(id => !before.has(id)).map(id => {
     const [kind, name] = id.split(":");
-    return {rank: 4, kicker: kind === "tech" ? "Eureka!" : "Inspiration!",
-      sound: kind === "tech" ? "research" : "civic", big: false, name, pos: null,
+    return {rank: 4, kicker: kind === "tech" ? "Eureka!" : "Inspiration!", pos: null,
+      sound: kind === "tech" ? "research" : "civic", big: false, name: studyName(`${kind}s`, name),
       note: kind === "tech" ? "A head start on this research" : "A head start on this civic"};
   });
 }
@@ -246,7 +271,7 @@ function showNextMoment() {
   card.type = "button";
   card.className = `moment${moment.big ? " moment-big" : ""}`;
   card.innerHTML = `<span class="moment-kicker">${escapeAttr(moment.kicker)}</span>` +
-    `<b class="moment-name">${escapeAttr(titleCase(moment.name))}</b>` +
+    `<b class="moment-name">${escapeAttr(moment.name)}</b>` +
     (moment.note ? `<span class="moment-note">${escapeAttr(moment.note)}</span>` : "");
   const leave = () => {
     if (!card.isConnected) return;

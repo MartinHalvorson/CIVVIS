@@ -2820,6 +2820,91 @@ class TheWinnersClosestVictoryIsTheOneItWon(unittest.TestCase):
         self.assertIn("closest victory checks passed", done.stdout)
 
 
+PLAY_SCREEN_SCENARIOS = r"""
+const assert = require("node:assert/strict");
+const key = pos => pos.join(","), titleCase = text => String(text).replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase());
+const DIRS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]], canonPos = pos => pos;
+let globe = false, PLANET = null;
+const planetMap = () => globe, SPEC = false;
+let sel = {id: 7, pos: [4, 4]};
+const RULES = {
+  units: {pikeman: {}, shotgun: {unique_to: "Rome", replaces: "pikeman"}, impi: {unique_to: "Zulu", replaces: "pikeman"}},
+  improvements: {camp: {}, kurgan: {unique_to: "Scythia"}}, policies: {}};
+const TMAP = new Map([["9,9", {terrain: "grassland", district: "aerodrome"}], ["8,8", {terrain: "tundra"}]]);
+const state = {player: 0, players: [{civ: "Rome"}, {civ: "Egypt"}], cities: [{pos: [2, 2], name: "Ostia"}],
+  units: [{pos: [3, 3], owner: 1, type: "giant_death_robot"}], legal_actions: [],
+  me: {policies: [], policy_slots: {military: 1}, government: "chiefdom", governor_roster: {}, dedication_choices: 1,
+       banked_study: {techs: {sailing: 10}, civics: {}}}};
+const legalFor = type => state.legal_actions.filter(action => action.type === type);
+__BLOCK__
+// An airlift is a move past the next tile, and on a globe the next tile can be
+// a distant row and column.
+const move = to => ({type: "move", unit: 7, to});
+state.legal_actions = [move([5, 4]), move([20, 9])];
+assert.deepEqual(flightOrders("airlift").map(a => a.to), [[20, 9]], "a flat map");
+globe = true; PLANET = {cells: new Map([["4,4", {nbrs: ["5,4", "20,9"]}]])};
+assert.deepEqual(flightOrders("airlift"), [], "a neighbour across a globe's seam is a walk");
+
+// What is waiting is decisions, not the ways each can go.
+state.legal_actions = [];
+for (const spy of [1, 2]) for (const city of [1, 2, 3]) state.legal_actions.push({type: "assign_spy", spy, city});
+for (const government of ["autocracy", "oligarchy"]) state.legal_actions.push({type: "government", government});
+for (const city of [1, 2, 3]) state.legal_actions.push({type: "assign_governor", city});
+for (const dedication of ["monumentality", "free_inquiry"]) state.legal_actions.push({type: "choose_dedication", dedication});
+assert.equal(empireBadge("spies"), 2, "two spies, six postings");
+assert.equal(empireBadge("government"), 0, "a government held, and no card fits the empty slot");
+state.legal_actions.push({type: "slot_policy", policy: "survey"});
+assert.equal(empireBadge("government"), 1);
+state.me.policies = ["survey"]; state.me.government = null;
+assert.equal(empireBadge("government"), 1, "one government to choose, out of two");
+assert.equal(empireBadge("governors"), 0, "nobody is unposted");
+state.me.governor_roster = {amani: {city: null}, magnus: {city: 1}};
+assert.equal(empireBadge("governors"), 1);
+assert.equal(empireBadge("era"), 1, "one dedication, out of two");
+
+// An order's target is named, and a study's boost is already paid.
+assert.equal(targetWords([2, 2]), "Ostia");
+assert.equal(targetWords([3, 3]), "Egypt Giant Death Robot");
+assert.equal(targetWords([9, 9]), "Aerodrome");
+assert.equal(targetWords([8, 8]), "Tundra");
+assert.equal(studyBanked("techs", "sailing"), 10);
+assert.equal(studyBanked("civics", "sailing"), 0);
+
+// Only what this civilization can have, and its own in place of the common one.
+const ids = spec => treeUnlocks(spec).map(entry => entry.id);
+assert.deepEqual(ids({unlocks: [{kind: "improvement", id: "camp"}, {kind: "improvement", id: "kurgan"},
+  {kind: "policy", id: "survey"}]}), ["camp", "survey"]);
+assert.deepEqual(ids({unlocks: [{kind: "unit", id: "pikeman"}, {kind: "unit", id: "shotgun"}, {kind: "unit", id: "impi"}]}), ["shotgun"]);
+state.players[0].civ = "Egypt";
+assert.deepEqual(ids({unlocks: [{kind: "unit", id: "pikeman"}, {kind: "unit", id: "impi"}]}), ["pikeman"]);
+console.log("play screen checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class ThePlayScreenSaysWhatIsSo(unittest.TestCase):
+    """A Settler was offered an Airlift on turn 1, thirty-one things waited on
+    Espionage for a few spies, and Animal Husbandry unlocked Scythia's Kurgan
+    for everybody."""
+
+    def test_the_words(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        moments = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+
+        def function(source, name):
+            block = source[source.index(f"function {name}("):]
+            return block[:block.index("\n}\n") + 3]
+
+        banked = next(line for line in moments.splitlines() if line.startswith("const studyBanked = "))
+        block = "".join(function(app, name) for name in
+                        ("besideKeys", "flightOrders", "emptyPolicySlots", "empireBadge"))
+        block += function(moments, "treeUnlocks") + function(moments, "targetWords") + banked + "\n"
+        done = subprocess.run([NODE, "-e", PLAY_SCREEN_SCENARIOS.replace("__BLOCK__", block)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("play screen checks passed", done.stdout)
+
+
 EVENT_LOG_SCENARIOS = r"""
 const assert = require("node:assert/strict");
 let eventLogs = new Map(), nextEventId = 1, lastLeaderByView = new Map();
