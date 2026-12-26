@@ -88,6 +88,10 @@ class Page(unittest.TestCase):
         for path in sorted((ROOT / "beta").glob("*.html")):
             for clone in re.findall(r"git clone[^\n<]*", path.read_text(encoding="utf-8")):
                 self.assertTrue("--filter=blob:none" in clone or clone.startswith("git clone`"), f"{path.name}: {clone}")
+        # GitHub shows its visitors the README, and a clone of everything was 40 GB.
+        self.assertIn("(https://civvis.ai/download/#build)", (ROOT / "README.md").read_text(encoding="utf-8"))
+        host = (ROOT / "docs/VERIFICATION_HOST.md").read_text(encoding="utf-8")
+        self.assertRegex(host, r"git clone --filter=blob:none https://civvis\.ai/github")
 
     def test_a_phone_shows_each_command_with_what_it_does(self):
         dev = browser(self)
