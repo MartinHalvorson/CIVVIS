@@ -215,6 +215,8 @@ end
 local function turnGS(now, has, options)
     options = options or {}
     local h = world(options.mode or "moonshot")
+    if options.coast then h:addCity() end
+    if options.allMet then for id = 0, 5 do h.p.met[id] = true end end
     h.env.GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED = options.goal
     if type(options.off) == "string" then
         h.off[options.off] = true
@@ -741,6 +743,14 @@ assert(turnGS(ID.POTTERY, {[ID.ASTROLOGY] = true}, {mode = "holy"}).orders == 0,
 -- Once founded (job == TEMPLE / SPREAD), cheap Ancient techs are NOT overridden for Astrology.
 assert(turnGS(ID.POTTERY, {}, {mode = "holy", founded = true}).orders == 0,
     "founded holy rival leaves cheap Pottery alone")
+-- After Shipbuilding, reach unseen rivals before another university.
+for _, lane in ipairs({"swing", "holy"}) do
+    local ready = closure({ID.BUTTRESS, ID.ASTROLOGY})
+    -- (One that is behind in Science takes the cheap first technologies its land asks for before that.)
+    assert(turnGS(ID.EDUCATION, ready, {mode=lane, founded=true, coast=true, science=999}).now == ID.CARTOGRAPHY)
+    assert(turnGS(ID.EDUCATION, ready, {mode=lane, founded=true, coast=true, allMet=true, science=999}).now == ID.EDUCATION)
+    assert(turnGS(ID.EDUCATION, ready, {mode=lane, founded=true, science=999}).now == ID.EDUCATION)
+end
 -- Full holy progression after Astrology:
 local holyStart = closure({ID.ASTROLOGY, ID.SAILING, ID.WRITING, ID.ARCHERY, ID.MASONRY, ID.BRONZE_WORKING, ID.THE_WHEEL})
 local holyOrder, holyT, holySpent = traceLane("holy", holyStart, {founded = true})

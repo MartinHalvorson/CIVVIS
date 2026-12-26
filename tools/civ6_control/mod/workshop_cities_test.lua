@@ -129,10 +129,12 @@ local tiles = {1, 3, 3, 2}
 -- Land of a city, by what a Builder's work on it is worth (`siteWorth` in Crew.lua has a test of its own): BARE is worked and
 -- waits for a Builder, DONE is not worth one.
 local BARE, DONE = {worth = 2}, {worth = 1}
+-- Bare land that takes a Mine, and land that takes only a Farm.
+local HILL, FIELD = {worth = 2, takes = "IMPROVEMENT_MINE"}, {worth = 2, takes = "IMPROVEMENT_FARM"}
 local plots = {}
 local function plot(tile)
     local index = #plots + 101
-    plots[index], plots[#plots+1] = {worth = tile.worth}, false
+    plots[index], plots[#plots+1] = {worth = tile.worth, takes = tile.takes}, false
     return index
 end
 
@@ -155,7 +157,7 @@ local function city(id, spec)
             return spec.pillaged
         end
     end
-    local pop = spec.pop or 5
+    local pop = spec.size or spec.pop or 5
     return {spec = spec, GetID = constant(id), GetOwner = constant(1), GetDistricts = constant(owned), GetPopulation = constant(pop),
         GetX = constant(spec.x or 1000 * id), GetY = constant(0),
         GetReligion = constant({GetMajorityReligion = constant(spec.majority and info.Religions[spec.majority].Index or -1)}),
@@ -175,9 +177,10 @@ local function city(id, spec)
             GetTurnsLeft = function(_, hash)
                 if not hash then return spec.left or 5 end
                 if spec.broken and info.Buildings[spec.broken].Hash == hash then return spec.repairTurns end
+                if type(spec.turns) == "number" then return spec.turns end
                 return (spec.turns or {})[info.Units[hash] and info.Units[hash].UnitType] or -1
             end,
-            GetUnitCost = constant(spec.price or 80), GetUnitProgress = function(_, index) return done(index, info.Units) end,
+            GetUnitCost = constant(spec.unitCost or spec.price or 80), GetUnitProgress = function(_, index) return done(index, info.Units) end,
             GetBuildingCost = constant(spec.cost or 300), GetBuildingProgress = function(_, index) return done(index, info.Buildings) end,
             GetProjectCost = constant(100), GetDistrictCost = constant(200), HasBeenPlaced = function(_, hash) return spec.placed and (not spec.begun or find(spec.begun).Hash == hash) or false end,
             GetProjectProgress = function(_, index) return done(index, info.Projects) end,
@@ -211,6 +214,7 @@ local function direct(cities, options)
         end
     end
     local crew = {}
+    if options.walking then crew[1] = {GetType = constant(info.Units.UNIT_SETTLER.Index)} end
     for i, charges in ipairs(options.crew or {}) do
         -- Work.lua keeps count of the charges it used itself.
         crew[i] = {GetType = constant(info.Units.UNIT_BUILDER.Index), GetBuildCharges = constant(charges),
@@ -265,6 +269,7 @@ local function direct(cities, options)
         -- The report's other files: land left for a city, a tile worth a Builder's work, an enemy in sight. They have tests of their own.
         openPlaces = function(_, most) return math.min(most, options.places or 0) end,
         siteWorth = function(_, tile) return tile.worth or 0 end,
+        improvable = function(_, tile, name) assert(name) return tile.takes == name end,
         enemyNear = function(_, center, reach) assert(reach == 6) return (options.near or {})[center.town] == true end,
         DirectionTypes = {NUM_DIRECTION_TYPES = 6}, PlayerManager = {GetAliveMajors = constant({major(0), major(1, 19), major(2, options.points)})},
         MilitaryFormationTypes = {STANDARD_MILITARY_FORMATION = "one unit"},
@@ -847,6 +852,43 @@ info.Buildings[BARRIER] = flood
 gets({has = {PORT}, site = 2, can = {EARTH, BARRIER}}, coast, EARTH)
 gets({has = {PORT}, site = 2, can = {ORBITAL, BARRIER}}, {job = "LASER", low = coast.low}, ORBITAL)
 race({{has = {PORT}, site = 2, can = {BARRIER, EARTH}, pace = 6}, port}, coast, {BARRIER, EARTH})
+
+-- An expansion request turns into one legal order before the school.
+do
+    local request = {support = "EXPAND"}
+    local settler = "UNIT_SETTLER"
+    local waiting = {can = {settler, LIBRARY}}
+    gets(waiting, request, settler)
+    gets(waiting, {support = "GUARD"}, nil)
+    gets(waiting, {support = "TRADE"}, LIBRARY)
+    -- The plan asks for the next one while a single Settler is on its way, and only when it knows a place for it.
+    gets(waiting, {support = "EXPAND", walking = true}, settler)
+    gets({can = {settler, LIBRARY}, size = 1}, request, LIBRARY)
+    gets({ever = {settler}, can = {LIBRARY}}, request, LIBRARY)
+    gets({can = {settler}, now = LIBRARY}, request, nil)
+    race({waiting, {now = settler}}, request, {LIBRARY, nil})
+    race({waiting, waiting}, request, {settler, LIBRARY})
+    race({waiting, {can = {settler}, done = {[settler] = 30}}}, request, {LIBRARY, settler})
+    race({waiting, {can = {settler}, pace = 20}}, request, {LIBRARY, settler})
+end
+
+-- ProdMaxxer funds one Builder before a Settler, including in the opening.
+do
+    local plan = {lane = "foundry", support = "EXPAND", count = 1, turn = 20, speed = 100}
+    local both = {can = {"UNIT_BUILDER", "UNIT_SETTLER", LIBRARY}, land = {HILL, HILL}, unitCost = 60}
+    gets(both, plan, "UNIT_BUILDER") -- 6 turns to build + 30 to repay
+    plan.crew = {1}
+    gets(both, plan, "UNIT_SETTLER")
+    plan.crew, plan.speed = nil, 50
+    gets(both, plan, "UNIT_SETTLER") -- the Online clock leaves only 20 turns
+    plan.speed, both.land = 100, {FIELD, FIELD}
+    gets(both, plan, "UNIT_SETTLER") -- less gain per worked Farm
+    both.land = {HILL, HILL, HILL, HILL, HILL, HILL}
+    race({both, {can = {"UNIT_BUILDER", "UNIT_SETTLER"}, pace = 20}}, plan, {"UNIT_SETTLER", "UNIT_BUILDER"})
+    race({both, {can = {"UNIT_BUILDER", "UNIT_SETTLER"}, unitCost = 60, pace = 5, turns = 2}}, plan, {"UNIT_SETTLER", "UNIT_BUILDER"})
+    gets({can = {"DISTRICT_INDUSTRIAL_ZONE", LIBRARY}, tiles = {1, 2}},
+        {lane = "foundry", count = 2, turn = 20, picked = true}, "DISTRICT_INDUSTRIAL_ZONE 2")
+end
 
 -- A Builder for every three tiles of bare land that citizens work.
 local BUILDER = "UNIT_BUILDER"

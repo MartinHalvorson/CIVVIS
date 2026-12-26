@@ -23,6 +23,7 @@
 -- the spaceport takes about 14 turns, and the later launches' technologies are
 -- finished meanwhile.
 local techGoals = {
+    ocean = {"TECH_CARTOGRAPHY"},
     foundry = {"TECH_CONSTRUCTION", "TECH_APPRENTICESHIP", "TECH_EDUCATION", "TECH_INDUSTRIALIZATION"},
     moonshot = {
         "TECH_SHIPBUILDING",
@@ -390,6 +391,25 @@ local function techLane(choice, enabled, mode, techs)
     return techGoals[lane] and lane or "score"
 end
 
+-- A coastal diplomat or founder still missing a civilization needs ocean
+-- passage. Use only this player's cities and contacts, never a rival's map.
+local function chartOcean(player, lane, choice)
+    if lane ~= "swing" and lane ~= "holy" then return false end
+    if choice.support == "GUARD" or choice.lastPoint or choice.job == "FOUND"
+        or not trained(player, "TECH_SHIPBUILDING") or trained(player, "TECH_CARTOGRAPHY")
+        or not GameInfo.Technologies.TECH_CARTOGRAPHY then return false end
+    local diplomacy = player:GetDiplomacy()
+    for _, other in ipairs(PlayerManager.GetAliveMajors()) do
+        if other:GetID() ~= player:GetID() and not diplomacy:HasMet(other:GetID()) then
+            for _, city in player:GetCities():Members() do
+                if read(Map.GetPlot(city:GetX(), city:GetY()), "IsCoastalLand", false) then return true end
+            end
+            return false
+        end
+    end
+    return false
+end
+
 local function directResearch(player, choice, enabled, mode)
     -- The Tech and Civic Shuffle mode draws a tree of its own, partly hidden.
     local shuffled = GameConfiguration.GetValue("GAMEMODE_TREE_RANDOMIZER")
@@ -398,6 +418,7 @@ local function directResearch(player, choice, enabled, mode)
     if not (techs and techs.HasTech and techs.CanResearch and techs.GetResearchingTech
         and techs.SetResearchingTech and GameInfo.Technologies and GameInfo.TechnologyPrereqs) then return end
     activeLane, activeFounding, activeFull = techLane(choice, enabled, mode, techs), choice and choice.job == "FOUND", choice and choice.full
+    if chartOcean(player, activeLane, choice) then activeLane = "ocean" end
     local order = researchOrder(player:GetID(), techs, choice and choice.lastPoint)
     if order then techs:SetResearchingTech(order) end
 end

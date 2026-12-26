@@ -2766,8 +2766,8 @@ impl Game {
             "music" => self.policy_effect(pid, crate::name!("music_tourism_pct")),
             _ => 0.0,
         };
-        let doubled = self.congress_effect_active("heritage_organization", "A", law_target(kind));
-        own + if doubled { 100.0 } else { 0.0 }
+        let treaty = self.congress_side("heritage_organization", law_target(kind));
+        own + treaty.map_or(0.0, |side| side.work_tourism_pct)
     }
 
     /// A Great Work's Tourism where its city adds `local_pct` to it. Every
@@ -2775,7 +2775,8 @@ impl Game {
     /// Curator with Heritage Tourism makes 300 of a painting, not 400
     /// (0x2a2448).
     pub(super) fn great_work_tourism_with(&self, pid: usize, kind: &str, local_pct: f64) -> f64 {
-        if self.congress_effect_active("heritage_organization", "B", law_target(kind)) {
+        let treaty = self.congress_side("heritage_organization", law_target(kind));
+        if treaty.is_some_and(|side| side.no_work_tourism) {
             return 0.0;
         }
         let pct = 100.0 + self.great_work_tourism_pct(pid, kind) + local_pct;

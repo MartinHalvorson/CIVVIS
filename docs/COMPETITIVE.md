@@ -246,6 +246,20 @@ and a Campus: no modifier does either. How little a government tolerates others'
 Tourism is its own number now: 30% for Communism and Fascism, 40% for the first and
 last of the Future era, none for the two democracies.
 
+The World Congress is the league's too, 16 of its resolutions
+(`tools/civ6_congress.py` reads the mod's database, `data/parameters.json` has ours):
+
+| Resolution | What the league changes |
+|---|---|
+| Public Relations, World Religion | Never proposed |
+| Trade Policy | A: a route sent to the player pays its sender 4 Gold and the player 2. B: 4 Gold less from every route to or from the player, below nothing if need be, and no ban |
+| Border Control Treaty | A: tiles cost the player half, and its districts claim no land |
+| Urban Development Treaty | B: half the Production toward the district's buildings, and no ban |
+| Heritage Organization | B: half the Tourism of the kind of work, not none |
+| Mercenary Companies | 50% more or 25% less for soldiers, not double or half |
+| Military Advisory | 3 Combat Strength, not 5 |
+| When they come up | World Ideology from the Medieval Era; Deforestation, Espionage and Global Energy from the Renaissance; Public Works and Heritage from the Industrial; Arms Control from the Modern. Migration ends with the Renaissance, Border Control and Urban Development with the Industrial. Military Advisory, Patronage, Public Works and Deforestation last to the end |
+
 The computer players' plans name the cards they want, and the names are the stock
 game's. In a league game a card the plan does not name keeps its seat while it
 measures better than the one that asks for it
