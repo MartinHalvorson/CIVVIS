@@ -238,7 +238,10 @@ local function direct(cities, options)
                 assert(info.Resources[hash] and info.Resources[hash].Hash == hash, "visibility needs a resource hash")
                 return not options.hidden
             end}),
-        GetUnits = constant({Members = function() return ipairs(crew) end}),
+        GetUnits = constant({Members = function()
+            options.unitScans = (options.unitScans or 0) + 1
+            return ipairs(crew)
+        end}),
         GetReligion = constant({GetReligionTypeCreated = constant(options.faith and info.Religions[options.faith].Index or -1)}),
         GetTechs = constant({GetScienceYield = constant(options.science or 10),
             GetResearchCost = function(_, index) return (options.costs or {})[info.Technologies[index].TechnologyType] or 500 end,
@@ -1026,6 +1029,19 @@ end
 gets({now = GRANTS, can = {GRANTS}}, {people = late}, nil)
 gets({now = WORKS, can = {GRANTS, WORKS}}, {people = late}, nil)
 -- Soldiers wait in peace when there is one for every city.
+do
+    local function scans(now, army, want)
+        local options = {people = late, army = army, count = 5}
+        local towns = direct({{now = now, can = {GRANTS}}, {now = now, can = {GRANTS}}}, options)
+        assert(towns[1] == want and towns[2] == want)
+        return options.unitScans or 0
+    end
+    -- A boost and then a project can both ask, in both cities. Even a
+    -- negative answer holds until the next pass.
+    local idle = scans(nil, 5, GRANTS)
+    assert(scans("UNIT_WARRIOR", 5, GRANTS) == idle + 1)
+    assert(scans("UNIT_WARRIOR", 4, nil) == idle + 1)
+end
 gets({now = "UNIT_WARRIOR", can = {GRANTS}}, {people = late, army = 5}, GRANTS)
 gets({now = "UNIT_WARRIOR", can = {GRANTS}}, {people = late, army = 4}, nil)
 gets({now = "UNIT_WARRIOR", can = {GRANTS}}, {people = late, army = 5, war = 2}, nil)
