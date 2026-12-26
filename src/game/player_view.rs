@@ -2149,6 +2149,12 @@ impl Game {
         let temple = self.cities.temple_of_artemis();
         let cache = self.query_memo.public_city_rates.borrow();
         out_city_sigs.clear();
+        // Chinguetti pays by the faith of most of the empire, so one city's
+        // conversion can change what the routes of all the others bring.
+        if need_follower_counts {
+            let faith = self.majority_religion_of(other).unwrap_or_default();
+            shared_h.bytes(faith.as_bytes());
+        }
         self.cities.with_ids_for_owner(other, |cids| {
             shared_h.usize(cids.len());
             out_city_sigs.reserve(cids.len());
