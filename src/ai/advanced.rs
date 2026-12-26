@@ -1166,7 +1166,7 @@ pub(crate) const DOMINATION_HANDOVER_CITIES: usize = 4;
 /// `domination-specializes-earlier`: the share of the game clock (percent)
 /// after which an assigned Domination lane leaves its development half. 40%
 /// is turn 100 of the ladder's 250; the shared clock is halfway (turn 125).
-pub(crate) const DOMINATION_SPECIALIZATION_PERCENT: u32 = 28;
+pub(crate) const DOMINATION_SPECIALIZATION_PERCENT: u32 = 40;
 /// `domination-specializes-earlier` acts only up to this rung's `order`
 /// (King = 4). At Emperor the same clock measured −1.06 pp (z −2.33) and
 /// three more eliminations over 32 paired games: the stronger rivals punish
@@ -20521,7 +20521,6 @@ impl AdvancedAi {
         // `lane-takes-the-weak-neighbour`: `None` unless the seat is arming.
         let desired_military = self
             .soldiers_for_the_neighbour()
-            .or_else(|| self.soldiers_for_the_conquest(g))
             .map_or(desired_military, |a_city| {
                 desired_military.max((a_city * city_count as f64).ceil() as usize)
             });
