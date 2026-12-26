@@ -67,7 +67,10 @@ impl Game {
 
     /// Gifts for the Tlatoani, `ADJUST_PER_LUXURY_ATTACK_MODIFIER`: for attacks.
     pub(super) fn tlatoani_strength(&self, u: &Unit) -> f64 {
-        if self.has_ability(u.owner, "gifts_for_the_tlatoani") && self.reaches(Reach::OlderTrait, u)
+        if self.has_ability(u.owner, "gifts_for_the_tlatoani")
+            && self.reaches(Reach::OlderTrait, u)
+            && (self.rules.abilities.montezuma_aircraft > 0.0
+                || self.rules.units[u.kind].domain.as_deref() != Some("air"))
         {
             self.empire_luxuries(u.owner) as f64
         } else {

@@ -140,11 +140,11 @@ impl EmbarkUnitTables {
             if Reach::Card.covers(name, spec) {
                 flags |= EmbarkUnitMeta::CARDS_REACH;
             }
-            if matches!(
-                spec.promotion_class.as_str(),
-                "light_cavalry" | "heavy_cavalry"
-            ) || name == keshig
-            {
+            if match spec.promotion_class.as_str() {
+                "light_cavalry" => true,
+                "heavy_cavalry" => rules.abilities.genghis_khan_heavy_cavalry > 0.0,
+                _ => name == keshig,
+            } {
                 flags |= EmbarkUnitMeta::MONGOLIAN_CAVALRY;
             }
             if spec
@@ -727,7 +727,8 @@ impl Game {
 
     /// Expansion1_Leaders.xml: TRAIT_COMBAT_BONUS_FOR_CAVALRY grants
     /// GENGHIS_KHAN_CAVALRY_BONUS (Amount=3) to light/heavy cavalry or the
-    /// CLASS_MONGOLIAN_KESHIG tag. Other ranged cavalry do not qualify.
+    /// CLASS_MONGOLIAN_KESHIG tag. Other ranged cavalry do not qualify, nor do
+    /// heavy cavalry under the league's rules.
     pub(super) fn mongolian_cavalry_strength(&self, u: &Unit) -> f64 {
         if self.is_cavalry_of_genghis(u) {
             3.0
@@ -748,11 +749,11 @@ impl Game {
         }
         // Without a host leader reading, the rules roster's Mongolian leader
         // is Genghis Khan. A host reading overrides that default on clones too.
-        let spec = &self.rules.units[u.kind];
-        matches!(
-            spec.promotion_class.as_str(),
-            "light_cavalry" | "heavy_cavalry"
-        ) || u.kind == "keshig"
+        match self.rules.units[u.kind].promotion_class.as_str() {
+            "light_cavalry" => true,
+            "heavy_cavalry" => self.rules.abilities.genghis_khan_heavy_cavalry > 0.0,
+            _ => u.kind == "keshig",
+        }
     }
 
     #[cold]
@@ -767,7 +768,7 @@ impl Game {
                 })
                 .count() as f64
         });
-        let mut bonus = 15.0 * encampment_buildings;
+        let mut bonus = self.rules.abilities.nihang_strength * encampment_buildings;
         if !u.promotions.is_empty() {
             let lahore_bonus = self.promotion_effect(u, names.lahore_suzerain_combat);
             if lahore_bonus > 0.0 && self.grants_city_state_unique_bonus(u.owner, "Lahore") {
