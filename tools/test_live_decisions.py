@@ -92,6 +92,14 @@ class TheReplay(unittest.TestCase):
         self.assertIn("no answer on turn 2", game["trouble"])
         self.assertIn("the board made no sense", game["trouble"])
 
+    def test_a_panic_is_named_and_not_the_line_after_it(self):
+        said = ("warming up\n\nthread 'main' panicked at src/game/pathfinding.rs:2306:13:\n"
+                "assertion failed: the two agree\nnote: run with `RUST_BACKTRACE=1` environment variable\n")
+        self.assertEqual("thread 'main' panicked at src/game/pathfinding.rs:2306:13: assertion failed: the two agree",
+                         live.why_it_ended(said))
+        self.assertEqual("no such gene", live.why_it_ended("reading\nno such gene\n\n"))
+        self.assertEqual("", live.why_it_ended(""))
+
     def test_no_games_is_no_record(self):
         with self.assertRaises(SystemExit):
             live.record(self.decider(), self.folder / "nowhere", "new", 1)
