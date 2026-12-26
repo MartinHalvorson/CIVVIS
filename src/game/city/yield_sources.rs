@@ -602,24 +602,23 @@ impl Game {
         {
             return 0;
         }
-        let population = u8::from(city.pop >= 15);
+        let least = &self.rules.abilities;
+        let population = u8::from(f64::from(city.pop) >= least.requires_city_has_high_population);
         let Some(position) = self.city_district_family_position(city, family) else {
             return population;
         };
         let placed = self.map.tiles[&position].district.unwrap_or(family);
         let adjacency = self.district_base_adjacency(placed, position);
-        let base = if family == names.campus {
-            adjacency.science
+        let high = if family == names.campus {
+            adjacency.science >= least.requires_campus_has_high_adjacency
         } else if family == names.commercial_hub {
-            adjacency.gold
+            adjacency.gold >= least.requires_commercial_hub_has_high_adjacency
         } else if family == names.theater_square {
-            adjacency.culture
-        } else if family == names.holy_site {
-            adjacency.faith
+            adjacency.culture >= least.requires_theater_square_has_high_adjacency
         } else {
-            return 0;
+            adjacency.faith >= least.requires_holy_site_has_high_adjacency
         };
-        population + u8::from(base >= 4.0)
+        population + u8::from(high)
     }
 
     /// A Campus by itself has no building yield for Rationalism to multiply.
@@ -1098,7 +1097,8 @@ impl Game {
             // Rationalism, Free Market, Grand Opera and Simultaneum each pay
             // in two halves in Gathering Storm rather than one flat double:
             // half where the city has 15 Population, half where the district
-            // already earns 4 of that yield from adjacency —
+            // already earns 4 of that yield from adjacency (`Abilities` has both
+            // figures) —
             // REQUIREMENT_CITY_HAS_HIGH_ADJACENCY_DISTRICT Amount=4, read on
             // the district's OWN adjacency, before Natural Philosophy and its
             // kin double it: live Ostia's Campus showed "+6" (3 doubled) and

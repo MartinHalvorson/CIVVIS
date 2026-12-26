@@ -837,10 +837,10 @@ impl Game {
             });
         if has_preslav {
             let held = usize::from(
-                self.city_has_building_family(city, names.barracks)
-                    || self.city_has_building_family(city, names.stable),
-            ) + usize::from(self.city_has_building_family(city, names.armory))
-                + usize::from(self.city_has_building_family(city, names.military_academy));
+                self.city_has_active_building_family(city, names.barracks)
+                    || self.city_has_active_building_family(city, names.stable),
+            ) + usize::from(self.city_has_active_building_family(city, names.armory))
+                + usize::from(self.city_has_active_building_family(city, names.military_academy));
             delta += 2.0 * held as f64;
         }
         // Improvement loyalty is city-scoped even when the tile is not being
@@ -1630,7 +1630,7 @@ impl Game {
         for tpos in claim {
             if let Some(t) = self.map.tiles.get_mut(&tpos) {
                 if t.owner_city.is_none() {
-                    t.owner_city = Some(cid);
+                    t.change_hands(Some(cid));
                     city.owned_tiles.push(tpos);
                 }
             }

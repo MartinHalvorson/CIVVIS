@@ -1485,15 +1485,14 @@ class TheSiteList(unittest.TestCase):
         self.assertEqual(
             re.findall(r'<a class="([^"]+)" href="([^"]+)"[^>]*>([^<]+)</a>', nav),
             [
-                ("site-link", "../../home/", "Home"),
-                # The order asked on 2026-12-22 (operator: "lets reorder to: home,
-                # civvis, ai debugger, battle civvis..., civ 6, charts/, thought
-                # exercises/").
+                # The order asked on 2026-12-25 (operator: "first lets have battle
+                # civvis... then civvis, then ai debugger, then home, then
+                # other").
+                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
                 ("site-link", "../../", "CIVVIS"),
                 ("site-link", "../../debugger", "AI Debugger"),
-                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
-                ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
-                ("site-link", "../general/", "Charts/"),
+                ("site-link", "../../home/", "Home"),
+                ("site-link", "../general/", "Other"),
                 ("site-link sub-link", "../general/", "General"),
                 ("site-link sub-link", "../elo-rankings/", "ELO Rankings"),
                 ("site-link sub-link", "../tournaments/", "Tournaments"),
@@ -1503,12 +1502,9 @@ class TheSiteList(unittest.TestCase):
                 ("site-link sub-link", "../civvis-performance/", "CIVVIS Performance"),
                 ("site-link sub-link", "../project-chronology/", "Project Chronology"),
                 ("site-link sub-link", "../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
-                # The folder of the three games ends the list (operator
-                # 2026-11-28: "move our minigames into a new folder:
-                # minigames/ that can sit below civ 6 in the list. the order
-                # in the minigames should be edge ..., doc...., moneyball...")
-                # and opens the first of them.
-                ("site-link", "../../edge-of-tomorrow", "Thought exercises/"),
+                # The three games end the folder (operator, 2026-12-25: "lets
+                # move thought exercises to the bottom of other"), in the
+                # order of 2026-11-28.
                 ("site-link sub-link", "../../edge-of-tomorrow", "CIVVIS: Edge of Tomorrow"),
                 ("site-link sub-link", "../../doctor-strange", "Doctor Strange's CIVVIS"),
                 ("site-link sub-link", "../../moneyball", "CIVVIS: Moneyball"),
@@ -1530,7 +1526,7 @@ class TheSiteList(unittest.TestCase):
         # page (operator 2026-11-24: "charts/ can drop down folder style and
         # the user can pick the right chart", then "move ai interpretablity to
         # the top of the charts/"; second under AI Insights from later that
-        # day to 2026-12-04); the viewer lists none.
+        # day to 2026-12-04); the viewer has the same folder since 2026-12-25.
         # From 2026-12-10 it was the fourth, under ELO Rankings; since
         # 2026-12-20 it is the sixth, under Civ Analytics. Tournaments is a
         # page of Charts/ since then, so it lists the others beside it.
@@ -1540,7 +1536,7 @@ class TheSiteList(unittest.TestCase):
         for page in (RESEARCH, PERFORMANCE, TOURNAMENTS):
             self.assertIn(listed, page)
         self.assertIn(listed.replace('href="../', 'href="../charts/'), LANDING)
-        self.assertNotIn("Interpretability</a>", VIEWER)
+        self.assertIn('<a class="home-link" href="/charts/civ-ai-interpretability" target="_top">Civ AI Interpretability</a>', VIEWER)
 
     def test_publishing_builds_the_page_into_a_lane_whose_revision_has_it(self):
         # The lane's own page, filled by the lane's own script: a lane is one

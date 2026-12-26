@@ -348,7 +348,7 @@ impl Game {
         }
     }
 
-    pub(super) fn policies_fit(&self, pid: usize, cards: &BTreeSet<Name>) -> bool {
+    pub(super) fn policies_fit(&self, pid: usize, cards: &NameSet) -> bool {
         let slots = self.gov_slots(pid);
         let (mut m, mut e, mut d, mut w) = (0i64, 0i64, 0i64, 0i64);
         for c in cards {

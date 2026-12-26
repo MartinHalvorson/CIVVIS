@@ -264,7 +264,7 @@ impl Game {
                 .chain(self.nbrs(unit.pos))
                 .any(|position| {
                     self.map.get(position).is_some_and(|tile| {
-                        tile.district
+                        tile.working_district()
                             .is_some_and(|district| self.district_is_family(district, holy_site))
                             && tile
                                 .owner_city
@@ -900,8 +900,11 @@ impl Game {
 
     /// Just War and Defender of the Faith, which ship the same requirement set
     /// bar one argument: both are TEST_ALL of NOT `CLASS_RELIGIOUS`, NOT
-    /// `CLASS_SUPPORT`, founding the religion, and standing near a city that
-    /// follows it -- `FriendlyCity` 0 for Just War and 1 for Defender. The two
+    /// `CLASS_SUPPORT`, founding the religion, and standing on the land of a city
+    /// that follows it -- `FriendlyCity` 0 for Just War and 1 for Defender. It is
+    /// the unit's own tile, wherever it strikes (179 of 179 logged blows), and
+    /// friendly means its owner's: an ally's city is as foreign as an enemy's
+    /// (`REQUIREMENT_NEAR_RELIGIOUS_CITY` compares the two owners). The two
     /// inverted tags matter: these are army beliefs, and an Apostle gets
     /// nothing from either in theological combat.
     pub(super) fn religious_combat_belief_bonus(&self, unit: &Unit) -> f64 {
@@ -943,14 +946,7 @@ impl Game {
         else {
             return 0.0;
         };
-        let friendly = city.owner == owner
-            || self.suzerain_of(city.owner) == Some(owner)
-            || self.are_allied(owner, city.owner)
-            || self.players[owner]
-                .friends_until
-                .get(&city.owner)
-                .is_some_and(|until| *until > self.turn);
-        if friendly {
+        if city.owner == owner {
             friendly_bonus
         } else {
             foreign_bonus

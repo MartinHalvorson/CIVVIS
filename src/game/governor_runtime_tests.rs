@@ -887,13 +887,13 @@ fn late_great_person_cards_pay_their_shipped_amounts_per_building() {
     // Districts and buildings pay their own Great Person points, so
     // measure what each card adds on top rather than the total.
     let earned = |game: &mut Game, card: &str, kind: &str| {
-        let mut collect = |policies: BTreeSet<Name>| {
+        let mut collect = |policies: NameSet| {
             game.players[0].policies = policies;
             game.players[0].gpp.clear();
             game.process_great_people(0);
             game.players[0].gpp.get(kind).copied().unwrap_or(0.0)
         };
-        let baseline = collect(BTreeSet::new());
+        let baseline = collect(NameSet::new());
         collect([Name::new(card)].into_iter().collect()) - baseline
     };
     // None of these three cards grants a flat, empire-wide point. Every
@@ -1277,7 +1277,7 @@ fn finest_hour_and_the_pillage_cards_pay_what_they_ship_with() {
     // the description Gathering Storm shows no longer names them.
     assert_eq!(air(&game, "bomber"), bomber);
     assert_eq!(
-        game.rules.policies["finest_hour"].effects["friendly_combat"],
+        game.rules.policies["finest_hour"].effects["border_combat"],
         5.0
     );
 

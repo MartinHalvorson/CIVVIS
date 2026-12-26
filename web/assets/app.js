@@ -7596,10 +7596,10 @@ function liveTrackerHtml(me) {
     const perTurn = Number((me.yields || {})[kind === "techs" ? "science" : "culture"]) || 0;
     const turns = perTurn > 0 && total > 0 ? Math.max(1, Math.ceil((total - banked) / perTurn)) : null;
     return `<button type="button" class="lt-study ${kind}" onclick='openTree("${kind}")' ` +
-      `title="${escapeAttr(`${titleCase(name)} — ${pct}% studied${turns ? `, ${turns} turn${turns === 1 ? "" : "s"} left` : ""}` +
+      `title="${escapeAttr(`${studyName(kind, name)} — ${pct}% studied${turns ? `, ${turns} turn${turns === 1 ? "" : "s"} left` : ""}` +
         `${boosted ? `, ${kind === "techs" ? "Eureka" : "Inspiration"} earned` : ""}. Open the ${kind === "techs" ? "technology" : "civics"} tree`)}">` +
       `<span class="lt-k">${label}</span>` +
-      `<span class="lt-name">${escapeAttr(titleCase(name))}${boosted ? " ⚡" : ""}</span>` +
+      `<span class="lt-name">${escapeAttr(studyName(kind, name))}${boosted ? " ⚡" : ""}</span>` +
       `<span class="lt-meta">${pct}%${turns ? ` · ${turns}t` : ""}</span>` +
       `<span class="lt-bar"><i style="width:${pct}%"></i></span></button>`;
   };
@@ -29996,7 +29996,7 @@ function launchTreeHook(kind) {
   const pct = Math.min(100, Math.round(100 * progress / Math.max(1, total)));
   return `<button class="launch launch-tree ${science ? "" : "launch-culture"}" ` +
     `onclick='openTree(${JSON.stringify(tree)})' style="--ring:${pct}%" ` +
-    `title="${escapeAttr(`${label} — ${titleCase(name)}, ${pct}% studied`)}" ` +
+    `title="${escapeAttr(`${label} — ${studyName(tree, name)}, ${pct}% studied`)}" ` +
     `aria-label="${label}">${icon}</button>`;
 }
 
@@ -30432,19 +30432,19 @@ function soloTrackerCard(kind) {
   const wants = isBoosted ? "" : boostRequirement(spec);
   const eta = perTurn > 0 ? Math.max(1, Math.ceil((total - progress) / perTurn)) : null;
   const pct = Math.min(100, 100 * progress / Math.max(1, total));
-  const detail = `${label}: ${titleCase(name)} — ${Math.round(progress)} of ${Math.round(total)}` +
+  const detail = `${label}: ${studyName(tree, name)} — ${Math.round(progress)} of ${Math.round(total)}` +
     (eta ? `, ${eta} turn${eta === 1 ? "" : "s"} left at ${soloRate(perTurn)} per turn` : "") +
     (isBoosted ? ` · boosted` : "") + ` · click for the ${science ? "technology" : "civics"} tree`;
   return `<button class="wt-card ${science ? "" : "wt-culture"}" type="button" ${open} ` +
     `title="${escapeAttr(detail)}">` +
     `<span class="wt-icon">${icon}</span>` +
     `<span class="wt-body">` +
-      `<span class="wt-name">${escapeAttr(titleCase(name))}` +
+      `<span class="wt-name">${escapeAttr(studyName(tree, name))}` +
         (isBoosted ? `<i class="wt-boost" title="Boosted">⚡</i>` : "") + `</span>` +
       `<span class="wt-bar"><i style="width:${pct}%"></i></span>` +
       `<span class="wt-sub">${Math.round(progress)}/${Math.round(total)} · ${soloRate(perTurn)} per turn</span>` +
       (wants ? `<span class="wt-boostwant" title="${escapeAttr(`Boost: ${wants}`)}">⚡ ${escapeAttr(wants)}</span>` : "") +
-      (studyPlan(tree)[0] ? `<span class="wt-next">Next: ${escapeAttr(titleCase(studyPlan(tree)[0]))}</span>` : "") +
+      (studyPlan(tree)[0] ? `<span class="wt-next">Next: ${escapeAttr(studyName(tree, studyPlan(tree)[0]))}</span>` : "") +
     `</span>` +
     `<span class="wt-turns">${eta ?? "∞"}<small>turn${eta === 1 ? "" : "s"}</small></span></button>`;
 }
@@ -30663,8 +30663,9 @@ function empireCard({title, kind, note, actions = [], cls = ""}) {
     (actions.length ? `<div class="empire-card-actions">${actions.join("")}</div>` : "") +
     `</div>`;
 }
-function empireAct(action, label, cls = "") {
-  return `<button class="${cls}" onclick='sendFromEmpire(${JSON.stringify(action)})'>${label}</button>`;
+function empireAct(action, label, cls = "", tip = "") {
+  return `<button class="${cls}"${tip ? ` title="${escapeAttr(tip)}"` : ""} ` +
+    `onclick='sendFromEmpire(${JSON.stringify(action)})'>${label}</button>`;
 }
 async function sendFromEmpire(action) {
   await send(action);
@@ -30748,15 +30749,18 @@ function empireGovernment() {
   const tried = new Set(me.past_governments || []);
   const current = anarchy
     ? `Anarchy — ${titleCase(me.pending_government || "")} takes power in ${anarchy} turn${anarchy === 1 ? "" : "s"}`
-    : titleCase(me.government || "Unformed");
+    : [titleCase(me.government || "Unformed"), ((RULES.governments || {})[me.government] || {}).note]
+      .filter(Boolean).join(" · ");
   const govs = legalFor("government").map(a => {
     const spec = (RULES.governments || {})[a.government] || {};
     const slots = spec.slots
-      ? Object.entries(spec.slots).map(([k, n]) => `${n}× ${titleCase(k)}`).join(" · ") : "";
+      ? "Card slots: " + Object.entries(spec.slots).filter(([, n]) => n > 0)
+        .map(([k, n]) => `${n} ${titleCase(k)}`).join(", ") : "";
     return empireCard({
       title: titleCase(a.government), kind: "Form of government",
-      note: [spec.note, slots].filter(Boolean).join("<br>") ||
-        (tried.has(a.government) ? "Already held once — two turns of Anarchy." : "A new form: adopted freely."),
+      note: [spec.note, slots, tried.has(a.government)
+        ? "You have held it before, so taking it up again brings 2 turns of Anarchy."
+        : "New to you: no Anarchy."].filter(Boolean).join("<br>"),
       actions: [empireAct(a, tried.has(a.government) ? "Adopt ⚠ Anarchy" : "Adopt",
         tried.has(a.government) ? "" : "primary")],
     });
@@ -30814,13 +30818,21 @@ function empireGovernment() {
     });
   });
 
-  return empireGroup("Government", current, empireGrid(govs, "No other government is unlocked yet.")) +
+  const over = gameFinished() ? "The game is over, so nothing here can be changed." : "";
+  const known = new Set(me.civics || []);
+  const others = Object.entries(RULES.governments || {})
+    .filter(([id, spec]) => id !== me.government && spec.civic && known.has(spec.civic)).length;
+  const inHand = (me.available_policies || []).filter(id => !(me.policies || []).includes(id)).length;
+  return empireGroup("Government", current, empireGrid(govs, over ||
+      (others ? "The government cannot be changed right now." : "No other government is unlocked yet."))) +
     empireGroup("Policy slots", `${emptyPolicySlots()} empty of ${frames.length}` +
         (ledger && (me.policies || []).length
           ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "nothing measurable"}` : "") + deckNote,
       empireGrid(frameCards, "This government provides no policy slots.")) +
-    empireGroup("Cards in hand", `${slottable.length} available`,
-      empireGrid(slottable, "Every unlocked card is already slotted."));
+    empireGroup("Cards in hand", `${inHand} unlocked`,
+      empireGrid(slottable, over || (inHand
+        ? "Every slot that could take one is full. Remove a card to choose another."
+        : "Every unlocked card is already slotted.")));
 }
 
 function empireReligion() {
@@ -30871,6 +30883,8 @@ function empireReligion() {
   return out;
 }
 
+// What a Great Person does, a line for each thing (src/great_person_words.rs).
+const greatPersonWords = id => (RULES.great_people_words || {})[id] || [];
 function empireGreatPeople() {
   const me = state.me, specs = RULES.great_people || {};
   const recruit = new Map(legalFor("recruit_great_person").map(a => [a.kind, a]));
@@ -30900,14 +30914,14 @@ function empireGreatPeople() {
       note: `<div class="empire-meter"><b>${points}</b>` +
         (offer ? ` of <b>${Math.round(offer.points)}</b> points` : " points") +
         ` · <b>${claimed}</b> recruited so far</div>` +
-        (offer && offer.effects && offer.effects.length
-          ? offer.effects.map(effect => titleCase(effect)).join(" · ")
+        (offer && greatPersonWords(offer.id).length
+          ? greatPersonWords(offer.id).map(escapeAttr).join("<br>")
           : recruit.has(kind) ? "The next of this kind is yours to claim."
           : "Districts, buildings and wonders pay these points every turn.") +
         // Enough points and still no Recruit button reads as a bug unless the
         // card says what is actually missing.
         (offer && offer.blocked
-          ? `<div class="empire-meter" style="color:var(--danger)">${escapeAttr(offer.blocked)}</div>`
+          ? `<div class="empire-meter" style="color:var(--danger)">${escapeAttr(offer.blocked.replace(/^./, c => c.toUpperCase()))}</div>`
           : ""),
       actions: (recruit.has(kind) ? [empireAct(recruit.get(kind), "Recruit", "primary")] : [])
         .concat(offers),
@@ -30915,14 +30929,82 @@ function empireGreatPeople() {
   });
   const earned = (me.great_people || []).map(person => empireCard({
     title: (specs[person] || {}).name || titleCase(person), kind: "In your service",
-    cls: "filled", note: Object.keys((specs[person] || {}).effects || {})
-      .map(effect => titleCase(effect)).join(" · "),
+    cls: "filled", note: greatPersonWords(person).map(escapeAttr).join("<br>"),
   }));
   return empireGroup("Recruitment", "points accrue from districts and buildings",
     empireGrid(cards, "No Great Person points yet.")) +
     empireGroup("Your Great People", `${earned.length} recruited`, empireGrid(earned, "None yet."));
 }
 
+// What a Governor or a promotion does, from the ruleset's own figures
+// (`data/governors.json`) in the words of the game's promotion cards. An effect
+// added to the ruleset tomorrow reads as its id until it has a line here.
+const GOVERNOR_EFFECTS = {
+  air_defense: n => `+${n} Combat Strength for anti-air units defending here`,
+  apostle_extra_promotion: n => `Apostles and Warrior Monks trained here get ${n} extra promotion`,
+  appeal: n => `+${n} Appeal on tiles beside unimproved features`,
+  border_growth_pct: n => `Borders grow ${n}% faster`,
+  builder_charges: n => `Builders trained here get ${n} extra charge`,
+  building_completion_faith_pct: n => `Finishing a building pays ${n}% of its cost in Faith`,
+  canal_dam_amenity: n => `+${n} Amenity from each Canal and Dam`,
+  city_extra_strike: n => `${n} extra Ranged Strike a turn`,
+  city_park: () => "The city can build City Parks",
+  city_siege_immunity: () => "The city cannot be put under siege",
+  city_state_envoys: n => `Counts as ${n} Envoys in a city-state`,
+  city_state_envoys_multiplier: n => `Your Envoys in the city-state count ${n} times`,
+  city_state_resource_access: () => "You collect the city-state's Strategic resources",
+  city_unit_defense: n => `+${n} Combat Strength for your units fighting in the city's territory`,
+  commercial_harbor_adjacency_pct: n => `+${n}% adjacency bonuses of Commercial Hubs and Harbors`,
+  culture_pct: n => `+${n}% Culture`,
+  culture_per_pop: n => `+${n} Culture for each Citizen`,
+  disaster_immunity: () => "Disasters cannot damage its improvements, buildings and districts",
+  district_attack_strength_nearby: n => `+${n} Combat Strength against defended districts, for units within 10 tiles`,
+  district_production_pct: n => `+${n}% Production toward districts`,
+  enemy_spy_level: n => `Enemy Spies here work ${Math.abs(n)} levels lower`,
+  faith_purchase_districts: () => "Districts can be bought with Faith",
+  fishery: () => "The city can build Fisheries",
+  foreign_city_loyalty: n => `Cities within 9 tiles that are not yours lose ${Math.abs(n)} Loyalty a turn`,
+  garrison_strength: n => `+${n} Combat Strength for the garrison`,
+  gold_per_pop: n => `+${n} Gold for each Citizen`,
+  gold_purchase_districts: () => "Districts can be bought with Gold",
+  great_people_pct: n => `+${n}% Great People points`,
+  great_work_tourism_pct: n => `+${n}% Tourism from Great Works`,
+  growth_pct: n => `+${n}% growth`,
+  harvest_pct: n => `+${n}% yields from harvests and removed features`,
+  host_alliance_points: n => `+${n} Alliance Points a turn with the ally whose Capital this is`,
+  host_grievance_fade: n => `The city's owner's Grievances against you fade ${n} faster a turn`,
+  host_loyalty_pressure_ignored: () => "The city's owner puts no Loyalty pressure on your cities",
+  ignore_foreign_religious_pressure: () => "Religions you did not found put no pressure on the city",
+  incoming_foreign_trade_gold: n => `+${n} Gold from each foreign Trade Route to the city`,
+  incoming_trade_food: n => `Your Trade Routes ending here give their starting city +${n} Food`,
+  loyalty: n => `+${n} Loyalty a turn`,
+  luxury_resources: () => "You get a copy of the city-state's Luxury resources",
+  military_free_promotion: () => "Military units trained here start with a promotion",
+  military_unit_production_pct: n => `+${n}% Production toward military units`,
+  nearby_city_loyalty: n => `+${n} Loyalty a turn in your other cities within 9 tiles`,
+  neighborhood_aqueduct_housing: n => `+${n} Housing from each Neighborhood and Aqueduct`,
+  nuclear_armament_production_pct: n => `+${n}% Production toward nuclear projects`,
+  power_per_resource_bonus: n => `Power Plants make ${n} more Power from each resource`,
+  power_plant_production: n => `+${n} Production from Power Plants`,
+  regional_industry_all: () => "The city gains from every Industrial Zone in range, not only the best",
+  religious_pressure_pct: n => `+${n}% religious pressure from the city`,
+  renewable_gold: n => `+${n} Gold from each renewable power source`,
+  renewable_power_bonus: n => `+${n} Power from each renewable power source`,
+  science_pct: n => `+${n}% Science`,
+  science_per_pop: n => `+${n} Science for each Citizen`,
+  settler_no_population: () => "Settlers trained here cost no Population",
+  space_project_production_pct: n => `+${n}% Production toward space race projects`,
+  specialty_district_faith: n => `+${n} Faith from each specialty district`,
+  strategic_resource_accumulation: n => `+${n} a turn of each Strategic resource the city collects`,
+  strategic_resource_discount_pct: n => `Units need ${n}% less of their Strategic resource`,
+  theological_strength: n => `+${n} Religious Strength in theological combat here`,
+  unimproved_feature_gold: n => `+${n} Gold from each unimproved feature`,
+  unit_heal_full: () => "Your units here heal fully in one turn",
+};
+function governorEffects(effects) {
+  return Object.entries(effects || {}).map(([effect, amount]) =>
+    GOVERNOR_EFFECTS[effect] ? GOVERNOR_EFFECTS[effect](amount) : titleCase(effect));
+}
 function empireGovernors() {
   const me = state.me, specs = RULES.governors || {};
   const appoint = legalFor("appoint_governor");
@@ -30943,7 +31025,8 @@ function empireGovernors() {
       : posting.city === null ? "Awaiting a city assignment.<br>"
       : `${assignment ? governorStatus(assignment) : "Assigned"} in ${cityName(posting.city)}.<br>`;
     const promotions = promote.filter(a => a.governor === id).map(a =>
-      empireAct(a, `⬆ ${titleCase(a.promotion)}`));
+      empireAct(a, `⬆ ${titleCase(a.promotion)}`, "",
+        governorEffects(((spec.promotions || {})[a.promotion] || {}).effects).join(" · ")));
     const appointHere = appoint.filter(a => a.governor === id)
       .map(a => empireAct(a, `Appoint to ${cityName(a.city)}`, "primary"));
     const moveHere = reassign.filter(a => a.governor === id)
@@ -30954,8 +31037,9 @@ function empireGovernors() {
       cls: mine ? "filled" : "",
       note: postingNote +
         (posting && posting.promotions && posting.promotions.length
-          ? `${posting.promotions.length} promotion${posting.promotions.length === 1 ? "" : "s"}.<br>` : "") +
-        Object.keys(spec.effects || {}).map(effect => titleCase(effect)).join(" · "),
+          ? posting.promotions.map(taken => `<b>${titleCase(taken)}</b>: ` +
+              governorEffects(((spec.promotions || {})[taken] || {}).effects).join(" · ")).join("<br>") + "<br>" : "") +
+        governorEffects(spec.effects).join(" · "),
       actions: appointHere.concat(moveHere, promotions),
     });
   });
@@ -30974,6 +31058,7 @@ function empireCityStates() {
   const envoys = new Map((me.envoys || []).map(([player, count]) => [player, count]));
   const envoyOffers = new Map(legalFor("send_envoy").map(a => [a.player, a]));
   const levy = new Map(legalFor("levy_military").map(a => [a.player, a]));
+  const quests = new Map((me.city_state_quests || []).map(quest => [quest.city_state, quest.description]));
   const cards = state.players
     .filter(player => player.is_minor && !player.is_barbarian && player.alive
       && metPlayer(player))
@@ -30988,11 +31073,12 @@ function empireCityStates() {
       return empireCard({
         title: player.civ, kind: titleCase(player.cs_type || "city-state"),
         cls: player.suzerain === 0 ? "filled" : "",
-        note: `<div class="empire-meter"><b>${mine}</b> envoy${mine === 1 ? "" : "s"} · ${suzerain}</div>`,
+        note: `<div class="empire-meter"><b>${mine}</b> envoy${mine === 1 ? "" : "s"} · ${suzerain}</div>` +
+          (quests.has(player.id) ? `Quest, for an Envoy: ${escapeAttr(quests.get(player.id))}` : ""),
         actions,
       });
     });
-  return empireGroup("City-states", `${me.envoys_free || 0} envoy(s) unspent`,
+  return empireGroup("City-states", `${me.envoys_free || 0} envoy${me.envoys_free === 1 ? "" : "s"} unspent`,
     empireGrid(cards, "You have met no city-states yet."));
 }
 
@@ -31086,7 +31172,7 @@ function empireGreatWorks() {
   const collection = kinds.map(([kind, count]) => {
     const own = pieces.filter(piece => piece.kind === kind);
     const lines = own.slice(0, 6).map(piece =>
-      `${escapeAttr(titleCase(piece.creator || "unknown"))} · ` +
+      `${escapeAttr(((RULES.great_people || {})[piece.creator] || {}).name || titleCase(piece.creator || "unknown"))} · ` +
       `${titleCase(ERA_NAMES[piece.era] || "ancient")} era`);
     if (own.length > 6) lines.push(`+${own.length - 6} more`);
     return empireCard({title: `${tradeItemIcon(kind)} ${escapeAttr(titleCase(kind))}`,
@@ -31098,10 +31184,15 @@ function empireGreatWorks() {
       for (const [kind, count] of Object.entries((spec && spec.great_work_slots) || {}))
         slots[kind] = (slots[kind] || 0) + count;
     };
-    for (const building of city.buildings || []) add(RULES.buildings && RULES.buildings[building]);
-    for (const wonder of city.wonders || []) add(RULES.wonders && RULES.wonders[wonder]);
+    // The Palace stands in no list of buildings: it is the capital's.
+    const built = [...city.buildings || [], ...city.is_capital ? ["palace"] : []];
+    for (const building of new Set(built)) add(RULES.buildings && RULES.buildings[building]);
+    // Nkisi: the Palace of the Kongo has four more (src/game/leader_great_works.rs).
+    if (city.is_capital && player.civ === "Kongo") add({great_work_slots: {any: 4}});
+    // `wonders` is an object, each by its tile.
+    for (const wonder of Object.keys(city.wonders || {})) add(RULES.wonders && RULES.wonders[wonder]);
     const line = Object.entries(slots)
-      .map(([kind, count]) => `${count} ${titleCase(kind)}`).join(" · ");
+      .map(([kind, count]) => `${count} ${kind === "any" ? "for any kind" : titleCase(kind)}`).join(" · ");
     return line ? empireCard({title: escapeAttr(city.name), kind: "Slots", note: line}) : null;
   }).filter(Boolean);
   return empireGroup("Collection",
@@ -31127,7 +31218,7 @@ function empireClimate() {
   const fuel = Math.round(Number(me.power_fuel_consumed) || 0);
   const overview = [
     empireCard({title: `Phase ${phase}`, kind: "Climate change",
-      note: `${points} climate points banked · disaster intensity ${intensity}`}),
+      note: `${points} climate point${points === 1 ? "" : "s"} so far; more of them bring the next phase · disaster intensity ${intensity}`}),
     empireCard({title: `${compactStat(world)} CO₂`, kind: "Lifetime emissions, every civilization",
       note: `${compactStat(mine)} of it yours (${share}%) · ${fuel} fuel burned for power`}),
   ];
@@ -31165,7 +31256,8 @@ function empireHistory() {
   const cards = [...byTurn.entries()].slice(0, 60).map(([turn, list]) => {
     const placed = list.find(event => Array.isArray(event.pos));
     return empireCard({title: `Turn ${turn}`,
-      kind: list.length === 1 ? escapeAttr(list[0].category || "Moment") : `${list.length} moments`,
+      kind: list.length === 1 ? escapeAttr(({CityState: "City-states"})[list[0].category] || list[0].category || "Moment")
+        : `${list.length} moments`,
       note: list.map(event =>
         `${event.icon || NOTICE_ICONS[event.category] || "◆"} ${escapeAttr(event.text)}`).join("<br>"),
       actions: placed
@@ -31257,6 +31349,7 @@ function drawEmpire() {
 function diplomacyOpen() {
   return document.getElementById("diplomacy").classList.contains("open");
 }
+const VISIBILITY_LEVELS = ["None", "Limited", "Open", "Secret", "Top Secret"];
 function openDiplomacy() {
   if (SPEC) return;
   document.getElementById("diplomacy").classList.add("open");
@@ -31435,7 +31528,7 @@ function drawDiplomacy() {
           meter("Their mission", missionName(player.mission_to_me || player.delegation_to_me)) +
           meter("Allies who would fight you", answered.length ? answered.join(", ") : "none",
             answered.length ? "bad" : "") +
-          meter("Visibility", Math.round(player.diplomatic_visibility || 0)) +
+          meter("Diplomatic visibility", VISIBILITY_LEVELS[Math.round(player.diplomatic_visibility || 0)] || "Top Secret") +
           meter("Borders", (player.open_borders_to_me ? "open to you" : "closed to you") +
             (player.my_open_borders_to_them ? " · open to them" : "")) +
           meter("Cities", player.cities) +
@@ -31445,13 +31538,13 @@ function drawDiplomacy() {
         `<div class="leader-head">${player.is_minor ? "" : fdCrest(player.civ, "fd-crest-small")}` +
         `<span class="leader-name">${player.leader || player.civ}</span>` +
         `<span class="leader-civ">${player.is_minor
-          ? `${titleCase(player.cs_type || "city")}-state` : player.civ}</span>` +
+          ? `${player.cs_type ? titleCase(player.cs_type) + " city" : "City"}-state` : player.civ}</span>` +
         `<span class="leader-stance ${stance}">${stanceWord}</span></div>` +
         (player.agenda ? `<div class="leader-agenda"><b>${player.agenda.name}</b> — ` +
           `${player.agenda.description}</div>` : "") +
         `<div class="leader-meters">${meters}</div>` +
         (actions.length ? `<div class="leader-actions">${actions.join("")}</div>`
-          : `<div class="empty-state">Nothing can be offered or declared this turn.</div>`) +
+          : `<div class="empty-state">${gameFinished() ? "The game is over." : "Nothing can be offered or declared this turn."}</div>`) +
         `</div>`;
     });
 
@@ -32271,7 +32364,7 @@ function drawCityScreen() {
   if (!listed) {
     build += `<div class="empty-state">${purchasing
       ? `Nothing here can be bought with ${titleCase(cityBuildTab)} this turn.`
-      : "Nothing can be started this turn."}</div>`;
+      : gameFinished() ? "The game is over." : "Nothing can be started this turn."}</div>`;
   }
   // Land last, and folded. Civilization VI does not open a city on its tile
   // market: the panel opens on what the city can build, and buying a plot is
@@ -32627,7 +32720,15 @@ function congressVoteLabel(vote) {
     (state.players[target] ? `${side}: ${state.players[target].civ}` : titleCase(vote.choice));
   return `${resolution?.title || titleCase(vote.resolution)}${about}: ${choice}`;
 }
-function titleCase(n) { return (n || "").replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()); }
+// An id in words, and the name the game prints where the id's own words are not
+// it: "Code of Laws", "Ngao Mbeba" (`names` of /rules, src/shown_names.rs).
+function titleCase(n) { const said = typeof RULES !== "undefined" && RULES && RULES.names; return said && Object.hasOwn(said, n) ? said[n] : (n || "").replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()); }
+// A tech or civic by name. Three civics share an id with a government of
+// another name, and `names` keeps those under `civics/`.
+function studyName(tree, n) {
+  const own = `${tree}/${n}`;
+  return titleCase(RULES && RULES.names && Object.hasOwn(RULES.names, own) ? own : n);
+}
 // How a finished game's result is denoted. An ordinary result is named by its
 // victory type — a "Science victory". A Mercy Rule ending is denoted by the
 // notation the engine composed for it, "Mercy Rule - Science", naming the lane
@@ -34661,10 +34762,13 @@ function drawPedia() {
   const detail = document.getElementById("pediadetail");
   if (!entry) { detail.innerHTML = `<div class="empty-state">Nothing matches.</div>`; return; }
   const byKey = new Map((PEDIA || []).map(e => [e.key, e]));
+  // The boost in the tree's words: the entry carries the engine's trigger.
+  const study = RULES && (entry.category === "techs" ? RULES.techs : entry.category === "civics" ? RULES.civics : null);
+  const boost = study ? boostRequirement(study[entry.id]) : "";
   detail.innerHTML =
     `<h3>${entry.name}</h3><div class="pedia-summary">${entry.summary || titleCase(entry.category)}</div>` +
     entry.facts.map(([label, value]) =>
-      `<div class="pedia-fact"><span>${label}</span><span>${value}</span></div>`).join("") +
+      `<div class="pedia-fact"><span>${label}</span><span>${boost && /^(Eureka|Inspiration)$/.test(label) ? escapeAttr(boost) : value}</span></div>`).join("") +
     (entry.links.length
       ? `<div class="pedia-links">` + entry.links.map(link => {
           const target = byKey.get(link);
@@ -34881,7 +34985,7 @@ function openTree(kind) {
   // `research`/`civic` action only while nothing is being studied, so a node
   // that cannot be clicked says why rather than going quietly dead under the
   // hand of somebody used to Civ 6, where research can be changed at will.
-  const heldBy = current ? titleCase(current) : null;
+  const heldBy = current ? studyName(kind, current) : null;
   const columns = cols.map((col, era) => {
     let doneHere = 0;
     const nodes = col.map(n => {
@@ -34902,14 +35006,14 @@ function openTree(kind) {
             ? `Start this${turns ? ` — ${turnsText(turns)} at the current rate` : ""}`
             : avail
               ? `Click to study this after ${heldBy}`
-              : `Click to plan the path here. Needs ${s.requires.map(r => titleCase(r)).join(", ")}`;
-      const tip = `${titleCase(n)} — ${why}. Cost ${Math.round(s.cost * speed)}` +
+              : `Click to plan the path here. Needs ${s.requires.map(r => studyName(kind, r)).join(", ")}`;
+      const tip = `${studyName(kind, n)} — ${why}. Cost ${Math.round(s.cost * speed)}` +
         (unlocks.length ? `. Unlocks ${unlocks.join(", ")}` : "");
       // Studied nodes fold to one line: late in a game they are most of the
       // tree, and what is worth the room is what is still to come.
       if (completed)
         return `<div class="tnode done" data-n="${n}" title="${escapeAttr(tip)}">` +
-          `<div class="tn-head"><b class="tn-name">${escapeAttr(titleCase(n))}</b>` +
+          `<div class="tn-head"><b class="tn-name">${escapeAttr(studyName(kind, n))}</b>` +
           `<span class="tn-when">${boosted.has(n) ? "⚡" : ""}✓</span></div></div>`;
       // Civ 6 prints the eureka on every node, because planning around them is
       // most of what reading the tree is for. Showing ⚡ only once the boost
@@ -34918,14 +35022,14 @@ function openTree(kind) {
       const missing = avail ? [] : s.requires.filter(r => !known.has(r));
       return `<div class="tnode ${cls}${planned >= 0 ? " planned" : ""}" data-n="${n}" title="${escapeAttr(tip)}"` +
         (n === current ? "" : ` onclick='pickTree("${kind}","${n}")'`) + `>` +
-        `<div class="tn-head"><b class="tn-name">${escapeAttr(titleCase(n))}` +
+        `<div class="tn-head"><b class="tn-name">${escapeAttr(studyName(kind, n))}` +
         (s.repeatable ? ` <span class="boost">↻</span>` : "") + `</b>` +
         (planned >= 0 ? `<span class="tn-plan" aria-label="Step ${planned + 1} of the plan">${planned + 1}</span>` : "") +
         `<span class="tn-when">${n === current ? `${studied}%` : escapeAttr(turnsText(turns))}</span></div>` +
         (n === current ? `<div class="tn-bar"><i style="width:${studied}%"></i></div>` : "") +
         (boosted.has(n) ? `<div class="tn-boost got">⚡ ${techs ? "Eureka" : "Inspiration"} earned</div>`
           : wants ? `<div class="tn-boost">⚡ ${escapeAttr(wants)}</div>` : "") +
-        (missing.length ? `<div class="tn-needs">Needs ${escapeAttr(missing.map(titleCase).join(", "))}</div>` : "") +
+        (missing.length ? `<div class="tn-needs">Needs ${escapeAttr(missing.map(r => studyName(kind, r)).join(", "))}</div>` : "") +
         treeChips(s) + `</div>`;
     });
     if (!col.length) return "";
@@ -34938,12 +35042,12 @@ function openTree(kind) {
   document.getElementById("treetitle").innerHTML =
     `${techs ? "Technology tree" : "Civics tree"}` +
     `<small class="tree-study"><span>` + (current
-      ? `${verb} <b>${escapeAttr(titleCase(current))}</b> · ${studied}%` +
+      ? `${verb} <b>${escapeAttr(studyName(kind, current))}</b> · ${studied}%` +
         (nodeTurns(specs[current].cost, current) ? ` · ${turnsText(nodeTurns(specs[current].cost, current))}` : "")
       : (tally.avail ? `Nothing under way — pick a gold node` : `Nothing under way`)) +
     `</span><span class="tree-tally">${tally.done} of ${total} done · ${tally.avail} open</span>` +
     (plan.length
-      ? `<span class="tree-plan">Then ${escapeAttr(plan.map(titleCase).join(" › "))}` +
+      ? `<span class="tree-plan">Then ${escapeAttr(plan.map(r => studyName(kind, r)).join(" › "))}` +
         ` <button type="button" onclick='clearStudyPlan("${kind}")'>Clear path</button></span>`
       : `<span class="tree-tally">Click any node to plan a path to it</span>`) +
     `</small>`;
@@ -38362,11 +38466,11 @@ function standingNotices() {
   if (empire && me.governor_titles_available > 0)
     out.push({kind: "governor", icon: "♜", tone: "good", topic: "governor",
       label: "A Governor title is unspent",
-      detail: `${me.governor_titles_available} title(s) available.`});
+      detail: `${me.governor_titles_available} title${me.governor_titles_available === 1 ? "" : "s"} available.`});
   if (empire && me.envoys_free > 0)
     out.push({kind: "envoy", icon: "◈", tone: "good", topic: "envoy",
       label: "Envoys are waiting",
-      detail: `${me.envoys_free} envoy(s) to send to a city-state.`});
+      detail: `${me.envoys_free} envoy${me.envoys_free === 1 ? "" : "s"} to send to a city-state.`});
   for (const alert of state.barbarian_alerts || []) {
     if (!Array.isArray(alert.camp)) continue;
     out.push({kind: `barb:${key(alert.camp)}`, icon: "☠", tone: "bad",
@@ -38561,10 +38665,10 @@ function actionOptionsFor(next) {
       const has = boosted.includes(n);
       const turns = perTurn > 0 ? Math.max(1, Math.ceil(cost / perTurn)) : null;
       return actionOption({icon: science ? "⌬" : "❦",
-        name: escapeAttr(titleCase(n)) + (has ? ` <span class="boost">⚡</span>` : ""),
+        name: escapeAttr(studyName(tree, n)) + (has ? ` <span class="boost">⚡</span>` : ""),
         note: `${Math.round(cost)} · ${turns ? `${turns}t` : "∞"}`,
         onclick: `pickTree(${JSON.stringify(tree)},${JSON.stringify(n)})`,
-        title: `${titleCase(n)} — ${Math.round(cost)} ${science ? "science" : "culture"}` +
+        title: `${studyName(tree, n)} — ${Math.round(cost)} ${science ? "science" : "culture"}` +
           (has ? ", boosted" : "")});
     }).join("") + actionMore(names.length, `openTree(${JSON.stringify(tree)})`,
       science ? "Technology tree" : "Civics tree");

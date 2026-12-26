@@ -121,9 +121,9 @@ class Page(unittest.TestCase):
         nav = nav[:nav.index("</nav>")]
         names = re.findall(r">([^<]+)</a>", nav)
         # The site list's names in its order, in this page's one column:
-        # the three games after Civ 6, where the pages fold them into
-        # Thought exercises/ (2026-11-28), and this page last.
-        self.assertEqual(names, ["Home", "Tournaments", "Charts/", "CIVVIS", "AI Debugger", "Civ 6",
+        # the three games, which the pages fold into Other (2026-12-25),
+        # and this page last.
+        self.assertEqual(names, ["Home", "Tournaments", "Other", "CIVVIS", "AI Debugger",
                                  "CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball", "Wizard Chess"])
         self.assertIn('<a class="site-link" href="./" aria-current="page">Wizard Chess</a>', nav)
 

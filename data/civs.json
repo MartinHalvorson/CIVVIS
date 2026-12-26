@@ -7,7 +7,7 @@
       "free_trading_posts": 1,
       "own_trading_post_route_gold": 1
     },
-    "note": "Trajan's Column: every founded city starts with a free monument. All Roads Lead to Rome: every city starts with a Trading Post and a route earns +1 gold for each Roman city it passes through (TRAIT_FREE_TRADING_POSTS + TRAIT_GOLD_FROM_DOMESTIC_TRADING_POSTS). Veni, Vidi, Vici (Julius Caesar): 300 Gold for a city first conquered and for a barbarian camp, more with Metal Casting and Steel, and +5 Combat Strength against Barbarians",
+    "note": "Trajan's Column: every founded city starts with a free monument. All Roads Lead to Rome: every city starts with a Trading Post and a route earns +1 Gold for each Roman city it passes through. Veni, Vidi, Vici (Julius Caesar): 300 Gold for a city first conquered and for a barbarian camp, more with Metal Casting and Steel, and +5 Combat Strength against Barbarians", "source": "TRAIT_FREE_TRADING_POSTS + TRAIT_GOLD_FROM_DOMESTIC_TRADING_POSTS",
     "agenda": "optimus_princeps",
     "traits": [
       "expansionist",
@@ -195,7 +195,7 @@
   "Korea": {
     "leader": "Seondeok",
     "ability": "three_kingdoms",
-    "note": "Three Kingdoms: +1 Food for a Farm and +1 Science for a Mine beside each Seowon; the Seowon is modelled",
+    "note": "Three Kingdoms: +1 Food for a Farm and +1 Science for a Mine beside each Seowon",
     "agenda": "cheomseongdae",
     "traits": [
       "science_major_civ"
@@ -212,7 +212,7 @@
   "Maya": {
     "leader": "Lady Six Sky",
     "ability": "mayab",
-    "note": "Mayab: no Housing from fresh water or the coast, +0.5 Housing from each Farm, and +1 Amenity for each luxury beside the City Center, and +1 Gold from each Farm; the Observatory is modelled",
+    "note": "Mayab: no Housing from fresh water or the coast, +0.5 Housing from each Farm, +1 Amenity for each luxury beside the City Center, and +1 Gold from each Farm",
     "agenda": "solitary_observer",
     "traits": [
       "science_major_civ"
@@ -351,7 +351,7 @@
   "Kongo": {
     "leader": "Mvemba a Nzinga",
     "ability": "nkisi",
-    "note": "Nkisi: Relics, Artifacts and Sculptures pay +2 Food, +2 Production, +4 Gold and +1 Faith, the Palace has four more Great Work slots, and Great Artist, Merchant and Musician points come 50% faster; the Mbanza is modelled. Religious Convert (Mvemba): an Apostle of the city's religion with each Mbanza and Theater Square",
+    "note": "Nkisi: Relics, Artifacts and Sculptures pay +2 Food, +2 Production, +4 Gold and +1 Faith, the Palace has four more Great Work slots, and Great Artist, Merchant and Musician points come 50% faster. Religious Convert (Mvemba): an Apostle of the city's religion with each Mbanza and Theater Square",
     "agenda": "enthusiastic_disciple",
     "traits": [
       "cultural_major_civ",
@@ -515,7 +515,7 @@
     "ability": "golden_liberty",
     "unique_unit": "winged_hussar",
     "agenda": "lithuanian_union",
-    "note": "Golden Liberty: one Military policy slot is a Wildcard slot, and Encampments and Forts claim the land around them. Lithuanian Union: Relics pay +2 Culture, +2 Faith and +4 Gold; taking a city's religion with its land is not modelled yet; the Sukiennice is",
+    "note": "Golden Liberty: one Military policy slot is a Wildcard slot, and Encampments and Forts claim the land around them. Lithuanian Union: Relics pay +2 Culture, +2 Faith and +4 Gold. Taking a city's religion with its land is not in CIVVIS yet",
     "traits": [
       "religious_major_civ"
     ]
@@ -1143,7 +1143,7 @@
     "ability": "yam_riders",
     "unique_unit": "keshig",
     "agenda": "horde",
-    "note": "Combat models Ortoo's additional +3 per positive diplomatic visibility level and Genghis Khan's +3 for light/heavy cavalry and Keshigs; a host alternate leader does not inherit Genghis's bonus. Ortoo also leaves a Trading Post as a route starts, and a post is a level of visibility. Kublai Khan: a Eureka and an Inspiration for the first post in each civilization.",
+    "note": "Ortoo: +3 more Combat Strength for each level of diplomatic visibility over the enemy; it also leaves a Trading Post as a route starts, and a post is a level of visibility. Genghis Khan: +3 Combat Strength for light and heavy cavalry and Keshigs. Kublai Khan: a Eureka and an Inspiration for the first post in each civilization.",
     "traits": [
       "aggressive_military"
     ],
@@ -1234,7 +1234,7 @@
     "leader": "Jayavarman VII",
     "ability": "baray",
     "agenda": "temple_builder",
-    "note": "Baray: Aqueducts give +1 Amenity and a Faith a citizen, Holy Sites on a river +2 Housing, and Farms +2 Food beside an Aqueduct and +1 Faith beside a Holy Site; a Holy Site claims the land around it; the Prasat is modelled",
+    "note": "Baray: Aqueducts give +1 Amenity and a Faith a citizen, Holy Sites on a river +2 Housing, and Farms +2 Food beside an Aqueduct and +1 Faith beside a Holy Site; a Holy Site claims the land around it",
     "traits": [
       "religious_major_civ"
     ],
@@ -1365,7 +1365,7 @@
     "leader": "Pachacuti",
     "ability": "terrace_farms",
     "agenda": "qhapaq_nan",
-    "note": "Terrace Farms: the Terrace Farm, the Qhapaq Nan and working Mountain tiles are modelled",
+    "note": "Terrace Farms: citizens can work Mountain tiles, and Builders can build the Terrace Farm and the Qhapaq Ñan",
     "traits": [
       "expansionist"
     ],
@@ -1465,7 +1465,7 @@
     "leader": "Poundmaker",
     "ability": "nihithaw",
     "agenda": "iron_confederacy",
-    "note": "Nihithaw: Pottery brings a Trader and one more Trade Route, and a route claims the unowned land it crosses within 3 tiles of a Cree city; the Mekewap is modelled",
+    "note": "Nihithaw: Pottery brings a Trader and one more Trade Route, and a route claims the unowned land it crosses within 3 tiles of a Cree city",
     "traits": [
       "expansionist",
       "pursue_diplomatic_victory"
