@@ -227,14 +227,18 @@ fn best_royal_society_buy_city(
     pid: usize,
     pad_pos: Pos,
     plan: &StrategicPlan,
-    liang_cid: Option<u32>,
     currency: &str,
-    bank: f64,
     reserve: f64,
 ) -> Option<(i32, u32, f64)> {
+    let bank = if currency == "faith" {
+        g.players[pid].faith
+    } else {
+        g.players[pid].gold
+    };
     if bank <= reserve {
         return None;
     }
+    let liang_cid = liang_established_city(g, pid);
     let builder = Item::Unit {
         unit: crate::name!("builder"),
     };
@@ -587,21 +591,12 @@ impl AdvancedAi {
         {
             return false;
         }
-        let liang_cid = liang_established_city(g, pid);
-
         // 1. Prefer Monumentality Faith first so Science seats spend idle Faith
         //    before drawing down Gold reserves.
         let faith_bank = g.players[pid].faith;
-        if let Some((dist, cid, price)) = best_royal_society_buy_city(
-            g,
-            pid,
-            pad_pos,
-            plan,
-            liang_cid,
-            "faith",
-            faith_bank,
-            ROYAL_SOCIETY_FAITH_RESERVE,
-        ) {
+        if let Some((dist, cid, price)) =
+            best_royal_society_buy_city(g, pid, pad_pos, plan, "faith", ROYAL_SOCIETY_FAITH_RESERVE)
+        {
             if g.apply(
                 pid,
                 &Action::Buy {
@@ -634,7 +629,7 @@ impl AdvancedAi {
         ) + ROYAL_SOCIETY_GOLD_RESERVE;
         let bank = g.players[pid].gold;
         let Some((dist, cid, price)) =
-            best_royal_society_buy_city(g, pid, pad_pos, plan, liang_cid, "gold", bank, reserve)
+            best_royal_society_buy_city(g, pid, pad_pos, plan, "gold", reserve)
         else {
             return false;
         };
