@@ -3,9 +3,10 @@
 
 use super::AmenityNames;
 use crate::effect_map::{EffectMap, EffectRows};
+use crate::game::city::placed_districts::Seat;
 use crate::game::Game;
 use crate::name::Name;
-use crate::rules::{BuildingSpec, Rules, Yields};
+use crate::rules::{Rules, Yields};
 use crate::specmap::SpecMap;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -50,14 +51,6 @@ pub(in crate::game) struct ImprovementHousing {
     /// In the order of [`LATER_HOUSING`].
     pub(in crate::game) later: [f64; LATER_HOUSING.len()],
     pub(in crate::game) has_later: bool,
-}
-
-/// Where a building stands, which decides whether it works.
-#[derive(Clone, Copy)]
-pub(in crate::game) enum Seat {
-    CityCenter,
-    /// The kind of district it asks for.
-    District(Name),
 }
 
 /// What a building pays its own city.
@@ -306,20 +299,13 @@ fn improvement_housing(rules: &Rules) -> SpecMap<ImprovementHousing> {
     rows.collect()
 }
 
-fn seat(rules: &Rules, spec: &BuildingSpec) -> Seat {
-    match (spec.district).map(|district| rules.district_family_of(district)) {
-        Some(family) if family != crate::name!("city_center") => Seat::District(family),
-        _ => Seat::CityCenter,
-    }
-}
-
 fn buildings(rules: &Rules) -> SpecMap<BuildingAmenities> {
     let names = AmenityNames::get();
     let rows = rules.buildings.iter().filter_map(|(&building, spec)| {
         // What reaches other cities is a `RegionalBuilding`'s.
         let local = spec.regional_range <= 0;
         let row = BuildingAmenities {
-            seat: seat(rules, spec),
+            seat: Seat::of(rules, spec),
             own: if local { spec.amenity } else { 0.0 },
             powered: if local {
                 worth(&spec.effects, names.powered_amenity)
@@ -347,7 +333,7 @@ fn building_housing(rules: &Rules) -> SpecMap<BuildingHousing> {
     let rows = rules.buildings.iter().filter_map(|(&building, spec)| {
         let is = |wanted: Name| building == wanted || spec.replaces == Some(wanted);
         let row = BuildingHousing {
-            seat: seat(rules, spec),
+            seat: Seat::of(rules, spec),
             base: spec.housing,
             coastal: worth(&spec.effects, crate::name!("coastal_city_housing")),
             governor: worth(&spec.effects, crate::name!("governor_city_housing")),
