@@ -95,6 +95,17 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--no-measured-pacts") {
         let _ = MEASURED_PACTS_OFF.set(());
     }
+    // See `BARBARIAN_RUNG`.
+    if let Some(rung) = text(args, "--barbarian-difficulty") {
+        let rules = civvis::rules::Rules::shared();
+        let rungs = difficulty_ladder(&rules);
+        if !rungs.contains(&rung.as_str()) {
+            refuse(format!(
+                "unknown --barbarian-difficulty {rung:?}; choose one of {rungs:?}"
+            ));
+        }
+        let _ = BARBARIAN_RUNG.set(rung);
+    }
     // See `VIEW_YIELDS`. The audit wins when both are given: it is the one
     // that can fail.
     if present(args, "--audit-kept-yields") {

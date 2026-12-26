@@ -735,10 +735,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-26: a Stepwell keeps its city's Food in a drought, as an Aqueduct does.
     // 2026-12-26: Castles, Computers and Near Future Governance ask for a tier of
     // government, not for a count of slots.
+    // 2026-12-26: ten Great People give what they left out: Ibn Fadlan's Faith, James
+    // Young's Oil, the Movement of Hanno's ship and seven commanders' experience.
     // 2026-12-26: Communications Office pays for each title of a city's Governor.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b54d77420037c78c"
+        "fnv1a64:2d3b87f0f4c6d13b"
     );
 }
 

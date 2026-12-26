@@ -1597,16 +1597,18 @@ class ProtectedInstallTest(unittest.TestCase):
             self.assertIn("embarked = try(function() return unit:IsEmbarked(); end, nil)", walk)
 
     def test_resource_export_gates_on_the_database_reveal_rules(self) -> None:
-        """IsResourceVisible alone passed pre-Refining oil (7 plots, run
-        civvis-20260807T162004Z); the database PrereqTech/PrereqCivic columns
-        are the reveal truth and must be enforced in the same gate."""
+        """The database PrereqTech/PrereqCivic columns are enforced in the
+        same gate as IsResourceVisible, except for Oil, which James Young shows
+        without Refining."""
         source = (install.MOD_SOURCE / "CivvisControlAgent.lua").read_text()
         gate = source.split("local function visibleResourceName", 1)[1].split(
             "local function exportTiles", 1
         )[0]
         self.assertIn("IsResourceVisible(row.Hash)", gate,
                       "the engine gate stays; it hides game-mode-disabled rows")
-        self.assertIn("row.PrereqTech", gate)
+        self.assertIn(
+            'if row.PrereqTech ~= nil and row.ResourceType ~= "RESOURCE_OIL" then', gate
+        )
         self.assertIn("techs:HasTech(tech.Index)", gate)
         self.assertIn("row.PrereqCivic", gate)
         self.assertIn("culture:HasCivic(civic.Index)", gate)

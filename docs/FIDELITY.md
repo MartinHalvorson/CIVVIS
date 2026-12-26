@@ -1040,7 +1040,7 @@ The Gathering Storm actions in `GreatPersonIndividualActionModifiers` and
 | Omar Khayyam | — | 2 Medieval–Renaissance and 1 Inspiration in those eras |
 | Émilie du Châtelet | — | 3 Renaissance–Industrial |
 | Dmitri Mendeleev | Chemistry | 1 Industrial |
-| James Young | — | 2 Industrial–Modern |
+| James Young | — (and shows Oil without Refining) | 2 Industrial–Modern |
 | Alan Turing | Computers | 1 Modern |
 | Erwin Schrödinger | — | 3 Atomic–Information |
 
@@ -1196,8 +1196,40 @@ fire at once here, where a player would carry the second to another Wonder.
 
 Simplified: Galileo and Janaki Ammal stand on the best tile their owner has
 seen; an Admiral's ship needs a Harbor; Hanno's ship is the newest naval melee
-unit its owner can train, without the +1 Movement; bonus-experience abilities
-are not modelled.
+unit its owner can train.
+
+### What ten people left out (2026-12-26)
+
+Every row of every Great Person was laid beside its entry here. Ten left
+something out:
+
+| person | row | here now |
+|---|---|---|
+| Ibn Fadlan | `GREATPERSON_CITY_STATE_TRADE_FAITH`, 2 | 2 Faith on each Trade Route his owner sends to a city-state |
+| James Young | `GREATPERSON_REVEAL_OIL` | his owner sees Oil without Refining |
+| Hanno the Navigator | `HANNO_FREE_UNIT_MOVEMENT_BUFF`, 2 | his ship has 2 more Movement |
+| Timur, Himerios | `*_BONUS_EXPERIENCE`, 25 | the unit promoted earns 25% more experience from then on |
+| Laskarina Bouboulina | the same, 50 | 50% more |
+| John Monash | the same, 75 | 75% more |
+| Sergey Gorshkov, Vijaya Wimalaratne | the same, 100 | twice as much |
+| Clancy Fernando | the same, 200 | three times as much |
+
+**In the logs** (games without the `rhai` mods, which change Ibn Fadlan's
+amount): routes to city-states paid no Faith on 274 of 277 readings before Ibn
+Fadlan was used, and at least 2 on all 4,893 after; routes to other
+civilizations did not change. Hanno's Caravels had 7 and 8 Movement where the
+seat's other Caravels had 5 and 6.
+
+**Oil** rests on the library. `IsResourceVisible` answers true for a resource
+whose technology and civic the player has, and for one a separate list names;
+only `EFFECT_GRANT_FREE_RESOURCE_VISIBILITY` writes that list, and only James
+Young's row has the effect. The live mod asked for Refining as well as the
+game's own answer, after a game of August 2026 showed seven Oil plots without
+it, so no log since could show him at work. For Oil it now takes the game's
+answer. The board still hides Oil from a seat with neither him nor Refining.
+
+🟡 The experience is the rows' own. In 400 logged games the ships these Admirals
+promoted fought too seldom afterwards to measure it.
 
 ### What a Great Person costs ahead of the era (2026-12-24)
 
