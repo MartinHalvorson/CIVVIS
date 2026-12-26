@@ -2222,15 +2222,31 @@ fn envoy_dividends_save_until_a_paying_package_is_affordable() {
     g.players[0].envoys = vec![(states[0], 1), (states[1], 6), (states[2], 6)];
     g.players[1].envoys = vec![(states[0], 100)];
     g.players[0].envoys_free = 1;
-    let mut ai = AdvancedAi::new();
-    ai.enable_envoy_building_dividends();
-    ai.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_envoy_building_dividends();
+    legacy.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
     assert_eq!(g.players[0].envoys_free, 1);
     assert_eq!(g.envoys_at(0, states[0]), 1);
     g.players[0].envoys_free += 1;
-    ai.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
+    legacy.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
     assert_eq!(g.envoys_at(0, states[0]), 3);
     assert_eq!(g.players[0].envoys_free, 0);
+
+    // Victory-planning seats step immediately toward permanent tier-3/6
+    // building dividends while still saving when no paying tier remains.
+    let (mut g2, states2) = envoy_dividend_board(10);
+    g2.players[0].envoys = vec![(states2[0], 1), (states2[1], 6), (states2[2], 6)];
+    g2.players[1].envoys = vec![(states2[0], 100)];
+    g2.players[0].envoys_free = 1;
+    let mut ai = AdvancedAi::new();
+    ai.enable_envoy_building_dividends();
+    ai.advanced_envoys(&mut g2, 0, GrandStrategy::Science, None);
+    assert_eq!(g2.players[0].envoys_free, 0);
+    assert_eq!(g2.envoys_at(0, states2[0]), 2);
+    g2.players[0].envoys_free += 1;
+    ai.advanced_envoys(&mut g2, 0, GrandStrategy::Science, None);
+    assert_eq!(g2.envoys_at(0, states2[0]), 3);
+    assert_eq!(g2.players[0].envoys_free, 0);
 }
 
 #[test]

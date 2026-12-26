@@ -16,6 +16,10 @@
 pub const SHOWN_NAMES: &[(&str, &str)] = &[
     ("advanced_ai", "Advanced AI"),
     ("alcazar", "Alcázar"),
+    (
+        "amundsen_scott_research_station",
+        "Amundsen-Scott Research Station",
+    ),
     ("ancient_tower_defense", "Barricade"),
     ("ancient_trap_defense", "Trap"),
     ("anti_air_gun", "Anti-Air Gun"),
@@ -86,7 +90,7 @@ pub const SHOWN_NAMES: &[(&str, &str)] = &[
     ("gov_communism", "Communist Legacy"),
     ("gov_democracy", "Democratic Legacy"),
     ("gov_fascism", "Fascist Legacy"),
-    ("gov_merchant_republic", "Merchant Republic Legacy"),
+    ("gov_merchant_republic", "Mercantile Legacy"),
     ("gov_monarchy", "Monarchic Legacy"),
     ("gov_oligarchy", "Oligarchic Legacy"),
     ("gov_theocracy", "Theocratic Legacy"),
@@ -101,6 +105,7 @@ pub const SHOWN_NAMES: &[(&str, &str)] = &[
     ("jungle", "Rainforest"),
     ("just_war", "Crusade"),
     ("khass_oda_bashi", "Khass-Oda-Bashi"),
+    ("khevsureti", "Khevsur"),
     ("kilimanjaro", "Mount Kilimanjaro"),
     ("kongo_shield_bearer", "Ngao Mbeba"),
     ("kotoku_in", "Kotoku-in"),
