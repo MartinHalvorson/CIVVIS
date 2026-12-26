@@ -343,7 +343,7 @@ impl AdvancedAi {
         science_threats: &BTreeSet<usize>,
     ) {
         let live = !g.host_observed.is_empty();
-        if !self.victory_planning || self.base.minor || self.base.barb || live {
+        if !self.plays_planning_rules() || self.base.minor || self.base.barb || live {
             return;
         }
         let need_luxury = g
@@ -402,7 +402,7 @@ impl AdvancedAi {
             .map(VictoryTarget::strategy)
             .unwrap_or(strategy);
         let trade_turn = g.turn % 6 == pid as u32 % 6;
-        let surplus_turn = self.victory_planning
+        let surplus_turn = self.plays_planning_rules()
             && !self.base.minor
             && !self.base.barb
             && g.host_observed.is_empty()
@@ -560,7 +560,7 @@ impl AdvancedAi {
             return;
         }
         if !self.base.minor && !self.base.barb && trade_turn {
-            let protect_favor = self.victory_planning
+            let protect_favor = self.plays_planning_rules()
                 && (objective == GrandStrategy::Diplomacy
                     || self.active_victory_target(g) == Some(VictoryTarget::Diplomacy));
             let best = g
@@ -1023,7 +1023,7 @@ impl AdvancedAi {
         // Outcome B (`0` Tourism, `Expansion2_CongressText.xml:34`) on a
         // threatening rival's most-held Great Work type instead of Outcome A
         // (`+100%` Tourism).
-        let heritage_ban_work = if self.victory_planning
+        let heritage_ban_work = if self.plays_planning_rules()
             && g.victory_conditions.culture
             && g.world_era >= 4
             && strategy != GrandStrategy::Culture

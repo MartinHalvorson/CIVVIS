@@ -1666,6 +1666,26 @@ fn an_event_on_the_wire_names_the_civilization_it_belongs_to() {
     }
 }
 
+/// A Eureka pays part of a technology before it is studied. The page counts the
+/// turns left from this, and used to count them from the whole price.
+#[test]
+fn a_boost_waiting_on_a_study_is_told_to_its_owner() {
+    let mut game = Game::new(2, 18, 12, 7, 25, 0);
+    let (sailing, laws) = (Name::new("sailing"), Name::new("craftsmanship"));
+    game.players[0].boosted_techs.insert(sailing);
+    game.players[0].banked_eurekas.insert(sailing, 20.0);
+    game.players[0].banked_inspirations.insert(laws, 7.5);
+    let told = |game: &Game| observation(game, 0)["me"]["banked_study"].clone();
+    assert_eq!(
+        told(&game),
+        json!({"techs": {"sailing": 20.0}, "civics": {"craftsmanship": 7.5}})
+    );
+    // Under study its progress says it, and a known one owes nothing.
+    game.players[0].research = Some("sailing".into());
+    game.players[0].civics.insert(laws);
+    assert_eq!(told(&game), json!({"techs": {}, "civics": {}}));
+}
+
 /// Watching the whole world is told of every civilization, whoever is to move
 /// when the picture is drawn, and of a war once though both sides note it. The
 /// feed used to be the seat to move's alone, which at a turn's end is always

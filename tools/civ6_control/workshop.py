@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Steam Workshop packages for Civilization VI. The default is CIVVIS AI fix.
 
-CIVVIS AI fix runs entirely inside Civ VI. Its compiler reads the simulator's Elo
-tables at build time. A subscriber needs only the files in content/.
+CIVVIS AI fix runs entirely inside Civ VI. Its build translates and replays
+the deployment planner in Lua. A subscriber needs only the files in content/.
 
 The separate --companion build is for the desktop Hot Seat controller:
 
@@ -366,7 +366,7 @@ def build_item(target: Path, *, companion: bool = False) -> Path:
             raise ValueError(f"Use an empty folder or a CIVVIS companion build: {target}")
         return build(target)
     from civ6_control import rivals
-    return rivals.build(target)
+    return rivals.build(target, subscriber=True)
 
 
 def _check_target(item: str, standalone: bool, public_beta: bool) -> None:
