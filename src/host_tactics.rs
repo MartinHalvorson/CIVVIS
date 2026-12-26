@@ -1261,11 +1261,11 @@ fn govern(
                     .map(|t| target_utility(&t.features) as f64)
                     .collect();
                 let top = utility.iter().copied().fold(f64::MIN, f64::max);
-                let total: f64 = utility.iter().map(|u| (u - top).exp()).sum();
+                let total: f64 = utility.iter().map(|u| crate::math::exp(u - top)).sum();
                 let mut left = draw(host.seed, turn, uid, 2) * total;
                 let mut pick = exact.len() - 1;
                 for (k, u) in utility.iter().enumerate() {
-                    left -= (u - top).exp();
+                    left -= crate::math::exp(u - top);
                     if left < 0.0 {
                         pick = k;
                         break;
