@@ -24029,6 +24029,11 @@ impl Ai for AdvancedAi {
         // the plan (and its evidence-limited view) sees this turn's economy.
         // The Firaxis bridge plans on a host board and does not use this path.
         self.founder_reopens_before_planning(g, pid);
+        // `price-*` experiment levers: nothing with every one off. Pulled
+        // here, on the played board: a seat that plans on its own view
+        // (`observed_player`) would hand itself a Settler the game never
+        // held. See `advanced/priced_levers.rs`.
+        self.pull_the_priced_levers(g, pid);
         if self.observed_player && g.players[pid].is_major() {
             crate::ai::player::take_turn(self, g, pid);
         } else {

@@ -86,9 +86,6 @@ impl AdvancedAi {
             self.base.take_turn(g, pid);
             return;
         }
-        // `price-*` experiment levers: nothing with every one off. See
-        // `advanced/priced_levers.rs`.
-        self.pull_the_priced_levers(g, pid);
         self.read_the_board(g, pid, lane);
         self.keep_the_campaigns_current(g, pid);
         self.read_the_rivals(g, pid);

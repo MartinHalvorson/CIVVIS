@@ -236,3 +236,28 @@ fn explorers_keep_near_home_until_turn_fifty() {
         .exploration_goal(&g, 0, scout, false)
         .is_some());
 }
+
+/// A measured seat plans on its own view of the board and replays the plan
+/// (`observed_player`: every seat `gene_screen` measures). Its Settler has to
+/// stand on the played board, not on the view the plan is dropped with: pulled
+/// from inside the plan, five of the six levers changed nothing in 100 games.
+#[test]
+fn a_seat_that_plans_on_its_own_view_gets_its_settler_on_the_board() {
+    use crate::ai::Ai;
+    let held = |g: &Game| settlers(g, 0) + g.cities.values().filter(|city| city.owner == 0).count();
+    let play = |lever: bool| {
+        let mut g = board();
+        g.turn = FREE_SETTLER_TURN;
+        let mut seat = AdvancedAi::new();
+        seat.set_fog_honest(true);
+        if lever {
+            seat.enable_price_free_settler();
+        }
+        seat.take_turn(&mut g, 0);
+        (held(&g), seat.priced_levers.settler_given)
+    };
+    let (without, _) = play(false);
+    let (with, given) = play(true);
+    assert!(given, "the lever was pulled");
+    assert_eq!(with, without + 1, "the Settler stands on the played board");
+}
