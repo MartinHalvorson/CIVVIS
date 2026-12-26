@@ -2134,6 +2134,9 @@ pub struct ModifierSpec {
 }
 
 pub const BUILDING_YIELD_EFFECT_PREFIX: &str = "building_yield:";
+/// `city_yield_with:<district>:<yield>`: a card's flat yield for a city that has
+/// the district, whatever the district itself earns.
+pub const DISTRICT_CITY_YIELD_PREFIX: &str = "city_yield_with:";
 pub const UNIT_PURCHASE_EFFECT_PREFIX: &str = "unit_purchase_discount_pct:";
 pub const GRANT_ABILITY_EFFECT_PREFIX: &str = "grant_ability:";
 const GRANT_PROMOTION_EFFECT_PREFIX: &str = "grant_promotion:";
@@ -2734,6 +2737,9 @@ pub struct EffectIndex {
     pub building_yield_selectors: SpecMap<()>,
     pub unit_purchase_selectors: SpecMap<()>,
     pub granted_abilities: SpecMap<()>,
+    /// Whether any policy card gives Recon units sight. Sight is asked for every
+    /// unit at every step, and no card of the shipped rules touches it.
+    pub recon_sight_card: bool,
     /// Building names that can contribute to the city's own supply. These
     /// are candidates only. Power, damage and location can change each turn.
     pub local_amenity_buildings: SpecMap<()>,
@@ -4802,6 +4808,7 @@ impl Rules {
             building_yield_selectors: SpecMap::new(),
             unit_purchase_selectors: SpecMap::new(),
             granted_abilities: SpecMap::new(),
+            recon_sight_card: false,
             local_amenity_buildings,
             housing_buildings,
         };
@@ -4842,6 +4849,7 @@ impl Rules {
             }
         }
         EffectIndex {
+            recon_sight_card: index.policies.contains_key("recon_sight"),
             any,
             building_yield_selectors,
             unit_purchase_selectors,

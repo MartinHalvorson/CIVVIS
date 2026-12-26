@@ -422,6 +422,8 @@ mod city_name_tests;
 #[cfg(test)]
 mod league_abilities_tests;
 #[cfg(test)]
+mod league_cards_tests;
+#[cfg(test)]
 mod league_constants_tests;
 
 #[cfg(test)]
@@ -15835,7 +15837,11 @@ impl Game {
                     }
                 }
                 if spec.domain.as_deref() == Some("sea") {
-                    bonus += self.policy_effect_for_unit(pid, "naval_production_pct", unit) / 100.0;
+                    // The naval cards' rows name three classes, not the Carrier's.
+                    if spec.promotion_class != "naval_carrier" {
+                        bonus +=
+                            self.policy_effect_for_unit(pid, "naval_production_pct", unit) / 100.0;
+                    }
                     if spec.promotion_class == "naval_raider" {
                         bonus += self
                             .policy_effect(pid, crate::name!("naval_raider_production_pct"))
@@ -15889,6 +15895,17 @@ impl Game {
                 ) {
                     bonus +=
                         self.policy_effect_for_unit(pid, "infantry_production_pct", unit) / 100.0;
+                }
+                match spec.promotion_class.as_str() {
+                    "recon" => {
+                        bonus +=
+                            self.policy_effect_for_unit(pid, "recon_production_pct", unit) / 100.0;
+                    }
+                    "siege" => {
+                        bonus +=
+                            self.policy_effect_for_unit(pid, "siege_production_pct", unit) / 100.0;
+                    }
+                    _ => {}
                 }
                 if spec.promotion_class == "anti_cavalry" {
                     bonus += self
@@ -15970,6 +15987,9 @@ impl Game {
                 if matches!(district.as_str(), "encampment" | "harbor") {
                     bonus += self.policy_effect(pid, crate::name!("military_port_production_pct"))
                         / 100.0;
+                } else if district == "aerodrome" {
+                    bonus +=
+                        self.policy_effect(pid, crate::name!("aerodrome_production_pct")) / 100.0;
                 }
             }
             Some(Item::District { district, pos }) => {
@@ -15997,6 +16017,9 @@ impl Game {
                 if matches!(family.as_str(), "encampment" | "harbor") {
                     bonus += self.policy_effect(pid, crate::name!("military_port_production_pct"))
                         / 100.0;
+                } else if family == "aerodrome" {
+                    bonus +=
+                        self.policy_effect(pid, crate::name!("aerodrome_production_pct")) / 100.0;
                 }
                 let civ_pct = match family.as_str() {
                     "dam" => self.civ_effect(pid, crate::name!("dam_district_production_pct")),
@@ -16105,6 +16128,13 @@ impl Game {
                 ) {
                     bonus += self
                         .policy_effect(pid, crate::name!("nuclear_project_production_pct"))
+                        / 100.0;
+                }
+                if matches!(
+                    project.as_str(),
+                    "build_nuclear_device" | "build_thermonuclear_device"
+                ) {
+                    bonus += self.policy_effect(pid, crate::name!("nuclear_device_production_pct"))
                         / 100.0;
                 }
                 // Automated Workforce: ADJUST_ALL_PROJECTS_PRODUCTION.

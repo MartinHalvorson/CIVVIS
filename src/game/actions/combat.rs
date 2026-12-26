@@ -19,6 +19,9 @@ use super::*;
 use crate::game::combat_ledger::EdgeBlow;
 use crate::shared_sort::SharedSort;
 
+/// `ERA_INFORMATION`, counted from the Ancient Era.
+const INFORMATION_ERA: usize = 7;
+
 /// `CLASS_ANTI_AIR`. The Giant Death Robot shoots at aircraft too, but its one
 /// tag is its own.
 fn is_anti_air(spec: &crate::rules::UnitSpec) -> bool {
@@ -205,11 +208,6 @@ impl Game {
         bonus += self.betrayal_strength_against(owner, opponent);
         bonus += self.visibility_combat_bonus(owner, opponent);
         bonus += self.wars_of_religion_strength(owner, opponent);
-        // Cyber Warfare: CYBER_WARFARE_INFO_FUTURE_BUFF, +10 against a
-        // civilization in the Information Era or later.
-        if self.player_era(opponent) >= 7 {
-            bonus += self.policy_effect(owner, crate::name!("combat_vs_information_era"));
-        }
         bonus
     }
 
@@ -217,7 +215,15 @@ impl Game {
         let u = &self.units[&uid];
         let spec = &self.rules.units[u.kind];
         let other = &self.rules.units[opponent.kind];
-        let mut bonus = self.gaesatae_unit_bonus(u, opponent.kind)
+        // `CYBER_WARFARE_INFO_FUTURE_BUFF` asks the era of the unit it meets, not
+        // of its owner, and a city or an Encampment has none.
+        let cyber = if self.unit_era(opponent.kind.as_str()) >= INFORMATION_ERA {
+            self.policy_effect(u.owner, crate::name!("combat_vs_information_era"))
+        } else {
+            0.0
+        };
+        let mut bonus = cyber
+            + self.gaesatae_unit_bonus(u, opponent.kind)
             + self.matchup_bonus_against_player(u.owner, opponent.owner)
             + self.emergency_strength_against_units(u.owner, opponent.owner);
         // `ANTI_CAVALRY_OPPONENT_REQUIREMENTS`: light, heavy and ranged cavalry.

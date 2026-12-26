@@ -3643,6 +3643,11 @@ def audits(database: Database) -> list[tuple[str, dict, dict]]:
             ability_values.ours_abilities(load_ours),
             ability_values.project_abilities(database.tables, ERAS, load_ours),
         ),
+        (
+            "UnitProductionCards",
+            ability_values.ours_unit_production(load_ours),
+            ability_values.project_unit_production(database.tables, ERAS),
+        ),
     ]
 
 
