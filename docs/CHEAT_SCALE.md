@@ -371,8 +371,8 @@ they stand; another number scales them from there):
 | Army: a chair short of the live army upgrades, buys and trains soldiers; one with the live number of soldiers trains no more and drops its weakest (`rival_army`) | the live rivals' mean army and soldiers by turn: 47 games at Deity, 39 at Prince, a straight line between |
 | Land assaults on our cities (`RHAI_RATES`) | 35 live games; an assault starts at ×0.2 of the rate read there and goes on at 0.9 |
 | Advance on our cities | x1.6: 2.1 soldiers a rival within 3 tiles on a war turn, live 2.06 |
-| War odds a turn (`rhai_logit`, since 2026-12-26): a city of the rival's that our seat has seen within 15 tiles of one of ours x3.9, none seen x1.8; four of its soldiers in our sight within 4 tiles of our cities x6.3; raw turns 76 to 150 x0.41. No line at 7 tiles | 36 live games, 108 wars in 7,024 rival-turns; `python3 tools/rhai_war_fit.py` fits it again from the ledger |
-| Joint wars: 8% to join a war just opened on us (`JOINS`), and odds x1.5 while another major is at war with us (`RHAI_ALSO`) | 160 live chances to join, 13 taken; the same 108 wars |
+| War odds a turn (`rhai_logit`, since 2026-12-26): a city of the rival's that our seat has seen within 15 tiles of one of ours x3.1, none seen x1.4; four of its soldiers in our sight within 4 tiles of our cities x7.8, the chair's own count divided by three (`RHAI_SOLDIERS_SEEN`); raw turns 76 to 150 x0.45. No line at 7 tiles, and no roll inside a peace treaty | 47 live games, 145 wars in 8,603 rival-turns in which the rival could declare; `python3 tools/rhai_war_fit.py` fits it again from the ledger |
+| Joint wars: 8% to join a war just opened on us (`JOINS`), and odds x1.6 while another major is at war with us (`RHAI_ALSO`) | 160 live chances to join, 13 taken; the same 145 wars |
 | Wars between the chairs (`RHAI_PAIR_WAR`, `RHAI_PAIR_PEACE`) | 307 such wars in 43 live games |
 | Wars to take a city-state within 6 tiles: 3% a turn from turn 45 (`RHAI_TAKES_A_CITY_STATE`) | 65 live games: 16% of those we met by turn 40 are a rival's at turn 100, 33% at 150 |
 | +3 Combat Strength | RHAI's extra level of Diplomatic Visibility; read again 2026-12-24, RHAI has it only through a Spy with Linguist or Disguise, so this is more than the rule gives |
@@ -450,6 +450,29 @@ rival-turns to turn 30 and in 23 of 5,256 after, under a third of that rate
 100 maps a column, the first four on 948000000+ and the last on 952000000+, all on
 one build of `main` (414e082c3c). That build is a little harder on our seat than
 the one of the table above: 59% were alive there on the first 100 maps, 54% here.
+
+**Refitted 2026-12-26: the chairs open wars by the distance live RHAI keeps.**
+They had rolled the shape of Firaxis' own AI, where a city within 7 tiles is
+worth odds x3.6 over one at 8. Live RHAI v5 opens 2.43 wars per 100 rival-turns
+within 7 tiles, 2.54 at 8 to 10, 1.50 at 11 to 15 and 0.41 beyond (47 games, 145
+wars), and from raw turn 76 to 150 half as many as before it. A rule that kept
+our cities eight tiles from a rival's won simulated games by the old line alone.
+The chairs now roll a fit of those games (`docs/gene_screens/rival_war_pace.md`
+has the terms and the table), on the turns a rival can declare. The pace stays
+560.
+
+| 96 maps to turn 150 (942000000+) | Live, 47 games | Before (600 maps) | **Now** |
+| --- | ---: | ---: | ---: |
+| Wars per 100 chair-turns at peace, turns 1-30 / 31-60 / 61-90 | 1.68 / 2.47 / 1.39 | 1.39 / 2.11 / 1.57 | **1.71 / 2.27 / 1.26** |
+| turns 91-120 / 121-150 | 0.95 / 0.87 | 1.15 / 1.17 | **0.76 / 0.80** |
+| Wars opened on our seat by turn 100 | 1.76 | 2.21 | **1.95** |
+| At war by turn 45 | 37% | 45% | 46% |
+
+What it does not get right: the simulated seat meets its rivals sooner (1.28 by
+turn 30 against 1.00 live), so more seats are at war early at the same odds a
+turn. And a chair keeps three soldiers in our sight near our cities for each one
+a live rival keeps; the odds count them three to one, the armies still stand
+there.
 
 **At Prince (2026-12-24) add `--rival-live-yields`, and `--no-host-join` for a Hot
 Seat table.** Until then the chairs kept the Deity army at every level. The army, the

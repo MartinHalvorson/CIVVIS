@@ -72,6 +72,7 @@ class Games(unittest.TestCase):
             _write(root, "prince", _summary(difficulty="DIFFICULTY_PRINCE"), long)
             _write(root, "duel", _summary(seat={"players": 2}), long)
             _write(root, "stock", _summary(rival_mods=[]), long)
+            _write(root, "older", _summary(rival_mods=["rhai"]), long)
             _write(root, "probe", _summary(diagnostic=True), long)
             _write(root, "short", _summary(), long[:30])
             self.assertEqual([game["tag"] for game in fit.games(root)], ["kept"])
@@ -89,6 +90,19 @@ class Games(unittest.TestCase):
             self.assertEqual(marks["first_war"], 50)
             self.assertEqual(sum(row["war"] for row in rows), 1)
             self.assertEqual(len(rows), 49)  # turns 1 to 49 at peace; 49 is the war's
+            self.assertTrue(game["whole"] and marks["whole"])
+
+    def test_a_continuation_alone_is_no_game_from_its_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root, "late-cont1", _summary(),
+                   [_state(t, rivals=[_rival(1, at_war=t >= 90)]) for t in range(48, 120)])
+            (game,) = fit.games(root)
+            self.assertEqual(game["tag"], "late")
+            self.assertFalse(game["whole"])
+            rows, marks = fit.rival_turns(game)
+            self.assertFalse(marks["whole"], "its first war may have come before the log")
+            self.assertEqual(sum(row["war"] for row in rows), 1, "its turns still count")
 
 
 class RivalTurns(unittest.TestCase):
@@ -124,6 +138,17 @@ class RivalTurns(unittest.TestCase):
         self.assertFalse(any(row["also"] for row in friend if row["turn"] < 20))
         self.assertTrue(all(row["also"] for row in friend if row["turn"] >= 20))
 
+    def test_a_rival_inside_its_peace_treaty_cannot_declare(self):
+        frames = [_state(turn, rivals=[_rival(1, at_war=20 <= turn < 30 or turn >= 45)])
+                  for turn in range(10, 50)]
+        rows, marks = fit.rival_turns({"tag": "g", "width": 74, "frames": frames})
+        treaty = [row["turn"] for row in rows if row["treaty"]]
+        self.assertEqual(treaty, list(range(30, 30 + fit.TREATY_TURNS)))
+        self.assertFalse(any(fit.free(row) for row in rows if row["treaty"]))
+        self.assertTrue(all(fit.free(row) for row in rows if not row["treaty"]))
+        self.assertEqual([row["turn"] for row in rows if row["war"]], [19, 44])
+        self.assertEqual(marks["wars_100"], 2)
+
     def test_a_gap_in_the_log_is_not_a_next_turn(self):
         game = self.game()
         game["frames"] = [frame for frame in game["frames"] if not 14 <= frame["turn"] <= 19]
@@ -145,9 +170,11 @@ class Fit(unittest.TestCase):
                        "also": False, "friend": False, "war": i < wars}
                 row.update(change)
                 out.append(row)
-        # Declared friends open no war and are left out of the fit.
+        # A friend and a rival inside a peace treaty cannot declare: left out of the fit.
         out += [{"game": "g0", "turn": 40, "tiles": 3, "soldiers": 4, "also": True,
                  "friend": True, "war": False}] * 300
+        out += [{"game": "g1", "turn": 40, "tiles": 3, "soldiers": 4, "also": True,
+                 "friend": False, "treaty": True, "war": False}] * 300
         return out
 
     def test_each_term_is_the_step_in_log_odds_its_cell_shows(self):
@@ -175,10 +202,11 @@ class Fit(unittest.TestCase):
 class Chairs(unittest.TestCase):
     def test_it_reads_the_constants_the_chairs_roll_with(self):
         terms = fit.chair_terms()
-        self.assertEqual(list(terms), [name for name, _ in fit.TERMS])
+        self.assertEqual(list(terms), [name for name, _ in fit.TERMS] + ["seen"])
         self.assertLess(terms["bias"], -4.0)
         self.assertGreater(terms["near"], 0.0)
         self.assertLess(terms["middle"], 0.0)
+        self.assertGreaterEqual(terms["seen"], 1.0)
 
     def test_the_bands_and_the_caps_are_the_engines(self):
         source = (fit.REPO / "src" / "rival_war_pace.rs").read_text()
@@ -216,7 +244,9 @@ class Report(unittest.TestCase):
             self.assertEqual(result["wars"], 8)
             self.assertEqual(result["first_war_pct"][30], 100 / 6)
             self.assertEqual(result["first_war_pct"][45], 100.0)
-            self.assertEqual(set(result["fit"]), set(result["chairs"]))
+            self.assertEqual(set(result["fit"]) | {"seen"}, set(result["chairs"]))
+            self.assertIsNone(result["wars_by_100"], "no game reached turn 100")
+            self.assertEqual(result["soldiers_near_by_band"][:2], [0.0, 0.0])
             text = out.getvalue()
             self.assertIn("6 live six-player Deity games against RHAI", text)
             self.assertIn("5 and under", text)
