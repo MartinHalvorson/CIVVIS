@@ -7,7 +7,7 @@
 //! units of every era, and their +5 is another ability, so it adds to a
 //! General's; two Generals are one +5.
 //!
-//! In a simulated game they are units too (`field.rs`), and the list is kept in
+//! In a simulated game all three are units too (`field.rs`), and the list is kept in
 //! step with them. On a live board the control mod saw them, and they are no
 //! units of the board. Theirs were the commonest bonus missing on both sides of
 //! a logged blow (`docs/FIDELITY.md`, "Generals and Admirals").
