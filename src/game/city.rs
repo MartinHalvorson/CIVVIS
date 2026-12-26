@@ -8079,15 +8079,17 @@ impl Game {
                 &mut ys,
             );
         }
-        let district_production_pct = if eff.commercial_encampment_production_pct != 0.0
-            && !city.districts.is_empty()
-            && (self.city_has_active_district_family(city, names.commercial_hub)
-                || self.city_has_active_district_family(city, names.encampment))
-        {
-            eff.commercial_encampment_production_pct
-        } else {
-            0.0
-        };
+        // `CORPORATE_LIBERTARIANISM_COMMERCIAL_HUB_PRODUCTION` and
+        // `_ENCAMPMENT_PRODUCTION`: two rows, and a city with both has both.
+        let district_production_pct =
+            if eff.commercial_encampment_production_pct != 0.0 && !city.districts.is_empty() {
+                let holds = [names.commercial_hub, names.encampment]
+                    .into_iter()
+                    .filter(|family| self.city_has_active_district_family(city, *family));
+                eff.commercial_encampment_production_pct * holds.count() as f64
+            } else {
+                0.0
+            };
         // ★★★★ PERCENTAGE MODIFIERS SUM; THEY DO NOT CHAIN.
         let mut pct = Yields::default();
         pct.production += eff.production_pct + district_production_pct;

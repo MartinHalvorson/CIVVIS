@@ -102,7 +102,7 @@
     "slots": {"military": 4, "economic": 1, "diplomatic": 1, "wildcard": 2}
   },
   "corporate_libertarianism": {
-    "note": "+10% Production in cities with a Commercial Hub or an Encampment, and 1 more of each Strategic resource a turn from every improvement on one, but -10% Science.",
+    "note": "+10% Production in a city for its Commercial Hub and +10% for its Encampment, and 1 more of each Strategic resource a turn from every improvement on one, but -10% Science.",
     "civic": "corporate_libertarianism",
     "influence_per_turn": 9,
     "influence_threshold": 250,

@@ -66,8 +66,11 @@ fn a_pillaged_district_pays_nothing_to_the_improvement_beside_it() {
 #[test]
 fn a_second_neighbour_pays_a_stepwell_no_more() {
     let (mut game, city, plot, first) = beside_a("India", "stepwell", "holy_site");
-    let mut free = game.nbrs(plot);
-    free.retain(|pos| *pos != first && *pos != game.cities[&city].pos);
+    let center = game.cities[&city].pos;
+    let beside = game.nbrs(plot).into_iter();
+    let free: Vec<_> = beside
+        .filter(|pos| ![first, center].contains(pos))
+        .collect();
     let alone = game.modeled_tile_yields(plot);
     let farm = Some(crate::name!("farm"));
     game.map.tiles.get_mut(&free[0]).unwrap().improvement = farm;
