@@ -423,6 +423,7 @@ fn build_rhai_live_chair(seed: u64, offset: usize) -> AdvancedAi {
     }
     configure_faithful_rival(&mut ai, seed, offset, false);
     ai.set_rival_votes_as_rhai_five();
+    ai.set_rival_rules_frozen();
     ai.enable_gold_unit_buys_read_the_host_quote();
     ai
 }
