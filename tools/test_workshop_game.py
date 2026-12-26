@@ -1,5 +1,6 @@
 """No credit for a missing AI turn, duplicate replan, stale module or fallback."""
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -26,7 +27,7 @@ class Receipts(unittest.TestCase):
         rounds = START + seat(follow=True) + seat(3, first=False) + seat(1, 8, False) + seat(3, 8, False)
         expected = dict(module=MODULE, seats=[1, 3], first=7, last=8, turns=4, decisions=5,
                         replans=1, seen=15, reported_applied=10, refused=5,
-                        queued=0, queue_applied=0, queue_refused=0, queue_released=0)
+                        queued=0, queue_applied=0, queue_refused=0, queue_released=0, pace=[])
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "CivvisPlanner.lua").write_text(f'-- generated\nlocal image={{module="{MODULE}"}}\n')
@@ -88,6 +89,35 @@ class Receipts(unittest.TestCase):
         following = seat(turn=8, first=False).replace("CIVVIS_SOLO decided", rollover + "CIVVIS_SOLO decided")
         result = game.inspect((START + queued + following).splitlines(), MODULE, [1], 2)
         self.assertEqual((result["queue_applied"], result["queue_refused"]), (0, 1))
+
+    def test_pace_is_the_mean_turn_of_all_seats_by_what_it_waited_for(self):
+        def spent(who, turn, looks, *seconds, frames, work):
+            names = ("board", "thinking", "orders", "last", "closing")
+            return (f"CIVVIS_SOLO time seat={who} turn={turn} looks={looks} "
+                    + " ".join(f"{name}={value:.3f}" for name, value in zip(names, seconds))
+                    + f" frames={frames} work={work}\n")
+
+        slow = spent(1, 20, 3, 0.25, 1.5, 0.75, 0.5, 1, frames=100, work=30000)
+        # A seat's line comes with the frame after its turn: the next seat has opened by then.
+        rounds = (seat(1, 20) + seat(3, 20, False).replace("CIVVIS_SOLO .\n", slow)
+                  + spent(3, 20, 1, 0.75, 0.5, 0, 0.5, 1, frames=35, work=14000)
+                  + seat(1, 21, False) + seat(3, 21, False)
+                  + spent(3, 21, 0, 0.5, 0, 0, 0, 0.5, frames=0, work=0))
+        report = game.inspect((START + rounds).splitlines(), MODULE, [1, 3], 2)
+        self.assertEqual(report["pace"], [
+            dict(turns="1-20", rivals=2, looks=2, board_s=0.5, thinking_s=1, orders_s=0.375, last_s=0.5,
+                 closing_s=1, frames_per_s=20, work_per_s=22000),
+            dict(turns="21-40", rivals=1, looks=0, board_s=0.5, thinking_s=0, orders_s=0, last_s=0,
+                 closing_s=0.5, frames_per_s=0, work_per_s=None)])
+        for bad in (slow + slow, slow.replace("seat=1", "seat=2"), slow.replace("board=0.250", "board=-0.25"),
+                    slow.replace(" frames=100", "")):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "times of"):
+                game.inspect((START + rounds.replace(slow, bad)).splitlines(), MODULE, [1, 3], 2)
+
+    def test_reads_the_line_of_times_the_controller_writes(self):
+        source = Path(__file__).resolve().parent / "civ6_control/mod/CivvisSoloEmbedded.lua"
+        line = re.search(r'"CIVVIS_SOLO (time [^"]+)\\n"', source.read_text(encoding="utf-8"))[1]
+        self.assertTrue(game.TIME.fullmatch(line.replace("%d", "12").replace("%.3f", "0.125")), line)
 
     def test_only_historical_analysis_accepts_logs_before_queue_receipts(self):
         body = (START + seat()).replace(" queued=0", "").replace("refused=1", "refused=0")
