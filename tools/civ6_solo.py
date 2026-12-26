@@ -634,10 +634,10 @@ def _play_person(args: argparse.Namespace, tag: str, run_dir: Path, log: hotseat
         settings = persons_own(settings)
         import civ6_brain  # noqa: PLC0415 - only a playing run pays for it
         civ6_brain.connect(orders_db).close()
-        _folder, changed = mod_in_place(log)
+        folder, changed = mod_in_place(log)
         config = dict(settings, RunTag=tag, HarnessRun=tag, OrdersDb=hotseat.mod_path(orders_db),
                       HarnessFreshSeconds=hotseat.HARNESS_FRESH_S,
-                      AgentBodySha256=solo.body_sha256())
+                      AgentBodySha256=solo.body_sha256(folder))
         table = Table(run_dir, tag, orders_db, binary, genes, lanes, log, args.victory)
         relay = SoloRelay(table, status)
         # A game that was open when its mod folder changed has not read it.
