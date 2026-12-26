@@ -6,7 +6,7 @@ main() {
   cd "$(dirname "$0")/../.."
   mkdir -p workshop-reports
   local pair name sha
-  for pair in both2:HEAD speed2:bf3f12f7b3b5b648605006428d571076c1c15b1f; do
+  for pair in final:HEAD; do
     name=${pair%%:*}
     sha=${pair#*:}
     if [[ "$sha" != HEAD ]]; then
