@@ -10923,6 +10923,15 @@ opened its edge, and a ship built in a Hills city could not cross its cliff.
 Commando units and the Golden Gate Bridge still cross, as before.
 `embarkation_facility_at`, the shore's Movement cost, is unchanged.
 
+**A planned road stops at a cliff too (2026-12-26).** Every route search of ours
+asked about cliffs on a unit's next step and on no later one, so a Settler or an
+army was sent to a shore it could not climb, was turned down there, asked again
+and was led to the same shore: in logged games of our own, Settlers moved between
+two plots of water for 4 to 9 turns beside the site they were sent to. The
+searches in `pathfinding.rs` and `route_avoidance.rs` ask on every step now
+(`cliff_ends_road`), and so do the choice of a new city's site, the count of
+ground left to settle and the choice of a landing shore.
+
 ## City yields read on the same turn (2026-12-24)
 
 `live_divergence` had compared a city's yields one turn on, with growth and moved

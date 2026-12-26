@@ -143,13 +143,17 @@ impl Game {
             while let Some(&from) = reached.get(at) {
                 at += 1;
                 let further = steps[from as usize] + 1;
+                let from_tile = &map_tiles[from as usize];
                 let beside = match table {
                     Some(table) => table[from as usize],
                     None => self.map.neighbor_indices(from as usize),
                 };
                 for &next in beside.as_slice() {
                     let index = next as usize;
-                    if steps[index] == UNREACHED && passes(index) {
+                    if steps[index] == UNREACHED
+                        && passes(index)
+                        && !self.cliff_ends_road(uid, from_tile, &map_tiles[index])
+                    {
                         steps[index] = further;
                         reached.push(next);
                     }
