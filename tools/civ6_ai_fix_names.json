@@ -21,6 +21,7 @@
 "GetAliveMajors": "brg",
 "GetAliveMinors": "brg",
 "GetAnarchyTurns": "brg",
+"GetAt": "brga",
 "GetBuildCharges": "brg",
 "GetBuildQueue": "brg",
 "GetBuildingCost": "brg",
