@@ -286,8 +286,10 @@ local function game(refuse, set, X0)
 	g.agent = context({ CivvisControlConfig = { SoloSeat = true, HotseatSeat = 1, HotseatSeats = { 1, 2, 4 } } })
 	run("CivvisSoloSeat.lua", g.agent)
 	if set and set.embedded then
+		g.ports = {}
 		for id=1,5 do
 			local port = X.CivvisSoloPlanner.connect(id, {})
+			g.ports[id] = port
 			port.loaded()
 			if id == 1 then g.agent.CivvisSolo.channel = port end
 		end
@@ -577,7 +579,7 @@ for _, fail in ipairs({false, true}) do
 	h.ending = nil
 	h.frame(0.1)
 	if fail then
-		assert(open.close=="planner" and not h.hooks.plays[1](1) and not h.agent.CivvisSolo.open())
+		assert(open.close=="planner" and h.hooks.plays[1](1) and not h.agent.CivvisSolo.open())
 	else
 		assert(port.ready(open.turn, 0) == 0)
 		h.agent.UI.RequestAction("end")
@@ -587,9 +589,110 @@ for _, fail in ipairs({false, true}) do
 	h.close(1)
 	h.open(2)
 	assert(h.slot[1] == 1 and h.localPlayer == 0)
-	if fail then assert(not h.X.CivvisSoloOpen and not h.hooks.plays[1](2)) end
+	if fail then assert(not h.X.CivvisSoloOpen and not h.hooks.plays[1](1) and not h.hooks.plays[1](2)) end
 	h.shutdown()
 	assert(not h.X.CivvisSoloPlanner)
+end
+
+-- A pending trade can clear while the next mark settles. Retry once
+-- while this rival still has its turn. Never reply on the person's behalf.
+for _, pending in ipairs({"2>0", "0>2"}) do
+	local h = game(0, {embedded=true, lineup="mixed"})
+	fire(h.hooks.loaded)
+	h.toFirst()
+	h.pending = pending
+	h.agent.UI.RequestAction("end")
+	h.frame(0.1)
+	assert(h.slot[2] == 1 and h.pending == pending and #h.deals == 0)
+	h.pending = nil
+	frames(h, 2)
+	assert(h.slot[2] == 3 and not h.over and not h.X.CivvisSoloOpen.presses)
+	frames(h, 8)
+	h.close(1); h.open(2)
+	assert(h.X.CivvisSoloOpen.seat == 2 and h.hooks.plays[1](2) and #h.sent == 1)
+	assert(h.X.CivvisRivalsEngine == "ready" and #h.talks == 0 and #h.deals == 0)
+end
+
+-- An app session keeps its existing transport and handoff rules.
+do
+	local h = game(0, {age=1, lineup="mixed"})
+	fire(h.hooks.loaded)
+	h.toFirst()
+	h.pending = "2>0"
+	h.agent.UI.RequestAction("end")
+	h.frame(0.1)
+	h.pending = nil
+	frames(h, 8)
+	assert(h.over and h.slot[2] == 1 and h.X.CivvisAiFixRest == "," and not h.X.CivvisRivalsEngine)
+end
+
+-- An unresolved offer to a person leaves this rival's turn to the game.
+-- Marking the next rival cannot revoke that handoff. An unrelated receipt
+-- does not confirm that this seat has recovered, even on the next round.
+for _, mode in ipairs({"split", "mixed"}) do
+	local settings = {embedded=true, lineup=mode}
+	local h = game(0, settings)
+	fire(h.hooks.loaded)
+	local X, plays = h.X, h.hooks.plays[1]
+	local function dispatch(seat)
+		local open, port = X.CivvisSoloOpen, h.ports[seat]
+		assert(open.seat == seat and plays(seat))
+		settings.response = open.turn.."\t0\t1\nunit\t1\tMOVE\t1\t2\n"
+		port.emit("state", {turn=open.turn}, "{}")
+		h.frame(0.1)
+		assert(port.ready(open.turn,0) == 1)
+		port.emit("orders", {turn=open.turn, frame=0, source="civvis", seen=1, applied=1}, "{}")
+	end
+	local split = mode == "split"
+	local id, rest = split and 3 or 2, split and ",2,4," or ","
+	h.toFirst()
+	dispatch(1)
+	assert(X.CivvisRivalsEngine == "active")
+	h.lenient, h.pending = true, id..">0"
+	h.agent.UI.RequestAction("end")
+	frames(h, 8)
+	assert(h.over and #h.sent == 1 and #h.deals == 0 and h.slot[id] == 1)
+	h.close(1)
+	if split then h.open(2); h.close(2); assert(not plays(2)) end
+	h.open(id)
+	assert(X.CivvisRivalsEngine == "missed turn" and not X.CivvisSoloOpen)
+	assert(X.CivvisAiFixRest == rest..id.."," and X.CivvisSoloSeats[id] and not plays(id))
+	assert(plays(1) and not plays(0) and h.localPlayer == 0 and h.pending == id..">0")
+	assert(h.slot[id+1] == (split and 1 or 3))
+	h.pending = nil
+	h.close(id); h.open(id+1)
+	assert(X.CivvisAiFixRest == rest and plays(id))
+	if not split then dispatch(id+1) end
+	h.close(id+1)
+	h.turn = 8
+	h.toFirst()
+	dispatch(1)
+	assert(X.CivvisRivalsEngine == "missed turn")
+	h.agent.UI.RequestAction("end")
+	frames(h, 8)
+	h.close(1)
+	if split then h.open(2); h.close(2) end
+	h.open(id)
+	assert(X.CivvisRivalsEngine == "missed turn")
+	dispatch(id)
+	assert(X.CivvisRivalsEngine == "active" and X.CivvisAiFixRest == rest)
+end
+
+-- A real-time watchdog can run out before the frame clock catches up.
+-- Release this seat through the normal handshake and do not reserve more.
+do
+	local h = game(0, {embedded=true, lineup="site"})
+	fire(h.hooks.loaded)
+	h.toFirst()
+	h.now = 0; h.frame(0.01); h.now = 46; h.frame(0.01)
+	assert(h.X.CivvisSoloOpen.close == "timeout" and h.X.CivvisRivalsEngine == "time limit")
+	assert(not h.ports[1].live() and not h.agent.CivvisSolo.open() and h.X.CivvisAiFixRest == nil)
+	frames(h, 8)
+	assert(h.over and #h.sent == 1 and h.sent[1].as == 1 and h.slot[2] == 1)
+	assert(h.hooks.plays[1](1) and not h.hooks.plays[1](2), "no second pass while closing")
+	h.close(1); h.open(2)
+	assert(not h.X.CivvisSoloOpen and not h.hooks.plays[1](1) and not h.hooks.plays[1](2) and h.localPlayer == 0)
+	assert(h.X.CivvisRivalsEngine == "time limit" and h.X.CivvisAiFixRest == nil)
 end
 
 -- A deal of theirs still waiting at such a seat keeps them in their turn for good. It is

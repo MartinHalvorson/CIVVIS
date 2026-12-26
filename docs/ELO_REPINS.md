@@ -4031,3 +4031,16 @@ The engine before this change measures **15,490 decisions /
 `0x104a_cc1d_6746_df27`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v150 (2026-12-26) — only a unit told to fortify digs in
+
+A soldier left idle stays as it is until it is told to fortify, a Fort gives its bonus to the
+unit that steps in and not again every turn, and a government changes free only on a turn a
+civic is finished or a policy slot comes or goes. The controllers now give the order themselves
+and wait for such a turn. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **15,481 decisions /
+`0x104a_cc1d_6746_df27`**. The corrected engine measures **15,413 decisions /
+`0xc4b8_c64e_aaa1_6b14`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

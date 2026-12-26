@@ -67,6 +67,43 @@ pub(super) fn tile_fortification(rules: &Rules, tile: &crate::world::Tile) -> i3
         .unwrap_or(0)
 }
 
+impl Game {
+    /// Give the units on `pos` the fortification of what stands there now. A
+    /// unit that walks onto the tile gets it from [`Game::relocate`].
+    pub(super) fn shelter_units_at(&mut self, pos: Pos) {
+        let turns = tile_fortification(&self.rules, &self.map.tiles[&pos]);
+        if turns == 0 {
+            return;
+        }
+        for uid in self.unit_ids_at(pos).to_vec() {
+            self.units.update_in_place(&uid, |unit| {
+                unit.fortify_turns = unit.fortify_turns.max(turns);
+            });
+        }
+    }
+
+    /// Order Fortify for every soldier of `pid` that ends its turn with
+    /// nothing done, as a player does with a unit it wants to stay. The game
+    /// digs in only a unit that was told to; the controllers were written
+    /// while the simulator did it for an idle one.
+    ///
+    /// It is the last thing before the turn ends: a Fortify takes the unit's
+    /// Movement, so a plan that may still change is left alone, and so is a
+    /// mirrored board, whose orders go to the host.
+    pub(crate) fn fortify_idle_soldiers(&mut self, pid: usize) {
+        if self.planning_role == PlanningRole::Seat || !self.host_observed.is_empty() {
+            return;
+        }
+        for uid in self.player_unit_ids(pid) {
+            let unit = &self.units[&uid];
+            let idle = !unit.fortified && !unit.acted && unit.moves_left > 0.0;
+            if idle && self.unit_can_fortify(unit) {
+                let _ = self.apply(pid, &Action::Fortify { unit: uid });
+            }
+        }
+    }
+}
+
 impl Player {
     /// Remember a unit its cities defend and strike with, if it is one:
     /// `strength` for the defence, and its own ranged strength with the
