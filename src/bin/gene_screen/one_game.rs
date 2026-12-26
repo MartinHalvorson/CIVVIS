@@ -28,6 +28,8 @@ pub(super) fn play_game_with_target(
     genomes: &[Vec<bool>],
     change: Option<&replay::Target>,
 ) -> Vec<Row> {
+    AdvancedAi::hx_true_seed(seed);
+    AdvancedAi::hx_gift_seat((seed % profile.players as u64) as usize);
     let started = Instant::now();
     let cpu_started = thread_cpu_seconds();
     let table = Table::new(profile, genes, game, seed, genomes, change);
@@ -221,6 +223,9 @@ impl<'a> Table<'a> {
             (0..profile.players)
                 .filter(|&index| self.rival_chair(index).is_none())
                 .collect()
+        } else if std::env::var_os("HX_STRONG").is_some() {
+            let strong = (seed % profile.players as u64) as usize;
+            (0..profile.players).filter(|&index| index != strong).collect()
         } else {
             BTreeSet::new()
         };

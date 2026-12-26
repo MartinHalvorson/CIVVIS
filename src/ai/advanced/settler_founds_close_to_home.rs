@@ -58,6 +58,17 @@ pub(super) const CLOSE_TO_HOME_KEEPS_ITS_SITE: i32 = 3;
 /// Steps in one turn at the most: a bound for the loop, not a rule.
 const STEPS_IN_A_TURN: usize = 6;
 
+/// HX_HOME=wait:price:keeps:radius for the seats with (seed + seat) even.
+fn hx_home(pid: usize) -> Option<&'static [f64]> {
+    static V: std::sync::OnceLock<Vec<f64>> = std::sync::OnceLock::new();
+    let v = V.get_or_init(|| {
+        std::env::var("HX_HOME")
+            .map(|t| t.split(':').map(|x| x.parse().unwrap()).collect())
+            .unwrap_or_default()
+    });
+    (!v.is_empty() && (crate::game::HX_TRUE_SEED.get() + pid as u64) % 2 == 0).then_some(v)
+}
+
 impl AdvancedAi {
     /// Whether a hostile soldier this seat can see stands beside `pos` or on it.
     fn raider_in_sight_beside(g: &Game, pid: usize, pos: Pos, visible: &TileBits) -> bool {
@@ -105,14 +116,14 @@ impl AdvancedAi {
         let here = g.units[&uid].pos;
         let mut plots = BTreeSet::new();
         for cid in g.player_city_ids(pid) {
-            plots.extend(g.wdisk(g.cities[&cid].pos, CLOSE_TO_HOME_RADIUS));
+            plots.extend(g.wdisk(g.cities[&cid].pos, hx_home(pid).map_or(CLOSE_TO_HOME_RADIUS, |v| v[3] as i32)));
         }
         plots
             .into_iter()
             .filter(|pos| g.players[pid].explored.contains(pos))
             .filter(|pos| self.close_to_home_site_stands(g, pid, uid, *pos, visible))
             .map(|pos| {
-                let walk = f64::from(g.wdist(here, pos)) * CLOSE_TO_HOME_WALK_PRICE;
+                let walk = f64::from(g.wdist(here, pos)) * hx_home(pid).map_or(CLOSE_TO_HOME_WALK_PRICE, |v| v[1]);
                 (pos, self.settle_value(g, pid, pos) - walk)
             })
             .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
@@ -155,7 +166,7 @@ impl AdvancedAi {
         self.settler_home_sites
             .retain(|other, _| g.units.contains_key(other));
         let (began, _) = self.note_settler_walk(g, pid, uid);
-        let patience = g.standard_duration(CLOSE_TO_HOME_STANDARD_TURNS).max(1);
+        let patience = hx_home(pid).map_or_else(|| g.standard_duration(CLOSE_TO_HOME_STANDARD_TURNS).max(1), |v| v[0] as u32);
         if g.turn.saturating_sub(began) < patience {
             return None;
         }
@@ -166,7 +177,7 @@ impl AdvancedAi {
             .settler_home_sites
             .get(&uid)
             .copied()
-            .or(named.filter(|site| g.wdist(here, *site) <= CLOSE_TO_HOME_KEEPS_ITS_SITE))
+            .or(named.filter(|site| g.wdist(here, *site) <= hx_home(pid).map_or(CLOSE_TO_HOME_KEEPS_ITS_SITE, |v| v[2] as i32)))
             .filter(|site| self.close_to_home_site_stands(g, pid, uid, *site, &visible));
         let site = match kept {
             Some(site) => site,
@@ -195,11 +206,35 @@ impl AdvancedAi {
                 return (self.founds_close_to_home(g, pid, uid, site) || walked).then_some(true);
             }
             let visible = self.battlefront_visibility(g, pid);
+            let route = g.route_step(uid, site, 0);
+            if std::env::var_os("HX_SETL").is_some() {
+                let mut around = String::new();
+                for n in g.nbrs(at) {
+                    let tried = g.clone().apply(pid, &Action::Move { unit: uid, to: n }).map(|_| "ok".to_string()).unwrap_or_else(|e| format!("{e:?}"));
+                    around += &format!(" {n:?} can {} -> {tried};", g.can_move(uid, n));
+                }
+                think!(self.journal(), Expansion, Detail, "TRY {uid} from {at:?} moves {} techs sail {} ship {}:{around}", g.units[&uid].moves_left,
+                    g.players[pid].techs.contains(&crate::name!("sailing")), g.players[pid].techs.contains(&crate::name!("shipbuilding")); "x");
+            }
             let Some(to) = Self::close_to_home_next_tile(g, pid, uid, site, &visible) else {
+                think!(self.journal(), Expansion, Detail, "HOME {uid} at {at:?} site {site:?} route {route:?} can {:?} raider {:?}",
+                    route.map(|r| g.can_move(uid, r)), route.map(|r| Self::raider_in_sight_beside(g, pid, r, &visible)); "x");
                 break;
             };
-            if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
+            if let Err(e) = g.apply(pid, &Action::Move { unit: uid, to }) {
+                think!(self.journal(), Expansion, Detail, "HOME {uid} at {at:?} site {site:?} to {to:?} refused {e:?}"; "x");
                 break;
+            }
+            think!(self.journal(), Expansion, Detail, "HOME {uid} at {at:?} site {site:?} stepped {to:?}"; "x");
+            for from in [at, to] {
+                let mut around = String::new();
+                for n in g.nbrs(from) {
+                    let t = g.map.get(n);
+                    let who: Vec<String> = g.unit_ids_at(n).iter().map(|u| format!("{}/{}", g.units[u].owner, g.units[u].kind)).collect();
+                    around += &format!(" {:?}:{} {:?} can{} own{:?} {:?};", n, t.map(|t| t.terrain.to_string()).unwrap_or_default(),
+                        t.and_then(|t| t.feature.map(|f| f.to_string())), g.can_move(uid, n), t.and_then(|t| t.owner_city).map(|c| g.cities[&c].owner), who);
+                }
+                think!(self.journal(), Expansion, Detail, "NBRS of {from:?} (unit at {:?}):{around}", g.units[&uid].pos; "x");
             }
             walked = true;
         }

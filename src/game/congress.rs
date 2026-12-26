@@ -1440,6 +1440,9 @@ impl Game {
             return;
         }
         let is_a_war = emergency_is_a_war(&proposal.kind);
+        if std::env::var_os("HX_AID").is_some() {
+            println!("AIDVOTE {} {} {} target {} eligible {:?} ballots {:?}", self.seed, self.turn, proposal.kind, proposal.target, proposal.eligible, resolution.ballots);
+        }
         let is_aid = emergency_is_aid(&proposal.kind);
         let members: BTreeSet<usize> = resolution
             .ballots

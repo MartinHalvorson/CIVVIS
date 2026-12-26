@@ -53,8 +53,8 @@ use super::*;
 impl AdvancedAi {
     /// Whether this seat skips the tier-two civic wait before Civil
     /// Engineering. Always false with the gene off.
-    pub(super) fn statue_civic_skips_the_wait(&self, g: &Game) -> bool {
-        self.statue_civic_skips_the_tier_two_wait
+    pub(super) fn statue_civic_skips_the_wait(&self, g: &Game, pid: usize) -> bool {
+        (self.statue_civic_skips_the_tier_two_wait || matches!(self.hx_statue(g, pid), 3 | 4))
             && !self.lane_lost
             && g.victory_conditions.diplomatic
             && self.active_victory_target(g) == Some(VictoryTarget::Diplomacy)
@@ -68,7 +68,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<&'static str> {
-        if !self.statue_civic_skips_the_wait(g) {
+        if !self.statue_civic_skips_the_wait(g, pid) {
             return None;
         }
         self.diplo_statue_civic_goal(g, pid)

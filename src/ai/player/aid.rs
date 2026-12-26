@@ -144,6 +144,14 @@ pub(super) fn plan_native(game: &mut Game, pid: usize) {
         cold: false,
         project_finishes,
     }];
+    if std::env::var_os("HX_AID").is_some() {
+        let o = &opportunities[0];
+        println!(
+            "AID {} seat {pid} target {target} left {turns_left} ours {:?} leader {:?} gold {:.0} peace {} met {} war {} project {}",
+            game.turn, o.ours, o.leader, game.players[pid].gold, o.peaceful_met_target,
+            game.has_met(pid, target), game.is_at_war(pid, target), project_finishes
+        );
+    }
     let Some((_, amount)) = choose(game.players[pid].gold, &opportunities) else {
         return;
     };

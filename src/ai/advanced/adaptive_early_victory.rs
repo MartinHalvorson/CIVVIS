@@ -85,7 +85,50 @@ const CRUSADE_MAJORS: usize = 4;
 const MEDIEVAL: usize = 2;
 const INDUSTRIAL: usize = 4;
 
+std::thread_local! {
+    static TRUE_SEED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 impl AdvancedAi {
+    pub fn hx_true_seed(seed: u64) {
+        TRUE_SEED.set(seed);
+        crate::game::HX_TRUE_SEED.set(seed);
+    }
+
+    pub fn hx_gift_seat(seat: usize) {
+        crate::game::HX_SEAT.set(seat);
+    }
+
+    /// HX_PERSON=lane: the plan the strong person opens on; the table is dealt
+    /// as if a person sat there.
+    fn hx_person_plan() -> Option<VictoryTarget> {
+        static PLAN: std::sync::OnceLock<Option<VictoryTarget>> = std::sync::OnceLock::new();
+        *PLAN.get_or_init(|| {
+            let lane = std::env::var("HX_PERSON").ok()?;
+            VictoryTarget::ALL.into_iter().find(|t| t.as_str() == lane)
+        })
+    }
+
+    fn hx_is_person(g: &Game, pid: usize) -> bool {
+        let majors = g.players.iter().filter(|p| p.is_major()).count();
+        Self::hx_person_plan().is_some() && TRUE_SEED.get() as usize % majors == pid
+    }
+
+    /// HX_STATUE for an assigned Diplomacy seat that is not the strong person.
+    pub(super) fn hx_statue(&self, g: &Game, pid: usize) -> u32 {
+        static HOW: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        let how = *HOW.get_or_init(|| {
+            std::env::var("HX_STATUE").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+        });
+        let majors = g.players.iter().filter(|p| p.is_major()).count();
+        let person = std::env::var_os("HX_STRONG").is_some()
+            && TRUE_SEED.get() as usize % majors == pid;
+        if person || self.active_victory_target(g) != Some(VictoryTarget::Diplomacy) {
+            return 0;
+        }
+        how
+    }
+
     /// Called after releasing any assignment the lobby disabled, before the
     /// first reader of the target. Also serves a controller restarted in the
     /// opening. Never redirect an enabled assignment or a counter-campaign.
@@ -148,6 +191,11 @@ impl AdvancedAi {
                 Some(VictoryTarget::Culture)
             }
             Some(majors) => Self::opening_beside_religion(g, majors),
+        };
+        let target = if Self::hx_is_person(g, pid) {
+            Self::hx_person_plan()
+        } else {
+            target
         };
         let Some(target) = target else {
             return;
@@ -281,7 +329,7 @@ impl AdvancedAi {
             .players
             .iter()
             .skip(pid + 1)
-            .filter(|p| p.is_major() && !g.is_human_seat(p.id))
+            .filter(|p| p.is_major() && !g.is_human_seat(p.id) && !Self::hx_is_person(g, p.id))
             .count();
         // Last seat first. A game that starts with its World Congress open is
         // decided there, so a third seat keeps an opponent from having the
@@ -301,13 +349,31 @@ impl AdvancedAi {
         } else {
             &[Diplomacy, Religion]
         };
+        let dealt: Vec<VictoryTarget>;
+        let outsider = std::env::var_os("HX_OUT").is_some()
+            && pid as u64 == TRUE_SEED.get() % majors as u64;
+        let scarce = match std::env::var("HX_SPLIT") {
+            Ok(split) if !outsider => {
+                dealt = split
+                    .chars()
+                    .filter_map(|lane| match lane {
+                        'R' => Some(Religion),
+                        'D' => Some(Diplomacy),
+                        'S' => Some(Science),
+                        _ => None,
+                    })
+                    .collect();
+                &dealt[..]
+            }
+            _ => scarce,
+        };
         let taken = scarce
             .iter()
             .copied()
             .filter(|lane| rules.is_enabled(lane.as_str()))
             .nth(seats_after);
         match taken {
-            Some(Diplomacy) => return taken,
+            Some(Diplomacy | Science) => return taken,
             Some(Religion) if Self::may_found(g, pid, majors) => return taken,
             _ => {}
         }

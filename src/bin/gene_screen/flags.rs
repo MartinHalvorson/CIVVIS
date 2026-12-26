@@ -43,6 +43,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--target-mix", "LANE,...", "The victories the measured seats play for, one drawn for each seat; naming a lane again weights it."),
             flag("--live-genome", "FILE", "Give the unscreened genes the state a live game had them in: a why.log, a run summary or a list of tags. The list is the whole genome, not an addition to the defaults."),
             flag("--host-only-p", "P", "Keep each host-only gene with this probability in every measured seat, and write the ones left out on its row."),
+            flag("--hx", "NAME=VALUE,...", "Scratch switches of this test branch."),
             flag("--deployment-genome", "", "Screen nothing: every measured seat plays the genome the ledger ships."),
         ],
     ),

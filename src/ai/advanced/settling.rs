@@ -4610,7 +4610,11 @@ impl AdvancedAi {
     /// is journalled; see `advanced/settler_keeps_its_named_site.rs`.
     pub(super) fn advanced_settler_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let named = self.named_site_key(g, uid);
+        let hx_from = g.units.get(&uid).map(|u| (u.pos, u.moves_left));
         let acted = self.advanced_settler_step_watched(g, pid, uid);
+        think!(self.journal(), Expansion, Detail,
+               "TRACE {uid} {:?} {:?} target {:?} acted {acted}", hx_from,
+               g.units.get(&uid).map(|u| (u.pos, u.moves_left)), self.settler_targets.get(&uid); "x");
         self.note_named_site(g, pid, uid, named);
         acted
     }

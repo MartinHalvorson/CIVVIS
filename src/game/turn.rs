@@ -348,6 +348,34 @@ impl Game {
         pid: usize,
         turn_city_ids: &[u32],
     ) -> (Yields, f64) {
+        if self.turn >= 100
+            && HX_SEAT.get() == pid
+            && std::env::var_os("HX_SPY").is_some()
+        {
+            let mut pads = Vec::new();
+            for cid in turn_city_ids {
+                let city = &self.cities[cid];
+                for (district, pos) in &city.districts {
+                    if self.district_family(*district) == "spaceport" {
+                        pads.push(format!(
+                            "{}{}:{:?}",
+                            cid,
+                            if self.map.tiles[pos].pillaged { "X" } else { "" },
+                            city.queue.first()
+                        ));
+                    }
+                }
+            }
+            println!(
+                "PAD {} t{} p{} done {} points {:.1} pads {}",
+                HX_TRUE_SEED.get(),
+                self.turn,
+                pid,
+                self.players[pid].science_projects.len(),
+                self.science_victory_points(pid),
+                pads.join(" | ")
+            );
+        }
         let mut totals = Yields::default();
         let city_count = turn_city_ids.len();
         let mut single_upkeep = 0.0;

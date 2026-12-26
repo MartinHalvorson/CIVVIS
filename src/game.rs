@@ -763,6 +763,7 @@ mod save;
 use save::GameSer;
 /// The extra units a computer player opens with. See `game/start_units.rs`.
 mod start_units;
+pub use start_units::{HX_SEAT, HX_TRUE_SEED};
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
 mod strategic_resources;

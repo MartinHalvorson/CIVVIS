@@ -5804,6 +5804,19 @@ impl Game {
         pct.science += handicap.science;
         pct.culture += handicap.culture;
         pct.faith += handicap.faith;
+        if let Some(gift) = super::start_units::hx_gift(city.owner) {
+            if gift.kind == "yield" && (gift.from..gift.to).contains(&self.turn) {
+                match gift.what.as_str() {
+                    "production" => pct.production += gift.amount,
+                    "food" => pct.food += gift.amount,
+                    "gold" => pct.gold += gift.amount,
+                    "science" => pct.science += gift.amount,
+                    "culture" => pct.culture += gift.amount,
+                    "faith" => pct.faith += gift.amount,
+                    _ => {}
+                }
+            }
+        }
         // The one application. A sum below -100 (Unrest on top of a Dark
         // Age card) pays nothing rather than a negative yield.
         let apply = |value: f64, percent: f64| value * (1.0 + percent / 100.0).max(0.0);

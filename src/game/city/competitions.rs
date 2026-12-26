@@ -456,6 +456,12 @@ impl Game {
         target: usize,
         members: BTreeSet<usize>,
     ) {
+        if std::env::var_os("HX_AID").is_some() {
+            let war: Vec<usize> = (0..self.players.len())
+                .filter(|p| self.players[*p].is_major() && *p != target && self.is_at_war(*p, target))
+                .collect();
+            println!("AIDOPEN {} {} {kind} target {target} members {members:?} war {war:?}", self.seed, self.turn);
+        }
         let kind = match kind {
             "send_military_aid" => "EMERGENCY_SEND_MILITARY_AID",
             _ => "EMERGENCY_SEND_AID",
@@ -814,6 +820,10 @@ impl Game {
         let spec = Self::native_competition(&running.kind).copied();
         let kind = running.kind.clone();
         if let Some(spec) = spec {
+            if std::env::var_os("HX_AID").is_some() {
+                println!("AIDPAY {} {} {kind} target {:?} scores {:?} gold {:?}", self.seed, self.turn, running.target, running.scores,
+                    self.players.iter().filter(|p| p.is_major()).map(|p| p.gold as i64).collect::<Vec<_>>());
+            }
             for (pid, finish) in competition_finishes(&running.scores) {
                 let favor = match finish.tier {
                     Some(CompetitionTier::Top) => spec.top_tier_favor,

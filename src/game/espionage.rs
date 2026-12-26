@@ -1176,6 +1176,12 @@ impl Game {
         let base = Self::spy_mission_spec(&mission.kind).map_or(i64::MAX, |(_, base)| base);
         let level = self.spy_effective_level(spy_id, &mission);
         let outcome = operation_odds::outcome(base, level, self.roll_three_dice());
+        if std::env::var_os("HX_SPY").is_some() {
+            println!(
+                "SPYRES {} t{} p{} v p{} {} city{} level {} eff {} {:?}",
+                crate::game::HX_TRUE_SEED.get(), self.turn, spy.owner, defender, mission.kind, mission.city, spy.level, level, outcome
+            );
+        }
         if matches!(
             outcome,
             Outcome::SuccessUndetected | Outcome::SuccessMustEscape

@@ -212,6 +212,29 @@ impl<'a> Readings<'a> {
         if let Some(journal) = &mut self.journal {
             journal.note();
         }
+        if std::env::var_os("HX_SETL").is_some() && game.turn <= 125 {
+            for u in game.units.values().filter(|u| u.kind.as_str() == "settler") {
+                let foe = game
+                    .units
+                    .values()
+                    .filter(|e| game.is_at_war(u.owner, e.owner) && e.owner != u.owner)
+                    .map(|e| game.wdist(e.pos, u.pos))
+                    .min()
+                    .unwrap_or(99);
+                let guard = game.units.values().any(|e| {
+                    e.owner == u.owner && e.id != u.id && e.pos == u.pos && e.kind.as_str() != "builder"
+                });
+                println!("SET {} {} {} {} {} {} foe {} guard {}", hx_seed(), game.turn, u.owner, u.id, u.pos.0, u.pos.1, foe, guard);
+            }
+            for c in game.cities.values() {
+                println!("CITY {} {} {} {} {} {}", hx_seed(), game.turn, c.owner, c.id, c.pos.0, c.pos.1);
+            }
+        }
+        if std::env::var_os("HX_DUMP").is_some() && [25, 50, 75, 100, 125].contains(&game.turn) {
+            for &seat in &self.seating.majors {
+                hx_dump(game, seat);
+            }
+        }
         self.mahabodhi.note(game);
         for &seat in &self.seating.majors {
             let readings = &mut self.seats[seat];
@@ -476,4 +499,45 @@ pub(super) fn drain_journal(
         ));
     }
     delta.cursor
+}
+
+/// Throwaway: one seat's empire, city by city.
+fn hx_dump(g: &Game, pid: usize) {
+    let p = &g.players[pid];
+    let units = |kind: &str| {
+        g.units.values().filter(|u| u.owner == pid && u.kind.as_str() == kind).count()
+    };
+    println!(
+        "== S{} T{} seat {} {} techs {} civics {} gold {:.0} (+{:.0}) faith {:.0} favor {:.0} routes {}/{} builders {} settlers {} units {} gov {:?} pol {:?} governors {}",
+        g.seed, g.turn, pid, p.civ, p.techs.len(), p.civics.len(), p.gold, p.gold_per_turn, p.faith,
+        p.diplomatic_favor, units("trader"), g.trade_capacity(pid), units("builder"),
+        units("settler"), g.units.values().filter(|u| u.owner == pid).count(), p.government,
+        p.policies, p.governors.len()
+    );
+    for c in g.cities.values().filter(|c| c.owner == pid) {
+        let y = g.city_yields(c.id);
+        let mut improved = 0;
+        let mut plain = 0;
+        for pos in &c.owned_tiles {
+            if let Some(t) = g.map.get(*pos) {
+                if t.improvement.is_some() { improved += 1 } else { plain += 1 }
+            }
+        }
+        println!(
+            "   {:14} pop {:2} hous {:4.1} amen {:+} | f{:.0} p{:.0} g{:.0} s{:.0} c{:.0} f{:.0} | tiles {} improved {} | {:?} | {:?} | {:?} | {:?}",
+            c.name, c.pop, g.city_housing(c),
+            g.city_amenities(c) - Game::city_amenities_required(c),
+            y.food, y.production, y.gold, y.science, y.culture, y.faith,
+            improved + plain, improved,
+            c.districts.keys().map(|n| n.to_string()).collect::<Vec<_>>(),
+            c.buildings.iter().map(|n| n.to_string()).collect::<Vec<_>>(),
+            c.wonders.keys().map(|n| n.to_string()).collect::<Vec<_>>(),
+            c.queue.first(),
+        );
+    }
+}
+
+
+fn hx_seed() -> u64 {
+    civvis::game::HX_TRUE_SEED.get()
 }

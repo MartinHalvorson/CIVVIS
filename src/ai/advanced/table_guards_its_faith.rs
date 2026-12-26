@@ -63,7 +63,7 @@ impl AdvancedAi {
     /// stronger founder and got its early war.
     pub(super) fn has_more_bonuses(g: &Game, pid: usize, rival: usize) -> bool {
         let bonus = |seat: usize| g.handicap_yield_pct(seat).production.max(0.0);
-        bonus(rival) > bonus(pid)
+        std::env::var_os("HX_BLIND").is_none() && bonus(rival) > bonus(pid)
     }
 
     /// Whether this seat answers the faith `rival` founded: with the gene or at

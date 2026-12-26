@@ -21,6 +21,40 @@ const WITH_A_CITY: [(&str, &str); 2] = [
 /// south-west, north-east, south-east, east.
 const ABOUT_THE_START: [usize; 6] = [3, 4, 2, 5, 1, 0];
 
+std::thread_local! {
+    pub static HX_SEAT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
+    pub static HX_TRUE_SEED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// HX_GIFT=yield:production:0:25:40 | unit:builder:1 | cash:gold:50, for one seat.
+pub struct HxGift {
+    pub kind: String,
+    pub what: String,
+    pub from: u32,
+    pub to: u32,
+    pub amount: f64,
+}
+
+pub fn hx_gift(pid: usize) -> Option<&'static HxGift> {
+    static GIFT: std::sync::OnceLock<Option<HxGift>> = std::sync::OnceLock::new();
+    if HX_SEAT.get() != pid {
+        return None;
+    }
+    GIFT.get_or_init(|| {
+        let text = std::env::var("HX_GIFT").ok()?;
+        let part: Vec<&str> = text.split(':').collect();
+        let yields = part[0] == "yield";
+        Some(HxGift {
+            kind: part[0].to_string(),
+            what: part[1].to_string(),
+            from: if yields { part[2].parse().unwrap() } else { 0 },
+            to: if yields { part[3].parse().unwrap() } else { 0 },
+            amount: part.last().unwrap().parse().unwrap(),
+        })
+    })
+    .as_ref()
+}
+
 impl Game {
     /// A soldier, the player's own kind of it, on the first free tile about the
     /// start `pos`. Past the six tiles beside it the order is not measured. On
@@ -51,10 +85,17 @@ impl Game {
 
     /// At setup: the soldiers now, the others noted for the cities to come.
     pub(super) fn deal_start_units(&mut self, pid: usize, pos: Pos) {
-        let bonus = self
+        let mut bonus = self
             .ai_handicap_spec(pid)
             .map(|spec| spec.ai_bonus_units.clone())
             .unwrap_or_default();
+        if let Some(gift) = hx_gift(pid) {
+            match gift.kind.as_str() {
+                "unit" => *bonus.entry(gift.what.clone()).or_insert(0) += gift.amount as usize,
+                "cash" => self.players[pid].gold += gift.amount,
+                _ => {}
+            }
+        }
         for (kind, count) in bonus {
             match WITH_A_CITY.iter().find(|(civilian, _)| *civilian == kind) {
                 Some((_, owed)) => {

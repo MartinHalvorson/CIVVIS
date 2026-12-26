@@ -21,6 +21,12 @@ impl AdvancedAi {
     /// Reserve the opposition ballot before ordinary proposals spend Favor.
     /// An assigned victory does not excuse a seat: the vote ends its game too.
     pub(super) fn cast_modeled_match_point_veto(&self, g: &mut Game, pid: usize) {
+        static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if self.victory_target.is_some()
+            && *OFF.get_or_init(|| std::env::var_os("HX_NOVETO").is_some())
+        {
+            return;
+        }
         if !self.victory_planning || !g.victory_conditions.diplomatic || !g.host_observed.is_empty()
         {
             return;

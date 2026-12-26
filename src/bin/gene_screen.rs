@@ -8468,6 +8468,12 @@ fn main() {
         flags::usage();
     }
     flags::check(&args).unwrap_or_else(|why| refuse(why));
+    if let Some(at) = args.iter().position(|arg| arg == "--hx") {
+        for pair in args[at + 1].split(',') {
+            let (name, value) = pair.split_once('=').expect("--hx NAME=VALUE,...");
+            std::env::set_var(name, value);
+        }
+    }
     let run = Run::from_args(&args);
     let replay_game = replay::asked(&args).then(|| {
         replay::index(&args, run.games)

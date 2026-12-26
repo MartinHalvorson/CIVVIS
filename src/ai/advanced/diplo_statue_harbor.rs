@@ -177,11 +177,14 @@ impl AdvancedAi {
         // `statue-civic-skips-the-tier-two-wait`: a Diplomatic seat does not
         // wait for a tier-two government civic. See
         // `advanced/statue_civic_skips_the_tier_two_wait.rs`.
-        let skips = diplomacy && self.statue_civic_skips_the_wait(g);
+        let skips = diplomacy && self.statue_civic_skips_the_wait(g, pid);
         if !(tier_two || skips) || !Self::statue_still_open(g) {
             return None;
         }
         let ours = g.player_city_ids(pid);
+        if diplomacy && self.hx_statue(g, pid) >= 4 && BasicAi::empire_is_coastal(g, pid) {
+            return Some("civil_engineering");
+        }
         let harbor = ours
             .iter()
             .filter_map(|cid| g.cities.get(cid))
