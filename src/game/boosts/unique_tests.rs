@@ -33,9 +33,9 @@ fn a_civilization_s_own_unit_counts_and_the_one_it_replaces_does_not() {
             let home = Arc::make_mut(&mut game.host);
             Arc::make_mut(&mut home.observed_leader_types).insert(0, "LEADER_VICTORIA".into());
         }
-        for n in 0..needed {
-            assert!(!met(&game, node), "{civ} {unit} {n}");
-            game.spawn_test_unit(unit, 0, ring[n]);
+        for &pos in &ring[..needed] {
+            assert!(!met(&game, node), "{civ} {unit}");
+            game.spawn_test_unit(unit, 0, pos);
         }
         assert_eq!(met(&game, node), counts, "{civ} {unit}");
     }
@@ -97,7 +97,7 @@ fn a_boost_by_government_asks_for_its_tier_and_not_for_slots() {
 
 #[test]
 fn three_corps_are_corps_on_land_and_three_armies_may_be_armadas() {
-    let mut check = |units: [(&str, u8); 3], corps, armies| {
+    let check = |units: [(&str, u8); 3], corps, armies| {
         let (mut game, _, ring) = board("Rome");
         for (n, (kind, formation)) in units.into_iter().enumerate() {
             let id = game.spawn_test_unit(kind, 0, ring[n]);
