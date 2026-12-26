@@ -12467,7 +12467,7 @@ pub struct Game {
     /// plays Emperor barbarians. See [`default_barbarian_difficulty`].
     pub barbarian_difficulty: String,
     /// Key into `rules.speeds`. Scales everything bought with a yield.
-    pub speed: String,
+    pub speed: Name,
     /// Mods this game was created under. A save carries them so a mismatched
     /// ruleset can be reported rather than silently changing the rules.
     pub mods: Vec<String>,

@@ -1329,7 +1329,7 @@ impl Game {
             seed,
             difficulty: self.difficulty.clone(),
             barbarian_difficulty: self.barbarian_difficulty.clone(),
-            speed: self.speed.clone(),
+            speed: self.speed,
             mods: self.mods.clone(),
             human_seats: self.human_seats.clone(),
             handicap_exempt: self.handicap_exempt.clone(),

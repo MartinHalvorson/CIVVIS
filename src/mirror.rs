@@ -7721,7 +7721,7 @@ fn step_game_speed(ctx: &mut HostStepCtx<'_>) {
         // The viewer renders `game_speed`; a number of rules still use `speed`
         // to find the speed spec. A half-update is therefore a visual lie or a
         // mathematical one depending on which path reads it first.
-        ctx.game.speed = speed.id().to_string();
+        ctx.game.speed = crate::name::Name::new(speed.id());
         ctx.game.game_speed = speed;
     }
 }

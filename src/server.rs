@@ -2473,7 +2473,7 @@ impl Session {
         if params.cheat_levels.iter().all(Option::is_none) {
             params.cheat_levels.clear();
         }
-        params.speed = game.speed.clone();
+        params.speed = game.speed.to_string();
         params.leader_pool = game.leader_pool;
         params.victory_conditions = game.victory_conditions;
         params.mercy_rule = game.mercy_rule;

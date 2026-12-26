@@ -8,7 +8,7 @@ fn unlimited_worlds_age_on_their_own_game_speed() {
     }
     game.players[1].era_score += 100;
     game.max_turns = 0;
-    game.speed = "standard".to_string();
+    game.speed = "standard".into();
     game.turn = 250;
     let standard = table(&game, flat);
     assert_eq!(clock_progress(&game), 0.5);
@@ -18,7 +18,7 @@ fn unlimited_worlds_age_on_their_own_game_speed() {
         ("epic", 375),
         ("marathon", 750),
     ] {
-        game.speed = speed.to_string();
+        game.speed = speed.into();
         game.turn = turn;
         assert_eq!(clock_progress(&game), 0.5, "{speed}");
         let scaled = table(&game, flat);
@@ -29,7 +29,7 @@ fn unlimited_worlds_age_on_their_own_game_speed() {
 #[test]
 fn explicit_caps_and_the_unlimited_sentinel_keep_their_actual_clock() {
     let mut game = even_table(2, "prince", &[]);
-    game.speed = "online".to_string();
+    game.speed = "online".into();
     game.max_turns = 500;
     game.turn = 125;
     assert_eq!(clock_progress(&game), 0.25);

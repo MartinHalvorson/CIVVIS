@@ -375,7 +375,7 @@ impl From<GameSer> for Game {
             seed: s.seed,
             difficulty: s.difficulty,
             barbarian_difficulty: s.barbarian_difficulty,
-            speed: game_speed.id().to_string(),
+            speed: Name::new(game_speed.id()),
             human_seats: s.human_seats,
             handicap_exempt: s.handicap_exempt,
             seat_cheat_levels: s.seat_cheat_levels,
