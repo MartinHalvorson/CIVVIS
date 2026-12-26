@@ -1,5 +1,6 @@
 use super::*;
 use crate::game::{CongressResolution, CongressSession};
+use crate::setup::GameSpeed;
 
 fn six_player_session(
     our_dvp: i64,
@@ -239,4 +240,27 @@ fn a_leader_that_can_finish_does_not_stop_a_rival_instead() {
     ai.vote_in_congress(&mut g, 0, GrandStrategy::Diplomacy);
     let world = &g.congress.as_ref().unwrap().resolutions[2];
     assert_eq!(world.ballots[&0], ("A:0".to_string(), 22));
+}
+
+/// Prices read from ballots of the real game at Online and Quick speed. The
+/// budget here and the engine price a vote alike at every speed.
+#[test]
+fn votes_cost_what_the_real_game_charges_at_each_speed() {
+    let (mut g, _) = six_player_session(4, [3, 2, 1, 0, 0], 90.0);
+    for (speed, prices) in [
+        (GameSpeed::Online, [0.0, 4.0, 12.0, 24.0, 40.0, 60.0]),
+        (GameSpeed::Quick, [0.0, 6.0, 18.0, 36.0, 60.0, 90.0]),
+        (GameSpeed::Standard, [0.0, 10.0, 30.0, 60.0, 100.0, 150.0]),
+    ] {
+        g.game_speed = speed;
+        for (votes, price) in (1..).zip(prices) {
+            assert_eq!(g.congress_vote_cost(votes), price, "{speed:?}");
+            assert_eq!(favor_cost_of_votes(&g, votes), price, "{speed:?}");
+            assert_eq!(votes_for_favor_budget(&g, price), votes, "{speed:?}");
+        }
+    }
+    g.game_speed = GameSpeed::Quick;
+    assert_eq!(g.congress_affordable_votes(0), 6);
+    g.players[0].diplomatic_favor = 89.0;
+    assert_eq!(g.congress_affordable_votes(0), 5);
 }
