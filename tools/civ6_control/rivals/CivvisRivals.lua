@@ -4,6 +4,7 @@ local memoryKey = "CivvisRivalsMemory1"
 local historyKey = "CivvisRivalsHistory1"
 local statueKey = "CivvisRivalsLiberty1"
 local faultKey = "CivvisRivalsFault1"
+local governorKey = "CivvisRivalsGovernor1"
 local warnedKey = "CivvisRivalsWarned1"
 local cache, exclusions = {}, {}
 local settings
@@ -249,6 +250,10 @@ if civvisGame then
         -- card swaps on this tick so Cards.lua does not write against stale slot types.
         local ui = ExposedMembers or {}
         local govPending = order(player, turn, "choose government", ui.CivvisRivalsGovernments or function() end, id, choice.lane)
+        local govAct = order(player, turn, "manage governors", ui.CivvisRivalsGovernors or function() end, id, choice.lane, choice.support)
+        if type(govAct) == "string" and govAct ~= "" then
+            player:SetProperty(governorKey, tostring(turn) .. ":" .. govAct)
+        end
         if not govPending then
             order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job, turn)
         end
