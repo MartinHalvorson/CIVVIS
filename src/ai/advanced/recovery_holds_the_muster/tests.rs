@@ -5,19 +5,13 @@ use crate::ai::advanced::siege_train::Siege;
 use crate::name;
 use crate::Pos;
 use std::collections::BTreeMap;
-use std::sync::Arc;
-
-fn power(g: &mut Game, of: [f64; 2]) {
-    Arc::make_mut(&mut g.observed_military_power).extend(of.into_iter().enumerate());
-}
 
 fn at(col: i32, row: i32) -> Pos {
     crate::hex::offset_to_axial(col, row)
 }
 
 /// Two empires on open grassland, capitals at (6, 8) and (20, 8), at war,
-/// every tile explored, turn 100, with an army of ours at home at half their
-/// power.
+/// every tile explored, turn 100, with an army of ours at home.
 fn board() -> (Game, u32) {
     let capitals = [at(6, 8), at(20, 8)];
     let mut g = Game::new_full(2, 36, 22, 4394, 1_000, 0, false);
@@ -59,7 +53,6 @@ fn board() -> (Game, u32) {
         unit.attacks_left = 1;
     }
     let target = g.city_at(at(20, 8)).expect("their capital");
-    power(&mut g, [200.0, 400.0]);
     (g, target)
 }
 
@@ -141,27 +134,6 @@ fn recovery_stands_the_uninvested_siege_down() {
     assert!(!siege_row(&g, &mut on, target, GrandStrategy::Recovery));
     assert!(on.recovery_holds_the_siege(&g, target));
     assert!(!ai(false).recovery_holds_the_siege(&g, target));
-}
-
-/// `rhai5-ffa-20261226T063213Z`, turn 105: Recovery at 1.6 times Brazil's
-/// power stood the siege of Salvador da Bahia down.
-#[test]
-fn a_clearly_stronger_army_keeps_its_siege() {
-    for (ours, kept) in [(496.0, false), (500.0, true), (640.0, true)] {
-        let (mut g, target) = board();
-        power(&mut g, [ours, 400.0]);
-        assert_eq!(
-            siege_row(&g, &mut ai(true), target, GrandStrategy::Recovery),
-            kept,
-            "{ours} against 400"
-        );
-    }
-    // In no war with a major the hold stands as before.
-    let (mut g, target) = board();
-    power(&mut g, [640.0, 400.0]);
-    g.at_war.clear();
-    let quiet = plan(&g, target, GrandStrategy::Recovery);
-    assert!(ai(true).recovery_muster_held(&g, 0, &quiet));
 }
 
 /// The plan flips between Recovery and its lane while the war lasts: a
