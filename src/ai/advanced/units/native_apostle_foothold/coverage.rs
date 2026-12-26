@@ -41,14 +41,6 @@ impl Campaign {
                 held += 1;
                 continue;
             }
-            if g.governor_effect(
-                owner,
-                city.id,
-                crate::name!("ignore_foreign_religious_pressure"),
-            ) > 0.0
-            {
-                continue;
-            }
             if let Some(rows) = FlipRows::observed(g, city, faith) {
                 // An ordinary Apostle, as in the pressure plan. Do not
                 // discount a whole campaign for one unit's promotions.

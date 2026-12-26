@@ -598,6 +598,39 @@ class StageReveal(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class TheUnknownsDrawings(unittest.TestCase):
+    """The 190 KB of drawings on a chart's blank reaches do not share a slow line with the engine."""
+
+    def asked(self, loading: bool) -> list:
+        atlas = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        start = atlas.index("const HIDDEN_MAP_MONSTER_ATLAS = new Image();")
+        return node(
+            "const asked = []; let drawn = 0, state = {}; const draw = () => { drawn++; };\n"
+            "class Image { set src(file) { this.file = file; asked.push(file); } getAttribute() { return this.file || null; } }\n"
+            "const window = new EventTarget(); window.CIVVIS_ENGINE_LOADING = " + json.dumps(loading) + ";\n" +
+            function("app.js", "engineLoading") + "\n}\n" +
+            atlas[start:atlas.index("const HIDDEN_MAP_MONSTER_CELL", start)] +
+            "const seen = []; const look = () => seen.push([hiddenMapMonstersReady(), asked.length]);\n"
+            "look(); look(); look();\n"
+            # As beta/shim.js does when the engine has answered: the mark first, then the word.
+            "window.CIVVIS_ENGINE_LOADING = false; window.dispatchEvent(new Event('civvis-engine-ready'));\n"
+            "seen.push(asked.length); look(); HIDDEN_MAP_MONSTER_ATLAS.onload(); look(); seen.push(drawn);\n"
+            "console.log(JSON.stringify(seen));\n")
+
+    def test_they_wait_for_an_engine_that_is_on_its_way(self):
+        self.assertEqual(self.asked(True), [[False, 0]] * 3 + [1, [False, 1], [True, 1], 1])
+
+    def test_a_chart_with_its_engine_asks_at_once_and_once(self):
+        self.assertEqual(self.asked(False), [[False, 1]] * 3 + [1, [False, 1], [True, 1], 1])
+
+    def test_the_page_says_the_engine_has_answered_after_it_lowers_the_mark(self):
+        shim = (ASSETS.parent.parent / "beta" / "shim.js").read_text(encoding="utf-8")
+        answered = shim[shim.index("function engineAnswered() {"):]
+        answered = answered[:answered.index("\n  }\n")]
+        self.assertLess(answered.index("window.CIVVIS_ENGINE_LOADING = false"), answered.index("worldPlaying();"))
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
 class TailRoutes(unittest.TestCase):
     STAND_IN = r"""
     const made = [], strokes = [], originals = [];
@@ -2858,7 +2891,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const warEl = makeBox(() => { warWrites++; }), warScope = makeBox(() => {});\n"
             "const reasonEl = makeBox(() => { reasonWrites++; }), reasonScope = makeBox(() => {}), reasonCtx = makeBox(() => {}), reasonMore = makeBox(() => {});\n"
             "const evEl = makeBox(() => { eventWrites++; }), evScope = makeBox(() => {});\n"
-            "const els = { worldpolitics: polList, politicsscope: polScope, politicskey: polKey, politicscaveat: polCav,\n"
+            "const congressLaws = () => [];\n"
+            "const els = { worldpolitics: polList, politicsscope: polScope, politicskey: polKey, politicscaveat: polCav, politicslaws: {},\n"
             "  wars: warEl, warscope: warScope, reasoning: reasonEl, reasoningscope: reasonScope, reasoningcontext: reasonCtx,\n"
             "  reasonmore: reasonMore, events: evEl, eventscope: evScope };\n"
             "const document = { getElementById: id => els[id] || null };\n"

@@ -2869,6 +2869,92 @@ class PlayerScreens(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("player screen checks passed", done.stdout)
 
+    def test_a_choice_says_what_it_does_and_costs(self):
+        source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))
+
+        def block(start):
+            text = source[source.index(start):]
+            return text[:text.index("\n}\n") + 3]
+
+        def line(start):
+            return next(row for row in source.splitlines() if row.startswith(start))
+
+        words = (REPO / "src/game/congress/words.rs").read_text(encoding="utf-8")
+        table = {row[0]: row[1:] for row in re.findall(r'\(\s*"(\w+)",\s*"([^"]+)",\s*"([^"]+)",\s*\)', words)}
+        self.assertEqual(len(table), 19)
+        dedications = json.loads((REPO / "data/dedications.json").read_text(encoding="utf-8"))
+        code = "\n".join([line("function titleCase("), block("function escapeAttr("), block("function boostArticle("),
+                          block("function dealWords("), line("const congressTarget"), block("function congressWords("),
+                          line("const congressPicks"), block("function pickBallot("), block("function congressBallots("),
+                          block("function congressLaws("), block("function dedicationWords("),
+                          source[source.index("const SPY_RANKS"):]])
+        done = subprocess.run([NODE, "-e", CHOICE_SCENARIOS.replace(
+            "__RULES__", json.dumps({"congress_words": table, "dedications": dedications, "names": {}}))
+            .replace("__CODE__", code)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("choice checks passed", done.stdout)
+
+
+CHOICE_SCENARIOS = r"""
+const RULES = __RULES__;
+let drawn = 0;
+const drawSide = () => { drawn++; }, drawTurnLoop = () => { drawn++; };
+const vote = (resolution, choice, votes, cost) => ({type: "congress_vote", resolution, choice, votes, cost});
+const state = {turn: 61, me: {id: 0, age: "heroic"}, players: [{civ: "Rome"}, {civ: "Mali"}],
+  pending_emergencies: [{id: 7, kind: "send_aid", target: 1}],
+  congress: {resolutions: [{id: "patronage", title: "Patronage"}, {id: "border_control_treaty", title: "Border Control Treaty"},
+    {id: "emergency:7", title: "Aid Request"}]},
+  active_congress_effects: [{resolution: "trade_policy", outcome: "B", target: "1", expires: 70},
+    {resolution: "patronage", outcome: "A", target: "general", expires: 61}],
+  legal_actions: ["A:general", "A:admiral", "B:general", "B:admiral"].map(c => vote("patronage", c, 3, 30))
+    .concat(["A:0", "A:1", "B:0", "B:1"].map(c => vote("border_control_treaty", c, 3, 30)),
+      ["A:support", "B:oppose"].map(c => vote("emergency:7", c, 3, 30)))};
+const legalFor = type => state.legal_actions.filter(action => action.type === type);
+const PROMISE_WORDS = {};
+const key = pos => pos.join(","), TMAP = new Map([["3,4", {district: "campus"}], ["3,5", {}]]);
+const empireAct = (action, label) => `<button>${label}</button>`;
+__CODE__
+const eq = (actual, wanted, note) => {
+  if (JSON.stringify(actual) !== JSON.stringify(wanted))
+    throw new Error(`${note}: got ${JSON.stringify(actual)}, wanted ${JSON.stringify(wanted)}`);
+};
+const has = (text, part) => { if (!text.includes(part)) throw new Error(`missing ${part} in ${text}`); };
+// The engine counts a Spy's level from 0, the game from 1.
+eq(spyRank({level: 0}), "Level 1 of 4 · Recruit", "a new Spy");
+eq(spyRank({level: 1}), "Level 2 of 4 · Agent", "a Spy with one success");
+// A mission says its odds, its length and what it does; a Counterspy says where.
+const siphon = spyMissionRow({mission: "siphon_funds", target: [3, 5], turns: 4, odds: .7234});
+has(siphon, "72% to succeed · 4 turns."); has(siphon, "Steals the Gold");
+has(spyMissionRow({mission: "counterspy", target: [3, 4], turns: 8, odds: null}), "Counterspy: Campus</button>");
+has(spyMissionRow({mission: "counterspy", target: [3, 5], turns: 8, odds: null}), "<b>8 turns.</b>");
+// Who pays whom, from this seat, whoever wrote the offer.
+eq(dealWords({give_gold: 50}), "you pay them 50 Gold", "our offer");
+eq(dealWords({give_gold: 50}, true), "they pay you 50 Gold", "a rival's offer");
+eq(dealWords({demand: true, request_gold: 120}, true),
+  "a demand, with nothing in return · you pay them 120 Gold", "a rival's demand");
+eq(dealWords({request_gpt: 4, open_borders: true}, true),
+  "their borders open to your units · you pay them 4 Gold a turn for 30 turns", "gold per turn");
+// A ballot says what each side does and what the votes cost, and starts free.
+let ballots = congressBallots();
+has(ballots, "Double points toward every Great General.");
+has(ballots, "No points toward any Great General.");
+has(ballots, "Each new district of Rome takes the land around it");
+has(ballots, "1 vote · free"); has(ballots, "2 votes · 10 Favor"); has(ballots, "3 votes · 30 Favor");
+has(ballots, "Aid Request: Mali"); has(ballots, "<b>Support</b> It goes ahead");
+has(ballots, "&quot;votes&quot;:1"); eq(ballots.includes("&quot;votes&quot;:3"), false, "no vote spends Favor unasked");
+pickBallot("patronage", "target", "admiral"); pickBallot("patronage", "votes", "3");
+ballots = congressBallots();
+has(ballots, "Double points toward every Great Admiral.");
+has(ballots, "&quot;choice&quot;:&quot;B:admiral&quot;,&quot;votes&quot;:3"); eq(drawn, 4, "both panels are redrawn");
+// Only what still holds is in force.
+eq(congressLaws().map(law => [law.title, law.turns, law.words]), [["Trade Policy", 9,
+  "Trade Routes between Mali and other civilizations end, and no new ones may start."]], "in force");
+// A Golden or Heroic Age gives the bonus, any other Era Score.
+eq(dedicationWords("monumentality"), RULES.dedications.monumentality.golden, "a Heroic Age");
+state.me.age = "dark"; eq(dedicationWords("monumentality"), RULES.dedications.monumentality.normal, "a Dark Age");
+console.log("choice checks passed");
+"""
+
 
 CULTURE_RANK_SCENARIOS = r"""
 __FIGURES__

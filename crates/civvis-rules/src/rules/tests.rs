@@ -674,9 +674,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     //
     // Moved on 2026-12-25 by `colony_distance_from_capital`, 0 in the game: a
     // colony is a city on another continent. It is a distance in the league.
+    // 2026-12-25: words only: Scripture and Itinerant Preachers are the founder's
+    // own cities'.
+    // 2026-12-25: words only: Corporate Libertarianism pays a Commercial Hub and an
+    // Encampment 10% each.
+    // 2026-12-25: Kupe opens at sea (`Leaders_XP2.OceanStart`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:e64fb7a9c7b6eccd"
+        "fnv1a64:703f1e502e1b7475"
     );
 }
 

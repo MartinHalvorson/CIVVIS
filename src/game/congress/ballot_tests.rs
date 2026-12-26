@@ -247,3 +247,27 @@ fn a_member_wins_a_military_emergency_by_taking_the_city_and_keeping_it() {
         assert_eq!(game.players[1].diplomatic_favor, before.1, "{kind}");
     }
 }
+
+/// A resolution without words is a vote on "A" or "B".
+#[test]
+fn every_resolution_says_what_each_side_does() {
+    let mut game = world(2, 5_001);
+    game.players[0].religion = Some("Catholicism".to_string());
+    let mut offered = BTreeSet::from(["world_leader".to_string()]);
+    for era in 1..=8 {
+        game.world_era = era;
+        offered.extend(
+            game.regular_congress_candidates()
+                .into_iter()
+                .map(|resolution| resolution.id),
+        );
+    }
+    let worded: BTreeSet<String> = CONGRESS_WORDS
+        .iter()
+        .map(|(id, a, b)| {
+            assert!(a.contains("{}") && b.contains("{}"), "{id} names no target");
+            (*id).to_string()
+        })
+        .collect();
+    assert_eq!(offered, worded);
+}

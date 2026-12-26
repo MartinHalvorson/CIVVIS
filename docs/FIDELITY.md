@@ -1546,9 +1546,9 @@ decided by whose city it is:
 Encampment was fought without them. `matchup_bonus_against_player` is the part
 that asks only for the owner, and every attack on a city or an Encampment reads
 it: melee, ranged and from the air, the fight model's bases included. The
-attacker's figure is the host's own in 147 of the 158, from 104. No log has
-a preview of an aircraft over a city; its bonuses are the ones the same
-abilities give every other unit.
+attacker's figure is the host's own in 147 of the 158, from 104. Aircraft over
+a city have the bonuses the same abilities give every other unit, and over a
+unit too: "Which units a Strength bonus reaches".
 
 The Spear of Fionn's +5 is in "What Natural Wonders give the units that visit
 them", and the Garde Impériale's +10 in "What unique units fight with".
@@ -2524,9 +2524,9 @@ plot one further on for four of its six directions. 🟡 `GetInlandCorner` and
 `FindWater` are compiled; CIVVIS's read of them is unchanged. `StampContinents` has
 [its own section](#how-land-becomes-continents-2026-12-25). 🟡 `InlandSea.lua` lays its rivers outward from its sea and
 `Lakes.lua` places its own lakes; both worlds still take the common passes.
-🟡 The division of the land into one region for each start is compiled, and so
-is the score that puts a region's plots in order. Both remain CIVVIS's own. What
-a site has to pass is the script's ([start sites](#closed-the-tests-a-start-site-has-to-pass)).
+The division of the land among the starts, and the score that puts a part's
+plots in order, have [their own section](#how-the-land-is-dealt-among-the-starts-2026-12-25).
+What a site has to pass is the script's ([start sites](#closed-the-tests-a-start-site-has-to-pass)).
 
 ## Closed: continent seams, volcanoes, fissures, lakes and the Woods roll
 
@@ -2733,7 +2733,7 @@ rows were read from the installed files on 2026-12-24.
 | Palgum | `Buildings.RequiresAdjacentRiver` | a lake or an Oasis would do |
 | Navigation School | half a Science for each Coast plot, a quarter off ships | also paid its Harbor's adjacency again, as Science |
 | Mausoleum at Halicarnassus | `TERRAIN_COAST` and `PLOT_IS_LAKE` inverted | paid on lakes too |
-| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots, asked of each city (which plots: "What a city has about it") | counted Snow round the station and doubled every city |
+| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots by the row and text, asked of each city. 🟡 The game's library starts that count at one, so four are enough, and CIVVIS follows it (which plots: "What a city has about it") | counted Snow round the station and doubled every city |
 | Colosseum | 2 Loyalty within six plots of the wonder | measured from the City Center |
 | Capital's Citizens | press for 1 more in the Capital, which moves with the Palace | nobody did once the first Capital fell |
 | Vietnam | `TRAIT_PLANT_MEDIEVAL_WOODS`, Medieval Faires | Conservation, like everyone |
@@ -2815,7 +2815,7 @@ holds four or five tiles out does not. Two rules ask, and CIVVIS counted the cit
 plots at any distance for both:
 
 - the Amundsen-Scott Research Station, which doubles its yields in a city with five
-  Snow or Snow Hills plots;
+  Snow or Snow Hills plots (four are enough: the game starts this count at one);
 - Hungary's Thermal Bath, which gives 2 more Amenities and 3 Tourism to a city with a
   Geothermal Fissure. The Tourism is one modifier and comes once. CIVVIS paid it for
   every fissure.
@@ -3028,16 +3028,10 @@ passes every test below, in this order. Where none does, it takes the best of
 those that got furthest. CIVVIS took bare Grassland and Plains by its own score
 and asked none of it. The code is `src/mapgen/starts/sites.rs`.
 
-**What "best" means** is `StartPositioner.GetPlotFertility`, which is compiled.
-455 recorded starts, each set against the plots within four of it that pass the
-same tests, say it is the ground of the site itself. The game takes a site on
-Hills 3.7 times as often as a bare one, on a river 3.1 times, beside a Mountain
-3.0 times, and in Woods or Rainforest 2.2 times. Grassland or Plains,
-Floodplains, the coast and the yields of the rings make no difference that can
-be measured. Knowing the four does not name the start: the recorded choice is
-spread as a draw by those odds would be, so CIVVIS draws. It no longer moves a
-start afterwards to even out the regions, which the game's Standard start
-positions do not do.
+**What "best" means** is `StartPositioner.GetPlotFertility`, which is read in
+[the next section](#how-the-land-is-dealt-among-the-starts-2026-12-25). CIVVIS
+does not move a start afterwards to even out the regions, which the game's
+Standard start positions do not do.
 
 | Test | Major | City-state |
 |---|---|---|
@@ -3057,18 +3051,17 @@ World here, which the game does not have.
 
 | Major starts | Live | CIVVIS before | CIVVIS now |
 |---|---:|---:|---:|
-| no fresh water and no coast | 0 of 982 | 8% | 0 of 432 |
-| 2 or more impassable neighbors | 0 | 4% | 0 |
-| no luxury within 2 | 2% | 31% | 0 |
-| on Hills | 55% | 21% | 46% |
-| on Woods, Rainforest, Marsh or another feature | 63% | 0 | 56% |
+| no fresh water and no coast | 0 of 982 | 8% | 0 of 720 |
+| 2 or more impassable neighbors | 0 | 4% | 1 |
+| no luxury within 2 | 2% | 31% | 1 |
+| on Hills | 55% | 21% | 47% |
+| on Woods, Rainforest, Marsh or another feature | 63% | 0 | 70% |
 
-CIVVIS's six stock scripts at Small, 12 worlds each. In a later count, 24 worlds
-each, 858 of 864 starts pass every test; two have no luxury in reach, and one of
-those no water either. The nearest rival Capital is 11 to 17 tiles away for four in
-five on Continents, with a median of 12; 71 recorded six-player games give 11
-to 18 and 13. 🟡 Why fewer stand on Hills than in the
-recorded games is not settled.
+CIVVIS now is 120 worlds of Continents at Small; before it was six stock scripts, 12
+worlds each. Of those 720 starts 717 pass every test, and so do 862 of 864 on
+Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas and Water World, 24 worlds
+each. Island Plates has 138 of 144. 🟡 Why fewer stand on Hills than in the recorded
+games, and more on a feature, is not settled.
 
 **Production is topped up and Food is not.** A major that passed every test, and
 whose six neighbours pay less than 5 Production between them or 2 at best, is
@@ -3087,6 +3080,84 @@ the same.
 🟡 The Secret Societies mode puts a Ley Line within two plots of each major
 (`__AddLeyLine`). CIVVIS does not.
 
+## How the land is dealt among the starts (2026-12-25)
+
+`StartPositioner` is compiled, and is read here in the installed game's own
+library. The order `table.sort` leaves equals in is read in its executable, and
+the rest in `AssignStartingPlots.lua`. CIVVIS grew one region a seat out of each
+landmass and drew a plot by odds taken from recorded starts. The code is
+`crates/civvis-mapgen/src/mapgen/starts/regions.rs`.
+
+**What a plot is worth.** Two for each point of its own yields and one for Gold,
+its resource's yield counted, seen or not. On top: 2 for fresh water, 1 for a river, 1
+for each Mountain beside it, 1 beside a Natural Wonder, 5 for a luxury and 5 for a
+strategic resource that shows within one era of the start (Horses and Iron in an
+Ancient one). Tundra takes 5 off. Snow, a Mountain and any plot beside Ice are
+worth nothing.
+
+**How the land is cut.**
+
+1. Plots are added up by continent and landmass. Land under a floor is no
+   civilization's: 300 on Pangaea, 200 on Inland Sea, 175 on Primordial, 150 on
+   Continents and most others, 110 on Small Continents and Seven Seas, 85 on
+   Island Plates. City-states take land from 50 up, 25 and 5 on the last three.
+2. Each seat goes to the land with the most worth for each seat it would hold.
+3. Land with more than one is cut across its longer side in two or three, and so
+   on by a fixed table until no part holds more than one. Five seats are cut six
+   ways, seven eight, and ten to twelve twelve.
+4. The richest parts get the civilizations. The poorest of those settles first.
+
+**Which plot of its part.** The best, by worth less up to a tenth for its rows
+from the middle and a tenth for its columns, that passes
+[the tests](#closed-the-tests-a-start-site-has-to-pass). Nothing within four plots
+of a cut is worth anything. For a cut between west and east the library compares
+the plot's *row* with the cut's column, so on most eastern parts no plot is worth
+anything, and the first in the sort's own order that passes is taken. CIVVIS does
+the same.
+
+**City-states** are dealt every part over again and the poor land besides, by
+what it is worth once ground near a civilization is written down. The library
+halves that zone again for each start it asks after: 3 plots about the first, 1
+about the second, none from the third on. They take the plot that is worth most
+in itself. On a water map they may stand 6 plots from a civilization, not 7.
+
+| Continents, Small, six civilizations and nine city-states | Live | CIVVIS |
+|---|---:|---:|
+| Worlds | 228 | 120 |
+| No better ground within three | 52% | 55% |
+| Nearest rival Capital: 10%, median, 90% | 11, 13, 18 | 11, 13, 18 |
+| Nearest city-state: median, 90%, most | 8, 10, 19 | 7, 10, 19 |
+| City-states 5 plots or less from another | 2.7% of 1,538 | 2.1% of 1,080 |
+| City-states 6 plots or less from a civilization | 5.2% of 1,543 | 0.5% of 1,080 |
+| Civilizations that are the nearest to no city-state | 16% of 504 | 16% of 720 |
+
+The best-ground row asks whether any plot within three that passes the same tests
+is worth more. By chance it would be 15%. The distances live are between Capitals,
+and between starts here; a Settler that walks before it founds is the likely cause
+of the 5.2%. The live rows about the nearest city-state are from the 84 games with
+all fifteen seen. CIVVIS used to promise every civilization its share of the
+city-states, which the game does not.
+
+🟡 On Island Plates, Small Continents and Water World about a quarter of the
+city-states stand at the 6 plots that a water map allows.
+
+🟡 A site under four plots from another start is never taken, as no city could be
+founded there; the game takes one where a part has nothing better. 🟡 More than 24
+seats on one land are cut in thirds, where the game's table ends. 🟡 A globe with no
+chart has no rows to cut by, and keeps CIVVIS's own division with the plots ranked
+by worth.
+
+**Kupe opens at sea** (`Leaders_XP2.OceanStart`): all 9 of his recorded starts.
+Eight of them have open water three plots every way. The ninth map, a Pangaea, had
+no such place. CIVVIS dealt him land. Now he takes no part in the
+division, and is placed last (`PlaceOceanStartCivs`, `crates/civvis-mapgen/src/mapgen/starts/at_sea.rs`):
+of the plots with open Ocean three plots every way, the one farthest from every
+other civilization. City-states are not asked after. A map with fewer than eight
+such stretches of Ocean gives him land, and so do CIVVIS's own Tenins Ball with
+four seats, a globe with no chart and a board smaller than Duel. True Start Earth
+keeps him in New Zealand. 🟡 Of plots equally far the library's sort may take
+another than the first. That he goes farthest from the others was read in the library
+and not checked against the logs.
 
 ## Seven Seas, Continents & Islands and Primordial (2026-12-25)
 
@@ -3277,13 +3348,11 @@ ground around it (`__AddResourcesBalanced`):
 - **Each strategic resource of the opening era and the eras beside it is within
   three plots,** laid within two where one of them can take it. From the Ancient
   era that is Horses and Iron (`RevealedEra` files Iron under Classical).
-- 🟡 **No luxury and no bonus resource is added.** The script has a loop for each,
+- **No luxury and no bonus resource is added.** The script has a loop for each,
   which runs while the fertility of the start's own plot is at least 250 or 75.
-  `GetPlotFertility` is compiled. Its shipped terms are 1 for a river or a
-  Mountain, 2 for fresh water and 5 for a luxury, `Continents.lua` asks 150 of a
-  whole region, and 455 recorded starts were chosen by their own plot alone. So
-  a plot cannot come near 75. This is read from the script and not checked against
-  a recorded Balanced game.
+  A plot's fertility is [twice its yields and at most 15 more](#how-the-land-is-dealt-among-the-starts-2026-12-25),
+  so it never comes near either. This is not checked against a recorded Balanced
+  game.
 
 **Legendary** keeps Standard's tests, asks for no distance from a Natural Wonder,
 lays the same strategic resources, and shares out three luxuries and five bonus
@@ -4131,6 +4200,35 @@ The other cases are mostly a second city of the religion that we could not see
 spread on the same turn. Only Online was measured. The other speeds divide by the
 same cost percentage, which keeps the shipped 1 at Standard.
 
+## Whose pressure it is, and whom Citadel of God stops (2026-12-25)
+
+What a city presses with is asked of the city's owner, not of the faith it carries.
+Read in the game's own library, and compared with the host's pressure rows.
+
+| Rule | The game | CIVVIS had |
+|---|---|---|
+| Scripture's 25%, and 25% more with Printing | the founder's own cities | every city of the faith |
+| Itinerant Preachers' 13 plots | the founder's own cities | every city of the faith |
+| Religious Alliance, Level 3 | +20% from either ally's cities, on a city with no follower of the other ally's faith | nothing |
+| Moksha's Bishop, +100% | the pressure of the city | that of its Trade Routes too |
+| Citadel of God, its owner founded no religion | stops nothing | stopped every faith |
+| Citadel of God and a theological kill | the owner's faith never loses there and no other gains | the kill changed nothing there |
+| Citadel of God and a Missionary, a Great Person's burst or an Emergency's | not stopped | stopped |
+
+- **Itinerant Preachers.** Cities of ours whose only seen source stood 11 to 13 plots
+  away. A source of the founder's added pressure in 80 of 80 turns (5 games). One of
+  another player's added none in 963 of 1,729 (11 games). The rest of those have a
+  Trade Route or a source we could not see.
+- **Scripture.** One game. A single source of another player's gave a plain 2 in 6 of 8
+  turns, where our rule wanted 2.5 or 3.
+- **Citadel of God.** 35 games. Our city's owner had founded a religion: a foreign faith
+  pressed in 21 of 793 rows. It had founded none: 90 of 130. After theological
+  kills beside such a city our own faith gained 250 and the loser's lost 250.
+- 🟡 The Alliance, Bishop and Missionary rows are read in the library only.
+
+The computer player skipped cities with Citadel of God when it looked for one to
+convert. It no longer does.
+
 ## Closed: what a spread and a theological kill do to a city
 
 Read off the pressure rows of 11 live Deity games of 2026-12-23, each city the
@@ -4233,14 +4331,50 @@ finished Holy Site and one unfinished Aerodrome stood on it, and the host paid
 6 a turn, both sources in full.
 
 Hattusa's bonus (+2 of each strategic resource its Suzerain has none improved
-of) asks a different question, and we answered it with the count above. The
-host asks whether any *improvement* stands on the resource:
+of) asks a different question. `REQUIREMENT_PLAYER_HAS_RESOURCE_IMPROVED`, read
+in the game's own library (2026-12-25), counts the plots with the resource that
+hold an improvement of any kind that is not pillaged:
 
-| On the only source | Host | Ours before |
-|---|---|---|
-| A district (Tokugawa's Niter, Victoria's Aluminum) | bonus paid | paid |
-| An improvement that does not work it (Victoria's farm on Niter) | not paid | paid |
-| A pillaged improvement (Tokugawa's Horses) | not paid | paid |
+| On the only source | Host |
+|---|---|
+| A district (Tokugawa's Niter, Victoria's Aluminum) | bonus paid |
+| A City Center (two games, 49 of 56 turns) | bonus paid |
+| An improvement that does not work it (Victoria's farm on Niter) | not paid |
+| An improvement pillaged before we became its Suzerain (one game, twice) | bonus paid |
+| An improvement pillaged while we were (two games) | paid at once in one, not in 18 turns in the other |
+
+The City Center's row is plain in one game: its Horses gave 2 a turn, and 4 from
+the turn we became Hattusa's Suzerain to the turn we no longer were, three times
+over. CIVVIS withheld the bonus there, and for a pillaged source. 🟡 The game does
+not always ask again when a source is pillaged. CIVVIS always does.
+
+**Taruga** (+5% Science for each kind of strategic resource improved in the city)
+asks the same of one city, on a resource its player can see. CIVVIS wanted the
+improvement that works the resource.
+
+**A Sphinx's +2 Faith** beside a wonder (`REQUIREMENT_PLOT_ADJACENT_TO_WONDER`)
+wants the wonder to be its own player's. CIVVIS took anyone's. What a Château and a
+Theater Square have from a wonder is an adjacency row, which asks for no owner.
+
+**One beside it, or each.** `REQUIREMENT_PLOT_ADJACENT_*_TYPE_MATCHES` is met by one
+neighbour that is finished and not pillaged, whoever owns it. So these pay once however
+many there are: a Stepwell's Faith from a Holy Site and Food from a Farm, and an Ice
+Hockey Rink's 4 Culture from a Stadium. CIVVIS paid for each. 🟡 God of Healing's text
+says "your Holy Site"; the test does not, and CIVVIS now heals beside any.
+
+**Corporate Libertarianism** has two rows, 10% Production for a Commercial Hub and 10%
+for an Encampment (`REQUIREMENT_CITY_HAS_DISTRICT`, which passes over a pillaged one).
+A city with both has 20%. CIVVIS paid 10% once.
+
+**A friendly unit beside it.** `REQUIREMENT_PLOT_ADJACENT_FRIENDLY_UNIT_TYPE_MATCHES` and
+`_TAG_MATCHES` take a unit of the same player, of an ally, or of a city-state the player
+is Suzerain of. So an ally's Hoplite serves a Hoplite. CIVVIS asked for one of its own
+there, and had the rest right. A Llanero counts its own player's only
+(`EFFECT_GRANT_STRENGTH_PER_ADJACENT_UNIT_TYPE`).
+
+**Fighting in a district.** `REQUIREMENT_PLOT_HAS_ANY_DISTRICT`, for Urban Warfare and
+Marauding, takes a City Center and any finished district that is not pillaged. A
+wonder's tile is none (`InternalOnly`). CIVVIS counted a pillaged district.
 
 Not settled by these games: whether the "+1 per improved source" policies and
 governments count such a source, since nobody used them over one. The policies
@@ -4754,7 +4888,7 @@ pantheons set — *one predicate rather than five* — is what decided the shape
 | Dance of the Aurora | …per adjacent Tundra | same predicate, second row |
 | Sacred Path | …per adjacent Rainforest | same predicate, third row |
 | God of War | Faith = 50% of a combat unit's strength, killed within 8 of a Holy Site, by game speed | `kill_rewards`, beside the identical promotion arm |
-| God of Healing | +30 healing on and beside your own Holy Site | `pantheon_holy_site_heal`, added to every branch of `unit_heal_rate` |
+| God of Healing | +30 healing on and beside a Holy Site that works, whoever owns it | `pantheon_holy_site_heal_at`, added to every branch of `unit_heal_rate` |
 | River Goddess | +2 Amenities **and** +2 Housing from a Holy Site on a river | `pantheon_river_holy_site`, one plot test, two callers |
 | City Patron Goddess | +25% district Production while the city has no specialty district | `item_prod_mult`, District arm |
 | Monument to the Gods | +15% Production toward Ancient/Classical wonders | `item_prod_mult`, Wonder arm — the same `era <= 1` window two policy cards already use |
@@ -11191,3 +11325,92 @@ Pressure instead of adding to it, so a band could weaken its own faith.
 
 **Not measured:** whether Gilgamesh's fights with cities teach his ally too, which the
 simulator leaves out.
+
+## Which units a Strength bonus reaches (2026-12-25)
+
+A card, a government or a trait that gives units Combat Strength grants them an
+ability, and `TypeTags` lists the classes that have it. The simulator gave most of
+them to every unit. The previews name each bonus, so on the turns when every ordinary
+unit of a player had one, the others could be asked too (`strength_reach.rs`):
+
+| Bonus | Leaves out | In the logged fights |
+|---|---|---|
+| Fascism, its card, Finest Hour, the Raven King's levies | Giant Death Robots, Warrior Monks, Aircraft Carriers | robots 0 of 63, aircraft 369 of 372 (Fascism) |
+| Digital Democracy's -3 | the same | robots 0 of 78, Monks 0 of 14, aircraft 32 of 32 |
+| Global Coalition, Cyber Warfare | the same and aircraft | no robot of 39 and 10 |
+| Taxis | aircraft, Aircraft Carriers | aircraft 0 of 24; robots 7 of 7, Monks 6 of 6 |
+| Lady Six Sky | Warrior Monks, Aircraft Carriers | aircraft 38 of 38 |
+| Gorgo, Tomyris | robots, Monks, the War Cart | robots 0 of 6, Monks 0 of 3 (Gorgo) |
+| Montezuma, Philip II, Barbarossa, Roosevelt the Rough Rider, Hojo Tokimune | those and cavalry that shoots | robots 0 of 7 (Philip); aircraft 24 of 24 (Montezuma) |
+| Great Generals, Comandantes, Ba Trieu | robots | robots 0 of 4 (Generals) |
+
+Lautaro's ability leaves robots out as well, but his trait also pays the player's units
+and 4 of 4 robots had it, so they keep it. War Carts and shooting cavalry are read off the
+tags alone.
+
+**Ranged attackers had no Taxis, Finest Hour or Global Coalition.** Those were in the
+melee sum only. 322 Archers and 174 Crossbowmen of Byzantium's were previewed with Taxis.
+
+**Frederick Barbarossa had no +7 against city-states** (`TRAIT_COMBAT_BONUS_CITY_STATES`),
+and Germany plays him unless a board shows Ludwig. Six logged blows of his named it, all by
+units that shoot. It is a row of `leader_combat.rs` now.
+
+**Where Global Coalition counts** is as "Whose tile a combat row asks about" has it from
+the library: all 175 logged fights that named it were on the player's own land (138) or that
+of a city-state it was Suzerain of (37), and six attackers who stood at home and struck out
+of it had nothing.
+
+**An air strike is a fight like any other.** The strike of an aircraft on a unit had its
+base strengths, promotions and governments, and nothing else. In 2,468 logged ones, 968 of
+the aircraft and 1,176 of their targets had a bonus there was no term for:
+
+| Side | Bonuses that were missing |
+|---|---|
+| The aircraft | Diplomatic Visibility 550, an Emergency 248, religion cards and Philip II 178, Garrison Commander 83, other leaders 60, a Military Alliance 10 |
+| The target | terrain 714, religion cards and Philip II 293, Visibility 178, Lautaro 78, Global Coalition 56, Cyber Warfare 39, Garrison Commander 28 |
+
+It is now the ranged exchange with three differences:
+
+- a unit with Anti-Air Strength defends with that, with all its player's bonuses, and has
+  nothing from terrain, Fortify or a robot's armor (0 of 253);
+- promotions against `COMBAT_RANGED` (Tortoise, Barding, Reinforced Hull) do not count:
+  a strike from the air is `COMBAT_AIR`;
+- the aircraft's own promotions.
+
+**A shield against archers is none against siege guns.** Tortoise, Barding, Reinforced
+Hull and the Ngao Mbeba's shield all ask for `COMBAT_RANGED`, and a shot by a unit with
+Bombard Strength is `COMBAT_BOMBARD`. The previews named one of the three promotions in 357
+of 26,789 shots by ranged attackers and in none of 1,724 by siege units. Where a unit had
+shown one to a ranged attacker on the same turn, siege units met it in 0 of 12.
+
+`civvis_orders --audit-previews` scores these strikes apart (`air`), and planners that ask
+`ranged_strike_strengths` about an aircraft get the same figures.
+
+**What the preview audit says now** (`civvis_orders --audit-previews`, 40 logged games full
+of aircraft; "before" has all of this section but the fuel and embarked rules):
+
+| Our figure is the game's | Before | Now |
+|---|---:|---:|
+| our units against cities, 2,557 | 1,775 | 2,163 |
+| our units against units, 4,388 | 3,908 | 3,935 |
+| our aircraft against units, 1,582 | 880 | 1,121 |
+| the units those aircraft struck, 1,582 | 1,063 | 1,090 |
+
+Of the 461 aircraft still off, most are the target of an Emergency, which a replayed board is
+not told. The embarked units still off belong mostly to city-states, whose era it cannot see:
+it takes them for Ancient.
+
+**A unit without fuel shot and flew at full Strength.** The penalty of "What an unpaid
+fuel bill costs" stood in the melee sum alone. In the 40 logged games below, the shots and
+strikes that named it were off by exactly that figure for 428 Jet Bombers, 235 Bombers, 61
+Giant Death Robots, 6 Missile Cruisers and 5 Artillery, and right for none. It now counts
+in Ranged, Bombard and Anti-Air Strength too (`unpaid_fuel_strength`).
+
+**An embarked unit fights with its era's Strength and nothing else.** Of 2,253 logged
+fights with an embarked defender, in 150 games, every one named at most its wounds and its
+player's fuel: a Corps or an Army has its 10 or 17 inside the base, and terrain, Support,
+matchups, leaders, cards and Visibility never count. The simulator added all of those, and
+not the fuel. A city's own shot at one follows the same rule here, which no preview shows.
+
+**Not measured:** fights between aircraft, which still have none of these but the two
+cards.
