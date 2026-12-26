@@ -1178,7 +1178,9 @@ def check_the_bar(bar: Bar) -> None:
     eras = f"[...document.querySelectorAll('{LANE} .dbg-marks u b')].map(name => name.textContent)"
     assert bar.ev(eras) == ["Ancient"], bar.ev(eras)
     bar.ev("engine.eras.push({era: 1, name: 'classical', turn: 5}), render(engineState()), true")
-    assert bar.ev(eras) == ["Ancient", "Classical"], bar.ev(eras)
+    # Four turns apart, one name would lie over the other: the later keeps its
+    # name and the earlier its line.
+    assert bar.ev(eras) == ["Classical"], bar.ev(eras)
     places = bar.ev(f"[...document.querySelectorAll('{LANE} .dbg-marks u')].map(line => line.getBoundingClientRect().left)")
     assert places[0] < places[1] < bar.ev(marker)[1] + 400, places
     bar.forget()
@@ -3235,6 +3237,15 @@ def check_the_timeline_says_click_to_travel(bar: Bar) -> None:
     # Large, calling, in the open rail beside the marker, and a click on it is the rail's.
     assert travel_said(bar) == {"words": "◀Click to travel▶", "inside": True, "clear": True, "size": 15,
                                 "calling": "dbg-travel-call", "under": "dbg-slider"}, travel_said(bar)
+    # On a rail as short as a phone's it stands on two lines, still beside the
+    # marker: on one, the marker covered its middle and left "Click" and "vel".
+    rail = f"document.querySelector('{LANE} .dbg-rail').style.maxWidth"
+    bar.ev(f"{rail} = '242px', window.dispatchEvent(new Event('resize')), render(engineState()), true")
+    bar.until(f"document.querySelector('{LANE} .dbg-travel').classList.contains('dbg-short')", "the rail is measured again")
+    said = travel_said(bar)
+    assert (said["inside"], said["clear"], said["size"]) == (True, True, 12), said
+    bar.ev(f"{rail} = '', window.dispatchEvent(new Event('resize')), render(engineState()), true")
+    bar.until(f"!document.querySelector('{LANE} .dbg-travel').classList.contains('dbg-short')", "and again")
     # A turn gone to some other way is not the timeline clicked: it is still said.
     start = bar.ev("state.turn")
     bar.type_turn(start + 2)

@@ -914,6 +914,12 @@ live game has not seen that. It takes what stands on a visible resource for buil
 there, one short of any Eureka the host has not given. Not measured: whether an
 improvement that comes with a captured city counts. It does not here.
 
+**A Wonder of some era.** `HAVE_WONDER_PAST_X_ERA` counts eras from 1, so Buttress's 2 is
+"a Classical era or later wonder" and Flight's 5 "an Industrial era or later" one, as
+their texts say. CIVVIS counted from 0 and asked for a Medieval and a Modern Wonder. In
+300 logged games the first Classical Wonder brought Buttress its Eureka on the turn it was
+finished 11 times and the first Industrial one Flight's 11 times; none failed to.
+
 ## A deposit nobody has found pays nothing beside it (2026-12-25)
 
 An Industrial Zone is paid for the strategic resources beside it, a Harbor for the
@@ -1903,7 +1909,7 @@ Housing or Amenities. None was modelled. The logs are 56 real games of December.
 
 | Civilization | Gives | Seen in the live logs |
 |---|---|---|
-| Maya | no Housing from fresh water or the coast (2, or 6 with an Aqueduct), 1 Housing a Farm and not 0.5, +1 Amenity for each luxury beside the City Center | yes |
+| Maya | no Housing from fresh water or the coast (2, or 6 with an Aqueduct), 1 Housing a Farm and not 0.5, +1 Amenity for each luxury beside the City Center, improved or not and two of a kind twice (none of 5,452 logged readings with one or two unimproved ones was under their number) | yes |
 | Maori, Kupe | the Palace gives +3 Housing and +1 Amenity | yes |
 | Khmer, Jayavarman VII | +2 Housing from a Holy Site on a river, +1 Amenity from an Aqueduct | yes |
 | India | +1 Amenity for each religion with a follower in the city | yes |
@@ -3125,7 +3131,8 @@ the whole rule (`src/game/disasters.rs`, `Game::disaster_wheel`):
   6% with three rivers known and 85 read 13% with six; none ever read the 7% and 14%
   of unrounded slices.
 - On a turn that gains a climate point the roll is out of 1 and nothing strikes.
-- The mild tornado has a slice and never happens: none in eleven games.
+- The mild tornado has a slice and never happens: none in eleven games. A storm looks for a
+  start with room for its radius in plots (`577cf8`), and a storm of one plot has none.
 
 With no number fitted, the roll alone names 242 of the 265 disasters before the
 first climate point, and the other 23 all fell in the slice next to the right
@@ -3160,17 +3167,53 @@ turn on a heading drawn at random.
 
 A storm starts on any plot of its `RandomEvent_Terrains`. A hurricane's one row is
 Ocean, and on two maps seen whole the roll for its start is out of 1,585 and
-1,674, their deep Ocean plots exactly. CIVVIS let one form on the Coast too. (A
-Category 5 has 129 and 145 plots fewer there, for a reason not found.) A
+1,674, their deep Ocean plots exactly. CIVVIS let one form on the Coast too. A
 drought's rows are Grassland and Plains; ours could start on any open land.
+
+**A storm of nineteen plots asks for two plots of its ground together**, off the top and
+bottom rows of the map (`577cf8` with `57c4f4`): the game looks for room for the storm's
+radius in plots, which is 2 for those and 1 for the storms of three and seven. A Category 5
+had 129 and 145 places fewer than a Category 4 on those two maps, and on 60 others seen
+whole 132 to 163 plots of Ocean lie on an edge row or alone. CIVVIS let every storm start on
+one plot.
 
 **A flood covers its river's whole floodplain**, so the map now keeps which
 floodplain belongs to which river (`WorldMap::floodplains`). One game's 14
 rivers made eight patches of touching floodplain.
 
-Not modelled: `Spacing` 15, which open Grassland and Plains a drought may start on
-(1 to 18 plots on a whole map, so half of the droughts rolled never come), and meteors, which still have a
-roll of their own.
+**A drought** lies on a plot and the six around it, and starts only where all seven could
+hold it ("Pick Drought Start Plot", `5791e4` in the library, and `579108`): Grassland or
+Plains, flat or Hills, with no feature, no river along it and no sea beside it. A lake is
+no hindrance. The logs show it since a drought's plots lose 1 Food together and get it
+back together. Of 245 such falls 222 have seven open plots of Grassland and Plains, and on
+210 of those no plot had a river or the sea at the end of the game. On 53 maps seen whole
+29 to 193 plots have seven open ones and only 4 to 48 keep clear of river and sea as well.
+CIVVIS let a drought start on any open plot of the two, and laid it on whatever land
+without a feature was around.
+
+- **Nobody builds or repairs a Farm in a drought**, nor any other improvement a drought
+  plunders: both orders ask (`573934`), with texts of their own ("This improvement cannot
+  be built while a drought is in progress"). CIVVIS allowed both.
+- Two droughts may share ground: the library does not look for one that is already there.
+- It leaves out plots a storm lies on. 🟡 Whether that is where the storm stands or all it
+  has covered is not read; CIVVIS takes the first. `Spacing` 15, of droughts and of storms,
+  goes into a number that nothing reads.
+
+**Meteors are on the wheel too**, with `OccurrencesPerGame` for a Standard map's tiles, so
+at Moderate a whole game has 4.5 on a Small map and 1.5 on a Duel one. CIVVIS dropped
+exactly six in every game, on a roll of its own. 1,200 logged games, 1,176 of them on these
+two maps, for the turns each ran:
+
+| Map | Games | Meteor Sites seen | Due, on the part of the map seen | At six a game |
+|---|---|---|---|---|
+| Small | 769 | 1,487 | 1,702 | 2,268 |
+| Duel | 407 | 365 | 325 | 1,290 |
+
+A site someone took before the seat saw it is missing from the count. One falls on any plot
+of its `RandomEvent_Terrains` in nobody's land that a unit could walk on (`579f9c`):
+27 of these stood on a Geothermal Fissure, 13 on Volcanic Soil, one on the Chocolate Hills,
+and four took the place of a Tribal Village and two of a Barbarian Outpost, where CIVVIS
+let none fall.
 
 ## Closed: one floodplain to a river
 
@@ -4129,6 +4172,29 @@ and nothing else changed there: 646 lost 1, 37 nothing. Of 257 districts 202 los
 neighbours alone. A resort's Tourism went down by 1 in 6 of 14 such turns and by 2 or 3
 in 3.
 
+**An improvement that draws by its Culture** pays what the plot has with it less what the
+plot would have without it (`2de630`). `Improvement_Tourism` names sixteen such
+improvements, and CIVVIS guessed them from their effects:
+
+| Improvement | The game | CIVVIS had |
+|---|---|---|
+| Pasture, Plantation | from Flight, like the Sphinx and the rest | nothing |
+| Open-Air Museum | from the day it is built: its row names no `PrereqTech` | from Flight |
+| Seastead | the same: 1 for each Reef beside it | that, and once more from Flight |
+
+A Pasture has Culture with God of the Open Sky. In five logged games that had it and
+nothing else new, Tourism rose with Flight by the Culture of the Pastures and of the
+unique improvements together: 6 (4 and 2), 7 (4 and 3), 4, 3 and 2. In 175 of 179 turns
+when Sweden finished a museum before Flight, Tourism rose by its Culture or more.
+
+**Sweden's Open-Air Museum** has 2 Culture for each kind of ground (Snow, Tundra, Desert,
+Plains, Grassland) that her cities stand on, the same in every city. CIVVIS counted the
+kinds of terrain in the museum's own city's land, sea included. Of 9,006 readings of a
+museum the cities' ground gives 8,903 and the city's land 2,800. The page's text says "in
+which at least one Swedish city is founded".
+
+- 🟡 A captured city counts as well: the library (`a2b840`) walks the cities Sweden holds
+  and asks nothing of who founded them. No logged Sweden held one on ground of its own kind.
 - 🟡 The percentages of the Monopolies and Corporations mode are kept with the empire's.
 - 🟡 The library keeps the total against a rival in 1/256ths. CIVVIS keeps the fraction.
 
@@ -5781,10 +5847,11 @@ the `GranColombiaMaya_Expansion2` criteria, which any Gathering Storm game
 meets, and only the `*_MODE.xml` files wait on `GAMEMODE_APOCALYPSE`. In the
 live lane, with every mode verified off, 42 of 110 games showed Meteor Sites:
 68 sites, all on unowned land. The export carries only plots the seat has
-revealed, so that is a floor; one game showed six by turn 165. A game expects
-3, 4, 6, 10 or 15 showers at disaster intensity 0 to 4 (Minimal, Light,
+revealed, so that is a floor; one game showed six by turn 165. A Standard map
+expects 3, 4, 6, 10 or 15 showers at disaster intensity 0 to 4 (Minimal, Light,
 Moderate, Heavy, Hyperreal) and 20 under the
-Apocalypse mode, on the shipped strike terrains outside anyone's territory.
+Apocalypse mode, on the shipped strike terrains outside anyone's territory
+(since 2026-12-26 by the size of the map, on the wheel: "one disaster roll a turn").
 Live sites also sat on Floodplains and an Oasis, which
 `Improvement_ValidFeatures` does not list, so the event does not consult it.
 Each strike leaves
@@ -10072,7 +10139,43 @@ Rock-Hewn Churches 8 of 50, Forts 148 of 1,550.
 A Barbarian Quadrireme, the ship of Shipbuilding, is first seen on turn 15, and
 by turn 70 in 77 of the 330; a Galley on turn 11, and in 131.
 
-🟡 What a drought does is read off its rows. No log names a drought's plots.
+What a drought does is read off its rows, and the logs agree on the Food: fifteen City
+Centers read 1 Food while one lay on them, for 2 to 5 turns at Online, and 2 before and
+after. CIVVIS kept a City Center at 2.
+
+**What keeps a city's Food in a drought** is one function of the library (`2e87e4`), which
+the yield of every plot asks (`af53b4`) before it takes the 1 Food off:
+
+| | The game | CIVVIS had |
+|---|---|---|
+| Stepwell | keeps the Food of its whole city, from any plot within the 3 tiles the city works; not while pillaged | its own tile's |
+| Aqueduct, Bath, Dam | finished is enough, pillaged or not | not while pillaged |
+| Liang's Reinforced Materials | is not asked: it keeps things from damage | kept the Food as well |
+
+The Civilopedia says it too: "A city with an Aqueduct, Dam, Bath District, or Stepwell
+improvement will not suffer the -1 Food yield during a Drought". 🟡 The pillaged Aqueduct
+and the Governor rest on the library alone.
+
+**What one plot pays** is one function of the library (`af53b4`), read whole. In its order:
+the terrain, twice over beside a wonder that doubles it; the feature; the silt; the
+resource; the improvement; **then the least of a City Center, 2 Food and 1 Production**;
+then what the features beside it give, what the Preserves beside it give, and every bonus
+of the city and the empire; and the 1 Food of a drought last of all. CIVVIS raised a City
+Center to its least after everything but Russia's Tundra and the pantheons:
+
+| City Center | The game, logged | CIVVIS had |
+|---|---|---|
+| Desert, its city has Petra | 4 Food, 2 Production | 2 and 1 |
+| Desert, beside Yosemite | 3 Food | 2 |
+| Plains, beside Yosemite | 3 Food | 2 |
+
+The same goes for St. Basil's Cathedral on Tundra, Etemenanki on Floodplains and the
+Palgum beside a river.
+
+**A Preserve pays every tile of its empire beside it**, whichever city the tile belongs to,
+and each Preserve pays for itself: the library asks who owns the plot, and whether the
+city of the district has the Grove or the Sanctuary. CIVVIS paid the tiles of the
+Preserve's own city, once. 🟡 One logged game had a Grove, with no other city beside it.
 
 Read and right already: `Unit_RebellionTags` (two anti-cavalry units rise for a
 Spy's partisans: 291 of the 333 bands in the logs are those two alone),

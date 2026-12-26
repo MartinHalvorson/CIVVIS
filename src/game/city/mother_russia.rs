@@ -34,20 +34,11 @@ impl Game {
         self.owns_civ_unique(pid, "Russia")
     }
 
-    /// What Mother Russia adds to `yields`, the pay of the plot at `pos` that
-    /// `city` owns. The caller has checked the civilization.
-    pub(super) fn add_mother_russia_plot(
-        city: &City,
-        pos: Pos,
-        tile: &crate::world::Tile,
-        yields: &mut Yields,
-    ) {
+    /// What Mother Russia adds to `yields`, the pay of a plot of hers. The caller
+    /// has checked the civilization.
+    pub(super) fn add_mother_russia_plot(tile: &crate::world::Tile, yields: &mut Yields) {
         if tile.terrain != crate::name!("tundra") {
             return;
-        }
-        if pos == city.pos {
-            yields.food = yields.food.max(2.0);
-            yields.production = yields.production.max(1.0);
         }
         yields.production += 1.0;
         yields.faith += 1.0;

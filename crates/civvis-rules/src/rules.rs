@@ -114,6 +114,30 @@ pub fn volcanic_soil_valid_terrain(tile: &impl RuleTile) -> bool {
     )
 }
 
+/// The improvements whose Culture is Tourism too once Flight is known: the
+/// `TOURISMSOURCE_CULTURE` rows of `Improvement_Tourism`. A Pasture or a
+/// Plantation has Culture only from a pantheon or a leader. Gaul's Mines are
+/// a row of 0 that a trait raises.
+pub const CULTURE_DRAWS_AFTER_FLIGHT: [&str; 14] = [
+    "alcazar",
+    "batey",
+    "chateau",
+    "chemamull",
+    "city_park",
+    "golf_course",
+    "great_wall",
+    "ice_hockey_rink",
+    "moai",
+    "pairidaeza",
+    "pasture",
+    "plantation",
+    "sphinx",
+    "ziggurat",
+];
+
+/// The rows of the same kind that name no `PrereqTech`.
+pub const CULTURE_DRAWS_AT_ONCE: [&str; 2] = ["open_air_museum", "seastead"];
+
 pub const ERA_NAMES: [&str; 9] = [
     "ancient",
     "classical",
@@ -2715,6 +2739,7 @@ impl DerivedAnyCache {
 pub struct Rules {
     sheet: RuleSheet,
     id: u64,
+    replacements: std::sync::OnceLock<SpecMap<Vec<Name>>>,
     pub movement_tables: DerivedAnyCache,
     pub zoc_tables: DerivedAnyCache,
     pub embark_tables: DerivedAnyCache,
@@ -2838,11 +2863,6 @@ pub struct RuleSheet {
     pub civic_ancestors: SpecMap<BTreeSet<String>>,
     /// Which effect keys each family of specs declares at all.
     pub effect_index: EffectIndex,
-    /// For each unit, the units that declare they replace it, in
-    /// `Rules::units` order. `Game::player_unit_replacement` read every unit
-    /// spec to find a civilization's replacement, once per unit kind per
-    /// city whenever production was listed; `replaces` is fixed at load.
-    pub unit_replacements: SpecMap<Vec<Name>>,
 }
 
 /// The effect keys each family of specs actually grants something towards.
@@ -4325,6 +4345,7 @@ impl From<RuleSheet> for Rules {
         Self {
             sheet,
             id: MADE.fetch_add(1, Ordering::Relaxed),
+            replacements: std::sync::OnceLock::new(),
             movement_tables: DerivedAnyCache::default(),
             zoc_tables: DerivedAnyCache::default(),
             embark_tables: DerivedAnyCache::default(),
@@ -4376,6 +4397,22 @@ impl Rules {
     #[inline]
     pub fn id(&self) -> u64 {
         self.id
+    }
+
+    /// The units that some civilization or leader fields in place of `unit`, in
+    /// the order of `units`.
+    #[inline]
+    pub fn replacements_of(&self, unit: Name) -> &[Name] {
+        let replacements = self.replacements.get_or_init(|| {
+            let mut replacements: BTreeMap<Name, Vec<Name>> = BTreeMap::new();
+            for (&name, spec) in &self.units {
+                if let Some(base) = spec.replaces {
+                    replacements.entry(base).or_default().push(name);
+                }
+            }
+            replacements.into_iter().collect()
+        });
+        replacements.get_interned(unit).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -4720,7 +4757,6 @@ impl Rules {
             rocketry_path: Vec::new(),
             civic_ancestors: SpecMap::default(),
             effect_index: EffectIndex::default(),
-            unit_replacements: SpecMap::default(),
         };
         for (civ, spec) in &rules.civs {
             for name in &spec.contextual_modifiers {
@@ -4812,27 +4848,11 @@ impl Rules {
         rules.index_tech_ancestors();
         rules.civic_ancestors = ancestry(&rules.civics);
         rules.effect_index = rules.build_effect_index();
-        rules.unit_replacements = rules.build_unit_replacements();
         Ok(rules.into())
     }
 }
 
 impl RuleSheet {
-    /// [`Rules::unit_replacements`].
-    fn build_unit_replacements(&self) -> SpecMap<Vec<Name>> {
-        let mut replacements: SpecMap<Vec<Name>> = SpecMap::new();
-        for (name, spec) in self.units.iter() {
-            let Some(base) = spec.replaces else { continue };
-            match replacements.get_interned_mut(base) {
-                Some(list) => list.push(*name),
-                None => {
-                    replacements.insert(base.to_string(), vec![*name]);
-                }
-            }
-        }
-        replacements
-    }
-
     /// Each Great Person class's people, earliest era first and by id within
     /// an era: the order in which they come on offer. Worked out anew by each
     /// call: a game asks `Game::great_people_of`.

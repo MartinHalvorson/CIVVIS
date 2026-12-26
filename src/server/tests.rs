@@ -12039,7 +12039,7 @@ fn no_has_selector_is_anchored_on_the_body_or_the_map_area() {
         );
     }
     for piece in [
-        "#livepause:has(~ #empire.open, ~ #diplomacy.open, ~ #cityscreen.open, ~ #pedia.open, ~ #tree.open, ~ #trade.open) {\n    z-index: 14;",
+        "#livepause:has(~ #empire.open, ~ #diplomacy.open, ~ #cityscreen.open, ~ #pedia.open, ~ #tree.open, ~ #trade.open, ~ #winner.visible) {\n    z-index: 14;",
         ":where(body.overlay-players-hidden) #victoryhud, #victoryhud:where(:has(~ #playerhud.standings-collapsed)) {",
     ] {
         assert!(
