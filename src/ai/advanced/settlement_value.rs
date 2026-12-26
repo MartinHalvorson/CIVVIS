@@ -1736,6 +1736,7 @@ impl AdvancedAi {
             granary: Self::early_city_water_inputs(g, pid),
             mohenjo_daro: g.mohenjo_daro_waters_every_city(pid),
             can_annex: g.annexes_tiles_with_own_yields(pid),
+            deposits: g.deposits_in_sight(pid),
             coastal: self.coastal_city_sites_on(),
             coastal_resources: self.coastal_city_sites_2,
             fresh_water: false,
@@ -3480,13 +3481,15 @@ impl SettlementGround {
     }
 
     /// Whether the empire still gives a site's growth part what it did. That
-    /// part reads neither the Granary's price nor who may annex plots.
+    /// part reads neither the Granary's price, nor who may annex plots, nor
+    /// which deposits a district would stand beside.
     fn same_growth_context(&self, g: &Game, inputs: SettlementInputs) -> bool {
         self.same_context(
             g,
             SettlementInputs {
                 granary: self.inputs.granary,
                 can_annex: self.inputs.can_annex,
+                deposits: self.inputs.deposits,
                 ..inputs
             },
         )
