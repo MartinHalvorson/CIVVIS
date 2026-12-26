@@ -4131,6 +4131,35 @@ The other cases are mostly a second city of the religion that we could not see
 spread on the same turn. Only Online was measured. The other speeds divide by the
 same cost percentage, which keeps the shipped 1 at Standard.
 
+## Whose pressure it is, and whom Citadel of God stops (2026-12-25)
+
+What a city presses with is asked of the city's owner, not of the faith it carries.
+Read in the game's own library, and compared with the host's pressure rows.
+
+| Rule | The game | CIVVIS had |
+|---|---|---|
+| Scripture's 25%, and 25% more with Printing | the founder's own cities | every city of the faith |
+| Itinerant Preachers' 13 plots | the founder's own cities | every city of the faith |
+| Religious Alliance, Level 3 | +20% from either ally's cities, on a city with no follower of the other ally's faith | nothing |
+| Moksha's Bishop, +100% | the pressure of the city | that of its Trade Routes too |
+| Citadel of God, its owner founded no religion | stops nothing | stopped every faith |
+| Citadel of God and a theological kill | the owner's faith never loses there and no other gains | the kill changed nothing there |
+| Citadel of God and a Missionary, a Great Person's burst or an Emergency's | not stopped | stopped |
+
+- **Itinerant Preachers.** Cities of ours whose only seen source stood 11 to 13 plots
+  away. A source of the founder's added pressure in 80 of 80 turns (5 games). One of
+  another player's added none in 963 of 1,729 (11 games). The rest of those have a
+  Trade Route or a source we could not see.
+- **Scripture.** One game. A single source of another player's gave a plain 2 in 6 of 8
+  turns, where our rule wanted 2.5 or 3.
+- **Citadel of God.** 35 games. Our city's owner had founded a religion: a foreign faith
+  pressed in 21 of 793 rows. It had founded none: 90 of 130. After theological
+  kills beside such a city our own faith gained 250 and the loser's lost 250.
+- 🟡 The Alliance, Bishop and Missionary rows are read in the library only.
+
+The computer player skipped cities with Citadel of God when it looked for one to
+convert. It no longer does.
+
 ## Closed: what a spread and a theological kill do to a city
 
 Read off the pressure rows of 11 live Deity games of 2026-12-23, each city the

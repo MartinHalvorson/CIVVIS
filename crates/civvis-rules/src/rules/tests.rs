@@ -674,9 +674,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     //
     // Moved on 2026-12-25 by `colony_distance_from_capital`, 0 in the game: a
     // colony is a city on another continent. It is a distance in the league.
+    // 2026-12-25: words only: Scripture and Itinerant Preachers are the founder's
+    // own cities'.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:e64fb7a9c7b6eccd"
+        "fnv1a64:cd057d74960c0ef9"
     );
 }
 

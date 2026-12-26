@@ -228,14 +228,7 @@ impl AdvancedAi {
                 continue;
             };
             let city = &g.cities[&cid];
-            if !campaigns.contains_key(&cid)
-                || !g.observed_city_religion_markers.contains(&cid)
-                || g.governor_effect(
-                    city.owner,
-                    cid,
-                    crate::name!("ignore_foreign_religious_pressure"),
-                ) > 0.0
-            {
+            if !campaigns.contains_key(&cid) || !g.observed_city_religion_markers.contains(&cid) {
                 continue;
             }
             let rows = match projected.entry(cid) {
