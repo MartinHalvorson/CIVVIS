@@ -2406,7 +2406,7 @@ impl Game {
                 .is_some_and(|d| a.river_edges[d])
     }
 
-    fn crosses_cliff(&self, from: &Tile, to: &Tile) -> bool {
+    pub(crate) fn crosses_cliff(&self, from: &Tile, to: &Tile) -> bool {
         // has_cliff_edge requires a flag at both ends. Most origins have
         // none, so avoid testing both terrains on every outgoing step.
         if from.cliff_edges == [false; 6] || to.cliff_edges == [false; 6] {
