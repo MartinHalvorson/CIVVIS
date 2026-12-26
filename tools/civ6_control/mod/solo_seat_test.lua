@@ -1078,13 +1078,16 @@ do
 	h.shared.Players[1].GetProperty = function(_, k) if k == "CivvisRivalsMemory1" then return saved end end
 	h.shared.Players[1].SetProperty = function(_, k, v) if k == "CivvisRivalsMemory1" then saved = v end end
 	h.shared.CivvisControlConfig.SoloRoster = true
+	h.shared.CivvisControlConfig.SoloLoadCheck = true
+	local loadID = string.rep("B", 32)
 	local original, alias = h.shared.DB.Query
 	h.shared.DB.Query = function(sql)
+		if sql == "SELECT hex(randomblob(16)) AS load_id" then return {{load_id=loadID}} end
 		if sql:find("^ATTACH") and sql:find("civvisplans") then alias = true; return {} end
 		if alias then
 			if sql == "PRAGMA database_list" then return {{name="main"},{name="civvisplans",file="/o.sqlite"}} end
 			if sql:find("^DETACH") then alias = nil; return {} end
-			if sql:find("civvisplans.solo_plans") and sql:find("0%-1") then return {{seat=1, plan="swing"}} end
+			if sql:find("civvisplans.solo_plans") and sql:find(loadID, 1, true) then return {{seat=1, plan="swing"}} end
 		end
 		return original(sql)
 	end

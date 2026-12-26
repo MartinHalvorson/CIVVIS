@@ -518,6 +518,7 @@ class Table:
         # The game can ask for the very same seat, turn and frame while
         # we are still stopping the previous workers. Acknowledge only
         # after the reset. Older items omit the identifier altogether.
+        goals = self.goals(seats, event)
         load_id = event.get("load_id")
         if isinstance(load_id, str) and re.fullmatch(r"[0-9A-F]{32}", load_id):
             with contextlib.closing(sqlite3.connect(self.orders_db)) as db, db:
@@ -527,22 +528,16 @@ class Table:
                     db.execute("DELETE FROM ready")
                     db.execute("DELETE FROM orders WHERE frame < 990")
                 db.execute("INSERT OR REPLACE INTO solo_load VALUES (?, ?)", (self.tag, load_id))
-        goals = self.goals(seats, event)
-        load = event.get("plan_load")
-        if isinstance(load, str) and re.fullmatch(r"[0-9-]{1,64}", load):
-            # The gameplay script can keep these in the save, even when
-            # the app closes before the next load. Older mods omit the key.
-            names = {lane: key for key, lane in hotseat_options.AGENT_LANES.items()
-                     if lane in RACES.values()}
-            plans = goals if isinstance(goals, dict) else dict.fromkeys(seats, goals)
-            try:
-                with contextlib.closing(sqlite3.connect(self.orders_db, timeout=0.3)) as db, db:
+                # Save the assigned specialties in the same transaction as
+                # the load acknowledgement. Never pick up an earlier draw.
+                if event.get("lineup") in ("mixed", "split", "strong"):
+                    names = {lane: key for key, lane in hotseat_options.AGENT_LANES.items()
+                             if lane in RACES.values()}
+                    plans = goals if isinstance(goals, dict) else dict.fromkeys(seats, goals)
                     db.execute("CREATE TABLE IF NOT EXISTS solo_plans (load_key TEXT, seat INTEGER, plan TEXT)")
                     db.execute("DELETE FROM solo_plans")
                     db.executemany("INSERT INTO solo_plans VALUES (?, ?, ?)",
-                                   [(load, seat, names[lane]) for seat, lane in plans.items() if lane in names])
-            except sqlite3.Error as exc:
-                self.log(f"Could not save rival plans for AI fix: {exc}")
+                                   [(load_id, seat, names[lane]) for seat, lane in plans.items() if lane in names])
         self.brains = hotseat.Brains(self.run_dir, self.tag, seats, self.orders_db, self.binary,
                                      goals, self.log, self.genes, 0.01, wake_stdin=True,
                                      prewarm=True, explain=False)
