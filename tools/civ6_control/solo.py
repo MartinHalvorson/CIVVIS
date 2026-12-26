@@ -393,6 +393,10 @@ def seat_sets(config: dict, settings: dict) -> dict[int, dict]:
     # Older Workshop versions ignore this. New ones identify each load.
     base["SoloLoadCheck"] = True
     sets = {workshop.BASE_SEAT: {**base, "RequireHarness": True}}
+    # The verified Workshop controller can send the full assignment,
+    # including Jack seats when only a few victories are enabled.
+    if base["SoloNamed"]:
+        sets[workshop.BASE_SEAT]["SoloSharedDeal"] = True
     for seat in SEATS:
         own = install.solo_seat_config(dict(config, SoloSeats=list(SEATS)), seat, settings)
         # Lists of one kind of thing are all the loader reads back.
