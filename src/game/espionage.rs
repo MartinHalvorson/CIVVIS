@@ -1085,13 +1085,8 @@ impl Game {
                     // plus _LEVEL_ENVOYS_REMOVED 1 per level — the same
                     // base-plus-level shape Foment Unrest already follows.
                     let remove = 2 + spy.level.max(0);
-                    if let Some((_, envoys)) = self.players[victim]
-                        .envoys
-                        .iter_mut()
-                        .find(|(minor, _)| *minor == defender)
-                    {
-                        *envoys = (*envoys - remove).max(0);
-                    }
+                    let left = (self.raw_envoys_at(victim, defender) - remove).max(0);
+                    self.set_envoys(victim, defender, left);
                 }
             }
             _ => {}

@@ -837,6 +837,9 @@ mod housing_source_tests;
 mod city_state_unique_tests;
 
 #[cfg(test)]
+mod whose_religion_tests;
+
+#[cfg(test)]
 mod modifier_tests;
 
 #[cfg(test)]
@@ -16898,16 +16901,19 @@ impl Game {
                     .and_then(wolin_great_person_class)
             });
             if let Some(point_kind) = point_kind {
+                // A Corps' 10 and a unit at sea count here as they do for any
+                // other reward: so paid in all 42 logged kills.
+                // It is cut to a whole number before the game's speed and after.
+                let quarter = (self.strength_a_kill_pays_on(victim) * 0.25).floor();
+                let points = self.one_time_yield(quarter);
                 *self.players[pid]
                     .gpp
                     .entry(point_kind.to_string())
-                    .or_insert(0.0) += self
-                    .game_speed
-                    .scale(self.rules.units[victim.kind].strength * 0.25);
+                    .or_insert(0.0) += points;
             }
         }
         if !self.players[victim.owner].is_barbarian && self.has_ability(pid, "taxis") {
-            if let Some(religion) = self.players[pid].religion.clone() {
+            if let Some(religion) = self.religion_or_majority_of(pid).map(str::to_string) {
                 let pressure = self.civ_effect(pid, crate::name!("unit_kill_religious_pressure"));
                 let targets: Vec<u32> = self
                     .cities

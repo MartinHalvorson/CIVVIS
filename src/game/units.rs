@@ -174,13 +174,10 @@ impl Game {
                 .map(|city_id| &self.cities[&city_id])
                 .filter(|city| city.owner == owner)
                 .and_then(|city| self.city_religion(city))
+                .or_else(|| self.religion_or_majority_of(owner))
                 .map(str::to_string)
-                .or_else(|| self.players[owner].religion.clone())
         } else if kind == "warrior_monk" {
-            self.city_at(pos)
-                .and_then(|city_id| self.city_religion(&self.cities[&city_id]))
-                .map(str::to_string)
-                .or_else(|| self.players[owner].religion.clone())
+            self.faith_of_new_monks(owner, pos).map(str::to_string)
         } else {
             None
         };

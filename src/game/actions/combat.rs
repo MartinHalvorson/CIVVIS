@@ -483,7 +483,10 @@ impl Game {
 
     /// The share of a melee blow that reaches a wall, a city's or an
     /// Encampment's: 15%, or all of it beside a Battering Ram, for Basil's
-    /// cavalry at a city of its own faith and for Akkad's Suzerain.
+    /// cavalry at a city of its own faith and for Akkad's Suzerain. The game
+    /// compares the religion Basil founded with the one the city follows
+    /// (`GameCore_XP2.dll` 0xad4ed4), so before Basil has one a city without any
+    /// counts too.
     pub(in crate::game) fn melee_wall_damage(
         &self,
         pid: usize,
@@ -494,12 +497,7 @@ impl Game {
         let basil_cavalry = || {
             self.byzantium_uses_basil_kit(pid)
                 && spec.cavalry
-                && self.players[pid]
-                    .religion
-                    .as_deref()
-                    .is_some_and(|religion| {
-                        self.city_religion(&self.cities[&cid]) == Some(religion)
-                    })
+                && self.players[pid].religion.as_deref() == self.city_religion(&self.cities[&cid])
         };
         let akkad = || {
             self.grants_city_state_unique_bonus(pid, "Akkad")
