@@ -61,7 +61,9 @@ mod embedded_history;
 #[cfg(any(target_arch = "wasm32", test))]
 mod embedded_search;
 #[cfg(target_arch = "wasm32")]
-pub use embedded_history::{compact_embedded_history, embedded_ledger_state};
+pub use embedded_history::{
+    compact_embedded_history, embedded_cached_state, embedded_ledger_state,
+};
 mod era_history;
 pub use era_history::EraClock;
 mod great_people;
@@ -1666,7 +1668,12 @@ fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapsho
         .filter(|&range| state_line_can_match_turn_in_log(raw, range, Some(turn)))
         .find_map(|(start, end)| {
             let state = state_from_json(&raw[start..end]).ok()?;
-            (state.turn == turn).then_some(((start, end), state))
+            if state.turn != turn {
+                return None;
+            }
+            #[cfg(target_arch = "wasm32")]
+            embedded_history::remember(raw, (start, end), &state);
+            Some(((start, end), state))
         })
 }
 
