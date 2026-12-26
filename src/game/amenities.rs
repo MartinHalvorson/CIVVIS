@@ -11,15 +11,16 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use crate::small_list::SmallList;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::sync::{Arc, OnceLock, Weak};
 
-use super::city::placed_districts::Seat;
 use super::key_mix::KeyMix;
 use super::modifiers::CardEffects;
 use super::*;
 use crate::shared_sort::SharedSort;
+use local::EmpireAmenities;
 
+mod local;
 pub(super) mod tables;
 use tables::{amenity_rule_tables, AmenityRuleTables, FeatureAmenities, ResourceClass};
 
@@ -33,7 +34,6 @@ struct AmenityNames {
     dam: Name,
     canal_dam_amenity: Name,
     commercial_hub: Name,
-    holy_site: Name,
     stadium: Name,
     stadium_amenity: Name,
     powered_amenity: Name,
@@ -70,7 +70,6 @@ struct AmenityNames {
     camp: Name,
     pasture: Name,
     plantation: Name,
-    encampment: Name,
 }
 
 impl AmenityNames {
@@ -84,7 +83,6 @@ impl AmenityNames {
             dam: Name::new("dam"),
             canal_dam_amenity: Name::new("canal_dam_amenity"),
             commercial_hub: Name::new("commercial_hub"),
-            holy_site: Name::new("holy_site"),
             stadium: Name::new("stadium"),
             stadium_amenity: Name::new("stadium_amenity"),
             powered_amenity: Name::new("powered_amenity"),
@@ -122,7 +120,6 @@ impl AmenityNames {
             camp: Name::new("camp"),
             pasture: Name::new("pasture"),
             plantation: Name::new("plantation"),
-            encampment: Name::new("encampment"),
         })
     }
 
@@ -219,20 +216,6 @@ thread_local! {
 fn amenity_cache_audit_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_AMENITY_CACHE_AUDIT").is_some())
-}
-
-struct EmpireLocalAmenityCtx<'a> {
-    cards: CardEffects<'a, 8>,
-    gov_effects: crate::rules::GovEffects,
-    /// By city, for the cities that pay any.
-    war_weariness_losses: Vec<(u32, i64)>,
-    has_governors: bool,
-    regional_slots: Arc<Vec<RegionalSlot>>,
-    /// Lazily memoized `city_is_powered` state per `regional_slots[i]` (`0`=unknown, `1`=false, `2`=true).
-    regional_slot_powered: [Cell<u8>; 32],
-    regional_amenity_wonders: Vec<(Pos, i32, f64)>,
-    muscat: Cell<Option<bool>>,
-    any_amenity_religion_belief: bool,
 }
 
 /// A city's place in the queue for luxuries: its id, its surplus so far and
@@ -606,40 +589,6 @@ impl Game {
 
     pub(super) fn regional_building_effects_uncached(&self, city: &City) -> (Yields, f64) {
         let slots = self.regional_slots(city.owner);
-        self.regional_building_effects_with_slots(city, &slots, None)
-    }
-
-    /// Workshop of the World (`TRAIT_POWERED_BUILDINGS_MORE_*`): England's
-    /// powered buildings pay 4 more of every yield that Power adds to them.
-    /// London's Factory read 3 without Power and 10 with it, 3 + 3 + 4.
-    pub(crate) fn with_england_power(
-        &self,
-        owner: usize,
-        unpowered: Yields,
-        mut powered: Yields,
-    ) -> Yields {
-        if self.players[owner].civ == "England" {
-            for (paid, before) in [
-                (&mut powered.food, unpowered.food),
-                (&mut powered.production, unpowered.production),
-                (&mut powered.gold, unpowered.gold),
-                (&mut powered.science, unpowered.science),
-                (&mut powered.culture, unpowered.culture),
-            ] {
-                if *paid > before {
-                    *paid += self.rules.abilities.trait_powered_buildings_more_production;
-                }
-            }
-        }
-        powered
-    }
-
-    fn regional_building_effects_with_slots(
-        &self,
-        city: &City,
-        slots: &[RegionalSlot],
-        slot_powered_cache: Option<&[Cell<u8>]>,
-    ) -> (Yields, f64) {
         if slots.is_empty() {
             return (Yields::default(), 0.0);
         }
@@ -651,7 +600,7 @@ impl Game {
         let mut groups = SmallList::<(usize, Yields, f64), 8>::new((0, Yields::default(), 0.0));
         let mut integrate_industry: Option<bool> = None;
         let mut own_plant: Option<f64> = None;
-        for (slot_idx, slot) in slots.iter().enumerate() {
+        for slot in slots.iter() {
             if flat_cylinder_width.is_some() && (slot.origin.1 - city.pos.1).abs() > slot.range {
                 continue;
             }
@@ -663,23 +612,7 @@ impl Game {
                 continue;
             }
             let reg = &tables.regional_buildings[slot.building];
-            let powered = if reg.uses_power {
-                if let Some(cell) = slot_powered_cache.and_then(|c| c.get(slot_idx)) {
-                    match cell.get() {
-                        2 => true,
-                        1 => false,
-                        _ => {
-                            let val = self.city_is_powered(&self.cities[&slot.source]);
-                            cell.set(if val { 2 } else { 1 });
-                            val
-                        }
-                    }
-                } else {
-                    self.city_is_powered(&self.cities[&slot.source])
-                }
-            } else {
-                false
-            };
+            let powered = reg.uses_power && self.city_is_powered(&self.cities[&slot.source]);
             let mut source_yields = if powered {
                 self.with_england_power(city.owner, reg.yields, reg.powered_yields)
             } else {
@@ -731,6 +664,31 @@ impl Game {
         (yields, amenities)
     }
 
+    /// Workshop of the World (`TRAIT_POWERED_BUILDINGS_MORE_*`): England's
+    /// powered buildings pay 4 more of every yield that Power adds to them.
+    /// London's Factory read 3 without Power and 10 with it, 3 + 3 + 4.
+    pub(crate) fn with_england_power(
+        &self,
+        owner: usize,
+        unpowered: Yields,
+        mut powered: Yields,
+    ) -> Yields {
+        if self.players[owner].civ == "England" {
+            for (paid, before) in [
+                (&mut powered.food, unpowered.food),
+                (&mut powered.production, unpowered.production),
+                (&mut powered.gold, unpowered.gold),
+                (&mut powered.science, unpowered.science),
+                (&mut powered.culture, unpowered.culture),
+            ] {
+                if *paid > before {
+                    *paid += self.rules.abilities.trait_powered_buildings_more_production;
+                }
+            }
+        }
+        powered
+    }
+
     /// World-wonder yields whose Civilopedia text names a radius are emitted
     /// from the wonder tile, not duplicated as an ordinary local yield.
     pub(super) fn regional_wonder_effects(&self, city: &City) -> (Yields, f64) {
@@ -773,9 +731,8 @@ impl Game {
     }
 
     pub fn empire_luxuries(&self, pid: usize) -> usize {
-        self.with_amenity_kinds(pid, |kinds| {
-            kinds.iter().filter(|kind| !self.is_bonus(**kind)).count()
-        })
+        let kinds = self.amenity_kinds(pid);
+        kinds.iter().filter(|kind| !self.is_bonus(**kind)).count()
     }
 
     /// Distinct luxury resources that actually supply the empire. A resource
@@ -785,15 +742,21 @@ impl Game {
     /// Asked once per luxury allocation, which is itself asked once per city,
     /// so a six-city empire re-derived its own luxuries dozens of times a turn.
     pub(super) fn empire_luxury_names(&self, pid: usize) -> BTreeSet<Name> {
-        let mut names = self.amenity_kinds(pid);
-        names.retain(|kind| !self.is_bonus(*kind));
-        names
+        let kinds = self.amenity_kinds(pid);
+        let luxuries = kinds.iter().filter(|kind| !self.is_bonus(**kind));
+        luxuries.copied().collect()
     }
 
     /// [`Self::empire_luxury_names`], and for the Suzerain of Buenos Aires the
     /// bonus resources, which give an Amenity without being Luxuries.
-    pub(super) fn amenity_kinds(&self, pid: usize) -> BTreeSet<Name> {
-        self.with_amenity_kinds(pid, |set| set.clone())
+    pub(super) fn amenity_kinds(&self, pid: usize) -> Arc<BTreeSet<Name>> {
+        self.memo.lux_names.remembered(pid, || {
+            self.kept_luxury_names(pid).unwrap_or_else(|| {
+                let kinds = self.empire_luxury_names_arc(pid);
+                self.keep_luxury_names(pid, &kinds);
+                kinds
+            })
+        })
     }
 
     pub(super) fn is_bonus(&self, resource: Name) -> bool {
@@ -912,28 +875,9 @@ impl Game {
 
     /// What each of `cities` cities gets when every kind reaches them all.
     fn amenities_for_every_city(&self, pid: usize, cities: usize) -> Option<i64> {
-        self.with_amenity_kinds(pid, |kinds| {
-            (cities <= 1 || cities <= 4 && !kinds.iter().any(|kind| self.is_bonus(*kind)))
-                .then_some(kinds.len() as i64)
-        })
-    }
-
-    fn with_amenity_kinds<R>(&self, pid: usize, f: impl FnOnce(&BTreeSet<Name>) -> R) -> R {
-        if let Some(set) = self.memo.lux_names.peek(&pid) {
-            return f(&set);
-        }
-        if let Some(kept) = self.kept_luxury_names(pid) {
-            let result = f(&kept);
-            self.memo.lux_names.keep(pid, (*kept).clone());
-            return result;
-        }
-        let shared = self.empire_luxury_names_arc(pid);
-        let result = f(&shared);
-        if self.kept_derivations_for(pid).is_some() {
-            self.keep_luxury_names(pid, &shared);
-        }
-        self.memo.lux_names.keep(pid, (*shared).clone());
-        result
+        let kinds = self.amenity_kinds(pid);
+        let all_go_round = || !kinds.iter().any(|kind| self.is_bonus(*kind));
+        (cities <= 1 || cities <= 4 && all_go_round()).then_some(kinds.len() as i64)
     }
 
     pub(super) fn empire_luxury_names_uncached(&self, pid: usize) -> BTreeSet<Name> {
@@ -1632,189 +1576,6 @@ impl Game {
         value
     }
 
-    fn build_empire_local_amenity_ctx(
-        &self,
-        pid: usize,
-        cities: &[&City],
-    ) -> EmpireLocalAmenityCtx<'_> {
-        let player = &self.players[pid];
-        let tables = amenity_rule_tables(&self.rules);
-        let mut regional_amenity_wonders = Vec::new();
-        if self.cities.player_has_any_wonder(pid) {
-            for source in cities {
-                if source.wonders.is_empty() {
-                    continue;
-                }
-                for (wonder, &position) in source.working_wonders() {
-                    let spec = &self.rules.wonders[wonder];
-                    if spec.regional_range > 0 {
-                        regional_amenity_wonders.push((
-                            position,
-                            spec.regional_range,
-                            spec.amenity,
-                        ));
-                    }
-                }
-            }
-        }
-        let any_amenity_religion_belief = !tables.specialty_beliefs.is_empty()
-            && self.players.iter().any(|p| {
-                let pays = |belief| tables.specialty_beliefs.contains(belief);
-                p.religion.is_some() && p.religion_beliefs.iter().any(pays)
-            });
-        EmpireLocalAmenityCtx {
-            cards: self.card_effects(pid, &tables.card_amenities),
-            gov_effects: self.gov_effects(pid),
-            war_weariness_losses: self.war_weariness_losses(pid, cities.iter().copied()),
-            has_governors: !player.governors.is_empty(),
-            regional_slots: self.regional_slots(pid),
-            regional_slot_powered: [const { Cell::new(0) }; 32],
-            regional_amenity_wonders,
-            muscat: Cell::new(None),
-            any_amenity_religion_belief,
-        }
-    }
-
-    pub(super) fn city_local_amenities_uncached(&self, city: &City) -> i64 {
-        let mut ignored_park_flag = false;
-        self.city_local_amenities_inner(city, None, None, &mut ignored_park_flag)
-    }
-
-    /// Pamukkale's second Amenity: `PAMUKKALE_AMENITY_ENTERTAINMENT_COMPLEX`
-    /// asks for a working Entertainment Complex beside the plot of its
-    /// subject, and its subject is the city. So it is the City Center that
-    /// has to stand beside one, whoever's it is, and not the wonder.
-    #[cold]
-    #[inline(never)]
-    fn center_is_beside_an_entertainment_complex(&self, center: Pos) -> bool {
-        self.nbrs(center).into_iter().any(|beside| {
-            self.map.get(beside).is_some_and(|tile| {
-                !tile.pillaged
-                    && tile.district.is_some_and(|district| {
-                        self.district_is_family(district, crate::name!("entertainment_complex"))
-                    })
-            })
-        })
-    }
-
-    fn natural_wonder_amenities(&self, center: Pos, wonder: FeatureAmenities) -> f64 {
-        let mut supply = wonder.city;
-        if wonder.beside_entertainment != 0.0
-            && self.center_is_beside_an_entertainment_complex(center)
-        {
-            supply += wonder.beside_entertainment;
-        }
-        supply
-    }
-
-    /// An Amenity for each of the city's own Camps, Pastures and Plantations
-    /// within reach of the Temple of Artemis, whoever built it. The rows sit
-    /// on the improvement and name `SINGLE_CITY`: the city that owns it.
-    fn amenities_near_artemis(&self, city: &City, tables: &AmenityRuleTables) -> f64 {
-        let Some(temple) = self.cities.temple_of_artemis() else {
-            return 0.0;
-        };
-        city.owned_tiles
-            .iter()
-            .filter(|&&at| {
-                self.wdist(at, temple) <= tables.artemis_range
-                    && self.map.get(at).is_some_and(|tile| {
-                        !tile.pillaged
-                            && tile
-                                .improvement
-                                .and_then(|at| tables.improvements.get_interned(at))
-                                .is_some_and(|row| row.near_artemis)
-                    })
-            })
-            .count() as f64
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn tile_is_adjacent_to_water(&self, index: usize) -> bool {
-        let tiles = self.map.tiles.values().as_slice();
-        let fallback_nbrs;
-        let nbrs = match self.map.cached_neighbor_indices() {
-            Some(adj) => adj[index].as_slice(),
-            None => {
-                fallback_nbrs = self.map.neighbor_indices(index);
-                fallback_nbrs.as_slice()
-            }
-        };
-        nbrs.iter()
-            .any(|&nb| self.rules.is_water(&tiles[nb as usize]))
-    }
-
-    #[inline(always)]
-    #[allow(clippy::too_many_arguments)]
-    fn accumulate_tile_local_amenities(
-        &self,
-        index: usize,
-        tile: &Tile,
-        tables: &AmenityRuleTables,
-        wonder: &mut Option<FeatureAmenities>,
-        improvement_supply: &mut f64,
-        mound_count: &mut usize,
-        near_artemis: &mut bool,
-        saw_national_park: &mut bool,
-    ) {
-        if tile.feature.is_none() && tile.improvement.is_none() {
-            return;
-        }
-        if let Some(feature) = tile.feature {
-            // Pamukkale covers two tiles and pays the city that has it once.
-            if let Some(row) = tables.features.get_interned(feature) {
-                *wonder = Some(*row);
-            }
-        }
-        if let Some(improvement) = tile.improvement {
-            if let Some(row) = tables.improvements.get_interned(improvement) {
-                *saw_national_park |= row.national_park;
-                if !tile.pillaged {
-                    *near_artemis |= row.near_artemis;
-                    *mound_count += usize::from(row.mound);
-                    *improvement_supply += row.own;
-                    if row.beside_water != 0.0
-                        && (tile.has_river() || self.tile_is_adjacent_to_water(index))
-                    {
-                        *improvement_supply += row.beside_water;
-                    }
-                }
-            }
-        }
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn scan_owned_tiles_local_amenities_slow(
-        &self,
-        city: &City,
-        tables: &AmenityRuleTables,
-        saw_national_park: &mut bool,
-    ) -> (Option<FeatureAmenities>, f64, usize, bool) {
-        let tiles = self.map.tiles.values().as_slice();
-        let mut wonder = None;
-        let mut improvement_supply = 0.0_f64;
-        let mut mound_count = 0_usize;
-        let mut near_artemis = false;
-        for &position in &city.owned_tiles {
-            let Some(index) = self.map.tiles.index_of(position) else {
-                continue;
-            };
-            self.accumulate_tile_local_amenities(
-                index,
-                &tiles[index],
-                tables,
-                &mut wonder,
-                &mut improvement_supply,
-                &mut mound_count,
-                &mut near_artemis,
-                saw_national_park,
-            );
-        }
-        (wonder, improvement_supply, mound_count, near_artemis)
-    }
-
     /// The resources `city` has improved, and how many plots of each: within
     /// the 3 tiles it can work, under an improvement of any sort that is not
     /// pillaged, and of a kind its owner can see. One under a City Center or a
@@ -1853,456 +1614,6 @@ impl Game {
             spec.is_some_and(|spec| spec.class == class)
         });
         of_class.count()
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn add_wonder_special_amenities(
-        &self,
-        city: &City,
-        tables: &AmenityRuleTables,
-        names: &AmenityNames,
-    ) -> f64 {
-        let tiles = self.map.tiles.values().as_slice();
-        let cached_adj = self.map.cached_neighbor_indices();
-        let mut extra = 0.0_f64;
-        for (wonder, position) in city.working_wonders() {
-            let lake_amenity = tables.wonders[wonder].lake_amenity;
-            if lake_amenity != 0.0 {
-                let lakes = if let Some(widx) = self.map.tiles.index_of(*position) {
-                    let fallback_nbrs;
-                    let nbrs = match cached_adj {
-                        Some(adj) => adj[widx].as_slice(),
-                        None => {
-                            fallback_nbrs = self.map.neighbor_indices(widx);
-                            fallback_nbrs.as_slice()
-                        }
-                    };
-                    let around = nbrs
-                        .iter()
-                        .filter(|&&nb| tiles[nb as usize].terrain == names.lake)
-                        .count();
-                    // Huey Teocalli's own Lake counts with those around it.
-                    // In five live games its city had exactly one Amenity
-                    // more than the Lakes beside it, on 135 of 135
-                    // city-turns (2026-12-24).
-                    around + usize::from(tiles[widx].terrain == names.lake)
-                } else {
-                    self.nbrs(*position)
-                        .iter()
-                        .filter(|candidate| self.map.tiles[candidate].terrain == names.lake)
-                        .count()
-                };
-                extra += lake_amenity * lakes as f64;
-            }
-        }
-        extra
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn add_mound_amenities(&self, pid: usize, mound_count: usize, names: &AmenityNames) -> f64 {
-        let mound = &self.rules.improvements[names.mound];
-        let mound_limit = if self.players[pid].civics.contains(&names.natural_history) {
-            mound
-                .effects
-                .get("city_amenity_limit_after_natural_history")
-                .copied()
-                .unwrap_or(0.0)
-        } else {
-            mound
-                .effects
-                .get("city_amenity_limit")
-                .copied()
-                .unwrap_or(0.0)
-        };
-        (mound_count as f64).min(mound_limit)
-            * mound.effects.get("city_amenity").copied().unwrap_or(0.0)
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn add_national_park_amenities(
-        &self,
-        pid: usize,
-        city: &City,
-        parks: &[(u32, [Pos; 4])],
-        names: &AmenityNames,
-    ) -> f64 {
-        let effects = &self.rules.improvements[names.national_park].effects;
-        let host_amenity = effects.get("host_city_amenity").copied().unwrap_or(0.0);
-        let nearby_count = effects
-            .get("nearby_city_count")
-            .copied()
-            .unwrap_or(0.0)
-            .max(0.0) as usize;
-        let nearby_amenity = effects.get("nearby_city_amenity").copied().unwrap_or(0.0);
-        let mut extra = 0.0;
-        for &(source_city, positions) in parks {
-            if source_city == city.id {
-                extra += host_amenity;
-                continue;
-            }
-            let mut nearest: Vec<(i32, u32)> = self
-                .cities
-                .values()
-                .filter(|candidate| candidate.owner == pid && candidate.id != source_city)
-                .map(|candidate| {
-                    (
-                        positions
-                            .iter()
-                            .map(|position| self.wdist(candidate.pos, *position))
-                            .min()
-                            .unwrap_or(i32::MAX),
-                        candidate.id,
-                    )
-                })
-                .collect();
-            nearest.sort_unstable();
-            if nearest
-                .into_iter()
-                .take(nearby_count)
-                .any(|(_, candidate)| candidate == city.id)
-            {
-                extra += nearby_amenity;
-            }
-        }
-        extra
-    }
-
-    fn city_local_amenities_inner(
-        &self,
-        city: &City,
-        ctx: Option<&EmpireLocalAmenityCtx>,
-        parks_override: Option<&[(u32, [Pos; 4])]>,
-        saw_national_park: &mut bool,
-    ) -> i64 {
-        let names = AmenityNames::get();
-        let pid = city.owner;
-        let tables = amenity_rule_tables(&self.rules);
-        let own_cards;
-        let cards = match ctx {
-            Some(ctx) => &ctx.cards,
-            None => {
-                own_cards = self.card_effects(pid, &tables.card_amenities);
-                &own_cards
-            }
-        };
-        let mut supply = cards.of(names.city_amenities);
-        supply += tables.free_amenities;
-        supply += if self.palace_works(city) {
-            tables.palace_amenity
-        } else {
-            0.0
-        };
-        supply += f64::from(city.keepsakes.amenities);
-        supply += self.leader_amenities(city);
-        // `Projects.AmenitiesWhileActive`: Brazil's Carnival.
-        supply += self.city_active_project_effect(city, "amenity_while_active");
-        let has_governor_roster = !self.players[pid].governor_roster.is_empty();
-        let tiles = self.map.tiles.values().as_slice();
-        let dense_cyl = self.map.sphere().is_none()
-            && self.map.tiles.is_complete_dense()
-            && self.map.topology == crate::world::Topology::Cylinder;
-        let map_width = self.map.width;
-        let map_height = self.map.height;
-        let slot_slice = self.map.tiles.slot_slice();
-        let encampment = names.encampment;
-        // REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS counts functioning
-        // districts for Classical Republic, Liberalism, Zen Meditation and
-        // New Deal. A pillaged one still occupies its population slot.
-        let mut specialty_districts = 0;
-        let mut active_fams = [encampment; 16];
-        let mut active_fams_len = 0usize;
-        let mut active_fams_mask = 0u64;
-        let mut active_fams_overflow = false;
-        if !city.districts.0.is_empty() {
-            for &(district, ref positions) in &city.districts.0 {
-                let drow = &tables.districts[district];
-                let family = drow.family;
-                if city.encampment_pillaged && family == encampment {
-                    continue;
-                }
-                let is_specialty = drow.specialty;
-                let (base_am, geo_am) = (drow.base_amenity, drow.geo_amenity);
-                let is_holy_site = family == names.holy_site;
-                let is_canal_or_dam =
-                    has_governor_roster && (family == names.canal || family == names.dam);
-                let is_commercial_hub = family == names.commercial_hub;
-                for &position in positions {
-                    let tile_opt = if dense_cyl && position.1 >= 0 && position.1 < map_height {
-                        let mut col = position.0 + (position.1 >> 1);
-                        if col < 0 {
-                            col += map_width;
-                            if col < 0 {
-                                col = col.rem_euclid(map_width);
-                            }
-                        } else if col >= map_width {
-                            col -= map_width;
-                            if col >= map_width {
-                                col = col.rem_euclid(map_width);
-                            }
-                        }
-                        Some(&tiles[slot_slice[(position.1 * map_width + col) as usize] as usize])
-                    } else {
-                        match self.map.tiles.index_of(position) {
-                            Some(index) => Some(&tiles[index]),
-                            None => self.map.get(position),
-                        }
-                    };
-                    let pillaged = tile_opt.is_some_and(|t| t.pillaged);
-                    if !pillaged {
-                        if active_fams_len < active_fams.len() {
-                            active_fams[active_fams_len] = family;
-                            active_fams_len += 1;
-                            active_fams_mask |= 1u64 << (family.id() & 63);
-                        } else {
-                            active_fams_overflow = true;
-                        }
-                        specialty_districts += usize::from(is_specialty);
-                        if (!is_holy_site || !tile_opt.is_some_and(Tile::has_river))
-                            && geo_am <= 0.0
-                        {
-                            supply += base_am;
-                        } else {
-                            supply += self.district_amenity_for_family(district, family, position);
-                        }
-                        if is_canal_or_dam {
-                            supply += self.governor_effect(pid, city.id, names.canal_dam_amenity);
-                        }
-                        if is_commercial_hub {
-                            let muscat = match ctx {
-                                Some(c) => match c.muscat.get() {
-                                    Some(value) => value,
-                                    None => {
-                                        let value = self.player_can_have_cs_bonus(pid)
-                                            && self.grants_city_state_unique_bonus(pid, "Muscat");
-                                        c.muscat.set(Some(value));
-                                        value
-                                    }
-                                },
-                                None => {
-                                    self.player_can_have_cs_bonus(pid)
-                                        && self.grants_city_state_unique_bonus(pid, "Muscat")
-                                }
-                            };
-                            if muscat {
-                                supply += 1.0;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let active_fams_slice = &active_fams[..active_fams_len];
-        let mut gov_building_amenity = 0.0_f64;
-        let mut geo_building_amenity = 0.0_f64;
-        let mut per_luxury = 0.0_f64;
-        if !city.buildings.is_empty() {
-            let has_pillaged = !city.pillaged_buildings.is_empty();
-            let mut powered_cached: Option<bool> = None;
-            for b in &city.buildings {
-                let Some(row) = tables.buildings.get_interned(*b) else {
-                    continue;
-                };
-                if has_pillaged && city.pillaged_buildings.contains(b) {
-                    continue;
-                }
-                let district_active = match row.seat {
-                    Seat::CityCenter => true,
-                    Seat::District(_) if active_fams_overflow => {
-                        self.building_district_is_active(city, b)
-                    }
-                    Seat::District(family) => {
-                        (active_fams_mask & (1u64 << (family.id() & 63))) != 0
-                            && active_fams_slice.contains(&family)
-                    }
-                };
-                if !district_active {
-                    continue;
-                }
-                supply += row.own;
-                if row.stadium {
-                    supply += cards.of(names.stadium_amenity);
-                }
-                if row.powered != 0.0
-                    && *powered_cached.get_or_insert_with(|| self.city_is_powered(city))
-                {
-                    supply += row.powered;
-                }
-                gov_building_amenity += row.governor;
-                geo_building_amenity += row.geothermal;
-                per_luxury += row.per_luxury;
-            }
-        }
-        match ctx {
-            Some(c) if c.regional_slots.is_empty() => {}
-            Some(c) => {
-                supply += self
-                    .memo
-                    .regional
-                    .remembered(city.id, || {
-                        self.regional_building_effects_with_slots(
-                            city,
-                            &c.regional_slots,
-                            Some(&c.regional_slot_powered),
-                        )
-                    })
-                    .1;
-            }
-            None => {
-                supply += self.regional_building_effects(city).1;
-            }
-        }
-        if let Some(c) = ctx {
-            if !c.regional_amenity_wonders.is_empty() {
-                let mut wonder_amenities = 0.0;
-                for &(position, range, amenity) in &c.regional_amenity_wonders {
-                    if self.wdist_capped(position, city.pos, range) <= range {
-                        wonder_amenities += amenity;
-                    }
-                }
-                supply += wonder_amenities;
-            }
-        } else {
-            supply += self.regional_wonder_effects(city).1;
-        }
-        if !city.wonders.is_empty() {
-            for (wonder, _) in city.working_wonders() {
-                supply += tables.wonders[*wonder].local_amenity;
-            }
-        }
-        let need_gov_check = gov_building_amenity != 0.0 || cards.of(names.governor_amenity) != 0.0;
-        // Established, and with two titles for Civil Prestige: see
-        // `city_housing_sources_uncached`.
-        let governor_titles = if !need_gov_check || ctx.is_some_and(|c| !c.has_governors) {
-            0
-        } else {
-            self.city_governor_titles(city)
-        };
-        if governor_titles >= 1 && gov_building_amenity != 0.0 {
-            supply += gov_building_amenity;
-        }
-        // Scan owned tiles once, accumulating feature, improvement,
-        // and mound contributions separately so floating-point addition order
-        // stays identical to the separate passes.
-        let (natural_wonder, improvement_supply, mound_count, near_artemis) = if dense_cyl {
-            let mut natural_wonder = None;
-            let mut improvement_supply = 0.0_f64;
-            let mut mound_count = 0_usize;
-            let mut near_artemis = false;
-            for &position in &city.owned_tiles {
-                if position.1 < 0 || position.1 >= map_height {
-                    continue;
-                }
-                let mut col = position.0 + (position.1 >> 1);
-                if col < 0 {
-                    col += map_width;
-                    if col < 0 {
-                        col = col.rem_euclid(map_width);
-                    }
-                } else if col >= map_width {
-                    col -= map_width;
-                    if col >= map_width {
-                        col = col.rem_euclid(map_width);
-                    }
-                }
-                let index = slot_slice[(position.1 * map_width + col) as usize] as usize;
-                self.accumulate_tile_local_amenities(
-                    index,
-                    &tiles[index],
-                    tables,
-                    &mut natural_wonder,
-                    &mut improvement_supply,
-                    &mut mound_count,
-                    &mut near_artemis,
-                    saw_national_park,
-                );
-            }
-            (
-                natural_wonder,
-                improvement_supply,
-                mound_count,
-                near_artemis,
-            )
-        } else {
-            self.scan_owned_tiles_local_amenities_slow(city, tables, saw_national_park)
-        };
-        if let Some(entry) = natural_wonder {
-            supply += self.natural_wonder_amenities(city.pos, entry);
-        }
-        // The Thermal Bath's own: `CITY_HAS_X_FEATURE_TYPE`.
-        if geo_building_amenity != 0.0
-            && self.held_plots_about(city, |tile| tile.feature == Some(names.geothermal_fissure))
-                > 0
-        {
-            supply += geo_building_amenity;
-        }
-        if per_luxury != 0.0 {
-            supply += per_luxury * self.kinds_improved_in(city, "luxury") as f64;
-        }
-        if !city.wonders.is_empty() {
-            supply += self.add_wonder_special_amenities(city, tables, names);
-        }
-        if near_artemis {
-            supply += self.amenities_near_artemis(city, tables);
-        }
-        supply += improvement_supply;
-        if mound_count > 0 {
-            supply += self.add_mound_amenities(pid, mound_count, names);
-        }
-        if (specialty_districts >= 2 || specialty_districts == 1 && tables.one_specialty_pays)
-            && !city.pressure.is_empty()
-            && !tables.specialty_beliefs.is_empty()
-            && ctx.is_none_or(|c| c.any_amenity_religion_belief)
-        {
-            if specialty_districts >= 2 {
-                supply += self.city_religion_belief_effect(city, names.amenity_two_specialty);
-            }
-            if tables.one_specialty_pays {
-                supply += self.city_religion_belief_effect(city, names.amenity_one_specialty);
-            }
-        }
-        let owned_parks;
-        let parks: &[(u32, [Pos; 4])] = match parks_override {
-            Some(slice) => slice,
-            None => {
-                owned_parks = self.established_national_parks(pid);
-                &owned_parks
-            }
-        };
-        if !parks.is_empty() {
-            supply += self.add_national_park_amenities(pid, city, parks, names);
-        }
-        if city.pop >= 10 {
-            supply += cards.of(names.large_city_amenity);
-        }
-        let government = ctx
-            .map(|c| c.gov_effects)
-            .unwrap_or_else(|| self.gov_effects(pid));
-        supply += government.amenity;
-        if specialty_districts >= 1 {
-            supply += government.district_city_amenity;
-            supply += cards.of(names.amenity_at_1_district);
-        }
-        let garrison = cards.of(names.garrison_amenity);
-        if garrison != 0.0 && self.garrison_formation(city).is_some() {
-            supply += garrison;
-        }
-        if specialty_districts >= 2 {
-            supply += cards.of(names.amenity_at_2_districts);
-        }
-        if specialty_districts >= 3 {
-            supply += cards.of(names.amenity_at_3_districts);
-        }
-        if governor_titles >= 2 {
-            supply += cards.of(names.governor_amenity);
-        }
-        let war_weariness_loss = match ctx {
-            Some(ctx) => war_weariness::loss_of(&ctx.war_weariness_losses, city.id),
-            None => self.war_weariness_city_loss(city),
-        };
-        supply.round() as i64 - war_weariness_loss
     }
 
     /// Each distinct luxury gives +1 Amenity to the four cities that need it
@@ -2926,20 +2237,18 @@ impl Game {
         let names = AmenityNames::get();
         let mut helpings = SmallList::<Helping, 32>::new(Helping::once(0));
         let tlatoani = self.luxuries_for_the_tlatoani(pid);
-        self.with_amenity_kinds(pid, |luxuries| {
-            for &luxury in luxuries {
-                if has_congress && self.congress_effect_active("luxury_policy", "B", &luxury) {
-                    continue;
-                }
-                let copies =
-                    if has_congress && self.congress_effect_active("luxury_policy", "A", &luxury) {
-                        self.resource_access_count(pid, &luxury).max(1) as usize
-                    } else {
-                        1_usize
-                    };
-                helpings.push(self.helping(names, luxury, copies, tlatoani.as_ref()));
+        for &luxury in self.amenity_kinds(pid).iter() {
+            if has_congress && self.congress_effect_active("luxury_policy", "B", &luxury) {
+                continue;
             }
-        });
+            let copies =
+                if has_congress && self.congress_effect_active("luxury_policy", "A", &luxury) {
+                    self.resource_access_count(pid, &luxury).max(1) as usize
+                } else {
+                    1_usize
+                };
+            helpings.push(self.helping(names, luxury, copies, tlatoani.as_ref()));
+        }
         let helpings: &[Helping] = &helpings;
         // If every luxury reaches every city (including no luxuries at all),
         // need cannot affect the answer. Avoid valuing the whole empire just
@@ -2957,99 +2266,20 @@ impl Game {
                 false,
             );
         }
-        let ctx = self.build_empire_local_amenity_ctx(pid, cities);
-        let cached_parks = self.memo.national_parks.get(&pid);
-        let mut saw_national_park = false;
-        let mut city_surpluses: Vec<(u32, i64)> = Vec::with_capacity(cities.len());
-        let mut computed_local: Vec<(u32, i64)> = Vec::with_capacity(cities.len());
-        let mut all_local_for_cache: Vec<(u32, i64)> = Vec::with_capacity(cities.len());
-        let mut no_national_parks = false;
-        if let Some(parks) = cached_parks.as_deref() {
-            no_national_parks = parks.is_empty();
-            for &city in cities {
-                let local = self.memo.amenities.remembered(city.id, || {
-                    self.city_local_amenities_inner(
-                        city,
-                        Some(&ctx),
-                        Some(parks),
-                        &mut saw_national_park,
-                    )
-                });
-                all_local_for_cache.push((city.id, local));
-                city_surpluses.push((city.id, local - Self::city_amenities_required(city)));
-            }
-        } else {
-            // Fast path: evaluate all cities assuming zero National Parks while
-            // watching every owned tile for the `national_park` improvement. If
-            // none appears (99.9% of turns), we skip the duplicate whole-empire
-            // tile pass in `established_national_parks_uncached` and populate
-            // both memos cleanly.
-            let mut any_pre_cached = false;
-            for &city in cities {
-                let kept = self.memo.amenities.get(&city.id);
-                let local = if let Some(val) = kept {
-                    any_pre_cached = true;
-                    val
-                } else {
-                    let val = self.city_local_amenities_inner(
-                        city,
-                        Some(&ctx),
-                        Some(&[]),
-                        &mut saw_national_park,
-                    );
-                    computed_local.push((city.id, val));
-                    val
-                };
-                all_local_for_cache.push((city.id, local));
-                city_surpluses.push((city.id, local - Self::city_amenities_required(city)));
-            }
-            if saw_national_park || any_pre_cached {
-                let parks = self.established_national_parks(pid);
-                if !parks.is_empty() {
-                    city_surpluses.clear();
-                    all_local_for_cache.clear();
-                    for &city in cities {
-                        let local = self.memo.amenities.remembered(city.id, || {
-                            self.city_local_amenities_inner(
-                                city,
-                                Some(&ctx),
-                                Some(&parks),
-                                &mut saw_national_park,
-                            )
-                        });
-                        all_local_for_cache.push((city.id, local));
-                        city_surpluses.push((city.id, local - Self::city_amenities_required(city)));
-                    }
-                    self.keep_local_amenities_batch(pid, &all_local_for_cache);
-                } else {
-                    no_national_parks = true;
-                    let amenities = &self.memo.amenities;
-                    amenities.keep_all(computed_local.iter().copied());
-                    self.keep_local_amenities_batch(pid, &computed_local);
-                }
-            } else {
-                no_national_parks = true;
-                self.memo.national_parks.keep(pid, Vec::new());
-                let amenities = &self.memo.amenities;
-                amenities.keep_all(computed_local.iter().copied());
-                self.keep_local_amenities_batch(pid, &computed_local);
-            }
-        }
-        // The surpluses are in the order of `cities`, by id. The queue starts
-        // in the order of the empire's own list, nearly always the same.
-        let mut queue = city_surpluses;
-        if !cities.is_sorted_by_key(|city| city.roster_place) {
-            let mut listed: Vec<_> = cities
-                .iter()
-                .map(|city| city.roster_place)
-                .zip(queue)
-                .collect();
-            listed.sort_by_key_shared(|&(place, _)| place);
-            queue = listed.into_iter().map(|(_, city)| city).collect();
-        }
+        let locals = self.local_amenities_of(pid, cities);
+        self.keep_local_amenities_batch(pid, &locals);
+        let parks = self.memo.national_parks.get(&pid);
+        let no_national_parks = parks.is_some_and(|parks| parks.is_empty());
+        // The queue starts in the order of the empire's own list of cities.
+        let surpluses = locals.iter().zip(cities).map(|(&(cid, local), city)| {
+            let surplus = local - Self::city_amenities_required(city);
+            (city.roster_place, (cid, surplus))
+        });
+        let mut queue: Vec<_> = surpluses.collect();
+        queue.sort_by_key_shared(|&(place, _)| place);
         (
-            split_luxuries(queue.into_iter(), helpings),
-            all_local_for_cache,
+            split_luxuries(queue.into_iter().map(|(_, city)| city), helpings),
+            locals,
             no_national_parks,
         )
     }
@@ -3187,8 +2417,7 @@ impl Game {
                     if check_trade(&mut has_resource_trade) {
                         return None;
                     }
-                    let already_have = self.with_amenity_kinds(pid, |s| s.contains(&res));
-                    if !already_have {
+                    if !self.amenity_kinds(pid).contains(&res) {
                         return None;
                     }
                 }
@@ -3227,52 +2456,21 @@ impl Game {
             }
         }
 
-        let mut supply = self.policy_effect(pid, names.city_amenities);
-        supply += tables.free_amenities;
-        supply += if is_palace {
+        let empire = EmpireAmenities::of(self, pid);
+        let garrisoned = self.unit_ids_at(site).iter().any(|id| {
+            let unit = &self.units[id];
+            unit.owner == pid && self.rules.units[unit.kind].class == "military"
+        });
+        let palace = if is_palace {
             tables.palace_amenity
         } else {
             0.0
         };
-        let regional_slots = self.regional_slots(pid);
-        if !regional_slots.is_empty() {
-            supply += self.regional_amenity_at(site, &regional_slots);
-        }
-        if self.cities.player_has_any_wonder(pid) {
-            let mut wonder_amenities = 0.0;
-            self.cities.with_ids_for_owner(pid, |cids| {
-                for &scid in cids {
-                    let source = &self.cities[&scid];
-                    if source.wonders.is_empty() {
-                        continue;
-                    }
-                    for (wonder, position) in source.working_wonders() {
-                        let spec = &self.rules.wonders[wonder];
-                        if spec.regional_range > 0
-                            && self.wdist(*position, site) <= spec.regional_range
-                        {
-                            wonder_amenities += spec.amenity;
-                        }
-                    }
-                }
-            });
-            supply += wonder_amenities;
-        }
-        if let Some(entry) = natural_wonder {
-            supply += self.natural_wonder_amenities(site, entry);
-        }
-        supply += leader_amenities;
-        supply += self.gov_effects(pid).amenity;
-        let player = &self.players[pid];
-        if !player.policies.is_empty() || !player.attached_modifiers.is_empty() {
-            let garrison = self.unit_ids_at(site).iter().any(|id| {
-                let o = &self.units[id];
-                o.owner == pid && self.rules.units[o.kind].class == "military"
-            });
-            if garrison {
-                supply += self.policy_effect(pid, names.garrison_amenity);
-            }
-        }
+        let supply = palace
+            + leader_amenities
+            + self.regional_amenity_at(site, &self.regional_slots(pid))
+            + natural_wonder.map_or(0.0, |it| self.natural_wonder_amenities(site, it))
+            + empire.to_a_new_city(site, garrisoned);
         let new_local = supply.round() as i64 - self.war_weariness_new_city_loss(pid);
 
         let existing_count = self.cities.with_ids_for_owner(pid, |cids| cids.len());
@@ -3281,39 +2479,31 @@ impl Game {
             count
         } else {
             let tlatoani = self.luxuries_for_the_tlatoani(pid);
-            let mut helpings = Vec::new();
-            self.with_amenity_kinds(pid, |luxuries| {
-                helpings.reserve(luxuries.len());
-                for &luxury in luxuries {
-                    helpings.push(self.helping(names, luxury, 1, tlatoani.as_ref()));
-                }
-            });
+            let kinds = self.amenity_kinds(pid);
+            let helping = |&luxury| self.helping(names, luxury, 1, tlatoani.as_ref());
+            let helpings: Vec<_> = kinds.iter().map(helping).collect();
             if helpings.iter().all(|helping| helping.cities >= new_count) {
                 helpings.len() as i64
             } else {
-                let mut existing_cities: Vec<&City> = self.cities.with_ids_for_owner(pid, |cids| {
+                let mut cities: Vec<&City> = self.cities.with_ids_for_owner(pid, |cids| {
                     cids.iter().map(|cid| &self.cities[cid]).collect()
                 });
-                existing_cities.sort_by_key_shared(|city| city.roster_place);
-                let ctx = self.build_empire_local_amenity_ctx(pid, &existing_cities);
-                let mut saw_park = false;
-                let mut surpluses = Vec::with_capacity(new_count);
-                for &city in &existing_cities {
-                    let local = self.memo.amenities.remembered(city.id, || {
-                        self.city_local_amenities_inner(city, Some(&ctx), Some(&[]), &mut saw_park)
-                    });
-                    surpluses.push((city.id, local - Self::city_amenities_required(city)));
-                }
+                cities.sort_by_key_shared(|city| city.roster_place);
+                let locals = self.local_amenities_of(pid, &cities);
+                let surpluses = locals.iter().zip(&cities);
+                let mut queue: Vec<_> = surpluses
+                    .map(|(&(cid, local), city)| (cid, local - Self::city_amenities_required(city)))
+                    .collect();
                 // It takes the place left empty last, or the next one.
-                let place = player.empty_roster_places.last().copied();
-                let at = place.map_or(existing_cities.len(), |place| {
-                    existing_cities.partition_point(|city| city.roster_place < place)
+                let place = self.players[pid].empty_roster_places.last().copied();
+                let at = place.map_or(cities.len(), |place| {
+                    cities.partition_point(|city| city.roster_place < place)
                 });
-                surpluses.insert(at, (next_id, new_local - 1));
-                split_luxuries_for(surpluses.into_iter(), &helpings, next_id)
+                queue.insert(at, (next_id, new_local - 1));
+                split_luxuries_for(queue.into_iter(), &helpings, next_id)
             }
         };
-        Some(new_local + luxury - 1 - player.bankruptcy_amenity_penalty)
+        Some(new_local + luxury - 1 - self.players[pid].bankruptcy_amenity_penalty)
     }
 
     pub(in crate::game) fn regional_amenity_at(&self, pos: Pos, slots: &[RegionalSlot]) -> f64 {

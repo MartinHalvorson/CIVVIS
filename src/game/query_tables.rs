@@ -173,7 +173,7 @@ pub(crate) struct QueryTables {
     pub(in crate::game) unit_territory_access: Table<(usize, u8), Arc<Vec<bool>>>,
     /// How each empire's luxuries are split between its cities.
     pub(in crate::game) lux_alloc: Table<usize, BTreeMap<u32, i64>>,
-    pub(in crate::game) lux_names: Table<usize, BTreeSet<Name>>,
+    pub(in crate::game) lux_names: Table<usize, Arc<BTreeSet<Name>>>,
     pub(in crate::game) housed_works: Table<usize, Arc<GreatWorksByCity>>,
     pub(in crate::game) housed_pieces: Table<usize, Arc<GreatWorkPiecesByCity>>,
     /// Each city-state's Suzerain, a poll of every major's Envoys. A route
