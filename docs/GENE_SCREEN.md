@@ -1170,6 +1170,16 @@ probe:
 The batch's closing lines say which of the three ran and how many yields the
 views answered from what they had kept.
 
+**Beside a live game.** While Civilization VI plays a recorded game on the same
+computer (a run's `events.jsonl` under `~/civvis-civ6-runs` grew in the last
+five minutes), every batch there shares one set of places, six fewer than the
+computer has cores, and each simulated game waits for one
+(`src/bin/gene_screen/room.rs`). Civ VI's worker threads get a core only when
+nothing else wants one: on 2026-12-26 four batches of four jobs held all 16
+cores, and a filmed turn went from 90 seconds to nine minutes. The rows are the
+same and `secs` does not count the wait. `CIVVIS_GAME_PLACES=0` turns it off for
+a batch, and another number is the places there are.
+
 ## The rows file
 
 The first line is a header (`kind: header`, the gene order, the screened set,
