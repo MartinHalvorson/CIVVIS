@@ -79,6 +79,16 @@ impl Game {
         }
     }
 
+    /// The World Wonder `wonder` is about to be razed with its city or drowned.
+    /// The host leaves bare ground and never offers it to anybody again
+    /// (docs/FIDELITY.md, "A Wonder razed or drowned").
+    pub(in crate::game) fn lose_wonder(&mut self, wonder: Name) {
+        if wonder == crate::name!("temple_artemis") {
+            self.outlive_the_temple_of_artemis();
+        }
+        self.lost_wonders.insert(wonder);
+    }
+
     /// Give back the ground of a wonder under way at `pos`.
     pub(in crate::game) fn free_wonder_ground(&mut self, pos: Pos) {
         let begun = self

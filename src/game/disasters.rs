@@ -1973,6 +1973,7 @@ impl Game {
                     self.restore_other_defending_districts(city_id);
                 }
                 if let Some(wonder) = wonder {
+                    self.lose_wonder(wonder);
                     self.cities
                         .get_mut(&city_id)
                         .unwrap()
@@ -1985,23 +1986,34 @@ impl Game {
             }
             self.free_wonder_ground(position);
             self.note_the_late_coast(position);
+            // Oil and Amber are at home in the sea too and stay. So does the
+            // continent the land was part of.
+            let stays = self.map.tiles[&position].resource.filter(|kind| {
+                self.rules.resources[kind]
+                    .terrain
+                    .contains(&crate::name!("coast"))
+            });
             let tile = self.map.tiles.get_mut(&position).unwrap();
             tile.terrain = crate::name!("coast");
             tile.feature = None;
             tile.hills = false;
-            tile.resource = None;
+            tile.resource = stays;
             tile.improvement = None;
             tile.pillaged = false;
             tile.district = None;
             tile.district_foundation = None;
             tile.wonder = None;
             tile.build_road(0);
-            tile.continent = None;
             tile.coastal_lowland = 0;
             tile.flooded = false;
             tile.submerged = true;
             // Who may enter was settled while it was still land.
             tile.still_walked = true;
+            // A river ends where the sea begins, for the land beside it too.
+            tile.riverside = false;
+            for beside in self.nbrs(position) {
+                self.map.set_river_edge(position, beside, false);
+            }
             // Whoever stood there stands there still, unhurt. Aircraft lost
             // their base.
             self.scatter_aircraft_from(position);

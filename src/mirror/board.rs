@@ -744,6 +744,7 @@ pub(super) fn apply_territory(
             .get(seat)
             .is_some_and(|p| seat != 0 && p.is_major())
     };
+    let mut improved_abroad: Vec<crate::Pos> = Vec::new();
     for y in 0..snapshot.height.max(1) {
         for x in 0..snapshot.width.max(1) {
             let Some(plot) = snapshot.plot((x, y)) else {
@@ -756,6 +757,13 @@ pub(super) fn apply_territory(
             let improvement_owner = plot.io.and_then(|owner| seat_of.get(&owner)).copied();
             if let Some(tile) = game.map.tiles.get_mut(&pos) {
                 tile.improvement_owner = tile.improvement.and(improvement_owner);
+            }
+            // What this seat's Builders made in a city-state it leads or led.
+            let in_a_city_state = seat_of
+                .get(&plot.o)
+                .is_some_and(|&holder| game.players[holder].is_city_state());
+            if improvement_owner == Some(0) && in_a_city_state {
+                improved_abroad.push(pos);
             }
             let Some(&seat) = seat_of.get(&plot.o) else {
                 // `o = -1` is nobody, and Civilization VI is authoritative about that
@@ -953,6 +961,7 @@ pub(super) fn apply_territory(
     game.unseen_major_borders = unseen_major;
     game.sealed_border_owners = sealed_by;
     game.observed_foreign_spaceport_parents = Arc::new(observed_spaceport_parents);
+    game.players[0].improved_abroad = improved_abroad;
     for (pos, owner) in assign {
         let previous = game.map.tiles.get(&pos).and_then(|tile| tile.owner_city);
         if previous == owner {

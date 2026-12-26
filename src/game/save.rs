@@ -297,6 +297,8 @@ pub(super) struct GameSer {
     fires: Vec<Fire>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     black_swans: Vec<BlackSwan>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    lost_wonders: BTreeSet<Name>,
     #[serde(default)]
     retired_great_people: BTreeSet<String>,
     #[serde(default)]
@@ -465,6 +467,7 @@ impl From<GameSer> for Game {
             droughts: s.droughts,
             fires: s.fires,
             black_swans: s.black_swans,
+            lost_wonders: s.lost_wonders.into(),
             retired_great_people: s.retired_great_people.into(),
             great_person_offer_costs: s.great_person_offer_costs.into(),
             pending_deals: s.pending_deals,
@@ -869,6 +872,7 @@ impl From<Game> for GameSer {
             droughts: g.droughts,
             fires: g.fires,
             black_swans: g.black_swans,
+            lost_wonders: g.lost_wonders.into_inner(),
             retired_great_people: g.retired_great_people.into_inner(),
             great_person_offer_costs: g.great_person_offer_costs.into_inner(),
             pending_deals: g.pending_deals,
