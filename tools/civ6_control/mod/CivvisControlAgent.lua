@@ -14600,6 +14600,22 @@ local function attachOrders()
 	return ordersAttached;
 end
 
+-- A save loaded in the same companion session can ask for a turn and
+-- frame already answered. Wait until the relay has cleared that game.
+-- Both the app setting and the UI script are new. Older apps omit it.
+function CivvisHarness.currentLoad()
+	if cfg.SoloSeat ~= true or cfg.SoloLoadCheck ~= true then return true; end
+	local id = ExposedMembers.CivvisSoloLoad;
+	if type(id) ~= "string" or #id ~= 32 then return false; end
+	if CivvisHarness.loadId == id then return true; end
+	local ok, rows = pcall(function()
+		return DB.Query("SELECT load_id FROM civvis.solo_load WHERE run = '" .. sqlSafe(cfg.HarnessRun) .. "'");
+	end);
+	if not ok or type(rows) ~= "table" or type(rows[1]) ~= "table" or rows[1].load_id ~= id then return false; end
+	CivvisHarness.loadId = id;
+	return true;
+end
+
 -- Has the brain finished writing this turn? `ready` is written last, so a
 -- partially written turn is never actuated.
 -- `frame` selects a mid-turn combat frame's answer (CivvisFrames); 0 or nil
@@ -14608,7 +14624,7 @@ end
 -- 0, instead of a query naming a column the table lacks and failing inside
 -- the pcall forever.
 local function ordersReady(turn, frame)
-	if not attachOrders() then return nil; end
+	if not attachOrders() or not CivvisHarness.currentLoad() then return nil; end
 	frame = frame or 0;
 	local count = nil;
 	CivvisK.guard(function()
@@ -14623,6 +14639,7 @@ local function ordersReady(turn, frame)
 end
 
 local function fetchOrders(turn, frame)
+	if not CivvisHarness.currentLoad() then return {}; end
 	frame = frame or 0;
 	local out = {};
 	CivvisK.guard(function()
@@ -14645,6 +14662,7 @@ end
 -- A unit told to walk somewhere it already stands is refused harmlessly and
 -- counted; a wrong doctrine is not.
 local function newestAnsweredTurn(turn)
+	if not CivvisHarness.currentLoad() then return nil; end
 	local best = nil;
 	CivvisK.guard(function()
 		local rows = DB.Query(string.format(
@@ -16408,6 +16426,13 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		CivvisTrade.pollPeace();
 		return;
 	end
+	-- The deal view also submits INSPECT (Expansion2 DiplomacyDealView.lua:
+	-- 153-156). On Mac t62 both inspections arrived after PROPOSED went
+	-- out. We refused the second as a counter and closed before the
+	-- rival's actual answer. Neither inspection answers a peace proposal.
+	if session.kind == "peace" and session.action == "PROPOSED"
+			and kVariants.RespondingToDealAction ~= nil
+			and kVariants.RespondingToDealAction == DealProposalAction.INSPECT then return; end
 	if trade.acceptPeaceCounter(pid, other, session, turn, kVariants) then return; end
 	-- ★★ A REFUSED ALLIANCE IS FOLLOWED BY THE RIVAL'S COUNTER. Live King
 	-- 2026-11-01: every Culture seat froze on the turn a rival refused our
@@ -16509,33 +16534,41 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 	emit("deal_session", { turn = turn, target = other, kind = session.kind, phase = "answered",
 		session = session.sessionID or -1, deal_action = tostring(dealAction) });
 	if session.kind == "peace" then
-		-- The rival's ACCEPTED is its verdict.  Match the shipped
-		-- `DiplomacyDealView.OnProposeOrAcceptDeal` guard: it sends ACCEPTED
-		-- only when both working deals are equal, otherwise it sends ADJUSTED
-		-- and waits for the rival to reconcile the package.
 		local accepted = dealAction == DealProposalAction.ACCEPTED;
+		-- DiplomacyActionView.lua:2559-2562 leaves the deal screen on
+		-- acceptance of our proposal. The engine enacts that treaty itself,
+		-- sometimes before this statement, sometimes on the next frame.
+		-- On Mac t66 it took 33 Gold and our ACCEPTED paid another 33.
+		local rivalSigned = accepted and session.action == "PROPOSED"
+			and ((kVariants.RespondingToDealAction ~= nil
+				and kVariants.RespondingToDealAction == DealProposalAction.PROPOSED)
+				or trade.peaceAtWar(pid, other) == false);
 		local dealEqual = nil;
 		local equalityChecked = false;
 		local submitted = false;
 		local submittedAction = nil;
-		if accepted then
+		if accepted and not rivalSigned then
+			-- For an outstanding package retain OnProposeOrAcceptDeal's
+			-- equality guard and reconcile a difference with ADJUSTED.
 			equalityChecked = pcall(function()
 				dealEqual = DealManager.AreWorkingDealsEqual(pid, other);
 			end) and type(dealEqual) == "boolean";
 			if equalityChecked then
 				submittedAction = dealEqual and "ACCEPTED" or "ADJUSTED";
-				if dealEqual then
-					-- Arm ownership before the send so synchronous callbacks see it.
-					session.peace_pending = { turn = turn };
-					CivvisK.guard(function()
-						LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4);
-					end);
-				end
-				submitted = pcall(function()
-					DealManager.SendWorkingDeal(DealProposalAction[submittedAction], pid, other);
-				end);
-				if not submitted then session.peace_pending = nil; end
 			end
+		end
+		if rivalSigned or submittedAction == "ACCEPTED" then
+			-- Arm ownership before any send so synchronous callbacks see it.
+			session.peace_pending = { turn = turn };
+			CivvisK.guard(function()
+				LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4);
+			end);
+		end
+		if submittedAction then
+			submitted = pcall(function()
+				DealManager.SendWorkingDeal(DealProposalAction[submittedAction], pid, other);
+			end);
+			if not submitted then session.peace_pending = nil; end
 		end
 		local cityAsked = CivvisK.peaceCityAsked and CivvisK.peaceCityAsked[other];
 		-- An ADJUSTED answer is the rival's own package (`counterTerms`).
@@ -16546,12 +16579,12 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 			city_asked_turn = cityAsked and cityAsked.turn or nil,
 			we_give = terms.we_give, we_get = terms.we_get, terms_items = terms.terms_items,
 			terms_equal = terms.terms_equal, terms_pending = terms.terms_pending,
-			deal_equal = dealEqual, equality_checked = equalityChecked,
+			deal_equal = dealEqual, equality_checked = equalityChecked, rival_signed = rivalSigned or nil,
 			submitted = submitted, submitted_action = submittedAction,
 			-- This is deliberately false until `pollPeace` observes the host
 			-- diplomacy state; a pcall only proves that Lua accepted the request.
 			enacted = false, deal_action = tostring(dealAction) });
-		if accepted and equalityChecked and dealEqual and submitted then
+		if rivalSigned or (submittedAction == "ACCEPTED" and submitted) then
 			-- A synchronous host confirmation may already have released it.
 			if trade.sessions[other] ~= session then return; end
 			CivvisTrade.pollPeace();
@@ -16576,8 +16609,21 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 			-- or the bounded closer ends the wait; closing under the following
 			-- statement bypasses the shared counter handler above. This does
 			-- not enable peace sessions in the operator's trade-only mode.
-			local counterHold = tonumber(cfg.PeaceCounterHoldSeconds)
-				or CivvisTrade.COUNTER_HOLD_SECONDS;
+			local counterHold = tonumber(cfg.PeaceCounterHoldSeconds);
+			-- Ignoring the previews leaves real refusals on screen. A
+			-- displayed refusal with no pending deal can still get a
+			-- counter. In 108 Deity games all 194 counter_answered closes
+			-- came within 0.78 s. Keep the full wait on the deal screen.
+			if not counterHold and cfg.CivvisDecides == true and cfg.Hotseat ~= true
+					and session.refusal_dialogue and dealAction == DealProposalAction.REJECTED
+					and kVariants.Initiator == pid and kVariants.RespondingToDealAction == DealProposalAction.PROPOSED
+					and try(function()
+						return DiplomacyManager.GetKeyName(kVariants.StatementSubType) == "AI_REFUSE_DEAL"
+							and DealManager.HasPendingDeal(pid, other) == false;
+					end, false) then
+				counterHold = 1.5;
+			end
+			counterHold = counterHold or CivvisTrade.COUNTER_HOLD_SECONDS;
 			if counterHold > 0 then
 				session.counter_wait = { turn = turn, refusal = dealAction };
 				CivvisTrade.restartReplyWindow(session);

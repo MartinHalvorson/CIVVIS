@@ -2608,6 +2608,19 @@ pub const CIV6_MAP_SIZES: [MapSize; 10] = [
     },
 ];
 
+/// [`MapSize::sheets`] of every size, worked out when the program is built: the
+/// nearest solid is found by trying one after another, and an agent asks what size
+/// its world is some hundred times a turn.
+const SHEETS: [[(i32, i32); 5]; CIV6_MAP_SIZES.len()] = {
+    let mut sheets = [[(0, 0); 5]; CIV6_MAP_SIZES.len()];
+    let mut size = 0;
+    while size < sheets.len() {
+        sheets[size] = CIV6_MAP_SIZES[size].sheets();
+        size += 1;
+    }
+    sheets
+};
+
 impl MapSize {
     /// Pick the smallest size whose default major-civilization count fits the
     /// requested game. Counts above Ludicrous retain Ludicrous' parameters.
@@ -2619,25 +2632,25 @@ impl MapSize {
     }
 
     pub fn from_dimensions(width: i32, height: i32) -> Option<&'static MapSize> {
-        CIV6_MAP_SIZES.iter().find(|size| {
-            (size.width == width && size.height == height)
-                || (size.globe_width() == width && size.globe_height() == height)
-                || {
-                    // The globe a script that wants an even lattice builds
-                    // for this size ([`MapScript::frequency_built`]). No two
-                    // sizes share one, and none is another size's own globe.
-                    let even = size.globe_frequency + size.globe_frequency % 2;
-                    5 * even == width && 2 * even + 2 == height
-                }
-                || {
-                    let (solid_width, solid_height) = size.dimensions(MapTopology::Tetrahedron);
-                    solid_width == width && solid_height == height
-                }
-                || {
-                    let (strip_width, strip_height) = size.strip_dimensions();
-                    strip_width == width && strip_height == height
-                }
-        })
+        SHEETS
+            .iter()
+            .position(|sheets| sheets.contains(&(width, height)))
+            .and_then(|size| CIV6_MAP_SIZES.get(size))
+    }
+
+    /// Every rectangle a world of this size is stored in.
+    const fn sheets(&self) -> [(i32, i32); 5] {
+        // The globe a script that wants an even lattice builds for this size
+        // ([`MapScript::frequency_built`]). No two sizes share one, and none
+        // is another size's own globe.
+        let even = self.globe_frequency + self.globe_frequency % 2;
+        [
+            (self.width, self.height),
+            (self.globe_width(), self.globe_height()),
+            (5 * even, 2 * even + 2),
+            self.dimensions(MapTopology::Tetrahedron),
+            self.strip_dimensions(),
+        ]
     }
 
     /// Columns in the rectangle Planet stores this size's globe in.

@@ -37,6 +37,7 @@ import random
 import re
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -271,7 +272,11 @@ def _needs_helper(item: Path) -> bool:
             raise ValueError("AI fix changed while checking it")
         if "CIVVIS_LINEUP" not in setup:
             raise ValueError("Missing Choose AI setting")
-        for key in rivals.BONUS_LEVELS:
+        # Version 9 has every native level, including assisted Prince.
+        # It needs no helper while Steam is still distributing version 10.
+        old = info.getroot().get("version") == "9"
+        available = tuple(k for k in rivals.BONUS_LEVELS if not (old and k == "fair4"))
+        for key in available:
             if f"'{key}'" not in setup:
                 raise ValueError(f"Missing bonus choice {key}")
         # The companion lets the player choose any level after it starts.
@@ -299,9 +304,11 @@ def _needs_helper(item: Path) -> bool:
                 raise ValueError(f"Missing InGame context for {name}")
             criterion = active[0].get("criteria")
             if name in ("CivvisBonuses.lua", "CivvisBonuses.sql", "CivvisOpening.sql"):
-                expected = rivals.EXACT_LEVELS if name == "CivvisOpening.sql" else rivals.BONUS_LEVELS
+                expected = set(rivals.EXACT_LEVELS if name == "CivvisOpening.sql" else available)
+                if old:
+                    expected.discard("fair4")
                 actual = levels.get(criterion, set())
-                if actual.intersection((*rivals.BONUS_LEVELS, "difficulty")) != set(expected):
+                if actual.intersection((*rivals.BONUS_LEVELS, "difficulty")) != expected:
                     raise ValueError(f"Incorrect difficulty choices for {name}")
             elif name == "CivvisVotes.sql":
                 if criterion not in rules:
@@ -377,7 +384,8 @@ class Status:
         self.errors.clear()
         self.pending.clear()
         self.alive(event.get("alive_seats", self.assigned), phase="playing", lineup=event.get("lineup"),
-                   turn=event.get("turn"), requested=event.get("requested_difficulty"), levels={})
+                   turn=event.get("turn"), requested=event.get("requested_difficulty"),
+                   fair_prince=event.get("fair_prince") is True, levels={})
 
     def warnings(self, seats: list[int]) -> dict:
         return dict(bonus_error=not self.errors.isdisjoint(seats),
@@ -408,7 +416,9 @@ class Status:
                 status, step = event.get("status"), event.get("level")
                 if status in ("applied", "carried") and type(step) is int and -3 <= step <= 6:
                     changes["levels"] = {**levels, str(seat): step + 4}
-                    if requested and step + 4 != requested:
+                    wrong_prince = requested == 4 and self.now.get("fair_prince", False) != (
+                        event.get("fair_prince") is True)
+                    if requested and (step + 4 != requested or wrong_prince):
                         self.errors.add(seat)
                 elif status in ("refused", "failed", "kept"):
                     self.errors.add(seat)
@@ -435,6 +445,24 @@ class Table:
 
     def goals(self, seats: list[int], event: dict) -> str | dict[int, str]:
         """Translate Choose AI into the victory target each decision worker receives."""
+        dealt = self.openings(seats, event)
+        saved = event.get("saved_plans")
+        if (not isinstance(saved, dict) or self.victory != "civvis"
+                or event.get("lineup") not in ("mixed", "split", "strong")):
+            return dealt
+        # A save can have been played by the standalone mod. Carry the
+        # current plan, not the opening it may have left dozens of turns ago.
+        enabled = {RACES[key] for key in event.get("open", RACES) if key in RACES}
+        plans = dict(dealt) if isinstance(dealt, dict) else dict.fromkeys(seats, dealt)
+        for seat in seats:
+            key = saved.get(str(seat))
+            lane = hotseat_options.AGENT_LANES.get(key) if isinstance(key, str) else None
+            if lane in enabled and not (lane == "religious" and seat in event.get("no_religion", ())):
+                plans[seat] = lane
+        return plans
+
+    def openings(self, seats: list[int], event: dict) -> str | dict[int, str]:
+        """Deal a new table or fill seats with no usable saved plan."""
         choice = str(event.get("lineup"))
         if choice == "foundry":
             return "production"
@@ -496,7 +524,29 @@ class Table:
             self.log("this game has no computer player for CIVVIS (Choose AI: "
                      f"{event.get('lineup') or 'not set'})")
             return seats
+        # The game can ask for the very same seat, turn and frame while
+        # we are still stopping the previous workers. Acknowledge only
+        # after the reset. Older items omit the identifier altogether.
         goals = self.goals(seats, event)
+        load_id = event.get("load_id")
+        if isinstance(load_id, str) and re.fullmatch(r"[0-9A-F]{32}", load_id):
+            with contextlib.closing(sqlite3.connect(self.orders_db)) as db, db:
+                db.execute("CREATE TABLE IF NOT EXISTS solo_load (run TEXT PRIMARY KEY, load_id TEXT NOT NULL)")
+                if self.games == 1:
+                    # An explicit --tag can reuse a previous session's database.
+                    db.execute("DELETE FROM ready")
+                    db.execute("DELETE FROM orders WHERE frame < 990")
+                db.execute("INSERT OR REPLACE INTO solo_load VALUES (?, ?)", (self.tag, load_id))
+                # Save the assigned specialties in the same transaction as
+                # the load acknowledgement. Never pick up an earlier draw.
+                if event.get("lineup") in ("mixed", "split", "strong"):
+                    names = {lane: key for key, lane in hotseat_options.AGENT_LANES.items()
+                             if lane in RACES.values()}
+                    plans = goals if isinstance(goals, dict) else dict.fromkeys(seats, goals)
+                    db.execute("CREATE TABLE IF NOT EXISTS solo_plans (load_key TEXT, seat INTEGER, plan TEXT)")
+                    db.execute("DELETE FROM solo_plans")
+                    db.executemany("INSERT INTO solo_plans VALUES (?, ?, ?)",
+                                   [(load_id, seat, names[lane]) for seat, lane in plans.items() if lane in names])
         self.brains = hotseat.Brains(self.run_dir, self.tag, seats, self.orders_db, self.binary,
                                      goals, self.log, self.genes, 0.01, wake_stdin=True,
                                      prewarm=True, explain=False)

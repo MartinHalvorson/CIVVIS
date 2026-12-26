@@ -1071,6 +1071,33 @@ fire(g.hooks.fought, 2, 70, 4, 5); fire(g.hooks.fought, 1, 70, 4, 5)
 for _ = 1, 5 do g.frame(0.02) end
 assert(done == 9 and killed == "7:3,4" and g.agent.CivvisFrames.wakeHeld == true)
 
+-- A mixed save keeps its current goal in both directions across the app boundary.
+do
+	local h = game(0, { age = 1, lineup = "mixed", bonuses = "fair4" })
+	local saved = "holy|moonshot|34|0"
+	h.shared.Players[1].GetProperty = function(_, k) if k == "CivvisRivalsMemory1" then return saved end end
+	h.shared.Players[1].SetProperty = function(_, k, v) if k == "CivvisRivalsMemory1" then saved = v end end
+	h.shared.CivvisControlConfig.SoloRoster = true
+	h.shared.CivvisControlConfig.SoloLoadCheck = true
+	local loadID = string.rep("B", 32)
+	local original, alias = h.shared.DB.Query
+	h.shared.DB.Query = function(sql)
+		if sql == "SELECT hex(randomblob(16)) AS load_id" then return {{load_id=loadID}} end
+		if sql:find("^ATTACH") and sql:find("civvisplans") then alias = true; return {} end
+		if alias then
+			if sql == "PRAGMA database_list" then return {{name="main"},{name="civvisplans",file="/o.sqlite"}} end
+			if sql:find("^DETACH") then alias = nil; return {} end
+			if sql:find("civvisplans.solo_plans") and sql:find(loadID, 1, true) then return {{seat=1, plan="swing"}} end
+		end
+		return original(sql)
+	end
+	fire(h.hooks.loaded)
+	assert(table.concat(h.log):find('"saved_plans":{"1":"moonshot"}', 1, true))
+	assert(table.concat(h.log):find('"requested_difficulty":4,"fair_prince":true,', 1, true))
+	h.open(0); h.close(0); h.open(1)
+	assert(saved == "swing|swing|0|0" and not alias, saved)
+end
+
 -- A game a person set up: every computer player of "Choose AI" is CIVVIS's while its
 -- program runs, and the mod's own AI stands down for them.
 g = game(0, { age = 1, lineup = "mixed" }); g.slot[4] = 3
@@ -1136,6 +1163,11 @@ do
 	fire(h.hooks.loaded)
 	assert(h.hidden == false and h.X.CivvisSoloSeats[1], "the next look finds them")
 end
+g = game(0, { age = 1, lineup = "split", bonuses = "fair4" }); fire(g.hooks.loaded)
+assert(table.concat(g.log):find('"requested_difficulty":4,"fair_prince":true,', 1, true))
+g = game(0, { age = 1, lineup = "split", bonuses = "ai4" }); fire(g.hooks.loaded)
+assert(table.concat(g.log):find('"requested_difficulty":4,', 1, true))
+assert(not table.concat(g.log):find("fair_prince"))
 g = game(0, { age = 1, lineup = "split", bonuses = "ai1" }); fire(g.hooks.loaded)
 assert(table.concat(g.log):find('"requested_difficulty":1,', 1, true))
 assert(g.X.CivvisSoloSeats[1] and not g.X.CivvisSoloSeats[2] and g.X.CivvisSoloSeats[3] and g.X.CivvisAiFixRest == ",2,4,")
@@ -1282,6 +1314,31 @@ do
 	h.localPlayer = 0
 	fire(h.hooks.loaded)
 	assert(h.slot[1] == 1, "no person identified when the turn ended")
+end
+
+-- A companion that knows the load protocol waits for this map's answer.
+-- The game seed, turn, seat and companion tag can all repeat across loads.
+do
+	local h = game(0, { age = 1, lineup = "mixed", bonuses = "ai8" })
+	h.shared.CivvisControlConfig.SoloLoadCheck = true
+	local query, calls, id = h.shared.DB.Query, 0, nil
+	h.shared.DB.Query = function(sql)
+		if sql ~= "SELECT hex(randomblob(16)) AS load_id" then return query(sql) end
+		calls = calls + 1
+		return { { load_id = id } }
+	end
+	fire(h.hooks.loaded)
+	assert(h.hidden ~= false and not h.X.CivvisSoloLoad and not h.X.CivvisSoloSeats[1])
+	local failed = calls -- the mock delivers both load callbacks together
+	id = string.rep("A7", 16)
+	fire(h.hooks.loaded); fire(h.hooks.loaded)
+	assert(calls == failed + 1 and h.X.CivvisSoloLoad == id)
+	assert(table.concat(h.log):find('"load_id":"' .. id .. '"', 1, true))
+	h.toFirst(); assert(h.X.CivvisSoloOpen.seat == 1)
+	local old = game(0, { age = 1, lineup = "mixed" }, h.X)
+	fire(old.hooks.loaded)
+	assert(not old.X.CivvisSoloLoad and not table.concat(old.log):find("load_id"))
+	old.toFirst(); assert(old.X.CivvisSoloOpen.seat == 1)
 end
 
 -- A reload can keep ExposedMembers alive even when the next game uses
