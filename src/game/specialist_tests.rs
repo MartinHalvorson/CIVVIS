@@ -241,6 +241,37 @@ fn worship_and_each_power_plant_add_their_per_specialist_bonus() {
     }
 }
 
+/// `civvis-t12-20261225T083604Z`: Hariharalaya's Research Lab was pillaged on
+/// turn 127. Two of its three Campus specialists were left, and brought in 6
+/// Science, 3 each as before.
+#[test]
+fn a_pillaged_building_houses_nobody_and_still_helps_who_works_there() {
+    for (district, buildings, pillaged) in [
+        ("campus", ["library", "university", "research_lab"], 2),
+        ("holy_site", ["shrine", "temple", "pagoda"], 2),
+        (
+            "industrial_zone",
+            ["workshop", "factory", "coal_power_plant"],
+            2,
+        ),
+        ("campus", ["library", "university", "research_lab"], 0),
+    ] {
+        let (mut game, city, position) = specialist_game();
+        install_district(&mut game, city, position, district);
+        let buildings = buildings.map(Name::new);
+        game.cities.get_mut(&city).unwrap().buildings = buildings.to_vec();
+        let whole = game.city_specialist_jobs(&game.cities[&city]);
+        assert_eq!(whole.len(), 3, "{district}");
+        let pillaged = buildings[pillaged];
+        (game.cities.get_mut(&city).unwrap().pillaged_buildings).insert(pillaged);
+        let left = game.city_specialist_jobs(&game.cities[&city]);
+        assert_eq!(left, whole[..2], "{district} {pillaged}");
+        // Nobody works in a district that is pillaged itself.
+        game.map.tiles.get_mut(&position).unwrap().pillaged = true;
+        assert!(game.city_specialist_jobs(&game.cities[&city]).is_empty());
+    }
+}
+
 #[test]
 fn royal_society_spends_all_builder_charges_and_can_finish_a_project() {
     let (mut game, city, position) = specialist_game();
