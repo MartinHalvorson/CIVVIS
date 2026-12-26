@@ -100,6 +100,90 @@ fn fallback_tile(g: &mut Game, at: Pos) {
     g.board_written();
 }
 
+fn linked_walk(land: Pos) -> (Game, AdvancedAi, u32, u32) {
+    let (mut g, mut ai, uid) = coast(land);
+    let here = g.units[&uid].pos;
+    let guard = g.spawn_test_unit("warrior", 0, here);
+    g.apply(
+        0,
+        &Action::LinkUnits {
+            unit: guard,
+            with: uid,
+        },
+    )
+    .unwrap();
+    ai.enable_live_formationless_settler_shadow();
+    ai.overdue_settler_sites.insert(uid, (land, g.turn - 1));
+    (g, ai, uid, guard)
+}
+
+fn adjacent_site(g: &mut Game, near: Pos) {
+    for pos in g.nbrs(near) {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.hills = true;
+        tile.feature = Some(crate::name!("forest"));
+    }
+    fallback_tile(g, near);
+}
+
+#[test]
+fn overdue_computer_settler_founds_beside_the_guard_that_waits_for_it() {
+    let (mut g, mut ai, uid, guard) = linked_walk(LAND);
+    let near = (11, 8);
+    adjacent_site(&mut g, near);
+    let here = g.units[&uid].pos;
+    assert!(!g.can_move(uid, near));
+    assert_eq!(ai.overdue_settler_step(&mut g, 0, uid), Some(true));
+    assert!(g.city_at(near).is_some());
+    assert!(!g.units.contains_key(&uid));
+    assert_eq!(g.units[&guard].linked_to, None);
+    assert_eq!(g.units[&guard].pos, here);
+    assert!(!ai.overdue_settler_sites.contains_key(&uid));
+}
+
+#[test]
+fn a_link_does_not_defer_a_city_the_overdue_settler_can_found_here() {
+    let (mut g, mut ai, uid, _) = linked_walk(LAND);
+    let here = g.units[&uid].pos;
+    adjacent_site(&mut g, (11, 8));
+    fallback_tile(&mut g, here);
+    assert_eq!(ai.overdue_settler_step(&mut g, 0, uid), Some(true));
+    assert!(g.city_at(here).is_some());
+}
+
+#[test]
+fn an_ordinary_escort_or_a_settler_with_no_trip_keeps_its_link() {
+    for case in 0..8 {
+        let (mut g, mut ai, uid, guard) = linked_walk(LAND);
+        let near = (11, 8);
+        adjacent_site(&mut g, near);
+        match case {
+            0 => ai.disable_live_formationless_settler_shadow(),
+            1 => Arc::make_mut(&mut g.host_observed).clear(),
+            2 => g.units.get_mut(&uid).unwrap().moves_left = 0.0,
+            3 => {
+                ai.settler_walk_clock.insert(uid, (g.turn, g.turn, 0));
+            }
+            4 => Arc::make_mut(&mut g.blocked_city_sites).extend([near]),
+            5 => {
+                let cost = g.step_cost_for(uid, g.units[&uid].pos, near);
+                g.units.get_mut(&uid).unwrap().moves_left = cost;
+                g.board_written();
+            }
+            6 => {
+                Arc::make_mut(&mut g.host_observed).remove(&near);
+            }
+            _ => {
+                // The tile is legal but the order to found would fail.
+                g.players[0].policies.insert(crate::name!("isolationism"));
+            }
+        }
+        let _ = ai.overdue_settler_step(&mut g, 0, uid);
+        assert_eq!(g.units[&uid].linked_to, Some(guard), "case {case}");
+        assert_eq!(g.units[&guard].linked_to, Some(uid), "case {case}");
+    }
+}
+
 #[test]
 fn a_held_distant_site_can_give_way_to_a_city_underfoot() {
     let (mut g, mut ai, uid) = coast(LAND);
@@ -126,12 +210,7 @@ fn the_nearby_alternative_must_be_legal_and_leave_a_move_to_found() {
     assert_eq!(ai.overdue_city_this_turn(&g, 0, uid, LAND, since), None);
     // The flat, empty, dry fixture values a distant bare site below
     // the walk margin. Put some productive land beside the city.
-    for pos in g.nbrs(near) {
-        let tile = g.map.tiles.get_mut(&pos).unwrap();
-        tile.hills = true;
-        tile.feature = Some(crate::name!("forest"));
-    }
-    fallback_tile(&mut g, near);
+    adjacent_site(&mut g, near);
     let here = g.units[&uid].pos;
     let cost = g.step_cost_for(uid, here, near);
     g.units.get_mut(&uid).unwrap().moves_left = cost;

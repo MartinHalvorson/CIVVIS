@@ -1,13 +1,13 @@
 //! Preserve the Bomber wing when its owned city base is about to revolt.
 
-use super::{AdvancedAi, StrategicPlan, VictoryTarget};
+use super::{AdvancedAi, StrategicPlan};
 use crate::game::{Action, City, Game};
 use crate::Pos;
 use std::collections::BTreeSet;
 
 impl AdvancedAi {
     fn air_base_loyalty_guard(&self, g: &Game) -> bool {
-        self.air_surge_enabled() && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+        self.air_surge_enabled() && self.surge_plays_domination(g)
     }
 
     // A Carrier or Airstrip is not a city center/Aerodrome. Do not infer its
@@ -37,6 +37,12 @@ impl AdvancedAi {
         {
             return true;
         }
+        Self::base_survives_first_sortie(g, pid, to)
+    }
+
+    /// A capital assault can be the winning move even after the empire
+    /// changes lanes. The forward base still has to last two ticks.
+    pub(super) fn base_survives_first_sortie(g: &Game, pid: usize, to: Pos) -> bool {
         Self::aircraft_city_base(g, pid, to)
             .is_none_or(|city| Self::air_base_survives_ticks(g, city, 2.0))
     }

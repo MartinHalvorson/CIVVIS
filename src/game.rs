@@ -659,8 +659,9 @@ mod enkidu;
 /// The follower beliefs India gains from religions that are not a city's
 /// majority. See `game/follower_beliefs.rs`.
 mod follower_beliefs;
+mod research_alliance;
 pub use emergencies::EmergencyMarks;
-pub(crate) use emergencies::{emergency_is_a_war, emergency_is_aid};
+pub(crate) use emergencies::{emergency_is_a_war, emergency_is_aid, emergency_strength_loss};
 /// What a nuclear detonation does to one tile of ground. See
 /// `game/nuclear_blast.rs`.
 mod nuclear_blast;
@@ -707,7 +708,7 @@ pub(crate) use movement::MovementTables;
 mod new_game;
 /// Pathfinding: unit routes, route steps, movement relaxation, reach and
 /// flow fields. See `game/pathfinding.rs`.
-mod pathfinding;
+pub(crate) mod pathfinding;
 /// Policy cards: government slots, fitting and pruning a deck, and the cards
 /// available. See `game/policy_cards.rs`.
 mod policy_cards;
@@ -869,6 +870,9 @@ mod monopoly_census_tests;
 /// removes one — so the count a map starts with is the count it ends with.
 #[cfg(test)]
 mod natural_wonder_permanence_tests;
+
+#[cfg(test)]
+mod kupe_at_sea_tests;
 
 #[cfg(test)]
 mod national_park_tests;

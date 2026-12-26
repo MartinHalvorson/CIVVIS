@@ -44,7 +44,10 @@
 //! together. With none, the old rules play on.
 //!
 //! A seat with a city, a Settler at sea and every board with the gene off
-//! are untouched. A person's soldier counts as the threat it already is
+//! are untouched, but for a simulated seat that opens at sea (Kupe,
+//! `maori_founds_from_the_sea.rs`): it has spent its first turns sailing, and
+//! one such seat then walked the land for 26 turns between two better sites.
+//! A person's soldier counts as the threat it already is
 //! under `person-units-threaten-civilians`: parking a Scout beside the first
 //! Settler now gets the capital founded, not chased off.
 use super::civilian_safety::REACH_SCAN_RADIUS;
@@ -67,7 +70,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> bool {
-        if !self.capital_founds_before_it_flees {
+        if !(self.capital_founds_before_it_flees || Self::opened_at_sea(g, pid)) {
             return false;
         }
         if !g.player_city_ids(pid).is_empty() {
@@ -130,7 +133,9 @@ impl AdvancedAi {
         planned: Option<Pos>,
         target: Option<Pos>,
     ) -> bool {
-        if !self.capital_founds_before_it_flees || !g.player_city_ids(pid).is_empty() {
+        if !(self.capital_founds_before_it_flees || Self::opened_at_sea(g, pid))
+            || !g.player_city_ids(pid).is_empty()
+        {
             return false;
         }
         let Some(unit) = g.units.get(&uid) else {

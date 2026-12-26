@@ -2963,7 +2963,7 @@ fn surplus_market_clears_multiple_deals_every_two_turns_and_preserves_legacy() {
 
     // Modern AI clears multiple surplus deals on a 2-turn cadence (duplicate luxury,
     // missing amenity luxury, and non-Diplomatic Favor).
-    let mut modern_game = base.clone();
+    let mut modern_game = base;
     AdvancedAi::targeting(VictoryTarget::Science).strategic_bilateral_trade(
         &mut modern_game,
         0,
@@ -2977,31 +2977,27 @@ fn surplus_market_clears_multiple_deals_every_two_turns_and_preserves_legacy() {
         "modern seat should clear multiple surplus deals in one cycle, closed {deals_closed}"
     );
 
-    // Live frames hold static host deal quotes for a single exchange per turn.
-    let mut live_game = base;
-    let observed_pos = live_game.cities[&live_game.player_city_ids(0)[0]].pos;
-    std::sync::Arc::make_mut(&mut live_game.host_observed).insert(observed_pos);
-    let logged_before = live_game
-        .log
-        .iter()
-        .filter(|(_, act)| matches!(act, Action::Trade { .. }))
-        .count();
-    AdvancedAi::targeting(VictoryTarget::Science).strategic_bilateral_trade(
-        &mut live_game,
-        0,
-        None,
-        GrandStrategy::Science,
-    );
-    let logged_after = live_game
-        .log
-        .iter()
-        .filter(|(_, act)| matches!(act, Action::Trade { .. }))
-        .count();
-    assert_eq!(
-        logged_after - logged_before,
-        1,
-        "live frames must cap surplus clearing at one exported Trade per frame"
-    );
+    // A live board keeps the one deal of the 6-turn cadence and nothing between:
+    // its own market turns are in `civvis_orders/luxury_market.rs`.
+    for (turn, trades) in [(2, 0), (6, 1)] {
+        let mut live_game = surplus_market_board(turn);
+        let observed_pos = live_game.cities[&live_game.player_city_ids(0)[0]].pos;
+        std::sync::Arc::make_mut(&mut live_game.host_observed).insert(observed_pos);
+        let logged = |game: &Game| {
+            game.log
+                .iter()
+                .filter(|(_, act)| matches!(act, Action::Trade { .. }))
+                .count()
+        };
+        let before = logged(&live_game);
+        AdvancedAi::targeting(VictoryTarget::Science).strategic_bilateral_trade(
+            &mut live_game,
+            0,
+            None,
+            GrandStrategy::Science,
+        );
+        assert_eq!(logged(&live_game) - before, trades, "live turn {turn}");
+    }
 }
 
 #[test]
