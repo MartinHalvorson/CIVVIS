@@ -8662,6 +8662,24 @@ The shipped panel orders the repair with no plot, because the city "already has 
 building" (`BuildBuilding` in `ProductionPanel.lua`). The control mod looked for
 ground instead and would have refused its own order; it asks the city first now.
 
+## Two incomes that are the player's (2026-12-25)
+
+The library adds a civilization's Science, Culture, Gold and Faith up from its cities and
+then from a list of its own: beliefs, Envoys, tributaries, Delegations, alliances
+(`a391dc`, `8ddeb4`, `9fda90`). Two of ours were off.
+
+**Gold for each Envoy** (Merchant Confederation, a City-State Emergency's prize) counts
+every Envoy that counts in the city-state (`9a8714`): Amani's two and Puppeteer's doubling
+with those sent. CIVVIS counted those sent. In 420 logged games the card went in or out
+three times with Amani established in a city-state. Gold a turn moved by 57.0 for 57
+Envoys and by 10 for 10, her two among them both times; the third time four other Gold a
+turn moved with it.
+
+**The Faith of a Religious Alliance at Level 3**, 1 for each citizen who follows the
+religion the ally founded, is paid to the player (`925d04`). CIVVIS paid it into the city,
+where Amenities and a rival's handicap took their percentages of it. No logged game has
+had a Religious Alliance at Level 3 to measure.
+
 ## An Alliance is a Defensive Pact (2026-12-24)
 
 `LOC_DIPLOACTION_ALLIANCE_DESCRIPTION`: "Allies may not go to war, automatically have
