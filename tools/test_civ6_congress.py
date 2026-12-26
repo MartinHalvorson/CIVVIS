@@ -57,6 +57,15 @@ class TheRows(unittest.TestCase):
         self.assertEqual((trade["a/guest_route_gold"], trade["b/embargo"]), (4, True))
         self.assertEqual((trade["a/in_code"], trade["b/in_code"]), ("", ""))
 
+    def test_the_shipped_files_say_true_where_the_database_has_1(self):
+        def rows(yes, no):
+            return congress.project(tables(
+                {"TRADE_TREATY": (None, None)},
+                ("TRADE_TREATY", "2", "TRADE_ROUTE_DISABLE",
+                 {"Domestic": no, "InternationalMajors": yes, "InternationalMinors": no}),
+            ))
+        self.assertEqual(rows("true", "false"), rows("1", "0"))
+
     def test_what_has_no_field_is_said_in_words(self):
         def said(what, arguments):
             row = congress.project(tables({"LUXURY": (None, None)}, ("LUXURY", "1", what, arguments)))

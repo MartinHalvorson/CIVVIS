@@ -206,6 +206,27 @@ fn computer_seats_split_the_scarce_races_and_the_rest_play_for_culture() {
 }
 
 #[test]
+fn a_bench_seat_that_plays_as_a_live_one_opens_as_the_live_seat_does() {
+    for rung in ["prince", "deity"] {
+        let mut g = opening(6);
+        for player in g.players.iter_mut().take(6) {
+            player.civ = "Rome".into();
+        }
+        g.difficulty = rung.to_string();
+        assert_eq!(openings(&g, 6)[5], Some(VictoryTarget::Diplomacy));
+        let mut live = g.clone();
+        Arc::make_mut(&mut live.host_observed).insert((4, 8));
+        let filmed = choice(&live);
+        for pid in 0..6 {
+            let mut ai = adaptive();
+            ai.set_keeps_its_assignment();
+            ai.choose_early_victory(&g, pid);
+            assert_eq!(ai.victory_target(), filmed, "seat {pid} at {rung}");
+        }
+    }
+}
+
+#[test]
 fn a_small_table_far_above_level_terms_leaves_the_congress_alone() {
     use VictoryTarget::{Culture, Diplomacy, Religion, Science};
     let mut g = opening(4);
@@ -934,7 +955,7 @@ fn a_live_seat_above_prince_keeps_a_contested_religion() {
     g.host_observed = Arc::new([(0, 0)].into());
     assert_eq!(choice(&g), None);
 
-    assert!(AdvancedAi::strangers_at_a_bonus(&table(true), 0, 6));
-    assert!(!AdvancedAi::strangers_at_a_bonus(&table(false), 0, 6));
-    assert!(!AdvancedAi::strangers_at_a_bonus(&table(true), 0, 3));
+    assert!(adaptive().strangers_at_a_bonus(&table(true), 0, 6));
+    assert!(!adaptive().strangers_at_a_bonus(&table(false), 0, 6));
+    assert!(!adaptive().strangers_at_a_bonus(&table(true), 0, 3));
 }

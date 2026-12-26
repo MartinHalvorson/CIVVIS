@@ -39,6 +39,7 @@
 "GetCapitalCity": "brg",
 "GetCities": "brg",
 "GetCitizens": "brg",
+"GetCity": "brg",
 "GetCityPlots": "brg",
 "GetCivilizationDescription": "brga",
 "GetCivilizationShortDescription": "brga",

@@ -42,7 +42,7 @@ impl AdvancedAi {
             && Self::has_more_bonuses(g, pid, rival)
             && Self::another_is_no_stronger(g, pid, rival)
             && Self::rivals_without_teams(g, pid).is_some()
-            && !super::battle_planner::mirrored_board(g, pid)
+            && !self.plays_as_a_live_seat(g, pid)
     }
 
     /// Whether `rival` gets no friendship or alliance from us: it is such a
