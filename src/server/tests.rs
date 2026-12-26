@@ -2543,7 +2543,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         // tournaments under charts/").
         "        <div class=\"home-folder\" id=\"otherfolder\">\n",
         "          <a class=\"home-link\" id=\"otherlink\" href=\"/charts/general\" target=\"_top\" ",
-        "title=\"Charts read off the CIVVIS AI agents' games, and the thought exercises played on the simulator.\">Other</a>\n",
+        "title=\"Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.\">Other</a>\n",
         "          <div class=\"home-menu\">\n",
         "            <a class=\"home-link\" href=\"/charts/general\" target=\"_top\">General</a>\n",
         "            <a class=\"home-link\" href=\"/charts/elo-rankings\" target=\"_top\">ELO Rankings</a>\n",

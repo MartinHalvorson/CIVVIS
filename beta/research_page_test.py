@@ -2871,14 +2871,14 @@ class Page(unittest.TestCase):
             '      <a class="site-link" href="../../home/">Home</a>\n'
             '      <div class="site-folder">\n'
             '        <a class="site-link" href="../general/" '
-            'title="Charts read off the CIVVIS AI agents&#8217; games, and the thought exercises played on the simulator.">Other</a>\n'
+            'title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>\n'
             '        <div class="site-menu">\n'
             '          <a class="site-link sub-link" href="../general/" '
             'title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>\n'
             '          <a class="site-link sub-link" href="../elo-rankings/" '
             'title="Compare AI ratings by game setup and track changes over time.">ELO Rankings</a>\n'
             '          <a class="site-link sub-link" href="../tournaments/" '
-            'title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>\n'
+            'title="Series of games that each test a question, in Civilization VI or in the simulator: running, scheduled and finished.">Tournaments</a>\n'
             '          <a class="site-link sub-link" href="./" aria-current="page">Win Analytics</a>\n'
             '          <a class="site-link sub-link" href="../civ-analytics/" '
             'title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>\n'
@@ -2889,7 +2889,7 @@ class Page(unittest.TestCase):
             '          <a class="site-link sub-link" href="../project-chronology/" '
             'title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>\n'
             '          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" '
-            'title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>\n'
+            'title="Charts that AI agents made on their own and the developer has not reviewed yet.">Unreviewed Gen AI Charts</a>\n'
             '          <span class="site-group">Thought exercises</span>\n',
             PAGE,
         )
