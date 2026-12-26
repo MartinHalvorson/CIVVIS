@@ -577,6 +577,7 @@ impl AdvancedAi {
             self.close_raid_when_paid(g, pid, plan, &raid);
             return false;
         }
+        self.note_lone_settlers(g, pid);
         // `raid-takes-the-lone-settler`: with nothing for the stock raid, one
         // unguarded Settler a soldier takes this turn opens it, whatever the
         // army ratio. `None` with the gene off. See
@@ -651,7 +652,7 @@ impl AdvancedAi {
         if lone_settler {
             *g.players[pid]
                 .counters
-                .entry("lone_settler_raids".to_string())
+                .entry("lone_settler:raids".to_string())
                 .or_insert(0) += 1;
         }
         if edge {

@@ -8652,6 +8652,7 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "eoe"
                 | "faith_strike"
                 | "heretic_hunt"
+                | "lone_settler"
                 | "one_war"
                 | "pad_raid"
                 | "player"

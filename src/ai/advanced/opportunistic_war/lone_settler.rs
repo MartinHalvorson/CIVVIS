@@ -82,24 +82,7 @@ impl AdvancedAi {
 
     /// [`Self::lone_settler_raid`] with the soldier that takes the Settler.
     pub(crate) fn lone_settler_plan(&self, g: &Game, pid: usize) -> Option<(RaidOpportunity, u32)> {
-        if !self.raid_takes_the_lone_settler
-            || self.raid_war.is_some()
-            || g.turn < g.standard_duration(RAID_MIN_TURN)
-            || g.turn < self.peace_until
-            || g.player_city_ids(pid).is_empty()
-        {
-            return None;
-        }
-        if g.players
-            .iter()
-            .any(|other| other.id != pid && other.is_major() && g.is_at_war(pid, other.id))
-        {
-            return None;
-        }
-        // A Settler is a prize when there is land of ours to put it on. One of
-        // our own on the road does not unmake it: a seat handed a second
-        // Settler on turn 20 founded with both (#10664).
-        if !self.base.has_practical_settle_site(g, pid) {
+        if !self.lone_settler_rules_hold(g, pid) {
             return None;
         }
         // Nearest first; a city's only soldier leaves it last.
@@ -113,18 +96,7 @@ impl AdvancedAi {
             .into_iter()
             .map(|cid| g.cities[&cid].pos)
             .collect();
-        for action in g.legal_actions_within(pid, ActionFamilies::DIPLOMACY) {
-            let Action::DeclareWar { player: target } = action else {
-                continue;
-            };
-            let rival = &g.players[target];
-            if !rival.alive
-                || !rival.is_major()
-                || !g.has_met(pid, target)
-                || !self.campaign_target_legal(g, pid, target)
-            {
-                continue;
-            }
+        for target in self.lone_settler_targets(g, pid) {
             let prizes = self.lone_settlers_of(g, pid, target, &visible, &homes);
             if prizes.is_empty() {
                 continue;
@@ -139,8 +111,11 @@ impl AdvancedAi {
             {
                 continue;
             }
-            for prize in prizes {
-                let goal = prize.pos();
+            for (_, goal) in prizes {
+                let prize = RaidPrize::Settler {
+                    pos: goal,
+                    value: SETTLER_PRIZE,
+                };
                 let mut near: Vec<(bool, i32, u32)> = strikers
                     .iter()
                     .filter_map(|striker| {
@@ -241,6 +216,86 @@ impl AdvancedAi {
         g.units.get(&uid).is_some_and(|unit| unit.pos == goal)
     }
 
+    /// The raid's standing rules, and land of ours for the Settler.
+    fn lone_settler_rules_hold(&self, g: &Game, pid: usize) -> bool {
+        if !self.raid_takes_the_lone_settler
+            || self.raid_war.is_some()
+            || g.turn < g.standard_duration(RAID_MIN_TURN)
+            || g.turn < self.peace_until
+            || g.player_city_ids(pid).is_empty()
+        {
+            return false;
+        }
+        if g.players
+            .iter()
+            .any(|other| other.id != pid && other.is_major() && g.is_at_war(pid, other.id))
+        {
+            return false;
+        }
+        // A Settler is a prize when there is land of ours to put it on. One of
+        // our own on the road does not unmake it: a seat handed a second
+        // Settler on turn 20 founded with both (#10664).
+        self.base.has_practical_settle_site(g, pid)
+    }
+
+    /// The majors the game lets us declare on now.
+    fn lone_settler_targets(&self, g: &Game, pid: usize) -> Vec<usize> {
+        g.legal_actions_within(pid, ActionFamilies::DIPLOMACY)
+            .into_iter()
+            .filter_map(|action| match action {
+                Action::DeclareWar { player } => Some(player),
+                _ => None,
+            })
+            .filter(|&target| {
+                let rival = &g.players[target];
+                rival.alive
+                    && rival.is_major()
+                    && g.has_met(pid, target)
+                    && self.campaign_target_legal(g, pid, target)
+            })
+            .collect()
+    }
+
+    /// The pilot's census (#10664): the lone Settlers this seat sees at all
+    /// while the standing rules hold, so the read can tell a rule short of
+    /// chances from one short of reach. `lone_settler:seen` counts a Settler
+    /// once (`lone_settler:seen_60` when first seen before turn 60) and
+    /// `lone_settler:turns` once a turn it is seen. The keys are agent notes
+    /// (`game::is_agent_note`), so a seat that plans on its own view keeps
+    /// them.
+    pub(crate) fn note_lone_settlers(&mut self, g: &mut Game, pid: usize) {
+        if !self.lone_settler_rules_hold(g, pid) {
+            return;
+        }
+        let visible = self.battlefront_visibility(g, pid);
+        let homes: Vec<Pos> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .map(|cid| g.cities[&cid].pos)
+            .collect();
+        let mut seen = Vec::new();
+        for target in self.lone_settler_targets(g, pid) {
+            seen.extend(
+                self.lone_settlers_of(g, pid, target, &visible, &homes)
+                    .into_iter()
+                    .map(|(uid, _)| uid),
+            );
+        }
+        let early = g.turn < g.standard_duration(60);
+        for uid in seen {
+            let first = self.lone_settlers_noted.insert(uid);
+            for (key, counts) in [
+                ("lone_settler:turns", true),
+                ("lone_settler:seen", first),
+                ("lone_settler:seen_60", first && early),
+            ] {
+                if counts {
+                    *g.players[pid].counters.entry(key.to_string()).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+
     /// The Settlers of `target` this rule may take: in our sight, outside a
     /// city, within [`RAID_SETTLER_HOME_RADIUS`] of a city of ours, with no
     /// other player's soldier on or beside them (the stock test) and none of
@@ -252,7 +307,7 @@ impl AdvancedAi {
         target: usize,
         visible: &crate::world::TileBits,
         homes: &[Pos],
-    ) -> Vec<RaidPrize> {
+    ) -> Vec<(u32, Pos)> {
         let soldier = |uid: &u32| {
             let unit = &g.units[uid];
             unit.owner != pid
@@ -285,10 +340,7 @@ impl AdvancedAi {
                         && self.battlefront_unit_visible(g, pid, other.id)
                 })
             })
-            .map(|unit| RaidPrize::Settler {
-                pos: unit.pos,
-                value: SETTLER_PRIZE,
-            })
+            .map(|unit| (unit.id, unit.pos))
             .collect()
     }
 

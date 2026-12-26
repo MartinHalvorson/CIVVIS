@@ -2381,6 +2381,17 @@ struct Row {
     /// Settlers counted as prizes at the raids' declarations.
     #[serde(default)]
     raid_settler_prizes: i64,
+    /// `raid-takes-the-lone-settler` (#10664's pilot): the raids it opened,
+    /// and its census of lone Settlers seen: once a Settler, once a Settler
+    /// first seen before turn 60, once a Settler-turn.
+    #[serde(default)]
+    lone_settler_raids: i64,
+    #[serde(default)]
+    lone_settlers_seen: i64,
+    #[serde(default)]
+    lone_settlers_seen_60: i64,
+    #[serde(default)]
+    lone_settler_turns: i64,
     /// ⭐ WHERE THIS SEAT STOOD IN THE TWO LANES THAT ACTUALLY BEAT US, and
     /// where the best rival stood.
     ///
@@ -3795,6 +3806,10 @@ fn row_for_seat(
         religious_lost: counter("religious_lost_to_barbarians"),
         pillages: counter("pillages"),
         raid_settler_prizes: counter("raid_prize:settler"),
+        lone_settler_raids: counter("lone_settler:raids"),
+        lone_settlers_seen: counter("lone_settler:seen"),
+        lone_settlers_seen_60: counter("lone_settler:seen_60"),
+        lone_settler_turns: counter("lone_settler:turns"),
         commit_made: counter("commit:made"),
         commit_completed: counter("commit:completed"),
         commit_retargeted: counter("commit:retargeted"),
@@ -8984,6 +8999,10 @@ mod tests {
             religious_lost: 0,
             pillages: 0,
             raid_settler_prizes: 0,
+            lone_settler_raids: 0,
+            lone_settlers_seen: 0,
+            lone_settlers_seen_60: 0,
+            lone_settler_turns: 0,
             commit_made: 0,
             commit_completed: 0,
             commit_retargeted: 0,

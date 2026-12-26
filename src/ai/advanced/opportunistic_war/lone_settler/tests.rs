@@ -93,6 +93,16 @@ fn lone_settler(gap: i32) -> (Game, u32, u32) {
         .min()
         .expect("the fixture has a tile for the Settler");
     let settler = game.spawn_test_unit("settler", 1, settler_at);
+    if gap > 2 {
+        // Past a Warrior's sight: a Builder of ours beside the Settler is
+        // the eyes, so the test reads the walk and not the fog.
+        let eyes = game
+            .nbrs(settler_at)
+            .into_iter()
+            .find(|position| open(&game, *position))
+            .expect("an open tile beside the Settler");
+        game.spawn_test_unit("builder", 0, eyes);
+    }
     for _ in 0..10 {
         let home = game
             .map
@@ -244,7 +254,7 @@ fn the_turn_declares_and_takes_the_settler() {
             "the Settler {gap} tiles away is ours, or already a city of ours"
         );
         let counter = |key: &str| game.players[0].counters.get(key).copied().unwrap_or(0);
-        assert_eq!(counter("lone_settler_raids"), 1);
+        assert_eq!(counter("lone_settler:raids"), 1);
         assert_eq!(counter("raid_wars"), 1);
         assert_eq!(counter("captured:settler"), 1);
     }
@@ -263,4 +273,18 @@ fn the_capture_is_sent_with_the_declaration() {
     assert!(ai.take_the_lone_settler(&mut game, 0, striker, &raid));
     assert_eq!(game.units[&settler].owner, 0);
     assert_eq!(game.units[&warrior].pos, game.units[&settler].pos);
+}
+
+/// The pilot's census counts a Settler once and a Settler-turn each time it
+/// is seen, whether or not a soldier of ours can reach it.
+#[test]
+fn the_census_counts_a_settler_once() {
+    let (mut game, _, _) = lone_settler(4);
+    let mut ai = science_seat();
+    ai.note_lone_settlers(&mut game, 0);
+    ai.note_lone_settlers(&mut game, 0);
+    let counter = |key: &str| game.players[0].counters.get(key).copied().unwrap_or(0);
+    assert_eq!(counter("lone_settler:seen"), 1);
+    assert_eq!(counter("lone_settler:seen_60"), 1);
+    assert_eq!(counter("lone_settler:turns"), 2);
 }

@@ -3944,6 +3944,8 @@ pub struct AdvancedAi {
     /// whatever the army ratio and the seat's lane. Opt-in, off. See
     /// `advanced/opportunistic_war/lone_settler.rs`.
     pub raid_takes_the_lone_settler: bool,
+    /// The lone Settlers [`Self::note_lone_settlers`] has counted, by unit.
+    lone_settlers_noted: std::collections::BTreeSet<u32>,
     /// The raid `opportunistic_war` opened and has not yet closed.
     raid_war: Option<opportunistic_war::RaidWar>,
 
