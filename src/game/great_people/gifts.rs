@@ -8,8 +8,10 @@
 //! eight of eight logged games and Imhotep's 175 Production paid 87.5.
 
 use super::*;
-use crate::rules::{CityKeepsakes, GreatPersonGifts, GreatPersonSpec};
+use crate::rules::{CityKeepsakes, GreatPersonBuildingYields, GreatPersonGifts, GreatPersonSpec};
 
+#[cfg(test)]
+mod late_cities_tests;
 #[cfg(test)]
 pub(super) mod tests;
 
@@ -21,6 +23,22 @@ impl Game {
             return 0.0;
         }
         counters.get(counter).copied().unwrap_or(0) as f64
+    }
+
+    /// What every Library, University, Research Lab, Workshop and Factory of
+    /// this player gets from the people they have used.
+    pub(in crate::game) fn great_person_building_yields(
+        &self,
+        pid: usize,
+    ) -> GreatPersonBuildingYields {
+        let given = |counter| self.great_person_bonus(pid, counter) as i16;
+        GreatPersonBuildingYields {
+            library_science: given("great_person:library_science"),
+            university_science: given("great_person:university_science"),
+            research_lab_science: given("great_person:research_lab_science"),
+            workshop_culture: given("great_person:workshop_culture"),
+            factory_production: given("great_person:factory_production"),
+        }
     }
 
     pub(super) fn grant_great_person_gifts(&mut self, pid: usize, spec: &GreatPersonSpec) {
@@ -313,8 +331,42 @@ impl Game {
         for city in self.player_city_ids(pid) {
             let mut keeps = kept.get(&city).copied().unwrap_or_default();
             keeps.add(&everywhere);
+            keeps.missed = self.cities[&city].keepsakes.missed;
             if self.cities[&city].keepsakes != keeps {
                 self.cities.get_mut(&city).unwrap().keepsakes = keeps;
+            }
+        }
+    }
+
+    /// Tell a live board which of its cities came too late for whom. A city
+    /// that is not named missed nobody.
+    pub(crate) fn set_missed_great_people(
+        &mut self,
+        pid: usize,
+        missed: &[(Pos, BTreeSet<String>)],
+    ) {
+        for city in self.player_city_ids(pid) {
+            let names = (missed.iter())
+                .filter(|(at, _)| *at == self.cities[&city].pos)
+                .flat_map(|(_, names)| names);
+            let people: Vec<&GreatPersonSpec> = names
+                .filter_map(|name| self.rules.great_people.get(name.as_str()))
+                .collect();
+            let given = |effect: &str| -> i16 {
+                let amounts = people
+                    .iter()
+                    .filter_map(|person| person.effects.get(effect));
+                amounts.sum::<f64>().round() as i16
+            };
+            let missed = GreatPersonBuildingYields {
+                library_science: given("libraries_science"),
+                university_science: given("universities_science"),
+                research_lab_science: given("research_labs_science"),
+                workshop_culture: given("workshops_culture"),
+                factory_production: given("factories_production"),
+            };
+            if self.cities[&city].keepsakes.missed != missed {
+                self.cities.get_mut(&city).unwrap().keepsakes.missed = missed;
             }
         }
     }

@@ -229,9 +229,11 @@ impl Game {
             .rules
             .parameters
             .loyalty_after_transferred_by_combat_owner_before_occupation;
+        let missed = self.great_person_building_yields(new_owner);
         {
             let city = self.cities.get_mut(&cid).unwrap();
             city.owner = new_owner;
+            city.keepsakes.missed = missed;
             for held in &city.owned_tiles {
                 self.map.tiles.get_mut(held).unwrap().still_walked = false;
             }
@@ -847,9 +849,11 @@ impl Game {
             .collect();
         let restored_to_game = !self.players[original_owner].alive;
         let had_palace = self.palace_before_handover(cid, original_owner);
+        let missed = self.great_person_building_yields(original_owner);
         {
             let city = self.cities.get_mut(&cid).unwrap();
             city.owner = original_owner;
+            city.keepsakes.missed = missed;
             for held in &city.owned_tiles {
                 self.map.tiles.get_mut(held).unwrap().still_walked = false;
             }

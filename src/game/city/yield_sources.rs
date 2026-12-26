@@ -811,6 +811,7 @@ impl Game {
                             .get("great_person:library_science")
                             .copied()
                             .unwrap_or(0) as f64
+                            - f64::from(city.keepsakes.missed.library_science)
                     });
                     if v != 0.0 {
                         yields.science += v;
@@ -824,6 +825,7 @@ impl Game {
                             .get("great_person:university_science")
                             .copied()
                             .unwrap_or(0) as f64
+                            - f64::from(city.keepsakes.missed.university_science)
                     });
                     if v != 0.0 {
                         yields.science += v;
@@ -837,6 +839,7 @@ impl Game {
                             .get("great_person:research_lab_science")
                             .copied()
                             .unwrap_or(0) as f64
+                            - f64::from(city.keepsakes.missed.research_lab_science)
                     });
                     if v != 0.0 {
                         yields.science += v;
@@ -850,6 +853,7 @@ impl Game {
                             .get("great_person:workshop_culture")
                             .copied()
                             .unwrap_or(0) as f64
+                            - f64::from(city.keepsakes.missed.workshop_culture)
                     });
                     if v != 0.0 {
                         yields.culture += v;
@@ -1007,22 +1011,26 @@ impl Game {
                         .counters
                         .get("great_person:library_science")
                         .copied()
-                        .unwrap_or(0) as f64,
+                        .unwrap_or(0) as f64
+                        - f64::from(city.keepsakes.missed.library_science),
                     player
                         .counters
                         .get("great_person:university_science")
                         .copied()
-                        .unwrap_or(0) as f64,
+                        .unwrap_or(0) as f64
+                        - f64::from(city.keepsakes.missed.university_science),
                     player
                         .counters
                         .get("great_person:research_lab_science")
                         .copied()
-                        .unwrap_or(0) as f64,
+                        .unwrap_or(0) as f64
+                        - f64::from(city.keepsakes.missed.research_lab_science),
                     player
                         .counters
                         .get("great_person:workshop_culture")
                         .copied()
-                        .unwrap_or(0) as f64,
+                        .unwrap_or(0) as f64
+                        - f64::from(city.keepsakes.missed.workshop_culture),
                 )
             };
         let any_gp_building = gp_library != 0.0
