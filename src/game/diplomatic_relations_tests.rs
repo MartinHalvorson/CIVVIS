@@ -534,13 +534,21 @@ fn a_captured_city_lost_again_is_refunded_at_the_peace() {
     game.do_keep_city(1, target).unwrap();
     // Its founder is charged for taking it back in this war, too.
     let retaken = game.cities[&target].occupation_grievance.unwrap();
+    let balance = |game: &Game| {
+        let held = |by: usize, against: usize| {
+            let held = game.players[by].grievances.get(&against);
+            held.copied().unwrap_or(0.0)
+        };
+        held(1, 0) - held(0, 1)
+    };
     assert!(
-        (game.players[1].grievances[&0] - declaration - charge + retaken).abs() < 1e-9,
+        (balance(&game) - declaration - charge + retaken).abs() < 1e-9,
         "the first charge does not come back while the war lasts"
     );
     game.turn += game.standard_duration(WAR_MIN_TURNS);
     game.do_make_peace(0, 1).unwrap();
-    assert!((game.players[1].grievances[&0] - declaration + retaken).abs() < 1e-9);
+    // The first charge is refunded, and the city its founder kept is charged again.
+    assert!((balance(&game) - declaration + 2.0 * retaken).abs() < 1e-9);
     assert!(!game.wars.contains_key(&pair(0, 1)));
 }
 

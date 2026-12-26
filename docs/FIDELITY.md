@@ -9125,7 +9125,9 @@ city-states' too.
 
 One logged city shows it. We founded Birmingham, lost it and took it back in the war
 (`civvis-t11-20261213T130646Z`, t165, 5 Citizens): the balance moved 35 against us, which
-is a Surprise War's 75 less 40 for a city of 5 where the average is 11.
+is a Surprise War's 75 less 40 for a city of 5 where the average is 11. Arpinum, the
+rival's own, had cost 138 five turns before: 75 less 6 for a city of 10, twice, because
+Public Relations was in force against the rival.
 
 **Friends and allies feel a quarter of their share** (`SHARE_WAR_GRIEVANCES_DEFENSIVE_PERCENT`
 25) when the one who takes or razes a city holds Grievances against its loser, and when
@@ -11998,14 +12000,15 @@ theirs begins, at any game speed (`TurnsActive` 10):
 100 percent, so that his Surprise War "only counts as a Formal War for the purpose
 of warmongering and war weariness". Five logged ones added 100 Grievances (one of
 them 200, under the Public Relations resolution, which doubles them), where
-Chandragupta's three added 150. We charged
-150, and a Surprise War's price for each city taken and each blow struck.
+Chandragupta's three added 150. The 100 percent is asked for the declaration alone
+(`+0x11d8` in the shipped library, one reader for Grievances): his cities cost a
+Surprise War's 75 and 225, like anybody's.
 `TRAIT_TERRITORIAL_WAR_PREREQ_OVERRIDE` lets Chandragupta declare a War of
 Territorial Expansion with Military Training, where everybody else needs
 Mobilization.
 
 **From the rows alone:** Chandragupta's 5 Strength and his earlier civic, what
-Cyrus's cities and blows cost, everything of Robert's (no game logged a War of
+Cyrus's blows cost, everything of Robert's (no game logged a War of
 Liberation), and Curtin's freed city. What a Surprise War of Cyrus costs his enemy
 in War Weariness is not known; we leave it at 150 percent.
 
