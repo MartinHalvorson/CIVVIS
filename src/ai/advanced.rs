@@ -19330,6 +19330,9 @@ impl AdvancedAi {
                 .or_default()
                 .insert(key.to_owned());
         }
+        // `duel-grows-first-then-guards`: a hint names no early Walls either.
+        // The board is thrown away, so nothing is given back.
+        let _ = preview.hold_the_early_walls(&mut board, pid);
         // The danger veto saw the unmodified preview board in the old path.
         // Snapshot it before clearing the queue or reserving new district sites.
         let in_reach_of_war = self.hint_city_in_reach_of_war(&board, pid, city);

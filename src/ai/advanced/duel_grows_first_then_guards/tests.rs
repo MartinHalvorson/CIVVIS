@@ -201,3 +201,37 @@ fn the_clock_doubles_at_standard_speed() {
     g.turn = 121;
     assert!(on().hold_the_early_walls(&mut g, 0).is_none());
 }
+
+/// The live production hint is made on its own board, after the turn has given
+/// the host's refusals back: it must hold the Walls again.
+#[test]
+fn a_production_hint_names_no_early_walls() {
+    for turn in [60, 61] {
+        let (mut g, cities) = board(2, turn);
+        g.at_war.insert((0, 1));
+        let near = at(12, 8);
+        for pos in g.map.neighbors(near).into_iter().take(3) {
+            g.spawn_test_unit("swordsman", 1, pos);
+        }
+        // The host refuses every unit here, so the Walls are what is left.
+        let units = g.rules.units.keys().map(|unit| {
+            Game::production_block_key(&Item::Unit {
+                unit: Name::new(unit),
+            })
+        });
+        let refused = BTreeMap::from([(cities[1], units.collect())]);
+        g.replace_blocked_production(refused);
+        g.cities.get_mut(&cities[1]).unwrap().last_attacked = turn;
+        let hint = |mut ai: AdvancedAi| {
+            ai.base.book_pos = 4;
+            ai.plan = Some(StrategicPlan {
+                threatened_city: Some(cities[1]),
+                ..plan(turn)
+            });
+            ai.preview_live_production(&g, 0, cities[1])
+        };
+        let off = AdvancedAi::targeting(VictoryTarget::Domination);
+        assert_eq!(hint(off), Some(walls()), "turn {turn}");
+        assert_eq!(hint(on()) == Some(walls()), turn == 61, "turn {turn}");
+    }
+}
