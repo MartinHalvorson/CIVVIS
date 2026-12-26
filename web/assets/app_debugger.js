@@ -2351,11 +2351,15 @@ function debugDrawLane(key, model) {
   // open rail ahead of the marker, or behind it once the marker is far
   // along, and only while a click would travel.
   if (lane.travel) {
-    const call = !debugTravelKnown && !!model.travel;
+    const from = at(shown ?? model.turn), centre = from <= 60 ? (from + 100) / 2 : from / 2;
+    // On a phone's short rail the words can only stand under the marker, which
+    // left "Click" and "vel" to be read: they wait until there is room.
+    const middle = Math.min(Math.max(120, centre / 100 * travel), travel - 120);
+    const room = !travel || Math.abs(middle - from / 100 * travel) > 120;
+    const call = !debugTravelKnown && !!model.travel && room;
     // One that is going is left to go.
     if (call || !lane.travel.classList.contains("dbg-travel-gone")) lane.travel.hidden = !call;
     if (call) {
-      const from = at(shown ?? model.turn), centre = from <= 60 ? (from + 100) / 2 : from / 2;
       debugPlace(lane.travel, `left:clamp(120px, ${centre.toFixed(1)}%, calc(100% - 120px))`);
     }
   }
@@ -2368,8 +2372,17 @@ function debugDrawLane(key, model) {
       if (lane.fork.textContent !== `⑂ ${branches}`) lane.fork.textContent = `⑂ ${branches}`;
     }
   }
+  // Eras a short rail stands close together lay over each other's names ("Anc
+  // Cla Me Re In"). The latest keeps its name, and each before it that clears
+  // the next name kept; a line without one still marks its turn.
+  const begun = (model.eras || []).filter(era => era.turn >= lo && era.turn <= hi), named = new Set();
+  let clear = Infinity;
+  for (const era of [...begun].sort((one, other) => other.turn - one.turn)) {
+    if (travel && along(era.turn) + debugNameWidth(debugEraName(era)) - 6 > clear) continue;
+    named.add(era); clear = along(era.turn);
+  }
   debugDrawn(lane.marks,
-    (model.eras || []).filter(era => era.turn >= lo && era.turn <= hi).map(era =>
+    begun.map(era => !named.has(era) ? `<u style="left:${at(era.turn)}%${moved(era.turn)}"></u>` :
       `<u${era.both ? ` class="dbg-both${era.still ? " dbg-still" : ""}"` : ""} style="left:${at(era.turn)}%${moved(era.turn)}"><b data-dbg-turn="${era.turn}" title="The ${escapeAttr(titleCase(String(era.name || `era ${era.era}`)))} era began on turn ${era.turn}. Click to go there">${
         escapeAttr(titleCase(String(era.name || `era ${era.era}`)))}</b></u>`).join("") +
     (model.lines

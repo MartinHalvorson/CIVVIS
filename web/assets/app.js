@@ -6968,11 +6968,11 @@ function reignSummary(st) {
   const stat = (value, label) =>
     `<span class="reign-stat"><b>${escapeAttr(value)}</b><small>${escapeAttr(label)}</small></span>`;
   return `<span class="reign" aria-label="Your reign">` +
-    stat(Math.round(me.score || 0).toLocaleString(), `Score · ${rank} of ${majors.length}`) +
+    stat(Math.round(me.score || 0).toLocaleString(), `Score · ${rank}\u00a0of\u00a0${majors.length}`) +
     stat(me.cities ?? 0, me.cities === 1 ? "City" : "Cities") +
     stat(me.population ?? 0, "Population") +
     stat((st.me?.techs || []).length, "Technologies") +
-    stat(me.wonder_count ?? 0, "Wonders") + `</span>`;
+    stat(me.wonder_count ?? 0, me.wonder_count === 1 ? "Wonder" : "Wonders") + `</span>`;
 }
 // A new game on the public site starts from choosing a civilization, the same
 // way the first one did, not by re-rolling this world's settings unasked.
@@ -28357,7 +28357,7 @@ function playerHudOverview() {
         const focusLabel = isFocus ? (SPEC ? "Viewed civilization · " : "Your civilization · ") : "";
         const capital = empireCapitalFrom(capitals, player.id);
         const empireTitle = capital
-          ? `View ${player.civ}'s empire from its capital, ${capital.name}`
+          ? `View ${civPossessive(player.civ)} empire from its capital, ${capital.name}`
           : `${player.civ} has no capital to view`;
         return `<div class="victory-entry${isFocus ? " focus-player" : ""}" data-key="${player.id}" data-victory-focus="${isFocus}" ` +
           `style="--civ:${pcol(player.id)}" title="${focusLabel}#${index + 1} ${player.civ}: ${victoryDescription(track.id, metric)}">` +
@@ -28855,7 +28855,7 @@ function drawPlayerHud() {
         : capitalTaken
         ? `View ${p.civ}'s first capital, ${capital.name}` +
           (capitalHolder ? ` — now held by ${capitalHolder.civ}` : " — now in other hands")
-        : `View ${p.civ}'s empire from its capital, ${capital.name}`;
+        : `View ${civPossessive(p.civ)} empire from its capital, ${capital.name}`;
       const alliance = p.alliance;
       const atWar = activeWarPlayers ? activeWarPlayers.has(p.id)
         : p.id === viewSeat ? viewSeatAtWar : p.at_war_with_me;
@@ -33683,9 +33683,9 @@ function drawEvents() {
   const events = held.filter(eventMatchesFilters);
   const narrowed = events.length !== held.length;
   const view = playerView ? `${player.civ} · player log` : "Spectator · combined summary";
-  // The heading has room for a count or a civilization's name. What a
-  // spectator sees anyway stood there as "S…" at every width.
-  const nextScope = narrowed ? `${events.length} of ${held.length}` : playerView ? view : "";
+  // The heading has room for a count. Whose log it is stood there as "S…" for
+  // a spectator and "Ott…" for a player: that is the tooltip's to say.
+  const nextScope = narrowed ? `${events.length} of ${held.length}` : "";
   if (scope.textContent !== nextScope) scope.textContent = nextScope;
   const nextTitle = narrowed
     ? `${view} — ${events.length} of ${held.length} entries match this filter` : view;
@@ -34754,67 +34754,70 @@ let treeKind = null;
 function boostPlural(count, word) {
   if (count === 1) return word;
   // Some names are plural already: "2 Fishing Boats", never "Boatses".
-  if (/boats$/i.test(word)) return word;
+  if (/(boats|walls|infantry|artillery|cavalry)$/i.test(word)) return word;
+  if (/man$/.test(word)) return word.replace(/man$/, "men");
   if (/[^aeiou]y$/i.test(word)) return `${word.slice(0, -1)}ies`;
   if (/(s|x|z|ch|sh)$/i.test(word)) return `${word}es`;
   return `${word}s`;
 }
-// The article follows the sound, not the spelling: it is "a Unit" and "a
-// University" because both open on a /juː/. Those two shapes are the only
-// ones the ruleset's names produce.
+// The article follows the sound, not the spelling: it is "a Unit", "a
+// University" and "a Uranium" because all open on a /juː/.
 function boostArticle(word) {
-  if (/^u(ni|se|ti)/i.test(word)) return "a";
+  if (/^u(ni|se|ti|ran)/i.test(word)) return "a";
   return /^[aeiou]/i.test(word) ? "an" : "a";
 }
 function boostCount(count, word) {
-  return count === 1 ? `${boostArticle(word)} ${word}` : `${count} ${boostPlural(count, word)}`;
+  if (count === 1) return /(boats|walls)$/i.test(word) ? word : `${boostArticle(word)} ${word}`;
+  return `${count} ${boostPlural(count, word)}`;
 }
+// Two counts are not counts of things: a wonder's is the era it must come from
+// at the earliest, a district's is the Appeal of its tile.
 const BOOST_PHRASES = {
-  airbase_foreign_continent: n => `Build an airstrip on another continent`,
-  alliance_level: n => `Reach alliance level ${n}`,
+  airbase_foreign_continent: n => `Build an Aerodrome or Airstrip on another continent`,
+  alliance_level: n => `Have a level ${n} alliance`,
   alliances: n => `Form ${boostCount(n, "alliance")}`,
-  armies: n => `Form ${n} Armies`,
+  armies: n => `Form ${n} Armies or Armadas`,
   artifacts: n => `Excavate ${boostCount(n, "artifact")}`,
   barbs_killed: n => `Kill ${boostCount(n, "barbarian")}`,
   camps: n => `Clear ${boostCount(n, "barbarian camp")}`,
   casus_belli: n => `Declare a war with a casus belli`,
   coastal_city: n => `Found a coastal city`,
-  corps: n => `Form ${n} Corps`,
-  discover_continent: n => `Meet another continent`,
-  government_slots: n => `Hold ${n} government policy slots`,
+  corps: n => `Form ${n} Corps or Fleets`,
+  discover_continent: n => `Discover a second continent`,
+  government_slots: n => `Have ${n} policy slots`,
   great_people: n => `Recruit ${n} Great People`,
   improvements: n => `Build ${boostCount(n, "improvement")}`,
-  land_units: n => `Field ${n} land units`,
+  land_units: n => `Have ${n} land combat units`,
   met_city_states: n => `Meet ${boostCount(n, "city-state")}`,
   met_civ: n => `Meet another civilization`,
   national_park: n => `Found a National Park`,
   natural_wonder: n => `Find a natural wonder`,
   pantheon: n => `Found a pantheon`,
   pop: n => `Grow a city to ${n} population`,
-  received_dow: n => `Be declared war on`,
+  received_dow: n => `Have war declared on you`,
   religion: n => `Found a religion`,
   religion_cities: n => `Convert ${n} cities to your religion`,
-  specialty_districts: n => `Build ${boostCount(n, "specialty district")}`,
-  themed_buildings: n => `Theme ${boostCount(n, "building")}`,
+  specialty_districts: n => n === 1 ? `Build a specialty district` : `Build ${n} different specialty districts`,
+  themed_buildings: n => `Have ${boostCount(n, "themed building")}`,
   total_pop: n => `Reach ${n} total population`,
   trade_routes: n => `Run ${boostCount(n, "trade route")}`,
-  wonder_era: n => `Build ${n} wonders of any era`,
+  wonder_era: n => `Build ${boostArticle(ERA_NAMES[n])} ${titleCase(ERA_NAMES[n])} era or later wonder`,
   wonders: n => `Build ${boostCount(n, "wonder")}`,
 };
 const BOOST_FAMILIES = [
   ["building_near_mountain:", (n, x) => `Build ${boostArticle(x)} ${x} next to a mountain`],
-  ["improvement_on_resource:", (n, x) => `Build ${boostCount(n, x)} on a resource`],
+  ["improvement_on_resource:", (n, x) => `Build ${boostCount(n, x)} on ${n === 1 ? "a resource" : "resources"}`],
   ["improve_resource:", (n, x) => `Improve ${boostCount(n, `${x} resource`)}`],
-  ["district_appeal:", (n, x) => `Build ${boostCount(n, `${x} district`)} on appealing land`],
+  ["district_appeal:", (n, x) => `Have ${boostCount(1, `${x} district`)} with ${n >= 4 ? "Breathtaking Appeal" : `Appeal ${n} or more`}`],
   ["great_person_of:", (n, x) => `Recruit a Great ${x}`],
   ["improvement:", (n, x) => `Build ${boostCount(n, x)}`],
   ["building:", (n, x) => `Build ${boostCount(n, x)}`],
   ["district:", (n, x) => `Build ${boostCount(n, `${x} district`)}`],
-  ["units_of:", (n, x) => `Train ${boostCount(n, x)}`],
+  ["units_of:", (n, x) => `Own ${boostCount(n, x)}`],
   ["kill_with:", (n, x) => `Kill ${boostCount(n, "unit")} with ${boostArticle(x)} ${x}`],
   ["kill_kind:", (n, x) => `Kill ${boostCount(n, x)}`],
   ["trained:", (n, x) => `Train ${boostArticle(x)} ${x}`],
-  ["civic:", (n, x) => `Adopt the ${x.replace(/^The /, "")} civic`],
+  ["civic:", (n, x) => `Complete the ${x.replace(/^The /, "")} civic`],
   ["tech:", (n, x) => `Research ${x}`],
 ];
 function boostRequirement(spec) {
@@ -34832,7 +34835,7 @@ function boostRequirement(spec) {
   }
   if (trigger.startsWith("unit_and_improve:")) {
     const [unit, resource] = trigger.slice("unit_and_improve:".length).split(":");
-    return `Train ${boostArticle(unit)} ${titleCase(unit)} and improve ${titleCase(resource)}`;
+    return `Own ${boostArticle(unit)} ${titleCase(unit)} and improve ${titleCase(resource)}`;
   }
   return `${titleCase(trigger)}${count > 1 ? ` · ${count}` : ""}`;
 }
@@ -34845,6 +34848,8 @@ const TREE_ABILITY_TEXT = {
   land_unit_embark: "Land units embark", ocean_navigation: "Ships cross ocean",
   chop_woods: "Chop woods", chop_rainforest: "Chop rainforest", clear_marsh: "Clear marsh",
   plant_woods: "Plant woods", hill_farms: "Farms on hills",
+  embarked_movement: "+{} Movement for land units at sea", naval_movement: "+{} Movement for ships",
+  diplomatic_visibility: "+{} Diplomatic Visibility",
   harvest_bananas: "Harvest bananas", harvest_copper: "Harvest copper",
   harvest_stone: "Harvest stone", harvest_sea_resources: "Harvest sea resources",
   harvest_farm_resources: "Harvest farm resources",
@@ -34854,18 +34859,27 @@ const TREE_ABILITY_TEXT = {
   corps_fleets: "Corps & fleets", armies_armadas: "Armies & armadas",
   flanking_support: "Flanking & support", airport_transfer: "Air transfers",
   laser_station_projects: "Laser station projects",
+  // Named otherwise, these showed the engine's own word: "Gdr Armor 10".
+  gdr_anti_air_strength: "Giant Death Robot +{} Anti-Air", gdr_movement: "Giant Death Robot +{} Movement",
+  gdr_ranged_vs_district: "Giant Death Robot +{} vs. cities", gdr_armor: "Giant Death Robot +{} when attacked",
+  unit_co2_reduction_pct: "Units emit {}% less CO₂", project_production_pct_per_completion: "+{}% Production toward projects",
+  great_wall_culture_adjacency: "Great Wall beside another: +{} Culture",
+  farm_adjacency_food: "Farm, per Farm beside it: +{} Food", farm_pair_adjacency_food: "Farm, per 2 Farms beside it: +{} Food",
+  oil_improvement_production: "Oil Wells & Rigs +{} Production",
+  improvement_culture_tourism: "Tourism from improvements", wall_tourism: "Tourism from walls",
+  diplomatic_favor_per_completion: "+{} Diplomatic Favor each time", governor_titles_per_completion: "+{} Governor Title each time",
 };
+// The Civilopedia has no words for these two: other lines already say them.
+const TREE_ABILITY_UNSAID = new Set(["gdr_air_defense", "gdr_full_wall_damage"]);
 const TREE_ABILITY_COUNTS = {
-  embarked_movement: "embarked movement", naval_movement: "naval movement",
-  diplomatic_visibility: "diplomatic visibility", diplomatic_victory_points: "victory point",
-  spy_capacity: "spy", trade_route_capacity: "trade route", free_envoys: "envoy",
-  governor_titles: "governor title",
+  diplomatic_victory_points: "Diplomatic Victory Point",
+  spy_capacity: "Spy", trade_route_capacity: "Trade Route", free_envoys: "Envoy",
+  governor_titles: "Governor Title",
 };
 function treeAbilityText(key, value) {
   const amount = Math.round(Number(value) * 10) / 10;
-  if (TREE_ABILITY_TEXT[key]) return TREE_ABILITY_TEXT[key];
-  if (TREE_ABILITY_COUNTS[key])
-    return `+${amount} ${TREE_ABILITY_COUNTS[key]}${amount === 1 ? "" : "s"}`;
+  if (TREE_ABILITY_TEXT[key]) return TREE_ABILITY_TEXT[key].replace("{}", amount);
+  if (TREE_ABILITY_COUNTS[key]) return `+${amount} ${boostPlural(amount, TREE_ABILITY_COUNTS[key])}`;
   const yieldKey = /^(.+)_(food|production|gold|science|culture|faith)$/.exec(key);
   if (yieldKey)
     return `${titleCase(yieldKey[1])} ${amount > 0 ? "+" : ""}${amount} ${titleCase(yieldKey[2])}`;
@@ -34886,6 +34900,7 @@ function treeChips(spec, node) {
       `${escapeAttr(titleCase(unlock.id))}</span>`;
   });
   for (const [key, value] of Object.entries(spec.effects || {})) {
+    if (TREE_ABILITY_UNSAID.has(key)) continue;
     const text = treeAbilityText(key, value);
     // A yield on something reads with Civ VI's own sign for the yield.
     const yieldKey = /_(food|production|gold|science|culture|faith)$/.exec(key);

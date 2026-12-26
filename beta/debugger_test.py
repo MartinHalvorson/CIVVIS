@@ -1178,7 +1178,9 @@ def check_the_bar(bar: Bar) -> None:
     eras = f"[...document.querySelectorAll('{LANE} .dbg-marks u b')].map(name => name.textContent)"
     assert bar.ev(eras) == ["Ancient"], bar.ev(eras)
     bar.ev("engine.eras.push({era: 1, name: 'classical', turn: 5}), render(engineState()), true")
-    assert bar.ev(eras) == ["Ancient", "Classical"], bar.ev(eras)
+    # Four turns apart, one name would lie over the other: the later keeps its
+    # name and the earlier its line.
+    assert bar.ev(eras) == ["Classical"], bar.ev(eras)
     places = bar.ev(f"[...document.querySelectorAll('{LANE} .dbg-marks u')].map(line => line.getBoundingClientRect().left)")
     assert places[0] < places[1] < bar.ev(marker)[1] + 400, places
     bar.forget()
