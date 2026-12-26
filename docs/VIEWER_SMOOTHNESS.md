@@ -5419,3 +5419,25 @@ Three things were weighed:
 - Whom it is for. On eighteen worlds the first part was not made for, sixteen wanted something of the
   second before turn 11. So only a visit that opens on one of the baked worlds starts on it.
 - What it costs to publish: 33 s of counting on a four-core runner, and packing the two parts.
+
+## The edge kept the larger copy (2026-12-25)
+
+Every script of the site, and every world a first visit is drawn from, lies in the deployment a second
+time in brotli at its slowest setting, for browsers that read it. Cloudflare keeps one answer to an
+address at each of its places and sends that to whoever asks next. So where the first to ask was
+something that reads no brotli (a crawler, a script of ours) every browser after it was sent the larger
+file, until the edge let go of it:
+
+| asked for by a browser | as it should be | after one request without brotli |
+|---|---:|---:|
+| `app.js` | 247 KB | 307 KB (the edge packs it itself) |
+| `shim.js` | 15.4 KB | 17.4 KB |
+| a first visit's world | 185 KB | 272 KB (the gzip file as it lies) |
+
+At one of its places (MSP) that evening 6 of the 21 files `/test` opens with were kept so, one of the
+eight worlds among them, and none of the front page's. The Worker now says of a file that has a brotli
+copy and is sent without it that it is its asker's alone to keep (`private`, `beta/_worker.js`). Kept
+the other way round there is no loss: from a brotli copy the edge makes what such a request can read.
+
+A measurement can do this too. Ask the live site for a file as a browser does (`Accept-Encoding: br`
+among the rest), or with a query of its own.

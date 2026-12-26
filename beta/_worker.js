@@ -378,19 +378,23 @@ async function deployedFile(env, url, pathname) {
   return null;
 }
 
+/// Whether the visitor's browser reads brotli. Workers rewrites a request's
+/// own `Accept-Encoding`, so what the browser actually said comes from
+/// `request.cf`.
+function readsBrotli(request) {
+  return /\bbr\b/.test(request.cf?.clientAcceptEncoding ?? request.headers.get("Accept-Encoding") ?? "");
+}
+
 /// The harder-compressed copy of this file, if there is one and the browser
-/// can read it: `{ copy, encoding }`. Workers rewrites a request's own
-/// `Accept-Encoding`, so what the visitor's browser actually said comes from
-/// `request.cf`. A build made on a machine without brotli has no `.br`
-/// copies.
+/// can read it: `{ copy, encoding }`. A build made on a machine without
+/// brotli has no `.br` copies.
 async function precompressedCopy(request, env, url) {
   const page = PAGE_COPY.exec(url.pathname);
   const direct = page ? null : precompressedPath(url.pathname);
   const sidecar = !page && !direct ? PAGE_SIDECAR.exec(url.pathname) : null;
   const path = page ? `${url.pathname}index.html` : (direct || (sidecar ? url.pathname : null));
   if (request.method !== "GET" || !path) return null;
-  const accepted = request.cf?.clientAcceptEncoding ?? request.headers.get("Accept-Encoding") ?? "";
-  if (!/\bbr\b/.test(accepted)) return null;
+  if (!readsBrotli(request)) return null;
   const gatedLane = page ? (page[1] || "") : (sidecar ? (sidecar[1] || "") : null);
   if (gatedLane !== null && (await laneBuild(env, url, gatedLane))?.page_copies !== true) return null;
   const copy = await deployedFile(env, url, `${path}.br`);
@@ -945,7 +949,17 @@ async function asset(request, env, gated) {
     // And only when `v` is the version this deployment holds of the file
     // (the note at `VERSION`): an address that names another build's bytes
     // has been answered with this build's, which are not what it names.
-    headers.set("Cache-Control", "public, max-age=31536000, immutable");
+    //
+    // `private` for a file with a brotli copy that is sent without it. The
+    // edge keeps one answer to an address and sends it to whoever asks next,
+    // so the first request from something that reads no brotli (a crawler, a
+    // script) had every browser after it sent the larger file, for as long
+    // as the edge kept it: a first visit's world at 272 KB for 186, app.js
+    // packed by the edge itself at 307 KB for 247 (2026-12-25). The other
+    // way round costs nothing: from a brotli copy the edge makes what such a
+    // request can read.
+    const lesser = precompressedPath(path) && !readsBrotli(request);
+    headers.set("Cache-Control", `${lesser ? "private" : "public"}, max-age=31536000, immutable`);
   } else if (held === "other") {
     // The file, at a version that is not the one the address names: for
     // this visit, and for no cache (the note at `VERSION`). A 304 too: it
