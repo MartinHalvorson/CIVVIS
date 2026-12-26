@@ -7471,6 +7471,13 @@ pub struct AdvancedAi {
     neighbour_campaign_rests_until: u32,
     /// The neighbour it builds soldiers for, until it can attack it.
     neighbour_to_arm_for: Option<String>,
+    /// `near-home-walk-gives-up-a-stalled-site`: the walk of
+    /// `settler-founds-close-to-home` steps back onto no tile the Settler has
+    /// stood on, and gives its site up after three Online turns on old
+    /// ground. See `advanced/settler_founds_close_to_home.rs`. Off by default.
+    near_home_walk_gives_up_a_stalled_site: bool,
+    /// What that rule remembers of each Settler.
+    settler_home_walks: BTreeMap<u32, settler_founds_close_to_home::HomeWalk>,
     // ---- append: p-r ------------------------------------------------
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
@@ -11417,6 +11424,7 @@ impl AdvancedAi {
         self.stalled_settler_locks.clear();
         self.overdue_settler_sites.clear();
         self.settler_home_sites.clear();
+        self.settler_home_walks.clear();
         self.founding_raider_holds.clear();
         self.spy_orders_until.clear();
         self.spy_order_turns.clear();
@@ -11632,6 +11640,10 @@ impl AdvancedAi {
         self.settler_home_sites = std::mem::take(&mut self.settler_home_sites)
             .into_iter()
             .filter_map(|(uid, site)| map.get(&uid).map(|new| (*new, site)))
+            .collect();
+        self.settler_home_walks = std::mem::take(&mut self.settler_home_walks)
+            .into_iter()
+            .filter_map(|(uid, walk)| map.get(&uid).map(|new| (*new, walk)))
             .collect();
         self.founding_raider_holds = std::mem::take(&mut self.founding_raider_holds)
             .into_iter()

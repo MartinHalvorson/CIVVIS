@@ -191,3 +191,145 @@ fn the_gene_is_opt_in() {
         ai.settler_founds_close_to_home
     });
 }
+
+/// A pocket on the way to the site. From the Settler the route runs over
+/// `first` and `blocked` to the site; a Builder of ours stands on `blocked`
+/// and never leaves; every other tile beside `first` is a mountain. A route
+/// ignores the units past its first step, so from the Settler's tile it runs
+/// into the pocket, and from `first` it runs back out. Returns the tiles
+/// `[start, first, blocked, site]`.
+///
+/// The three tiles are the first in board order that make the walk as merged
+/// end its turn where it began.
+fn pocket() -> (Game, AdvancedAi, u32, [Pos; 4]) {
+    let (game, _, settler) = board();
+    let ai = waiting(&game, settler, patience(&game));
+    let start = game.units[&settler].pos;
+    let visible = ai.battlefront_visibility(&game, 0);
+    let mut lines = Vec::new();
+    for first in game.nbrs(start) {
+        for blocked in game.nbrs(first) {
+            if game.wdist(start, blocked) == 2 {
+                let sites = game.nbrs(blocked).into_iter();
+                lines.extend(sites.map(|site| [start, first, blocked, site]));
+            }
+        }
+    }
+    let walled = |[start, first, blocked, site]: [Pos; 4]| {
+        if game.wdist(start, site) != 3
+            || !ai.close_to_home_site_stands(&game, 0, settler, site, &visible)
+        {
+            return None;
+        }
+        let mut game = game.clone();
+        for wall in game.nbrs(first) {
+            if wall != start && wall != blocked {
+                game.map.tiles.get_mut(&wall).unwrap().terrain = crate::name!("mountain");
+            }
+        }
+        game.spawn_test_unit("builder", 0, blocked);
+        let mut ai = ai.clone();
+        ai.settler_home_sites.insert(settler, site);
+        let (mut tried, mut walker) = (game.clone(), ai.clone());
+        let walked = walker.settler_founds_close_to_home_step(&mut tried, 0, settler);
+        (walked == Some(true) && tried.units[&settler].pos == start).then_some((
+            game,
+            ai,
+            settler,
+            [start, first, blocked, site],
+        ))
+    };
+    let found = lines.into_iter().find_map(walled);
+    found.expect("a pocket the walk as merged paces in")
+}
+
+/// Seed 946000000, seat 5, turns 120 to 186: 411 steps between two tiles.
+#[test]
+fn the_walk_as_merged_paces_in_and_out_of_a_pocket() {
+    let (mut game, mut ai, settler, [start, ..]) = pocket();
+    for turn in 0..6 {
+        let walked = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
+        assert_eq!(walked, Some(true), "turn {turn}");
+        assert_eq!(game.units[&settler].pos, start, "turn {turn}");
+        next_turn(&mut game, settler);
+    }
+}
+
+#[test]
+fn the_walk_steps_back_onto_no_tile_and_gives_up_a_site_it_makes_no_way_to() {
+    let (mut game, mut ai, settler, [start, first, _, site]) = pocket();
+    ai.enable_near_home_walk_gives_up_a_stalled_site();
+    let walked = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
+    assert_eq!(walked, Some(true));
+    assert_eq!(game.units[&settler].pos, first, "into the pocket, not back");
+
+    // It stands there, and the routine has each turn. The first of them is
+    // the last on new ground.
+    let due = patience(&game);
+    for turn in 1..=due + 1 {
+        next_turn(&mut game, settler);
+        let walked = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
+        assert_eq!(walked, None, "turn {turn}");
+        assert_eq!(game.units[&settler].pos, first, "turn {turn}");
+        assert_eq!(
+            ai.settler_home_sites.get(&settler),
+            (turn <= due).then_some(&site),
+            "turn {turn} of {due}"
+        );
+    }
+    assert!(ai.settler_dead_sites[&settler].contains_key(&site));
+    assert_ne!(ai.settler_targets.get(&settler), Some(&site));
+    assert_ne!(site_of(&ai, &game, settler), Some(site));
+
+    // The routine has it for the rest, then the rule takes it elsewhere.
+    let rest = game.standard_duration(CLOSE_TO_HOME_RELEASE_STANDARD_TURNS);
+    for turn in 1..rest {
+        next_turn(&mut game, settler);
+        let walked = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
+        assert_eq!(walked, None, "rest turn {turn}");
+        assert!(ai.settler_home_sites.is_empty(), "rest turn {turn}");
+    }
+    next_turn(&mut game, settler);
+    let walked = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
+    assert_eq!(walked, Some(true));
+    assert_eq!(game.units[&settler].pos, start, "out of the pocket");
+    let other = ai.settler_home_sites[&settler];
+    assert_ne!(other, site);
+}
+
+/// The whole Settler turn, the ordinary routine included.
+#[test]
+fn a_settler_in_a_pocket_founds_with_the_gene_and_not_without() {
+    let (game, ai, settler, _) = pocket();
+    let turns_to_found = |ai: &mut AdvancedAi, game: &mut Game| {
+        (1..=40).find(|_| {
+            ai.advanced_settler_step(game, 0, settler);
+            next_turn(game, settler);
+            !game.units.contains_key(&settler)
+        })
+    };
+    let without = turns_to_found(&mut ai.clone(), &mut game.clone());
+    assert_eq!(without, None, "as merged it paces for forty turns");
+    let mut gives_up = ai.clone();
+    gives_up.enable_near_home_walk_gives_up_a_stalled_site();
+    let with = turns_to_found(&mut gives_up, &mut game.clone());
+    assert!(with.is_some(), "it founds on another site");
+}
+
+#[test]
+fn a_walk_follows_its_settler_to_a_new_number() {
+    let (mut game, mut ai, settler, _) = pocket();
+    ai.enable_near_home_walk_gives_up_a_stalled_site();
+    ai.settler_founds_close_to_home_step(&mut game, 0, settler);
+    let walk = ai.settler_home_walks[&settler].clone();
+    ai.remap_unit_memory(&std::collections::BTreeMap::from([(settler, 9_001)]));
+    assert_eq!(ai.settler_home_walks.get(&9_001), Some(&walk));
+    assert_eq!(ai.settler_home_walks.len(), 1);
+}
+
+#[test]
+fn the_stalled_site_gene_is_opt_in() {
+    opt_in_off_in_both_controllers("near-home-walk-gives-up-a-stalled-site", |ai| {
+        ai.near_home_walk_gives_up_a_stalled_site
+    });
+}

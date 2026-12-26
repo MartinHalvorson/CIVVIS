@@ -760,6 +760,11 @@ impl AdvancedAi {
         /// Classical Republic and four early Archers; see
         /// `advanced/outgunned_seat_opens_armed.rs`.
         outgunned_seat_opens_armed => enable_outgunned_seat_opens_armed, disable_outgunned_seat_opens_armed;
+        /// Opt-in gene `near-home-walk-gives-up-a-stalled-site`: the walk to a
+        /// site near home steps back onto no tile it has left and gives up a
+        /// site it makes no way to; see
+        /// `advanced/settler_founds_close_to_home.rs`.
+        near_home_walk_gives_up_a_stalled_site => enable_near_home_walk_gives_up_a_stalled_site, disable_near_home_walk_gives_up_a_stalled_site;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `royal-society-feeds-the-launch`; see
         /// `advanced/royal_society_feeds_the_launch.rs`.
