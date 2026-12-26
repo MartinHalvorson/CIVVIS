@@ -1614,6 +1614,23 @@ impl<A: Ai> Ai for HostTacticsSeat<A> {
 
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
         let Some(host) = self.host.clone() else {
+            // SCRATCH: `CIVVIS_FACE=1`: seat 0 decides as on a live board.
+            if pid == crate::game::MIRRORED_SEAT && std::env::var("CIVVIS_FACE").is_ok() {
+                let frame = g.player_vision_frame(pid);
+                let seen: std::collections::BTreeSet<crate::Pos> = g
+                    .map
+                    .tiles
+                    .keys()
+                    .copied()
+                    .filter(|&pos| g.sees(&frame, pos))
+                    .collect();
+                g.live_face = true;
+                g.host_observed = std::sync::Arc::new(seen);
+                self.inner.take_turn(g, pid);
+                g.host_observed = Default::default();
+                g.live_face = false;
+                return;
+            }
             self.inner.take_turn(g, pid);
             return;
         };

@@ -603,7 +603,7 @@ impl Game {
             ends,
         });
         self.keep_route_way(pid, origin, dest);
-        if self.host_observed.is_empty() {
+        if !self.host_plays() {
             self.lay_road(self.cities[&origin].pos, self.road_level_for(pid));
         }
         self.remove_unit(uid); // the trader services the route until it ends
@@ -633,7 +633,7 @@ impl Game {
     /// empire later waits for the next such era, or for a Trader. `node` is
     /// already known. The host does this itself on a board that mirrors it.
     pub(super) fn better_roads_for_a_new_era(&mut self, pid: usize, technology: bool, node: &str) {
-        if !self.host_observed.is_empty() {
+        if self.host_plays() {
             return;
         }
         let player = &self.players[pid];

@@ -1426,6 +1426,9 @@ fn batch_rival_kind(faithful: bool, seed: u64) -> &'static str {
 fn rival_index(players: usize, game: usize) -> usize {
     if players == 0 {
         0
+    } else if std::env::var("CIVVIS_SEAT0").is_ok() {
+        // SCRATCH: the measured seat of a field with one is always seat 0.
+        1
     } else {
         game % players
     }

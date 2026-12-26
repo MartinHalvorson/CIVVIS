@@ -25,7 +25,7 @@ pub(super) const WORSHIP_YIELD_PCT: f64 = 10.0;
 impl Game {
     /// The board of a live game: the host hands out what is due by itself.
     fn host_deals_for(&self, pid: usize) -> bool {
-        pid == MIRRORED_SEAT && !self.host_observed.is_empty()
+        pid == MIRRORED_SEAT && self.host_plays()
     }
 
     pub(super) fn is_never_war_weary(&self, pid: usize) -> bool {
@@ -63,7 +63,7 @@ impl Game {
             .iter()
             .filter(|player| player.religion.is_some() || player.prophet_pending)
             .count();
-        if claimed + 1 != self.max_religions() || !self.host_observed.is_empty() {
+        if claimed + 1 != self.max_religions() || self.host_plays() {
             return;
         }
         let arabia = self.players.iter().find(|player| {

@@ -73,7 +73,7 @@ impl Game {
     /// Lay the world's sites, once, for the first major civilization to know
     /// Natural History.
     pub(super) fn lay_antiquities(&mut self) {
-        if self.antiquities_laid || self.is_arena() || !self.host_observed.is_empty() {
+        if self.antiquities_laid || self.is_arena() || self.host_plays() {
             return;
         }
         self.antiquities_laid = true;

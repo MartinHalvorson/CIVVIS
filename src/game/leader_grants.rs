@@ -63,7 +63,7 @@ pub(super) enum PrizePoints {
 impl Game {
     /// A live board: the host hands out what is due by itself.
     pub(super) fn host_gives_to(&self, pid: usize) -> bool {
-        pid == MIRRORED_SEAT && !self.host_observed.is_empty()
+        pid == MIRRORED_SEAT && self.host_plays()
     }
 
     /// `leader` plays `pid`, or nobody was seen to and the civilization's first

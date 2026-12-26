@@ -1268,7 +1268,7 @@ mod whole_menu_tests {
         let mut expected_districts = Vec::new();
         let barrier = crate::name!("flood_barrier");
         let spaceport = crate::name!("spaceport");
-        let spaceport_wants_dry = g.host_observed.is_empty()
+        let spaceport_wants_dry = !g.host_plays()
             && g.victory_conditions.science
             && !(city.buildings.contains(&barrier) && !city.pillaged_buildings.contains(&barrier));
         let mut replaced_districts = Vec::new();

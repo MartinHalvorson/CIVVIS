@@ -20,7 +20,7 @@ impl Game {
     /// own quotes, or its lack of them.
     pub(super) fn quote_trade_routes(&self, pid: usize, view: &mut Game) {
         if !self.players[pid].is_major()
-            || !self.host_observed.is_empty()
+            || self.host_plays()
             || !self.observed_route_options.is_empty()
             || self.active_routes(pid) >= self.trade_capacity(pid)
         {

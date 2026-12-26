@@ -31,7 +31,7 @@ impl Game {
     ) -> Option<(usize, BTreeMap<usize, TreatyTerms>)> {
         let player = &self.players[pid];
         if !player.is_major()
-            || !self.host_observed.is_empty()
+            || self.host_plays()
             || self.tree_effect(pid, "open_borders") <= 0.0
         {
             return None;

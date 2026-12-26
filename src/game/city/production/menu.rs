@@ -854,7 +854,7 @@ impl<'a> Menu<'a> {
         let has_barrier =
             city.buildings.contains(&barrier) && !city.pillaged_buildings.contains(&barrier);
         let wants_dry_pad =
-            game.host_observed.is_empty() && game.victory_conditions.science && !has_barrier;
+            !game.host_plays() && game.victory_conditions.science && !has_barrier;
         for district in self.tables.districts(self.rules) {
             let (name, spec) = (district.name, district.spec);
             if !self.may_have(&district) {

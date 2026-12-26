@@ -45,7 +45,7 @@ impl Game {
         if !first_meeting
             || self.visibility_suppressed
             || self.planning_role != PlanningRole::Off
-            || !self.host_observed.is_empty()
+            || self.host_plays()
             || self.is_arena()
         {
             return;

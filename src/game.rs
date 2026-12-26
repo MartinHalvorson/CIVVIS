@@ -11506,6 +11506,9 @@ pub struct HostMirror {
     /// the full simulation, and reading it the same way would hand every AI player
     /// perfect vision of the entire world.
     pub host_observed: Arc<BTreeSet<Pos>>,
+    /// SCRATCH: `host_observed` was filled by a test that plays the rules itself,
+    /// so the seat decides as on a live board and the engine stays the host.
+    pub live_face: bool,
     /// The host's own seats play RHAI v5, by the mod id the game reported at
     /// launch (`mirror::Seat::rival_mods`). False on every board that is not a
     /// reconstruction. Not carried in a save: the run's seat event has it.
@@ -14249,7 +14252,7 @@ impl Game {
         // our faith the last majority on the map we knew, 37 of the turn's 86
         // orders were dropped, 25 Apostles stood still, and Khmer founded
         // another city the same round. Only the real board ends a game.
-        if self.planning_role == PlanningRole::Seat || !self.host_observed.is_empty() {
+        if self.planning_role == PlanningRole::Seat || self.host_plays() {
             return;
         }
         if self.is_finished() {
@@ -15209,6 +15212,11 @@ impl Game {
             }
         }
         visible
+    }
+
+    /// SCRATCH: Civilization VI plays this board's rules, not we.
+    pub fn host_plays(&self) -> bool {
+        !self.host_observed.is_empty() && !self.live_face
     }
 
     /// Make a branch for a read-and-discard simulation.

@@ -6495,7 +6495,7 @@ impl Game {
         // Keep the action in apply's log for export, but wait for the next
         // observed board before spending its proceeds or using its passage.
         // The simulator still settles its own validated exchanges below.
-        if from == MIRRORED_SEAT && !self.host_observed.is_empty() {
+        if from == MIRRORED_SEAT && self.host_plays() {
             return Ok(());
         }
         self.drop_spent_deal_quotes(from, to, offer, request);

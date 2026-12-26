@@ -50,7 +50,7 @@ impl Game {
     /// `TRAIT_IMMEDIATE_TRADING_POST`, as a route to `dest` starts. A live
     /// board leaves the post, and the boosts it may bring, to the host.
     pub(super) fn plant_ortoo_post(&mut self, pid: usize, dest: u32) {
-        let host_runs = pid == MIRRORED_SEAT && !self.host_observed.is_empty();
+        let host_runs = pid == MIRRORED_SEAT && self.host_plays();
         if self.owns_civ_unique(pid, "Mongolia") && !host_runs {
             self.establish_trading_post(pid, dest);
         }

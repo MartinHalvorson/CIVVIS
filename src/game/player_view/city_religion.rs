@@ -20,7 +20,7 @@ impl Game {
     /// A city that no longer stands keeps what the seat remembers. So does one
     /// on a board that mirrors a host, whose own rows are its evidence.
     pub(super) fn show_city_religion(&self, shown: &mut City) {
-        if !self.host_observed.is_empty() {
+        if self.host_plays() {
             return;
         }
         let Some(city) = self.cities.get(&shown.id) else {

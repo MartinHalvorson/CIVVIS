@@ -42,7 +42,7 @@ impl Game {
         if clock.opened == Some(self.turn)
             || clock.civic == Some(self.turn)
             || !player.is_major()
-            || !self.host_observed.is_empty()
+            || self.host_plays()
             || self.host_policy_change_window(pid).is_some()
             || self.in_anarchy(pid)
             || self.has_open_policy_slot(pid)

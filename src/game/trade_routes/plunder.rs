@@ -32,7 +32,7 @@ impl Game {
 
     /// Where it stands when it has taken `stepped` steps since the turn began.
     pub(super) fn trader_after(&self, route: &TradeRoute, stepped: u32) -> Option<Pos> {
-        if !self.host_observed.is_empty() {
+        if self.host_plays() {
             return None;
         }
         let from = self.cities.get(&route.origin)?.pos;

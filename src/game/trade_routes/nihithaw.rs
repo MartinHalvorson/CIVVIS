@@ -33,7 +33,7 @@ impl Game {
     }
 
     pub(in crate::game) fn host_runs(&self, pid: usize) -> bool {
-        pid == MIRRORED_SEAT && !self.host_observed.is_empty()
+        pid == MIRRORED_SEAT && self.host_plays()
     }
 
     /// `TRAIT_POTTERY_TRADE_ROUTE`.

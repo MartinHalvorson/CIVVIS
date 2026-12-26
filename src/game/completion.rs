@@ -346,7 +346,7 @@ impl Game {
             .get("trained:spy")
             .copied()
             .unwrap_or_else(|| {
-                if self.host_observed.is_empty() {
+                if !self.host_plays() {
                     self.spies.values().filter(|spy| spy.owner == pid).count() as i64
                 } else {
                     self.spy_agents(pid) as i64
