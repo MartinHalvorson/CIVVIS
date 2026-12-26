@@ -6676,6 +6676,20 @@ become coastal water tiles", the Civilopedia). In four Single Player games of
 2026-12-24 a Harbor and two Water Parks were begun on one, so the engine allows
 a district or a Wonder there. Before, it listed the tile and refused the order.
 
+Most of what lay on the land is gone (2026-12-26, 4,480 tiles in 200 games): its
+feature, improvement, district, Wonder and road. The owner stays, and so does the
+continent. A resource goes too, an Antiquity Site as well, unless the sea is a
+home to it: Oil and Amber, which have Coast in `Resource_ValidTerrains`, were there on
+all 738 readings in view in 400 games, some under an Offshore Oil Rig or Fishing Boats
+built later. The engine had cleared every resource, and the continent.
+
+**The river goes under too, for the land beside it as well.** Each stretch along a
+drowned tile is gone from the tile across it: 5,732 readings against 26, all 26 of one
+plot that was sea already. That land keeps its other stretches. A City Center that
+loses its last one has no fresh water: @N@ cities of ours went from 5 Housing for their
+water to 3 for the new coast, and two with an Aqueduct from 7 to 6. The engine left the
+river running along the sea.
+
 ### Sunk land is still walked (2026-12-25)
 
 A submerged tile is coast in everything but this: land units go on walking it,
