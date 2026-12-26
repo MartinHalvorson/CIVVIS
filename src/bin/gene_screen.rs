@@ -2173,6 +2173,19 @@ struct Row {
     /// `docs/EDGE_LEDGER.md`). `None` in every file written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     edge: Option<civvis::game::EdgeLedger>,
+    /// ⭐ THE CITY LEDGER (2026-12-26): what majors' blows did to this seat's
+    /// City Centers, by turn band (`civvis::game::CITY_BLOW_BANDS`): blows
+    /// and the health they took with no walls standing, blows, health and
+    /// walls behind standing walls, sieges opened, city-turns struck, cities
+    /// lost to a major, and the turns a damaged city began and could not
+    /// mend. Read off
+    /// `Game::combat_ledger` (`game/city_blow_ledger.rs`);
+    /// `tools/rhai_war_cost.py --rows` sets it beside the live ledger's
+    /// blows. `None` in every file written before; a seat no major struck
+    /// writes its zeros, so the rows that hold it are the games it averages
+    /// over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    city_blows: Option<civvis::game::CityBlowLedger>,
     /// ⭐ The edge ledger's marks: at each Online-equivalent turn 50, 100
     /// and 150 the seat lived to, its land army, how much of it could
     /// upgrade, its treasury, and the rival majors' land units in its sight
@@ -3875,6 +3888,7 @@ fn row_for_seat(
         units_lost_to_barbarians: Some(game.combat_ledger(seat).units_lost_to_barbarians),
         civilians_lost: Some(game.combat_ledger(seat).civilians_lost),
         edge: Some(game.combat_ledger(seat).edge),
+        city_blows: Some(game.combat_ledger(seat).cities),
         // Filled in by `play_game`, which read the marks.
         edge_marks: Vec::new(),
         // Filled in by `play_game`, which holds the seat's agent.
@@ -8996,6 +9010,7 @@ mod tests {
             units_lost_to_barbarians: None,
             civilians_lost: None,
             edge: None,
+            city_blows: None,
             edge_marks: Vec::new(),
             last_orders: BTreeMap::new(),
             claim_crossings: BTreeMap::new(),
@@ -12782,6 +12797,46 @@ mod tests {
             unit_ledger::json(&estimates.genes[0])["units_lost"],
             serde_json::Value::Null
         );
+    }
+
+    /// ⭐ The city ledger is absent on a row written before it and
+    /// round-trips as the arrays `tools/rhai_war_cost.py` reads.
+    #[test]
+    fn the_city_ledger_is_absent_on_an_old_row_and_round_trips() {
+        use civvis::game::CityBlowLedger;
+        let legacy = r#"{"kind":"game","game":0,"seed":7,"seat":1,"genome":"10","win":false,
+            "winner":0,"victory":"score","turn":250,"score":900,"score_share":0.3,"rank":2,
+            "cities":8,"alive":true,"secs":50.0}"#;
+        let old: Row = serde_json::from_str(legacy).unwrap();
+        assert!(old.city_blows.is_none());
+        let text = serde_json::to_string(&old).unwrap();
+        assert!(
+            !text.contains("city_blows"),
+            "an old row stays what it was: {text}"
+        );
+        let mut row = test_row(0, 0, "1", false);
+        let mut ledger = CityBlowLedger::default();
+        ledger.open[0] = [3, 150];
+        ledger.walled[1] = [4, 70, 80];
+        ledger.sieges = [1, 1, 0];
+        ledger.struck_turns = [2, 3, 0];
+        ledger.cities_lost[1] = 1;
+        ledger.mending[0] = [5, 2];
+        row.city_blows = Some(ledger);
+        let json: serde_json::Value = serde_json::to_value(&row).unwrap();
+        assert_eq!(
+            json["city_blows"],
+            serde_json::json!({
+                "open": [[3, 150], [0, 0], [0, 0]],
+                "walled": [[0, 0, 0], [4, 70, 80], [0, 0, 0]],
+                "sieges": [1, 1, 0],
+                "struck_turns": [2, 3, 0],
+                "cities_lost": [0, 1, 0],
+                "mending": [[5, 2], [0, 0], [0, 0]],
+            })
+        );
+        let back: Row = serde_json::from_value(json).unwrap();
+        assert_eq!(back.city_blows, Some(ledger));
     }
 
     /// ⭐ The edge ledger is absent on a row written before it, round-trips
