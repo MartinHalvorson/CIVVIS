@@ -159,11 +159,10 @@ GameEvents.CivvisSoloWar.Add(function(pid, order)
 	local war = WarTypes[(string.gsub(order.Statement, "^DECLARE_", ""))];
 	local diplomacy = Players[pid]:GetDiplomacy();
 	local target = order.Target;
-	if war == nil or not diplomacy:CanDeclareWarOn(target) then return; end
-	local surprise = order.Statement == "DECLARE_SURPRISE_WAR" and ours(pid) and ours(target)
+	local surprise = war ~= nil and order.Statement == "DECLARE_SURPRISE_WAR" and ours(pid) and ours(target)
 		and diplomacy:IsAtWarWith(target) == false;
-	local declared = diplomacy:DeclareWarOn(target, war, true);
-	if surprise and declared ~= false and diplomacy:IsAtWarWith(target) == true then
+	if war ~= nil and diplomacy:CanDeclareWarOn(order.Target) then diplomacy:DeclareWarOn(order.Target, war, true); end
+	if surprise and diplomacy:IsAtWarWith(target) == true then
 		surprises[target] = surprises[target] or {};
 		surprises[target][pid] = true;
 	end

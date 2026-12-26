@@ -12440,8 +12440,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 			end
 		end);
 	end
-	if eventKind == nil then
+	if eventKind == nil and cfg.SoloSeat == true then
 		CivvisK.surpriseWars(pid, turn, rivals);
+	end
+	if eventKind == nil then
 		emit("settlement_loyalty", CivvisSettlementLoyalty(pid, turn, frame, units));
 	end
 	emit(eventKind or "state", {
