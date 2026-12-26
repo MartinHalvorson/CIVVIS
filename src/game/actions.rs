@@ -1342,12 +1342,7 @@ impl Game {
         if tile.feature.is_none()
             && tile.resource.is_none()
             && matches!(tile.terrain.as_str(), "grassland" | "plains" | "tundra")
-            && (self.tree_effect(pid, "plant_woods") > 0.0
-                // `TRAIT_PLANT_MEDIEVAL_WOODS`.
-                || (self.has_ability(pid, "nine_dragon_river_delta")
-                    && self.players[pid]
-                        .civics
-                        .contains(&crate::name!("medieval_faires"))))
+            && self.knows_how_to_plant_woods(pid)
         {
             operations.push("plant_woods".to_string());
         }
@@ -1357,6 +1352,16 @@ impl Game {
             operations.retain(|operation| !refused.contains(&Name::new(operation)));
         }
         operations
+    }
+
+    /// Conservation, or `TRAIT_PLANT_MEDIEVAL_WOODS` with Medieval Faires. The game asks
+    /// the same before it adds the Appeal of old-growth Woods (`Features.AddCivic`).
+    pub(in crate::game) fn knows_how_to_plant_woods(&self, pid: usize) -> bool {
+        self.tree_effect(pid, "plant_woods") > 0.0
+            || (self.has_ability(pid, "nine_dragon_river_delta")
+                && self.players[pid]
+                    .civics
+                    .contains(&crate::name!("medieval_faires")))
     }
 
     /// How far a feature removal or a harvest has grown past its shipped base.
@@ -1435,6 +1440,8 @@ impl Game {
             (base * scale * bonus).floor()
         };
         match operation {
+            // "No yield from removing second-growth": the tile remembers a planting.
+            "chop_woods" | "chop_rainforest" | "clear_marsh" if tile.second_growth => Vec::new(),
             "chop_woods" | "chop_rainforest" | "clear_marsh" => tile
                 .feature
                 .as_deref()
@@ -1494,7 +1501,9 @@ impl Game {
                 self.map.tiles.get_mut(&unit.pos).unwrap().feature = None;
             }
             "plant_woods" => {
-                self.map.tiles.get_mut(&unit.pos).unwrap().feature = Some(crate::name!("forest"));
+                let tile = self.map.tiles.get_mut(&unit.pos).unwrap();
+                tile.feature = Some(crate::name!("forest"));
+                tile.second_growth = true;
             }
             "harvest_resource" => {
                 // `builder_operations` only offers this on a resource with a
