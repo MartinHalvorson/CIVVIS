@@ -753,7 +753,7 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
         b.push(
             "agendas",
             id,
-            format!("What {} of {civ} thinks of other civilizations", row.leader),
+            format!("What {} ({civ}) thinks of other civilizations", row.leader),
             vec![
                 ("In CIVVIS".to_string(), spec.description.clone()),
                 ("In Civilization VI".to_string(), elsewhere.to_string()),

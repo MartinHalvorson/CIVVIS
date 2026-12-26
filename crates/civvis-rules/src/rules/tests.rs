@@ -683,9 +683,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `data/abilities.json`, at the amounts it had in code.
     // 2026-12-25: Stepwells house 1 more at Sanitation, Golf Courses at
     // Globalization, and Kampungs at Mass Production, not Civil Engineering.
+    // 2026-12-25: words only: each leader's agenda has its own name and says what
+    // the leader goes by, here and in the game; four beliefs' sentences.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:baeeced0eee2fbcc"
+        "fnv1a64:642a716e9e6c3063"
     );
 }
 
