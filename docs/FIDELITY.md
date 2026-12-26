@@ -2323,12 +2323,10 @@ How each is read:
 - **The Hetairoi's +5 needs a general on the map**, and only a live board has
   one. A simulated game keeps generals as `data/great_people.json` charges.
 
-Still without: the Redcoat's free disembarking, the Berserker's +2 Movement in
-enemy territory, the Garde's and the Hetairoi's Great General points for a kill,
-the Malón Raider's cheaper pillaging, the Jong's shared Movement, the
-Conquistador's conversion of a captured city, the Impi's cheaper Corps and
-Armies, the Mandekalu Cavalry's guard over Traders, and a free promotion for a
-unit upgraded into one of the four.
+Still without: the Garde's and the Hetairoi's Great General points for a kill, the
+Malón Raider's cheaper pillaging, the Jong's shared Movement, and a free promotion
+for a unit upgraded into one of the four. The Conquistador's conversion
+of a captured city came later: "Which religion is a player's" below.
 
 ## Whose tile a combat row asks about (2026-12-25)
 
@@ -4565,6 +4563,69 @@ before and the turn after our seat gained or lost the city-state.
 - 🟡 A Great Person has no place on the map in a simulated game, so the largest city
   stands in for where Vatican City's pressure starts.
 - 🟡 Fez is read from its row and text alone.
+
+## Which religion is a player's (2026-12-26)
+
+The game has two: the one a player founded, and the one more than half its cities
+follow. A rule's text rarely says which it means, so all 34 places where the
+installed library asks for the second were read, and all 15 that put Pressure on a
+city. CIVVIS had asked for the first in most of them, so a civilization that never
+founded a religion went without.
+
+| Rule | The game asks for | CIVVIS had |
+|---|---|---|
+| Religious Colonization | the one of most of the founder's cities, whoever founded it (`0xbcbf70`). It adds the Pressure of an outright conversion twice over, 202 in a city of one Citizen | the one the player founded, 1,000 |
+| Conquistador | the one of most of the new owner's cities (`0x3210a4`), the same Pressure twice over. Asked at every hand-over, of the six tiles around the city, and not whose Conquistador it is | nothing |
+| Taxis, a kill's Pressure | founded, else most (`0x36bc80`) | founded |
+| Taxis, Strength for Holy Cities | founded only (`0x6cea20`) | the same |
+| Basil's cavalry at a wall | founded only, set beside the city's (`0xad4ed4`): none and none are the same, so before Basil has a religion a city without one takes all the damage | founded, and never without one |
+| A new religious unit, a Warrior Monk | the city's, else founded, else most (`0x31fa60`) | the city's, else founded |
+| Kotoku-in | may be built without any; the Monks need one of the three above | not on the menu without the city's or a founded one |
+| Religious Rock, religious Tourism | founded (`0xaf26b4`, `0x8e8694`) | the same |
+| Jadwiga's Culture Bomb | most (`0xae0088`) | the same |
+| Wars of Religion, Philip II | founded, else most, of both sides (`0xcefc1c`) | the same |
+
+Logged: Kotoku-in was on the menu in 3,879 readings of a city where neither it, its
+owner nor most of the empire had a religion. Of 31 blows by Basil's cavalry at a
+standing wall, the 18 at a city of the religion Basil founded did all their damage
+to it and the 13 at a city of another did 15%.
+
+- 🟡 The rest is read from the library alone. No logged game has Spain take a city
+  with a Conquistador beside it, a colony of a player with Religious Colonization,
+  or Basil without a religion at the wall of a city without one.
+
+## Every Envoy takes the same way (2026-12-26)
+
+An Envoy sent by hand, one a quest, a first meeting, a levy or Religious Unity
+brings: one function of the game puts each of them in place (`0x9a7b48`), and
+Diplomatic League, Containment and Tamar's trait are inside it. CIVVIS asked for
+them only when an Envoy was sent by hand.
+
+Logged, of the quests that brought our seat its first Envoy at a city-state: all 4
+done with Diplomatic League in brought two, and all 885 without it one. The 36
+quests done with the card in where we had an Envoy already brought one each.
+
+**Papal Primacy** adds its 200 Pressure each time the number of a founder's Envoys
+changes (`0x9a9774`), and each extra Envoy of a card is a change of its own. In the
+logs, turns on which the number of a founder's Envoys at a city-state changed:
+
+| Envoys | Pressure | Turns |
+|---|---|---|
+| +1 | 200 | 63 of 72 |
+| +2 | 400 | 76 of 112; 0 in 24, which is Amani arriving |
+| +3 | 600 | 35 of 38 |
+| +4 | 800 | 19 of 19 |
+| +5, +6 | 1,000 and 1,200 | 7 of 7 |
+| +9, +13 | none, and no round number | once each |
+| lost, by any number but 2 | 200 | 5 of 5 |
+
+CIVVIS added 200 for each send, so nothing for a doubled Envoy's second, for a
+quest's or for Envoys lost. When 2 are lost at once it is mostly Amani leaving, which
+changes no count: 0 in 19 of 25.
+
+- A deliberate send alone still makes the city-state's borders grow.
+- 🟡 Which way the Envoys of a liberated city-state take is not read. CIVVIS lets
+  each owner's count change once.
 
 ## Resolved: a city-state weighed nothing for itself
 
