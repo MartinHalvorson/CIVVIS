@@ -1553,7 +1553,22 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         jobs = workflow_jobs()
         found = {name: re.findall(r"(?m)^ +CARGO_PROFILE_CI_OPT_LEVEL: (.*)$", body) for name, body in jobs.items()}
         self.assertEqual({name: level for name, level in found.items() if level}, {
-            "rust-target-tests": ['"0"'], "cargo-test": ['"1"'], "rust-unit-tests-second": ['"1"']})
+            "rust-target-tests": ['"0"', self.CRATES_LEVEL], "cargo-test": ['"1"'], "rust-unit-tests-second": ['"1"']})
+
+    #: 1 on a pull request, as the library's unit tests are built; on `main`
+    #: what the program ships at.
+    CRATES_LEVEL = "${{ github.event_name == 'pull_request' && '1' || '3' }}"
+
+    def test_the_tests_of_the_crates_beside_the_library_are_optimised(self):
+        """The map tests left the library for a crate of their own (#10034) and
+        so for the job that optimises nothing, where they took 200 s, not 30."""
+        steps = workflow_jobs()["rust-target-tests"].split("\n      - ")
+        leveled = [step for step in steps[1:] if "CARGO_PROFILE_CI_OPT_LEVEL" in step]
+        self.assertEqual(len(leveled), 1)
+        self.assertIn("\n        run: cargo test --workspace --exclude civvis ", leveled[0])
+        self.assertIn(f"\n          CARGO_PROFILE_CI_OPT_LEVEL: {self.CRATES_LEVEL}\n", leveled[0])
+        profile = (ROOT / "Cargo.toml").read_text(encoding="utf-8").split("[profile.release]\n", 1)[1].split("\n[", 1)[0]
+        self.assertNotRegex(profile, r"(?m)^opt-level", "3 is what a release build has when it names no level")
 
     def test_main_runs_every_unit_test_as_optimised_as_what_ships(self):
         """That is what lets a pull request's be built for the wait. The level

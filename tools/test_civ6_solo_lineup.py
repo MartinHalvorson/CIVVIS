@@ -26,13 +26,52 @@ class ChooseAI(unittest.TestCase):
         return {seat: table.brains.lane(seat) for seat in seats}
 
     def test_strongest_matches_the_mods_seed_and_original_computer_order(self):
-        # Plan.lua counts from zero. Culture goes to the third computer at seed 3.
+        # Older games did not report the races. Keep Plan.lua's original deal.
         seats = (11, 1, 9, 4, 2)
         want = {1: "science", 2: "science", 4: "culture", 9: "science", 11: "science"}
         self.assertEqual(self.goals("strong", seats, seed="3"), want)
         self.assertEqual(self.goals("strong", sorted(seats), seed="3", turn=90), want)
         self.assertEqual(self.goals("strong", seats, seed="-1")[2], "culture")
         self.assertEqual(self.goals("strong", seats, seed="nil")[1], "culture")
+
+    def test_strongest_adds_one_founder_after_culture_with_five_engine_rivals(self):
+        seats = (11, 1, 9, 4, 2)
+        event = dict(open=list(solo.RACES), seed="3", no_religion=[])
+        want = {1: "science", 2: "science", 4: "culture", 9: "religious", 11: "science"}
+        self.assertEqual(self.goals("strong", seats, **event), want)
+        # The computer that aimed for Culture has fallen. No one changes
+        # direction when reloading or when a rival returns to the game.
+        self.assertEqual(self.goals("strong", sorted(seats), **event, turn=91, alive_seats=[1, 2, 9, 11]), want)
+        event["no_religion"] = [9]
+        want.update({9: "science", 11: "religious"})
+        self.assertEqual(self.goals("strong", seats, **event), want)
+        event["no_religion"] = [1, 2, 9, 11]
+        want[11] = "science"
+        self.assertEqual(self.goals("strong", seats, **event), want)
+
+    def test_strongest_rotation_wraps_and_respects_exclusions(self):
+        for seed in range(-5, 5):
+            culture = (-seed) % 5
+            founder = (culture + 1) % 5
+            for blocked in ([], [founder], [founder, (founder + 1) % 5]):
+                want = {seat: "science" for seat in range(5)}
+                want[culture] = "culture"
+                want[(founder + len(blocked)) % 5] = "religious"
+                self.assertEqual(self.goals("strong", [4, 0, 3, 1, 2], seed=str(seed),
+                                            open=list(solo.RACES), no_religion=blocked), want)
+
+    def test_strongest_preserves_other_tables_and_manual_goals(self):
+        full = list(solo.RACES)
+        event = dict(seed="1", open=full, no_religion=[])
+        for n in (2, 3, 4, 6, 9, 10):
+            seats = list(range(n))
+            self.assertEqual(self.goals("strong", seats, **event), self.goals("strong", seats, seed="1"))
+        for missing in ("religious", "diplomatic", "conquest"):
+            self.assertEqual(self.goals("strong", no_religion=[], seed="1", open=[v for v in full if v != missing]),
+                             self.goals("strong", seed="1"))
+        self.assertEqual(self.goals("strong", seed="1", open=full), self.goals("strong", seed="1"))
+        self.assertEqual(self.goals("strong", seed="1", no_religion=[]), self.goals("strong", seed="1"))
+        self.assertEqual(set(self.goals("strong", victory="domination", **event).values()), {"domination"})
 
     def test_strongest_obeys_the_victory_switches_and_leaves_duels_alone(self):
         for race, goal in (("technology", "science"), ("culture", "culture")):

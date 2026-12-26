@@ -127,7 +127,7 @@ UnitManager = {
 		local u = host.units[unit.GetID()]
 		host.ops[#host.ops + 1] = { id = u.id, op = hash,
 			x = params and params.x or nil, y = params and params.y or nil }
-		if hash == "UNITOPERATION_MOVE_TO" then
+		if hash == "UNITOPERATION_MOVE_TO" or hash == "UNITOPERATION_REBASE" then
 			-- Asynchronous, like the host: the unit arrives only when the
 			-- test says so (`host.arrive`), unless the walk was priced dead.
 			u.pendingX, u.pendingY = params.x, params.y
@@ -1833,6 +1833,101 @@ do
 	check("departure: disabled order queue keeps existing behavior", held(), false)
 	cfgForTest.OrderQueue = oldQueue
 	ActivityTypes.ACTIVITY_AWAKE = oldAwake
+	GameInfo.Units, UnitManager.CanStartOperation, Game.GetLocalPlayer = oldUnits, oldCan, oldLocal
+end
+
+-- single-20261224T140811Z-p1, turn 104. Knossos, Corinth, Argos and
+-- Samos each had an aircraft at the moment the next one tried to land.
+do
+	local oldUnits, oldCan, oldLocal = GameInfo.Units, UnitManager.CanStartOperation, Game.GetLocalPlayer
+	local rebase = "UNITOPERATION_REBASE"
+	GameInfo.Units = {
+		UNIT_BOMBER = { UnitType = "UNIT_BOMBER", Domain = "DOMAIN_AIR", FormationClass = "FORMATION_CLASS_AIR" },
+		UNIT_FIGHTER = { UnitType = "UNIT_FIGHTER", Domain = "DOMAIN_AIR", FormationClass = "FORMATION_CLASS_AIR" },
+	}
+	Game.GetLocalPlayer = function() return PID end
+	local spare, refuse
+	UnitManager.CanStartOperation = function(unit, hash, unused, params)
+		if hash ~= rebase then return oldCan(unit, hash, unused, params) end
+		if refuse == unit:GetID() or not params then return false end
+		if spare then return true end
+		for _, other in pairs(host.units) do
+			if other.x == params.x and other.y == params.y then return false end
+		end
+		return true
+	end
+	local function chain(count)
+		reset()
+		LOG, spare, refuse = {}, false, nil
+		local bases = {{45,8}, {55,8}, {53,15}, {56,12}, {51,19}, {69,20}}
+		local rows = {}
+		for i = 1, count do
+			host.units[i] = {id = i, kind = i == 2 and "UNIT_FIGHTER" or "UNIT_BOMBER",
+				x = bases[i+1][1], y = bases[i+1][2], moves = 10}
+			rows[i] = row(i, "REBASE", bases[i][1], bases[i][2])
+		end
+		return rows
+	end
+	local function drain()
+		queue.drain(player, PID, 7)
+	end
+	local rows = chain(5)
+	applyOrders(player, PID, 7, rows)
+	check("rebase: only the lead aircraft goes first", #host.ops, 1)
+	check("rebase: occupied runways hold the other four", queue.count, 4)
+	check("rebase: the wait names its order", field(lastEvent("queue_move_departure_wait"), "verb"), "REBASE")
+	check("rebase: no premature refusal", lastEvent("order_refused"), nil)
+	for i = 1, 5 do
+		drain()
+		check("rebase: request once in departure order " .. i, ops(i), rebase)
+		check("rebase: wait for actual departure " .. i, #host.ops, i)
+		host.arrive(i)
+		check("rebase: same target " .. i, host.units[i].x == rows[i].x and host.units[i].y == rows[i].y, true)
+		drain()
+	end
+	check("rebase: no pending work", queue.pendingCount(), 0)
+
+	rows = chain(2)
+	spare = true
+	applyOrders(player, PID, 7, rows)
+	check("rebase: a free slot is used immediately", #host.ops, 2)
+	check("rebase: free slot does not wait", queue.count, 0)
+	rows = chain(2)
+	refuse = 1
+	applyOrders(player, PID, 7, rows)
+	check("rebase: no wait for a refused departure", queue.pendingCount(), 0)
+	check("rebase: cannot use a full base", #host.ops, 0)
+	rows = chain(2)
+	applyOrders(player, PID, 7, {rows[2]})
+	check("rebase: a stationary plane keeps the refusal", field(lastEvent("order_refused"), "why"), "cannot_rebase")
+	check("rebase: a stationary plane cannot cause a wait", queue.pendingCount(), 0)
+	rows = chain(2)
+	applyOrders(player, PID, 7, {rows[2], rows[1]})
+	check("rebase: a future departure cannot cause a wait", queue.count, 0)
+	rows = chain(2)
+	rows[1].x, rows[1].y = host.units[2].x, host.units[2].y
+	applyOrders(player, PID, 7, rows)
+	check("rebase: reciprocal flights cannot start a cycle", queue.pendingCount(), 0)
+	rows = chain(3)
+	rows[3].x, rows[3].y = rows[2].x, rows[2].y
+	applyOrders(player, PID, 7, rows)
+	check("rebase: only one plane can claim the last slot", queue.count, 1)
+	host.arrive(1)
+	drain()
+	check("rebase: the first follower takes the slot", ops(2), rebase)
+	check("rebase: no second arrival", ops(3), "")
+	rows = chain(2)
+	applyOrders(player, PID, 7, rows)
+	refuse = 2
+	host.arrive(1)
+	drain()
+	check("rebase: legality is checked again after the departure", ops(2), "")
+	check("rebase: a later refusal closes the wait", queue.pendingCount(), 0)
+	rows = chain(3)
+	applyOrders(player, PID, 7, rows)
+	for _ = 1, 30 do drain() end
+	check("rebase: no one lands on a stuck leader", #host.ops, 1)
+	check("rebase: a stalled chain times out", queue.pendingCount(), 0)
 	GameInfo.Units, UnitManager.CanStartOperation, Game.GetLocalPlayer = oldUnits, oldCan, oldLocal
 end
 
