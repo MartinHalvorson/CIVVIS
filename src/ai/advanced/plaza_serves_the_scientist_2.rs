@@ -95,60 +95,15 @@
 //! first Campus displaced, only routine work displaced (never the Statue of
 //! Liberty or any other wonder), and never in a threatened or lately attacked
 //! city.
-//!
-//! ## Culture, Religion, Score, and Adaptive lanes
-//!
-//! Version 3 also builds the Government Plaza and lane-appropriate tier
-//! buildings (`DLC/Expansion1/Data/Expansion1_Buildings.xml`:
-//! `BUILDING_GOV_WIDE` Ancestral Hall, `BUILDING_GOV_FAITH` Grand Master's
-//! Chapel, `BUILDING_GOV_SPIES` Intelligence Agency, `BUILDING_GOV_CITYSTATES`
-//! Foreign Ministry) for peaceful and broad-plan lanes that previously never
-//! claimed a Plaza after the old idle-queue claim was removed:
-//!
-//! - **Culture** (`Ancestral Hall` -> `Grand Master's Chapel`): waits for the
-//!   capital's Theater Square (or Campus) before placing the Plaza there,
-//!   protects Theater Square districts and buildings from displacement, and
-//!   yields to Sweden's Queen's Bibliotheque claim (`kristina_builds_here`).
-//! - **Religion** (`Ancestral Hall` -> `Grand Master's Chapel`): stands aside
-//!   while the Great Prophet race is still open and the seat has no religion,
-//!   waits for the capital's Holy Site, and protects Holy Site districts,
-//!   buildings, and Prayers from displacement.
-//! - **Score / Adaptive (`None`)** (`Ancestral Hall` -> `Intelligence Agency`):
-//!   waits for the capital's Campus and matches Science's espionage second tier.
-//! - **Domination** keeps its military queues untouched.
-//!
-//! To avoid delaying 2nd/3rd-city openings or wartime survival, the Plaza
-//! *district* claim on these new lanes requires at least
-//! [`NEW_LANE_PLAZA_MIN_CITIES`] cities and peace with majors, while tier
-//! buildings still build in an existing Plaza at peace or war (Ancestral Hall
-//! and Grand Master's Chapel both pay off during defense).
 
 use super::*;
 
 /// The Plaza tier buildings of a seat aiming at the Diplomatic Victory, in
 /// order. The Hall has no drawback; the Ministry is 3 Favor a turn.
 const DIPLOMAT_PLAZA_TIERS: [&str; 2] = ["ancestral_hall", "foreign_ministry"];
-const SCIENCE_PLAZA_TIERS: [&str; 2] = ["ancestral_hall", "intelligence_agency"];
-const FAITH_PLAZA_TIERS: [&str; 2] = ["ancestral_hall", "grand_masters_chapel"];
-
-/// Minimum city count before non-Science/non-Diplomacy lanes claim the
-/// Government Plaza district, matching the opening-expansion floor so 1-2 city
-/// starts do not delay their third city.
-const NEW_LANE_PLAZA_MIN_CITIES: usize = 3;
 
 /// Turns since a city was last attacked under which it keeps its queue.
 const PLAZA_TIER_ATTACK_MEMORY: u32 = 4;
-
-#[derive(Clone, Copy)]
-struct PlazaLanePlan {
-    lane: &'static str,
-    tiers: [&'static str; 2],
-    second_tier_desc: &'static str,
-    wait_for_theater: bool,
-    wait_for_holy_site: bool,
-    keep_theater_chain: bool,
-    keep_holy_chain: bool,
-}
 
 impl AdvancedAi {
     /// Whether the Science tier list is in force: either version on, on a
@@ -163,159 +118,56 @@ impl AdvancedAi {
         self.plaza_serves_the_scientist_3 && self.victory_target == Some(VictoryTarget::Diplomacy)
     }
 
-    fn plaza_lane_plan(&self, g: &Game, pid: usize, is_district: bool) -> Option<PlazaLanePlan> {
-        if !self.plaza_serves_the_scientist_3 || self.base.minor || self.base.barb {
-            return None;
-        }
-        let target = self.active_victory_target(g);
-        let skip_new_district = is_district
-            && (g.at_war_with_a_major(pid)
-                || g.player_city_ids(pid).len() < NEW_LANE_PLAZA_MIN_CITIES);
-        match target {
-            Some(VictoryTarget::Science) => Some(PlazaLanePlan {
-                lane: "Science",
-                tiers: SCIENCE_PLAZA_TIERS,
-                second_tier_desc: "Intelligence Agency (a Spy slot and a level on every operation)",
-                wait_for_theater: false,
-                wait_for_holy_site: false,
-                keep_theater_chain: false,
-                keep_holy_chain: false,
-            }),
-            Some(VictoryTarget::Diplomacy) => Some(PlazaLanePlan {
-                lane: "Diplomatic",
-                tiers: DIPLOMAT_PLAZA_TIERS,
-                second_tier_desc: "Foreign Ministry (3 Diplomatic Favor a turn)",
-                wait_for_theater: false,
-                wait_for_holy_site: false,
-                keep_theater_chain: false,
-                keep_holy_chain: false,
-            }),
-            Some(VictoryTarget::Culture) => {
-                if skip_new_district || self.base.kristina_builds_here(g, pid) {
-                    return None;
-                }
-                Some(PlazaLanePlan {
-                    lane: "Culture",
-                    tiers: FAITH_PLAZA_TIERS,
-                    second_tier_desc: "Grand Master's Chapel (Faith and Faith-bought land defense)",
-                    wait_for_theater: true,
-                    wait_for_holy_site: false,
-                    keep_theater_chain: true,
-                    keep_holy_chain: false,
-                })
-            }
-            Some(VictoryTarget::Religion) => {
-                if skip_new_district || self.base.kristina_builds_here(g, pid) {
-                    return None;
-                }
-                if self.prophet_race_open_for(g, pid) && g.players[pid].religion.is_none() {
-                    return None;
-                }
-                Some(PlazaLanePlan {
-                    lane: "Religion",
-                    tiers: FAITH_PLAZA_TIERS,
-                    second_tier_desc: "Grand Master's Chapel (Faith and Faith-bought land defense)",
-                    wait_for_theater: false,
-                    wait_for_holy_site: true,
-                    keep_theater_chain: false,
-                    keep_holy_chain: true,
-                })
-            }
-            Some(VictoryTarget::Score) | None => {
-                if skip_new_district || self.base.kristina_builds_here(g, pid) {
-                    return None;
-                }
-                Some(PlazaLanePlan {
-                    lane: if target.is_some() { "Score" } else { "Empire" },
-                    tiers: SCIENCE_PLAZA_TIERS,
-                    second_tier_desc:
-                        "Intelligence Agency (a Spy slot and a level on every operation)",
-                    wait_for_theater: false,
-                    wait_for_holy_site: false,
-                    keep_theater_chain: false,
-                    keep_holy_chain: false,
-                })
-            }
-            Some(VictoryTarget::Domination) => None,
+    /// The lane whose Plaza the claims build, for the journal; `None` when
+    /// neither claim runs.
+    fn plaza_lane(&self) -> Option<&'static str> {
+        if self.plaza_serves_science_on() {
+            Some("Science")
+        } else if self.plaza_serves_the_diplomat_on() {
+            Some("Diplomatic")
+        } else {
+            None
         }
     }
 
-    fn plaza_protected_lane_head(g: &Game, item: &Item, lane: PlazaLanePlan) -> bool {
-        if lane.keep_theater_chain {
-            let theater = match item {
-                Item::District { district, .. } => g.district_family(*district) == "theater_square",
-                Item::Building { building } => [
-                    crate::name!("amphitheater"),
-                    crate::name!("art_museum"),
-                    crate::name!("archaeological_museum"),
-                    crate::name!("broadcast_center"),
-                ]
-                .into_iter()
-                .any(|family| g.building_is_family(*building, family)),
-                _ => false,
-            };
-            if theater {
-                return true;
-            }
+    /// The lane's second tier building and what it is for, for the journal.
+    fn plaza_second_tier(&self) -> &'static str {
+        if self.plaza_serves_the_diplomat_on() {
+            "Foreign Ministry (3 Diplomatic Favor a turn)"
+        } else {
+            "Intelligence Agency (a Spy slot and a level on every operation)"
         }
-        if lane.keep_holy_chain {
-            let holy = match item {
-                Item::District { district, .. } => g.district_family(*district) == "holy_site",
-                Item::Building { building } => g
-                    .rules
-                    .buildings
-                    .get(building)
-                    .and_then(|spec| spec.district)
-                    .is_some_and(|district| g.district_family(district) == "holy_site"),
-                Item::Project { project } => *project == "holy_site_prayers",
-                _ => false,
-            };
-            if holy {
-                return true;
-            }
-        }
-        false
     }
 
     /// Whether a city may give the head of its queue to the Plaza: not the
     /// plan's threatened city, not attacked lately, and routine work (or
     /// nothing) at the head.
-    fn plaza_may_claim(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        cid: u32,
-        lane: PlazaLanePlan,
-    ) -> bool {
+    fn plaza_may_claim(&self, g: &Game, plan: &StrategicPlan, cid: u32) -> bool {
         let city = &g.cities[&cid];
         let attacked = city.last_attacked > 0
             && g.turn.saturating_sub(city.last_attacked) <= PLAZA_TIER_ATTACK_MEMORY;
         plan.threatened_city != Some(cid)
             && !attacked
-            && city.queue.first().is_none_or(|head| {
-                Self::spy_displaces(g, head)
-                    && !Self::plaza_protected_lane_head(g, head, lane)
-                    && !self.chapel_claim_holds(g, pid, cid, plan, head)
-            })
+            && city
+                .queue
+                .first()
+                .is_none_or(|head| Self::spy_displaces(g, head))
     }
 
     /// Version 3 (see the module): the Government Plaza district claims the
-    /// capital's queue once its opening specialty district stands, else the
-    /// most productive city with a site. Exact no-op with version 3 off.
+    /// capital's queue once its Campus stands, else the most productive city
+    /// with a site. Exact no-op with version 3 off, or off a Science or
+    /// Diplomatic aim.
     pub(super) fn claim_queue_for_the_plaza_district(
         &self,
         g: &mut Game,
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        let Some(lane_plan) = self.plaza_lane_plan(g, pid, true) else {
+        let Some(lane) = self.plaza_lane() else {
             return;
         };
-        if !BasicAi::plaza_absent(g, pid)
-            || self.base.plaza_prophet_race_open(g, pid)
-            || self.second_city_settler_due(g, pid, plan).is_some()
-        {
+        if !BasicAi::plaza_absent(g, pid) || self.base.plaza_prophet_race_open(g, pid) {
             return;
         }
         let city_ids = g.player_city_ids(pid);
@@ -323,28 +175,18 @@ impl AdvancedAi {
             let city = &g.cities[cid];
             city.is_capital && city.original_owner == pid
         });
-        let opening_first = capital.is_some_and(|cid| {
-            let city = &g.cities[&cid];
-            if lane_plan.wait_for_theater {
-                !g.city_has_district_family(city, crate::name!("theater_square"))
-                    && !g.city_has_district_family(city, crate::name!("campus"))
-            } else if lane_plan.wait_for_holy_site {
-                !g.city_has_district_family(city, crate::name!("holy_site"))
-            } else {
-                !g.city_has_district_family(city, crate::name!("campus"))
-                    || self.capital_builds_its_campus(g, cid)
-            }
+        let campus_first = capital.is_some_and(|cid| {
+            !g.city_has_district_family(&g.cities[&cid], crate::name!("campus"))
+                || self.capital_builds_its_campus(g, cid)
         });
         let at_capital = capital
-            .filter(|cid| !opening_first && self.plaza_may_claim(g, pid, plan, *cid, lane_plan))
+            .filter(|cid| !campus_first && self.plaza_may_claim(g, plan, *cid))
             .and_then(|cid| BasicAi::plaza_site_item(g, pid, cid).map(|item| (cid, item)));
         let claim = at_capital.or_else(|| {
             city_ids
                 .iter()
                 .copied()
-                .filter(|cid| {
-                    Some(*cid) != capital && self.plaza_may_claim(g, pid, plan, *cid, lane_plan)
-                })
+                .filter(|cid| Some(*cid) != capital && self.plaza_may_claim(g, plan, *cid))
                 // The city's first Campus at its head keeps it, as it does
                 // against the tier building: the Plaza would take the slot.
                 .filter(|cid| !Self::plaza_city_owes_its_first_campus(g, *cid))
@@ -383,10 +225,10 @@ impl AdvancedAi {
                 .entry("plaza_district_claims".to_string())
                 .or_insert(0) += 1;
             think!(self.journal(), Economy, Decision,
-                   "{} starts the Government Plaza for the {} plaza", g.cities[&city].name, lane_plan.lane;
+                   "{} starts the Government Plaza for the {lane} plaza", g.cities[&city].name;
                    "plaza-serves-the-scientist-3: the Plaza goes ahead of {displaced}; its \
-                    {} and {} wait on it",
-                   lane_plan.tiers[0], lane_plan.second_tier_desc);
+                    Ancestral Hall and {} wait on it",
+                   self.plaza_second_tier());
         }
     }
 
@@ -401,21 +243,24 @@ impl AdvancedAi {
     }
 
     /// See the module: the Plaza city's next tier building, from the lane's
-    /// own list, claims its queue. Exact no-op with version 3 off.
+    /// own list, claims its queue. Exact no-op with version 3 off, or off a
+    /// Science or Diplomatic aim.
     pub(super) fn claim_queue_for_the_plaza_tier(
         &self,
         g: &mut Game,
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        let Some(lane_plan) = self.plaza_lane_plan(g, pid, false) else {
+        let Some(lane) = self.plaza_lane() else {
             return;
         };
-        if self.second_city_settler_due(g, pid, plan).is_some() {
-            return;
-        }
+        let diplomat = self.plaza_serves_the_diplomat_on();
         let claim = g.player_city_ids(pid).into_iter().find_map(|cid| {
-            let item = BasicAi::plaza_tier_from(g, pid, cid, lane_plan.tiers)?;
+            let item = if diplomat {
+                BasicAi::plaza_tier_from(g, pid, cid, DIPLOMAT_PLAZA_TIERS)
+            } else {
+                BasicAi::plaza_building_item_for(g, pid, cid, true)
+            }?;
             let city = &g.cities[&cid];
             let attacked = city.last_attacked > 0
                 && g.turn.saturating_sub(city.last_attacked) <= PLAZA_TIER_ATTACK_MEMORY;
@@ -425,8 +270,6 @@ impl AdvancedAi {
                 && !Self::plaza_city_owes_its_first_campus(g, cid)
                 && city.queue.first().is_none_or(|head| {
                     Self::spy_displaces(g, head)
-                        && !Self::plaza_protected_lane_head(g, head, lane_plan)
-                        && !self.chapel_claim_holds(g, pid, cid, plan, head)
                         && !self.campus_building_claim_holds(g, pid, cid, plan, head)
                 })
                 && g.can_produce(pid, cid, &item))
@@ -459,10 +302,10 @@ impl AdvancedAi {
                 .entry("plaza_tier_claims".to_string())
                 .or_insert(0) += 1;
             think!(self.journal(), Economy, Decision,
-                   "{} starts {} for the {} plaza", g.cities[&city].name, Self::plain_item(&item), lane_plan.lane;
+                   "{} starts {} for the {lane} plaza", g.cities[&city].name, Self::plain_item(&item);
                    "plaza-serves-the-scientist-2: the Plaza's next tier building goes ahead of {displaced}; \
                     a plaza building cannot be bought, and the second tier is the {}",
-                   lane_plan.second_tier_desc);
+                   self.plaza_second_tier());
         }
     }
 }
