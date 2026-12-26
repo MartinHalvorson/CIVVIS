@@ -5371,10 +5371,9 @@ t102 for the same reason. Four things follow, all shipped:
   become seats, `RESOURCE_`/`DISTRICT_`/`BUILDING_`/`PROJECT_`/`FEATURE_`
   targets their CIVVIS node names, class-like targets the engine's own
   suffixes; Sovereignty targets are normalized to the six city-state types.
-  Its A outcome is intentionally a host-parity no-op: the installed Gathering
-  Storm host does not apply the shipped city-state `SEND_TRADE_ROUTE_BONUS`
-  rows to origin route yields, while its B outcome disables the matching
-  unique Suzerain bonus. Arms Control and the victory resolution are reported
+  Its A outcome pays each route to a city-state of the type (see "Sovereignty
+  wakes the city-states' own Trade Route rows"), while its B outcome disables the
+  matching unique Suzerain bonus. Arms Control and the victory resolution are reported
   as `congress:…` in the unmapped list) — and applies
   them BEFORE the host-to-model corrections, for the round-6 reason. An export
   without the field leaves the model's simulated Congress alone.
@@ -11780,6 +11779,44 @@ price of one step of the tree earlier.
 **A district bought with Gold or Faith costs the same price times 4 or 2.** CIVVIS took no
 discount off the first district of a kind when it was bought. In 420 games the shop
 offered such a district 393 times, by the discounted price each time.
+
+**Vietnam's Thành is discounted too, and stays out of the average.** Its shipped row has
+the discount of the specialty districts, though it is not one: a city can build it at any
+size. CIVVIS never discounted it. In Vietnam's four games without a rule-changing mod,
+5,760 menu prices of a Thành are the full price or the discounted one, and the rule above
+with the Thành's own count against the average of the others picks the right one each
+time. With the Thành in the average as well, 624 of 21,567 prices of all kinds are wrong;
+without it none is.
+
+## Sovereignty wakes the city-states' own Trade Route rows (2026-12-26)
+
+Every city-state ships a row that gives each Trade Route sent to it 1 of its type's yield,
+or 2 Gold for a Trade city-state (`MINOR_CIV_*_SEND_TRADE_ROUTE_BONUS`). In play the rows
+pay nothing. The installed library shows why: it adds them only where the World Congress
+has a percentage on the type, and then with that percentage. So the first option of
+Sovereignty, +100%, pays 2 of the yield or 4 Gold on each route, and its end takes them
+away. CIVVIS took the rows for dead and the option for one without effect.
+
+Our running routes, on the turn the option began or ended, in 900 logged games:
+
+| Route to | Changed by |
+|---|---|
+| a Scientific city-state | Science by 2 on 171 of 172, by 1 on 1 |
+| a Trade city-state | Gold by 4 on 33 of 34, by 5 on 1 |
+| a Cultural city-state | Culture by 2 on 23 of 30 |
+| a Religious city-state | Faith by 2 on 12 of 12 |
+| an Industrial or Militaristic one | Production by 2 on 9 of 9 |
+| a city-state of another type | nothing on 533 of 600 |
+
+The seven others of the third row moved by 1.5 to 8 Culture, most with Gold, as routes to
+a city-state do for other reasons.
+
+**The Global Energy Treaty's second option speeds the work and keeps the price.** Its text
+promises half the cost, and its row (`WC_RES_BUILDING_PRODUCTION_BUFF`) adds 100% to the
+Production toward the power plant. CIVVIS halved the cost, and the Gold price with it. In
+the 250 newest games a favored plant was on the menu 119 times at its full Production
+(150, 180 or 240) and 12 times in the shop at its full Gold. Three turns of building one
+were logged, and each moved it by twice the city's Production.
 
 ## Whose luxuries, and in what order (2026-12-26)
 

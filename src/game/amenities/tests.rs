@@ -445,15 +445,14 @@ fn a_grand_bazaars_amenities_leave_its_city_as_needy_as_before() {
     assert_eq!((first[&city], first[&cities[0]]), (1, 0));
     install_test_district(&mut game, city, "commercial_hub");
     let center = game.cities[&city].pos;
-    let mut land = game.nbrs(center);
-    land.retain(|at| {
+    let land = game.nbrs(center).into_iter().find(|at| {
         let tile = &game.map.tiles[at];
         tile.owner_city == Some(city) && tile.district.is_none() && !game.rules.is_water(tile)
     });
     let buildings = [crate::name!("market"), crate::name!("grand_bazaar")];
     let home = game.cities.get_mut(&city).unwrap();
     home.buildings.extend(buildings);
-    let tile = game.map.tiles.get_mut(&land[0]).unwrap();
+    let tile = game.map.tiles.get_mut(&land.unwrap()).unwrap();
     tile.resource = Some(crate::name!("silk"));
     tile.improvement = Some(crate::name!("plantation"));
     game.board_written();
