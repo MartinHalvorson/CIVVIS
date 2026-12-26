@@ -3192,7 +3192,7 @@ impl AdvancedAi {
                 || (self.guard_is_reserved_for_civilian(uid)
                     // `every-shooter-at-the-walls`: an escort may shoot a
                     // wall threat from where it stands.
-                    && !(self.every_shooter_at_the_walls && spec.has_ranged_attack()))
+                    && !(self.every_shooter_at_the_walls_active() && spec.has_ranged_attack()))
                 // `battle-planner-3`: the siege's taker is held back once the
                 // target city can actually be captured (walls breached, siege
                 // tower bypass, `Take`, or an explicit reservation).
@@ -3367,7 +3367,7 @@ impl AdvancedAi {
                 own.retain(|candidate| candidate.ranged && candidate.from == unit.pos);
                 // `every-shooter-at-the-walls`: an escort's shot at a wall
                 // threat is a full blow, not kill-only. Nothing else changes.
-                let escort_fires = self.every_shooter_at_the_walls
+                let escort_fires = self.every_shooter_at_the_walls_active()
                     && !self.battle_planner_recovering.contains(&uid);
                 for candidate in &mut own {
                     candidate.kill_only =

@@ -504,7 +504,7 @@ impl AdvancedAi {
         let best_pos = sites
             .into_iter()
             .filter(|&pos| g.can_produce(pid, cid, &Item::District { district, pos }))
-            .map(|pos| (pos, g.district_amenity(&district, pos)))
+            .map(|pos| (pos, g.district_amenity(district, pos)))
             .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
             .map(|(pos, _)| pos)?;
         let item = Item::District {
