@@ -29966,11 +29966,11 @@ function drawQuickDeals() {
     tradeFilter === "all" || deal.direction === tradeFilter || deal.category === tradeFilter);
   document.querySelectorAll(".trade-filter").forEach(button =>
     button.classList.toggle("active", button.dataset.filter === tradeFilter));
-  document.getElementById("tradecount").textContent = `${visible.length} mutually favorable ${visible.length === 1 ? "offer" : "offers"}`;
+  document.getElementById("tradecount").textContent = `${visible.length} ${visible.length === 1 ? "offer" : "offers, the best for you first"}`;
   balance.innerHTML = `<span>🪙 ${compactStat(state.me.gold)} Gold</span>` +
     `<span>⚜ ${compactStat(state.me.diplomatic_favor || 0)} Favor</span>`;
   if (!visible.length) {
-    list.innerHTML = `<div class="trade-empty"><b>No mutually favorable ${tradeFilter === "all" ? "deals" : tradeFilter + " deals"} right now.</b><br><span class="small">Connect surplus resources, meet more civilizations, or let their treasuries recover.</span></div>`;
+    list.innerHTML = `<div class="trade-empty"><b>No ${tradeFilter === "all" ? "" : tradeFilter.replace("_", " ") + " "}deal that both sides would accept right now.</b><br><span class="small">Connect surplus resources, meet more civilizations, or let their treasuries recover.</span></div>`;
     return;
   }
   list.innerHTML = visible.map(({deal, index}) => {
@@ -29981,10 +29981,9 @@ function drawQuickDeals() {
     return `<article class="quick-deal">
       <div class="deal-icon">${tradeItemIcon(deal.item)}</div>
       <div class="deal-main"><div class="deal-name">${direction} ${titleCase(deal.item)}</div>
-        <div class="deal-partner">${partner.civ} · ${titleCase(deal.category)} · sorted by your net value</div>
+        <div class="deal-partner">${partner.civ} · ${titleCase(deal.category)} · <span class="mutual-gain" title="How much more, in Gold, each side values what it gets than what it gives">gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}</span></div>
         <div class="deal-terms">${give.join("")}<span class="term-arrow">→</span>${get.join("")}</div></div>
-      <div class="deal-action"><button class="primary" onclick="acceptQuickDeal(${index})" ${tradeBusy ? "disabled" : ""}>Accept deal</button>
-        <div class="mutual-gain">You +${compactStat(deal.my_value)} · AI +${compactStat(deal.partner_value)}</div></div>
+      <div class="deal-action"><button class="primary" onclick="acceptQuickDeal(${index})" ${tradeBusy ? "disabled" : ""}>Accept deal</button></div>
     </article>`;
   }).join("");
 }
@@ -30363,7 +30362,7 @@ function soloResourceChips(me) {
     return `<span class="civtop-res civtop-res-${r.class || "other"}" title="${escapeAttr(detail)}">` +
       `${escapeAttr(titleCase(r.id))}<b>${Math.round(count)}</b></span>`;
   };
-  return `<div class="civtop-resources" title="Resources this empire controls">` +
+  return `<div class="civtop-resources" title="Your resources: ${escapeAttr(held.map(r => titleCase(r.id)).join(", "))}">` +
     held.slice(0, 12).map(chip).join("") +
     (held.length > 12 ? `<span class="civtop-res civtop-res-more">+${held.length - 12}</span>` : "") +
     `</div>`;
