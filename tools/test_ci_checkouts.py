@@ -284,6 +284,28 @@ class ReleaseCheckouts(unittest.TestCase):
     def setUp(self):
         self.jobs = workflow_jobs(WORKFLOWS / "release.yml")
 
+    def test_build_and_simulation_use_the_same_features_even_on_a_previous_site(self):
+        # The daily job calls today's workflow on the revision the site serves.
+        # Exercise its actual selection against both generations of Cargo.toml.
+        build = self.jobs["build"]
+        step = build.split("- name: Check whether this revision packs its viewer", 1)
+        self.assertEqual(len(step), 2)
+        command = step[1].split("run: |", 1)[1].split("      - name:", 1)[0]
+        current = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        for manifest, expected in ((current, "VIEWER_FLAGS=--features=packed-viewer"),
+                                   ("[features]\ndeveloper-tools = []\n", "")):
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / "Cargo.toml").write_text(manifest, encoding="utf-8")
+                output = root / "env"
+                output.touch()
+                subprocess.run(["bash", "-eo", "pipefail", "-c", command], cwd=root,
+                               env={**os.environ, "GITHUB_ENV": str(output)}, check=True)
+                self.assertEqual(output.read_text().strip(), expected)
+        for subcommand in ("build", "run"):
+            invocation, = [line for line in build.splitlines() if f"run: cargo {subcommand} " in line]
+            self.assertIn("${{ env.VIEWER_FLAGS }}", invocation.split(" -- simulate")[0])
+
     def test_workspace_outputs_leave_after_upload_and_only_on_cache_miss(self):
         build = self.jobs["build"]
         self.assertIn("ref: ${{ inputs.sha }}", build)

@@ -39,6 +39,9 @@ fn make_inquisitor_board() -> (Game, u32, u32) {
     let inq = g.spawn_test_unit("inquisitor", 0, (8, 8));
     g.units.get_mut(&inq).unwrap().religion = Some("Home Faith".into());
     g.units.get_mut(&inq).unwrap().charges = 3;
+    // Place the invader inside our home borders so the Inquisitor receives its
+    // +35 Friendly Territory theological combat bonus (110 vs 100 CS).
+    g.map.tiles.get_mut(&(10, 8)).unwrap().owner_city = Some(cap);
     let invader = g.spawn_test_unit("missionary", 1, (10, 8));
     g.units.get_mut(&invader).unwrap().religion = Some("Foreign Faith".into());
     g.units.get_mut(&invader).unwrap().charges = 3;
