@@ -414,7 +414,7 @@ impl BoostTurnCache {
                 if !c.wonders.is_empty() {
                     self.wonder_count += c.wonders.len() as i64;
                     for &w in c.wonders.keys() {
-                        let era = g.wonder_era(w.as_str()) as i64;
+                        let era = g.wonder_boost_era(w.as_str());
                         if era > self.max_wonder_era {
                             self.max_wonder_era = era;
                         }
@@ -1616,7 +1616,7 @@ impl Game {
                 self.cities.with_ids_for_owner(pid, |cids| {
                     cids.iter()
                         .flat_map(|cid| self.cities[cid].wonders.keys())
-                        .map(|wonder| self.wonder_era(wonder) as i64)
+                        .map(|wonder| self.wonder_boost_era(wonder))
                         .max()
                         .unwrap_or(i64::MIN)
                 }),

@@ -2892,7 +2892,14 @@ impl Game {
         // Coastal inundation is separate from ordinary pillage. A Builder
         // cannot repair the improvement while the lowland is still flooded.
         // A later fishery on submerged coast is not itself flooded.
-        if !tile.pillaged || tile.improvement.is_none() || tile.flooded {
+        let improvement = tile.improvement?;
+        if !tile.pillaged || tile.flooded {
+            return None;
+        }
+        // "This improvement cannot be repaired while a drought is in progress."
+        if tile.drought
+            && (self.what_a_drought_plunders()).is_some_and(|names| names.contains(&improvement))
+        {
             return None;
         }
         self.cities.get(&tile.owner_city?).map(|city| city.owner)

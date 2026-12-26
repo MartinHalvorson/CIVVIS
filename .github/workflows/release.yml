@@ -148,17 +148,25 @@ jobs:
             target
           key: cargo-release-deps-v1-${{ matrix.target }}-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('Cargo.lock') }}
 
+      # Daily releases can still be building a site revision from before
+      # packed-viewer. Ask the checked-out manifest before passing that flag.
+      - name: Check whether this revision packs its viewer
+        shell: bash
+        run: |
+          if grep -q '^packed-viewer[[:space:]]*=' Cargo.toml; then
+            echo "VIEWER_FLAGS=--features=packed-viewer" >> "$GITHUB_ENV"
+          fi
       # The full `release` profile, not `ci`: this is the binary whose whole
       # selling point is speed, so it gets the single codegen unit and the LTO
       # pass that the test gate deliberately skips.
       - name: Build
-        run: cargo build --release --locked --bin civvis --target ${{ matrix.target }}
+        run: cargo build --release --locked --bin civvis ${{ env.VIEWER_FLAGS }} --target ${{ matrix.target }}
 
       # A binary that cannot play a game is not a release. This is cheap
       # (a small map, a few turns) and catches the class of failure where the
       # thing links fine and dies on first contact with its own embedded data.
       - name: Prove it runs
-        run: cargo run --release --locked --bin civvis --target ${{ matrix.target }} -- simulate --players 4 --width 24 --height 16 --turns 20 --seed 1
+        run: cargo run --release --locked --bin civvis ${{ env.VIEWER_FLAGS }} --target ${{ matrix.target }} -- simulate --players 4 --width 24 --height 16 --turns 20 --seed 1
 
       - name: Name it
         shell: bash

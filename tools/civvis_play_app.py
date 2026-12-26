@@ -66,8 +66,9 @@ CONSOLE_PROGRAM = "civvis-hotseat.exe"
 STEAM_URL = "steam://rungameid/289070"
 SITE_URL = "https://civvis.ai/"
 #: The site's own form, open: it files what is written there for everybody to
-#: read, and asks for no account. It takes 5,000 characters.
-REPORT_URL = "https://civvis.ai/home/#report"
+#: read, and asks for no account. It takes 5,000 characters. `kind=issue`
+#: opens it on "Report an issue" (`byName` in beta/landing.html).
+REPORT_URL = "https://civvis.ai/home/?kind=issue#report"
 REPORT_LIMIT = 4500
 HELP_URL = "https://civvis.ai/github/blob/main/docs/CIV6_HOTSEAT_RELEASE.md"
 DOWNLOAD_URL = "https://civvis.ai/battle-civvis-ai-in-civ-6/"

@@ -1,0 +1,122 @@
+use super::*;
+
+const CENTER: Pos = (12, 12);
+
+/// Player 0's first city stands at `CENTER`, on a map of one flat, dry `terrain`.
+fn city_on(terrain: &str) -> (Game, u32) {
+    let mut g = Game::new_full(2, 40, 24, 86_941, 200, 0, false);
+    for pid in 0..2 {
+        for unit in g.player_unit_ids(pid) {
+            g.remove_unit(unit);
+        }
+        g.players[pid].civ = "Rome".to_string();
+    }
+    let everywhere: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in everywhere {
+        let mut tile = crate::world::Tile::new(pos);
+        tile.terrain = Name::new(terrain);
+        tile.continent = Some(1);
+        *g.map.tiles.get_mut(&pos).unwrap() = tile;
+    }
+    let city = g.place_city(0, CENTER, None);
+    (g, city)
+}
+
+fn center(g: &Game) -> (f64, f64) {
+    let paid = g.modeled_tile_yields(CENTER);
+    (paid.food, paid.production)
+}
+
+/// Live: a Desert City Center had 4 Food, 2 Production and 2 Gold once its city had Petra,
+/// and 3 Food beside Yosemite. The least of 2 and 1 is the ground's own.
+#[test]
+fn what_is_added_to_a_city_center_comes_on_top_of_its_least() {
+    let (mut g, city) = city_on("desert");
+    assert_eq!(center(&g), (2.0, 1.0));
+
+    let beside = g.nbrs(CENTER)[0];
+    g.map.tiles.get_mut(&beside).unwrap().feature = Some(crate::name!("yosemite"));
+    assert_eq!(center(&g), (3.0, 1.0));
+    g.map.tiles.get_mut(&beside).unwrap().feature = Some(crate::name!("mato_tipila"));
+    assert_eq!(center(&g), (2.0, 2.0));
+    g.map.tiles.get_mut(&beside).unwrap().feature = None;
+
+    let far = g.nbrs(CENTER)[3];
+    let there = g.cities.get_mut(&city).unwrap();
+    there.wonders.insert(crate::name!("petra"), far);
+    g.map.tiles.get_mut(&far).unwrap().wonder = Some(crate::name!("petra"));
+    g.board_written();
+    assert_eq!(center(&g), (4.0, 2.0));
+    assert_eq!(g.modeled_tile_yields(CENTER).gold, 2.0);
+}
+
+/// Live: fifteen City Centers on Grassland and Plains were at 1 Food for as long as a drought
+/// lay on them.
+#[test]
+fn a_drought_takes_its_food_from_a_city_center_too() {
+    let (mut g, _) = city_on("grassland");
+    g.resolve_drought(&[CENTER], 1, &mut crate::rng::Rng::new(1));
+    assert_eq!(center(&g), (1.0, 1.0));
+    g.clear_drought(&[CENTER]);
+    assert_eq!(center(&g), (2.0, 1.0));
+}
+
+/// The game asks who owns the plot, and which city the Grove beside it stands in.
+#[test]
+fn a_grove_pays_the_tiles_of_every_city_of_its_empire() {
+    let (mut g, city) = city_on("grassland");
+    let other = g.place_city(0, (18, 12), None);
+    let rival = g.place_city(1, (28, 12), None);
+    // Three tiles in a row: a Preserve on each side of `meadow`.
+    let (west, meadow) = ((14, 12), (15, 12));
+    let east = *g
+        .nbrs(meadow)
+        .iter()
+        .find(|p| g.wdist(west, **p) == 2)
+        .unwrap();
+    // Two Mountains beside it for the Appeal.
+    let peaks: Vec<Pos> = (g.nbrs(meadow).iter().copied())
+        .filter(|p| *p != west && *p != east)
+        .take(2)
+        .collect();
+    for peak in peaks {
+        g.map.tiles.get_mut(&peak).unwrap().terrain = crate::name!("mountain");
+    }
+    let grove = |g: &mut Game, city: u32, at: Pos| {
+        let there = g.cities.get_mut(&city).unwrap();
+        there.districts.insert(crate::name!("preserve"), at);
+        there.buildings.push(crate::name!("grove"));
+        let tile = g.map.tiles.get_mut(&at).unwrap();
+        tile.district = Some(crate::name!("preserve"));
+        tile.owner_city = Some(city);
+        g.board_written();
+    };
+    let hold = |g: &mut Game, city: u32| {
+        g.map.tiles.get_mut(&meadow).unwrap().owner_city = Some(city);
+        g.board_written();
+    };
+    let faith = |g: &Game| g.modeled_tile_yields(meadow).faith;
+    hold(&mut g, other);
+    assert_eq!(faith(&g), 0.0);
+
+    grove(&mut g, city, west);
+    let one = match g.tile_appeal(meadow) {
+        4.. => 2.0,
+        2..=3 => 1.0,
+        low => panic!("Appeal {low}"),
+    };
+    assert_eq!(faith(&g), one, "the other city's tile");
+    hold(&mut g, city);
+    assert_eq!(faith(&g), one, "its own city's tile");
+    hold(&mut g, rival);
+    assert_eq!(faith(&g), 0.0, "a rival's tile");
+
+    hold(&mut g, other);
+    grove(&mut g, other, east);
+    let one = if g.tile_appeal(meadow) >= 4 { 2.0 } else { 1.0 };
+    assert_eq!(faith(&g), 2.0 * one, "one of each city's");
+    g.map.tiles.get_mut(&west).unwrap().pillaged = true;
+    g.board_written();
+    let one = if g.tile_appeal(meadow) >= 4 { 2.0 } else { 1.0 };
+    assert_eq!(faith(&g), one, "a plundered one pays nothing");
+}

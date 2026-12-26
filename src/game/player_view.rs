@@ -1456,7 +1456,6 @@ impl Game {
             forest_at_start: self.forest_at_start,
             deforestation_points: self.deforestation_points,
             deforestation_turns: self.deforestation_turns,
-            meteor_strikes: self.meteor_strikes,
             disaster_intensity: self.disaster_intensity,
             disaster_frequency: self.disaster_frequency,
             game_modes: self.game_modes.clone(),
