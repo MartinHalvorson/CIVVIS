@@ -180,7 +180,7 @@ impl AdvancedAi {
             }));
         }
         if let Some(kind) = trigger.strip_prefix("units_of:") {
-            let kind = g.player_unit_replacement(pid, kind);
+            let kind = g.player_unit_replacement(pid, Name::new(kind));
             return Some(
                 g.units
                     .values()

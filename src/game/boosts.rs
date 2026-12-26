@@ -102,10 +102,8 @@ fn replacing(rules: &crate::rules::Rules, building: Name) -> Vec<Name> {
 
 fn parse_boost_trigger(rules: &crate::rules::Rules, trig: &str) -> ParsedBoostTrigger {
     match trig {
-        "kills" | "camps" | "captures" | "barbs_killed" | "received_dow"
-        | "casus_belli" | "national_park" | "great_people" => {
-            ParsedBoostTrigger::Counter(trig.into())
-        }
+        "kills" | "camps" | "captures" | "barbs_killed" | "received_dow" | "casus_belli"
+        | "national_park" | "great_people" => ParsedBoostTrigger::Counter(trig.into()),
         "improvements" => ParsedBoostTrigger::ImprovedTiles,
         "artifacts" => ParsedBoostTrigger::Artifacts,
         "cities" => ParsedBoostTrigger::Cities,
@@ -522,6 +520,8 @@ mod inspiration_tests;
 mod random_node_tests;
 #[cfg(test)]
 mod study_switch_tests;
+#[cfg(test)]
+mod unique_tests;
 
 impl Game {
     /// Pay a Eureka at the price in force when the trigger fires.
@@ -1255,12 +1255,10 @@ impl Game {
         }
         let kind = base.unwrap_or(weapon);
         let player = &self.players[pid];
-        let tech = |name: Name| {
-            !player.techs.contains(&name) && !player.boosted_techs.contains(&name)
-        };
-        let civic = |name: Name| {
-            !player.civics.contains(&name) && !player.boosted_civics.contains(&name)
-        };
+        let tech =
+            |name: Name| !player.techs.contains(&name) && !player.boosted_techs.contains(&name);
+        let civic =
+            |name: Name| !player.civics.contains(&name) && !player.boosted_civics.contains(&name);
         let pending = match kind {
             "slinger" => tech(crate::name!("archery")),
             "spearman" => tech(crate::name!("military_tactics")),
