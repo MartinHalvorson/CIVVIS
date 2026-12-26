@@ -130,12 +130,11 @@ def remove(*, keep_bonuses: bool = False) -> bool:
 
 
 def _source(name: str) -> str:
-    return install.installed_lua((install.MOD_SOURCE / name).read_text(encoding="utf-8"),
-                                 compact=name == "CivvisControlAgent.lua")
+    return install.installed_lua((install.MOD_SOURCE / name).read_text(encoding="utf-8"))
 
 
 def body() -> str:
-    return _source("CivvisControlAgent.lua")
+    return install.agent_body()
 
 
 def body_sha256(folder: Path) -> str | None:

@@ -4505,6 +4505,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
+    // purchases while a standing land combat unit has a legal, resource-ready
+    // upgrade within four turns of income, and take city-lifting upgrades
+    // before discretionary spending and unit movement. See
+    // `advanced/obsolete_army_holds_its_upgrade_gold.rs`.
+    Gene { tag: "obsolete-army-holds-its-upgrade-gold", field: "obsolete_army_holds_its_upgrade_gold", kind: Kind::OptIn, enable: AdvancedAi::enable_obsolete_army_holds_its_upgrade_gold, disable: AdvancedAi::disable_obsolete_army_holds_its_upgrade_gold },
     // 203 six-player live games of 2026-12-11 to 12-23: a city an Amenity step
     // short with a peaceful seller on 57 turns a game, 31 of them only waiting
     // for the one ask turn in six; 3.0% of all yields lost to Amenities. Live

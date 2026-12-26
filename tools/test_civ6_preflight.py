@@ -102,6 +102,13 @@ class InstalledSourceMatchesTest(unittest.TestCase):
         self.assertTrue(civ6_preflight.installed_source_matches(
             b"-- prelude\nCivvisControlConfig = {}\n\nlocal a = 1\nreturn a\n", source))
 
+    def test_only_the_agent_uses_compact_code_and_keeps_string_contents(self) -> None:
+        source = b'-- note\r\nlocal x, y = 2, "a = b";\r\n'
+        live = b'-- run settings\nlocal x,y=2,"a = b";\n'
+        self.assertTrue(civ6_preflight.installed_source_matches(live, source, agent=True))
+        self.assertFalse(civ6_preflight.installed_source_matches(live, source))
+        self.assertFalse(civ6_preflight.installed_source_matches(live.replace(b"a = b", b"a=b"), source, agent=True))
+
     def test_different_installed_source_does_not_match(self) -> None:
         self.assertFalse(civ6_preflight.installed_source_matches(b"print('old')\n", b"print('new')\n"))
 
