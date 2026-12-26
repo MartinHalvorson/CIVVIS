@@ -3799,8 +3799,11 @@ to 176 and not 181, 190 to 232 and not 237, 60 to 73.
 | Kenzo Tange's city | each yield of a district's adjacency in whole numbers, with the card that doubles it | fractions, no card |
 | a Marae, `2dc9f0` | each tile with a feature within three tiles | no impassable feature, any distance |
 
-**A Wonder in ruins pays no Tourism** (`2a28cc`). In one logged game nuclear strikes took
-a civilization of ours from 83 to 8, Wonder by Wonder, where CIVVIS went on counting them.
+**A Wonder in ruins pays no Tourism** (`2a28cc`). In one logged game nuclear strikes
+ruined the nine Wonders a civilization of ours held, over turns 185 to 222, and its
+Tourism fell with each: 71, 56, 49, 36, 28, 14, 8. CIVVIS went on counting them.
+The Aquatics Center's 2 for a coastal Wonder stay: they sit on the Wonder's district, and the
+city adds its districts' Tourism without asking whether they are pillaged (`2dc598`).
 
 **Against one rival**, for each city: The Enlightenment there halves the religious part, a
 religion other than ours halves what is left, and the Film Studio doubles the city's sum

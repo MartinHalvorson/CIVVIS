@@ -1279,7 +1279,7 @@ impl Game {
                     if check_relics && city_has_gw_slot {
                         let has_st_basil = has_any_wonder
                             && !city.wonders.is_empty()
-                            && city.wonders.contains_key(&names.st_basils_cathedral);
+                            && city.wonder_works(&names.st_basils_cathedral);
                         let relic_pct = if any_reliquaries {
                             self.city_religion_belief_effect(city, names.relic_tourism_pct)
                         } else {
@@ -2468,6 +2468,8 @@ impl Game {
                                 );
                             }
                             building_tourism += at_population(city.pop, brow.pop10, brow.pop20);
+                            // The Aquatics Center pays through the Wonder's
+                            // district, whose sum knows no ruins (0x2dc598).
                             let coastal_wonder_tourism = brow.coastal_wonder;
                             if coastal_wonder_tourism != 0.0 && !city.wonders.is_empty() {
                                 building_tourism += coastal_wonder_tourism
