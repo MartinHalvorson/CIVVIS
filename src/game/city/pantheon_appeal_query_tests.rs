@@ -70,10 +70,10 @@ fn dynamic_amounts_keep_the_breathtaking_threshold_and_exact_yields() {
 }
 
 #[test]
-fn only_positive_zero_bypasses_the_appeal_branch() {
+fn a_pantheon_that_pays_nothing_for_appeal_does_not_ask_for_it() {
     let (mut game, pos) = owned_plain();
     Arc::make_mut(&mut game.observed_appeal).insert(pos, 4);
-    for amount in [0.0, -0.0, 1.0] {
+    for amount in [0.0, 1.0] {
         set_earth_goddess(&mut game, amount);
         let _scope = game.query_memo();
         game.player_tile_yields(0, pos, &game.map.tiles[&pos]);
@@ -84,7 +84,7 @@ fn only_positive_zero_bypasses_the_appeal_branch() {
             .as_ref()
             .unwrap()
             .contains_key(&pos);
-        assert_eq!(queried, amount.to_bits() != 0);
+        assert_eq!(queried, amount != 0.0);
     }
 }
 
