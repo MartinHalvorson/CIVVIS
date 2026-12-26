@@ -12693,12 +12693,12 @@ mod tests {
                 .filter(|player| player.is_major())
                 .map(|player| player.id)
                 .collect();
-            (world, ais, majors)
+            (seed, world, ais, majors)
         };
         // The first of these games in which a civilization loses a soldier.
-        let (world, ais, majors) = (4_242..4_248)
+        let (seed, world, mut ais, majors) = (4_242..4_248)
             .map(play)
-            .find(|(world, _, majors)| {
+            .find(|(_, world, _, majors)| {
                 let mut seats = majors.iter();
                 seats.any(|&seat| world.combat_ledger(seat).units_lost > 0)
             })
