@@ -1696,9 +1696,8 @@ def boost_spec(row) -> dict | None:
             return {"trigger": f"great_person_of:{unit[len('great_'):]}"}
         return {"trigger": f"trained:{unit}"}
     if cls == "HAVE_GOVERNMENT_TIER":
-        # NumItems is total policy slots (Tier 2 = 6, Tier 3 = 8); the
-        # tierless Near Future Governance row means Tier 4 = 10.
-        return {"trigger": "government_slots", "count": n if row.get("NumItems") else 10}
+        # The library compares the government's tier and never reads NumItems.
+        return {"trigger": "government_tier", "count": int(row["GovernmentTierType"][len("Tier"):])}
     if cls == "DISTRICT_APPEAL_LEVEL_MINIMUM_X":
         return {
             "trigger": f"district_appeal:{named(row['DistrictType'], 'DISTRICT_', DISTRICT_ALIASES)}",
