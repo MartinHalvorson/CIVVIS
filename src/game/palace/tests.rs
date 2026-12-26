@@ -146,7 +146,10 @@ fn dido_moves_the_capital_to_a_city_with_a_cothon() {
     city(&mut game, 1, 30, 5, 4);
     let project = crate::name!("cothon_capital_move");
     let item = Item::Project { project };
+    // A copy, as a menu is remembered until the next action and this board changes
+    // between them.
     let offered = |game: &Game, city: u32| {
+        let game = game.clone();
         let on_menu = game.producible_items(0, city).contains(&item);
         assert_eq!(on_menu, game.can_produce(0, city, &item));
         on_menu
