@@ -645,6 +645,85 @@ the named turn. Check `city strikes with known domain` for coverage. A unit
 created and lost within one turn can leave only its ID in the log. The
 older land-unit measures still use their own visibility and war filters.
 
+**Since 2026-12-26 the chairs settle at the live pace, and the world's eras turn on the live clock.**
+A live RHAI v5 rival at Deity holds 8.3 cities at turn 50, 12.2 at turn 100 and
+13.5 at turn 150 (46 six-player games, 138 rivals at turn 100). The chairs held
+7.7, 9.6 and 10.7. What a citizen makes already matches
+(`--rival-live-yields`), so every total ran that much short. And the world's eras
+began three or four turns late. The chairs research by what a technology is worth
+to them and live RHAI goes deep: on turn 41, when the countdown to the Medieval
+era may begin, 78% of live rivals held a Medieval technology or civic and 39% of
+the chairs. The World Congress first sits the turn the Medieval era begins, and
+the vote for a Diplomatic Victory opens with the Modern era, so both came late
+too: live, our seat wins its Diplomatic victories at the Congress of turn 152
+(5 of 7 wins), and against the chairs 7 of its 47 wins came then.
+
+The two rows `Cities` and `Eras` of the table above are the fix. Both are on with
+`rhai-5-live` at Deity and Online speed among four players or more, with no flag,
+and both make the chair pay: the Settler costs its city the Production and a
+citizen, and a chair studies every step on its way to the next era.
+`rhai-5-live-whole`, 100 maps (seeds 942000000+), one build of `8b76fdd595` with the
+two off and on:
+
+| 100 maps, whole games | Live, 46 games | Before | **Now** |
+| --- | ---: | ---: | ---: |
+| Cities a rival, turn 50 / 100 / 150 | 8.3 / 12.2 / 13.5 | 7.7 / 9.6 / 10.7 | **7.8 / 10.1 / 11.8** |
+| Citizens, turn 50 / 100 / 150 | 34 / 90 / 125 | 33 / 78 / 116 | **34 / 78 / 120** |
+| Science, turn 50 / 100 / 150 | 51 / 159 / 273 | 47 / 140 / 267 | **48 / 140 / 276** |
+| Culture, turn 50 / 100 / 150 | 38 / 151 / 306 | 36 / 129 / 266 | **37 / 128 / 274** |
+| Technologies, turn 50 / 100 / 150 | 17.5 / 40.3 / 59.7 | 17.2 / 37.6 / 56.7 | **16.5 / 37.5 / 57.1** |
+| Civics, turn 50 / 100 / 150 | 12.5 / 28.6 / 43.2 | 13.0 / 26.3 / 42.8 | **13.1 / 26.5 / 43.4** |
+| Wonders, turn 50 / 100 / 150 | 1.1 / 4.5 / 6.4 | 0.1 / 2.2 / 7.2 | **0.1 / 2.0 / 6.6** |
+| The Medieval / Renaissance / Industrial / Modern / Atomic era begins (median turn) | 51 / 71 / 91 / 111 / 131 | 54 / 74 / 95 / 116 / 136 | **51 / 71 / 91 / 111 / 131** |
+| and as early as the rules allow, in games | 42 of 45 / 40 of 40 / 22 of 34 / 31 of 31 / 21 of 22 | 10 of 100 / 69 of 100 / 83 of 100 / 62 of 99 / 68 of 98 | **94 of 100 / 100 of 100 / 81 of 100 / 95 of 100 / 96 of 98** |
+| Medieval era by turn 51 (the first Congress on 52) | 42 of 45 | 10 of 100 | **94 of 100** |
+| Modern era by turn 111 (leader vote in the fourth Congress) | 21 of 31 | 5 of 99 | **73 of 100** |
+| Our seat wins, of 100 | | 47 | **49** |
+| Our wins by turn 133 / on 134 to 153 (the Congress of turn 152) / 154 to 160 / later | 0 / 5 / 1 / 1 of 7 | 0 / 10 / 18 / 19 | **2 / 33 / 2 / 12** |
+| Rivals' Science wins | | 41, mean turn 172 | **40, mean turn 169** |
+| Our seat alive at turn 100 / 150 | | 87 / 70 | **86 / 63** |
+
+How often our seat wins does not move (47 and 49 of 100; it won only before on 13
+maps and only now on 15). When it wins does: 30 of its 49 wins come at the
+Congress of turn 152, where 7 of 47 did. 200 more games of the commit before the
+last fixes, played on GitHub's runners, agree: 7.8, 10.1 and 11.9 cities, the
+Medieval era on time in 190 of 200, the Modern era by turn 111 in 135 of 200, and
+52 of our seat's 100 wins on turn 152 or 153.
+
+`python3 tools/rhai_rival_size.py --rows FILE` prints the live columns and any
+batch played with `--trace`, turn by turn. Rows carry `world_era_turns`, the raw
+turn each era after the first began. Whole-game results from before this change
+are on another calendar: do not pool them with later ones.
+
+The Industrial era is the one live games are often late for (22 of 34 on time),
+so each game draws whether its chairs head for it. Where they do it comes on time
+in 95% of games, and where they are left alone in 62%: 81% in all.
+The Modern era then comes on time in 95% (live 31 of 31), and by turn 111,
+which puts the vote for a leader in the fourth Congress, in 73% (live 21 of
+31).
+
+What it does not get right:
+
+- **The chairs are still smaller from turn 70 to 125**: 10.1 cities at turn 100
+  against 12.2. The map is not the reason: a simulated map holds a mean 1,054
+  land tiles without mountains, and the two live maps our seat saw whole 876 and
+  1,076. Live rivals have the land full by turn 100 and the chairs by turn 150.
+  What holds a chair is a Settler that does not arrive. The pace starts one at a
+  time, and in 200 games of an earlier commit of this change half the chairs had
+  one out for forty turns or more beyond its twelfth. The chairs with no such
+  Settler held 14.0 cities at turn 150, live 13.5; the others 10.6. A tenth of
+  the live rivals' cities our seat saw also stand off their capital's landmass,
+  where the pace sends no Settler.
+- **Wonders come late to the chairs and pile up in one.** A live rival holds
+  1.1 at turn 50 and 4.5 at turn 100, a chair 0.1 and 2.0. By turn 150
+  the count is level, and the chair with the most holds 62% of the rivals'
+  wonders where the live leader holds 36%.
+- **Faith and Tourism.** A chair makes 45 Faith a turn at turn 100 where a
+  live rival makes 84, and 29 Tourism where a live one makes 79.
+- **Rivals' Science wins come at a mean turn 168.9** (40 games), and the
+  profile's pass mark is 169 to 179: a larger chair launches a little sooner.
+  `--rival-victory-pace` moves it by about five turns a hundred.
+
 ### `--rival-mod rhai-5-moods`: rivals whose wars follow what they think of us
 
 **Use this field for a rule about friendship, delegations or deterrence, not for
