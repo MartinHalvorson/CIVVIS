@@ -292,7 +292,6 @@ impl Profile {
             rival_mod: None,
             rival_lanes: None,
             rival_statue: None,
-            rival_mahabodhi: None,
             rival_contests_diplomacy: false,
             rival_apostle_attacks: None,
             rival_no_era_boosts: false,
@@ -491,11 +490,6 @@ impl Profile {
         self.rival_mod = text(args, "--rival-mod");
         self.rival_lanes = parsed(args, "--rival-lanes", rival_lanes::RivalLanes::parse);
         self.rival_statue = parsed(args, "--rival-statue", rival_statue::RivalStatue::parse);
-        self.rival_mahabodhi = parsed(
-            args,
-            "--rival-mahabodhi",
-            rival_mahabodhi::RivalMahabodhi::parse,
-        );
         self.rival_contests_diplomacy = present(args, "--rival-contests-diplomacy");
         self.rival_apostle_attacks = text(args, "--rival-apostle-attacks").map(|spec| {
             attack_shares(&spec).unwrap_or_else(|| {
@@ -591,15 +585,6 @@ impl Profile {
                 "--rival-statue lets the calibrated chairs build what they leave alone, so it needs \
                  --rivals {FAITHFUL_KIND}|{OLDGUARD_KIND} and --handicap rivals"
             ));
-        }
-        // The wonder is given on a chair's own turn, inside the seat the war
-        // pace wraps it in.
-        if self.rival_mahabodhi.is_some() && self.rival_war_pace.is_none() {
-            refuse(
-                "--rival-mahabodhi gives a rival chair the wonder on its turn, so it needs \
-                 --rival-war-pace"
-                    .to_string(),
-            );
         }
         if self.rival_contests_diplomacy && !(statue_left && self.handicap_rivals) {
             refuse(format!(

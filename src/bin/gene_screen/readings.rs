@@ -206,8 +206,8 @@ impl<'a> Readings<'a> {
             journal.note();
         }
         if self.mahabodhi_built.is_none() {
-            self.mahabodhi_built = wonder_owner(game, rival_war_pace::rival_mahabodhi::WONDER)
-                .map(|builder| (game.turn, builder));
+            self.mahabodhi_built =
+                wonder_owner(game, MAHABODHI_TEMPLE).map(|builder| (game.turn, builder));
         }
         for &seat in &self.seating.majors {
             let readings = &mut self.seats[seat];

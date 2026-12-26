@@ -17032,7 +17032,6 @@ mod government_deck;
 #[cfg(test)]
 mod district_mechanics;
 mod rival_luxury_sales;
-mod rival_wonder_race;
 mod rival_yield_curve;
 pub use rival_yield_curve::RivalYieldCurve;
 

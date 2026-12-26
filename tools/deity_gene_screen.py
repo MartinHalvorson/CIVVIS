@@ -305,9 +305,6 @@ PROFILES: dict[str, Profile] = {
             *RHAI_WHOLE_GAME_ARGS,
             # With every victory on, a live rival finished the Statue in all ten Deity games.
             "--rival-statue", "100:89-116",
-            # And the Mahabodhi Temple ahead of our seat in seven of fourteen offers
-            # (tools/mahabodhi_race.py).
-            "--rival-mahabodhi", "65:82-120",
         ),
         primary_metrics=(
             "win_pp",

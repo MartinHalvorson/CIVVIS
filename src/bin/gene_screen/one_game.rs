@@ -416,14 +416,7 @@ impl<'a> Table<'a> {
                 .enumerate()
                 .map(|(pid, ai)| {
                     let pace = seating.chairs.contains(&pid).then(|| self.pace(seating));
-                    let mut seat = rival_war_pace::PacedSeat::new(ai, pace);
-                    if seat.pace.is_some() {
-                        seat.mahabodhi_from = profile
-                            .rival_mahabodhi
-                            .as_ref()
-                            .and_then(|race| race.from(self.seed));
-                    }
-                    seat
+                    rival_war_pace::PacedSeat::new(ai, pace)
                 })
                 .collect();
             let paced = run_seats(world, paced, host, seating, readings, &mut record);
@@ -534,8 +527,6 @@ struct RivalRecord {
     war_turns: Vec<Vec<u32>>,
     /// The turns they were at peace with each seat, and friends of it.
     friends: Vec<Vec<[u32; 2]>>,
-    /// The turn one of them was given the Mahabodhi Temple.
-    mahabodhi: Option<u32>,
 }
 
 impl RivalRecord {
@@ -544,12 +535,10 @@ impl RivalRecord {
             tactics: None,
             war_turns: vec![Vec::new(); players],
             friends: vec![Vec::new(); players],
-            mahabodhi: None,
         }
     }
 
     fn absorb(&mut self, seat: &rival_war_pace::PacedSeat) {
-        self.mahabodhi = self.mahabodhi.or(seat.mahabodhi_turn);
         for &(turn, _, target) in &seat.declared {
             self.war_turns[target].push(turn);
         }
@@ -566,7 +555,6 @@ impl RivalRecord {
     fn write_onto(&mut self, row: &mut Row, seat: usize) {
         row.rival_war_turns = std::mem::take(&mut self.war_turns[seat]);
         row.rival_friend_census = std::mem::take(&mut self.friends[seat]);
-        row.rival_mahabodhi_turn = self.mahabodhi;
     }
 
     fn tactics_report(&self) -> BTreeMap<String, [f64; 2]> {
