@@ -5278,13 +5278,10 @@ impl Game {
     /// always free; the install mirrors the guard's outermost discipline
     /// anyway so nesting stays sound if that ever changes.
     fn with_suzerain_memo<R>(&mut self, pass: impl FnOnce(&mut Game) -> R) -> R {
-        let installed = self.query_memo.suzerain.borrow().is_none();
-        if installed {
-            *self.query_memo.suzerain.borrow_mut() = Some(Default::default());
-        }
+        let opened = self.memo.suzerain.open();
         let result = pass(self);
-        if installed {
-            *self.query_memo.suzerain.borrow_mut() = None;
+        if opened {
+            self.memo.suzerain.shut();
         }
         result
     }

@@ -378,13 +378,9 @@ impl Game {
         } else {
             (read(), None)
         };
-        let luxuries = kept_luxuries.clone().or_else(|| {
-            self.query_memo
-                .lux_alloc
-                .borrow()
-                .as_ref()
-                .and_then(|m| m.get(&pid).cloned())
-        });
+        let luxuries = kept_luxuries
+            .clone()
+            .or_else(|| self.memo.lux_alloc.get(&pid));
         // Owners can read their city's total loyalty rate even when the
         // population producing its pressure is outside their observations.
         let loyalty = self.resolve_observed_city_loyalty(pid, &ids, &yields, rates.is_some());

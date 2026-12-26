@@ -1097,6 +1097,10 @@ impl AdvancedAi {
         /// `spare-charges-hold-the-majority`: see
         /// `advanced/spare_charges_hold_the_majority.rs`.
         spare_charges_hold_the_majority => enable_spare_charges_hold_the_majority, disable_spare_charges_hold_the_majority;
+        /// A Settler three Online turns out goes straight to the best known
+        /// site near our cities. See
+        /// `advanced/settler_founds_close_to_home.rs`.
+        settler_founds_close_to_home => enable_settler_founds_close_to_home, disable_settler_founds_close_to_home;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

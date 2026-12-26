@@ -40,16 +40,15 @@ fn per_player_wonder_effect_aggregate_matches_the_scalar_path() {
             .collect();
         assert_eq!(cached, scalar);
         assert_eq!(
-            game.query_memo
+            game.memo
                 .wonder_effects
-                .borrow()
-                .as_ref()
+                .entries()
                 .expect("the guard opens the wonder aggregate")
                 .len(),
             1
         );
     }
-    assert!(game.query_memo.wonder_effects.borrow().is_none());
+    assert!(!game.memo.wonder_effects.is_open());
 
     // A later world state gets a fresh aggregate rather than retaining a
     // city's old wonder contribution across the memo boundary.

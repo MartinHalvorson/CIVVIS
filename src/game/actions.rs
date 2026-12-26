@@ -1649,7 +1649,6 @@ impl Game {
         mu.charges -= 1;
         mu.moves_left = 0.0;
         mu.acted = true;
-        bump(&mut self.players[pid], "improvements");
         if self.leader_claims_land_around(pid, imp) {
             let city = self.map.tiles[&improvement_position].owner_city;
             if let Some(cid) = city.filter(|cid| self.cities[cid].owner == pid) {
@@ -3479,7 +3478,7 @@ impl Game {
         let currency = Currency::named(currency)?;
         let (&unit, _) = self.rules.units.get_key_value(unit)?;
         let key = (pid, cid, unit, formation, currency);
-        remembered(&self.query_memo.purchase_price, key, || {
+        self.memo.purchase_price.remembered(key, || {
             self.players.get(pid)?;
             Shop::of(&Buyer::of(self, pid), cid)?.unit_price(unit, formation, currency)
         })

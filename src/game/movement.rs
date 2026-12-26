@@ -1279,7 +1279,7 @@ impl Game {
         if (uflags & MOV_U_AIR) != 0 {
             return None;
         }
-        crate::game::remembered(&self.query_memo.traversal, unit.id, || {
+        self.memo.traversal.remembered(unit.id, || {
             Some(self.traversal_class_for(unit, (uflags & MOV_U_SEA) != 0))
         })
     }
@@ -1288,14 +1288,6 @@ impl Game {
     #[inline]
     pub(crate) fn movement_tables(&self) -> &MovementTables {
         movement_tables(&self.rules)
-    }
-
-    /// Lightweight query memo for movement/pathfinding/exploration scopes that
-    /// only read traversal, movement, territory access, suzerainty, and
-    /// tech/civic tree effects.
-    #[inline]
-    pub(crate) fn scoped_movement_query_memo(&self) -> QueryMemo<'_> {
-        self.movement_query_memo()
     }
 
     /// City id standing on `index` in `self.map.tiles`, if any.
@@ -1351,10 +1343,9 @@ impl Game {
     ///
     /// Outside a memo scope there is nothing to hold it against, so it is
     /// rebuilt per call — exactly the work the open-coded scan did, never
-    /// more. `query_memo.yields` is the discriminator for "a scope is live",
-    /// the same one `query_memo()` itself uses.
+    /// more. A movement scope does not keep it: `yields` is open in the others.
     pub(super) fn air_patrols(&self) -> AirPatrols {
-        if let Some(cached) = self.query_memo.air_patrols.borrow().as_ref() {
+        if let Some(cached) = self.memo.air_patrols.borrow().as_ref() {
             return Arc::clone(cached);
         }
         let roster = self.units.patrol_epoch();
@@ -1375,8 +1366,8 @@ impl Game {
             *self.query_memo.air_patrols_stable.borrow_mut() = Some((roster, Arc::clone(&built)));
             built
         });
-        if self.query_memo.yields.borrow().is_some() {
-            *self.query_memo.air_patrols.borrow_mut() = Some(Arc::clone(&patrols));
+        if self.memo.yields.is_open() {
+            *self.memo.air_patrols.borrow_mut() = Some(Arc::clone(&patrols));
         }
         patrols
     }
@@ -1520,17 +1511,10 @@ impl Game {
     }
 
     fn step_terms_with_tables(&self, unit: &Unit, tables: &MovementTables) -> StepTerms {
-        let memo_active = {
-            let guard = self.query_memo.movement.borrow();
-            if let Some(memo) = guard.as_ref() {
-                if let Some(terms) = memo.get(&unit.id).and_then(|profile| profile.step) {
-                    return terms;
-                }
-                true
-            } else {
-                false
-            }
-        };
+        let profiles = &self.memo.movement;
+        if let Some(terms) = profiles.peek(&unit.id).and_then(|profile| profile.step) {
+            return terms;
+        }
         let names = movement_names();
         let uflags = tables.unit_flags(unit.kind);
         let terms = StepTerms {
@@ -1552,10 +1536,8 @@ impl Game {
                 && (MovementTables::promo_sum(&tables.promo_ignore_shores, &unit.promotions) > 0.0
                     || self.unit_ignores_shores(unit, tables)),
         };
-        if memo_active {
-            if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
-                memo.entry(unit.id).or_default().step = Some(terms);
-            }
+        if let Some(mut profiles) = profiles.entries() {
+            profiles.entry(unit.id).or_default().step = Some(terms);
         }
         terms
     }
@@ -1571,17 +1553,10 @@ impl Game {
         tables: &MovementTables,
         origin_idx: Option<usize>,
     ) -> MoveTerms {
-        let memo_active = {
-            let guard = self.query_memo.movement.borrow();
-            if let Some(memo) = guard.as_ref() {
-                if let Some(terms) = memo.get(&unit.id).and_then(|profile| profile.moves) {
-                    return terms;
-                }
-                true
-            } else {
-                false
-            }
-        };
+        let profiles = &self.memo.movement;
+        if let Some(terms) = profiles.peek(&unit.id).and_then(|profile| profile.moves) {
+            return terms;
+        }
         let names = movement_names();
         let uflags = tables.unit_flags(unit.kind);
         let is_religious = (uflags & MOV_U_RELIGIOUS) != 0;
@@ -1716,10 +1691,8 @@ impl Game {
                 && self.dedication_active(unit.owner, "exodus_of_the_evangelists"),
             adjacent_movement,
         };
-        if memo_active {
-            if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
-                memo.entry(unit.id).or_default().moves = Some(terms);
-            }
+        if let Some(mut profiles) = profiles.entries() {
+            profiles.entry(unit.id).or_default().moves = Some(terms);
         }
         terms
     }
@@ -1761,17 +1734,10 @@ impl Game {
     /// The movement unlocks a naval or embarked unit adds. Derived only from
     /// inside that branch, so a land unit on land never pays for it.
     pub(super) fn naval_move_terms(&self, unit: &Unit) -> NavalMoveTerms {
-        let memo_active = {
-            let guard = self.query_memo.movement.borrow();
-            if let Some(memo) = guard.as_ref() {
-                if let Some(terms) = memo.get(&unit.id).and_then(|profile| profile.naval) {
-                    return terms;
-                }
-                true
-            } else {
-                false
-            }
-        };
+        let profiles = &self.memo.movement;
+        if let Some(terms) = profiles.peek(&unit.id).and_then(|profile| profile.naval) {
+            return terms;
+        }
         let names = movement_names();
         let tables = movement_tables(&self.rules);
         // `COMMEMORATION_EXPLORATION_GA_SEA_MOVEMENT` for a naval unit and
@@ -1801,10 +1767,8 @@ impl Game {
                 0.0
             },
         };
-        if memo_active {
-            if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
-                memo.entry(unit.id).or_default().naval = Some(terms);
-            }
+        if let Some(mut profiles) = profiles.entries() {
+            profiles.entry(unit.id).or_default().naval = Some(terms);
         }
         terms
     }
@@ -1884,11 +1848,9 @@ impl Game {
             return self.trip_price(&self.step_terms(unit), from_tile, to_tile);
         }
         let cached_terms = self
-            .query_memo
+            .memo
             .movement
-            .borrow()
-            .as_ref()
-            .and_then(|memo| memo.get(&uid))
+            .peek(&uid)
             .and_then(|profile| profile.step);
         if let Some(terms) = cached_terms {
             let source = StepPosition {
@@ -3094,11 +3056,9 @@ impl Game {
         to_tile: &Tile,
     ) -> Option<f64> {
         let cached_terms = self
-            .query_memo
+            .memo
             .movement
-            .borrow()
-            .as_ref()
-            .and_then(|memo| memo.get(&unit.id))
+            .peek(&unit.id)
             .and_then(|profile| profile.step);
         let cost = if let Some(terms) = cached_terms {
             let source = StepPosition {
@@ -3557,11 +3517,9 @@ impl Game {
             } else {
                 let key = (u.owner, access_class);
                 let cached = self
-                    .query_memo
+                    .memo
                     .unit_territory_access
-                    .borrow()
-                    .as_ref()
-                    .and_then(|memo| memo.get(&key))
+                    .peek(&key)
                     .map(|access| pack_denied(access.as_slice()));
                 cached.unwrap_or_else(|| {
                     let access = self.unit_territory_access(u);
