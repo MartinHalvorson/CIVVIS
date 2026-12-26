@@ -25,7 +25,7 @@ about 14%. It won 14.4% of them; seats assigned Science won 14.7% and Domination
 **Since 2026-12-24 the plan is ProdMaxxer's own** (`AdvancedAi::play_industry_first`,
 `industry_first` on its roster row): it opens on no race, grows its industry, and
 names its victory when the opening closes, Science if the lobby has it, else
-Culture, Diplomacy or Score. `jack` is unchanged. Tournament seats are dealt the
+Culture, Diplomacy or Score. In a duel it names one at turn 75; see "In a duel" below. `jack` is unchanged. Tournament seats are dealt the
 plan as often as each lane, one in eight (`production` in `--target-mix`), and
 `docs/ELO.md`, "The watched table", says how it gets its seat there. Everywhere below, `jack` is the
 deployment genome as it was before, without the gene.
@@ -43,7 +43,8 @@ deployment genome as it was before, without the gene.
 | Victory | On turn 120 a seat with no assigned lane turns to Science, unless it opened on Religion, Culture or Diplomacy (`docs/VICTORY_GENES.md`, section 12) | 48% of the clock |
 
 Builders, research and citizens go back to the shared controller on turn 120.
-Queues go back too in a seat assigned a lane other than Science.
+Queues go back too in a seat assigned a lane other than Science. In a duel ProdMaxxer
+keeps the queues and the citizens to the end.
 
 A seat assigned Diplomacy does not play any of this; see "At Deity" below.
 
@@ -57,6 +58,50 @@ Lighthouse with its trade route. Amenities are priced by the yields a happier
 city frees. Settlers are asked for before any of this, by the claims every
 deployment agent has, and a city with nothing inside the limit falls to the
 ordinary governor, so soldiers, wonders and projects are chosen as before.
+
+## In a duel (2026-12-25)
+
+ProdMaxxer won 40 of 221 duels at Prince against the other named agents. It turned to
+Science on turn 120, when its rival was close to winning: 70 of its 93 losses with
+Religion closed were to Culture, at a median of turn 150, and 60 of its 88 losses
+with every victory open were to Diplomacy, at turn 182.
+
+It now names the victory that decides a duel on turn 75, the one a stalled conquest
+takes there (`AdvancedAi::stalled_duel_lane`): Diplomacy with every victory open, and
+Culture with Religion closed. The industry goes on beside it: the opening to turn 120,
+the queues and the citizens to the end of the game. Four ways to play were dealt at
+random among its seats, 800 duels (Pangaea 44x26, three city-states, random
+civilizations):
+
+| Prince | Science at turn 120 | Turn 75, industry stays | Turn 75, industry given back | Turn 50, industry stays |
+| --- | ---: | ---: | ---: | ---: |
+| Every victory open | 8 of 44 | **35 of 55** | 25 of 45 | 26 of 44 |
+| Religion closed | 1 of 43 | **28 of 53** | 33 of 53 | 34 of 60 |
+| Both | 9 of 87 | **63 of 108** | 58 of 98 | 60 of 104 |
+
+Only duels against another agent are counted. In the rest ProdMaxxer met itself
+playing another of the four ways, so what one won the other lost; there the rule won
+48 of 73 and the old play 9 of 67. The three new ways win alike. The rule is the one
+that leaves the most of the game to industry.
+
+Production at turn 150, over all the games still going, was 174 under the rule and
+163 without it with every victory open, and 169 and 217 with Religion closed.
+
+Above Prince it does this with Religion closed only. There the same four ways won, in
+600 duels at King, Emperor, Immortal and Deity against the other agents:
+
+| Above Prince, Religion closed | Science at turn 120 | Turn 75, industry stays | Turn 75, industry given back | Turn 50, industry stays |
+| --- | ---: | ---: | ---: | ---: |
+| King | 4 of 25 | **6 of 20** | 15 of 18 | 15 of 20 |
+| Emperor | 4 of 14 | **8 of 16** | 15 of 24 | 12 of 16 |
+| Immortal | 4 of 19 | **8 of 11** | 15 of 25 | 16 of 22 |
+| Deity | 5 of 16 | **13 of 21** | 6 of 13 | 13 of 21 |
+| All | 17 of 74 | **35 of 68** | 51 of 80 | 56 of 79 |
+
+Turn 50 won more there (z +2.4 against turn 75), which is not enough to choose it by.
+
+With only Diplomacy closed, on a live Civilization VI board, in teams and at larger
+tables it still names Science on turn 120.
 
 ## How it is measured
 
