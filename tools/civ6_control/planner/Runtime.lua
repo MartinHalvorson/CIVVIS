@@ -1,11 +1,15 @@
 -- Loaded in the Solo UI context. Keep one code image and one set of
 -- read-only data pages, even when several CIVVIS players take turns.
 do
+    function M.tick(m)
+        m.fuel = 1024
+        if m.yield then m.yield() end
+    end
     function M.step(m,n)
         local left = m.fuel-n
         if left <= 0 then
             left = 1024
-            if m.tick then m.tick() end
+            if m.yield then m.yield() end
         end
         m.fuel = left
     end
@@ -15,13 +19,13 @@ do
     end
     local function decide(self,request,tick)
         local m = self.memory
-        m.tick = tick
+        m.yield = tick
         local len = #request
         local ptr = F[exports.input](m,len)
         M.write(m,ptr,request)
         local output = F[exports.decide](m,len)
         local result = M.read(m,output,F[exports.output_len](m))
-        m.tick = nil
+        m.yield = nil
         return result
     end
     function image.new(seat)

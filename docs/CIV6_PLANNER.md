@@ -76,6 +76,35 @@ python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 python3 -m unittest discover -s tools -p 'test_civ6_solo_embedded.py'
 ```
 
+### Changing the translator
+
+`tools/civ6_control/planner/` turns WebAssembly into Lua 5.1, which has no
+integers, no bit operators and no `goto`. Three rules keep the result fast:
+
+* A register is one Lua local for an i32 and two for an i64. Nothing is boxed.
+  The translator keeps track of how large each value can be and which low bits
+  are zero, so most sums, shifts and masks need no `% 4294967296`.
+* A seat's memory is one array with a number for every four bytes. An aligned
+  word is read in place as `m[a/4]`. Smaller and unaligned accesses call the
+  functions in `Memory.lua`.
+* `Natives.lua` replaces three library searches with Lua written by hand, when
+  the build kept its function names and the signatures match.
+
+Each rule rests on an argument about values, and a wrong one shows up only for
+rare numbers. `tools/test_workshop_planner.py` therefore writes random
+programs, runs them in Node and as generated Lua, and compares every answer and
+the memory left behind. CI runs 40 of them. After a change, run a few thousand:
+
+```sh
+python3 tools/test_workshop_planner.py 1 4000
+```
+
+`tools/test_civ6_planner_numbers.py` and `tools/test_civ6_planner_memory.py`
+cover every numeric and memory instruction one by one. Together they take
+a few seconds, and they find a fault long before the recorded games do.
+
+### Checking a build in the game
+
 The recorded frames check translation and decision output on fixed boards.
 Also run a fresh in-game trial without the app. Confirm the ruleset, opened
 seats, completed turns, controller status and actual host receipts. Check
