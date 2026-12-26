@@ -480,7 +480,7 @@ impl AdvancedAi {
     /// `military_research`) while staying strictly behind `levee_en_masse` and
     /// wartime military cards.
     fn protect_empire_yield_cards(&self, g: &Game, now: &Outlook, deck: &mut Deck) {
-        if !self.victory_planning || self.base.minor || self.base.barb {
+        if !self.plays_planning_rules() || self.base.minor || self.base.barb {
             return;
         }
         let player = &g.players[now.pid];
@@ -1128,7 +1128,7 @@ impl AdvancedAi {
             // a diplomatic seat from a wanted card ranked after it.
             deck.merchant_takes_a_seat = self.merchant_confederation_earns_its_slot_2;
             deck.leave_out("merchant_confederation");
-            let skip_isa = self.victory_planning
+            let skip_isa = self.plays_planning_rules()
                 && now.objective == GrandStrategy::Science
                 && (player
                     .policies

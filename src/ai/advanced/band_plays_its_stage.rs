@@ -275,7 +275,7 @@ impl AdvancedAi {
         if offered.is_empty() {
             return None;
         }
-        let reachable_on = self.base.band_plays_what_it_can_reach || self.victory_planning;
+        let reachable_on = self.base.band_plays_what_it_can_reach || self.plays_planning_rules();
         let ordinary = (self.base.band_plays_at_level_three || reachable_on)
             .then(|| OrdinaryStageEvidence::for_promotion(g, pid, uid))
             .flatten();

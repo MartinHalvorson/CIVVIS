@@ -60,7 +60,7 @@ impl AdvancedAi {
 
     /// High-impact non-Diplomatic-points Wonder at the head of `cid`'s queue.
     pub(super) fn city_building_key_wonder(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
-        if !self.victory_planning || self.base.minor || self.base.barb {
+        if !self.plays_planning_rules() || self.base.minor || self.base.barb {
             return None;
         }
         let city = g.cities.get(&cid).filter(|city| city.owner == pid)?;
@@ -88,7 +88,7 @@ impl AdvancedAi {
         let Some(city) = origin else {
             return 0.0;
         };
-        let modern_major = self.victory_planning && !self.base.minor && !self.base.barb;
+        let modern_major = self.plays_planning_rules() && !self.base.minor && !self.base.barb;
         if g.victory_conditions.science && (self.trade_production_to_launch || modern_major) {
             if let Some(item) = Self::city_building_spaceport_or_launch(g, pid, city) {
                 // Building the Spaceport itself has no space-project multiplier yet, so
@@ -229,7 +229,7 @@ impl AdvancedAi {
         from: u32,
         strategy: GrandStrategy,
     ) -> Option<u32> {
-        if !self.victory_planning
+        if !self.plays_planning_rules()
             || self.base.minor
             || self.base.barb
             || g.host_unit_facts.contains_key(&uid)
@@ -259,7 +259,7 @@ impl AdvancedAi {
         uid: u32,
         proposed_destination: u32,
     ) -> Option<u32> {
-        let modern_major = self.victory_planning && !self.base.minor && !self.base.barb;
+        let modern_major = self.plays_planning_rules() && !self.base.minor && !self.base.barb;
         if (!self.trade_production_to_launch && !modern_major)
             || self.lane_lost
             || g.host_unit_facts.get(&uid)?.civ6_id.is_none()

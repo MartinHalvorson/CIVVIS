@@ -791,7 +791,7 @@ impl AdvancedAi {
         if !self.base.garrison_under_fire && !self.native_emergency_purchase_on() {
             return false;
         }
-        let emergency_fallback = self.victory_planning;
+        let emergency_fallback = self.plays_planning_rules();
 
         // One emergency-purchase option: the sort key (see the push below),
         // the city that would buy it, its name, and the item itself.
@@ -1288,7 +1288,7 @@ impl AdvancedAi {
         if !self.base.garrison_under_fire && !self.native_emergency_purchase_on() {
             return None;
         }
-        let multi_bleed = self.victory_planning;
+        let multi_bleed = self.plays_planning_rules();
         // The plan names only one threatened city. A second exposed city
         // still needs lead time when a stronger visible attacker approaches.
         // Reuse the wall-research warning and keep the existing one-queue

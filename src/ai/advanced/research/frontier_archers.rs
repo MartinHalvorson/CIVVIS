@@ -20,7 +20,7 @@ impl AdvancedAi {
         let apprenticeship = crate::name!("apprenticeship");
         let player = g.players.get(pid)?;
         if !self.frontier_walls_before_the_surprise
-            || !self.victory_planning
+            || !self.plays_planning_rules()
             || pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
             || crate::mirror::modeled_major_player_count(g) < 3
