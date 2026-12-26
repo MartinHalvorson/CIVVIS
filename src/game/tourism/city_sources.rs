@@ -423,8 +423,8 @@ impl<'a> Attractions<'a> {
                 }
                 draw.add(plot, self.renewable_power(power));
             }
-            let gives_culture = row.can_add_culture || (self.is_gaul && row.is_mine);
-            if near && self.culture_draws && gives_culture {
+            let after_flight = row.culture_after_flight || (self.is_gaul && row.is_mine);
+            if near && (row.culture_at_once || (self.culture_draws && after_flight)) {
                 let culture = improved.gain(|yields| yields.culture);
                 draw.add(plot, culture * golden_gate.unwrap_or(1.0));
             }
@@ -465,11 +465,6 @@ impl<'a> Attractions<'a> {
                         + improved.gain(|yields| yields.food) * row.food_after_flight;
                 }
             }
-        }
-        if row.is_seastead && row.adjacent_reef != 0.0 {
-            let is_reef = |plot: &&Pos| self.game.map.tiles[*plot].feature == Some(self.names.reef);
-            let reefs = self.game.nbrs(improved.plot).iter().filter(is_reef).count();
-            tourism += reefs as f64 * row.adjacent_reef;
         }
         if row.is_seaside_resort {
             tourism = (tourism * self.seaside_resort_multiplier()).trunc();

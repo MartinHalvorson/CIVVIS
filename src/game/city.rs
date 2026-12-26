@@ -2994,18 +2994,7 @@ impl Game {
             }
             ImpYieldKind::OpenAirMuseum => {
                 let effects = &self.rules.improvements["open_air_museum"].effects;
-                let terrain_count = tile
-                    .owner_city
-                    .and_then(|city_id| self.cities.get(&city_id))
-                    .map(|city| {
-                        city.owned_tiles
-                            .iter()
-                            .map(|position| self.map.tiles[position].terrain)
-                            .collect::<BTreeSet<_>>()
-                            .len() as f64
-                    })
-                    .unwrap_or(0.0);
-                yields.culture += terrain_count
+                yields.culture += self.kinds_of_terrain_settled(pid) as f64
                     * effects
                         .get("city_distinct_terrain_culture")
                         .copied()

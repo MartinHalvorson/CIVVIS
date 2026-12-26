@@ -4129,6 +4129,29 @@ and nothing else changed there: 646 lost 1, 37 nothing. Of 257 districts 202 los
 neighbours alone. A resort's Tourism went down by 1 in 6 of 14 such turns and by 2 or 3
 in 3.
 
+**An improvement that draws by its Culture** pays what the plot has with it less what the
+plot would have without it (`2de630`). `Improvement_Tourism` names sixteen such
+improvements, and CIVVIS guessed them from their effects:
+
+| Improvement | The game | CIVVIS had |
+|---|---|---|
+| Pasture, Plantation | from Flight, like the Sphinx and the rest | nothing |
+| Open-Air Museum | from the day it is built: its row names no `PrereqTech` | from Flight |
+| Seastead | the same: 1 for each Reef beside it | that, and once more from Flight |
+
+A Pasture has Culture with God of the Open Sky. In five logged games that had it and
+nothing else new, Tourism rose with Flight by the Culture of the Pastures and of the
+unique improvements together: 6 (4 and 2), 7 (4 and 3), 4, 3 and 2. In 175 of 179 turns
+when Sweden finished a museum before Flight, Tourism rose by its Culture or more.
+
+**Sweden's Open-Air Museum** has 2 Culture for each kind of ground (Snow, Tundra, Desert,
+Plains, Grassland) that her cities stand on, the same in every city. CIVVIS counted the
+kinds of terrain in the museum's own city's land, sea included. Of 9,006 readings of a
+museum the cities' ground gives 8,903 and the city's land 2,800. The page's text says "in
+which at least one Swedish city is founded".
+
+- 🟡 A captured city counts as well: the library (`a2b840`) walks the cities Sweden holds
+  and asks nothing of who founded them. No logged Sweden held one on ground of its own kind.
 - 🟡 The percentages of the Monopolies and Corporations mode are kept with the empire's.
 - 🟡 The library keeps the total against a rival in 1/256ths. CIVVIS keeps the fraction.
 
