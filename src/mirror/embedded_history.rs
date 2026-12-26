@@ -6,6 +6,7 @@
 //! The tile reader already holds an exact merged prefix, including deltas.
 
 use super::{EventsRead, EVENTS_READ, SNAPSHOT_PREFIX};
+use crate::shared_sort::SharedSort;
 use serde_json::Value;
 
 #[derive(Default)]
@@ -194,7 +195,7 @@ impl EventsRead {
                         });
                     }
                 }
-                edits.sort_unstable_by_key(|edit| edit.start);
+                edits.sort_by_key_shared(|edit| edit.start);
             }
             prefix.covered = shifted(prefix.covered, &edits);
         });
