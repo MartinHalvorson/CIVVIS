@@ -936,7 +936,8 @@ class Function:
                 if len(parts) == 1 and parts[0][0] == 0:
                     done(f"({a.lo}%{k + 1})", top=most, zeros=a.zeros)
                     return
-                if len(parts) <= 3:
+                # The comparison of a zero-byte test wants to see the call.
+                if len(parts) <= 4 and not zero_byte_test(f"N.band({a.lo},{k})"):
                     a = self.atom(2)
                     deps, mem = a.deps, a.mem
                     terms = []

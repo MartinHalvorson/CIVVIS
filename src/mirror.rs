@@ -743,7 +743,8 @@ pub fn snapshot_from_events_at(
     snapshot.settlement_loyalty = settlement_loyalty::read(&raw, state_start, board);
     // Avoid indexing concert callbacks until a board can use them.
     if let Some(((start, end), (board_turn, _))) = selected {
-        if raw[start..end].contains("\"UNIT_ROCK_BAND\"") {
+        let board = &raw.as_bytes()[start..end];
+        if memchr::memmem::find(board, b"\"UNIT_ROCK_BAND\"").is_some() {
             snapshot.band_concerts = band_concert_history::read(&raw, start, board_turn);
         }
     }
@@ -971,16 +972,21 @@ struct EventsRead {
     generation: u64,
     /// Per needle: the byte ranges of the lines that contain it, and how far
     /// into `text` they were looked for. Kept while the log only grows.
-    hits: std::collections::HashMap<String, NeedleHits>,
+    hits: crate::fast_map::FastMap<String, NeedleHits>,
     #[cfg(any(target_arch = "wasm32", test))]
     recent: embedded_search::Recent,
     #[cfg(any(target_arch = "wasm32", test))]
     history: embedded_history::History,
     /// Lexical digit offsets, keyed by the enclosing event's line range.
     /// Prefix offsets survive append-only growth; a full read discards them.
-    turn_hints: std::collections::HashMap<(usize, usize), Vec<(usize, usize)>>,
+    turn_hints: crate::fast_map::FastMap<(usize, usize), Vec<(usize, usize)>>,
     /// Exact combat-kind predicate per line; follows the same retained prefix.
-    combat_hints: std::collections::HashMap<(usize, usize), bool>,
+    combat_hints: crate::fast_map::FastMap<(usize, usize), bool>,
+    /// What the boards and blows of a prefix of the text already said, so the
+    /// next board reads only what is new.
+    deaths: host_deaths::Kept,
+    people: Option<great_people_used::Kept>,
+    climate: climate_history::Kept,
     /// The tile reader must validate the selected state even though it only
     /// needs its frame stamp. Hand that decoded board to the state reader
     /// only if it independently read the same bytes and asked for the same
@@ -1061,6 +1067,9 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
                 history: Default::default(),
                 turn_hints: Default::default(),
                 combat_hints: Default::default(),
+                deaths: Default::default(),
+                people: None,
+                climate: Default::default(),
                 requested_state: None,
             });
         }
@@ -1176,6 +1185,9 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             history: Default::default(),
             turn_hints: Default::default(),
             combat_hints: Default::default(),
+            deaths: Default::default(),
+            people: None,
+            climate: Default::default(),
             requested_state: None,
         })
     });
@@ -1953,6 +1965,19 @@ fn rebuild_game_with_rules(
     city_states: usize,
     city_rules: NativeCityRules,
 ) -> crate::game::Game {
+    let mut game = rebuild_ground(snapshot, players, seed, city_states, city_rules);
+    apply_tile_memory(&mut game, snapshot);
+    game
+}
+
+/// The board of [`rebuild_game`] before the seat remembers any of it.
+fn rebuild_ground(
+    snapshot: &Snapshot,
+    players: usize,
+    seed: u64,
+    city_states: usize,
+    city_rules: NativeCityRules,
+) -> crate::game::Game {
     let mut game = native_base_game_with_rules(
         players,
         snapshot.width,
@@ -1961,11 +1986,9 @@ fn rebuild_game_with_rules(
         city_states,
         city_rules,
     );
-
-    #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-    apply_terrain(&mut game, snapshot);
-    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-    board::apply_blank_terrain(&mut game, snapshot);
+    // The embedded template is blank, see `Game::empty_mirror`.
+    let blank = cfg!(all(target_arch = "wasm32", feature = "embedded-orders"));
+    board::lay_terrain(&mut game, snapshot, blank);
     game
 }
 
@@ -3900,16 +3923,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     // Only combat evidence visible at the selected frame belongs to it.
     // In the old dispatch, a line naming both strings was processed for a
     // death before state selection, so include the selected byte itself.
-    let mut deaths = host_deaths::HostDeaths::default();
-    for &range in line_ranges_containing_rc(&raw, "\"combat\"")
-        .iter()
-        .take_while(|&&(start, _)| start <= best_start)
-    {
-        if combat_line_may_match_in_log(&raw, range) {
-            deaths.observe(&raw[range.0..range.1]);
-        }
-    }
-    state.confirmed_unit_deaths = deaths.through(state.turn);
+    state.confirmed_unit_deaths = host_deaths::through(&raw, best_start, state.turn);
 
     // Identity rides in the `seat` event, which is emitted once at startup rather
     // than every turn, so it is collected separately and merged into whichever
@@ -4930,8 +4944,11 @@ fn host_previews_on(
     let Ok(raw) = read_events(path) else {
         return previews;
     };
-    for line in lines_containing(&raw, "\"preview\"") {
-        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+    // Every blow of the game was previewed. Read those of this turn only.
+    let mut lines = line_ranges_containing(&raw, "\"preview\"");
+    retain_possible_turns(&raw, &mut lines, &[turn]);
+    for (start, end) in lines {
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(&raw[start..end]) else {
             continue;
         };
         if event.get("kind").and_then(|k| k.as_str()) != Some("preview") {
@@ -7577,6 +7594,8 @@ pub(crate) struct HostStepCtx<'a> {
     /// `CIVVIS_SYNC_NO_TERRAIN`, the sync path's bisect switch. Never set on the
     /// rebuild path.
     skip_terrain: bool,
+    /// [`HostPass::laid`].
+    laid: Option<u64>,
     /// [`Mirror::last_treasury`], differenced by the sync-only derived income
     /// fallback. A throwaway on the rebuild path, which has no predecessor.
     last_treasury: &'a mut Option<(u32, f64)>,
@@ -7599,6 +7618,9 @@ pub(crate) struct HostPass {
     /// `CIVVIS_SYNC_NO_TERRAIN`, the sync path's bisect switch. Never set on the
     /// rebuild path.
     skip_terrain: bool,
+    /// Where the map's write history stood when the rebuild had laid the ground and
+    /// grown its frontier. The board phase restores what was written since.
+    laid: Option<u64>,
 }
 
 impl<'a> HostStepCtx<'a> {
@@ -7625,6 +7647,7 @@ impl<'a> HostStepCtx<'a> {
             max_turns: pass.max_turns,
             frontier_depth: pass.frontier_depth,
             skip_terrain: pass.skip_terrain,
+            laid: pass.laid,
             last_treasury,
         }
     }
@@ -8070,7 +8093,11 @@ fn step_terrain(ctx: &mut HostStepCtx<'_>) {
     if ctx.skip_terrain {
         return;
     }
-    apply_terrain(ctx.game, ctx.snapshot);
+    match ctx.laid {
+        // The memory follows two steps down, with the borders.
+        Some(laid) => board::restore_terrain(ctx.game, ctx.snapshot, laid),
+        None => apply_terrain(ctx.game, ctx.snapshot),
+    }
     if ctx.mode == MirrorMode::Sync {
         // Terrain that was already known does not change, but the frontier has
         // to be recomputed because its edge just moved. The rebuild grows its
@@ -8382,7 +8409,7 @@ pub fn rebuild_from_state(
     max_turns: u32,
     frontier_depth: u32,
 ) -> Reconstruction {
-    let mut game = rebuild_game_with_rules(
+    let mut game = rebuild_ground(
         snapshot,
         players.max(2),
         seed,
@@ -8412,6 +8439,7 @@ pub fn rebuild_from_state(
         // The bisect switch belongs to the sync path; a rebuild always applies
         // terrain.
         skip_terrain: false,
+        laid: None,
     };
     // A rebuild has no predecessor to difference a treasury against, so the
     // derived-income fallback has nothing to keep and this is never read back.
@@ -8509,6 +8537,13 @@ pub fn rebuild_from_state(
     // without assigning land, water, yields, or a continent underneath. An order the
     // real terrain cannot support is refused by Civilization VI and counted.
     grow_frontier(&mut game, snapshot, frontier_depth);
+    let pass = HostPass {
+        laid: Some(game.map.tiles.start_history()),
+        ..pass
+    };
+    // The seat's memory of the ground and the cities is written whole in the board
+    // phase (`tile_memory`, `city_memory`).
+    game.hold_the_memory(true);
 
     // The seat's own economy readings, still before the board. See
     // `HOST_STATE_STEPS`.
@@ -9235,6 +9270,8 @@ pub fn rebuild_from_state(
         }
     }
 
+    game.hold_the_memory(false);
+
     // Every whole-board pass, now that every city and unit — ours, the rivals'
     // and the minors' — is planted. See `HOST_STATE_STEPS`.
     run_host_steps(
@@ -9928,6 +9965,7 @@ impl LiveMirror {
             max_turns: 0,
             frontier_depth,
             skip_terrain,
+            laid: None,
         };
         self.turns_synced += 1;
         for gap in &state.schema_gaps {

@@ -130,7 +130,7 @@ def checksums(pages: dict[str, str]) -> dict[str, str]:
 def search_helpers(pages: dict[str, str]) -> list[str]:
     """Report the bindings actually emitted, including a build with no matches."""
     return sorted({name for page in pages.values() if "]=D.X." in page
-                   for name in re.findall(r"^F\[\d+\]=D\.X\.(\w+)$", page, re.MULTILINE)})
+                   for name in re.findall(r"^F\[\d+\]=D\.X\.(\w+)(?:\(F\[\d+\]\))?$", page, re.MULTILINE)})
 
 
 def compile_and_test(jobs: int, directory: Path) -> tuple[dict, dict]:

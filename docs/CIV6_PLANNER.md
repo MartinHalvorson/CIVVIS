@@ -109,9 +109,9 @@ integers, no bit operators and no `goto`. Five rules keep the result fast:
   tells a path what to pass over. A function that would be too long for one
   chunk or nest too deeply gets a dispatch over its blocks instead.
 * The release build keeps Wasm function names on the build machine so the
-  translator can select the `memchr`, `memcmp` and `skip_to_escape` routines
-  in `Natives.lua`. A missing name or a changed signature leaves that search
-  in ordinary translated Lua. Check `search_helpers` in the build receipt to
+  translator can select the `memchr`, `memmem`, `memcmp`, `skip_to_escape`
+  and `link_words` routines in `Natives.lua`. A missing name or a changed
+  signature leaves that search in ordinary translated Lua. Check `search_helpers` in the build receipt to
   see which routines were selected. Only the generated scripts go into the mod.
 
 Time follows the number of instructions Lua executes: a table read costs only
