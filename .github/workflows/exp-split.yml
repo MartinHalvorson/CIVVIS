@@ -1,7 +1,7 @@
 name: exp-split
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): can the engine be sent in two halves, and do they play the same game
+# runner"): can the engine be sent in two halves, and do they play the same game (2)
 
 on:
   pull_request:
@@ -30,7 +30,7 @@ jobs:
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
           """Linux runner. Can the engine be sent in two halves? Counts which functions watched games call (wasm-split --instrument), splits the published engine on that, packs both halves as the site does, and plays games neither record knew with the halves and with the whole, by turns: same game? same time? how often is the second half wanted, and when first?"""
           import concurrent.futures, json, os, pathlib, re, statistics, struct, subprocess, sys, tarfile, time, urllib.request
-          SITE = os.environ.get("SITE", "https://www.civvis.ai/test/"); FEATURES = ["--enable-" + f for f in ("bulk-memory", "bulk-memory-opt", "simd", "sign-ext", "nontrapping-float-to-int", "mutable-globals", "reference-types", "multivalue", "branch-hinting")]; W = pathlib.Path("w"); W.mkdir(exist_ok=True); os.chdir(W)
+          SITE = os.environ.get("SITE", "https://www.civvis.ai/test/"); FEATURES = ["--enable-" + f for f in ("bulk-memory", "bulk-memory-opt", "simd", "sign-ext", "nontrapping-float-to-int", "mutable-globals", "reference-types", "multivalue")]; W = pathlib.Path("w"); W.mkdir(exist_ok=True); os.chdir(W)
           def get(u, enc="identity"): return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": enc}), timeout=120)
           def sh(*a, **k):
               r = subprocess.run([str(x) for x in a], capture_output=True, text=True, **k)
