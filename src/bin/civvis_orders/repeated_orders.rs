@@ -98,7 +98,7 @@ fn drop_fortify_after_a_move(
             .collect();
     let mut acted_same_frame: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
     for (row, &(unit, verb)) in rows.iter().enumerate() {
-        if matches!(verb, "ATTACK" | "RANGE_ATTACK" | "AIR_ATTACK" | "PILLAGE") {
+        if spends_unit_action(verb) {
             acted_same_frame.insert(unit);
         } else if verb == "FORTIFY" && acted_same_frame.contains(&unit) {
             dropped.insert(places[row]);

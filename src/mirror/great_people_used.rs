@@ -20,6 +20,11 @@
 //!
 //! A city taken after Newton was used never gets his 2 Science, so the state
 //! row before each activation is read as well, for the cities held then.
+//!
+//! The mod writes the row when it gives the order, and the host may not carry it
+//! out: after 2,623 of 10,022 rows in 400 games the person still stood there on
+//! the next turn, with every charge. Jane Drew was "used" at (31, 15) on turn 164
+//! and really used in Ankara. So the state rows after it have the last word.
 
 use super::{line_ranges_containing, HostStepCtx, StateSnapshot};
 use serde::Deserialize;
@@ -59,6 +64,13 @@ struct Used {
     at: Option<(i32, i32)>,
     /// For [`GIVE_BUILDINGS`], what we held then.
     held: Option<Arc<Held>>,
+    /// The charges they had before, if they were seen.
+    charges: Option<i64>,
+    /// The last state row read since shows them with as many: not used.
+    stands: bool,
+    /// No state row of a later turn has been read yet. One of the same turn can
+    /// be written before the person goes.
+    open: bool,
 }
 
 fn used(line: &str) -> Option<Used> {
@@ -77,56 +89,71 @@ fn used(line: &str) -> Option<Used> {
         name: name.to_ascii_lowercase(),
         at: row.x.zip(row.y),
         held: None,
+        charges: None,
+        stands: false,
+        open: true,
     })
 }
 
-/// Our cities in a state row, and `None` for any other.
-fn held(line: &str) -> Option<Arc<Held>> {
+/// What a state row says of our cities and of the Great People on the map.
+#[derive(Clone, Debug)]
+struct Seen {
+    turn: u32,
+    held: Arc<Held>,
+    /// The charges each of ours has left.
+    people: BTreeMap<String, i64>,
+}
+
+/// `None` for a row that is no state.
+fn seen(line: &str) -> Option<Seen> {
     #[derive(Deserialize)]
     struct City {
         id: i64,
         name: String,
     }
     #[derive(Deserialize)]
+    struct Person {
+        individual: Option<String>,
+        charges: Option<i64>,
+    }
+    #[derive(Deserialize)]
+    struct Unit {
+        great_person: Option<Person>,
+    }
+    #[derive(Deserialize)]
     struct State {
         kind: String,
+        turn: u32,
         cities: Vec<City>,
+        #[serde(default)]
+        units: Vec<Unit>,
     }
     let state = serde_json::from_str::<State>(line).ok()?;
-    (state.kind == "state").then(|| {
-        let cities = state.cities.into_iter();
-        Arc::new(cities.map(|city| (city.id, city.name)).collect())
+    if state.kind != "state" {
+        return None;
+    }
+    let cities = state.cities.into_iter();
+    let people = state.units.into_iter().filter_map(|unit| {
+        let person = unit.great_person?;
+        let name = person.individual?;
+        let name = name.strip_prefix("GREAT_PERSON_INDIVIDUAL_")?;
+        Some((name.to_ascii_lowercase(), person.charges.unwrap_or(0)))
+    });
+    Some(Seen {
+        turn: state.turn,
+        held: Arc::new(cities.map(|city| (city.id, city.name)).collect()),
+        people: people.collect(),
     })
 }
 
 /// What a state row with a city in it always says.
 const CITY: &str = "\"original_owner\"";
 
-/// The activations of a log before byte `end`.
-fn used_before(raw: &str, end: usize) -> Vec<Used> {
-    let states = line_ranges_containing(raw, CITY);
-    line_ranges_containing(raw, "\"gp\"")
-        .into_iter()
-        .take_while(|&(start, _)| start < end)
-        .filter_map(|(start, stop)| {
-            let mut used = used(&raw[start..stop])?;
-            if GIVE_BUILDINGS.contains(&used.name.as_str()) {
-                let before = states.partition_point(|&(state, _)| state < start);
-                used.held = states[..before]
-                    .iter()
-                    .rev()
-                    .find_map(|&(start, stop)| held(&raw[start..stop]));
-            }
-            Some(used)
-        })
-        .collect()
-}
-
 /// The activations in this log before the state row that starts at
 /// `state_start`, after those of the runs this one goes on from.
 pub(super) fn through(path: &Path, raw: &str, state_start: usize) -> UsedGreatPeople {
     let mut all = UsedGreatPeople::before(path, raw);
-    all.used.extend(used_before(raw, state_start));
+    all.read(raw, state_start);
     all
 }
 
@@ -181,8 +208,8 @@ fn missed(all: &[Used], state: &StateSnapshot) -> Vec<(crate::Pos, BTreeSet<Stri
 #[derive(Default)]
 pub struct UsedGreatPeople {
     used: Vec<Used>,
-    /// The last row read that shows our cities.
-    state: Option<String>,
+    /// The last state row read.
+    seen: Option<Seen>,
 }
 
 impl UsedGreatPeople {
@@ -190,27 +217,82 @@ impl UsedGreatPeople {
     pub fn before(path: &Path, raw: &str) -> Self {
         Self {
             used: earlier_runs(path, raw),
-            state: None,
+            seen: None,
         }
+    }
+
+    /// The activations of a log before byte `end`, and the state rows that say
+    /// something of them: the last one before each, and those after it up to the
+    /// next turn. The row that starts at `end` is one of them.
+    fn read(&mut self, raw: &str, end: usize) {
+        let states = line_ranges_containing(raw, CITY);
+        let mut next = 0;
+        for (start, stop) in line_ranges_containing(raw, "\"gp\"") {
+            if start >= end {
+                break;
+            }
+            let line = &raw[start..stop];
+            if used(line).is_none() {
+                continue;
+            }
+            let before = states.partition_point(|&(state, _)| state < start);
+            for n in next..before {
+                if self.is_open() || n + 1 == before {
+                    self.observe(&raw[states[n].0..states[n].1]);
+                }
+            }
+            next = before;
+            self.observe(line);
+        }
+        for &(start, stop) in &states[next..] {
+            if start > end || !self.is_open() {
+                break;
+            }
+            self.observe(&raw[start..stop]);
+        }
+    }
+
+    fn is_open(&self) -> bool {
+        self.used.iter().any(|used| used.open)
     }
 
     /// A row of this log. Any but an activation and a state changes nothing.
     pub fn observe(&mut self, line: &str) {
         if let Some(mut used) = used(line) {
-            if GIVE_BUILDINGS.contains(&used.name.as_str()) {
-                used.held = self.state.as_deref().and_then(held);
+            if let Some(seen) = &self.seen {
+                used.charges = seen.people.get(&used.name).copied();
+                if GIVE_BUILDINGS.contains(&used.name.as_str()) {
+                    used.held = Some(seen.held.clone());
+                }
             }
             self.used.push(used);
-        } else if line.contains(CITY) && held(line).is_some() {
-            self.state = Some(line.to_string());
+        } else if line.contains(CITY) {
+            if let Some(seen) = seen(line) {
+                self.judge(&seen);
+                self.seen = Some(seen);
+            }
         }
+    }
+
+    /// Who of those just activated still stands there?
+    fn judge(&mut self, seen: &Seen) {
+        for used in self.used.iter_mut().filter(|used| used.open) {
+            let left = seen.people.get(&used.name);
+            used.stands = left.is_some_and(|&left| used.charges.is_none_or(|had| left >= had));
+            used.open = used.turn == Some(seen.turn);
+        }
+        self.used.retain(|used| used.open || !used.stands);
     }
 
     /// Put everyone used so far on `state`.
     pub fn record_on(&self, state: &mut StateSnapshot) {
-        state.great_people_used = names(&self.used);
-        state.great_people_used_at = places(&self.used);
-        state.great_people_missed = missed(&self.used, state);
+        let used: Vec<Used> = (self.used.iter())
+            .filter(|used| !used.stands)
+            .cloned()
+            .collect();
+        state.great_people_used = names(&used);
+        state.great_people_used_at = places(&used);
+        state.great_people_missed = missed(&used, state);
     }
 }
 
@@ -274,9 +356,11 @@ fn finished_run(log: &Path) -> Option<Arc<FinishedRun>> {
         .or_insert_with(|| {
             let bytes = std::fs::read(log).ok()?;
             let raw = String::from_utf8_lossy(&bytes);
+            let mut run = UsedGreatPeople::default();
+            run.read(&raw, raw.len());
             Some(Arc::new(FinishedRun {
                 first_turn: first_turn(&raw),
-                used: used_before(&raw, raw.len()),
+                used: run.used,
             }))
         })
         .clone()

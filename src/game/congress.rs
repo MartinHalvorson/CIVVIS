@@ -807,6 +807,7 @@ impl Game {
                     .map(|player| player.id)
                     .collect();
                 for player in affected {
+                    self.note_policy_slots_changed(player);
                     self.trim_policies_to_slots(player);
                 }
             }
@@ -1289,6 +1290,7 @@ impl Game {
         if let Some(government) = ideology {
             for pid in 0..self.players.len() {
                 if self.players[pid].government.as_deref() == Some(&government) {
+                    self.note_policy_slots_changed(pid);
                     self.trim_policies_to_slots(pid);
                 }
             }

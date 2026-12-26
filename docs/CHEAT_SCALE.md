@@ -363,14 +363,16 @@ hurt: by turn 100 our seat had lost a quarter of the cities it loses live. A
 change that saves cities reads as nothing there, because few are ever in danger.
 
 `rhai-5-live` is `rhai-5` plus how RHAI v5 fights. It needs `--handicap rivals`,
-`--rival-host-tactics` and `--rival-war-pace 560`:
+`--rival-host-tactics` and `--rival-war-pace 560` (560 plays the fitted odds as
+they stand; another number scales them from there):
 
 | Part | Set from |
 | --- | --- |
 | Army: a chair short of the live army upgrades, buys and trains soldiers; one with the live number of soldiers trains no more and drops its weakest (`rival_army`) | the live rivals' mean army and soldiers by turn: 47 games at Deity, 39 at Prince, a straight line between |
 | Land assaults on our cities (`RHAI_RATES`) | 35 live games; an assault starts at ×0.2 of the rate read there and goes on at 0.9 |
 | Advance on our cities | x1.6: 2.1 soldiers a rival within 3 tiles on a war turn, live 2.06 |
-| Joint wars: 8% to join a war just opened on us (`JOINS`), and odds x1.8 while another major is at war with us (`RHAI_ALSO`) | 160 live chances to join, 13 taken; 129 wars in 8,235 rival-turns |
+| War odds a turn (`rhai_logit`, since 2026-12-26): a city of the rival's that our seat has seen within 15 tiles of one of ours x3.1, none seen x1.4; four of its soldiers in our sight within 4 tiles of our cities x7.8, the chair's own count divided by three (`RHAI_SOLDIERS_SEEN`); raw turns 76 to 150 x0.45. No line at 7 tiles, and no roll inside a peace treaty | 47 live games, 145 wars in 8,603 rival-turns in which the rival could declare; `python3 tools/rhai_war_fit.py` fits it again from the ledger |
+| Joint wars: 8% to join a war just opened on us (`JOINS`), and odds x1.6 while another major is at war with us (`RHAI_ALSO`) | 160 live chances to join, 13 taken; the same 145 wars |
 | Wars between the chairs (`RHAI_PAIR_WAR`, `RHAI_PAIR_PEACE`) | 307 such wars in 43 live games |
 | Wars to take a city-state within 6 tiles: 3% a turn from turn 45 (`RHAI_TAKES_A_CITY_STATE`) | 65 live games: 16% of those we met by turn 40 are a rival's at turn 100, 33% at 150 |
 | +3 Combat Strength | RHAI's extra level of Diplomatic Visibility; read again 2026-12-24, RHAI has it only through a Spy with Linguist or Disguise, so this is more than the rule gives |
@@ -448,6 +450,29 @@ rival-turns to turn 30 and in 23 of 5,256 after, under a third of that rate
 100 maps a column, the first four on 948000000+ and the last on 952000000+, all on
 one build of `main` (414e082c3c). That build is a little harder on our seat than
 the one of the table above: 59% were alive there on the first 100 maps, 54% here.
+
+**Refitted 2026-12-26: the chairs open wars by the distance live RHAI keeps.**
+They had rolled the shape of Firaxis' own AI, where a city within 7 tiles is
+worth odds x3.6 over one at 8. Live RHAI v5 opens 2.43 wars per 100 rival-turns
+within 7 tiles, 2.54 at 8 to 10, 1.50 at 11 to 15 and 0.41 beyond (47 games, 145
+wars), and from raw turn 76 to 150 half as many as before it. A rule that kept
+our cities eight tiles from a rival's won simulated games by the old line alone.
+The chairs now roll a fit of those games (`docs/gene_screens/rival_war_pace.md`
+has the terms and the table), on the turns a rival can declare. The pace stays
+560.
+
+| 96 maps to turn 150 (942000000+) | Live, 47 games | Before (600 maps) | **Now** |
+| --- | ---: | ---: | ---: |
+| Wars per 100 chair-turns at peace, turns 1-30 / 31-60 / 61-90 | 1.68 / 2.47 / 1.39 | 1.39 / 2.11 / 1.57 | **1.71 / 2.27 / 1.26** |
+| turns 91-120 / 121-150 | 0.95 / 0.87 | 1.15 / 1.17 | **0.76 / 0.80** |
+| Wars opened on our seat by turn 100 | 1.76 | 2.21 | **1.95** |
+| At war by turn 45 | 37% | 45% | 46% |
+
+What it does not get right: the simulated seat meets its rivals sooner (1.28 by
+turn 30 against 1.00 live), so more seats are at war early at the same odds a
+turn. And a chair keeps three soldiers in our sight near our cities for each one
+a live rival keeps; the odds count them three to one, the armies still stand
+there.
 
 **At Prince (2026-12-24) add `--rival-live-yields`, and `--no-host-join` for a Hot
 Seat table.** Until then the chairs kept the Deity army at every level. The army, the
@@ -868,6 +893,53 @@ ends were fitted to those ten games, so check them against new ones.
   `rival` rows and check the dates again.
 - **A Statue that lands on the turn that ends the game** leaves
   `statue_built_turn` empty. Read `statue_of_liberty` (`ours` or `rival`) as well.
+
+#### The Mahabodhi Temple: the chairs race for it at the live pace, with no flag
+
+**Add nothing to test a rule about the Mahabodhi Temple** (2026-12-26). The wonder
+is two of the twenty Diplomatic points and our seat has to race for it. The
+chairs of `rhai-5-live-whole` build it when live RHAI does, on their own.
+
+Share of games in which a rival has finished it. Our own build and the end of
+the game leave the count without being a finish:
+
+| By turn | Live RHAI, Deity (14 offers) | Simulated (200 games) | Simulated, our seat founded a religion (41) |
+| --- | ---: | ---: | ---: |
+| 80 | 0% | 15% | 19% |
+| 90 | 14% | 26% | 26% |
+| 100 | 14% | 39% | 41% |
+| 110 | 51% | 47% | 49% |
+| 120 | 63% | 61% | 71% |
+| 130 | 63% | 70% | 71% |
+
+- **Live:** six-player Deity games against RHAI v5 and the RHAI of early
+  December. The wonder was offered to our seat in 14. We built it in 6 (turns 85
+  to 122), a rival finished it first in 7 (turns 82, 82, 101, 106, 106, 116 and
+  173), and one offer was open when the log ended.
+- **Simulated:** 200 whole games on the profile, main of 2026-12-26 11:00 PST,
+  seeds 942000000 to 199, the live rule list. A rival built it in 167 (median
+  turn 107, quartiles 88 and 125), our seat in 17 (median turn 78), nobody in
+  16. Where our seat founded a religion it won 17 of 40 races. Live it won 6 of 13.
+- **The two curves do not differ by more than chance** (log-rank: the simulated
+  rivals are 1.2 standard errors sooner, 1.3 where our seat founded). Fourteen
+  offers hold the live curve to about fifteen points.
+- **The live curve starts late.** A log sees the race only from the turn our seat
+  may build the wonder (median turn 87). A rival that finished before then never
+  shows as an offer. So some of what the simulated rivals have by turn 100 is
+  hidden live, and the gap there says little.
+
+`python3 tools/mahabodhi_race.py --rows FILE` prints this table for any batch
+and says whether its rivals are sooner or later than live. The rows carry
+`mahabodhi_temple` (`ours`, `rival` or `minor`: who built it) and
+`mahabodhi_built_turn` (the same on every row of a game).
+
+⚠ **Ask the real board, never a seat's view.** A view hides a wonder in a city
+the seat has not seen, so `Game::wonder_built` called from inside a rule says
+"unbuilt" of a wonder a far rival holds. On 2026-12-26 "the simulated rivals
+leave the Mahabodhi alone until turn 130" was read that way, a race flag
+(`--rival-mahabodhi`) was built to give them the live pace, and its first games
+showed rivals with the wonder by turn 100 in 62% of games. The flag was dropped.
+A paired test of a Mahabodhi rule on this profile already has the race in it.
 
 #### `--rival-contests-diplomacy`: rivals that fight a Diplomatic win
 

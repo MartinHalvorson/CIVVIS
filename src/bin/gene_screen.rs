@@ -160,6 +160,8 @@ use civvis::rival_war_pace::{self, rival_moods};
 mod room;
 #[path = "gene_screen/seat_fit.rs"]
 mod seat_fit;
+#[path = "gene_screen/settler_fates.rs"]
+mod settler_fates;
 #[path = "gene_screen/sha256.rs"]
 mod sha256;
 #[path = "gene_screen/starting_land.rs"]
@@ -1611,6 +1613,35 @@ const OPENING_BAND_STANDARD_TURN: u32 = 60;
 /// `civ6_trajectory_fidelity.py` uses them and nothing else does.
 const LIVE_BAND_GAME_TURN: u32 = 60;
 /// A major's `dvp:` counters (`Game::tally_dvp`), keyed by source.
+/// The Mahabodhi Temple's name in the rules.
+const MAHABODHI_TEMPLE: &str = "mahabodhi_temple";
+
+/// The player whose city holds `wonder`, or `None` when none stands.
+fn wonder_owner(game: &Game, wonder: &str) -> Option<usize> {
+    game.cities
+        .values()
+        .find(|city| city.wonders.keys().any(|built| built.as_str() == wonder))
+        .map(|city| city.owner)
+}
+
+/// `owner` as `seat` sees it: `"ours"`, `"rival"` (another major) or `"minor"`.
+fn whose(game: &Game, seat: usize, owner: usize) -> String {
+    if owner == seat {
+        "ours"
+    } else if game.players[owner].is_minor {
+        "minor"
+    } else {
+        "rival"
+    }
+    .to_string()
+}
+
+/// Who holds `wonder` as `seat` sees it ([`whose`]), or `None` when none
+/// stands.
+fn wonder_holder(game: &Game, seat: usize, wonder: &str) -> Option<String> {
+    wonder_owner(game, wonder).map(|owner| whose(game, seat, owner))
+}
+
 fn dvp_sources(game: &Game, pid: usize) -> BTreeMap<String, i64> {
     game.players[pid]
         .counters
@@ -1644,6 +1675,10 @@ struct TraceSample {
     /// exempts every measured seat).
     handicapped: bool,
     cities: usize,
+    /// Power on this turn. The final row can be hundreds of turns later.
+    /// Older traces omit this field, even for a seat with an army.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    military: Option<f64>,
     population: i64,
     production: f64,
     food: f64,
@@ -1775,6 +1810,7 @@ impl TraceSample {
             turn: g.turn,
             alive: g.players[pid].alive,
             handicapped: !g.is_handicap_exempt(pid),
+            military: Some(g.military_power(pid)),
             cities: cities.len(),
             population,
             production: yields.production,
@@ -1999,6 +2035,22 @@ struct Row {
     /// beat it to the Statue or it never got one built.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     statue_of_liberty: Option<String>,
+    /// ⭐ Who built the Mahabodhi Temple, in the words of
+    /// `statue_of_liberty`, and the raw turn it was first seen standing (the
+    /// same on every row of a game; absent when it never stood, or stood only
+    /// on the turn that ended the game, when the first field names its
+    /// holder). The builder keeps its two Diplomatic points if the wonder
+    /// drowns or burns.
+    ///
+    /// Two of the twenty Diplomatic points, and a race: the rival chairs
+    /// build it at the pace of live RHAI v5 (`tools/mahabodhi_race.py --rows`
+    /// prints both). These are read from the REAL board. A seat's own view
+    /// hides a wonder in a city it has not seen, so `wonder_built` asked from
+    /// inside a rule says "unbuilt" of a wonder a far rival holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mahabodhi_temple: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mahabodhi_built_turn: Option<u32>,
     #[serde(default)]
     statue_progress: f64,
     /// Faith still in the bank at the end. A seat losing the conversion race
@@ -2282,6 +2334,13 @@ struct Row {
     /// Builders this seat lost to a barbarian capture. As above.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     builders_lost_to_barbarians: Option<i64>,
+    /// What became of each Settler the seat fielded after its founders, with
+    /// the turns each was on the board: founded a city, taken by a rival,
+    /// taken by barbarians, lost, never founded (`settler_fates.rs`). The
+    /// live seat's table is `tools/civ6_settler_captures.py --fates`, and
+    /// `--rows` prints this one in the same form. Absent in older files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settler_fates: Option<settler_fates::SettlerFates>,
     #[serde(default)]
     builders_captured: i64,
     /// Religious units of this seat condemned by the barbarian seat
@@ -3423,6 +3482,9 @@ struct Profile {
     journal_seeds: BTreeSet<u64>,
     /// The `--out` path the journal files are named after.
     journal_base: String,
+    /// `--journal-detail`: the journal keeps the working under each decision
+    /// too (`Level::Detail`: the candidates scored, each unit's steps).
+    journal_detail: bool,
 }
 
 /// ⭐ WHICH MAJOR SEATS THE FIELD PINS, AND TO WHAT — one entry per major
@@ -3690,24 +3752,9 @@ fn row_for_seat(
                 .filter(|p| game.majority_religion_of(p.id) == Some(ours))
                 .count()
         }),
-        statue_of_liberty: game
-            .cities
-            .values()
-            .find(|city| {
-                city.wonders
-                    .keys()
-                    .any(|wonder| wonder.as_str() == "statue_of_liberty")
-            })
-            .map(|city| {
-                if city.owner == seat {
-                    "ours"
-                } else if game.players[city.owner].is_minor {
-                    "minor"
-                } else {
-                    "rival"
-                }
-                .to_string()
-            }),
+        statue_of_liberty: wonder_holder(game, seat, "statue_of_liberty"),
+        mahabodhi_temple: wonder_holder(game, seat, MAHABODHI_TEMPLE),
+        mahabodhi_built_turn: None,
         statue_progress: statue_progress(game, seat),
         faith: game.players[seat].faith,
         inquisition: game.players[seat]
@@ -3744,6 +3791,7 @@ fn row_for_seat(
         builders_captured: counter("captured:builder"),
         settlers_lost_to_barbarians: Some(counter("lost_to_barbarians:settler")),
         builders_lost_to_barbarians: Some(counter("lost_to_barbarians:builder")),
+        settler_fates: None,
         religious_lost: counter("religious_lost_to_barbarians"),
         pillages: counter("pillages"),
         raid_settler_prizes: counter("raid_prize:settler"),
@@ -8523,7 +8571,7 @@ mod tests {
             None,
         );
         let mut lines = Vec::new();
-        let cursor = drain_journal(&journal, 0, &mut lines);
+        let cursor = drain_journal(&journal, 0, Level::Decision, &mut lines);
         assert_eq!(
             lines,
             [
@@ -8532,11 +8580,25 @@ mod tests {
             ]
         );
         assert_eq!(cursor, 3, "the cursor also passes filtered detail");
-        assert_eq!(drain_journal(&journal, cursor, &mut lines), cursor);
+        assert_eq!(
+            drain_journal(&journal, cursor, Level::Decision, &mut lines),
+            cursor
+        );
         assert_eq!(
             lines.len(),
             2,
             "the next drain must not duplicate a decision"
+        );
+        // `--journal-detail` keeps the working too, each line of it marked.
+        let mut working = Vec::new();
+        drain_journal(&journal, 0, Level::Detail, &mut working);
+        assert_eq!(
+            working,
+            [
+                "t123 p4 Research Researching satellites | the next launch technology",
+                "t123 p4 Research · candidate scores",
+                "t123 p4 Policies Slotted bastions",
+            ]
         );
     }
 
@@ -8745,6 +8807,76 @@ mod tests {
         );
     }
 
+    /// ⭐ The row names who BUILT the Mahabodhi Temple and when, from the real
+    /// board. Its two Diplomatic points stay with the builder when the wonder
+    /// drowns or its city changes hands, and a rule that asks its own view
+    /// cannot see a far rival's.
+    #[test]
+    fn the_row_names_the_builder_of_the_mahabodhi_temple_and_the_turn() {
+        let mut world = Game::new_full(2, 24, 16, 77_000_002, 250, 0, false);
+        for pid in 0..2 {
+            let settler = world
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|uid| world.units[uid].kind == "settler")
+                .expect("fixture: a settler");
+            world.current = pid;
+            world
+                .apply(pid, &civvis::game::Action::FoundCity { unit: settler })
+                .expect("fixture: a city");
+        }
+        let theirs = world.player_city_ids(1)[0];
+        let wonder = civvis::name!("mahabodhi_temple");
+        let mut race = readings::MahabodhiRace::default();
+        let mut row = test_row(0, 0, "", false);
+
+        world.turn = 80;
+        race.note(&world);
+        race.write_onto(&mut row, &world, 0);
+        assert_eq!(wonder_holder(&world, 0, MAHABODHI_TEMPLE), None);
+        assert_eq!(
+            (row.mahabodhi_temple.clone(), row.mahabodhi_built_turn),
+            (None, None)
+        );
+
+        world.turn = 95;
+        let pos = world.cities[&theirs].pos;
+        world
+            .cities
+            .get_mut(&theirs)
+            .unwrap()
+            .wonders
+            .insert(wonder, pos);
+        assert_eq!(
+            wonder_holder(&world, 0, MAHABODHI_TEMPLE).as_deref(),
+            Some("rival")
+        );
+        assert_eq!(
+            wonder_holder(&world, 1, MAHABODHI_TEMPLE).as_deref(),
+            Some("ours")
+        );
+        assert_eq!(wonder_holder(&world, 0, "statue_of_liberty"), None);
+        race.note(&world);
+
+        // The sea takes it thirty turns on: the builder and the turn stay.
+        world.turn = 125;
+        world
+            .cities
+            .get_mut(&theirs)
+            .unwrap()
+            .wonders
+            .remove(&wonder);
+        race.note(&world);
+        assert_eq!(wonder_holder(&world, 0, MAHABODHI_TEMPLE), None);
+        race.write_onto(&mut row, &world, 0);
+        assert_eq!(row.mahabodhi_temple.as_deref(), Some("rival"));
+        assert_eq!(row.mahabodhi_built_turn, Some(95));
+        let mut builders = test_row(0, 1, "", false);
+        race.write_onto(&mut builders, &world, 1);
+        assert_eq!(builders.mahabodhi_temple.as_deref(), Some("ours"));
+        assert_eq!(builders.mahabodhi_built_turn, Some(95));
+    }
+
     fn test_row(game: usize, seat: usize, genome: &str, win: bool) -> Row {
         Row {
             player_target: String::new(),
@@ -8787,6 +8919,8 @@ mod tests {
             rivals_alive: 0,
             rivals_on_our_faith: 0,
             statue_of_liberty: None,
+            mahabodhi_temple: None,
+            mahabodhi_built_turn: None,
             statue_progress: 0.0,
             faith: 0.0,
             inquisition: false,
@@ -8846,6 +8980,7 @@ mod tests {
             builders_captured: 0,
             settlers_lost_to_barbarians: None,
             builders_lost_to_barbarians: None,
+            settler_fates: None,
             religious_lost: 0,
             pillages: 0,
             raid_settler_prizes: 0,
@@ -11077,6 +11212,7 @@ mod tests {
             alive: true,
             handicapped: true,
             cities: 6,
+            military: Some(521.5),
             population: 45,
             production: 134.5,
             food: 60.0,
@@ -11117,6 +11253,10 @@ mod tests {
         let text = serde_json::to_string(&traced).expect("serializes");
         let back: Row = serde_json::from_str(&text).expect("parses");
         assert_eq!(back.trace, traced.trace);
+        let mut old = serde_json::to_value(&traced.trace[0]).expect("sample");
+        old.as_object_mut().unwrap().remove("military");
+        let old: TraceSample = serde_json::from_value(old).expect("pre-military sample");
+        assert_eq!(old.military, None);
         let without: Row =
             serde_json::from_str(&serde_json::to_string(&plain).expect("serializes"))
                 .expect("parses");
@@ -12715,6 +12855,7 @@ mod tests {
         g.players[0].combat_ledger.units_lost_to_barbarians = 2;
         g.players[0].combat_ledger.civilians_lost = 1;
         let sample = TraceSample::observe(&g, 0);
+        assert_eq!(sample.military, Some(g.military_power(0)));
         assert_eq!(sample.units_killed, Some(4));
         assert_eq!(sample.units_lost, Some(2));
         assert_eq!(sample.units_lost_to_majors, Some(0));

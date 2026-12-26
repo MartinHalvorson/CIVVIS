@@ -32,6 +32,14 @@ in Gathering Storm with five computer opponents and all victories enabled. If a 
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead.
 
+In Single Player or Hot Seat, check **Show CIVVIS strategies** below
+**Choose AI** to identify opponents as you meet them. Hover over a leader
+portrait at the top right. Below the usual name you’ll see a line like
+**Lv 8 (Deity) CIVVIS HolyRoller 20261224**. The date identifies the mod
+build. The name identifies the assigned strategy even if the rival changes
+its immediate goal. **CIVVIS open playbooks** controls recent decisions
+separately. Leave the box unchecked for the usual tooltips.
+
 Use **Reports → Global → CIVVIS AI fix** after a rival plays. In version 13
 Single Player, **CIVVIS active** confirms the built-in planner answered.
 The mod plans units, cities and deals on your computer. Large empires
@@ -545,6 +553,14 @@ change to tactics, production, common rules or data can leave every
 enabled setting unchanged. A change only to the real-game adapter or the
 website's presentation can leave the shared ID unchanged.
 
+When you provide a companion with `--release`, the check also runs that
+executable and the staged Lua pages on both the opening and midgame
+recordings. Each deployment strategy starts fresh on each recording.
+The check compares every ordered action and replan, including unit IDs,
+city IDs and destinations. The report’s `app_replay` section gives counts
+by strategy and recording. This can take several minutes. It covers
+these recorded decisions only. The browser-only command omits this step.
+
 Use `--release` before publishing. It requires both source identities
 and stops on a missing revision, a different fingerprint, a missing
 strategy or a different deal. Keep the JSON with the release checksums.
@@ -656,6 +672,46 @@ check the actual [Single Player handoffs](CIV6_PLANNER.md#isolated-game-check-on
 6. Test a local Hot Seat handoff. The report must close. Compare fresh games
    against the same seeds and difficulty without AI fix before claiming
    changes in win rate.
+
+### Put the previous version back
+
+Steam sends an update to every subscriber within minutes. If Civ VI closes, hangs
+or refuses a save with the new version, put the previous one back first and look for
+the cause afterwards. `workshop_upload.py` cannot do this: it sends only the build of
+the checkout it runs from, with a higher number. Steam can, in a browser:
+
+1. Sign in with the publishing account and open the item's
+   [Change Notes](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
+2. Find the note of the version that worked. It begins with "Version N. ". Press
+   **Revert to this version** and confirm. Workshop authors
+   [describe the button](https://teamnexile.github.io/jk-workshop-docs/updating/).
+   Nobody has pressed it for this item yet.
+3. Steam brings back the files and leaves the page text alone. Choose
+   **Edit title & description** and paste the text of that version, or the page
+   promises what the files no longer do. For version 12:
+
+   ```sh
+   git show 5800c3539863f845c37e4d6a4c592b170f515f79:tools/civ6_control/rivals/Workshop.txt
+   ```
+4. Close Civ VI on a subscribed computer and let Steam finish. The number under
+   **Additional Content → Mods** must be the old one. Load a save that was made
+   with the withdrawn version and play one computer turn.
+5. Say on the item's page what happened and that players only need to restart Civ VI.
+   Give the repaired release a new number, one above the withdrawn one.
+
+Before a release, check that its saves would survive this. In a checkout of the
+version on Steam, with the new build in `~/AI-fix-stage` and the old one in `OLD`:
+
+```sh
+python3 tools/civ6_control/workshop.py build OLD
+python3 tools/civ6_control/workshop.py verify OLD --play --after ~/AI-fix-stage/content
+```
+
+It starts games on the new build and continues them with the old one. For version 13
+back to version 12 it passed on December 26, 2026, with `a8ec998103` as the new
+build: 573 saves went on, and 1,044 rivals read their saved strategy again and kept it.
+The new build had a stand-in for the planner's own page, which the old version never
+reads. The check runs outside Civ VI, so step 4 is still needed.
 
 ### How the player estimate is calculated
 

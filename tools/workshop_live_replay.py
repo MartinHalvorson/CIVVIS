@@ -1,0 +1,153 @@
+"""Check a private Workshop trial against both shipped Lua and a native worker.
+
+Only the temporary profile gets a log tap. Its recorded inputs include the
+planner's exact seat, strategy and event bytes. The game is stopped before
+replaying them. Never enable this in a player's game or include it in a mod.
+"""
+from __future__ import annotations
+
+from collections import Counter, deque
+import hashlib
+import json
+from pathlib import Path
+import re
+import tempfile
+
+import civ6_embedded_orders as worker
+from civ6_control import rivals, solo
+
+# Run in the Mark context itself. The game does not support observing
+# coroutines or their engine tables across UI contexts.
+ANCHOR = "request.input = nil;"
+PREFIX = "CIVVISLAB replay "
+TRACE = r'''
+do
+    Automation.Log("CIVVISLAB replay start "..request.open.seat.." "..#request.input.." "..#result.."\n");
+    -- Automation.Log can rewrite text. Keep input and output out of its formatter.
+    local hex = {};
+    for i=0,255 do hex[string.char(i)] = string.format("%02x", i); end
+    local function dump(tag, text)
+        for start=1,#text,2048 do
+            local bytes = text:sub(start, start+2047):gsub(".", hex);
+            Automation.Log("CIVVISLAB replay "..tag.." "..bytes.."\n");
+        end
+    end
+    dump("in", request.input);
+    dump("out", result);
+end
+'''
+
+
+def instrument(home: Path, staged: Path, content: Path) -> None:
+    """Refuse links, non-lab profiles and changes to either copy before inserting the trace."""
+    target = staged / "CivvisSoloMark.lua"
+    source = content / target.name
+    if (not home.name.startswith("civvis-trial-") or not target.resolve().is_relative_to(home.resolve())
+            or target.is_symlink() or target.stat().st_nlink != 1 or target.samefile(source)
+            or target.read_bytes() != source.read_bytes()):
+        raise ValueError("expected the private lab copy of the Mark script")
+    text = target.read_text(encoding="utf-8")
+    if text.count(ANCHOR) != 1:
+        raise ValueError("cannot identify the planner reply in this build")
+    target.write_text(text.replace(ANCHOR, TRACE + ANCHOR), encoding="utf-8")
+
+
+def capture(log: Path, seats: list[int]) -> dict:
+    """One entry per completed request. Tabs and trailing empty fields matter."""
+    streams = {seat: deque() for seat in seats}
+    current = None
+
+    def finish():
+        if current is not None:
+            if (len(request), len(answer)) != sizes:
+                raise ValueError(f"incomplete decision trace for seat {current}, "
+                                 f"expected bytes {sizes}, got {(len(request), len(answer))}")
+            streams[current].append((bytes(request), bytes(answer)))
+
+    with log.open(encoding="utf-8-sig") as lines:
+        for line in lines:
+            if not line.startswith(PREFIX):
+                continue
+            tag, _, data = line[len(PREFIX):].partition(" ")
+            if tag == "start":
+                finish()
+                current, n, m = map(int, data.split())
+                if current not in streams or min(n, m) <= 0:
+                    raise ValueError("unexpected decision trace")
+                sizes = n, m
+                request, answer = bytearray(), bytearray()
+            elif current is not None and tag == "in" and not answer:
+                request.extend(bytes.fromhex(data))
+            elif current is not None and tag == "out" and request:
+                answer.extend(bytes.fromhex(data))
+            else:
+                raise ValueError("unexpected record in decision trace")
+    finish()
+    if not all(streams.values()):
+        raise ValueError("missing decisions for a trial seat")
+    return streams
+
+
+class ComparedPlanner(worker.PackagedPlanner):
+    """Native replay already compares ordered actions. Also match in-game bytes."""
+
+    def ask(self, header: dict, events: bytes = b"") -> bytes:
+        answer = super().ask(header, events)
+        if header["format"] == "tsv":
+            self.compare(header, events, answer)
+        return answer
+
+    def compare(self, header: dict, events: bytes, answer: bytes) -> None:
+        request = json.dumps(header, separators=(",", ":")).encode() + b"\n" + events
+        if not self.pending or self.pending.popleft() != (request, answer):
+            raise ValueError(f"game and release disagree at {header}")
+        self.digest.update(answer)
+
+
+def expected_plans(draw: str | None, report: dict) -> dict[int, str]:
+    """A fixed plan comes from setup. A site draw must match the saved and active seats."""
+    seats, lineup = report["seats"], report["lineup"]
+    if lineup in solo.planner_lanes() and draw is None:
+        return {seat: "workshop:" + lineup for seat in seats}
+    if lineup != "site" or not draw or not re.fullmatch(r"\d+=[a-z]+(?:,\d+=[a-z]+)*", draw):
+        raise ValueError("invalid saved lineup")
+    entries = draw.split(",")
+    plans = {int(n): name for n, name in (entry.split("=") for entry in entries)}
+    if sorted(plans) != seats or len(entries) != len(seats):
+        raise ValueError("recording does not cover the saved lineup")
+    ranked = set(rivals.site_ranks())
+    if not set(plans.values()) <= ranked:
+        raise ValueError("unexpected plan in the saved lineup")
+    # A fresh Gathering Storm lab game enables every victory. Once the
+    # draw is large enough, the full ranking must play at least once.
+    if (report["ruleset"] == "RULESET_EXPANSION_2" and len(seats) >= len(ranked)
+            and set(plans.values()) != ranked):
+        raise ValueError("missing ranked strategy in the saved lineup")
+    return {seat: "workshop:" + name for seat, name in plans.items()}
+
+
+def verify(log: Path, content: Path, native: Path, draw: str | None, report: dict) -> dict:
+    """Every actual request must use its independently selected strategy."""
+    plans = expected_plans(draw, report)
+    streams = capture(log, report["seats"])
+    frames = replans = 0
+    counts = Counter()
+    with tempfile.TemporaryDirectory(prefix="trial-orders-") as tmp, ComparedPlanner(content) as lua:
+        lua.digest = hashlib.sha256()
+        events = Path(tmp) / "events.jsonl"
+        for seat, plan in plans.items():
+            lua.pending = streams[seat]
+            with events.open("wb") as out:
+                for request, _ in lua.pending:
+                    out.write(request.partition(b"\n")[2])
+            result = worker.verify_worker(lua, native, events, [plan], 0, "tsv")[plan]
+            if lua.pending:
+                raise ValueError(f"unreplayed game decisions for seat {seat}")
+            frames += result["frames"]
+            replans += result["replans"]
+            counts.update(result["by_kind"])
+    if (frames, replans) != (report["decisions"], report["replans"]):
+        raise ValueError("decision trace disagrees with game receipts")
+    return dict(instrumented_lab_copy=True, strategies=len(set(plans.values())),
+                frames=frames, replans=replans, rows=sum(counts.values()),
+                by_kind=dict(counts), replies_sha256=lua.digest.hexdigest())

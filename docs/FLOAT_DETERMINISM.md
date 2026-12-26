@@ -101,6 +101,42 @@ decision rather than an accident:
   that rounds differently has not been traced: the calls of this list are the
   candidates. Until one is found and converted, play both arms of a paired test
   on one kind of machine.
+  ⚠ **Three more have, and it follows the chip, not the operating system
+  (2026-12-26).** Of 288 Deity games against `rhai-5-live` chairs (commits
+  882f7ac936 and c6f5e0c32a, seeds 941000000 to 941000047, with every victory
+  on and with Diplomatic off), 285 are the same reading for reading on an
+  Apple-chip Mac and on the runners, and three part between turns 41 and 80.
+  Three plays on the Mac agree on each. An Intel build of c6f5e0c32a
+  (`cargo build --target x86_64-apple-darwin`), run on that Mac under Rosetta,
+  plays the runner's game on both maps tried. So a Mac can play the runner's
+  game, and what parts the two is in the build for the chip. Two things are:
+    - **Apple's math library is two libraries.** Over two million inputs
+      each, its Apple-chip and Intel builds give different bits for `exp` on
+      0.27%, for `powf` with exponent 1.5, 1.3 and 0.1 on 0.15%, 0.14% and
+      0.19%, for `sin` and `cos` on 16% and 20%, for `acos` on 0.6% and for
+      single-precision `exp` on 0.6%; never for `ln` or for `powf` with
+      exponent 0.5. On a globe the sight line's `sin` is the first to
+      convert. These 288 games are on flat maps and do not call it. The
+      chairs' single-precision strike odds (`fight_model/host_enemy.rs`)
+      differ on 5 of the 576 inputs a major's unit can give, by 1e-8.
+    - **The chips' own arithmetic differs where `total_cmp` can see it.** A
+      not-a-number made at run time (`0.0 / 0.0`, `inf - inf`, `0.0 * inf`)
+      has its sign bit set on Intel and clear on Apple, so `total_cmp` puts
+      it below every number on one chip and above every number on the other:
+      `max_by(total_cmp)` over `[1.0, 0.0 / 0.0]` is `1.0` on Intel and the
+      not-a-number on Apple. `min` of `0.0` and `-0.0` is `0.0` on Intel and
+      `-0.0` on Apple (rustc 1.97.1), and `total_cmp` puts `-0.0` below
+      `0.0`. The engine and the AI call `total_cmp` about 560 times.
+
+  The first action that differs is a rival chair's in both games traced: the
+  order its units act in (seed 941000000 with Diplomatic off, turn 45) and the
+  tile one moves to (seed 941000010 with every victory on, turn 70). Which
+  call decides is still not traced. #10591 is a build that counts, by call
+  site, the orderings that see such a value.
+  To replay one game of a batch, keep its place in the batch:
+  `--games N --start-seed S --slice K/N` plays game `K` alone. The measured
+  seat's chair follows the game's index, so `--games 1` from that game's own
+  seed seats it elsewhere and plays another game.
   This used to carry a second objection: converting those
   files re-pinned the `advanced_v1` byte-hash source contract. That hash is
   gone (#1841); the anchor is now pinned by its decision stream, so a
