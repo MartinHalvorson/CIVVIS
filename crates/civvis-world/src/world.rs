@@ -187,11 +187,33 @@ impl Tile {
         self.pillaged_road = 0;
     }
 
-    /// Compare every field except `pos` with minimal branching; callers like
-    /// `TileGrid::differing_positions` have already checked `pos` and nearly
-    /// every pair compared is equal.
+    /// Whether every field but `pos` is the same. Nearly every pair asked about
+    /// is, so all of them are read before the first branch.
     #[inline]
     pub fn same_contents(&self, other: &Tile) -> bool {
+        let (ours, theirs) = (self.packed(), other.packed());
+        let differing = (ours.iter().zip(&theirs)).fold(0, |all, (a, b)| all | (a ^ b));
+        if differing != 0 {
+            return false;
+        }
+        let silt = |tile: &Tile| {
+            [
+                tile.disaster_faith,
+                tile.disaster_food,
+                tile.disaster_production,
+            ]
+        };
+        let (ours, theirs) = (silt(self), silt(other));
+        ours.map(f64::to_bits) == theirs.map(f64::to_bits) || ours == theirs
+    }
+
+    /// Every field but `pos` and the silt, whose zeros have two spellings.
+    ///
+    /// ★★ SMALL FIELDS STAND HERE IN THE ORDER THE COMPILER LAYS THEM OUT, by
+    /// size and then as declared, so that it reads eight bytes at once.
+    /// `small_fields_lie_side_by_side` holds the two orders together.
+    #[inline]
+    fn packed(&self) -> [u64; 13] {
         let Tile {
             pos: _,
             terrain,
@@ -208,15 +230,15 @@ impl Tile {
             wonder,
             wonder_foundation,
             owner_city,
-            river_edges,
+            river_edges: [r0, r1, r2, r3, r4, r5],
             riverside,
-            cliff_edges,
+            cliff_edges: [c0, c1, c2, c3, c4, c5],
             road,
             pillaged_road,
             continent,
-            disaster_faith,
-            disaster_food,
-            disaster_production,
+            disaster_faith: _,
+            disaster_food: _,
+            disaster_production: _,
             disaster_science,
             disaster_culture,
             drought,
@@ -226,66 +248,57 @@ impl Tile {
             still_walked,
             fallout_until,
             storm,
-        } = self;
-        #[inline]
-        fn opt_u32(v: Option<u32>) -> u64 {
-            v.map_or(u64::MAX, u64::from)
-        }
-        #[inline]
-        fn opt_usize(v: Option<usize>) -> usize {
-            v.unwrap_or(usize::MAX)
-        }
-        #[inline]
-        fn opt_name(v: Option<Name>) -> u64 {
-            v.map_or(0, |n| n.slot() as u64)
-        }
-        let diff = (opt_u32(*owner_city) ^ opt_u32(other.owner_city))
-            | ((opt_usize(*continent) ^ opt_usize(other.continent)) as u64)
-            | ((opt_usize(*improvement_owner) ^ opt_usize(other.improvement_owner)) as u64)
-            | ((terrain.slot() ^ other.terrain.slot()) as u64)
-            | (opt_name(*feature) ^ opt_name(other.feature))
-            | (opt_name(*resource) ^ opt_name(other.resource))
-            | (opt_name(*improvement) ^ opt_name(other.improvement))
-            | (opt_name(*district) ^ opt_name(other.district))
-            | (opt_name(*wonder) ^ opt_name(other.wonder))
-            | (opt_name(*wonder_foundation) ^ opt_name(other.wonder_foundation))
-            | (opt_name(*storm) ^ opt_name(other.storm))
-            | u64::from(*fallout_until ^ other.fallout_until)
-            | u64::from(*road ^ other.road)
-            | u64::from(*pillaged_road ^ other.pillaged_road)
-            | u64::from(*coastal_lowland ^ other.coastal_lowland)
-            | u64::from(*disaster_science ^ other.disaster_science)
-            | u64::from(*disaster_culture ^ other.disaster_culture)
-            | u64::from(*hills ^ other.hills)
-            | u64::from(*pillaged ^ other.pillaged)
-            | u64::from(*riverside ^ other.riverside)
-            | u64::from(*drought ^ other.drought)
-            | u64::from(*flooded ^ other.flooded)
-            | u64::from(*submerged ^ other.submerged)
-            | u64::from(*still_walked ^ other.still_walked)
-            | u64::from(*assumed_traversable ^ other.assumed_traversable)
-            | u64::from(*assumed_navigable ^ other.assumed_navigable);
-        if diff != 0 || *river_edges != other.river_edges || *cliff_edges != other.cliff_edges {
-            return false;
-        }
-        let float_bits_diff = (disaster_faith.to_bits() ^ other.disaster_faith.to_bits())
-            | (disaster_food.to_bits() ^ other.disaster_food.to_bits())
-            | (disaster_production.to_bits() ^ other.disaster_production.to_bits());
-        if float_bits_diff != 0
-            && !(*disaster_faith == other.disaster_faith
-                && *disaster_food == other.disaster_food
-                && *disaster_production == other.disaster_production)
-        {
-            return false;
-        }
-        match (district_foundation, &other.district_foundation) {
-            (None, None) => true,
-            (Some(a), Some(b)) => {
-                a.district == b.district
-                    && (a.cost.to_bits() == b.cost.to_bits() || a.cost == b.cost)
-            }
-            _ => false,
-        }
+        } = *self;
+        let name = |name: Option<Name>| name.map_or(0, |name| name.slot() as u16);
+        let names = |names: [u16; 4]| {
+            let [a, b, c, d] = names.map(u16::to_le_bytes);
+            u64::from_le_bytes([a[0], a[1], b[0], b[1], c[0], c[1], d[0], d[1]])
+        };
+        let flags = |flags: [bool; 8]| u64::from_le_bytes(flags.map(u8::from));
+        let index = |index: Option<usize>| index.map_or(u64::MAX, |index| index as u64);
+        let (site, cost) = match district_foundation {
+            Some(site) => (site.district.slot() as u64, site.cost.to_bits()),
+            None => (0, 0),
+        };
+        [
+            index(improvement_owner),
+            index(continent),
+            owner_city.map_or(u64::MAX, u64::from),
+            site,
+            cost,
+            u64::from(fallout_until),
+            flags([r0, r1, r2, r3, r4, r5, c0, c1]),
+            u64::from(u32::from_le_bytes([c2, c3, c4, c5].map(u8::from))),
+            names([
+                terrain.slot() as u16,
+                name(feature),
+                name(resource),
+                name(improvement),
+            ]),
+            names([
+                name(district),
+                name(wonder),
+                name(wonder_foundation),
+                name(storm),
+            ]),
+            flags([
+                assumed_traversable,
+                assumed_navigable,
+                hills,
+                pillaged,
+                riverside,
+                drought,
+                flooded,
+                submerged,
+            ]),
+            u64::from(u32::from_le_bytes([
+                u8::from(still_walked),
+                road,
+                pillaged_road,
+                disaster_science,
+            ])),
+            u64::from(u16::from_le_bytes([disaster_culture, coastal_lowland])),
+        ]
     }
 }
 
@@ -2058,6 +2071,8 @@ fn ascending_ring(center: Pos, radius: i32) -> impl Iterator<Item = Pos> {
     })
 }
 
+#[cfg(test)]
+mod same_tile_tests;
 #[cfg(test)]
 mod write_log_tests;
 
