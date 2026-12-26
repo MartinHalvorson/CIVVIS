@@ -964,7 +964,7 @@ impl Game {
         let meteors = cut(10.0 * f64::from(self.meteor_showers_per_game()) * map_size);
         if meteors > 0.0 {
             wheel.push(DisasterSlice {
-                class: crate::name!("meteor_shower"),
+                class: Name::new("meteor_shower"),
                 severity: 1,
                 place: None,
                 plant: None,
