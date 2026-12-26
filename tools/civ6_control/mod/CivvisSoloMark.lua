@@ -39,10 +39,11 @@ local function standIn()
 end
 local function mark(pid, human)
 	standIn();
-	if human and not CivvisSoloLive() then return; end
+	if human and not CivvisSoloLive() then return false; end
 	if human then pcall(plans); end
 	PlayerConfigurations[pid]:SetSlotStatus(human and SlotStatus.SS_TAKEN or SlotStatus.SS_COMPUTER);
 	Network.BroadcastPlayerInfo(pid);
+	return true;
 end
 -- End Turn temporarily makes the rival local. A deal addressed to the
 -- person must still be left for that person to answer.
@@ -71,9 +72,9 @@ X.CivvisSoloMark = function(pid, human)
 	local me = person();
 	if human and (DiplomacyManager.FindOpenSessionID(pid, me) ~= nil
 			or DealManager.HasPendingDeal(pid, me) == true or DealManager.HasPendingDeal(me, pid) == true) then
-		return;
+		return false;
 	end
-	mark(pid, human);
+	return mark(pid, human);
 end
 -- The observer controls fog. The HUD, plot icons and camera instead follow
 -- the local player (TopPanel.lua:47, WorldViewIconsManager.lua:369). For
@@ -292,11 +293,14 @@ local function talking()
 	end
 	return nil;
 end
--- Mark the seat after this one, once: true when that is done just now.
+-- Reserve the next seat. A blocked mark can be retried once in finish.
 local function ready(open)
 	if open.marked ~= nil then return false; end
 	open.marked = X.CivvisSoloAfter(open.seat) or false;
-	if open.marked then X.CivvisSoloMark(open.marked, true); end
+	if open.marked then
+		local marked = X.CivvisSoloMark(open.marked, true);
+		open.retryMark = cfg.SoloEmbedded == true and marked == false;
+	end
 	return open.marked ~= false;
 end
 local function shows(view)
@@ -671,6 +675,17 @@ local function finish(open, dt)
 	elseif open.ending < 0.15 then
 		return;
 	end
+	-- A pending offer may have cleared during the handoff delay. Check
+	-- once more before the first End Turn, without answering the offer
+	-- or marking anyone after their turn could already have started.
+	if open.retryMark then
+		open.retryMark = nil;
+		if not open.presses and Players[open.seat]:IsTurnActive() and not Players[open.marked]:IsTurnActive()
+				and X.CivvisSoloAfter(open.seat) == open.marked and X.CivvisSoloMark(open.marked, true) then
+			open.ending = 0;
+			return;
+		end
+	end
 	-- Closing a session Civ VI opened for this seat ends its turn at once, so it waits
 	-- until the next seat is marked: closed before that, the seats behind it opened as
 	-- computers' (solo-20261224T082256Z t25).
@@ -764,6 +779,7 @@ ContextPtr:SetUpdate(function(dt)
 	if seat ~= open.seat then since, seat = clock(), open.seat; return; end
 	if open.close == nil and clock() - since > (tonumber(cfg.SoloTurnSeconds) or 45) then
 		X.CivvisSoloClose(open.seat, "timeout");
+		if cfg.SoloEmbedded == true then CivvisEmbedded.timeout(); end
 	end
 end);
 local function afterPerson(me)
@@ -996,9 +1012,8 @@ local function start()
 	-- game's own AI and the mod play them until the next load.
 	if not CivvisSoloLive() then return; end
 	if cfg.SoloEmbedded == true then
-		if #list == 0 or not CivvisEmbedded.start(list) then return; end
-		X.CivvisSoloSeats, rest = found, others;
-		standIn();
+		if #list == 0 or not CivvisEmbedded.start(list, others) then return; end
+		X.CivvisSoloSeats = found;
 		return true;
 	end
 	-- Take the mod's deal, including the plans saved before a Workshop
