@@ -150,7 +150,7 @@ const MOMENT_KINDS = [
    name: match => match[2], category: "People", place: true},
   {kicker: "Technology researched", test: /^(.+) researched (.+)$/, sound: "research",
    name: match => match[2], category: "Science", unlocks: "techs"},
-  {kicker: "Civic completed", test: /^(.+) adopted (.+)$/, sound: "civic",
+  {kicker: "Civic completed", test: /^(.+?) completed (?:the )?(.+) civic$/, sound: "civic",
    name: match => match[2], category: "Culture", unlocks: "civics"},
 ];
 let momentUnlocksRules = null, momentUnlocksIndex = null;
@@ -163,7 +163,7 @@ function momentUnlocks(table, name) {
   if (!byName) {
     byName = new Map();
     for (const [id, spec] of Object.entries(RULES?.[table] || {}))
-      byName.set(titleCase(id).toLowerCase(), spec);
+      byName.set(studyName(table, id).toLowerCase(), spec);
     momentUnlocksIndex.set(table, byName);
   }
   const spec = byName.get(name.toLowerCase());

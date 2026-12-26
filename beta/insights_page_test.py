@@ -320,7 +320,8 @@ class ThePublish(unittest.TestCase):
         # left, Civ Analytics from 2026-12-10, when Civ AI
         # Interpretability went under ELO Rankings, and General since
         # 2026-12-20, when it was put first.
-        self.assertIn('id="chartslink" href="/charts/general" target="_top">Charts/</a>', VIEWER)
+        # The folder is named Other since 2026-12-25.
+        self.assertRegex(VIEWER, r'id="otherlink" href="/charts/general" target="_top"[^>]*>Other</a>')
         for page in sorted(BETA.glob("*.html")):
             with self.subTest(page=page.name):
                 text = page.read_text(encoding="utf-8")

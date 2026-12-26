@@ -56,7 +56,7 @@ impl Game {
         let Some(capital) = self
             .player_city_ids(pid)
             .into_iter()
-            .find(|cid| self.cities[cid].is_capital)
+            .find(|cid| self.city_has_palace(&self.cities[cid]))
         else {
             return;
         };
@@ -91,7 +91,8 @@ impl Game {
         let Some((_, cid)) = nearest else {
             return;
         };
-        self.map.tiles.get_mut(&pos).unwrap().owner_city = Some(cid);
+        let claimed = self.map.tiles.get_mut(&pos).unwrap();
+        claimed.change_hands(Some(cid));
         self.cities.get_mut(&cid).unwrap().owned_tiles.push(pos);
         self.take_sites_inside(cid, &[pos]);
     }

@@ -1930,7 +1930,7 @@ an `effects` key in `data/units.json`.
 | Khevsureti | +7 on Hills, which cost it 1 Movement | `KHEVSURETI_HILLS_BUFF`, `KHEVSURETI_IGNORE_HILLS` |
 | Highlander | +5 on Hills or in Woods | `HIGHLANDER_COMBAT_BONUS_FOREST_AND_HILLS` |
 | Rough Rider | +10 on Hills; a kill on its Capital's continent pays half the loser's strength in Culture | `ROUGH_RIDER_BONUS_ON_HILLS`, `ROUGH_RIDER_POST_COMBAT_CULTURE` |
-| Redcoat | +10 off its Capital's continent | `REDCOAT_FOREIGN_COMBAT` |
+| Redcoat | +10 off its Capital's continent, the sea included | `REDCOAT_FOREIGN_COMBAT` |
 | Garde Impériale | +10 on it | `GARDE_CONTINENT_COMBAT` |
 | Digger | +10 on coastal land and against a ship in shallow water, and +5 outside its own territory | `DIGGER_BONUS_ON_COAST`, `DIGGER_NON_DOMESTIC_BONUS` |
 | Cossack | +5 against a unit in its own territory, or from beside that territory; moves after attacking | `COSSACK_LOCAL_COMBAT`, `COSSACK_MOVE_AND_ATTACK` |
@@ -1938,7 +1938,7 @@ an `effects` key in `data/units.json`.
 | U-Boat | +10 on Ocean | `UBOAT_OCEAN_COMBAT` |
 | Mountie | +5 within 2 tiles of a National Park, and 5 more if it is its own; founds two National Parks and stays a soldier | `ALL_PARK_COMBAT_BONUS`, `OWNER_PARK_COMBAT_BONUS`; `Units.ParkCharges` 2 |
 | Berserker | +10 attacking, -5 under a melee blow | `UNIT_STRONG_WHEN_ATTACKING`, `UNIT_WEAK_WHEN_DEFENDING` |
-| Hul'che | +5 against a wounded unit | `HULCHE_BONUS_VS_WOUNDED_UNITS` |
+| Hul'che | +5 attacking a wounded unit | `HULCHE_BONUS_VS_WOUNDED_UNITS` |
 | Sabum Kibittum | +17 against light and heavy cavalry, the War Cart included | `SABUM_KIBITTUM_ANTI_CAVALRY` |
 | Dromon | +10 against units | `DROMON_COMBAT_STRENGTH_AGAINST_UNITS` |
 | P-51 Mustang | +5 against fighters, +50% experience | `ANTI_FIGHTER_AIRCRAFT_COMBAT_BONUS`, `MUSTANG_MORE_EXPERIENCE` |
@@ -1971,6 +1971,21 @@ How each is read:
   unit's Movement here and not in the host: a Carolean that dug in without
   moving counts all of it. A rival's Movement is not known on a live board, and
   it is taken as full.
+- **An "opponent is wounded" or "fortified" row is for attacks alone (2026-12-25).**
+  The library's `OPPONENT_IS_WOUNDED` and `OPPONENT_IS_FORTIFIED` read the defender
+  when the row's owner attacks and fail otherwise. The Hul'che's text says "when
+  fighting a wounded opponent" and CIVVIS paid it both ways. The logs quote 100 blows
+  by a Hul'che with it and none at one, because the host quotes only our attacks. The
+  other opponent rows (class, domain, tag, stronger, district, religion, Barbarian)
+  read whoever is across.
+- **The sea is on no continent, so it is never home (2026-12-25).** The Redcoat's row
+  is the home-continent test turned round, and it compares two numbers. CIVVIS gave
+  nothing against a target on water. The Royal Navy Dockyard's 2 Gold abroad asks
+  where its city is; CIVVIS asked about the Dockyard's own tile, which is water, and so
+  never paid it.
+- **Tegh is for a Nihang that is flanked (2026-12-25)**: +7 in every fight while two
+  or more fighting units of other players stand beside it, at war with it or not
+  (`PLOT_UNIT_FLANKED`). CIVVIS paid it for a Nihang whose own side flanked its target.
 - **A unit's `Percent` adds to its promotion's**: a Hypaspist cannot take
   Square, but a unit with both would have 2.5 times the Support bonus.
 - **An enemy's Varu or Toa now weakens a unit in every exchange**: against a
@@ -2204,7 +2219,6 @@ Eight rows, all of them unique-district or unique-civilization projects.
   `UnlocksFromEffect="true"` — they become available through a civilization's
   own modifier rather than a tech or civic gate, which is a project-availability
   surface CIVVIS does not have.
-- `cothon_capital_move` needs the capital to be movable at all.
 
 ### Policies
 
@@ -2653,6 +2667,46 @@ In 330 logged games, districts of ours other than City Centers:
 The logs do not say what struck. The first figure holds disasters, stormed
 Encampments and nuclear strikes together.
 
+## Closed: what a pillaged district is still worth (2026-12-25)
+
+The library's own tests say when a bonus wants a district or a building that works:
+
+| Test | A pillaged one |
+|---|---|
+| `CITY_HAS_DISTRICT`, `PLOT_DISTRICT_TYPE_MATCHES` | fails, unless the row sets `MustBeFunctioning` to 0 |
+| `CITY_HAS_BUILDING` | fails |
+| `PLOT_ADJACENT_DISTRICT_TYPE_MATCHES`, `PLOT_ADJACENT_BUILDING_TYPE_MATCHES`, `PLOT_ADJACENT_IMPROVEMENT_TYPE_MATCHES` | fails |
+| `Improvement_Adjacencies` | pays nothing: it is the routine that pays a district for its neighbours |
+| `PLAYER_HAS_BUILDING` | passes |
+| `DISTRICT_TYPE_MATCHES` (Tata's Campuses, Ibuka's Industrial Zones, Holy Waters) | passes: it reads the type alone, once |
+
+CIVVIS asked only whether the district or building was there in these, and now asks
+whether it works:
+
+- improvements beside a district: the Mission, Mahavihara, Pairidaeza, Stepwell, Nubian
+  Pyramid, Batey, Golf Course, Ice Hockey Rink, Monastery, Mound and Terrace Farm;
+- farms and mines beside a Seowon or an Observatory, and Khmer farms beside an Aqueduct
+  or a Holy Site;
+- God of Healing beside a Holy Site, and God of War within 8 tiles of one;
+- Preslav's Loyalty for a Barracks or Stable, an Armory and a Military Academy;
+- the Stadium and Aquatics Center in the Tourism of a World Games host;
+- the boosts Macedon takes from a captured city's districts.
+
+Two of the rows were read wrongly in another way as well:
+
+- `FUTURE_VICTORY_SCIENCE` (Aerospace Contractors) attaches to every city with a
+  Spaceport. Each pays 3 Aluminum and 3 Power; CIVVIS paid the Aluminum once.
+- Stockholm and Bologna name one building for each kind of Great Person: Barracks or
+  Stable, Lighthouse, Workshop, Market, Shrine, Library, Amphitheater. CIVVIS took any
+  building of the district, so a University paid while its Library lay pillaged.
+
+The logs export each plot's yields. In 330 games a district was pillaged or repaired
+beside an improvement of ours that its row names 37 times, with nothing else about the
+tile changed. The improvement lost the row's yield and got it back each time. In four of
+them the tile was logged without it before the district was logged as pillaged. These were
+Farms and Mines beside a Seowon or Observatory, Mahaviharas, Pairidaezas, Missions and a
+Golf Course; the other rows rest on the library alone.
+
 ## Closed: who buys soldiers with Faith (2026-12-24)
 
 The base game's Theocracy buys land combat units with Faith. Gathering Storm's
@@ -2688,6 +2742,47 @@ rows were read from the installed files on 2026-12-24.
 
 🟡 No recorded game has sold a district for Faith, so that price rests on the
 rule units and buildings follow, which recorded games do show.
+
+## Where the Palace goes when a Capital falls (2026-12-25)
+
+The rule is compiled. It was read in the game's own library and checked against 330
+logged games.
+
+| | The game | CIVVIS before |
+|---|---|---|
+| A Capital is lost | the Palace goes to the most populous city left (161 of 162 losses, 131 with one largest city) | to the oldest city left |
+| Two are as large | the first in the player's list (31 of 31) | the oldest |
+| A city is occupied | passed over; if all are, there is no Palace | could get it |
+| The first Capital is taken back | the Palace stays where it went | went back |
+| The only city of its owner | has the Palace, unless they are the Free Cities | same, the Free Cities too |
+| "The Capital" in a leader's rule | the city with the Palace | the first city, in a rival's hands too |
+| The home continent | the first city's, for good (`m_eHomeContinent`) | followed the Palace on a live board |
+
+The one loss that differs is a city that lost most of its people the same turn. Six
+Sky, Tokugawa, the Apadana, the spies' and the Great People's "Capital" all ask for
+the city with the Palace. What Domination counts is still the first Capital
+(`City::is_capital`), which never moves.
+
+"On your home continent" and "not on your Capital's continent" are one number in the
+library, set when a player's first city stands. Spain's Missions, the Royal Navy
+Dockyard, Colonial Offices, Redcoats and Phoenicia's loyal coast all read it.
+
+**Phoenicia's Move Capital** (`PROJECT_COTHON_CAPITAL_MOVE`) puts the Palace in the
+city that finishes it, and is the one thing that moves the home continent. In the five
+logged games as Dido it was on the menu in 6,827 of 6,830 readings of a city with a
+standing Cothon, in none of 959 of a Capital with one and in none of 79 of a pillaged
+one, at four times the cost of the Harbor's project. CIVVIS did not have it. 🟡 The three
+are one reading of one game, right after its Capital fell: no city was offered it. Its row allows one at a time (`MaxSimultaneousInstances`), taken
+here as one to a player. No AI starts it: nobody has priced a new seat.
+
+🟡 Ties go to the older city here; the game's list reuses the places of cities that
+are gone. 🟡 A player who loses every city and founds again gets a new home continent
+in the game and keeps the old one here. 🟡 With no Palace at all, the game's cities
+abroad stop being paid for it.
+
+**The Audience Chamber's 2 Loyalty** (`GOV_TALL_LOYALTY_DEBUFF`) go when the Governor
+is established. The 8 a Governor brings come on arrival: in both clean cases logged,
+the city gained 8 that turn, not 10. CIVVIS gave 10.
 
 ## A soldier in the Encampment garrisons the city (2026-12-25)
 
@@ -6069,6 +6164,31 @@ become coastal water tiles", the Civilopedia). In four Single Player games of
 2026-12-24 a Harbor and two Water Parks were begun on one, so the engine allows
 a district or a Wonder there. Before, it listed the tile and refused the order.
 
+### Sunk land is still walked (2026-12-25)
+
+A submerged tile is coast in everything but this: land units go on walking it,
+without embarking, until it changes hands. From then on it is sea to them. Ships may
+enter at once. A unit standing there when it sinks is neither hurt nor embarked: of
+143 in the logs, 142 were alive a turn later, 139 of them with the hit points they
+had. CIVVIS drowned every one.
+
+The game keeps for every tile which kinds of unit may enter it, and works it out
+again when the tile changes owner. It does so for a sinking tile too, but before it
+turns the terrain to Coast, so the answer is still the one for land. This was read
+in the installed library and then looked for in 330 logged games:
+
+| One step of a land unit onto sunk land | walked | embarked |
+|---|---:|---:|
+| the tile has the owner it sank with, or still none | 1,464 | 2 |
+| it has another owner, or was claimed since | 0 | 111 |
+
+Ships took 431 steps onto tiles of the first kind. CIVVIS embarked every land unit
+there, which cost it more of its move, and turned away those that could not embark.
+The code is `Tile::still_walked` and `Tile::change_hands`.
+
+🟡 On a live board every sunk tile is taken for one that has not changed hands,
+because the host does not say.
+
 **The Power each city has (2026-12-22).** Per own city, `power = {free,
 temporary, required, fully_powered, fully_powered_by_active_project}`. The
 engine burns fuel in its own turn (`Game::process_power` fills
@@ -8082,6 +8202,14 @@ special session's result until 15 turns after it (`WC_PROPOSAL_BLOCKER_CONGRESS_
 In 149 live games our own seat, which calls nothing, had a request for aid waiting for
 tens of turns. The engine put every request, for nothing. 🟡 The AI calls whatever it
 would vote for and can pay.
+
+**Our live seat votes on no hostile Emergency.** The control mod joins Aid Requests and
+the peaceful competitions only. In 435 games there were 714 hostile Emergencies
+(Military 279, City-State 188, Religious 161, Nuclear 64, Betrayal 22) and it voted on
+none, 44 of them aimed at us. The simulated seat voted for them, and a member is at war
+with the target: on 24 Deity maps as Canada, on whom nobody may declare a Surprise War,
+12 of its 14 wars began with its own vote. A seat in `Game::congress_host_joiners` now
+calls no Special Session and votes on aid alone.
 
 **A disaster gives a request for aid only from four losses** (2026-12-25).
 `WORLD_CONGRESS_REQUEST_FOR_AID_DAMAGE_MIN` is 4. The files do not say what counts. The live
