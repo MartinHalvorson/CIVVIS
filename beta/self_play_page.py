@@ -143,6 +143,21 @@ BATCH = re.compile(r"-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-[0-9a-z]+$")
 VERSION = re.compile(r"-\d+$")
 #: What a file name says of a tournament's size, which its own columns say.
 SIZE = re.compile(r"-(?:\d+-(?:total-)?(?:pairs|games|seats)|\d+p|allseats)(?=-|$)")
+# A tournament of August that has a file name and no title: the batch's code
+# before its words ("h1 holy lane parity"), and how it was run after them.
+BATCH_CODE = re.compile(r"^[a-z]\d+b? ")
+ENDED = re.compile(r" (?:direct|native|noharm|native disjoint seeds|\d+g|seeds \d+M)$")
+# Those whose file name says nothing to a reader.
+NAMED = {
+    "p2 war": "Early test, only Domination and Score",
+    "p4 native": "Early test",
+    "p7 native": "Early test",
+    "p8 current genome prior": "Early test, mostly the defaults",
+    "p10 native ended early": "Early test, stopped early",
+    "s8 war rerank vs best": "Early test, only Domination and Score",
+    "emperor": "Emperor test",
+    "king rung gene batch": "Emperor test",
+}
 
 #: The changes to the format no report can date, with the day the documents
 #: give. `beta/self_play_page_test.py` holds each to its sentence.
@@ -302,8 +317,12 @@ def title(name: str) -> str:
     if stem.startswith("standard-continuous"):
         return "Continuous batch"
     if stem.startswith("standard-gene-screen") or stem.startswith("standard-10k"):
-        return "Standard screen"
-    return SIZE.sub("", stem).replace("-", " ").strip()
+        return "Standard test"
+    words = SIZE.sub("", stem).replace("-", " ").strip()
+    if words in NAMED:
+        return NAMED[words]
+    words = ENDED.sub("", BATCH_CODE.sub("", words))
+    return words[:1].upper() + words[1:]
 
 
 def began(name: str, report: dict) -> str | None:
@@ -537,7 +556,7 @@ def bred(champion: dict) -> str:
     weights, generation = champion.get("weights"), champion.get("gen")
     if not isinstance(weights, dict) or not weights or not isinstance(generation, int):
         return ""
-    return f", {len(weights)} weights at generation {generation},"
+    return f", up to generation {generation}"
 
 
 def cut(rows: list[tuple[dict, dict]]) -> str | None:
@@ -548,7 +567,7 @@ def cut(rows: list[tuple[dict, dict]]) -> str | None:
     chain = [row for row, _ in rows if row["genome"] and row["started"] and row["started"][:10] <= until]
     for before, row in zip(chain, chain[1:]):
         if row["started"][:10] >= THE_CUT and row["genes"] <= 0.9 * before["genes"]:
-            return f"The pool goes from {before['genes']:,} genes to {chain[-1]['genes']:,}. The ones that go gained no wins, or no seat played them."
+            return f"The rules being tested go from {before['genes']:,} to {chain[-1]['genes']:,}. The ones that go gained no wins, or no player had them on."
     return None
 
 
@@ -565,24 +584,24 @@ def milestones(rows: list[tuple[dict, dict]], ledger: dict, champion: dict) -> l
     cut_note = cut(rows)
     listed = [
         (first(lambda row, report: True), "Paired games",
-         "Every game is played twice, the second time with the mirror genome on the same map."),
-        (first(lambda row, report: report.get("shape") == "standard"), "One screen",
-         f"{screen.get('players')} seats on {str(screen.get('map') or '').title()} {screen.get('width')}×{screen.get('height')}, "
-         f"{screen.get('turns')} turns at {str(screen.get('speed') or '').title()} speed, every victory open."),
-        (first(lambda row, report: row["design"] == "random"), "Random genomes",
-         "Every seat draws a genome of its own. Nothing is paired or mirrored."),
-        (LEAGUE_RETIRED, "The league retires",
-         f"The rated league and the genome it bred{bred(champion)} give way to the gene screen."),
+         "Every game is played twice on the same map, the second time with every tested rule switched the other way."),
+        (first(lambda row, report: report.get("shape") == "standard"), "One kind of game",
+         f"{screen.get('players')} players on {str(screen.get('map') or '').title()} {screen.get('width')}×{screen.get('height')}, "
+         f"{screen.get('turns')} turns at {str(screen.get('speed') or '').title()} speed, every victory allowed."),
+        (first(lambda row, report: row["design"] == "random"), "Random rules",
+         "Every player gets a random mix of rules of its own, and no game is played twice."),
+        (LEAGUE_RETIRED, "The league ends",
+         f"Until now whole agents were rated and the best were bred{bred(champion)}. From here each rule is tested by itself."),
         (first(lambda row, report: report["profile"].get("p_on") == 0.25 and report["profile"].get("p_default_on") == 0.75),
-         "Around the default genome",
-         f"A gene on by default stays on {percent(newest.get('p_default_on'))} of the time; any other turns on {percent(newest.get('p_on'))}."),
+         "Mostly the defaults",
+         f"A rule on by default is on for {percent(newest.get('p_default_on'))} of the players, any other for {percent(newest.get('p_on'))}."),
         (first(lambda row, report: isinstance(report.get("continuous_batch_timing"), dict)), "Continuous batches",
          "One batch follows another, and each is published as it ends."),
         (BATCH_RULE, "The batch rule",
-         f"The last {rules.get('batch_rule_window')} batches decide every default."),
+         f"The last {rules.get('batch_rule_window')} batches decide which rules are on by default."),
         (HYSTERESIS, "A margin to change",
-         f"A gene turns on only above +{rules.get('retained_selection_min_average')} wins per 10,000 seats, "
-         f"and off only below −{abs(rules.get('retained_selection_off_below') or 0)}."),
+         f"A rule turns on only if it adds over {rules.get('retained_selection_min_average')} wins per 10,000 players, "
+         f"and off only if it costs over {abs(rules.get('retained_selection_off_below') or 0)}."),
         (first(lambda row, report: report["profile"].get("victory_mask") == VICTORY_SETS), "Three sets of victories",
          "Games take turns: every victory, Diplomatic off, Diplomatic and Religious off."),
         (THE_CUT if cut_note else None, "The big cut", cut_note),

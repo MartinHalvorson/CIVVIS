@@ -338,6 +338,52 @@ class BundleInputsTest(unittest.TestCase):
         self.assertTrue(machine)
 
 
+class PlayersNameTest(unittest.TestCase):
+    """Civ VI drops an apostrophe from a path, so an O'Neil's own folder will not do."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.shared = Path(folder.name)
+
+    def chosen(self, home: str, environ: dict | None = None, windows: bool = False):
+        return app.folder_civ_can_open(Path(home), environ or {}, windows=windows, shared=self.shared)
+
+    def test_only_an_apostrophe_moves_the_games(self):
+        for home in ("/Players/anna", "/Players/Jürgen Müller", "/Players/李雷", "/Players/a & b (2)"):
+            with self.subTest(home=home):
+                self.assertIsNone(self.chosen(home))
+        self.assertEqual(list(self.shared.iterdir()), [])
+        for windows in (False, True):
+            folder = self.chosen("/Players/Seán O'Neil", windows=windows)
+            self.assertEqual(folder, self.shared / "CIVVIS-SenONeil")
+            self.assertTrue(folder.is_dir())
+            self.assertIsNone(hotseat.orders_db_path_error(folder / "runs" / "orders.sqlite", windows=False))
+        self.assertEqual(self.chosen("/Players/李'雷").name, "CIVVIS-player")
+
+    def test_a_folder_the_player_named_stays(self):
+        self.assertIsNone(self.chosen("/Players/O'Neil", {"CIVVIS_HOTSEAT_RUNS": "/somewhere"}))
+
+    @unittest.skipIf(os.name == "nt", "owners are asked about on a Mac")
+    def test_a_folder_somebody_else_made_is_not_used(self):
+        (self.shared / "CIVVIS-ONeil").mkdir()
+        with mock.patch.object(app.os, "getuid", return_value=os.getuid() + 1):
+            self.assertIsNone(self.chosen("/Players/O'Neil"))
+        self.assertIsNone(app.folder_civ_can_open(Path("/Players/O'Neil"), {}, windows=False,
+                                                  shared=self.shared / "none"))
+
+    def test_the_whole_program_keeps_its_games_there(self):
+        home = self.shared / "O'Neil"
+        home.mkdir()
+        with mock.patch.object(app, "folder_civ_can_open", return_value=self.shared / "CIVVIS-ONeil"), \
+                mock.patch.dict(os.environ, {"CIVVIS_HOTSEAT_RUNS": ""}), \
+                mock.patch.object(app, "doctor", side_effect=lambda argv: self.seen.append(
+                    os.environ["CIVVIS_HOTSEAT_RUNS"]) or 0):
+            self.seen: list[str] = []
+            self.assertEqual(app.main(["doctor"]), 0)
+        self.assertEqual(self.seen, [str(self.shared / "CIVVIS-ONeil" / "runs")])
+
+
 class DoctorTest(unittest.TestCase):
     def test_the_doctor_reports_a_fabricated_machine(self):
         with tempfile.TemporaryDirectory() as temporary:
