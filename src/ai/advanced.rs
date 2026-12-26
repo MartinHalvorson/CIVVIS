@@ -8040,6 +8040,10 @@ pub struct AdvancedAi {
     /// of any card worth less to the empire. See
     /// `advanced/policies/legacy_seat.rs`. Off by default.
     republican_legacy_claims_its_seat: bool,
+    /// `racer-spies-steal-while-they-wait`: a Spy waiting in a space racer's
+    /// city for its Spaceport steals from it at good odds instead of planting
+    /// a Listening Post. See `advanced/racer_spies_steal.rs`. Off by default.
+    racer_spies_steal_while_they_wait: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -9710,6 +9714,7 @@ mod statue_outranks_the_lost_race;
 
 /// `racer-keeps-the-spies`: see `advanced/racer_keeps_the_spies.rs`.
 mod racer_keeps_the_spies;
+mod racer_spies_steal;
 mod wing_capital_spotting;
 
 /// Journal only: an urgent racer whose Conquest counter cannot be executed.
@@ -11765,6 +11770,7 @@ impl AdvancedAi {
             religious_veto_defence_2: false,
             religion_founder_heads_for_the_ocean: false,
             republican_legacy_claims_its_seat: false,
+            racer_spies_steal_while_they_wait: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,

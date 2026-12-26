@@ -288,6 +288,7 @@ impl GameOptions {
             planning_role: PlanningRole::Off,
             observed_by: None,
             concert_halls: BTreeMap::new(),
+            spy_menus: BTreeMap::new(),
             client_luxuries: None,
             deal_quotes: None,
             treaty_terms: None,

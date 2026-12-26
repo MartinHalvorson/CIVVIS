@@ -5004,6 +5004,10 @@ pub const GENES: &[Gene] = &[
     // of a seat's output (z 11). Opt-in; see
     // `advanced/policies/legacy_seat.rs`.
     Gene { tag: "republican-legacy-claims-its-seat", field: "republican_legacy_claims_its_seat", kind: Kind::OptIn, enable: AdvancedAi::enable_republican_legacy_claims_its_seat, disable: AdvancedAi::disable_republican_legacy_claims_its_seat },
+    // Ten filmed Prince games to 2026-12-26: 377 of 944 operations begun abroad
+    // were Listening Posts, 215 of them with a technology boost to steal on the
+    // same menu; 21 were stolen. Opt-in; see `advanced/racer_spies_steal.rs`.
+    Gene { tag: "racer-spies-steal-while-they-wait", field: "racer_spies_steal_while_they_wait", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_spies_steal_while_they_wait, disable: AdvancedAi::disable_racer_spies_steal_while_they_wait },
     // ---- append: s-s ------------------------------------------------
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see

@@ -895,6 +895,9 @@ impl AdvancedAi {
         /// Republican Legacy takes the seat of any card worth less to the
         /// empire. See `advanced/policies/legacy_seat.rs`.
         republican_legacy_claims_its_seat => enable_republican_legacy_claims_its_seat, disable_republican_legacy_claims_its_seat;
+        /// A Spy waiting in a space racer's city steals from it at good odds.
+        /// See `advanced/racer_spies_steal.rs`.
+        racer_spies_steal_while_they_wait => enable_racer_spies_steal_while_they_wait, disable_racer_spies_steal_while_they_wait;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.

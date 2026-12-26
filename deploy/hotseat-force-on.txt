@@ -156,3 +156,8 @@ settler-founds-close-to-home
 # the seat of any card worth less. Ten filmed games to 2026-12-26: it was on offer on 3,137
 # seat turns and in the deck on 439, and worth 6.4% of a seat's output from turn 130.
 republican-legacy-claims-its-seat
+
+# A Spy waiting in a space racer's city for its Spaceport steals a technology boost, a Great
+# Work or Gold when the game quotes at least 60% to succeed. Ten filmed games to 2026-12-26:
+# 377 of 944 operations abroad were Listening Posts, 215 of them with a boost on offer.
+racer-spies-steal-while-they-wait

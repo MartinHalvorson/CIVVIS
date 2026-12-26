@@ -11772,6 +11772,12 @@ pub struct Game {
     /// The view's rival cities carry no buildings. Empty on the committed
     /// board. See `player_view/concert_halls.rs`.
     concert_halls: BTreeMap<Pos, f64>,
+    /// On a seat's decision view, the city each idle Spy abroad stands in and
+    /// what it may start there. The view's rival cities carry no districts,
+    /// works or technologies, and the game lists its operations to the player
+    /// all the same. Empty on the committed board. See
+    /// [`Game::spy_menus_abroad`].
+    spy_menus: BTreeMap<u32, (u32, Vec<Action>)>,
     /// On a seat's decision view, the seat and the Luxuries it enjoys that
     /// the view's own tiles do not show: its client city-states'. `None` on
     /// the committed board. See `player_view/client_luxuries.rs`.
