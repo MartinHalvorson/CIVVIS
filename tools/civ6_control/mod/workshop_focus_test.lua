@@ -10,8 +10,8 @@ local world, constant = assert(loadstring(setup .. "\nreturn world, constant"))(
 local PRODUCTION, GOLD = 1, 2
 
 -- A match with one city for rival 1, whose money and city the test sets.
-local function match()
-    local h = world()
+local function match(mode)
+    local h = world(mode)
     h.env.YieldTypes = {PRODUCTION = PRODUCTION, GOLD = GOLD}
     h.balance, h.income, h.upkeep, h.people, h.makes, h.calls, h.on = 300, 60, 40, 6, 12, 0, {}
     local treasury = {GetGoldBalance = function() return h.balance end, GetGoldYield = function() return h.income end,
@@ -30,6 +30,18 @@ end
 local function same(what, production, gold, wantProduction, wantGold)
     assert(production == wantProduction and gold == wantGold,
         what .. ": production " .. tostring(production) .. ", gold " .. tostring(gold))
+end
+
+do
+    local industry = match("foundry")
+    industry.makes = 30
+    assert(industry:at(2), "favor production in the industrial opening")
+    industry.upkeep, industry.balance = 100, 10
+    local prod, gold = industry:at(75)
+    assert(not prod and gold, "still protect the treasury")
+    industry.upkeep, industry.balance = 40, 300
+    assert(industry:at(240))
+    assert(not industry:at(241), "release the button when the opening ends")
 end
 
 -- Production: from the 90th turn at Standard speed, five citizens, and little of it.

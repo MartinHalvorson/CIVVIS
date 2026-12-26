@@ -701,10 +701,13 @@ fn magnus_executes_harvest_logistics_resources_power_and_integration() {
         .unwrap()
         .promotions
         .remove("vertical_integration");
+    // The other Factory's 3 and the Nuclear Power Plant's 4. Without the title
+    // the city's own Oil Power Plant, 3 and the Industrialist's 2, is the better
+    // of the two plants, and the only one paid.
     assert!(
         (game.city_yields(city).production
             - without_integration.city_yields(city).production
-            - 6.0)
+            - 7.0)
             .abs()
             < 1e-9
     );

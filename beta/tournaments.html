@@ -1175,60 +1175,61 @@
          slot still reads `null` keeps the section hidden. -->
     <section class="tour-section self-play" id="self-play" hidden aria-labelledby="self-play-title">
       <h2 class="rank-title" id="self-play-title">Self-play tournaments</h2>
-      <p class="rank-sub">CIVVIS against itself in the simulator, not against <cite>Civilization VI</cite>&#8217;s own AI. Every seat is a CIVVIS AI agent with its own genome, and the games decide which genes are on by default.</p>
+      <p class="rank-sub">CIVVIS against itself in the simulator, not against <cite>Civilization VI</cite>&#8217;s own AI. Every player has its own random mix of rules; the rules that win are on by default.</p>
       <dl class="sp-tiles" data-tiles></dl>
       <div class="sp-head">
-        <h3>The default genome over time</h3>
-        <p class="sp-legend"><span><span class="sp-key is-on"></span>On by default &amp; turned on</span><span><span class="sp-key is-pool"></span>Genes in the pool</span><span><span class="sp-key is-off"></span>Genes turned off</span></p>
+        <h3>The rules on by default, over time</h3>
+        <p class="sp-legend"><span><span class="sp-key is-on"></span>On by default &amp; turned on</span><span><span class="sp-key is-pool"></span>Rules being tested</span><span><span class="sp-key is-off"></span>Turned off</span></p>
       </div>
-      <div class="sp-plot" data-plot tabindex="0" role="img" aria-label="The genes in the pool and the genes on by default at every standard self-play tournament, and the genes turned on and off between them. The table under it has the same figures.">
+      <div class="sp-plot" data-plot tabindex="0" role="img" aria-label="The rules being tested and the rules on by default at every standard self-play tournament, and the rules turned on and off between them. The table under it has the same figures.">
         <div class="sp-tip" data-tip hidden></div>
       </div>
       <ol class="sp-marks" data-marks aria-label="How the tournaments changed, the newest four numbered on the chart"></ol>
       <details class="sp-early" data-early hidden><summary>Earlier changes</summary><ol class="sp-marks" data-early-marks></ol></details>
       <div class="sp-controls">
         <p class="sp-show" role="group" aria-label="Which tournaments to list">
-          <button type="button" data-show="screen" aria-pressed="true" title="Each draws from every gene in the pool">Screens</button>
-          <button type="button" data-show="moved" aria-pressed="false" title="The genes on by default changed since the screen before">Changed the genome</button>
-          <button type="button" data-show="all" aria-pressed="false" title="With the probes, which draw only the few genes they name">All</button>
+          <button type="button" data-show="screen" aria-pressed="true" title="Tournaments that test every rule at once">All rules tested</button>
+          <button type="button" data-show="moved" aria-pressed="false" title="The rules on by default changed since the tournament before">Changed the defaults</button>
+          <button type="button" data-show="all" aria-pressed="false" title="With the small tournaments that test only a few rules">All</button>
         </p>
-        <input type="search" class="sp-search" data-sp-search placeholder="Filter by name or gene" aria-label="Filter self-play tournaments">
+        <input type="search" class="sp-search" data-sp-search placeholder="Filter by name or rule" aria-label="Filter self-play tournaments">
         <span class="sp-count" data-sp-count></span>
         <p class="sp-legend" data-victories><span title="A third of a batch since 2026-12-12, all of it before">Won by, with every victory allowed:</span></p>
       </div>
       <div class="sp-scroll" tabindex="0" role="region" aria-labelledby="self-play-title">
         <table class="sp-table sp-list" data-tournaments>
           <thead><tr>
-            <th scope="col" title="UTC. A tournament of August that did not record it: the day it was reported">Began</th><th scope="col">Tournament</th><th scope="col" class="is-num">Games</th><th scope="col" class="is-num">Genes</th>
-            <th scope="col" class="is-num">On by default</th><th scope="col">Genome change</th><th scope="col" title="Of the games that allow every victory: a third of a batch since 2026-12-12, all of it before">Won by</th><th scope="col">Table</th><th scope="col" class="is-num">Wall time</th>
+            <th scope="col" title="UTC. A tournament of August that did not record it: the day it was reported">Began</th><th scope="col">Tournament</th><th scope="col" class="is-num">Games</th><th scope="col" class="is-num">Rules</th>
+            <th scope="col" class="is-num">On by default</th><th scope="col">Rules changed</th><th scope="col" title="Of the games that allow every victory: a third of a batch since 2026-12-12, all of it before">Won by</th><th scope="col">Setup</th><th scope="col" class="is-num">Wall time</th>
           </tr></thead>
           <tbody></tbody>
         </table>
       </div>
       <div class="sp-lanes" data-lanes hidden>
-        <h3>Who wins, by the victory a seat aims for</h3>
+        <h3>Who wins, by the victory each AI aims for</h3>
         <p class="sp-say" data-lanes-say hidden></p>
         <p class="sp-legend" data-lanes-sub></p>
         <p class="sp-legend" data-lanes-key></p>
-        <div class="sp-scroll is-short" tabindex="0" role="region" aria-label="Win rate by the victory a seat aims for">
+        <div class="sp-scroll is-short" tabindex="0" role="region" aria-label="Win rate by the victory each AI aims for">
           <table class="sp-table sp-lane-table"><thead><tr></tr></thead><tbody></tbody></table>
         </div>
       </div>
       <p class="rank-note">
         <a href="https://civvis.ai/github/tree/main/docs/gene_screens" target="_blank" rel="noreferrer">Every report</a> ·
-        <a href="https://civvis.ai/github/blob/main/docs/GENE_SCREEN.md" target="_blank" rel="noreferrer">How a gene is priced</a> ·
-        <a href="../civ-ai-interpretability/">What each gene is worth</a>
+        <a href="https://civvis.ai/github/blob/main/docs/GENE_SCREEN.md" target="_blank" rel="noreferrer">How a rule is tested</a> ·
+        <a href="../civ-ai-interpretability/">What each rule is worth</a>
       </p>
       <details class="fine">
         <summary>How it is counted</summary>
         <p class="tour-legend">
-          A self-play tournament is one report: a batch of simulator games whose seats each carry a genome, a set of genes, each one switch on one rule of the AI.
-          A screen draws the whole gene pool; a probe draws only the few genes it names.
-          Until 2026-08-23 games were played in mirrored pairs.
+          A self-play tournament is one batch of simulator games, with one report. Each rule of the AI has a switch, and each player has some switched on and others off.
+          In the reports a rule is a &#8220;gene&#8221;, and the set a player has on is its &#8220;genome&#8221;.
+          Most tournaments test every rule at once; those marked &#8220;few rules&#8221; test only a few.
+          Until 2026-08-23 each game was played twice on the same map, the second time with every tested rule switched the other way (&#8220;played twice&#8221;).
           Since 2026-12-12 a third of a batch allows every victory, a third has Diplomatic off, and a third has Religious off too; &#8220;Won by&#8221; counts the first third.
-          The default genome is read from a batch&#8217;s own draw: a gene drawn on at more than half the seats was on by default when the batch was built.
-          A genome change is counted against the standard screen before it: genes turned on, genes turned off, and genes whose version changed.
-          The pool counts every version of a gene.
+          A rule counts as on by default in a batch when more than half its players were meant to have it on.
+          &#8220;Rules changed&#8221; is against the tournament of every rule before it: turned on, turned off, or moved to another version.
+          Each version of a rule counts as a rule.
           Dates are UTC.
         </p>
       </details>
@@ -1904,8 +1905,8 @@
     const tile = (label, value) => { const div = el("div"); div.append(el("dt", "", label), el("dd", "", value)); tiles.append(div); };
     tile("Tournaments", num(totals.tournaments));
     tile("Games", num(totals.games));
-    tile("Seats played", num(totals.seats));
-    if (totals.genes) tile("Genes in the pool", num(totals.genes));
+    tile("AI players", num(totals.seats));
+    if (totals.genes) tile("Rules being tested", num(totals.genes));
     if (now) tile("On by default", num(now.on));
     else if (chain.length) tile("On by default", num(chain[chain.length - 1].genome.on));
 
@@ -1922,7 +1923,7 @@
       const last = points[points.length - 1];
       const lastAt = at(totals.last);
       points.push({
-        x: Number.isFinite(lastAt) ? Math.max(lastAt + 864e5, last.x + 864e5) : last.x + 864e5, when: "The genome that ships now", on: now.on, pool: last.pool, games: null,
+        x: Number.isFinite(lastAt) ? Math.max(lastAt + 864e5, last.x + 864e5) : last.x + 864e5, when: "On by default now", on: now.on, pool: last.pool, games: null,
         up: list(now.turned_on).length, down: list(now.turned_off).length, swapped: list(now.upgraded).length,
       });
     }
@@ -2013,7 +2014,7 @@
       // the label's width, and on 2026-12-22 "828 in the pool" was the name
       // of a peak of 1,290.
       const end = points[points.length - 1];
-      const endLabels = [["pool", " in the pool"], ["on", " on by default"]].map(([key, words]) =>
+      const endLabels = [["pool", " being tested"], ["on", " on by default"]].map(([key, words]) =>
         ({ text: num(end[key]) + (roomy ? words : ""), y: Y(end[key]) + 4 }));
       if (endLabels.length === 2 && Math.abs(endLabels[1].y - endLabels[0].y) < 14) {
         const upper = endLabels[0].y <= endLabels[1].y ? endLabels[0] : endLabels[1];
@@ -2129,7 +2130,7 @@
       more.hidden = true;
       button.setAttribute("aria-expanded", "false");
       button.setAttribute("aria-controls", more.id);
-      button.title = "Show the genes";
+      button.title = "Show the rules";
       const td = el("td");
       td.colSpan = columns;
       more.append(td);
@@ -2157,15 +2158,15 @@
     };
     const searchHay = (t) => {
       const g = t.genome || {};
-      return [t.started || t.date, t.title, t.map, t.level, t.scope, t.design,
+      return [t.started || t.date, t.title, t.file, t.map, t.level, t.scope, t.design,
         ...list(g.turned_on), ...list(g.turned_off), ...list(g.upgraded).flat()].filter(Boolean).join(" ").toLowerCase();
     };
     const row = (t, cls) => {
       const tr = el("tr", cls);
       const name = el("th", "", t.title);
       name.scope = "row";
-      if (t.scope === "probe") name.append(el("span", "sp-tag", "probe"));
-      if (t.design === "paired") name.append(el("span", "sp-tag", "paired"));
+      if (t.scope === "probe") name.append(el("span", "sp-tag", "few rules"));
+      if (t.design === "paired") name.append(el("span", "sp-tag", "played twice"));
       const ends = el("td", "sp-won-cell");
       if (list(t.endings).length) {
         const bar = el("div", "sp-ends");
@@ -2186,7 +2187,7 @@
         won.append(bar, el("small", "", named(most) + " " + Math.round(100 * share) + "%"));
         ends.append(won);
       }
-      const table = [t.players ? t.players + " on " + t.map : t.map, t.level, t.turns && t.turns !== 250 ? t.turns + " turns" : ""].filter(Boolean).join(" · ");
+      const table = [t.players ? t.players + "P " + t.map : t.map, t.level, t.turns && t.turns !== 250 ? t.turns + " turns" : ""].filter(Boolean).join(" · ");
       const moves = el("td", "sp-moves");
       tr.append(el("td", "sp-day", t.started || t.date || ""), name, el("td", "is-num sp-games", num(t.games)), el("td", "is-num sp-pool", num(t.genes)),
         el("td", "is-num sp-on", t.genome ? num(t.genome.on) : ""), moves, ends, el("td", "sp-setup", table), el("td", "is-num sp-wall", lasted(t.hours)));
@@ -2205,9 +2206,9 @@
     const FIRST_ROWS = 40;
     const tableRows = [];
     const build = (item) => { if (!item.tr) Object.assign(item, item.make()); };
-    if (now) tableRows.push({ isNow: true, scope: "screen", changed: changed(now), of: { title: "The genome that ships now", genome: now }, make: () => {
+    if (now) tableRows.push({ isNow: true, scope: "screen", changed: changed(now), of: { title: "On by default now", genome: now }, make: () => {
       const tr = el("tr", "is-now");
-      const name = el("th", "", "The genome that ships now");
+      const name = el("th", "", "On by default now");
       name.scope = "row";
       const moves = el("td", "sp-moves");
       tr.append(el("td", "", ""), name, el("td", "is-num", ""), el("td", "is-num", ""), el("td", "is-num sp-on", num(now.on)), moves, el("td"), el("td"), el("td"));
@@ -2333,7 +2334,7 @@
             const cell = el("div", "sp-lane"), track = el("div", "sp-lane-track");
             cell.append(track);
             td.append(cell);
-            let tipText = num(wins) + " wins in " + num(seats) + " seats";
+            let tipText = num(wins) + " wins by " + num(seats) + " players";
             // Marked when an even share is outside the family-wise Wilson
             // interval across all active cells, while the tooltip reports the
             // cell's 95% interval.
@@ -2416,7 +2417,7 @@
         say.append("With every victory allowed, aiming for " + (LANE[first[0]] || named(first[0])) + " wins most, " + Math.round(100 * first[2]) + "%. ");
       }
       if (elsewhere && anyway / elsewhere >= 0.5) {
-        say.append("With every victory allowed, " + Math.round(100 * anyway / elsewhere) + "% of the wins by seats aiming for another victory are " + named(top) + ".");
+        say.append("With every victory allowed, " + Math.round(100 * anyway / elsewhere) + "% of the wins by players aiming for another victory are " + named(top) + ".");
         if (top === "diplomatic") {
           const why = el("a", "", "Why?");
           why.href = "../win-analytics/#res-rules-kind";

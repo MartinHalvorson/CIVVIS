@@ -23,6 +23,7 @@
 -- the spaceport takes about 14 turns, and the later launches' technologies are
 -- finished meanwhile.
 local techGoals = {
+    foundry = {"TECH_CONSTRUCTION", "TECH_APPRENTICESHIP", "TECH_EDUCATION", "TECH_INDUSTRIALIZATION"},
     moonshot = {
         "TECH_SHIPBUILDING",
         "TECH_EDUCATION",
@@ -254,7 +255,7 @@ local function techLane(choice, enabled, mode, techs)
     if lane and enabled and enabled.moonshot and not techGoals[mode]
         and rocketry and not techs:HasTech(rocketry.Index) then return "moonshot" end
     if not lane then return enabled and enabled.moonshot and "moonshot" or "score" end
-    if lane ~= "score" and enabled and not enabled[lane] then return "score" end
+    if lane ~= "score" and lane ~= "foundry" and enabled and not enabled[lane] then return "score" end
     return techGoals[lane] and lane or "score"
 end
 

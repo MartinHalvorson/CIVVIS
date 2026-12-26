@@ -127,6 +127,19 @@ fn an_ethiopian_route_abroad_pays_half_a_faith_a_resource() {
     });
     assert_eq!(extra(&g, home, abroad), pays(0.0, 0.0, 0.0, 0.0, 0.0, 2.5));
     assert_eq!(extra(&g, home, second), Yields::default());
+    // An Antiquity Site is no resource here, and Niter is one once it is seen.
+    change_land(&mut g, home, 1, |tile| {
+        tile.resource = Some(crate::name!("antiquity_site"))
+    });
+    g.players[0].civics.insert(crate::name!("natural_history"));
+    assert_eq!(extra(&g, home, abroad).faith, 2.0);
+    change_land(&mut g, home, 1, |tile| {
+        tile.resource = Some(crate::name!("niter"))
+    });
+    assert_eq!(extra(&g, home, abroad).faith, 2.0);
+    let military_engineering = crate::name!("military_engineering");
+    g.players[0].techs.insert(military_engineering);
+    assert_eq!(extra(&g, home, abroad).faith, 2.5);
 }
 
 /// Qusqu, t67 and t88 of Pachacuti's: 2 Food, then 3 with its third Mountain.
