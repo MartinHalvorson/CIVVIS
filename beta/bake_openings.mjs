@@ -12,12 +12,15 @@
 // engine downloads, and hands over to the engine, which has been asked the
 // very same requests in the very same order, the moment it is ready.
 //
-// What is baked, per seed, is one gzip file of three answers:
-//   state         GET /state?painted=&viewer=…&think=0&planet=1 (the opening read;
-//                 the viewer id does not change the answer)
-//   rules         GET /rules (the Future Era tree and the seat strategy vary by world)
-//   gene_program  GET /gene-program
-// asked after the requests the page makes before them (`/runtime`, the shim's
+// What is baked, per seed, is one gzip file of two answers:
+//   state  GET /state?painted=&viewer=…&think=0&planet=1 (the opening read;
+//          the viewer id does not change the answer)
+//   rules  GET /rules (the Future Era tree and the seat strategy vary by world)
+// The state's globe is written shorter than the engine says it, and the shim
+// makes the engine's words of it again (`withSeams`). The page asks for the
+// gene program as well, which its first frame does without; that was 21 KB of
+// the file until 2026-12-25 and comes from the engine now.
+// The two are asked after the requests the page makes before them (`/runtime`, the shim's
 // opening `/pace`, `/machine-metrics`), so the engine is in the state it will
 // be in for the visitor. The only settings the opening `/pace` carries are
 // the pace and the finale hold; the answer is baked at the published site's
@@ -109,7 +112,7 @@ export function modesWithEyes(shim) {
 }
 
 // The opening answers of the world one such request makes, as the engine's
-// own bytes: `{state, rules, gene_program}`. `ask` and `again` are two
+// own bytes: `{state, rules}`. `ask` and `again` are two
 // engines that have been asked nothing. The first is asked as a page that
 // waits for its world asks; the second as one drawing from the bank does,
 // which waits for nothing and so has its other reads in between.
@@ -140,8 +143,8 @@ export function modeOpening(ask, again, seed, request, settings, eyes = false) {
   ask("GET", "/runtime", "", seed);
   ask("POST", "/pace", JSON.stringify(settings), seed);
   ask("GET", "/machine-metrics", "", seed);
+  ask("GET", "/gene-program", "", seed);
   const opening = {
-    gene_program: ask("GET", "/gene-program", "", seed),
     state: ask("GET", "/state?painted=&viewer=baked&think=0&planet=1", "", seed),
     rules: ask("GET", "/rules", "", seed),
   };
@@ -149,8 +152,8 @@ export function modeOpening(ask, again, seed, request, settings, eyes = false) {
   if (eyes) again("POST", "/view", JSON.stringify({ player: view }), seed);
   again("POST", "/pace", JSON.stringify(settings), seed);
   again("GET", "/machine-metrics", "", seed);
+  again("GET", "/gene-program", "", seed);
   const second = {
-    gene_program: again("GET", "/gene-program", "", seed),
     state: again("GET", "/state?painted=&viewer=again&think=0&planet=1", "", seed),
     rules: again("GET", "/rules", "", seed),
   };
@@ -174,17 +177,58 @@ export function modeOpening(ask, again, seed, request, settings, eyes = false) {
   return { ...opening, view };
 }
 
-// Raw uncompressed JSON of a world's opening answers, as `shim.js` reads it.
-function rawOpening(opening) {
-  return Buffer.concat([
-    Buffer.from('{"state":'), opening.state, Buffer.from(',"rules":'), opening.rules,
-    Buffer.from(',"gene_program":'), opening.gene_program, Buffer.from("}"),
-  ]);
+// The shim's own maker of a globe's grid (`globeGrid`), run from its source,
+// or `null` for a shim from before it.
+export function globeGridOf(shim) {
+  const found = /\/\/ <globe-grid>\n([\s\S]*?)\/\/ <\/globe-grid>/.exec(shim);
+  return found ? new Function(`${found[1]}\nreturn globeGrid;`)() : null;
 }
 
-// One gzip file of a world's opening answers, as `shim.js` reads it.
-function packedOpening(opening) {
-  return zlib.gzipSync(rawOpening(opening), { level: 9 });
+// Which corners the cells of a grid share, as `globeGrid` reads it: a list a
+// cell, and a number a corner, 0 for one no cell before had, else how many
+// places back it was last named, at six places a cell.
+export function gridSeams(cells) {
+  const last = new Map();
+  return cells.map((cell, at) => cell.slice(2).map((corner, side) => {
+    const place = at * 6 + side, was = last.get(corner);
+    last.set(corner, place);
+    return was === undefined ? 0 : place - was;
+  }));
+}
+
+// A state with its globe's grid written as its seams: 3.5 KB of brotli for
+// 55 (a globe of 3,242 cells, 2026-12-25). `grid` is what the shim will make
+// of them, and a grid it does not make again number for number is left as the
+// engine wrote it. So is a solid with flat faces, which has more to it. The
+// rest of the answer is the engine's own bytes.
+export function withSeams(state, grid) {
+  const text = state.toString("utf8"), planet = JSON.parse(text).map?.planet;
+  if (!grid || !planet?.cells || planet.solid) return state;
+  const said = { frequency: planet.frequency, scale: planet.scale, seams: gridSeams(planet.cells) };
+  let same = false;
+  try { same = JSON.stringify(grid(said)) === JSON.stringify(planet); } catch (_) {}
+  if (!same) {
+    console.log(`::warning::the shim does not make the grid of a globe divided ${planet.frequency} times as the engine does; it is baked whole`);
+    return state;
+  }
+  // Nothing in a grid is text but its keys, so its end is the brace that
+  // closes the first.
+  const from = text.indexOf('"planet":{') + '"planet":'.length;
+  let to = from, open = 0;
+  do {
+    if (text[to] === "{") open++;
+    else if (text[to] === "}") open--;
+    to++;
+  } while (open > 0 && to < text.length);
+  if (JSON.stringify(JSON.parse(text.slice(from, to))) !== JSON.stringify(planet)) throw new Error("the globe's grid is not where it was looked for");
+  return Buffer.from(text.slice(0, from) + JSON.stringify(said) + text.slice(to));
+}
+
+// Raw uncompressed JSON of a world's opening answers, as `shim.js` reads it.
+function rawOpening(opening, grid) {
+  return Buffer.concat([
+    Buffer.from('{"state":'), withSeams(opening.state, grid), Buffer.from(',"rules":'), opening.rules, Buffer.from("}"),
+  ]);
 }
 
 // ------------------------------------------------------- the brotli copies
@@ -259,6 +303,7 @@ async function main() {
     between_game_countdown_ms: constant("DEFAULT_FINALE_MS"),
   };
 
+  const grid = globeGridOf(shim);
   const module = await WebAssembly.compile(fs.readFileSync(wasmPath));
 
   async function engine() {
@@ -288,7 +333,6 @@ async function main() {
   const seeds = {};
   let largest = 0;
   let sharedRules = null;
-  let sharedGeneProgram = null;
   const gzipAsync = promisify(zlib.gzip);
   const gzipJobs = [];
   const brotliJobs = [];
@@ -301,11 +345,11 @@ async function main() {
     ask("GET", "/runtime", "", seed);
     ask("POST", "/pace", JSON.stringify(settings), seed);
     ask("GET", "/machine-metrics", "", seed);
-    if (!sharedGeneProgram) sharedGeneProgram = ask("GET", "/gene-program", "", seed);
+    if (index === 0) ask("GET", "/gene-program", "", seed);
     const state = ask("GET", "/state?painted=&viewer=baked&think=0&planet=1", "", seed);
     if (!sharedRules) sharedRules = ask("GET", "/rules", "", seed);
     const checkList = index === 0
-      ? [["state", state], ["rules", sharedRules], ["gene_program", sharedGeneProgram]]
+      ? [["state", state], ["rules", sharedRules]]
       : [["state", state]];
     for (const [name, bytes] of checkList) {
       const parsed = JSON.parse(bytes.toString("utf8"));
@@ -313,7 +357,7 @@ async function main() {
         throw new Error(`seed ${seed}: the engine's ${name} answer is not a world (${bytes.toString("utf8").slice(0, 120)})`);
       }
     }
-    const raw = rawOpening({ state, rules: sharedRules, gene_program: sharedGeneProgram });
+    const raw = rawOpening({ state, rules: sharedRules }, grid);
     gzipJobs.push(gzipAsync(raw, { level: 9 }).then((packed) => {
       fs.writeFileSync(path.join(folder, `${seed}.json.gz`), packed);
       seeds[seed] = crypto.createHash("sha256").update(packed).digest("hex").slice(0, 16);
@@ -356,7 +400,7 @@ async function main() {
         const again = await engine();
         const opening = modeOpening(
           ask, again, seed, request, { between_game_countdown_ms: settings.between_game_countdown_ms }, eyes);
-        const raw = rawOpening(opening);
+        const raw = rawOpening(opening, grid);
         const entry = { preset: request, at: `${named}-`, seeds: {} };
         if (eyes) entry.view = opening.view;
         written[world] = entry;
