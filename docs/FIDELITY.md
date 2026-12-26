@@ -10076,6 +10076,19 @@ by turn 70 in 77 of the 330; a Galley on turn 11, and in 131.
 
 🟡 What a drought does is read off its rows. No log names a drought's plots.
 
+**What keeps a city's Food in a drought** is one function of the library (`2e87e4`), which
+the yield of every plot asks (`af53b4`) before it takes the 1 Food off:
+
+| | The game | CIVVIS had |
+|---|---|---|
+| Stepwell | keeps the Food of its whole city, from any plot within the 3 tiles the city works; not while pillaged | its own tile's |
+| Aqueduct, Bath, Dam | finished is enough, pillaged or not | not while pillaged |
+| Liang's Reinforced Materials | is not asked: it keeps things from damage | kept the Food as well |
+
+The Civilopedia says it too: "A city with an Aqueduct, Dam, Bath District, or Stepwell
+improvement will not suffer the -1 Food yield during a Drought". 🟡 The pillaged Aqueduct
+and the Governor rest on the library alone.
+
 Read and right already: `Unit_RebellionTags` (two anti-cavalry units rise for a
 Spy's partisans: 291 of the 333 bands in the logs are those two alone),
 `Improvement_InvalidAdjacentFeatures`, `Resource_Consumption`.

@@ -92,6 +92,10 @@ const DISTRICTS: Words = &[
 /// An improvement's effects. A key that means one thing for most and another
 /// for one is written `improvement/key` for that one.
 const IMPROVEMENTS: Words = &[
+    (
+        "drought_protection",
+        "Its city loses no Food in a drought",
+    ),
     // What stands beside it.
     (
         "adjacent_sea_resource_food",
@@ -372,7 +376,6 @@ const IMPROVEMENTS: Words = &[
         "first_build_random_tech",
         "The first one you build teaches you {} technology, chosen at random",
     ),
-    ("drought_food_protection", "The tile loses no Food in a drought"),
     // Units.
     (
         "religious_unit_heal_rate",

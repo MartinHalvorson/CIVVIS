@@ -802,6 +802,63 @@ fn the_top_two_intensities_widen_the_eruption_to_two_rings() {
     );
 }
 
+/// `2e87e4` in the game's library asks for a finished Aqueduct, Bath or Dam, or
+/// a Stepwell in reach, and looks at the plunder of the Stepwell alone.
+#[test]
+fn what_keeps_a_citys_food_in_a_drought() {
+    let mut game = game_with_capitals();
+    let city = game.player_city_ids(0)[0];
+    let centre = game.cities[&city].pos;
+    let owned = game.cities[&city].owned_tiles.clone();
+    let mut land = owned.into_iter().filter(|at| *at != centre);
+    let (field, well) = (land.next().unwrap(), land.next().unwrap());
+    for at in [field, well] {
+        let tile = game.map.tiles.get_mut(&at).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    let food = |game: &Game| {
+        let tile = &game.map.tiles[&field];
+        game.player_tile_yields(0, field, tile).food
+    };
+    let whole = food(&game);
+    game.resolve_drought(&[field], 1, &mut crate::rng::Rng::new(1));
+    assert_eq!(food(&game), whole - 1.0);
+
+    let build = |game: &mut Game, pillaged: bool| {
+        let tile = game.map.tiles.get_mut(&well).unwrap();
+        tile.improvement = Some(crate::name!("stepwell"));
+        tile.pillaged = pillaged;
+    };
+    build(&mut game, false);
+    assert_eq!(food(&game), whole, "one Stepwell for the city");
+    assert!(game.city_disaster_shelter(city).drought);
+    build(&mut game, true);
+    assert_eq!(food(&game), whole - 1.0);
+    // Out of the city's reach, it keeps nothing.
+    build(&mut game, false);
+    let far = (game.map.tiles.keys().copied()).find(|at| game.wdist(centre, *at) == 4);
+    let far = far.unwrap();
+    let tile = game.map.tiles.get_mut(&well).unwrap();
+    tile.improvement = None;
+    game.map.tiles.get_mut(&far).unwrap().improvement = Some(crate::name!("stepwell"));
+    game.cities.get_mut(&city).unwrap().owned_tiles.push(far);
+    assert_eq!(food(&game), whole - 1.0);
+
+    let aqueduct = crate::name!("aqueduct");
+    let there = game.cities.get_mut(&city).unwrap();
+    there.districts.insert(aqueduct, well);
+    let tile = game.map.tiles.get_mut(&well).unwrap();
+    tile.district = Some(aqueduct);
+    for pillaged in [false, true] {
+        game.map.tiles.get_mut(&well).unwrap().pillaged = pillaged;
+        assert_eq!(food(&game), whole, "an Aqueduct, pillaged: {pillaged}");
+    }
+}
+
 #[test]
 fn a_drought_holds_its_tiles_then_lifts_on_schedule() {
     let mut game = quiet_game();

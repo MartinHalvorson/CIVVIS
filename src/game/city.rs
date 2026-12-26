@@ -2225,20 +2225,8 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn apply_drought_food_penalty(&self, tile: &crate::world::Tile, yields: &mut Yields) {
-        let drought_food_protected = tile
-            .owner_city
-            .and_then(|city| self.cities.get(&city))
-            .is_some_and(|city| self.city_disaster_protected(city, "drought_protection"))
-            || (!tile.pillaged
-                && tile.improvement.is_some_and(|improvement| {
-                    self.rules.improvements[improvement]
-                        .effects
-                        .get("drought_food_protection")
-                        .copied()
-                        .unwrap_or(0.0)
-                        > 0.0
-                }));
-        if !drought_food_protected {
+        let city = tile.owner_city.and_then(|city| self.cities.get(&city));
+        if !city.is_some_and(|city| self.keeps_its_food_in_a_drought(city)) {
             yields.food = (yields.food - 1.0).max(0.0);
         }
     }

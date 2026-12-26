@@ -565,14 +565,26 @@ impl Game {
                     .iter()
                     .any(|river| !self.cities_holding_back(river).is_empty())
             }),
-            drought: self.city_district_effect(city, "drought_protection") > 0.0,
+            drought: self.keeps_its_food_in_a_drought(city),
             coast: self.city_building_effect(city, crate::name!("protect_coastal_lowlands")) > 0.0,
         }
     }
 
-    pub(super) fn city_disaster_protected(&self, city: &City, district_effect: &str) -> bool {
-        self.governor_effect(city.owner, city.id, crate::name!("disaster_immunity")) > 0.0
-            || self.city_district_effect(city, district_effect) > 0.0
+    /// Whether a drought takes no Food from `city`'s tiles (`2e87e4` in the
+    /// game's library): a finished Aqueduct, Bath or Dam, pillaged or not, or a
+    /// Stepwell the city can work that is not pillaged. No Governor's title
+    /// does it: Reinforced Materials keeps things from being damaged.
+    pub(super) fn keeps_its_food_in_a_drought(&self, city: &City) -> bool {
+        let prevents = |effects: &BTreeMap<String, f64>| {
+            effects.get("drought_protection").copied().unwrap_or(0.0) > 0.0
+        };
+        let mut districts = city.districts.0.iter();
+        districts
+            .any(|(name, plots)| !plots.is_empty() && prevents(&self.rules.districts[name].effects))
+            || self.count_tiles_in_reach(city, |tile| {
+                let improvement = tile.improvement.filter(|_| !tile.pillaged);
+                improvement.is_some_and(|name| prevents(&self.rules.improvements[name].effects))
+            }) > 0.0
     }
 
     /// The cities whose Dam or Great Bath holds back the river that floods

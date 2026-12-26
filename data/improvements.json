@@ -1235,7 +1235,7 @@
    "adjacent_farm_food": 1,
    "faith_after_feudalism": 1,
    "food_after_professional_sports": 1,
-   "drought_food_protection": 1,
+   "drought_protection": 1,
    "housing_after_sanitation": 1
   }
  },
