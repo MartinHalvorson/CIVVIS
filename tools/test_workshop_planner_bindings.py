@@ -21,11 +21,14 @@ class Bindings(unittest.TestCase):
         self.assertLess(len(names) + 9, 60)
         registers = set(planner._REGISTERS.values())
         self.assertEqual(len(registers), len(planner._REGISTERS))
-        self.assertFalse(registers & set(names + "DFJLMNOPWmnprxyz"))
+        self.assertFalse(registers & (set(names) | set("DFJLMNOPWmnprxyz")))
+        self.assertFalse(registers & planner._REGISTERS.keys())
+        self.assertFalse((registers | set(names)) & {"if", "in", "or", "do"})
 
     def test_only_whole_register_names_are_shortened(self):
-        keep = "v100,v80,s10,s11,v9,s2,q1,q10,t0,w0,xv1,v0x,M.unknown(m)"
+        keep = "v100,v80,v62,s70,s91,q88,t62,w0,xv1,v0x,w11x,at10,M.unknown(m)"
         self.assertEqual(planner._shorten(keep), keep)
+        self.assertEqual(planner._shorten("v61=w61"), "vZ=wZ")
         for name, short in planner._REGISTERS.items():
             self.assertEqual(planner._shorten(f"local {name}={name}+1"), f"local {short}={short}+1")
 
