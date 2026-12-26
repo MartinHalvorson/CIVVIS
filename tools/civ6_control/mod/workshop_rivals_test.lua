@@ -1401,13 +1401,15 @@ local function reportUI(row)
     end
     controls.ClockRows.CalculateSize=function() end
     function ctx:LookUpControl(path)
+        if path=="/InGame/EndGameMenu/MainPanel" then return row.endPanel end
         assert(path=="/InGame/ReportsList/GlobalReportsStack")
         return {CalculateSize=function() end}
     end
     function ctx:SetInputHandler(fn) self.input=fn end
-    local events={LocalPlayerChanged=signal(),LocalPlayerTurnEnd=signal(),LoadGameViewStateDone=signal()}
+    local events={LocalPlayerChanged=signal(),LocalPlayerTurnEnd=signal(),LoadGameViewStateDone=signal(),
+        TeamVictory=signal(),PlayerDefeat=signal()}
     local lua={PartialScreenHooks_OpenReportsList=signal(),PartialScreenHooks_CloseAllExcept=signal(),
-        PartialScreenHooks_CloseReportsList=signal()}
+        PartialScreenHooks_CloseReportsList=signal(),EndGameMenu_Shown=signal()}
     local ui=setmetatable({ContextPtr=ctx,Controls=controls,Events=events,LuaEvents=lua,Mouse={eLClick=1},
         Locale={Lookup=function(s) return s end},KeyEvents={KeyUp=1},Keys={VK_ESCAPE=27}}, {__index=row.env})
     ui.GameConfiguration=setmetatable({IsHotseat=constant(row.hotseat)}, {__index=row.env.GameConfiguration})
@@ -1723,4 +1725,154 @@ local function handoff()
     assert(reads==3)
 end
 handoff()
+
+-- Drive the shipped controls and events, including a pass between two
+-- people and the game's separate end screen.
+local function ratedWorld(hotseat)
+    local row = world("mixed", hotseat, hotseat)
+    row.endPanel, row.turn, row.seat = {}, 100, 0
+    row.info.GameSpeeds[1].CostMultiplier = 50
+    row.info.Difficulties = {[-44]={DifficultyType="DIFFICULTY_PRINCE"}, [-88]={DifficultyType="DIFFICULTY_DEITY"}}
+    row.info.Eras = {[0]={EraType="ERA_ANCIENT"}, [1]={EraType="ERA_MEDIEVAL"}}
+    row.env.GameConfiguration.GetStartEra = function() return row.era or 0 end
+    row.env.Game.GetLocalPlayer = function() return row.seat end
+    row.env.Game.GetWinningTeam = function() if row.winner then return row.winner end end
+    for i=0,5 do
+        row.players[i].GetTeam = constant(i+10) -- team IDs are not player IDs
+        row.env.PlayerConfigurations[i].GetHandicapTypeID = constant(-44)
+        row.players[i].GetScore = function() error("read a private score") end
+    end
+    function row:pace(i, score, science, culture)
+        local p = self.players[i]
+        p.IsHuman, p.GetScore = constant(true), constant(score)
+        p.tech.GetScienceYield, p.culture.GetCultureYield = constant(science), constant(culture)
+    end
+    row:pace(0, 338.5, 57.2, 47)
+    return row
+end
+
+local function playerElo()
+    local row = ratedWorld()
+    local buttons, c, _, ctx, events, lua = reportUI(row)
+    local function view()
+        buttons.RivalsButton()
+        assert(not ctx.hidden and not c.EloTable.hidden and c.Guide.hidden and c.ClockRows.hidden)
+        return tonumber(c.Title.text:match("(%d+)$"))
+    end
+    assert(view()==1000 and c.Title.text:find("Your Elo") and c.Status.text:find("Provisional"))
+    assert(c.Summary.text:find("All three measures"))
+    assert(c.EloYou.text==c.EloPrince.text and c.EloYou.text=="339[NEWLINE]57[NEWLINE]47")
+    assert(c.EloDeity.text=="606[NEWLINE]145[NEWLINE]153" and c.Page.text=="1  /  7")
+    buttons.Next()
+    assert(c.EloTable.hidden and c.Title.text=="Victory pace" and not c.ClockRows.hidden)
+    buttons.Previous()
+    assert(not c.EloTable.hidden and c.Title.tip:find("Culture"))
+    for _, v in ipairs({{400,57.2,47,"Score"}, {338.5,80,47,"Science"}, {338.5,57.2,66,"Culture"}}) do
+        row:pace(0, unpack(v))
+        assert(view()>1000 and c.Summary.text:find(v[4] .. " is your strongest"), "each measure contributes")
+    end
+    row:pace(0, 338.5, 144.6, 153.2)
+    assert(view()>1000 and c.Summary.text:find("Science and Culture are your strongest"))
+    row:pace(0, 606, 144.6, 153.2)
+    assert(view()==1940 and view()==1940, "opening twice cannot earn points")
+    row.info.GameSpeeds[1].CostMultiplier=100
+    row.turn=200
+    assert(view()==1940)
+    row.turn=39
+    assert(not view() and c.Status.text:find("turn 40") and not c.Title.text:find("1940"))
+    row.turn=40
+    row:pace(0, 32, 4.3, 4.5)
+    assert(view()==1000)
+    row.turn=50
+    row:pace(0, 41, 4.85, 4.9)
+    assert(view()==1000, "interpolate between checkpoints")
+    row.turn=410
+    row:pace(0, 0, 0, 0)
+    assert(view()==400 and c.Caption.text:find("Projected"))
+
+    row=ratedWorld()
+    buttons,c,_,ctx,events,lua=reportUI(row)
+    events.PlayerDefeat(2)
+    assert(c.FinalElo.hidden)
+    row.players[2].IsAlive=constant(false)
+    row.players[2].WasEverAlive=constant(true)
+    events.TeamVictory(10)
+    assert(ctx.hidden and c.FinalElo.parent==row.endPanel and c.FinalElo.text=="Est. Elo    1360")
+    assert(c.FinalElo.tip:find("Victory") and c.FinalElo.tip:find("5 AI opponents"))
+    -- EndGameMenu_Shown, opening Reports and One More Turn keep the first result.
+    row.turn=150
+    row:pace(0, 800, 230, 140)
+    lua.EndGameMenu_Shown()
+    assert(view()==1360 and c.Status.text:find("Turn 100") and c.EloYou.text==c.EloPrince.text)
+
+    local function finish(setup)
+        local r = ratedWorld()
+        if setup then setup(r) end
+        local b, controls, _, _, e, l = reportUI(r)
+        if r.winner then l.EndGameMenu_Shown() else e.PlayerDefeat(0) end
+        b.RivalsButton()
+        assert(controls.FinalElo.hidden==(r.endPanel==nil))
+        return tonumber(controls.Title.text:match("(%d+)$")), controls
+    end
+    assert(finish()==920, "a defeat alone is a result")
+    assert(finish(function(r)
+        r.winner=12
+        r.env.PlayerManager.GetWasEverAliveMajors=constant({r.players[0],r.players[2]})
+    end)==810, "winner restored on reload, one opponent")
+    assert(finish(function(r)
+        r.winner=10
+        r.endPanel=nil
+        for i=1,5 do r.env.PlayerConfigurations[i].GetHandicapTypeID=constant(-88) end
+    end)==2220, "Reports works without the stock end panel")
+    assert(finish(function(r)
+        r.winner=10
+        r.env.PlayerManager.GetWasEverAliveMajors=constant({r.players[0],r.players[1],r.players[2]})
+        r.players[1].properties.CivvisHandicapDifficulty=8
+        r.players[2].properties.CivvisHandicapStockLevel=0
+        r.players[1].IsHuman=constant(true)
+        r.env.ExposedMembers.CivvisSoloSeats={[1]=true}
+    end)==1950, "app seat and split difficulty")
+    local rating, panel=finish(function(r) r.winner=10 r.players[5].GetTeam=constant(10) end)
+    assert(rating==1000 and panel.Status.text:find("Pace only"))
+    rating,panel=finish(function(r) r.winner=10 r.bonuses="ai8" end)
+    assert(rating==1000 and panel.Status.text:find("Pace only"), "never credit an unconfirmed override")
+    rating,panel=finish(function(r)
+        r.winner=10
+        for i=1,5 do r.players[i].properties.CivvisHandicapLevel=6 end
+    end)
+    assert(rating==2220 and panel.Summary.text:find("Deity"), "use the last measured level above Deity")
+    rating,panel=finish(function(r) r.winner=10 r.era=1 end)
+    assert(rating==1360 and panel.Caption.text:find("Result only") and panel.EloTable.hidden and not panel.Guide.hidden)
+
+    -- The app borrowed the view when a rival won. Rate the person even
+    -- though the local seat at that moment is a computer marked human.
+    row=ratedWorld()
+    row.seat=1
+    row.players[1].IsHuman=constant(true)
+    row.env.ExposedMembers.CivvisSoloSeats={[1]=true}
+    row.env.ExposedMembers.CivvisSoloOpen={seat=1,person=0}
+    buttons,c,_,ctx,events,lua=reportUI(row)
+    events.TeamVictory(11)
+    assert(c.FinalElo.text=="Est. Elo    920" and c.FinalElo.tip:find("Defeat"))
+    events.LocalPlayerChanged()
+    assert(not c.FinalElo.hidden)
+
+    row=ratedWorld(true)
+    row.env.ExposedMembers.CivvisSoloSeats={[4]=true}
+    row.env.ExposedMembers.CivvisSoloOpen={seat=4,person=0}
+    row:pace(4, 606, 144.6, 153.2)
+    buttons,c,_,ctx,events,lua=reportUI(row)
+    assert(view()==1000)
+    events.PlayerDefeat(4)
+    assert(c.FinalElo.hidden)
+    row.seat=4
+    events.LocalPlayerChanged()
+    assert(ctx.hidden and view()==1940)
+    events.TeamVictory(14)
+    assert(c.FinalElo.text=="Est. Elo    1940" and c.FinalElo.tip:find("Pace only"))
+    row.seat=0
+    events.LocalPlayerChanged()
+    assert(c.FinalElo.hidden and view()==1000)
+end
+playerElo()
 print("CIVVIS AI fix: verified the subscriber scripts, 8 difficulties, 32 victory masks, 10 AI choices and local report.")
