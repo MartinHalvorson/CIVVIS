@@ -13404,11 +13404,15 @@ end
 -- Refining not among them, and the export still carried seven RESOURCE_OIL
 -- plots — `civ6_mirror_check` flagged every one ("raw resource leak(s) hidden
 -- by CIVVIS"), while the shipped database and data/resources.json agree oil
--- reveals with TECH_REFINING. So on this build the engine call answers true
--- for a resource the seat has not unlocked. The database's own PrereqTech /
--- PrereqCivic columns are checked HERE as well, which cannot be wrong about
--- reveal rules regardless of what the engine call means by "visible" — and
--- the engine call is kept, because it also hides game-mode-disabled rows.
+-- reveals with TECH_REFINING. The database's own PrereqTech / PrereqCivic
+-- columns are checked HERE as well, and the engine call is kept, because it
+-- also hides game-mode-disabled rows.
+--
+-- Oil is the exception: James Young, a Great Scientist, shows it to his owner
+-- without Refining (`GREATPERSON_REVEAL_OIL`), and the game's own map draws it
+-- from then on. He is the only one who shows a resource early, and the engine
+-- call is the only place that knows, so for Oil it decides alone. The board
+-- still hides an Oil plot from a seat that has neither him nor Refining.
 local function visibleResourceName(player, plot)
 	local index = try(function() return plot:GetResourceType(); end, -1);
 	if index == nil or index < 0 then return nil; end
@@ -13419,7 +13423,7 @@ local function visibleResourceName(player, plot)
 			or not resources:IsResourceVisible(row.Hash) then
 			return nil;
 		end
-		if row.PrereqTech ~= nil then
+		if row.PrereqTech ~= nil and row.ResourceType ~= "RESOURCE_OIL" then
 			local tech = GameInfo.Technologies[row.PrereqTech];
 			local techs = player:GetTechs();
 			if tech == nil or techs == nil or not techs:HasTech(tech.Index) then
@@ -13467,6 +13471,8 @@ function CivvisTiles.researchChanges(player, pid, full)
 			local tech = row.PrereqTech and GameInfo.Technologies and GameInfo.Technologies[row.PrereqTech];
 			local civic = row.PrereqCivic and GameInfo.Civics and GameInfo.Civics[row.PrereqCivic];
 			if (row.PrereqTech and not tech) or (row.PrereqCivic and not civic) then return; end
+			-- `visibleResourceName` says why Oil waits for no technology.
+			if resource and resource.ResourceType == "RESOURCE_OIL" then tech = nil; end
 			pending[#pending + 1] = {
 				tech = tech and tech.Index, civic = civic and civic.Index,
 				resource = resource, improvement = improvement,

@@ -268,20 +268,21 @@ addEventListener("scroll", hideHudExplain, true);
 // top. then player (civ) victory type"): the turn and the live time the game
 // took, parted by a bar that stands on the card's centre line ("lets use |
 // instead of dot on the turn and time line and have the | centered"); under
-// them how it was won, by which civilization and, after a small "played by",
-// by whom (operator, 2026-12-24: "victory type - Civ (small text: played by)
-// Player"). A table that names no players says the civilization alone, and a
-// game this page did not time whole says its turn alone, with no bar.
+// them which civilization won, how and, after a small "played by", by whom
+// (operator, 2026-12-26: "swap win screen order to civ - victory type (rather
+// than the reverse)"). A table that names no players stops at how, and a game
+// this page did not time whole says its turn alone, with no bar.
 function watchedResultHeadline(st, winnerIds, verdict) {
-  const who = winnerIds.map(id => st.players[id]).filter(Boolean).map(player => {
-    const named = player.player_username || player.ai_username;
-    return escapeAttr(player.civ) + (named ? ` <small>played by</small> ${escapeAttr(seatPlayerName(player))}` : "");
-  }).join(" + ");
+  const won = winnerIds.map(id => st.players[id]).filter(Boolean);
+  const civs = won.map(player => escapeAttr(player.civ)).join(" + ");
+  const by = won.filter(player => player.player_username || player.ai_username)
+    .map(player => escapeAttr(seatPlayerName(player))).join(" + ");
   const took = liveClockResult(), turn = `Turn ${reportedTurn(st)}`;
   const when = took ? `<span>${turn}</span> <span class="winner-bar" aria-hidden="true">|</span> <span>${took}</span>` : turn;
   return `<strong class="winner-title"><span class="winner-turn">${when}</span> ` +
-    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))} -</span> ` +
-    `<span class="winner-who">${who}</span></strong>`;
+    `<span class="winner-who">${civs} -</span> ` +
+    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span>` +
+    `${by ? ` <span class="winner-by"><small>played by</small> ${by}</span>` : ""}</strong>`;
 }
 
 // The line under it, over the table: the count to what happens next. Its words

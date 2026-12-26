@@ -149,7 +149,13 @@ fn an_admirals_ship_appears_beside_a_coastal_city() {
         }
         game.players[0].techs.insert(crate::name!("sailing"));
         retire(&mut game, id);
-        assert!(game.units.values().any(|unit| unit.kind == kind), "{id}");
+        let ship = game.units.values().find(|unit| unit.kind == kind);
+        let farther = if id == "hanno_the_navigator" {
+            2.0
+        } else {
+            0.0
+        };
+        assert_eq!(ship.expect(id).bonus_moves, farther, "{id}");
     }
 }
 
@@ -166,6 +172,8 @@ fn an_admirals_promotion_goes_to_a_ship_and_a_generals_to_the_army() {
     retire(&mut game, "clancy_fernando");
     assert!(game.promotion_pending(galley));
     assert!(!game.promotion_pending(warrior));
+    assert_eq!(game.units[&galley].xp_bonus_pct, 200.0);
+    assert_eq!(game.units[&warrior].xp_bonus_pct, 0.0);
 
     let (mut game, city) = offer("john_monash", &[]);
     let pos = game.cities[&city].pos;
@@ -174,6 +182,43 @@ fn an_admirals_promotion_goes_to_a_ship_and_a_generals_to_the_army() {
     retire(&mut game, "john_monash");
     assert!(game.promotion_pending(tank));
     assert!(!game.promotion_pending(galley));
+    assert_eq!(game.units[&tank].xp_bonus_pct, 75.0);
+}
+
+/// `GREATPERSON_REVEAL_OIL`: seven Oil plots showed in a game without Refining.
+#[test]
+fn james_young_shows_oil_before_refining() {
+    let (mut game, city) = offer("james_young", &["campus"]);
+    game.cities.get_mut(&city).unwrap().pop = 10;
+    let at = (game.nbrs(game.cities[&city].pos).into_iter())
+        .find(|pos| game.map.tiles[pos].district.is_none())
+        .unwrap();
+    let tile = game.map.tiles.get_mut(&at).unwrap();
+    tile.terrain = crate::name!("desert");
+    (tile.feature, tile.hills) = (None, false);
+    tile.resource = Some(crate::name!("oil"));
+    let oil = crate::name!("oil");
+    let bars_a_site = |game: &Game| {
+        !game
+            .district_sites(city, crate::name!("holy_site"))
+            .contains(&at)
+    };
+    game.players[0].techs.insert(crate::name!("astrology"));
+    assert!(!game.resource_visible_to(0, oil) && !bars_a_site(&game));
+    let page = serde_json::to_string(&crate::obs::observation(&game, 0)).unwrap();
+    assert!(!page.contains("\"resource\":\"oil\""));
+    let mut told = game.clone();
+    retire(&mut game, "james_young");
+    told.set_used_great_people(0, &["james_young".to_string()].into());
+    for game in [&game, &told] {
+        assert!(game.resource_visible_to(0, oil) && bars_a_site(game));
+        assert!(!game.players[0].techs.contains(&crate::name!("refining")));
+        for hidden in ["coal", "aluminum", "uranium"] {
+            assert!(!game.resource_visible_to(0, hidden), "{hidden}");
+        }
+        let page = serde_json::to_string(&crate::obs::observation(game, 0)).unwrap();
+        assert!(page.contains("\"resource\":\"oil\""), "the map draws it");
+    }
 }
 
 #[test]

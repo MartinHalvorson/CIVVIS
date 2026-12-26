@@ -583,7 +583,12 @@ impl GpActivationBlocker<'_> {
 
 /// What a Great Person leaves on the whole empire for good, and the counter
 /// that keeps it.
-const LASTING_EFFECTS: [(&str, &str); 26] = [
+const LASTING_EFFECTS: [(&str, &str); 28] = [
+    (
+        "city_state_route_faith",
+        "great_person:city_state_route_faith",
+    ),
+    ("reveals_oil", "great_person:reveals_oil"),
     ("campus_tourism", "great_person:campus_tourism"),
     (
         "industrial_zone_tourism",
@@ -2137,14 +2142,7 @@ impl Game {
                     .or_insert(0) += amount.round() as i64;
             }
         }
-        if let Some(amount) = spec.effects.get("land_unit_promotion_level") {
-            for _ in 0..amount.round() as usize {
-                let Some(unit) = self.great_person_promotion_unit(pid, false) else {
-                    break;
-                };
-                self.earn_next_promotion(unit);
-            }
-        }
+        self.promote_for_a_great_person(pid, spec, false);
         for (effect, domain) in [
             ("land_unit_formation", "land"),
             ("naval_unit_formation", "sea"),
@@ -2324,6 +2322,29 @@ impl Game {
                 .filter(|cid| self.city_has_active_district_family(&self.cities[cid], district))
                 .max_by_key(|cid| (self.cities[cid].pop, Reverse(*cid)))
         })
+    }
+
+    /// One unit earns a promotion, and learns faster from then on: Timur's 25%
+    /// more experience to Clancy Fernando's 200% (`ABILITY_*_BONUS_EXPERIENCE`).
+    pub(super) fn promote_for_a_great_person(
+        &mut self,
+        pid: usize,
+        spec: &crate::rules::GreatPersonSpec,
+        sea: bool,
+    ) {
+        let key = if sea {
+            "naval_unit_promotion_level"
+        } else {
+            "land_unit_promotion_level"
+        };
+        let effect = |key: &str| spec.effects.get(key).copied().unwrap_or(0.0);
+        for _ in 0..effect(key).round() as usize {
+            let Some(unit) = self.great_person_promotion_unit(pid, sea) else {
+                break;
+            };
+            self.earn_next_promotion(unit);
+            self.units.get_mut(&unit).unwrap().xp_bonus_pct += effect("promoted_unit_xp_pct");
+        }
     }
 
     fn great_person_promotion_unit(&self, pid: usize, sea: bool) -> Option<u32> {

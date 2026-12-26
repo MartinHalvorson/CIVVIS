@@ -65,6 +65,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--stock-civs", "", "Seat the same civilizations in every game."),
             flag("--victories", "LANE,...", "The victories that can be won."),
             flag("--victory-mask", "rotate:N | cycle:MASK,...", "Close some victories in each game, drawn from its seed: N of the five besides score, or the named masks in turn (lanes joined with +, or none). Still the standard shape."),
+            flag("--barbarian-difficulty", "RUNG", "The Barbarians' own rung, in place of Deity's."),
             flag("--no-native-competitions", "", "Hold no scored competitions, which pay Diplomatic Victory Points."),
             flag("--turn-structure", "simultaneous", "Every seat plans against the board as the turn began: faster, and a different game."),
             flag("--planners", "N", "The threads that plan a simultaneous turn; one for each major unless given."),
