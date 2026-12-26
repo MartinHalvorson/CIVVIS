@@ -533,13 +533,21 @@ impl Game {
     /// The effect a belief pays to the founder of its religion alone: Holy
     /// Order's discount in all the founder's cities and Missionary Zeal for
     /// the founder's units ship behind `PLAYER_FOUNDED_RELIGION_REQUIREMENTS`.
+    /// Mvemba shares some of them (`game/borrowed_beliefs.rs`).
     pub(super) fn own_religion_effect(&self, pid: usize, effect: Name) -> f64 {
-        self.players[pid]
-            .religion
-            .as_deref()
-            .map_or(0.0, |religion| {
-                self.religion_belief_effect(religion, effect)
-            })
+        let player = &self.players[pid];
+        match player.religion.as_deref() {
+            Some(religion) => self.religion_belief_effect(religion, effect),
+            None => (player.borrowed_beliefs.iter())
+                .map(|&belief| self.belief_effect(belief, effect))
+                .sum(),
+        }
+    }
+
+    pub(super) fn belief_effect(&self, belief: Name, effect: Name) -> f64 {
+        self.belief_spec_for(belief)
+            .and_then(|spec| spec.effects.get_name(effect))
+            .unwrap_or(0.0)
     }
 
     pub(super) fn religion_founder(&self, religion: &str) -> Option<usize> {
@@ -673,7 +681,7 @@ impl Game {
         f64::from(self.city_row_followers(city, Some(religion)))
     }
 
-    /// Fast check whether `pid`'s founded religion has any founder belief
+    /// Fast check whether the religion that pays `pid` has any founder belief
     /// yielding Science or Culture (e.g., World Church, Stewardship,
     /// Cross-Cultural Dialogue, Lay Ministry, Sacred Places).
     #[inline]
@@ -681,13 +689,9 @@ impl Game {
         if self.is_paid_for_faith_abroad(pid) {
             return true;
         }
-        let Some(religion) = self.players[pid].religion.as_deref() else {
+        let Some((_, beliefs)) = self.religion_that_pays(pid) else {
             return false;
         };
-        let Some(founder) = self.religion_founder(religion) else {
-            return false;
-        };
-        let beliefs = &self.players[founder].religion_beliefs;
         if beliefs.is_empty() {
             return false;
         }
@@ -732,13 +736,9 @@ impl Game {
     }
 
     fn beliefs_pay_founder(&self, pid: usize) -> Yields {
-        let Some(religion) = self.players[pid].religion.as_deref() else {
+        let Some((religion, beliefs)) = self.religion_that_pays(pid) else {
             return Yields::default();
         };
-        let Some(founder) = self.religion_founder(religion) else {
-            return Yields::default();
-        };
-        let beliefs = &self.players[founder].religion_beliefs;
         if beliefs.is_empty() {
             return Yields::default();
         }
@@ -928,14 +928,17 @@ impl Game {
         if !tables.belief_defends || tables.is_religious_combat_exempt(unit.kind) {
             return 0.0;
         }
-        let Some(religion) = self.players[unit.owner].religion.as_deref() else {
+        let Some((religion, beliefs)) = self.religion_fought_for(unit) else {
             return 0.0;
         };
         let at_home = self.city_with_land(unit.pos).is_some_and(|city| {
             city.owner == unit.owner && self.city_religion(city) == Some(religion)
         });
         if at_home {
-            self.religion_belief_effect(religion, crate::name!("friendly_city_defense_strength"))
+            let effect = crate::name!("friendly_city_defense_strength");
+            (beliefs.iter())
+                .map(|&belief| self.belief_effect(belief, effect))
+                .sum()
         } else {
             0.0
         }
@@ -956,16 +959,12 @@ impl Game {
         if tables.is_religious_combat_exempt(unit.kind) {
             return 0.0;
         }
-        let Some(religion) = self.players[owner].religion.as_deref() else {
-            return 0.0;
-        };
-        let Some(founder) = self.religion_founder(religion) else {
+        let Some((religion, beliefs)) = self.religion_fought_for(unit) else {
             return 0.0;
         };
         // Most religions carry neither Defender of the Faith nor Crusade; check
         // the founder's beliefs via precomputed table so combat queries skip
         // 4-way belief lookups, city_religion, and suzerain/alliance checks.
-        let beliefs = &self.players[founder].religion_beliefs;
         if beliefs.is_empty() {
             return 0.0;
         }
@@ -1183,7 +1182,8 @@ impl Game {
                 "MOMENT_RELIGION_FOUNDED"
             },
         );
-        self.players[pid].religion_beliefs = vec![Name::new(follower), Name::new(founder)];
+        let beliefs = [Name::new(follower), Name::new(founder)];
+        self.players[pid].religion_beliefs = beliefs.to_vec();
         // `RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP` 200. The other faiths'
         // pressure there goes, and that of no faith stays.
         for cid in holy_site_cities {
@@ -1191,6 +1191,9 @@ impl Game {
             city.pressure.clear();
             city.pressure
                 .insert(name.clone(), 200.0 * f64::from(city.pop));
+        }
+        for belief in beliefs {
+            self.share_new_belief(pid, belief);
         }
         Ok(())
     }
@@ -1735,6 +1738,7 @@ impl Game {
             return Err("belief already taken".into());
         }
         self.players[pid].religion_beliefs.push(Name::new(belief));
+        self.share_new_belief(pid, Name::new(belief));
         if self.religion_belief_count(pid) == 4 {
             self.first_historic_moment(
                 pid,

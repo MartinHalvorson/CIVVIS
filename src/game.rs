@@ -577,6 +577,7 @@ mod border_price;
 /// Borders: border growth, its culture cost, and culture bombs. See
 /// `game/borders.rs`.
 mod borders;
+mod borrowed_beliefs;
 /// City capture: capturing, transferring, keeping, razing and liberating a
 /// city, and the grievances each fate incurs. See `game/city_capture.rs`.
 mod city_capture;
@@ -4934,6 +4935,10 @@ pub struct Unit {
     pub levied_from: Option<usize>,
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub levied_until: u32,
+    /// Combat beliefs of a religion its owner did not found
+    /// (`game/borrowed_beliefs.rs`).
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
+    pub shared_beliefs: Vec<Name>,
 }
 
 const OWNER_SIGHT_EPOCH_SLOTS: usize = 32;
@@ -9241,6 +9246,10 @@ pub struct Player {
     pub holy_city: Option<u32>,
     #[serde(default)]
     pub religion_beliefs: Vec<Name>,
+    /// Beliefs of other founders' religions that Mvemba a Nzinga has a founder's
+    /// share in (`game/borrowed_beliefs.rs`).
+    #[serde(default)]
+    pub borrowed_beliefs: Vec<Name>,
     /// Optional Secret Societies game-mode membership. The three society
     /// replacement buildings in this ruleset are gated by this choice.
     #[serde(default)]
@@ -9536,6 +9545,7 @@ impl Player {
             religion: None,
             holy_city: None,
             religion_beliefs: Vec::new(),
+            borrowed_beliefs: Vec::new(),
             secret_society: None,
             prophet_pending: false,
             underbuilt_districts: None,

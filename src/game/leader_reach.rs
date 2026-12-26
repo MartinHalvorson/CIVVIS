@@ -16,7 +16,8 @@
 //! - **Mvemba a Nzinga**, `TRAIT_LEADER_RELIGIOUS_CONVERT`: an Apostle of the
 //!   city's religion with each M'banza and Theater Square. He builds no Holy
 //!   Site and attracts no Great Prophet (`ExcludedDistricts`,
-//!   `ExcludedGreatPersonClasses`).
+//!   `ExcludedGreatPersonClasses`). His share in the beliefs of his cities'
+//!   religion is in `game/borrowed_beliefs.rs`.
 //! - **The Maori**, `TRAIT_CIVILIZATION_MAORI_MANA`: no Great Writer.
 //! - **Cyrus**, `TRAIT_ADDITIONAL_MARTIAL_LAW`: a garrison in an occupied city
 //!   is worth 5 Loyalty more.
@@ -152,7 +153,7 @@ impl Game {
     }
 
     /// A Kongo not seen to be Nzinga Mbande's is Mvemba a Nzinga's.
-    fn seats_mvemba(&self, pid: usize) -> bool {
+    pub(super) fn seats_mvemba(&self, pid: usize) -> bool {
         self.owns_civ_unique(pid, "Kongo")
             && self
                 .observed_leader_types
