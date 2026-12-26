@@ -97,6 +97,39 @@ fn a_ski_resort_in_a_city_state_pays_the_builders_capital() {
     assert_eq!(amenities(&mut game, theirs), minor);
 }
 
+/// `civvis-t12-20261215T115437Z`: Mikisiw-Wacîhk had 1 Housing more on the turns
+/// after a Mekewap was made at (62, 16) and at (65, 16) in a city-state, and 1
+/// less when each was pillaged or gone.
+#[test]
+fn what_an_improvement_houses_later_goes_to_the_builders_capital() {
+    let (mut game, capital, theirs) = capital_and_city_state();
+    let housing = |game: &mut Game, city: u32| {
+        game.board_written();
+        let city = &game.cities[&city];
+        game.city_housing_sources(city).improvements
+    };
+    let (ours, minor) = (housing(&mut game, capital), housing(&mut game, theirs));
+    let at = build(&mut game, theirs, "mekewap");
+    assert_eq!(housing(&mut game, capital), ours);
+    assert_eq!(housing(&mut game, theirs), minor + 1.0);
+    for player in [0, 1] {
+        let civics = &mut game.players[player].civics;
+        civics.insert(crate::name!("civil_service"));
+    }
+    assert_eq!(housing(&mut game, capital), ours + 1.0);
+    assert_eq!(housing(&mut game, theirs), minor + 1.0);
+
+    // A Maya Farm there as well, and nobody else's.
+    build(&mut game, theirs, "farm");
+    assert_eq!(housing(&mut game, capital), ours + 1.0);
+    assert_eq!(housing(&mut game, theirs), minor + 1.5);
+    game.players[0].civ = "Maya".to_string();
+    assert_eq!(housing(&mut game, capital), ours + 2.0);
+    game.map.tiles.get_mut(&at).unwrap().pillaged = true;
+    assert_eq!(housing(&mut game, capital), ours + 1.0);
+    assert_eq!(housing(&mut game, theirs), minor + 0.5);
+}
+
 /// `civvis-t12-20261211T181948Z`: Kraków went on having the Amenity of its
 /// Plantation after Bydgoszcz was razed with the Temple of Artemis, and had none
 /// of a Pasture made two plots from there twelve turns later.

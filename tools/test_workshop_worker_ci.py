@@ -1,6 +1,7 @@
 """The real planner replay runs on release, including failures in staged output."""
 from pathlib import Path
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -10,12 +11,66 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+import _common  # noqa: E402
 import civvis_collab as collab  # noqa: E402
 CHECK = Path(".github/scripts/workshop-worker-ci.sh")
 FLOWS = ROOT / ".github/workflows"
 
 
+def planner_splits(root, only):
+    """Rust files that can run different code in the Lua planner and the native worker."""
+    candidates = only
+    if candidates is None:
+        candidates = (file.relative_to(root).as_posix() for pattern in ("src/**/*.rs", "crates/*/src/**/*.rs")
+                      for file in root.glob(pattern))
+    switch = re.compile(rb'\bcfg(?:_attr|!)?\s*\([^\]]*?\b(?:target_arch\s*=\s*"wasm32"|feature\s*=\s*"embedded-orders")')
+    for name in candidates:
+        if not name.endswith(".rs") or not name.startswith(("src/", "crates/")):
+            continue
+        # Leave the browser UI and other executables on their own checks.
+        if name.startswith("src/server/") or (
+            name.startswith("src/bin/") and not name.startswith(("src/bin/civvis_orders/", "src/bin/civvis_orders.rs"))
+        ):
+            continue
+        file = root / name
+        if file.is_file() and switch.search(file.read_bytes()):
+            yield name
+
+
 class WorkshopCertification(unittest.TestCase):
+    def test_target_specific_paths_trigger_a_full_replay(self):
+        site = (FLOWS / "wasm-qualify.yml").read_text()
+        section = site.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0]
+        patterns = re.findall(r"^      - ((?:src|crates)/\S+)$", section, re.M)
+        for name in planner_splits(ROOT, _common.pull_request_files()):
+            with self.subTest(path=name):
+                # The workflow uses exact names, single-component globs and directory trees.
+                self.assertTrue(any(
+                    name.startswith(p[:-2]) if p.endswith("/**") else Path("/" + name).match("/" + p)
+                    for p in patterns
+                ), f"Add {name} to wasm-qualify.yml so the Workshop and native outputs are compared")
+
+    def test_new_planner_branches_are_visible_even_in_an_ordinary_strategy_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sources = {
+                "src/ai.rs": '#[cfg(target_arch="wasm32")]',
+                "crates/rules/src/lib.rs": '#[cfg(any(test, feature =\n "embedded-orders"))]',
+                "src/bin/civvis_orders/new.rs": '#[cfg(not(target_arch = "wasm32"))]',
+                "src/bin/other.rs": '#[cfg(target_arch = "wasm32")]',
+                "src/game.rs": '#[cfg(test)]  // feature = "embedded-orders"',
+                "src/server/panes.rs": '#[cfg(target_arch = "wasm32")]',
+            }
+            for name, source in sources.items():
+                file = root / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(source)
+            self.assertCountEqual(planner_splits(root, None), (
+                "src/ai.rs", "crates/rules/src/lib.rs", "src/bin/civvis_orders/new.rs",
+            ))
+            self.assertEqual(list(planner_splits(root, {"src/ai.rs", "src/gone.rs"})), ["src/ai.rs"])
+            self.assertEqual(list(planner_splits(root, set())), [])
+
     def test_replay_triggers_are_scoped_and_publication_requires_success(self):
         site = (FLOWS / "wasm-qualify.yml").read_text()
         paths = site.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0]

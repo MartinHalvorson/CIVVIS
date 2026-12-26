@@ -164,6 +164,19 @@ def _embedded_settings() -> dict:
     """
     import civ6_solo as app
     import genes
+    from wasm_gene_prune import string_list
+
+    # A local controller can run with optional defaults. When assembling
+    # the standalone controller those defaults become permanent settings
+    # in every seat. A missing ledger silently removed both alliance keys.
+    for path in (genes.LEDGER_JSON, app.hotseat.LIVE_FORCE_FILE,
+                 app.hotseat.HOTSEAT_FORCE_FILE, app.play.TREE_MOD_ARMS_FILE):
+        if not path.is_file():
+            raise ValueError(f"Missing {path.name} while building the standalone controller")
+    deployed = genes.deployment_genome()
+    engine = string_list(genes.REGISTRY_PATH.read_text(encoding="utf-8"), "DEPLOYMENT_GENOME")
+    if changed := sorted(deployed ^ engine):
+        raise ValueError("gene_ledger.json and the engine disagree on " + ", ".join(changed))
 
     settings = app.play.build_parser().parse_args([
         "--tag", "embedded", "--civvis-decides", "--civvis-victory", "civvis"])
@@ -172,8 +185,8 @@ def _embedded_settings() -> dict:
     # diplomacy and contact replans. Match those in the dispatcher only.
     settings.civvis_with = (app.hotseat.force_tags(app.hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8"))
                             + list(app.ROSTER_GENES) + app.hotseat.hotseat_treatments())
-    settings.civvis_shipped_with = sorted(set(app.play.MOD_KEY_GENES) & genes.deployment_genome())
-    for arm in app.play.read_tree_mod_arms():
+    settings.civvis_shipped_with = sorted(set(app.play.MOD_KEY_GENES) & deployed)
+    for arm in app.play.read_tree_mod_arms(app.play.TREE_MOD_ARMS_FILE):
         entry = app.play.TREE_MOD_ARMS.get(arm)
         if entry is not None:
             key, value = entry if isinstance(entry, tuple) else (entry, True)
