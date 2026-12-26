@@ -50,6 +50,50 @@ fn a_revolt_turns_soldiers_out_and_leaves_the_rest_inside() {
     }
 }
 
+/// The log says "captured" of a conquest alone: a city that rebels is lost to
+/// the Free Cities, and a city-state is not taken "from" itself.
+#[test]
+fn the_log_says_how_a_city_changed_hands() {
+    let (mut game, city) = world();
+    let name = game.cities[&city].name.clone();
+    let (home, rival) = (game.players[0].civ.clone(), game.players[1].civ.clone());
+    let last = |game: &Game, seat: usize| game.events_for(seat).last().unwrap().text.clone();
+
+    game.revolt_to_free_cities(city, 0);
+    assert_eq!(
+        last(&game, 0),
+        format!("{home} lost {name} to the Free Cities")
+    );
+
+    game.transfer_city(city, 1, true);
+    assert_eq!(
+        last(&game, 1),
+        format!("{rival} captured {name} from Free Cities")
+    );
+
+    game.transfer_city(city, 0, false);
+    assert_eq!(
+        last(&game, 1),
+        format!("{home} took over {name} from {rival}")
+    );
+
+    // A city-state goes by its city's name. So does Rome, which is none.
+    game.players[1].civ = name.clone();
+    game.transfer_city(city, 1, false);
+    game.transfer_city(city, 0, true);
+    assert_eq!(
+        last(&game, 0),
+        format!("{home} captured {name} from {name}")
+    );
+    game.players[1].is_minor = true;
+    game.transfer_city(city, 1, false);
+    game.transfer_city(city, 0, true);
+    assert_eq!(
+        last(&game, 0),
+        format!("{home} captured the city-state {name}")
+    );
+}
+
 #[test]
 fn a_linked_civilian_stays_when_its_escort_is_turned_out() {
     let (mut game, city) = world();
