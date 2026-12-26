@@ -303,6 +303,9 @@ pub struct StateEmergency {
     pub turns_left: i64,
     #[serde(default)]
     pub begun: bool,
+    /// Host player ids of everyone who joined against `target`.
+    #[serde(default)]
+    pub members: Vec<i64>,
     #[serde(default)]
     pub scores: Vec<StateEmergencyScore>,
     #[serde(default)]

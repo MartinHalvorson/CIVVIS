@@ -124,7 +124,7 @@ impl AdvancedAi {
             })
             .map(|unit| {
                 let strength = g.unit_ranged_attack_strength(unit);
-                expected_damage(effective_strength(strength, unit.hp), defense)
+                expected_damage(g.shot_strength(unit, strength), defense)
             })
             .sum()
     }
