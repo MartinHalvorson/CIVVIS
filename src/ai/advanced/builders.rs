@@ -20,6 +20,7 @@ use std::ops::ControlFlow;
 mod culture_ski_resorts;
 mod diagnostics;
 mod native_strategic_repair;
+mod shore;
 
 /// Per-city cached values reused across every candidate tile and improvement
 /// within one city during a Builder sweep, eliminating repeated
@@ -1289,11 +1290,14 @@ impl AdvancedAi {
         } else {
             None
         };
+        let detour = routed.and_then(|step| shore::detour(self, game, pid, uid, step, ground));
+        let routed = detour.or(routed);
+        let aim = detour.unwrap_or(ground);
         let precomputed_routed = track_progress.then_some(routed);
         let stepped = if self.builder_reach_safety_on() {
-            self.builder_step_out_of_reach_with_routed(game, pid, uid, ground, precomputed_routed)
+            self.builder_step_out_of_reach_with_routed(game, pid, uid, aim, precomputed_routed)
         } else {
-            self.builder_step_toward_barbarian_safe_with_routed(game, pid, uid, ground)
+            self.builder_step_toward_barbarian_safe_with_routed(game, pid, uid, aim)
         };
         if stepped {
             let after = game.units[&uid].pos;
