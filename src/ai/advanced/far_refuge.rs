@@ -84,6 +84,37 @@ impl AdvancedAi {
         (best < numbers[1]).then_some((numbers, best))
     }
 
+    /// Tiles of road from `origin`, by land and by the water that our Settlers can sail now, never
+    /// across a cliff: `future_settler_routes` sends them to shores where they cannot land.
+    fn far_refuge_routes(g: &Game, pid: usize, origin: Pos) -> BTreeMap<Pos, usize> {
+        let sails = g.has_ability(pid, "mana") || g.tree_effect(pid, "land_unit_embark") > 0.0;
+        let deep = g.has_ability(pid, "mana") || g.tree_effect(pid, "ocean_navigation") > 0.0;
+        let closed = |owner: usize| owner != pid && !g.is_at_war(pid, owner) && !g.has_open_borders(pid, owner);
+        let seen = &g.players[pid].explored;
+        let mut road = BTreeMap::from([(origin, 0)]);
+        let mut queue = std::collections::VecDeque::from([origin]);
+        while let Some(at) = queue.pop_front() {
+            let (Some(from), next_road) = (g.map.get(at), road[&at] + 1) else { continue };
+            for next in g.nbrs(at) {
+                let Some(tile) = g.map.get(next) else { continue };
+                let open = if g.rules.is_unknown(tile) {
+                    tile.assumed_traversable || (sails && tile.assumed_navigable)
+                } else {
+                    g.rules.is_passable(tile)
+                        && (!g.rules.is_water(tile) || (sails && (tile.terrain != "ocean" || deep)))
+                        && !(seen.contains(&at) && seen.contains(&next) && g.crosses_cliff(from, tile))
+                };
+                let foreign = tile.owner_city.and_then(|city| g.cities.get(&city)).is_some_and(|city| closed(city.owner));
+                let town = g.city_at(next).and_then(|city| g.cities.get(&city)).is_some_and(|city| city.owner != pid);
+                if open && !foreign && !town && !road.contains_key(&next) {
+                    road.insert(next, next_road);
+                    queue.push_back(next);
+                }
+            }
+        }
+        road
+    }
+
     /// Free, charted ground by what a refuge there is worth: far from the rivals, near by road.
     fn far_refuge_sites(
         &self,
@@ -96,7 +127,7 @@ impl AdvancedAi {
             return Vec::new();
         };
         let floor = LEAST_DISTANCE.max(best + LEAST_GAIN);
-        let routes: BTreeMap<Pos, usize> = self.future_settler_routes(g, pid, origin);
+        let routes: BTreeMap<Pos, usize> = Self::far_refuge_routes(g, pid, origin);
         let mut sites: Vec<(f64, usize, Pos)> = routes
             .into_iter()
             .filter(|(_, route)| *route as i32 <= numbers[2])
@@ -303,7 +334,7 @@ impl AdvancedAi {
     /// the rivals and near by road. `keep` stays the answer while it is still at the edge.
     fn far_refuge_lookout(&self, g: &Game, pid: usize, origin: Pos, keep: Option<Pos>) -> Option<(usize, Pos)> {
         let explored = &g.players[pid].explored;
-        let routes = self.future_settler_routes(g, pid, origin);
+        let routes = Self::far_refuge_routes(g, pid, origin);
         let edge = |at: Pos| explored.contains(&at) && g.nbrs(at).into_iter().any(|next| g.map.get(next).is_some() && !explored.contains(&next));
         // A waypoint is kept until the Settler is beside it: the fog there lifts sooner, and a
         // new one at every step sends the Settler around in circles.
@@ -392,7 +423,7 @@ impl AdvancedAi {
                 0
             }
         };
-        let left = self.future_settler_routes(g, pid, goal);
+        let left = Self::far_refuge_routes(g, pid, goal);
         let reach = self.barbarian_reach(g, pid, current, super::civilian_safety::REACH_SCAN_RADIUS);
         let price = |at: Pos| -> Option<f64> {
             let road = if at == goal { 0 } else { *left.get(&at)? };
