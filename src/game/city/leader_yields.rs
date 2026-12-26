@@ -283,7 +283,7 @@ impl Game {
         let begun = city.owned_tiles.iter().copied().filter(|&at| {
             let tile = self.map.get(at);
             let wonder = tile.and_then(|tile| tile.wonder_foundation);
-            wonder.is_some_and(|wonder| self.rules.wonders.contains_key(&wonder))
+            wonder.is_some_and(|wonder| self.rules.wonders.contains_key(wonder))
         });
         city.wonders.values().copied().chain(begun)
     }
