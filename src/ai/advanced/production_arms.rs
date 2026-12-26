@@ -44,7 +44,7 @@ impl AdvancedAi {
     /// district (chiefly Industrial Zones, whose `+2` major adjacency doubles
     /// with a Coal Power Plant).
     ///
-    /// Rules-exact via `Game::district_adjacency_with_neighbors`, capped at
+    /// Rules-exact via `Game::district_adjacency_beside`, capped at
     /// `24.0` so site selection prefers IZ-adjacent plots without inflating
     /// Aqueduct/Dam/Canal queue priority over Campuses, Industrial Zones, or
     /// key buildings. Returns `0.0` for `AdvancedAi::legacy()`.
@@ -125,37 +125,8 @@ impl AdvancedAi {
                 continue;
             };
             let adj_family = g.district_family(adj_dist);
-            let mut ring = [None; 6];
-            let mut slot = None;
-            for (index, near) in g.nbrs(at).into_iter().enumerate() {
-                ring[index] = g.map.get(near);
-                if near == pos {
-                    slot = Some(index);
-                }
-            }
-            let Some(slot) = slot else {
-                continue;
-            };
-            let before = g.district_adjacency_with_neighbors(
-                adj_dist,
-                at,
-                Some(&plan),
-                None,
-                adj_family,
-                &ring,
-                None,
-            );
-            ring[slot] = Some(&placed);
-            let after = g.district_adjacency_with_neighbors(
-                adj_dist,
-                at,
-                Some(&plan),
-                None,
-                adj_family,
-                &ring,
-                None,
-            );
-            let mut delta = after;
+            let before = g.district_adjacency_assuming(adj_dist, at, Some(&plan), None);
+            let mut delta = g.district_adjacency_beside(adj_dist, at, plan, None, &placed);
             delta.add_scaled(before, -1.0);
             if adj_family == iz_name
                 && delta.production > 0.0
@@ -1182,6 +1153,8 @@ impl AdvancedAi {
                 }
                 // Nobody has priced a new seat for the Capital.
                 "cothon_capital_move" => -10_000.0,
+                // Nor a leader's own project.
+                _ if spec.leader.is_some() => -10_000.0,
                 "recommission_reactor" => {
                     if city.reactor_age <= 12 {
                         -10_000.0

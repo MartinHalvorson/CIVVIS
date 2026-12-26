@@ -154,7 +154,7 @@ fn the_colosseum_steadies_cities_near_its_own_plot() {
     // apart by a board where only the Loyalty is left.
     assert!(loyalty(&mut game, Some(near)) >= without + 2.0);
     assert_eq!(loyalty(&mut game, Some(far)), without);
-    let rules = std::sync::Arc::make_mut(&mut game.rules);
+    let rules = game.edit_rules();
     rules.wonders.get_mut("colosseum").unwrap().amenity = 0.0;
     let without = loyalty(&mut game, None);
     for (site, more) in [(near, 2.0), (far, 0.0)] {
@@ -292,7 +292,7 @@ fn a_district_costs_half_as_much_faith_as_gold() {
         ["faith", "gold"].map(|paid| game.purchase_quote(0, &buy_campus(city, site, paid)))
     };
     let (reynas, city) = governed_city("reyna", "contractor");
-    let production = reynas.district_cost_for_placement(0, "campus", true);
+    let production = reynas.district_cost_for_placement(0, "campus");
     let gold = (production * 4.0 / 5.0).floor() * 5.0;
     assert_eq!(quotes(&reynas, city), [None, Some(gold)]);
 

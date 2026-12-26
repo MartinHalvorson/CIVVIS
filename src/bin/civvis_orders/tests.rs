@@ -889,6 +889,7 @@ use civvis::mirror::{
 
 fn default_decision_arm() -> DecisionArm<'static> {
     DecisionArm {
+        roster_plan: false,
         war_from_plan: false,
         forced_on: &[],
         withheld: &[],
@@ -2359,7 +2360,7 @@ fn the_next_production_hint_survives_the_seat_having_ended_its_turn() {
         .find(|order| order.kind == "produce_next")
         .expect("a produce_next order");
     assert_eq!(hint.subject, Some(7));
-    assert_eq!(hint.verb, civ6_live_build_name(&expected, &planned));
+    assert_eq!(hint.verb, civ6_live_build_name(&expected, &planned, cid));
     assert_eq!(hint.pos, civ6_build_pos(&expected));
     assert!(
         ours.get(&7)
@@ -3165,6 +3166,7 @@ fn dialogue_never_declares_war_rides_every_bridge_reply_only_when_selected() {
             &snapshot,
             &state,
             DecisionArm {
+                roster_plan: false,
                 war_from_plan: false,
                 forced_on: &[],
                 withheld: &withheld,
@@ -9878,6 +9880,7 @@ fn held_envoys_are_spent_by_the_plan_and_cross_as_envoy_orders() {
         &snapshot,
         &capped_state,
         DecisionArm {
+            roster_plan: false,
             war_from_plan: false,
             forced_on: &[],
             withheld: &withheld,
@@ -10378,7 +10381,7 @@ fn wall_production_and_repairs_use_firaxis_internal_type_ids() {
         };
         let game = civvis::game::Game::new(2, 12, 12, 1, 50, 0);
         assert_eq!(
-            civ6_live_build_name(&repair, &game).as_deref(),
+            civ6_live_build_name(&repair, &game, 0).as_deref(),
             Some(firaxis)
         );
     }

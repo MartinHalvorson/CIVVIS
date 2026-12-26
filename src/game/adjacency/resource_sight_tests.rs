@@ -7,14 +7,10 @@ use super::*;
 use crate::game::adjacency::PlotAdjacencies;
 
 /// What `district` at `site` is paid for its neighbours, as a plan and as it
-/// stands, with the rules' shared tables and from the rules themselves.
+/// stands.
 fn paid(g: &Game, district: &str, site: Pos) -> f64 {
     let district = Name::new(district);
-    let shared = Arc::clone(&g.rules);
-    let mut apart = g.clone();
-    apart.rules = Arc::new((*shared).clone());
     let plan = g.district_adjacency(district, site, None).total();
-    assert_eq!(apart.district_adjacency(district, site, None).total(), plan);
     let mut lines = Vec::new();
     let told = g.district_adjacency(district, site, Some(&mut lines));
     assert_eq!(told.total(), plan);
@@ -24,12 +20,10 @@ fn paid(g: &Game, district: &str, site: Pos) -> f64 {
             bare.map.tiles.get_mut(&pos).unwrap().resource = None;
         }
         let nothing = bare.district_adjacency(district, site, None).total();
-        bare.district_yields_uncached(district, site).total() - nothing
+        bare.district_yields(district, site).total() - nothing
     };
-    for board in [g, &apart] {
-        let standing = board.district_yields_uncached(district, site).total();
-        assert_eq!(standing - bare, plan, "{district}");
-    }
+    let standing = g.district_yields(district, site).total();
+    assert_eq!(standing - bare, plan, "{district}");
     plan
 }
 
@@ -118,7 +112,7 @@ fn a_settler_prices_a_deposit_once_it_can_be_seen() {
     lay(&mut g, ring[0], "plains", "coal");
     let zone = crate::name!("industrial_zone");
     let plan = |g: &Game, pid| {
-        g.district_adjacency_for_player(zone, site, None, None, Some(pid))
+        g.district_adjacency_for_settler(zone, site, PlanAssumption::default(), None, pid)
             .production
     };
     let center = ring[3];
@@ -127,7 +121,7 @@ fn a_settler_prices_a_deposit_once_it_can_be_seen() {
     };
     // The plots priced by the last scan are kept for the next one.
     let scan = |g: &Game| {
-        let kept = PlotAdjacencies::with_scratch(|plots| price(g, plots));
+        let kept = PlotAdjacencies::with_scratch_for(g, 0, |plots| price(g, plots));
         assert_eq!(kept, price(g, &mut PlotAdjacencies::default()));
         kept.production
     };

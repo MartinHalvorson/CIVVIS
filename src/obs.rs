@@ -277,7 +277,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     } = MapTiles::known_to(&viewer, page_request);
     let units = units_and_cities::units(&viewer, for_the_page);
     let (cities, city_metrics) = units_and_cities::cities(&viewer, for_the_page);
-    let players = Standings::new(&viewer, city_metrics).rows();
+    let players = Standings::new(g, pid, omniscient, city_metrics).rows();
 
     let mut observation = world(&viewer);
     // Moved in, not written in the literal of `world`: `json!` copies whatever
@@ -1004,13 +1004,16 @@ fn unit_move_trails_json(
 ///
 /// Domination is two figures: the original capitals that decide it, and the
 /// cities this civilization holds out of every city on the map, which is the
-/// meter the tracker draws.
+/// meter the tracker draws. `unmet` is how many civilizations and city-states
+/// the seat has not met, whose cities are in no count yet: without it a seat
+/// alone on its island held "2 of 2 cities on the map".
 fn victory_progress_json(
     g: &Game,
     pid: usize,
     leading_score: i64,
     cities: usize,
     city_total: usize,
+    unmet: usize,
     religious_city_total: Option<usize>,
 ) -> Value {
     // The arithmetic lives on `Game` so the victory tracker and the AI read the
@@ -1055,6 +1058,7 @@ fn victory_progress_json(
             "target": r.capital_target,
             "cities": cities,
             "city_total": city_total,
+            "unmet": unmet,
         },
         "score": {
             "progress": round1(r.score),
@@ -1726,6 +1730,7 @@ mod viewer;
 mod world;
 use map_tiles::MapTiles;
 use own_empire::own_empire;
+pub(crate) use player_rows::SpectatorRows;
 use player_rows::Standings;
 use viewer::Viewer;
 use world::world;

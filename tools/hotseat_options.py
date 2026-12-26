@@ -84,8 +84,8 @@ MAP_SIZE_PLAYERS = {
 #: (`Base/Assets/UI/FrontEnd/Multiplayer/StagingRoom.lua:127`, `MAX_EVER_PLAYERS`).
 MAX_QUICK_PLAYERS = 12
 #: The table as the player reads it (the CIVVIS window's `QUICK_NOTE` too).
-QUICK_TABLE_WORDS = ("6 players on a Small Continents map at Online speed, every row at "
-                     "Deity, no game modes")
+QUICK_TABLE_WORDS = ("6 players on a Small Continents map at Online speed, Deity "
+                     "difficulty, no game modes")
 
 
 def read_agent_cheat_levels(text: str) -> list[int]:

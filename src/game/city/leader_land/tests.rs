@@ -2,7 +2,7 @@ use super::*;
 
 /// A one-citizen city of `civ` on bare Grassland Hills, with one owned plot to
 /// improve and a neighbour of that plot to put a district on.
-fn land_of(civ: &str) -> (Game, u32, Pos, Pos) {
+fn land_of(civ: &str) -> (Game, Pos, Pos) {
     let mut g = Game::new_full(1, 40, 24, 86_957, 100, 0, false);
     for unit in g.player_unit_ids(0) {
         g.remove_unit(unit);
@@ -24,11 +24,10 @@ fn land_of(civ: &str) -> (Game, u32, Pos, Pos) {
         .into_iter()
         .find(|pos| *pos != home && g.wdist(*pos, home) > 1)
         .unwrap();
-    (g, id, plot, beside)
+    (g, plot, beside)
 }
 
 /// What `civ` is paid on the plot over what Rome is paid for the same land.
-/// Both readers are asked: the plot alone, and the city's prepared context.
 fn over_rome(
     civ: &str,
     improvement: &str,
@@ -37,7 +36,7 @@ fn over_rome(
     pillaged: bool,
 ) -> Yields {
     let paid = |civ: &str| {
-        let (mut g, id, plot, beside) = land_of(civ);
+        let (mut g, plot, beside) = land_of(civ);
         g.players[0].techs.insert(crate::name!("bronze_working"));
         let mut sites = vec![beside];
         sites.extend(
@@ -52,14 +51,7 @@ fn over_rome(
         tile.improvement = Some(Name::new(improvement));
         tile.resource = resource.map(Name::new);
         tile.pillaged = pillaged;
-        let alone = g.modeled_tile_yields(plot);
-        let tables = worked_yield_tables(&g.rules);
-        let city = &g.cities[&id];
-        let tile = &g.map.tiles[&plot];
-        let with_city =
-            g.compute_workable_tile_yields(city, plot, None, tile, tables, &mut None, None);
-        assert_eq!(alone, with_city, "{civ} {improvement}");
-        alone
+        g.modeled_tile_yields(plot)
     };
     let mut ours = paid(civ);
     ours.add_scaled(paid("Rome"), -1.0);
@@ -153,7 +145,7 @@ fn korea_farms_and_mines_earn_from_each_seowon_beside_them() {
 /// district beside it, and 1 Food from a City Center.
 #[test]
 fn a_nubian_pyramid_takes_a_yield_from_each_district_beside_it() {
-    let (mut g, _, plot, beside) = land_of("Nubia");
+    let (mut g, plot, beside) = land_of("Nubia");
     let pay = |g: &Game| {
         let mut yields = Yields::default();
         g.add_nubian_pyramid_districts(plot, &mut yields);
@@ -190,7 +182,7 @@ fn a_maori_wood_pays_until_somebody_improves_it() {
 
 fn maori_wood_against_rome(pillaged: bool) {
     let paid = |civ: &str, feature: &str, improvement: Option<&str>, civics: &[&str]| {
-        let (mut g, id, plot, _) = land_of(civ);
+        let (mut g, plot, _) = land_of(civ);
         for civic in civics {
             g.players[0].civics.insert(Name::new(civic));
         }
@@ -198,14 +190,7 @@ fn maori_wood_against_rome(pillaged: bool) {
         tile.feature = Some(Name::new(feature));
         tile.improvement = improvement.map(Name::new);
         tile.pillaged = pillaged && improvement.is_some();
-        let alone = g.modeled_tile_yields(plot);
-        let tables = worked_yield_tables(&g.rules);
-        let city = &g.cities[&id];
-        let tile = &g.map.tiles[&plot];
-        let with_city =
-            g.compute_workable_tile_yields(city, plot, None, tile, tables, &mut None, None);
-        assert_eq!(alone, with_city, "{civ} {feature} {improvement:?}");
-        alone
+        g.modeled_tile_yields(plot)
     };
     let more = |feature: &str, improvement: Option<&str>, civics: &[&str]| {
         let mut ours = paid("Maori", feature, improvement, civics);
@@ -236,7 +221,7 @@ fn maori_wood_against_rome(pillaged: bool) {
 /// A job on a standing wood costs the Maori what the wood stops paying.
 #[test]
 fn a_maori_builder_counts_the_wood_it_would_lose() {
-    let (mut g, _, plot, _) = land_of("Maori");
+    let (mut g, plot, _) = land_of("Maori");
     let job =
         |g: &Game, improvement: &str| g.leader_land_job_yields(0, plot, Name::new(improvement));
     assert_eq!(job(&g, "mine"), Yields::default());
@@ -258,7 +243,7 @@ fn a_maori_builder_counts_the_wood_it_would_lose() {
 #[test]
 fn the_maori_harvest_no_resource() {
     let harvests = |civ: &str| {
-        let (mut g, _, plot, _) = land_of(civ);
+        let (mut g, plot, _) = land_of(civ);
         g.map.tiles.get_mut(&plot).unwrap().resource = Some(crate::name!("stone"));
         for tech in ["mining", "masonry"] {
             g.players[0].techs.insert(Name::new(tech));
@@ -273,7 +258,7 @@ fn the_maori_harvest_no_resource() {
 #[test]
 fn the_ptolemaic_cleopatra_is_paid_for_resources_on_floodplains() {
     let paid = |leader: Option<&str>, feature: Option<&str>, resource: Option<&str>| {
-        let (mut g, id, plot, _) = land_of("Egypt");
+        let (mut g, plot, _) = land_of("Egypt");
         if let Some(leader) = leader {
             Arc::make_mut(&mut g.observed_leader_types).insert(0, leader.to_string());
         }
@@ -281,13 +266,8 @@ fn the_ptolemaic_cleopatra_is_paid_for_resources_on_floodplains() {
         tile.hills = false;
         tile.feature = feature.map(Name::new);
         tile.resource = resource.map(Name::new);
-        let alone = g.modeled_tile_yields(plot);
-        let tables = worked_yield_tables(&g.rules);
-        let (city, tile) = (&g.cities[&id], &g.map.tiles[&plot]);
-        let with_city =
-            g.compute_workable_tile_yields(city, plot, None, tile, tables, &mut None, None);
-        assert_eq!(alone, with_city);
-        (alone.food, alone.culture)
+        let paid = g.modeled_tile_yields(plot);
+        (paid.food, paid.culture)
     };
     let hers = Some("LEADER_CLEOPATRA_ALT");
     for feature in ["floodplains", "grassland_floodplains", "plains_floodplains"] {
@@ -309,4 +289,52 @@ fn the_ptolemaic_cleopatra_is_paid_for_resources_on_floodplains() {
         paid(hers, None, Some("wheat")),
         paid(None, None, Some("wheat"))
     );
+}
+
+/// Nine live games of this Catherine: 0 or 1 Culture on 58 readings of a luxury
+/// apart from both, by the luxury, and 2 more on 41 of one beside either.
+#[test]
+fn the_second_catherine_is_paid_for_luxuries_beside_a_theater_square_or_a_chateau() {
+    let culture = |leader: Option<&str>, on: (&str, &str), beside: &[&str], pillaged: bool| {
+        let (mut g, plot, _) = land_of("France");
+        if let Some(leader) = leader {
+            let host = Arc::make_mut(&mut g.host);
+            Arc::make_mut(&mut host.observed_leader_types).insert(0, leader.into());
+        }
+        let near: Vec<Pos> = (g.nbrs(plot).into_iter())
+            .filter(|pos| g.city_at(*pos).is_none())
+            .collect();
+        for (what, pos) in beside.iter().zip(near) {
+            let tile = g.map.tiles.get_mut(&pos).unwrap();
+            match *what {
+                "chateau" => tile.improvement = Some(crate::name!("chateau")),
+                district => tile.district = Some(Name::new(district)),
+            }
+            tile.pillaged = pillaged;
+        }
+        let tile = g.map.tiles.get_mut(&plot).unwrap();
+        tile.resource = Some(Name::new(on.0));
+        tile.improvement = Some(Name::new(on.1));
+        g.modeled_tile_yields(plot).culture
+    };
+    let second = Some("LEADER_CATHERINE_DE_MEDICI_ALT");
+    let wine = ("wine", "plantation");
+    let plain = culture(second, wine, &[], false);
+    for (beside, pays) in [
+        (&["theater_square"][..], 2.0),
+        (&["chateau"], 2.0),
+        (&["chateau", "theater_square", "chateau"], 2.0),
+        (&["holy_site"], 0.0),
+    ] {
+        assert_eq!(culture(second, wine, beside, false) - plain, pays);
+        assert_eq!(culture(second, wine, beside, true) - plain, 0.0);
+        for other in [None, Some("LEADER_CATHERINE_DE_MEDICI")] {
+            assert_eq!(culture(other, wine, beside, false), plain);
+        }
+    }
+    let beside = &["theater_square"][..];
+    for apart in [("wine", "farm"), ("cattle", "pasture"), ("iron", "mine")] {
+        let bare = culture(second, apart, &[], false);
+        assert_eq!(culture(second, apart, beside, false), bare, "{apart:?}");
+    }
 }

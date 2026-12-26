@@ -96,3 +96,71 @@ fn the_tile_comes_back_when_somebody_else_finishes_the_wonder() {
         .contains(&pos));
     assert!(game.wonder_sites(city, PETRA).is_empty());
 }
+
+/// `civvis-t12-20261206T100951Z`: Etemenanki went under the sea on turn 169. Its
+/// plot was plain coast and no city was offered it on the 83 turns that followed.
+#[test]
+fn a_drowned_wonder_is_gone_for_good() {
+    let (mut game, center, ring) = crate::game::combat_scenarios::controlled_game(727_833);
+    let city = game.found_city_for(0, center, None);
+    let pyramids = crate::name!("pyramids");
+    let tile = game.map.tiles.get_mut(&ring[0]).unwrap();
+    tile.coastal_lowland = 1;
+    tile.wonder = Some(pyramids);
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .wonders
+        .insert(pyramids, ring[0]);
+    game.apply_climate_phase(2);
+    game.apply_climate_phase(4);
+
+    assert!(game.map.tiles[&ring[0]].submerged);
+    assert_eq!(game.map.tiles[&ring[0]].wonder, None);
+    assert!(!game.cities[&city].wonders.contains_key(&pyramids));
+    assert!(game.wonder_built("pyramids"));
+    let kept: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert!(kept.wonder_built("pyramids"), "a saved game remembers it");
+}
+
+#[test]
+fn a_pillaged_theater_square_is_no_neighbour_for_broadway() {
+    let (mut game, city, _) = capital();
+    let broadway = Name::new("broadway");
+    game.players[0].civics.insert(Name::new("mass_media"));
+    let square = crate::game::install_test_district(&mut game, city, "theater_square");
+    let site = game
+        .nbrs(square)
+        .into_iter()
+        .find(|at| *at != game.cities[&city].pos && game.cities[&city].owned_tiles.contains(at))
+        .unwrap();
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    let owner_city = tile.owner_city;
+    *tile = Tile::new(site);
+    tile.terrain = crate::name!("grassland");
+    tile.owner_city = owner_city;
+    game.board_written();
+    let open = |game: &Game| game.clone().wonder_sites(city, "broadway").contains(&site);
+    assert!(open(&game));
+
+    // Neither to begin it nor to go on with it.
+    let tile = game.map.tiles.get_mut(&square).unwrap();
+    tile.pillaged = true;
+    assert!(!open(&game));
+    game.map.tiles.get_mut(&square).unwrap().pillaged = false;
+    let order = Item::Wonder {
+        wonder: broadway,
+        pos: site,
+    };
+    start(&mut game, city, order.clone());
+    game.cities.get_mut(&city).unwrap().production = 300.0;
+    game.stop_work_on_pillaged_ground(city);
+    assert_eq!(game.cities[&city].queue, vec![order.clone()]);
+    game.map.tiles.get_mut(&square).unwrap().pillaged = true;
+    assert!(!open(&game));
+    game.stop_work_on_pillaged_ground(city);
+    assert!(game.cities[&city].queue.is_empty());
+    assert_eq!(game.item_invested_production(city, &order), 300.0);
+    game.map.tiles.get_mut(&square).unwrap().pillaged = false;
+    assert!(open(&game));
+}

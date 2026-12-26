@@ -21,6 +21,8 @@ use crate::shared_sort::SharedSort;
 mod building_quote_tests;
 #[cfg(test)]
 mod city_menu_tests;
+#[cfg(test)]
+mod offer_tests;
 
 struct PurchasePrefilter<'a> {
     buyer: Buyer<'a>,
@@ -115,12 +117,8 @@ impl Game {
         if self.can_unit_pillage(pid, u) {
             actions.push(Action::Pillage { unit: uid });
         }
-        if self.can_coastal_raid(pid, u) && u.moves_left > 0.0 {
-            for target in self.nbrs(u.pos) {
-                if self.pillageable_at(pid, target) {
-                    actions.push(Action::CoastalRaid { unit: uid, target });
-                }
-            }
+        for target in self.coastal_raid_targets(pid, u) {
+            actions.push(Action::CoastalRaid { unit: uid, target });
         }
         actions
     }
@@ -198,15 +196,12 @@ impl Game {
                 }
             }
         }
-        if u.kind == "guru" && u.charges > 0 && u.moves_left > 0.0 {
-            let damaged = self
-                .wdisk(u.pos, 1)
-                .into_iter()
-                .flat_map(|pos| self.unit_ids_at(pos))
-                .any(|id| self.units[id].religion == u.religion && self.units[id].hp < 100);
-            if damaged {
-                acts.push(Action::HealReligious { unit: uid });
-            }
+        if u.kind == "guru"
+            && u.charges > 0
+            && u.moves_left > 0.0
+            && !self.patients_of(u).is_empty()
+        {
+            acts.push(Action::HealReligious { unit: uid });
         }
         if u.kind == "inquisitor"
             && u.charges > 0
@@ -217,12 +212,7 @@ impl Game {
         {
             acts.push(Action::RemoveHeresy { unit: uid });
         }
-        if u.kind == "apostle"
-            && u.moves_left > 0.0
-            && p.counters.get("inquisition").copied().unwrap_or(0) == 0
-            && u.charges >= self.inquisition_launch_charges(pid)
-            && self.is_an_inquisition_seat(pid, u.pos)
-        {
+        if self.may_launch_an_inquisition(u) && self.is_an_inquisition_seat(pid, u.pos) {
             acts.push(Action::LaunchInquisition { unit: uid });
         }
         if u.kind == "apostle"
@@ -441,7 +431,7 @@ impl Game {
         let _memo = self.query_memo();
         let p = &self.players[pid];
         let mut acts = Vec::new();
-        for kind in self.rules.great_people_by_kind.keys() {
+        for kind in self.great_person_classes() {
             let kind_str = kind.as_str();
             let points = p.gpp.get(kind_str).copied().unwrap_or(0.0);
             if self.current_great_person(kind_str).is_none()
@@ -751,7 +741,7 @@ impl Game {
         // read-only scope around this menu. Otherwise each ordinary quote is
         // unique to this one enumeration, and the BTreeMap key plus insertion
         // is pure overhead.
-        let cache_unit_prices = !memo.outermost;
+        let cache_unit_prices = !memo.is_outermost();
         let mut actions = Vec::new();
         let mut empire_actions = Vec::new();
         for cid in city_ids {
@@ -1191,12 +1181,8 @@ impl Game {
             if self.can_unit_pillage(pid, u) {
                 acts.push(Action::Pillage { unit: uid });
             }
-            if self.can_coastal_raid(pid, u) && u.moves_left > 0.0 {
-                for target in self.nbrs(u.pos) {
-                    if self.pillageable_at(pid, target) {
-                        acts.push(Action::CoastalRaid { unit: uid, target });
-                    }
-                }
+            for target in self.coastal_raid_targets(pid, u) {
+                acts.push(Action::CoastalRaid { unit: uid, target });
             }
             if spec.religious_spread > 0.0 && u.charges > 0 && u.moves_left > 0.0 {
                 let near_city = self.city_at(u.pos).is_some()
@@ -1609,7 +1595,7 @@ impl Game {
                 }
             }
         }
-        for kind in self.rules.great_people_by_kind.keys() {
+        for kind in self.great_person_classes() {
             let kind_str = kind.as_str();
             let Some(_) = self.current_great_person(kind_str) else {
                 continue;
@@ -1844,7 +1830,7 @@ impl Game {
                     // Suzerain, not through an inapplicable bilateral
                     // peace action against the city-state itself.
                     if self.at_war.contains(&pair(pid, o.id))
-                        && !self.emergency_war_pair(pid, o.id)
+                        && !self.emergency_bars_peace(pid, o.id)
                         && self.peace_available_at(pid, o.id).is_none()
                     {
                         acts.push(Action::MakePeace { player: o.id });
@@ -1918,7 +1904,8 @@ impl Game {
                             });
                         }
                     }
-                    if !self.are_friends(pid, o.id) {
+                    let may_befriend = self.friendship_open(pid, o.id);
+                    if may_befriend && !self.are_friends(pid, o.id) {
                         acts.push(Action::ProposeDeal {
                             player: o.id,
                             give_gold: 0.0,
@@ -1934,7 +1921,11 @@ impl Game {
                     // Teammates too: theirs is an alliance without a kind, and
                     // `DiplomaticStateActions` offers them each of these as
                     // `TeamOnly`.
-                    if self.can_ally(pid, o.id) && self.alliance_with(pid, o.id).is_none() {
+                    if self.can_ally(pid, o.id)
+                        && self.alliance_with(pid, o.id).is_none()
+                        && self.pacts_open(pid, o.id)
+                        && (may_befriend || self.same_team(pid, o.id))
+                    {
                         for kind in ["research", "cultural", "economic", "military", "religious"] {
                             // "You already have an Alliance of this type with
                             // another civilization", or they have.
@@ -2166,12 +2157,9 @@ impl Game {
         // who they are asking, and counting it from a single holdings census
         // walks each city once for the whole round of offers rather than once
         // per resource per counterparty.
-        let viewer_holdings = self.luxury_holdings(viewer);
-        let viewer_holds: Vec<i32> = resources
-            .iter()
-            .map(|&(resource, spec)| {
-                self.resource_access_count_with_holdings(viewer, resource, spec, &viewer_holdings)
-            })
+        let viewer_holdings = self.holdings(viewer);
+        let viewer_holds: Vec<i32> = (resources.iter())
+            .map(|&(resource, _)| viewer_holdings.available(resource))
             .collect();
         const GREAT_WORK_KINDS: [&str; 6] = [
             "writing",
@@ -2198,7 +2186,7 @@ impl Game {
         let viewer_favor_sell = self.players[viewer].diplomatic_favor >= 20.0;
         let mut deals = Vec::new();
         for partner in partners {
-            let partner_holdings = self.luxury_holdings(partner);
+            let partner_holdings = self.holdings(partner);
             for (&(resource, spec), &held) in resources.iter().zip(&viewer_holds) {
                 if !self.unlocked(partner, &spec.tech, &spec.civic) {
                     continue;
@@ -2210,12 +2198,7 @@ impl Game {
                 if !can_sell && !can_buy {
                     continue;
                 }
-                let partner_holds = self.resource_access_count_with_holdings(
-                    partner,
-                    resource,
-                    spec,
-                    &partner_holdings,
-                );
+                let partner_holds = partner_holdings.available(resource);
                 if can_sell && partner_holds == 0 {
                     let mut asset = DealItems::default();
                     asset.resources.insert(resource.to_string(), quantity);

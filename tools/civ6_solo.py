@@ -37,6 +37,7 @@ import random
 import re
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -80,6 +81,9 @@ TOLD_S = 60.0
 #: The game's names of the victories a rival can race for -> their lanes.
 RACES = {"diplomatic": "diplomatic", "religious": "religious", "culture": "culture",
          "technology": "science", "conquest": "domination"}
+#: The Workshop modes that assign victory goals rather than strategy IDs.
+GOAL_LINEUPS = ("mixed", "split", "strong")
+AGENT_FOR_GOAL = {lane: name for name, lane in hotseat_options.AGENT_LANES.items()}
 
 
 def share_out(seats: list[int], event: dict) -> dict[int, str]:
@@ -156,13 +160,44 @@ def engine(asked: Path | None) -> Path:
     raise SystemExit("no civvis_orders binary: build target/release/civvis_orders or name one with --bin")
 
 
+# Shared by the deployment rows in src/strategies.rs. Check the tags
+# against the actual binary before launching any of the player's rivals.
+ROSTER_GENES = ("no-city-limit",)
+
+
+def supports_roster(binary: Path, run_dir: Path, genes: list[str], *, named: bool = False) -> bool:
+    """Older deciders ignore unknown flags. Check the planner they actually built."""
+    command = [str(binary), "--mirror", str(run_dir), "--serve"]
+    if named:
+        command.extend(["--workshop-agent", "foundry"])
+    else:
+        command.extend(["--victory", "civvis", "--industry-first"])
+        for tag in genes:
+            command.extend(["--with", tag])
+    try:
+        result = subprocess.run(command, input="", text=True, capture_output=True, timeout=10,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return False
+    for line in result.stderr.splitlines():
+        try:
+            reply = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(reply, dict) and reply.get("kind") == "genome":
+            return (result.returncode == 0 and reply.get("strategy") == "foundry"
+                    and (not named or reply.get("source") == "strategies::planner_named")
+                    and set(ROSTER_GENES).issubset(reply.get("treatments") or ()))
+    return False
+
+
 def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: Path,
                   run_dir: Path, log) -> tuple[dict, list[str], dict[str, list[str]]]:
     """The mod settings of a seat the engine plays, its decider's genes, and those
-    a seat of each lane adds: the live ladder's, exactly as a Hot Seat seat gets
-    them (`hotseat_config`)."""
+    a seat of each lane adds. The person's game also carries the roster's
+    shared expansion rule."""
     table = argparse.Namespace(genome=args.genome)
-    hotseat.live_genome(table, binary, run_dir, log)
+    hotseat.live_genome(table, binary, run_dir, log, roster=ROSTER_GENES if args.person else ())
     genes = list(dict.fromkeys(table.treatments + args.treatments))
     flags = ["--tag", tag, "--difficulty", args.difficulty, "--max-turns", str(args.max_turns),
              "--civvis-decides", "--civvis-victory", args.victory, "--orders-db", str(orders_db)]
@@ -173,6 +208,15 @@ def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: P
     if args.genome == "live":
         play.apply_tree_mod_arms(settings, hotseat.MOD_ARMS_FILE)
     config = play.build_config(settings)
+    if args.person:
+        # Leave explicit experiments on the caller's genome. A named planner
+        # carries the site's ledger and must never inherit the live force lists.
+        named = (args.genome == "live" and not args.treatments and args.victory == "civvis"
+                 and supports_roster(binary, run_dir, [], named=True))
+        config["SoloNamed"] = named
+        config["SoloRoster"] = named or supports_roster(binary, run_dir, genes)
+        if not config["SoloRoster"]:
+            log("This decider could not confirm the roster. AI fix will play ForwardSettle and ProdMaxxer.")
     # The clock and the picture are the person's.
     config.update({"DebugTimeScale": None, "DebugTimeScaleAB": None, "VSyncABTurns": None,
                    "SoloDiag": args.diag,
@@ -241,7 +285,11 @@ def _needs_helper(item: Path) -> bool:
             raise ValueError("AI fix changed while checking it")
         if "CIVVIS_LINEUP" not in setup:
             raise ValueError("Missing Choose AI setting")
-        for key in rivals.BONUS_LEVELS:
+        # Version 9 has every native level, including assisted Prince.
+        # It needs no helper while Steam is still distributing version 10.
+        old = info.getroot().get("version") == "9"
+        available = tuple(k for k in rivals.BONUS_LEVELS if not (old and k == "fair4"))
+        for key in available:
             if f"'{key}'" not in setup:
                 raise ValueError(f"Missing bonus choice {key}")
         # The companion lets the player choose any level after it starts.
@@ -269,9 +317,11 @@ def _needs_helper(item: Path) -> bool:
                 raise ValueError(f"Missing InGame context for {name}")
             criterion = active[0].get("criteria")
             if name in ("CivvisBonuses.lua", "CivvisBonuses.sql", "CivvisOpening.sql"):
-                expected = rivals.EXACT_LEVELS if name == "CivvisOpening.sql" else rivals.BONUS_LEVELS
+                expected = set(rivals.EXACT_LEVELS if name == "CivvisOpening.sql" else available)
+                if old:
+                    expected.discard("fair4")
                 actual = levels.get(criterion, set())
-                if actual.intersection((*rivals.BONUS_LEVELS, "difficulty")) != set(expected):
+                if actual.intersection((*rivals.BONUS_LEVELS, "difficulty")) != expected:
                     raise ValueError(f"Incorrect difficulty choices for {name}")
             elif name == "CivvisVotes.sql":
                 if criterion not in rules:
@@ -347,7 +397,8 @@ class Status:
         self.errors.clear()
         self.pending.clear()
         self.alive(event.get("alive_seats", self.assigned), phase="playing", lineup=event.get("lineup"),
-                   turn=event.get("turn"), requested=event.get("requested_difficulty"), levels={})
+                   turn=event.get("turn"), requested=event.get("requested_difficulty"),
+                   fair_prince=event.get("fair_prince") is True, levels={})
 
     def warnings(self, seats: list[int]) -> dict:
         return dict(bonus_error=not self.errors.isdisjoint(seats),
@@ -378,7 +429,9 @@ class Status:
                 status, step = event.get("status"), event.get("level")
                 if status in ("applied", "carried") and type(step) is int and -3 <= step <= 6:
                     changes["levels"] = {**levels, str(seat): step + 4}
-                    if requested and step + 4 != requested:
+                    wrong_prince = requested == 4 and self.now.get("fair_prince", False) != (
+                        event.get("fair_prince") is True)
+                    if requested and (step + 4 != requested or wrong_prince):
                         self.errors.add(seat)
                 elif status in ("refused", "failed", "kept"):
                     self.errors.add(seat)
@@ -397,16 +450,60 @@ class Table:
     """The seats of the game that is loaded now, and their workers."""
 
     def __init__(self, run_dir: Path, tag: str, orders_db: Path, binary: Path, genes: list[str],
-                 lanes: dict[str, list[str]], log, victory: str = "civvis"):
+                 lanes: dict[str, list[str]], log, victory: str = "civvis", *, named: bool = False):
         self.run_dir, self.tag, self.orders_db, self.binary = run_dir, tag, orders_db, binary
         self.genes, self.lanes, self.log, self.victory = genes, lanes, log, victory
+        self.named = named
         self.brains: hotseat.Brains | None = None
         self.games = 0
 
+    @staticmethod
+    def site_agents(seats: list[int], event: dict) -> dict[int, str]:
+        """Read the saved Workshop deal by slot, including eliminated rivals.
+
+        The game supplies data, never arguments. Only a deployment ID can
+        reach a worker. If a race disappeared, that seat can still adapt.
+        """
+        dealt = event.get("site_agents")
+        if not isinstance(dealt, dict):
+            return dict.fromkeys(seats, "jack")
+        enabled = {RACES[name] for name in event.get("open", RACES) if name in RACES}
+        agents = {}
+        for seat in seats:
+            key = dealt.get(str(seat))
+            lane = hotseat_options.AGENT_LANES.get(key) if isinstance(key, str) else None
+            if key in ("jack", "forward", "foundry"):
+                agents[seat] = key
+            elif lane in enabled and not (lane == "religious" and seat in event.get("no_religion", ())):
+                agents[seat] = key
+            else:
+                agents[seat] = "jack"
+        return agents
+
     def goals(self, seats: list[int], event: dict) -> str | dict[int, str]:
         """Translate Choose AI into the victory target each decision worker receives."""
+        dealt = self.openings(seats, event)
+        saved = event.get("saved_plans")
+        if (not isinstance(saved, dict) or self.victory != "civvis"
+                or event.get("lineup") not in GOAL_LINEUPS):
+            return dealt
+        # A save can have been played by the standalone mod. Carry the
+        # current plan, not the opening it may have left dozens of turns ago.
+        enabled = {RACES[key] for key in event.get("open", RACES) if key in RACES}
+        plans = dict(dealt) if isinstance(dealt, dict) else dict.fromkeys(seats, dealt)
+        for seat in seats:
+            key = saved.get(str(seat))
+            lane = hotseat_options.AGENT_LANES.get(key) if isinstance(key, str) else None
+            if lane in enabled and not (lane == "religious" and seat in event.get("no_religion", ())):
+                plans[seat] = lane
+        return plans
+
+    def openings(self, seats: list[int], event: dict) -> str | dict[int, str]:
+        """Deal a new table or fill seats with no usable saved plan."""
         choice = str(event.get("lineup"))
-        if choice == "jack":
+        if choice == "foundry":
+            return "production"
+        if choice in ("jack", "forward"):
             # --victory civvis leaves each worker free to choose its own path.
             return self.victory
 
@@ -464,11 +561,51 @@ class Table:
             self.log("this game has no computer player for CIVVIS (Choose AI: "
                      f"{event.get('lineup') or 'not set'})")
             return seats
-        goals = self.goals(seats, event)
+        # The game can ask for the very same seat, turn and frame while
+        # we are still stopping the previous workers. Acknowledge only
+        # after the reset. Older items omit the identifier altogether.
+        choice = event.get("lineup")
+        agents = self.site_agents(seats, event) if self.named and choice == "site" else {}
+        if agents:
+            lanes = {**hotseat_options.AGENT_LANES, "forward": "civvis", "foundry": "production"}
+            goals = {seat: lanes[key] for seat, key in agents.items()}
+        else:
+            goals = self.goals(seats, event)
+        plans = goals if isinstance(goals, dict) else dict.fromkeys(seats, goals)
+        if self.named and choice in GOAL_LINEUPS:
+            # Keep the seats and goals of older subscriptions and saves.
+            # Version 9 sends no load_id, so resolve these before the
+            # optional acknowledgement used by newer Workshop builds.
+            agents = {seat: AGENT_FOR_GOAL[goal] for seat, goal in plans.items()}
+        elif self.named and choice in (*hotseat_options.AGENT_LANES, "forward", "foundry"):
+            # A disabled victory or an excluded Prophet seat goes adaptive.
+            agents = {seat: "jack" if goal == "civvis" and choice != "forward" else choice
+                      for seat, goal in plans.items()}
+        load_id = event.get("load_id")
+        if isinstance(load_id, str) and re.fullmatch(r"[0-9A-F]{32}", load_id):
+            with contextlib.closing(sqlite3.connect(self.orders_db)) as db, db:
+                db.execute("CREATE TABLE IF NOT EXISTS solo_load (run TEXT PRIMARY KEY, load_id TEXT NOT NULL)")
+                if self.games == 1:
+                    # An explicit --tag can reuse a previous session's database.
+                    db.execute("DELETE FROM ready")
+                    db.execute("DELETE FROM orders WHERE frame < 990")
+                db.execute("INSERT OR REPLACE INTO solo_load VALUES (?, ?)", (self.tag, load_id))
+                # Save the assigned specialties in the same transaction as
+                # the load acknowledgement. Never pick up an earlier draw.
+                if choice in GOAL_LINEUPS:
+                    db.execute("CREATE TABLE IF NOT EXISTS solo_plans (load_key TEXT, seat INTEGER, plan TEXT)")
+                    db.execute("DELETE FROM solo_plans")
+                    db.executemany("INSERT INTO solo_plans VALUES (?, ?, ?)",
+                                   [(load_id, seat, AGENT_FOR_GOAL[goal])
+                                    for seat, goal in plans.items() if goal in RACES.values()])
         self.brains = hotseat.Brains(self.run_dir, self.tag, seats, self.orders_db, self.binary,
-                                     goals, self.log, self.genes, 0.01, wake_stdin=True,
+                                     goals, self.log, [] if agents else self.genes, 0.01, wake_stdin=True,
                                      prewarm=True, explain=False)
-        self.brains.lane_treatments = self.lanes
+        if agents:
+            self.brains.workshop_agents = agents
+            self.log(f"civvis.ai deployment planners by seat {agents}")
+        else:
+            self.brains.lane_treatments = self.lanes
         self.brains.start_all()
         self.log(f"CIVVIS plays {len(seats)} rival{'s' if len(seats) != 1 else ''} from turn "
                  f"{event.get('turn')} (seats {', '.join(map(str, seats))})")
@@ -651,7 +788,8 @@ def _play_person(args: argparse.Namespace, tag: str, run_dir: Path, log: hotseat
         config = dict(settings, RunTag=tag, HarnessRun=tag, OrdersDb=hotseat.mod_path(orders_db),
                       HarnessFreshSeconds=hotseat.HARNESS_FRESH_S,
                       AgentBodySha256=solo.body_sha256(folder))
-        table = Table(run_dir, tag, orders_db, binary, genes, lanes, log, args.victory)
+        table = Table(run_dir, tag, orders_db, binary, genes, lanes, log, args.victory,
+                      named=settings.get("SoloNamed", False))
         relay = SoloRelay(table, status)
         # A game that was open when its mod folder changed has not read it.
         blind = set(env.game_pids()) if changed else set()

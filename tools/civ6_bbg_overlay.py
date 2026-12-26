@@ -47,6 +47,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
+import civ6_congress as congress  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
 
 OUT = fidelity.REPO / "mods" / "better-balanced-game"
@@ -77,6 +78,8 @@ NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
                      "predictive_systems", "seasteads", "smart_materials")
     },
     ("Improvements", "seaside_resort", "tourism_from"): "Tourism from Gold is not modelled",
+    ("Units", "military_engineer", "requires_building"):
+        "a unit asks for one building here, not for either of two",
 }
 
 # Abilities carried by their amount alone: the mod changed something else about
@@ -89,10 +92,6 @@ STILL_DIFFERENT = {
     "abilities/trait_technology_boost_wonder_era":
         "the mod gives it to Qin, who has China's seat here",
     "abilities/spear_of_fionn_adjust_combat_strength": "the mod gives it only to an attacker",
-    "beliefs/enhancer/defender_of_the_faith/effects/friendly_city_combat_strength":
-        "the mod gives it only to a defender",
-    "beliefs/enhancer/holy_order/effects/religious_unit_faith_discount_pct":
-        "the mod gives Philip II the Missionaries' half as well",
     "civs/Zulu/effects/formation_combat_strength": "the mod asks for Mobilization",
     "promotions/battlecry/effects/attack_vs_melee_ranged":
         "the mod adds Recon units, Warrior Monks and Nihangs",
@@ -102,16 +101,61 @@ STILL_DIFFERENT = {
 
 # What the site says an entry does, where that states a number the mod changed.
 HALVES = (
-    "Paid in two halves: +{0}% {1} from {2} buildings in a city of 13 Population, and "
-    "+{0}% where the {2} earns {3} {1} from its own adjacency. The effect value is the "
-    "sum; city_yields splits it (src/game/city/yield_sources.rs)."
+    "+{0}% {1} from {2} buildings in a city of 13 Population or more, and another +{0}% "
+    "where the {2} earns {3} {1} or more from its own adjacency."
 )
 NOTES = {
     "beliefs/pantheon/city_patron_goddess":
         "+40% Production toward districts in cities with no specialty district",
     "beliefs/pantheon/god_of_the_forge":
-        "+30% production toward ancient/classical military units",
+        "+30% Production toward Ancient and Classical era military units",
     "beliefs/pantheon/monument_to_the_gods": "+20% Production toward wonders",
+    "beliefs/pantheon/dance_of_the_aurora":
+        "Holy Sites get +1 Faith from adjacent flat Tundra tiles",
+    "beliefs/pantheon/divine_spark":
+        "+1 Great Scientist point from Campuses, +1 Great Prophet point from Holy Sites, "
+        "+1 Great Writer point from Theater Squares with an Amphitheater, and +1 Great "
+        "Engineer point from Industrial Zones with a Workshop",
+    "beliefs/pantheon/earth_goddess":
+        "+1 Faith from tiles with Charming or better Appeal, except the City Center",
+    "beliefs/pantheon/fertility_rites":
+        "+1 Food from Wheat, Cattle, Rice, and Maize; +2 Housing in cities whose City Center "
+        "has no fresh water",
+    "beliefs/pantheon/god_of_craftsmen":
+        "+1 Production and +1 Faith from improved Strategic resources, and +1 of the resource "
+        "each turn from every improved source",
+    "beliefs/pantheon/god_of_healing": "+1 Culture from Fishing Boats",
+    "beliefs/pantheon/god_of_war":
+        "+1 Great General point from cities with a Barracks or Stable and +1 with a Military "
+        "Academy; +1 Great Admiral point with a Lighthouse and +1 with a Seaport; +1 Great "
+        "Merchant point with a Market and +1 with a Stock Exchange",
+    "beliefs/pantheon/goddess_of_fire":
+        "+3 Faith from Geothermal Fissures, +1 from Volcanic Soil, and +2 from every tile "
+        "next to a volcano",
+    "beliefs/pantheon/goddess_of_the_hunt": "+1 Food and +2 Gold from Camps",
+    "beliefs/pantheon/initiation_rites":
+        "A free Warrior in the Capital; training a military or support unit gives Faith worth "
+        "25% of its Production cost",
+    "beliefs/pantheon/lady_of_the_reeds_and_marshes":
+        "+1 Production from Marsh, Oasis, and wetland Natural Wonder tiles, and from "
+        "Floodplains that are improved or hold the City Center",
+    "beliefs/pantheon/religious_idols":
+        "+3 Faith and +3 Gold from Mines over Luxury and Bonus resources",
+    "beliefs/pantheon/religious_settlements":
+        "+20% Production toward Settlers; new cities start with 2 more tiles; border expansion "
+        "is 50% faster",
+    "beliefs/pantheon/river_goddess": "+1 Amenity and +1 Faith from Holy Sites beside a River",
+    "beliefs/pantheon/sacred_path":
+        "Holy Sites get +1 Faith from adjacent Rainforest, Woods, and Marsh tiles",
+    "beliefs/pantheon/stone_circles": "+1 Faith and +1 Production from Quarries",
+    "beliefs/founder/tithe":
+        "+2 Gold for each city following this religion, and +1 more with Theology",
+    "beliefs/founder/pilgrimage":
+        "+2 Faith for each city following this religion, and +1 more with Theology",
+    "beliefs/founder/world_church":
+        "+1 Culture for every 3 followers of this religion in other civilizations' cities",
+    "beliefs/founder/cross_cultural_dialogue":
+        "+1 Science for every 3 followers of this religion in other civilizations' cities",
     "beliefs/founder/lay_ministry":
         "+2 Faith for each Holy Site and +2 Culture for each Theater Square in cities "
         "following this religion",
@@ -121,22 +165,52 @@ NOTES = {
     "beliefs/follower/feed_the_world":
         "Shrines provide +2 Food and Temples +4, and each +1 Housing",
     "beliefs/enhancer/defender_of_the_faith":
-        "+3 Combat Strength near friendly cities following this religion",
+        "+3 Combat Strength for your units that are attacked on the land of your own cities "
+        "that follow this religion",
+    "beliefs/enhancer/holy_waters":
+        "+20 healing for the founder's units near any city following this religion",
+    "beliefs/follower/jesuit_education":
+        "Can purchase Campus and Theater Square buildings with Faith, and the ones every "
+        "civilization has cost 15% less to buy",
+    "beliefs/follower/religious_community": "Shrines provide +5 Gold and Temples +10",
+    "beliefs/follower/warrior_monks":
+        "Cities with a Shrine can purchase Warrior Monks with Faith, whoever owns the city; "
+        "completing a Holy Site triggers a Culture Bomb",
+    "beliefs/follower/work_ethic": "Shrines provide +2 Production and Temples +4",
+    "beliefs/follower/zen_meditation": "+1 Amenity in cities with at least 1 specialty district",
     "beliefs/enhancer/holy_order": "Missionary and Apostle purchases cost 25% less",
     "beliefs/enhancer/just_war":
-        "+5 Combat Strength near foreign cities following this religion",
-    "policies/agoge": "+50% Production toward early melee, anti-cavalry, ranged, and Recon units.",
+        "+5 Combat Strength for your units on the land of another player's city that follows "
+        "this religion",
+    "beliefs/worship/cathedral":
+        "Unlocks the Cathedral: +3 Faith, and a slot for any Great Work",
+    "beliefs/worship/dar_e_mehr":
+        "Unlocks the Dar-e Mehr: +3 Faith and +3 Culture, and +1 Faith more for each era "
+        "since it was built or last repaired",
+    "beliefs/worship/gurdwara":
+        "Unlocks the Gurdwara: +3 Faith, +3 Food and +1 Housing",
+    "beliefs/worship/meeting_house":
+        "Unlocks the Meeting House: +3 Faith and +3 Production",
+    "beliefs/worship/synagogue":
+        "Unlocks the Synagogue: +9 Faith",
+    "beliefs/worship/wat":
+        "Unlocks the Wat: +3 Faith and +3 Science",
+    "policies/agoge":
+        "+50% Production toward Ancient and Classical melee, anti-cavalry, ranged and recon"
+        " units.",
     "policies/arms_race": "+25% Production toward nuclear and thermonuclear devices.",
     "policies/battlefield_medicine":
         "Units heal 10 more each turn in enemy and neutral territory.",
     "policies/caravansaries":
         "+2 Gold from all Trade Routes, and +1 Production from international ones.",
     "policies/collectivization":
-        "Domestic routes gain +4 Food and +4 Production, and all Trade Routes +4 Gold.",
+        "+4 Food and +4 Production from each Trade Route between your own cities, and +4 Gold"
+        " from all Trade Routes.",
     "policies/colonial_offices":
         "+15% growth, +10% Production, and +3 Loyalty in cities 8 or more tiles from the Capital.",
     "policies/colonial_taxes":
         "+25% Gold and +10% Production in cities 8 or more tiles from the Capital.",
+    "policies/communications_office": "+2 Loyalty a turn in each city with a Governor.",
     "policies/craftsmen":
         "+50% Industrial Zone adjacency bonuses, and +2 Production in cities with an "
         "Industrial Zone.",
@@ -149,16 +223,18 @@ NOTES = {
         "+2 Horses and +2 Iron each turn once they are revealed, and one more from each "
         "improved source.",
     "policies/feudal_contract":
-        "+50% Production toward pre-Industrial melee, anti-cavalry, ranged, and Recon units.",
+        "+50% Production toward melee, anti-cavalry, ranged and recon units up to the"
+        " Renaissance era.",
     "policies/force_modernization":
-        "50% Gold and resource discount on unit upgrades, and 50% fewer resources to train units.",
+        "Upgrading a unit costs 50% less Gold and 50% fewer Strategic resources, and training"
+        " one costs 50% fewer of them too.",
     "policies/grande_armee":
-        "+50% Production toward melee, anti-cavalry, ranged, and Recon units through the "
-        "Industrial era.",
+        "+50% Production toward melee, anti-cavalry, ranged and recon units up to the"
+        " Industrial era.",
     "policies/gunboat_diplomacy":
-        "+4 Influence per turn, and +1 Gold from each Envoy at city-states.",
+        "+4 Influence points a turn, and +1 Gold for each Envoy you have at a city-state.",
     "policies/hard_shell_explosives":
-        "+50% Production toward siege units through the Renaissance era.",
+        "+50% Production toward siege units up to the Renaissance era.",
     "policies/insulae": "+1 Housing in cities with at least 1 specialty district.",
     "policies/kolkhoz": "+2 Food and +2 Production for each Campus and Industrial Zone.",
     "policies/liberalism": "+1 Amenity in cities with at least 1 specialty district.",
@@ -167,37 +243,38 @@ NOTES = {
     "policies/military_command_center":
         "+30% Production toward Encampments, Harbors, Aerodromes, and their buildings.",
     "policies/military_first":
-        "+50% Production toward melee, anti-cavalry, ranged, and Recon units of every era.",
+        "+50% Production toward melee, anti-cavalry, ranged and recon units of every era.",
     "policies/military_research":
         "+1 Science from Armories, Shipyards, and Medieval Walls, and +2 from Military "
         "Academies, Seaports, Hangars, and Renaissance Walls.",
-    "policies/military_standardization": "45% Gold discount on unit upgrades.",
+    "policies/military_standardization": "Upgrading a unit costs 45% less Gold.",
     "policies/modern_drill":
-        "+50% Production toward melee, anti-cavalry, ranged, and Recon units through the "
-        "Modern era.",
+        "+50% Production toward melee, anti-cavalry, ranged and recon units up to the Modern"
+        " era.",
     "policies/natural_philosophy":
         "+50% Campus adjacency bonuses, and +1 Science in cities with a Campus.",
-    "policies/naval_guilds":
-        "+100% Production toward naval units through the Medieval era, except Carriers.",
+    "policies/naval_guilds": "+100% Production toward naval units up to the Medieval era.",
     "policies/naval_infrastructure":
         "+50% Harbor adjacency bonuses, and +2 Gold in cities with a Harbor.",
     "policies/praetorium":
-        "Governors provide +4 Loyalty to their city, and conquered cities have +20% Production.",
+        "+4 Loyalty a turn in each city with a Governor, and +20% Production in cities you"
+        " conquered.",
     "policies/prosperity_pact": "+5 Alliance Points each turn with every ally.",
     "policies/raj":
         "Trade Routes to city-states earn +2 Gold, Science, Culture, and Faith, and +1 Food "
         "and Production.",
     "policies/religious_orders":
-        "+5 theological Combat Strength for religious units, and they spread 50% more in "
-        "cities of other civilizations.",
+        "+5 Religious Strength for your religious units, and they spread 50% more in cities"
+        " of other civilizations.",
     "policies/resource_management":
         "+2 Aluminum and +2 Oil each turn once they are revealed, and one more from each "
         "improved source. +2 Production on improved strategic resources.",
     "policies/retinues":
-        "50% resource discount on unit upgrades, and 50% fewer resources to train units.",
-    "policies/siege": "+50% Production toward siege units through the Medieval era.",
-    "policies/sovereign_state": "Open borders with every city-state.",
-    "policies/sports_media": "+100% Theater adjacency and +1 Amenity in every city.",
+        "Upgrading a unit costs 50% fewer Strategic resources, and so does training one.",
+    "policies/siege": "+50% Production toward siege units up to the Medieval era.",
+    "policies/sovereign_state": "Your units can enter the territory of every city-state.",
+    "policies/sports_media":
+        "+100% Theater Square adjacency bonuses, and +1 Amenity in every city.",
     "policies/strategic_air_force":
         "+50% Production toward fighters from the Modern era, and bombers and Carriers from "
         "the Atomic era.",
@@ -209,8 +286,9 @@ NOTES = {
     "policies/trench_warfare": "+50% Production toward siege units of every era.",
     "policies/triangular_trade":
         "+4 Gold and +1 Faith from Trade Routes, and +1 Production from international ones.",
-    "policies/bastions": "+6 City Defense.",
-    "policies/defense_of_motherland": "+50% late support-unit Production.",
+    "policies/bastions": "+6 Defense Strength for your cities.",
+    "policies/defense_of_motherland":
+        "+50% Production toward support units of the Modern era and later.",
     "policies/free_market": HALVES.format(100, "Gold", "Commercial Hub", 4),
     "governments/autocracy":
         "+1 to every yield for a Government Plaza, a Diplomatic Quarter and each building in"
@@ -249,88 +327,155 @@ NOTES = {
         " +100% toward the Campus, Harbor, Industrial Zone and Spaceport and their buildings."
         " 40% less Tourism to and from other governments.",
     "policies/gov_autocracy":
-        "Autocratic Legacy gives +1 to every yield for a Government Plaza, a Diplomatic"
-        " Quarter and each building in them, and +1 Food and +1 Production from a Monument"
-        " in a city with a specialty district, after leaving Autocracy.",
+        "+1 to every yield for a Government Plaza, a Diplomatic Quarter and each building in"
+        " them, and +1 Food and +1 Production from a Monument in a city with a specialty"
+        " district: from Autocracy, kept under another government.",
     "policies/gov_oligarchy":
-        "Oligarchic Legacy gives a unit +1 Combat Strength for each promotion it has, and"
-        " +40% combat experience, after leaving Oligarchy.",
+        "+1 Combat Strength for each promotion a unit has, and +40% combat experience: from"
+        " Oligarchy, kept under another government.",
     "policies/gov_monarchy":
-        "Monarchic Legacy gives +1 Housing per level of Walls and +2 Culture from"
-        " Renaissance Walls, after leaving Monarchy.",
+        "+1 Housing for each level of Walls, and +2 Culture from Renaissance Walls: from"
+        " Monarchy, kept under another government.",
     "policies/gov_merchant_republic":
-        "The Merchant Republic's Legacy gives +10% Gold in cities with a Governor and +1"
-        " Movement for ships and embarked units, after leaving Merchant Republic.",
+        "+10% Gold in cities with a Governor, and +1 Movement for ships and embarked units:"
+        " from Merchant Republic, kept under another government.",
     "policies/gov_fascism":
-        "Fascist Legacy gives +5 Combat Strength outside your own territory, after leaving"
-        " Fascism.",
+        "+5 Combat Strength outside your own territory: from Fascism, kept under another"
+        " government.",
     "policies/gov_democracy":
-        "Democratic Legacy gives +5 Food, +2 Production and +4 Gold to both ends of Trade"
-        " Routes with allies and city-states we are Suzerain of, after leaving Democracy.",
+        "+5 Food, +2 Production and +4 Gold for both cities from each Trade Route to an ally"
+        " or to a city-state you are Suzerain of: from Democracy, kept under another"
+        " government.",
     "promotions/ambush": "+15 Combat Strength.",
     "promotions/battlecry": "+5 Combat Strength when attacking melee and ranged units.",
     "promotions/embolon": "+5 Combat Strength against naval units.",
     "promotions/garrison": "+7 Combat Strength while in a district or a Fort.",
     "policies/gov_communism":
-        "Communist Legacy gives +1 Production per citizen in cities with a Governor, after "
-        "leaving Communism.",
+        "+1 Production for each Citizen in cities with a Governor: from Communism, kept under"
+        " another government.",
     "policies/grand_opera": HALVES.format(100, "Culture", "Theater Square", 3),
-    "policies/limes": "+50% Production toward defensive buildings.",
-    "policies/martial_law": "50% more war weariness and +10 garrison Loyalty.",
-    "policies/professional_army": "40% Gold discount on unit upgrades.",
+    "policies/limes": "+50% Production toward Walls of every level.",
+    "policies/martial_law":
+        "+10 Loyalty a turn in each city with a military unit in its City Center or"
+        " Encampment, but 50% more war weariness.",
+    "policies/professional_army": "Upgrading a unit costs 40% less Gold.",
     "policies/rationalism": HALVES.format(50, "Science", "Campus", 3),
     "policies/simultaneum": HALVES.format(100, "Faith", "Holy Site", 3),
     "promotions/cobra_strike": "+7 Combat Strength.",
     "promotions/exploding_palms": "+5 Combat Strength.",
     "promotions/line_of_battle": "+5 Ranged Strength against naval units.",
-    "civs/Australia": (
-        "twice the Production for 10 turns after another civilization declares war on him or "
-        "he liberates a city",
-        "half as much Production again for 10 turns after he liberates a city",
-    ),
-    "civs/Byzantium": ("+3 combat and religious", "+2 combat and religious"),
-    "civs/China": ("give 50% (vs 40%)", "give 45% (vs 40%)"),
-    "civs/Cree": (
-        "Pottery brings a Trader and one more Trade Route", "Pottery brings one more Trade Route"
-    ),
-    "civs/England": (
-        "+20% production toward Industrial Zone buildings, powered buildings pay 4 more",
-        "powered buildings pay 3 more",
-    ),
-    "civs/Ethiopia": (
-        "Council of Ministers: +4 combat strength on Hills",
-        "Council of Ministers: a city on Hills or on a resource turns 10% of its Faith into "
-        "Science and into Culture as well",
-    ),
-    "civs/Gaul": ("cost as Culture.", "cost as Culture once he has Bronze Working."),
-    "civs/Georgia": ("Faith worth 50%", "Faith worth 100%"),
-    "civs/Hungary": (
-        "+2 movement and +5 combat strength and cost 75% less to upgrade, and a levy brings 2 "
-        "Envoys",
-        "+1 movement and cost 75% less to upgrade, and a levy brings an Envoy",
-    ),
-    "civs/Japan": ("+5 combat strength on the coast", "+3 combat strength on the coast"),
-    "civs/Khmer": ("+1 Amenity and a Faith a citizen", "+1 Amenity"),
-    "civs/Macedon": (
-        "when he takes a city with a World Wonder",
-        "when he takes a city with a World Wonder; a unit's kill pays Science worth 40% of the "
-        "dead unit's strength",
-    ),
-    "civs/Mapuche": (
-        "+10 combat strength against Free Cities and civilizations in a Golden Age",
-        "+3 combat strength against civilizations in a Golden Age",
-    ),
-    "civs/Mongolia": ("for light and heavy cavalry and Keshigs", "for light cavalry and Keshigs"),
-    "civs/Ottomans": ("+5 combat strength against districts", "+3 combat strength against districts"),
-    "civs/Persia": (
-        "2 more Movement for 10 turns after he declares a Surprise War",
-        "+3 combat strength for units that attack",
-    ),
-    "civs/Sumeria": (
-        "levying city-state units costs half",
-        "levying city-state units costs half. Gilgamesh: +1 combat strength and +2 Influence a "
-        "turn for each level of his strongest alliance",
-    ),
+    "civs/Australia": [
+        (
+            "Twice the Production for 10 turns after another civilization declares war on "
+            "Australia, and after Australia liberates a city",
+            "Half as much Production again for 10 turns after Australia liberates a city",
+        ),
+    ],
+    "civs/Byzantium": [
+        ("+3 Combat Strength and Religious", "+2 Combat Strength and Religious"),
+    ],
+    "civs/China": [
+        ("pays 50% of", "pays 45% of"),
+    ],
+    "civs/Cree": [
+        ("Pottery brings a Trader and one more", "Pottery brings one more"),
+    ],
+    "civs/England": [
+        ("+20% Production toward Industrial Zone buildings. Military", "Military"),
+        ("pays 4 more", "pays 3 more"),
+    ],
+    "civs/Ethiopia": [
+        (
+            "+4 Combat Strength in fights over Hills. A city on Hills also makes Science and "
+            "Culture, each worth 15%",
+            "A city on Hills or on a resource also makes Science and Culture, each worth 10%",
+        ),
+    ],
+    "civs/Gaul": [
+        (
+            "as Culture. Melee, anti-cavalry and ranged units have +2",
+            "as Culture, once Gaul has Bronze Working. Melee and anti-cavalry units have +1",
+        ),
+    ],
+    "civs/Georgia": [
+        ("Faith worth 50%", "Faith worth 100%"),
+    ],
+    "civs/Germany": [
+        ("against city-states", "against city-states and against unique units"),
+    ],
+    "civs/Hungary": [
+        ("+2 Movement and +5 Combat Strength, and cost", "+1 Movement and cost"),
+        ("brings 2 Envoys", "brings an Envoy"),
+    ],
+    "civs/Japan": [
+        ("+5 Combat Strength", "+3 Combat Strength"),
+    ],
+    "civs/Khmer": [
+        ("+1 Amenity and +1 Faith for each citizen", "+1 Amenity"),
+    ],
+    "civs/Macedon": [
+        (
+            "with a World Wonder.",
+            "with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength.",
+        ),
+    ],
+    "civs/Mapuche": [
+        (
+            "+10 Combat Strength against Free Cities and civilizations",
+            "+3 Combat Strength against civilizations",
+        ),
+    ],
+    "civs/Maya": [
+        ("start with a Builder and make 10%", "make 5%"),
+        ("make 15% less", "make 10% less"),
+        ("+5 Combat Strength", "+3 Combat Strength"),
+    ],
+    "civs/Mongolia": [
+        (
+            "Light and heavy cavalry and Keshigs have +3 Combat Strength, and can",
+            "Light cavalry and Keshigs have +3 Combat Strength. They and heavy cavalry can",
+        ),
+    ],
+    "civs/Ottomans": [
+        ("+5 Combat Strength against districts", "+3 Combat Strength against districts"),
+    ],
+    "civs/Persia": [
+        (
+            "+2 Movement for 10 turns after declaring a Surprise War, which causes",
+            "+3 Combat Strength for units that attack. A Surprise War causes",
+        ),
+    ],
+    "civs/Scythia": [
+        (
+            "+5 Combat Strength when attacking a wounded unit",
+            "+3 Combat Strength when attacking a wounded unit, +5 from the Medieval Era",
+        ),
+    ],
+    "civs/Spain": [
+        ("+5 Combat Strength and Religious", "+3 Combat Strength and Religious"),
+    ],
+    "civs/Sumeria": [
+        (
+            "Against an enemy they share, Sumeria and its ally have +5 Combat Strength, both "
+            "get what either pillages, and their units learn from each other's fights within 5 "
+            "tiles.",
+            "+1 Combat Strength and +2 Influence a turn for each level of its strongest "
+            "alliance.",
+        ),
+    ],
+    "civs/Vietnam": [
+        (
+            "+10 Combat Strength on Vietnam's own land and +5 elsewhere",
+            "+4 Combat Strength on Vietnam's own land and +2 elsewhere",
+        ),
+        (
+            "+2 Movement on Vietnam's own land and +1 elsewhere",
+            "+2 Movement on Vietnam's own land; elsewhere only a Voi Chiến has more, +1",
+        ),
+    ],
+    "civs/Zulu": [
+        ("Both have 5 more", "Both have 2 more"),
+    ],
 }
 
 
@@ -657,10 +802,15 @@ class Ours:
         put(self.file("parameters")["happiness"][band], field, value)
         return True
 
+    def _worldcongress(self, name: str, field: str, value) -> bool:
+        return congress.write(self.file("parameters")["world_congress"][name], field, value)
+
     def remove(self, table: str, entry: str) -> bool:
         """Drop a row the mod drops. False when CIVVIS has no such row."""
         if table == "Happinesses":
             rows = self.file("parameters")["happiness"]
+        elif table == "WorldCongress":
+            rows = self.file("parameters")["world_congress"]
         elif table in FILES:
             rows = self.file(FILES[table])
         else:
@@ -799,7 +949,7 @@ FILES = {
 }
 
 # What a district can be next to, besides another district
-# (``Rules::adjacency_count_of``).
+# (``Kinds::of_key``).
 ADJACENCY_KINDS = frozenset(
     """self river mountain forest rainforest natural_wonder reef
     great_barrier_reef geothermal_fissure pamukkale district city_center wonder
@@ -846,11 +996,12 @@ def rewrite_notes(ours: Ours, changed: set[str]) -> list[str]:
         entry = ours.file(name)
         for key in keys:
             entry = entry[key]
-        if isinstance(words, tuple):
-            old, new = words
-            if entry["note"].count(old) != 1:
-                raise SystemExit(f"{path}: its note does not say {old!r} once")
-            words = entry["note"].replace(old, new)
+        if isinstance(words, list):
+            swaps, words = words, entry["note"]
+            for old, new in swaps:
+                if words.count(old) != 1:
+                    raise SystemExit(f"{path}: its note does not say {old!r} once")
+                words = words.replace(old, new)
         entry["note"] = words
     stale = set()
     for path in changed:

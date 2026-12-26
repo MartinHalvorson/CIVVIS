@@ -8,10 +8,11 @@
 //! no row here costs one `None` check.
 
 use super::*;
+use crate::game::adjacency::Kinds;
 
 /// The civilizations with a row, some of them for one of their leaders only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum LeaderYields {
+pub(in crate::game) enum LeaderYields {
     /// Lady Six Sky: `OBJECT_IS_6_TILES_FROM_CAPITAL_NOT_CAPITAL` +10% of all
     /// six yields, `OBJECT_IS_7_OR_MORE_TILES_FROM_CAPITAL` -15%.
     Maya,
@@ -34,7 +35,8 @@ pub(super) enum LeaderYields {
     Suleiman,
     /// Yongle: a Science, a Culture and two Gold a citizen from 10 citizens.
     Yongle,
-    /// Theodora: a Holy Site's Faith adjacency is paid again as Culture.
+    /// Theodora: a Holy Site's Faith adjacency is paid again as Culture, and a
+    /// Farm pays the Holy Site or Hippodrome beside it a Faith.
     Theodora,
     /// Victoria, Age of Steam: +10% Production in a city for each of its
     /// Workshop, Factory and Power Plant.
@@ -93,7 +95,11 @@ impl LeaderYields {
 
 impl Game {
     /// `row` if the leader `pid` plays is the one it belongs to.
-    pub(super) fn leader_yields(&self, pid: usize, row: LeaderYields) -> Option<LeaderYields> {
+    pub(in crate::game) fn leader_yields(
+        &self,
+        pid: usize,
+        row: LeaderYields,
+    ) -> Option<LeaderYields> {
         let Some((leader, by_default)) = row.leader() else {
             return Some(row);
         };
@@ -115,9 +121,16 @@ impl Game {
                 }
                 ys.food += self.holy_site_faith_adjacency(city);
             }
-            LeaderYields::Theodora => ys.culture += self.holy_site_faith_adjacency(city),
+            LeaderYields::Theodora => {
+                ys.culture += self.holy_site_faith_adjacency(city);
+                ys.faith += self.hippodrome_farm_faith(city);
+            }
             LeaderYields::Ethiopia => ys.faith += self.improved_resource_copies_squared(city),
-            LeaderYields::Gitarja if self.city_is_coastal(city) => ys.faith += 2.0,
+            LeaderYields::Gitarja
+                if city.keepsakes.water_came_late == 0 && self.city_is_coastal(city) =>
+            {
+                ys.faith += 2.0;
+            }
             LeaderYields::SwanKing => {
                 for &wonder in city.wonders.values() {
                     ys.culture += self.swan_king_culture(city.owner, wonder);
@@ -264,11 +277,11 @@ impl Game {
     }
 
     /// The Culture Ludwig is paid for the Wonder at `at`. A City Center beside
-    /// it counts as a district, as it does for every other adjacency.
+    /// it counts as a district, as it does for every other adjacency, and so does
+    /// a pillaged district: the row is one of `adjacency/leaders.rs`'s kind.
     fn swan_king_culture(&self, pid: usize, at: Pos) -> f64 {
-        let (_, neighbors) = self.district_neighbors_at(at);
-        self.rules.abilities.ludwig_wonder_adjacency
-            * self.neighbor_districts(Some(pid), &neighbors, None).general as f64
+        let districts = self.surroundings(pid, at).count(Kinds::ANY_DISTRICT);
+        self.rules.abilities.ludwig_wonder_adjacency * districts as f64
     }
 
     /// `LUDWIG_CULTURE_TOURISM_DISTRICTS`: with Castles, a Wonder and a
@@ -337,34 +350,12 @@ impl Game {
         faith
     }
 
-    /// The sum over the city's improved resources of how many copies of each
-    /// it has improved. A resource under the City Center or a district, and
-    /// one whose improvement is pillaged, pays nothing.
+    /// The sum over the city's improved resources of the square of how many
+    /// plots of each it has improved.
     fn improved_resource_copies_squared(&self, city: &City) -> f64 {
-        let mut copies: Vec<(Name, u32)> = Vec::new();
-        for &position in &city.owned_tiles {
-            let Some(tile) = self.map.get(position) else {
-                continue;
-            };
-            let (Some(resource), Some(improvement)) = (tile.resource, tile.improvement) else {
-                continue;
-            };
-            if tile.pillaged
-                || tile.district.is_some()
-                || position == city.pos
-                || !self.improvement_connects_resource(improvement, resource)
-            {
-                continue;
-            }
-            match copies.iter_mut().find(|(name, _)| *name == resource) {
-                Some((_, count)) => *count += 1,
-                None => copies.push((resource, 1)),
-            }
-        }
-        copies
-            .iter()
-            .map(|&(_, count)| f64::from(count * count))
-            .sum()
+        let improved = self.resources_improved_in(city);
+        let squares = improved.iter().map(|&(_, plots)| f64::from(plots * plots));
+        squares.sum()
     }
 }
 

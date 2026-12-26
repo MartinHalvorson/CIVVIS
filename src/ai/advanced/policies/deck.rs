@@ -107,6 +107,9 @@ pub(super) struct Deck {
     /// In a league game, what each seated card the plan does not name is worth, and
     /// each of the plan's own that asks for a seat. Empty in any other.
     pub(super) measured: BTreeMap<Name, f64>,
+    /// `republican-legacy-claims-its-seat`: what Republican Legacy, each seated card and each
+    /// card that asks for a seat is worth. Empty with the gene off.
+    pub(super) beside_the_legacy: BTreeMap<Name, f64>,
     /// Cards kept because the army is paid with them, and the reason to log.
     pub(super) kept_for_the_army: BTreeMap<Name, String>,
 }
@@ -298,6 +301,7 @@ impl AdvancedAi {
         let now = self.policy_outlook(g, pid, strategy);
         let mut deck = self.wanted_cards(g, &now);
         self.measure_the_league_deck(g, &now, &mut deck);
+        self.measure_the_legacy(g, &now, &mut deck);
         self.drop_cards_that_no_longer_suit(g, &now, &deck);
         self.seat_the_wanted(g, &now, &mut deck);
     }

@@ -1,0 +1,374 @@
+//! What a district is paid for its neighbours: by the rules of its own, and by
+//! its owner's leader, Wonders, pantheon, Governors and policy cards.
+
+use super::leaders::{LeaderAdjacency, GAUL_MINE};
+use super::surroundings::{Kinds, Look, Surroundings};
+use super::tables::{AdjacencyFamily, AdjacencyRow, AdjacencyTables, DistrictPay};
+use super::PlanAssumption;
+use crate::game::{AdjacencySource, City, Game};
+use crate::name::{AsName, Name};
+use crate::rules::Yields;
+use crate::world::Tile;
+use crate::Pos;
+
+/// The sum so far, with a line for each source where somebody asked for them.
+#[derive(Default)]
+pub(super) struct Earned<'a> {
+    pub(super) total: Yields,
+    lines: Option<&'a mut Vec<AdjacencySource>>,
+}
+
+impl<'a> Earned<'a> {
+    fn new(lines: Option<&'a mut Vec<AdjacencySource>>) -> Self {
+        let total = Yields::default();
+        Self { total, lines }
+    }
+
+    /// `count` neighbours pay `paid`, which was `raw` before the rounding.
+    #[inline]
+    fn pay(&mut self, source: &str, count: usize, paid: Yields, raw: Yields) {
+        self.total.add(paid);
+        if let Some(lines) = self.lines.as_deref_mut() {
+            lines.push(AdjacencySource {
+                source: source.to_string(),
+                count,
+                percent: 0.0,
+                yields: paid,
+                raw,
+            });
+        }
+    }
+
+    /// An absent source has no line. One neighbour can be worth a fraction,
+    /// which the line shows though it pays nothing.
+    #[inline]
+    pub(super) fn rows(&mut self, rows: &[AdjacencyRow], around: &Surroundings) {
+        for row in rows {
+            let count = around.count(row.kind);
+            if count > 0 {
+                let raw = row.each.times(count as f64);
+                self.pay(&row.source, count, raw.trunc(), raw);
+            }
+        }
+    }
+
+    /// What a leader's own rule adds to the ordinary ones.
+    pub(super) fn leader(
+        &mut self,
+        rule: LeaderAdjacency,
+        family: AdjacencyFamily,
+        around: &Surroundings,
+    ) {
+        let (count, gained, raw) = rule.gained(around);
+        if gained != 0.0 {
+            let (paid, raw) = (family.earns(gained), family.earns(raw));
+            self.pay("leader_adjacency", count, paid, raw);
+        }
+    }
+
+    /// So many hundredths of everything above, once more.
+    fn percent(&mut self, percent: f64) {
+        let bonus = self.total.times(percent / 100.0);
+        if bonus == Yields::default() {
+            return;
+        }
+        self.total.add(bonus);
+        if let Some(lines) = self.lines.as_deref_mut() {
+            lines.push(AdjacencySource {
+                source: "adjacency_bonus".to_string(),
+                count: 0,
+                percent,
+                yields: bonus,
+                raw: bonus,
+            });
+        }
+    }
+}
+
+/// Whose rules pay a district besides its own.
+#[derive(Clone, Copy)]
+enum Payee<'a> {
+    /// The city that holds the plot.
+    City(&'a City),
+    /// Whoever would found a city there, by the rules of their civilization.
+    Settler(usize),
+    Nobody,
+}
+
+impl Payee<'_> {
+    fn pid(self) -> Option<usize> {
+        match self {
+            Self::City(city) => Some(city.owner),
+            Self::Settler(pid) => Some(pid),
+            Self::Nobody => None,
+        }
+    }
+}
+
+/// How the question differs from what a district earns where it stands.
+#[derive(Clone, Copy, Default)]
+struct Supposing<'a> {
+    plan: PlanAssumption,
+    /// Who would found on a plot that nobody owns yet.
+    settler: Option<usize>,
+    /// This tile in the place of the one at its position.
+    placed: Option<&'a Tile>,
+    /// Without the cards and Governors that pay a share of it again.
+    before_shares: bool,
+}
+
+impl Game {
+    /// Every line of a district's adjacency ledger, in ruleset order, so the
+    /// interface can show a player where each point came from instead of only
+    /// the total.  Modifiers (Gaul's mines, a doubling policy card) are lines
+    /// of their own.
+    pub fn district_adjacency_sources(
+        &self,
+        dname: impl AsName,
+        dpos: Pos,
+    ) -> Vec<AdjacencySource> {
+        let mut detail = Vec::new();
+        self.district_adjacency(dname, dpos, Some(&mut detail));
+        detail
+    }
+
+    /// What a district earns from its neighbours where it stands.
+    pub(in crate::game) fn district_adjacency(
+        &self,
+        dname: impl AsName,
+        dpos: Pos,
+        detail: Option<&mut Vec<AdjacencySource>>,
+    ) -> Yields {
+        self.district_adjacency_assuming(dname, dpos, None, detail)
+    }
+
+    /// [`Game::district_adjacency`] with planning assumptions layered in — an
+    /// assumed city center (settlement planning) and foundations counted as
+    /// the districts they will become (build-order planning).
+    pub(crate) fn district_adjacency_assuming(
+        &self,
+        dname: impl AsName,
+        dpos: Pos,
+        assume: Option<&PlanAssumption>,
+        detail: Option<&mut Vec<AdjacencySource>>,
+    ) -> Yields {
+        let plan = assume.copied().unwrap_or_default();
+        let supposing = Supposing {
+            plan,
+            ..Supposing::default()
+        };
+        self.adjacency_supposing(dname.as_name(), dpos, supposing, detail)
+    }
+
+    /// [`Game::district_adjacency_assuming`] with `placed` in the place of the
+    /// tile at its position.
+    pub(crate) fn district_adjacency_beside(
+        &self,
+        dname: Name,
+        dpos: Pos,
+        plan: PlanAssumption,
+        detail: Option<&mut Vec<AdjacencySource>>,
+        placed: &Tile,
+    ) -> Yields {
+        let supposing = Supposing {
+            plan,
+            placed: Some(placed),
+            ..Supposing::default()
+        };
+        self.adjacency_supposing(dname, dpos, supposing, detail)
+    }
+
+    /// [`Game::district_adjacency_assuming`], where a plot that nobody owns yet
+    /// is judged for `settler`, who would found there.
+    pub(super) fn district_adjacency_for_settler(
+        &self,
+        dname: Name,
+        dpos: Pos,
+        plan: PlanAssumption,
+        detail: Option<&mut Vec<AdjacencySource>>,
+        settler: usize,
+    ) -> Yields {
+        let supposing = Supposing {
+            plan,
+            settler: Some(settler),
+            ..Supposing::default()
+        };
+        self.adjacency_supposing(dname, dpos, supposing, detail)
+    }
+
+    /// Base adjacency of a placed district, excluding the final percentage
+    /// doubling/bonus card (`adjacency_bonus`): what Rationalism, Free Market,
+    /// Grand Opera and Simultaneum check.
+    pub(in crate::game) fn district_base_adjacency(&self, dname: Name, dpos: Pos) -> Yields {
+        let supposing = Supposing {
+            before_shares: true,
+            ..Supposing::default()
+        };
+        self.adjacency_supposing(dname, dpos, supposing, None)
+    }
+
+    fn adjacency_supposing(
+        &self,
+        dname: Name,
+        dpos: Pos,
+        supposing: Supposing,
+        detail: Option<&mut Vec<AdjacencySource>>,
+    ) -> Yields {
+        let tables = AdjacencyTables::get(&self.rules);
+        let district = &tables.districts[dname];
+        let Some(index) = self.map.tiles.index_of(dpos) else {
+            return Yields::default();
+        };
+        if district.rows.is_empty() {
+            return Yields::default();
+        }
+        let plot = &self.map.tiles.values().as_slice()[index];
+        let city = plot.owner_city.and_then(|city| self.cities.get(&city));
+        let payee = match (city, supposing.settler) {
+            (Some(city), _) => Payee::City(city),
+            (None, Some(pid)) => Payee::Settler(pid),
+            (None, None) => Payee::Nobody,
+        };
+        let neighbors = self.neighbors_at(index).map(|(tile, city)| {
+            let placed = supposing.placed.filter(|it| it.pos == tile.pos);
+            (placed.unwrap_or(tile), city)
+        });
+        let look = Look::new(self, &tables.kinds, payee.pid(), supposing.plan);
+        let mut earned = Earned::new(detail);
+        let around = look.around(plot, neighbors);
+        self.earn_adjacency(district, plot, payee, &around, &mut earned);
+        if let Some(city) = city.filter(|_| !supposing.before_shares) {
+            self.earn_shares(city, district, &mut earned);
+        }
+        earned.total
+    }
+
+    /// What the neighbours pay a district of `city` at `plot`, or of nobody's,
+    /// as it stands.
+    #[inline]
+    pub(in crate::game) fn standing_adjacency(
+        &self,
+        district: &DistrictPay,
+        plot: &Tile,
+        city: Option<&City>,
+        around: &Surroundings,
+    ) -> Yields {
+        let mut earned = Earned::default();
+        let payee = city.map_or(Payee::Nobody, Payee::City);
+        self.earn_adjacency(district, plot, payee, around, &mut earned);
+        if let Some(city) = city {
+            self.earn_shares(city, district, &mut earned);
+        }
+        earned.total
+    }
+
+    /// What `district` earns before the cards and Governors that pay a share of
+    /// it again ([`Game::earn_shares`]).
+    #[inline]
+    fn earn_adjacency(
+        &self,
+        district: &DistrictPay,
+        plot: &Tile,
+        payee: Payee,
+        around: &Surroundings,
+        earned: &mut Earned,
+    ) {
+        earned.rows(&district.rows, around);
+        let (Some(family), Some(pid)) = (district.family, payee.pid()) else {
+            return;
+        };
+        if let Some(rule) = self.leader_adjacency(pid, family) {
+            earned.leader(rule, family, around);
+        }
+        if let Some(points) = self.appeal_adjacency(pid, family, plot.pos) {
+            earned.pay("appeal", 1, points, points);
+        }
+        if let Payee::City(city) = payee {
+            self.earn_from_empire(city, family, around, earned);
+        }
+    }
+
+    /// What Gaul's Mines, a Wonder and a pantheon pay for the neighbours of one
+    /// of the city's districts.
+    #[inline]
+    fn earn_from_empire(
+        &self,
+        city: &City,
+        family: AdjacencyFamily,
+        around: &Surroundings,
+        earned: &mut Earned,
+    ) {
+        use AdjacencyFamily::{CommercialHub, HolySite, IndustrialZone, TheaterSquare};
+        let player = &self.players[city.owner];
+        let mines = around.count(Kinds::ANY_MINE);
+        let minor = (mines as f64 * GAUL_MINE).trunc();
+        if minor > 0.0 && player.civ == "Gaul" {
+            let paid = family.earns(minor);
+            earned.pay("gaul_mine", mines, paid, paid);
+        }
+        let mountains = around.count(Kinds::MOUNTAIN);
+        if mountains > 0 && matches!(family, CommercialHub | IndustrialZone | TheaterSquare) {
+            let effect = crate::name!("mountain_commercial_industrial_theater_adjacency");
+            if self.empire_wonder_effect(city.owner, effect) > 0.0 {
+                let paid = family.earns(mountains as f64);
+                earned.pay("wonder_mountain", mountains, paid, paid);
+            }
+        }
+        if family != HolySite {
+            return;
+        }
+        if let Some(pantheon) = &player.pantheon {
+            let tables = AdjacencyTables::get(&self.rules);
+            if let Some(rows) = tables.pantheons.get(pantheon.as_str()) {
+                earned.rows(rows, around);
+            }
+        }
+        let forests = around.count(Kinds::FOREST);
+        if forests > 0 {
+            let each = self.city_building_effect(city, crate::name!("holy_site_woods_adjacency"));
+            let paid = family.earns(forests as f64 * each);
+            if paid != Yields::default() {
+                earned.pay("building_woods", forests, paid, paid);
+            }
+        }
+    }
+
+    /// The policy cards, the Governor and the city-state that pay a share of
+    /// what a district of `city` earns again.
+    #[inline]
+    fn earn_shares(&self, city: &City, district: &DistrictPay, earned: &mut Earned) {
+        use AdjacencyFamily::{CommercialHub, Harbor, TheaterSquare};
+        let Some(family) = district.family else {
+            return;
+        };
+        // Nothing times anything is nothing, but whoever traces the cards wants
+        // to know which were asked.
+        if earned.total == Yields::default() && !self.query_memo.policy_reads_on.get() {
+            return;
+        }
+        let pid = city.owner;
+        let player = &self.players[pid];
+        let mut percent = self.policy_effect(pid, family.card_effect());
+        if matches!(family, CommercialHub | Harbor) {
+            let effect = crate::name!("commercial_harbor_adjacency_pct");
+            percent += self.governor_effect(pid, city.id, effect);
+        }
+        if family == TheaterSquare
+            && !player.alliances.is_empty()
+            && self.grants_city_state_unique_bonus(pid, "Vilnius")
+        {
+            percent += 50.0 * self.highest_active_alliance_level(pid) as f64;
+        }
+        if percent != 0.0 {
+            earned.percent(percent);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "owned_adjacency_tests.rs"]
+mod owned_adjacency_tests;
+
+#[cfg(test)]
+#[path = "resource_sight_tests.rs"]
+mod resource_sight_tests;

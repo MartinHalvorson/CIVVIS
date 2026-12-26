@@ -22,6 +22,7 @@ impl Game {
     pub(in crate::game) fn transfer_city(&mut self, cid: u32, new_owner: usize, conquest: bool) {
         let old = self.cities[&cid].owner;
         debug_assert_ne!(old, new_owner, "a city passes to somebody else");
+        self.compare_district_families_for_a_new_city(new_owner);
         let had_palace = self.palace_before_handover(cid, new_owner);
         self.tell_of_handover(cid, new_owner, conquest);
         let works = self.housed_great_works(old).get(&cid).cloned();
@@ -112,10 +113,27 @@ impl Game {
     /// The city is `owner`'s, and nothing is left of how its last owner came by it or of what
     /// they were doing with it.
     pub(super) fn pass_to(&mut self, cid: u32, owner: usize) {
+        // What the new owner's Great People have given their Universities and
+        // the like never comes to this one.
+        let missed = self.great_person_building_yields(owner);
+        self.move_to_the_list_of(cid, owner);
         let city = self.cities.get_mut(&cid).unwrap();
         city.owner = owner;
+        city.keepsakes.missed = missed;
+        // The new owner's bonuses and its Lighthouse's are handed out anew.
+        city.keepsakes.sea_came_late = 0;
+        city.keepsakes.water_came_late = 0;
+        city.keepsakes.lighthouse_came_first = 0;
         for held in &city.owned_tiles {
-            self.map.tiles.get_mut(held).unwrap().still_walked = false;
+            let tile = self.map.tiles.get_mut(held).unwrap();
+            tile.still_walked = false;
+            // An improvement is whoever has the land's.
+            tile.improvement_owner = tile.improvement.map(|_| owner);
+        }
+        for player in self.players.iter_mut() {
+            player
+                .artemis_outlived
+                .retain(|kept| !city.owned_tiles.contains(kept));
         }
         city.queue.clear();
         city.production_progress

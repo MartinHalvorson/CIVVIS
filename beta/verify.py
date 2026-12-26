@@ -1292,7 +1292,7 @@ def check_world(file: pathlib.Path, seed: str, version: str, view: int | None) -
     if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest()[:16] != version:
         raise Refused(f"the baked {file.name} is not the file the shim asks for")
     baked = json.loads(gzip.decompress(file.read_bytes()))
-    if not (all(isinstance(baked.get(part), dict) for part in ("state", "rules", "gene_program"))
+    if not (all(isinstance(baked.get(part), dict) for part in ("state", "rules"))
             and baked["state"].get("seed") == int(seed)
             and (view is None or baked["state"].get("view_player") == view)):
         raise Refused(f"the baked {file.name} is not what the shim reads")
@@ -1345,7 +1345,8 @@ def check_openings(lane: Lane) -> Openings:
 def check_pictures(lane: Lane) -> None:
     """Every picture the viewer and the landing page ask for ships beside
     them, by its version, and every file a chart page keeps figures in."""
-    asset_urls = re.findall(r'''["'](assets/[^"']+)["']''', lane.page)
+    asset = re.compile(r'''["'](assets/[^"']+)["']''')
+    asset_urls = asset.findall(lane.page)
     if not asset_urls:
         raise Refused("the published viewer contains no atlas references")
     for asset_url in asset_urls:
@@ -1356,7 +1357,25 @@ def check_pictures(lane: Lane) -> None:
     # atlases. Reference-driven rather than a pinned filename list, because
     # each lane carries its own revision's art.
     home_page = lane.read("home/index.html") if "home" in lane.pages else ""
-    for asset_url in re.findall(r'''["'](assets/[^"']+)["']''', home_page):
+    # Home sits one level below the lane root. Older prefetch scripts
+    # prepend that step in JS, newer ones include it in both addresses.
+    # In either case the shim names the exact pair, in fetch order.
+    prefetch = re.search(r"<script data-engine-prefetch>(.*?)</script>", home_page, re.DOTALL)
+    if prefetch:
+        script = prefetch.group(1)
+        try:
+            hints = shim_constants(script, "parts")
+        except ValueError as error:
+            raise Refused("the landing page has unreadable engine parts") from error
+        if hints:
+            parts = (lane.shim_table("ENGINE_HALVES", "the landing page expects an engine in two parts")
+                     if "ENGINE_HALVES" in lane.shim else None)
+            up = "" if 'new URL("../" + part,' in script else "../"
+            expected = [up + parts[name] for name in ("first", "second")] if parts else []
+            if hints != [expected]:
+                raise Refused("the landing page prefetches different engine parts from its shim")
+        home_page = home_page[:prefetch.start()] + home_page[prefetch.end():]
+    for asset_url in asset.findall(home_page):
         if not lane.holds_picture(asset_url, "home/"):
             raise Refused(f"the landing page has a missing, unversioned, or mismatched photograph: {asset_url}")
     problem = rest_problem(lane.folder, lane.pages)

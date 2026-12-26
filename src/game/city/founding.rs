@@ -55,6 +55,7 @@ impl City {
             occupied_from: None,
             occupation_grievance: None,
             won_in_war: false,
+            roster_place: 0,
             held_before: None,
             freed_by: None,
             asks_to_join: false,
@@ -69,7 +70,7 @@ impl City {
 impl Game {
     pub(crate) fn found_city_for(&mut self, pid: usize, pos: Pos, name: Option<String>) -> u32 {
         let (cid, for_the_crown) = self.raise_city(pid, pos, name);
-        self.recount_districts_at_a_founding(pid);
+        self.compare_district_families_for_a_new_city(pid);
         if for_the_crown {
             self.grant_strongest(pid, pos, |class| class == "melee");
         }
@@ -99,7 +100,7 @@ impl Game {
         let is_minor = self.players[pid].is_minor;
         let cid = self.stand_city(pid, pos);
         self.cities.get_mut(&cid).unwrap().name = name.clone();
-        self.claim_mother_russia_tiles(cid);
+        self.claim_opening_tiles(cid);
         let opening = self.cities[&cid].owned_tiles.clone();
         self.take_sites_inside(cid, &opening);
         if self.cities[&cid].is_capital {
@@ -132,6 +133,24 @@ impl Game {
         }
     }
 
+    /// The place the next city of `pid`'s takes in the list of them, taken now. In 330 logged
+    /// games it was the place left empty last (160 of 162), or else the next one (2,544 of 2,544).
+    fn next_city_place(&mut self, pid: usize) -> u16 {
+        let held = self.cities.with_ids_for_owner(pid, <[u32]>::len);
+        let empty = &mut self.players[pid].empty_roster_places;
+        empty.pop().unwrap_or(held as u16)
+    }
+
+    /// City `cid` leaves its place in its owner's list and takes one in `owner`'s. Call it before
+    /// the city is theirs.
+    pub(in crate::game) fn move_to_the_list_of(&mut self, cid: u32, owner: usize) {
+        let place = self.next_city_place(owner);
+        let city = self.cities.get_mut(&cid).unwrap();
+        let left = std::mem::replace(&mut city.roster_place, place);
+        let old = city.owner;
+        self.players[old].empty_roster_places.push(left);
+    }
+
     /// The city `pid` has at `pos` once it is founded, and the land it opens with. It has no
     /// name, and nobody hears of it.
     pub(in crate::game) fn stand_city(&mut self, pid: usize, pos: Pos) -> u32 {
@@ -139,6 +158,7 @@ impl Game {
         let cid = self.next_id;
         self.next_id += 1;
         let mut city = City::new(cid, pid, pos);
+        city.roster_place = self.next_city_place(pid);
         city.is_capital = is_major
             && !self
                 .cities

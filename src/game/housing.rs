@@ -10,10 +10,8 @@
 
 use std::sync::OnceLock;
 
-use super::amenities::{
-    amenity_rule_tables, BLDG_META_ANY_HOUSING, BLDG_META_CITY_CENTER, BLDG_META_SHRINE_FAMILY,
-    BLDG_META_TEMPLE_FAMILY, BLDG_META_WALL, LATER_HOUSING,
-};
+use super::amenities::tables::{amenity_rule_tables, AmenityRuleTables, LATER_HOUSING};
+use super::city::placed_districts::Seat;
 use super::*;
 
 #[cfg(test)]
@@ -50,6 +48,8 @@ struct HousingNames {
     coast: Name,
     ocean: Name,
     aqueduct: Name,
+    encampment: Name,
+    holy_site: Name,
     neighborhood: Name,
     neighborhood_aqueduct_housing: Name,
     river_holy_site_housing: Name,
@@ -74,6 +74,8 @@ impl HousingNames {
             coast: crate::name!("coast"),
             ocean: crate::name!("ocean"),
             aqueduct: crate::name!("aqueduct"),
+            encampment: crate::name!("encampment"),
+            holy_site: crate::name!("holy_site"),
             neighborhood: crate::name!("neighborhood"),
             neighborhood_aqueduct_housing: crate::name!("neighborhood_aqueduct_housing"),
             river_holy_site_housing: crate::name!("river_holy_site_housing"),
@@ -106,6 +108,44 @@ impl Game {
             && self.grants_city_state_unique_bonus(pid, "Mohenjo-Daro")
     }
 
+    /// Water a ship may enter, a lake's included. Under Sea Ice there is none.
+    #[inline]
+    pub(crate) fn is_open_water(&self, tile: &Tile) -> bool {
+        self.rules.is_water(tile) && self.rules.is_passable(tile)
+    }
+
+    /// Open water that is no lake.
+    #[inline]
+    pub(crate) fn is_open_sea(&self, tile: &Tile) -> bool {
+        let names = HousingNames::get();
+        (tile.terrain == names.coast || tile.terrain == names.ocean) && self.rules.is_passable(tile)
+    }
+
+    /// Water that makes the land beside it coastal (`Plot::IsCoastalLand`): the open
+    /// sea, and a lake that is a Natural Wonder. The game asks for a body of 10 plots,
+    /// and the Dead Sea has the size of the land it was laid on.
+    #[inline]
+    pub(crate) fn makes_a_coast(&self, tile: &Tile) -> bool {
+        self.is_open_sea(tile)
+            || tile
+                .feature
+                .is_some_and(|feature| self.rules.features[feature].lake)
+    }
+
+    /// Whether one of the plots beside `pos` is what `wanted` asks for.
+    #[inline]
+    pub(crate) fn plot_borders(&self, pos: Pos, wanted: impl Fn(&Tile) -> bool) -> bool {
+        let Some(index) = self.map.tiles.index_of(pos) else {
+            return false;
+        };
+        let tiles = self.map.tiles.values().as_slice();
+        match self.map.cached_neighbor_indices() {
+            Some(adj) => (adj[index].as_slice().iter()).any(|&n| wanted(&tiles[n as usize])),
+            None => (self.map.neighbor_indices(index).as_slice().iter())
+                .any(|&n| wanted(&tiles[n as usize])),
+        }
+    }
+
     #[inline]
     pub(crate) fn city_site_water_indexed(
         &self,
@@ -125,9 +165,6 @@ impl Game {
         let mut fresh = mohenjo_daro || observed_fresh.unwrap_or_else(|| center.has_river());
         let need_fresh_nbr = observed_fresh.is_none() && !fresh;
         let mut coastal = false;
-        let names = HousingNames::get();
-        let coast = names.coast;
-        let ocean = names.ocean;
         let fallback_nbrs;
         let nbrs = match self.map.cached_neighbor_indices() {
             Some(adj) => adj[index].as_slice(),
@@ -141,7 +178,7 @@ impl Game {
             if need_fresh_nbr && !fresh && self.rules.is_fresh_water_source(t) {
                 fresh = true;
             }
-            if !coastal && (t.terrain == coast || t.terrain == ocean) {
+            if !coastal && self.makes_a_coast(t) {
                 coastal = true;
             }
             if coastal && (!need_fresh_nbr || fresh) {
@@ -170,6 +207,22 @@ impl Game {
     /// `city_housing` reads it from here.
     pub(super) fn city_water(&self, city: &City) -> (bool, bool) {
         self.city_site_water(city.owner, city.pos)
+    }
+
+    /// `BBG_FERTILITY_HOUSING_MODIFIER`, the league's Fertility Rites: Housing where
+    /// the City Center's own plot has no fresh water.
+    fn pantheon_dry_city_housing(&self, city: &City) -> f64 {
+        let housing = self.pantheon_effect(city.owner, crate::name!("dry_city_housing"));
+        if housing == 0.0 {
+            return 0.0;
+        }
+        let site = self.map.tiles.index_of(city.pos);
+        let watered = site.is_some_and(|i| self.city_site_water_indexed(city.pos, i, false).0);
+        if watered {
+            0.0
+        } else {
+            housing
+        }
     }
 
     /// The housing a city centre carries before any building, improvement or
@@ -248,7 +301,7 @@ impl Game {
     pub fn city_housing_sources(&self, city: &City) -> HousingSources {
         // The citizen plan and the growth and production forecasts often
         // price the same city. Only the stored city can use its id as a key
-        // in `query_memo.housing` / `kept_housing_sources`, since a projected
+        // in `memo.housing` / `kept_housing_sources`, since a projected
         // city may carry that id with a different set of plots or buildings.
         // A policy trace needs every original lookup.
         if self.query_memo.policy_reads_on.get() {
@@ -258,23 +311,17 @@ impl Game {
             std::ptr::eq(stored, city) || stored_city_matches_fields(stored, city)
         });
         if is_stored_city {
-            if let Some(memo) = self.query_memo.housing.borrow().as_ref() {
-                if let Some(&cached) = memo.get(&city.id) {
-                    return cached;
-                }
+            if let Some(cached) = self.memo.housing.get(&city.id) {
+                return cached;
             }
             if let Some(kept) = self.kept_housing_sources(city) {
-                if let Some(memo) = self.query_memo.housing.borrow_mut().as_mut() {
-                    memo.insert(city.id, kept);
-                }
+                self.memo.housing.keep(city.id, kept);
                 return kept;
             }
         }
         let sources = self.city_housing_sources_uncached(city);
         if is_stored_city {
-            if let Some(memo) = self.query_memo.housing.borrow_mut().as_mut() {
-                memo.insert(city.id, sources);
-            }
+            self.memo.housing.keep(city.id, sources);
             self.keep_housing_sources(city, sources);
         }
         sources
@@ -290,6 +337,9 @@ impl Game {
         let (fresh, coastal) = self.city_water(city);
         let owner = city.owner;
         let player = &self.players[owner];
+        if player.pantheon.is_some() {
+            s.buildings += self.pantheon_dry_city_housing(city);
+        }
         // The Audience Chamber asks for an established Governor, and Civil
         // Prestige for one with two titles: 19 of 19 live postings with two
         // or more were paid on the turn established, 0 of 12 with one.
@@ -321,7 +371,7 @@ impl Game {
         let slot_slice = self.map.tiles.slot_slice();
         let tiles = self.map.tiles.values().as_slice();
         let mut active_fam_mask = 0u64;
-        let mut active_fams = [tables.encampment; 16];
+        let mut active_fams = [names.encampment; 16];
         let mut active_fams_len = 0usize;
         let mut active_fams_overflow = false;
         if !city.districts.0.is_empty() {
@@ -329,23 +379,17 @@ impl Game {
                 if positions.is_empty() {
                     continue;
                 }
-                let drow = tables.district_entry(district);
-                let family = drow
-                    .map(|d| d.family)
-                    .unwrap_or_else(|| self.district_family(district));
-                if city.encampment_pillaged && family == tables.encampment {
+                let drow = &tables.districts[district];
+                let family = drow.family;
+                if city.encampment_pillaged && family == names.encampment {
                     continue;
                 }
-                let is_specialty = drow
-                    .map(|d| d.specialty)
-                    .unwrap_or_else(|| self.rules.districts[district].specialty);
+                let is_specialty = drow.specialty;
                 let is_aqueduct = family == names.aqueduct;
-                let is_holy_site = family == tables.holy_site;
+                let is_holy_site = family == names.holy_site;
                 let is_gov_housing_fam =
                     has_city_governor && (family == names.neighborhood || is_aqueduct);
-                let simple_base = drow
-                    .filter(|d| !d.has_appeal_housing)
-                    .map(|d| d.base_housing);
+                let simple_base = (!drow.has_appeal_housing).then_some(drow.base_housing);
                 let mut any_active = false;
                 for &position in positions {
                     let tile = if dense_flat && position.1 >= 0 && position.1 < map_height {
@@ -435,50 +479,44 @@ impl Game {
             let mut has_active_temple = false;
             let check_religious = !city.pressure.is_empty();
             for b in &city.buildings {
-                let (mflags, entry_opt) = tables.building_housing_meta(*b);
-                let need_housing = (mflags & BLDG_META_ANY_HOUSING) != 0;
-                let need_wall = count_walls && (mflags & BLDG_META_WALL) != 0;
-                let need_shrine = check_religious
-                    && !has_active_shrine
-                    && (mflags & BLDG_META_SHRINE_FAMILY) != 0;
-                let need_temple = check_religious
-                    && !has_active_temple
-                    && (mflags & BLDG_META_TEMPLE_FAMILY) != 0;
+                let Some(row) = tables.building_housing.get_interned(*b) else {
+                    continue;
+                };
+                let need_housing = row.base != 0.0 || row.coastal != 0.0 || row.governor != 0.0;
+                let need_wall = count_walls && row.wall;
+                let need_shrine = check_religious && !has_active_shrine && row.shrine;
+                let need_temple = check_religious && !has_active_temple && row.temple;
                 if !need_housing && !need_wall && !need_shrine && !need_temple {
                     continue;
                 }
                 if has_pillaged && city.pillaged_buildings.contains(b) {
                     continue;
                 }
-                let district_active = if (mflags & BLDG_META_CITY_CENTER) != 0 {
-                    true
-                } else if let Some(fam) = entry_opt.and_then(|e| e.district_family) {
-                    if (active_fam_mask & (1u64 << (fam.id() & 63))) == 0 {
-                        false
-                    } else if !active_fams_overflow {
-                        active_fams[..active_fams_len].contains(&fam)
-                    } else {
+                let district_active = match row.seat {
+                    Seat::CityCenter => true,
+                    Seat::District(_) if active_fams_overflow => {
                         self.building_district_is_active(city, b)
                     }
-                } else {
-                    self.building_district_is_active(city, b)
+                    Seat::District(family) => {
+                        (active_fam_mask & (1u64 << (family.id() & 63))) != 0
+                            && active_fams[..active_fams_len].contains(&family)
+                    }
                 };
                 if !district_active {
                     continue;
                 }
-                if need_housing {
-                    if let Some(row) = entry_opt {
-                        s.buildings += row.base;
-                        // A Lighthouse's 2 more asks for a coast tile beside
-                        // the city, and a lake is one. The housing a city has
-                        // from its site asks for the sea.
-                        if row.coastal != 0.0 && self.city_is_coastal(city) {
-                            s.buildings += row.coastal;
-                        }
-                        if governor_titles >= 1 {
-                            s.buildings += row.governor;
-                        }
-                    }
+                s.buildings += row.base;
+                // A Lighthouse's 2 more asks for a coast tile beside the
+                // city, and a lake is one. The housing a city has from its
+                // site asks for the sea.
+                if row.coastal != 0.0
+                    && city.keepsakes.lighthouse_came_first == 0
+                    && self.city_is_coastal(city)
+                {
+                    s.buildings += row.coastal;
+                }
+                if governor_titles >= 1 {
+                    s.buildings += row.governor;
                 }
                 if need_wall {
                     active_wall_levels += 1.0;
@@ -513,37 +551,27 @@ impl Game {
         }
         if !city.wonders.is_empty() {
             for (wonder, _) in city.working_wonders() {
-                s.buildings += tables.wonder_housing(*wonder);
+                s.buildings += tables.wonders[*wonder].housing;
             }
         }
         if self.cities.player_has_any_wonder(owner) {
             s.buildings += self.empire_wonder_effect(owner, names.empire_housing);
         }
-        if player.attached_modifiers.is_empty() && !self.query_memo.policy_reads_on.get() {
-            if !player.policies.is_empty() && player.anarchy_turns == 0 {
-                let p_sums = tables.sum_policy_housing(&player.policies);
-                s.civics += p_sums[0];
-                if specialty_districts >= 2 {
-                    s.civics += p_sums[1];
-                }
-                if specialty_districts >= 3 {
-                    s.civics += p_sums[2];
-                }
-                if p_sums[3] != 0.0 && specialty_districts >= 1 {
-                    s.civics += p_sums[3];
-                }
-                if governor_titles >= 2 {
-                    s.civics += p_sums[4];
-                }
-                s.civics += p_sums[5] * specialty_districts as f64;
-            }
-        } else if !player.policies.is_empty()
-            || !player.attached_modifiers.is_empty()
-            || self.query_memo.policy_reads_on.get()
-        {
-            s.civics +=
-                self.city_policy_housing_slow(owner, specialty_districts, governor_titles, names);
+        let cards = self.card_effects(owner, &tables.card_housing);
+        s.civics += cards.of(names.city_housing);
+        if specialty_districts >= 1 {
+            s.civics += cards.of(names.housing_at_1_district);
         }
+        if specialty_districts >= 2 {
+            s.civics += cards.of(names.housing_at_2_districts);
+        }
+        if specialty_districts >= 3 {
+            s.civics += cards.of(names.housing_at_3_districts);
+        }
+        if governor_titles >= 2 {
+            s.civics += cards.of(names.governor_housing);
+        }
+        s.civics += cards.of(names.housing_per_specialty_district) * specialty_districts as f64;
         if !city.products.is_empty() || !self.game_modes.is_empty() {
             s.other += self.city_resource_industry_effects(city).housing;
         }
@@ -591,34 +619,19 @@ impl Game {
             let Some(improvement) = tile.improvement.filter(|_| !tile.pillaged) else {
                 continue;
             };
-            let imp_lookup = tables.imp_housing(improvement);
-            if matches!(imp_lookup, Some(None)) {
+            let Some(row) = tables.improvement_housing.get_interned(improvement) else {
                 continue;
-            }
+            };
             if crate::hex::wdistance(city.pos, pos, map_width) > 3 {
                 continue;
             }
-            match imp_lookup {
-                Some(Some(entry)) => {
-                    total += entry.base;
-                    if entry.has_later {
-                        let known =
-                            later.get_or_insert_with(|| self.later_housing_known(owner, names));
-                        for (more, known) in entry.later.iter().zip(known) {
-                            if *known {
-                                total += more;
-                            }
-                        }
+            total += row.base;
+            if row.has_later {
+                let known = later.get_or_insert_with(|| self.later_housing_known(owner, names));
+                for (more, known) in row.later.iter().zip(known) {
+                    if *known {
+                        total += more;
                     }
-                }
-                Some(None) => unreachable!(),
-                None => {
-                    total += self.city_improvement_housing_uncached_entry(
-                        owner,
-                        improvement,
-                        names,
-                        &mut later,
-                    );
                 }
             }
         }
@@ -631,40 +644,16 @@ impl Game {
         owner: usize,
         names: &HousingNames,
     ) -> [bool; LATER_HOUSING.len()] {
-        let bits = self.player_tech_civic_bits(owner);
+        let player = &self.players[owner];
         std::array::from_fn(|at| {
-            if LATER_HOUSING[at].2 {
-                self.has_tech_with_bits(owner, bits, names.later[at])
+            let is_tech = LATER_HOUSING[at].2;
+            let known = if is_tech {
+                &player.techs
             } else {
-                self.has_civic_with_bits(owner, bits, names.later[at])
-            }
+                &player.civics
+            };
+            known.contains(&names.later[at])
         })
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn city_improvement_housing_uncached_entry(
-        &self,
-        owner: usize,
-        improvement: Name,
-        names: &HousingNames,
-        later: &mut Option<[bool; LATER_HOUSING.len()]>,
-    ) -> f64 {
-        let spec = self
-            .rules
-            .improvements
-            .get_interned(improvement)
-            .expect("a placed improvement is in the ruleset");
-        let mut total = spec.housing;
-        if !spec.effects.is_empty() {
-            let known = later.get_or_insert_with(|| self.later_housing_known(owner, names));
-            for ((effect, ..), known) in LATER_HOUSING.into_iter().zip(known) {
-                if *known {
-                    total += spec.effects.get(effect).copied().unwrap_or(0.0);
-                }
-            }
-        }
-        total
     }
 
     #[cold]
@@ -692,10 +681,9 @@ impl Game {
             let Some(improvement) = tile.improvement.filter(|_| !tile.pillaged) else {
                 continue;
             };
-            let imp_lookup = tables.imp_housing(improvement);
-            if matches!(imp_lookup, Some(None)) {
+            let Some(row) = tables.improvement_housing.get_interned(improvement) else {
                 continue;
-            }
+            };
             let dist = if let Some(width) = flat_cylinder_width {
                 crate::hex::wdistance(city.pos, pos, width)
             } else if flat_rectangle {
@@ -706,59 +694,17 @@ impl Game {
             if dist > 3 {
                 continue;
             }
-            match imp_lookup {
-                Some(Some(entry)) => {
-                    total += entry.base;
-                    if entry.has_later {
-                        let known =
-                            later.get_or_insert_with(|| self.later_housing_known(owner, names));
-                        for (more, known) in entry.later.iter().zip(known) {
-                            if *known {
-                                total += more;
-                            }
-                        }
+            total += row.base;
+            if row.has_later {
+                let known = later.get_or_insert_with(|| self.later_housing_known(owner, names));
+                for (more, known) in row.later.iter().zip(known) {
+                    if *known {
+                        total += more;
                     }
-                }
-                Some(None) => unreachable!(),
-                None => {
-                    total += self.city_improvement_housing_uncached_entry(
-                        owner,
-                        improvement,
-                        names,
-                        &mut later,
-                    );
                 }
             }
         }
         total
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn city_policy_housing_slow(
-        &self,
-        owner: usize,
-        specialty_districts: usize,
-        governor_titles: usize,
-        names: &HousingNames,
-    ) -> f64 {
-        let mut civics = self.policy_effect(owner, names.city_housing);
-        if specialty_districts >= 2 {
-            civics += self.policy_effect(owner, names.housing_at_2_districts);
-        }
-        if specialty_districts >= 3 {
-            civics += self.policy_effect(owner, names.housing_at_3_districts);
-        }
-        let legacy = self.policy_effect(owner, names.housing_at_1_district);
-        if legacy != 0.0 && specialty_districts >= 1 {
-            civics += legacy;
-        }
-        if governor_titles >= 2 {
-            civics += self.policy_effect(owner, names.governor_housing);
-        }
-        civics
-            + self.policy_effect(owner, names.housing_per_specialty_district)
-                * specialty_districts as f64
     }
 
     /// Housing left (Housing minus Population) throttles growth at the three

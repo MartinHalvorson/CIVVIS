@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -34,6 +36,11 @@ APP = HERE / "civvis_hotseat_app.py"
 #: Stands in for `civvis_orders --serve`: one JSON answer per turn on stdin.
 FAKE_DECIDER = """#!/usr/bin/env python3
 import json, sys
+if "--workshop-agent" in sys.argv:
+    name = sys.argv[sys.argv.index("--workshop-agent") + 1]
+    print(json.dumps({"kind": "genome", "source": "strategies::planner_named", "strategy": name,
+                      "victory": TARGETS[name], "treatments": ["no-city-limit"],
+                      "production_on": ["another"], "forced": []}), file=sys.stderr, flush=True)
 for line in sys.stdin:
     turn = int(line.strip() or 0)
     print(json.dumps({"turn": turn, "note": "fake decider", "orders": [
@@ -513,11 +520,51 @@ class UninstallTest(unittest.TestCase):
 class SelfcheckTest(unittest.TestCase):
     """The whole self-check from a checkout, deciding with a stand-in binary."""
 
+    def test_every_workshop_picker_strategy_is_exercised(self):
+        setup = HERE / "civ6_control" / "rivals" / "CivvisSetup.sql"
+        choices = set(re.findall(r"\(\s*'CivvisLineups',\s*'(\w+)',", setup.read_text(encoding="utf-8")))
+        self.assertEqual(choices - {"site", "mixed", "split", "strong", "firaxis"},
+                         set(app._workshop_targets()))
+
+    def test_wait_for_this_game_and_reject_an_answer_from_the_last_one(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE ready (run TEXT)")
+        db.execute("INSERT INTO ready VALUES ('seat')")
+        self.assertFalse(app._workshop_loaded(db, "game", "second"))
+        db.execute("CREATE TABLE solo_load (run TEXT, load_id TEXT)")
+        db.execute("INSERT INTO solo_load VALUES ('game', 'first')")
+        self.assertFalse(app._workshop_loaded(db, "game", "second"))
+        db.execute("UPDATE solo_load SET load_id = 'second'")
+        with self.assertRaisesRegex(app.Failed, "survived"):
+            app._workshop_loaded(db, "game", "second")
+        db.execute("DELETE FROM ready")
+        self.assertTrue(app._workshop_loaded(db, "game", "second"))
+
+    def test_orders_alone_cannot_pass_as_the_chosen_planner(self):
+        with tempfile.TemporaryDirectory() as d:
+            seat = Path(d)
+            orders = [("unit", 5, "MOVE_TO", 2, 0), ("research", None, "TECH_MINING", None, None)]
+            row = dict(kind="genome", source="strategies::planner_named", strategy="moonshot",
+                       victory="science", forced=[], treatments=["no-city-limit"], production_on=["another"])
+            with self.assertRaisesRegex(app.Failed, "no planner"):
+                app._check_planner(seat, "moonshot", "science", orders)
+            record = seat / "planner.log"
+            for change in [dict(source="AdvancedAi::new"), dict(strategy="jack"), dict(victory="culture"),
+                           dict(forced=["extra"]), dict(treatments=[]), dict(production_on=["no-city-limit"])]:
+                with self.subTest(change=change), self.assertRaises(app.Failed):
+                    record.write_text(json.dumps({**row, **change}), encoding="utf-8")
+                    app._check_planner(seat, "moonshot", "science", orders)
+            record.write_text(json.dumps(row), encoding="utf-8")
+            result = app._check_planner(seat, "moonshot", "science", orders)
+            self.assertIn("moonshot (science): 2 orders, 2 settings", result)
+            self.assertNotEqual(result, app._check_planner(seat, "moonshot", "science", orders[::-1]))
+
     def test_every_check_passes_and_cleans_up_after_itself(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             decider = base / "civvis_orders"
-            decider.write_text(FAKE_DECIDER)
+            decider.write_text(FAKE_DECIDER.replace("TARGETS", repr(app._workshop_targets())))
             decider.chmod(decider.stat().st_mode | stat.S_IXUSR)
             scratch = base / "scratch"
             outside = base / "players-mods"
@@ -549,6 +596,8 @@ class SelfcheckTest(unittest.TestCase):
             self.assertIn("turn 1: 2 orders", output)
             self.assertRegex(output, r"PASS  single player: .*single_playing -> stopping -> stopped; "
                                      r"\d+ mod files in CivvisSinglePlayer, 2 rivals' engines, 2 orders")
+            pattern = r"^Workshop (\w+) \(\w+\): 2 orders, 2 settings, sha256 [0-9a-f]{64}, orders sha256 [0-9a-f]{64}$"
+            self.assertCountEqual(re.findall(pattern, output, re.M), app._workshop_targets())
             self.assertFalse((scratch / "install" / "DLC" / modinstall.MOD_NAME).exists(),
                              "the mod is uninstalled again")
             self.assertFalse((scratch / "game.lock").exists(), "the lock is released")

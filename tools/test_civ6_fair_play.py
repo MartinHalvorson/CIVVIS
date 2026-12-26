@@ -102,7 +102,11 @@ class FairPlay(unittest.TestCase):
         # allies see test_rivals_become_friends_only_as_a_person_could.
         self.assertEqual(sorted(set(CHANGES.findall(turns))),
                          ["PlayerManager.SetLocalObserverTo", "PlayerManager.SetLocalPlayerAndObserver", "UnitManager.FinishMoves",
-                          "diplomacy:SetHasAllied", "diplomacy:SetHasDeclaredFriendship"])
+                          "diplomacy:SetHasAllied", "diplomacy:SetHasDeclaredFriendship", "player:SetProperty"])
+        # Only the rival's saved AI fix plan may be written. No bonuses,
+        # resources, visibility or game rules belong in the handoff.
+        self.assertEqual(re.findall(r"player:SetProperty\(([^)]*)\)", turns),
+                         ['"CivvisRivalsMemory1", plan .. "|" .. plan .. "|0|0"'])
         self.assertEqual(re.findall(r"PlayerManager\.SetLocalObserverTo\(([^)]*)\)", turns), ["open.person"])
 
     def test_a_rival_declares_only_a_war_the_game_allows(self):
@@ -217,8 +221,14 @@ class FairPlay(unittest.TestCase):
         build = re.search(r"    pub fn build\(&self\) -> Box<dyn Ai \+ Send> \{\n(.*?)\n    \}\n", roster, re.S)
         self.assertIsNotNone(build, "PlayerStrategy::build moved")
         made = re.findall(r"Box::new\((.*?)\)\s*[,\n]", build.group(1))
-        self.assertEqual(made, ["ScriptedSeat::new(BasicAi::new())", "through_fog(AdvancedAi::legacy())", "seated(ai)"],
-                         "a roster row is built some other way; say how it reads the board")
+        self.assertEqual(made, ["ScriptedSeat::new(BasicAi::new())", "through_fog(AdvancedAi::legacy())", "ai"],
+                         "check how this roster row reads the board")
+        # The table and the Workshop both call Named::planner, which seats
+        # the agent through fog. Neither route should change it afterwards.
+        self.assertRegex(build.group(1), r"let ai = named\s*\.planner\(\)\s*\.unwrap_or_else\([^;]+\);\s*Box::new\(ai\)")
+        workshop = re.search(r"pub fn planner_named\([^\n]+\{\n(.*?)\n\}\n", roster, re.S)
+        self.assertIsNotNone(workshop, "planner_named moved")
+        self.assertIn("Ok((named.planner()?, named.written()))", workshop.group(1))
         planner = re.search(r"    fn planner\(&self\) -> Result<AdvancedAi, String> \{\n(.*?)\n    \}\n", roster, re.S)
         self.assertIsNotNone(planner, "Named::planner moved")
         self.assertIn("Ok(seated(ai))", planner.group(1))

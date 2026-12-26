@@ -24,6 +24,7 @@ const WORDS: &[(&str, &str)] = &[
     ("hills_move_cost", "Hills do not slow it"),
     ("ignore_terrain_cost", "No ground slows it"),
     ("ignore_shores", "Going to sea and landing cost it no extra Movement"),
+    ("ignore_rivers", "Crossing a river costs it no extra Movement"),
     ("escort_mobility", "A civilian or support unit that moves with it goes as far as it does"),
     ("force_retreat",
      "Pushes back a defender that survives its attack. One with nowhere to go takes more damage"),
@@ -157,7 +158,7 @@ fn engine_words(id: &str) -> &'static [&'static str] {
             "+10 Combat Strength against a unit whose own Combat Strength is higher",
             "+5 Combat Strength when it attacks a city or an Encampment",
         ],
-        "hetairoi" => &["+5 Combat Strength when it attacks or defends within 1 tile of a Great General on the map"],
+        "hetairoi" => &["+5 Combat Strength when it attacks or defends within 1 tile of a Great General on the map. A simulated game has none there: a General is used the turn it is recruited"],
         "highlander" => &["+5 Combat Strength when the fight is on Hills or in Woods"],
         "hulche" => &["+5 Combat Strength when it attacks a wounded unit"],
         "huszar" => &["+3 Combat Strength for each alliance you have"],
@@ -393,7 +394,7 @@ fn words_for(id: &str, key: &str) -> Option<&'static str> {
 }
 
 /// Whether nobody but Barbarians ever has it.
-fn is_barbarian(id: &str) -> bool {
+pub(super) fn is_barbarian(id: &str) -> bool {
     id.starts_with("barbarian_")
 }
 

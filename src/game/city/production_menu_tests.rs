@@ -19,7 +19,10 @@ fn capital() -> (Game, u32) {
 fn assert_unit_menu(game: &Game, cid: u32) -> Vec<Item> {
     let g = game.clone();
     let mut expected = Vec::new();
+    // One menu asked of every unit says what a menu for each says.
+    let can_train = g.can_train(0, cid);
     for &unit in g.rules.units.keys() {
+        assert_eq!(can_train(unit), g.can_produce(0, cid, &Item::Unit { unit }));
         for item in [
             Item::Unit { unit },
             Item::Formation { unit, formation: 1 },
@@ -118,4 +121,86 @@ fn society_replacement_needs_the_prerequisite_and_a_working_district() {
     assert!(g.can_produce(0, cid, &society));
     g.map.tiles.get_mut(&pos).unwrap().pillaged = true;
     assert!(!g.can_produce(0, cid, &society));
+}
+
+/// A Campus with a Library the city can build a University on.
+fn campus_with_a_library() -> (Game, u32, Pos) {
+    let (mut g, cid) = capital();
+    let campus = install_test_district(&mut g, cid, "campus");
+    for name in ["education", "writing"] {
+        g.players[0].techs.insert(Name::new(name));
+    }
+    let library = Name::new("library");
+    g.cities.get_mut(&cid).unwrap().buildings.push(library);
+    g.board_written();
+    (g, cid, campus)
+}
+
+#[test]
+fn nothing_new_begins_on_a_pillaged_building() {
+    let (mut g, cid, _) = campus_with_a_library();
+    let university = Item::Building {
+        building: Name::new("university"),
+    };
+    assert!(g.can_produce(0, cid, &university));
+    let library = Name::new("library");
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.pillaged_buildings.insert(library);
+    g.board_written();
+    assert!(!g.can_produce(0, cid, &university));
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.pillaged_buildings.remove(&library);
+    g.board_written();
+    assert!(g.can_produce(0, cid, &university));
+}
+
+#[test]
+fn a_pillage_stops_the_order_and_keeps_the_work() {
+    for falls in ["library", "campus"] {
+        let (mut g, cid, campus) = campus_with_a_library();
+        let university = Item::Building {
+            building: Name::new("university"),
+        };
+        let city = g.cities.get_mut(&cid).unwrap();
+        let monument = Item::Building {
+            building: Name::new("monument"),
+        };
+        city.queue = vec![university.clone(), monument.clone()];
+        city.production = 57.0;
+        g.board_written();
+        g.stop_work_on_pillaged_ground(cid);
+        assert_eq!(g.cities[&cid].queue.len(), 2);
+
+        if falls == "library" {
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.pillaged_buildings.insert(Name::new("library"));
+        } else {
+            g.map.tiles.get_mut(&campus).unwrap().pillaged = true;
+        }
+        g.board_written();
+        g.stop_work_on_pillaged_ground(cid);
+        assert_eq!(g.cities[&cid].queue, vec![monument], "{falls}");
+        assert_eq!(g.cities[&cid].production, 0.0);
+        assert_eq!(g.item_invested_production(cid, &university), 57.0);
+    }
+}
+
+#[test]
+fn a_pillaged_academy_trains_no_corps() {
+    let (mut g, cid) = capital();
+    install_test_district(&mut g, cid, "encampment");
+    g.players[0].civics.insert(Name::new("nationalism"));
+    let academy = Name::new("military_academy");
+    g.cities.get_mut(&cid).unwrap().buildings.push(academy);
+    g.board_written();
+    let corps = |g: &Game| {
+        let menu = g.clone().producible_items(0, cid);
+        menu.iter()
+            .any(|item| matches!(item, Item::Formation { .. }))
+    };
+    assert!(corps(&g));
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.pillaged_buildings.insert(academy);
+    g.board_written();
+    assert!(!corps(&g));
 }

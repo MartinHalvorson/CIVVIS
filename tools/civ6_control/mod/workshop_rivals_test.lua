@@ -33,7 +33,7 @@ local function rows(values)
 end
 local function constant(value) return function() return value end end
 local function group(items)
-    return {Members=function() return ipairs(items) end}
+    return {Members=function() return ipairs(items) end, GetCount=function() return #items end}
 end
 -- Rich, and cities that make enough: workshop_focus_test.lua has the other cases.
 local treasury = {GetGoldBalance=constant(500), GetGoldYield=constant(50), GetTotalMaintenance=constant(20)}
@@ -43,7 +43,10 @@ local function player(id, human, minor)
     p.GetID, p.IsHuman, p.IsMajor, p.IsAlive = constant(id), constant(human), constant(not minor), constant(true)
     function p:GetCities() return group(self.cities) end
     function p:GetDistricts() return group(self.districts) end
-    function p:GetUnits() return group(self.units) end
+    function p:GetUnits()
+        for _, unit in ipairs(self.units) do unit.GetType = unit.GetType or unit.GetUnitType end
+        return group(self.units)
+    end
     function p:GetDiplomacy() return self end
     function p:HasMet(other) return self.met[other] end
     function p:IsAtWarWith(other) return self.atWar[other] end
@@ -55,14 +58,17 @@ local function player(id, human, minor)
     function p:GetTechs() return self.tech end
     function p:GetCulture() return self.culture end
     function p:GetTreasury() return treasury end
+    -- No envoy to send, and a pantheon already: workshop_work_test.lua has the other cases.
+    function p:GetInfluence() return {GetTokensToGive=constant(0)} end
+    function p:GetReligion() return {GetPantheon=constant(1)} end
     return p
 end
 
-local function world(mode, multiplayer, hotseat)
+local function world(mode, multiplayer, hotseat, network, humanId)
     local h = {turn=1, mode=mode, off={}, faiths={}, properties={}, open=false, blocked={}, scans=0}
     local players, majors, configs = {}, {}, {}
     for id = 0, 6 do
-        players[id] = player(id, id == 0, id == 6)
+        players[id] = player(id, id == (humanId or 0), id == 6)
         if id < 6 then majors[#majors+1] = players[id] end
         configs[id] = {GetLeaderTypeName=constant("L"..id), GetCivilizationTypeName=constant("C"..id),
             GetCivilizationDescription=constant("Known empire "..id), GetLeaderName=constant("Leader "..id)}
@@ -78,7 +84,7 @@ local function world(mode, multiplayer, hotseat)
             if h[own[key]] ~= nil then return h[own[key]] end
             return
         end
-        if key == "GAME_MODE" then return hotseat and 208129763 or multiplayer and -1 or 3915931367 end
+        if key == "GAME_MODE" then return network or hotseat and 208129763 or multiplayer and -1 or 3915931367 end
         if key == "GAME_HANDICAP" then return h.difficulty end
         if key == "RULESET" then return h.ruleset end
         return 0
@@ -99,7 +105,7 @@ local function world(mode, multiplayer, hotseat)
         ExcludedGreatPersonClasses=rows(h.blocked),
         Religions={[0]={Pantheon=true},[1]={Pantheon=false},[2]={Pantheon=false}},
         Victories=setmetatable({}, {__index=function() return {} end}),
-        Modifiers={CIVVIS_FEARS_L2={},CIVVIS_FEARS_L3={}},
+        Modifiers={CIVVIS_FEARS_L2={},CIVVIS_FEARS_L3={}}, DiplomaticStates={},
     }
     info.Buildings.BUILDING_PRASAT = {Index=4}
     local game = {GetCurrentGameTurn=function() return h.turn end, IsVictoryEnabled=function(key) return not h.off[key] end,
@@ -113,22 +119,24 @@ local function world(mode, multiplayer, hotseat)
         print=function(...) error(table.concat({...}," ")) end}, {__index=_G})
     h.env, h.p, h.players, h.info = env, players[1], players, info
     function h:load()
-        env.GameEvents={CivvisRivalsActive=signal(), PlayerTurnStartComplete=signal(), BuildingConstructed=signal()}
-        local run = assert(loadstring(script .. "\nreturn plan, conditions, observe, windows, reference, choose", "CivvisRivals.lua"))
+        env.GameEvents={CivvisRivalsActive=signal(), CivvisElsewhere=signal(), PlayerTurnStartComplete=signal(), BuildingConstructed=signal()}
+        env.LuaEvents={NewGameInitialized=signal()}
+        local run = assert(loadstring(script .. "\nreturn plan, conditions, observe, windows, reference, choose, siteTable, siteRanks, adaptiveOpening", "CivvisRivals.lua"))
         setfenv(run,env)
-        self.plan, self.conditions, self.observe, self.windows, self.reference, self.choose = run()
+        self.plan, self.conditions, self.observe, self.windows, self.reference, self.choose, self.siteTable, self.siteRanks, self.adaptiveOpening = run()
     end
     function h:active(id, key)
         local enabled = env.GameEvents.CivvisRivalsActive(id, assert(ids[key], key))
         if enabled then reached[key] = true end
         return enabled
     end
+    function h:elsewhere(id) return env.GameEvents.CivvisElsewhere(id, 0) end
     function h:start(id) env.GameEvents.PlayerTurnStartComplete(id) end
     function h:next() self.turn = self.turn + 1 self:start(1) end
     function h:addCity(queue)
         local city = {GetPopulation=constant(3), GetX=constant(1), GetY=constant(1),
               GetBuildQueue=constant({GetCurrentProductionTypeHash=constant(queue)}),
-              GetCitizens=constant(citizens), GetYield=constant(30)}
+              GetCitizens=constant(citizens), GetYield=constant(30), GetGrowth=constant({GetHousing=constant(4)})}
         table.insert(self.p.cities,city)
         return city
     end
@@ -137,6 +145,85 @@ local function world(mode, multiplayer, hotseat)
 end
 
 local h = world()
+do
+    h:start(0)
+    local saved = assert(h.properties.CivvisRivalsSite1, "a direct start has no menu value")
+    h.turn = 52
+    h:load()
+    assert(h.env.ExposedMembers.CivvisRivalsSite() == saved, "direct start reload")
+    local older = world()
+    older.turn = 52
+    older:start(1)
+    assert(not older.properties.CivvisRivalsSite1 and not older.env.ExposedMembers.CivvisRivalsSite())
+end
+
+-- Reference draws from strategies::table. The numbers are rank positions
+-- so a new Elo file can change the order without changing the shuffle.
+do
+    local row = world("site")
+    local config = {enabled={moonshot=true, holy=true, siege=true, swing=true, tourist=true}}
+    local function check(seed, positions)
+        config.seed = seed
+        local order = {}
+        for i=1,#positions do order[i] = i end
+        local dealt = row.siteTable(config, order, constant(false))
+        for i,index in ipairs(positions) do assert(dealt[i] == row.siteRanks[index], seed .. "/" .. i) end
+    end
+    check(0, {1})
+    check(1, {1,7})
+    check(7, {3,2,1,4,6})
+    check(4294967295, {2,6,4,3,1,7,5})
+    local get = row.env.ExposedMembers.CivvisRivalsSite
+    local saved = get()
+    assert(saved:match("^1=%a+,2=%a+,3=%a+,4=%a+,5=%a+$"), saved)
+    assert(not row.properties.CivvisRivalsSite1, "a read must never write")
+    row:start(0)
+    assert(row.properties.CivvisRivalsSite1 == saved, "persist even when the app takes all rivals")
+    for seat, key in saved:gmatch("(%d+)=(%a+)") do
+        local id = tonumber(seat)
+        row:start(id)
+        assert(row.players[id].properties.CivvisRivalsMemory1:match("^"..key.."|"), "wrong opening for "..key)
+    end
+    row:load()
+    row.siteRanks[1], row.siteRanks[2] = row.siteRanks[2], row.siteRanks[1]
+    assert(row.env.ExposedMembers.CivvisRivalsSite() == saved, "an update must not deal again")
+    local order = {1,3,6,8,10,11,12,13,14,17,22}
+    local hand, deal = row.siteTable(config, order, function(id) return id == 1 end, "1=holy,3=siege")
+    assert(hand[1] == "siege" and hand[3] == "holy", deal)
+    for _, id in ipairs(order) do assert(hand[id], "missing a large table rival") end
+    config.enabled = {}
+    local fallback = row.siteTable(config, order, constant(true), deal)
+    for _, id in ipairs(order) do assert(fallback[id] == "jack" or fallback[id] == "foundry") end
+    assert(not world("firaxis").env.ExposedMembers.CivvisRivalsSite)
+    assert(not world("site",true,false,1).env.ExposedMembers.CivvisRivalsSite)
+end
+
+-- Jack and Forward choose an opening by computer order, not by
+-- military score on turn one. The selected strategy remains adaptive.
+do
+    for _, key in ipairs({"jack", "forward"}) do
+        local row = world(key)
+        for id, lane in ipairs({"tourist", "tourist", "tourist", "holy", "swing"}) do
+            row:start(id)
+            local memory = row.players[id].properties.CivvisRivalsMemory1
+            assert(memory:match("^jack|"..lane.."|"), memory)
+        end
+    end
+    local function opening(majors, after, difficulty, era, enabled, age, limit)
+        return h.adaptiveOpening({mode="jack", originalMajors=majors, seats=majors-1, seat=majors-2-after,
+            difficulty=difficulty, era=era, enabled=enabled, age=age or 0, turnLimit=limit or 500,
+            canFound=true, scoreEnabled=true})
+    end
+    local all = {holy=true, swing=true, moonshot=true, tourist=true, siege=true}
+    assert(opening(3,1,4,0,all) == "swing" and opening(3,1,5,0,all) == "tourist")
+    assert(opening(4,1,5,0,all) == "swing" and opening(4,1,6,0,all) == "tourist")
+    assert(opening(4,2,7,2,all) == "swing" and opening(2,0,7,0,all) == "swing")
+    assert(opening(6,0,4,0,{holy=true,tourist=true}) == "holy")
+    assert(opening(6,2,4,0,{moonshot=true}) == "moonshot")
+    assert(not opening(6,0,4,0,all,50) and not opening(6,0,4,0,all,0,399))
+end
+
+h = world("mixed")
 assert(#h.conditions == count)
 for i,key in ipairs(h.conditions) do assert(ids[key] == i) end
 for _, id in ipairs({0,6,9}) do
@@ -145,12 +232,35 @@ for _, id in ipairs({0,6,9}) do
 end
 assert(not h:active(1,"GUARD"))
 assert(not h.env.GameEvents.CivvisRivalsActive(1,999))
+do
+    -- The game asks about every strategy. A cached no needs no player
+    -- calls. A cached yes must still yield to the app or a human immediately.
+    local row, reads = world(), 0
+    assert(not row:active(1,"GUARD"))
+    local alive = row.p.IsAlive
+    row.p.IsAlive = function(...) reads = reads + 1 return alive(...) end
+    assert(not row:active(1,"GUARD") and reads == 0)
+    assert(row:active(1,"WORKS") and reads == 1)
+    row.env.ExposedMembers.CivvisAiFixRest = ",2,"
+    assert(not row:active(1,"WORKS"))
+    row:start(1)
+    assert(next(row.p.properties) == nil)
+    row.env.ExposedMembers.CivvisAiFixRest = nil
+    row.p.IsHuman = constant(true)
+    assert(not row:active(1,"WORKS"))
+    row.p.IsHuman = constant(false)
+    assert(row:active(1,"WORKS"))
+    row.turn, reads = row.turn + 1, 0
+    assert(not row:active(1,"GUARD") and reads > 0)
+end
+-- How a rival stands: none of these is an objective.
+local standing = {WORKS = true, PEACE = true, CALM = true, FULL = true, WARY = true, SHRINES = true, STAGES = true, CAMPS = true}
 local seen = {}
 for id=1,5 do
     h:start(id)
     local active = 0
     for key in pairs(ids) do
-        if key ~= "WORKS" and h:active(id,key) then
+        if not standing[key] and h:active(id,key) then
             assert(not seen[key], "duplicate opening "..key)
             seen[key], active = true, active+1
         end
@@ -159,11 +269,11 @@ for id=1,5 do
     assert(h:active(id,"WORKS"), "production comes first under every plan")
 end
 assert(seen.FOUND and seen.STAGE and seen.ENVOYS and seen.CAMPUS and seen.MUSTER)
-assert(not world("holy",true,false):active(1,"FOUND"), "never network play")
+assert(not world("holy",true,false):active(1,"FOUND"), "unrecognized multiplayer mode")
 assert(world("holy",true,true):active(1,"FOUND"), "local Hot Seat AI")
 assert(world("holy"):active(1,"FOUND"))
 -- Hot Seat starts with two people and four computers. A mode switch must
--- never turn on decisions for a person, a Firaxis seat or a network game.
+-- never turn on decisions for a person, a Firaxis seat or an unknown game.
 local function checkHotSeat()
     for _, mode in ipairs({"mixed", "split", "firaxis"}) do
         for _, hotseat in ipairs({true, false}) do
@@ -184,6 +294,29 @@ local function checkHotSeat()
     assert(not unknown:active(1, "WORKS") and next(unknown.p.properties) == nil)
 end
 checkHotSeat()
+-- Autoplay can take the human seat between the opening grants and
+-- the first strategy request. It must not move any opponent to the
+-- other half of a split or add an extra CIVVIS seat to a mixed game.
+do
+    for _, mode in ipairs({"split", "mixed", "strong", "firaxis"}) do
+        for _, person in ipairs({0, 3}) do
+            local row = world(mode, false, false, nil, person)
+            row.env.LuaEvents.NewGameInitialized()
+            row.players[person].IsHuman = constant(false)
+            row.env.LuaEvents.NewGameInitialized() -- A second callback must not deal the seats again.
+            local computer = 0
+            for id=0,5 do
+                if id~=person then computer = computer + 1 end
+                local plays = id~=person and mode~="firaxis" and (mode~="split" or computer%2==1)
+                local signed = false
+                for key in pairs(ids) do if row:active(id,key) then signed = true end end
+                assert(signed==plays, mode.." autoplay seat "..person.." changed strategy at "..id)
+                row:start(id)
+                assert((row.players[id].properties.CivvisRivalsMemory1~=nil)==plays)
+            end
+        end
+    end
+end
 -- The same Computer seats play at every native difficulty. Neither choosing
 -- a strategy nor switching it off may write the game's handicap or slot type.
 local function checkPicker()
@@ -250,6 +383,24 @@ local function checkPicker()
 end
 checkPicker()
 
+-- Autoplay can switch the human to a computer after initial units and
+-- bonuses but before the first strategy query. The same seats must play
+-- both now and in a save made while the switch is in effect.
+for _, hotseat in ipairs({false,true}) do
+    local row = world("split",hotseat,hotseat)
+    row.env.LuaEvents.NewGameInitialized()
+    assert(row.properties.CivvisRivalsComputers1 == "1,2,3,4,5")
+    row.players[0].IsHuman = constant(false)
+    for pass=1,2 do
+        for id=0,5 do
+            row:start(id)
+            assert((row.players[id].properties.CivvisRivalsMemory1 ~= nil) == (id%2 == 1))
+            if id%2 == 0 then for key in pairs(ids) do assert(not row:active(id,key)) end end
+        end
+        row:load()
+    end
+end
+
 -- A game saved inside an app turn can load without the app. A query
 -- before the interface removes the mark must not lock in the wrong lineup.
 for _, mode in ipairs({"mixed", "split"}) do
@@ -274,6 +425,8 @@ for _, mode in ipairs({"mixed", "split"}) do
     if mode=="mixed" then shared.CivvisSoloSeats[2] = true end
     shared.CivvisAiFixRest = mode=="mixed" and ",4,5," or ",2,4,5,"
     row.players[1].IsHuman = constant(true)
+    row:load()
+    row.env.LuaEvents.NewGameInitialized()
     for id=1,5 do
         row:start(id)
         if shared.CivvisSoloSeats[id] then
@@ -412,7 +565,22 @@ moon:addCity()
 assert(moon:active(1,"EXPAND"))
 moon:addCity()
 moon:next()
-assert(not moon:active(1,"EXPAND") and moon:active(1,"CAMPUS"))
+assert(moon:active(1,"EXPAND"), "two cities long before it can write: no Campus to wait for yet")
+moon.p.districts={{GetType=constant(1), IsComplete=constant(false)}}
+moon:next()
+assert(not moon:active(1,"EXPAND") and moon:active(1,"CAMPUS"), "its first Campus is being built")
+moon.p.districts={{GetType=constant(3),GetDamage=constant(0)},{GetType=constant(1),IsComplete=constant(true)}}
+moon:next()
+assert(moon:active(1,"EXPAND"), "it stands")
+moon.p.districts[2].IsPillaged=constant(true)
+moon:next()
+assert(moon:active(1,"EXPAND"), "a pillaged Campus is not a first one")
+moon.p.districts[3]={GetType=constant(1),IsComplete=constant(false)}
+moon:next()
+assert(moon:active(1,"EXPAND"), "nor is a second one")
+moon.p.districts={moon.p.districts[3],moon.p.districts[2]}
+moon:next()
+assert(moon:active(1,"EXPAND"), "in any order")
 moon:addCity(123)
 moon.p.districts={{GetType=constant(1)},{GetType=constant(1)}}
 moon:next()
@@ -830,9 +998,15 @@ local function localDefense()
     row.info.Units[5]={UnitType="UNIT_SCOUT",Domain="DOMAIN_LAND",Combat=10,PromotionClass="PROMOTION_CLASS_RECON"}
     local directions={{1,0},{1,-1},{0,-1},{-1,0},{-1,1},{0,1}}
     local lookups, visible, detected, at, occupant = 0, false, false, {}, {}
+    local plots, coordinates = 0, 0
+    row.env.Map.GetPlot=function(x,y)
+        return {GetX=constant(x),GetY=constant(y),IsCoastalLand=constant(true)}
+    end
     row.env.Map.GetAdjacentPlot=function(x,y,i)
         local dir=directions[i+1]
-        return {GetX=constant(x+dir[1]),GetY=constant(y+dir[2])}
+        plots = plots + 1
+        return {GetX=function() coordinates = coordinates + 1 return x+dir[1] end,
+            GetY=function() coordinates = coordinates + 1 return y+dir[2] end}
     end
     row.env.PlayersVisibility={[1]={
         IsVisible=function(_,x,y) return visible and at[x..","..y] or false end,
@@ -858,12 +1032,15 @@ local function localDefense()
     end
     place(3,1,3,4)
     assert(row:active(1,"SCREEN") and row:active(1,"CAMPUS") and lookups==0)
+    assert(plots > 0 and coordinates == plots * 2, "one coordinate pair per plot, including the third ring")
+    local first = plots
     visible=true
     row:next()
     assert(row:active(1,"SCREEN") and not row:active(1,"GUARD") and lookups==2)
     detected=true
     row:next()
     assert(row:active(1,"GUARD") and not row:active(1,"CAMPUS"), "threat before the breach")
+    assert(plots == first, "reuse the rings, never the visibility or the units")
     at={}
     row.turn=row.turn+4
     assert(row:active(1,"CAMPUS") and row:active(1,"SCREEN"), "a distant war cannot freeze research")
@@ -966,7 +1143,7 @@ local function testFrontier()
     local queue={GetUnitCost=function(_,i) assert(i==2) return cost end}
     for i=1,10 do row:addCity().GetBuildQueue=constant(queue) end
     row.p.districts={{GetType=constant(1)},{GetType=constant(1)}}
-    assert(row:active(1,"EXPAND"),"settlement can pay beyond the opening and city target")
+    assert(row:active(1,"EXPAND") and row:active(1,"SETTLE"),"a profitable eleventh city needs both the unit and its operation")
     cost=2000
     row:next()
     assert(not row:active(1,"EXPAND"),"use production cost")
@@ -986,6 +1163,53 @@ local function testFrontier()
 end
 testFrontier()
 
+-- The local site report counts only additional sites. Use the same width as
+-- no_city_limit_width_for, less the Settlers that have already set out.
+do
+    local row=world("tourist")
+    local ui=row.env.ExposedMembers
+    local places,limit=3
+    ui.CivvisRivalsObserve=function(id, religion)
+        local s=row.observe(id,religion)
+        s.places=places
+        return s
+    end
+    ui.CivvisRivalsCities=function(_,_,_,support,_,room)
+        limit=support=="EXPAND" and room or nil
+    end
+    row.info.Units[4]={UnitType="UNIT_WARRIOR",Domain="DOMAIN_LAND",Combat=20}
+    for i=1,4 do
+        row:addCity(i<=2 and 123 or nil)
+        row.p.units[i]={GetType=constant(4)}
+    end
+    row:start(1)
+    assert(limit==3 and row:active(1,"EXPAND"),"four guarded cities can train a third Settler")
+    row.p.units[5]={GetType=constant(2)}
+    row:next()
+    assert(not limit and row:active(1,"SETTLE"),"two queued and one on the road fill the limit")
+    row.p.units[5],places=nil,2
+    row:next()
+    assert(not limit and row:active(1,"SETTLE")==true,"the two available sites have been spoken for")
+    row.p.units[4],places=nil,3
+    row:next()
+    assert(not limit,"too few guards to raise the limit")
+    row.p.units[4]={GetType=constant(4)}
+    places=nil
+    row:next()
+    assert(not limit,"a missing site report keeps the one-queue rule")
+    for i=5,8 do
+        row:addCity()
+        row.p.units[i]={GetType=constant(4)}
+    end
+    row.turn,places=100,3
+    row.p.cities[3].GetBuildQueue=constant({GetUnitCost=constant(170)})
+    row:next()
+    assert(limit==3,"the Culture opening has ended but known sites can still repay the Settler")
+    row.env.GameConfiguration.GetMaxTurns=constant(160)
+    row:next()
+    assert(not limit,"too late to pay for a ninth city")
+end
+
 -- The single specialization, mixed and adaptive settings select only
 -- enabled victories. Every non-score game retains a primary plan.
 local keys={"VICTORY_RELIGIOUS","VICTORY_CULTURE","VICTORY_TECHNOLOGY","VICTORY_DIPLOMATIC","VICTORY_CONQUEST"}
@@ -997,8 +1221,9 @@ for lane,suffix in pairs(solo) do
     assert(h.reference(true,{[lane]=true}):find("^pangaea2"),"keep duels separate")
 end
 assert(h.reference(false,{tourist=true,moonshot=true})=="continents6_no_diplo_religion")
+local choices = {"site","mixed","firaxis","split","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}
 for mask=0,31 do
-    for _, mode in ipairs({"mixed","firaxis","split","strong","jack","holy","tourist","moonshot","swing","siege"}) do
+    for _, mode in ipairs(choices) do
         local row=world(mode)
         for i,key in ipairs(keys) do row.off[key] = math.floor(mask / 2^(i-1)) % 2 == 0 end
         for seat=1,5 do
@@ -1010,10 +1235,44 @@ for mask=0,31 do
                 end
             end
             local plays=mode~="firaxis" and (mode~="split" or seat%2==1)
-            assert(total==(plays and mask~=0 and 1 or 0))
-            assert(row:active(seat,"SCORE")== (plays and mask==0))
+            local agent = mode
+            if mode=="site" then
+                local deal = row.env.ExposedMembers.CivvisRivalsSite()
+                agent = assert(deal:match(seat .. "=(%a+)"))
+            end
+            assert(total==(plays and agent~="foundry" and mask~=0 and 1 or 0))
+            assert(row:active(seat,"SCORE")== (plays and agent~="foundry" and mask==0))
+            assert(row:active(seat,"INDUSTRY")== (agent=="foundry"))
+            if mode=="forward" then
+                row:start(seat)
+                assert(row.players[seat].properties.CivvisRivalsMemory1:match("^jack|"), "ForwardSettle shares Jack's plan")
+            end
         end
     end
+end
+
+-- A save loaded at the end of the industrial opening chooses the first
+-- available late race. The start turn and speed both count.
+do
+    for _, speed in ipairs({50, 100, 150}) do
+        for _, cap in ipairs({200, 500, 600}) do
+            local row = world("foundry")
+            row.info.GameSpeeds[1].CostMultiplier = speed
+            row.env.GameConfiguration.GetMaxTurns = constant(cap * speed / 100)
+            row.turn = math.min(cap,500) * speed * 48 / 10000
+            row:start(1)
+            assert(row:active(1,"INDUSTRY"))
+            row:load()
+            row:next()
+            assert(row:active(1,"CAMPUS") and row.p.properties.CivvisRivalsMemory1:match("^foundry|moonshot|"))
+        end
+    end
+    local s = {mode="foundry",age=240,turnLimit=500,enabled={tourist=true,swing=true}}
+    assert(h.choose(s,{}) == "tourist")
+    s.enabled.tourist = false
+    assert(h.choose(s,{}) == "swing")
+    s.enabled.swing = false
+    assert(h.choose(s,{}) == "score")
 end
 
 -- Strongest: science for four of five seats and culture for the fifth. A
@@ -1114,6 +1373,81 @@ local function checkPhases()
 end
 checkPhases()
 
+-- A Domination seat need not wait for a rival's victory clock to run out.
+do
+    local row=world("siege")
+    local env,p,victim=row.env,row.p,row.players[2]
+    local light,walls,legal,defence,near=true,0,true,25,0
+    local sent=0
+    for _=1,3 do row:addCity() end
+    p.met[2]=true
+    p.stats.GetMilitaryStrength=constant(200)
+    victim.stats.GetMilitaryStrength=constant(100)
+    env.PlayersVisibility={[1]={IsVisible=function() return light end, IsRevealed=function() return light end}}
+    -- Only the interface can tell an original capital. The game script's cities have no such function, as in Civ VI.
+    local original=true
+    local city={GetX=constant(5),GetY=constant(0),GetOwner=constant(2),GetID=constant(77)}
+    victim.GetCities=constant({GetCapitalCity=constant(city), Members=function() return ipairs({city}) end})
+    env.DefenseTypes.DISTRICT_OUTER=1
+    env.Map.GetPlot=constant({GetAreaID=constant(1)})
+    env.Map.GetPlotDistance=function(x,y,u,v) return math.abs(x-u)+math.abs(y-v) end
+    env.CityManager={GetDistrictAt=function()
+        assert(light,"never inspect fogged defences")
+        return {GetMaxDamage=function() return walls end,GetDefenseStrength=function() return defence end}
+    end}
+    row.info.Units[10]={Domain="DOMAIN_LAND",Combat=25}
+    row.info.Units[11]={Domain="DOMAIN_LAND",Combat=15,RangedCombat=25}
+    for i=1,4 do
+        p.units[i]={GetUnitType=constant(i==1 and 10 or 11),GetX=constant(i==1 and 3 or i==2 and 4 or 1),
+            GetY=constant(0),IsEmbarked=constant(false),GetDamage=constant(0)}
+    end
+    env.ExposedMembers.CivvisRivalsObserve=function(id)
+        local s=row.observe(id)
+        s.nearby=near
+        return s
+    end
+    env.ExposedMembers.CivvisRivalsOriginal=setfenv(assert(loadstring("return "..assert(
+        report:match("ExposedMembers%.CivvisRivalsOriginal = (function%(owner, city%).-\n    end)\n")))),
+        {CityManager={GetCity=function(owner,id)
+            assert(owner==2 and id==77)
+            return {IsOriginalCapital=function() return original end}
+        end}})()
+    env.WarTypes={FORMAL_WAR=4}
+    env.ExposedMembers.CivvisRivalsWars=function(id,target)
+        assert(id==1 and target==2)
+        if legal then return "FORMAL_WAR" end
+    end
+    function p:DeclareWarOn(id,kind)
+        assert(id==2 and kind==4)
+        sent=sent+1
+        self.atWar[id]=true
+    end
+    local function peace()
+        row:next()
+        assert(sent==0 and not p.properties.CivvisRivalsFault1)
+    end
+    light=false; peace()
+    light,walls=true,100; peace()
+    walls,original=0,false; peace()
+    original=true
+    walls,legal=0,false; peace()
+    legal,defence=true,40; peace()
+    defence,near=25,1; peace()
+    near=nil; peace()
+    near,p.units[1].GetDamage=0,constant(50); peace()
+    p.units[1].GetDamage,p.units[2].GetX=constant(0),constant(1); peace()
+    p.units[2].GetX,victim.stats.GetMilitaryStrength=constant(4),constant(180); peace()
+    victim.stats.GetMilitaryStrength=constant(100)
+    -- Catapults and archers break a city, but none of them can enter it. The only soldier that can is far away.
+    row.info.Units[12]={Domain="DOMAIN_LAND",Combat=25,Bombard=35}
+    p.units[1].GetUnitType=constant(12)
+    p.units[4].GetUnitType,p.units[4].GetX=constant(10),constant(40); peace()
+    p.units[1].GetUnitType=constant(10)
+    row:next()
+    row:next()
+    assert(sent==1 and not p.properties.CivvisRivalsFault1,"one legal strike on the visible capital")
+end
+
 -- Everybody turns on whoever is about to win: no new friendship from a third of
 -- the civilizations won over, war from half, by a seat that can carry it.
 local function checkRunaway()
@@ -1132,9 +1466,9 @@ local function checkRunaway()
     row.faiths={{Religion=1,Founder=2}}
     row.p.stats.GetMilitaryStrength=constant(60)
     local function follow(faith,...)
-        for id=1,5 do row.players[id].GetReligion=nil end
+        for id=1,5 do row.players[id].GetReligion=constant({GetPantheon=constant(1)}) end
         for _,id in ipairs({...}) do
-            row.players[id].GetReligion=constant({GetReligionInMajorityOfCities=constant(faith)})
+            row.players[id].GetReligion=constant({GetPantheon=constant(1), GetReligionInMajorityOfCities=constant(faith)})
         end
         row:next()
         return row:active(1,"WARY"),#declared
@@ -1261,6 +1595,10 @@ local function checkRocketry()
         s.enabled.moonshot=true
         s.mode=lane
         assert(h.choose(s,old)==lane,"a player who asked for this kind of opponent gets it: "..lane)
+        local before = s.age
+        s.age, s.spaceports, s.campuses = 300, 2, 6
+        assert(h.choose(s,old)==lane,"keep playing the selected specialist after the cooldown: "..lane)
+        s.age, s.spaceports, s.campuses = before, 0, 1
         for _,mode in ipairs({"split","strong","jack"}) do
             s.mode=mode
             assert(h.choose(s,old)=="moonshot",mode..": "..lane)
@@ -1281,6 +1619,22 @@ local function checkRocketry()
     stays("swing","dvp",13,14)
     s.majors=nil
     assert(h.choose(s,{lane="holy",opening="holy",since=200})=="moonshot","no count of followers, no exception")
+    s.majors=6
+    -- Its first finished Spaceport does not end a victory that is a step away: from there it is fifty turns to the space win.
+    s.spaceports,s.campuses,s.science=1,5,240
+    local function near(lane,key,below,from,since)
+        local was=s[key]
+        s[key]=below
+        assert(h.choose(s,{lane=lane,opening=lane,since=since})=="moonshot",lane..": more than a step to go")
+        s[key]=from
+        assert(h.choose(s,{lane=lane,opening=lane,since=since})==lane,lane..": the last step")
+        assert(h.choose(s,{lane="siege",opening="siege",since=since})=="moonshot","only the plan it is on")
+        s[key]=was
+    end
+    near("holy","faithOwn",4,5,20)
+    near("tourist","tourOwn",0.89,0.9,20)
+    near("swing","dvp",16,17,20)
+    s.spaceports,s.campuses,s.science=0,1,20
     -- Its own standings: the ranking counts the followers of a religion everywhere,
     -- the rest is of met civilizations only.
     local function faith(id,which) row.players[id].GetReligion=constant({GetReligionInMajorityOfCities=constant(which),
@@ -1360,14 +1714,105 @@ local function checkSettling()
     assert(not h.plan(s,old).settling,"the only city has one citizen")
     s.canSettle=true
     assert(h.plan(s,old).settling,"its second citizen can go")
-    s.canSettle,s.queuedSettler=false,true
+    s.canSettle,s.queuedSettlers=false,1
     assert(h.plan(s,old).settling,"a Settler in production")
-    s.queuedSettler,s.walkers=false,1
+    s.queuedSettlers,s.walkers=nil,1
     assert(h.plan(s,old).settling,"and on the road")
     s.walkers,s.cities=0,2
     assert(h.plan(s,old).settling,"two small cities")
+    -- At most six traveling and training together, even on an open map.
+    s.cities,s.troops,s.walkers,s.places=12,12,3,6
+    s.age,s.canSettle,s.settlerCost,s.turnLimit=100,true,140,500
+    local capacity=h.plan(s,old)
+    assert(capacity.support=="EXPAND" and capacity.settlerLimit==3,"three of six are walking")
+    s.queuedSettlers=3
+    assert(h.plan(s,old).support~="EXPAND","all six accounted for")
+    s.walkers,s.queuedSettlers,s.tradeGap=0,nil,1
+    assert(h.plan(s,old).support=="TRADE","fill the trade route before growing beyond the opening target")
+    s.tradeGap,s.bankrupt=0,true
+    assert(h.plan(s,old).support=="CREDIT","expansion must not displace a recovery")
 end
 checkSettling()
+
+-- How a rival stands, beside its plan: whether there is land left for a Settler, whether anybody near is worth a war or to
+-- be feared, and which districts its plan needs (CivvisVotes.sql takes those from every rival).
+local function checkStanding()
+    local s={mode="mixed",enabled={moonshot=true,tourist=true},duel=false,seat=1,seed=0,seats=5,age=60,era=1,
+        goal=20,sites=0,theaters=0,tourism=0,culture=10,science=10,campuses=1,spaceports=0,dvp=0,favor=0,
+        troops=4,cities=4,walkers=0,coast=0,navy=0,tradeGap=0,canSettle=true,nearby=0,enemyNear=0,
+        frontier=false,temples=0,spies=0,atWar=false,strength=100,neighbour=100}
+    local old={lane="moonshot",opening="moonshot",since=0}
+    local way=h.plan(s,old)
+    assert(way.settling,"there is land left")
+    assert(way.calm,"nobody near is to be feared")
+    s.troops=3
+    assert(not h.plan(s,old).calm,"a city without a soldier")
+    s.troops,s.neighbour=4,140
+    assert(not h.plan(s,old).calm,"much stronger than itself: it raises soldiers")
+    s.neighbour=nil
+    assert(not h.plan(s,old).calm,"it knows of nobody's strength yet")
+    s.neighbour=100
+    assert(not way.full)
+    s.places=0
+    way=h.plan(s,old)
+    assert(way.full and not way.settling and way.support~="EXPAND","no place is left for a Settler")
+    s.places=1
+    assert(h.plan(s,old).settling and not h.plan(s,old).full)
+    -- Time to stop a winner: soldiers count in full for as long as it attacks.
+    s.launchedId,s.rivals=3,{[3]=100}
+    way=h.plan(s,old)
+    assert(way.attacks==3 and not way.calm,"a leader is about to win and it goes to war")
+    s.launchedId,s.rivals=nil,nil
+    assert(h.plan(s,old).calm)
+    s.enemyNear,s.nearby=2,2
+    way=h.plan(s,old)
+    assert(way.support=="GUARD","an enemy at a city")
+    assert(not way.calm)
+    s.enemyNear,s.nearby,s.mode,s.enabled.siege=0,0,"siege",true
+    way=h.plan(s,{lane="siege",opening="siege",since=0})
+    assert(way.lane=="siege","a conqueror")
+    assert(not way.calm)
+
+    -- What Civ VI hears of it.
+    local row=world("tourist")
+    row:addCity()
+    row.env.ExposedMembers.CivvisRivalsObserve=function(id,religion)
+        local seen=row.observe(id,religion)
+        seen.places,seen.neighbour,seen.strength,seen.troops=0,1,10,9
+        return seen
+    end
+    row:next()
+    assert(row:active(1,"FULL") and not row:active(1,"EXPAND") and not row:active(1,"SETTLE"),"no place is left")
+    assert(row:active(1,"CALM"))
+    assert(row:active(1,"STAGES"),"a Culture victory needs its Theater Squares")
+
+    -- A network game has no word of anybody's strength (only the interface knows it): then nobody is known to be weak either.
+    for _,kind in ipairs({"local","network"}) do
+        row=kind=="local" and world("jack") or world("jack",true,false,1161765858)
+        row.info.Units[4]={UnitType="UNIT_WARRIOR",Domain="DOMAIN_LAND",Combat=20,PromotionClass="PROMOTION_CLASS_MELEE"}
+        row.info.Units[5]={UnitType="UNIT_CATAPULT",Domain="DOMAIN_LAND",Combat=25,Bombard=35,PromotionClass="PROMOTION_CLASS_SIEGE"}
+        for i=1,3 do
+            row:addCity()
+            row.p.units[i]={GetUnitType=constant(5),GetX=constant(1),GetY=constant(1),GetOwner=constant(1)}
+        end
+        row.p.met[2]=true
+        row.players[2].cities[1]={GetX=constant(5),GetY=constant(1),GetOwner=constant(2),GetPopulation=constant(5)}
+        row.env.PlayersVisibility={[1]={IsRevealed=constant(true),IsVisible=constant(false)}}
+        row.env.Map.GetPlotDistance=function(x,y,u,v) return math.abs(x-u)+math.abs(y-v) end
+        if kind=="local" then
+            row.players[1].stats.GetMilitaryStrength,row.players[2].stats.GetMilitaryStrength=constant(60),constant(600)
+            row.env.ExposedMembers.CivvisRivalsObserve=row.observe
+        end
+        row:next()
+        local seen=row.observe(1)
+        assert(seen.troops==3 and not seen.melee,"no Catapult takes a city")
+        assert(seen.neighbour==(kind=="local" and 600 or nil),kind..": "..tostring(seen.neighbour))
+        assert(not row:active(1,"CALM"),kind..": ten times as strong, or nobody knows")
+        row.p.units[3].GetUnitType=constant(4)
+        assert(row.observe(1).melee,"a Warrior does")
+    end
+end
+checkStanding()
 for key in pairs(ids) do assert(reached[key],"unreachable priority "..key) end
 
 -- Use the actual UI script in a second sandbox, with the same shared bridge
@@ -1410,13 +1855,61 @@ local function reportUI(row)
         TeamVictory=signal(),PlayerDefeat=signal()}
     local lua={PartialScreenHooks_OpenReportsList=signal(),PartialScreenHooks_CloseAllExcept=signal(),
         PartialScreenHooks_CloseReportsList=signal(),EndGameMenu_Shown=signal()}
+    -- Every city stands on the shore of an unknown world: no place for another one (workshop_settle_test.lua has them).
+    local shore={GetX=constant(1),GetY=constant(1),GetIndex=constant(1),IsWater=constant(true),IsCoastalLand=constant(true)}
+    local unknown={IsRevealed=constant(false),IsVisible=constant(false)}
     local ui=setmetatable({ContextPtr=ctx,Controls=controls,Events=events,LuaEvents=lua,Mouse={eLClick=1},
+        PlayersVisibility=row.env.PlayersVisibility or setmetatable({},{__index=constant(unknown)}),
+        PlayerManager=setmetatable({GetAlive=constant({})},{__index=row.env.PlayerManager}),
+        Map=setmetatable({GetPlot=constant(shore),GetPlotByIndex=constant(shore),GetAdjacentPlot=function() end},{__index=row.env.Map}),
         Locale={Lookup=function(s) return s end},KeyEvents={KeyUp=1},Keys={VK_ESCAPE=27}}, {__index=row.env})
     ui.GameConfiguration=setmetatable({IsHotseat=constant(row.hotseat)}, {__index=row.env.GameConfiguration})
     setfenv(assert(loadstring(report,"CivvisReport.lua")),ui)()
-    assert(row.env.ExposedMembers.CivvisRivalsObserve)
+    assert((row.env.ExposedMembers.CivvisRivalsObserve ~= nil) == (row.hotseat or not row.env.GameConfiguration.IsAnyMultiplayer()))
     assert(controls.RivalsButton.parent)
     return buttons, controls, chart, ctx, events, lua
+end
+
+-- The same game may have a UI on one peer and none on another. Host AI
+-- polls may precede the turn event. Neither can change the saved choices.
+for _, mode in ipairs({1161765858, 20463770, -413661464, 3881305832, 285185446}) do
+    assert(not world(nil,true,false,mode):active(1,"WORKS"))
+    assert(not world("firaxis",true,false,mode):active(1,"WORKS"))
+    for _, choice in ipairs({"site","mixed","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}) do
+        local rival = world(choice,true,false,mode)
+        rival:start(1)
+        assert(rival:active(1,"WORKS"), choice)
+    end
+    local host, peer = world("split",true,false,mode), world("split",true,false,mode)
+    local calls = 0
+    local function uiCall() calls = calls+1 end
+    for _, row in ipairs({host, peer}) do
+        row.players[1].IsHuman=constant(true)
+        row.players[0].met[2], row.open = true, true
+        local shared = row.env.ExposedMembers
+        shared.CivvisAiFixOnly, shared.CivvisAiFixRest, shared.CivvisSoloSeats = ",", ",", {[1]=true}
+        for _, k in ipairs({"Observe","Warnings","Cities","Cards","Governments","Wars","Beyond","CivicOpen"}) do
+            shared["CivvisRivals"..k] = uiCall
+        end
+        for id=0,5 do
+            if row == host then row:active(id, "WORKS") end
+            row:start(id)
+            assert(row:active(id,"WORKS") == (id==2 or id==4))
+        end
+    end
+    assert(calls == 0)
+    for id=0,5 do
+        local a,b=host.players[id].properties,peer.players[id].properties
+        assert(a.CivvisRivalsMemory1 == b.CivvisRivalsMemory1)
+        assert((next(a)~=nil)==(id==2 or id==4))
+    end
+    local buttons,controls=reportUI(host)
+    buttons.RivalsButton()
+    assert(controls.Title.text=="Victory pace" and controls.Connection.text:find("Connected"))
+    -- The second person disconnected before this reload.
+    host.players[1].IsHuman=constant(false)
+    host:load()
+    for id=0,5 do assert(host:active(id,"WORKS") == (id==2 or id==4)) end
 end
 
 -- Read the same decision through the game condition and the open playbook.
@@ -1505,13 +1998,21 @@ local function screen()
     buttons.Previous()
     row.bonuses=nil
     row.ruleset="RULESET_STANDARD"
+    for i=1,5 do row.players[i].GetProperty=function(_,key) if key=="CivvisHandicapDifficulty" then return 4 end end end
+    buttons.Next()
+    assert(controls.Bonuses.text=="Lv 4 / No bonuses" and controls.Bonuses.tip:find("No extra yields"))
+    assert(not controls.Bonuses.tip:find("%%") and not controls.Bonuses.tip:find("Technology boosts"))
+    buttons.Previous()
+    for i=1,5 do row.players[i].GetProperty=given end
     for n=1,8 do
         row.players[1].GetProperty=function(self,key)
             if key=="CivvisHandicapDifficulty" then return n end
+            if key=="CivvisHandicapLevel" and n>=4 then return n-4 end
             return given(self,key)
         end
         buttons.Next()
-        assert(controls.Bonuses.text:find("Lv "..n.." ",1,true),controls.Bonuses.text)
+        if n == 4 then assert(controls.Bonuses.text=="Prince / Firaxis bonuses")
+        else assert(controls.Bonuses.text:find("Lv "..n.." ",1,true),controls.Bonuses.text) end
         if n < 4 then assert(controls.Bonuses.tip:find("No extra yields")) end
         if n >= 4 then assert(controls.Bonuses.tip:find("+"..((n-3)*10).."% unit XP",1,true)) end
         if n >= 4 then
@@ -1875,4 +2376,4 @@ local function playerElo()
     assert(c.FinalElo.hidden and view()==1000)
 end
 playerElo()
-print("CIVVIS AI fix: verified the subscriber scripts, 8 difficulties, 32 victory masks, 10 AI choices and local report.")
+print("CIVVIS AI fix: verified the subscriber scripts, 8 difficulties, 32 victory masks, " .. #choices .. " AI choices and local report.")
