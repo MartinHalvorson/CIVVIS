@@ -10,6 +10,7 @@
 //! To keep something new, add a [`Table`] to [`QueryTables`] and name the sets
 //! it belongs to in [`QueryTables::each`]: nothing else lists them.
 
+use super::city::BuilderImprovements;
 use super::*;
 use crate::fast_map::FastMap;
 use std::cell::{Cell, Ref, RefCell, RefMut};
@@ -154,7 +155,7 @@ pub(crate) struct QueryTables {
     pub(in crate::game) movement: Table<u32, MovementProfile>,
     /// By player and whether for water: the improvements their Builders may
     /// build.
-    pub(in crate::game) builder_candidates: Table<(usize, bool), Arc<Vec<(Name, usize)>>>,
+    pub(in crate::game) builder_candidates: Table<(usize, bool), BuilderImprovements>,
     pub(in crate::game) amenities: Table<u32, i64>,
     /// The modeled housing, without the host's own figure, as in
     /// `Game::city_housing`.
