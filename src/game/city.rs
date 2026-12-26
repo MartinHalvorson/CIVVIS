@@ -4824,26 +4824,24 @@ impl Game {
                         .get("adjacent_tundra_snow_culture")
                         .copied()
                         .unwrap_or(0.0);
-                let stadiums = self
-                    .nbrs(pos)
-                    .iter()
-                    .filter(|neighbor| {
-                        let adjacent = &self.map.tiles[neighbor];
-                        adjacent.working_district().is_some_and(|district| {
-                            self.district_is_family(district, crate::name!("entertainment_complex"))
-                        }) && adjacent
-                            .owner_city
-                            .and_then(|city_id| self.cities.get(&city_id))
-                            .is_some_and(|city| {
-                                self.city_has_active_building_family(city, crate::name!("stadium"))
-                            })
-                    })
-                    .count() as f64;
-                yields.culture += stadiums
-                    * effects
+                // One Stadium or more: the bonus is paid once.
+                let stadium = self.nbrs(pos).iter().any(|neighbor| {
+                    let adjacent = &self.map.tiles[neighbor];
+                    adjacent.working_district().is_some_and(|district| {
+                        self.district_is_family(district, crate::name!("entertainment_complex"))
+                    }) && adjacent
+                        .owner_city
+                        .and_then(|city_id| self.cities.get(&city_id))
+                        .is_some_and(|city| {
+                            self.city_has_active_building_family(city, crate::name!("stadium"))
+                        })
+                });
+                if stadium {
+                    yields.culture += effects
                         .get("adjacent_stadium_culture")
                         .copied()
                         .unwrap_or(0.0);
+                }
                 if self.players[pid]
                     .civics
                     .contains(&crate::name!("professional_sports"))
@@ -5026,19 +5024,23 @@ impl Game {
             }
             ImpYieldKind::Stepwell => {
                 let effects = &self.rules.improvements["stepwell"].effects;
-                for neighbor in self.nbrs(pos) {
-                    let adjacent = &self.map.tiles[&neighbor];
-                    if adjacent.working_district().is_some_and(|district| {
+                // Each asks whether there is one beside it, and pays once.
+                let neighbors = self.nbrs(pos);
+                let beside = |test: &dyn Fn(&Tile) -> bool| {
+                    neighbors.iter().any(|at| test(&self.map.tiles[at]))
+                };
+                if beside(&|tile| {
+                    tile.working_district().is_some_and(|district| {
                         self.district_is_family(district, crate::name!("holy_site"))
-                    }) {
-                        yields.faith += effects
-                            .get("adjacent_holy_site_faith")
-                            .copied()
-                            .unwrap_or(0.0);
-                    }
-                    if adjacent.improvement == Some(farm_name) && !adjacent.pillaged {
-                        yields.food += effects.get("adjacent_farm_food").copied().unwrap_or(0.0);
-                    }
+                    })
+                }) {
+                    yields.faith += effects
+                        .get("adjacent_holy_site_faith")
+                        .copied()
+                        .unwrap_or(0.0);
+                }
+                if beside(&|tile| tile.improvement == Some(farm_name) && !tile.pillaged) {
+                    yields.food += effects.get("adjacent_farm_food").copied().unwrap_or(0.0);
                 }
                 if self.players[pid]
                     .civics
@@ -7707,14 +7709,16 @@ impl Game {
         let mut science_pct = self.empire_wonder_effect(city.owner, names.empire_science_pct);
         let mut production_pct = self.empire_wonder_effect(city.owner, names.empire_production_pct);
         if science_pct != 0.0 || production_pct != 0.0 {
-            // `AMUNDSEN_SNOW_*`: doubled in a city with five Snow plots about
-            // it, wherever the station stands. Snow Hills count.
+            // `AMUNDSEN_SNOW_*`: doubled in a city with Snow plots about it,
+            // wherever the station stands. Snow Hills count. The row asks for
+            // five, but `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE` starts its count
+            // at one, so four are enough.
             let required = self.rules.wonders[names.amundsen_scott_research_station]
                 .effects
                 .get_name(names.snow_condition_double)
                 .unwrap_or(0.0) as usize;
             if required > 0
-                && self.held_plots_about(city, |tile| tile.terrain == names.snow) >= required
+                && self.held_plots_about(city, |tile| tile.terrain == names.snow) + 1 >= required
             {
                 science_pct *= 2.0;
                 production_pct *= 2.0;

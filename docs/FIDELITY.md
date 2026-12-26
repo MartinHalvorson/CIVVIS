@@ -2733,7 +2733,7 @@ rows were read from the installed files on 2026-12-24.
 | Palgum | `Buildings.RequiresAdjacentRiver` | a lake or an Oasis would do |
 | Navigation School | half a Science for each Coast plot, a quarter off ships | also paid its Harbor's adjacency again, as Science |
 | Mausoleum at Halicarnassus | `TERRAIN_COAST` and `PLOT_IS_LAKE` inverted | paid on lakes too |
-| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots, asked of each city (which plots: "What a city has about it") | counted Snow round the station and doubled every city |
+| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots by the row and text, asked of each city. 🟡 The game's library starts that count at one, so four are enough, and CIVVIS follows it (which plots: "What a city has about it") | counted Snow round the station and doubled every city |
 | Colosseum | 2 Loyalty within six plots of the wonder | measured from the City Center |
 | Capital's Citizens | press for 1 more in the Capital, which moves with the Palace | nobody did once the first Capital fell |
 | Vietnam | `TRAIT_PLANT_MEDIEVAL_WOODS`, Medieval Faires | Conservation, like everyone |
@@ -2815,7 +2815,7 @@ holds four or five tiles out does not. Two rules ask, and CIVVIS counted the cit
 plots at any distance for both:
 
 - the Amundsen-Scott Research Station, which doubles its yields in a city with five
-  Snow or Snow Hills plots;
+  Snow or Snow Hills plots (four are enough: the game starts this count at one);
 - Hungary's Thermal Bath, which gives 2 more Amenities and 3 Tourism to a city with a
   Geothermal Fissure. The Tourism is one modifier and comes once. CIVVIS paid it for
   every fissure.
@@ -4258,6 +4258,12 @@ improvement that works the resource.
 wants the wonder to be its own player's. CIVVIS took anyone's. What a Château and a
 Theater Square have from a wonder is an adjacency row, which asks for no owner.
 
+**One beside it, or each.** `REQUIREMENT_PLOT_ADJACENT_*_TYPE_MATCHES` is met by one
+neighbour that is finished and not pillaged, whoever owns it. So these pay once however
+many there are: a Stepwell's Faith from a Holy Site and Food from a Farm, and an Ice
+Hockey Rink's 4 Culture from a Stadium. CIVVIS paid for each. 🟡 God of Healing's text
+says "your Holy Site"; the test does not, and CIVVIS now heals beside any.
+
 Not settled by these games: whether the "+1 per improved source" policies and
 governments count such a source, since nobody used them over one. The policies
 do here, as they already did for a City Center; the governments do not. A newly
@@ -4770,7 +4776,7 @@ pantheons set — *one predicate rather than five* — is what decided the shape
 | Dance of the Aurora | …per adjacent Tundra | same predicate, second row |
 | Sacred Path | …per adjacent Rainforest | same predicate, third row |
 | God of War | Faith = 50% of a combat unit's strength, killed within 8 of a Holy Site, by game speed | `kill_rewards`, beside the identical promotion arm |
-| God of Healing | +30 healing on and beside your own Holy Site | `pantheon_holy_site_heal`, added to every branch of `unit_heal_rate` |
+| God of Healing | +30 healing on and beside a Holy Site that works, whoever owns it | `pantheon_holy_site_heal_at`, added to every branch of `unit_heal_rate` |
 | River Goddess | +2 Amenities **and** +2 Housing from a Holy Site on a river | `pantheon_river_holy_site`, one plot test, two callers |
 | City Patron Goddess | +25% district Production while the city has no specialty district | `item_prod_mult`, District arm |
 | Monument to the Gods | +15% Production toward Ancient/Classical wonders | `item_prod_mult`, Wonder arm — the same `era <= 1` window two policy cards already use |

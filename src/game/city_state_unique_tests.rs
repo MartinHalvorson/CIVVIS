@@ -2147,7 +2147,7 @@ fn mitla_grows_campus_cities_and_taruga_counts_resource_kinds_not_tiles() {
     // changes the Science being multiplied and swamps the step.
     game.cities.get_mut(&city).unwrap().pop = 0;
     for resource in ["iron", "niter"] {
-        let tech = Name::new(&game.rules.resources[resource].tech);
+        let tech = game.rules.resources[resource].tech.unwrap();
         game.players[0].techs.insert(tech);
     }
     let base = game.city_yields(city).science;
@@ -2188,7 +2188,7 @@ fn mitla_grows_campus_cities_and_taruga_counts_resource_kinds_not_tiles() {
     let pillaged = science(&|game| tile(game, &|tile| tile.pillaged = true));
     assert_close(pillaged, one_kind);
     let unseen = science(&|game| {
-        let tech = Name::new(&game.rules.resources["niter"].tech);
+        let tech = game.rules.resources["niter"].tech.unwrap();
         game.players[0].techs.remove(&tech);
     });
     assert_close(unseen, one_kind);

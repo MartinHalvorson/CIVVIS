@@ -61,6 +61,31 @@ fn a_pillaged_district_pays_nothing_to_the_improvement_beside_it() {
     }
 }
 
+/// A Stepwell and an Ice Hockey Rink ask whether there is one beside them, so a
+/// second pays no more. A Mission counts each.
+#[test]
+fn a_second_neighbour_pays_a_stepwell_no_more() {
+    let (mut game, city, plot, first) = beside_a("India", "stepwell", "holy_site");
+    let mut free = game.nbrs(plot);
+    free.retain(|pos| *pos != first && *pos != game.cities[&city].pos);
+    let alone = game.modeled_tile_yields(plot);
+    let farm = Some(crate::name!("farm"));
+    game.map.tiles.get_mut(&free[0]).unwrap().improvement = farm;
+    let one_farm = game.modeled_tile_yields(plot);
+    assert_eq!(one_farm.food - alone.food, 1.0);
+    game.map.tiles.get_mut(&free[1]).unwrap().improvement = farm;
+    game.map.tiles.get_mut(&free[2]).unwrap().district = Some(crate::name!("holy_site"));
+    assert_eq!(game.modeled_tile_yields(plot), one_farm);
+    let tile = game.map.tiles.get_mut(&plot).unwrap();
+    tile.improvement = Some(crate::name!("mission"));
+    let two_sites = game.modeled_tile_yields(plot);
+    game.map.tiles.get_mut(&free[2]).unwrap().district = None;
+    assert_eq!(
+        two_sites.science - game.modeled_tile_yields(plot).science,
+        1.0
+    );
+}
+
 #[test]
 fn aerospace_contractors_pays_every_city_with_a_working_spaceport() {
     let (mut game, first, _, site) = beside_a("Rome", "farm", "spaceport");
