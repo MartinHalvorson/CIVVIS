@@ -13,6 +13,7 @@ wasm32-unknown-unknown Rust target installed.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import contextlib
 import json
 import os
@@ -347,6 +348,17 @@ def tsv_orders(text: bytes, header: dict) -> list[dict]:
     return result
 
 
+def order_counts(orders: list[dict]) -> Counter:
+    """Retain separate counts for actions, policy and verification records."""
+    counts = Counter()
+    for row in orders:
+        kind = row["kind"]
+        if kind in ("unit", "produce") and (row["subject"] is None or not row["verb"]):
+            raise ValueError(f"incomplete {kind} order")
+        counts[kind] += 1
+    return counts
+
+
 def verify(wasm: Path, native: Path, events: Path, plans: list[str], limit: int, output: str) -> dict:
     with Instance(wasm) as instance:
         return verify_worker(instance, native, events, plans, limit, output)
@@ -372,7 +384,8 @@ def verify_worker(instance: Instance, native: Path, events: Path, plans: list[st
             command = civ6_brain.Decider(native, run, plan, with_=tags, explain=False).command()
             header = dict(seat=0, turn=0, frame=0, plan=plan, format="genome")
             genome = json.loads(instance.ask(header))
-            count = requests = replans = 0
+            requests = replans = 0
+            counts = Counter()
             with (run / "events.jsonl").open("wb") as f, subprocess.Popen(
                     command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
                 try:
@@ -400,7 +413,7 @@ def verify_worker(instance: Instance, native: Path, events: Path, plans: list[st
                             raise ValueError(f"order mismatch at row {mismatched} of {header}: "
                                              f"native {reply['orders'][mismatched:mismatched + 1]}, "
                                              f"embedded {actual[mismatched:mismatched + 1]}")
-                        count += len(actual)
+                        counts.update(order_counts(actual))
                         requests += 1
                         replans += int(stamp["frame"] > 0)
                 finally:
@@ -410,9 +423,10 @@ def verify_worker(instance: Instance, native: Path, events: Path, plans: list[st
                             proc.terminate()
                 if proc.wait(timeout=10):
                     raise ValueError(f"native failed for {plan}")
-            if not count:
+            if not counts:
                 raise ValueError(f"no orders to compare for {plan}")
-            results[plan] = dict(frames=requests, replans=replans, orders=count, memory_bytes=instance.memory)
+            results[plan] = dict(frames=requests, replans=replans, orders=sum(counts.values()),
+                                 by_kind=dict(sorted(counts.items())), memory_bytes=instance.memory)
     return results
 
 
