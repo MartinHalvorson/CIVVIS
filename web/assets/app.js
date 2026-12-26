@@ -7531,7 +7531,7 @@ function updateSpecPauseButtons() {
   // resumed. Every later paused position resumes in the ordinary sense.
   const atStart = state?.turn === 1 && state?.current === 0 && !gameFinished(state);
   const action = specPaused ? (atStart ? "Start" : "Resume") : "Pause";
-  const icon = specPaused ? "▶" : "⏸";
+  const icon = specPaused ? "▶" : "⏸\uFE0E";
   const main = document.getElementById("specpause");
   const collapsed = document.getElementById("collapsepause");
   // Asked on every turn, so a label that already reads so is left alone.
@@ -7750,7 +7750,7 @@ function paintLivePause() {
   const note = document.getElementById("livepause-note");
   const asked = livePause.requested;
   const ending = livePause.ending;
-  button.textContent = asked ? "▶ Resume game" : "⏸ Pause game";
+  button.textContent = asked ? "▶ Resume game" : "⏸\uFE0E Pause game";
   button.title = asked
     ? "Let the Civilization VI game carry on from where it stands"
     : "Hold the Civilization VI game where it stands, to look around it";
@@ -27707,8 +27707,8 @@ function turnGauge() {
 // beside it (operator, 2026-11-19). A frame from before the server counted
 // cities keeps the capitals meter it was recorded with.
 function victoryMeterFill(victory, metric) {
-  return victory === "domination" && +metric.city_total > 0
-    ? 100 * (+metric.cities || 0) / metric.city_total : +metric.progress || 0;
+  const total = victory === "domination" ? victoryCityTotal(metric) : 0;
+  return total ? 100 * (+metric.cities || 0) / total : +metric.progress || 0;
 }
 function victoryMeter(victory, metric, progress) {
   const bar = pct => `<b style="width:${Math.max(0, Math.min(100, pct))}%"></b>`;
@@ -27781,13 +27781,22 @@ function victoryTrackerStats(victory, metric) {
     : victory === "religious" ? victoryReligionCityShare(metric) : "";
   return (share ? `<i class="victory-share">${share}</i>` : "") + victoryValue(victory, metric);
 }
+// The cities on the map, as far as the seat knows: those of everyone it has
+// met, and one for each civilization and city-state it has not (`unmet`),
+// which is the least they can hold. On the met alone an empire that had seen
+// nobody held 100% of the map.
+function victoryCityTotal(metric) {
+  return +metric.city_total > 0 ? +metric.city_total + (+metric.unmet || 0) : 0;
+}
 // Domination's second column, left of its capitals: the share of every city on
 // the map, city-states' included, that the civilization holds. It is blank on
 // turn 1 and starts on turn 2 (operator, 2026-11-19): a world opens with its
 // city-states standing and no capital founded, so turn 1 is 0% on every row.
+// While somebody is unmet it is the most the share can be, and says so.
 function victoryCityShare(metric, turn = reportedTurn()) {
-  return turn >= 2 && +metric.city_total > 0
-    ? `${Math.round(100 * (+metric.cities || 0) / metric.city_total)}%` : "";
+  const total = victoryCityTotal(metric);
+  return turn >= 2 && total
+    ? `${+metric.unmet > 0 ? "\u2264" : ""}${Math.round(100 * (+metric.cities || 0) / total)}%` : "";
 }
 
 // For Religion the same column counts cities following the founded faith,
@@ -27832,7 +27841,9 @@ function victoryDescription(victory, metric) {
   }
   if (victory === "diplomatic") return `${metric.points || 0} of ${metric.target || 20} victory points`;
   if (victory === "domination") {
-    return (+metric.city_total > 0 ? `${metric.cities || 0} of ${metric.city_total} cities on the map · ` : "") +
+    const total = victoryCityTotal(metric), unmet = +metric.unmet || 0;
+    return (total ? `${metric.cities || 0} of ${unmet ? "at least " : ""}${total} cities on the map` +
+      `${unmet ? ` (one counted for each of the ${unmet} not met yet)` : ""} · ` : "") +
       `${metric.capitals || 0} of ${metric.target || 0} original capitals controlled, their own counted`;
   }
   return `${compactStat(metric.points || 0)} points · the highest score at the turn limit wins; ` +
@@ -32522,7 +32533,7 @@ function drawUbar() {
   // asking, and the End Turn button stops counting it.
   const standing = unitOrder(u);
   if (standing !== "skip")
-    h += `<button title="Done for this turn (Space)" onclick='orderUnit("skip")'>⏭ Skip</button>`;
+    h += `<button title="Done for this turn (Space)" onclick='orderUnit("skip")'>⏭\uFE0E Skip</button>`;
   if (standing !== "sleep")
     h += `<button title="Rest until this unit is struck (Z)" onclick='orderUnit("sleep")'>☾ Sleep</button>`;
   // Civilization VI offers a unit only the orders it can carry out. Standing
@@ -39504,7 +39515,7 @@ async function autoplay(turns) {
       // no longer in it. Otherwise ask for the next turn now, so it is being
       // simulated while this one is on its way to the glass.
       inFlight = played > 0 && left > 0 && !autoplayStop ? autoplayBatch(1, strategy) : null;
-      button.textContent = `⏹ Stop · ${left} turn${left === 1 ? "" : "s"} left`;
+      button.textContent = `⏹\uFE0E Stop · ${left} turn${left === 1 ? "" : "s"} left`;
       sel = null;
       await autoplayFrame(next);
     }

@@ -1344,7 +1344,7 @@ def check_the_bar(bar: Bar) -> None:
     bar.click('[data-dbg="autoplay"]')
     bar.until("debugRunning && debugPlayed >= 2", "auto-play is under way")
     sign, word, count = label()
-    assert (sign, word) == ("⏹", "Stop") and count.endswith("/5") and 2 <= int(count[:-2]) <= 5, label()
+    assert (sign, word) == ("⏹\ufe0e", "Stop") and count.endswith("/5") and 2 <= int(count[:-2]) <= 5, label()
     assert bar.ev(f"{turns}.disabled && document.getElementById('dbg-agent').disabled"), "the picks are held while it plays"
     assert bar.ev("document.querySelector('[data-dbg=\"autoplay\"]').classList.contains('on')")
     bar.ev("engine.wait = 0, true")
@@ -1588,7 +1588,7 @@ def check_breakpoints_and_a_run(bar: Bar) -> None:
     # its Stop, and the box says how far it got.
     bar.click('[data-dbg="autoplay"]')
     bar.until(f"debugRunning && state.turn > {era_at + 5}", "auto-play with no breakpoint keeps playing")
-    assert bar.ev("document.getElementById('dbg-run-sign').textContent") == "⏹"
+    assert bar.ev("document.getElementById('dbg-run-sign').textContent") == "⏹\ufe0e"
     assert bar.ev("document.getElementById('dbg-run-word').textContent") == "Stop"
     assert int(bar.ev("document.getElementById('dbg-run-count').textContent")) >= 5
     bar.click('[data-dbg="autoplay"]')
@@ -3531,8 +3531,12 @@ def check_windows_move_by_their_titles(bar: Bar) -> None:
                   " at = document.getElementById('dbg-ask').getBoundingClientRect(); return Math.round(at.top - from.bottom); })()") == 6
     # Moved over the map, it is still asked, and is answered where it stands.
     before = bar.ev(f"{box}('dbg-ask')")
-    drag("dbg-ask", 300, 200)
-    assert near(bar.ev(f"{box}('dbg-ask')")[:2], [before[0] + 300, before[1] + 200])
+    # To the side that has room: Branch stands under the open turn's marker,
+    # which is far along a timeline that is nearly played out.
+    across = 300 if before[0] + before[2] + 300 <= bar.ev("innerWidth") else -300
+    drag("dbg-ask", across, 200)
+    after = bar.ev(f"{box}('dbg-ask')")
+    assert near(after[:2], [before[0] + across, before[1] + 200]), (before, after, bar.ev("[innerWidth, innerHeight, debugWindowPlace]"))
     assert bar.ev("debugAsk") == {"kind": "branch"}
     bar.click('#dbg-ask [data-dbg-ask="seat"][value="stock"]')
     bar.until("debugSplit && debugSplit.panes.b.frame.contentWindow.eval('engine.seat') === 'stock'", "the branch is made from the moved question")
@@ -3690,17 +3694,24 @@ def check_autosearch(bar: Bar, address: str) -> None:
     # seated, the two of them over the turns, and each Civ AI alone.
     said = bar.ev("document.getElementById('dbg-search-best').textContent")
     gain = bar.ev(f"debugSearchPercent(100 * 10 / Math.max(1, {score + 10}))")
-    assert said == (f"Best found: it meets 0 of 1 Need, breaks no Must Avoid; SCORE {score + 20} on turn {start + 10}, "
-                    f"{gain} on what is wanted against Jack alone (SCORE {score + 10})."), said
-    # Nobody wins in ten turns: no line meets the Need, which says so.
-    assert bar.ev("document.getElementById('dbg-search-front').textContent").startswith("No line of "), "the Need not met is not said"
+    assert said == (f"Best found: SCORE {score + 20} on turn {start + 10}, {gain} on your Wants compared with Jack alone "
+                    f"(SCORE {score + 10})."), said
+    # Nobody wins in ten turns, which is said as that; what any other Need
+    # that no future meets says is that none of these Civ AIs can do it.
+    front = "document.getElementById('dbg-search-front').textContent"
+    assert bar.ev(front) == f"No future wins the game by turn {start + 10}, so the best is picked by your Wants.", bar.ev(front)
+    assert bar.ev("""[["won", "cities"], ["won"], ["score"]].map(needs => debugSearchNoWin(
+        {need: needs.map(key => ({key, test: "==", value: 1})), avoid: [{key: "lost", test: "==", value: 1}]}, {verdict: {avoid: [true]}}))""") == [False, True, False]
+    assert bar.ev("""[[[true], [true]], [[true, false], [false]]].map(([need, avoid]) => debugSearchVerdict(
+        {objective: {need, avoid}}, {verdict: {need, avoid}}))""") == ["meets your Need and breaks no Must avoid", "meets 1 of your 2 Needs and breaks 1 of 1 Must avoid"]
+    assert bar.ev("document.getElementById('dbg-search-lone').textContent") == f"Each Civ AI playing alone, by Score on turn {start + 10} (yours in gold):"
     assert bar.ev("document.getElementById('dbg-search-status').textContent").startswith("Done in "), "the search does not say it is done"
-    assert bar.ev("[...document.querySelectorAll('#dbg-search-plan span')].map(held => held.textContent)") == [f"{start} Stock"]
+    assert bar.ev("[...document.querySelectorAll('#dbg-search-plan span')].map(held => held.textContent)") == [f"Turn {start} Stock"]
     drawn = bar.ev("(() => { const chart = document.querySelector('#dbg-search-chart svg');"
                    " return [chart.querySelectorAll('path').length, chart.querySelectorAll('circle').length,"
                    " [...chart.querySelectorAll('text.dbg-value')].map(held => held.textContent),"
                    " [...document.querySelectorAll('#dbg-search-key span')].map(held => held.textContent)]; })()")
-    assert drawn == [2, 2, [str(score + 10), str(score + 20)], ["Best line", "Jack alone"]], drawn
+    assert drawn == [2, 2, [str(score + 10), str(score + 20)], ["Best plan", "Jack alone"]], drawn
     table = bar.ev("[...document.querySelectorAll('#dbg-search-table span')].map(held => held.textContent)")
     assert table == ["Stock", str(score + 20), "Jack", str(score + 10)], table
     assert bar.ev("document.getElementById('dbg-search-count').textContent") == ""
@@ -3708,7 +3719,7 @@ def check_autosearch(bar: Bar, address: str) -> None:
     bar.ev("(() => { const chart = document.querySelector('#dbg-search-chart svg'); chart.focus();"
            " chart.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true})); return true; })()")
     tip = bar.ev("[...document.querySelectorAll('#dbg-search-chart .dbg-search-tip div')].map(held => held.textContent)")
-    assert tip == [f"Turn {start + 9}", f"{score + 18}Best line", f"{score + 9}Jack alone"], tip
+    assert tip == [f"Turn {start + 9}", f"{score + 18}Best plan", f"{score + 9}Jack alone"], tip
 
     # Played: this timeline walks back to the turn the search began on with
     # the line's Civ AI named, plays the line out, and says what the seat has
@@ -3732,12 +3743,13 @@ def check_autosearch(bar: Bar, address: str) -> None:
     bar.until("debugSearch.playing === null && debugSearch.said.includes('no longer the world')", "another world is not played on")
 
     # Stopped by hand: the same button, and the copies are let go at once.
-    bar.ev("engine.sent.length = 0, forks.wait = 40, true")
+    # Slowed enough that a busy computer presses Stop before it is done.
+    bar.ev("engine.sent.length = 0, forks.wait = 160, true")
     bar.click('#dbg-search [data-dbg-search="go"]')
     bar.until("debugSearch.state === 'running' && debugSearch.futures > 0", "a slowed search is on its way", seconds=60)
     assert bar.ev("[document.querySelector('#dbg-search [data-dbg-search=\"go\"]').textContent,"
                   " document.getElementById('dbg-search-run').hidden, document.querySelectorAll('#dbg-search-heads i').length,"
-                  " document.getElementById('dbg-search-count').textContent !== '']") == ["⏹ Stop", False, asked, True]
+                  " document.getElementById('dbg-search-count').textContent !== '']") == ["⏹\ufe0e Stop", False, asked, True]
     # The panel put away, the search goes on and the button counts it.
     bar.ev("document.getElementById('dbg-search').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})), true")
     assert bar.ev(f"[{shown}, debugSearch.live, document.querySelector('[data-dbg-search=\"open\"]').classList.contains('on')]") == [False, True, True]
@@ -4256,7 +4268,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     offers = "[...document.querySelector('#strange-hud [data-strange=\"branch\"]').options]"
     bar.click('#strange-hud [data-strange="play"]')
     bar.ev(f"window.offersWere = {offers}, true")
-    assert bar.ev("document.querySelector('#strange-hud [data-strange=\"play\"]').textContent") == "⏸ Pause Time"
+    assert bar.ev("document.querySelector('#strange-hud [data-strange=\"play\"]').textContent") == "⏸\ufe0e Pause Time"
     bar.until("debugSplit.panes.a.turn >= 16", "Play Time plays on")
     bar.until("offersWere[0].isConnected && /^⑂ (1[4-9]|[2-9][0-9])-\\(player strategy\\)$/.test(offersWere[0].textContent) || strange.run === null",
               "the menu's face says the turn")
@@ -4803,7 +4815,7 @@ def check_doctor_strange_autosearch(bar: Bar, address: str) -> None:
 
     # While a search runs no world's future is begun beside it: the cores
     # are the search's. The button counts the paths played.
-    bar.ev("window.__civvisBeta = {scouts: 0}, strange.futures = true, forks.wait = 40, true")
+    bar.ev("window.__civvisBeta = {scouts: 0}, strange.futures = true, forks.wait = 160, true")
     bar.click('#dbg-search [data-dbg-search="go"]')
     bar.until("debugSearch.state === 'running' && debugSearch.futures > 0", "a slowed search is on its way", seconds=60)
     assert bar.ev(f"document.querySelector('{button}').textContent").startswith("Autosearch· "), bar.ev(f"document.querySelector('{button}').textContent")

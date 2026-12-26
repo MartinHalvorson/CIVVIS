@@ -4999,6 +4999,11 @@ pub const GENES: &[Gene] = &[
     // tables: as many won, our win 3.1 turns sooner. Opt-in; see
     // `advanced/religion_founder_heads_for_the_ocean.rs`.
     Gene { tag: "religion-founder-heads-for-the-ocean", field: "religion_founder_heads_for_the_ocean", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_founder_heads_for_the_ocean, disable: AdvancedAi::disable_religion_founder_heads_for_the_ocean },
+    // Ten filmed Prince games to 2026-12-26: +1 Amenity a city was on offer on
+    // 3,137 seat turns and in the deck on 439; from turn 130 it was worth 6.4%
+    // of a seat's output (z 11). Opt-in; see
+    // `advanced/policies/legacy_seat.rs`.
+    Gene { tag: "republican-legacy-claims-its-seat", field: "republican_legacy_claims_its_seat", kind: Kind::OptIn, enable: AdvancedAi::enable_republican_legacy_claims_its_seat, disable: AdvancedAi::disable_republican_legacy_claims_its_seat },
     // ---- append: s-s ------------------------------------------------
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see

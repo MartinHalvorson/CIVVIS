@@ -30,6 +30,7 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+use crate::game::city::parks::is_unimproved;
 use std::sync::OnceLock;
 
 /// The climate phase from which floods and storms leave no more fertility: the
@@ -147,12 +148,13 @@ impl Game {
         };
         let (owner_city, district, was_pillaged) = (tile.owner_city, tile.district, tile.pillaged);
         // A Great Wall is pillaged and never destroyed; a Ski Resort is neither.
-        let (improvement, can_go) =
-            match tile.improvement.map(|name| &self.rules.improvements[name]) {
-                None => (false, false),
-                Some(spec) if spec.disaster_resistant => (spec.unit_pillageable, false),
-                Some(_) => (true, true),
-            };
+        // There is nothing on a National Park to hit.
+        let improvement = tile.improvement.filter(|_| !is_unimproved(tile));
+        let (improvement, can_go) = match improvement.map(|name| &self.rules.improvements[name]) {
+            None => (false, false),
+            Some(spec) if spec.disaster_resistant => (spec.unit_pillageable, false),
+            Some(_) => (true, true),
+        };
         let lowland = if tile.coastal_lowland > 0 {
             rows.coastal_lowland_pillaged
         } else {
@@ -382,7 +384,7 @@ impl Game {
         };
         let owner_city = tile.owner_city;
         let district = tile.district;
-        let damageable = tile.improvement.is_some() || district.is_some();
+        let damageable = !is_unimproved(tile) || district.is_some();
         if damageable {
             // Nobody caused it: a disaster, not a detonation.
             if culprit.is_none() && !tile.pillaged {
@@ -1878,7 +1880,21 @@ impl Game {
                 wonder,
                 pos: position,
             });
-        for parked in district.into_iter().chain(wonder) {
+        // So is the work set aside on a building of a district that is gone: six
+        // orders a flood had stopped came back at nothing in the logs.
+        let shelved = self.rules.buildings.iter().filter_map(|(name, spec)| {
+            let building = Item::Building { building: *name };
+            let key = Self::item_progress_key(&building);
+            (city.production_progress.contains_key(&key)
+                && (spec.district).is_some_and(|home| !self.city_has_district_family(city, home)))
+            .then_some(building)
+        });
+        let shelved: Vec<Item> = if city.production_progress.is_empty() {
+            Vec::new()
+        } else {
+            shelved.collect()
+        };
+        for parked in district.into_iter().chain(wonder).chain(shelved) {
             if !drowned.contains(&parked) {
                 drowned.push(parked);
             }
@@ -1973,6 +1989,7 @@ impl Game {
                     self.restore_other_defending_districts(city_id);
                 }
                 if let Some(wonder) = wonder {
+                    self.lose_wonder(wonder);
                     self.cities
                         .get_mut(&city_id)
                         .unwrap()
@@ -1985,23 +2002,34 @@ impl Game {
             }
             self.free_wonder_ground(position);
             self.note_the_late_coast(position);
+            // Oil and Amber are at home in the sea too and stay. So does the
+            // continent the land was part of.
+            let stays = self.map.tiles[&position].resource.filter(|kind| {
+                self.rules.resources[kind]
+                    .terrain
+                    .contains(&crate::name!("coast"))
+            });
             let tile = self.map.tiles.get_mut(&position).unwrap();
             tile.terrain = crate::name!("coast");
             tile.feature = None;
             tile.hills = false;
-            tile.resource = None;
+            tile.resource = stays;
             tile.improvement = None;
             tile.pillaged = false;
             tile.district = None;
             tile.district_foundation = None;
             tile.wonder = None;
             tile.build_road(0);
-            tile.continent = None;
             tile.coastal_lowland = 0;
             tile.flooded = false;
             tile.submerged = true;
             // Who may enter was settled while it was still land.
             tile.still_walked = true;
+            // A river ends where the sea begins, for the land beside it too.
+            tile.riverside = false;
+            for beside in self.nbrs(position) {
+                self.map.set_river_edge(position, beside, false);
+            }
             // Whoever stood there stands there still, unhurt. Aircraft lost
             // their base.
             self.scatter_aircraft_from(position);

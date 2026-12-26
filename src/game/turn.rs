@@ -898,13 +898,8 @@ impl Game {
         let units_epoch_mid = self.units.sight_epoch();
         let mut mutated_yield_inputs = false;
         self.give_up_a_lost_wonder(cid);
-        let (
-            repair_project,
-            paid_before,
-            production_multiplier,
-            district_project_stalled,
-            queue_non_empty,
-        ) = {
+        self.stop_work_on_pillaged_ground(cid);
+        let (repair_project, paid_before, production_multiplier, queue_non_empty) = {
             let city = &self.cities[&cid];
             let head = city.queue.first();
             let repair_project = matches!(
@@ -912,16 +907,10 @@ impl Game {
                 Some(Item::Project { project }) if project == "repair_outer_defenses"
             );
             let production_multiplier = self.item_prod_mult(pid, cid, head);
-            let district_project_stalled = matches!(
-                head,
-                Some(Item::Project { project })
-                    if !self.project_has_active_district(city, &self.rules.projects[project])
-            );
             (
                 repair_project,
                 city.production - Self::leftover_production(city),
                 production_multiplier,
-                district_project_stalled,
                 head.is_some(),
             )
         };
@@ -958,11 +947,11 @@ impl Game {
                         self.set_defending_district_state(cid, fort);
                     }
                 }
-            } else if !district_project_stalled && queue_non_empty {
+            } else if queue_non_empty {
                 let city = self.cities.get_mut(&cid).unwrap();
                 city.production += produced;
                 city.leftover_production = 0.0;
-            } else if !queue_non_empty {
+            } else {
                 // A city without a build keeps the turn for its next one.
                 let city = self.cities.get_mut(&cid).unwrap();
                 city.production += base_produced;
