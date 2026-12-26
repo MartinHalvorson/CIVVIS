@@ -3532,7 +3532,8 @@ def check_windows_move_by_their_titles(bar: Bar) -> None:
     # Moved over the map, it is still asked, and is answered where it stands.
     before = bar.ev(f"{box}('dbg-ask')")
     drag("dbg-ask", 300, 200)
-    assert near(bar.ev(f"{box}('dbg-ask')")[:2], [before[0] + 300, before[1] + 200])
+    after = bar.ev(f"{box}('dbg-ask')")
+    assert near(after[:2], [before[0] + 300, before[1] + 200]), (before, after, bar.ev("[innerWidth, innerHeight, debugWindowPlace]"))
     assert bar.ev("debugAsk") == {"kind": "branch"}
     bar.click('#dbg-ask [data-dbg-ask="seat"][value="stock"]')
     bar.until("debugSplit && debugSplit.panes.b.frame.contentWindow.eval('engine.seat') === 'stock'", "the branch is made from the moved question")
@@ -3739,7 +3740,8 @@ def check_autosearch(bar: Bar, address: str) -> None:
     bar.until("debugSearch.playing === null && debugSearch.said.includes('no longer the world')", "another world is not played on")
 
     # Stopped by hand: the same button, and the copies are let go at once.
-    bar.ev("engine.sent.length = 0, forks.wait = 40, true")
+    # Slowed enough that a busy computer presses Stop before it is done.
+    bar.ev("engine.sent.length = 0, forks.wait = 160, true")
     bar.click('#dbg-search [data-dbg-search="go"]')
     bar.until("debugSearch.state === 'running' && debugSearch.futures > 0", "a slowed search is on its way", seconds=60)
     assert bar.ev("[document.querySelector('#dbg-search [data-dbg-search=\"go\"]').textContent,"
@@ -4810,7 +4812,7 @@ def check_doctor_strange_autosearch(bar: Bar, address: str) -> None:
 
     # While a search runs no world's future is begun beside it: the cores
     # are the search's. The button counts the paths played.
-    bar.ev("window.__civvisBeta = {scouts: 0}, strange.futures = true, forks.wait = 40, true")
+    bar.ev("window.__civvisBeta = {scouts: 0}, strange.futures = true, forks.wait = 160, true")
     bar.click('#dbg-search [data-dbg-search="go"]')
     bar.until("debugSearch.state === 'running' && debugSearch.futures > 0", "a slowed search is on its way", seconds=60)
     assert bar.ev(f"document.querySelector('{button}').textContent").startswith("Autosearch· "), bar.ev(f"document.querySelector('{button}').textContent")
