@@ -425,18 +425,69 @@ impl Game {
         }
     }
 
-    /// Pause a city's queue while keeping its paid work on the current item.
-    /// A replacement may resume its own saved work, but cannot spend this
-    /// item's progress as overflow. An already empty queue keeps its overflow.
-    pub fn pause_city_production(&mut self, cid: u32) -> bool {
-        let Some(item) = self
-            .cities
-            .get(&cid)
-            .and_then(|city| city.queue.first())
-            .cloned()
-        else {
+    /// Whether a pillage leaves `item` what it needs in `city`: the district it is
+    /// built, run or placed beside, and the buildings it stands on.
+    fn order_survives_the_pillage(&self, city: &City, item: &Item) -> bool {
+        let stands = |needed: &Name| self.city_has_whole_building(city, *needed);
+        let has = |all: &[Name], any: &[Name]| {
+            city.pillaged_buildings.is_empty()
+                || all.iter().all(stands) && (any.is_empty() || any.iter().any(stands))
+        };
+        let works = |family: Name| {
+            if family == crate::name!("city_center") {
+                !city.center_pillaged
+            } else {
+                self.city_has_active_district_family(city, family)
+            }
+        };
+        match item {
+            Item::Building { building } => {
+                let spec = &self.rules.buildings[building];
+                spec.district.is_none_or(works) && has(&spec.requires, &spec.requires_any)
+            }
+            Item::Wonder { wonder, pos } => {
+                let spec = &self.rules.wonders[wonder];
+                self.wonder_keeps_its_neighbour(*wonder, *pos)
+                    && has(&spec.requires_buildings, &spec.requires_any_buildings)
+            }
+            Item::Unit { unit } => {
+                let spec = &self.rules.units[unit];
+                spec.requires_district.is_none_or(works)
+                    && has(spec.requires_building.as_slice(), &[])
+            }
+            Item::Project { project } => {
+                self.project_has_active_district(city, &self.rules.projects[project])
+            }
+            _ => true,
+        }
+    }
+
+    /// Stop the order at the head of `cid`'s queue once a pillage has taken what it
+    /// needs. The host drops such an order at once, keeps the work paid into it and
+    /// lists it again after the repair: 349 of 350 in 400 logged games
+    /// (docs/FIDELITY.md, "Nothing new on a pillaged building").
+    pub(in crate::game) fn stop_work_on_pillaged_ground(&mut self, cid: u32) {
+        loop {
+            let city = &self.cities[&cid];
+            let head = city.queue.first();
+            if head.is_none_or(|item| self.order_survives_the_pillage(city, item)) {
+                return;
+            }
+            self.set_the_head_aside(cid);
+            let city = self.cities.get_mut(&cid).unwrap();
+            if let Some(next) = city.queue.first().cloned() {
+                city.production += Self::take_saved_item_progress(city, &next);
+            }
+        }
+    }
+
+    /// Take the head off `cid`'s queue and bank the work paid into it. What the
+    /// last build left over stays with the city. False when the queue is empty.
+    fn set_the_head_aside(&mut self, cid: u32) -> bool {
+        let Some(city) = self.cities.get(&cid).filter(|city| !city.queue.is_empty()) else {
             return false;
         };
+        let item = city.queue[0].clone();
         let key = Self::item_progress_key(&item);
         let city = self.cities.get_mut(&cid).unwrap();
         let leftover = Self::leftover_production(city);
@@ -445,8 +496,19 @@ impl Game {
             city.production_progress.insert(key, paid);
         }
         city.production = leftover;
-        city.queue.clear();
+        city.queue.remove(0);
         true
+    }
+
+    /// Pause a city's queue while keeping its paid work on the current item.
+    /// A replacement may resume its own saved work, but cannot spend this
+    /// item's progress as overflow. An already empty queue keeps its overflow.
+    pub fn pause_city_production(&mut self, cid: u32) -> bool {
+        let paused = self.set_the_head_aside(cid);
+        if paused {
+            self.cities.get_mut(&cid).unwrap().queue.clear();
+        }
+        paused
     }
 
     /// Production still required after active progress, item-specific paused
@@ -922,6 +984,17 @@ impl Game {
             }
         });
         existing + queued < capacity
+    }
+
+    /// Whether `needed`, or the unique building in its place, stands whole in `city`.
+    /// Nothing new begins on a pillaged one: over 240 logged games the host's menu
+    /// left out every building, Wonder and unit whose building was pillaged, 10,002
+    /// readings to 2. Projects do not ask (`docs/FIDELITY.md`, "Nothing new on a
+    /// pillaged building").
+    pub(in crate::game) fn city_has_whole_building(&self, city: &City, needed: Name) -> bool {
+        city.buildings.iter().any(|built| {
+            self.building_is_family(built, needed) && !city.pillaged_buildings.contains(built)
+        })
     }
 
     /// Whether a building that `building` needs lies pillaged in `city`.

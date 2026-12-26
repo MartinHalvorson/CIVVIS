@@ -21,6 +21,11 @@
 //!
 //! The comparison is the review's own measure (`measured_worth`) with the plan's yield
 //! counted double. A card that answers a danger, a race or an unpaid army keeps its seat.
+//!
+//! So does one that drives the victory itself, which the measure cannot see: it counts no
+//! Tourism and no Production toward launches. Game 9's Culture seat, asked again on turn 155,
+//! gave Heritage Tourism's seat to Republican Legacy; in 120 simulated games to the end,
+//! Culture seats ended with 12 fewer foreign tourists of 130 (z -2.0).
 
 use super::deck::{Deck, Outlook};
 use super::*;
@@ -45,6 +50,40 @@ impl AdvancedAi {
         cards.sort();
         cards.dedup();
         deck.beside_the_legacy = self.worth_beside_the_deck(g, now, &cards);
+        for (card, worth) in &mut deck.beside_the_legacy {
+            if Self::drives_the_victory(g, now, card) {
+                *worth = f64::INFINITY;
+            }
+        }
+    }
+
+    /// Whether `card` speeds up the plan's victory in a way no yield shows: Tourism for
+    /// Culture, and Production toward launches for Science while one is being built.
+    fn drives_the_victory(g: &Game, now: &Outlook, card: &Name) -> bool {
+        let Some(policy) = g.rules.policies.get(card) else {
+            return false;
+        };
+        let raises = |kind: &str| {
+            let mut effects = policy.effects.iter();
+            effects.any(|(name, value)| name.ends_with(kind) && *value > 0.0)
+        };
+        match now.objective {
+            GrandStrategy::Culture => raises("tourism_pct"),
+            GrandStrategy::Science => {
+                raises("space_project_production_pct") && Self::builds_a_launch(g, now.pid)
+            }
+            _ => false,
+        }
+    }
+
+    fn builds_a_launch(g: &Game, pid: usize) -> bool {
+        g.player_city_ids(pid).iter().any(|city| {
+            matches!(
+                g.cities[city].queue.first(),
+                Some(Item::Project { project })
+                    if g.rules.projects[project].district == Some(Name::new("spaceport"))
+            )
+        })
     }
 
     /// Whether Republican Legacy takes the seat of `current`: it is worth more, and

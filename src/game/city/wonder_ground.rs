@@ -49,8 +49,53 @@ impl Game {
     ) -> Option<Option<Pos>> {
         let &(_, city, pos) = begun.iter().find(|(name, _, _)| *name == wonder)?;
         let tile = &self.map.tiles[&pos];
-        let open = city == cid && !tile.flooded && tile.fallout_until <= self.turn;
+        let open = city == cid
+            && !tile.flooded
+            && tile.fallout_until <= self.turn
+            && self.wonder_keeps_its_neighbour(wonder, pos);
         Some(open.then_some(pos))
+    }
+
+    /// Whether `tile` holds a district of the `family` a Wonder has to stand
+    /// beside, whoever owns it. A pillaged one will not do: with every such
+    /// district near a city of ours pillaged, the host's menu left the Wonder out
+    /// on 3,689 city-turns and listed it on 60.
+    pub(in crate::game) fn is_wonder_neighbour(
+        &self,
+        tile: &crate::world::Tile,
+        family: Name,
+    ) -> bool {
+        tile.district.is_some_and(|district| {
+            self.district_is_family(district, family) && self.can_host_a_wonder_beside(tile, family)
+        })
+    }
+
+    /// Whether the district on `tile`, one of `family`, is not pillaged. A city
+    /// keeps its Encampment's own state apart from the tile's.
+    #[inline]
+    pub(in crate::game) fn can_host_a_wonder_beside(
+        &self,
+        tile: &crate::world::Tile,
+        family: Name,
+    ) -> bool {
+        let holder = || tile.owner_city.and_then(|holder| self.cities.get(&holder));
+        !tile.pillaged
+            && (family != crate::name!("encampment")
+                || holder().is_none_or(|city| !city.encampment_pillaged))
+    }
+
+    /// Whether a `wonder` begun at `pos` still has the district it needs beside it.
+    pub(in crate::game) fn wonder_keeps_its_neighbour(&self, wonder: Name, pos: Pos) -> bool {
+        let spec = self.rules.wonders.get_interned(wonder);
+        let family = spec.and_then(|spec| spec.adjacent_district);
+        family.is_none_or(|family| {
+            family == crate::name!("city_center")
+                || self.nbrs(pos).into_iter().any(|at| {
+                    self.map
+                        .get(at)
+                        .is_some_and(|tile| self.is_wonder_neighbour(tile, family))
+                })
+        })
     }
 
     /// The Canals laid out beside a Panama Canal at `pos`.

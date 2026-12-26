@@ -921,9 +921,11 @@ impl Game {
                             .copied()
                             .flatten()
                             .unwrap_or_else(|| self.district_family(d));
-                        scan.adj_districts.push(fam);
-                        if !scan.city_adj_districts.contains(&fam) {
-                            scan.city_adj_districts.push(fam);
+                        if self.can_host_a_wonder_beside(nt, fam) {
+                            scan.adj_districts.push(fam);
+                            if !scan.city_adj_districts.contains(&fam) {
+                                scan.city_adj_districts.push(fam);
+                            }
                         }
                     }
                     if nt.resource.is_some() {
@@ -1880,12 +1882,12 @@ impl Game {
                 || spec
                     .requires_buildings
                     .iter()
-                    .any(|required| !self.city_has_building_family(city, *required))
+                    .any(|required| !self.city_has_whole_building(city, *required))
                 || (!spec.requires_any_buildings.is_empty()
                     && !spec
                         .requires_any_buildings
                         .iter()
-                        .any(|required| self.city_has_building_family(city, *required)))
+                        .any(|required| self.city_has_whole_building(city, *required)))
                 || self.wonder_built(wname.as_str()))
         {
             return Vec::new();
@@ -1999,9 +2001,7 @@ impl Game {
                             .any(|&ni| self.city_by_pos.get_index(ni as usize).is_some())
                     } else {
                         nbrs_slice.iter().any(|&ni| {
-                            tiles_slice[ni as usize]
-                                .district
-                                .is_some_and(|district| self.district_is_family(district, required))
+                            self.is_wonder_neighbour(&tiles_slice[ni as usize], required)
                         })
                     };
                     if !has_required {
@@ -2081,11 +2081,9 @@ impl Game {
                         .any(|neighbor| self.city_at(*neighbor).is_some())
                 } else {
                     neighbors.iter().any(|neighbor| {
-                        self.map.get(*neighbor).is_some_and(|candidate| {
-                            candidate
-                                .district
-                                .is_some_and(|district| self.district_is_family(district, required))
-                        })
+                        self.map
+                            .get(*neighbor)
+                            .is_some_and(|candidate| self.is_wonder_neighbour(candidate, required))
                     })
                 };
                 if !has_required {
