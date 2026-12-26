@@ -1527,6 +1527,8 @@ fn pair(a: usize, b: usize) -> (usize, usize) {
 
 /// The turn of `Game::gift_far_city`. Experiment only.
 pub static FAR_CITY_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+/// Turn on which the measured seat is shown the whole map. Experiment only.
+pub static MAP_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 /// The gift stands on charted ground of our own land within 10 tiles of our cities.
 pub static FAR_CITY_NEAR: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
@@ -12480,6 +12482,9 @@ impl Game {
     /// seat gets one free city, as far from every rival major as free ground
     /// within 25 tiles of its own cities goes.
     pub(crate) fn gift_far_city(&mut self, pid: usize) {
+        if MAP_GIFT.get() == Some(&self.turn) && self.is_handicap_exempt(pid) {
+            self.show_the_world(pid);
+        }
         if FAR_CITY_GIFT.get() != Some(&self.turn)
             || !self.is_handicap_exempt(pid)
             || !self.players[pid].alive

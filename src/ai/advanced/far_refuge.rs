@@ -12,9 +12,9 @@ use crate::think;
 use crate::Pos;
 use std::collections::BTreeMap;
 
-/// First turn, tiles to the nearest rival city that make a refuge, longest route, most cities.
-/// Experiment only: `gene_screen --far-refuge 85,12,30,7`.
-pub static FAR_REFUGE: std::sync::OnceLock<[i32; 4]> = std::sync::OnceLock::new();
+/// First turn, tiles to the nearest rival city that make a refuge, longest route, most cities,
+/// tiles from home. Experiment only: `gene_screen --far-refuge 45,12,30,7,0`.
+pub static FAR_REFUGE: std::sync::OnceLock<[i32; 5]> = std::sync::OnceLock::new();
 
 const LAST_CLAIM: u32 = 140;
 const LEAST_GAIN: i32 = 3;
@@ -36,7 +36,7 @@ impl AdvancedAi {
     }
 
     /// The numbers of the rule while it wants a refuge: `None` once one stands.
-    fn far_refuge_wanted(&self, g: &Game, pid: usize) -> Option<([i32; 4], i32)> {
+    fn far_refuge_wanted(&self, g: &Game, pid: usize) -> Option<([i32; 5], i32)> {
         let numbers = *FAR_REFUGE.get()?;
         if (g.turn as i32) < numbers[0]
             || g.turn > LAST_CLAIM
@@ -51,7 +51,12 @@ impl AdvancedAi {
         }
         let best = ours
             .iter()
-            .map(|city| Self::far_refuge_rival_distance(g, pid, g.cities[city].pos))
+            .map(|city| {
+                let at = g.cities[city].pos;
+                let alone = ours.iter().all(|other| other == city || g.wdist(g.cities[other].pos, at) >= numbers[4]);
+                // A city beside the others falls with them, however far the rivals are.
+                if alone { Self::far_refuge_rival_distance(g, pid, at) } else { 0 }
+            })
             .max()?;
         (best < numbers[1]).then_some((numbers, best))
     }
@@ -94,7 +99,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let away = Self::far_refuge_rival_distance(g, pid, site);
-                if away < floor {
+                if away < floor || Self::far_refuge_home_distance(g, pid, site) < numbers[4] {
                     return None;
                 }
                 let (fresh, coast) = g.city_site_water(pid, site);
@@ -226,12 +231,12 @@ impl AdvancedAi {
             }
         }
         if let Some((settler, site)) = kept {
-            if settler == uid && self.settler_targets.get(&uid) != Some(&site) {
-                eprintln!("REFUGE target-dropped {} turn {} pid {pid} unit {uid} now {:?} left {}", g.players[pid].civ, g.turn, self.settler_targets.get(&uid).map(|t| g.wdist(*t, site)), g.wdist(g.units[&uid].pos, site));
-                self.far_refuge_target = None;
-            } else {
+            let stands = !g.within_city_range(site) && g.map.get(site).is_some_and(|tile| tile.owner_city.is_none() && !g.rules.is_water(tile) && g.rules.is_passable(tile));
+            if settler != uid || stands {
                 return;
             }
+            eprintln!("REFUGE site-taken {} turn {} unit {uid}", g.players[pid].civ, g.turn);
+            self.far_refuge_target = None;
         }
         if self.far_refuge_wanted(g, pid).is_none() {
             return;
@@ -333,6 +338,55 @@ impl AdvancedAi {
             eprintln!("REFUGE search {} turn {} unit {uid} since {since} route {route} rival {} charted {}", g.players[pid].civ, g.turn, Self::far_refuge_rival_distance(g, pid, at), g.players[pid].explored.len());
         }
         self.far_refuge_search = Some((uid, at, since));
-        Some(self.settler_step_toward_safe(g, pid, uid, at))
+        Some(self.far_refuge_march(g, pid, uid, at))
+    }
+
+    /// The whole turn of the refuge Settler; `None` leaves it to the ordinary rules.
+    pub(super) fn far_refuge_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> Option<bool> {
+        if g.cities.values().all(|city| city.owner != pid) || !self.far_refuge_takes(g, pid, uid) {
+            return None;
+        }
+        let Some((_, site)) = self.far_refuge_target.filter(|(settler, _)| *settler == uid) else {
+            return self.far_refuge_search_step(g, pid, uid);
+        };
+        self.settler_targets.insert(uid, site);
+        let current = g.units[&uid].pos;
+        if current == site && g.can_found_city(uid) {
+            return Some(self.settler_founds_here(g, pid, uid, current));
+        }
+        Some(self.far_refuge_march(g, pid, uid, site))
+    }
+
+    /// Walk or sail to `goal`, a whole move at a time. A tile that raiders can reach costs four
+    /// tiles of road for each of them, and every turn spent waiting costs one: the Settler goes
+    /// around a danger, but no siege holds it for long, and it asks no escort for the crossing.
+    fn far_refuge_march(&mut self, g: &mut Game, pid: usize, uid: u32, goal: Pos) -> bool {
+        let current = g.units[&uid].pos;
+        let waited = match self.far_refuge_wait {
+            (settler, at, since) if settler == uid && at == current => g.turn - since,
+            _ => {
+                self.far_refuge_wait = (uid, current, g.turn);
+                0
+            }
+        };
+        let left = self.future_settler_routes(g, pid, goal);
+        let reach = self.barbarian_reach(g, pid, current, super::civilian_safety::REACH_SCAN_RADIUS);
+        let price = |at: Pos| -> Option<f64> {
+            let road = if at == goal { 0 } else { *left.get(&at)? };
+            let safe = self.civilian_safe_at(g, pid, uid, at, &reach);
+            let raiders = if safe { 0 } else { reach.raiders_covering(g, at).clamp(1, 3) };
+            Some(road as f64 + 4.0 * raiders as f64)
+        };
+        let stay = price(current).unwrap_or(60.0) + f64::from(waited);
+        let best = g
+            .reachable(uid)
+            .into_iter()
+            .filter(|at| *at != current)
+            .filter_map(|at| price(at).map(|cost| (cost, at)))
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let Some((cost, at)) = best else {
+            return false;
+        };
+        cost < stay && self.base.path_move(g, pid, uid, at)
     }
 }

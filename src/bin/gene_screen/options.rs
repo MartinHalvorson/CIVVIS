@@ -91,6 +91,9 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--gift-far-city") {
         let _ = civvis::game::FAR_CITY_GIFT.set(number(args, "--gift-far-city", 110) as u32);
     }
+    if present(args, "--gift-map") {
+        let _ = civvis::game::MAP_GIFT.set(number(args, "--gift-map", 45) as u32);
+    }
     if present(args, "--gift-near") {
         let _ = civvis::game::FAR_CITY_NEAR.set(());
     }
