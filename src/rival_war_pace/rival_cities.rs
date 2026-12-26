@@ -194,6 +194,9 @@ pub fn walk(g: &mut Game, pid: usize) -> usize {
         .filter(|uid| g.units.get(uid).is_some_and(|unit| unit.kind == "settler"))
         .collect();
     let mut founded = 0;
+    // Read once a turn, and again after a founding: nothing else moves them
+    // while the chair plays.
+    let mut sites: Option<HashSet<crate::Pos>> = None;
     for uid in settlers {
         for _ in 0..STEPS {
             if !g.units.contains_key(&uid) {
@@ -202,15 +205,20 @@ pub fn walk(g: &mut Game, pid: usize) -> usize {
             if g.can_found_city(uid) {
                 if g.apply(pid, &Action::FoundCity { unit: uid }).is_ok() {
                     founded += 1;
+                    sites = None;
                 }
                 break;
             }
             if g.units[&uid].moves_left <= 0.0 {
                 break;
             }
-            // Founding moves the sites, so they are read for every step.
-            let sites = open_sites(g, pid);
-            let Some(to) = g.route_step_to_any(uid, &sites) else {
+            if sites.is_none() {
+                sites = Some(open_sites(g, pid));
+            }
+            let Some(to) = sites
+                .as_ref()
+                .and_then(|sites| g.route_step_to_any(uid, sites))
+            else {
                 break;
             };
             if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
