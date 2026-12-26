@@ -22,6 +22,13 @@ impl Game {
     /// conqueror chooses the city's fate.
     pub(super) fn capture_city(&mut self, cid: u32, new_owner: usize) {
         let old = self.cities[&cid].owner;
+        // EXPERIMENT ONLY: `CIVVIS_EXP_CITYBLOWS`.
+        if std::env::var("CIVVIS_EXP_CITYBLOWS").is_ok() {
+            eprintln!(
+                "TAKEN seed={} turn={} city={} victim={} ours={} by={}",
+                self.seed, self.turn, cid, old, self.is_handicap_exempt(old) as u8, new_owner
+            );
+        }
         self.transfer_city(cid, new_owner, true);
         self.win_emergency_by_capture(cid, old, new_owner);
         // A battlefield puts no verdict to the captor. There is no reason to

@@ -416,6 +416,29 @@ impl Game {
     }
 
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        // EXPERIMENT ONLY: `CIVVIS_EXP_CITYBLOWS`: what a rival major fields at the marks.
+        if [40u32, 50, 60, 80, 100].contains(&self.turn)
+            && std::env::var("CIVVIS_EXP_CITYBLOWS").is_ok()
+            && self.players[pid].is_major()
+            && !self.is_handicap_exempt(pid)
+        {
+            let mut kinds: std::collections::BTreeMap<String, u32> = Default::default();
+            for uid in self.player_unit_ids(pid) {
+                let unit = &self.units[&uid];
+                if self.rules.units[unit.kind].class == "military" {
+                    *kinds.entry(unit.kind.as_str().to_string()).or_default() += 1;
+                }
+            }
+            let has = |tech: &str| self.players[pid].techs.contains(tech) as u8;
+            eprintln!(
+                "ARMY seed={} turn={} pid={} bronze_working={} iron_working={} horseback_riding={} apprenticeship={} machinery={} stirrups={} gunpowder={} military_science={} iron={:.0} horses={:.0} niter={:.0} gold={:.0} kinds={:?}",
+                self.seed, self.turn, pid, has("bronze_working"), has("iron_working"),
+                has("horseback_riding"), has("apprenticeship"), has("machinery"), has("stirrups"),
+                has("gunpowder"), has("military_science"),
+                self.strategic_stockpile(pid, crate::name::Name::new("iron")), self.strategic_stockpile(pid, crate::name::Name::new("horses")),
+                self.strategic_stockpile(pid, crate::name::Name::new("niter")), self.players[pid].gold, kinds
+            );
+        }
         self.forget_districts_finished(pid);
         self.process_anarchy(pid);
         self.process_levies(pid);
@@ -1049,6 +1072,14 @@ impl Game {
             )
         };
         let heal_city = need_city_heal && !self.city_under_siege(cid);
+        // EXPERIMENT ONLY: `CIVVIS_EXP_CITYBLOWS`: whether a damaged city mends this turn.
+        if need_city_heal && std::env::var("CIVVIS_EXP_CITYBLOWS").is_ok() {
+            eprintln!(
+                "MEND seed={} turn={} city={} victim={} ours={} mends={} hp={}",
+                self.seed, self.turn, cid, pid, self.is_handicap_exempt(pid) as u8,
+                heal_city as u8, self.cities[&cid].hp
+            );
+        }
         let heal_encampment = need_encampment_heal
             && self
                 .city_district_family_position(&self.cities[&cid], crate::name!("encampment"))
