@@ -1412,11 +1412,12 @@ impl Game {
             _ => false,
         };
         if for_hire {
-            if self.congress_effect_active("mercenary_companies", "A", "production") {
-                cost *= 2.0;
-            } else if self.congress_effect_active("mercenary_companies", "B", "production") {
-                // A half is rounded up: 15 becomes 8, 45 becomes 23.
-                cost = (cost * 0.5).round();
+            if let Some(side) = self.congress_side("mercenary_companies", "production") {
+                cost *= 1.0 + side.soldier_cost_pct / 100.0;
+                if side.soldier_cost_pct % 100.0 != 0.0 {
+                    // A half is rounded up: 15 becomes 8, 45 becomes 23.
+                    cost = cost.round();
+                }
             }
         }
         if let Item::Building { building } = item {
@@ -2237,6 +2238,16 @@ impl Game {
     /// AI production choice and every client menu asks this.
     pub fn can_produce(&self, pid: usize, cid: u32, item: &Item) -> bool {
         !(self.is_arena() && self.tactics.production == 0) && Menu::of(self, pid, cid).offers(item)
+    }
+
+    /// [`Self::can_produce`] for one unit after another, asked of one menu.
+    pub(crate) fn can_train(&self, pid: usize, cid: u32) -> impl Fn(Name) -> bool + '_ {
+        let may_build = !(self.is_arena() && self.tactics.production == 0);
+        let menu = may_build.then(|| Menu::of(self, pid, cid));
+        move |unit| {
+            menu.as_ref()
+                .is_some_and(|menu| menu.offers(&Item::Unit { unit }))
+        }
     }
 
     /// The wall the city could build now: none while the one it has is damaged. Each tier

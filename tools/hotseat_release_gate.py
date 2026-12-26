@@ -2,15 +2,17 @@
 """Pre-release and post-release verification gate for the desktop Hot Seat release.
 
     python3 tools/hotseat_release_gate.py check-secrets [--json] [--local-preflight]
+    python3 tools/hotseat_release_gate.py check-drift [--json] [--head REF] [--published-sha SHA]
+    python3 tools/hotseat_release_gate.py check-workflow [--json]
     python3 tools/hotseat_release_gate.py audit-release [--json] [--verify-macos-signature]
     python3 tools/hotseat_release_gate.py audit-release --from-dir PATH [--json]
     python3 tools/hotseat_release_gate.py windows-checklist [--format markdown|json|receipt]
     python3 tools/hotseat_release_gate.py windows-checklist --validate-receipt PATH [--json]
-    python3 tools/hotseat_release_gate.py gate [--json] [--verify-macos-signature]
+    python3 tools/hotseat_release_gate.py gate [--json] [--local-preflight] [--verify-macos-signature]
 
 Exit codes across all commands:
-    0  Public-release ready (or checklist generated cleanly; or receipt 8/8 PASS)
-    1  External prerequisites missing, release drift, unsigned archive, or incomplete receipt
+    0  Public-release ready (or drift up-to-date; workflow parity OK; checklist generated; receipt 8/8 PASS)
+    1  External prerequisites missing, release drift, workflow mismatch, unsigned archive, or incomplete receipt
     2  Invocation, fixture, environment, or GitHub/git command error
 
 This tool is strictly read-only against GitHub Releases, GitHub Actions secrets,
@@ -45,6 +47,7 @@ EXIT_NOT_READY = 1
 EXIT_ERROR = 2
 
 DEFAULT_TAG = "hotseat"
+WORKFLOW_REL_PATH = Path(".github/workflows/hotseat-bundle.yml")
 CHECKSUM_ASSET = "SHA256SUMS.txt"
 MACOS_ASSET = "civvis-hotseat-macos-arm64.zip"
 WINDOWS_X64_ASSET = "civvis-hotseat-windows-x86_64.zip"
@@ -54,8 +57,8 @@ REQUIRED_ARCHIVE_ASSETS: tuple[str, ...] = (MACOS_ASSET, WINDOWS_X64_ASSET)
 OPTIONAL_ARCHIVE_ASSETS: tuple[str, ...] = (WINDOWS_ARM64_ASSET,)
 KNOWN_ARCHIVE_ASSETS: tuple[str, ...] = REQUIRED_ARCHIVE_ASSETS + OPTIONAL_ARCHIVE_ASSETS
 
-#: Paths whose commits after the published revision represent desktop Hot Seat
-#: packaging, harness, or control-mod drift.
+#: Paths whose commits after the published revision represent desktop Hot Seat /
+#: Single Player companion packaging, harness, or control-mod drift.
 HOTSEAT_RELEVANT_PATHS: tuple[str, ...] = (
     "tools/package_hotseat.py",
     "tools/civvis_hotseat_app.py",
@@ -64,10 +67,13 @@ HOTSEAT_RELEVANT_PATHS: tuple[str, ...] = (
     "tools/civ6_hotseat.py",
     "tools/hotseat_options.py",
     "tools/civ6_env.py",
-    "tools/civ6_control/install.py",
-    "tools/civ6_control/watch.py",
-    "tools/civ6_control/mod",
-    "tools/civ6_control/rivals/Workshop.txt",
+    "tools/civ6_brain.py",
+    "tools/civ6_solo.py",
+    "tools/start_with_civ.py",
+    "tools/engine_item.py",
+    "tools/engine_item",
+    "tools/fixtures/hotseat_selfcheck_events.jsonl",
+    "tools/civ6_control",
     ".github/workflows/hotseat-bundle.yml",
 )
 
@@ -77,6 +83,9 @@ _FULL_SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 _HEX_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 _BUILT_FROM_RE = re.compile(r"Built from ([0-9a-fA-F]{7,40})(?: by run (\d+))?")
 _PR_REF_RE = re.compile(r"^#?(\d+)$")
+_SUBJECT_PR_RE = re.compile(r"\(#(\d+)\)\s*$")
+_WORKFLOW_SECRET_RE = re.compile(r"\bsecrets\.([A-Z0-9_]+)\b")
+_WORKFLOW_ARCHIVE_RE = re.compile(r"\bcivvis-hotseat-[a-z0-9_-]+\.zip\b")
 
 _REPO_EXPR = '$(gh repo view --json nameWithOwner -q .nameWithOwner)'
 
@@ -675,6 +684,238 @@ def _resolve_custom_fix(
     raise GateError(f"invalid --require-fix specifier (expected PR number or commit SHA): {spec!r}")
 
 
+def _latest_asset_updated_at(assets: Mapping[str, Mapping[str, Any]]) -> str | None:
+    stamps = [
+        str(info["updated_at"]).strip()
+        for info in assets.values()
+        if isinstance(info, Mapping) and info.get("updated_at")
+    ]
+    return max(stamps) if stamps else None
+
+
+def _path_covered_by_hotseat_scope(path: str, scope: Sequence[str] = HOTSEAT_RELEVANT_PATHS) -> bool:
+    norm = path.strip().lstrip("./")
+    if norm.endswith("/**"):
+        norm = norm[:-3]
+    norm = norm.rstrip("/")
+    for entry in scope:
+        base = entry.strip().lstrip("./").rstrip("/")
+        if norm == base or norm.startswith(base + "/"):
+            return True
+    return False
+
+
+def _extract_workflow_pr_paths(workflow_text: str) -> list[str]:
+    """Extract path filters listed under `on.pull_request.paths`."""
+    lines = workflow_text.splitlines()
+    in_pr = False
+    in_paths = False
+    pr_indent = 0
+    paths_indent = 0
+    found: list[str] = []
+    for raw in lines:
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if not in_pr:
+            if stripped == "pull_request:":
+                in_pr = True
+                pr_indent = indent
+            continue
+        if indent <= pr_indent:
+            break
+        if not in_paths:
+            if stripped == "paths:":
+                in_paths = True
+                paths_indent = indent
+            continue
+        if indent <= paths_indent:
+            break
+        if stripped.startswith("- "):
+            item = stripped[2:].strip().strip("'\"")
+            if item:
+                found.append(item)
+    return found
+
+
+def check_workflow_parity(
+    *,
+    workflow_path: Path | None = None,
+    repo_root: Path | None = None,
+) -> dict[str, Any]:
+    """Verify `.github/workflows/hotseat-bundle.yml` matches this release gate 1-to-1."""
+    root = repo_root or _common.repo_root()
+    wf_path = workflow_path or (root / WORKFLOW_REL_PATH)
+    if not wf_path.is_file():
+        raise GateError(f"Hot Seat release workflow not found: {wf_path}")
+    text = wf_path.read_text(encoding="utf-8")
+
+    # 1. Secret names 1-to-1 parity.
+    workflow_secrets = sorted(set(_WORKFLOW_SECRET_RE.findall(text)))
+    gate_secrets = sorted(spec.name for spec in REQUIRED_SECRETS)
+    secrets_missing_from_workflow = sorted(set(gate_secrets) - set(workflow_secrets))
+    secrets_missing_from_gate = sorted(set(workflow_secrets) - set(gate_secrets))
+    secret_errors: list[str] = []
+    if secrets_missing_from_workflow:
+        secret_errors.append(
+            "workflow is missing gate secret(s): " + ", ".join(secrets_missing_from_workflow)
+        )
+    if secrets_missing_from_gate:
+        secret_errors.append(
+            "release gate is missing workflow secret(s): " + ", ".join(secrets_missing_from_gate)
+        )
+
+    # 2. Archive and checksum asset 1-to-1 parity.
+    workflow_archives = sorted(set(_WORKFLOW_ARCHIVE_RE.findall(text)))
+    gate_archives = sorted(KNOWN_ARCHIVE_ASSETS)
+    archives_missing_from_workflow = sorted(set(gate_archives) - set(workflow_archives))
+    archives_missing_from_gate = sorted(set(workflow_archives) - set(gate_archives))
+    checksum_referenced = CHECKSUM_ASSET in text and f"sha256sum -c {CHECKSUM_ASSET}" in text
+    tag_matches = bool(re.search(rf"(?m)^\s*TAG:\s*{re.escape(DEFAULT_TAG)}\s*$", text))
+    asset_errors: list[str] = []
+    if archives_missing_from_workflow:
+        asset_errors.append(
+            "workflow is missing gate archive asset(s): " + ", ".join(archives_missing_from_workflow)
+        )
+    if archives_missing_from_gate:
+        asset_errors.append(
+            "release gate is missing workflow archive asset(s): "
+            + ", ".join(archives_missing_from_gate)
+        )
+    if not checksum_referenced:
+        asset_errors.append(
+            f"workflow does not generate and verify {CHECKSUM_ASSET} with sha256sum -c"
+        )
+    if not tag_matches:
+        asset_errors.append(f"workflow TAG does not match gate DEFAULT_TAG ({DEFAULT_TAG!r})")
+
+    # 3. Permissions & prerelease/not-latest release guards.
+    top_section, _, jobs_section = text.partition("\njobs:")
+    top_perm_match = re.search(
+        r"(?ms)^permissions:\s*\n((?:[ \t]+[^\n]*\n?)+)", top_section
+    )
+    top_perm_block = top_perm_match.group(1) if top_perm_match else ""
+    top_contents_read_only = (
+        bool(re.search(r"(?m)^\s*contents:\s*read\s*$", top_perm_block))
+        and not bool(re.search(r"(?m)^\s*contents:\s*write\s*$", top_perm_block))
+    )
+
+    _, rel_sep, release_job_section = jobs_section.partition("\n  hotseat-release:")
+    has_release_job = bool(rel_sep)
+    release_job_writes_contents = bool(
+        re.search(r"(?ms)^\s+permissions:\s*\n(?:\s+[^\n]*\n)*?\s+contents:\s*write\b", release_job_section)
+    )
+    release_job_dispatch_only = (
+        "github.event_name == 'workflow_dispatch'" in release_job_section
+        and "inputs.release != 'none'" in release_job_section
+    )
+    release_edit_guarded = bool(
+        re.search(r"gh release edit\b[^\n]*--prerelease[^\n]*--latest=false", release_job_section)
+    )
+    release_create_guarded = bool(
+        re.search(
+            r"gh release create\b[^\n]*\\\n\s*[^\n]*--prerelease[^\n]*--latest=false"
+            r"|gh release create\b[^\n]*--prerelease[^\n]*--latest=false",
+            release_job_section,
+        )
+    )
+    signature_verify_wired = (
+        "--verify-signature CIVVIS.app" in jobs_section
+        and "--verify-signature civvis-hotseat" in jobs_section
+        and "Get-AuthenticodeSignature" in jobs_section
+    )
+
+    guard_errors: list[str] = []
+    if not top_contents_read_only:
+        guard_errors.append("workflow top-level permissions must be strictly `contents: read`")
+    if not has_release_job:
+        guard_errors.append("workflow is missing `hotseat-release` job")
+    else:
+        if not release_job_writes_contents:
+            guard_errors.append("`hotseat-release` job must declare `permissions: contents: write`")
+        if not release_job_dispatch_only:
+            guard_errors.append(
+                "`hotseat-release` job must gate on `workflow_dispatch` and `inputs.release != 'none'`"
+            )
+        if not (release_edit_guarded and release_create_guarded):
+            guard_errors.append(
+                "`hotseat-release` must pass `--prerelease --latest=false` on both `gh release create` and `gh release edit`"
+            )
+    if not signature_verify_wired:
+        guard_errors.append(
+            "workflow must invoke `package_hotseat.py --verify-signature` (macOS & Windows) and `Get-AuthenticodeSignature`"
+        )
+
+    # 4. PR runtime trigger path parity with HOTSEAT_RELEVANT_PATHS.
+    workflow_pr_paths = _extract_workflow_pr_paths(top_section)
+    runtime_pr_paths = [
+        p for p in workflow_pr_paths if not Path(p.rstrip("/*")).name.startswith("test_")
+    ]
+    uncovered_runtime_paths = [
+        p for p in runtime_pr_paths if not _path_covered_by_hotseat_scope(p)
+    ]
+    pr_path_errors: list[str] = []
+    if not workflow_pr_paths:
+        pr_path_errors.append("workflow `on.pull_request.paths` list could not be parsed or is empty")
+    if uncovered_runtime_paths:
+        pr_path_errors.append(
+            "HOTSEAT_RELEVANT_PATHS is missing workflow PR runtime path(s): "
+            + ", ".join(uncovered_runtime_paths)
+        )
+
+    blockers = secret_errors + asset_errors + guard_errors + pr_path_errors
+    ok = not blockers
+    rel_label = str(WORKFLOW_REL_PATH)
+    try:
+        rel_label = str(wf_path.resolve().relative_to(root.resolve()))
+    except ValueError:
+        rel_label = wf_path.name
+
+    return {
+        "check": "check-workflow",
+        "workflow": rel_label,
+        "ok": ok,
+        "secrets": {
+            "ok": not secret_errors,
+            "workflow_secrets": workflow_secrets,
+            "gate_secrets": gate_secrets,
+            "missing_from_workflow": secrets_missing_from_workflow,
+            "missing_from_gate": secrets_missing_from_gate,
+            "errors": secret_errors,
+        },
+        "assets": {
+            "ok": not asset_errors,
+            "workflow_archives": workflow_archives,
+            "gate_archives": gate_archives,
+            "missing_from_workflow": archives_missing_from_workflow,
+            "missing_from_gate": archives_missing_from_gate,
+            "checksum_verified": checksum_referenced,
+            "tag_matches": tag_matches,
+            "errors": asset_errors,
+        },
+        "permissions_and_guards": {
+            "ok": not guard_errors,
+            "top_level_contents_read_only": top_contents_read_only,
+            "release_job_present": has_release_job,
+            "release_job_contents_write": release_job_writes_contents,
+            "release_job_dispatch_only": release_job_dispatch_only,
+            "release_edit_prerelease_not_latest": release_edit_guarded,
+            "release_create_prerelease_not_latest": release_create_guarded,
+            "signature_verification_wired": signature_verify_wired,
+            "errors": guard_errors,
+        },
+        "pr_paths": {
+            "ok": not pr_path_errors,
+            "workflow_pr_paths": workflow_pr_paths,
+            "runtime_pr_paths": runtime_pr_paths,
+            "uncovered_runtime_paths": uncovered_runtime_paths,
+            "errors": pr_path_errors,
+        },
+        "blockers": blockers,
+    }
+
+
 def audit_revision_freshness(
     published_sha: str | None,
     *,
@@ -682,6 +923,7 @@ def audit_revision_freshness(
     repo_root: Path,
     critical_fixes: Sequence[CriticalFix] = CRITICAL_HOTSEAT_FIXES,
     extra_fixes: Sequence[str] = (),
+    max_commits: int = 25,
     run: Callable[..., Any] = subprocess.run,
 ) -> dict[str, Any]:
     """Compare the published release revision against `head_ref` and critical Hot Seat fixes."""
@@ -689,13 +931,18 @@ def audit_revision_freshness(
     if not published_sha:
         return {
             "ok": False,
+            "drift_status": "unknown",
             "published_sha": None,
             "head_ref": head_ref,
             "head_sha": None,
+            "merge_base_sha": None,
             "published_commit_known": False,
             "published_is_ancestor_of_head": False,
             "commits_behind": None,
+            "commits_ahead": None,
             "hotseat_commits_behind": None,
+            "unshipped_hotseat_commits": [],
+            "unshipped_hotseat_commits_truncated": 0,
             "recent_hotseat_commits": [],
             "critical_fixes": [],
             "missing_critical_fixes": [],
@@ -721,13 +968,18 @@ def audit_revision_freshness(
         )
         return {
             "ok": False,
+            "drift_status": "unknown",
             "published_sha": published_sha,
             "head_ref": resolved_ref,
             "head_sha": head_sha,
+            "merge_base_sha": None,
             "published_commit_known": False,
             "published_is_ancestor_of_head": False,
             "commits_behind": None,
+            "commits_ahead": None,
             "hotseat_commits_behind": None,
+            "unshipped_hotseat_commits": [],
+            "unshipped_hotseat_commits_truncated": 0,
             "recent_hotseat_commits": [],
             "critical_fixes": [],
             "missing_critical_fixes": [],
@@ -743,46 +995,76 @@ def audit_revision_freshness(
         ["merge-base", "--is-ancestor", full_published, head_sha], cwd=repo_root, run=run
     )
     is_ancestor = anc_res.returncode == 0
-    if not is_ancestor:
-        errors.append(
-            f"published revision {full_published[:10]} is not an ancestor of {resolved_ref} ({head_sha[:10]})"
-        )
+
+    mb_res = _git_output(["merge-base", full_published, head_sha], cwd=repo_root, run=run)
+    merge_base_sha = (mb_res.stdout or "").strip() if mb_res.returncode == 0 else None
 
     commits_behind: int | None = None
+    commits_ahead: int | None = None
     hotseat_behind: int | None = None
+    unshipped_hotseat: list[dict[str, Any]] = []
     recent_hotseat: list[str] = []
-    if is_ancestor:
-        cnt_res = _git_output(
-            ["rev-list", "--count", f"{full_published}..{head_sha}"], cwd=repo_root, run=run
+
+    cnt_res = _git_output(
+        ["rev-list", "--count", f"{full_published}..{head_sha}"], cwd=repo_root, run=run
+    )
+    if cnt_res.returncode == 0 and (cnt_res.stdout or "").strip().isdigit():
+        commits_behind = int(cnt_res.stdout.strip())
+
+    ahead_res = _git_output(
+        ["rev-list", "--count", f"{head_sha}..{full_published}"], cwd=repo_root, run=run
+    )
+    if ahead_res.returncode == 0 and (ahead_res.stdout or "").strip().isdigit():
+        commits_ahead = int(ahead_res.stdout.strip())
+
+    hs_res = _git_output(
+        ["rev-list", "--count", f"{full_published}..{head_sha}", "--", *HOTSEAT_RELEVANT_PATHS],
+        cwd=repo_root,
+        run=run,
+    )
+    if hs_res.returncode == 0 and (hs_res.stdout or "").strip().isdigit():
+        hotseat_behind = int(hs_res.stdout.strip())
+
+    limit = max(1, int(max_commits))
+    log_res = _git_output(
+        [
+            "log",
+            "-n",
+            str(limit),
+            "--format=%H%x1f%cI%x1f%s",
+            f"{full_published}..{head_sha}",
+            "--",
+            *HOTSEAT_RELEVANT_PATHS,
+        ],
+        cwd=repo_root,
+        run=run,
+    )
+    if log_res.returncode == 0:
+        for line in (log_res.stdout or "").splitlines():
+            parts = line.split("\x1f", 2)
+            if len(parts) != 3:
+                continue
+            c_sha, c_date, c_subj = parts[0].strip(), parts[1].strip(), _common.public_text(parts[2].strip())
+            pr_match = _SUBJECT_PR_RE.search(c_subj)
+            unshipped_hotseat.append(
+                {
+                    "sha": c_sha,
+                    "short_sha": c_sha[:10],
+                    "pr": int(pr_match.group(1)) if pr_match else None,
+                    "committed_at": c_date or None,
+                    "subject": c_subj,
+                }
+            )
+        recent_hotseat = [f"{item['short_sha']} {item['subject']}" for item in unshipped_hotseat[:10]]
+
+    if not is_ancestor:
+        extra = ""
+        if commits_ahead is not None and merge_base_sha:
+            extra = f" ({commits_ahead} commit(s) ahead of merge-base {merge_base_sha[:10]})"
+        errors.append(
+            f"published revision {full_published[:10]} is not an ancestor of {resolved_ref} "
+            f"({head_sha[:10]}){extra}"
         )
-        if cnt_res.returncode == 0 and (cnt_res.stdout or "").strip().isdigit():
-            commits_behind = int(cnt_res.stdout.strip())
-        hs_res = _git_output(
-            ["rev-list", "--count", f"{full_published}..{head_sha}", "--", *HOTSEAT_RELEVANT_PATHS],
-            cwd=repo_root,
-            run=run,
-        )
-        if hs_res.returncode == 0 and (hs_res.stdout or "").strip().isdigit():
-            hotseat_behind = int(hs_res.stdout.strip())
-        log_res = _git_output(
-            [
-                "log",
-                "-n",
-                "10",
-                "--format=%h %s",
-                f"{full_published}..{head_sha}",
-                "--",
-                *HOTSEAT_RELEVANT_PATHS,
-            ],
-            cwd=repo_root,
-            run=run,
-        )
-        if log_res.returncode == 0:
-            recent_hotseat = [
-                _common.public_text(line.strip())
-                for line in (log_res.stdout or "").splitlines()
-                if line.strip()
-            ]
 
     all_fixes: list[CriticalFix] = list(critical_fixes)
     for spec in extra_fixes:
@@ -846,20 +1128,146 @@ def audit_revision_freshness(
             f"{commits_behind} total commits ({hotseat_behind} touching Hot Seat bundle/harness/mod paths)"
         )
 
+    if not is_ancestor:
+        drift_status = "diverged"
+    elif (hotseat_behind and hotseat_behind > 0) or missing_fixes:
+        drift_status = "stale"
+    else:
+        drift_status = "up_to_date"
+
+    truncated = max(0, (hotseat_behind or 0) - len(unshipped_hotseat))
     return {
         "ok": not errors,
+        "drift_status": drift_status,
         "published_sha": full_published,
         "published_commit_date": published_commit_date,
         "head_ref": resolved_ref,
         "head_sha": head_sha,
+        "merge_base_sha": merge_base_sha,
         "published_commit_known": True,
         "published_is_ancestor_of_head": is_ancestor,
         "commits_behind": commits_behind,
+        "commits_ahead": commits_ahead,
         "hotseat_commits_behind": hotseat_behind,
+        "unshipped_hotseat_commits": unshipped_hotseat,
+        "unshipped_hotseat_commits_truncated": truncated,
         "recent_hotseat_commits": recent_hotseat,
         "critical_fixes": fix_reports,
         "missing_critical_fixes": missing_fixes,
         "errors": errors,
+    }
+
+
+def check_release_drift(
+    *,
+    tag: str = DEFAULT_TAG,
+    repo: str | None = None,
+    repo_root: Path | None = None,
+    head_ref: str = "main",
+    published_sha: str | None = None,
+    release_json_path: Path | None = None,
+    release_payload: Mapping[str, Any] | None = None,
+    critical_fixes: Sequence[CriticalFix] = CRITICAL_HOTSEAT_FIXES,
+    extra_fixes: Sequence[str] = (),
+    max_commits: int = 25,
+    run: Callable[..., Any] = subprocess.run,
+    which: Callable[[str], str | None] = shutil.which,
+) -> dict[str, Any]:
+    """Check whether the published `hotseat` release lags `head_ref` on Hot Seat paths."""
+    root = repo_root or _common.repo_root()
+    resolved_repo: str | None = None
+    source = "github_release"
+    release: dict[str, Any] | None = None
+    notes: dict[str, Any] = {}
+    notes_sha: str | None = None
+    target_sha: str | None = None
+
+    if published_sha is not None:
+        source = "explicit_sha"
+        target_sha = published_sha.strip() or None
+    else:
+        if release_payload is not None:
+            source = "injected"
+        elif release_json_path is not None:
+            source = str(release_json_path)
+            try:
+                release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as err:
+                raise GateError(f"failed to read {release_json_path}: {err}") from err
+        else:
+            resolved_repo = _resolve_repo(repo, root)
+            _require_tool("gh", which)
+            rel_raw = _run_checked(
+                ["gh", "api", f"repos/{resolved_repo}/releases/tags/{tag}"],
+                run=run,
+                context=f"gh api repos/{resolved_repo}/releases/tags/{tag}",
+            )
+            try:
+                release_payload = json.loads(rel_raw)
+            except ValueError as err:
+                raise GateError(f"GitHub release API returned invalid JSON: {err}") from err
+
+        assert release_payload is not None
+        release = _normalize_release_payload(release_payload, root, resolved_repo or repo)
+        notes = parse_release_notes(release["body"])
+        target_sha = (
+            release["target_commitish"] if _HEX_SHA_RE.match(release["target_commitish"]) else None
+        )
+        notes_sha = notes["built_from_sha"]
+
+    effective_sha = target_sha or notes_sha
+    consistency_errors: list[str] = []
+    if target_sha and notes_sha and not (
+        target_sha.lower().startswith(notes_sha.lower())
+        or notes_sha.lower().startswith(target_sha.lower())
+    ):
+        consistency_errors.append(
+            f"release targetCommitish ({target_sha[:10]}) disagrees with release notes "
+            f"Built from ({notes_sha[:10]})"
+        )
+
+    freshness = audit_revision_freshness(
+        effective_sha,
+        head_ref=head_ref,
+        repo_root=root,
+        critical_fixes=critical_fixes,
+        extra_fixes=extra_fixes,
+        max_commits=max_commits,
+        run=run,
+    )
+    blockers = consistency_errors + list(freshness["errors"])
+    ok = not blockers
+    latest_asset_updated_at = (
+        _latest_asset_updated_at(release["assets"]) if release is not None else None
+    )
+    return {
+        "check": "check-drift",
+        "source": source,
+        "tag": (release or {}).get("tag") or tag,
+        "url": (release or {}).get("url"),
+        "release_published_at": (release or {}).get("published_at"),
+        "latest_asset_updated_at": latest_asset_updated_at,
+        "notes_built_from_sha": notes_sha,
+        "workflow_run_id": notes.get("workflow_run_id"),
+        "ok": ok,
+        "drift_status": freshness["drift_status"],
+        "published_sha": freshness["published_sha"],
+        "published_commit_date": freshness.get("published_commit_date"),
+        "head_ref": freshness["head_ref"],
+        "head_sha": freshness["head_sha"],
+        "merge_base_sha": freshness["merge_base_sha"],
+        "published_commit_known": freshness["published_commit_known"],
+        "published_is_ancestor_of_head": freshness["published_is_ancestor_of_head"],
+        "commits_behind": freshness["commits_behind"],
+        "commits_ahead": freshness["commits_ahead"],
+        "hotseat_commits_behind": freshness["hotseat_commits_behind"],
+        "unshipped_hotseat_commits": freshness["unshipped_hotseat_commits"],
+        "unshipped_hotseat_commits_truncated": freshness["unshipped_hotseat_commits_truncated"],
+        "recent_hotseat_commits": freshness["recent_hotseat_commits"],
+        "critical_fixes": freshness["critical_fixes"],
+        "missing_critical_fixes": freshness["missing_critical_fixes"],
+        "hotseat_paths": list(HOTSEAT_RELEVANT_PATHS),
+        "blockers": blockers,
     }
 
 
@@ -1302,6 +1710,7 @@ def audit_release(
         "tag": release["tag"] or tag,
         "url": release["url"],
         "published_at": release["published_at"],
+        "latest_asset_updated_at": _latest_asset_updated_at(assets),
         "ok": ready,
         "public_release_ready": ready,
         "prerelease_guard": prerelease_guard,
@@ -1529,14 +1938,24 @@ def run_full_gate(
     include_local_preflight: bool = False,
     verify_macos_signature: bool = False,
     windows_receipt: Path | None = None,
+    workflow_path: Path | None = None,
     secrets_list: Sequence[Mapping[str, Any]] | None = None,
     release_payload: Mapping[str, Any] | None = None,
     latest_payload: Mapping[str, Any] | None = None,
     sha256sums_text: str | None = None,
     run: Callable[..., Any] = subprocess.run,
     which: Callable[[str], str | None] = shutil.which,
+    environ: Mapping[str, str] | None = None,
+    system: str | None = None,
 ) -> dict[str, Any]:
-    """Run check-secrets + audit-release + optional Windows receipt validation together."""
+    """Run workflow-parity + check-secrets + audit-release + Windows receipt validation together."""
+    root = repo_root or _common.repo_root()
+    effective_wf = workflow_path
+    if effective_wf is None:
+        candidate = root / WORKFLOW_REL_PATH
+        effective_wf = candidate if candidate.is_file() else (_common.repo_root() / WORKFLOW_REL_PATH)
+    workflow_report = check_workflow_parity(workflow_path=effective_wf, repo_root=root)
+
     secrets_report = check_secrets(
         repo=repo,
         repo_root=repo_root,
@@ -1544,6 +1963,8 @@ def run_full_gate(
         include_local_preflight=include_local_preflight,
         run=run,
         which=which,
+        environ=environ,
+        system=system,
     )
     release_report = audit_release(
         tag=tag,
@@ -1556,6 +1977,7 @@ def run_full_gate(
         verify_macos_signature=verify_macos_signature,
         run=run,
         which=which,
+        system=sys.platform if system is None else system,
     )
     if windows_receipt is not None:
         win_report = validate_windows_receipt(windows_receipt)
@@ -1573,17 +1995,109 @@ def run_full_gate(
             ],
         }
 
+    local_tools_ready: bool | None = None
+    if include_local_preflight and "local_preflight" in secrets_report:
+        lp = secrets_report["local_preflight"]
+        if lp.get("platform") == "macos":
+            local_tools_ready = bool(lp.get("ready_for_adhoc_hardened"))
+        elif lp.get("platform") == "windows":
+            local_tools_ready = bool((lp.get("tools") or {}).get("powershell"))
+        else:
+            # Desktop Hot Seat bundles are packaged on macOS and Windows only; running
+            # `gate --local-preflight` on Linux is informational, not a code/workflow failure.
+            local_tools_ready = None
+
+    local_code_and_workflow_ready = bool(workflow_report["ok"] and local_tools_ready is not False)
+
+    rf = release_report["revision_freshness"]
+    sc = release_report["signing_claims"]
+    missing_secret_names = [row["name"] for row in secrets_report["missing"]]
+    external_action_items: list[str] = []
+    if not secrets_report["ok"]:
+        external_action_items.append(
+            f"Configure {secrets_report['missing_count']}/{secrets_report['required_total']} "
+            f"missing GitHub Actions signing secrets: {', '.join(missing_secret_names)}"
+        )
+    if not release_report["ok"]:
+        parts: list[str] = []
+        drift_status = rf.get("drift_status")
+        if drift_status and drift_status != "up_to_date":
+            behind_hs = rf.get("hotseat_commits_behind")
+            behind_label = (
+                f"{behind_hs} unshipped Hot Seat commit(s)"
+                if behind_hs is not None
+                else "revision drift"
+            )
+            parts.append(f"{drift_status}: {behind_label}")
+        if not sc["ok"]:
+            parts.append("unsigned archives")
+        if not release_report["prerelease_guard"]["ok"]:
+            parts.append("prerelease/latest guard failed")
+        if not release_report["sha256sums_integrity"]["ok"]:
+            parts.append("SHA256SUMS/assets mismatch")
+        external_action_items.append(
+            f"Cut & publish a signed `hotseat` release from current `main` "
+            f"({'; '.join(parts) if parts else 'release audit failed'})"
+        )
+    if not win_report["ok"]:
+        external_action_items.append(
+            f"Complete Windows x86-64 Civ VI live-game receipt "
+            f"({win_report['passed_count']}/{win_report['total_items']} proofs passed)"
+        )
+
+    readiness_summary = {
+        "local_code_and_workflow_ready": local_code_and_workflow_ready,
+        "workflow_parity_ok": workflow_report["ok"],
+        "local_packaging_tools_ready": local_tools_ready,
+        "external_operator_prerequisites": {
+            "ready": bool(secrets_report["ok"] and release_report["ok"] and win_report["ok"]),
+            "signing_secrets": {
+                "ready": secrets_report["ok"],
+                "configured_count": secrets_report["configured_count"],
+                "required_total": secrets_report["required_total"],
+                "missing_names": missing_secret_names,
+            },
+            "published_release": {
+                "ready": release_report["ok"],
+                "drift_status": rf.get("drift_status"),
+                "published_sha": rf.get("published_sha"),
+                "latest_asset_updated_at": release_report.get("latest_asset_updated_at"),
+                "published_is_ancestor_of_head": rf.get("published_is_ancestor_of_head"),
+                "commits_behind": rf.get("commits_behind"),
+                "commits_ahead": rf.get("commits_ahead"),
+                "hotseat_commits_behind": rf.get("hotseat_commits_behind"),
+                "macos_notarized_claimed": sc.get("macos_notarized_claimed"),
+                "windows_signed_claimed": sc.get("windows_signed_claimed"),
+            },
+            "windows_x86_64_playtest": {
+                "ready": win_report["ok"],
+                "passed_count": win_report["passed_count"],
+                "total_items": win_report["total_items"],
+            },
+            "action_items": external_action_items,
+            "publish_commands": list(secrets_report["next_workflow_commands"]),
+        },
+    }
+
     blockers = (
-        list(secrets_report["blockers"])
+        list(workflow_report["blockers"])
+        + list(secrets_report["blockers"])
         + list(release_report["blockers"])
         + list(win_report["blockers"])
     )
-    ready = secrets_report["ok"] and release_report["ok"] and win_report["ok"]
+    ready = (
+        workflow_report["ok"]
+        and secrets_report["ok"]
+        and release_report["ok"]
+        and win_report["ok"]
+    )
     return {
         "check": "gate",
         "checked_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "ok": ready,
         "public_release_ready": ready,
+        "readiness_summary": readiness_summary,
+        "workflow_parity": workflow_report,
         "secrets": secrets_report,
         "release": release_report,
         "windows_verification": win_report,
@@ -1592,6 +2106,77 @@ def run_full_gate(
 
 
 # ------------------------------------------------------------------ human rendering
+
+
+def _print_workflow_report(report: Mapping[str, Any]) -> None:
+    status = "PASS" if report["ok"] else "DRIFT FOUND"
+    print(f"Hot Seat Workflow Parity [{status}]: {report['workflow']}")
+    sec = report["secrets"]
+    print(
+        f"  secrets parity:    {'PASS' if sec['ok'] else 'FAIL'} "
+        f"({len(sec['workflow_secrets'])}/{len(sec['gate_secrets'])} matched 1-to-1)"
+    )
+    ast = report["assets"]
+    print(
+        f"  assets parity:     {'PASS' if ast['ok'] else 'FAIL'} "
+        f"({len(ast['workflow_archives'])}/{len(ast['gate_archives'])} zip names, "
+        f"SHA256SUMS={'yes' if ast['checksum_verified'] else 'no'}, "
+        f"tag={'yes' if ast['tag_matches'] else 'no'})"
+    )
+    pg = report["permissions_and_guards"]
+    print(
+        f"  permissions/guard: {'PASS' if pg['ok'] else 'FAIL'} "
+        f"(top_read_only={pg['top_level_contents_read_only']}, "
+        f"release_write={pg['release_job_contents_write']}, "
+        f"prerelease_not_latest={pg['release_edit_prerelease_not_latest'] and pg['release_create_prerelease_not_latest']}, "
+        f"sig_verify={pg['signature_verification_wired']})"
+    )
+    pp = report["pr_paths"]
+    print(
+        f"  PR path coverage:  {'PASS' if pp['ok'] else 'FAIL'} "
+        f"({len(pp['runtime_pr_paths']) - len(pp['uncovered_runtime_paths'])}/{len(pp['runtime_pr_paths'])} runtime paths covered)"
+    )
+    if report["blockers"]:
+        print("\nWorkflow parity blockers:")
+        for blocker in report["blockers"]:
+            print(f"  - {blocker}")
+
+
+def _print_drift_report(report: Mapping[str, Any]) -> None:
+    status = "UP TO DATE" if report["ok"] else str(report.get("drift_status") or "STALE").upper()
+    print(f"Hot Seat Release Drift [{status}]: tag={report['tag']}")
+    if report.get("url"):
+        print(f"  url:               {report['url']}")
+    if report.get("release_published_at") or report.get("latest_asset_updated_at"):
+        print(
+            f"  timestamps:        release_published={report.get('release_published_at') or 'unknown'}, "
+            f"latest_asset_updated={report.get('latest_asset_updated_at') or 'unknown'}"
+        )
+    pub = (report.get("published_sha") or "unknown")[:10]
+    head = (report.get("head_sha") or "unknown")[:10]
+    mb = (report.get("merge_base_sha") or "unknown")[:10]
+    ahead = report.get("commits_ahead")
+    ahead_note = f", ahead={ahead} (merge_base={mb})" if ahead else ""
+    print(
+        f"  revision lag:      published={pub} vs {report.get('head_ref')}={head} "
+        f"(behind={report.get('commits_behind')} total / {report.get('hotseat_commits_behind')} hotseat{ahead_note})"
+    )
+    for fix in report.get("critical_fixes") or ():
+        label = f"#{fix['pr']}" if fix.get("pr") else str(fix.get("sha") or "")[:10]
+        mark = "OK" if fix["in_published_release"] else ("MISSING" if fix["in_head"] else "N/A")
+        print(f"    [{mark:<7}] {label}: {fix['summary']}")
+    unshipped = report.get("unshipped_hotseat_commits") or ()
+    if unshipped:
+        print(f"\nUnshipped Hot Seat commits ({report.get('hotseat_commits_behind')} total, showing {len(unshipped)}):")
+        for item in unshipped:
+            print(f"  - {item['short_sha']} {item['subject']}")
+        trunc = int(report.get("unshipped_hotseat_commits_truncated") or 0)
+        if trunc > 0:
+            print(f"  - ... and {trunc} more (pass --max-commits or --json)")
+    if report["blockers"]:
+        print("\nDrift blockers:")
+        for blocker in report["blockers"]:
+            print(f"  - {blocker}")
 
 
 def _print_secrets_report(report: Mapping[str, Any]) -> None:
@@ -1633,6 +2218,11 @@ def _print_audit_report(report: Mapping[str, Any]) -> None:
     print(f"Hot Seat Release Audit [{status}]: tag={report['tag']}")
     if report.get("url"):
         print(f"  url:               {report['url']}")
+    if report.get("published_at") or report.get("latest_asset_updated_at"):
+        print(
+            f"  timestamps:        published={report.get('published_at') or 'unknown'}, "
+            f"latest_asset_updated={report.get('latest_asset_updated_at') or 'unknown'}"
+        )
     pg = report["prerelease_guard"]
     print(
         f"  prerelease guard:  {'PASS' if pg['ok'] else 'FAIL'} "
@@ -1651,15 +2241,30 @@ def _print_audit_report(report: Mapping[str, Any]) -> None:
     else:
         pub = (rf.get("published_sha") or "unknown")[:10]
         head = (rf.get("head_sha") or "unknown")[:10]
+        drift_label = rf.get("drift_status") or ("up_to_date" if rf["ok"] else "stale")
+        ahead = rf.get("commits_ahead")
+        ahead_note = f", ahead={ahead}" if ahead else ""
         print(
-            f"  revision freshness: {'PASS' if rf['ok'] else 'FAIL'} "
+            f"  revision freshness: {'PASS' if rf['ok'] else 'FAIL'} [{drift_label}] "
             f"(published={pub}, {rf.get('head_ref')}={head}, "
-            f"behind={rf.get('commits_behind')} total / {rf.get('hotseat_commits_behind')} hotseat)"
+            f"behind={rf.get('commits_behind')} total / {rf.get('hotseat_commits_behind')} hotseat{ahead_note})"
         )
         for fix in rf.get("critical_fixes") or ():
             label = f"#{fix['pr']}" if fix.get("pr") else str(fix.get("sha") or "")[:10]
             mark = "OK" if fix["in_published_release"] else ("MISSING" if fix["in_head"] else "N/A")
             print(f"    [{mark:<7}] {label}: {fix['summary']}")
+        unshipped = rf.get("unshipped_hotseat_commits") or ()
+        if unshipped:
+            preview = unshipped[:8]
+            print(
+                f"    unshipped Hot Seat commits ({rf.get('hotseat_commits_behind')} total, "
+                f"newest {len(preview)}):"
+            )
+            for item in preview:
+                print(f"      - {item['short_sha']} {item['subject']}")
+            remaining = (rf.get("hotseat_commits_behind") or len(unshipped)) - len(preview)
+            if remaining > 0:
+                print(f"      - ... and {remaining} more (run `check-drift` for the full list)")
     sc = report["signing_claims"]
     print(
         f"  release notes:     {'PASS' if sc['ok'] else 'FAIL'} "
@@ -1702,6 +2307,30 @@ def _print_receipt_report(report: Mapping[str, Any]) -> None:
 def _print_gate_report(report: Mapping[str, Any]) -> None:
     status = "PUBLIC-RELEASE READY" if report["ok"] else "NOT READY"
     print(f"=== Desktop Hot Seat Public-Release Gate [{status}] ===\n")
+    rs = report.get("readiness_summary")
+    if rs:
+        local_ok = rs["local_code_and_workflow_ready"]
+        ext = rs["external_operator_prerequisites"]
+        local_detail = ["workflow parity OK" if rs["workflow_parity_ok"] else "workflow parity FAIL"]
+        if rs.get("local_packaging_tools_ready") is True:
+            local_detail.append("local host packaging/signing tools OK")
+        elif rs.get("local_packaging_tools_ready") is False:
+            local_detail.append("local host packaging/signing tools missing")
+        print("Readiness Summary:")
+        print(
+            f"  Local code & workflow readiness: {'PASS' if local_ok else 'FAIL'} "
+            f"({'; '.join(local_detail)})"
+        )
+        print(
+            f"  External operator prerequisites: {'READY' if ext['ready'] else 'BLOCKED'} "
+            f"({len(ext['action_items'])} remaining)"
+        )
+        for item in ext["action_items"]:
+            print(f"    - {item}")
+        print()
+    if "workflow_parity" in report:
+        _print_workflow_report(report["workflow_parity"])
+        print()
     _print_secrets_report(report["secrets"])
     print()
     _print_audit_report(report["release"])
@@ -1746,6 +2375,44 @@ def _build_parser() -> argparse.ArgumentParser:
         "--local-preflight",
         action="store_true",
         help="also report local host signing tool and keychain readiness via package_hotseat.signing_preflight()",
+    )
+
+    p_drift = sub.add_parser(
+        "check-drift",
+        parents=[common],
+        help="compare the published `hotseat` release against main across Hot Seat paths",
+    )
+    p_drift.add_argument("--tag", default=DEFAULT_TAG, help=f"release tag to inspect (default: {DEFAULT_TAG})")
+    p_drift.add_argument("--repo", help="GitHub OWNER/REPO slug (default: inferred from git origin)")
+    p_drift.add_argument("--head", default="main", help="git ref to compare freshness against (default: main)")
+    p_drift.add_argument(
+        "--published-sha",
+        help="compare this explicit commit SHA against --head without calling GitHub",
+    )
+    p_drift.add_argument("--release-json", type=Path, help="read release metadata JSON from a local file")
+    p_drift.add_argument(
+        "--max-commits",
+        type=int,
+        default=25,
+        help="maximum number of unshipped Hot Seat commits to list (default: 25)",
+    )
+    p_drift.add_argument(
+        "--require-fix",
+        action="append",
+        default=[],
+        metavar="PR_OR_SHA",
+        help="require an additional PR number (e.g. 9048) or commit SHA to be included in the release",
+    )
+
+    p_wf = sub.add_parser(
+        "check-workflow",
+        parents=[common],
+        help="verify .github/workflows/hotseat-bundle.yml matches release-gate secrets, assets, and guards 1-to-1",
+    )
+    p_wf.add_argument(
+        "--workflow",
+        type=Path,
+        help=f"workflow YAML path to inspect (default: {WORKFLOW_REL_PATH})",
     )
 
     p_aud = sub.add_parser(
@@ -1841,6 +2508,30 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(json.dumps(report, indent=2, sort_keys=True))
             else:
                 _print_secrets_report(report)
+            return EXIT_READY if report["ok"] else EXIT_NOT_READY
+
+        if args.command == "check-drift":
+            report = check_release_drift(
+                tag=args.tag,
+                repo=args.repo,
+                head_ref=args.head,
+                published_sha=args.published_sha,
+                release_json_path=args.release_json,
+                extra_fixes=args.require_fix,
+                max_commits=args.max_commits,
+            )
+            if as_json:
+                print(json.dumps(report, indent=2, sort_keys=True))
+            else:
+                _print_drift_report(report)
+            return EXIT_READY if report["ok"] else EXIT_NOT_READY
+
+        if args.command == "check-workflow":
+            report = check_workflow_parity(workflow_path=args.workflow)
+            if as_json:
+                print(json.dumps(report, indent=2, sort_keys=True))
+            else:
+                _print_workflow_report(report)
             return EXIT_READY if report["ok"] else EXIT_NOT_READY
 
         if args.command == "audit-release":
