@@ -136,8 +136,8 @@ struct Worker {
 }
 
 impl Worker {
-    fn ask(slot: &mut Option<Box<Self>>, bytes: &[u8]) -> Result<String, String> {
-        let text = std::str::from_utf8(bytes).map_err(|err| err.to_string())?;
+    fn ask(slot: &mut Option<Box<Self>>, bytes: Vec<u8>) -> Result<String, String> {
+        let text = std::str::from_utf8(&bytes).map_err(|err| err.to_string())?;
         let (header, lines) = text.split_once('\n').unwrap_or((text, ""));
         let request: Request = serde_json::from_str(header).map_err(|err| err.to_string())?;
         let stamp = (request.turn, request.frame);
@@ -181,10 +181,14 @@ impl Worker {
         let worker = slot.as_mut().unwrap();
         let path = std::path::Path::new("/seat/events.jsonl");
         mirror::append_embedded_events(path, lines, worker.last.is_none());
+        // The journal has them now. Lua keeps every byte this memory ever grew
+        // to, times four, so nothing stays that the decision does not need.
+        drop(bytes);
         let answer = worker
             .session
             .embedded_turn(stamp, worker.first.seat, compact)?;
         worker.session.compact_journal(stamp.0);
+        civvis::ai::forget_settling_boards();
         worker.last = Some(stamp);
         Ok(answer)
     }
@@ -249,7 +253,7 @@ pub extern "C" fn input(bytes: usize) -> *mut u8 {
 pub extern "C" fn decide(bytes: usize) -> *const u8 {
     BRIDGE.with_borrow_mut(|bridge| {
         let result = if bytes == bridge.input.len() {
-            Worker::ask(&mut bridge.worker, &bridge.input)
+            Worker::ask(&mut bridge.worker, std::mem::take(&mut bridge.input))
         } else {
             Err("request size mismatch".to_owned())
         };
