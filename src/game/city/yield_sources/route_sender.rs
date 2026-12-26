@@ -304,11 +304,11 @@ impl<'a> RouteSender<'a> {
             per_luxury += 1.0;
         }
         if per_luxury != 0.0 {
-            route.gold += per_luxury * self.resources(dest, "luxury", i32::MAX);
+            route.gold += per_luxury * game.route_resources(dest, "luxury");
         }
         let per_strategic = self.card(RouteCard::InternationalStrategicGold);
         if per_strategic != 0.0 {
-            route.gold += per_strategic * self.resources(dest, "strategic", i32::MAX);
+            route.gold += per_strategic * game.route_resources(dest, "strategic");
         }
         if abroad.gold_per_specialty_district != 0.0 {
             let districts = game.city_specialty_district_count(dest) as f64;

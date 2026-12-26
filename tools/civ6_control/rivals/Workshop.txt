@@ -51,13 +51,13 @@ Keep the mod enabled when you load an existing save. Start a new game to change 
 [h2]Want tougher opponents? Add the full engine[/h2]
 The free CIVVIS app plans cities, units and deals each turn.
 [list]
-[*]Get the app for Windows or Mac at civvis.ai/battle-civvis-ai-in-civ-6
+[*]Get the app for 64-bit Windows or an Apple silicon Mac (M1 or later) at civvis.ai/battle-civvis-ai-in-civ-6
 [*]Open it, choose [b]Single Player[/b] and press Play. Then start or load your game in Civ VI as usual.
 [*]On a Mac you can tick [b]Start by itself with Civ VI from now on[/b]. After that you never need to open the app again.
 [/list]
 The engine plays the opponents Choose AI gives to CIVVIS. They keep your CIVVIS bonuses setting and see only what their own civilization has seen. Close the app at any time and this mod plays on without it. Single Player with Gathering Storm only.
 
-The engine has played whole games on a Mac. On Windows it is new: we have tested the first turns of a game on one Snapdragon laptop, not yet on an Intel or AMD computer. Please tell us how it runs for you.
+The engine has played whole games on a Mac. On Windows it is newer: the longest game so far ran to turn 57, on one Snapdragon laptop. We have not yet tried a game on an Intel or AMD computer. Please tell us how it runs for you.
 
 [h2]Choose your opponents[/h2]
 [list]

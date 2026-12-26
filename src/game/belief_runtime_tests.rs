@@ -2461,7 +2461,7 @@ fn papal_primacy_adds_religious_pressure_when_an_envoy_is_sent() {
 /// +2 Housing, and Lady of the Reeds from +1 Production to +2.
 ///
 /// ★ Desert Folklore, Dance of the Aurora and Sacred Path are one predicate
-/// over three rows of `PANTHEON_HOLY_SITE_ADJACENCY`, so this asks all three
+/// over three rows of `PANTHEON_ROWS`, so this asks all three
 /// the same question. Both shipped rows of the first two are covered: the
 /// terrain pays whether or not the plot is hills, because Civilization VI
 /// spells `TERRAIN_DESERT` and `TERRAIN_DESERT_HILLS` separately and CIVVIS

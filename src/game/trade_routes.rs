@@ -400,8 +400,7 @@ impl Game {
                 .copied()
                 .unwrap_or(0) as f64;
             if gp_strategic_gold != 0.0 {
-                yields.gold +=
-                    gp_strategic_gold * self.city_connected_strategic_resources(city) as f64;
+                yields.gold += gp_strategic_gold * self.route_resources(city, "strategic");
             }
             if domestic {
                 // Raja Todar Mal: half a Gold a specialty district there.
@@ -454,32 +453,6 @@ impl Game {
                 .get("international_trade_gold_at_origin")
                 .copied()
                 .unwrap_or(0.0)
-    }
-
-    /// Improved strategic-resource copies controlled by one city. Great
-    /// Person trade effects count copies at the destination, not empire-wide
-    /// access or resources imported through diplomacy.
-    pub(super) fn city_connected_strategic_resources(&self, city: &City) -> usize {
-        let tiles = self.map.tiles.values().as_slice();
-        city.owned_tiles
-            .iter()
-            .filter(|&&position| {
-                let tile = self
-                    .map
-                    .tiles
-                    .index_of(position)
-                    .map(|i| &tiles[i])
-                    .unwrap_or_else(|| &self.map.tiles[&position]);
-                let Some(resource) = tile.resource else {
-                    return false;
-                };
-                let Some(spec) = self.rules.resources.get_interned(resource) else {
-                    return false;
-                };
-                spec.class == "strategic"
-                    && self.tile_connects_resource(tile, resource, position == city.pos)
-            })
-            .count()
     }
 
     /// Whether `pid` may start a route between the two cities, and if not, why.

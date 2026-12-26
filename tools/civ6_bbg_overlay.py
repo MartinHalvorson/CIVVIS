@@ -949,7 +949,7 @@ FILES = {
 }
 
 # What a district can be next to, besides another district
-# (``Rules::adjacency_count_of``).
+# (``Kinds::of_key``).
 ADJACENCY_KINDS = frozenset(
     """self river mountain forest rainforest natural_wonder reef
     great_barrier_reef geothermal_fissure pamukkale district city_center wonder
