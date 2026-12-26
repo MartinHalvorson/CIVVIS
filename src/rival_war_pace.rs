@@ -202,7 +202,6 @@ use crate::game::{Action, DiplomaticDeal, Game, Item};
 use crate::reasoning::Journal;
 
 pub mod rival_army;
-pub mod rival_mahabodhi;
 pub mod rival_moods;
 pub mod rival_wonders;
 
@@ -442,11 +441,6 @@ pub struct PacedSeat {
     /// this chair's turns met and at peace with it, and of those the turns
     /// they were friends.
     pub bond_census: BTreeMap<usize, [[u32; 2]; 6]>,
-    /// `--rival-mahabodhi`: the raw turn from which a chair finishes the
-    /// Mahabodhi Temple ([`rival_mahabodhi`]). `None`: the chairs' own pace.
-    pub mahabodhi_from: Option<u32>,
-    /// The raw turn this chair was given it.
-    pub mahabodhi_turn: Option<u32>,
 }
 
 impl PacedSeat {
@@ -468,8 +462,6 @@ impl PacedSeat {
             moods: Moods::default(),
             befriended: 0,
             bond_census: BTreeMap::new(),
-            mahabodhi_from: None,
-            mahabodhi_turn: None,
         }
     }
 
@@ -771,11 +763,6 @@ impl Ai for PacedSeat {
 
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
         if let Some(pace) = self.pace.clone() {
-            if let Some(from) = self.mahabodhi_from {
-                if rival_mahabodhi::keep(g, pid, from) {
-                    self.mahabodhi_turn = Some(g.turn);
-                }
-            }
             self.settle_bonds(g, pid, &pace);
             if let Some(rate) = pace.peace_rate {
                 self.answer_peace(g, pid, &pace, rate);

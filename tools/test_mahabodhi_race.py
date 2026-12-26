@@ -83,26 +83,54 @@ class Curve(unittest.TestCase):
         self.assertAlmostEqual(curve[110], 100 * (1 - 0.8 * (1 - 1 / 3)))   # then one of three
         self.assertAlmostEqual(curve[150], curve[110])
 
-    def test_the_settings_curve_rises_evenly_over_its_turns(self):
-        drawn = race.set_curve(65, 82, 120, marks=(81, 82, 101, 120, 150))
-        self.assertEqual(drawn[81], 0.0)
-        self.assertAlmostEqual(drawn[82], 65 / 39)
-        self.assertAlmostEqual(drawn[101], 65 * 20 / 39)
-        self.assertEqual(drawn[120], 65.0)
-        self.assertEqual(drawn[150], 65.0)
+
+def _row(seed: int, who: str | None, built: int | None, *, end=200, founded=False, kind="game") -> dict:
+    row = {"kind": kind, "seed": seed, "turn": end, "founded_religion": founded}
+    if who:
+        row["mahabodhi_temple"] = who
+    if built is not None:
+        row["mahabodhi_built_turn"] = built
+    return row
 
 
-class Setting(unittest.TestCase):
-    def test_it_reads_the_setting_the_deity_profile_passes(self):
-        self.assertIsNotNone(race.setting(), "the whole-game profile sets --rival-mahabodhi")
-        share, first, last = race.setting()
-        self.assertTrue(0 < share <= 100 and first <= last)
+def _rows(path: Path, rows: list[dict]) -> Path:
+    path.write_text("".join(json.dumps(row) + "\n" for row in [{"kind": "header"}] + rows))
+    return path
+
+
+class Simulated(unittest.TestCase):
+    def test_it_reads_our_seats_row_of_every_game(self):
         with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / "profiles.py"
-            source.write_text('args = ("--rival-statue", "100:89-116",\n  "--rival-mahabodhi", "70:80-110")\n')
-            self.assertEqual(race.setting(source), (70, 80, 110))
-            source.write_text('args = ("--rival-statue", "100:89-116")\n')
-            self.assertIsNone(race.setting(source))
+            path = _rows(Path(tmp) / "rows.jsonl", [
+                _row(1, "rival", 95),
+                _row(1, "ours", 95, kind="rival"),     # the builder's own row: not ours
+                _row(2, "ours", 77, founded=True),
+                _row(3, None, None, end=140),
+                _row(4, "minor", 120),
+                _row(5, "rival", None, end=131),       # stood only on the last turn
+            ])
+            games = race.simulated([path])
+        self.assertEqual([(g["seed"], g["end"], g["turn"]) for g in games],
+                         [(1, "rival", 95), (2, "ours", 77), (3, "open", 140), (4, "rival", 120),
+                          (5, "rival", 131)])
+        self.assertEqual([g["founded"] for g in games], [False, True, False, False, False])
+        self.assertEqual([g["has_fields"] for g in games], [True, True, False, True, True])
+
+    def test_sooner_is_zero_for_one_curve_and_signed_for_two(self):
+        def group(turns, n_open):
+            return ([{"turn": turn, "end": "rival"} for turn in turns]
+                    + [{"turn": 200, "end": "open"}] * n_open)
+        same = group([90, 100, 110], 3)
+        self.assertAlmostEqual(race.sooner(same, same), 0.0)
+        early, late = group(range(60, 80), 2), group(range(120, 140), 2)
+        self.assertGreater(race.sooner(early, late), race.LIMIT)
+        self.assertLess(race.sooner(late, early), -race.LIMIT)
+        self.assertAlmostEqual(race.sooner(early, late), -race.sooner(late, early))
+        self.assertEqual(race.sooner(group([], 4), group([], 3)), 0.0)
+
+    def test_won_counts_decided_races(self):
+        offers = [{"end": "ours"}, {"end": "rival"}, {"end": "rival"}, {"end": "open"}]
+        self.assertEqual(race.won(offers), (1, 3))
 
 
 def _write(root: Path, tag: str, summary: dict, states: list[dict]) -> None:
@@ -146,7 +174,44 @@ class Report(unittest.TestCase):
             text = out.getvalue()
             self.assertIn("offered to our seat in 2", text)
             self.assertIn("a rival finished it first in 1: turns [106]", text)
-            self.assertIn("--rival-mahabodhi", text)
+            self.assertNotIn("simulated", text)
+
+    def test_a_simulated_batch_is_printed_beside_the_live_curve(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.ledger(root)
+            rows = _rows(root / "rows.jsonl",
+                         [_row(seed, "rival", 100 + seed % 10) for seed in range(30)]
+                         + [_row(100 + seed, "ours", 77, founded=True) for seed in range(6)]
+                         + [_row(200 + seed, "rival", 108, founded=True) for seed in range(6)])
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                result = race.report(root, [rows])
+            text = out.getvalue()
+            self.assertIn("42 simulated games; our seat founded a religion in 12", text)
+            self.assertIn("our seat founded: we built it in 6, median turn 77; a rival in 6; nobody in 0",
+                          text)
+            self.assertIn("races our seat won: live 1 of 2, simulated 6 of 12 where it founded", text)
+            self.assertIn("simulated, our seat founded", text)
+            # Our six builds on turn 77 leave the count; every game left ends in a rival's.
+            self.assertEqual(result["simulated"][110], 100.0)
+            self.assertAlmostEqual(result["simulated"][100], 100 * 3 / 36)
+            self.assertEqual(result["simulated_founded"][110], 100.0)
+            self.assertEqual(set(result["sooner"]), {"in every simulated game", "where our seat founded"})
+            self.assertIn("standard errors", text)
+
+    def test_rows_without_the_fields_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.ledger(root)
+            old = _rows(root / "old.jsonl", [_row(seed, None, None) for seed in range(5)])
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as stopped:
+                race.report(root, [old])
+            self.assertIn("mahabodhi_built_turn", str(stopped.exception))
+            empty = _rows(root / "empty.jsonl", [])
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as stopped:
+                race.report(root, [empty])
+            self.assertIn("no game row", str(stopped.exception))
 
     def test_an_empty_ledger_says_how_to_fill_it(self):
         with tempfile.TemporaryDirectory() as tmp:

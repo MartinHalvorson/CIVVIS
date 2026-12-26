@@ -330,11 +330,6 @@ impl Header {
                 .as_ref()
                 .map(rival_statue::RivalStatue::id)
                 .unwrap_or_default(),
-            rival_mahabodhi: profile
-                .rival_mahabodhi
-                .as_ref()
-                .map(rival_mahabodhi::RivalMahabodhi::id)
-                .unwrap_or_default(),
             rival_contests_diplomacy: profile.rival_contests_diplomacy,
             rival_apostle_attacks: profile.rival_apostle_attacks,
             rival_no_era_boosts: profile.rival_no_era_boosts,
