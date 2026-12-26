@@ -380,10 +380,10 @@ def cheat_summary(level: int) -> str:
 
 
 def agent_seats(players: int, auto_human: bool, civvis_seats: int | None = None,
-                firaxis: int = 0) -> list[int]:
+                firaxis: int = 0, civvis_slots: list[int] | None = None) -> list[int]:
     """Every seat with an agent context: the jack seats, and the test stub."""
     if civvis_seats:
-        return jack_seats(players, civvis_seats)
+        return jack_seats(players, civvis_seats, civvis_slots=civvis_slots)
     return jack_seats(players, firaxis=firaxis) + ([HUMAN_SEAT] if auto_human else [])
 
 
@@ -2246,7 +2246,9 @@ def seat_the_players(run_dir: Path, bounds: tuple, players: int, log: Log,
                 continue
         if want[index] in ("host", "player"):
             choose_from_dropdown(run_dir, log, seats[index], "Human", bounds, step)
-        elif not choose_from_dropdown(run_dir, log, seats[index], "Computer", bounds, step):
+        else:
+            # The list offers AI, never "Computer": that word is what a row
+            # already set to AI reads, so asking for it clicks the next one down.
             choose_from_dropdown(run_dir, log, seats[index], "AI", bounds, step)
     log("[setup] could not seat the players; the staging room is left as it is")
     return False
@@ -6377,7 +6379,8 @@ class ScriptedTable(HotseatRun):
         args = self.args
         self.bridges = [watch.EventLogBridge(self.run_dir, tag=args.tag)]
         for seat in agent_seats(args.players, args.auto_human,
-                                getattr(args, "civvis_seats", None), firaxis_of(args)):
+                                getattr(args, "civvis_seats", None), firaxis_of(args),
+                                civvis_slots_of(args)):
             tag = modinstall.hotseat_seat_tag(args.tag, seat)
             self.bridges.append(watch.EventLogBridge(self.run_dir / tag, tag=tag))
         self.bridges += person_board_bridges(self.config, self.run_dir)
