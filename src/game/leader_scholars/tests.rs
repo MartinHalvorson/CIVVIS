@@ -1,5 +1,5 @@
-use crate::game::combat_scenarios::controlled_game;
 use super::*;
+use crate::game::combat_scenarios::controlled_game;
 
 /// Player `pid` as `civ` under `leader`, as a live board names them.
 fn led_by(game: &mut Game, pid: usize, civ: &str, leader: &str) {
@@ -29,8 +29,9 @@ fn the_sultans_company_counts_twice() {
     led_by(&mut game, 0, "Arabia", "LEADER_SALADIN_ALT");
     assert_eq!(company(&game), (0.0, 0.0), "Military Tradition comes first");
 
-    for player in &mut game.players {
-        player.civics.insert(crate::name!("military_tradition"));
+    let civic = crate::name!("military_tradition");
+    for pid in [0, 1] {
+        game.players[pid].civics.insert(civic);
     }
     assert_eq!(company(&game), (8.0, 2.0));
     // Horatio Nelson's half is for ships, Georgy Zhukov's for land units: it adds
