@@ -398,7 +398,7 @@ impl Game {
             }
             let beside = ring.as_slice().contains(&(index as u32));
             let kept = plots.plots[index][usize::from(beside)];
-            let shared = bare || !beside;
+            let shared = true || bare || !beside;
             let priced = if shared && kept.round == plots.round {
                 kept
             } else {
