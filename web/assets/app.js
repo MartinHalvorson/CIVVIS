@@ -30416,9 +30416,9 @@ function drawCivTop() {
   const favor = Math.round(Number(me.diplomatic_favor) || 0);
   const yields = !empire ? "" :
     soloYieldChip({key:"science", icon:"⌬", rate:soloRate(y.science),
-      title:`Science — ${soloRate(y.science)} per turn toward the current research`}) +
+      title:`Science — ${soloRate(y.science)} per turn${me.research ? ` toward ${studyName("techs", me.research)}` : ", with nothing being researched"}`}) +
     soloYieldChip({key:"culture", icon:"❦", rate:soloRate(y.culture),
-      title:`Culture — ${soloRate(y.culture)} per turn toward the current civic`}) +
+      title:`Culture — ${soloRate(y.culture)} per turn${me.civic ? ` toward ${studyName("civics", me.civic)}` : ", with no civic chosen"}`}) +
     soloYieldChip({key:"faith", icon:"☼", stock:soloStock(me.faith), rate:soloRate(y.faith),
       title:`Faith — ${soloStock(me.faith)} saved, ${soloRate(y.faith)} per turn`}) +
     soloYieldChip({key:"gold", icon:"⛁", stock:soloStock(me.gold), rate:soloRate(me.gold_per_turn),
