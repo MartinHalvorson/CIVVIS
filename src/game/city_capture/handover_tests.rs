@@ -107,8 +107,9 @@ fn a_captured_city_keeps_its_flood_barrier_whole() {
     assert!(!taken.pillaged_buildings.contains(&barrier));
 }
 
-/// 90 live cities came with an empty Food box, 66 with nothing begun, and 92 paid for
-/// their next tiles as if their Culture had never taken one.
+/// 90 live cities came with an empty Food box, 66 with nothing begun, 508 without anything
+/// from a Great Person, and 92 paid for their next tiles as if their Culture had never taken
+/// one.
 #[test]
 fn a_city_starts_afresh_with_each_owner() {
     let full = || {
@@ -125,6 +126,9 @@ fn a_city_starts_afresh_with_each_owner() {
         held.strategic_resource_commitments = [("unit:swordsman".to_string(), 20.0)].into();
         held.border_culture = 8.0;
         held.border_tiles_grown = 7;
+        held.great_person_foreign_route_gold = 2.0;
+        held.keepsakes.housing = 4;
+        held.keepsakes.jeans = 2;
         assert_eq!(game.item_invested_production(city, &granary), 30.0);
         (game, city, granary)
     };
@@ -145,6 +149,8 @@ fn a_city_starts_afresh_with_each_owner() {
         assert!(new.queue.is_empty() && new.production_progress.is_empty());
         assert!(new.strategic_resource_commitments.is_empty());
         assert_eq!((new.border_culture, new.border_tiles_grown), (0.0, 0));
+        assert_eq!(new.great_person_foreign_route_gold, 0.0);
+        assert_eq!((new.keepsakes.housing, new.keepsakes.jeans), (0, 0));
         assert_eq!(new.owned_tiles.len(), before, "it keeps its land");
     }
 }

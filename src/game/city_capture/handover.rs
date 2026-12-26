@@ -119,11 +119,13 @@ impl Game {
         self.move_to_the_list_of(cid, owner);
         let city = self.cities.get_mut(&cid).unwrap();
         city.owner = owner;
-        city.keepsakes.missed = missed;
-        // The new owner's bonuses and its Lighthouse's are handed out anew.
-        city.keepsakes.sea_came_late = 0;
-        city.keepsakes.water_came_late = 0;
-        city.keepsakes.lighthouse_came_first = 0;
+        // What Great People left here was for the old city and its districts,
+        // and the new owner's coastal bonuses are handed out anew.
+        city.keepsakes = crate::rules::CityKeepsakes {
+            missed,
+            ..Default::default()
+        };
+        city.great_person_foreign_route_gold = 0.0;
         for held in &city.owned_tiles {
             let tile = self.map.tiles.get_mut(held).unwrap();
             tile.still_walked = false;
