@@ -24,15 +24,13 @@ mod competitions;
 /// District sites: where a city may place a district or a wonder. See
 /// `game/city/district_sites.rs`.
 mod district_sites;
-/// Districts: families, yields, housing and amenity, and adjacency. See
+pub(in crate::game) use district_sites::DistrictPlacement;
+/// Districts: families, yields, housing and amenity. See
 /// `game/city/districts.rs`.
 mod districts;
 mod founding;
 /// The minimum distance between City Centers depends on land connectivity.
 pub(super) mod founding_range;
-pub(in crate::game) use districts::with_district_adj_cache;
-pub(crate) use districts::CachedDistrictAdj;
-pub(in crate::game) use districts::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
 mod great_mountains;
 mod last_best_west;
 mod leader_land;
@@ -53,6 +51,7 @@ mod production;
 pub(in crate::game) use production::Menu;
 /// What a leader's own trait pays a city. See `game/city/leader_yields.rs`.
 mod leader_yields;
+pub(in crate::game) use leader_yields::LeaderYields;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
@@ -87,8 +86,7 @@ pub(in crate::game) fn district_wounds(hp: i32, max: i32) -> f64 {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct BuilderCandsTlsKey {
     rules_ptr: usize,
-    tech_bits: u128,
-    civic_bits: u128,
+    knowledge: u64,
     civ_sig: u64,
     cs_sig: u64,
 }
@@ -113,7 +111,7 @@ impl BuilderCandsTlsSet {
 
 #[inline]
 fn builder_cands_set_index(key: &BuilderCandsTlsKey) -> usize {
-    ((key.civ_sig ^ key.cs_sig ^ (key.tech_bits as u64) ^ (key.civic_bits as u64)) as usize) & 7
+    ((key.civ_sig ^ key.cs_sig ^ key.knowledge) as usize) & 7
 }
 
 thread_local! {
@@ -718,7 +716,6 @@ struct CivCityYields {
     science_pct: f64,
     happy_science_pct: f64,
     happy_production_pct: f64,
-    is_mali: bool,
     is_gaul: bool,
     leader: Option<leader_yields::LeaderYields>,
 }
@@ -777,7 +774,7 @@ pub(crate) struct WorkedYieldTables {
     belief_city_yield_entries: Vec<[f64; 9]>,
     /// Indexed by `rules.beliefs.pantheon` position.
     pantheon_tile_yields: Vec<Option<PantheonTileYields>>,
-    /// Indexed by `rules.civs` position (`player_fast.civ_idx`).
+    /// Indexed by `rules.civs` position ([`Game::civ6_place`]).
     civ_city_yields: Vec<Option<CivCityYields>>,
     /// Indexed by governor `Name::id()` (`u16::MAX` = absent).
     governor_yield_slot: Vec<u16>,
@@ -1229,12 +1226,11 @@ impl WorkedYieldTables {
         let mut civ_city_yields: Vec<Option<CivCityYields>> = Vec::with_capacity(rules.civs.len());
         for (&cname, spec) in &rules.civs {
             let mut c = CivCityYields {
-                is_mali: cname.as_str() == "Mali",
                 is_gaul: cname.as_str() == "Gaul",
                 leader: leader_yields::LeaderYields::of_civ(cname.as_str()),
                 ..CivCityYields::default()
             };
-            let mut any = c.is_mali || c.is_gaul || c.leader.is_some();
+            let mut any = c.is_gaul || c.leader.is_some();
             if !spec.effects.is_empty() {
                 for (key, value) in spec.effects.iter_named() {
                     if key == names.city_food {
@@ -3328,7 +3324,6 @@ impl Game {
                 *q.lux_names.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.suzerain.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.regional.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.tree_effects.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.builder_candidates.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.purchase_price.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.worked_backlog.borrow_mut() = Some(crate::fast_map::FastMap::default());
@@ -3360,7 +3355,6 @@ impl Game {
                 *q.lux_names.borrow_mut() = take_masked(&mut s.lux_names, mask, 10);
                 *q.suzerain.borrow_mut() = take_masked(&mut s.suzerain, mask, 11);
                 *q.regional.borrow_mut() = take_masked(&mut s.regional, mask, 12);
-                *q.tree_effects.borrow_mut() = take_masked(&mut s.tree_effects, mask, 13);
                 *q.builder_candidates.borrow_mut() =
                     take_masked(&mut s.builder_candidates, mask, 14);
                 *q.purchase_price.borrow_mut() = take_masked(&mut s.purchase_price, mask, 15);
@@ -3397,8 +3391,6 @@ impl Game {
             *q.unit_territory_access.borrow_mut() =
                 take_query_spare(&mut s.unit_territory_access, &mut s.populated_mask, 8);
             *q.suzerain.borrow_mut() = take_query_spare(&mut s.suzerain, &mut s.populated_mask, 11);
-            *q.tree_effects.borrow_mut() =
-                take_query_spare(&mut s.tree_effects, &mut s.populated_mask, 13);
         });
     }
 
@@ -3425,7 +3417,6 @@ impl Game {
             | (1 << 10)
             | (1 << 11)
             | (1 << 12)
-            | (1 << 13)
             | (1 << 18)
             | (1 << 19)
             | (1 << 20)
@@ -3450,7 +3441,6 @@ impl Game {
                 *q.lux_names.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.suzerain.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.regional.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.tree_effects.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.housed_works.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.housed_pieces.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.gw_slots.borrow_mut() = Some(crate::fast_map::FastMap::default());
@@ -3470,7 +3460,6 @@ impl Game {
                 *q.lux_names.borrow_mut() = take_masked(&mut s.lux_names, mask, 10);
                 *q.suzerain.borrow_mut() = take_masked(&mut s.suzerain, mask, 11);
                 *q.regional.borrow_mut() = take_masked(&mut s.regional, mask, 12);
-                *q.tree_effects.borrow_mut() = take_masked(&mut s.tree_effects, mask, 13);
                 *q.housed_works.borrow_mut() = take_masked(&mut s.housed_works, mask, 18);
                 *q.housed_pieces.borrow_mut() = take_masked(&mut s.housed_pieces, mask, 19);
                 *q.gw_slots.borrow_mut() = take_masked(&mut s.gw_slots, mask, 20);
@@ -5001,7 +4990,10 @@ impl Game {
             }
             seen.push_new(resource);
         }
-        let per_resource = if self.has_tech(city.owner, names.industrialization) {
+        let per_resource = if self.players[city.owner]
+            .techs
+            .contains(&names.industrialization)
+        {
             2.0
         } else {
             1.0
@@ -5679,12 +5671,6 @@ impl Game {
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
         let is_major = player.is_major();
-        let (civ_idx, uses_civ6) = if is_major || player.pantheon.is_some() {
-            self.player_fast_yield_ctx(city.owner)
-                .map_or((None, false), |(_, _, c, _, _, u6)| (c, u6))
-        } else {
-            (None, false)
-        };
         let trace_policy_reads = self.query_memo.policy_reads_on.get();
         let has_policy_effects = !player.policies.is_empty()
             || !player.attached_modifiers.is_empty()
@@ -5733,10 +5719,10 @@ impl Game {
         let mut civ_science_pct = 0.0;
         let mut happy_science = 0.0;
         let mut happy_production = 0.0;
-        let mut civ_is_mali = false;
         let mut leader = None;
-        if is_major && uses_civ6 {
-            if let Some(Some(cy)) = civ_idx.and_then(|idx| tables.civ_city_yields.get(idx)) {
+        if is_major {
+            let civ = self.civ6_place(city.owner);
+            if let Some(Some(cy)) = civ.and_then(|place| tables.civ_city_yields.get(place)) {
                 ys.food += cy.city_food;
                 ys.production += cy.city_production;
                 ys.gold += cy.city_gold;
@@ -5746,7 +5732,6 @@ impl Game {
                 civ_science_pct = cy.science_pct;
                 happy_science = cy.happy_science_pct;
                 happy_production = cy.happy_production_pct;
-                civ_is_mali = cy.is_mali;
                 leader = cy
                     .leader
                     .and_then(|row| self.leader_yields(city.owner, row));
@@ -6068,7 +6053,7 @@ impl Game {
                     Some(Item::Unit { .. } | Item::Formation { .. })
                 )
             })
-            && (civ_is_mali || (civ_idx.is_none() && self.owns_civ_unique(city.owner, "Mali")))
+            && self.owns_civ_unique(city.owner, "Mali")
         {
             pct.production -= 30.0;
         }
@@ -6248,7 +6233,6 @@ impl Game {
         &self,
         pid: usize,
         water: bool,
-        unlock_bits: Option<(u128, u128)>,
         tables: &WorkedYieldTables,
         mut push: impl FnMut(Name, usize),
     ) {
@@ -6273,7 +6257,7 @@ impl Game {
                 continue;
             }
             let spec = self.rules.improvements.value_at(spec_idx).unwrap();
-            if !self.unlocked_with_bits(pid, unlock_bits, &spec.tech, &spec.civic) {
+            if !self.unlocked(pid, &spec.tech, &spec.civic) {
                 continue;
             }
             if spec.unique_to.as_deref().is_some_and(|owner| {
@@ -6296,13 +6280,7 @@ impl Game {
         }
     }
 
-    fn builder_cands_tls_key(
-        &self,
-        pid: usize,
-        water: bool,
-        unlock_bits: Option<(u128, u128)>,
-    ) -> Option<BuilderCandsTlsKey> {
-        let (tech_bits, civic_bits) = unlock_bits?;
+    fn builder_cands_tls_key(&self, pid: usize, water: bool) -> Option<BuilderCandsTlsKey> {
         let player = self.players.get(pid)?;
         if !player.attached_modifiers.is_empty() {
             return None;
@@ -6363,8 +6341,7 @@ impl Game {
         }
         Some(BuilderCandsTlsKey {
             rules_ptr: std::sync::Arc::as_ptr(&self.rules) as usize,
-            tech_bits,
-            civic_bits,
+            knowledge: self.knowledge_key(pid),
             civ_sig,
             cs_sig,
         })
@@ -6377,7 +6354,6 @@ impl Game {
         &self,
         pid: usize,
         water: bool,
-        unlock_bits: Option<(u128, u128)>,
         tables: &WorkedYieldTables,
     ) -> Option<std::sync::Arc<Vec<(Name, usize)>>> {
         let has_memo = {
@@ -6392,7 +6368,7 @@ impl Game {
                 None => false,
             }
         };
-        self.builder_improvement_candidates_memo_slow(pid, water, unlock_bits, tables, has_memo)
+        self.builder_improvement_candidates_memo_slow(pid, water, tables, has_memo)
     }
 
     #[cold]
@@ -6401,11 +6377,10 @@ impl Game {
         &self,
         pid: usize,
         water: bool,
-        unlock_bits: Option<(u128, u128)>,
         tables: &WorkedYieldTables,
         has_memo: bool,
     ) -> Option<std::sync::Arc<Vec<(Name, usize)>>> {
-        let tls_key = self.builder_cands_tls_key(pid, water, unlock_bits);
+        let tls_key = self.builder_cands_tls_key(pid, water);
         if let Some(key) = tls_key {
             let set_idx = builder_cands_set_index(&key);
             let hit = BUILDER_CANDS_TLS.with(|cell| {
@@ -6424,13 +6399,9 @@ impl Game {
             if let Some(cached) = hit {
                 if builder_cands_audit_enabled() {
                     let mut fresh = Vec::new();
-                    self.fill_builder_improvement_candidates(
-                        pid,
-                        water,
-                        unlock_bits,
-                        tables,
-                        |n, idx| fresh.push((n, idx)),
-                    );
+                    self.fill_builder_improvement_candidates(pid, water, tables, |n, idx| {
+                        fresh.push((n, idx))
+                    });
                     assert_eq!(
                         cached.as_slice(),
                         fresh.as_slice(),
@@ -6449,7 +6420,7 @@ impl Game {
             return None;
         }
         let mut list = Vec::new();
-        self.fill_builder_improvement_candidates(pid, water, unlock_bits, tables, |n, idx| {
+        self.fill_builder_improvement_candidates(pid, water, tables, |n, idx| {
             list.push((n, idx));
         });
         let built = std::sync::Arc::new(list);
@@ -6608,14 +6579,11 @@ impl Game {
             }
             None => (None, None),
         };
-        let unlock_bits = self.player_tech_civic_bits(pid);
         let visible_resource = t.resource.filter(|&resource| {
             self.rules
                 .resources
                 .get_interned(resource)
-                .is_some_and(|spec| {
-                    self.unlocked_with_bits(pid, unlock_bits, &spec.tech, &spec.civic)
-                })
+                .is_some_and(|spec| self.unlocked(pid, &spec.tech, &spec.civic))
         });
         let visible_resource_str = visible_resource.map(Name::as_str);
         let visible_resource_stock =
@@ -6727,7 +6695,7 @@ impl Game {
         // tile rather than once per excavation improvement on it.
         let mut artifact_home: Option<bool> = None;
         let prefiltered_memo = if builder_prefiltered {
-            self.builder_improvement_candidates_memo(pid, water, unlock_bits, tables)
+            self.builder_improvement_candidates_memo(pid, water, tables)
         } else {
             None
         };
@@ -6858,7 +6826,7 @@ impl Game {
                     continue;
                 }
                 if (!candidates_prefiltered
-                    && (!self.unlocked_with_bits(pid, unlock_bits, &spec.tech, &spec.civic)
+                    && (!self.unlocked(pid, &spec.tech, &spec.civic)
                         || spec.unique_to.as_deref().is_some_and(|owner| {
                             !self.owns_civ_unique(pid, owner)
                                 && (!can_cs || !self.grants_city_state_unique_bonus(pid, owner))
@@ -7083,39 +7051,6 @@ impl Game {
                 0.0
             }
         })
-    }
-
-    /// COST_PROGRESSION_GAME_PROGRESS and district scaling both use the
-    /// civilization's farther-advanced tree, truncated to a whole percent.
-    pub(super) fn game_progress_ratio(&self, pid: usize) -> f64 {
-        self.player_fast_progress(pid)
-            .unwrap_or_else(|| self.count_progress(&self.players[pid]))
-    }
-
-    /// [`Self::game_progress_ratio`] as the whole percent it is. A price that is cut to a
-    /// whole number multiplies by this one: 58 times 14 is exact and 0.58 times 14 is a
-    /// little under, which took 1 off the project that costs 114 there.
-    pub(super) fn game_progress_percent(&self, pid: usize) -> f64 {
-        (100.0 * self.game_progress_ratio(pid)).round()
-    }
-
-    /// [`Self::game_progress_ratio`], counted. Every plot price and district
-    /// cost asks for it, so it is kept with what else is read off a seat's
-    /// technologies and civics.
-    pub(super) fn count_progress(&self, player: &Player) -> f64 {
-        let researched_techs = player
-            .techs
-            .iter()
-            .filter(|technology| self.rules.techs.contains_name(**technology))
-            .count();
-        let researched_civics = player
-            .civics
-            .iter()
-            .filter(|civic| self.rules.civics.contains_name(**civic))
-            .count();
-        let progress = (researched_techs as f64 / self.rules.techs.len().max(1) as f64)
-            .max(researched_civics as f64 / self.rules.civics.len().max(1) as f64);
-        (100.0 * progress).floor() / 100.0
     }
 
     pub(super) fn converted_power_plant(project: &str) -> Option<&'static str> {

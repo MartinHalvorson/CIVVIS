@@ -53,7 +53,7 @@ the shots alone, in the order `CORE` has them.
 - **How far a civilization has come** sets the price of every plot and
   district: its share of all technologies or civics. Pricing the plots a city
   could buy counted both again for each plot. The share is kept now with what
-  else is read off a seat's technologies (`PlayerFastEntry`), which is worked
+  else is read off a seat's technologies (`PlayerFacts`), which is worked
   out again when one of them changes.
 - **What a technology still costs** adds up everything on the way to it, and
   the standings ask that several times for every civilization on every frame.

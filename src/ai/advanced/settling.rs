@@ -1519,7 +1519,7 @@ impl AdvancedAi {
             return 0.0;
         }
         let positions = g.wdisk(pos, 2);
-        PlotAdjacencies::with_scratch(|plots| {
+        PlotAdjacencies::with_scratch_for(g, pid, |plots| {
             self.settlement_adjacency_value_from_positions(g, pid, pos, &positions, plots)
         })
     }
