@@ -10197,6 +10197,44 @@ With no grievances standing, the target gained them after 147 of 198 Spies lost
 in peace, against 19 of 99 in war. Escaped Spies cost none (17 of 490,
 below the 5% seen after undetected missions). The engine charged every detection, in war as well.
 
+## Spies the unit list leaves out (2026-12-25)
+
+The host takes a Spy off the map while it travels to another city, about three turns, and
+while a rival holds it. Either keeps its slot. The live board counted the Spies in the unit
+list alone, so it read those slots as free: in 40 logged games it would have trained a Spy
+on 6,401 city readings where the game offered none, and on 793 where it offered one.
+
+A captured Spy, in 162 logged games, no Spy travelling or in training:
+
+| Slots not filled by the unit list | Captured before | The game offers a Spy |
+|---|---|---|
+| 1 | none | 491 of 633 |
+| 1 | 1 | 105 of 376 |
+| 2 | none | 264 of 280 |
+| 2 | 2 | 36 of 215 |
+| 3 | none | 50 of 50 |
+| 3 | 3 or more | 8 of 138 |
+
+The offers with a Spy captured are mostly Spies that came back; the log does not say when.
+
+What it cost: with one slot free and three read as free, several cities were told to train
+a Spy on the same turn. The game took one, and 13 cities in those 40 games built nothing.
+
+The mod now sends both counts, as the game's own Espionage Overview makes them
+(`GetNthOffMapSpy`, `GetNthCapturedSpy`). A Spy on its way counts as held. A captured one is
+taken off the limit, so that a seat which wants two working Spies still trains the second.
+
+Those games replayed, 32 of them, with both counts rebuilt from their own events:
+
+| City readings of "may train a Spy" | Both | Ours alone | The game alone |
+|---|---|---|---|
+| as logged | 759 | 6,401 | 8 |
+| travelling counted | 759 | 3,735 | 8 |
+| travelling and captured counted | 502 | 1,276 | 265 |
+
+The last row's 265 are Spies the rebuilt count keeps in prison for good, as the log does
+not say when one comes home. The game's own list does.
+
 ## The card a government leaves behind (2026-12-24)
 
 `Governments.PolicyToUnlock` names a wildcard card for each government of the
@@ -11568,41 +11606,3 @@ district (`REQUIREMENT_PLOT_HAS_ANY_DISTRICT`). A City Center and an Encampment 
 districts. The previews name Marauding on 61 attacks on cities; in the 26 of them compared
 with the engine it was the whole +7 that was missing. Urban Warfare is in no log and is
 read the same way.
-
-## Spies the unit list leaves out (2026-12-25)
-
-The host takes a Spy off the map while it travels to another city, about three turns, and
-while a rival holds it. Either keeps its slot. The live board counted the Spies in the unit
-list alone, so it read those slots as free: in 40 logged games it would have trained a Spy
-on 6,401 city readings where the game offered none, and on 793 where it offered one.
-
-A captured Spy, in 162 logged games, no Spy travelling or in training:
-
-| Slots not filled by the unit list | Captured before | The game offers a Spy |
-|---|---|---|
-| 1 | none | 491 of 633 |
-| 1 | 1 | 105 of 376 |
-| 2 | none | 264 of 280 |
-| 2 | 2 | 36 of 215 |
-| 3 | none | 50 of 50 |
-| 3 | 3 or more | 8 of 138 |
-
-The offers with a Spy captured are mostly Spies that came back; the log does not say when.
-
-What it cost: with one slot free and three read as free, several cities were told to train
-a Spy on the same turn. The game took one, and 13 cities in those 40 games built nothing.
-
-The mod now sends both counts, as the game's own Espionage Overview makes them
-(`GetNthOffMapSpy`, `GetNthCapturedSpy`). A Spy on its way counts as held. A captured one is
-taken off the limit, so that a seat which wants two working Spies still trains the second.
-
-Those games replayed, 32 of them, with both counts rebuilt from their own events:
-
-| City readings of "may train a Spy" | Both | Ours alone | The game alone |
-|---|---|---|---|
-| as logged | 759 | 6,401 | 8 |
-| travelling counted | 759 | 3,735 | 8 |
-| travelling and captured counted | 502 | 1,276 | 265 |
-
-The last row's 265 are Spies the rebuilt count keeps in prison for good, as the log does
-not say when one comes home. The game's own list does.
