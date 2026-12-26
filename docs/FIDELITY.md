@@ -8106,11 +8106,29 @@ So pillage takes 1 and leaves what stands there its own.
 neighbours of an Angkor Wat finished on turn 105 gained their 1 on turn 115, and
 those of two other Wonders six and seven turns after. Ours gain it at once.
 
-**Old Woods gain nothing from Conservation.** Its text says that Woods "that have
-never been removed (old-growth) gain +1 Appeal". No row does it, and nor does the
-game: over the dozen turns after we learned it in 77 games, 2,280 of 2,409 of our
-tiles beside our own Woods and with nothing else new kept their Appeal, as 3,138
-of 3,316 beside none did.
+**Old Woods gain 1 from Conservation, on their own tile.** Its text says that Woods "that
+have never been removed (old-growth) gain +1 Appeal", and `Features.AddCivic` names the
+civic for `FEATURE_FOREST`. The tiles beside them gain nothing: over the dozen turns after
+we learned it in 77 games, 2,280 of 2,409 of our tiles beside our own Woods and with nothing
+else new kept their Appeal, as 3,138 of 3,316 beside none did. Until 2026-12-26 we took that
+to mean the text was empty. Appeal of our own tiles with the same feature, improvement and
+district before Conservation and 12 turns after, 300 games:
+
+| Tile | -1 or less | same | +1 | +2 or more |
+|---|---|---|---|---|
+| Woods | 19 | 92 | 561 | 143 |
+| another feature | 197 | 1,286 | 153 | 158 |
+| none | 547 | 6,696 | 520 | 420 |
+
+The Woods do what the bare tiles do, plus 1. Vietnam, whose Builders plant Woods from
+Medieval Faires, has it from then: the library asks for the same leave (`8e7a7c`).
+
+**Planted Woods are second growth.** Planting marks the tile for good (bit 5 of the plot's
+`+0x4d`, set in `bd4010` and nowhere else; `Plot:HasFeatureBeenAdded`). Conservation adds
+nothing there (`ace394`), and clearing them pays nothing (`bd6ef8`): "No yield from removing
+second-growth {1_Feature}". Woods that grow back after a fire are not planted. We paid a
+planted Forest in full, so a Builder could plant and clear for Production. The outside
+reader's list pointed at the payment. 🟡 No log has a planted Forest cleared.
 
 **National Parks.** All 62 seen whole are a tile, two below it and one below
 those, each of Appeal 2 or more; 19 of their tiles had a road and 35 a resource.
