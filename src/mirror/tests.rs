@@ -12697,6 +12697,87 @@ fn prince_computers_keep_their_experience_before_first_contact() {
     assert_eq!(bonuses(&field, 0), (20.0, 8.0, 0.0));
 }
 
+/// A Hot Seat table with the CIVVIS seats at Prince and the computer players at
+/// Emperor (`civ6_hotseat.py --rival-difficulty`), from `player_difficulties` as
+/// the running game of 2026-12-26 reported them.
+#[test]
+fn each_player_of_a_mixed_table_is_paid_at_its_own_difficulty() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 10,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![plot(5, 5, "TERRAIN_GRASS")],
+    }]);
+    let state = |rows: &[&str]| {
+        let mut state = StateSnapshot {
+            turn: 10,
+            ..StateSnapshot::default()
+        };
+        // The game's one value reads Prince whatever the rows say.
+        state.seat = serde_json::from_value(serde_json::json!({
+            "local_player": 1, "players": 6, "difficulty": "DIFFICULTY_PRINCE",
+            "player_difficulties": rows,
+        }))
+        .unwrap();
+        state.cities.push(StateCity {
+            id: 1,
+            name: "Roma".to_string(),
+            x: 5,
+            y: 5,
+            pop: 2,
+            ..StateCity::default()
+        });
+        for player in [2, 4] {
+            state.rivals.push(StateRival {
+                player,
+                ..StateRival::default()
+            });
+        }
+        state
+    };
+    // We are player 1, so players 2 and 4 keep their own ids as seats.
+    let paid = |game: &crate::game::Game| {
+        [0, 2, 4].map(|seat| {
+            let pct = game.handicap_yield_pct(seat);
+            (
+                pct.production,
+                pct.science,
+                game.handicap_combat_strength(seat),
+                crate::strategies::seat_level(game, seat),
+            )
+        })
+    };
+    let (prince, emperor) = ("DIFFICULTY_PRINCE", "DIFFICULTY_EMPEROR");
+    let (fair, rival) = ((0.0, 0.0, 0.0, Some(4)), (60.0, 24.0, 2.0, Some(6)));
+    let mixed = state(&[prince, prince, prince, emperor, emperor, emperor]);
+    let mut live = LiveMirror::new(&snapshot, &mixed, 6, 1, 250, 0);
+    // Us, the other CIVVIS seat we met (player 2) and the computer player (4).
+    assert_eq!(paid(&live.game), [fair, fair, rival]);
+    assert_eq!(live.game.difficulty, "emperor");
+    let mut later = mixed.clone();
+    later.turn += 1;
+    live.sync(&snapshot, &later, 0);
+    assert_eq!(
+        paid(&live.game),
+        [fair, fair, rival],
+        "and on a later board"
+    );
+
+    // One difficulty for everyone, or a row that was not read: the board as before.
+    let build = |rows: &[&str]| rebuild_from_state(&snapshot, &state(rows), 6, 1, 250, 0).game;
+    let before = build(&[]);
+    for rows in [
+        vec![prince; 6],
+        vec![prince, prince, prince, emperor, "?", emperor],
+    ] {
+        let game = build(&rows);
+        assert_eq!(game.difficulty, "prince");
+        assert_eq!(paid(&game), paid(&before));
+        assert!(game.handicap_exempt.is_empty() && game.seat_cheat_levels.is_empty());
+    }
+}
+
 /// `--cheat-level` and `--rival-cheat-level`: the bonuses the control mod gives a seat
 /// itself are on the board, for the yields and for the fights, on both passes.
 #[test]

@@ -13,6 +13,7 @@ do
         end
         m.fuel = left
     end
+    function M.trap() error("planner trapped") end
     function M.indirect(idx,signature)
         if signatures[idx] ~= signature then error("planner indirect call mismatch") end
         return F[targets[idx]]

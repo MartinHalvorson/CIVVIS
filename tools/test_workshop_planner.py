@@ -21,6 +21,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from civ6_control import planner  # noqa: E402
+from civ6_control.planner.emit import Flow  # noqa: E402
 from civ6_control.planner.wasm import Module  # noqa: E402
 
 I32, I64, F32, F64 = 0x7F, 0x7E, 0x7D, 0x7C
@@ -681,6 +682,15 @@ class Differential(unittest.TestCase):
         for seed in range(1, 41):
             with self.subTest(seed=seed):
                 self.assertGreater(run_seed(seed), 80)
+
+    def test_functions_that_would_nest_too_deeply(self):
+        # Those get a dispatch over their joins, like the ones too long for
+        # one chunk. Low limits make every program take that way, or pass over
+        # more code on the way that is left.
+        for limits, seeds in (({"DEEPEST": 0}, range(1, 9)), ({"NESTED": 1}, range(9, 17))):
+            for seed in seeds:
+                with self.subTest(seed=seed, **limits), patch.multiple(Flow, **limits):
+                    self.assertGreater(run_seed(seed), 80)
 
     def test_a_function_too_large_for_one_chunk_or_for_the_registers(self):
         # Lua allows 200 locals and jumps of 131071 instructions.
