@@ -116,7 +116,8 @@ const GENE_RANKING_COMPACT: &str =
 
 /// One gene's row of the committed ranking, as the strategy panel reads it.
 struct RankingRow {
-    /// The gene's own sentence, when it has one.
+    /// What the gene does, in a visitor's words (`beta/rule_words.json`),
+    /// else its own sentence, when it has one.
     description: Option<String>,
     rank: Option<u32>,
     /// `P(>0)`: the estimated chance the gene helps, in percent.
