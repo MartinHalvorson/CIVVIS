@@ -44,6 +44,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
+import civ6_congress as congress  # noqa: E402
 import civ6_env  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -209,6 +210,7 @@ TABLE_KEYS = {
     "BarbarianAttackForces": "AttackForceType",
 }
 TABLE_KEYS.update(ability_values.TABLES)
+TABLE_KEYS.update(congress.TABLES)
 
 # Key columns the shipped schema leaves NULL on some rows. `_key` fills them
 # with "" rather than dropping the row: a `MajorStartingUnits` row with no
@@ -1971,7 +1973,8 @@ def project_parameters(database: Database) -> dict[str, dict]:
 def ours_parameters() -> dict[str, dict]:
     ours = {name: {"value": value} for name, value in ENGINE_PARAMETERS.items()}
     for name, value in load_ours("parameters").items():
-        if name != "happiness" and name not in RANDOM_EVENT_PARAMETERS.values():
+        tables = ("happiness", "world_congress", *RANDOM_EVENT_PARAMETERS.values())
+        if name not in tables:
             ours[name.upper()] = {"value": value}
     return ours
 
@@ -3632,6 +3635,11 @@ def audits(database: Database) -> list[tuple[str, dict, dict]]:
         ("Maps", dict(ENGINE_MAP_SIZES), project_maps(database)),
         ("GreatWorkValues", dict(ENGINE_GREAT_WORKS), project_great_works(database)),
         ("Happinesses", ours_happiness(), project_happiness(database)),
+        (
+            "WorldCongress",
+            congress.ours(load_ours("parameters")["world_congress"]),
+            congress.project(database.tables),
+        ),
         ("Routes", dict(ENGINE_ROUTES), project_routes(database)),
         ("WMDs", ours_wmds(), project_wmds(database)),
         ("RandomEvents", ours_random_events(), project_random_events(database)),

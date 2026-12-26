@@ -1284,6 +1284,31 @@ do
 	assert(h.slot[1] == 1, "no person identified when the turn ended")
 end
 
+-- A companion that knows the load protocol waits for this map's answer.
+-- The game seed, turn, seat and companion tag can all repeat across loads.
+do
+	local h = game(0, { age = 1, lineup = "mixed", bonuses = "ai8" })
+	h.shared.CivvisControlConfig.SoloLoadCheck = true
+	local query, calls, id = h.shared.DB.Query, 0, nil
+	h.shared.DB.Query = function(sql)
+		if sql ~= "SELECT hex(randomblob(16)) AS load_id" then return query(sql) end
+		calls = calls + 1
+		return { { load_id = id } }
+	end
+	fire(h.hooks.loaded)
+	assert(h.hidden ~= false and not h.X.CivvisSoloLoad and not h.X.CivvisSoloSeats[1])
+	local failed = calls -- the mock delivers both load callbacks together
+	id = string.rep("A7", 16)
+	fire(h.hooks.loaded); fire(h.hooks.loaded)
+	assert(calls == failed + 1 and h.X.CivvisSoloLoad == id)
+	assert(table.concat(h.log):find('"load_id":"' .. id .. '"', 1, true))
+	h.toFirst(); assert(h.X.CivvisSoloOpen.seat == 1)
+	local old = game(0, { age = 1, lineup = "mixed" }, h.X)
+	fire(old.hooks.loaded)
+	assert(not old.X.CivvisSoloLoad and not table.concat(old.log):find("load_id"))
+	old.toFirst(); assert(old.X.CivvisSoloOpen.seat == 1)
+end
+
 -- A reload can keep ExposedMembers alive even when the next game uses
 -- the default difficulty and no bonus script runs. Leave reports for
 -- both scripts available until the old game has actually closed.

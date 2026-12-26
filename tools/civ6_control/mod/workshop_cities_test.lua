@@ -70,6 +70,8 @@ local info = {
         {ProjectType = "PROJECT_ENHANCE_DISTRICT_THEATER", SpaceRace = false},
         {ProjectType = "PROJECT_CARBON_RECAPTURE", SpaceRace = false},
         {ProjectType = "PROJECT_SEND_AID", SpaceRace = false}, {ProjectType = "PROJECT_TRAIN_ATHLETES", SpaceRace = false},
+        {ProjectType = "PROJECT_TRAIN_ASTRONAUTS", SpaceRace = false},
+        {ProjectType = "PROJECT_DECOMMISSION_COAL_POWER_PLANT", SpaceRace = false},
         {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true}}),
     Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0}, {UnitType = "UNIT_WARRIOR", Combat = 20},
         {UnitType = "UNIT_BUILDER", Combat = 0, BuildCharges = 3}}),
@@ -140,7 +142,7 @@ local function city(id, spec)
             return spec.pillaged
         end
     end
-    return {spec = spec, GetID = constant(id), GetDistricts = constant(owned),
+    return {spec = spec, GetID = constant(id), GetDistricts = constant(owned), GetPopulation = constant(spec.size or 3),
         GetReligion = constant({GetMajorityReligion = constant(spec.majority and info.Religions[spec.majority].Index or -1)}),
         GetBuildings = constant({HasBuilding = function(_, index)
             for _, name in ipairs(spec.built or {}) do if info.Buildings[name].Index == index then return true end end
@@ -152,8 +154,9 @@ local function city(id, spec)
         GetBuildQueue = constant({GetCurrentProductionTypeHash = constant(spec.now and find(spec.now).Hash or 0),
             GetTurnsLeft = function(_, hash)
                 if spec.broken and info.Buildings[spec.broken].Hash == hash then return spec.repairTurns end
-                return -1
+                return spec.turns or -1
             end,
+            GetUnitCost = constant(spec.unitCost or 50), GetUnitProgress = function(_, index) return done(index, info.Units) end,
             GetBuildingCost = constant(spec.cost or 300), GetBuildingProgress = function(_, index) return done(index, info.Buildings) end,
             GetProjectCost = constant(100), GetDistrictCost = constant(200), HasBeenPlaced = constant(spec.placed or false),
             GetProjectProgress = function(_, index) return done(index, info.Projects) end,
@@ -176,8 +179,17 @@ info.Buildings.BUILDING_STATUE_LIBERTY.PrereqCivic = "CIVIC_CIVIL_ENGINEERING"
 local function direct(cities, options)
     options = options or {}
     local list, orders = {}, {}
-    for i, spec in ipairs(cities) do list[i] = city(i, spec) end
+    for i, spec in ipairs(cities) do
+        list[i] = city(i, spec)
+        if spec.projectTurns then
+            list[i]:GetBuildQueue().GetTurnsLeft = function(_, name)
+                assert(info.Projects[name].ProjectType == name, "the production panel uses the project's name")
+                return spec.projectTurns[name]
+            end
+        end
+    end
     local crew = {}
+    if options.walking then crew[1] = {GetType = constant(info.Units.UNIT_SETTLER.Index)} end
     for i, charges in ipairs(options.crew or {}) do
         crew[i] = {GetType = constant(info.Units.UNIT_BUILDER.Index), GetBuildCharges = constant(charges)}
     end
@@ -212,6 +224,10 @@ local function direct(cities, options)
             GetGreatPeople = options.people and constant({GetTimeline = function()
                 options.timelines = (options.timelines or 0) + 1
                 return options.people
+            end}),
+            GetEmergencyManager = options.events and constant({GetEmergencyInfoTable = function(_, id)
+                assert(id == 1, "look at this rival's own tracker")
+                return options.events
             end})},
         eligible = constant(options.eligible ~= false), CityOperationTypes = OPERATIONS, CityOperationResults = {PLOTS = "plots"},
         CityCommandResults = {FAILURE_REASONS = "reasons"},
@@ -460,6 +476,46 @@ assert(crews[1] == LIBRARY and crews[3] == LIBRARY and crews[5] == LIBRARY, "the
 crews = direct({aid(10, AID), aid(40), aid(20), aid(30), aid(5)}, {points = 12})
 assert(not crews[1] and crews[2] == AID and crews[4] == LIBRARY, "one that is at it counts, and stays")
 
+-- Competition projects score on completion. A fresh project needs a plausible deadline.
+do
+    local athletes, space, coal = "PROJECT_TRAIN_ATHLETES", "PROJECT_TRAIN_ASTRONAUTS", "PROJECT_DECOMMISSION_COAL_POWER_PLANT"
+    local events = {"SEND_AID", "SEND_MILITARY_AID", "WORLD_GAMES", "SPACE_STATION", "CLIMATE_ACCORDS"}
+    info.EmergencyAlliances = {}
+    for i, name in ipairs(events) do info.EmergencyAlliances[i] = {EmergencyType = "EMERGENCY_" .. name} end
+    local function event(id, left, member)
+        return {EmergencyType = id, TurnsLeft = left, HasBegun = true, MemberIDs = {0, member or 1, 3}}
+    end
+    local function scoring(...)
+        return {points = 12, events = {...}}
+    end
+    for i, work in ipairs({AID, AID, athletes, space, coal}) do
+        local city = {can = {LIBRARY, work}, projectTurns = {[work] = 6}}
+        gets(city, scoring(event(i, 2)), LIBRARY)
+        gets(city, scoring(event(i, 5)), work) -- one turn of leeway
+        gets(city, scoring(event(i, 6)), work)
+        gets(city, scoring(event(i, 0)), LIBRARY)
+        gets(city, scoring(event(i, -1)), work) -- expired event gives no deadline
+        gets(city, scoring(event(i, 2, 2)), work)
+        gets(city, scoring(event(9, 2)), work)
+        gets(city, scoring(event(i, nil)), work)
+        gets(city, scoring(), work)
+        gets(city, {points = 12}, work)
+        city.done = {[work] = 5}
+        gets(city, scoring(event(i, 2)), work)
+        city.done, city.now = nil, work
+        gets(city, scoring(event(i, 2)), nil)
+    end
+    local both = {can = {LIBRARY, AID, athletes}, projectTurns = {[AID] = 6, [athletes] = 2}}
+    gets(both, scoring(event(1, 2), event(3, 3)), athletes)
+    gets(both, scoring(event(1, 2), event(2, 8)), AID)
+    gets(both, scoring(event(2, 8), event(1, 2)), AID)
+    gets(both, scoring(event(1, 2), event(1, 3)), athletes)
+    gets(both, scoring(event(1, 0), event(3, 0)), LIBRARY)
+    both.now = athletes
+    gets(both, scoring(event(1, 12), event(3, 6)), nil)
+    info.EmergencyAlliances = nil
+end
+
 -- From eight points the Statue of Liberty is worth more to a rival than a school. One
 -- city builds it, the one that is done first, where the game offers a plot.
 local LIBERTY, HARBOR = "BUILDING_STATUE_LIBERTY", "DISTRICT_HARBOR"
@@ -689,6 +745,41 @@ info.Buildings[BARRIER] = flood
 gets({has = {PORT}, site = 2, can = {EARTH, BARRIER}}, coast, EARTH)
 gets({has = {PORT}, site = 2, can = {ORBITAL, BARRIER}}, {job = "LASER", low = coast.low}, ORBITAL)
 race({{has = {PORT}, site = 2, can = {BARRIER, EARTH}, pace = 6}, port}, coast, {BARRIER, EARTH})
+
+-- An expansion request turns into one legal order before the school.
+do
+    local request = {support = "EXPAND"}
+    local settler = "UNIT_SETTLER"
+    local waiting = {can = {settler, LIBRARY}}
+    gets(waiting, request, settler)
+    gets(waiting, {support = "GUARD"}, nil)
+    gets(waiting, {support = "TRADE"}, LIBRARY)
+    gets(waiting, {support = "EXPAND", walking = true}, LIBRARY)
+    gets({can = {settler, LIBRARY}, size = 1}, request, LIBRARY)
+    gets({ever = {settler}, can = {LIBRARY}}, request, LIBRARY)
+    gets({can = {settler}, now = LIBRARY}, request, nil)
+    race({waiting, {now = settler}}, request, {LIBRARY, nil})
+    race({waiting, waiting}, request, {settler, LIBRARY})
+    race({waiting, {can = {settler}, done = {[settler] = 30}}}, request, {LIBRARY, settler})
+    race({waiting, {can = {settler}, pace = 5, turns = 2}}, request, {LIBRARY, settler})
+end
+
+-- ProdMaxxer funds one Builder before a Settler, including in the opening.
+do
+    local plan = {lane = "foundry", support = "EXPAND", count = 1, turn = 20, speed = 100, knows = {TECH_MINING = true}}
+    local both = {can = {"UNIT_BUILDER", "UNIT_SETTLER", LIBRARY}, land = {HILL, HILL}, unitCost = 60}
+    gets(both, plan, "UNIT_BUILDER") -- 6 turns to build + 30 to repay
+    plan.crew = {1}
+    gets(both, plan, "UNIT_SETTLER")
+    plan.crew, plan.speed = nil, 50
+    gets(both, plan, "UNIT_SETTLER") -- the Online clock leaves only 20 turns
+    plan.speed, both.land = 100, {FIELD, FIELD}
+    gets(both, plan, "UNIT_SETTLER") -- less gain per worked Farm
+    both.land = {HILL, HILL, HILL, HILL, HILL, HILL}
+    race({both, {can = {"UNIT_BUILDER", "UNIT_SETTLER"}, pace = 20}}, plan, {"UNIT_SETTLER", "UNIT_BUILDER"})
+    gets({can = {"DISTRICT_INDUSTRIAL_ZONE", LIBRARY}, tiles = {1, 2}},
+        {lane = "foundry", count = 2, turn = 20}, "DISTRICT_INDUSTRIAL_ZONE 2")
+end
 
 -- A Builder for every three tiles of bare land that citizens work.
 local BUILDER = "UNIT_BUILDER"

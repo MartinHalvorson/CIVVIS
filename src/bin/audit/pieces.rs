@@ -59,13 +59,15 @@ fn audit_units(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
         // A ship has a check of its own, and an aircraft lands where it may.
         // Barbarians hold the Builders they take at sea there, live games too. A
         // levied unit stands where the last owner sent it, over an ocean the new
-        // one cannot cross yet, when the levy begins and when it ends.
+        // one cannot cross yet, when the levy begins and when it ends. Land the
+        // sea took is walked until it changes hands, which leaves a unit there.
         let spec = &g.rules.units[unit.kind];
         let prize = g.players[unit.owner].is_barbarian && spec.class == "civilian";
         if !matches!(spec.domain.as_deref(), Some("sea" | "air"))
             && unit.kind != "trader"
             && !prize
             && unit.levied_from.is_none()
+            && !g.map.get(unit.pos).is_some_and(|tile| tile.submerged)
             && !(g.players[unit.owner].is_city_state() && g.is_embarked(unit))
             && g.city_at(unit.pos).is_none()
             && !g.unit_can_traverse(*id, unit.pos)
@@ -427,6 +429,27 @@ mod tests {
             pairs(&[(0, 1), (1, 0), (0, 2), (2, 0)]),
             ["two alliances of one kind"]
         );
+    }
+
+    #[test]
+    fn a_soldier_on_the_sea_must_have_walked_there_while_it_was_land() {
+        for sunk in [false, true] {
+            let found = after(|g| {
+                let unit = g.player_unit_ids(0)[1];
+                let sea = civvis::name!("coast");
+                let pos = g
+                    .map
+                    .tiles
+                    .keys()
+                    .copied()
+                    .find(|pos| g.map.tiles[pos].terrain == sea)
+                    .unwrap();
+                g.map.tiles.get_mut(&pos).unwrap().submerged = sunk;
+                g.units.get_mut(&unit).unwrap().pos = pos;
+            });
+            let fault = "a land unit where it cannot stand".to_string();
+            assert_eq!(found.contains(&fault), !sunk, "{found:?}");
+        }
     }
 
     #[test]

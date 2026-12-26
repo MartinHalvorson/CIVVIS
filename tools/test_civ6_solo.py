@@ -768,6 +768,42 @@ class Reload(unittest.TestCase):
         self.assertEqual(self.journal(1), [])
         self.assertEqual(self.journal(2), [("loaded", None), ("state", 5)])
 
+    def test_load_acknowledgement_follows_the_reset_even_when_the_turn_repeats(self):
+        first, second = "A1" * 16, "B2" * 16
+
+        def answer():
+            return self.conn.execute("SELECT load_id FROM solo_load WHERE run = 't'").fetchone()[0]
+
+        def load(identifier):
+            self.send(self.loaded(1), dict(self.game(1), load_id=identifier), self.board(1, 12))
+
+        # A reused tag may have answers even on the first load.
+        self.conn.executescript("INSERT INTO ready VALUES ('t-p1',12,1,0);")
+        load(first)
+        self.assertEqual(answer(), first)
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM ready").fetchone()[0], 0)
+        self.conn.executescript("""
+            INSERT INTO ready VALUES ('t-p1',12,1,0);
+            CREATE TRIGGER refuse BEFORE DELETE ON ready BEGIN SELECT RAISE(ABORT,'busy'); END;
+        """)
+        with self.assertRaisesRegex(sqlite3.Error, "busy"):
+            load(second)
+        self.assertEqual(answer(), first)
+        self.assertIsNone(self.table.brains)
+        self.conn.executescript("DROP TRIGGER refuse;")
+        self.relay.pump()
+        self.assertEqual(answer(), second)
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM ready").fetchone()[0], 0)
+        self.assertEqual(self.journal(1), [("loaded", None), ("state", 12)])
+        self.assertEqual(self.start.call_count, 2)
+        load("bad id")
+        self.assertEqual(answer(), second, "never accept a malformed identifier")
+
+    def test_all_seats_and_the_ui_can_identify_a_new_load(self):
+        settings = solo.solo.seat_sets({"RunTag": "t", "HarnessRun": "t"}, {})
+        self.assertEqual(len(settings), len(solo.solo.SEATS) + 1)
+        self.assertTrue(all(row["SoloLoadCheck"] is True for row in settings.values()))
+
     def test_a_failed_reset_cannot_start_workers_with_the_previous_games_answers(self):
         self.send(self.loaded(1), self.game(1), self.board(1, 12))
         self.conn.executescript("""

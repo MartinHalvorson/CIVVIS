@@ -336,7 +336,8 @@ local function improvable(player, plot)
     if not improvements then
         improvements = {}
         for _, name in ipairs({"IMPROVEMENT_FARM", "IMPROVEMENT_MINE", "IMPROVEMENT_LUMBER_MILL"}) do
-            local kind = {needs = GameInfo.Improvements[name], terrains = {}, features = {}}
+            local kind = {needs = GameInfo.Improvements[name], terrains = {}, features = {},
+                gain = name == "IMPROVEMENT_FARM" and 0.5 or 1}
             for row in GameInfo.Improvement_ValidTerrains() do
                 if row.ImprovementType == name then kind.terrains[row.TerrainType] = row end
             end
@@ -352,21 +353,63 @@ local function improvable(player, plot)
     end
     -- What grows on a tile decides alone: a Farm fits plains, not the woods on them.
     local feature, terrain = GameInfo.Features[plot:GetFeatureType()], GameInfo.Terrains[plot:GetTerrainType()]
+    local gain
     for _, kind in ipairs(improvements) do
         local place = feature and kind.features[feature.FeatureType] or not feature and terrain and kind.terrains[terrain.TerrainType]
-        if allowed(kind.needs) and place and allowed(place) then return true end
+        if allowed(kind.needs) and place and allowed(place) then gain = math.max(gain or 0, kind.gain) end
     end
-    return false
+    return gain
+end
+
+-- The production panel's cost and progress are by index, turns by hash
+-- (ProductionPanel.lua:2126-2138). Choose one idle queue across the empire.
+local function trainFirst(player, taken, unit, gain, limit)
+    local ask = {Hash = {UnitType = unit.Hash, MilitaryFormationType = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION}}
+    local best, soonest
+    for _, city in player:GetCities():Members() do
+        local queue = city:GetBuildQueue()
+        local current = queue:GetCurrentProductionTypeHash()
+        if not gain and current == unit.Hash then return end
+        if not taken[city:GetID()] and (not current or current == 0)
+                and (gain or city:GetPopulation() >= 2) and canMake(queue, ask) then
+            local cost = read(queue, "GetUnitCost", 0, unit.Index)
+            local left = math.max(0, cost - read(queue, "GetUnitProgress", 0, unit.Index))
+            local turns = read(queue, "GetTurnsLeft", 0, unit.Hash)
+            if turns <= 0 then
+                local pace = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)
+                turns = pace > 0 and math.ceil(left / pace) or math.huge
+            end
+            if cost > 0 and turns < math.huge and (not gain or turns + left / gain <= limit)
+                    and (not best or turns < soonest or turns == soonest and city:GetID() < best:GetID()) then
+                best, soonest = city, turns
+            end
+        end
+    end
+    if best then
+        taken[best:GetID()] = true
+        CityManager.RequestOperation(best, CityOperationTypes.BUILD, buildOrder(unit, "UNIT"))
+    end
+end
+
+-- EXPAND already passed the planner's defense, victory and city-site checks.
+-- Do not keep training Settlers while one still needs a site.
+local function expand(player, taken)
+    local settler = GameInfo.Units.UNIT_SETTLER
+    if not settler then return end
+    for _, unit in player:GetUnits():Members() do
+        if unit:GetType() == settler.Index then return end
+    end
+    trainFirst(player, taken, settler)
 end
 
 -- As many Builders as there is such land for, counting the work of those it has and
 -- those under way, in the cities with the most of it, but not in the launch city.
-local function sendBuilders(player, taken, atWar, site)
+local function sendBuilders(player, taken, atWar, site, limit)
     local builder = GameInfo.Units.UNIT_BUILDER
     if not builder then return end
     -- The game wants to know a unit's formation as well when it is asked for one.
     local ask = {Hash = {UnitType = builder.Hash, MilitaryFormationType = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION}}
-    local work, rows = 0, {}
+    local work, farms, rows = 0, 0, {}
     for _, unit in player:GetUnits():Members() do
         if unit:GetType() == builder.Index then work = work - unit:GetBuildCharges() end
     end
@@ -375,14 +418,26 @@ local function sendBuilders(player, taken, atWar, site)
         for _, index in pairs(Map.GetCityPlots():GetPurchasedPlots(city) or {}) do
             local plot = Map.GetPlotByIndex(index)
             if plot and plot:GetWorkerCount() > 0 and plot:GetDistrictType() < 0 and plot:GetImprovementType() < 0
-                    and not plot:IsWater() and improvable(player, plot) then bare = bare + 1 end
+                    and not plot:IsWater() then
+                local gain = improvable(player, plot)
+                if gain then bare = bare + 1 end
+                if gain == 0.5 then farms = farms + 1 end
+            end
         end
         local now = queue:GetCurrentProductionTypeHash()
         work = work + bare
         if now == builder.Hash then work = work - builder.BuildCharges end
-        if bare > 0 and city:GetID() ~= site and not taken[city:GetID()] and (not now or now == 0 or canWait(now, atWar)) then
+        if not limit and bare > 0 and city:GetID() ~= site and not taken[city:GetID()] and (not now or now == 0 or canWait(now, atWar)) then
             rows[#rows+1] = {city = city, queue = queue, bare = bare}
         end
+    end
+    if limit then
+        -- production_first.rs credits existing charges with the best jobs.
+        -- Approximate a Mine or Mill as +1 Production, a Farm as +1 Food.
+        local jobs = math.min(work, builder.BuildCharges)
+        local mines = math.min(jobs, math.max(0, work - farms))
+        if jobs > 0 then trainFirst(player, taken, builder, mines + 0.5 * (jobs - mines), limit) end
+        return
     end
     table.sort(rows, function(a, b)
         if a.bare ~= b.bare then return a.bare > b.bare end
@@ -718,22 +773,65 @@ local function claimStatue(player, taken, atWar, finish)
     end
 end
 
+-- The tracker gives the player the time remaining (WorldCrisisTracker.lua:33,65).
+-- Both sorts of Aid use the same project. Keep its latest scoring opportunity.
+local scoringProjects = {
+    EMERGENCY_SEND_AID = "PROJECT_SEND_AID",
+    EMERGENCY_SEND_MILITARY_AID = "PROJECT_SEND_AID",
+    EMERGENCY_WORLD_GAMES = "PROJECT_TRAIN_ATHLETES",
+    EMERGENCY_SPACE_STATION = "PROJECT_TRAIN_ASTRONAUTS",
+    EMERGENCY_CLIMATE_ACCORDS = "PROJECT_DECOMMISSION_COAL_POWER_PLANT",
+}
+local function competitionDeadlines(id)
+    local last = {}
+    local manager = Game.GetEmergencyManager and Game.GetEmergencyManager()
+    if not (manager and GameInfo.EmergencyAlliances) then return last end
+    for _, event in ipairs(read(manager, "GetEmergencyInfoTable", {}, id)) do
+        local left = tonumber(event.TurnsLeft)
+        if event.HasBegun and left and left >= 0 then
+            local info = event.EmergencyType and GameInfo.EmergencyAlliances[event.EmergencyType]
+            local project = info and scoringProjects[info.EmergencyType]
+            if project then
+                for _, member in ipairs(event.MemberIDs or {}) do
+                    if tonumber(member) == id then last[project] = math.max(last[project] or 0, left) end
+                end
+            end
+        end
+    end
+    return last
+end
+
+-- Only completion scores. Allow one turn of leeway for faster production.
+-- Leave invested work and unknown estimates alone. The panel passes the
+-- project name to GetTurnsLeft (ProductionPanel.lua:2231).
+local function inTime(queue, project, left)
+    if not left then return true end
+    local turns = read(queue, "GetTurnsLeft", 0, project.ProjectType)
+    return type(turns) ~= "number" or turns <= left + 1 or read(queue, "GetProjectProgress", nil, project.Index) ~= 0
+end
+
 local function compete(player, taken, atWar)
     local open, room = {}, player:GetCities():GetCount() / 2
+    local last
     for _, city in player:GetCities():Members() do
         local id, queue = city:GetID(), city:GetBuildQueue()
         local current = queue:GetCurrentProductionTypeHash()
         local free = not taken[id] and (not current or current == 0 or canWait(current, atWar))
+        local option
         for _, name in ipairs(contests) do
             local row = GameInfo.Projects[name]
             if row and current == row.Hash then
                 taken[id], room = true, room - 1
+                option = nil
                 break
             end
-            if row and free and canMake(queue, row) then
-                open[#open+1] = {city = city, row = row, pace = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)}
-                break
+            if row and free and not option and canMake(queue, row) then
+                last = last or competitionDeadlines(player:GetID())
+                if inTime(queue, row, last[name]) then option = row end
             end
+        end
+        if option then
+            open[#open+1] = {city = city, row = option, pace = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)}
         end
     end
     table.sort(open, function(a, b) return a.pace > b.pace end)
@@ -871,7 +969,13 @@ local function directCities(id, lane, job, support)
         if short <= 8 then compete(player, taken, atWar) end
         firstTemple(player, taken, atWar)
         governmentPlaza(player, taken, ports, atWar, lane)
-        sendBuilders(player, taken, atWar, site)
+    end
+    if not guard and job ~= "LASER" then
+        -- ProdMaxxer asks for one profitable Builder before its Settler,
+        -- including before four cities. Both precede ordinary schools.
+        if lane == "foundry" then sendBuilders(player, taken, atWar, nil, 40 * speedCost() / 100) end
+        if support == "EXPAND" then expand(player, taken) end
+        if settled and lane ~= "foundry" then sendBuilders(player, taken, atWar, site) end
     end
     local campus, zone = GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_CAMPUS, GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE
     local projects = lane == "moonshot" and job ~= "LASER" and not guard and campus and zone
@@ -908,8 +1012,8 @@ local function directCities(id, lane, job, support)
             local port = ports[city:GetID()]
             order = port and portBarrier(port, queue)
             if not order and idle and specialty then
-                -- Start a Prophet bid as soon as the second city is in.
-                local ready = settled or job == "FOUND" and player:GetCities():GetCount() >= 2
+                -- A Prophet bid or an industrial opening starts from the second city.
+                local ready = settled or (job == "FOUND" or lane == "foundry") and player:GetCities():GetCount() >= 2
                 order = nextOrder(player, city, queue, specialty, ready, true, quarterOrdered and quarter)
                 if order and quarter and order[CityOperationTypes.PARAM_DISTRICT_TYPE] == quarter.Hash then
                     quarterOrdered = true
