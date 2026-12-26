@@ -8,6 +8,13 @@ The immediate counts cover dispatch. Queue counts are separate attempts,
 including retries of immediately refused orders such as an off-site found.
 Adding them to the immediate counts could give credit twice for one order.
 Neither receipt proves that a unit reached its destination.
+
+`pace` says where a rival's turn goes, in mean seconds over twenty turns of
+all seats: `board` up to its first board, `thinking` in the planner, `orders`
+from an answer to the next board, `last` after the last answer and `closing`
+from its end turn to the next player. A waiting unit and a slow screen both
+show up in the last three. `work_per_s` is the planner's own measure of work,
+the same for a turn on every computer, by second of thinking.
 """
 from __future__ import annotations
 
@@ -21,7 +28,26 @@ START = re.compile(r"open seat=(\d+) turn=(\d+) human=true")
 DONE = re.compile(r"close human=false seat=(\d+) turn=(\d+) why=agent presses=(\d+)")
 DECIDED = re.compile(r"decided seat=(\d+) turn=(\d+) frame=(\d+) seen=(\d+) applied=(\d+) refused=(\d+)(?: queued=(\d+))?")
 QUEUE = re.compile(r"queue seat=(\d+) turn=(\d+) queued=(\d+) applied=(\d+) refused=(\d+) released=(\d+)")
+TIME = re.compile(r"time seat=(\d+) turn=(\d+) looks=(\d+)"
+                  + "".join(rf" {name}=(\d+\.\d+)" for name in ("board", "thinking", "orders", "last", "closing"))
+                  + r" frames=(\d+) work=(\d+)")
 IMAGE = re.compile(r'^local image=\{module="([a-f0-9]{64})"\}$', re.M)
+
+
+def pace(times: dict[tuple[int, int], tuple[float, ...]], span: int = 20) -> list[dict]:
+    """The mean turn of a rival by what it waited for, `span` turns at a time."""
+    rows = []
+    for start in range(1, max((turn for _, turn in times), default=0) + 1, span):
+        part = [t for (_, turn), t in times.items() if start <= turn < start + span]
+        if not part:
+            continue
+        looks, *seconds, frames, work = (sum(column) for column in zip(*part))
+        names = ("board_s", "thinking_s", "orders_s", "last_s", "closing_s")
+        rows.append(dict(turns=f"{start}-{start + span - 1}", rivals=len(part), looks=round(looks / len(part), 2),
+                         **{name: round(value / len(part), 3) for name, value in zip(names, seconds)},
+                         frames_per_s=round(frames / sum(seconds), 1) if sum(seconds) else None,
+                         work_per_s=round(work / seconds[1]) if seconds[1] else None))
+    return rows
 
 
 def inspect(lines: Iterable[str], module: str, seats: list[int], turns: int, *,
@@ -37,6 +63,7 @@ def inspect(lines: Iterable[str], module: str, seats: list[int], turns: int, *,
     batches = replans = seen = applied = refused = 0
     push_counts: dict[tuple[int, int], int] = {}
     outcomes: dict[tuple[int, int], tuple[int, int, int]] = {}
+    times: dict[tuple[int, int], tuple[float, ...]] = {}
     has_queue = True if require_queue else None
     for line_num, line in enumerate(lines, 1):
         if not line.startswith(prefix):
@@ -108,6 +135,13 @@ def inspect(lines: Iterable[str], module: str, seats: list[int], turns: int, *,
                     and all(new >= old for new, old in zip(counts, previous)), "inconsistent queue outcomes")
             outcomes[key] = counts
             push_counts[key] = total
+        elif message.startswith("time "):
+            # Written on the next frame, when another seat may have opened.
+            match = TIME.fullmatch(message)
+            require(match, "malformed times of a turn")
+            key = int(match[1]), int(match[2])
+            require(key[0] in expected and key not in times, "times of an unexpected or repeated turn")
+            times[key] = tuple(map(float, match.groups()[2:]))
         elif message.startswith("close "):
             match = DONE.fullmatch(message)
             require(match and last is not None, "no decision or abnormal handoff")
@@ -131,7 +165,8 @@ def inspect(lines: Iterable[str], module: str, seats: list[int], turns: int, *,
                 queued=sum(push_counts.values()) if has_queue else None,
                 queue_applied=sum(row[0] for row in outcomes.values()) if has_queue else None,
                 queue_refused=sum(row[1] for row in outcomes.values()) if has_queue else None,
-                queue_released=sum(row[2] for row in outcomes.values()) if has_queue else None)
+                queue_released=sum(row[2] for row in outcomes.values()) if has_queue else None,
+                pace=pace(times))
 
 
 def verify(content: Path, log: Path, seats: list[int], turns: int, *, trial: bool = False) -> dict:

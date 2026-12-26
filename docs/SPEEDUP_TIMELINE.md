@@ -374,6 +374,17 @@ It is one game. A game's length moves with the turn it is won on (our own
 Lv 8 games end between turn 135 and turn 219), so a few more games would
 give a middle one.
 
+Ten more were played one after another on 2026-12-26, for the time a game on
+Home (`firaxis-selfplay-20261226T212106Z` to `firaxis-selfplay-20261226T224118Z`,
+the same setup, an M5 Max at a mean load of 9 to 21). Half took under 6 min
+51 s from launching Civilization VI to the ending, the fastest 5 min 17 s and
+the slowest 10 min 18 s; the play alone was 5 min 29 s in the middle, and the
+middle game was won on turn 182. The turn it is won on explains less than how
+long a turn takes, 1.47 s to 2.86 s: two games won on turn 193 took 6 min 22 s
+and 10 min 18 s. Home reads its row from every recorded game
+(`general_page.firaxis_self_play_time`). This stop still shows the first game,
+which "Why CIVVIS self-play is faster" takes apart.
+
 ## Why CIVVIS self-play is faster than Firaxis self-play
 
 The project owner, 2026-11-24: "what is the main reason civvis is so much
