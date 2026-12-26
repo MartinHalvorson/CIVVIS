@@ -263,9 +263,9 @@ impl Game {
     /// The luxury Colaeus or Magellan retires on: one the empire lacks, and of
     /// those the nearest to its Capital. `ActionRequiresVisibleLuxury` asks
     /// only that they stand on it, in anybody's land or none.
-    pub(super) fn luxury_to_send_home(&self, pid: usize) -> Option<Name> {
+    pub(in crate::game) fn luxury_to_send_home(&self, pid: usize) -> Option<Name> {
         let home = self.home_capital(pid)?.pos;
-        let held = self.empire_luxury_names_uncached(pid);
+        let held = self.amenity_kinds(pid);
         let explored = &self.players[pid].explored;
         (self.map.tiles.values())
             .filter(|tile| explored.contains(&tile.pos))

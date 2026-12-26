@@ -99,20 +99,6 @@ pub(super) struct RegionalBuilding {
     pub(super) uses_power: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ResourceClass {
-    Luxury,
-    Bonus,
-    Other,
-}
-
-pub(super) struct ResourceEntry {
-    pub(super) class: ResourceClass,
-    pub(super) needs_unlock: bool,
-    /// The improvements that connect it.
-    pub(super) connected_by: Box<[Name]>,
-}
-
 #[derive(Clone, Copy)]
 pub(in crate::game) struct WonderEntry {
     /// To its own city.
@@ -144,9 +130,6 @@ pub(in crate::game) struct AmenityRuleTables {
     /// What brings each of [`LATER_HOUSING`], and whether it is a technology.
     pub(in crate::game) later_housing_by: [(Name, bool); LATER_HOUSING.len()],
     pub(super) regional_buildings: SpecMap<RegionalBuilding>,
-    /// The buildings that bear on how an empire's luxuries are shared out.
-    pub(super) luxury_buildings: SpecMap<()>,
-    pub(super) resources: SpecMap<ResourceEntry>,
     pub(in crate::game) wonders: SpecMap<WonderEntry>,
     pub(super) card_amenities: EffectRows<8>,
     pub(in crate::game) card_housing: EffectRows<6>,
@@ -221,8 +204,6 @@ impl AmenityRuleTables {
             building_housing: building_housing(rules),
             later_housing_by: LATER_HOUSING.map(|(_, by, is_tech)| (Name::new(by), is_tech)),
             regional_buildings: regional_buildings(rules),
-            luxury_buildings: luxury_buildings(rules),
-            resources: resources(rules),
             wonders: wonders(rules),
             card_amenities: EffectRows::of(card_amenities, cards()),
             card_housing: EffectRows::of(card_housing, cards()),
@@ -378,46 +359,6 @@ fn regional_buildings(rules: &Rules) -> SpecMap<RegionalBuilding> {
             uses_power: powered_yields != spec.yields || powered_amenity != spec.amenity,
         };
         (building, row)
-    });
-    rows.collect()
-}
-
-fn luxury_buildings(rules: &Rules) -> SpecMap<()> {
-    let bears_on_amenities = |effect: &String| {
-        ["amenit", "regional", "power", "luxury"]
-            .iter()
-            .any(|part| effect.contains(part))
-    };
-    let rows = rules.buildings.iter().filter(|(&building, spec)| {
-        spec.amenity != 0.0
-            || spec.regional_range > 0
-            || !spec.regional_group.is_empty()
-            || spec.power != 0.0
-            || spec.worship_belief.is_some()
-            || spec.district == Some(crate::name!("government_plaza"))
-            || building == AmenityNames::get().stadium
-            || spec.effects.keys().any(bears_on_amenities)
-    });
-    rows.map(|(&building, _)| (building, ())).collect()
-}
-
-fn resources(rules: &Rules) -> SpecMap<ResourceEntry> {
-    let rows = rules.resources.iter().map(|(&resource, spec)| {
-        let own = (!spec.improvement.is_empty()).then(|| Name::new(&spec.improvement));
-        let others = (rules.improvements.iter())
-            .filter(|(&improvement, _)| own != Some(improvement))
-            .filter(|(_, at)| at.resources.contains(&resource))
-            .map(|(&improvement, _)| improvement);
-        let row = ResourceEntry {
-            class: match spec.class.as_str() {
-                "luxury" => ResourceClass::Luxury,
-                "bonus" => ResourceClass::Bonus,
-                _ => ResourceClass::Other,
-            },
-            needs_unlock: spec.tech.is_some() || spec.civic.is_some(),
-            connected_by: own.into_iter().chain(others).collect(),
-        };
-        (resource, row)
     });
     rows.collect()
 }

@@ -73,13 +73,6 @@ impl Game {
         Some(row)
     }
 
-    /// Whether the city's civilization has Amenities of its own, which the
-    /// luxury split has to know to tell one board from another.
-    #[inline]
-    pub(super) fn has_leader_amenities(&self, pid: usize) -> bool {
-        self.leader_comfort(pid).is_some()
-    }
-
     /// Put `city`'s Housing right for its civilization and leader, once the
     /// rules every city shares have been added up.
     #[inline]

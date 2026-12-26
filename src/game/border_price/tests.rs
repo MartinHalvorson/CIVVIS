@@ -38,6 +38,8 @@ fn only_a_tile_the_culture_took_raises_the_price_of_the_next() {
     assert_eq!(grown(&game), 0, "Gold took that one");
     game.culture_bomb(city, bought, true);
     assert_eq!(grown(&game), 0, "and a culture bomb those");
+    assert!(game.expand_borders(city));
+    assert_eq!(grown(&game), 0, "a Wonder's or a Lavra's tile came free");
 
     game.cities.get_mut(&city).unwrap().border_culture = 10.0;
     let before = game.cities[&city].owned_tiles.len();
@@ -54,6 +56,42 @@ fn a_city_with_nowhere_to_grow_counts_no_tile() {
             claim(&mut game, city, position);
         }
     }
-    game.expand_borders(city);
+    assert!(!game.expand_borders(city));
+    game.cities.get_mut(&city).unwrap().border_culture = 100.0;
+    game.process_city(0, city);
     assert_eq!(game.cities[&city].border_tiles_grown, 0);
+}
+
+#[test]
+fn a_great_person_acts_where_a_lavra_still_has_land_to_take() {
+    let (mut game, large, center) = controlled_game(942_004);
+    let far = (game.map.tiles.keys().copied())
+        .filter(|at| game.map.tiles[at].owner_city.is_none())
+        .max_by_key(|&at| (game.wdist(center, at), at))
+        .unwrap();
+    let small = game.found_city_for(0, far, None);
+    for (city, pop) in [(large, 12), (small, 3)] {
+        install_test_district(&mut game, city, "lavra");
+        game.cities.get_mut(&city).unwrap().pop = pop;
+    }
+    let held = |game: &Game| [large, small].map(|city| game.cities[&city].owned_tiles.len());
+
+    let [a, b] = held(&game);
+    game.apply_great_person_district_effects(0);
+    assert_eq!(
+        held(&game),
+        [a + 1, b],
+        "in the larger city while it has land"
+    );
+
+    for radius in 2..=5 {
+        for position in ring(&game, center, radius) {
+            if game.map.tiles[&position].owner_city.is_none() {
+                claim(&mut game, large, position);
+            }
+        }
+    }
+    let [a, b] = held(&game);
+    game.apply_great_person_district_effects(0);
+    assert_eq!(held(&game), [a, b + 1], "then in the other");
 }

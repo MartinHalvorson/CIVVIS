@@ -1020,9 +1020,7 @@ fn colaeus_and_magellan_send_home_the_luxury_they_retire_on() {
     assert_eq!(held(&game), [0, 0]);
     retire(&mut game, "colaeus");
     assert_eq!(held(&game), [1, 0], "the nearest they lack");
-    assert!(game
-        .empire_luxury_names_uncached(0)
-        .contains(&crate::name!("silk")));
+    assert!(game.amenity_kinds(0).contains(&crate::name!("silk")));
     let luxury = game.luxury_to_send_home(0).unwrap();
     assert_eq!(luxury.as_str(), "wine", "and then the other");
     game.keep_luxury_at_the_capital(0, luxury);
