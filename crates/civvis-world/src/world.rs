@@ -1210,7 +1210,8 @@ impl Tile {
 /// Tile buffer and per-64-tile chunk version vector co-located behind one
 /// `Arc` so cloning/dropping a [`TileGrid`] performs no extra refcount atomic
 /// and copy-on-write unshares both in a single check.
-#[derive(Clone, Default)]
+#[cfg_attr(not(any(target_arch = "wasm32", test)), derive(Clone))]
+#[derive(Default)]
 struct TileData {
     tiles: Vec<Tile>,
     /// Per-64-tile chunk version stamped with `state_id` whenever any tile in
@@ -1218,6 +1219,67 @@ struct TileData {
     /// Equal nonzero chunk versions across two grids sharing `slot` prove all
     /// 64 tiles in that chunk are identical even after `WRITE_LOG` drains.
     chunk_ver: Vec<u64>,
+}
+
+/// The last tile buffer nobody needed any more, for the next copy.
+///
+/// A look-ahead copies the whole map to change a few tiles, then drops it, and
+/// the next one starts from the same board. The Workshop planner runs this as
+/// Lua, where the copies were a tenth of an early turn. The chunk versions say
+/// which tiles of the old buffer are not the ones to be copied.
+#[cfg(any(target_arch = "wasm32", test))]
+mod spare_tiles {
+    use super::TileData;
+    use std::cell::Cell;
+
+    // Not a `TileData`: dropping one is what fills this.
+    type Buffers = (Vec<super::Tile>, Vec<u64>);
+
+    thread_local! {
+        static SPARE: Cell<Option<Buffers>> = const { Cell::new(None) };
+    }
+
+    impl Clone for TileData {
+        fn clone(&self) -> Self {
+            let spare = SPARE.try_with(Cell::take).ok().flatten();
+            let chunks = self.tiles.len().div_ceil(64);
+            let fits = |(tiles, versions): &Buffers| {
+                tiles.len() == self.tiles.len()
+                    && versions.len() == chunks
+                    && self.chunk_ver.len() == chunks
+            };
+            let Some((mut tiles, mut chunk_ver)) = spare.filter(fits) else {
+                return Self {
+                    tiles: self.tiles.clone(),
+                    chunk_ver: self.chunk_ver.clone(),
+                };
+            };
+            let stale = chunk_ver.iter_mut().zip(&self.chunk_ver);
+            for ((had, wanted), (old, new)) in
+                stale.zip(tiles.chunks_mut(64).zip(self.tiles.chunks(64)))
+            {
+                // Zero is no version: a buffer that was never stamped.
+                if *had != *wanted || *wanted == 0 {
+                    old.copy_from_slice(new);
+                    *had = *wanted;
+                }
+            }
+            Self { tiles, chunk_ver }
+        }
+    }
+
+    impl Drop for TileData {
+        fn drop(&mut self) {
+            if !self.tiles.is_empty() {
+                let buffers = (
+                    std::mem::take(&mut self.tiles),
+                    std::mem::take(&mut self.chunk_ver),
+                );
+                // At the end of a thread the buffer is simply freed.
+                let _ = SPARE.try_with(|spare| spare.set(Some(buffers)));
+            }
+        }
+    }
 }
 
 /// A flat tile storage kept sorted by `Pos` for deterministic iteration while
@@ -3912,6 +3974,60 @@ mod cow_overlay_tests {
                 assert!(dst.contains(w * 64 + (w % 64)));
             }
         }
+    }
+
+    #[test]
+    fn a_copy_into_the_last_look_aheads_buffer_is_the_same_map() {
+        let mut next = 7u64;
+        let mut draw = move |below: usize| {
+            next = next
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (next >> 33) as usize % below
+        };
+        let positions: Vec<Pos> = TileGrid::new(37, 23).keys().copied().collect();
+        // Two boards with histories of their own, and a map of another size.
+        let mut boards = [TileGrid::new(37, 23), TileGrid::new(37, 23)];
+        let other = TileGrid::new(20, 11);
+        let mut write = |grid: &mut TileGrid, kept: &mut Vec<Tile>| {
+            let value = draw(5) as u8 + 1;
+            if draw(40) == 0 {
+                for (tile, kept) in grid.values_mut().zip(kept) {
+                    tile.pillaged_road = value;
+                    kept.pillaged_road = value;
+                }
+                return;
+            }
+            for _ in 0..=draw(4) {
+                let at = draw(positions.len());
+                let tile = grid.get_mut(&positions[at]).unwrap();
+                tile.road = value;
+                kept[at].road = value;
+            }
+        };
+        let mut reused = 0;
+        let mut last = std::ptr::null();
+        for round in 0..400 {
+            let board = &mut boards[usize::from(round % 7 == 0)];
+            let mut kept: Vec<Tile> = board.values().copied().collect();
+            if round % 3 == 0 {
+                write(board, &mut kept);
+            }
+            let before = kept.clone();
+            let mut ahead = board.clone();
+            write(&mut ahead, &mut kept);
+            let buffer = ahead.values().as_slice().as_ptr();
+            reused += usize::from(buffer == last);
+            assert!(ahead.values().eq(&kept), "round {round}");
+            assert!(board.values().eq(&before), "round {round}");
+            if round % 11 == 0 {
+                let mut small = other.clone();
+                small.get_mut(&(0, 0)).unwrap().road = 1;
+                assert_eq!(small.values().filter(|tile| tile.road == 1).count(), 1);
+            }
+            last = buffer;
+        }
+        assert!(reused > 200, "{reused} copies reused the last buffer");
     }
 
     #[test]

@@ -50,11 +50,12 @@ pub(super) fn decide(
     arm: DecisionArm<'_>,
     memory: &mut DecisionMemory,
 ) -> String {
-    play_turn(mirror_state, ai, snapshot, state, arm, memory).reply()
+    play_turn(mirror_state, ai, snapshot, state, arm, memory, true).reply()
 }
 
 /// The in-game dispatcher needs only the ordered actions. Avoid allocating,
-/// serializing and parsing a diagnostic trace just to recover those actions.
+/// serializing and parsing a diagnostic trace just to recover those actions,
+/// and do not list every legal action twice for a note that nobody reads.
 #[cfg(target_arch = "wasm32")]
 pub(super) fn order_rows(
     mirror_state: &mut LiveMirror,
@@ -64,9 +65,10 @@ pub(super) fn order_rows(
     arm: DecisionArm<'_>,
     memory: &mut DecisionMemory,
 ) -> Vec<Order> {
-    play_turn(mirror_state, ai, snapshot, state, arm, memory).orders
+    play_turn(mirror_state, ai, snapshot, state, arm, memory, false).orders
 }
 
+/// Without `told`, the figures that only the reply's note shows are not worked out.
 fn play_turn<'a>(
     mirror_state: &'a mut LiveMirror,
     ai: &'a mut AdvancedAi,
@@ -74,6 +76,7 @@ fn play_turn<'a>(
     state: &'a StateSnapshot,
     arm: DecisionArm<'_>,
     memory: &'a mut DecisionMemory,
+    told: bool,
 ) -> Turn<'a> {
     // Every live-bridge adapter and repair, in one place, so that the headless
     // measurement arms play the controller the bridge deploys. The names were
@@ -94,7 +97,7 @@ fn play_turn<'a>(
         mirror::refresh_city_memory(&mut mirror_state.game);
     }
 
-    let mut turn = Turn::plan(mirror_state, ai, snapshot, state, memory);
+    let mut turn = Turn::plan(mirror_state, ai, snapshot, state, memory, told);
     let work = turn.cross_the_plan(arm.withheld);
     turn.cross_the_queues();
     let plan = turn.ai.plan_report();
@@ -123,7 +126,9 @@ fn play_turn<'a>(
     turn.one_session_at_a_time(buys_material);
     turn.last_asks();
     turn.reserve_envoys(reclaim);
-    turn.note_the_board(&peace_waits, work.skipped);
+    if told {
+        turn.note_the_board(&peace_waits, work.skipped);
+    }
     turn.close();
     turn
 }
@@ -211,6 +216,7 @@ impl<'a> Turn<'a> {
         snapshot: &'a Snapshot,
         state: &'a StateSnapshot,
         memory: &'a mut DecisionMemory,
+        told: bool,
     ) -> Self {
         let game = &mirror.game;
         let ours = &mut memory.ours;
@@ -266,7 +272,11 @@ impl<'a> Turn<'a> {
         let (finishers, planned_from, air_assault_resumed) = memory
             .air_assault_continuation
             .plan_frame(ai, &mut planned, state, &mirror.civ6_of);
-        let (before, traders) = board_before_the_turn(mirror, logged);
+        let (before, traders) = if told {
+            board_before_the_turn(mirror, logged)
+        } else {
+            (BeforeTurn::uncounted(logged), Vec::new())
+        };
         Turn {
             mirror,
             snapshot,

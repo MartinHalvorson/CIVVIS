@@ -105,7 +105,9 @@ const CITY: &str = "\"original_owner\"";
 /// The activations of a log before byte `end`.
 fn used_before(raw: &str, end: usize) -> Vec<Used> {
     let states = line_ranges_containing(raw, CITY);
-    line_ranges_containing(raw, "\"gp\"")
+    // What `used` asks of the action. Rarer than the kind, and long enough for
+    // the Workshop's index of the log.
+    line_ranges_containing(raw, "\"activated")
         .into_iter()
         .take_while(|&(start, _)| start < end)
         .filter_map(|(start, stop)| {

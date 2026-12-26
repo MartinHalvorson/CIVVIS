@@ -228,3 +228,61 @@ fn same_turn_boards_are_skipped_only_for_the_previous_climate() {
     assert!(could_precede(&raw, ranges[1], 7));
     assert!(could_precede(&log(), ranges[1], 7));
 }
+
+/// Blows and climates are read once in the life of a log. Every board is still
+/// told what a reader of the whole log finds: after older boards were cut
+/// down, and when an older board is asked for in between.
+#[test]
+fn deaths_and_the_highest_sea_level_are_those_of_a_full_read() {
+    use crate::mirror::{climate_history, host_deaths, StateClimate, StateSnapshot};
+    let path = Path::new("/seat/events.jsonl");
+    let told = |raw: &str, start: usize, turn: u32| {
+        let mut state = StateSnapshot {
+            turn,
+            climate: Some(StateClimate {
+                co2_total: Some(9.0),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        climate_history::note_rivals(raw, start, &mut state);
+        let deaths = host_deaths::through(raw, start, turn);
+        (deaths, state.climate.unwrap().peak_level)
+    };
+    append_embedded_events(path, "", true);
+    let (mut most, mut highest) = (0, 0);
+    for turn in 1..=16u32 {
+        for frame in 0..3 {
+            // The sea level goes up and down, and a unit can die twice.
+            let level = [0, 1, 1, 3, 2, 5, 4, 2, 0, 6, 1, 7, 3, 2, 1, 0][turn as usize - 1];
+            let state = serde_json::json!({
+                "kind": "state", "turn": turn, "frame": frame, "padding": "x".repeat(90),
+                "climate": {"co2_total": 9, "co2_ours": 1, "level": level}, "note": {"combat": 20},
+            });
+            let blow = serde_json::json!({
+                "kind": "combat", "turn": turn, "defender_killed": frame != 1,
+                "defender": {"type": "unit", "player": 2, "id": turn / 2 * 10 + frame},
+            });
+            append_embedded_events(path, &format!("{state}\n{blow}\n"), false);
+            let raw = log();
+            let boards = line_ranges_containing(&raw, "\"state\"");
+            let &(start, end) = boards.last().unwrap();
+            let event = serde_json::from_str(&raw[start..end]).unwrap();
+            embedded_ledger_state(&raw, start, end, event).unwrap();
+            // Nobody keeps this copy, so it is read from the start every time.
+            let copy = raw.to_string();
+            let older = boards[boards.len() / 2].0;
+            for (at, turn) in [(start, turn), (older, turn / 2), (start, turn)] {
+                let known = told(&raw, at, turn);
+                assert_eq!(known, told(&copy, at, turn), "turn {turn}, byte {at}");
+                most = most.max(known.0.len());
+                highest = highest.max(known.1.unwrap());
+            }
+        }
+        compact_embedded_history(turn, &mut []);
+        assert!(turn < 3 || log().matches("xxxx").count() < 6 * 90 / 4);
+    }
+    assert!(most > 12 && highest == 7, "{most} deaths, level {highest}");
+    append_embedded_events(path, "", true);
+    assert_eq!(told(&log(), 0, 5), (Vec::new(), Some(0)));
+}
