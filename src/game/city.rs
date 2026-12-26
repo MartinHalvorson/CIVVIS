@@ -27,6 +27,7 @@ mod district_sites;
 /// Districts: families, yields, housing and amenity, and adjacency. See
 /// `game/city/districts.rs`.
 mod districts;
+mod founding;
 /// The minimum distance between City Centers depends on land connectivity.
 pub(super) mod founding_range;
 pub(in crate::game) use districts::with_district_adj_cache;

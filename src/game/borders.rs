@@ -61,7 +61,7 @@ impl Game {
     }
 
     /// `cid` gives up `position`, with what it was building there.
-    fn lose_tile(&mut self, cid: u32, position: Pos) {
+    pub(super) fn lose_tile(&mut self, cid: u32, position: Pos) {
         let foundation = self
             .map
             .tiles
