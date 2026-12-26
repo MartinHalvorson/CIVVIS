@@ -595,6 +595,17 @@ all 403 city-turns and a cultural ally's 3 Culture in all 58. Zhang Qian's 2 Gol
 there and 1.5 at Tokugawa's Nagano. Reyna's 3 Gold stand on a line of their own, "Foreign
 Routes Passing Through", and no percent touches them.
 
+**Reyna's 3 Gold are for every foreign route that crosses her city** (2026-12-25), as her
+text says: "passing through the city". When a route starts, `b59834` adds one to
+`m_iNumForeignRoutesPassingThrough` of each City Center on its way that is not its owner's,
+the last one too, and takes it off when it ends. CIVVIS counted the routes that end there.
+In the newest 260 games of 80 turns or more, an established Reyna's line was never below 3
+for each foreign route to her city in 3,464 city-turns, and in 362 of them it was above, as
+at Cherson, which no route reached. Here it goes by the way each Trader walks
+(`foreign_routes_through`). Two things differ. A city that changes hands under a route is
+counted anew, where the host keeps its old count. And a mirrored board knows the ways of no
+rival's Traders, so there it still counts the routes that end in the city.
+
 **Poundmaker's Gold is for his own cities.** `a4e4b4` asks the owner of the city a route
 reaches. CIVVIS asked who sent it, so his routes paid foreign cities and foreign routes did
 not pay his. The Gold, against the Camps and Pastures times the routes, in 24 of his games:

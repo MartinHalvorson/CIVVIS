@@ -50,6 +50,7 @@ struct ViewNames {
     spaceport: Name,
     encampment: Name,
     amani: Name,
+    reyna: Name,
     settler: Name,
     feitoria: Name,
     national_park: Name,
@@ -69,6 +70,7 @@ impl ViewNames {
             spaceport: crate::name!("spaceport"),
             encampment: crate::name!("encampment"),
             amani: crate::name!("amani"),
+            reyna: crate::name!("reyna"),
             settler: crate::name!("settler"),
             feitoria: crate::name!("feitoria"),
             national_park: crate::name!("national_park"),
@@ -1123,6 +1125,19 @@ impl ViewRatesContext {
                     if *has_out {
                         stamp.u64(loc_stamp);
                     }
+                }
+            }
+            // Reyna's city is paid for the foreign routes that cross it.
+            for p in game.players.iter().filter(|p| p.id < n) {
+                let reyna = p.governor_roster.get(ViewNames::get().reyna);
+                let city = reyna.and_then(|state| game.cities.get(&state.city?));
+                let through = city.map_or(0.0, |city| game.foreign_routes_through(city));
+                if let Some(city) = city.filter(|_| through > 0.0) {
+                    self.routes_stamp[p.id].u64(through.to_bits());
+                    self.city_routes_stamp
+                        .entry(city.id)
+                        .or_insert_with(|| StampMix::new(0x6372_7431))
+                        .u64(through.to_bits());
                 }
             }
         }
