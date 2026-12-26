@@ -1954,6 +1954,19 @@ fn rebuild_game_with_rules(
     city_states: usize,
     city_rules: NativeCityRules,
 ) -> crate::game::Game {
+    let mut game = rebuild_ground(snapshot, players, seed, city_states, city_rules);
+    apply_tile_memory(&mut game, snapshot);
+    game
+}
+
+/// The board of [`rebuild_game`] before the seat remembers any of it.
+fn rebuild_ground(
+    snapshot: &Snapshot,
+    players: usize,
+    seed: u64,
+    city_states: usize,
+    city_rules: NativeCityRules,
+) -> crate::game::Game {
     let mut game = native_base_game_with_rules(
         players,
         snapshot.width,
@@ -1962,11 +1975,9 @@ fn rebuild_game_with_rules(
         city_states,
         city_rules,
     );
-
-    #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-    apply_terrain(&mut game, snapshot);
-    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-    board::apply_blank_terrain(&mut game, snapshot);
+    // The embedded template is blank, see `Game::empty_mirror`.
+    let blank = cfg!(all(target_arch = "wasm32", feature = "embedded-orders"));
+    board::lay_terrain(&mut game, snapshot, blank);
     game
 }
 
@@ -7571,6 +7582,8 @@ pub(crate) struct HostStepCtx<'a> {
     /// `CIVVIS_SYNC_NO_TERRAIN`, the sync path's bisect switch. Never set on the
     /// rebuild path.
     skip_terrain: bool,
+    /// [`HostPass::laid`].
+    laid: Option<u64>,
     /// [`Mirror::last_treasury`], differenced by the sync-only derived income
     /// fallback. A throwaway on the rebuild path, which has no predecessor.
     last_treasury: &'a mut Option<(u32, f64)>,
@@ -7593,6 +7606,9 @@ pub(crate) struct HostPass {
     /// `CIVVIS_SYNC_NO_TERRAIN`, the sync path's bisect switch. Never set on the
     /// rebuild path.
     skip_terrain: bool,
+    /// Where the map's write history stood when the rebuild had laid the ground and
+    /// grown its frontier. The board phase restores what was written since.
+    laid: Option<u64>,
 }
 
 impl<'a> HostStepCtx<'a> {
@@ -7619,6 +7635,7 @@ impl<'a> HostStepCtx<'a> {
             max_turns: pass.max_turns,
             frontier_depth: pass.frontier_depth,
             skip_terrain: pass.skip_terrain,
+            laid: pass.laid,
             last_treasury,
         }
     }
@@ -8064,7 +8081,11 @@ fn step_terrain(ctx: &mut HostStepCtx<'_>) {
     if ctx.skip_terrain {
         return;
     }
-    apply_terrain(ctx.game, ctx.snapshot);
+    match ctx.laid {
+        // The memory follows two steps down, with the borders.
+        Some(laid) => board::restore_terrain(ctx.game, ctx.snapshot, laid),
+        None => apply_terrain(ctx.game, ctx.snapshot),
+    }
     if ctx.mode == MirrorMode::Sync {
         // Terrain that was already known does not change, but the frontier has
         // to be recomputed because its edge just moved. The rebuild grows its
@@ -8376,7 +8397,7 @@ pub fn rebuild_from_state(
     max_turns: u32,
     frontier_depth: u32,
 ) -> Reconstruction {
-    let mut game = rebuild_game_with_rules(
+    let mut game = rebuild_ground(
         snapshot,
         players.max(2),
         seed,
@@ -8406,6 +8427,7 @@ pub fn rebuild_from_state(
         // The bisect switch belongs to the sync path; a rebuild always applies
         // terrain.
         skip_terrain: false,
+        laid: None,
     };
     // A rebuild has no predecessor to difference a treasury against, so the
     // derived-income fallback has nothing to keep and this is never read back.
@@ -8503,6 +8525,13 @@ pub fn rebuild_from_state(
     // without assigning land, water, yields, or a continent underneath. An order the
     // real terrain cannot support is refused by Civilization VI and counted.
     grow_frontier(&mut game, snapshot, frontier_depth);
+    let pass = HostPass {
+        laid: Some(game.map.tiles.start_history()),
+        ..pass
+    };
+    // The seat's memory of the ground and the cities is written whole in the board
+    // phase (`tile_memory`, `city_memory`).
+    game.hold_the_memory(true);
 
     // The seat's own economy readings, still before the board. See
     // `HOST_STATE_STEPS`.
@@ -9229,6 +9258,8 @@ pub fn rebuild_from_state(
         }
     }
 
+    game.hold_the_memory(false);
+
     // Every whole-board pass, now that every city and unit — ours, the rivals'
     // and the minors' — is planted. See `HOST_STATE_STEPS`.
     run_host_steps(
@@ -9922,6 +9953,7 @@ impl LiveMirror {
             max_turns: 0,
             frontier_depth,
             skip_terrain,
+            laid: None,
         };
         self.turns_synced += 1;
         for gap in &state.schema_gaps {

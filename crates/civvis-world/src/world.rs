@@ -1781,6 +1781,17 @@ impl TileGrid {
         self.write_chain
     }
 
+    /// [`Self::write_chain`], with the whole log free for the writes to come. A
+    /// reader that holds an older chain is told nothing is known.
+    pub fn start_history(&mut self) -> u64 {
+        let log = std::sync::Arc::make_mut(&mut self.writes);
+        if let Some(older) = log.len().checked_sub(1).filter(|&older| older > 0) {
+            self.base_state_id = log[older - 1].1;
+            log.drain(..older);
+        }
+        self.write_chain
+    }
+
     /// The tiles opened for writing since this grid stood at `chain`, in
     /// order and possibly repeated, or `None` when that cannot be told: the
     /// chain is not in this grid's recent history (another branch of a cloned

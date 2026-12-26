@@ -192,4 +192,205 @@ do
         end
         m[self/4+2] = a-base
     end
+
+    -- serde_json's Deserializer::ignore_value(&mut self), which steps over a
+    -- value nobody asked for: most of a board's text, several times a turn. The
+    -- grammar is a table for every state it can be in, brackets included, and
+    -- two bytes of the text lead from one to the next. A table learns its pairs
+    -- as they come up. Whatever is not a whole, correct value goes to the
+    -- original from the start, which finds the same error in the same place.
+    local BYTE = 65536
+    local digit, hex, blank, plain = {}, {}, {[9]=true,[10]=true,[13]=true,[32]=true}, {}
+    for c=48,57 do digit[c]=true hex[c]=true end
+    for c=65,70 do hex[c]=true hex[c+32]=true end
+    for _,c in ipairs{34,47,92,98,102,110,114,116} do plain[c]=true end
+    local words = {[102]="alse",[110]="ull",[116]="rue"}
+
+    -- A state is its name and the brackets around it.
+    local function state(around,name)
+        local s = around[name]
+        if not s then
+            s = {name=name,around=around}
+            around[name] = s
+        end
+        return s
+    end
+    local function open(around,bracket)
+        local inner = around[bracket]
+        if not inner then
+            inner = {bracket=bracket,outer=around}
+            around[bracket] = inner
+        end
+        return inner
+    end
+    local outside = {}
+    local function done(around)
+        if around==outside then return true end
+        return state(around,"after")
+    end
+
+    -- The state behind one byte. True: the value ends with this byte. False: it
+    -- ended before. Nil: this is no value.
+    local function follow(s,c)
+        local name, around = s.name, s.around
+        if name=="key" or name=="text" then
+            if c==34 then
+                if name=="key" then return state(around,"colon") end
+                return done(around)
+            end
+            if c==92 then return state(around,name.."\\") end
+            if c<32 then return nil end
+            return s
+        end
+        local kind, rest = name:match("^(%a+)\\(.*)$")
+        if kind then
+            if rest=="" and c==117 then return state(around,name.."u") end
+            if rest=="" and plain[c] or rest=="uuuu" and hex[c] then return state(around,kind) end
+            if rest~="" and hex[c] then return state(around,name.."u") end
+            return nil
+        end
+        rest = name:match("^word (.*)$")
+        if rest then
+            if c~=rest:byte() then return nil end
+            if #rest==1 then return done(around) end
+            return state(around,"word "..rest:sub(2))
+        end
+        if name=="minus" then
+            if c==48 then return state(around,"zero") end
+            return digit[c] and state(around,"whole") or nil
+        end
+        if name=="point" or name=="signed" then
+            return digit[c] and state(around,name=="point" and "fraction" or "power") or nil
+        end
+        if name=="exponent" then
+            if c==43 or c==45 then return state(around,"signed") end
+            return digit[c] and state(around,"power") or nil
+        end
+        if name=="zero" or name=="whole" or name=="fraction" or name=="power" then
+            if digit[c] then
+                if name=="zero" then return nil end
+                return s
+            end
+            if c==46 and (name=="zero" or name=="whole") then return state(around,"point") end
+            if (c==69 or c==101) and name~="power" then return state(around,"exponent") end
+            if around==outside then return false end
+            return follow(state(around,"after"),c)
+        end
+        if blank[c] then return s end
+        if name=="after" then
+            if c==44 then return state(around,around.bracket==91 and "value" or "comma") end
+            if c==around.bracket+2 then return done(around.outer) end
+            return nil
+        end
+        if name=="colon" then return c==58 and state(around,"value") or nil end
+        if name=="object" or name=="comma" then
+            if c==34 then return state(around,"key") end
+            if c==125 and name=="object" then return done(around.outer) end
+            return nil
+        end
+        if name=="list" and c==93 then return done(around.outer) end
+        if c==34 then return state(around,"text") end
+        if c==45 then return state(around,"minus") end
+        if c==48 then return state(around,"zero") end
+        if digit[c] then return state(around,"whole") end
+        if c==91 then return state(open(around,c),"list") end
+        if c==123 then return state(open(around,c),"object") end
+        return words[c] and state(around,"word "..words[c]) or nil
+    end
+
+    -- What a pair of bytes, or one byte as BYTE+c, does to a state: s[pair] is
+    -- the next one. A value that ends has instead the number of bytes it still
+    -- takes, at s[-1-pair], and -1 stands for an error.
+    local function learn(s,pair)
+        local first, second = pair%256, nil
+        if pair<BYTE then second = (pair-first)/256 end
+        local t, taken = follow(s,first), 0
+        if t and t~=true and second then
+            t, taken = follow(t,second), 1
+        end
+        if t and t~=true then
+            s[pair] = t
+            return t
+        end
+        if t then taken=taken+1 elseif t==nil then taken=-1 end
+        s[-1-pair] = taken
+        return nil, taken
+    end
+
+    function X.ignore_value(ordinary)
+        local start = state(outside,"value")
+        return function(m,self)
+            local u = self/4
+            local base = m[u+3]
+            local a, last = base+m[u+5], base+m[u+4]
+            local s, taken = start, nil
+            local t = a%4
+            local i, stop = (a-t)/4, (last-last%4)/4
+            if t~=0 and i<stop then
+                local w = m[i]
+                w = (w-w%P[8*t])/P[8*t]
+                if t~=2 then
+                    local c = w%256
+                    local pair = BYTE+c
+                    local r = s[pair]
+                    if not r then
+                        taken = s[-1-pair]
+                        if not taken then r, taken = learn(s,pair) end
+                    end
+                    if not taken then s, w, a = r, (w-c)/256, a+1 end
+                end
+                if t~=3 and not taken then
+                    local r = s[w]
+                    if not r then
+                        taken = s[-1-w]
+                        if not taken then r, taken = learn(s,w) end
+                    end
+                    if not taken then s, a = r, a+2 end
+                end
+                i = i+1
+            end
+            while i<stop and not taken do
+                local pause = i+512
+                if pause>stop then pause=stop end
+                for j=i,pause-1 do
+                    local w = m[j]
+                    local pair = w%65536
+                    local r = s[pair]
+                    if not r then
+                        taken = s[-1-pair]
+                        if not taken then r, taken = learn(s,pair) end
+                        if taken then a = 4*j break end
+                    end
+                    pair = (w-pair)/65536
+                    s = r[pair]
+                    if not s then
+                        taken = r[-1-pair]
+                        if not taken then s, taken = learn(r,pair) end
+                        if taken then a = 4*j+2 break end
+                    end
+                end
+                if not taken then
+                    M.step(m,(pause-i)/2)
+                    i, a = pause, 4*pause
+                end
+            end
+            if not taken and a<last then
+                local load8 = M.load8
+                while a<last do
+                    local pair = BYTE+load8(m,a)
+                    local r = s[pair]
+                    if not r then
+                        taken = s[-1-pair]
+                        if not taken then r, taken = learn(s,pair) end
+                        if taken then break end
+                    end
+                    s, a = r, a+1
+                end
+            end
+            if not taken or taken<0 then return ordinary(m,self) end
+            m[u+2] = 0
+            m[u+5] = a+taken-base
+            return 0
+        end
+    end
 end

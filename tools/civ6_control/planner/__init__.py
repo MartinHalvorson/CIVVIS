@@ -62,7 +62,11 @@ NATIVE = {
     "link_words": (re.compile(r"6mirror15embedded_search10link_words$"), (I * 5, b"")),
     "memcmp": (re.compile(r"^memcmp$"), (I * 3, I)),
     "skip_to_escape": (re.compile(r"9SliceRead14skip_to_escape$"), (I * 2, b"")),
+    "ignore_value": (re.compile(r"10serde_json2deINt\w*_12DeserializerNtNt\w*_4read7StrReadE12ignore_value"),
+                     (I, I)),
 }
+# These hand what they do not expect to the compiled original.
+WRAPPED = {"ignore_value"}
 
 
 def natives(m: Module) -> dict[int, str]:
@@ -92,12 +96,14 @@ def _chunks(m: Module):
     # Share its Lua closure while retaining every index for indirect calls.
     definitions = {}
     for i, body in enumerate(m.code):
-        if i in own:
+        if i in own and own[i] not in WRAPPED:
             yield f"F[{i}]=D.X.{own[i]}\n"
             continue
         first = definitions.setdefault((m.type_ids[m.signatures[i]], body), i)
         if first != i:
             yield f"F[{i}]=F[{first}]\n"
+            if i in own:
+                yield f"F[{i}]=D.X.{own[i]}(F[{i}])\n"
             continue
         try:
             # Only rewrite emitted code. The initialized heap can contain
@@ -106,6 +112,8 @@ def _chunks(m: Module):
                 yield _shorten(chunk)
         except Exception as exc:
             raise ValueError(f"planner function {i} failed to compile: {exc}") from exc
+        if i in own:
+            yield f"F[{i}]=D.X.{own[i]}(F[{i}])\n"
 
 
 def _pages(m: Module):
