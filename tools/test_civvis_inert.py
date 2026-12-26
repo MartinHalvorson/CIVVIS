@@ -118,6 +118,15 @@ class EffectReads(unittest.TestCase):
     def test_a_name_inside_a_nested_call_is_not_the_key(self):
         self.assertEqual(self.reads('self.policy_effect(lookup(name!("nope")), other)'), [])
 
+    def test_a_table_of_keys(self):
+        table = (
+            'fn effect(self) -> Name {\n    match self {\n        Self::Food => name!("trade_food"),\n'
+            '        Self::Gold => {\n            name!("trade_gold")\n        }\n    }\n}\n'
+        )
+        after = 'fn district() -> Name {\n    name!("campus")\n}\n'
+        self.assertEqual(self.reads(table + after), ["trade_food", "trade_gold"])
+        self.assertEqual(sorted(inert.name_literals({"src/x.rs": table + after})), ["campus"])
+
 
 class NameLiterals(unittest.TestCase):
     def names(self, text):
