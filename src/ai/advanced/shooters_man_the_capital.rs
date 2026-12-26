@@ -66,15 +66,10 @@
 //! [`MAN_PEACE_PARTY`] soldiers, unless it is our declared friend or ally or
 //! `four-faces-bars-the-surprise` rules its surprise out.
 //!
-//! **The call.** With a siege gun in sight every free shooter within
+//! **The call.** With an engine in sight every free shooter within
 //! [`MAN_CALL_RANGE`] tiles of the capital is called. Without one, the
 //! largest watched party's size plus one, and at least [`MAN_GUARD_MIN`].
-//! A Battering Ram or a Siege Tower strikes nothing itself: it brings its
-//! owner's soldiers over the walls, so its party is counted from
-//! [`MAN_ENGINE_TILES`] and answered like any other. (In
-//! `rhai5-ffa-20261226T121245Z` one Siege Tower held seven or eight Archers
-//! at a walled capital from turn 90, with three unwalled cities of its owner
-//! five and six tiles from ours.) The nearest are called first. A free shooter is a land unit with a ranged
+//! The nearest are called first. A free shooter is a land unit with a ranged
 //! attack that reaches [`MAN_SHOOTER_REACH`] tiles and is no siege gun, not
 //! embarked, not linked or guarding a civilian, and not standing on another
 //! City Center of ours. A member of a siege of ours is free only while a
@@ -212,11 +207,6 @@ impl AdvancedAi {
         let visible = g.player_vision_frame(pid);
         // By power: its engines, its soldiers, its siege guns at war with us.
         let mut seen: BTreeMap<usize, (usize, usize, Vec<u32>)> = BTreeMap::new();
-        // The powers with a siege gun in sight, and those with a ram or a
-        // tower; the soldiers either could bring from as far as the engine.
-        let mut gunners: BTreeSet<usize> = BTreeSet::new();
-        let mut climbers: BTreeSet<usize> = BTreeSet::new();
-        let mut followers: BTreeMap<usize, usize> = BTreeMap::new();
         for unit in g.units.values() {
             if unit.owner == pid || unit.hp <= 0 {
                 continue;
@@ -227,29 +217,17 @@ impl AdvancedAi {
             }
             let spec = &g.rules.units[unit.kind];
             let engine = Self::man_engine(spec, unit.kind.as_str());
-            let follower = !engine && Self::man_soldier(g, unit);
-            let soldier = follower && distance <= MAN_PARTY_TILES;
-            if !(engine || follower)
+            let soldier = !engine && distance <= MAN_PARTY_TILES && Self::man_soldier(g, unit);
+            if !(engine || soldier)
                 || !self.man_watched(g, pid, unit.owner)
                 || !g.sees(&visible, unit.pos)
                 || !g.unit_visible_to(unit.id, pid)
             {
                 continue;
             }
-            if follower {
-                *followers.entry(unit.owner).or_default() += 1;
-                if !soldier {
-                    continue;
-                }
-            }
             let entry = seen.entry(unit.owner).or_default();
             if engine {
                 entry.0 += 1;
-                if spec.siege {
-                    gunners.insert(unit.owner);
-                } else {
-                    climbers.insert(unit.owner);
-                }
                 if spec.siege && g.is_at_war(pid, unit.owner) {
                     entry.2.push(unit.id);
                 }
@@ -278,14 +256,10 @@ impl AdvancedAi {
             .flat_map(|(_, _, guns)| guns.iter().copied())
             .collect();
         guns.sort_unstable();
-        let wanted = if gunners.is_empty() {
-            let party = climbers
-                .iter()
-                .filter_map(|other| followers.get(other).copied())
-                .fold(soldiers, usize::max);
-            (party + 1).max(MAN_GUARD_MIN)
-        } else {
+        let wanted = if engines > 0 {
             usize::MAX
+        } else {
+            (soldiers + 1).max(MAN_GUARD_MIN)
         };
         Some(ManReading {
             home,
