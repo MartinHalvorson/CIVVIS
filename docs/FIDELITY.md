@@ -7919,6 +7919,35 @@ in every Emergency (`Emergency::arms_its_members`). The one logged game with a
 City-State Emergency had a Military one at the same time, so this is read from the
 table only.
 
+## One Power Plant pays a city (2026-12-25)
+
+An Oil Power Plant sends 3 Production to every city within 6 tiles and a Nuclear one
+4. A Coal one sends nothing, and pays its own city what the Industrial Zone's adjacency
+is. The engine kept the best of what was sent and then added the Coal Power Plant's
+own, so such a city had 3 or 4 Production too much.
+
+330 logged games say what a city with a Coal Power Plant of its own is paid when it
+is in reach of an Oil or Nuclear one, by the city's own Production ledger:
+
+| The city | paid for one plant | paid for two |
+|---|---|---|
+| without Vertical Integration | 6,004 turns | 0 |
+| with Magnus and Vertical Integration | 0 | 449 turns |
+
+It is the better one that pays. Magnus's Industrialist counts for the city's own
+plant: Zaragoza's Oil Power Plant paid 5, not a Nuclear one's 4, on turn 241 of
+`civvis-t12-20261214T220329Z`. Tervanna's Coal one paid only his 2 on turn 233 of
+`civvis-t12-20261215T025820Z`, and the turn after an Oil one's 3 took its place.
+
+**Tesla's 2 on a Coal Power Plant** go the same way. With Vertical Integration a city
+has them beside its own plant's, on all 54 logged turns; the engine left them out.
+
+**Zhang Qian and Marco Polo on a live board.** Each leaves 2 Gold for every foreign
+Trade Route to the city he retires in. Simulated games had this. A board rebuilt from
+a live game did not: Cairo's ledger in `civvis-t12-20261220T220542Z` read 8 Gold from
+four incoming routes on turn 112, 6 from three on turn 130 and 4 from two on turn 167,
+and the board had none.
+
 ## Who gets the Power when fuel is short (2026-12-23)
 
 The board carries what each city needs and what its plants gave it, so a turn
