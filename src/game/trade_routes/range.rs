@@ -88,6 +88,14 @@ pub(in crate::game) struct Way {
 /// The cities a Trader reaches, each with the way there.
 type TradeWays = Arc<BTreeMap<Pos, Way>>;
 
+/// The route search reads a tile's cost and Railroad only once it
+/// reaches that tile. Keep those tiles, including ways it did not choose.
+struct Searched {
+    range: TraderRange,
+    cities: TradeWays,
+    visited: TileBits,
+}
+
 /// By tile index, the tiles that tunnels lead to from there.
 type Trips = BTreeMap<usize, Vec<usize>>;
 
@@ -108,7 +116,7 @@ pub(in crate::game) struct TradeReaches {
     /// [`Game::least_of_use`] of these; empty until asked for.
     least: Vec<[u8; 2]>,
     /// By player and origin: the range it was worked out for, and the cities.
-    kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, TradeWays)>,
+    kept: crate::fast_map::FastMap<(usize, Pos), Searched>,
 }
 
 impl Game {
@@ -159,9 +167,9 @@ impl Game {
             kept,
             ..
         } = &mut *reaches;
-        if let Some((of, cities)) = kept.get(&(pid, origin)) {
-            if *of == range {
-                return Arc::clone(cities);
+        if let Some(search) = kept.get(&(pid, origin)) {
+            if search.range == range {
+                return Arc::clone(&search.cities);
             }
         }
         if to_a_city.is_empty() {
@@ -170,9 +178,16 @@ impl Game {
         if least.is_empty() {
             *least = Self::least_of_use(ground, to_a_city);
         }
-        let cities = self.cities_a_trader_reaches(ground, trips, least, origin, &range);
+        let (cities, visited) = self.cities_a_trader_reaches(ground, trips, least, origin, &range);
         let cities = Arc::new(cities);
-        kept.insert((pid, origin), (range, Arc::clone(&cities)));
+        kept.insert(
+            (pid, origin),
+            Searched {
+                range,
+                cities: Arc::clone(&cities),
+                visited,
+            },
+        );
         cities
     }
 
@@ -305,8 +320,8 @@ impl Game {
         }
     }
 
-    /// Read again the tiles written since the last look, and forget every
-    /// reach if a route finds something else on one of them.
+    /// Read again the tiles written since the last look. A new road may
+    /// draw a Trader to a different path, but only if it could get there.
     fn read_trade_ground(&self, reaches: &mut TradeReaches) {
         let tiles = &self.map.tiles;
         let TradeReaches {
@@ -324,13 +339,55 @@ impl Game {
         }
         let mut read = |index: usize, ground: &mut Vec<u8>| {
             let found = self.trade_ground(index);
-            if ground[index] != found {
-                if (ground[index] ^ found) & CITY != 0 {
-                    to_a_city.clear();
+            let changed = ground[index] ^ found;
+            if changed == 0 {
+                return;
+            }
+            ground[index] = found;
+            if changed & CITY != 0
+                && found & CITY != 0
+                && !least.is_empty()
+                && trips.is_empty()
+                && self.map.is_whole()
+                && self.map.portal_zones().is_none()
+            {
+                // Founding adds one source to the same distance search.
+                // Relax only from it. A Trader from outside this patch
+                // could first enter it from any neighbour, even if the
+                // old distance had stopped it short of the new city.
+                let mut nearer = vec![index];
+                to_a_city[index] = 0;
+                self.spread_city_steps(to_a_city, trips, &mut nearer);
+                let mut affected = TileBits::with_capacity(ground.len());
+                for at in nearer {
+                    least[at] = Self::least_at(ground[at], to_a_city[at]);
+                    affected.insert(at);
+                    for &near in self.map.neighbor_indices(at).as_slice() {
+                        affected.insert(near as usize);
+                    }
                 }
-                ground[index] = found;
+                kept.retain(|_, search| {
+                    !search
+                        .visited
+                        .words()
+                        .iter()
+                        .zip(affected.words())
+                        .any(|(a, b)| a & b != 0)
+                });
+                return;
+            }
+            if changed & CITY != 0 {
+                to_a_city.clear();
+            }
+            if changed & (CITY | WATER | MEETS | OPEN | PORTAL) != 0 {
                 least.clear();
                 kept.clear();
+            } else {
+                // The price of a step and whether it earns the Railroad
+                // bonus matter only after admission to the queue. Neither
+                // changes `least_of_use`. Until a changed tile is queued
+                // the same Traders take the same steps in the same order.
+                kept.retain(|_, search| !search.visited.contains(index));
             }
         };
         match written {
@@ -340,11 +397,12 @@ impl Game {
                 }
             }
             _ => {
+                // A change to the grid itself may renumber the tiles.
+                kept.clear();
+                least.clear();
+                to_a_city.clear();
                 ground.clear();
-                ground.resize(tiles.len(), u8::MAX);
-                for index in 0..tiles.len() {
-                    read(index, ground);
-                }
+                ground.extend((0..tiles.len()).map(|index| self.trade_ground(index)));
             }
         }
         *state = tiles.state_id();
@@ -434,6 +492,13 @@ impl Game {
         let is_city = |at: &usize| ground[*at] & CITY != 0;
         let mut queue: Vec<usize> = (0..ground.len()).filter(is_city).collect();
         queue.iter().for_each(|&at| steps[at] = 0);
+        self.spread_city_steps(&mut steps, trips, &mut queue);
+        steps
+    }
+
+    /// The queue starts at the new sources and ends with exactly the
+    /// tiles whose distance to a city went down, sources included.
+    fn spread_city_steps(&self, steps: &mut [u8], trips: &Trips, queue: &mut Vec<usize>) {
         let mut asked = 0;
         while let Some(&at) = queue.get(asked) {
             asked += 1;
@@ -447,24 +512,28 @@ impl Game {
                 }
             }
         }
-        steps
     }
 
     /// By tile, the tiles a Trader must have left to be of use there, by land
     /// and by water: enough to get to a city still, and more than any has where
     /// that way of travel does not go.
     fn least_of_use(ground: &[u8], to_a_city: &[u8]) -> Vec<[u8; 2]> {
-        let least = |(&ground, &to_a_city): (&u8, &u8)| {
-            [BY_LAND, BY_WATER].map(|by| {
-                let its_own = (ground & WATER != 0) == (by == BY_WATER) && ground & OPEN != 0;
-                if its_own || ground & (MEETS | PORTAL) != 0 {
-                    to_a_city
-                } else {
-                    u8::MAX
-                }
-            })
-        };
-        ground.iter().zip(to_a_city).map(least).collect()
+        ground
+            .iter()
+            .zip(to_a_city)
+            .map(|(&tile, &steps)| Self::least_at(tile, steps))
+            .collect()
+    }
+
+    fn least_at(ground: u8, to_a_city: u8) -> [u8; 2] {
+        [BY_LAND, BY_WATER].map(|by| {
+            let its_own = (ground & WATER != 0) == (by == BY_WATER) && ground & OPEN != 0;
+            if its_own || ground & (MEETS | PORTAL) != 0 {
+                to_a_city
+            } else {
+                u8::MAX
+            }
+        })
     }
 
     /// Every city within the range of a route from `origin`, with the way a
@@ -485,8 +554,9 @@ impl Game {
         least: &[[u8; 2]],
         origin: Pos,
         range: &TraderRange,
-    ) -> BTreeMap<Pos, Way> {
+    ) -> (BTreeMap<Pos, Way>, TileBits) {
         let tiles = &self.map.tiles;
+        let mut visited = TileBits::with_capacity(ground.len());
         let index_of = |pos: Pos| tiles.index_of(pos).expect("a city stands on the map");
         let posts = range.posts.iter().map(|id| index_of(self.cities[id].pos));
         let posts: Vec<usize> = posts.collect();
@@ -523,6 +593,7 @@ impl Game {
                 let trader = &here[usize::from(next as u16)];
                 let stood = trail.len() as u32;
                 let stands = trader.at as usize;
+                visited.insert(stands);
                 trail.push((trader.at, trader.from));
                 if ground[stands] & CITY != 0 && stands != origin {
                     cities
@@ -587,7 +658,7 @@ impl Game {
             }
             spent += 1;
         }
-        cities
+        (cities, visited)
     }
 }
 
