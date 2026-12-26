@@ -4019,3 +4019,15 @@ The engine before this change measures **15,529 decisions /
 `0xaa19_bd17_b73d_d714`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v149 (2026-12-26) — a city that changes hands starts with nothing saved up
+
+A city taken, ceded, freed or revolted begins with an empty Food box, no Production kept over,
+no work in hand, the price of its next tile as at the start, and none of what its last owner's
+Great People left. The rule is in `FIDELITY.md`, "A city starts afresh with each owner".
+
+The engine before this change measures **15,490 decisions /
+`0xaa19_bd17_b73d_d714`**. The corrected engine measures **15,481 decisions /
+`0x104a_cc1d_6746_df27`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
