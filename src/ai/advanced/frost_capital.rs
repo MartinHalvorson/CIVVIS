@@ -225,6 +225,8 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::chipcheck::{ChipCmp as _, PlatMath as _};
     use super::super::AdvancedAi;
     use super::FROST_CAPITAL_TILE_PRICE;
     use crate::game::Game;
