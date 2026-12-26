@@ -70,6 +70,8 @@ local info = {
         {ProjectType = "PROJECT_ENHANCE_DISTRICT_THEATER", SpaceRace = false},
         {ProjectType = "PROJECT_CARBON_RECAPTURE", SpaceRace = false},
         {ProjectType = "PROJECT_SEND_AID", SpaceRace = false}, {ProjectType = "PROJECT_TRAIN_ATHLETES", SpaceRace = false},
+        {ProjectType = "PROJECT_TRAIN_ASTRONAUTS", SpaceRace = false},
+        {ProjectType = "PROJECT_DECOMMISSION_COAL_POWER_PLANT", SpaceRace = false},
         {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true}}),
     Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0}, {UnitType = "UNIT_WARRIOR", Combat = 20},
         {UnitType = "UNIT_BUILDER", Combat = 0, BuildCharges = 3}}),
@@ -177,7 +179,15 @@ info.Buildings.BUILDING_STATUE_LIBERTY.PrereqCivic = "CIVIC_CIVIL_ENGINEERING"
 local function direct(cities, options)
     options = options or {}
     local list, orders = {}, {}
-    for i, spec in ipairs(cities) do list[i] = city(i, spec) end
+    for i, spec in ipairs(cities) do
+        list[i] = city(i, spec)
+        if spec.projectTurns then
+            list[i]:GetBuildQueue().GetTurnsLeft = function(_, name)
+                assert(info.Projects[name].ProjectType == name, "the production panel uses the project's name")
+                return spec.projectTurns[name]
+            end
+        end
+    end
     local crew = {}
     if options.walking then crew[1] = {GetType = constant(info.Units.UNIT_SETTLER.Index)} end
     for i, charges in ipairs(options.crew or {}) do
@@ -211,7 +221,11 @@ local function direct(cities, options)
                 assert(name == "VICTORY_DIPLOMATIC")
                 return options.votes ~= false
             end,
-            GetGreatPeople = options.people and constant({GetTimeline = constant(options.people)})},
+            GetGreatPeople = options.people and constant({GetTimeline = constant(options.people)}),
+            GetEmergencyManager = options.events and constant({GetEmergencyInfoTable = function(_, id)
+                assert(id == 1, "look at this rival's own tracker")
+                return options.events
+            end})},
         eligible = constant(options.eligible ~= false), CityOperationTypes = OPERATIONS, CityOperationResults = {PLOTS = "plots"},
         CityCommandResults = {FAILURE_REASONS = "reasons"},
         DirectionTypes = {NUM_DIRECTION_TYPES = 6}, PlayerManager = {GetAliveMajors = constant({major(0), major(1, 19), major(2, options.points)})},
@@ -458,6 +472,46 @@ assert(crews[2] == AID and crews[4] == AID, "the two most productive of five")
 assert(crews[1] == LIBRARY and crews[3] == LIBRARY and crews[5] == LIBRARY, "the others go on")
 crews = direct({aid(10, AID), aid(40), aid(20), aid(30), aid(5)}, {points = 12})
 assert(not crews[1] and crews[2] == AID and crews[4] == LIBRARY, "one that is at it counts, and stays")
+
+-- Competition projects score on completion. A fresh project needs a plausible deadline.
+do
+    local athletes, space, coal = "PROJECT_TRAIN_ATHLETES", "PROJECT_TRAIN_ASTRONAUTS", "PROJECT_DECOMMISSION_COAL_POWER_PLANT"
+    local events = {"SEND_AID", "SEND_MILITARY_AID", "WORLD_GAMES", "SPACE_STATION", "CLIMATE_ACCORDS"}
+    info.EmergencyAlliances = {}
+    for i, name in ipairs(events) do info.EmergencyAlliances[i] = {EmergencyType = "EMERGENCY_" .. name} end
+    local function event(id, left, member)
+        return {EmergencyType = id, TurnsLeft = left, HasBegun = true, MemberIDs = {0, member or 1, 3}}
+    end
+    local function scoring(...)
+        return {points = 12, events = {...}}
+    end
+    for i, work in ipairs({AID, AID, athletes, space, coal}) do
+        local city = {can = {LIBRARY, work}, projectTurns = {[work] = 6}}
+        gets(city, scoring(event(i, 2)), LIBRARY)
+        gets(city, scoring(event(i, 5)), work) -- one turn of leeway
+        gets(city, scoring(event(i, 6)), work)
+        gets(city, scoring(event(i, 0)), LIBRARY)
+        gets(city, scoring(event(i, -1)), work) -- expired event gives no deadline
+        gets(city, scoring(event(i, 2, 2)), work)
+        gets(city, scoring(event(9, 2)), work)
+        gets(city, scoring(event(i, nil)), work)
+        gets(city, scoring(), work)
+        gets(city, {points = 12}, work)
+        city.done = {[work] = 5}
+        gets(city, scoring(event(i, 2)), work)
+        city.done, city.now = nil, work
+        gets(city, scoring(event(i, 2)), nil)
+    end
+    local both = {can = {LIBRARY, AID, athletes}, projectTurns = {[AID] = 6, [athletes] = 2}}
+    gets(both, scoring(event(1, 2), event(3, 3)), athletes)
+    gets(both, scoring(event(1, 2), event(2, 8)), AID)
+    gets(both, scoring(event(2, 8), event(1, 2)), AID)
+    gets(both, scoring(event(1, 2), event(1, 3)), athletes)
+    gets(both, scoring(event(1, 0), event(3, 0)), LIBRARY)
+    both.now = athletes
+    gets(both, scoring(event(1, 12), event(3, 6)), nil)
+    info.EmergencyAlliances = nil
+end
 
 -- From eight points the Statue of Liberty is worth more to a rival than a school. One
 -- city builds it, the one that is done first, where the game offers a plot.

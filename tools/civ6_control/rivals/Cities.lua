@@ -771,22 +771,65 @@ local function claimStatue(player, taken, atWar, finish)
     end
 end
 
+-- The tracker gives the player the time remaining (WorldCrisisTracker.lua:33,65).
+-- Both sorts of Aid use the same project. Keep its latest scoring opportunity.
+local scoringProjects = {
+    EMERGENCY_SEND_AID = "PROJECT_SEND_AID",
+    EMERGENCY_SEND_MILITARY_AID = "PROJECT_SEND_AID",
+    EMERGENCY_WORLD_GAMES = "PROJECT_TRAIN_ATHLETES",
+    EMERGENCY_SPACE_STATION = "PROJECT_TRAIN_ASTRONAUTS",
+    EMERGENCY_CLIMATE_ACCORDS = "PROJECT_DECOMMISSION_COAL_POWER_PLANT",
+}
+local function competitionDeadlines(id)
+    local last = {}
+    local manager = Game.GetEmergencyManager and Game.GetEmergencyManager()
+    if not (manager and GameInfo.EmergencyAlliances) then return last end
+    for _, event in ipairs(read(manager, "GetEmergencyInfoTable", {}, id)) do
+        local left = tonumber(event.TurnsLeft)
+        if event.HasBegun and left and left >= 0 then
+            local info = event.EmergencyType and GameInfo.EmergencyAlliances[event.EmergencyType]
+            local project = info and scoringProjects[info.EmergencyType]
+            if project then
+                for _, member in ipairs(event.MemberIDs or {}) do
+                    if tonumber(member) == id then last[project] = math.max(last[project] or 0, left) end
+                end
+            end
+        end
+    end
+    return last
+end
+
+-- Only completion scores. Allow one turn of leeway for faster production.
+-- Leave invested work and unknown estimates alone. The panel passes the
+-- project name to GetTurnsLeft (ProductionPanel.lua:2231).
+local function inTime(queue, project, left)
+    if not left then return true end
+    local turns = read(queue, "GetTurnsLeft", 0, project.ProjectType)
+    return type(turns) ~= "number" or turns <= left + 1 or read(queue, "GetProjectProgress", nil, project.Index) ~= 0
+end
+
 local function compete(player, taken, atWar)
     local open, room = {}, player:GetCities():GetCount() / 2
+    local last
     for _, city in player:GetCities():Members() do
         local id, queue = city:GetID(), city:GetBuildQueue()
         local current = queue:GetCurrentProductionTypeHash()
         local free = not taken[id] and (not current or current == 0 or canWait(current, atWar))
+        local option
         for _, name in ipairs(contests) do
             local row = GameInfo.Projects[name]
             if row and current == row.Hash then
                 taken[id], room = true, room - 1
+                option = nil
                 break
             end
-            if row and free and canMake(queue, row) then
-                open[#open+1] = {city = city, row = row, pace = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)}
-                break
+            if row and free and not option and canMake(queue, row) then
+                last = last or competitionDeadlines(player:GetID())
+                if inTime(queue, row, last[name]) then option = row end
             end
+        end
+        if option then
+            open[#open+1] = {city = city, row = option, pace = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)}
         end
     end
     table.sort(open, function(a, b) return a.pace > b.pace end)
