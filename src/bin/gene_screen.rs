@@ -2396,6 +2396,10 @@ struct Row {
     /// the lever pillaged.
     #[serde(default)]
     pads_disrupted: i64,
+    /// `price-invaders-halved` (#10664): the invading soldiers the lever
+    /// removed.
+    #[serde(default)]
+    invaders_removed: i64,
     /// ⭐ WHERE THIS SEAT STOOD IN THE TWO LANES THAT ACTUALLY BEAT US, and
     /// where the best rival stood.
     ///
@@ -3815,6 +3819,7 @@ fn row_for_seat(
         lone_settlers_seen_60: counter("lone_settler:seen_60"),
         lone_settler_turns: counter("lone_settler:turns"),
         pads_disrupted: counter("price:pads_disrupted"),
+        invaders_removed: counter("price:invaders_removed"),
         commit_made: counter("commit:made"),
         commit_completed: counter("commit:completed"),
         commit_retargeted: counter("commit:retargeted"),
@@ -9009,6 +9014,7 @@ mod tests {
             lone_settlers_seen_60: 0,
             lone_settler_turns: 0,
             pads_disrupted: 0,
+            invaders_removed: 0,
             commit_made: 0,
             commit_completed: 0,
             commit_retargeted: 0,

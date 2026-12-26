@@ -6864,6 +6864,10 @@ pub struct AdvancedAi {
     /// `price-rival-pads-disrupted-often`: the same every 10 turns. Off by
     /// default.
     price_rival_pads_disrupted_often: bool,
+    /// `price-invaders-halved`: experiment lever, a rival that opens a war on
+    /// us loses the half of its land soldiers nearest our cities. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_invaders_halved: bool,
     /// What the `price-*` levers have done this game.
     priced_levers: priced_levers::Pulled,
     /// `outmatched-war-prices-the-army`: a missing land unit gains raw value
@@ -11820,6 +11824,7 @@ impl AdvancedAi {
             price_neighbour_founds_nothing: false,
             price_rival_pads_disrupted: false,
             price_rival_pads_disrupted_often: false,
+            price_invaders_halved: false,
             priced_levers: priced_levers::Pulled::default(),
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,

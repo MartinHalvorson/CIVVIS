@@ -328,3 +328,51 @@ fn the_rival_pads_are_pillaged_on_the_levers_turns() {
     assert!(theirs.iter().all(|pad| !standing(&g, *pad)));
     assert_eq!(slow.priced_levers.pads_disrupted, 4);
 }
+
+/// The positions of `owner`'s Warriors, in order.
+fn warriors(g: &Game, owner: usize) -> Vec<Pos> {
+    let mut at: Vec<Pos> = g
+        .units
+        .values()
+        .filter(|unit| unit.owner == owner && unit.kind == "warrior")
+        .map(|unit| unit.pos)
+        .collect();
+    at.sort_unstable();
+    at
+}
+
+/// A war a rival opens on us costs it the half of its land soldiers nearest
+/// our cities, once; its civilians and the other rival's soldiers stay.
+#[test]
+fn the_invaders_are_halved_once_a_war() {
+    let mut g = board();
+    for x in [6, 8, 13, 14] {
+        g.spawn_unit("warrior", 1, (x, 10));
+    }
+    g.spawn_unit("settler", 1, (7, 10));
+    g.spawn_unit("warrior", 2, (22, 10));
+    let mut seat = AdvancedAi::new();
+    seat.enable_price_invaders_halved();
+    g.turn = 40;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(warriors(&g, 1).len(), 4, "no war, nothing is removed");
+    g.record_contact(0, 1);
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.current = 1;
+    g.apply(1, &crate::game::Action::DeclareWar { player: 0 })
+        .expect("the rival may declare");
+    g.current = 0;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(warriors(&g, 1), vec![(13, 10), (14, 10)]);
+    assert_eq!(settlers(&g, 1), 1);
+    assert_eq!(warriors(&g, 2).len(), 1);
+    g.turn += 1;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(warriors(&g, 1).len(), 2, "once a war");
+    assert_eq!(seat.priced_levers.invaders_removed, 2);
+    assert_eq!(
+        g.players[0].counters.get("price:invaders_removed"),
+        Some(&2)
+    );
+}

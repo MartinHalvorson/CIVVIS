@@ -2651,6 +2651,9 @@ impl AdvancedAi {
         /// Experiment lever `price-rival-pads-disrupted-often`; see
         /// `advanced/priced_levers.rs`.
         price_rival_pads_disrupted_often => enable_price_rival_pads_disrupted_often, disable_price_rival_pads_disrupted_often;
+        /// Experiment lever `price-invaders-halved`; see
+        /// `advanced/priced_levers.rs`.
+        price_invaders_halved => enable_price_invaders_halved, disable_price_invaders_halved;
         /// Experiment lever `price-meets-every-rival`; see
         /// `advanced/priced_levers.rs`.
         price_meets_every_rival => enable_price_meets_every_rival, disable_price_meets_every_rival;

@@ -51,6 +51,13 @@
 //!   [`PADS_EVERY_OFTEN`] turns, about what one Spy a pad could do if every
 //!   mission succeeded.
 //!
+//! - `price-invaders-halved`: on the first turn our seat plays in a war a
+//!   rival major opened on it, the half of that rival's land soldiers nearest
+//!   our cities is removed. What destroying half of every invading army is
+//!   worth: 36 of the pilot's 100 baseline games ended in elimination, and
+//!   in 43 recorded Deity games against RHAI elimination was 3 of the 4
+//!   losses with the Diplomatic Victory on and 19 of the 32 with it off.
+//!
 //! The nearest rival is the living major whose capital is nearest ours when
 //! a lever is first pulled, and stays the same one.
 //!
@@ -107,6 +114,11 @@ pub(super) struct Pulled {
     pads_pulled_on: Option<u32>,
     /// How many standing Spaceports were pillaged.
     pub(super) pads_disrupted: u32,
+    /// The wars opened on us whose invaders were halved: the rival and the
+    /// turn its war began.
+    invasions_met: std::collections::BTreeSet<(usize, u32)>,
+    /// How many invading soldiers were removed.
+    pub(super) invaders_removed: u32,
 }
 
 impl AdvancedAi {
@@ -128,12 +140,14 @@ impl AdvancedAi {
             || self.price_neighbour_loses_a_settler
             || self.price_neighbour_founds_nothing
             || self.price_rival_pads_disrupted
-            || self.price_rival_pads_disrupted_often)
+            || self.price_rival_pads_disrupted_often
+            || self.price_invaders_halved)
             || !g.is_handicap_exempt(pid)
         {
             return;
         }
         self.disrupt_the_rival_pads(g, pid);
+        self.halve_the_invaders(g, pid);
         let Some(home) = capital_of(g, pid) else {
             return;
         };
@@ -229,6 +243,63 @@ impl AdvancedAi {
             .counters
             .entry("price:pads_disrupted".to_string())
             .or_insert(0) += i64::from(disrupted);
+    }
+
+    /// `price-invaders-halved`: on the first turn our seat plays in a war a
+    /// rival major opened on it, remove the half of that rival's land
+    /// soldiers nearest our cities. Once a war.
+    fn halve_the_invaders(&mut self, g: &mut Game, pid: usize) {
+        if !self.price_invaders_halved {
+            return;
+        }
+        let opened: Vec<(usize, u32)> = g
+            .wars
+            .values()
+            .filter(|war| {
+                war.defender == pid && war.ended.is_none() && g.players[war.aggressor].is_major()
+            })
+            .map(|war| (war.aggressor, war.started))
+            .collect();
+        let ours: Vec<crate::Pos> = g
+            .cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .map(|city| city.pos)
+            .collect();
+        let mut removed = 0;
+        for invasion in opened {
+            if !self.priced_levers.invasions_met.insert(invasion) {
+                continue;
+            }
+            let mut soldiers: Vec<(i32, u32)> = g
+                .units
+                .iter()
+                .filter(|(_, unit)| {
+                    let spec = &g.rules.units[unit.kind];
+                    unit.owner == invasion.0
+                        && spec.class == "military"
+                        && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                })
+                .map(|(&uid, unit)| {
+                    let gap = ours
+                        .iter()
+                        .map(|&city| g.wdist(unit.pos, city))
+                        .min()
+                        .unwrap_or(0);
+                    (gap, uid)
+                })
+                .collect();
+            soldiers.sort_unstable();
+            for &(_, uid) in &soldiers[..soldiers.len() / 2] {
+                g.remove_unit(uid);
+                removed += 1;
+            }
+        }
+        self.priced_levers.invaders_removed += removed;
+        *g.players[pid]
+            .counters
+            .entry("price:invaders_removed".to_string())
+            .or_insert(0) += i64::from(removed);
     }
 }
 
