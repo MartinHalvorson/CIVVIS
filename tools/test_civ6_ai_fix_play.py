@@ -181,26 +181,11 @@ def _installed() -> bool:
 
 @unittest.skipUnless(_installed(), "needs Civilization VI and lupa")
 class WholeGames(unittest.TestCase):
-    def test_picker_visibility_with_the_games_own_parameter_filters(self) -> None:
+    def _setup_menu(self):
+        """Civ VI's setup script reading the staged picker with a host and guest."""
         from lupa.lua51 import LuaRuntime
 
         base = env.assets_dir() / "Base/Assets"
-        lua = LuaRuntime()
-        # The game compares the start era as a number but the ruleset as
-        # a string. Run its own comparison and mode filters on the SQL rows.
-        lua.execute("""
-            SetupParameters = {Utility_ToBool=function(v) return v == true or v == 1 end}
-            function SetupParameters:Config_Read(group, id) return settings[id] end
-            DB = {MakeHash=function(s) return numbers[s] or -1 end}
-            local function mode(value) return function() return lobby == value end end
-            GameConfiguration = {
-                IsAnyMultiplayer=function() return lobby ~= "single" end, IsHotseat=mode("hotseat"),
-                IsLANMultiplayer=mode("lan"), IsInternetMultiplayer=mode("internet"), IsPlayByCloud=mode("cloud")}
-        """)
-        for path, start, end in (("Scripts/SetupParameters.lua", "function Exists(entry", "function SetupParameters:Parameter_PostProcess"),
-                                 ("FrontEnd/GameSetupLogic.lua", "function GetRelevantParameters(", "function GameParameters_UI_DefaultCreateParameterDriver")):
-            source = (base / "UI" / path).read_text(encoding="utf-8-sig")
-            lua.execute(source[source.index(start):source.index(end)])
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         db.row_factory = sqlite3.Row
@@ -208,33 +193,105 @@ class WholeGames(unittest.TestCase):
         with tempfile.TemporaryDirectory() as stage:
             content = workshop.build_item(Path(stage) / "content")
             db.executescript((content / "CivvisSetup.sql").read_text(encoding="utf-8"))
-        rows = {}
-        for row in db.execute("SELECT * FROM Parameters WHERE ConfigurationId GLOB 'CIVVIS_*'"):
-            param = {k: bool(row[k]) if k.startswith("Supports") else row[k] for k in row.keys()}
-            deps = [dict(r) for r in db.execute("SELECT * FROM ParameterDependencies WHERE ParameterId=?", (row["ParameterId"],))]
-            rows[row["ParameterId"]] = lua.table_from(param), lua.table_from(deps, recursive=True)
+        # Let Civ VI discover and refresh the real menu rows. Register just
+        # the three setup queries this picker needs, with no DLC parameters.
+        db.executescript("""
+            INSERT INTO Queries VALUES ('Parameters', 'SELECT * FROM Parameters'),
+                ('ParameterDependencies', 'SELECT * FROM ParameterDependencies'),
+                ('DomainValues', 'SELECT * FROM DomainValues');
+            INSERT INTO ParameterQueries(ParameterQueryId, QueryId) VALUES ('Parameters', 'Parameters');
+            INSERT INTO ParameterDependencyQueries(QueryId) VALUES ('ParameterDependencies');
+            INSERT INTO DomainValueQueries(QueryId) VALUES ('DomainValues');
+        """)
+        lua = LuaRuntime()
         g = lua.globals()
+        g.query = lambda sql, *_: lua.table_from([dict(row) for row in db.execute(sql)], recursive=True)
+        # The game compares a numeric start era but a string ruleset.
         numbers = {era: i for i, era in enumerate([*verify.START_ERAS, "ERA_FUTURE"], 1)}
         g.numbers = lua.table_from(numbers)
-        visible = lua.eval("function(p,d) return GetRelevantParameters(SetupParameters,p) and SetupParameters:Parameter_MeetsCriteria(d) end")
+        lua.execute((base / "UI/Scripts/SetupParameters.lua").read_text(encoding="utf-8-sig"))
+        front = (base / "UI/FrontEnd/GameSetupLogic.lua").read_text(encoding="utf-8-sig")
+        lua.execute(front[front.index("function GetRelevantParameters("):
+                          front.index("function GameParameters_UI_DefaultCreateParameterDriver")])
+        lua.execute("""
+            DB = {ConfigurationQuery=query, ConfigurationChanges=function() return 1 end,
+                  MakeHash=function(s) return numbers[s] or -1 end}
+            local function mode(value) return function() return lobby == value end end
+            local function host() return not guest end
+            GameStateTypes = {GAMESTATE_PREGAME=0}
+            GameConfiguration = {
+                GetValue=function(k) return settings[k] end, SetValue=function(k,v) settings[k]=v end,
+                GetGameState=function() return 0 end, IsMatchMaking=function() return false end,
+                IsAnyMultiplayer=function() return lobby ~= "single" end, IsHotseat=mode("hotseat"),
+                IsLANMultiplayer=mode("lan"), IsInternetMultiplayer=mode("internet"), IsPlayByCloud=mode("cloud")}
+            Network = {IsInSession=function() return connected end, IsNetSessionHost=host, IsGameHost=host,
+                       GetLocalPlayerID=function() return 0 end}
+            Modding = {UpdateParameter=function() end}
+            Locale = {Lookup=function(s) return s end}
+            function refresh()
+                menu:Refresh()
+                menu:Refresh()  -- the default lineup can make the bonus picker appear
+                return menu.Parameters
+            end
+            function create()
+                menu=SetupParameters.new()
+                menu.Parameter_GetRelevant=GetRelevantParameters
+                menu:Initialize()
+                return refresh()
+            end
+            function choose(key,value)
+                local p=assert(menu.Parameters[key], key)
+                assert(p.Enabled and p.Visible, key)
+                for _,v in ipairs(p.Values) do
+                    if v.Value==value then menu:SetParameterValue(p,v) return refresh() end
+                end
+                error("missing choice "..value)
+            end
+        """)
+        return lua, numbers
+
+    def test_picker_visibility_with_the_games_own_parameter_filters(self) -> None:
+        lua, numbers = self._setup_menu()
+        g = lua.globals()
+        values = ("ai1", "ai2", "ai3", "fair4", "ai4", "ai5", "ai6", "ai7", "ai8", "lv9", "lv10")
         for lobby in ("single", "hotseat", "lan", "internet", "cloud"):
             g.lobby = lobby
             local = lobby in ("single", "hotseat")
             which = "CivvisLineup" if local else "CivvisNetworkLineup"
-            self.assertEqual(rows[which][0].DefaultValue, "mixed" if local else "firaxis")
             for rules in play.RULESETS:
                 for era in numbers:
-                    for choice in ("firaxis", "mixed", "split"):
-                        g.settings = lua.table_from({"WORLD_BUILDER": False, "GAME_START_ERA": numbers[era],
-                                                     "RULESET": rules, "CIVVIS_LINEUP": choice})
-                        shown = {name for name, args in rows.items() if visible(*args)}
-                        expected = {which}
-                        if choice != "firaxis":
-                            if local:
-                                expected.add("CivvisOpenBook")
-                            if era in verify.START_ERAS:
-                                expected.add("CivvisBonuses")
-                        self.assertEqual(shown, expected, (lobby, rules, era, choice))
+                    g.guest, g.connected = False, False
+                    g.settings = lua.table_from({"WORLD_BUILDER": False, "GAME_START_ERA": numbers[era], "RULESET": rules})
+                    params = g.create()
+                    self.assertEqual(g.settings.CIVVIS_LINEUP, "mixed" if local else "firaxis")
+                    self.assertEqual(bool(params.CivvisBonuses), local and era in verify.START_ERAS)
+                    g.connected = not local
+                    for choice in ("mixed", "split"):
+                        params = g.choose(which, choice)
+                        self.assertEqual(g.settings.CIVVIS_LINEUP, choice)
+                        expected = {which, "CivvisOpenBook"} if local else {which}
+                        if era in verify.START_ERAS:
+                            expected.add("CivvisBonuses")
+                        self.assertEqual(set(params), expected, (lobby, rules, era, choice))
+                        if params.CivvisBonuses:
+                            self.assertEqual(g.settings.CIVVIS_BONUSES, "difficulty")
+                            for value in values:
+                                selected = g.choose("CivvisBonuses", value)
+                                self.assertEqual(g.settings.CIVVIS_BONUSES, value)
+                                self.assertEqual(selected.CivvisBonuses.Value.Value, value)
+                            self.assertEqual(g.settings.GAME_START_ERA, numbers[era])
+                            self.assertEqual(g.settings.RULESET, rules)
+                            if not local:
+                                g.guest = True
+                                locked = g.refresh()
+                                self.assertFalse(locked[which].Enabled or locked.CivvisBonuses.Enabled)
+                                g.guest = False
+                                g.refresh()
+                        # Switching back must also clear the value that loads the database override.
+                        self.assertEqual(set(g.choose(which, "firaxis")), {which})
+                        self.assertIsNone(g.settings.CIVVIS_BONUSES)
+                    g.settings.WORLD_BUILDER = True
+                    self.assertFalse(list(g.refresh()))
 
     def test_exact_openings_use_the_built_files_and_leave_the_default_alone(self) -> None:
         from lupa.lua51 import LuaError
