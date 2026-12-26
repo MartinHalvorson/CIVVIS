@@ -12991,7 +12991,8 @@ impl Game {
 
     /// Announce agenda stances that have changed since last turn. A leader
     /// says nothing while merely indifferent, which keeps the log to the
-    /// moments a relationship actually turned.
+    /// moments a relationship actually turned, and nothing to a civilization
+    /// it has not met: what it makes of them is told when they meet.
     fn process_agendas(&mut self) {
         const THRESHOLD: f64 = 15.0;
         let majors: Vec<usize> = self
@@ -13046,7 +13047,7 @@ impl Game {
                 1.0
             };
             for subject in majors.iter().copied() {
-                if subject == observer {
+                if subject == observer || !self.has_met(observer, subject) {
                     continue;
                 }
                 let raw = match measure.as_str() {
@@ -13081,7 +13082,14 @@ impl Game {
                 let message = match stance {
                     1 => format!("{observer_civ} approves of {subject_civ} ({agenda_name})"),
                     -1 => format!("{observer_civ} disapproves of {subject_civ} ({agenda_name})"),
-                    _ => format!("{observer_civ}'s view of {subject_civ} has cooled"),
+                    _ if previous < 0 => {
+                        format!(
+                            "{observer_civ} no longer disapproves of {subject_civ} ({agenda_name})"
+                        )
+                    }
+                    _ => format!(
+                        "{observer_civ} no longer approves of {subject_civ} ({agenda_name})"
+                    ),
                 };
                 self.note(subject, "Diplomacy", message.clone(), None);
                 self.note(observer, "Diplomacy", message, None);
