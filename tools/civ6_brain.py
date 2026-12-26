@@ -22,7 +22,7 @@ which one actually drove the game.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
@@ -118,13 +118,13 @@ class LiveRuntime:
     brain: Path
 
 
-#: Per journal path: the offset `read_event_lines` last returned and the file's
+#: Per journal path: the offset `read_event_lines` last reached and the file's
 #: size taken just before that read. See `read_event_lines`.
 _JOURNAL_SEEN: dict[str, tuple[int, int]] = {}
 
 
-def read_event_lines(events: Path, offset: int) -> tuple[list[str], int]:
-    """Consume only newline-terminated records from the append-only journal.
+def read_event_lines(events: Path, offset: int) -> Iterator[tuple[str, int]]:
+    """Yield each complete record and the byte offset immediately after it.
 
     A poll can race a large board write. Leave its unfinished tail at the
     previous byte offset, including any split UTF-8 character, for the next
@@ -140,20 +140,19 @@ def read_event_lines(events: Path, offset: int) -> tuple[list[str], int]:
     key = str(events)
     size = events.stat().st_size
     if _JOURNAL_SEEN.get(key) == (offset, size):
-        return [], offset
-    with events.open("r", encoding="utf-8", errors="replace") as handle:
+        return
+    with events.open("rb") as handle:
         handle.seek(offset)
-        fresh = handle.readlines()
-        if fresh and not fresh[-1].endswith("\n"):
-            fresh.pop()
-            # Only the write-race path needs a second pass. TextIO's seek
-            # cookie keeps byte offsets correct even for split UTF-8 or CRLF.
-            handle.seek(offset)
-            for _ in fresh:
-                handle.readline()
-        consumed = handle.tell()
-    _JOURNAL_SEEN[key] = (consumed, size)
-    return fresh, consumed
+        # A reconnect can span hundreds of MB. Keep just the current line
+        # and leave appends during replay for the next, live poll.
+        while offset < size:
+            line = handle.readline(size - offset)
+            if not line.endswith(b"\n"):
+                break  # including the first half of a Windows CRLF
+            offset += len(line)
+            yield line.decode("utf-8", "replace").replace("\r\n", "\n"), offset
+    # A retry can stop peeking early. Only a fully drained poll is idle.
+    _JOURNAL_SEEN[key] = (offset, size)
 
 
 def board_age_seconds(event: dict, now: datetime | None = None) -> float | None:
@@ -646,19 +645,20 @@ def seat_civ(run_dir: Path) -> str | None:
     events = run_dir / "events.jsonl"
     if not events.exists():
         return None
-    for line in events.read_text(errors="replace").splitlines():
-        if '"seat"' not in line:
-            continue
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if event.get("kind") != "seat":
-            continue
-        civ = event.get("civ") or ""
-        if civ.startswith("CIVILIZATION_"):
-            return civ[len("CIVILIZATION_"):].title()
-        return civ or None
+    with events.open(encoding="utf-8", errors="replace") as journal:
+        for line in journal:
+            if '"seat"' not in line:
+                continue
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(event, dict) or event.get("kind") != "seat":
+                continue
+            civ = event.get("civ") or ""
+            if civ.startswith("CIVILIZATION_"):
+                return civ[len("CIVILIZATION_"):].title()
+            return civ or None
     return None
 
 
@@ -963,7 +963,7 @@ def final_scoreboard_for(event: dict, run: str) -> bool:
             and event.get("run") == run and event.get("terminal_snapshot") is True)
 
 
-def pending_frame_needed(raw_events: list[str], run: str, turn: int, frame: int) -> bool:
+def pending_frame_needed(raw_events: Iterable[str], run: str, turn: int, frame: int) -> bool:
     """An unanswered board is retryable only while it is still the host's board."""
     for raw in raw_events:
         try:
@@ -1635,14 +1635,14 @@ def main() -> int:
             else:
                 time.sleep(0.5)
             continue
-        fresh, offset = read_event_lines(events, offset)
-        if fresh:
-            active_at = time.monotonic()
+        start = offset
         boards: list[tuple[dict, int, int]] = []
-        for raw in fresh:
+        for raw, offset in read_event_lines(events, start):
             try:
                 event = json.loads(raw)
             except ValueError:
+                continue
+            if not isinstance(event, dict):
                 continue
             if clock.note(event.get("kind"), time.time()):
                 continue
@@ -1698,6 +1698,8 @@ def main() -> int:
             elif not ledger.answered(turn, frame):
                 ledger.mark(turn, frame)
                 boards.append((event, turn, frame))
+        if offset != start:
+            active_at = time.monotonic()
         if replaying:
             replaying = False
             if ledger.turn >= 0:
@@ -1801,7 +1803,7 @@ def main() -> int:
                     return False
                 # Peek at host progress without consuming these journal rows.
                 # The normal loop still needs them for reload/turn tracking.
-                recent, _ = read_event_lines(events, offset)
+                recent = (line for line, _ in read_event_lines(events, offset))
                 return pending_frame_needed(recent, run_tag, turn, frame)
 
             count = write_turn_with_retry(conn, run_tag, turn, rows, frame, still_needed)
