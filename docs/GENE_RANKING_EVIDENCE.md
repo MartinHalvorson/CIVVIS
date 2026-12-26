@@ -151,6 +151,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `religion-founder-heads-for-the-ocean` | off (unmeasured) | A coastal Religion founder with a rival still to meet researches Cartography first. | 1 \| 1 |
+| `settler-founds-close-to-home` | off (unmeasured) | A Settler three Online turns out goes straight to the best known site near our cities. | 1 \| 1 |
 
 ## Removed from the code
 

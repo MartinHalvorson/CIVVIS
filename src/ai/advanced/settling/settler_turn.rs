@@ -18,6 +18,9 @@ impl AdvancedAi {
     ) -> bool {
         let current = g.units[&uid].pos;
         self.refresh_settler_memory(g, pid, uid, current);
+        if let Some(acted) = self.settler_founds_close_to_home_step(g, pid, uid) {
+            return acted;
+        }
         if let Some(acted) = self.settler_seeks_safety(g, pid, uid, current) {
             return acted;
         }
