@@ -11391,6 +11391,17 @@ What is left is mostly in the reading:
   such as Isaac Newton with 2 Science on each University.
 - Kilwa Kisiwani's 15% toward the item in production is inside the game's
   Production figure. We apply it to the item.
+- **Not copied: Kilwa Kisiwani's bonus wears away in the game.** The library keeps
+  the 15% in 256ths and cuts downward both when it gives the bonus (38) and when
+  it takes it back (39), so each time the owner loses and regains the suzerainty
+  one 256th stays missing. In nine of 330 logged games the city's text shows it: 15
+  at first, later 14, 13 or 11 while the bonus is held, and -1 to -5 while it is
+  not. We give 15% and nothing.
+- **Not copied: a ship on no plot.** In 350 logged games three new ships (two
+  Missile Cruisers, one Aircraft Carrier) are listed at (-9999, -9999) until the
+  log ends. They can do nothing, and the game still charges their upkeep. We leave
+  them off the board, so Hammurabi's unit upkeep reads 6 to 12 Gold low from turn
+  227.
 - **Not modelled: overflow in a district project.** The game pays a project's rate
   on all the Production banked that turn, what the last item left over included,
   and shows it a turn later. Solikamsk banked 20 of Holy Site Prayers with 14
