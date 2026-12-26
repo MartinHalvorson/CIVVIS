@@ -6,6 +6,7 @@
 //! that uncovers the most, away from anything that could attack it there.
 
 use super::*;
+use crate::explored_set::ExploredSet;
 
 /// How often a unit may set out in one turn, while it has movement left.
 const TRIES: usize = 3;
@@ -13,6 +14,30 @@ const TRIES: usize = 3;
 const FARTHEST_THREAT: i32 = 12;
 /// How far a City Center or an Encampment shoots while its walls stand.
 const WALLS_REACH: i32 = 2;
+
+/// What a side learns from some tiles.
+#[derive(Clone, Copy, Default)]
+struct View {
+    /// How many of them it has never seen.
+    new: usize,
+    /// Whether one that it knows has a road.
+    road: bool,
+}
+
+impl View {
+    fn add(&mut self, tile: &Tile, known: &ExploredSet) {
+        if known.contains(&tile.pos) {
+            self.road |= tile.road > 0;
+        } else {
+            self.new += 1;
+        }
+    }
+
+    /// More tiles never do worse than fewer of the same ones.
+    fn beats(self, best: View) -> bool {
+        self.new > best.new || (self.new > 0 && self.road && !best.road)
+    }
+}
 
 impl Game {
     /// A turn of looking round. `taken` holds the tiles this turn's other
@@ -57,27 +82,36 @@ impl Game {
                 && !taken.contains(at)
                 && self.unit_ids_at(*at).is_empty()
         });
+        if stops.is_empty() {
+            return None;
+        }
         let threatened = self.threatened_tiles(unit.owner, unit.pos);
-        stops.retain(|at| !threatened.contains(at));
+        stops.retain(|at| {
+            let slot = self.map.tiles.index_of(*at);
+            !slot.is_some_and(|slot| threatened.contains(slot))
+        });
         let through_woods = self.unit_sees_through_woods(unit);
         let tiles = self.map.tiles.values().as_slice();
-        let (mut best, mut most, mut by_a_road) = (None, 0, false);
+        let (mut best, mut best_view) = (None, View::default());
         self.with_tls_height_field(None, |heights| {
             for at in stops {
+                // Lines of sight are dear, and most stops would not win with
+                // everything round them in view.
+                let mut in_range = View::default();
+                let map = &self.map;
+                map.for_each_disk_tile(at, sight, |slot, _, _| in_range.add(&tiles[slot], known));
+                if !in_range.beats(best_view) {
+                    continue;
+                }
                 let height = self.see_from_level(at);
                 let seen =
                     self.visible_tiles_from(heights, at, sight, height, through_woods, false);
-                let (mut new, mut road) = (0, false);
-                for tile in seen.iter().map(|slot| &tiles[slot]) {
-                    if known.contains(&tile.pos) {
-                        road |= tile.road > 0;
-                    } else {
-                        new += 1;
-                    }
-                }
-                if new > most || (new > 0 && road && !by_a_road) {
-                    (best, most) = (Some(at), new);
-                    by_a_road |= road;
+                let mut view = View::default();
+                seen.iter().for_each(|slot| view.add(&tiles[slot], known));
+                if view.beats(best_view) {
+                    best = Some(at);
+                    view.road |= best_view.road;
+                    best_view = view;
                 }
             }
         });
@@ -90,27 +124,34 @@ impl Game {
         let unit = &self.units[&scout];
         let known = &self.players[unit.owner].explored;
         let wet = self.rules.units[unit.kind].domain.as_deref() == Some("sea");
-        let mut met = BTreeSet::from([unit.pos]);
-        let mut edge = vec![unit.pos];
+        let tiles = self.map.tiles.values().as_slice();
+        let start = self.map.tiles.index_of(unit.pos)?;
+        let mut met = TileBits::with_capacity(tiles.len());
+        met.insert(start);
+        let mut unreachable = None;
+        let mut edge = vec![start];
         while !edge.is_empty() {
             let mut next = Vec::new();
             for at in edge {
-                for near in self.nbrs(at) {
-                    let Some(tile) = self.map.get(near) else {
-                        continue;
-                    };
+                for near in self.map.neighbor_indices(at).as_slice() {
+                    let slot = *near as usize;
+                    let tile = &tiles[slot];
                     let open = self.rules.is_passable(tile) && self.rules.is_water(tile) == wet;
-                    if !open || !met.insert(near) {
+                    if !open || met.contains(slot) {
                         continue;
                     }
+                    met.insert(slot);
+                    let near = tile.pos;
                     if !known.contains(&near)
                         && !taken.contains(&near)
                         && self.unit_ids_at(near).is_empty()
-                        && self.route_step(scout, near, 0).is_some()
+                        && self
+                            .route_step_with_unreachable(scout, near, 0, &mut unreachable)
+                            .is_some()
                     {
                         return Some(near);
                     }
-                    next.push(near);
+                    next.push(slot);
                 }
             }
             edge = next;
@@ -120,8 +161,12 @@ impl Game {
 
     /// Every tile near `from` that something `player` sees and is at war with
     /// could attack in its next turn.
-    fn threatened_tiles(&self, player: usize, from: Pos) -> BTreeSet<Pos> {
-        let mut tiles = BTreeSet::new();
+    fn threatened_tiles(&self, player: usize, from: Pos) -> TileBits {
+        let mut tiles = TileBits::with_capacity(self.map.tiles.len());
+        let mut add = |at: Pos, range: i32| {
+            let map = &self.map;
+            map.for_each_disk_tile(at, range, |slot, _, _| tiles.insert(slot));
+        };
         let seen = self.player_visibility_bits(player);
         let sees = |at: Pos| {
             let slot = self.map.tiles.index_of(at);
@@ -132,20 +177,19 @@ impl Game {
             let spec = &self.rules.units[unit.kind];
             if unit.owner == player
                 || spec.class != "military"
-                || !near(unit.pos)
                 || !sees(unit.pos)
+                || !near(unit.pos)
                 || !self.is_at_war(player, unit.owner)
             {
                 continue;
             }
             let range = self.unit_attack_range(*id);
+            add(unit.pos, range);
             if spec.domain.as_deref() == Some("air") {
-                tiles.extend(self.wdisk(unit.pos, range));
                 continue;
             }
-            tiles.extend(self.wdisk(unit.pos, range));
             for at in self.threat_reach_arc(*id).iter() {
-                tiles.extend(self.wdisk(*at, range));
+                add(*at, range);
             }
         }
         for city in self.cities.values() {
@@ -153,11 +197,11 @@ impl Game {
                 continue;
             }
             if city.wall_hp > 0 && sees(city.pos) {
-                tiles.extend(self.wdisk(city.pos, WALLS_REACH));
+                add(city.pos, WALLS_REACH);
             }
             for district in self.defending_districts(city) {
                 if district.wall_hp > 0 && sees(district.pos) {
-                    tiles.extend(self.wdisk(district.pos, WALLS_REACH));
+                    add(district.pos, WALLS_REACH);
                 }
             }
         }

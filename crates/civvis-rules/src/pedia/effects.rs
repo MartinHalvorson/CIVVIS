@@ -87,7 +87,7 @@ const WORDS: &[(&str, &str)] = &[
     ("production_equal_industrial_adjacency", "Production equal to the Industrial Zone's adjacency bonus"),
     ("mountain_commercial_industrial_theater_adjacency",
      "Mountains give an adjacency bonus to your Commercial Hubs, Industrial Zones and Theater Squares"),
-    ("holy_site_woods_adjacency", "The Holy Site gets a bigger adjacency bonus from Woods"),
+    ("holy_site_woods_adjacency", "+{} more Faith for the Holy Site from each Woods beside it"),
     ("capture_city_production_pct",
      "+{}% Production in all your cities for {capture_city_duration} turns after you capture a city"),
     ("capture_city_duration", ""),

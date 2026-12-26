@@ -10,7 +10,7 @@
   "battlecry": {"class":"melee","tier":1,"effects":{"attack_vs_melee_ranged":7}, "note": "+7 Combat Strength when attacking melee and ranged units."},
   "tortoise": {"class":"melee","tier":1,"effects":{"defend_ranged":10}, "note": "+10 Combat Strength when defending against ranged attacks."},
   "commando": {"class":"melee","tier":2,"requires":["battlecry","amphibious"],"effects":{"movement":1,"scale_cliffs":1}, "note": "+1 Movement, and can scale Cliffs."},
-  "amphibious": {"class":"melee","tier":2,"requires":["tortoise","commando"],"effects":{"amphibious":1},"modifiers":["amphibious_bonus_ignore_shores"], "note": "No Combat Strength or Movement penalty when attacking from the sea or across a river."},
+  "amphibious": {"class":"melee","tier":2,"requires":["tortoise","commando"],"effects":{"amphibious":1},"modifiers":["amphibious_bonus_ignore_rivers","amphibious_bonus_ignore_shores"], "note": "No Combat Strength or Movement penalty when attacking from the sea or across a river."},
   "zweihander": {"class":"melee","tier":3,"requires":["commando","amphibious"],"effects":{"vs_anti_cavalry":7}, "note": "+7 Combat Strength against anti-cavalry units."},
   "urban_warfare": {"class":"melee","tier":3,"requires":["commando","amphibious"],"effects":{"district_melee":10}, "note": "+10 Combat Strength when fighting in a district."},
   "elite_guard": {"class":"melee","tier":4,"requires":["zweihander","urban_warfare"],"modifiers":["elite_guard_additional_attack","mod_move_after_attacking"], "note": "1 more attack a turn if Movement allows, and can move after attacking."},
@@ -71,7 +71,7 @@
   "proximity_fuses": {"class":"naval_ranged","tier":3,"requires":["preparatory_fire","rolling_barrage"],"effects":{"defend_air":7},"note":"+7 Combat Strength when defending against air attacks."},
   "coincidence_rangefinding": {"class":"naval_ranged","tier":4,"requires":["supply_fleet","proximity_fuses"],"note":"+1 attack range.","modifiers":["coincidence_rangefinding_bonus_range"]},
 
-  "boarding": {"class":"naval_raider","tier":1,"effects":{"gold_from_naval_kill_pct":100},"note":"Gain Gold equal to the defeated naval unit's full Combat Strength."},
+  "boarding": {"class":"naval_raider","tier":1,"modifiers":["boarding_gold_from_naval_victory"],"note":"Gain Gold equal to the defeated naval unit's full Combat Strength."},
   "homing_torpedoes": {"class":"naval_raider","tier":2,"effects":{"ranged_vs_naval":10},"note":"+10 Ranged Strength against naval units.","requires":["boarding","swift_keel"]},
   "loot": {"class":"naval_raider","tier":1,"effects":{"coastal_raid_gold":50},"note":"Coastal raids give 50 Gold (Standard speed)."},
   "silent_running": {"class":"naval_raider","tier":3,"requires":["homing_torpedoes"],"note":"May move after attacking.","modifiers":["silent_running_move_after_attacking"]},
@@ -135,7 +135,7 @@
   "cobra_strike": {"class":"warrior_monk","tier":4,"requires":["sweeping_wind","dancing_crane"],"effects":{"combat_all":15},"note":"+15 Combat Strength."},
 
   "tegh": {"class":"nihang","tier":1,"effects":{"combat_when_flanked":7},"note":"+7 Combat Strength when flanked: two units of other players stand beside it."},
-  "trehsool_mukh": {"class":"nihang","tier":1,"effects":{"faith_on_kill_strength_pct":50},"note":"Gain Faith equal to 50% of a defeated unit's base Combat Strength."},
+  "trehsool_mukh": {"class":"nihang","tier":1,"modifiers":["nihang_faith_for_victories"],"note":"Gain Faith equal to 50% of a defeated unit's base Combat Strength."},
   "jangi_mojeh": {"class":"nihang","tier":2,"requires":["tegh","trehsool_mukh"],"effects":{"movement":1},"note":"+1 Movement."},
   "sanjo": {"class":"nihang","tier":2,"requires":["tegh","trehsool_mukh"],"effects":{"no_wounded_penalty":1},"note":"No Combat Strength penalty when damaged."},
   "jangi_kara": {"class":"nihang","tier":3,"requires":["jangi_mojeh","sanjo"],"effects":{"lahore_suzerain_combat":10},"note":"+10 Combat Strength while you are Suzerain of Lahore."},

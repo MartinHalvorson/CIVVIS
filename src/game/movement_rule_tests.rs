@@ -133,7 +133,7 @@ fn neighbor_fast_path_matches_the_generic_entry_gate_on_both_world_shapes() {
 #[test]
 fn no_improvement_opens_impassable_ground_or_changes_a_frontier_prior() {
     let (mut g, pos, _) = plain_board(6_107);
-    Arc::make_mut(&mut g.rules).enable_unknown_terrain();
+    g.edit_rules().enable_unknown_terrain();
     let _memo = g.query_memo();
     let mut tile = g.map.tiles[&pos].clone();
     for flags in 0..8 {

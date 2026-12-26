@@ -283,7 +283,7 @@ fn a_kept_tree_is_the_one_a_fresh_seat_is_shown() {
     // One memory lent to another seat, or to a game of other rules.
     g.players[1].techs.insert(hidden[1]);
     same_as_fresh(&g, 1, &mut belief);
-    let spec = Arc::make_mut(&mut g.rules).techs.get_mut(hidden[1]);
+    let spec = g.edit_rules().techs.get_mut(hidden[1]);
     spec.unwrap().requires.truncate(1);
     same_as_fresh(&g, 1, &mut belief);
 }

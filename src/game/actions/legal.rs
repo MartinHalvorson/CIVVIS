@@ -431,7 +431,7 @@ impl Game {
         let _memo = self.query_memo();
         let p = &self.players[pid];
         let mut acts = Vec::new();
-        for kind in self.rules.great_people_by_kind.keys() {
+        for kind in self.great_person_classes() {
             let kind_str = kind.as_str();
             let points = p.gpp.get(kind_str).copied().unwrap_or(0.0);
             if self.current_great_person(kind_str).is_none()
@@ -1595,7 +1595,7 @@ impl Game {
                 }
             }
         }
-        for kind in self.rules.great_people_by_kind.keys() {
+        for kind in self.great_person_classes() {
             let kind_str = kind.as_str();
             let Some(_) = self.current_great_person(kind_str) else {
                 continue;

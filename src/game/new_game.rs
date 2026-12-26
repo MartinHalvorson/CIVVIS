@@ -26,7 +26,7 @@ impl Game {
             .iter()
             .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
         {
-            leader_roster::install_neutral_identities(Arc::make_mut(&mut rules), &majors);
+            leader_roster::install_neutral_identities(Rules::edit(&mut rules), &majors);
         }
         let city_states = options.draw_the_city_states(&rules);
         let mut rng = Rng::new(options.seed);

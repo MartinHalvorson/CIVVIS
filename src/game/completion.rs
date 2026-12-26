@@ -411,9 +411,12 @@ impl Game {
         } else {
             0.0
         };
-        if science_pct > 0.0 || culture_pct > 0.0 {
+        // `BBG_INITIATION_RITES_FAITH_YIELD_MODIFIER`, a pantheon of the league's.
+        let faith_pct = self.pantheon_effect(pid, crate::name!("unit_production_faith_pct"));
+        if science_pct > 0.0 || culture_pct > 0.0 || faith_pct > 0.0 {
             let cost = self.item_cost(item);
             let player = &mut self.players[pid];
+            player.faith += cost * faith_pct / 100.0;
             player.research_overflow += cost * science_pct / 100.0;
             player.civic_overflow += cost * culture_pct / 100.0;
         }

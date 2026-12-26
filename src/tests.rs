@@ -1728,11 +1728,7 @@ fn citizen_governor_meets_food_target_and_tracks_city_plan() {
 
     // A Civ VI Granary supplies exactly +1 Food. That frees one citizen
     // for a strategic job, while the other still covers food consumption.
-    std::sync::Arc::make_mut(&mut g.rules)
-        .buildings
-        .get_mut("granary")
-        .unwrap()
-        .housing = 0.0;
+    g.edit_rules().buildings.get_mut("granary").unwrap().housing = 0.0;
     g.cities
         .get_mut(&cid)
         .unwrap()

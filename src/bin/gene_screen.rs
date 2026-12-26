@@ -1256,7 +1256,7 @@ fn rival_mod_bundles(name: &str) -> Option<&'static [&'static str]> {
 /// 40% of its cost to lifetime Culture, so the chairs hold two to three times
 /// the live rivals' home tourists, and no Culture victory gets past them.
 fn without_era_boosts(world: &mut Game, difficulty: &str) {
-    let rules = std::sync::Arc::make_mut(&mut world.rules);
+    let rules = world.edit_rules();
     if let Some(rung) = rules.difficulties.get_mut(difficulty) {
         rung.ai_era_boosts = 0;
     }
@@ -10943,7 +10943,7 @@ mod tests {
         let mut world = Game::new_full(2, 24, 16, 77_000_001, 250, 0, false);
         // The shipped rungs grant none since 2026-12-23; a mod's may.
         for rung in ["immortal", "deity"] {
-            let rules = std::sync::Arc::make_mut(&mut world.rules);
+            let rules = world.edit_rules();
             let spec = rules.difficulties.get_mut(rung).unwrap();
             assert_eq!(spec.ai_era_boosts, 0, "{rung} ships none");
             spec.ai_era_boosts = 4;
