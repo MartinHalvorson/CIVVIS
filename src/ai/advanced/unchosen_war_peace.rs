@@ -135,11 +135,6 @@ use super::*;
 /// at ages 0-7 and 31/44 at ages 8-11.
 pub(super) const UNCHOSEN_WAR_PEACE_AGE: u32 = 8;
 
-/// An attacker whose army ours outweighs this many times gets no offer of
-/// peace until its war is [`WEAK_ATTACKER_WAITS`] turns old.
-const WEAK_ATTACKER_EDGE: f64 = 2.0;
-const WEAK_ATTACKER_WAITS: u32 = 28;
-
 /// A siege that reads feasible keeps a war declared on us only while our
 /// military power is at least this share of the aggressor's: under it the
 /// term withheld the offer on 91 live war turns in six wars, and the three
@@ -221,12 +216,6 @@ impl AdvancedAi {
         let ours = g.military_power(pid);
         let theirs = g.military_power(rival);
         let outgunned = ours < theirs * UNCHOSEN_SIEGE_KEEP_RATIO;
-        // An attacker we outweigh waits for its peace.
-        if ours >= theirs * WEAK_ATTACKER_EDGE
-            && since.is_some_and(|since| g.turn < since + WEAK_ATTACKER_WAITS)
-        {
-            return None;
-        }
         // A live frame's board holds no war record until a blow of the frame
         // opens one at the current turn; the seat's own record is the clock
         // there. See the module.

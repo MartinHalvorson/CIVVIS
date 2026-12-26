@@ -20521,6 +20521,7 @@ impl AdvancedAi {
         // `lane-takes-the-weak-neighbour`: `None` unless the seat is arming.
         let desired_military = self
             .soldiers_for_the_neighbour()
+            .or_else(|| self.soldiers_for_the_conquest(g))
             .map_or(desired_military, |a_city| {
                 desired_military.max((a_city * city_count as f64).ceil() as usize)
             });
