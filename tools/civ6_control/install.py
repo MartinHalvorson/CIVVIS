@@ -110,20 +110,26 @@ def lua_value(value) -> str:
 # took up about 70 KiB.
 LUA_SIZE_KNOWN_GOOD = 1_046_538
 _LONG_BRACKET = re.compile(r"\[=*\[")
+# Consume complete short strings and trailing comments before considering
+# spaces around separators. Keep operators like '..' and '-' out of this
+# pass so it cannot join numerals or turn subtraction into a comment.
+_LUA_SPACING = re.compile(r'''("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|--[^\r\n]*)|[ \t]*([=,;])[ \t]*''')
 
 
-def installed_lua(source: str) -> str:
+def installed_lua(source: str, *, compact: bool = False) -> str:
     """Omit blank lines, full-line comments and indentation from the installed copy.
 
     A long bracket, an escaped newline or a whitespace escape can put the
     start of a line inside a string. Leave such files whole. Read CR and LF
     as written, since splitlines() also splits at characters that can be
-    ordinary text inside Lua strings. Keep all bytes after the indentation.
+    ordinary text inside Lua strings. Only the large Single Player body
+    asks to remove extra spaces around separators within code lines.
     """
     if _LONG_BRACKET.search(source) or "\\z" in source or "\\\n" in source or "\\\r" in source:
         return source
-    return "".join(line.lstrip(" \t") for line in io.StringIO(source, newline="")
+    code = "".join(line.lstrip(" \t") for line in io.StringIO(source, newline="")
                    if line.strip() and not line.lstrip().startswith("--"))
+    return _LUA_SPACING.sub(lambda m: m[1] or m[2], code) if compact else code
 
 
 def prelude(config: dict) -> str:

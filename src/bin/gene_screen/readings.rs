@@ -134,6 +134,8 @@ pub(super) struct Readings<'a> {
     techs_at_live_pace: AtTurn<usize>,
     /// ⭐ The live ladder's war census ends at raw turn 100.
     lost_and_taken_at_100: AtTurn<(usize, usize)>,
+    /// What became of every seat's Settlers (`settler_fates.rs`).
+    settlers: settler_fates::Tally,
 }
 
 impl<'a> Readings<'a> {
@@ -170,6 +172,7 @@ impl<'a> Readings<'a> {
             cities_at_live_band: AtTurn::new(LIVE_BAND_GAME_TURN, cities),
             techs_at_live_pace: AtTurn::new(LIVE_PACE_GAME_TURN, techs),
             lost_and_taken_at_100: AtTurn::new(100, cities_lost_and_taken),
+            settlers: settler_fates::Tally::default(),
         }
     }
 
@@ -184,6 +187,8 @@ impl<'a> Readings<'a> {
     /// Read the board as a turn opens.
     pub(super) fn note(&mut self, game: &Game) {
         test_observe(game);
+        let board = settler_fates::Board::of(game);
+        self.settlers.note(&board, |a, b| game.wdist(a, b));
         if self.profile.rival_mod.is_some() {
             for &seat in &self.seating.measured {
                 let chairs = self.seating.chairs.iter().copied();
@@ -310,6 +315,9 @@ impl<'a> Readings<'a> {
                 Some(statue.building_production / f64::from(statue.building_turns));
         }
         row.aid_requests = readings.aid_requests;
+        let board = settler_fates::Board::of(world);
+        self.settlers.close(&board, |a, b| world.wdist(a, b));
+        row.settler_fates = Some(self.settlers.of(seat));
     }
 }
 
