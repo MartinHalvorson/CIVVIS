@@ -2738,6 +2738,12 @@
     // nothing but rounds to it.
     const pct = (x) => (x > 0 && x < 0.0005 ? "<0.1%" : (100 * x).toFixed(x >= 0.1 || !x ? 0 : 1) + "%");
     const plural = (n, one, many) => fmt(n) + " " + (n === 1 ? one : many);
+    // A rule's name in words. The code calls a player a seat, and the victory
+    // it was told to chase its lane.
+    const ruleWords = (tag) => {
+      const said = tag.replace(/-\d+$/, "").replace(/\bseat\b/g, "player").replace(/\blane\b/g, "victory-plan").replace(/\bdiplo\b/g, "diplomacy").replace(/-/g, " ");
+      return said[0].toUpperCase() + said.slice(1);
+    };
     const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const day = (iso) => { const [, m, d] = String(iso).split("-").map(Number); return MONTHS[m - 1] + " " + d; };
     // "Nov 18–21", or "Oct 25–Nov 21" across a month.
@@ -2948,7 +2954,7 @@
       const UNITS = { production: ["Production", " Production a turn", 1], districts: ["districts", " districts", 2], science: ["science", " science a turn", 1], cities: ["cities", " cities", 2] };
       const WHERE = { on: "", live: " \u00b7 on only in live games", off: " \u00b7 off" };
       const signed = (v, places) => { const said = Math.abs(v).toFixed(places); return (Number(said) ? (v < 0 ? "\u2212" : "+") : "") + said; };
-      const named = (tag) => (tag[0].toUpperCase() + tag.slice(1)).replace(/-/g, " ").replace(/ \d+$/, "");
+      const named = ruleWords;
       const looks = ([points, margin]) => (points - margin > 0 ? "is-better" : points + margin < 0 ? "is-worse" : "");
       const share = ([rules, more]) => (rules ? more / rules : 0), thing = (one) => UNITS[one.name][0];
       const often = (one) => { const part = share(one.adds[first]); return part >= 0.8 ? "nearly always" : part >= 0.6 ? "mostly" : part >= 0.4 ? "often" : "seldom"; };
@@ -3027,7 +3033,6 @@
     // A tested rule by its words and what it does. A block of rules switched
     // together is named for the first and counts the rest ("x + 42 more").
     const blockOf = (name) => /^(.+) \+ (\d+) more$/.exec(name);
-    const ruleWords = (tag) => (tag[0].toUpperCase() + tag.slice(1)).replace(/-/g, " ").replace(/ \d+$/, "");
     const ruleName = (name) => { const block = blockOf(name); return block ? ruleWords(block[1]) + " and " + plural(+block[2], "more rule", "more rules") : ruleWords(name); };
     const ruleSays = (name) => { const block = blockOf(name); return block ? fmt(+block[2] + 1) + " rules switched on and off together." : (data.tested_rules || {})[name] || ""; };
     const F = (name) => GAMES.fields.indexOf(name);
@@ -6740,7 +6745,7 @@
       for (const node of record.querySelectorAll("[data-say]")) node.textContent = worded(node.dataset.say);
       document.getElementById("res-note-self").textContent = "Self-play: CIVVIS AI agents play all six civs, in the simulator; these are the "
         + "tournament batches the agents' rules are tested in, a game counted once whichever of them won it"
-        + (data.self_play_taken ? ", from a snapshot taken " + day(data.self_play_taken) : "") + ".";
+        + (data.self_play_taken ? ", counted " + day(data.self_play_taken) : "") + ".";
       document.getElementById("res-note-ai").textContent = "Against the AI: one CIVVIS AI agent inside Civilization VI against the game's own AI "
         + "at the level chosen, the verification games. A victory by either side counts; an elimination or a stopped game has no "
         + "victory and is left out, and so is a game played to a turn limit short of 250. "
@@ -6996,9 +7001,9 @@
         }
         steps.append(el("div", "perf-step-name", name), track, count);
       }
-      document.getElementById("rnd-path-note").textContent = (trail.setup ? "One game: " + text(trail.setup) + ". " : "")
-        + "The newest reading, " + day(newest.taken) + (newest.build ? ", build " + text(newest.build) : "")
-        + ". A reading is the mean of " + fmt(newest.games) + " games on fixed seeds, so two builds are counted on the same worlds.";
+      document.getElementById("rnd-path-note").textContent = (trail.setup ? "One game: " + text(trail.setup).replace("the stock agent on every seat", "the standard CIVVIS agent plays all six") + ". " : "")
+        + "The newest reading, " + day(newest.taken)
+        + ". A reading is the mean of " + fmt(newest.games) + " games on the same maps every time, so any two versions of the program can be compared.";
       document.getElementById("rnd-perf-steps").hidden = false;
     }
 

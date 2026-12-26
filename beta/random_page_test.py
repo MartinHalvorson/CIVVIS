@@ -2953,7 +2953,7 @@ class ScreensDrawn(InChrome):
 
     def test_a_gene_is_the_difference_it_made_and_not_its_two_arms(self):
         seen = self.drawn(1440)
-        self.assertEqual([row["name"] for row in seen["rows"]], ["Helps", "Science seat only", "Invites war", "Nothing one", "Nothing two", "Nothing three", "Nothing four", "Goes with another and 1 more rule"])
+        self.assertEqual([row["name"] for row in seen["rows"]], ["Helps", "Science player only", "Invites war", "Nothing one", "Nothing two", "Nothing three", "Nothing four", "Goes with another and 1 more rule"])
         helps = seen["rows"][0]
         value, low, high = self.won_gap("helps", (1, 2))
         self.assertAlmostEqual(value, 20)
