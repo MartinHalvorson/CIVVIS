@@ -14,7 +14,7 @@ from pathlib import Path
 import civ6_env as env
 from civ6_control import install
 
-from . import BONUS_LEVELS, EXACT_LEVELS, LEGACY_RAISES, MANIFEST, MOD_ID, files
+from . import BONUS_LEVELS, EXACT_LEVELS, LEGACY_RAISES, MANIFEST, MOD_ID, release
 from .priorities import PRIORITIES
 
 START_ERAS = {
@@ -484,7 +484,7 @@ def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *
            same: Path | None = None) -> dict:
     if not logs and expect_ai != "civvis":
         raise ValueError("An AI selection requires a fresh game log")
-    payload = files()
+    payload = release()
     if {p.name for p in content.iterdir()} != set(payload):
         raise ValueError("unexpected or missing files in the subscription")
     hashes = {}

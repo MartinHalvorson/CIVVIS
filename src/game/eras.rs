@@ -733,7 +733,11 @@ impl Game {
                 .abilities
                 .minor_civ_ayutthaya_culture_complete_building
                 / 100.0;
-            self.players[pid].civic_overflow += self.game_speed.scale(spec.cost * share);
+            // Of the price as it is asked: a Granary's 32 pays 3.2 on Online.
+            let price = self.item_cost(&Item::Building {
+                building: Name::new(building),
+            });
+            self.players[pid].civic_overflow += price * share;
         }
         if spec
             .unique_to
