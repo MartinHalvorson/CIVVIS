@@ -17,6 +17,7 @@ use crate::game::EmergencyProposal;
 mod closing_ballot;
 mod home_front_truce;
 mod host_world_leader;
+mod live_world_leader;
 mod match_point;
 mod missions_and_deals;
 mod peace_offers;
@@ -1747,6 +1748,9 @@ impl AdvancedAi {
         // A calibrated rival chair's World Leader ballot comes first, so no
         // later writer replaces it. See `diplomacy/host_world_leader.rs`.
         self.cast_host_world_leader_ballot(g, pid);
+        // A bench seat that plays as a live one votes as the live seat's mod
+        // does. See `diplomacy/live_world_leader.rs`.
+        self.cast_live_world_leader_ballot(g, pid);
         self.cast_modeled_match_point_veto(g, pid);
         if let Some(session) = g.congress_session_for(pid) {
             if self.diplomat_budgets_congress_active(g, strategy) {

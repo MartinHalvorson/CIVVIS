@@ -392,6 +392,16 @@ do
 		if outcome == "proposal" then check("ask", state.sends[1][1], "proposed") end
 		check("no session kept open", trade.sessions[3], nil)
 	end
+	-- At a free-for-all table no two of our seats go to war together.
+	TURN = 108
+	CivvisControlConfig.HotseatFreeForAll = true
+	state, send = invite({})
+	check("a free-for-all seat is offered no partner of its own mod", trade.jointTargets(7, 3), nil)
+	check("and asks for none", send(), false)
+	check("nothing left on the table", #state.sends, 0)
+	CivvisControlConfig.HotseatSeats = { 7 }
+	check("a player of another mod may still be asked", table.concat(trade.jointTargets(7, 3), ","), "0,4")
+	CivvisControlConfig.HotseatFreeForAll = nil
 	CivvisControlConfig.Hotseat = nil
 	CivvisControlConfig.HotseatSeats = nil
 	CivvisControlConfig.DealSessions = true
