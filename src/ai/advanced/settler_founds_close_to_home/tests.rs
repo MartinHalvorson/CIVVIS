@@ -297,6 +297,35 @@ fn the_walk_steps_back_onto_no_tile_and_gives_up_a_site_it_makes_no_way_to() {
     assert_ne!(other, site);
 }
 
+/// Waiting is not pacing: no step back was open to it, so it keeps its site
+/// for the day the raiders leave.
+#[test]
+fn a_settler_that_waits_for_raiders_keeps_its_site() {
+    let (mut game, _, settler) = board();
+    let mut ai = waiting(&game, settler, patience(&game));
+    ai.enable_near_home_walk_gives_up_a_stalled_site();
+    let site = site_of(&ai, &game, settler).unwrap();
+    let start = game.units[&settler].pos;
+    for step in game.nbrs(start) {
+        if game.wdist(step, site) < game.wdist(start, site) {
+            game.spawn_test_unit("warrior", 1, step);
+        }
+    }
+    ai.settler_home_sites.insert(settler, site);
+    for turn in 0..patience(&game) + 3 {
+        let walked = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
+        assert_eq!(walked, None, "turn {turn}");
+        assert_eq!(game.units[&settler].pos, start, "turn {turn}");
+        assert_eq!(
+            ai.settler_home_sites.get(&settler),
+            Some(&site),
+            "turn {turn}"
+        );
+        next_turn(&mut game, settler);
+    }
+    assert_eq!(ai.settler_home_walks[&settler].released_until, 0);
+}
+
 /// The whole Settler turn, the ordinary routine included.
 #[test]
 fn a_settler_in_a_pocket_founds_with_the_gene_and_not_without() {

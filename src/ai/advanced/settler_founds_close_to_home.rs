@@ -46,11 +46,13 @@
 //! Settlers paced, for 162 of 3,064 Settler-turns.
 //!
 //! **The rule.** The walk remembers the tiles the Settler has stood on since
-//! the rule took it and steps back onto none of them. When the Settler has
-//! stood on no new tile for [`CLOSE_TO_HOME_STANDARD_TURNS`], the site is
-//! given up: it is set aside for this Settler, and the ordinary routine has
-//! the Settler for [`CLOSE_TO_HOME_RELEASE_STANDARD_TURNS`]. After that the
-//! rule may take it to another site.
+//! the rule took it and steps back onto none of them. A turn in which it
+//! takes no step, and would have stepped back had it been let, is a turn
+//! turned back. After [`CLOSE_TO_HOME_STANDARD_TURNS`] of them in a row the
+//! site is given up: it is set aside for this Settler, and the ordinary
+//! routine has the Settler for [`CLOSE_TO_HOME_RELEASE_STANDARD_TURNS`]. After
+//! that the rule may take it to another site. A Settler that waits for a
+//! raider to leave is not turned back, and keeps its site as before.
 //!
 //! With the gene off nothing changes.
 
@@ -60,6 +62,7 @@ use crate::game::{Action, Game};
 use crate::think;
 use crate::world::TileBits;
 use crate::Pos;
+use std::cell::Cell;
 use std::collections::BTreeSet;
 
 /// What `near-home-walk-gives-up-a-stalled-site` remembers of one Settler.
@@ -68,8 +71,9 @@ pub(super) struct HomeWalk {
     /// The tiles it has stood on since the rule took it. Empty while the
     /// ordinary routine has it.
     trail: BTreeSet<Pos>,
-    /// The last turn it stood on a tile that was not among them.
-    new_ground: u32,
+    /// The first of the turns in a row in which the walk took no step and
+    /// was kept from stepping back.
+    turned_back_since: Option<u32>,
     /// The sites it gave up.
     given_up: BTreeSet<Pos>,
     /// The turn from which the rule may take it again.
@@ -249,11 +253,10 @@ impl AdvancedAi {
         let mut left = BTreeSet::new();
         if gives_up {
             let walk = self.settler_home_walks.entry(uid).or_default();
-            if walk.trail.insert(here) {
-                walk.new_ground = g.turn;
-            }
+            walk.trail.insert(here);
             left.clone_from(&walk.trail);
         }
+        let turned_back = Cell::new(false);
         let mut walked = false;
         for _ in 0..STEPS_IN_A_TURN {
             let Some(at) = g.units.get(&uid).map(|unit| unit.pos) else {
@@ -263,7 +266,11 @@ impl AdvancedAi {
                 return (self.founds_close_to_home(g, pid, uid, site) || walked).then_some(true);
             }
             let visible = self.battlefront_visibility(g, pid);
-            let allowed = |to: Pos| !left.contains(&to);
+            let allowed = |to: Pos| {
+                let back = left.contains(&to);
+                turned_back.set(turned_back.get() || back);
+                !back
+            };
             let next = Self::close_to_home_next_tile(g, pid, uid, site, &visible, allowed);
             let Some(to) = next else {
                 break;
@@ -271,17 +278,25 @@ impl AdvancedAi {
             if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
                 break;
             }
-            if gives_up {
+            if let Some(walk) = self.settler_home_walks.get_mut(&uid) {
+                walk.trail.insert(at);
                 left.insert(at);
             }
             walked = true;
+        }
+        if let Some(walk) = self.settler_home_walks.get_mut(&uid) {
+            if walked || !turned_back.get() {
+                walk.turned_back_since = None;
+            } else if walk.turned_back_since.is_none() {
+                walk.turned_back_since = Some(g.turn);
+            }
         }
         walked.then_some(true)
     }
 
     /// `near-home-walk-gives-up-a-stalled-site`: whether the ordinary routine
-    /// has this Settler. It has it from the turn the Settler has stood on no
-    /// new tile for `patience` turns, and its site is set aside then.
+    /// has this Settler. It has it from the turn the walk has been turned
+    /// back for `patience` turns in a row, and its site is set aside then.
     fn close_to_home_walk_is_released(&mut self, g: &Game, uid: u32, patience: u32) -> bool {
         let here = g.units[&uid].pos;
         let Some(walk) = self.settler_home_walks.get_mut(&uid) else {
@@ -290,24 +305,26 @@ impl AdvancedAi {
         if g.turn < walk.released_until {
             return true;
         }
-        if walk.trail.is_empty() {
+        // New ground, or no site of the rule's to give up: nothing to judge.
+        let held = self.settler_home_sites.get(&uid).copied();
+        if walk.trail.is_empty() || walk.trail.insert(here) || held.is_none() {
+            walk.turned_back_since = None;
             return false;
         }
-        if walk.trail.insert(here) {
-            walk.new_ground = g.turn;
-        }
-        let stalled = g.turn.saturating_sub(walk.new_ground);
-        if stalled < patience {
+        let (Some(since), Some(site)) = (walk.turned_back_since, held) else {
+            return false;
+        };
+        let turns = g.turn.saturating_sub(since);
+        if turns < patience {
             return false;
         }
         let rest = g.standard_duration(CLOSE_TO_HOME_RELEASE_STANDARD_TURNS);
         let until = g.turn + rest.max(1);
         walk.trail.clear();
-        walk.released_until = until;
-        let Some(site) = self.settler_home_sites.remove(&uid) else {
-            return true;
-        };
+        walk.turned_back_since = None;
         walk.given_up.insert(site);
+        walk.released_until = until;
+        self.settler_home_sites.remove(&uid);
         if self.settler_targets.get(&uid) == Some(&site) {
             self.settler_targets.remove(&uid);
             self.settler_relaxed_targets.remove(&uid);
@@ -316,9 +333,9 @@ impl AdvancedAi {
         dead.insert(site, until);
         think!(self.journal(), Expansion, Decision,
                "Settler gives up its walk to {site:?} close to home";
-               "near-home-walk-gives-up-a-stalled-site: {stalled} turns on ground it had already \
-                stood on; the site is set aside and the ordinary routine has the Settler until \
-                turn {until}; settler {uid}"; site);
+               "near-home-walk-gives-up-a-stalled-site: turned back {turns} turns in a row, the \
+                only step open was onto a tile it had left; the site is set aside and the \
+                ordinary routine has the Settler until turn {until}; settler {uid}"; site);
         true
     }
 
