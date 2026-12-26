@@ -52,7 +52,7 @@ DealItemTypes = { RESOURCES = "resources", FAVOR = "favor", GOLD = "gold", AGREE
 DealAgreementTypes = { MAKE_PEACE = "make_peace", OPEN_BORDERS = "open_borders" }
 DealProposalAction = {
 	PENDING = "pending", PROPOSED = "proposed", ACCEPTED = "accepted", REJECTED = "rejected",
-	ADJUSTED = "adjusted", EQUALIZE = "equalize", EQUALIZE_FAILED = "equalize_failed",
+	ADJUSTED = "adjusted", EQUALIZE = "equalize", EQUALIZE_FAILED = "equalize_failed", INSPECT = "inspect",
 }
 local iron = { ResourceType = "RESOURCE_IRON", Index = 43,
 	ResourceClassType = "RESOURCECLASS_STRATEGIC" }
@@ -262,6 +262,48 @@ for _, case in ipairs({
 	check(name .. ": logged as bought", field(event("deal_closed"), "want"), case.want)
 	check(name .. ": ...by our acceptance", field(event("deal_closed"), "finished"), nil)
 	check(name .. ": settled and closed", trade.pending[case.from] == nil and #closed, 1)
+end
+
+-- Mac Deity t30. Both refusals answered the screen's INSPECT. The
+-- ADJUSTED statement in that same frame answered our EQUALIZE.
+local function reply(action, to)
+	onStatement(5, 0, { StatementType = "MAKE_DEAL", SessionID = 5, DealAction = action,
+		RespondingToDealAction = to })
+end
+local function inspect(incoming, want)
+	local state = rival({ turn = 30, gold = 28, pay = 14, incoming = incoming })
+	trade.pending[5] = { direction = "buy", want = want, verb = "QUOTE", ceiling = 28, turn = TURN }
+	trade.ask(0, 5, "EQUALIZE", "buy", TURN)
+	onStatement(5, 0, { StatementType = "MAKE_DEAL", SessionID = 5 })
+	reply("rejected", "inspect")
+	return state
+end
+for _, item in ipairs({ { passage, "OPEN_BORDERS" }, { luxury(5, 11), "RESOURCES:11" } }) do
+	local state = inspect({ item[1], gold(14) }, item[2])
+	local asked = trade.sessions[5]
+	asked.reply_at = 123
+	reply("rejected", "inspect")
+	check(item[2] .. ": a repeated inspection leaves the quote open", #closed, 0)
+	reply("accepted", "inspect")
+	check(item[2] .. ": the original deadline stands", asked.reply_at, 123)
+	check(item[2] .. ": no offer or acceptance on inspection", table.concat(state.sends, " "), "equalize")
+	reply("adjusted", "equalize")
+	reply("adjusted", "equalize")
+	check(item[2] .. ": paid once", state.gold, 14)
+	check(item[2] .. ": the quote alone is accepted", table.concat(state.sends, " "), "equalize accepted")
+	check(item[2] .. ": logged as bought", field(event("deal_closed"), "want"), item[2])
+	check(item[2] .. ": settled and closed", trade.pending[5] == nil and #closed, 1)
+end
+for _, answer in ipairs({ "rejected", "equalize_failed", "over budget", "changed item" }) do
+	local items = { passage, gold(14) }
+	local state = inspect(items, "OPEN_BORDERS")
+	reply("rejected", "inspect")
+	local action = answer
+	if answer == "over budget" then items[2], action = gold(29), "adjusted"
+	elseif answer == "changed item" then items[1], action = luxury(5, 11), "adjusted" end
+	reply(action, "equalize")
+	check(answer .. ": no purchase", table.concat(state.sends, " "), "equalize")
+	check(answer .. ": the real answer closes", trade.pending[5] == nil and #closed, 1)
 end
 
 -- A quote that never comes: the second statement refuses again or fails.

@@ -163,7 +163,15 @@ class RivalsBuild(unittest.TestCase):
                                     (choice[2],)))
             self.assertEqual(modes[:3], [("mixed", "CIVVIS - Mixed AI Strategies"),
                                         ("firaxis", "Firaxis (original AI)"), ("split", "CIVVIS + Firaxis")])
-            self.assertEqual({k for k, _ in modes[3:]}, {"strong", "jack", *rivals.SPECIALISTS})
+            # Check the picker against the source roster, including rows
+            # without a victory contract and any future deployment agents.
+            source = (rivals.DATA.parent / "src/strategies.rs").read_text(encoding="utf-8")
+            rows = re.findall(r"PlayerStrategy \{([^{}]*)\}", source)
+            deployed = dict(re.search(r'id: "(\w+)",\s+handle: "(\w+)"', row).groups()
+                            for row in rows if "chassis: Chassis::Deployment" in row)
+            self.assertTrue(deployed)
+            self.assertEqual(dict(modes[3:]), {"strong": "Strongest", **deployed})
+            self.assertEqual(set(install.AI_FIX_LINEUPS), {"mixed", "strong", *deployed})
             # A leader's votes hold for every computer player: only for all-CIVVIS games.
             votes, = [a for a in mod.findall("./InGameActions/UpdateDatabase") if a.findtext("File") == "CivvisVotes.sql"]
             rule, picked, opening = mod.findall("./ActionCriteria/Criteria")
