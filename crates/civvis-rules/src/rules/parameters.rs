@@ -42,10 +42,17 @@ pub struct Parameters {
     pub religion_spread_trade_route_pressure_for_origin: f64,
     /// Pressure a religion loses around a unit of its own that is condemned.
     pub religion_spread_unit_capture: f64,
+    /// Science per resident, in hundredths. Older tables used 0.5 implicitly.
+    #[serde(default = "population_science")]
+    pub science_percentage_yield_per_pop: f64,
     /// Percent on a technology from an era the world has not reached.
     pub tech_cost_percent_change_after_game_era: f64,
     /// The most a paved way adds to a Trade Route's Gold, as a share.
     pub trade_route_transportation_efficiency_max_ratio: f64,
+}
+
+fn population_science() -> f64 {
+    50.0
 }
 
 /// One row of `Happinesses` and `Happinesses_XP1`.

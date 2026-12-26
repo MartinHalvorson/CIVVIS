@@ -7198,7 +7198,8 @@ impl Game {
         if may_have_great_works {
             self.add_housed_great_works_yields(cid, city, cs_mask, names, &mut ys);
         }
-        ys.science += 0.5 * city.pop as f64;
+        ys.science +=
+            (self.rules.parameters.science_percentage_yield_per_pop / 100.0) * f64::from(city.pop);
         ys.culture += 0.3 * city.pop as f64;
         ys
     }
