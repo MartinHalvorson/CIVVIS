@@ -476,7 +476,6 @@ impl Game {
             .values()
             .filter(|city| self.wdist(city.pos, center) <= PRESSURE_BURST_RANGE)
             .filter(|city| !self.observed_city_religion_markers.contains(&city.id))
-            .filter(|city| !self.city_ignores_foreign_religion(city, religion))
             .map(|city| city.id)
             .collect();
         for cid in reached {

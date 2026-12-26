@@ -15231,11 +15231,10 @@ impl Game {
             .ok_or_else(|| "no city in range".to_string())?;
         let previous_religion = self.city_religion(&self.cities[&cid]).map(str::to_string);
         let target_owner = self.cities[&cid].owner;
-        let pressure_ignored = self.city_ignores_foreign_religion(&self.cities[&cid], &religion);
         // Host majority/warning markers are not accumulated pressure. The
         // next snapshot can report a conversion; arithmetic on 100/60/50
         // markers cannot predict how many native charges it takes.
-        if !pressure_ignored && !self.observed_city_religion_markers.contains(&cid) {
+        if !self.observed_city_religion_markers.contains(&cid) {
             let (added, eviction) = self.religious_spread_effect(&u, target_owner != pid);
             let city = self.cities.get_mut(&cid).unwrap();
             for (faith, pressure) in city.pressure.iter_mut() {
@@ -15427,13 +15426,13 @@ impl Game {
         if !self.cities.values().any(|c| !c.pressure.is_empty()) {
             return;
         }
-        let sources: Vec<(Pos, String, f64, i32)> = self
+        let sources: Vec<(Pos, String, f64, i32, usize)> = self
             .cities
             .values()
             .filter_map(|c| {
                 self.city_religion(c).map(|r| {
                     let strength = self.passive_pressure_base(c, r)
-                        * (1.0 + self.belief_pressure_pct(r) / 100.0)
+                        * (1.0 + self.belief_pressure_pct(c, r) / 100.0)
                         * (1.0
                             + (self.governor_effect(
                                 c.owner,
@@ -15441,12 +15440,8 @@ impl Game {
                                 crate::name!("religious_pressure_pct"),
                             ) + self.city_active_project_effect(c, "religious_pressure_pct"))
                                 / 100.0);
-                    let range = (10.0
-                        * (1.0
-                            + self.religion_belief_effect(r, crate::name!("pressure_range_pct"))
-                                / 100.0))
-                        .floor() as i32;
-                    (c.pos, r.to_string(), strength, range)
+                    let range = self.pressure_range(c, r);
+                    (c.pos, r.to_string(), strength, range, c.owner)
                 })
             })
             .collect();
@@ -15469,13 +15464,14 @@ impl Game {
         for cid in targets {
             let cpos = self.cities[&cid].pos;
             let mut passive_hits: Vec<(usize, f64)> = Vec::new();
-            for (sidx, (spos, r, amt, range)) in sources.iter().enumerate() {
+            for (sidx, (spos, r, amt, range, presser)) in sources.iter().enumerate() {
                 if *spos != cpos
                     && self.wdist(*spos, cpos) <= *range
                     && !self.city_ignores_foreign_religion(&self.cities[&cid], r)
                     && !self.religious_alliance_blocks_pressure(&self.cities[&cid], r)
                 {
-                    passive_hits.push((sidx, *amt));
+                    let allied = self.allied_pressure(*presser, &self.cities[&cid]);
+                    passive_hits.push((sidx, *amt * allied));
                 }
             }
             if !passive_hits.is_empty() {
@@ -15515,12 +15511,7 @@ impl Game {
                         if let Some(religion) = self.city_religion(city) {
                             let amt = share
                                 * self.leader_route_pressure(route.owner)
-                                * (1.0
-                                    + self.governor_effect(
-                                        city.owner,
-                                        city.id,
-                                        crate::name!("religious_pressure_pct"),
-                                    ) / 100.0);
+                                * self.allied_pressure(city.owner, &self.cities[&cid]);
                             route_religions.push((religion.to_string(), amt));
                         }
                     }

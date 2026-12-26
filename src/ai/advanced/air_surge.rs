@@ -423,10 +423,7 @@ impl AdvancedAi {
     /// buys the target a treaty, and the next declaration pays the Formal War
     /// clock again.
     pub(crate) fn air_surge_holds_front(&self, g: &Game, pid: usize, other: usize) -> bool {
-        if !self.air_surge_2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || !g.is_at_war(pid, other)
-        {
+        if !self.air_surge_2 || !self.surge_plays_domination(g) || !g.is_at_war(pid, other) {
             return false;
         }
         let Some(plan) = self.air_surge_plan.as_ref() else {
@@ -845,7 +842,7 @@ impl AdvancedAi {
     /// starved of the metal takes the city that holds it: the surge aims at
     /// it and may open that war with its ground capture bodies alone.
     pub(crate) fn air_surge_metal_starved(&self, g: &Game, pid: usize) -> bool {
-        if !self.air_surge_2 || self.active_victory_target(g) != Some(VictoryTarget::Domination) {
+        if !self.air_surge_2 || !self.surge_plays_domination(g) {
             return false;
         }
         let Some(metal) = Self::air_surge_metal(g, pid) else {
@@ -953,7 +950,7 @@ impl AdvancedAi {
     /// at Egypt and Brazil; game 5 lost the same way at turn 152. When a
     /// rival's clock is the threat, the wing is aimed where the denial war is.
     pub(crate) fn air_surge_denial_rival(&self, g: &Game, pid: usize) -> Option<usize> {
-        if !self.air_surge_2 || self.active_victory_target(g) != Some(VictoryTarget::Domination) {
+        if !self.air_surge_2 || !self.surge_plays_domination(g) {
             return None;
         }
         self.actionable_victory_denial(g, pid)
@@ -990,7 +987,9 @@ impl AdvancedAi {
             // A stand-down whose cause is still true must not be undone by the
             // very call that recorded it. See `AIR_SURGE_ABORT_COOLDOWN`.
             || g.turn < self.air_surge_cooldown_until
-            || g.turn < self.peace_until
+            // Planning one breaks no treaty: the wing is some fifty turns out,
+            // and the declaration still waits for a legal target.
+            || (g.turn < self.peace_until && !self.surge_outlasts_a_setback(g, pid))
             || g.player_city_ids(pid).len() < 2
             || g.emergency_objective(pid).is_some()
             || Self::air_surge_bomber(g, pid).is_none()
@@ -1264,7 +1263,7 @@ impl AdvancedAi {
         context: &AirSurgeObjectiveContext,
     ) -> f64 {
         let ground = self.campaign_city_value(g, pid, city, GrandStrategy::Conquest);
-        if !self.air_surge_2 || self.active_victory_target(g) != Some(VictoryTarget::Domination) {
+        if !self.air_surge_2 || !self.surge_plays_domination(g) {
             return ground;
         }
         let walls = self
@@ -1308,10 +1307,29 @@ impl AdvancedAi {
         ground - wall_terms * AIR_SURGE_WALL_DISCOUNT - capital - metal - denial
     }
 
+    /// Whether the surge plays by Domination's rules: the seat's own lane, or
+    /// the surge a conquest left behind when it was handed over on the live
+    /// clock. That one kept its plan (#10032) but lost its research, its next
+    /// target after a peace and its Aluminum, which all read the lane.
+    pub(crate) fn surge_plays_domination(&self, g: &Game) -> bool {
+        self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            || self.conquest_surge_appointed.is_some()
+    }
+
+    /// On the live clock a conquest has until turn 119 to have a wing under
+    /// way, so a threatened city does not cancel its plan and the turns after a
+    /// peace do not stop it from making one. In 96 Hot Seat tables against RHAI
+    /// v5, 99 Domination seats: the threat cancelled 22 of 83 plans, the wait
+    /// kept 31 seats without one at the hand-over, and those took 0.3 cities
+    /// where a seat with a plan took 2.3.
+    fn surge_outlasts_a_setback(&self, g: &Game, pid: usize) -> bool {
+        self.surge_plays_domination(g) && self.conquest_keeps_the_live_clock(g, pid)
+    }
+
     /// `air-surge-2`, Domination lane: a replacement objective for a surge
     /// that has not declared yet, with the appointment's clocks carried over.
     fn air_surge_reaim(&self, g: &Game, pid: usize, plan: &AirSurge) -> Option<AirSurge> {
-        if !self.air_surge_2 || self.active_victory_target(g) != Some(VictoryTarget::Domination) {
+        if !self.air_surge_2 || !self.surge_plays_domination(g) {
             return None;
         }
         let mut next = self.choose_air_surge(g, pid)?;
@@ -1392,7 +1410,7 @@ impl AdvancedAi {
             let urgent_counter = at_war
                 && plan.declared_turn.is_none()
                 && !plan.opened_at_war
-                && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+                && self.surge_plays_domination(g)
                 && self.urgent_victory_threat(g, plan.target_player)
                 && self.threatened_city(g, pid).is_none();
             // ★★ A DECLARATION IS IN FLIGHT FOR ONE HOST FRAME. Live King
@@ -1547,7 +1565,7 @@ impl AdvancedAi {
                 self.record_air_surge_abort(g, "the seat is back in its own race");
                 ended = true;
             } else if at_war && plan.declared_turn.is_none() && !plan.opened_at_war {
-                if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
+                if self.surge_plays_domination(g) {
                     // The rival's declaration removes our diplomatic wait; it
                     // does not make the already funded wing or capture body
                     // obsolete. Exploit still waits for readiness before it
@@ -1616,7 +1634,10 @@ impl AdvancedAi {
                             plan.recovery_assessments = 0;
                         }
                     }
-                    if !fighting && plan.recovery_assessments >= AIR_SURGE_RECOVERY_LIMIT {
+                    if !fighting
+                        && plan.recovery_assessments >= AIR_SURGE_RECOVERY_LIMIT
+                        && !self.surge_outlasts_a_setback(g, pid)
+                    {
                         self.record_air_surge_abort(
                             g,
                             "home Recovery persisted for two assessments",
@@ -1644,6 +1665,7 @@ impl AdvancedAi {
                 }
             }
             if ended {
+                self.conquest_surge_appointed = None;
                 self.air_surge_plan = None;
                 self.air_surge_status = AirSurgeStatus::default();
             }
@@ -1754,7 +1776,7 @@ impl AdvancedAi {
     /// neither the wing nor the army modernizing).
     pub(crate) fn air_surge_lane_beeline(&self, g: &Game, pid: usize) -> bool {
         self.air_surge_2
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            && self.surge_plays_domination(g)
             && !g.players[pid]
                 .techs
                 .contains(&Name::new(AIR_SURGE_GOAL_TECH))
@@ -1819,7 +1841,7 @@ impl AdvancedAi {
             || v.religious
             || v.diplomatic
             || crate::mirror::modeled_major_player_count(g) != 2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !self.surge_plays_domination(g)
             || g.players[pid]
                 .techs
                 .contains(&Name::new(AIR_SURGE_GOAL_TECH))
@@ -1907,7 +1929,7 @@ impl AdvancedAi {
             // their nearer-upgrade rules; immediate defence and fuel still win.
             let techs = &g.players[pid].techs;
             if !self.air_surge_2
-                || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+                || !self.surge_plays_domination(g)
                 || !techs.contains(&crate::name!("education"))
                 || !techs.contains(&crate::name!("ballistics"))
                 || techs.contains(&crate::name!("industrialization"))
@@ -1952,7 +1974,7 @@ impl AdvancedAi {
         // landed at turn 145, about twenty turns late. For a Domination seat
         // the wing is the modernization, so the ground ladder only interrupts
         // it to defend a home city.
-        let domination_beeline = self.active_victory_target(g) == Some(VictoryTarget::Domination)
+        let domination_beeline = self.surge_plays_domination(g)
             && (self.air_surge_plan.is_some() || lane_beeline)
             && self.threatened_city(g, pid).is_none();
         if self.air_surge_2
@@ -1960,7 +1982,7 @@ impl AdvancedAi {
             && Self::air_surge_missing_techs(g, pid) > 1
             && !g.players[pid].techs.contains(&crate::name!("composites"))
             && self.wartime_modernization_tech(g, pid).is_some_and(|goal| {
-                let supplied_air = self.active_victory_target(g) == Some(VictoryTarget::Domination)
+                let supplied_air = self.surge_plays_domination(g)
                     && self.air_surge_metal_ready(g, pid)
                     && self.threatened_city(g, pid).is_none()
                     && Self::air_surge_upgrade_lacks_fuel(g, pid, goal);
@@ -1982,7 +2004,7 @@ impl AdvancedAi {
     /// opportunity predicate, not a fresh ranking of every enemy city.
     fn air_surge_follow_open_foothold(&mut self, g: &Game, pid: usize, plan: &StrategicPlan) {
         if !self.air_surge_2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !self.surge_plays_domination(g)
             || plan.strategy != GrandStrategy::Conquest
             || plan.threatened_city.is_some()
             || !self.air_surge_status.wing_ready()
@@ -2100,7 +2122,7 @@ impl AdvancedAi {
         let surge = self.air_surge_plan.as_ref()?;
         let declared = surge.declared_turn?;
         if !self.air_surge_2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !self.surge_plays_domination(g)
             || surge.phase != AirSurgePhase::Exploit
             || g.turn.saturating_sub(declared) >= 3
             || g.turn < declared
@@ -2163,7 +2185,7 @@ impl AdvancedAi {
     /// starved one keeps its metal; a counter-surge adopts only a city of the
     /// rival it is already fighting.
     pub(crate) fn air_surge_adopt_campaign(&mut self, g: &Game, pid: usize, plan: &StrategicPlan) {
-        if !self.air_surge_2 || self.active_victory_target(g) != Some(VictoryTarget::Domination) {
+        if !self.air_surge_2 || !self.surge_plays_domination(g) {
             return;
         }
         let Some(surge) = self.air_surge_plan.as_ref() else {
@@ -2282,7 +2304,7 @@ impl AdvancedAi {
     }
 
     fn air_surge_field_slot_requirement(&self, g: &Game, pid: usize) -> Option<Name> {
-        if self.active_victory_target(g) != Some(VictoryTarget::Domination) {
+        if !self.surge_plays_domination(g) {
             return None;
         }
         let needs_field = self.air_surge_plan.as_ref().map_or_else(
@@ -2477,7 +2499,7 @@ impl AdvancedAi {
         held: &[Option<u32>],
     ) -> bool {
         if !self.air_surge_2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !self.surge_plays_domination(g)
             || !Self::air_surge_slow_sensitive(g, pid, item)
         {
             return false;
@@ -2570,7 +2592,7 @@ impl AdvancedAi {
         wants_field: bool,
         held: &[Option<u32>],
     ) -> bool {
-        if !self.air_surge_2 || self.active_victory_target(g) != Some(VictoryTarget::Domination) {
+        if !self.air_surge_2 || !self.surge_plays_domination(g) {
             return false;
         }
         let mut best: Option<(f64, u32, Item, f64)> = None;
@@ -2924,7 +2946,7 @@ impl AdvancedAi {
         target: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        if self.active_victory_target(g) != Some(VictoryTarget::Domination)
+        if !self.surge_plays_domination(g)
             || plan.strategy != GrandStrategy::Conquest
             || plan.target_player != Some(target)
             || plan.threatened_city.is_some()
@@ -3030,12 +3052,11 @@ impl AdvancedAi {
             // ready. Release the declaration hold without throwing away its
             // research and production. Ordinary diplomacy still checks the
             // army, treasury, and peace deadline before opening this war.
-            if self.active_victory_target(g) == Some(VictoryTarget::Domination)
-                && self.threatened_city(g, pid).is_none()
-            {
+            if self.surge_plays_domination(g) && self.threatened_city(g, pid).is_none() {
                 return false;
             }
             self.record_air_surge_abort(g, "victory denial superseded the surge");
+            self.conquest_surge_appointed = None;
             self.air_surge_plan = None;
             self.air_surge_status = AirSurgeStatus::default();
             return false;
@@ -3049,7 +3070,7 @@ impl AdvancedAi {
         // army, the treasury and the peace deadline; the wing keeps its
         // research and production and joins the war when it is ready.
         if plan.phase != AirSurgePhase::Strike
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            && self.surge_plays_domination(g)
             && self.threatened_city(g, pid).is_none()
             && Self::air_surge_ground_overwhelms(g, pid, target)
         {
@@ -3067,7 +3088,7 @@ impl AdvancedAi {
         // `air_surge_join_declared_war`. The hold resumes in Arm, when the
         // bombers are being built.
         if plan.phase == AirSurgePhase::Beeline
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            && self.surge_plays_domination(g)
             && self.threatened_city(g, pid).is_none()
         {
             return false;
@@ -3157,9 +3178,7 @@ impl AdvancedAi {
     /// Record that actual war so maintenance does not mistake it for an
     /// opponent interrupting the appointment on the next observed board.
     pub(crate) fn air_surge_join_declared_war(&mut self, g: &Game, pid: usize, target: usize) {
-        if self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || !g.is_at_war(pid, target)
-        {
+        if !self.surge_plays_domination(g) || !g.is_at_war(pid, target) {
             return;
         }
         let Some(plan) = self.air_surge_plan.as_mut().filter(|plan| {

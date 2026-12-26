@@ -2610,11 +2610,9 @@ fn god_of_war_pays_half_a_kills_strength_within_eight_of_any_holy_site() {
 }
 
 /// God of Healing lifts the rate on the Holy Site's own plot and the ring
-/// around it (`MinRange 0`), and only for the empire that owns the district —
-/// the shipped text says "your Holy Site district", which the requirement set
-/// does not spell out.
+/// around it (`MinRange 0`), whoever owns the district.
 #[test]
-fn god_of_healing_lifts_the_rate_beside_our_own_holy_site() {
+fn god_of_healing_lifts_the_rate_beside_any_working_holy_site() {
     let (mut game, cities) = game_with_capitals(91_850);
     let holy_site = place_district(&mut game, cities[0], "holy_site");
     let beside = game
@@ -2644,17 +2642,15 @@ fn god_of_healing_lifts_the_rate_beside_our_own_holy_site() {
     assert_eq!(healed[1] - bare[1], 30, "and every plot adjacent to it");
     assert_eq!(healed[2] - bare[2], 0, "and nothing further out");
 
-    // A rival's Holy Site is not ours, and the belief says "your".
+    // The game's test does not ask whose it is, only that it works.
     let (mut rival, cities) = game_with_capitals(91_851);
     let theirs = place_district(&mut rival, cities[1], "holy_site");
     let ours = rival.spawn_test_unit("warrior", 0, theirs);
     let bare = rival.unit_heal_rate(ours);
     rival.players[0].pantheon = Some("god_of_healing".to_string());
-    assert_eq!(
-        rival.unit_heal_rate(ours) - bare,
-        0,
-        "a rival's Holy Site does not heal our army"
-    );
+    assert_eq!(rival.unit_heal_rate(ours) - bare, 30);
+    rival.map.tiles.get_mut(&theirs).unwrap().pillaged = true;
+    assert_eq!(rival.unit_heal_rate(ours), bare);
 }
 
 #[test]
