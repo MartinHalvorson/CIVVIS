@@ -64,6 +64,7 @@ local function gate(cfg, opts)
 			end
 			if sql:find("^ATTACH") then
 				h.attaches[#h.attaches + 1] = sql
+				if opts.onAttach then opts.onAttach(opts, h) end
 				if opts.attachFails then error("database civvis is already in use") end
 				return {}
 			end
@@ -118,10 +119,10 @@ assert(gate(PERSON, { hotseat = true, attachFails = true, query = rows(1) }).H.l
 	"an alias another context attached first is read through")
 
 -- Check the file as well as the alias before the first read in a context.
-local function attached(path, file)
+local function attached(path, file, name)
 	return gate({ RequireHarness = true, OrdersDb = path, HarnessRun = "hs-test" }, {
 		hotseat = true, query = rows(1), files = {
-			{ name = "main", file = "game" }, { name = "civvis", file = file } } })
+			{ name = "main", file = "game" }, { name = name or "civvis", file = file } } })
 end
 local linked = attached(PERSON.OrdersDb, PERSON.OrdersDb)
 assert(linked.H.live() and #linked.attaches == 0 and #linked.queries == 1)
@@ -129,6 +130,26 @@ local win = attached("D:/My Games/turns.sqlite", [[D:\My Games\turns.sqlite]])
 assert(win.H.live() and #win.attaches == 0)
 local stale = attached(PERSON.OrdersDb, "/previous/session.sqlite")
 assert(not stale.H.live() and #stale.attaches == 0 and #stale.queries == 0)
+-- The native query accepted the wrong file when a different context owned
+-- CiVVis, even though SQLite refused to attach another database as civvis.
+local occupied = attached(PERSON.OrdersDb, "/previous/session.sqlite", "CiVVis")
+assert(not occupied.H.live() and #occupied.attaches == 0 and #occupied.queries == 0,
+	"a differently spelled stale alias must not lend us its heartbeat")
+local sameWin = attached("D:/My Games/turns.sqlite", [[d:\MY GAMES\turns.sqlite]], "CivVis")
+assert(sameWin.H.live() and #sameWin.attaches == 0, "the same Windows path reuses the connection")
+local differentMac = attached("/Games/orders.sqlite", "/games/orders.sqlite")
+assert(not differentMac.H.live(), "preserve case on paths without a Windows drive")
+local displaced = gate(PERSON, { hotseat = true, query = rows(1),
+	files = { { name = "main", file = "game" } },
+	onAttach = function(opts) opts.files[2] = { name = "civvis", file = "/previous.sqlite" } end })
+assert(not displaced.H.live() and #displaced.queries == 0, "check the actual file after ATTACH")
+local changes = { { name = "main", file = "game" }, { name = "civvis", file = PERSON.OrdersDb } }
+local moved = gate(PERSON, { hotseat = true, query = rows(1), files = changes })
+assert(moved.H.live())
+changes[2].file, moved.now = "/previous.sqlite", 104
+assert(not moved.H.live() and #moved.queries == 1, "a later reading checks the owner again")
+changes[2].file, moved.now = PERSON.OrdersDb, 108
+assert(moved.H.live(), "a restored owner can resume")
 local hidden = gate(PERSON, { hotseat = true, query = rows(1), noList = true })
 assert(hidden.H.live() and #hidden.attaches == 1)
 
@@ -150,6 +171,12 @@ flaky.ready, flaky.now = true, 104
 assert(flaky.H.live() == true and #flaky.attaches == 2, "a failed first ATTACH is retried")
 flaky.now = 108
 assert(flaky.H.live() == true and #flaky.attaches == 2, "and a working one is not repeated")
+local noAnswer = gate(PERSON, { hotseat = true, noList = true, query = function(_, h)
+	return #h.attaches == 1 and {} or { { age = 1 } }
+end })
+assert(not noAnswer.H.live())
+noAnswer.now = 104
+assert(noAnswer.H.live() and #noAnswer.attaches == 2, "an empty first result cannot pin a failed ATTACH")
 -- A harness stopping is seen on the next reading.
 local stopping = gate(PERSON, { hotseat = true, query = function(_, h)
 	return h.stopped and {} or { { age = 1 } }
@@ -191,6 +218,10 @@ ctx2.env.ExposedMembers = sharedExposed
 assert(ctx1.H.live() == true and #ctx1.queries == 1)
 ctx2.now = 101.5
 assert(ctx2.H.live() == true and #ctx2.queries == 0, "second context reuses fresh shared cache")
+local otherFile = attached("/other.sqlite", PERSON.OrdersDb)
+otherFile.env.ExposedMembers = sharedExposed
+otherFile.now = 102
+assert(not otherFile.H.live(), "a matching run name does not share a heartbeat between files")
 ctx2.now = 104.0
 assert(ctx2.H.live() == true and #ctx2.queries == 1, "expired shared cache re-queries SQLite")
 print("ok   CivvisHarness")

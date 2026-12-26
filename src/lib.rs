@@ -47,13 +47,14 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 static GLOBAL: pools::Pooled<std::alloc::System> = pools::Pooled::new(std::alloc::System);
 
 pub use civvis_foundation::{
-    effect_map, explored_set, fractal, hex, idmap, name, reasoning, rng, shared_sort, specmap,
-    sphere, think, Pos,
+    effect_map, explored_set, fractal, hex, idmap, name, name_set, reasoning, rng, shared_sort,
+    specmap, sphere, think, Pos,
 };
 pub(crate) use civvis_foundation::{fast_map, small_list};
 pub use civvis_mapgen::{historical_terrain, mapgen, trafalgar};
 pub use civvis_rules::{
-    city_states, civ6, historical_scenarios, leader_roster, mods, pedia, rules, setup, validate,
+    city_states, civ6, historical_scenarios, leader_roster, mods, pedia, rules, setup, shown_names,
+    validate,
 };
 pub use civvis_world::world;
 

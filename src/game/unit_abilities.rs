@@ -46,6 +46,7 @@ pub(in crate::game) enum UnitAbility {
     MalonRaider,
     Mountie,
     Mustang,
+    Nihang,
     Redcoat,
     RoughRider,
     SabumKibittum,
@@ -75,6 +76,7 @@ impl UnitAbility {
             "llanero" => Self::Llanero,
             "malon_raider" => Self::MalonRaider,
             "mountie" => Self::Mountie,
+            "nihang" => Self::Nihang,
             "p51_mustang" => Self::Mustang,
             "redcoat" => Self::Redcoat,
             "rough_rider" => Self::RoughRider,
@@ -120,7 +122,7 @@ impl Game {
                         && self.rules.units[other.kind].class == "religious"
                 }) > 0 =>
             {
-                10.0
+                self.rules.abilities.conquistador_specific_unit_combat
             }
             // `HUSZAR_ALLIES_COMBAT_BONUS`.
             UnitAbility::Huszar => {
@@ -133,15 +135,27 @@ impl Game {
             }
             // `BLACK_ARMY_ADJACENT_LEVY`.
             UnitAbility::BlackArmy => {
-                3.0 * self.beside(u, false, |other| {
-                    other.owner == u.owner && other.levied_from.is_some()
-                }) as f64
+                self.rules.abilities.black_army_adjacent_levy
+                    * self.beside(u, false, |other| {
+                        other.owner == u.owner && other.levied_from.is_some()
+                    }) as f64
             }
             // `LLANERO_ADJACENCY_STRENGTH`.
             UnitAbility::Llanero => {
                 2.0 * self.beside(u, false, |other| {
                     other.owner == u.owner && other.kind == u.kind
                 }) as f64
+            }
+            // `NIHANG_FLANKED_BONUS`, Tegh: `PLOT_UNIT_FLANKED` counts the
+            // fighting units of anybody else beside it, at war or not, and
+            // asks for two.
+            UnitAbility::Nihang if !u.promotions.is_empty() => {
+                let tegh = self.promotion_effect(u, crate::name!("combat_when_flanked"));
+                let flanked = tegh > 0.0
+                    && self.beside(u, false, |other| {
+                        other.owner != u.owner && self.rules.units[other.kind].class == "military"
+                    }) > 1;
+                f64::from(u8::from(flanked)) * tegh
             }
             // `JONG_BONUS_IN_FORMATION`.
             UnitAbility::Jong if u.linked_to.is_some() => 5.0,
@@ -199,28 +213,40 @@ impl Game {
             // `KHEVSURETI_HILLS_BUFF`.
             UnitAbility::Khevsureti if tile.hills => 7.0,
             // `ROUGH_RIDER_BONUS_ON_HILLS`.
-            UnitAbility::RoughRider if tile.hills => 10.0,
+            UnitAbility::RoughRider if tile.hills => {
+                self.rules.abilities.rough_rider_bonus_on_hills
+            }
             // `HIGHLANDER_COMBAT_BONUS_FOREST_AND_HILLS`, a TEST_ANY of the two.
             UnitAbility::Highlander
                 if tile.hills || tile.feature.is_some_and(|feature| feature == "forest") =>
             {
                 5.0
             }
-            // `REDCOAT_FOREIGN_COMBAT`.
-            UnitAbility::Redcoat if self.on_foreign_continent(u.owner, ground) => 10.0,
+            // `REDCOAT_FOREIGN_COMBAT`: anywhere but the home continent, and
+            // the sea belongs to none.
+            UnitAbility::Redcoat
+                if self
+                    .home_continent(u.owner)
+                    .is_some_and(|home| tile.continent != Some(home)) =>
+            {
+                self.rules.abilities.redcoat_foreign_combat
+            }
             // `GARDE_CONTINENT_COMBAT`.
-            UnitAbility::GardeImperiale if self.on_home_continent(u.owner, ground) => 10.0,
+            UnitAbility::GardeImperiale if self.on_home_continent(u.owner, ground) => {
+                self.rules.abilities.garde_continent_combat
+            }
             // `DIGGER_BONUS_ON_COAST` and `DIGGER_NON_DOMESTIC_BONUS`.
             UnitAbility::Digger => {
+                let amounts = &self.rules.abilities;
                 let coast = if self.on_the_coast(ground, tile) {
-                    10.0
+                    amounts.digger_bonus_on_coast
                 } else {
                     0.0
                 };
                 let abroad = if self.territory_owner_at(ground) == Some(u.owner) {
                     0.0
                 } else {
-                    5.0
+                    amounts.digger_non_domestic_bonus
                 };
                 coast + abroad
             }
@@ -307,10 +333,11 @@ impl Game {
             {
                 17.0
             }
-            // `HULCHE_BONUS_VS_WOUNDED_UNITS`.
-            UnitAbility::Hulche if opponent.hp < 100 => 5.0,
+            // `HULCHE_BONUS_VS_WOUNDED_UNITS`: `OPPONENT_IS_WOUNDED` looks at
+            // the defender alone, so a Hul'che under attack has nothing.
+            UnitAbility::Hulche if attacking && opponent.hp < 100 => 5.0,
             // `DROMON_COMBAT_STRENGTH_AGAINST_UNITS`: all but a district.
-            UnitAbility::Dromon => 10.0,
+            UnitAbility::Dromon => self.rules.abilities.dromon_combat_strength_against_units,
             _ => 0.0,
         }
     }
@@ -346,8 +373,9 @@ impl Game {
     #[inline]
     pub(super) fn ability_against_district(&self, u: &Unit) -> f64 {
         let ability = match self.ability_of(u) {
-            // `GAESATAE_STRONG_AGAINST_DISTRICTS`, `HYPASPIST_SIEGE_BONUS`.
-            Some(UnitAbility::Gaesatae | UnitAbility::Hypaspist) => 5.0,
+            // `GAESATAE_STRONG_AGAINST_DISTRICTS`.
+            Some(UnitAbility::Gaesatae) => 5.0,
+            Some(UnitAbility::Hypaspist) => self.rules.abilities.hypaspist_siege_bonus,
             // `ZEVEN_PROVINCIEN_BONUS_VS_DEF_DISTRICTS`.
             Some(UnitAbility::DeZevenProvincien) => 7.0,
             // `UNIT_STRONG_WHEN_ATTACKING`, whatever it attacks.
@@ -364,7 +392,7 @@ impl Game {
     #[inline]
     pub(super) fn ability_struck_in_melee(&self, u: &Unit) -> f64 {
         if self.ability_of(u) == Some(UnitAbility::Berserker) && !self.is_embarked(u) {
-            -5.0
+            self.rules.abilities.unit_weak_when_defending
         } else {
             0.0
         }
@@ -380,8 +408,8 @@ impl Game {
         }
     }
 
-    /// `VARU_NEGATIVE_COMBAT` and `TOA_NEGATIVE_COMBAT`: 5 off a unit for an
-    /// enemy's Varu beside it and 5 for a Toa. Each is one modifier with a
+    /// `VARU_NEGATIVE_COMBAT` and `TOA_NEGATIVE_COMBAT`: what an enemy's Varu
+    /// beside a unit takes from it, and a Toa. Each is one modifier with a
     /// `SubjectStackLimit` of 1, so a second of the same kind takes no more.
     pub(super) fn enemy_beside_penalty(&self, u: &Unit) -> f64 {
         if !self
@@ -405,7 +433,10 @@ impl Game {
                 *seen = *seen || self.is_at_war(other.owner, u.owner);
             }
         }
-        5.0 * f64::from(u8::from(varu) + u8::from(toa))
+        let amounts = &self.rules.abilities;
+        let worth = |beside: bool, amount: f64| if beside { -amount } else { 0.0 };
+        worth(varu, amounts.varu_negative_combat_modifier)
+            + worth(toa, amounts.toa_negative_combat_modifier)
     }
 
     /// `ADJUST_UNIT_POST_COMBAT_YIELD` of the unit that won: a Mandekalu's Gold,

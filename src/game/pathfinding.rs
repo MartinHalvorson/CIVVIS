@@ -248,7 +248,7 @@ impl TravRuleFlags {
         } else {
             let by_ocean = if (tf & TRAV_T_OCEAN) != 0 { 0b10 } else { 0b11 };
             let mut mask = (by_ocean << 4) | (by_ocean << 2);
-            if tile.wonder == Some(self.golden_gate_bridge) {
+            if tile.still_walked || tile.wonder == Some(self.golden_gate_bridge) {
                 mask |= by_ocean;
             }
             mask
