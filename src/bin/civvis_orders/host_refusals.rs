@@ -837,7 +837,8 @@ pub(super) struct HostOrderRefusals {
     /// verified. See `formation_refusals`.
     pub(super) failed_on: std::collections::BTreeMap<OrderIdentity, u32>,
     /// By host player: the refused ask's turn and the opinion before it.
-    pub(super) friendship_opinion_at_refusal: std::collections::BTreeMap<usize, (u32, Option<f64>)>,
+    pub(super) friendship_opinion_at_refusal:
+        std::collections::BTreeMap<usize, super::friendship_refusals::RefusedWhile>,
     pub(super) settler_detour: super::native_settler_detour::History,
     pub(super) aluminum_barter: super::native_aluminum_barter::AluminumBarterHistory,
     war_permissions: std::collections::BTreeMap<i64, bool>,

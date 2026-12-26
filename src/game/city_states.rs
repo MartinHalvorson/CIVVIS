@@ -1092,22 +1092,18 @@ impl Game {
                 continue;
             }
             self.transfer_unit_owner(unit_id, minor);
-            let current_pos = {
-                let unit = self.units.get_mut(&unit_id).unwrap();
-                unit.levied_from = None;
-                unit.levied_until = 0;
-                unit.moves_left = 0.0;
-                unit.acted = true;
-                unit.pos
-            };
-            let kind = self.units[&unit_id].kind;
-            let occupied = self.rules.units[kind].domain.as_deref() != Some("air")
-                && self.unit_ids_at(current_pos).iter().any(|other| {
-                    *other != unit_id
-                        && self.units[other].owner == minor
-                        && self.shares_stacking_layer(kind, self.units[other].kind)
-                });
-            if occupied {
+            let unit = self.units.get_mut(&unit_id).unwrap();
+            unit.levied_from = None;
+            unit.levied_until = 0;
+            unit.moves_left = 0.0;
+            unit.acted = true;
+            // The unit can lose the right to garrison its former employer's
+            // city. If it stays there, a rival can levy that same soldier
+            // and march a second one onto it when taking the city. Check the
+            // tile as the returning owner, just as when a city changes hands.
+            if self.rules.units[unit.kind].domain.as_deref() != Some("air")
+                && !self.may_stay_put(unit_id)
+            {
                 // To the nearest tile it may stand on, as a unit that closing
                 // borders turn out.
                 match self.border_displacement_destination(unit_id, None) {
