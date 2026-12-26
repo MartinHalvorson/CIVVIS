@@ -4,35 +4,29 @@
   "mode": "paired",
   "hosted_run_id": 52017181570,
   "commit": "394f63ebcab2",
-  "games": 600,
-  "pairs": 300,
-  "changed_pairs": 300,
-  "seed_windows": [
-    [
-      97500000,
-      97500149
-    ],
-    [
-      97600000,
-      97600149
-    ]
+  "games": 300,
+  "pairs": 150,
+  "seats": 300,
+  "seed_window": [
+    97500000,
+    97500149
   ],
   "genes": [
     {
       "tag": "obsolete-army-holds-its-upgrade-gold",
-      "pairs": 300,
-      "n_off": 300,
-      "n_on": 300,
-      "win_off": 0.4166666666666667,
-      "win_on": 0.49,
+      "pairs": 150,
+      "seats": 300,
+      "n_off": 150,
+      "n_on": 150,
+      "win_off": 0.4066666666666667,
+      "win_on": 0.48,
       "win_delta_pp": 7.333333333333333,
-      "win_se_pp": 2.5946232602257715,
-      "win_z": 2.826357662690198,
-      "share_delta_pp": 0.04342335505536039,
-      "share_se_pp": 0.10905583562560753,
-      "share_z": 0.39817543743770184,
-      "adjusted_se_pp": 2.5946232602257715,
-      "block_confirmation": "confirmed-helps",
+      "win_se_pp": 4.024162665739061,
+      "win_z": 1.8223252742161515,
+      "share_delta_pp": 0.06189174588064018,
+      "share_se_pp": 0.14837914737752406,
+      "share_z": 0.41711889422822845,
+      "adjusted_se_pp": 4.024162665739061,
       "read": "+"
     }
   ]
