@@ -234,6 +234,10 @@ impl AdvancedAi {
             // No-op with the gene off.
             .or_else(|| self.diplo_statue_civic_goal(g, pid))
             .or_else(|| self.native_heritage_civic(g, pid, plan, available))
+            // `feudalism-before-the-second-government`: unlock Serfdom (+2
+            // Builder charges), Feudal Contract, and Farm triangles ahead of
+            // the Tier-2 government climb. Exact no-op while off.
+            .or_else(|| self.feudalism_before_second_government_goal(g, pid))
             // Route optional `the_enlightenment` on Science seats once
             // >= 3 Campus cities qualify (`adj >= 4` or `pop >= 13`) and
             // early survival / tier-2 government are secured, without

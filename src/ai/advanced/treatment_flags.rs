@@ -1184,6 +1184,10 @@ impl AdvancedAi {
         /// option B World Congress targeting and peacetime heretic hunt; see
         /// `advanced/world_religion_condemns_2.rs`.
         world_religion_condemns_the_faith_2 => enable_world_religion_condemns_the_faith_2, disable_world_religion_condemns_the_faith_2;
+        /// Opt-in gene `feudalism-before-the-second-government`: after
+        /// Political Philosophy, research Feudalism ahead of the Tier-2
+        /// government climb; see `advanced/feudalism_before_second_gov.rs`.
+        feudalism_before_the_second_government => enable_feudalism_before_the_second_government, disable_feudalism_before_the_second_government;
     }
 
     toggles! {

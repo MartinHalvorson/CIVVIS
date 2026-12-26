@@ -9283,6 +9283,11 @@ pub struct AdvancedAi {
     /// a Domination seat or at war with a major. See
     /// `advanced/wanted_deposit_outruns_the_near_job.rs`. Opt-in.
     wanted_deposit_outruns_the_near_job: bool,
+    /// `feudalism-before-the-second-government`: after Political Philosophy,
+    /// research Feudalism ahead of the Tier-2 government climb to unlock
+    /// Serfdom (+2 Builder charges), Feudal Contract, and Farm triangles.
+    /// See `advanced/feudalism_before_second_gov.rs`. Opt-in.
+    feudalism_before_the_second_government: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -10534,6 +10539,9 @@ mod home_counterspy;
 /// `hopeless-duel-plays-for-score`: a hopeless duel plays the Score lane.
 /// See `advanced/hopeless_duel_plays_for_score.rs`.
 mod hopeless_duel_plays_for_score;
+/// `feudalism-before-the-second-government`: see
+/// `advanced/feudalism_before_second_gov.rs`.
+mod feudalism_before_second_gov;
 /// Walls nothing we field or can build will open. See
 /// `advanced/hopeless_walls.rs`.
 mod hopeless_walls;
