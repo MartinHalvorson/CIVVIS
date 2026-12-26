@@ -209,7 +209,10 @@ local function direct(cities, options)
                 assert(name == "VICTORY_DIPLOMATIC")
                 return options.votes ~= false
             end,
-            GetGreatPeople = options.people and constant({GetTimeline = constant(options.people)})},
+            GetGreatPeople = options.people and constant({GetTimeline = function()
+                options.timelines = (options.timelines or 0) + 1
+                return options.people
+            end})},
         eligible = constant(options.eligible ~= false), CityOperationTypes = OPERATIONS, CityOperationResults = {PLOTS = "plots"},
         CityCommandResults = {FAILURE_REASONS = "reasons"},
         DirectionTypes = {NUM_DIRECTION_TYPES = 6}, PlayerManager = {GetAliveMajors = constant({major(0), major(1, 19), major(2, options.points)})},
@@ -787,6 +790,16 @@ race({{now = "UNIT_WARRIOR", can = {SHOP}, pace = 5}}, early({match = match}), {
 local GRANTS, WORKS = "PROJECT_ENHANCE_DISTRICT_CAMPUS", "PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE"
 local function offer(name, owner) return {Individual = name, Claimant = owner} end
 local late, koro = {offer("AMMAL")}, {offer("SERGEI_KOROLEV", -1)}
+do
+    local options = {people = late, match = {}}
+    gets({can = {LIBRARY, GRANTS}}, options, LIBRARY)
+    assert(not options.timelines, "no Great Person list when a school takes priority")
+    local towns = direct({{can = {GRANTS}}, {can = {GRANTS}}}, options)
+    assert(towns[1] == GRANTS and towns[2] == GRANTS and options.timelines == 1, "one list across cities")
+    options.people = koro
+    gets({can = {WORKS, GRANTS}}, options, WORKS)
+    assert(options.timelines == 2, "recheck on the next pass")
+end
 gets({can = {GRANTS, WORKS}}, {people = late}, GRANTS)
 gets({can = {WORKS}}, {people = late}, nil)
 gets({can = {WORKS}}, {people = koro}, WORKS)

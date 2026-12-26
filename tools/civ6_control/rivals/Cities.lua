@@ -418,16 +418,18 @@ end
 -- Production into Science, for which the next launch often waits.
 local spaceEngineers = {GREAT_PERSON_INDIVIDUAL_ROBERT_GODDARD = true, GREAT_PERSON_INDIVIDUAL_SERGEI_KOROLEV = true,
     GREAT_PERSON_INDIVIDUAL_WERNHER_VON_BRAUN = true}
-local function peopleForSpace()
+local function peopleForSpace(scientist)
     local people = Game.GetGreatPeople and Game.GetGreatPeople()
-    local scientist, engineer = false, false
+    local engineer = false
     for _, entry in ipairs(people and read(people, "GetTimeline", {}) or {}) do
-        local person = entry.Individual and GameInfo.GreatPersonIndividuals[entry.Individual]
-        if person and (entry.Claimant == nil or entry.Claimant == -1) then
+        local person = (entry.Claimant == nil or entry.Claimant == -1)
+            and entry.Individual and GameInfo.GreatPersonIndividuals[entry.Individual]
+        if person then
             -- From the Atomic Era on the Scientists who help a launch are next in line.
-            if person.GreatPersonClassType == "GREAT_PERSON_CLASS_SCIENTIST" and GameInfo.Eras[person.EraType].ChronologyIndex
+            if not scientist and person.GreatPersonClassType == "GREAT_PERSON_CLASS_SCIENTIST" and GameInfo.Eras[person.EraType].ChronologyIndex
                 >= GameInfo.Eras.ERA_ATOMIC.ChronologyIndex then scientist = true end
             if spaceEngineers[person.GreatPersonIndividualType] then engineer = true end
+            if scientist and engineer then break end
         end
     end
     return scientist, engineer
@@ -847,7 +849,7 @@ end
 
 local function directCities(id, lane, job, support)
     local player = Players[id]
-    if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
+    if not eligible(player, id) or not (CityManager and CityManager.RequestOperation) then return end
     cityTypes()
     local taken, ports = {}, {}
     if job == "PORT" or job == "LAUNCH" or job == "RESEARCH" then spaceProgram(player, taken, ports) end
@@ -855,7 +857,8 @@ local function directCities(id, lane, job, support)
     if guard and job ~= "LASER" then strengthenStrikes(player, taken) end
     local diplo, atWar = player:GetDiplomacy(), false
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
-        if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
+        local rival = other:GetID()
+        if rival ~= id and read(diplo, "IsAtWarWith", false, rival) then atWar = true break end
     end
     local settled = pastOpening(player)
     local site = settled and not guard and launchSite(player) or nil
@@ -871,19 +874,14 @@ local function directCities(id, lane, job, support)
         sendBuilders(player, taken, atWar, site)
     end
     local campus, zone = GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_CAMPUS, GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE
-    local science, engineer = false, false
-    if lane == "moonshot" and job ~= "LASER" and not guard and campus and zone then
-        science, engineer = peopleForSpace()
-        science = science or job == "PORT" or job == "LAUNCH" or job == "RESEARCH"
-    end
+    local projects = lane == "moonshot" and job ~= "LASER" and not guard and campus and zone
+    local science, engineer, safe
     -- Civ VI applies these orders after the callback. Ask for a single
     -- Diplomatic Quarter even if several cities offer it on the same turn.
     local quarter = GameInfo.Districts.DISTRICT_DIPLOMATIC_QUARTER
     local quarterOrdered = false
     local specialty = lane == "siege" and job == "AIR" and airPlan or cityPlans[lane]
     if job == "INDUSTRY" and lane == "moonshot" then specialty = cityPlans.foundry end
-    -- With a soldier for every city the next one can wait too.
-    local safe = (science or engineer) and soldiers(player) >= player:GetCities():GetCount()
     for _, city in player:GetCities():Members() do
         local queue = city:GetBuildQueue()
         local current = queue:GetCurrentProductionTypeHash()
@@ -920,10 +918,22 @@ local function directCities(id, lane, job, support)
             order = order or nextOrder(player, city, queue, idle and otherPlan or schools, settled, idle)
                 or here and nextOrder(player, city, queue, sitePlan, settled, idle)
         end
-        if not order and (science or engineer) and not taken[city:GetID()] and current ~= campus.Hash and current ~= zone.Hash
-            and (idle or canWait(current, atWar) and (safe or not GameInfo.Units[current])) then
-            if science and canMake(queue, campus) then order = buildOrder(campus, "PROJECT")
-            elseif engineer and canMake(queue, zone) then order = buildOrder(zone, "PROJECT") end
+        if not order and projects and not taken[city:GetID()] and current ~= campus.Hash and current ~= zone.Hash
+            and (idle or canWait(current, atWar)) then
+            -- Only a city free to run a project needs the Great Person list.
+            -- Share it for this pass, never across another rival's turn.
+            if science == nil then
+                science, engineer = peopleForSpace(job == "PORT" or job == "LAUNCH" or job == "RESEARCH")
+            end
+            -- Only count soldiers if a project might displace a unit.
+            local unit = not idle and GameInfo.Units[current]
+            if unit and (science or engineer) and safe == nil then
+                safe = soldiers(player) >= player:GetCities():GetCount()
+            end
+            if not unit or safe then
+                if science and canMake(queue, campus) then order = buildOrder(campus, "PROJECT")
+                elseif engineer and canMake(queue, zone) then order = buildOrder(zone, "PROJECT") end
+            end
         end
         if order then CityManager.RequestOperation(city, CityOperationTypes.BUILD, order) end
     end

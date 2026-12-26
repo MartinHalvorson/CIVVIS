@@ -179,7 +179,7 @@ end
 
 local function current(id)
     local player = Players[id]
-    if not eligible(player) then return nil end
+    if not eligible(player, id) then return nil end
     local turn = Game.GetCurrentGameTurn()
     local entry = cache[id]
     if not entry or entry.turn ~= turn then
