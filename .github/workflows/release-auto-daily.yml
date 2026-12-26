@@ -71,6 +71,10 @@ jobs:
           # the step read the same from both).
           fetch-depth: 0
           filter: blob:none
+          # Keep checkout from fetching the 2 GB at HEAD after the
+          # filtered fetch. The release job checks out its own source.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: '!/*'
       - name: Pick what civvis.ai serves and the next version
         id: pick
         run: |

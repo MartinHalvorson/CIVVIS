@@ -848,6 +848,13 @@ pull requests on 2026-12-24.) Both jobs run them through
 `.github/actions/site-checks`, and what follows holds wherever they ran; a
 failure is read in `cargo-test`'s log then.
 
+A pull request that changes what publishes civvis.ai (a script in `beta/`, or
+the publish workflow) also gets `site-rehearsal`: the publish itself, both
+lanes with their real engines, checked in a browser, with nothing sent. `ship`
+waits for it where it was started. It takes about eleven minutes, and it fails
+while `main` cannot be published either; `.github/workflows/site-rehearsal.yml`
+says what it caught and what to do then.
+
 `published-build`, the site's own check (a compile of the browser engine
 and every test in `beta/`), holds a pull request in its own way. That last
 step waits for it and holds it to a pass, with one way out: a failure that
