@@ -1,6 +1,7 @@
 //! Focused tests for `lane-takes-the-weak-neighbour`.
 
 use super::*;
+use crate::ai::advanced::faith_war_before_the_flip::FaithWar;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::ai::advanced::GrandStrategy;
 use std::sync::Arc;
@@ -127,6 +128,35 @@ fn it_goes_back_when_the_campaign_goes_nowhere() {
         g.at_war.insert((0, 2));
     });
     back("its army caught up", |g| power(g, [300.0, 301.0, 400.0]));
+}
+
+/// Filmed game `rhai5-ffa-20261226T121245Z` seat 2, turn 125.
+#[test]
+fn our_strike_on_another_rivals_spreaders_does_not_end_the_campaign() {
+    for (struck, falling) in [(true, false), (true, true), (false, false)] {
+        let (mut g, mut ai) = board(VictoryTarget::Science);
+        ai.enable_faith_strike_wipes_the_spreaders();
+        ai.take_the_weak_neighbour(&g, 0);
+        g.at_war.extend([(0, 1), (0, 2)]);
+        if struck {
+            ai.faith_war_before_the_flip_war = Some(FaithWar {
+                rival: 2,
+                opened: g.turn,
+                spreader_seen: g.turn,
+            });
+        }
+        if falling {
+            let home = g.player_city_ids(0)[0];
+            let turn = g.turn;
+            let city = g.cities.get_mut(&home).unwrap();
+            city.last_attacked = turn;
+            city.hp = 20;
+        }
+        ai.take_the_weak_neighbour(&g, 0);
+        let lane = (Some(VictoryTarget::Science), None);
+        let stays = struck && !falling;
+        assert_eq!(aim(&ai), if stays { CAMPAIGN } else { lane });
+    }
 }
 
 #[test]
