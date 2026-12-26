@@ -1909,7 +1909,7 @@ Housing or Amenities. None was modelled. The logs are 56 real games of December.
 
 | Civilization | Gives | Seen in the live logs |
 |---|---|---|
-| Maya | no Housing from fresh water or the coast (2, or 6 with an Aqueduct), 1 Housing a Farm and not 0.5, +1 Amenity for each luxury beside the City Center | yes |
+| Maya | no Housing from fresh water or the coast (2, or 6 with an Aqueduct), 1 Housing a Farm and not 0.5, +1 Amenity for each luxury beside the City Center, improved or not and two of a kind twice (none of 5,452 logged readings with one or two unimproved ones was under their number) | yes |
 | Maori, Kupe | the Palace gives +3 Housing and +1 Amenity | yes |
 | Khmer, Jayavarman VII | +2 Housing from a Holy Site on a river, +1 Amenity from an Aqueduct | yes |
 | India | +1 Amenity for each religion with a follower in the city | yes |
@@ -3167,9 +3167,15 @@ turn on a heading drawn at random.
 
 A storm starts on any plot of its `RandomEvent_Terrains`. A hurricane's one row is
 Ocean, and on two maps seen whole the roll for its start is out of 1,585 and
-1,674, their deep Ocean plots exactly. CIVVIS let one form on the Coast too. (A
-Category 5 has 129 and 145 plots fewer there, for a reason not found.) A
+1,674, their deep Ocean plots exactly. CIVVIS let one form on the Coast too. A
 drought's rows are Grassland and Plains; ours could start on any open land.
+
+**A storm of nineteen plots asks for two plots of its ground together**, off the top and
+bottom rows of the map (`577cf8` with `57c4f4`): the game looks for room for the storm's
+radius in plots, which is 2 for those and 1 for the storms of three and seven. A Category 5
+had 129 and 145 places fewer than a Category 4 on those two maps, and on 60 others seen
+whole 132 to 163 plots of Ocean lie on an edge row or alone. CIVVIS let every storm start on
+one plot.
 
 **A flood covers its river's whole floodplain**, so the map now keeps which
 floodplain belongs to which river (`WorldMap::floodplains`). One game's 14
@@ -3189,8 +3195,9 @@ without a feature was around.
   plunders: both orders ask (`573934`), with texts of their own ("This improvement cannot
   be built while a drought is in progress"). CIVVIS allowed both.
 - Two droughts may share ground: the library does not look for one that is already there.
-- 🟡 It leaves out plots a storm lies on; CIVVIS does not. `Spacing` 15 goes into a number
-  that nothing reads.
+- It leaves out plots a storm lies on. 🟡 Whether that is where the storm stands or all it
+  has covered is not read; CIVVIS takes the first. `Spacing` 15, of droughts and of storms,
+  goes into a number that nothing reads.
 
 **Meteors are on the wheel too**, with `OccurrencesPerGame` for a Standard map's tiles, so
 at Moderate a whole game has 4.5 on a Small map and 1.5 on a Duel one. CIVVIS dropped

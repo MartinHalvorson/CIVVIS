@@ -1308,11 +1308,12 @@ impl Game {
     }
 
     /// Whether a drought may lie on `position` (`579108`): its own terrain, flat or Hills,
-    /// with no feature, no river along it, and no sea beside it.
+    /// with no feature, no river along it, no sea beside it and no storm on it.
     fn a_drought_may_hold(&self, terrains: &[Name], position: Pos) -> bool {
         self.map.get(position).is_some_and(|tile| {
             terrains.contains(&tile.terrain)
                 && tile.feature.is_none()
+                && tile.storm.is_none()
                 && !tile.has_river()
                 && !self.plot_borders(position, |beside| self.makes_a_coast(beside))
         })
