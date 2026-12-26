@@ -25,16 +25,21 @@ do
         return old
     end
     local shift={[0]=1,256,65536,16777216}
+    -- Numeric keys exist exactly for allocated pages, so looking one up
+    -- bounds-checks any access that fits entirely on it. For split stores,
+    -- check the end address before changing the first word.
     local function u8(m,a)
-        if a>=m.limit then trap() end
-        local rem=a%4
-        local word=m[floor(a/65536)][((a-rem)%65536)/4] or 0
+        local off=a%65536
+        local page=m[(a-off)/65536]
+        if not page then trap() end
+        local rem=off%4
+        local word=page[(off-rem)/4] or 0
         return floor(word/shift[rem])%256
     end
     local function set8(m,a,v)
-        if a>=m.limit then trap() end
         local i=a%65536
         local page=m[(a-i)/65536]
+        if not page then trap() end
         local rem=i%4
         local key=(i-rem)/4
         local k,x=shift[rem], page[key] or 0
@@ -62,49 +67,52 @@ do
     -- Only an unaligned word can straddle two pages. In that case the
     -- upper bytes come from word zero of the following page.
     local function u32(m,a)
-        if a+4>m.limit then trap() end
         local off=a%65536
-        local p=(a-off)/65536
-        local page=m[p]
+        local page=m[(a-off)/65536]
+        if not page then trap() end
         if off%4==0 then return page[off/4] or 0 end
+        if a+4>m.limit then trap() end
         local i=floor(off/4)
         local k=shift[off%4]
-        local next_word=i==16383 and (m[p+1][0] or 0) or (page[i+1] or 0)
+        local next_word=i==16383 and (m[(a-off)/65536+1][0] or 0) or (page[i+1] or 0)
         return floor((page[i] or 0)/k)+(next_word%k)*(4294967296/k)
     end
     local function set32(m,a,v)
-        if a+4>m.limit then trap() end
         local off=a%65536
-        local p=(a-off)/65536
-        local page=m[p]
+        local page=m[(a-off)/65536]
+        if not page then trap() end
         if off%4==0 then page[off/4]=v; return end
+        if a+4>m.limit then trap() end
         local i=floor(off/4)
         local k=shift[off%4]
         local top=4294967296/k
         page[i]=(page[i] or 0)%k+(v%top)*k
         i=i+1
-        if i==16384 then page,i=m[p+1],0 end
+        if i==16384 then page,i=m[(a-off)/65536+1],0 end
         local x=page[i] or 0
         page[i]=x-x%k+floor(v/top)
     end
     -- Keep the aligned path on a single page for wide loads and stores.
     local function u64(m,a)
-        if a+8>m.limit then trap() end
-        local i=(a%65536)/4
-        if i%1==0 and i<16383 then
-            local page=m[floor(a/65536)]
+        local off=a%65536
+        if off%4==0 and off<65532 then
+            local page=m[(a-off)/65536]
+            if not page then trap() end
+            local i=off/4
             return N.i64(page[i] or 0,page[i+1] or 0)
         end
         return N.i64(u32(m,a),u32(m,a+4))
     end
     local function set64(m,a,v)
-        if a+8>m.limit then trap() end
-        local i=(a%65536)/4
-        if i%1==0 and i<16383 then
-            local page=m[floor(a/65536)]
+        local off=a%65536
+        if off%4==0 and off<65532 then
+            local page=m[(a-off)/65536]
+            if not page then trap() end
+            local i=off/4
             page[i],page[i+1]=N.words(v)
             return
         end
+        if a+8>m.limit then trap() end
         set32(m,a,N.lo(v))
         set32(m,a+4,N.hi(v))
     end

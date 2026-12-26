@@ -78,6 +78,35 @@ class Transport(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "start function"):
                     worker.snapshot(src, dest)
 
+    def test_sparse_snapshot_keeps_exact_offsets_and_data_count(self):
+        from civ6_control.planner.wasm import Module
+
+        def section(tag, data):
+            return bytes([tag]) + worker.uint(len(data)) + data
+
+        # The old data must disappear even where the initialized heap is now
+        # empty. Include a gap across a page, unaligned ends and a count >127.
+        addr = b"\x41" + worker.uint(worker.STACK, True) + b"\x0b"
+        head = b"\0asm\1\0\0\0" + section(5, b"\x01\0\x22") + section(6, b"\x01\x7f\x01" + addr)
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dest = Path(tmp) / "cold.wasm", Path(tmp) / "warm.wasm"
+            src.write_bytes(head + section(12, b"\1") + section(11, b"\1\0" + addr + b"\1X"))
+            for heap, count in [(b"", 0), (b"\0" * 101 + (b"A" + bytes(68)) * 130
+                                          + bytes(worker.PAGE) + b"BC\0D", 131)]:
+                memory = (bytes(worker.STACK) + heap).ljust(worker.PAGE * 34, b"\0")
+                with mock.patch.object(worker.subprocess, "check_output", return_value=memory):
+                    worker.snapshot(src, dest)
+                blob = dest.read_bytes()
+                self.assertTrue(blob.startswith(head + section(12, worker.uint(count))))
+                module = Module.read(blob)
+                self.assertEqual(len(module.data), count)
+                restored = bytearray(module.memory[0] * worker.PAGE)
+                for pos, data in module.data:
+                    self.assertEqual(pos % 4, 0)
+                    self.assertLess(len(data), 16)
+                    restored[pos:pos + len(data)] = data
+                self.assertEqual(restored, memory)
+
 
 @unittest.skipUnless(os.getenv("CIVVIS_EMBEDDED_WASM"), "build a decision module for replay")
 class RealWorker(unittest.TestCase):

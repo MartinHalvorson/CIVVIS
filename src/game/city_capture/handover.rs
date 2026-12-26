@@ -43,6 +43,7 @@ impl Game {
         self.palace_after_handover(cid, old, had_palace);
         self.restore_other_defending_districts(cid);
         self.hand_over_outer_defenses(cid, old_walls);
+        self.conquistadors_convert(cid, new_owner);
         self.invalidate_routing_paths();
         self.hand_over_great_works(works, old, new_owner);
         if conquest {
@@ -94,6 +95,8 @@ impl Game {
             format!("{loser} lost {name} to the Free Cities")
         } else if self.players[old].is_city_state() && loser == name {
             format!("{taker} {verb} the city-state {name}")
+        } else if self.players[old].is_free_city {
+            format!("{taker} {verb} {name} from the Free Cities")
         } else {
             format!("{taker} {verb} {name} from {loser}")
         };

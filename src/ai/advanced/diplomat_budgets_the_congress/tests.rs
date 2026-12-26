@@ -199,3 +199,44 @@ fn adaptive_seat_uses_self_vote_gambit_and_respects_legacy_and_disabled_diplo() 
     let legacy = AdvancedAi::legacy();
     assert!(!legacy.diplomat_budgets_the_congress);
 }
+
+#[test]
+fn a_leader_near_the_finish_bids_what_it_has() {
+    let ballot = |dvp: i64, favor: f64, against: u32| {
+        let (mut g, _) = six_player_session(dvp, [4, 4, 3, 2, 2], favor);
+        let world = &mut g.congress.as_mut().unwrap().resolutions[2];
+        for rival in 1..5 {
+            world.ballots.insert(
+                rival,
+                ("B:0".to_string(), if rival == 1 { against } else { 1 }),
+            );
+        }
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+        ai.enable_diplomat_budgets_the_congress();
+        ai.vote_in_congress(&mut g, 0, GrandStrategy::Diplomacy);
+        let voted = &g.congress.as_ref().unwrap().resolutions;
+        (voted[2].ballots[&0].clone(), voted[0].ballots[&0].1)
+    };
+    let own = |votes: u32| ("A:0".to_string(), votes);
+
+    // 15 points, three for World Leader and one for each of the other two: 20.
+    // All of 1,000 Favor but the 120 for six votes on each of those.
+    assert_eq!(ballot(15, 1_000.0, 1), (own(21), 6));
+    // 17 points finish on World Leader alone.
+    assert_eq!(ballot(17, 1_000.0, 1), (own(22), 4));
+    // At 14 the session cannot finish it: win the vote and keep the rest.
+    assert_eq!(ballot(14, 1_000.0, 1), (own(8), 6));
+    assert_eq!(ballot(14, 1_000.0, 9), (own(15), 6));
+    // Outbid beyond its means, it still votes against itself for the point.
+    assert_eq!(ballot(15, 1_000.0, 40).0, ("B:0".to_string(), 1));
+}
+
+#[test]
+fn a_leader_that_can_finish_does_not_stop_a_rival_instead() {
+    let (mut g, _) = six_player_session(17, [16, 4, 3, 2, 2], 1_000.0);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.enable_diplomat_budgets_the_congress();
+    ai.vote_in_congress(&mut g, 0, GrandStrategy::Diplomacy);
+    let world = &g.congress.as_ref().unwrap().resolutions[2];
+    assert_eq!(world.ballots[&0], ("A:0".to_string(), 22));
+}

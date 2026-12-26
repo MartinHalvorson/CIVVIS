@@ -47,6 +47,23 @@ pub(super) fn remember(raw: &str, range: (usize, usize), state: &super::StateSna
     });
 }
 
+/// A replan can revisit several boards of the current turn. The climate
+/// reader needs an earlier turn. Both decoders require the same u32 turn,
+/// so a cached turn can rule a row out, never establish that it is valid.
+#[cfg(any(test, feature = "embedded-orders"))]
+pub(super) fn could_precede(raw: &str, range: (usize, usize), turn: u32) -> bool {
+    EVENTS_READ.with_borrow(|slot| {
+        let Some(read) = slot.as_ref().filter(|r| r.is_current_text(raw)) else {
+            return true;
+        };
+        !read
+            .history
+            .decoded
+            .iter()
+            .any(|row| row.range == range && row.state.turn >= turn)
+    })
+}
+
 /// Reuse a recently decoded state when settling a turn. Missing or unusual
 /// rows use the existing general-purpose decoder unchanged.
 pub fn embedded_cached_state(
