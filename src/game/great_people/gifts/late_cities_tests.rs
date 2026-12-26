@@ -46,12 +46,12 @@ fn equip(game: &mut Game, city: u32) {
     for district in ["campus", "industrial_zone"] {
         if !game.cities[&city]
             .districts
-            .contains_key(&Name::new(district))
+            .contains_key(Name::new(district))
         {
             install_test_district(game, city, district);
         }
         let at = *(game.cities[&city].districts)
-            .get(&Name::new(district))
+            .get(Name::new(district))
             .unwrap();
         game.map.tiles.get_mut(&at).unwrap().pillaged = false;
     }
