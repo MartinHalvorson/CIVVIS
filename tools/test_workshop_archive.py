@@ -91,6 +91,9 @@ class ArchiveParity(unittest.TestCase):
             smoke.write_text(row["selfcheck"] + "\r\n")
             binary.with_suffix(".stale").touch()
             changed = archive.capture(binary, smoke)
+            binary.write_text(WORKER.replace("kind='unit'", "kind='turn_verified'"))
+            with self.assertRaisesRegex(ValueError, "omitted actions"):
+                archive.capture(binary)
         stale = changed["agents"]["jack"]
         self.assertEqual(stale["genome"], row["genome"])
         self.assertEqual(stale["selfcheck"], row["selfcheck"])

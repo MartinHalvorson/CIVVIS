@@ -83,8 +83,8 @@ def capture(binary: Path, selfcheck: Path | None = None) -> dict:
                       genome=digest(json.dumps(genome, sort_keys=True).encode()), selfcheck=line, replay={})
         for event in planner.EVENTS:
             stats, observed, _ = replay(binary, event, name, victory)
-            if observed != genome or not stats["replans"]:
-                raise ValueError(f"{name} changed settings or omitted replans on {event.name}")
+            if observed != genome or not stats["replans"] or not planner.has_actions(stats):
+                raise ValueError(f"{name} changed settings or omitted actions or replans on {event.name}")
             record["replay"][event.name] = stats
         agents[name] = record
     if selfcheck is not None:
@@ -110,7 +110,7 @@ def certify(reference: dict, parity: dict, certificate: dict) -> None:
         for event in planner.EVENTS:
             planned = certificate["replay"][event.name]["workshop:" + name]
             observed = row["replay"][event.name]
-            if any(observed[key] != planned[key] for key in ("frames", "replans", "orders")):
+            if any(observed[key] != planned[key] for key in ("frames", "replans", "orders", "by_kind")):
                 raise ValueError(f"reference coverage differs for {name} on {event.name}")
 
 
