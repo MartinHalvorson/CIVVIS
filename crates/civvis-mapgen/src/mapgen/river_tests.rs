@@ -217,6 +217,7 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
     // Which floodplain is which river's has a digest of its own, so the ground
     // keeps the ones it had before a map remembered that.
     let mut floodplains: Vec<Vec<Vec<Pos>>> = Vec::new();
+    let mut thaw = Vec::new();
     let actual: Vec<String> = cases
         .iter()
         .map(|(seed, topology, script, _)| {
@@ -226,6 +227,9 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
             );
             floodplains.push(world.floodplains().into_owned());
             world.set_floodplains(Vec::new());
+            thaw.push(std::sync::Arc::unwrap_or_clone(std::mem::take(
+                &mut world.polar_thaw,
+            )));
             format!("{:016x}", world_digest(&world, &spawns))
         })
         .collect();
@@ -246,6 +250,12 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
         format!("{:016x}", digest_of(&floodplains)),
         "9f0af19410161663",
         "a river floods other ground than every platform agreed on"
+    );
+    assert!(thaw.iter().flatten().flatten().count() > 100);
+    assert_eq!(
+        format!("{:016x}", digest_of(&thaw)),
+        "d1bc32cfe5f62f16",
+        "the polar thaw differs across platforms"
     );
 }
 

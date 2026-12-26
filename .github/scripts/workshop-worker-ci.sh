@@ -6,8 +6,23 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 jobs=${WORKSHOP_JOBS:-2}
 site=${1:?supply a matching browser module or --build-browser}
+shift
 scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
+publisher=
+cleanup() {
+  # Reap the other build even if certification fails first.
+  if [[ -n "$publisher" ]]; then wait "$publisher" || true; fi
+  rm -rf "$scratch"
+}
+trap cleanup EXIT
+
+# Qualification can pass the publisher command as the remaining arguments.
+# Cargo keeps its own target lock. Lua translation and replay can overlap
+# the site build, and both must succeed before we compare their output.
+if (( $# )); then
+  "$@" &
+  publisher=$!
+fi
 
 # The native reference needs the same code and release assertions. Skip LTO
 # and optimization for this short replay. The embedded builder supplies its
@@ -21,6 +36,11 @@ python3 -m unittest discover -s tools -p 'test_workshop_*.py'
 # checks that no controller, policy or generated page changed in staging.
 python3 tools/civ6_control/workshop.py build "$scratch/content"
 python3 tools/civ6_control/workshop.py verify "$scratch/content"
+
+if [[ -n "$publisher" ]]; then
+  wait "$publisher"
+  publisher=
+fi
 
 if [[ "$site" == --build-browser ]]; then
   CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=off \

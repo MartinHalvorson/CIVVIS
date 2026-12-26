@@ -494,6 +494,8 @@ fn commander(game: &mut Game, leads: Leads, pos: Pos) {
         owner: 0,
         pos,
         leads,
+        unit: None,
+        person: None,
     };
     Arc::make_mut(&mut game.great_commanders).push(commander);
 }

@@ -1309,6 +1309,15 @@ do
 		local h = game(0, { age = 1, lineup = mode })
 		local cfg = h.shared.CivvisControlConfig
 		cfg.SoloNamed, cfg.SoloRoster, cfg.SoloSharedDeal = true, true, shared
+		cfg.SoloSplitInvite = true
+		local calls = 0
+		h.shared.LuaEvents.CivvisSoloPlannerReady = function()
+			calls = calls + 1
+			local wanted = h.X.CivvisSoloSplitWanted
+			assert(not next(h.X.CivvisSoloSeats) and wanted[1] and wanted[3] and wanted[5])
+			wanted[1], wanted[3], wanted[5] = nil, nil, nil
+			assert(not next(wanted), "the Firaxis half never loads an agent")
+		end
 		cfg.SoloDeploymentLanes = { moonshot = "science", siege = "domination", holy = "religious",
 			swing = "diplomatic", jack = "civvis" }
 		h.X.CivvisRivalsAgent = function(id, order)
@@ -1320,6 +1329,7 @@ do
 		h.shared.Players[1].GetProperty = function(_, k) if k == "CivvisRivalsMemory1" then return h.saved end end
 		h.shared.Players[1].SetProperty = function(_, k, v) if k == "CivvisRivalsMemory1" then h.saved = v end end
 		fire(h.hooks.loaded)
+		assert(calls == (mode == "split" and names[5] and 1 or 0) and not h.X.CivvisSoloSplitWanted)
 		return h, table.concat(h.log)
 	end
 	for _, version in ipairs({ "legacy", "current" }) do

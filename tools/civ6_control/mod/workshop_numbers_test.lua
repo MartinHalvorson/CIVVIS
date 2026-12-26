@@ -7,7 +7,7 @@ local source = file:read("*a")
 file:close()
 
 local function load(lib)
-    local run = assert(loadstring("local N, P = {}, {}\n" .. source .. "\nreturn N", "Numbers.lua"))
+    local run = assert(loadstring("local N, P, W, O = {}, {}, {}, {}\n" .. source .. "\nreturn N", "Numbers.lua"))
     setfenv(run, {math = lib, error = error, ipairs = ipairs})
     return run()
 end

@@ -374,8 +374,8 @@ const ARTIFACT_RESOURCES = new Set(["antiquity_site", "shipwreck"]);
 // army from what it is protecting. Religious civilians still use theological
 // health; the two capture-only civilian types are named separately below.
 const CIVILIAN_UNITS = new Set(["settler", "builder", "trader", "naturalist",
-  "archaeologist", "rock_band", "spy", "missionary", "apostle", "guru",
-  "inquisitor"]);
+  "archaeologist", "rock_band", "great_general", "great_admiral", "comandante_general", "spy",
+  "missionary", "apostle", "guru", "inquisitor"]);
 // A hostile melee unit captures these by entering their tile. They never take
 // combat damage, so presenting an HP total would imply a fight that cannot
 // occur.
@@ -400,11 +400,11 @@ const CIV6_UNIT_ICON_TYPES = [
   "artillery", "at_crew", "barbarian_horse_archer", "barbarian_horseman",
   "barbary_corsair", "battering_ram", "battleship", "berserker", "biplane",
   "bireme", "black_army", "bombard", "bomber", "builder", "caravel", "carolean",
-  "catapult", "cavalry", "conquistador", "cossack", "courser", "crossbowman",
+  "catapult", "cavalry", "comandante_general", "conquistador", "cossack", "courser", "crossbowman",
   "crouching_tiger", "cuirassier", "de_zeven_provincien", "destroyer", "digger",
   "domrey", "dromon", "drone", "eagle_warrior", "field_cannon", "fighter",
   "frigate", "gaesatae", "galley", "garde_imperiale", "giant_death_robot",
-  "guru", "heavy_chariot", "helicopter", "hetairoi", "highlander", "hoplite",
+  "great_admiral", "great_general", "guru", "heavy_chariot", "helicopter", "hetairoi", "highlander", "hoplite",
   "horseman", "hulche", "huszar", "hwacha", "hypaspist", "immortal", "impi",
   "infantry", "inquisitor", "ironclad", "janissary", "jet_bomber", "jet_fighter",
   "jong", "keshig", "khevsureti", "knight", "kongo_shield_bearer", "legion",
@@ -577,6 +577,7 @@ const UNIT_PICTOGRAM = {
   // civilians & specialists
   settler:"camp", builder:"hammer", trader:"caravan", naturalist:"leaf",
   archaeologist:"trowel", rock_band:"guitar", spy:"keyhole",
+  great_general:"medal", great_admiral:"medal", comandante_general:"medal",
   // religious
   missionary:"pilgrim_staff", apostle:"sun_staff", guru:"lotus",
   inquisitor:"flame", warrior_monk:"fist",
@@ -15341,6 +15342,9 @@ function drawUnitPictogram(type, x, y, size, color = "#f0ead8") {
     case "guitar":
       cx.beginPath(); cx.ellipse(-3,4,5,6,-.35,0,7); cx.stroke();
       cx.beginPath(); cx.moveTo(0,0); cx.lineTo(8,-9); cx.stroke(); cx.beginPath(); cx.arc(-3,4,1.4,0,7); cx.fill(); break;
+    case "medal":
+      cx.beginPath(); cx.moveTo(-6,-10); cx.lineTo(-1,-1); cx.moveTo(6,-10); cx.lineTo(1,-1); cx.stroke();
+      cx.beginPath(); cx.arc(0,4,5.5,0,7); cx.stroke(); cx.beginPath(); cx.arc(0,4,2,0,7); cx.fill(); break;
     case "keyhole":
       cx.beginPath(); cx.arc(0,-4,4,0,7); cx.fill();
       cx.beginPath(); cx.moveTo(-2,-1); cx.lineTo(-4,8); cx.lineTo(4,8); cx.lineTo(2,-1); cx.closePath(); cx.fill(); break;
@@ -30959,6 +30963,7 @@ function empireReligion() {
 
 // What a Great Person does, a line for each thing (src/great_person_words.rs).
 const greatPersonWords = id => (RULES.great_people_words || {})[id] || [];
+const greatPersonName = id => ((RULES.great_people || {})[id] || {}).name || titleCase(id || "");
 function empireGreatPeople() {
   const me = state.me, specs = RULES.great_people || {};
   const recruit = new Map(legalFor("recruit_great_person").map(a => [a.kind, a]));
@@ -32445,6 +32450,7 @@ function unitPlaque(u, {linked, escortName}) {
       `<span class="ubar-stat ubar-hp" title="${escapeAttr(`${u.hp} of 100 health`)}">♥<b>${u.hp}</b></span>`
     : `<span class="ubar-stat ubar-warn" title="A civilian this side of a defender is taken, not killed">⚑<b>capturable</b></span>`;
   const notes = [
+    u.person ? titleCase(u.type) : "",
     u.fortified ? "⛨ Fortified" : "",
     u.formation ? formationName(u.type, u.formation) : "",
     linked ? `🔗 Escort with ${escortName || `#${u.linked_to}`}` : "",
@@ -32453,7 +32459,7 @@ function unitPlaque(u, {linked, escortName}) {
     u.obsolete ? `<span class="obsolete" title="A newer unit has taken its place, so no more can be built">Obsolete</span>` : "",
   ].filter(Boolean);
   return `<div class="ubar-head">` +
-    `<span class="ubar-name">${escapeAttr(titleCase(u.type))}` +
+    `<span class="ubar-name">${escapeAttr(u.person ? greatPersonName(u.person) : titleCase(u.type))}` +
       (u.level > 1 ? `<i class="ubar-level" title="${escapeAttr(`Promotion level ${u.level}`)}">★${u.level}</i>` : "") +
     `</span>` +
     `<span class="ubar-stats">` +
@@ -32509,6 +32515,8 @@ function drawUbar() {
     }
     if (a.type === "perform_concert")
       h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>♫ Perform concert</button>`;
+    if (a.type === "retire_great_person")
+      h += `<button class="primary" title="${escapeAttr(greatPersonWords(u.person).join("\n"))}" onclick='send(${JSON.stringify(a)})'>★ Retire ${escapeAttr(greatPersonName(u.person))} here</button>`;
     if (a.type === "pillage")
       h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>🔥 Pillage</button>`;
     if (a.type === "repair_improvement")

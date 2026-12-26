@@ -160,6 +160,8 @@ use civvis::rival_war_pace::{self, rival_moods};
 mod room;
 #[path = "gene_screen/seat_fit.rs"]
 mod seat_fit;
+#[path = "gene_screen/settler_fates.rs"]
+mod settler_fates;
 #[path = "gene_screen/sha256.rs"]
 mod sha256;
 #[path = "gene_screen/starting_land.rs"]
@@ -1644,6 +1646,10 @@ struct TraceSample {
     /// exempts every measured seat).
     handicapped: bool,
     cities: usize,
+    /// Power on this turn. The final row can be hundreds of turns later.
+    /// Older traces omit this field, even for a seat with an army.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    military: Option<f64>,
     population: i64,
     production: f64,
     food: f64,
@@ -1775,6 +1781,7 @@ impl TraceSample {
             turn: g.turn,
             alive: g.players[pid].alive,
             handicapped: !g.is_handicap_exempt(pid),
+            military: Some(g.military_power(pid)),
             cities: cities.len(),
             population,
             production: yields.production,
@@ -2282,6 +2289,13 @@ struct Row {
     /// Builders this seat lost to a barbarian capture. As above.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     builders_lost_to_barbarians: Option<i64>,
+    /// What became of each Settler the seat fielded after its founders, with
+    /// the turns each was on the board: founded a city, taken by a rival,
+    /// taken by barbarians, lost, never founded (`settler_fates.rs`). The
+    /// live seat's table is `tools/civ6_settler_captures.py --fates`, and
+    /// `--rows` prints this one in the same form. Absent in older files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settler_fates: Option<settler_fates::SettlerFates>,
     #[serde(default)]
     builders_captured: i64,
     /// Religious units of this seat condemned by the barbarian seat
@@ -3744,6 +3758,7 @@ fn row_for_seat(
         builders_captured: counter("captured:builder"),
         settlers_lost_to_barbarians: Some(counter("lost_to_barbarians:settler")),
         builders_lost_to_barbarians: Some(counter("lost_to_barbarians:builder")),
+        settler_fates: None,
         religious_lost: counter("religious_lost_to_barbarians"),
         pillages: counter("pillages"),
         raid_settler_prizes: counter("raid_prize:settler"),
@@ -8846,6 +8861,7 @@ mod tests {
             builders_captured: 0,
             settlers_lost_to_barbarians: None,
             builders_lost_to_barbarians: None,
+            settler_fates: None,
             religious_lost: 0,
             pillages: 0,
             raid_settler_prizes: 0,
@@ -11077,6 +11093,7 @@ mod tests {
             alive: true,
             handicapped: true,
             cities: 6,
+            military: Some(521.5),
             population: 45,
             production: 134.5,
             food: 60.0,
@@ -11117,6 +11134,10 @@ mod tests {
         let text = serde_json::to_string(&traced).expect("serializes");
         let back: Row = serde_json::from_str(&text).expect("parses");
         assert_eq!(back.trace, traced.trace);
+        let mut old = serde_json::to_value(&traced.trace[0]).expect("sample");
+        old.as_object_mut().unwrap().remove("military");
+        let old: TraceSample = serde_json::from_value(old).expect("pre-military sample");
+        assert_eq!(old.military, None);
         let without: Row =
             serde_json::from_str(&serde_json::to_string(&plain).expect("serializes"))
                 .expect("parses");
@@ -12715,6 +12736,7 @@ mod tests {
         g.players[0].combat_ledger.units_lost_to_barbarians = 2;
         g.players[0].combat_ledger.civilians_lost = 1;
         let sample = TraceSample::observe(&g, 0);
+        assert_eq!(sample.military, Some(g.military_power(0)));
         assert_eq!(sample.units_killed, Some(4));
         assert_eq!(sample.units_lost, Some(2));
         assert_eq!(sample.units_lost_to_majors, Some(0));

@@ -16,7 +16,13 @@ fn board(commanders: &[(usize, Pos, Leads)]) -> Game {
     game.great_commanders = Arc::new(
         commanders
             .iter()
-            .map(|&(owner, pos, leads)| GreatCommander { owner, pos, leads })
+            .map(|&(owner, pos, leads)| GreatCommander {
+                owner,
+                pos,
+                leads,
+                unit: None,
+                person: None,
+            })
             .collect(),
     );
     game
@@ -91,6 +97,8 @@ fn a_blow_has_it_melee_and_ranged_on_either_side() {
                 owner,
                 pos: near,
                 leads: Leads::EveryLandUnit,
+                unit: None,
+                person: None,
             }]);
             let led = read(&game);
             assert_eq!((led.0 - plain.0, led.1 - plain.1), bonus, "{attacker}");
