@@ -981,10 +981,19 @@ pub(super) fn apply_territory(
     }
     // The host does not say which tiles were bought, so every tile that did not
     // certainly come free is priced as one the city's Culture took.
+    // Nor does it say how many a city has taken since it came to us from its
+    // founder, and those from before do not count.
+    let us = i64::from(state.seat.local_player.max(0));
+    let came_to_us: std::collections::BTreeSet<crate::Pos> = (state.cities.iter())
+        .filter(|city| city.original_owner.is_some_and(|founder| founder != us))
+        .map(|city| crate::hex::offset_to_axial(city.x, city.y))
+        .collect();
     let grown: Vec<(u32, usize)> = (game.cities.values())
         .map(|city| {
             let free = game.tiles_that_came_free(city);
-            (city.id, city.owned_tiles.len().saturating_sub(free))
+            let past = city.owned_tiles.len().saturating_sub(free);
+            let taken_over = came_to_us.contains(&city.pos);
+            (city.id, if taken_over { 0 } else { past })
         })
         .collect();
     for (id, tiles) in grown {

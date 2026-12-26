@@ -445,6 +445,40 @@ def subscription(logs: Path, item: str | None = None, *, expect_ai: str = "civvi
     return {"workshop_item": detected, **build, **session}
 
 
+def _autoplay_build(logs: Path, modding: str, script: str) -> str | None:
+    """Steam can load another copy with the same mod ID and strategy names."""
+    current = modding.rpartition("Target in-game actions")[2]
+    applied = current.rpartition("Modding Framework - Applying Components")[2]
+    log = logs / "Automation.log"
+    if "Applying Component - CivvisControlAgentUI" not in applied or not log.is_file():
+        return None
+    core = (logs / "GameCore.log").stat()
+    if log.stat().st_mtime + 2 < getattr(core, "st_birthtime", core.st_mtime):
+        return None
+    last = None
+    with log.open(encoding="utf-8-sig", errors="replace") as lines:
+        for line in lines:
+            if '"autoplay"' not in line:
+                continue
+            _, marker, data = line.partition("CIVVISJSON ")
+            if not marker:
+                continue
+            try:
+                row = json.loads(data)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict) and row.get("kind") == "autoplay":
+                # The separately named trial mod has its own stamp.
+                last = None if row.get("ai_fix_trial") else row.get("ai_fix_build")
+    if last is None:
+        return None
+    expected = script.partition("\n")[0].removeprefix('local build = "').removesuffix('"')
+    if last != expected:
+        raise ValueError(f"Autoplay ran AI fix {last}, expected {expected}. "
+                         "Check which copy registered CivvisRivals.lua in Modding.log.")
+    return expected
+
+
 def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *,
            expect_ai: str = "civvis", play: bool = False, after: Path | None = None,
            same: Path | None = None) -> dict:
@@ -461,7 +495,11 @@ def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *
         hashes[name] = hashlib.sha256(text.encode("utf-8")).hexdigest()
     result = {"payload_sha256": hashes}
     if logs:
-        result.update(_check_logs(logs, expect_ai=expect_ai))
+        modding = _read(logs / "Modding.log")
+        active = _autoplay_build(logs, modding, payload["CivvisRivals.lua"])
+        if active:
+            result["autoplay_build"] = active
+        result.update(_check_logs(logs, modding=modding, expect_ai=expect_ai))
     if cache:
         result.update(_check_cache(cache, payload, bench_setup=result.get("bench_setup")))
         choice = result.get("bonus_choice")
