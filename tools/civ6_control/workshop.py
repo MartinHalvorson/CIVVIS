@@ -493,9 +493,10 @@ def main(argv: list[str] | None = None) -> int:
                         encoding="utf-8")
         print(item)
         if args.public_beta:
-            print(f'upload: python3 tools/civ6_control/workshop_upload.py check "{args.out}", '
-                  'or with the steamcmd below')
-        print(f'steamcmd +login STEAM_ACCOUNT +workshop_build_item "{item.resolve()}" +quit')
+            print(f'compare with civvis.ai: python3 tools/civ6_control/workshop_upload.py site "{args.out}"')
+            print(f'check Steam: python3 tools/civ6_control/workshop_upload.py check "{args.out}"')
+        else:
+            print(f'steamcmd +login STEAM_ACCOUNT +workshop_build_item "{item.resolve()}" +quit')
     elif args.cmd == "sideload":
         print(sideload())
     elif args.cmd == "unsideload":
