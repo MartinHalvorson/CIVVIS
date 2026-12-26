@@ -926,5 +926,44 @@ console.log(JSON.stringify({first, again, moved, shut, opened, picked, seat: ele
         self.assertEqual((out["seat"], out["swap"]), ("1", "Swap maps"))
 
 
+class StandingsGeometry(unittest.TestCase):
+    def test_only_the_name_gives_way_and_the_number_stays_centered(self):
+        from headless import Chrome, chrome_installed
+
+        if not chrome_installed():
+            self.skipTest("needs a browser for layout")
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        style = page.split("<style>", 1)[1].split("</style>", 1)[0]
+        chrome = Chrome("standings-geometry", "--disable-gpu")
+        self.addCleanup(chrome.dev.ws.sock.close)
+        self.addCleanup(chrome.close)
+        dev = chrome.dev
+        dev.evaluate("document.head.appendChild(document.createElement('style')).textContent = "
+                     + json.dumps(style) + "; void 0")
+        rows = dev.evaluate("""(() => {
+          document.body.innerHTML = '<div id="playerhud" style="display:block">' +
+            '<button class="ribbon-stat" style="width:64px;height:24px"><b>123</b>' +
+            '<span class="founded-religion-marker">*</span></button></div>' +
+            '<div class="victory-line"><span class="victory-civ-dot"></span>' +
+            '<button class="victory-civ">An exceptionally long civilization name</button>' +
+            '<span class="victory-value">12/15</span></div>';
+          const button = document.querySelector(".ribbon-stat"), line = document.querySelector(".victory-line");
+          const [dot, name, value] = line.children;
+          const box = e => e.getBoundingClientRect();
+          return [220, 110, 68].map(width => {
+            line.style.width = width + "px";
+            const b = box(button), n = box(button.firstChild);
+            return [getComputedStyle(button).display, getComputedStyle(line).display,
+              Math.abs(b.left + b.right - n.left - n.right) < 1, Math.abs(b.top + b.bottom - n.top - n.bottom) < 1,
+              box(dot).width, box(name).width, box(value).width, Math.abs(box(line).right - box(value).right) < 1];
+          });
+        })()""")
+        for flow, line, x, y, dot, name, value, flush in rows:
+            self.assertEqual((flow, line, x, y, flush), ("flex", "flex", True, True, True))
+            self.assertEqual((dot, value), (rows[0][4], rows[0][6]))
+        self.assertGreater(rows[0][5], rows[1][5])
+        self.assertGreater(rows[1][5], rows[2][5])
+
+
 if __name__ == "__main__":
     unittest.main()
