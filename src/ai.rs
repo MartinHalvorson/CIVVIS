@@ -427,6 +427,7 @@ mod campus_sites;
 /// charted walk reaches. See `ai/charted_fog_goal.rs`.
 mod charted_fog_goal;
 
+mod commanders;
 mod commercial_hub;
 mod deck_queue;
 #[cfg(test)]
@@ -6769,6 +6770,9 @@ impl BasicAi {
                     "builder" => self.builder_step(g, pid, uid),
                     "military_engineer" => self.military_engineer_step(g, pid, uid),
                     "naturalist" => self.naturalist_step(g, pid, uid),
+                    "great_general" | "great_admiral" | "comandante_general" => {
+                        self.commander_step(g, pid, uid)
+                    }
                     "archaeologist" => self.archaeologist_step(g, pid, uid),
                     "trader" => self.trader_step(g, pid, uid),
                     "missionary" => self.missionary_step(g, pid, uid),

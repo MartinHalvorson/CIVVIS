@@ -1,5 +1,7 @@
 """Exercise the local proof harness without starting the game or writing to Steam."""
+import hashlib
 from pathlib import Path
+from types import SimpleNamespace
 import sys
 import tempfile
 import unittest
@@ -15,6 +17,69 @@ class TrialTests(unittest.TestCase):
         self.root = Path(self.root)
         self.enterContext(patch.object(w.lab, "LAB", self.root))
         self.trial = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1)
+
+    def test_cpu_clock_and_unavailable_samples(self):
+        with patch.object(w.subprocess, "run", return_value=SimpleNamespace(stdout=" 01:20.45\n")) as ps:
+            self.assertEqual(w.process_cpu(71), 80.45)
+            self.assertEqual(ps.call_args.args[0][-1], "71")
+            ps.return_value.stdout = "1:02:03.4"
+            self.assertAlmostEqual(w.process_cpu(71), 3723.4)
+            ps.return_value.stdout = ""
+            self.assertIsNone(w.process_cpu(71))
+            ps.side_effect = OSError("gone")
+            self.assertIsNone(w.process_cpu(71))
+
+    def test_timing_omits_missing_rounds_and_separates_loading(self):
+        t = self.trial
+        t.first, t.until, t.launched, t.process = 2, 4, 10.0, SimpleNamespace(pid=7)
+        with patch.object(w.lab.Game, "turn", side_effect=[-1, 1, 2, 2, 4, 5]), \
+                patch.object(w.time, "monotonic", side_effect=[25, 30, 34]), \
+                patch.object(w, "process_cpu", side_effect=[4.5, 17.0]) as cpu:
+            self.assertEqual([t.turn() for _ in range(5)], [-1, 1, 2, 2, 4])
+            self.assertIsNone(t.timing())
+            self.assertEqual(t.turn(), 5)
+            self.assertEqual(cpu.call_count, 2)
+        self.assertEqual(t.timing(), dict(load_wall_s=15, load_cpu_s=4.5, rounds_wall_s=9,
+                                         rounds_cpu_s=12.5, round_wall_s=[None, None, 4]))
+        t.marks[2] = 25, None
+        self.assertIsNone(t.timing()["rounds_cpu_s"])
+
+    def test_matched_reloads_the_same_bytes_in_both_trials_and_verifies_draw(self):
+        folder = self.root / "opening"
+        starts = []
+        roster = ["1=jack"]
+        raw = b"game bytes"
+
+        def play(game):
+            starts.append((game.first, game.until, game.opening))
+            game.draw = roster[0]
+            if game.first == 1:
+                auto = game.root / w.lab.DOCUMENTS / "Saves/Single/auto"
+                auto.mkdir(parents=True)
+                (auto / "AutoSave_0002.Civ6Save").write_bytes(raw)
+            return {"timing": {"rounds_cpu_s": 2}}
+
+        def compare(size="MAPSIZE_DUEL"):
+            return w.matched(folder, self.root / "stage", size, "site", w.RULESETS[0], 5)
+
+        with patch.object(w.Trial, "exercise", play), patch.object(w.lab, "leave_seat"):
+            self.assertEqual(compare()["opening_sha256"], hashlib.sha256(raw).hexdigest())
+            compare()
+            self.assertEqual(starts, [(1, 3, None), (2, 6, raw), (2, 6, raw)])
+            roster[0] = "1=siege"
+            with self.assertRaisesRegex(ValueError, "assignment"):
+                compare()
+            with self.assertRaisesRegex(ValueError, "settings"):
+                compare("MAPSIZE_TINY")
+            (folder / "AutoSave_0002.Civ6Save").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "different opening"):
+                compare()
+            self.assertEqual(len(starts), 4)
+
+    def test_opening_never_replaces_an_existing_directory(self):
+        with patch.object(w.Trial, "exercise") as play, self.assertRaisesRegex(ValueError, "local trial"):
+            w.matched(self.root, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5)
+        play.assert_not_called()
 
     def test_simulated_player_never_follows_a_borrowed_seat(self):
         source = Path(__file__).resolve().parent / "civ6_control/mod/CivvisControlAgent.lua"

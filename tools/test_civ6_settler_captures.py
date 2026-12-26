@@ -664,5 +664,69 @@ class SettlerFatesTest(unittest.TestCase):
         self.assertEqual(len(rows), 5)
 
 
+class SimulatedRowsTest(unittest.TestCase):
+    """The same table from the `settler_fates` column of gene-screen rows."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        column = {"founded": [3, 6, 12], "taken_by_rivals": [24, 30], "taken_with_city": 1,
+                  "taken_by_barbarians": [8], "lost": [], "never_founded": [40]}
+        rows = [
+            {"kind": "header", "rivals": "firaxis-faithful"},
+            {"kind": "rival", "seat": 0, "seed": 7, "settler_fates": {"founded": [1, 1, 1]}},
+            {"kind": "game", "seat": 5, "seed": 7, "settler_fates": column},
+            {"kind": "game", "seat": 5, "seed": 8, "settler_fates": {"founded": []}},
+            # A row from before the column existed is not a game with no Settlers.
+            {"kind": "game", "seat": 5, "seed": 9},
+        ]
+        self.rows = self.root / "batch.jsonl"
+        self.rows.write_text("".join(json.dumps(row) + "\n" for row in rows) + "not json\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_the_measured_seats_rows_give_one_record_a_settler(self):
+        fates, rows = captures.row_fates([self.rows])
+        self.assertEqual(rows, 2)
+        self.assertEqual(len(fates), 7)
+        self.assertEqual({fate["run"] for fate in fates}, {"batch.jsonl:7"})
+        by_fate = {}
+        for fate in fates:
+            by_fate.setdefault(fate["fate"], []).append(fate["turns"])
+        self.assertEqual(by_fate, {"founded": [3, 6, 12], "taken by a rival": [24, 30],
+                                   "taken by barbarians": [8], "never founded": [40]})
+        self.assertEqual(sum(1 for fate in fates if fate["with_city"]), 1)
+
+    def test_the_table_counts_the_rows_read_and_lists_no_unit(self):
+        fates, rows = captures.row_fates([self.rows])
+        table = captures.format_fates(fates, runs=rows, of="rows")
+        self.assertIn("| founded | 3 | 43% | 3 / 6 / 12 / 12 |", table)
+        self.assertIn("| taken by a rival (1 with the city it stood in) | 2 | 29% |", table)
+        self.assertIn("| **total** | **7** | | 2 rows |", table)
+        self.assertIn("4 of 7 Settlers built no city.", table)
+        self.assertNotIn(" unit ", table)
+
+    def test_a_gzipped_row_file_reads_the_same(self):
+        packed = self.root / "batch.jsonl.gz"
+        with gzip.open(packed, "wt") as handle:
+            handle.write(self.rows.read_text())
+        plain, _ = captures.row_fates([self.rows])
+        got, rows = captures.row_fates([packed])
+        self.assertEqual(rows, 2)
+        self.assertEqual([(f["fate"], f["turns"]) for f in got],
+                         [(f["fate"], f["turns"]) for f in plain])
+
+    def test_the_cli_prints_the_table_or_json_for_row_files(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(captures.main(["--rows", str(self.rows), str(self.rows)]), 0)
+        self.assertIn("| **total** | **14** | | 4 rows |", out.getvalue())
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(captures.main(["--rows", str(self.rows), "--json"]), 0)
+        self.assertEqual(len(json.loads(out.getvalue())), 7)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -160,6 +160,8 @@ use civvis::rival_war_pace::{self, rival_moods};
 mod room;
 #[path = "gene_screen/seat_fit.rs"]
 mod seat_fit;
+#[path = "gene_screen/settler_fates.rs"]
+mod settler_fates;
 #[path = "gene_screen/sha256.rs"]
 mod sha256;
 #[path = "gene_screen/starting_land.rs"]
@@ -2282,6 +2284,13 @@ struct Row {
     /// Builders this seat lost to a barbarian capture. As above.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     builders_lost_to_barbarians: Option<i64>,
+    /// What became of each Settler the seat fielded after its founders, with
+    /// the turns each was on the board: founded a city, taken by a rival,
+    /// taken by barbarians, lost, never founded (`settler_fates.rs`). The
+    /// live seat's table is `tools/civ6_settler_captures.py --fates`, and
+    /// `--rows` prints this one in the same form. Absent in older files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settler_fates: Option<settler_fates::SettlerFates>,
     #[serde(default)]
     builders_captured: i64,
     /// Religious units of this seat condemned by the barbarian seat
@@ -3744,6 +3753,7 @@ fn row_for_seat(
         builders_captured: counter("captured:builder"),
         settlers_lost_to_barbarians: Some(counter("lost_to_barbarians:settler")),
         builders_lost_to_barbarians: Some(counter("lost_to_barbarians:builder")),
+        settler_fates: None,
         religious_lost: counter("religious_lost_to_barbarians"),
         pillages: counter("pillages"),
         raid_settler_prizes: counter("raid_prize:settler"),
@@ -8846,6 +8856,7 @@ mod tests {
             builders_captured: 0,
             settlers_lost_to_barbarians: None,
             builders_lost_to_barbarians: None,
+            settler_fates: None,
             religious_lost: 0,
             pillages: 0,
             raid_settler_prizes: 0,

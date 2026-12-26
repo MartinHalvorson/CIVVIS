@@ -275,10 +275,18 @@ class WholeGames(unittest.TestCase):
                     for choice in ("site", "mixed", "split"):
                         params = g.choose(which, choice)
                         self.assertEqual(g.settings.CIVVIS_LINEUP, choice)
-                        expected = {which, "CivvisOpenBook"} if local else {which}
+                        expected = {which, "CivvisShowStrategies", "CivvisOpenBook"} if local else {which}
                         if era in verify.START_ERAS:
                             expected.add("CivvisBonuses")
                         self.assertEqual(set(params), expected, (lobby, rules, era, choice))
+                        if local:
+                            box = params.CivvisShowStrategies
+                            self.assertTrue(box.Visible and box.Enabled)
+                            self.assertIs(box.Value, False)
+                            g.menu.SetParameterValue(g.menu, box, True)
+                            self.assertIs(g.refresh().CivvisShowStrategies.Value, True)
+                            self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, True)
+                            self.assertIs(g.settings.CIVVIS_OPEN_BOOK, False)
                         if params.CivvisBonuses:
                             self.assertEqual(g.settings.CIVVIS_BONUSES, "difficulty")
                             for value in values:
@@ -296,6 +304,7 @@ class WholeGames(unittest.TestCase):
                         # Switching back must also clear the value that loads the database override.
                         self.assertEqual(set(g.choose(which, "firaxis")), {which})
                         self.assertIsNone(g.settings.CIVVIS_BONUSES)
+                        self.assertIsNone(g.settings.CIVVIS_SHOW_STRATEGIES)
                     g.settings.WORLD_BUILDER = True
                     self.assertFalse(list(g.refresh()))
 

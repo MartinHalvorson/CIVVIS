@@ -32,6 +32,14 @@ in Gathering Storm with five computer opponents and all victories enabled. If a 
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead.
 
+In Single Player or Hot Seat, check **Show CIVVIS strategies** below
+**Choose AI** to identify opponents as you meet them. Hover over a leader
+portrait at the top right. Below the usual name you’ll see a line like
+**Lv 8 (Deity) CIVVIS HolyRoller 20261224**. The date identifies the mod
+build. The name identifies the assigned strategy even if the rival changes
+its immediate goal. **CIVVIS open playbooks** controls recent decisions
+separately. Leave the box unchecked for the usual tooltips.
+
 Use **Reports → Global → CIVVIS AI fix** after a rival plays. In version 13
 Single Player, **CIVVIS active** confirms the built-in planner answered.
 The mod plans units, cities and deals on your computer. Large empires

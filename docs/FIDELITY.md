@@ -1295,12 +1295,11 @@ the table's database says, and what we do:
 | Stamford Raffles (mer) | a city-state whose Suzerain the owner is joins the empire, with 10 Loyalty a turn |
 
 The last five act in a place the owner may not have. In the game they are
-recruited all the same and stand on the map until somebody sends them there, so
-here they are recruited and **wait**: each of the owner's turns asks again
+recruited all the same and stand on the map until somebody sends them there. The
+four Generals and Admirals do that here too ("Generals and Admirals stand on the
+map"). Raffles has no unit, so he **waits**: each of the owner's turns asks again
 (`game/great_people/errands.rs`). Refusing the recruitment instead, which is
-what the other conditions do, would hold up a whole class: no second Classical
-General for anybody while Boudica had no Barbarian. Since a person here has no
-unit, the two who go with the army act beside any of its land troops.
+what the other conditions do, would hold up the whole class.
 
 Six more had only part of their action until 2026-12-25. The logs are 330 games:
 
@@ -1315,15 +1314,17 @@ Six more had only part of their action until 2026-12-25. The logs are 330 games:
 Where a person may retire is a column too (`ActionRequiresCompletedDistrictType`).
 Read against all of them on 2026-12-25, eight Great Merchants (de' Bardi, Ibn
 Fadlan, Todar Mal, Fugger, Smith, Astor, Rockefeller and Bentz) were recruited with
-no Commercial Hub and Magellan with no Harbor; Joan of Arc came with no slot for her
-Relic (`ActionRequiresPlayerRelicSlot`); and al-Zahrawi, whose row names no place,
-waited for a Campus. All now follow their rows. The five Admirals who bring a ship
-ask only for open water, so a coastal city is enough and no Harbor is needed.
+no Commercial Hub; Joan of Arc came with no slot for her Relic
+(`ActionRequiresPlayerRelicSlot`); and al-Zahrawi, whose row names no place, waited
+for a Campus. All now follow their rows. (Magellan was given a Harbor that day, from
+Rise and Fall's own copy of his row. Gathering Storm's asks for a luxury he stands
+on and nothing else, and so does ours since 2026-12-26.) The five Admirals who bring
+a ship ask only for open water, so a coastal city is enough and no Harbor is needed.
 
-Colaeus and Magellan retire here on the nearest luxury their owner has seen and
-lacks. In the game a player picks the tile. 🟡 Al-Zahrawi also heals the units
-beside him by 20 while he stands on the map (`MEDIC_INCREASE_HEAL_RATE`), as a
-Medic does. A person here has no unit, so ours does not.
+Colaeus retires here on the nearest luxury his owner has seen and lacks. In the game
+a player picks the tile, as one does for Magellan. 🟡 Al-Zahrawi also heals the units
+beside him by 20 while he stands on the map (`MEDIC_INCREASE_HEAL_RATE`), as a Medic
+does. A person here has no unit, so ours does not.
 
 Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
 and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
@@ -1425,9 +1426,10 @@ places, and in neither is it currently biting:
 | `great_person_housing::WATCHED_CLASSES` | 9-name array, deliberately ordered — it is the gene's tie-break order | left as an array; a test now fails if the roster gains a class it does not list |
 
 Nothing enumerates *individuals* anywhere, which is why adding 82 of them is a
-data change. Adding a **class** is not: `comandante_general` would need the
+data change. Adding a **class** is not: one with points would need the
 `WATCHED_CLASSES` entry, a `great_person_remedy` arm, and a
-`GreatPersonClasses`-derived district for its points.
+`GreatPersonClasses`-derived district for them. `comandante_general` has none
+(`AvailableInTimeline` false), so it is in no such list.
 
 ## What a city puts into a build (2026-12-23)
 
@@ -1935,10 +1937,9 @@ this kind, and are not a wrong reading of health.
 
 In the host a Great General is a unit that gives +5 Combat Strength to its
 owner's land units within two tiles, a Great Admiral the same to ships, and a
-Comandante General (Gran Colombia) to land units of every era. The engine uses
-a Great Person the turn it is recruited, so the mirror left them off the board
-and nothing gave the +5. In the previews of 60 logged games it was named on our
-attacker 100 times and on a rival defender 252 times.
+Comandante General (Gran Colombia) to land units of every era. The mirror left
+them off the board and nothing gave the +5. In the previews of 60 logged games it
+was named on our attacker 100 times and on a rival defender 252 times.
 
 What those previews say about the rule, which is also the database's:
 
@@ -1950,8 +1951,8 @@ What those previews say about the rule, which is also the database's:
   a General's here; no preview had both.
 
 `src/mirror/great_commanders.rs` puts every one in sight on
-`Game::great_commanders`, and `src/game/great_commanders.rs` gives the +5. It is
-empty in a simulated game. Replayed on the logs, 185 strengths that were wrong
+`Game::great_commanders`, and `src/game/great_commanders.rs` gives the +5.
+Replayed on the logs, 185 strengths that were wrong
 are the host's and none that was right is wrong: 99 of the 100 attackers beside
 a Comandante, and 86 of the 94 defenders.
 
@@ -1960,7 +1961,39 @@ says which person a rival's is, and without that not whom it helps, so they
 stay 5 short. The control mod names them from now on (`rivals[].units[].great_person`),
 as the unit's flag does in the game.
 
-Not modelled: the +1 Movement.
+### Generals and Admirals stand on the map (2026-12-26)
+
+Until this date a simulated game used a Great General or Admiral up on the turn
+they were recruited, so no army there was ever led. They are units now
+(`src/game/great_commanders/field.rs`), and the same list feeds the rule above.
+
+| What | In the shipped files and the library | In the logged games |
+|---|---|---|
+| where they appear | `0x5f8008`: the most populous city with the district of their class; a General without one at the Capital, an Admiral without one at a coastal city | 660 of 674 people of every class were in that city |
+| +1 Movement within 2 tiles | `ABILITY_GREAT_GENERAL_MOVEMENT`, `ABILITY_GREAT_ADMIRAL_MOVEMENT`, for the same units as the +5, embarked ones too | the maximum changes at once, and the Movement left never rose in 240 arrivals in the middle of a turn: so it counts for a unit that starts its turn there |
+| nothing from oneself | the person's own unit is of no era | with no card, a General could move 4 on 103 of 113 turns; the other ten fit somebody else's bonus, such as a Supply Convoy's 🟡 |
+| +2 with Military Organization | `MILITARYORGANIZATION_GREATGENERAL_MOVEMENT`, Generals only | nobody held the card |
+| using one takes Movement | | 1,262 of 1,263 who could be used had some left |
+| an enemy on their tile | `CanRetreatWhenCaptured`: they go home, as an Archaeologist does | |
+| the Moment for a kill they helped | `MOMENT_UNIT_KILLED_ASSISTED_BY_GENERAL`, `_ADMIRAL`: the first for each person | |
+
+**Retiring.** `Action::RetireGreatPerson` does their deed where they stand, and
+`"retires"` in `data/great_people.json` is where that may be (the `ActionRequires`
+columns of `GreatPersonIndividuals`): with a land unit or a ship that can earn a
+promotion, with one that is not a Corps or a Fleet yet, on a tile without a
+soldier, at a district. Recruiting asks for none of it, as in the game: only an
+Admiral needs a coastal city or a Harbor to appear in.
+
+A computer player walks them to the nearest such place and retires them
+(`src/ai/commanders.rs`), which is what happened at once before. Leading an army
+first is left for a gene to try.
+
+🟡 A person with two charges (Dandara) ends the turn with the first of them. No
+log has a second use to tell by.
+
+Comandantes are units as well ("What Kupe, Bolívar and Laurier were never given").
+
+Not modelled: handing a person on to somebody else.
 
 ## Nine leaders' own city yields (2026-12-23)
 
@@ -4365,7 +4398,7 @@ the effects in `data/policies.json`. Of the 140 cards three were short:
 | Card | Row | Here |
 |---|---|---|
 | Rabblerousing | `FUTURE_COUNTER_DIPLOMATIC_REFUND_VP_RESOLUTION`: half of the Favor back for a vote that takes Diplomatic Victory Points from a player | pays it since this date (`src/game/congress.rs`); it paid only its +1 Favor a turn |
-| Military Organization | `MILITARYORGANIZATION_GREATGENERAL_MOVEMENT`: Great Generals +2 Movement | 🟡 not applied: a simulated game has no Great General on the map ("Generals and Admirals"); a live board takes the Movement the host prints |
+| Military Organization | `MILITARYORGANIZATION_GREATGENERAL_MOVEMENT`: Great Generals +2 Movement | pays it since 2026-12-26, when Generals came onto the map ("Generals and Admirals stand on the map"); a live board takes the Movement the host prints |
 | Communications Office | `COMMUNICATIONS_OFFICE_GOVERNOR_IDENTITY_PER_TITLE`: +1 Loyalty for each title of the city's Governor | pays it since 2026-12-26 (`governor_loyalty_per_title`); it paid a flat 1. The library adds the card to the 8 a Governor brings once for each promotion held (`7099e0`). The sum of that count over all Governors is what it holds against the titles earned (`989c18`), so the appointment is one. No logged game played the card |
 
 ## A Guru does not hurry in an evangelists' age (2026-12-26)
@@ -8734,9 +8767,10 @@ city, and its prices can still be too high.
 **A Lavra's tile goes to the city where the Great Person is used up**, one for each
 person, Prophets included. In 90 logged games of Russia a city with a whole Lavra
 and free land on its border took one in 261 of 282 cases, and one without free land
-in 0 of 116. Here a person acts the moment they are recruited, so ours picks the
-place: the largest city with a Lavra that has a tile to take. It used to be the
-largest of all, and the tile was lost when that city had no land left.
+in 0 of 116. Here only a General or an Admiral stands somewhere; everybody else
+acts the moment they are recruited, so ours picks the place: the largest city with
+a Lavra that has a tile to take. It used to be the largest of all, and the tile was
+lost when that city had no land left.
 
 ## Which tile a city's borders take next (2026-12-24)
 
@@ -12695,26 +12729,42 @@ exactly 2 too high in 1,116 of 1,587 readings with one Plantation and 4 too high
 321 of 357 with two. A pillaged one costs nothing (47 readings, all exact without
 it).
 
-**What a Comandante does.** The engine keeps no unit for a Great Person, so he
-retires at once, or as soon as there is somebody his deed is for:
+**What a Comandante does.** He is a unit, as a Great General is ("Generals and
+Admirals stand on the map"). In 250 logged games 1,491 of 1,492 of them first
+stood in the most populous city with an Encampment, or in the Capital while there
+was none. While he stands on the map every land unit of Bolívar's within 2 tiles
+has 5 Strength more, of whatever era, and no Movement. Of 4,969 logged blows
+struck there by the last board before them, 4,501 name it.
 
-| Comandante | His deed |
-|---|---|
-| Sucre | the strongest land unit there is, with a promotion and no resource to maintain |
-| MacGregor | a promotion for the strongest land unit, and half its Gold price. 12 of 15 logged payments are exactly that: 40 for a Warrior, 80 for a Horseman, 180 for a Crossbowman on Online |
-| Nariño | a Trader and a Trade Route |
-| Santander | a Governor title |
-| Piar | 7 Strength for the strongest land unit |
-| Páez, Mariño | 4 Strength for the cavalry, or the foot soldiers, on one tile and beside it |
-| Montilla | 4 Strength against cities and Encampments for the land units there |
-| Ribas | 30 damage to the enemies beside a soldier |
-| Urdaneta | nothing: he gives units beside him their Movement back in the turn they spent it, and nobody is there for that |
+He retires once, on a tile the `ActionRequires` columns of
+`GreatPersonIndividuals` allow:
 
-Whoever retires heals the Llaneros beside him. The Strength stays with the unit
-(`Unit::wonder_lore`).
+| Comandante | Where | His deed |
+|---|---|---|
+| Sucre | a tile without a soldier | the strongest land unit there is, on that tile, with a promotion and no resource to maintain |
+| MacGregor | with a land unit that can earn a promotion | that promotion, and half the unit's Gold price. 12 of 15 logged payments are exactly that: 40 for a Warrior, 80 for a Horseman, 180 for a Crossbowman on Online |
+| Piar | with a land unit | 7 Strength for it |
+| Nariño | anywhere | a Trade Route, and a Trader in the nearest city |
+| Santander | anywhere | a Governor title |
+| Páez, Mariño | within 2 tiles of cavalry, or of melee or anti-cavalry | 4 Strength for all of those within 2 tiles |
+| Montilla | within 2 tiles of a land unit | 4 Strength against cities and Encampments for all within 2 tiles |
+| Ribas | within 2 tiles of an enemy soldier | 30 damage to every enemy unit within 2 tiles |
+| Urdaneta | within 2 tiles of a land unit | every land unit within 2 tiles can move and attack again. Builders, Settlers and Traders had their Movement back too in the logged games |
 
-**Not modelled:** the Strength and Movement a Comandante gives land units while he
-stands on the map, which a simulated Bolívar goes without; and whether a policy
+Whoever retires heals the Llaneros within 2 tiles. The Strength stays with the
+unit (`Unit::wonder_lore`).
+
+Until 2026-12-26 the simulator kept no unit for him: he did his deed at once from
+nowhere, it reached 1 tile where every row says 2, Urdaneta did nothing, and
+nobody had the 5 Strength. Of 31 logged soldiers who stood two tiles from Mariño
+or Páez when he retired, 29 fought with his 4 Strength afterwards. "Nearby" in the
+two columns that ask for a class is 2 tiles as well, by the game's own words when
+it refuses ("Must be within 2 hexes of a valid unit").
+
+🟡 That a unit Urdaneta sets going again may also rest that turn is read from its
+Movement alone.
+
+**Not modelled:** whether a policy
 card's extra unit is doubled for Canada, as no logged game had the card and only
 cold sources. On a live board the host hands all of this out itself.
 
