@@ -724,10 +724,10 @@ class TheLiveScreens(unittest.TestCase):
         self.assertIn('{ name: "Invaded before turn 100", key: "invaded", unit: " points", good: -1,', script)
         # The verdict reads the lane-by-lane intervals and the stop rule.
         self.assertIn("const WORTH = 8;", script)
-        self.assertIn('if (won.hi < WORTH) return "can stop: under +" + WORTH + " won";', script)
+        self.assertIn('if (won.hi < WORTH) return "can stop: adds under " + WORTH + " points";', script)
         self.assertIn('name.append(el("span", "civ-verdict", said), el("span", "civ-verdict", g.seats));', script)
         # A gene named for a seat is judged on that seat's games alone.
-        self.assertIn('const said = g.seat ? "on " + g.seat.label + " seats, " + verdict(g.seat) : verdict(g);', script)
+        self.assertIn('const said = g.seat ? "aiming for " + aimOf(g.seat.label) + ": " + verdict(g.seat) : verdict(g);', script)
         self.assertIn('["religion-seat-", "Religious"]', PAGE)
         self.assertIn("rs.filter((r) => r[VICTORY] === ownAt)", script)
         # Which seats a screen's games aimed for, the most first.
@@ -983,7 +983,7 @@ class LikeWithLike(VictoriesRead):
             self.assertEqual({len(bars) for _, _, *bars in lone["tallies"]} | {len(row["values"]) for row in lone["rows"]}, {1})
             self.assertGreater(sum(piece[2] for piece in lone["tallies"][0][2]), 0.6 * min(width, 1000))
             self.assertLessEqual(lone["wide"], 0)
-        self.assertTrue(lone["over"].endswith("Dec 24. Those with every victory on are told once 60,000 have been played with today\u2019s World Congress votes, which changed what wins them: 3,334 so far."))
+        self.assertTrue(lone["over"].endswith("Dec 24. Those with every victory on are shown once 60,000 have been played with today\u2019s World Congress votes, which changed what wins them: 3,334 so far."))
         self.assertFalse(drawn(None)["shown"])
 
     def test_our_mod_beside_the_game_s_own_ai_says_how_its_newest_build_did(self):
@@ -1066,7 +1066,7 @@ class LikeWithLike(VictoriesRead):
             {"level": 7, "games": 69, "won": 2, "read": 43, "ours": [0, 0, 0.04], "theirs": [17.5, 21.2, 32.1]},
             {"level": 4, "games": 4, "won": 4, "read": 4, "ours": None, "theirs": None}]}
         seen = drawn(race)
-        self.assertEqual(seen["says"], "At Deity the Culture seat has drawn 0.3% of the tourists a win takes, its closest rival 30%. "
+        self.assertEqual(seen["says"], "At Deity, games aiming for Culture have drawn 0.3% of the tourists a win takes, their closest rival 30%. "
                                        "Where a rival had 60% or more, one won by Culture in 47% of games; under 40%, in 6%.")
         self.assertEqual(seen["over"], "Games against Civilization VI\u2019s own AI begun Sep 10 to Dec 22.")
         levels, lots = seen["sides"]
@@ -1095,7 +1095,7 @@ class LikeWithLike(VictoriesRead):
         # Lots that luck could part say nothing; a ledger of a few games says
         # so, and none draws nothing.
         level = {**race, "lots": [[280, 28], [844, 84], [237, 24], [65, 8], [16, 2]]}
-        self.assertEqual(drawn(level)["says"], "At Deity the Culture seat has drawn 0.3% of the tourists a win takes, its closest rival 30%.")
+        self.assertEqual(drawn(level)["says"], "At Deity, games aiming for Culture have drawn 0.3% of the tourists a win takes, their closest rival 30%.")
         thin = drawn({**race, "lots": [[1, 0], [0, 0], [2, 1], [0, 0], [0, 0]], "levels": race["levels"][2:]})
         self.assertEqual((thin["shown"], thin["says"]), (True, "Too few games to say yet."))
         self.assertEqual({str(row["value"]) for side in thin["sides"] for row in side}, {"\u2013"})
@@ -1804,8 +1804,8 @@ class TheRivalsPicked(unittest.TestCase):
         self.assertTrue(then["said"].startswith("40 games against Lv 8 Deity AI mods \u00b7 Dec 1\u201310 \u00b7 CIVVIS won 30 (75%)"), then["said"])
         self.assertEqual((then["picked"], then["waits"], then["note"]), ("mods", False, "Mod One and Mod Three"))
         self.assertIn("75%(40)", then["aim"])
-        self.assertIn("free-shot-is-taken", then["dealt"])
-        self.assertIn("20 off, 20 on", then["dealt"])
+        self.assertIn("Free shot is taken", then["dealt"])
+        self.assertIn("20 games off, 20 on", then["dealt"])
         # Once: a pick back and forth asks for nothing more.
         self.press("own")
         self.assertEqual(self.seen()["said"], first["said"])
@@ -2241,7 +2241,7 @@ class CitiesSaid(InChrome):
             except Exception:  # noqa: BLE001 - the page may be between two documents
                 pass
             time.sleep(0.1)
-        self.assertEqual(said, ["With nine or more cities at turn 100, the Science seat won 25% and the Religious seat won 25%;"
+        self.assertEqual(said, ["With nine or more cities at turn 100, games aiming for Science won 25% and for Religion 25%;"
                                 " with under five, 5% and 5%.", "is-bare"])
 
 
@@ -2418,7 +2418,7 @@ class Answered(InChrome):
         "faith": "Is our religion early, rich and spreading?", "makeup": "Where does our science come from?",
         "research": "Does CIVVIS keep up in technologies?", "army": "Is our army big enough to keep rivals off?",
         "raids": "Does CIVVIS scout its rivals, and take what they leave open?",
-        "volume": "Does each seat play enough games to read?", "ends": "Who ends the games, and by which victory?"}
+        "volume": "Is each victory aimed for often enough to read?", "ends": "Who ends the games, and by which victory?"}
     FIELDS = ["level", "diplo", "won", "day", "religion", "invaded", "ended", "cities50", "rival_cities50", "science100", "victory",
               "statue_offered", "statue_built", "science_ours100", "cities100", "campuses100", "population100", "army50", "army100",
               "techs100", "rival_techs100", "techs150", "rival_techs150", "follow100", "met50", "seen100", "public100", "raid_wars", "raid_pillages"]
@@ -2530,7 +2530,7 @@ class Answered(InChrome):
     def test_under_ten_games_the_question_stands(self):
         says = self.said(6)["says"]
         self.assertEqual({key: value for key, value in says.items() if key != "volume"}, {key: value for key, value in self.ASKED.items() if key != "volume"})
-        self.assertEqual(says["volume"], "No seat plays enough to read, ten games a week: Science (5 in the last two weeks).")
+        self.assertEqual(says["volume"], "No victory is aimed for often enough to read, ten games a week: Science (5 in the last two weeks).")
 
 
 class GameTimes(InChrome):
@@ -2881,7 +2881,7 @@ class ScreensDrawn(InChrome):
     """Live screens, gene by gene: what each gene changed, in a browser."""
 
     FIELDS = ["level", "victory", "diplo", "won", "day", "ended", "invaded", "cities50", "screen", "arm", "science_ours100"]
-    SCREENS = ["helps", "science-seat-only", "a-few-games", "invites-war", *(f"nothing-{i}" for i in range(4))]
+    SCREENS = ["helps", "science-seat-only", "a-few-games", "invites-war", *(f"nothing-{word}" for word in ("one", "two", "three", "four"))]
 
     @classmethod
     def record(cls) -> dict:
@@ -2901,10 +2901,14 @@ class ScreensDrawn(InChrome):
         deal("science-seat-only", 2, 0, 60, 40), deal("science-seat-only", 2, 1, 60, 5)
         deal("a-few-games", 1, 0, 4, 1), deal("a-few-games", 1, 1, 6, 1)
         deal("invites-war", 1, 0, 80, 10, invaded=20), deal("invites-war", 1, 1, 80, 10, invaded=50)
-        for i in range(4):
-            deal(f"nothing-{i}", 1, 0, 40, 6, invaded=10), deal(f"nothing-{i}", 1, 1, 40, 6, invaded=10)
+        for name in cls.SCREENS[4:]:
+            deal(name, 1, 0, 40, 6, invaded=10), deal(name, 1, 1, 40, 6, invaded=10)
         cls.rows = rows
-        return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": cls.SCREENS, "rows": rows,
+        # Two rules the host switched together, with no test named: games of
+        # the last one's, on and off.
+        last = len(cls.SCREENS)
+        blocks = [{"name": "goes-with-another + 1 more", "genes": 2, **{side: [at for at, row in enumerate(rows) if row[8] == last and row[9] == arm] for side, arm in (("on", 1), ("off", 0))}}]
+        return {"tested_rules": {"nothing-one": "It changes nothing."}, "games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": cls.SCREENS, "blocks": blocks, "rows": rows,
                           "finished": {"8": len(rows)}, "level": 8, "targets": ["Science", "Religious"]}, "self_play": None}
 
     def drawn(self, width: int) -> dict:
@@ -2949,7 +2953,7 @@ class ScreensDrawn(InChrome):
 
     def test_a_gene_is_the_difference_it_made_and_not_its_two_arms(self):
         seen = self.drawn(1440)
-        self.assertEqual([row["name"] for row in seen["rows"]], [name for name in self.SCREENS if name != "a-few-games"])
+        self.assertEqual([row["name"] for row in seen["rows"]], ["Helps", "Science seat only", "Invites war", "Nothing one", "Nothing two", "Nothing three", "Nothing four", "Goes with another and 1 more rule"])
         helps = seen["rows"][0]
         value, low, high = self.won_gap("helps", (1, 2))
         self.assertAlmostEqual(value, 20)
@@ -2960,15 +2964,22 @@ class ScreensDrawn(InChrome):
         self.assertIn("47% of 300 off, 44% of 200 on", helps["cells"][0]["text"])
         self.assertEqual(helps["said"][0], "won more")
 
+    def test_a_rule_says_what_it_does_and_a_block_how_many_it_is(self):
+        """Until 2026-12-25 a row was a code name: `boosted-bargain-first + 42 more`."""
+        said = {row["name"]: row["said"] for row in self.drawn(1440)["rows"]}
+        self.assertEqual(said["Nothing one"][0], "It changes nothing.")
+        self.assertRegex(said["Nothing two"][0], "^keep going|^can stop")  # no sentence is written for it
+        self.assertEqual(said["Goes with another and 1 more rule"][0], "2 rules switched on and off together.")
+
     def test_a_seat_s_gene_is_read_on_that_seat_and_says_so(self):
         seat = self.drawn(1440)["rows"][1]
         value, _, _ = self.won_gap("science-seat-only", (1,))
         self.assertEqual(seat["cells"][0]["value"], f"+{value:.1f}")
-        self.assertIn("60 off, 60 on, Science seats only", seat["said"][1])
+        self.assertIn("60 games off, 60 on, aiming for Science", seat["said"][1])
         # The figures table below the chart also reports seat-scoped games and
         # gap (60 / 60 Science seats), matching the chart and verdict.
         table_row = self.dev.evaluate("""(() => {
-          const tr = [...document.querySelectorAll('#civ-screens-figures tbody tr')].find((r) => r.cells[0].firstChild.textContent === 'science-seat-only');
+          const tr = [...document.querySelectorAll('#civ-screens-figures tbody tr')].find((r) => r.cells[0].children[0].textContent === 'science-seat-only');
           return tr ? [...tr.cells].slice(1, 5).map((td) => td.textContent) : null;
         })()""")
         self.assertEqual(table_row[1], "60 / 60")
@@ -2977,24 +2988,24 @@ class ScreensDrawn(InChrome):
 
     def test_worse_is_said_where_a_rise_is_worse_and_luck_is_counted(self):
         seen = self.drawn(1440)
-        war = next(row for row in seen["rows"] if row["name"] == "invites-war")
+        war = next(row for row in seen["rows"] if row["name"] == "Invites war")
         self.assertEqual((war["cells"][1]["value"], war["cells"][1]["side"], war["said"][0]), ("+37.5", -1, "invaded more"))
         ranges = [cell for row in seen["rows"] for cell in row["cells"] if cell["tip"]]
         clear = sum(cell["side"] != 0 for cell in ranges)
         # The answer stands over the chart, the widest from zero first.
-        self.assertEqual(seen["says"], "Beyond luck: helps had more science, invites-war was invaded more, helps won more. "
-                                       f"{clear} of {len(ranges)} ranges leave zero, and luck alone gives about {round(len(ranges) / 20)}.")
-        self.assertEqual(seen["few"], "Too few games to tell: a-few-games (4 off, 6 on).")
+        self.assertEqual(seen["says"], "Beyond luck: Helps had more science, Invites war was invaded more, Helps won more. "
+                                       f"{clear} of {len(ranges)} ranges are clear of zero, and luck alone gives about {round(len(ranges) / 20)}.")
+        self.assertEqual(seen["few"], "Too few games to tell: A few games (4 off, 6 on).")
 
     def test_a_phone_shows_the_newest_six_and_the_rest_at_a_press(self):
         for width in (390, 859, 860):
             with self.subTest(width=width):
                 seen = self.drawn(width)
                 self.assertEqual(seen["wide"][0], seen["wide"][1])
-                self.assertEqual(seen["shown"], 7 if width == 860 else 6)
+                self.assertEqual(seen["shown"], 8 if width == 860 else 6)
         self.drawn(390)
         self.dev.evaluate("document.querySelector('#civ-screens-grid .scr-all').click()")
-        self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('#civ-screens-grid .scr-row')].filter((row) => row.offsetHeight).length"), 7)
+        self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('#civ-screens-grid .scr-row')].filter((row) => row.offsetHeight).length"), 8)
 
 
 class ScreensOfLuck(InChrome):
@@ -3017,7 +3028,7 @@ class ScreensOfLuck(InChrome):
                 seen = self.dev.evaluate("""(() => { const orange = document.querySelectorAll("#civ-screens-grid .scr-cell.is-worse").length;
                   return document.readyState === "complete" && !document.querySelector("html.drawing") && orange ? [orange, document.getElementById("civ-screens-says").textContent] : null; })()""")
             time.sleep(0.05)
-        self.assertEqual(seen, [1, "No gene has clearly helped or hurt. 1 of 20 ranges leaves zero, and luck alone gives about 1."])
+        self.assertEqual(seen, [1, "No rule has clearly helped or hurt. 1 of 20 ranges is clear of zero, and luck alone gives about 1."])
 
 
 class FourMarksOfAWin(InChrome):
@@ -3085,7 +3096,7 @@ class FourMarksOfAWin(InChrome):
         # answer; and a level with neither seat says so.
         self.assertEqual(immortal["says"], "Most often missing: seven cities, met in 83%.")
         self.assertEqual(emperor["says"], "Games with three or four won 45%; with none or one, 35%: too close to call. Most often missing: seven cities, met in 50%.")
-        self.assertEqual((king["says"], king["none"], king["names"]), ("Does the board at turn 100 tell a win?", True, []))
+        self.assertEqual((king["says"], king["none"], king["names"]), ("Does the position at turn 100 tell a win?", True, []))
 
 
 class WhatOurProductionBuys(InChrome):
@@ -3228,7 +3239,7 @@ class WhatTheOldLogsSay(InChrome):
         # A bar a band that holds a game, and under it the games it is over.
         self.assertEqual(deity["statue"]["bars"], ["10%", "0%", "75%"])
         self.assertEqual([tick for tick in deity["statue"]["ticks"] if tick in ("20", "10", "12", "50")], ["20", "10", "12"])
-        self.assertIn("the Science seat, the Statue begun at turn 150, over 12 games", deity["statue"]["tip"][-1])
+        self.assertIn("aiming for Science, the Statue begun at turn 150, over 12 games", deity["statue"]["tip"][-1])
         self.assertEqual(deity["faith"]["bars"], ["5%", "60%"])
         self.assertIn("100 to 149 Faith a turn at turn 100, over 20 games", deity["faith"]["tip"][1])
         self.assertEqual(deity["space"]["bars"], ["10%", "50%"])
