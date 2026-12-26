@@ -683,9 +683,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `data/abilities.json`, at the amounts it had in code.
     // 2026-12-25: Stepwells house 1 more at Sanitation, Golf Courses at
     // Globalization, and Kampungs at Mass Production, not Civil Engineering.
+    // 2026-12-25: a government says in numbers what its Strength is for, what its
+    // Palace pays and how little it tolerates others: amounts it had in code.
+    // 2026-12-25: Brazil's Carnival (`PROJECT_CARNIVAL`, `PROJECT_WATER_CARNIVAL`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:baeeced0eee2fbcc"
+        "fnv1a64:c9a453ea6dcf536f"
     );
 }
 
@@ -1634,7 +1637,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     assert_eq!(rules.wonders.len(), 53);
     assert_eq!(rules.improvements.len(), 76);
     assert_eq!(rules.resources.len(), 52);
-    assert_eq!(rules.projects.len(), 32);
+    assert_eq!(rules.projects.len(), 33);
     let aid = rules
         .projects
         .get(&crate::name!("send_aid"))

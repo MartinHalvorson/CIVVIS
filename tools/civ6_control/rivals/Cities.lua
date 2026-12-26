@@ -122,18 +122,31 @@ local function plazaWorth(plot)
     end
     return score
 end
+
+-- Placing a district takes the tile out of use. Among equally good sites
+-- spare the tile a citizen works or a Builder improved (PlotToolTip.lua:652,670).
+local function unusedSite(plot)
+    return read(plot, "GetWorkerCount", 0) == 0 and read(plot, "GetImprovementType", -1) < 0
+end
+
 local function districtOrder(player, city, row, yield, fits)
     local offer = CityManager.GetOperationTargets(city, CityOperationTypes.BUILD, {[CityOperationTypes.PARAM_DISTRICT_TYPE] = row.Hash})
     local yieldRow = yield and GameInfo.Yields and GameInfo.Yields[yield]
-    local best, highest, most
+    local best, highest, most, unused
     for _, index in pairs(offer and offer[CityOperationResults.PLOTS] or {}) do
         local plot = Map.GetPlotByIndex(index)
         if plot and (not fits or fits(plot, player)) then
             local worth = yieldRow and read(plot, "GetAdjacencyYield", 0, player:GetID(), city:GetID(), row.Index, yieldRow.Index)
                 or row.DistrictType == "DISTRICT_GOVERNMENT" and plazaWorth(plot) or 0
             local height = row.DistrictType == "DISTRICT_SPACEPORT" and lowland(plot) or math.huge
-            if not best or height > highest or height == highest and (worth > most or worth == most and index < best:GetIndex()) then
-                best, highest, most = plot, height, worth
+            if not best or height > highest or height == highest and worth > most then
+                best, highest, most, unused = plot, height, worth, nil
+            elseif height == highest and worth == most then
+                if unused == nil then unused = unusedSite(best) end
+                local free = unusedSite(plot)
+                if free and not unused or free == unused and index < best:GetIndex() then
+                    best, unused = plot, free
+                end
             end
         end
     end
@@ -143,15 +156,36 @@ local function districtOrder(player, city, row, yield, fits)
     return order
 end
 
-local function nextOrder(player, city, queue, plan, settled)
+-- A placed district keeps its plot. A repair can be absent from the list of
+-- new districts. Check the city can start work now, including flood warnings
+-- (ProductionPanel.lua:386-404, 1910-1941, 1996).
+local function canResume(queue, row)
+    local ready, results = queue:CanProduce(row.Hash, false, true)
+    local reasons = results and CityCommandResults and results[CityCommandResults.FAILURE_REASONS]
+    return ready == true and not (reasons and next(reasons))
+end
+
+local function plannedDistrict(player, city, queue, row, yield, district, idle)
+    if district then
+        if not idle or district:GetType() ~= row.Index then return end
+        if read(district, "IsComplete", true) and not read(city:GetDistricts(), "IsPillaged", false, row.Index) then return end
+    elseif not canMake(queue, row) then return end
+    if read(queue, "HasBeenPlaced", false, row.Hash) then
+        if idle and canResume(queue, row) then return buildOrder(row, "DISTRICT") end
+    elseif not district then
+        return districtOrder(player, city, row, yield)
+    end
+end
+
+local function nextOrder(player, city, queue, plan, settled, idle)
     local has = {}
-    for _, district in city:GetDistricts():Members() do has[districtBase[district:GetType()]] = true end
+    for _, district in city:GetDistricts():Members() do has[districtBase[district:GetType()]] = district end
     for _, name in ipairs(plan) do
         for _, choice in ipairs(cityChoices[name] or {}) do
             if choice.kind == "BUILDING" then
                 if canMake(queue, choice.row) then return buildOrder(choice.row, "BUILDING") end
-            elseif settled and not has[name] and canMake(queue, choice.row) then
-                local order = districtOrder(player, city, choice.row, neighborYield[name])
+            elseif settled then
+                local order = plannedDistrict(player, city, queue, choice.row, neighborYield[name], has[name], idle)
                 if order then return order end
             end
         end
@@ -186,10 +220,7 @@ local function canBuildPort(site, port)
     if not site.pillaged then return canMake(site.queue, port) end
     -- Only interrupt work that can wait for a school. Keep soldiers even in peace.
     if site.now and site.now ~= 0 and not canWait(site.now, true) then return false end
-    if not read(site.queue, "HasBeenPlaced", false, port.Hash) then return false end
-    local ready, results = site.queue:CanProduce(port.Hash, false, true)
-    local reasons = results and CityCommandResults and results[CityCommandResults.FAILURE_REASONS]
-    return ready == true and not (reasons and next(reasons))
+    return read(site.queue, "HasBeenPlaced", false, port.Hash) and canResume(site.queue, port)
 end
 
 -- What a Spaceport still takes. A repair starts with three quarters done (52 of 54
@@ -851,8 +882,8 @@ local function directCities(id, lane, job, support)
         if not order and not guard and not taken[city:GetID()] and (idle or others or canWait(current, atWar)) then
             local port = ports[city:GetID()]
             order = port and portBarrier(port, queue)
-                or nextOrder(player, city, queue, idle and (cityPlans[lane] or otherPlan) or schools, settled)
-                or here and nextOrder(player, city, queue, sitePlan, settled)
+                or nextOrder(player, city, queue, idle and (cityPlans[lane] or otherPlan) or schools, settled, idle)
+                or here and nextOrder(player, city, queue, sitePlan, settled, idle)
         end
         if not order and (science or engineer) and not taken[city:GetID()] and current ~= campus.Hash and current ~= zone.Hash
             and (idle or canWait(current, atWar) and (safe or not GameInfo.Units[current])) then

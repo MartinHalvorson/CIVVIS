@@ -1434,16 +1434,17 @@ def single_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View
             return View("single_playing", "Check CIVVIS bonuses",
                         f"Turn {turn}. {detail} To change bonuses, start a new Ancient Era game "
                         "with the standard starting rules.", secondary=stop, tone="warn")
-        confirmed = ""
-        if "" not in reported:
-            confirmed = f" CIVVIS bonuses confirmed at {next(iter(known))}."
-        elif selected:
-            confirmed = f" Checking {selected} as each rival takes a turn."
         if now.get("pending_units"):
             return View("single_playing", "Waiting for room for bonus units",
-                        f"Turn {turn}. CIVVIS plays {rivals}.{confirmed} The game will retry "
+                        f"Turn {turn}. CIVVIS plays {rivals}. The game will retry "
                         "each turn until there is space.",
                         secondary=stop, tone="warn")
+        confirmed = ""
+        if "" not in reported:
+            # Older Workshop saves report the level even when a unit is still waiting.
+            confirmed = f" CIVVIS bonus level confirmed at {next(iter(known))}."
+        elif selected:
+            confirmed = f" Checking {selected} as each rival takes a turn."
         return View("single_playing", "CIVVIS is playing your rivals",
                     f"Turn {turn}. CIVVIS plays {rivals}.{confirmed} Keep this window open. "
                     "Save, load or start another game as usual.",

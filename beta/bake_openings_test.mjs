@@ -13,6 +13,10 @@
 // makes it, and opens it the same way for a page that waits and one that
 // does not.
 //
+// And the grid of a globe, which a file has only the seams of: what the shim
+// makes of them is the engine's grid, number for number, for globes of every
+// size, and a grid it does not make again is baked as the engine wrote it.
+//
 // And the brotli copies the site sends in the bank's files' place: each is
 // its file's text exactly, a folder has all of them or none, and the copy
 // sees further back than gzip can, which is what it is for.
@@ -25,7 +29,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import * as bake from "./bake_openings.mjs";
-import { brotliCopy, brotliName, modeOpening, modeRequests, modesWithEyes, writeBrotliCopies } from "./bake_openings.mjs";
+import { brotliCopy, brotliName, globeGridOf, gridSeams, withSeams, modeOpening, modeRequests, modesWithEyes, writeBrotliCopies } from "./bake_openings.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const shimSource = fs.readFileSync(path.join(here, "shim.js"), "utf8");
@@ -139,9 +143,102 @@ assert.throws(() => modeOpening(pageEngine({ blind: true }).ask, pageEngine().as
 assert.throws(() => modeOpening(pageEngine({ above: true }).ask, pageEngine({ above: true }).ask, 92, requests.fronts, hold, true),
   /not seen through its first civilization's eyes/);
 
+// The page asks for the gene program in between, so both engines are asked it;
+// it is no part of the file.
+assert.ok(first.asked.includes("GET /gene-program") && second.asked.includes("GET /gene-program"));
+assert.deepEqual(Object.keys(world), ["state", "rules"]);
+
+// ------------------------------------------------------- the globe's grid
+
+// A globe's grid as the engine builds and says it (`build_solid` in
+// crates/civvis-foundation/src/sphere.rs, `planet_geometry` in src/obs.rs):
+// ten rhombi of points welded along their edges, each point's neighbours in
+// their order round it, and a corner between every two of those.
+function engineGrid(n) {
+  const unit = (p) => { const length = Math.hypot(...p); return p.map((v) => v / length); };
+  const solid = [[0, 0, 1]], ring = Math.atan(0.5);
+  for (const [from, side] of [[0, 1], [36, -1]]) {
+    for (let k = 0; k < 5; k++) {
+      const turn = (72 * k + from) * Math.PI / 180;
+      solid.push([Math.cos(ring) * Math.cos(turn), Math.cos(ring) * Math.sin(turn), side * Math.sin(ring)]);
+    }
+  }
+  solid.push([0, 0, -1]);
+  const upper = (k) => 1 + k % 5, lower = (k) => 6 + k % 5, five = [0, 1, 2, 3, 4];
+  const rhombi = [...five.map((c) => [lower(c), upper(c), upper(c + 1), 0]), ...five.map((c) => [upper(c + 1), lower(c), lower(c + 1), 11])];
+  const points = [], edge = [], place = [], near = [];
+  const blend = (w, p) => unit([0, 1, 2].map((axis) => w[0] * p[0][axis] + w[1] * p[1][axis] + w[2] * p[2][axis]));
+  const blocks = rhombi.map((rhombus) => {
+    const [a, b, c, d] = rhombus.map((at) => solid[at]), block = [];
+    for (let u = 0; u <= n; u++) {
+      block.push([]);
+      for (let v = 0; v <= n; v++) {
+        const point = u + v <= n ? blend([n - u - v, u, v], [a, b, c]) : blend([n - v, n - u, u + v - n], [b, c, d]);
+        const rim = u % n === 0 || v % n === 0;
+        let id = rim ? edge.find((at) => Math.hypot(...points[at].map((q, axis) => q - point[axis])) < 1e-6) : undefined;
+        if (id === undefined) { id = points.push(point) - 1; near.push([]); if (rim) edge.push(id); }
+        block[u].push(id);
+      }
+    }
+    return block;
+  });
+  const axial = (column, row) => [column - (row - (row & 1)) / 2, row];
+  blocks.forEach((block, at) => {
+    for (let u = 1; u <= n; u++) for (let v = 0; v < n; v++) place[block[u][v]] = axial((at % 5) * n + u - 1, 1 + Math.floor(at / 5) * n + v);
+    for (let u = 0; u <= n; u++) for (let v = 0; v <= n; v++) {
+      for (const [du, dv] of [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]]) {
+        const other = block[u + du]?.[v + dv], mine = near[block[u][v]];
+        if (other !== undefined && other !== block[u][v] && !mine.includes(other)) mine.push(other);
+      }
+    }
+  });
+  points.forEach((point, id) => { place[id] ??= axial(0, point[2] > 0 ? 0 : 2 * n + 1); });
+  const cells = [], corners = [], seen = new Map();
+  for (const id of points.map((_, at) => at).sort((a, b) => place[a][0] - place[b][0] || place[a][1] - place[b][1])) {
+    const c = points[id], east = Math.abs(c[2]) > 0.999999 ? [1, 0, 0] : unit([-c[1], c[0], 0]);
+    const north = [c[1] * east[2] - c[2] * east[1], c[2] * east[0] - c[0] * east[2], c[0] * east[1] - c[1] * east[0]];
+    const along = (p, way) => way.reduce((sum, v, axis) => sum + v * (p[axis] - c[axis]), 0);
+    const round = near[id].map((at) => points[at]).map((p) => [Math.atan2(along(p, north), along(p, east)), p]).sort((a, b) => a[0] - b[0]);
+    cells.push([...place[id], ...round.map(([, b], at) => {
+      const a = round.at(at - 1)[1], corner = unit([0, 1, 2].map((axis) => c[axis] + a[axis] + b[axis])).map((v) => Math.round(v * 10000) + 0);
+      if (!seen.has(String(corner))) { seen.set(String(corner), seen.size); corners.push(...corner); }
+      return seen.get(String(corner));
+    })]);
+  }
+  return { cells, corners, frequency: n, scale: 10000 };
+}
+const grid = globeGridOf(shimSource);
+for (const n of [2, 3, 6, 13, 18]) {
+  const whole = engineGrid(n);
+  assert.equal(whole.cells.length, 10 * n * n + 2);
+  assert.deepEqual(grid({ frequency: n, scale: 10000, seams: gridSeams(whole.cells) }), whole, `a globe divided ${n} times`);
+}
+// In a file: the seams in the grid's place, and not a byte more changed. The
+// engine writes its scale as `10000.0`.
+const globe = engineGrid(6);
+const saidOf = (planet) => Buffer.from(`{"map":{"height":14,"planet":${planet},"script":"planet"},"pace":1.50,"seed":7}`);
+const engines = saidOf(text(globe).replace('"scale":10000', '"scale":10000.0'));
+const lighter = withSeams(engines, grid);
+assert.equal(lighter.toString("utf8"), saidOf(text({ frequency: 6, scale: 10000, seams: gridSeams(globe.cells) })).toString("utf8"));
+// What the page is handed is what the engine says, to the order of its keys
+// (`?opening=check`).
+const read = JSON.parse(lighter.toString("utf8"));
+read.map.planet = grid(read.map.planet);
+assert.equal(text(read), text(JSON.parse(engines.toString("utf8"))));
+// A grid the shim makes otherwise, one that is not the first thing called a
+// planet, a solid with faces, a flat world, and a shim from before this: as
+// the engine said it.
+const other = structuredClone(globe);
+other.corners[7] += 1;
+const hidden = Buffer.from(engines.toString("utf8").replace("{", '{"asked":{"planet":{"size":6}},'));
+for (const [state, maker] of [[saidOf(text(other)), grid], [hidden, grid], [saidOf(text({ ...globe, solid: "tetrahedron" })), grid],
+  [Buffer.from('{"map":{"height":14},"seed":7}'), grid], [engines, globeGridOf("const OPENING_BANK = null;\n")]]) {
+  assert.equal(withSeams(state, maker), state);
+}
+
 // ------------------------------------------------------- the brotli copies
 
-const packed = zlib.gzipSync(Buffer.from(text({ state: { seed: 78, tiles: Array(400).fill({ t: 0 }) }, rules: {}, gene_program: {} })), { level: 9 });
+const packed = zlib.gzipSync(Buffer.from(text({ state: { seed: 78, tiles: Array(400).fill({ t: 0 }) }, rules: {} })), { level: 9 });
 const copied = await brotliCopy(packed);
 assert.ok(zlib.brotliDecompressSync(copied).equals(zlib.gunzipSync(packed)), "a copy is its file's text");
 assert.ok(copied.equals(await brotliCopy(packed)), "and the same bytes each time it is made");
@@ -159,7 +256,7 @@ for (const other of ["77.json.br", "77.json", "notes.txt", "77.bin.gz"]) assert.
 
 const bank = fs.mkdtempSync(path.join(os.tmpdir(), "civvis-bank-"));
 try {
-  const opening = zlib.gzipSync(Buffer.from(text({ state: { seed: 77 }, rules: {}, gene_program: {} })), { level: 9 });
+  const opening = zlib.gzipSync(Buffer.from(text({ state: { seed: 77 }, rules: {} })), { level: 9 });
   fs.writeFileSync(path.join(bank, "77.json.gz"), opening);
   fs.writeFileSync(path.join(bank, "0123456789ab-78.json.gz"), packed);
   fs.writeFileSync(path.join(bank, "aside.txt"), "no file of the bank");

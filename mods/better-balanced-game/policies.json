@@ -136,11 +136,76 @@
     },
     "note": "Paid in two halves: +100% Gold from Commercial Hub buildings in a city of 13 Population, and +100% where the Commercial Hub earns 4 Gold from its own adjacency. The effect value is the sum; city_yields splits it (src/game/city/yield_sources.rs)."
   },
+  "gov_autocracy": {
+    "legacy_effects": {
+      "capital_yields": {
+        "culture": null,
+        "faith": null,
+        "food": null,
+        "gold": null,
+        "production": null,
+        "science": null
+      },
+      "government_district_yields": {
+        "culture": 1,
+        "faith": 1,
+        "food": 1,
+        "gold": 1,
+        "production": 1,
+        "science": 1
+      },
+      "monument_yields": {
+        "food": 1,
+        "production": 1
+      }
+    },
+    "note": "Autocratic Legacy gives +1 to every yield for a Government Plaza, a Diplomatic Quarter and each building in them, and +1 Food and +1 Production from a Monument in a city with a specialty district, after leaving Autocracy."
+  },
   "gov_communism": {
     "legacy_effects": {
       "governor_production_per_pop": 1
     },
     "note": "Communist Legacy gives +1 Production per citizen in cities with a Governor, after leaving Communism."
+  },
+  "gov_democracy": {
+    "legacy_effects": {
+      "alliance_points": null,
+      "allied_suzerain_trade_food": 5,
+      "allied_suzerain_trade_gold": 4,
+      "allied_suzerain_trade_production": 2
+    },
+    "note": "Democratic Legacy gives +5 Food, +2 Production and +4 Gold to both ends of Trade Routes with allies and city-states we are Suzerain of, after leaving Democracy."
+  },
+  "gov_fascism": {
+    "legacy_effects": {
+      "attack_combat_strength": null,
+      "away_combat_strength": 5,
+      "strength_reaches_robots": 1,
+      "war_weariness_reduction_pct": null
+    },
+    "note": "Fascist Legacy gives +5 Combat Strength outside your own territory, after leaving Fascism."
+  },
+  "gov_merchant_republic": {
+    "legacy_effects": {
+      "embarked_movement": 1,
+      "naval_movement": 1
+    },
+    "note": "The Merchant Republic's Legacy gives +10% Gold in cities with a Governor and +1 Movement for ships and embarked units, after leaving Merchant Republic."
+  },
+  "gov_monarchy": {
+    "legacy_effects": {
+      "renaissance_walls_culture": 2,
+      "walled_city_diplomatic_favor": null
+    },
+    "note": "Monarchic Legacy gives +1 Housing per level of Walls and +2 Culture from Renaissance Walls, after leaving Monarchy."
+  },
+  "gov_oligarchy": {
+    "legacy_effects": {
+      "melee_combat_strength": null,
+      "promotion_combat_strength": 1,
+      "unit_xp_pct": 40
+    },
+    "note": "Oligarchic Legacy gives a unit +1 Combat Strength for each promotion it has, and +40% combat experience, after leaving Oligarchy."
   },
   "grand_opera": {
     "effects": {

@@ -265,7 +265,7 @@ function ask(method, path, body, raw = false) {
   });
 }
 """ + answered_src + ahead_src + """
-let baked = { read: null, left: new Set(["state", "rules", "gene_program"]) };
+let baked = { read: null, left: new Set(["state", "rules"]) };
 function bakedAnswerFor(method, target) {
   if (target === "/rules" && baked.left.delete("rules")) return "rules";
   if (target.startsWith("/state?") && baked.left.delete("state")) return "state";

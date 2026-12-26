@@ -106,8 +106,9 @@ class ThePlan(Folder):
         self.assertEqual(hosted.runners_for(6), (1, 1))
         full = hosted.MOST_RUNNERS * hosted.SECONDS_A_RUNNER / hosted.SECONDS_A_GAME
         self.assertEqual(hosted.runners_for(int(full)), (hosted.MOST_RUNNERS, 1))
-        most = hosted.MOST_RUNNERS * hosted.MOST_SECONDS_A_RUNNER / hosted.SECONDS_A_GAME
-        self.assertEqual(hosted.runners_for(int(most)), (hosted.MOST_RUNNERS, hosted.MOST_RUNNERS))
+        most = hosted.MOST_SECONDS_A_BATCH / hosted.SECONDS_A_GAME
+        self.assertEqual(hosted.runners_for(int(most)), (hosted.MOST_RUNNERS, 4))
+        self.assertLess(4, hosted.MOST_NEEDED, "a small batch goes beside the largest")
         with self.assertRaisesRegex(hosted.Refused, "too many"):
             hosted.runners_for(1_000_000)
 
@@ -117,8 +118,7 @@ class ThePlan(Folder):
             return hosted.runners_for(games, hosted.seconds_of(args, "gene_screen"))[1]
 
         self.assertEqual(least(3000), least(3000, "--turns", "100"))
-        # The batch that lost two of its five runners to the hour.
-        self.assertGreater(least(3000, "--turns", "150"), 5)
+        self.assertGreater(least(3000, "--turns", "150"), least(3000, "--turns", "100"))
         self.assertGreater(least(2000, "--turns", "250"), least(2000, "--turns", "150"))
 
     def test_a_batch_gets_what_the_gate_leaves(self):
@@ -372,23 +372,52 @@ class TheTurn(Folder):
         return len(slept)
 
     def test_large_batches_take_turns_and_small_ones_go_beside_them(self):
-        self.assertEqual(self.waited(10, []), 0, "nobody plays")
-        self.assertEqual(self.waited(3, [7]), 0)
-        self.assertEqual(self.waited(1, [7, 2]), 0)
-        self.assertEqual(self.waited(7, [7], [7], [3]), 2)
+        self.assertEqual(self.waited(4, []), 0, "nobody plays")
+        self.assertEqual(self.waited(2, [3]), 0)
+        self.assertEqual(self.waited(1, [3, 1]), 0)
+        self.assertEqual(self.waited(4, [4], [4], [1]), 2)
         self.assertEqual(self.waited(1, [1, 1, 1], [1, 1]), 1, "three at a time, small or not")
-        self.assertEqual(self.waited(9, [None]), 0, "a batch that does not say counts as one")
+        self.assertEqual(self.waited(4, [None]), 0, "a batch that does not say counts as one")
 
     def test_a_large_batch_does_not_wait_for_good(self):
-        hour = hosted.LONGEST_WAIT // 30
-        self.assertEqual(self.waited(10, *[[1]] * (hour + 9)), hour + 1)
-        self.assertEqual(self.waited(10, *[[1, 1, 1]] * (hour + 9), [1, 1]), hour + 9, "but for a place it does")
+        longest = hosted.LONGEST_WAIT // 30
+        self.assertEqual(self.waited(4, *[[2]] * (longest + 9)), longest + 1)
+        self.assertEqual(self.waited(4, *[[1, 1, 1]] * (longest + 9), [1, 1]), longest + 9, "but for a place it does")
+
+    def test_in_the_workflow_a_batch_waits_for_those_before_it(self):
+        def waited(least, *looks):
+            looks, slept = iter(looks), []
+            with mock.patch.object(hosted, "api", lambda *_: {"workflow_runs": [
+                    {"id": 8, "status": "in_progress", "display_title": "games me-needs9"},
+                    {"id": 9, "status": "queued", "display_title": "games later-needs10"},
+                    {"id": 1, "status": "completed", "display_title": "games old-needs10"},
+                    {"id": 7, "status": "in_progress", "display_title": f"games abc-1-needs{next(looks)}"}]}), \
+                    mock.patch.object(hosted.time, "sleep", slept.append), \
+                    mock.patch.object(hosted.time, "monotonic", lambda: sum(slept)), \
+                    mock.patch.object(hosted, "say"):
+                hosted.wait_behind(8, least)
+            return len(slept)
+        self.assertEqual(waited(2, 3), 0, "neither itself, nor a later one, nor one that is over counts")
+        self.assertEqual(waited(4, 10, 10, 1), 2)
+        longest = hosted.LONGEST_WAIT_THERE // 60
+        self.assertEqual(waited(4, *[10] * (longest + 9)), longest, "and not for good")
+
+    def test_an_older_copy_that_asks_for_ten_gets_five(self):
+        def api(path):
+            return {"workflow_runs": [{"id": 9, "status": "in_progress", "display_title": "games me-needs10",
+                                       "created_at": "2026-12-26T04:00:00Z"}]}
+        with mock.patch.object(hosted, "api", api), mock.patch.object(hosted, "say"), \
+                mock.patch.object(hosted, "busy_runners", lambda _: 200), \
+                mock.patch.object(hosted.time, "sleep", side_effect=AssertionError("nobody is before it")), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            hosted.main(["share", "--asked", json.dumps(list(range(10))), "--least", "10", "--run", "9"])
+        self.assertEqual(json.loads(said.getvalue()), list(range(hosted.MOST_NEEDED)))
 
     def test_a_batch_says_what_it_needs_where_the_next_one_reads_it(self):
         with FakeGitHub(self) as github, mock.patch.object(hosted.time, "sleep"):
-            hosted.start("plan", "c" * 40, 10, 7, "gene_screen")
+            hosted.start("plan", "c" * 40, 10, 4, "gene_screen")
             title = f"games {github.sent['inputs']['batch']}"
-            self.assertEqual(hosted.needed_by({"display_title": title}), 7)
+            self.assertEqual(hosted.needed_by({"display_title": title}), 4)
 
 
 class TheCommit(unittest.TestCase):
@@ -429,7 +458,8 @@ class TheWorkflow(unittest.TestCase):
         inputs = text.split("    inputs:\n", 1)[1].split("\npermissions:", 1)[0]
         self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), ["batch", "commit", "program", "runners", "least", "plan"])
         self.assertIn(f"        options: [{', '.join(hosted.PROGRAMS)}]\n", text)
-        self.assertIn("run-name: games ${{ inputs.batch }}\n", text)
+        self.assertIn("run-name: games ${{ contains(inputs.batch, '-needs') && inputs.batch"
+                      " || format('{0}-needs{1}', inputs.batch, inputs.least) }}\n", text)
         self.assertIn("name: games-${{ matrix.runner }}\n", text)
         for flag in ("--index", "--of", "--binary", "--out", "--asked", "--least"):
             self.assertIn(flag, text)
@@ -451,6 +481,7 @@ class TheWorkflow(unittest.TestCase):
         self.assertIn("if-no-files-found: error", upload)
         self.assertIn("sparse-checkout: tools/hosted_games.py", reader)
         self.assertIn("of-main/tools/hosted_games.py share", share)
+        self.assertIn('--run "$GITHUB_RUN_ID"', share)
         self.assertEqual(steps[0], restore)
         sources, compile_step, save = (next(step for step in steps if marker in step)
                                        for marker in ("ref: ${{ inputs.commit }}", "cargo build", "actions/cache/save@"))

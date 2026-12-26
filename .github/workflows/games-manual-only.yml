@@ -1,5 +1,7 @@
 name: games-manual-only
-run-name: games ${{ inputs.batch }}
+# The need is what the next batch counts, and an older copy of the tool leaves
+# it out of the name.
+run-name: games ${{ contains(inputs.batch, '-needs') && inputs.batch || format('{0}-needs{1}', inputs.batch, inputs.least) }}
 
 # Plays the games of a strategy test (`gene_screen`) or of a study of the
 # victory clocks (`clock_export`), on runners that would otherwise stand idle,
@@ -37,7 +39,8 @@ on:
 permissions:
   contents: read
 
-# Every batch is a run of its own: `my_turn` in the tool holds the third back.
+# Every batch is a run of its own: `my_turn` in the tool holds the third back,
+# and `wait_behind`, below, one that an older copy of the tool started.
 concurrency:
   group: games-${{ github.run_id }}
   cancel-in-progress: false
@@ -45,7 +48,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The build itself and at most forty minutes for its turn.
+    timeout-minutes: 75
     permissions:
       contents: read
       actions: read
@@ -125,13 +129,14 @@ jobs:
           ASKED: ${{ inputs.runners }}
           LEAST: ${{ inputs.least }}
         run: |
-          got="$(python3 of-main/tools/hosted_games.py share --asked "$ASKED" --least "$LEAST")" || got="$ASKED"
+          got="$(python3 of-main/tools/hosted_games.py share --asked "$ASKED" --least "$LEAST" --run "$GITHUB_RUN_ID")" || got="$ASKED"
           echo "runners=$got" | tee -a "$GITHUB_OUTPUT"
 
   play:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # A batch of a busy hour plays for a hundred minutes on a usual runner.
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:

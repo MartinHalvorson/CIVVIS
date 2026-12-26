@@ -999,6 +999,8 @@ struct AmenityNames {
     amenity_at_3_districts: Name,
     governor_amenity: Name,
     regional_industry_all: Name,
+    power_plant_production: Name,
+    power_plants: [Name; 3],
     industrial_zone: Name,
     factory: Name,
     water_park: Name,
@@ -1047,6 +1049,9 @@ impl AmenityNames {
             amenity_at_3_districts: Name::new("amenity_at_3_districts"),
             governor_amenity: Name::new("governor_amenity"),
             regional_industry_all: Name::new("regional_industry_all"),
+            power_plant_production: Name::new("power_plant_production"),
+            power_plants: ["coal_power_plant", "oil_power_plant", "nuclear_power_plant"]
+                .map(Name::new),
             industrial_zone: Name::new("industrial_zone"),
             factory: Name::new("factory"),
             water_park: Name::new("water_park"),
@@ -1410,31 +1415,64 @@ impl Game {
         slots
     }
 
+    /// What `city`'s own Power Plant makes beside its regional yield: a Coal
+    /// Power Plant's adjacency and Magnus's 2.
+    ///
+    /// A city takes the better of its own plant, with those, and the best
+    /// other in reach, never both. In 330 live games no city without Vertical
+    /// Integration was paid for two, on some 6,000 turns with an Oil or
+    /// Nuclear Power Plant in reach of a Coal one; all 449 with it were.
+    /// Zaragoza's own Oil Power Plant paid 5 with Magnus's 2 beside a Nuclear
+    /// one's 4, and Tervanna's Coal one, 0 and 2, gave way to an Oil one's 3.
+    pub(in crate::game) fn own_power_plant_production(&self, city: &City) -> f64 {
+        let names = AmenityNames::get();
+        let Some(plant) = (city.buildings.iter())
+            .copied()
+            .find(|building| names.power_plants.contains(building))
+        else {
+            return 0.0;
+        };
+        if city.pillaged_buildings.contains(&plant)
+            || !self.building_district_is_active(city, plant)
+        {
+            return 0.0;
+        }
+        let mut own = Yields::default();
+        self.add_building_adjacency(city, &self.rules.buildings[&plant], &mut own);
+        own.production + self.governor_effect(city.owner, city.id, names.power_plant_production)
+    }
+
+    /// The Production `slot` adds to `city`, of `made` at its source. `own`
+    /// keeps [`Game::own_power_plant_production`] between slots.
+    ///
+    /// Tesla's 2 on a Coal Power Plant, which has no regional yield, goes the
+    /// same way. In civvis-t12-20261222T123730Z-cont1, from the turn after he
+    /// retired in Addis Ababa, that city's plant paid 4 (its 2 of adjacency
+    /// and his 2), Axum's own went on paying 3, and the nine cities in reach
+    /// without one were paid 2.
+    fn regional_production_reaching(
+        &self,
+        city: &City,
+        slot: &RegionalSlot,
+        made: f64,
+        integrated: bool,
+        own: &mut Option<f64>,
+    ) -> f64 {
+        let made = made + slot.production;
+        if slot.source == city.id {
+            return made + slot.at_home;
+        }
+        if integrated || made <= 0.0 || !AmenityNames::get().power_plants.contains(&slot.building) {
+            return made;
+        }
+        let own = *own.get_or_insert_with(|| self.own_power_plant_production(city));
+        (made - own).max(0.0)
+    }
+
     /// How far `spec` pays. Mexico City (`EXTRA_REGIONAL_RANGE` 3) stretches
     /// what already reaches out; it does not make a local building regional.
     /// Three live games held it with Workshops standing: 90 city-turns within
     /// 3 tiles of another city's Workshop and without their own, none paid.
-    /// The Production Tesla put on a regional building, as `city` receives it.
-    ///
-    /// A Coal Power Plant has no regional yield of its own, so his +2 is all
-    /// it sends, and a city with a Coal Power Plant takes the better of the
-    /// two, not both. In civvis-t12-20261222T123730Z-cont1, from the turn
-    /// after he retired in Addis Ababa, that city's plant paid 4 (its 2 of
-    /// adjacency and his 2), Axum's own went on paying 3, and the nine cities
-    /// in reach without one were paid 2.
-    pub(in crate::game) fn regional_gift_reaching(&self, city: &City, slot: &RegionalSlot) -> f64 {
-        if slot.source == city.id || !city.buildings.contains(&slot.building) {
-            return slot.production;
-        }
-        let mut own = Yields::default();
-        if !city.pillaged_buildings.contains(&slot.building)
-            && self.building_district_is_active(city, slot.building)
-        {
-            self.add_building_adjacency(city, &self.rules.buildings[&slot.building], &mut own);
-        }
-        (slot.production - own.production).max(0.0)
-    }
-
     fn regional_building_range(
         &self,
         spec: &crate::rules::BuildingSpec,
@@ -1561,6 +1599,7 @@ impl Game {
         let mut ranked_groups: [(u16, Yields, f64); 8] = [(0, Yields::default(), 0.0); 8];
         let mut ranked_len = 0usize;
         let mut integrate_industry: Option<bool> = None;
+        let mut own_plant: Option<f64> = None;
         let mut use_fallback = false;
         for (slot_idx, slot) in slots.iter().enumerate() {
             if flat_cylinder_width.is_some() && (slot.origin.1 - city.pos.1).abs() > slot.range {
@@ -1612,16 +1651,17 @@ impl Game {
                 } else {
                     reg.base_amenity
                 };
-            if slot.production != 0.0 {
-                source_yields.production += self.regional_gift_reaching(city, slot);
-            }
-            if slot.source == city.id {
-                source_yields.production += slot.at_home;
-            }
             let integrate_this_group = is_iz
                 && *integrate_industry.get_or_insert_with(|| {
                     self.governor_effect(city.owner, city.id, names.regional_industry_all) > 0.0
                 });
+            source_yields.production = self.regional_production_reaching(
+                city,
+                slot,
+                source_yields.production,
+                integrate_this_group,
+                &mut own_plant,
+            );
             let entry = if let Some(pos) = ranked_groups[..ranked_len]
                 .iter()
                 .position(|&(r, _, _)| r == rank)
@@ -1689,6 +1729,7 @@ impl Game {
         let mut stack_len = 0usize;
         let mut spill_groups: Option<Vec<(&str, Yields, f64)>> = None;
         let mut integrate_industry: Option<bool> = None;
+        let mut own_plant: Option<f64> = None;
         for slot in slots {
             let dist = match flat_cylinder_width {
                 Some(w) => crate::hex::wdistance(slot.origin, city.pos, w),
@@ -1736,16 +1777,17 @@ impl Game {
                 (regional_group(slot.building, spec), iz, sy, sa)
             };
             let source_amenity = source_amenity + slot.amenity;
-            if slot.production != 0.0 {
-                source_yields.production += self.regional_gift_reaching(city, slot);
-            }
-            if slot.source == city.id {
-                source_yields.production += slot.at_home;
-            }
             let integrate_this_group = is_iz
                 && *integrate_industry.get_or_insert_with(|| {
                     self.governor_effect(city.owner, city.id, names.regional_industry_all) > 0.0
                 });
+            source_yields.production = self.regional_production_reaching(
+                city,
+                slot,
+                source_yields.production,
+                integrate_this_group,
+                &mut own_plant,
+            );
             let entry: &mut (&str, Yields, f64) = if let Some(ref mut vec) = spill_groups {
                 if let Some(pos) = vec.iter().position(|(k, _, _)| *k == group) {
                     &mut vec[pos]
@@ -3104,6 +3146,8 @@ impl Game {
         };
         supply += f64::from(city.keepsakes.amenities);
         supply += self.leader_amenities(city);
+        // `Projects.AmenitiesWhileActive`: Brazil's Carnival.
+        supply += self.city_active_project_effect(city, "amenity_while_active");
         let has_governor_roster = !self.players[pid].governor_roster.is_empty();
         let tiles = self.map.tiles.values().as_slice();
         let dense_cyl = self.map.sphere().is_none()

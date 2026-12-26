@@ -529,6 +529,14 @@ def check_a_page_that_is_left_writes_nothing(dev, port: int) -> None:
     assert dev.evaluate(seen) is None, f"the page before left {dev.evaluate(seen)!r} for the visit after it"
 
 
+# The least globe there is, a cell a corner of the icosahedron, as a baked
+# file says it: which corners its cells share (`gridSeams`, bake_openings.mjs).
+LEAST_GLOBE = {"frequency": 1, "scale": 10000, "seams": [
+    [0, 0, 0, 0, 0], [0, 0, 6, 8, 0], [0, 0, 0, 0, 0], [0, 19, 16, 6, 8], [21, 17, 19, 0, 0], [10, 7, 4, 17, 13],
+    [9, 11, 32, 0, 0], [10, 7, 4, 33, 13], [9, 11, 40, 0, 0], [10, 7, 4, 44, 13], [9, 11, 53, 44, 46],
+    [10, 7, 4, 47, 13]]}
+
+
 def stage_a_baked_opening(stage: pathlib.Path) -> None:
     """A copy of the harness whose shim carries a bank of one baked opening,
     as `bake_openings.mjs` leaves a published lane."""
@@ -542,8 +550,8 @@ def stage_a_baked_opening(stage: pathlib.Path) -> None:
     openings = stage / "assets" / "openings"
     openings.mkdir(parents=True, exist_ok=True)
     opening = {"state": {"seed": BAKED_SEED, "turn": 1, "frame_sequence": 0, "spectate": True,
-                         "baked": "opening", "map": {"tiles": [{}, {}]}}, "state_bytes": 123,
-               "rules": {"baked": "rules"}, "gene_program": {"baked": "genes"}}
+                         "baked": "opening", "map": {"tiles": [{}, {}], "planet": LEAST_GLOBE}},
+               "state_bytes": 123, "rules": {"baked": "rules"}}
     (openings / f"{BAKED_SEED}.json.gz").write_bytes(gzip.compress(json.dumps(opening).encode()))
     (stage / "baked.html").write_text(
         HARNESS.replace('<script src="shim.js">', '<script src="shim-baked.js">'), encoding="utf-8")
@@ -585,12 +593,18 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
         time.sleep(0.1)
     opening = dev.evaluate("fetch('/state?painted=&viewer=x&think=0&planet=1').then(r => r.json())")
     assert opening.get("baked") == "opening", opening
+    # Its globe is whole again: twelve cells of five corners, twenty corners,
+    # and nothing of how the file says them.
+    globe = opening["map"]["planet"]
+    assert sorted(globe) == ["cells", "corners", "frequency", "scale"], globe
+    assert globe["cells"][0] == [-1, 2, 0, 1, 2, 3, 4] and globe["cells"][-1] == [4, 1, 19, 18, 13, 10, 9], globe
+    assert len(globe["cells"]) == 12 and len(globe["corners"]) == 60, globe
+    assert globe["corners"][:6] == [9822, 0, -1876, 6071, 0, -7947], globe
     assert dev.evaluate("fetch('/rules').then(r => r.json())") == {"baked": "rules"}
     # The page is told that the world's file was on its way, and when it is
     # in: what it would ask for at the file's own priority waits for this
     # (`FIRST_FRAME_SHEETS` in web/assets/app.js).
     assert dev.evaluate("window.CIVVIS_WORLD_FILE.then((told) => told === undefined ? 'in' : 'told')") == "in"
-    assert dev.evaluate("fetch('/gene-program').then(r => r.json())") == {"baked": "genes"}
     calls = dev.evaluate("window.workerCalls")
     assert calls == ["/runtime", "/pace", f"/state?painted=&viewer=x&think=0&planet=1&baked={BAKED_SEED}:1:0:0"], calls
     seeds = set(dev.evaluate("window.workerSeeds"))
@@ -686,7 +700,7 @@ def stage_a_modes_baked_world(stage: pathlib.Path) -> None:
     openings = stage / "assets" / "openings"
     openings.mkdir(parents=True, exist_ok=True)
     opening = {"state": {"seed": MODE_SEED, "turn": 1, "spectate": False, "baked": "mode"},
-               "rules": {"baked": "rules"}, "gene_program": {"baked": "genes"}}
+               "rules": {"baked": "rules"}}
     (openings / f"0a1b2c3d4e5f-{MODE_SEED}.json.gz").write_bytes(gzip.compress(json.dumps(opening).encode()))
     (stage / "mode.html").write_text(
         HARNESS.replace('<script src="shim.js">', '<script src="shim-mode.js">'), encoding="utf-8")
@@ -805,7 +819,7 @@ def stage_a_watched_world_ahead_of_its_engine(stage: pathlib.Path) -> None:
             harness.replace('<script src="shim.js">', f'<script src="shim-{name}.js">'), encoding="utf-8")
 
     def world(name: str, more: dict | None = None) -> None:
-        opening = {"state": {**state, **(more or {})}, "rules": {"baked": "rules"}, "gene_program": {"baked": "genes"}}
+        opening = {"state": {**state, **(more or {})}, "rules": {"baked": "rules"}}
         (openings / name).write_bytes(gzip.compress(json.dumps(opening).encode()))
 
     settings = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 500}

@@ -100,6 +100,32 @@ impl AdjacencyNames {
     }
 }
 
+/// Whose eyes count the resources beside a plot.
+///
+/// The host asks for a neighbour's resource as the plot's owner sees it, so Coal
+/// pays an Industrial Zone from Industrialization on, not before. It leaves
+/// Antiquity Sites and Shipwrecks out even when they are in sight.
+#[derive(Clone, Copy)]
+pub(in crate::game) struct ResourceSight<'a> {
+    pub(in crate::game) game: &'a Game,
+    /// Who is paid. With nobody, every resource on the board is in sight.
+    pub(in crate::game) pid: Option<usize>,
+}
+
+impl ResourceSight<'_> {
+    /// Whether `resource`, of that [`CachedDistrictAdj::tag_of_resource`], pays
+    /// what stands beside it.
+    #[inline]
+    pub(in crate::game) fn counts(self, resource: Name, tag: u8) -> bool {
+        const ASK: u8 = CachedDistrictAdj::RES_ARTIFACT | CachedDistrictAdj::RES_REVEALED;
+        tag & ASK == 0
+            || (tag & CachedDistrictAdj::RES_ARTIFACT == 0
+                && self
+                    .pid
+                    .is_none_or(|pid| self.game.resource_visible_to(pid, resource)))
+    }
+}
+
 /// Precomputed six-neighbor counts shared across every district priced at one
 /// plot during settlement scanning and single-district adjacency queries.
 #[derive(Clone, Copy, Default)]
@@ -126,22 +152,63 @@ pub(in crate::game) struct NeighborAdjacencySummary {
 }
 
 impl NeighborAdjacencySummary {
+    /// Count the resource on a neighbouring tile, if `sight` lets it pay.
+    #[inline]
+    pub(in crate::game) fn count_resource(
+        &mut self,
+        sight: ResourceSight,
+        resource: Name,
+        tag: u8,
+        water: bool,
+    ) {
+        if !sight.counts(resource, tag) {
+            return;
+        }
+        self.resources += 1;
+        self.sea_resources += u8::from(water);
+        match tag & CachedDistrictAdj::RES_CLASS {
+            CachedDistrictAdj::RES_STRATEGIC => self.strategic_resources += 1,
+            CachedDistrictAdj::RES_LUXURY => self.luxury_resources += 1,
+            _ => {}
+        }
+    }
+
+    /// [`NeighborAdjacencySummary::count_resource`] from the rules themselves.
+    pub(in crate::game) fn count_resource_uncached(
+        &mut self,
+        sight: ResourceSight,
+        tile: &crate::world::Tile,
+    ) {
+        let rules = &sight.game.rules;
+        if let Some((resource, spec)) = tile
+            .resource
+            .and_then(|resource| Some((resource, rules.resources.get_interned(resource)?)))
+        {
+            let tag = CachedDistrictAdj::tag_of_resource(spec);
+            self.count_resource(sight, resource, tag, rules.is_water(tile));
+        }
+    }
+
     #[inline]
     pub(in crate::game) fn from_neighbors_cached(
+        sight: ResourceSight,
         neighbors: &[Option<&crate::world::Tile>; 6],
         names: &AdjacencyNames,
         cache: Option<&CachedDistrictAdj>,
         include_foundations: bool,
     ) -> Self {
         match cache {
-            Some(c) => Self::from_neighbors_with_cache(neighbors, names, c, include_foundations),
-            None => Self::from_neighbors_uncached(neighbors, names),
+            Some(c) => {
+                Self::from_neighbors_with_cache(sight, neighbors, names, c, include_foundations)
+            }
+            None => Self::from_neighbors_uncached(sight, neighbors, names),
         }
     }
 
     #[inline]
     fn accumulate_tile_with_cache(
         s: &mut Self,
+        sight: ResourceSight,
         t: &crate::world::Tile,
         names: &AdjacencyNames,
         c: &CachedDistrictAdj,
@@ -176,15 +243,8 @@ impl NeighborAdjacencySummary {
             s.wonders += 1;
         }
         if let Some(resource) = t.resource {
-            s.resources += 1;
-            if c.is_water_terrain(t.terrain) {
-                s.sea_resources += 1;
-            }
-            match c.resource_tag(resource) {
-                CachedDistrictAdj::RES_STRATEGIC => s.strategic_resources += 1,
-                CachedDistrictAdj::RES_LUXURY => s.luxury_resources += 1,
-                _ => {}
-            }
+            let water = c.is_water_terrain(t.terrain);
+            s.count_resource(sight, resource, c.resource_tag(resource), water);
         }
         if let Some(imp) = t.improvement {
             s.improvement_mask |= 1u64 << (imp.id() & 63);
@@ -211,6 +271,7 @@ impl NeighborAdjacencySummary {
 
     #[inline]
     fn from_neighbors_with_cache(
+        sight: ResourceSight,
         neighbors: &[Option<&crate::world::Tile>; 6],
         names: &AdjacencyNames,
         c: &CachedDistrictAdj,
@@ -221,13 +282,14 @@ impl NeighborAdjacencySummary {
             ..Self::default()
         };
         for t in neighbors.iter().flatten() {
-            Self::accumulate_tile_with_cache(&mut s, t, names, c, include_foundations);
+            Self::accumulate_tile_with_cache(&mut s, sight, t, names, c, include_foundations);
         }
         s
     }
 
     #[inline]
     pub(in crate::game) fn from_tile_indices_cached(
+        sight: ResourceSight,
         nslice: &[u32],
         tiles: &[crate::world::Tile],
         names: &AdjacencyNames,
@@ -242,6 +304,7 @@ impl NeighborAdjacencySummary {
             for &ni in nslice {
                 Self::accumulate_tile_with_cache(
                     &mut s,
+                    sight,
                     &tiles[ni as usize],
                     names,
                     c,
@@ -254,13 +317,14 @@ impl NeighborAdjacencySummary {
             for (index, &ni) in nslice.iter().enumerate() {
                 neighbor_tiles[index] = Some(&tiles[ni as usize]);
             }
-            Self::from_neighbors_uncached(&neighbor_tiles, names)
+            Self::from_neighbors_uncached(sight, &neighbor_tiles, names)
         }
     }
 
     #[cold]
     #[inline(never)]
     fn from_neighbors_uncached(
+        sight: ResourceSight,
         neighbors: &[Option<&crate::world::Tile>; 6],
         names: &AdjacencyNames,
     ) -> Self {
@@ -296,9 +360,7 @@ impl NeighborAdjacencySummary {
             if t.wonder.is_some() {
                 s.wonders += 1;
             }
-            if t.resource.is_some() {
-                s.resources += 1;
-            }
+            s.count_resource_uncached(sight, t);
             if let Some(imp) = t.improvement {
                 s.improvement_mask |= 1u64 << (imp.id() & 63);
             }
@@ -360,17 +422,9 @@ impl NeighborAdjacencySummary {
             } else {
                 u8::MAX
             },
-            if cached { self.sea_resources } else { u8::MAX },
-            if cached {
-                self.strategic_resources
-            } else {
-                u8::MAX
-            },
-            if cached {
-                self.luxury_resources
-            } else {
-                u8::MAX
-            },
+            self.sea_resources,
+            self.strategic_resources,
+            self.luxury_resources,
             // Counted only for the one civilization that asks.
             u8::MAX,
         ]
@@ -744,6 +798,8 @@ pub(crate) struct PlotAdjacencies {
     tiles_state_id: u64,
     cities_gen: u64,
     cities_sig: u64,
+    /// [`Game::deposits_in_sight`] when the plots were priced.
+    deposits_seen: u64,
     batch_verified: bool,
     persistent: bool,
     table: Option<Arc<CivPlannableTable>>,
@@ -940,7 +996,9 @@ impl PlotAdjacencies {
 
         let civ = game.players[pid].civ.as_str();
         let cur_cities_sig = Self::settlement_cities_sig(game);
+        let cur_deposits_seen = game.deposits_in_sight(pid);
         let same_context = self.pid == Some(pid)
+            && self.deposits_seen == cur_deposits_seen
             && self.civ == civ
             && self.rules_ptr == cur_rules_ptr
             && self.rules_weak.strong_count() > 0
@@ -1021,6 +1079,7 @@ impl PlotAdjacencies {
         self.tiles_state_id = cur_state_id;
         self.cities_gen = cur_cities_gen;
         self.cities_sig = cur_cities_sig;
+        self.deposits_seen = cur_deposits_seen;
         self.batch_verified = true;
         self.centers_seen = 1;
         self.first_center.clear();
@@ -1109,20 +1168,22 @@ pub struct DistrictForecast {
 }
 
 impl Game {
-    /// The district `pid`'s civilization actually builds for `family`: the
-    /// civ's unique replacement where one exists, otherwise the family
-    /// itself.  (The AI keeps its own copy in `ai.rs`; this is the
-    /// game-side canonical form so the calculator cannot depend on an AI.)
+    /// The district `pid`'s civilization builds for `family`: its unique
+    /// replacement where it has one, otherwise the family itself. The engine
+    /// blocks the ordinary district for a civilization with its own.
     pub fn civ_district_variant(&self, pid: usize, family: &str) -> Name {
-        let civ = self.players[pid].civ.as_str();
+        let family = Name::new(family);
         self.rules
             .districts
             .iter()
             .find(|(_, spec)| {
-                spec.replaces == Some(Name::new(family)) && spec.unique_to.as_deref() == Some(civ)
+                spec.replaces == Some(family)
+                    && spec
+                        .unique_to
+                        .as_deref()
+                        .is_some_and(|civ| self.owns_civ_unique(pid, civ))
             })
-            .map(|(name, _)| *name)
-            .unwrap_or_else(|| Name::new(family))
+            .map_or(family, |(name, _)| *name)
     }
 
     /// Every district `pid`'s civilization can ever build, uniques standing
@@ -1176,6 +1237,16 @@ impl Game {
                 }
             })
             .collect()
+    }
+
+    /// Which of the resources a technology or civic reveals `pid` can see, a
+    /// bit for each in ruleset order.
+    fn deposits_in_sight(&self, pid: usize) -> u64 {
+        let hidden = (self.rules.resources.values())
+            .filter(|spec| spec.tech.is_some() || spec.civic.is_some());
+        hidden.enumerate().fold(0, |seen, (bit, spec)| {
+            seen | (u64::from(self.unlocked(pid, &spec.tech, &spec.civic)) << (bit & 63))
+        })
     }
 
     /// The calculator for a city that does not exist: what would each
@@ -1735,6 +1806,10 @@ impl Game {
             if !fits_non_adj && !fits_adj {
                 continue;
             }
+            let sight = ResourceSight {
+                game: self,
+                pid: Some(pid),
+            };
             let (base_nearby, base_city_centers, summary, base_counts) = base_plot_data
                 .get_or_insert_with(|| {
                     let (nb, cc) = self.neighbor_districts_indexed(
@@ -1745,7 +1820,7 @@ impl Game {
                         &ASSUME_NO_CENTER,
                     );
                     let sum = NeighborAdjacencySummary::from_tile_indices_cached(
-                        nslice, tiles, names, adj_cache, true,
+                        sight, nslice, tiles, names, adj_cache, true,
                     );
                     let counts = sum.count_slots(tile.has_river(), Some(nb), Some(cc));
                     (nb, cc, sum, counts)
@@ -1912,9 +1987,14 @@ impl Game {
             if !fits {
                 continue;
             }
+            let sight = ResourceSight {
+                game: self,
+                pid: Some(pid),
+            };
             let (nearby, city_centers, summary, counts) = plot_data.get_or_insert_with(|| {
                 let (nb, cc) = self.neighbor_districts_indexed(pid, gaul, nslice, tiles, assume);
                 let sum = NeighborAdjacencySummary::from_tile_indices_cached(
+                    sight,
                     nslice,
                     tiles,
                     names,
