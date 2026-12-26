@@ -7428,7 +7428,6 @@ impl Game {
                     iys.add(alliance.route_yields());
                 }
             }
-            iys.add(self.leader_route_gift(route.owner, city));
         }
         (
             has_outgoing_route,
@@ -8095,26 +8094,30 @@ impl Game {
             iys.gold +=
                 incoming_foreign_routes * (arrival.gold + city.great_person_foreign_route_gold);
             iys.culture += incoming_foreign_routes * arrival.culture;
-            if let Some(gov) = est_gov {
-                iys.gold += incoming_foreign_routes * gov.incoming_foreign_trade_gold;
-            }
             // World Congress Trade Policy A.
             if !self.active_congress_effects.is_empty()
                 && self.congress_effect_active("trade_policy", "A", &city.owner.to_string())
             {
                 iys.gold += 4.0 * incoming_foreign_routes;
             }
+            if !city.wonders.is_empty() && city.wonder_works(&names.university_of_sankore) {
+                iys.science += incoming_foreign_routes
+                    * self.rules.wonders[names.university_of_sankore]
+                        .effects
+                        .get_name(names.incoming_route_city_science)
+                        .unwrap_or(0.0);
+            }
         }
-        ys.add(iys);
-        if incoming_routes > 0.0
-            && !city.wonders.is_empty()
-            && city.wonder_works(&names.university_of_sankore)
-        {
-            ys.science += incoming_routes
-                * self.rules.wonders[names.university_of_sankore]
-                    .effects
-                    .get_name(names.incoming_route_city_science)
-                    .unwrap_or(0.0);
+        if incoming_routes > 0.0 {
+            iys.gold += incoming_routes * self.leader_arrival_gold(city);
+        }
+        if iys != Yields::default() {
+            ys.add(self.with_arrival_percents(city.owner, iys));
+        }
+        if incoming_foreign_routes > 0.0 {
+            if let Some(gov) = est_gov {
+                ys.gold += incoming_foreign_routes * gov.incoming_foreign_trade_gold;
+            }
         }
         if !player.is_minor {
             ys.add(self.envoy_yields_with_palace(city.owner, city, has_palace));

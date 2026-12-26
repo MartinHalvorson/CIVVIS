@@ -436,6 +436,7 @@ impl<'a> RouteSender<'a> {
         let effects = &self.game.rules.wonders[sankore].effects;
         let of = |effect| effects.get_name(effect).unwrap_or(0.0);
         if domestic {
+            route.science += of(crate::name!("domestic_route_city_science"));
             route.faith += of(crate::name!("domestic_route_city_faith"));
         } else {
             route.science += of(crate::name!("incoming_foreign_route_science"));
