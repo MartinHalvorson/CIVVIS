@@ -40,6 +40,7 @@ fn board(majors: usize, turn: u32) -> (Game, Vec<u32>) {
         g.record_contact(0, other);
     }
     g.current = 0;
+    g.game_speed = crate::setup::GameSpeed::Online;
     g.turn = turn;
     for tech in ["mining", "masonry", "bronze_working", "construction"] {
         g.players[0].techs.insert(Name::new(tech));
@@ -92,11 +93,11 @@ fn duel_grows_first_then_guards_is_a_native_opt_in_off_in_both_controllers() {
     );
 }
 
-/// To turn 60 Online (120 standard) no city may start Walls during our turn,
+/// To turn 60 no city may start Walls during our turn,
 /// and what the host had refused is back, unchanged, once the turn is over.
 #[test]
 fn early_walls_are_held_for_the_turn_and_the_hosts_refusals_come_back() {
-    let (mut g, ours) = board(2, 120);
+    let (mut g, ours) = board(2, 60);
     let refused = BTreeMap::from([(ours[0], BTreeSet::from(["building:monument".to_string()]))]);
     g.replace_blocked_production(refused.clone());
     assert!(g.can_produce(0, ours[1], &walls()));
@@ -115,11 +116,11 @@ fn early_walls_are_held_for_the_turn_and_the_hosts_refusals_come_back() {
 
 #[test]
 fn walls_are_free_after_the_opening_with_more_rivals_and_with_the_gene_off() {
-    let (mut late, _) = board(2, 121);
+    let (mut late, _) = board(2, 61);
     assert!(on().hold_the_early_walls(&mut late, 0).is_none());
-    let (mut three, _) = board(3, 100);
+    let (mut three, _) = board(3, 50);
     assert!(on().hold_the_early_walls(&mut three, 0).is_none());
-    let (mut g, _) = board(2, 100);
+    let (mut g, _) = board(2, 50);
     let off = AdvancedAi::targeting(VictoryTarget::Domination);
     assert!(off.hold_the_early_walls(&mut g, 0).is_none());
 }
@@ -136,11 +137,11 @@ fn one_city_starts_toward_the_colosseum_at_mid_game() {
             })
             .count()
     };
-    let (mut early, ours) = board(2, 169);
+    let (mut early, ours) = board(2, 84);
     on().claim_the_colosseum(&mut early, 0);
-    assert_eq!(starts(&early, &ours), 0, "not before turn 85 Online");
+    assert_eq!(starts(&early, &ours), 0, "not before turn 85");
 
-    let (mut g, ours) = board(2, 170);
+    let (mut g, ours) = board(2, 85);
     let ai = on();
     let (_, item) = ai
         .next_colosseum_build(&g, 0)
@@ -164,8 +165,8 @@ fn one_city_starts_toward_the_colosseum_at_mid_game() {
 /// without an army, or a turn too early, leaves them alone.
 #[test]
 fn idle_cities_train_only_while_the_rivals_army_is_ahead() {
-    let (mut g, ours) = board(2, 220);
-    on().match_the_rivals_army(&mut g, 0, &plan(220));
+    let (mut g, ours) = board(2, 110);
+    on().match_the_rivals_army(&mut g, 0, &plan(110));
     assert_eq!(soldiers_queued(&g, &ours), 0, "no army to match");
 
     for col in 30..36 {
@@ -173,15 +174,11 @@ fn idle_cities_train_only_while_the_rivals_army_is_ahead() {
         g.spawn_unit("warrior", 1, at(col, 16));
     }
     let mut early = g.clone();
-    early.turn = 219;
-    on().match_the_rivals_army(&mut early, 0, &plan(219));
-    assert_eq!(
-        soldiers_queued(&early, &ours),
-        0,
-        "not before turn 110 Online"
-    );
+    early.turn = 109;
+    on().match_the_rivals_army(&mut early, 0, &plan(109));
+    assert_eq!(soldiers_queued(&early, &ours), 0, "not before turn 110");
 
-    let mut threatened = plan(220);
+    let mut threatened = plan(110);
     threatened.threatened_city = Some(ours[0]);
     on().match_the_rivals_army(&mut g, 0, &threatened);
     assert!(soldiers_queued(&g, &ours[1..]) > 0);
@@ -189,4 +186,18 @@ fn idle_cities_train_only_while_the_rivals_army_is_ahead() {
         g.cities[&ours[0]].queue.is_empty(),
         "the threatened city keeps its queue for its own defense"
     );
+}
+
+/// A Standard game has twice an Online game's turns; its deals run only half
+/// as long again (`Game::standard_duration`), so that table is not the clock.
+#[test]
+fn the_clock_doubles_at_standard_speed() {
+    let (mut g, _) = board(2, 120);
+    assert!(on().hold_the_early_walls(&mut g, 0).is_none());
+    g.game_speed = crate::setup::GameSpeed::Standard;
+    let held = on().hold_the_early_walls(&mut g, 0);
+    assert!(held.is_some());
+    AdvancedAi::release_the_early_walls(&mut g, held);
+    g.turn = 121;
+    assert!(on().hold_the_early_walls(&mut g, 0).is_none());
 }

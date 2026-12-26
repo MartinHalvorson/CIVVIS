@@ -39,23 +39,23 @@ use super::duel_lead_keeps_the_offensive::two_major_world;
 use super::endgame_army_takes_the_queue::EndgameArmy;
 use super::*;
 
-/// The last turn without Walls, in standard turns (60 Online).
-const WALLS_HELD_TO_STANDARD: u32 = 120;
-/// The Colosseum's first turn (85 Online).
-const COLOSSEUM_FROM_STANDARD: u32 = 170;
-/// The longest the three builds may take together (25 Online).
-const COLOSSEUM_MAX_STANDARD: u32 = 50;
+/// The last turn without Walls. Turns here and below are Online turns.
+const WALLS_HELD_TO: u32 = 60;
+/// The Colosseum's first turn.
+const COLOSSEUM_FROM: u32 = 85;
+/// The longest the three builds may take together.
+const COLOSSEUM_MAX: u32 = 25;
 /// How far the Colosseum's Amenities and Culture reach.
 const COLOSSEUM_REACH: i32 = 6;
 /// Turns of building one more city in the Colosseum's reach is worth.
 const COLOSSEUM_CITY_TURNS: f64 = 4.0;
-/// The army's first turn (110 Online).
-const ARMY_FROM_STANDARD: u32 = 220;
+/// The army's first turn.
+const ARMY_FROM: u32 = 110;
 /// The share of the rival's strength the army is kept at: ours times this
 /// is measured against theirs.
 const ARMY_SHARE: f64 = 0.9;
-/// The longest one soldier may take (12 Online).
-const SOLDIER_MAX_STANDARD: u32 = 24;
+/// The longest one soldier may take.
+const SOLDIER_MAX: u32 = 12;
 /// Turns over which the treasury may pay upkeep the income does not.
 const UPKEEP_RESERVE_TURNS: f64 = 30.0;
 
@@ -63,6 +63,12 @@ type Blocks = Arc<BTreeMap<u32, BTreeSet<String>>>;
 
 /// What the host refused before the Walls were held: builds, purchases.
 pub(super) struct HeldWalls(Blocks, Blocks);
+
+/// Online turns at this game's speed. Not `standard_duration`: that is the
+/// table deals run on, which Online cuts by a third where turns are halved.
+fn at_this_speed(g: &Game, online_turns: u32) -> u32 {
+    online_turns * g.game_speed.cost_percent() / crate::setup::GameSpeed::Online.cost_percent()
+}
 
 impl AdvancedAi {
     fn duel_grows_first(&self, g: &Game, pid: usize) -> bool {
@@ -74,7 +80,7 @@ impl AdvancedAi {
 
     /// Hold Walls out of every city's builds and purchases for this turn.
     pub(super) fn hold_the_early_walls(&self, g: &mut Game, pid: usize) -> Option<HeldWalls> {
-        if !self.duel_grows_first(g, pid) || g.turn > g.standard_duration(WALLS_HELD_TO_STANDARD) {
+        if !self.duel_grows_first(g, pid) || g.turn > at_this_speed(g, WALLS_HELD_TO) {
             return None;
         }
         let key = Game::production_block_key(&Item::Building {
@@ -181,7 +187,7 @@ impl AdvancedAi {
                 .find(|item| g.can_produce(pid, cid, item))
                 .map(|item| (cid, item));
         }
-        let most = f64::from(g.standard_duration(COLOSSEUM_MAX_STANDARD));
+        let most = f64::from(at_this_speed(g, COLOSSEUM_MAX));
         cities
             .iter()
             .filter(|cid| self.duel_city_is_quiet(g, **cid))
@@ -222,7 +228,7 @@ impl AdvancedAi {
     /// See the module: the Entertainment Complex, the Arena, the Colosseum.
     pub(super) fn claim_the_colosseum(&self, g: &mut Game, pid: usize) {
         if !self.duel_grows_first(g, pid)
-            || g.turn < g.standard_duration(COLOSSEUM_FROM_STANDARD)
+            || g.turn < at_this_speed(g, COLOSSEUM_FROM)
             || g.map
                 .tiles
                 .values()
@@ -254,7 +260,7 @@ impl AdvancedAi {
 
     /// See the module: soldiers while our army trails the rival's.
     pub(super) fn match_the_rivals_army(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.duel_grows_first(g, pid) || g.turn < g.standard_duration(ARMY_FROM_STANDARD) {
+        if !self.duel_grows_first(g, pid) || g.turn < at_this_speed(g, ARMY_FROM) {
             return;
         }
         let theirs = g
@@ -276,7 +282,7 @@ impl AdvancedAi {
         let mut army = EndgameArmy::of(g, pid, &cities);
         let mut room =
             g.players[pid].gold_per_turn + g.players[pid].gold.max(0.0) / UPKEEP_RESERVE_TURNS;
-        let longest = f64::from(g.standard_duration(SOLDIER_MAX_STANDARD));
+        let longest = f64::from(at_this_speed(g, SOLDIER_MAX));
         cities.sort_by_shared(|a, b| {
             g.city_yields(*b)
                 .production
