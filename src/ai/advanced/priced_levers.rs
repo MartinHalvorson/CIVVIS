@@ -92,16 +92,17 @@ impl AdvancedAi {
         let Some(neighbour) = self.priced_levers.neighbour else {
             return;
         };
-        let mut settlers: Vec<u32> = g
+        let held = g
             .units
             .iter()
             .filter(|(_, unit)| unit.owner == neighbour && unit.kind == "settler")
-            .map(|(&uid, _)| uid)
-            .collect();
-        settlers.sort_unstable();
-        if !all {
-            settlers.truncate(1);
-        }
+            .map(|(&uid, _)| uid);
+        // All of them, or the one with the lowest id.
+        let settlers: Vec<u32> = if all {
+            held.collect()
+        } else {
+            held.min().into_iter().collect()
+        };
         for uid in settlers {
             g.remove_unit(uid);
             self.priced_levers.settlers_removed += 1;
@@ -111,9 +112,11 @@ impl AdvancedAi {
 
 /// Where `pid`'s capital stands, or its first city when it holds no capital.
 fn capital_of(g: &Game, pid: usize) -> Option<crate::Pos> {
-    let mut cities: Vec<_> = g.cities.values().filter(|city| city.owner == pid).collect();
-    cities.sort_unstable_by_key(|city| (!city.is_capital, city.id));
-    cities.first().map(|city| city.pos)
+    g.cities
+        .values()
+        .filter(|city| city.owner == pid)
+        .min_by_key(|city| (!city.is_capital, city.id))
+        .map(|city| city.pos)
 }
 
 /// The living rival major whose capital is nearest `home`.

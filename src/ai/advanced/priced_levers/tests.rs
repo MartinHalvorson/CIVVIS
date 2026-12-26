@@ -2,11 +2,11 @@ use super::*;
 use crate::Pos;
 
 const OUR_CITY: Pos = (4, 10);
-const NEAR_CITY: Pos = (14, 10);
-const FAR_CITY: Pos = (27, 10);
+const NEAR_CITY: Pos = (12, 10);
+const FAR_CITY: Pos = (24, 10);
 
 /// Open grassland with no units: our capital at (4, 10), a rival major's at
-/// (14, 10) and another's at (27, 10). Seat 0 is the measured one.
+/// (12, 10) and another's at (24, 10). Seat 0 is the measured one.
 fn board() -> Game {
     let mut g = Game::new_full(3, 32, 20, 48_551, 250, 0, true);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {

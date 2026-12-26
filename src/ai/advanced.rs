@@ -10598,9 +10598,6 @@ mod nuclear_launcher;
 /// `nusantara-settles-the-shore`: Indonesia's site score prices the Coast.
 /// See `advanced/nusantara_settles_the_shore.rs`.
 mod nusantara_settles_the_shore;
-/// `price-*`: experiment levers that price a stolen or a blocked rival
-/// Settler. See `advanced/priced_levers.rs`.
-mod priced_levers;
 /// `one-upgrade-lifts-every-city`: see
 /// `advanced/one_upgrade_lifts_every_city.rs`.
 mod one_upgrade_lifts_every_city;
@@ -10790,6 +10787,9 @@ mod plaza_waits_for_the_backlog_builder;
 mod praetorium_holds_until_loyal;
 #[cfg(test)]
 mod praetorium_holds_until_loyal_tests;
+/// `price-*`: experiment levers that price a stolen or a blocked rival
+/// Settler. See `advanced/priced_levers.rs`.
+mod priced_levers;
 /// `prophet-race-holds-the-queue`: see
 /// `advanced/prophet_race_holds_the_queue.rs`.
 mod prophet_race_holds_the_queue;
