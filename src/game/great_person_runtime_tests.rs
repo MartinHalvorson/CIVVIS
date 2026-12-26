@@ -780,6 +780,10 @@ fn named_merchants_annex_tiles_and_apply_exact_trade_and_oil_effects() {
         ends: game.turn + 30,
     });
     game.players[0].techs.insert(crate::name!("refining"));
+    // A route finds what the far city's owner can see.
+    for tech in ["bronze_working", "animal_husbandry"] {
+        game.players[1].techs.insert(Name::new(tech));
+    }
     // The Renaissance and Industrial Merchants the roster had no entry for.
     // `gold` pays once per charge, as Crassus' 60 x 3 shows above, and these
     // two carry one charge each.
@@ -805,10 +809,11 @@ fn named_merchants_annex_tiles_and_apply_exact_trade_and_oil_effects() {
         game.trade_route_yields(0, foreign_city).gold - game.route_yields(foreign_city, false).gold,
         4.0
     );
+    // Improved or not, a source in reach counts.
     game.map.tiles.get_mut(&resource_tiles[0]).unwrap().pillaged = true;
     assert_eq!(
         game.trade_route_yields(0, foreign_city).gold - game.route_yields(foreign_city, false).gold,
-        2.0
+        4.0
     );
     game.map.tiles.get_mut(&resource_tiles[0]).unwrap().pillaged = false;
     assert_eq!(game.strategic_resource_rate(0, "oil"), 3.0);

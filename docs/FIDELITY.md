@@ -11035,6 +11035,11 @@ land. When Market Economy came in or went out, in 62 readings where the counts d
 | all the city owns (ours) | 30 |
 | improved within 3 tiles (the card's text) | 23 |
 
+**The Navigation School** counts coast and lake within those 3 tiles too (`2f8a04`), and
+pays "+1 Science for every two", so an odd tile over adds nothing. We paid half a point
+for each tile the city owned. In the 3,792 readings where some of its coast lay farther
+out, the 3 tiles gave the printed "from Terrain" in 3,770 and all of it in 493.
+
 **The Grand Bazaar** gives no Amenity for a luxury under the City Center (we did). Its
 Strategic half is "1 extra Strategic resource for every different type of
 Strategic resource this city has improved", and every source in the city has that much
