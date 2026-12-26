@@ -739,18 +739,36 @@ ContextPtr:SetUpdate(function(dt)
 		X.CivvisSoloClose(open.seat, "timeout");
 	end
 end);
--- The person has ended their turn and the next player's has not begun: the last
--- moment the next seat can be marked (measured, solo-20261224T062024Z t37).
-Events.LocalPlayerTurnEnd.Add(function()
-	local me = home();
-	if me == nil then return; end
+local function afterPerson(me)
 	-- This one's turn is the very next, with nobody's in between.
 	local nextSeat = X.CivvisSoloAfter(me);
 	if nextSeat ~= nil then mark(nextSeat, true); end
+end
+-- The person has ended their turn and the next player's has not begun: the last
+-- moment the next seat can be marked (measured, solo-20261224T062024Z t37).
+Events.LocalPlayerTurnEnd.Add(function()
+	if X.CivvisSoloMark ~= thisMark then return; end
+	local me = home();
+	if me == nil then return; end
+	local loading = X.CivvisSoloLoading;
+	if cfg.RequireHarness == true and loading then
+		-- On a fast reload the human turn can end before either load event
+		-- identifies the rivals. Wait for the current lineup and a visible
+		-- controller. PlayerTurnStarted cancels this if the core moves on.
+		if (loading.active == nil or loading.active == me) and not GameConfiguration.IsAnyMultiplayer()
+			and Players[me] and Players[me]:IsHuman() then
+			loading.ended = me;
+		end
+		return;
+	end
+	afterPerson(me);
 end);
 -- Civ VI can refuse, when a trade has just opened for one, and hands the person their
 -- turn back. Still marked, that seat would answer none of their deals.
 Events.LocalPlayerTurnBegin.Add(function()
+	if X.CivvisSoloMark ~= thisMark then return; end
+	local loading = X.CivvisSoloLoading;
+	if cfg.RequireHarness == true and loading then loading.ended = nil; return; end
 	local me = home();
 	if me == nil then return; end
 	local nextSeat = X.CivvisSoloAfter(me);
@@ -855,6 +873,9 @@ local function announce(list, lineup)
 			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(barred, ","));
 	end);
 	pcall(function()
+		if X.CivvisSoloLoad then
+			races = races .. ',"load_id":"' .. X.CivvisSoloLoad .. '"';
+		end
 		local ok, alive = pcall(aliveSeats, list);
 		if not ok then alive = table.concat(list, ","); end
 		Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_game","run":"%s","turn":%d,"alive_seats":[%s],"seats":[%s],'
@@ -880,6 +901,7 @@ end
 local function start()
 	-- An earlier game may have been left in the middle of a rival's turn.
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
+	X.CivvisSoloLoad = nil;
 	X.CivvisSoloAsks, X.CivvisSoloMail, X.CivvisSoloFights = nil, {}, nil;
 	X.CivvisSoloWelcome, X.CivvisSoloWooed = nil, nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
@@ -888,6 +910,16 @@ local function start()
 	-- was not there when this game loaded, so no seat has one: Civ VI and the mod's
 	-- own AI play them all until the game is loaded again.
 	if not CivvisSoloLive() then return; end
+	-- Identify this load without using the game's random stream. A failed
+	-- read leaves the rivals with the game until the next load callback.
+	if cfg.SoloLoadCheck == true and #list > 0 then
+		local rows = DB.Query("SELECT hex(randomblob(16)) AS load_id");
+		local id = rows and rows[1] and rows[1].load_id;
+		if type(id) ~= "string" or #id ~= 32 or not id:match("^[0-9A-F]+$") then
+			error("could not identify this Single Player load");
+		end
+		X.CivvisSoloLoad = id;
+	end
 	X.CivvisSoloSeats, rest = found, others;
 	standIn();
 	announce(list, lineup);
@@ -900,6 +932,7 @@ end
 -- still hidden, and the first rival's turn never ended (single-20261225T164154Z t64).
 local playing = nil;
 local function show()
+	if X.CivvisSoloMark ~= thisMark then return; end
 	if playing == nil and cfg.RequireHarness ~= true then playing = true; end
 	if playing == nil then
 		local ok, found = pcall(start);
@@ -911,6 +944,11 @@ local function show()
 		end
 	end
 	if playing then ContextPtr:SetHide(false); end
+	if playing == nil then return; end
+	local loading = X.CivvisSoloLoading;
+	X.CivvisSoloLoading = nil;
+	local ended = loading and loading.ended;
+	if playing and ended ~= nil and home() == ended then afterPerson(ended); end
 end
 Events.LoadGameViewStateDone.Add(show);
 Events.LoadScreenClose.Add(show);

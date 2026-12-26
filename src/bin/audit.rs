@@ -15,12 +15,14 @@
 //!              [--map ID] [--shape ID] [--start-era ID] [--game-modes A,B]
 //!              [--difficulty ID] [--team-size N] [--leaders civ6|historical|today]
 //!              [--victories science,culture,religious,diplomatic,domination,score]
+//!              [--ruleset civ6|bbg] [--start-position ID] [--world-age ID]
 //!
-//! Each seed draws its own civilizations, map type and shape, so a batch plays
-//! all of them, and each game's line names its map and shape. Until 2026-12-25
+//! Each seed draws its own civilizations, map type, shape, start position and
+//! world age, so a batch plays all of them, and each game's line names them.
+//! The league's rules (`--ruleset bbg`) are played only when asked for. Until 2026-12-25
 //! every game seated the first civilizations of the roster on a flat Pangaea;
 //! the older numbers below come from those, and `--roster-order --map pangaea
-//! --shape flat` plays them again.
+//! --shape flat --start-position standard --world-age standard` plays them again.
 //!
 //! ## ⚠⚠ WHICH AGENT THIS AUDITS, AND WHY THE DEFAULT CHANGED
 //!
@@ -89,7 +91,7 @@ use civvis::game::{
     default_speed, Action, Game, GameOptions, LeaderPool, VictoryConditions, WarRecord, GAME_MODES,
 };
 use civvis::rules::Rules;
-use civvis::setup::{self, MapScript, MapSize, MapTopology};
+use civvis::setup::{self, BaseRuleset, MapScript, MapSize, MapTopology, StartPosition, WorldAge};
 
 #[path = "audit/pieces.rs"]
 mod pieces;
@@ -1036,27 +1038,32 @@ fn audit_turn(g: &Game, history: &mut History, found: &mut Findings, motion: &mu
 
 /// End-of-game checks: things that are only wrong once the game is over.
 fn audit_result(g: &Game, found: &mut Findings) {
-    let Some(winner) = g.winner else {
-        found.violation("game ended with no winner", String::new());
-        return;
-    };
-    if g.players[winner].is_minor {
-        found.violation(
-            "a minor won the game",
-            format!("{} took the game", g.players[winner].civ),
-        );
-    }
-    if g.victory_type.is_none() {
-        found.violation("winner with no victory type", String::new());
+    match g.winner {
+        Some(winner) => {
+            if g.players[winner].is_minor {
+                found.violation(
+                    "a minor won the game",
+                    format!("{} took the game", g.players[winner].civ),
+                );
+            }
+            if g.victory_type.is_none() {
+                found.violation("winner with no victory type", String::new());
+            }
+        }
+        // A draw is right only at the turn limit, with no score to decide it.
+        None if g.victory_conditions.score || g.turn <= g.max_turns => {
+            found.violation("game ended with no winner", String::new());
+        }
+        None => {}
     }
 
     // The war log is only readable if a war is one entry. Two shipped rules
     // hold that: a war runs ten Standard turns before it can be settled, and
-    // the peace binds for ten more. Both durations scale with game speed. A
-    // record that breaks either means the log is filling with fragments of the
-    // same war again.
+    // the peace binds for ten more, or for one by the league's rules. Both
+    // durations scale with game speed. A record that breaks either means the
+    // log is filling with fragments of the same war again.
     let war_minimum = g.standard_duration(WAR_MIN_TURNS);
-    let treaty_minimum = g.standard_duration(WAR_MIN_TURNS);
+    let treaty_minimum = g.standard_duration(g.rules.parameters.diplomacy_peace_min_turns);
     let mut previous: BTreeMap<(usize, usize), &WarRecord> = BTreeMap::new();
     for war in g.chronicle.concluded_wars.iter() {
         let key = (
@@ -1381,6 +1388,9 @@ fn main() {
     let map = asked(&args, "--map", MapScript::from_id);
     let shape = asked(&args, "--shape", MapTopology::from_id);
     let era = asked(&args, "--start-era", setup::start_era_from_id);
+    let ruleset = asked(&args, "--ruleset", BaseRuleset::from_id).unwrap_or_default();
+    let start_position = asked(&args, "--start-position", StartPosition::from_id);
+    let world_age = asked(&args, "--world-age", WorldAge::from_id);
     let modes: Vec<String> = text(&args, "--game-modes", "")
         .split(',')
         .filter(|mode| !mode.is_empty())
@@ -1432,6 +1442,10 @@ fn main() {
         let draw = seed as usize;
         options.map_script = map.unwrap_or(MAPS[draw % MAPS.len()]);
         options.map_topology = shape.unwrap_or(SHAPES[draw % SHAPES.len()]);
+        // Three of each, and neither the maps nor the shapes come in threes.
+        options.start_position = start_position.unwrap_or(StartPosition::ALL[draw % 3]);
+        options.world_age = world_age.unwrap_or(WorldAge::ALL[draw / 3 % 3]);
+        options.base_ruleset = ruleset;
         options.start_era = era.unwrap_or(0);
         options.game_modes = modes.iter().cloned().collect();
         options.leader_pool = leaders.unwrap_or_default();
@@ -1460,7 +1474,9 @@ fn main() {
         let mut motion = MotionBreakdown::default();
         let mut last_turn = g.turn;
         let mut reported = Reported::default();
-        while g.winner.is_none() {
+        // Without the Score victory nobody wins at the turn limit, and the game
+        // would play on for good.
+        while g.winner.is_none() && g.turn <= g.max_turns {
             let pid = g.current;
             let before = Before::read(&g, pid);
             ais[pid].take_turn(&mut g, pid);
@@ -1496,9 +1512,11 @@ fn main() {
 
         if !quiet {
             println!(
-                "seed {seed:<5} {} {} t{:<4} {:<10} {:<10} violations={} symptoms={}",
+                "seed {seed:<5} {} {} {} {} t{:<4} {:<10} {:<10} violations={} symptoms={}",
                 g.map_script.id(),
                 MapTopology::of_world(&g.map).id(),
+                g.start_position.id(),
+                g.world_age.id(),
                 g.reported_turn(),
                 g.victory_type.clone().unwrap_or_default(),
                 g.winner
@@ -1543,6 +1561,7 @@ fn main() {
         "profile   {players}p {width}x{height}, {speed}, {turns} turns, {city_states} city-states, seeds {start}..{}",
         start + games - 1,
     );
+    println!("rules     {}", ruleset.id());
     // ⚠ A report that does not name its genome reads as though it described
     // the agent, and for months this one described the stock controller. See
     // the module header.
@@ -1579,10 +1598,10 @@ mod tests {
     use civvis::game::{Item, WarHighlight, WarRecord};
 
     use super::{
-        bounded_minor_idle, city_state_district_family, granted_open_borders,
+        audit_result, bounded_minor_idle, city_state_district_family, granted_open_borders,
         negotiated_war_ended_early, rapid_recapture_window, redeclared_inside_peace_treaty,
         tourism_trade_route, track_unit, treasury_looks_hoarded, unit_had_idle_opportunity,
-        History, Motion, LIVELOCK_TURNS,
+        BaseRuleset, Findings, GameOptions, History, Motion, LIVELOCK_TURNS,
     };
     use civvis::game::{Action, ActiveTradeDeal, DealItems, Game, TradeRoute};
 
@@ -1736,6 +1755,43 @@ mod tests {
             &after_scaled_treaty,
             8,
         ));
+    }
+
+    #[test]
+    fn a_peace_binds_for_as_long_as_the_games_own_rules_say() {
+        let reported = |ruleset: BaseRuleset| {
+            let mut options = GameOptions::new(2, 24, 16, 11, 300, 0);
+            options.base_ruleset = ruleset;
+            let mut g = Game::new_with(options);
+            let first = concluded_war("peace");
+            let mut again = concluded_war("peace");
+            // Two turns after the peace of the first, and long enough itself.
+            again.started = first.ended.unwrap() + 2;
+            again.ended = Some(again.started + 20);
+            g.chronicle.concluded_wars_mut().extend([first, again]);
+            let mut found = Findings::default();
+            audit_result(&g, &mut found);
+            found
+                .violations
+                .contains_key("the same pair re-declared inside the peace treaty")
+        };
+        assert!(reported(BaseRuleset::Civ6), "ten turns in the game");
+        assert!(!reported(BaseRuleset::Bbg), "one turn in the league");
+    }
+
+    #[test]
+    fn a_draw_is_right_only_past_the_turn_limit_without_the_score() {
+        let reported = |score: bool, turn: u32| {
+            let mut g = Game::new(2, 24, 16, 11, 300, 0);
+            g.victory_conditions.score = score;
+            g.turn = turn;
+            let mut found = Findings::default();
+            audit_result(&g, &mut found);
+            found.violations.contains_key("game ended with no winner")
+        };
+        assert!(!reported(false, 301));
+        assert!(reported(true, 301), "the score decides at the limit");
+        assert!(reported(false, 300), "the limit was not reached");
     }
 
     #[test]
