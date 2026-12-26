@@ -1875,10 +1875,12 @@
           say("Filed — thank you.", filed.url ? { href: filed.url, text: `Issue #${Number(filed.number) || ""}`.trim() } : null);
           field("report-title").value = "";
           field("report-details").value = "";
-        } else if (answer.status >= 500) {
+        } else if (answer.status >= 500 || !filed.error) {
+          // Or an answer that is not the Worker's: with the day's Worker
+          // requests gone, Pages answers a POST with a bare 405.
           say("The site cannot file this itself right now —", { href: prefilled(), text: "open GitHub’s form with it instead" });
         } else {
-          say(filed.error ? `Not filed: ${filed.error}.` : "Not filed — something went wrong.");
+          say(`Not filed: ${filed.error}.`);
         }
       } catch {
         say("Not filed — the report could not reach the site.", { href: prefilled(), text: "Open GitHub’s form with it instead" });

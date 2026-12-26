@@ -53,3 +53,30 @@ fn a_general_walks_to_the_army_and_retires_there() {
     assert!(!game.units.contains_key(&general));
     assert!(game.promotion_pending(soldier));
 }
+
+#[test]
+fn a_comandante_walks_to_the_soldier_he_is_for() {
+    let mut game = Game::new_full(1, 24, 16, 95_018, 250, 0, false);
+    let home = game.units[&game.player_unit_ids(0)[0]].pos;
+    game.players[0].civ = "Gran Colombia".to_string();
+    game.found_city_for(0, home, None);
+    for unit in game.player_unit_ids(0) {
+        game.remove_unit(unit);
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let all: Vec<Pos> = game.map.tiles.values().map(|tile| tile.pos).collect();
+    game.players[0].explored.extend(all);
+    let him = game.a_comandante_for_a_test("manuel_piar", home);
+    let post = game.wring(home, 3)[0];
+    let soldier = game.spawn_unit("swordsman", 0, post);
+    let places = game.commander_places(0, him);
+    assert_eq!(places, [post]);
+    assert_eq!(game.best_commander_place(0, him, &places), Some(post));
+    while game.units.contains_key(&him) && BasicAi::new().commander_step(&mut game, 0, him) {}
+    assert!(!game.units.contains_key(&him));
+    assert_eq!(game.units[&soldier].pos, post);
+}
