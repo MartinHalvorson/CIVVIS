@@ -2111,6 +2111,9 @@ struct SettlementAtlas {
     /// one immutable board can reuse its validation until the next restart.
     revision: u64,
     values: TileScoreMap,
+    /// The part of each value that a city's growth there makes up. Fewer
+    /// things change it, so it outlives the value it was part of.
+    growth: TileScoreMap,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
     ground: Option<SettlementGround>,
