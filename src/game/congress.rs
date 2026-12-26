@@ -11,6 +11,7 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+use crate::rules::ResolutionSide;
 
 #[cfg(test)]
 mod ballot_tests;
@@ -18,10 +19,12 @@ mod ballot_tests;
 mod competition_win_tests;
 #[cfg(test)]
 mod join_the_cast_tests;
+#[cfg(test)]
+mod league_tests;
 mod online;
 mod words;
 
-pub use words::CONGRESS_WORDS;
+pub use words::congress_words;
 
 /// The most votes [`Game::join_the_cast`] prices a Diplomatic Victory claim
 /// at: far past any bank (40 votes cost 3,120 Favor at Online).
@@ -175,13 +178,8 @@ impl Game {
 
     pub(super) fn congress_military_strength_bonus(&self, unit: &Unit) -> f64 {
         let class = self.rules.units[unit.kind].promotion_class.as_str();
-        if self.congress_effect_active("military_advisory", "A", class) {
-            5.0
-        } else if self.congress_effect_active("military_advisory", "B", class) {
-            -5.0
-        } else {
-            0.0
-        }
+        self.congress_side("military_advisory", class)
+            .map_or(0.0, |side| side.combat_strength)
     }
 
     /// Favor one active city-state suzerainty generates at the start of a
@@ -265,6 +263,34 @@ impl Game {
         })
     }
 
+    /// The side of a resolution in force for `target`: what this ruleset has it
+    /// do. The amounts it does not list are where they are felt.
+    pub(super) fn congress_side(&self, resolution: &str, target: &str) -> Option<&ResolutionSide> {
+        if self.active_congress_effects.is_empty() {
+            return None;
+        }
+        let outcome = ["A", "B"]
+            .into_iter()
+            .find(|outcome| self.congress_effect_active(resolution, outcome, target))?;
+        let spec = self.rules.parameters.world_congress.get(resolution)?;
+        Some(spec.side(outcome))
+    }
+
+    /// The same for a resolution that names a civilization.
+    pub(super) fn congress_side_on(&self, resolution: &str, pid: usize) -> Option<&ResolutionSide> {
+        if self.active_congress_effects.is_empty() {
+            return None;
+        }
+        let mut digits = [0u8; 20];
+        self.congress_side(resolution, trade_routes::fmt_usize_stack(pid, &mut digits))
+    }
+
+    /// Whether this ruleset proposes the resolution in this era of the world.
+    fn congress_may_open(&self, resolution: &str) -> bool {
+        let spec = self.rules.parameters.world_congress.get(resolution);
+        spec.is_some_and(|spec| spec.is_open_in(self.world_era))
+    }
+
     /// Whether the World Congress forbids the building: option B of the Urban Development
     /// Treaty closes one kind of district to new ones, option A of the Global Energy Treaty
     /// one kind of power plant.
@@ -273,7 +299,8 @@ impl Game {
             return false;
         }
         let family = self.district_family_of_building(building);
-        self.congress_effect_active("urban_development_treaty", "B", family.as_str())
+        self.congress_side("urban_development_treaty", family.as_str())
+            .is_some_and(|side| side.bans_district_buildings)
             || self.congress_effect_active("global_energy_treaty", "A", &building)
     }
 
@@ -358,9 +385,8 @@ impl Game {
         };
         let mut candidates = Vec::new();
         let mut push = |resolution: Option<CongressResolution>| {
-            if let Some(resolution) = resolution {
-                candidates.push(resolution);
-            }
+            let resolution = resolution.filter(|resolution| self.congress_may_open(&resolution.id));
+            candidates.extend(resolution);
         };
 
         push(Self::congress_resolution(
@@ -388,137 +414,121 @@ impl Game {
             "Trade Policy",
             player_targets(),
         ));
-        if self.world_era <= 4 {
-            push(Self::congress_resolution(
-                "world_religion",
-                "World Religion",
-                self.players
-                    .iter()
-                    .filter_map(|player| player.religion.clone())
-                    .collect::<BTreeSet<_>>(),
-            ));
-        }
-        if self.world_era <= 5 {
-            // The ballot offers the MinorCivBonuses roster in database order,
-            // including types with no known city-state. Its row names a last
-            // era and no speed.
-            push(Self::congress_resolution(
-                "sovereignty",
-                "Sovereignty",
-                [
-                    "scientific",
-                    "religious",
-                    "trade",
-                    "cultural",
-                    "militaristic",
-                    "industrial",
-                ]
+        push(Self::congress_resolution(
+            "world_religion",
+            "World Religion",
+            self.players
+                .iter()
+                .filter_map(|player| player.religion.clone())
+                .collect::<BTreeSet<_>>(),
+        ));
+        // The ballot offers the MinorCivBonuses roster in database order,
+        // including types with no known city-state. Its row names a last
+        // era and no speed.
+        push(Self::congress_resolution(
+            "sovereignty",
+            "Sovereignty",
+            [
+                "scientific",
+                "religious",
+                "trade",
+                "cultural",
+                "militaristic",
+                "industrial",
+            ]
+            .map(str::to_string),
+        ));
+        push(Self::congress_resolution(
+            "urban_development_treaty",
+            "Urban Development Treaty",
+            URBAN_DEVELOPMENT_DISTRICTS
+                .into_iter()
+                .filter(|district| self.district_era(district) <= self.world_era)
                 .map(str::to_string),
-            ));
-            push(Self::congress_resolution(
-                "urban_development_treaty",
-                "Urban Development Treaty",
-                URBAN_DEVELOPMENT_DISTRICTS
-                    .into_iter()
-                    .filter(|district| self.district_era(district) <= self.world_era)
-                    .map(str::to_string),
-            ));
-            push(Self::congress_resolution(
-                "patronage",
-                "Patronage",
-                PATRONAGE_CLASSES
-                    .into_iter()
-                    .filter(|class| self.current_great_person(class).is_some())
-                    .map(str::to_string),
-            ));
-            push(Self::congress_resolution(
-                "border_control_treaty",
-                "Border Control Treaty",
-                player_targets(),
-            ));
-        }
-        if self.world_era <= 6 {
-            push(Self::congress_resolution(
-                "military_advisory",
-                "Military Advisory",
-                MILITARY_ADVISORY_CLASSES.map(str::to_string),
-            ));
-            push(Self::congress_resolution(
-                "public_relations",
-                "Public Relations",
-                player_targets(),
-            ));
-        }
-        if (4..=6).contains(&self.world_era) {
-            push(Self::congress_resolution(
-                "espionage_pact",
-                "Espionage Pact",
-                [
-                    "siphon_funds",
-                    "steal_tech_boost",
-                    "great_work_heist",
-                    "sabotage_production",
-                    "recruit_partisans",
-                    "foment_unrest",
-                    "neutralize_governor",
-                    "disrupt_rocketry",
-                    "breach_dam",
-                    "fabricate_scandal",
-                ]
+        ));
+        push(Self::congress_resolution(
+            "patronage",
+            "Patronage",
+            PATRONAGE_CLASSES
+                .into_iter()
+                .filter(|class| self.current_great_person(class).is_some())
                 .map(str::to_string),
-            ));
-        }
-        if self.world_era >= 4 {
-            push(Self::congress_resolution(
-                "migration_treaty",
-                "Migration Treaty",
-                player_targets(),
-            ));
-        }
-        if self.world_era >= 5 {
-            push(Self::congress_resolution(
-                "heritage_organization",
-                "Heritage Organization",
-                GREAT_WORK_OBJECTS.map(str::to_string),
-            ));
-            push(Self::congress_resolution(
-                "world_ideology",
-                "World Ideology",
-                // Every government with a Wildcard place, in use or not.
-                self.rules
-                    .governments
-                    .iter()
-                    .filter(|(_, government)| government.slots.wildcard > 0)
-                    .map(|(name, _)| name.to_string()),
-            ));
-            // Here and in the Deforestation Treaty A is the ban and B the
-            // bonus, against the habit of the others (`ResolutionEffects`,
-            // `WhichEffect` 1 is `WC_RES_BUILDING_PRODUCTION_BAN`).
-            push(Self::congress_resolution(
-                "global_energy_treaty",
-                "Global Energy Treaty",
-                ["coal_power_plant", "oil_power_plant", "nuclear_power_plant"].map(str::to_string),
-            ));
-        }
-        if self.world_era >= 6 {
-            push(Self::congress_resolution(
-                "arms_control",
-                "Arms Control",
-                player_targets(),
-            ));
-        }
-        if (6..=7).contains(&self.world_era) {
-            push(Self::congress_resolution(
-                "public_works_program",
-                "Public Works Program",
-                PUBLIC_WORKS_PROJECTS.map(str::to_string),
-            ));
-            push(Self::congress_resolution(
-                "deforestation_treaty",
-                "Deforestation Treaty",
-                ["jungle", "forest", "marsh"].map(str::to_string),
-            ));
-        }
+        ));
+        push(Self::congress_resolution(
+            "border_control_treaty",
+            "Border Control Treaty",
+            player_targets(),
+        ));
+        push(Self::congress_resolution(
+            "military_advisory",
+            "Military Advisory",
+            MILITARY_ADVISORY_CLASSES.map(str::to_string),
+        ));
+        push(Self::congress_resolution(
+            "public_relations",
+            "Public Relations",
+            player_targets(),
+        ));
+        push(Self::congress_resolution(
+            "espionage_pact",
+            "Espionage Pact",
+            [
+                "siphon_funds",
+                "steal_tech_boost",
+                "great_work_heist",
+                "sabotage_production",
+                "recruit_partisans",
+                "foment_unrest",
+                "neutralize_governor",
+                "disrupt_rocketry",
+                "breach_dam",
+                "fabricate_scandal",
+            ]
+            .map(str::to_string),
+        ));
+        push(Self::congress_resolution(
+            "migration_treaty",
+            "Migration Treaty",
+            player_targets(),
+        ));
+        push(Self::congress_resolution(
+            "heritage_organization",
+            "Heritage Organization",
+            GREAT_WORK_OBJECTS.map(str::to_string),
+        ));
+        push(Self::congress_resolution(
+            "world_ideology",
+            "World Ideology",
+            // Every government with a Wildcard place, in use or not.
+            self.rules
+                .governments
+                .iter()
+                .filter(|(_, government)| government.slots.wildcard > 0)
+                .map(|(name, _)| name.to_string()),
+        ));
+        // Here and in the Deforestation Treaty A is the ban and B the
+        // bonus, against the habit of the others (`ResolutionEffects`,
+        // `WhichEffect` 1 is `WC_RES_BUILDING_PRODUCTION_BAN`).
+        push(Self::congress_resolution(
+            "global_energy_treaty",
+            "Global Energy Treaty",
+            ["coal_power_plant", "oil_power_plant", "nuclear_power_plant"].map(str::to_string),
+        ));
+        push(Self::congress_resolution(
+            "arms_control",
+            "Arms Control",
+            player_targets(),
+        ));
+        push(Self::congress_resolution(
+            "public_works_program",
+            "Public Works Program",
+            PUBLIC_WORKS_PROJECTS.map(str::to_string),
+        ));
+        push(Self::congress_resolution(
+            "deforestation_treaty",
+            "Deforestation Treaty",
+            ["jungle", "forest", "marsh"].map(str::to_string),
+        ));
         candidates
     }
 
@@ -754,7 +764,12 @@ impl Game {
                 continue;
             }
 
-            if resolution.id == "trade_policy" && winning_outcome == "B" {
+            let sides = self
+                .rules
+                .parameters
+                .world_congress
+                .get(resolution.id.as_str());
+            if sides.is_some_and(|sides| sides.side(&winning_outcome).embargo) {
                 if let Ok(target) = winning_target.parse::<usize>() {
                     let recalled = self
                         .routes
@@ -1306,7 +1321,7 @@ impl Game {
         resolutions.truncate(2);
         // WC_RES_DIPLOVICTORY is injected after the two ordinary draws.
         // Disabling this victory leaves the pool and draw order intact.
-        if self.world_era >= 5 && self.victory_conditions.diplomatic {
+        if self.congress_may_open("world_leader") && self.victory_conditions.diplomatic {
             let players = self
                 .players
                 .iter()
