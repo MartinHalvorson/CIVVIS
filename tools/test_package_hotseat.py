@@ -557,6 +557,17 @@ class SignatureVerificationAndPreflightTest(unittest.TestCase):
         self.assertTrue(win_ready["ready_for_windows_signing"])
         self.assertEqual(win_ready["missing"], [])
 
+    def test_workflow_asks_defender_about_every_windows_build(self):
+        flow = (pack.REPO / ".github" / "workflows" / "hotseat-bundle.yml").read_text(encoding="utf-8")
+        step = flow.split("- name: Microsoft Defender finds nothing in the download (Windows)\n")[1].split("\n      - name:")[0]
+        self.assertRegex(step, r"\A\s+if: runner\.os == 'Windows'\n", "both Windows builds, whatever starts the run")
+        self.assertLess(step.index("-SignatureUpdate"), step.index("Scan $control"))
+        self.assertLess(step.index("Scan $control"), step.index("Scan $what"), "the test file is what proves the scanner sees")
+        self.assertIn("civvis-hotseat-*.zip", step)
+        self.assertRegex(step, r"if \(\$bad\) \{[^}]*exit 1")
+        # Whole, it would be taken for malware on a contributor's own computer.
+        self.assertNotIn("EICAR-STANDARD-ANTIVIRUS-" + "TEST-FILE", flow)
+
     def test_workflow_verifies_windows_authenticode_and_sha256sums_arm64(self):
         flow = (pack.REPO / ".github" / "workflows" / "hotseat-bundle.yml").read_text(encoding="utf-8")
         self.assertIn("Get-AuthenticodeSignature", flow)
