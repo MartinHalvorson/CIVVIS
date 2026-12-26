@@ -283,13 +283,43 @@ impl AdvancedAi {
     /// expires. Never interrupts Archery / essential opening military,
     /// Masonry's prerequisite (`mining`), or a tech finishing within two turns.
     pub(crate) fn post_peace_masonry_research_switch(&self, g: &Game, pid: usize) -> Option<Name> {
-        self.post_peace_masonry_research(g, pid)?;
-        if self.capital_archers_research_goal(g, pid).is_some()
+        let masonry = self.post_peace_masonry_research(g, pid)?;
+        let current = g.players[pid].research.as_deref()?;
+        if current == masonry.as_str()
+            || self.tech_leads_to(g, current, masonry.as_str())
+            || current == "archery"
+            || (current == "animal_husbandry"
+                && !g.players[pid].techs.contains(&crate::name!("archery")))
+            || self.capital_archers_research_goal(g, pid).is_some()
             || self.opening_archery_goal(g, pid).is_some()
         {
             return None;
         }
-        self.masonry_step_over_the_tech_under_way(g, pid)
+        let science = Self::war_science_per_turn(g, pid);
+        let left = g
+            .host_remaining_research_cost(pid, Name::new(current))
+            .unwrap_or_else(|| (g.tech_cost(current) - g.players[pid].research_progress).max(0.0));
+        if left <= science * POST_PEACE_KEEP_TURNS {
+            return None;
+        }
+        let step = if g.players[pid].techs.contains(&crate::name!("mining")) {
+            masonry
+        } else {
+            crate::name!("mining")
+        };
+        if !g.available_techs(pid).contains(&step) {
+            return None;
+        }
+        if g.host_research_quotes.contains_key(&pid)
+            && (!g.host_research_prerequisites_revealed(step)
+                || g.host_can_research(pid, step) != Some(true)
+                || g.host_remaining_research_cost(pid, Name::new(current))
+                    .is_none()
+                || g.host_remaining_research_cost(pid, step).is_none())
+        {
+            return None;
+        }
+        Some(step)
     }
 
     fn post_peace_head_keeps_over_walls(

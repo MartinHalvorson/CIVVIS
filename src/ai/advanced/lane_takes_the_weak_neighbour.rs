@@ -165,6 +165,13 @@ impl AdvancedAi {
             .then_some(ARMING_SOLDIERS)
     }
 
+    /// Soldiers a city a Domination seat wants once its opening is over.
+    pub(super) fn soldiers_for_the_conquest(&self, g: &Game) -> Option<f64> {
+        (self.victory_target == Some(VictoryTarget::Domination)
+            && g.turn >= g.standard_duration(90))
+        .then_some(2.0)
+    }
+
     /// The nearest legal target in reach whose army ours outweighs by an edge
     /// `wanted` takes.
     fn nearest_neighbour(

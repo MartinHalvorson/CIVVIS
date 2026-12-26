@@ -514,7 +514,9 @@ impl AdvancedAi {
     pub(crate) fn napoleon_lend_weights(&mut self, g: &Game, pid: usize, plan: &StrategicPlan) {
         // `lane-takes-the-weak-neighbour`: its soldiers a city stand over the
         // maxims that spare the army.
-        let arming = self.soldiers_for_the_neighbour();
+        let arming = self
+            .soldiers_for_the_neighbour()
+            .or_else(|| self.soldiers_for_the_conquest(g));
         if !(self.napoleon_lends() || arming.is_some()) || self.napoleon_campaign.lent.is_some() {
             return;
         }
