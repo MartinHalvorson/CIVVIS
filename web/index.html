@@ -4497,7 +4497,7 @@
   .tn-chip.k-policy.slot-economic { background: #7a6324; }
   .tn-chip.k-policy.slot-diplomatic { background: #285a7a; }
   .tn-chip.k-policy.slot-wildcard { background: #5b3f7a; }
-  .tn-chip.k-ability { color: #c9d6d0; background: none; border-style: dashed; border-color: #ffffff2e; font-weight: 600; }
+  .tn-chip.k-ability { color: #c9d6d0; background: none; border-style: dashed; border-color: #ffffff2e; font-weight: 600; white-space: normal; }
   .tn-chip .pw-mark:empty { display: none; }
   .tn-chip .pw-icon { width: 1.2em; height: 1.2em; margin-left: 3px; vertical-align: -.25em; border-width: 0; box-shadow: none; }
 
@@ -4646,6 +4646,12 @@
     #empire, #diplomacy, #cityscreen, #tree, #pedia, #trade { border-radius: 14px; }
     .empire-head, .diplo-head, .city-head, .trade-head { gap: 10px; padding: 12px 13px 10px; }
     .empire-body, .diplo-body { padding: 12px 13px 15px; }
+    /* Twelve tabs stacked beside the title left no room for the screen under
+       them: here they are one row of their own, and it slides. */
+    .empire-head { flex-wrap: wrap; }
+    .empire-title { flex: 1; }
+    .empire-tabs { order: 3; flex: 1 0 100%; min-width: 0; flex-wrap: nowrap; overflow-x: auto; }
+    .empire-tabs button { flex: none; }
     /* A stage this narrow has no edge to dock against: the two panels stack
        into one sheet over the map, the city above what it can build. */
     #cityscreen.open {

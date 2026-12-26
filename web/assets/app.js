@@ -31270,6 +31270,7 @@ function drawEmpire() {
     return `<button class="${candidate.id === tab.id ? "on" : ""}" onclick="openEmpire('${candidate.id}')">` +
       `${candidate.icon} ${candidate.name}${badge ? ` · ${badge}` : ""}</button>`;
   }).join("");
+  document.querySelector("#empire-tabs .on").scrollIntoView({block: "nearest", inline: "nearest"});
   let body;
   try { body = EMPIRE_BUILDERS[tab.id](); }
   catch (error) { body = `<div class="empty-state">This screen could not be drawn: ${error.message}</div>`; }

@@ -45,7 +45,7 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ("city_state_envoys", "Counts as {} Envoy{s} in a city-state"),
     (
         "city_state_envoys_multiplier",
-        "Your Envoys in the city-state count {} times",
+        "Your Envoys in the city-state count double",
     ),
     (
         "city_state_resource_access",
@@ -345,8 +345,16 @@ const SUZERAIN_WORDS: &[(&str, &str)] = &[
         "Your Trade Routes earn +1 Faith for each follower of your religion in the city they start from. If you have founded none, the city's main religion counts.",
     ),
     (
+        "Lahore",
+        "Your cities can buy the Nihang with Faith: a unit with promotions of its own, and stronger once you have a Barracks, an Armory and a Military Academy.",
+    ),
+    (
         "Vilnius",
         "Your Theater Squares earn 50% more from adjacency for each level of your highest Alliance.",
+    ),
+    (
+        "Zanzibar",
+        "You have Cinnamon and Cloves, Luxury resources found nowhere else. Each gives +1 Amenity in 6 of your cities.",
     ),
 ];
 
@@ -606,7 +614,7 @@ mod tests {
         assert_eq!(fact("governors/ibrahim", "Only for"), "Ottomans");
         assert_eq!(
             fact("governors/amani", "Puppeteer"),
-            "Your Envoys in the city-state count 2 times. Needs Local Informants or Foreign Investor"
+            "Your Envoys in the city-state count double. Needs Local Informants or Foreign Investor"
         );
     }
 
