@@ -240,6 +240,11 @@ impl Game {
             tile.district = None;
             tile.pillaged = false;
         }
+        if !self.city_has_district_family(&self.cities[&cid], crate::name!("encampment")) {
+            let city = self.cities.get_mut(&cid).unwrap();
+            (city.encampment_hp, city.encampment_wall_hp) = (0, 0);
+            city.encampment_pillaged = false;
+        }
     }
 
     /// Every district and wonder begun on the `land` is given up.
