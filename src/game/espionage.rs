@@ -323,7 +323,44 @@ impl Game {
         })
     }
 
+    /// What each idle Spy of `pid` in another player's city may start there,
+    /// for the seat's decision view. Civilization VI shows a player this menu
+    /// (`EspionageChooser.lua:196-213`) wherever the Spy stands, so it is
+    /// nothing the seat should not know: a theft is on it when there is
+    /// something to steal.
+    pub(super) fn spy_menus_abroad(&self, pid: usize) -> BTreeMap<u32, (u32, Vec<Action>)> {
+        let idle = |spy: &&Spy| {
+            spy.owner == pid
+                && spy.captured_by.is_none()
+                && spy.mission.is_none()
+                && spy.ready_turn <= self.turn
+        };
+        self.spies
+            .values()
+            .filter(idle)
+            .filter_map(|spy| {
+                let city = self.cities.get(&spy.city?)?;
+                let menu = || (city.id, self.spy_operation_actions(spy, city));
+                (city.owner != pid).then(|| (spy.id, menu()))
+            })
+            .collect()
+    }
+
     pub(super) fn spy_operation_actions(&self, spy: &Spy, city: &City) -> Vec<Action> {
+        if let Some((stands_in, menu)) = self.spy_menus.get(&spy.id) {
+            if *stands_in == city.id {
+                // Another Spy may have begun one of these since the view was made.
+                let begun = |action: &&Action| {
+                    matches!(action, Action::SpyMission { mission, .. }
+                        if self.spy_mission_already_running(spy.owner, city.id, mission))
+                };
+                return menu
+                    .iter()
+                    .filter(|action| !begun(action))
+                    .cloned()
+                    .collect();
+            }
+        }
         let mut actions = Vec::new();
         let offensive = city.owner != spy.owner;
         // The host's own menu for this Spy, when it crossed: the operations
@@ -421,7 +458,9 @@ impl Game {
                 "recruit_partisans" => self.barb_pid.is_some(),
                 _ => true,
             };
-            if useful {
+            // The host's own offer settles it: a live board holds neither the
+            // rival's technologies nor the works its cities house.
+            if useful || host_menu.is_some_and(|menu| menu.contains(mission)) {
                 add(mission, target);
             }
         }

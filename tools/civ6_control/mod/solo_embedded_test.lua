@@ -201,8 +201,7 @@ end
 for _, failure in ipairs({"error", "timeout", "wrong seat", "duplicate", "stale", "bad row", "truncated", "late"}) do
     local h = game()
     local agent = h.agent(1)
-    assert(h.scheduler.start({1}))
-    h.X.CivvisAiFixRest = ","
+    assert(h.scheduler.start({1}, ",2,") and h.X.CivvisAiFixRest == ",2,")
     local open = h.open(1,2)
     agent.send("seat", {local_player=failure == "wrong seat" and 4 or 1, secret="Dido"})
     agent.send("state", {turn=2})
@@ -216,6 +215,7 @@ for _, failure in ipairs({"error", "timeout", "wrong seat", "duplicate", "stale"
     h.frame()
     if failure == "duplicate" then agent.send("state", {turn=2}) end
     h.frame(121)
+    h.X.CivvisSoloPlanner.turn(1, 3) -- the next unmarked turn must not revive a stopped engine
     assert(not h.live() and open.close == "planner" and not h.X.CivvisAiFixRest, failure)
     assert(not agent.CivvisOrdersReady(2) and not table.concat(h.log):match("Dido"))
     assert(h.X.CivvisRivalsEngine and h.X.CivvisRivalsEngine ~= "ready" and h.X.CivvisRivalsEngine ~= "active")

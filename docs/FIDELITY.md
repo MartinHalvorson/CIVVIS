@@ -7511,8 +7511,8 @@ first time. Only `ai::player::take_turn` does this, which is every
 `AdvancedAi` seat that plans through fog: the gene screen's, the rating
 tables' and, under Fog-honest AI, civvis.ai's. A person's cards, a scripted
 player's and a seat that plans on the whole board are as they were. The paid unlock
-(`GetCostToUnlockPolicies`) came two days later, in the section below. The host's
-rule that a government changes only on a civic's turn is not modelled.
+(`GetCostToUnlockPolicies`) came two days later, in the section below, and the
+host's rule for a change of government two days after that.
 
 Measured on 108 standard games a side, same seeds (20261135000000 on):
 
@@ -7557,6 +7557,31 @@ an unused free turn 29 went on falling, 45, 35, 25, 15.
 of the turn. No controller buys it: to them a priced deck is closed, which is what
 the seats that plan through fog did already. A mirrored live board leaves the price
 to the host.
+
+## A government changes on a civic's turn (2026-12-26)
+
+CIVVIS let a civilization change its government on any turn. The game asks more of it
+than of a card (`GovernmentScreen.lua:859`, `IsAbleToChangeGovernment`): one change a
+turn, and only without a government or on a turn that counts as a civic's
+(`CivicCompletedThisTurn`). An empty policy slot opens the deck and not the
+government.
+
+The library sets that mark in several places, and `PolicyClock::civic` follows those
+a tournament game meets:
+
+| What sets it | Where |
+|---|---|
+| A civic is completed | the Culture turn |
+| The deck is paid for (`UNLOCK_POLICIES`) | one price opens cards and government |
+| A Wonder brings a policy slot: the Alhambra, the Big Ben, the Forbidden City, the Potala Palace | when it is finished, or its city changes hands |
+| World Ideology gives or takes a Wildcard slot | when it passes and when it ends |
+
+In 60 logged games our seat changed its government 147 times, each on a turn a civic
+was completed. `Game::government_change_cost` is the rule: nothing, a price in Gold,
+or no change. The controllers wait for a turn on which it is free. A mirrored live
+board leaves it to the host. 🟡 The Wonder, the resolution and the paid change are read
+in the library alone, and one more place that sets the mark (`0x8e92ec`) is not
+identified.
 
 ## Measured divergence: the engine's next turn against the game's
 
@@ -8049,8 +8074,8 @@ No logged Kongo or Poland held a Great Work, so what a Relic, an Artifact and a
 Sculpture pay them, and the Palace's four further slots, follow the shipped rows
 alone. So do the Artist and Musician points and Poland's claims around an Encampment
 and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. Whether the 50% adds to a government's percentage or multiplies it is
-not known; here it adds. Not modelled: a Polish claim that takes a rival's land and
-converts its city.
+not known; here it adds. A Polish claim that takes a rival's land and converts its
+city is in "What Poundmaker, Qin, Jadwiga and Gilgamesh were never given".
 
 ## The Cree's early Trader (2026-12-23)
 
@@ -8309,8 +8334,9 @@ already corrects each standing improvement to what the host pays, so forecasts
 stay put except in 8 city-turns, where a storm the engine rolled and the host did
 not pillages a Mine or a Lumber Mill. Such a city now loses the trait's 2 as well.
 
-Not modelled: Tundra and Snow plots at half price, and twice the strategic
-resources from them. The live seat reads both from the host.
+Tundra and Snow plots at half price, and twice the strategic resources from them,
+were added later (`game/city/last_best_west.rs`). A live seat reads the prices from
+the host.
 
 ## Ludwig's Wonders and Choral Music (2026-12-23)
 
@@ -9297,8 +9323,8 @@ as for pillaging, so Standard pays 10, 20 and 100. 🟡 It also ends the raider'
 turn, as Condemn Heretic does, which the Civilopedia says "works similarly"; the
 logs do not show the raider's movement left.
 
-**Not modelled.** Gilgamesh's `TRAIT_ADJUST_JOINTWAR_PLUNDER`, which shares it with
-an ally.
+Gilgamesh's `TRAIT_ADJUST_JOINTWAR_PLUNDER`, which shares pillage with an ally, is in
+"What Poundmaker, Qin, Jadwiga and Gilgamesh were never given".
 On a board that mirrors a live game the host moves the Traders and the order is not
 offered yet.
 
@@ -10845,8 +10871,9 @@ building of his religion at a tenth of its Faith
 Science, Faith and Culture, in the one additive sum with the other percentages.
 A pillaged one adds nothing. Saladin the Sultan has neither.
 
-**Not modelled:** the Sultan's doubled flanking and support, and any use the
-planner could make of these rules beyond the yields and prices it already reads.
+The Sultan's doubled flanking and support are in "Five leaders only a live game
+meets". **Not modelled:** any use the planner could make of these rules beyond the
+yields and prices it already reads.
 
 ## What five more civilizations are given
 
@@ -10868,8 +10895,8 @@ in-game text.
 A pillaged University, Factory, Holy Site or Plaza pays nothing. "Coastal" is any
 water beside the City Center, as elsewhere in the engine.
 
-**Not modelled:** Dido's move of the capital and the embarked Settlers' rules
-beyond their sight. Bolivar's Comandante Generals and Lincoln's Plantations are in
+Dido's move of the capital is in "Where the Palace goes when a Capital falls", and
+her embarked Settlers' Movement and free landing are in `game/movement.rs`. Bolivar's Comandante Generals and Lincoln's Plantations are in
 "What Kupe, Bolívar and Laurier were never given".
 
 ## The rest of eight leaders' abilities (2026-12-24)
@@ -10993,8 +11020,51 @@ rival's faith brought both (t93, t140 and t141 of three games), a founder got th
 Apostle alone (t61, t102), a seat too late for any Prophet got an Apostle of its
 city's Sikhism, and seven cities without a religion got none.
 
-The fort rows are read from the database and the in-game text; no logged game
-shows a unit on one.
+The fort rows were read from the database and the in-game text; what the logs say of
+them is in the next section.
+
+## Only a unit told to fortify digs in (2026-12-26)
+
+CIVVIS fortified every land soldier that had done nothing, 3 Defense Strength the
+first turn and 6 from the second. The game does it for an order alone: Fortify, Alert
+and Fortify Until Healed. Skipping the turn is not one. Our own soldiers that kept
+their tile from one turn to the next, in 1,500 logged games, by what they were doing
+at the last reading of the turn:
+
+| Activity, with all its Movement and no blow struck | Fortify turns before and after | Soldiers |
+|---|---|---:|
+| Turn skipped (`hold`) | 0, 0 | 5,504 |
+| No order (`awake`) | 0, 0 | 28,879 |
+| No order (`awake`) | 0, 2 | 11,477 |
+| Told to fortify (`operation`) | 1, 2 | 112,409 |
+| On alert or fortified before (`sentry`) | 2, 2 | 302,807 |
+
+The third row is orders given after that last reading: Fortify counts 1 at once and
+the next turn makes it 2, so no soldier could reach 2 by standing still. Another 614
+without an order read 1 afterwards; what they did in between is not known.
+
+Three more differences in the same count, all read in the library, whose every writer
+of a unit's fortify turns was followed:
+
+- A Fort, the Great Wall, a Pā, an Alcázar, the Alhambra and Mont St. Michel fortify a
+  unit when it steps onto the tile, and when the improvement is built under it. CIVVIS
+  gave it again at the start of every turn, so a unit that struck from a Fort had it
+  back one turn later. An attack or a move ends it, and standing there does not bring
+  it back.
+- A religious unit that attacks loses it too.
+- A unit that marches with its partner gives up its own.
+
+The logs bear out the first point. On such a tile 355 soldiers that had just walked
+there read 2, and still did a turn later. Of 66 that had fought from one, 58 read 0
+before the turn passed and 0 after it, and so did 127 that had not. 🟡 Why those 127
+stood at 0 is not known. The other two points rest on the library alone.
+
+The computer players were written while an idle soldier dug in by itself. At the end of
+its turn each now orders Fortify for the soldiers it gave nothing to do
+(`Game::fortify_idle_soldiers`), as a player does. A planner's own copy of the board and
+a mirrored live board are left alone. The August screen that found this order worth
+nothing (`docs/eval/2026-08-18-fortifying-the-idle-half-is-worth-nothing-and-so-is-founding.md`)
+compared it with a simulator that gave the same for free.
 
 ## Spy missions: one roll of three dice, and what follows it
 
