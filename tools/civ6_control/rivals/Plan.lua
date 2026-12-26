@@ -331,6 +331,11 @@ local function plan(s, old)
     local rival, now = leader(s)
     return {
         fears = rival, urgent = now, attacks = now and attacks(s, rival, support) and rival or nil,
+        -- A separate offensive must never divert a counter-war or a home defence.
+        campaign = lane == "siege" and not now and not s.launched and not s.atWar
+            and not s.bankrupt and not s.attacked and s.nearby == 0 and support ~= "GUARD"
+            and s.cities >= 3 and s.troops >= math.max(4, s.cities) and s.melee
+            and {strength = s.strength, rivals = s.rivals} or nil,
         lane = lane, opening = opening, job = job, support = support, guardUntil = guardUntil,
         -- The expansion operation must run even beyond the opening
         -- city target when the payback test asked for another Settler.
