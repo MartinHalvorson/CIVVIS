@@ -19,7 +19,7 @@ use super::automatic_themes::{printed_yields, AutomaticThemes};
 use super::tourism::printed_work_tourism;
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// The types of an artist's three works, from `GreatWorks`.
 fn art_types(artist: &str) -> Option<[&'static str; 3]> {

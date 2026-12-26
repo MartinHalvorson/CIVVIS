@@ -254,12 +254,8 @@ impl AdvancedAi {
     /// [`shooter_wall_damage`] over [`REFERENCE_WALL_DAMAGE`] (none under
     /// [`MIN_WALL_DAMAGE`]), or a melee unit's [`open_city_pressure`],
     /// with a floor of one for a taker already threatening capture.
-    pub(super) fn every_shooter_at_the_walls_active(&self) -> bool {
-        self.every_shooter_at_the_walls || self.plays_planning_rules()
-    }
-
     pub(super) fn wall_threat_scale(&self, g: &Game, pid: usize, enemy: u32) -> f64 {
-        if !self.every_shooter_at_the_walls_active() {
+        if !self.every_shooter_at_the_walls {
             return if threatens_our_walls(g, pid, enemy) {
                 1.0
             } else {

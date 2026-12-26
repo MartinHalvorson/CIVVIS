@@ -57,7 +57,7 @@
 //! winner log loss so confidence as well as ranking is checked.
 
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::Game;
 use std::collections::BTreeMap;
 

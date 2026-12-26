@@ -49,7 +49,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Every third turn, staggered by seat, so a seat asks a partner who refused
 /// again before long without re-proposing every turn.

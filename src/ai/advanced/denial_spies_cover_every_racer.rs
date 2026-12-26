@@ -52,7 +52,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 
 /// `denial-spies-cover-every-racer`: how far behind the leader's space

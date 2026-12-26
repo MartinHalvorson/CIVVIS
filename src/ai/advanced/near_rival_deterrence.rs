@@ -40,7 +40,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 #[path = "native_duel_deterrence_first_campus.rs"]
 mod native_duel_deterrence_first_campus;

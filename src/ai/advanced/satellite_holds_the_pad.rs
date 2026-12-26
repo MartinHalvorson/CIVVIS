@@ -23,7 +23,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Turns since the pad city was last attacked under which the hold leaves
 /// the queue to the defence.

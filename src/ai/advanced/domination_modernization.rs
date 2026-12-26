@@ -3,7 +3,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 
 /// The cards that cheapen an upgrade, the latest first. The middle one is the league's.
@@ -349,7 +349,7 @@ impl AdvancedAi {
         if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
             return self.domination_upgrade_policy(g, pid);
         }
-        if !self.plays_planning_rules() || !g.players[pid].is_major() {
+        if !self.victory_planning || !g.players[pid].is_major() {
             return None;
         }
         let available = g.available_policies(pid);

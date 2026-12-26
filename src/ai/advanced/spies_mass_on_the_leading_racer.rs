@@ -28,7 +28,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl AdvancedAi {
     /// `spies-mass-on-the-leading-racer`: the leader's pad city `spy` should

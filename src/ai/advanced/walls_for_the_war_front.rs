@@ -23,7 +23,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 pub(super) const WAR_FRONT_TILES: i32 = 8;
 const WAR_FRONT_STANDARD: u32 = 10;

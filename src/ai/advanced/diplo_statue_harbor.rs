@@ -80,7 +80,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// A Harbor in a city with at least this share of the best candidate's
 /// Production already serves the Statue.

@@ -9,7 +9,7 @@
 //! extra work and bit-identical production play.
 
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use std::collections::BTreeSet;
 
 use crate::ai::decision_ranker::{

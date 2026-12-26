@@ -1,6 +1,6 @@
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 pub(super) fn board() -> (Game, Pos) {
     let mut g = Game::new_full(2, 24, 18, 9185, 100, 0, false);

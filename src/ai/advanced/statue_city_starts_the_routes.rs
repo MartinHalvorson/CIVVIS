@@ -33,7 +33,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl AdvancedAi {
     /// The wonder at the head of `cid`'s queue that pays Diplomatic Victory

@@ -8,7 +8,7 @@ use super::super::super::raiders_holding_a_settler::{
 };
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl AdvancedAi {
     /// Destroy: hostile forces in the field not covered by a Defend, and

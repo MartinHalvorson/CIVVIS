@@ -92,7 +92,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// The fewest cities the claim acts for, as the Diplomatic-point wonder
 /// claim and the live race's ordinary lane.

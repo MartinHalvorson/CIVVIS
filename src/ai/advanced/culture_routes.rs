@@ -21,7 +21,7 @@
 //! value that prices building a Trader does not. Off, nothing changes.
 use super::{AdvancedAi, GrandStrategy};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::Game;
 
 /// Tourism per turn from which the multiplier outweighs a domestic route's

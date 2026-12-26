@@ -1,7 +1,7 @@
 //! A bounded city assault: preserve sight and a cavalry exit around the volley.
 use super::{battle_planner, AdvancedAi, GrandStrategy, StrategicPlan};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, Game};
 use crate::shared_sort::SharedSort;
 use crate::Pos;

@@ -4,7 +4,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const SPACEPORT_MENU_KEY: &str = "district:spaceport";
 /// Native flight and outcome updates can straddle the host's turn boundary.

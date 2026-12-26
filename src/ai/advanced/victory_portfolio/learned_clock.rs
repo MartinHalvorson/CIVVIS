@@ -36,7 +36,7 @@ use super::{
 };
 use crate::ai::AdvancedAi;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Game, Item, MIRRORED_SEAT};
 use crate::name::Name;
 use crate::rules::Yields;

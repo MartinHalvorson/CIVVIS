@@ -61,7 +61,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// The slowest anti-air unit started for a city a hostile bomber reaches,
 /// in turns at its Production. `192041Z`'s Angkor Thom quoted 8 for a Mobile

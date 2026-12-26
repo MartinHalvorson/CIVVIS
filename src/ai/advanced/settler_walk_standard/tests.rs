@@ -3,7 +3,7 @@ use super::super::stalled_settler_site::STALLED_SETTLER_RADIUS;
 use super::super::*;
 use super::SETTLER_WALK_DEADLINE_VALUE_SHARE;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::name::Name;
 
 /// A peaceful seat with `score-seat-founds-early` on.

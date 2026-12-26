@@ -5,7 +5,7 @@
 use super::super::battle_planner::DangerField;
 use super::{Action, AdvancedAi, Game, Item, Pos, PATROL_RUNWAY};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::{name, think};
 
 const MAX_GROUND_COVER_TURNS: f64 = 6.0;

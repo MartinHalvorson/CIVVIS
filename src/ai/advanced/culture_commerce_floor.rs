@@ -6,7 +6,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const CULTURE_ROUTE_FLOOR: i64 = 3;
 // Match the commercial step's maximum, in the host's actual build turns.

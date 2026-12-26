@@ -9,6 +9,8 @@
 //! reads that document back, so a refit that changes one and not the other
 //! fails. The tables are plain data and need no gene.
 
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 /// The four kinds of land fighter the fit tells apart.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum HostClass {
@@ -124,7 +126,7 @@ pub fn strike_probability(f: &StrikeFeatures) -> f32 {
         + STRIKE_EDGE[edge_band(f.edge)]
         + STRIKE_TARGETS[f.targets.clamp(1, 3) - 1]
         + STRIKE_STILL[f.still as usize];
-    1.0 / (1.0 + (-z).exp())
+    1.0 / (1.0 + (-z).pm_exp())
 }
 
 /// One unit of ours the striker could hit.

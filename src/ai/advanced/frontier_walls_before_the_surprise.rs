@@ -34,7 +34,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const FRONTIER_WATCH_TILES: i32 = 8;
 const FRONTIER_WATCH_STANDARD: u32 = 15;

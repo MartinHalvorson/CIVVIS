@@ -138,7 +138,7 @@ use super::open_city_objective::open_city_take_turns;
 use super::soft_city_window::SOFT_CITY_GARRISON_BONUS;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{effective_strength, Action, Game, Item};
 use crate::shared_sort::SharedSort;
 use crate::think;

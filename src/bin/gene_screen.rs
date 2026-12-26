@@ -100,8 +100,6 @@
 //! the pairing. Only the sampling changed.
 use civvis::ai::player::{SeatPlan, ViewYields};
 use civvis::ai::{AdvancedAi, VictoryTarget};
-#[allow(unused_imports)]
-use civvis::chipcheck::ChipCmp as _;
 use civvis::game::{Game, GameOptions, DIPLOMATIC_VICTORY_POINTS};
 use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapScript};
@@ -158,8 +156,6 @@ mod rival_lanes;
 #[path = "gene_screen/rival_statue.rs"]
 mod rival_statue;
 use civvis::rival_war_pace::{self, rival_moods};
-#[path = "gene_screen/room.rs"]
-mod room;
 #[path = "gene_screen/seat_fit.rs"]
 mod seat_fit;
 #[path = "gene_screen/sha256.rs"]
@@ -222,11 +218,6 @@ static ASSIGNED_LANES_STAY: std::sync::OnceLock<()> = std::sync::OnceLock::new()
 /// friends for a single turn; native ones befriend each other all game, and a
 /// friend can declare no war.
 static MEASURED_PACTS_OFF: std::sync::OnceLock<()> = std::sync::OnceLock::new();
-
-/// `--barbarian-difficulty RUNG` (2026-12-26): the Barbarians' own rung, for a
-/// probe that stands for a table below Deity. Without the flag it is
-/// [`SCREEN_BARBARIAN_DIFFICULTY`]. See [`barbarian_rung`].
-static BARBARIAN_RUNG: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// The seats whose World Congress ballots move onto the side the other cast
 /// votes carry, as the live host moves ours: the measured seats of a table
@@ -343,21 +334,8 @@ const SCREEN_MAP: MapScript = MapScript::Continents;
 // Operator tournament policy, 2026-09-10; normal games retain their own default.
 const SCREEN_BARBARIAN_DIFFICULTY: &str = "deity";
 
-/// The rung this process's Barbarians play. At Deity's, by turn 151 of a Prince
-/// table a measured seat had lost 3.97 Builders to them, and at Prince's 2.70
-/// (80 maps); 30 filmed Prince seats lost 0.83 in a whole game.
-fn barbarian_rung() -> &'static str {
-    BARBARIAN_RUNG
-        .get()
-        .map_or(SCREEN_BARBARIAN_DIFFICULTY, String::as_str)
-}
-
-fn tournament_options(options: GameOptions) -> GameOptions {
-    with_barbarians(options, barbarian_rung())
-}
-
-fn with_barbarians(mut options: GameOptions, rung: &str) -> GameOptions {
-    options.barbarian_difficulty = rung.to_string();
+fn tournament_options(mut options: GameOptions) -> GameOptions {
+    options.barbarian_difficulty = SCREEN_BARBARIAN_DIFFICULTY.to_string();
     options
 }
 
@@ -2146,7 +2124,7 @@ struct Row {
     unit_turns: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     unordered_unit_turns: Option<u32>,
-    /// EXPERIMENT, NOT FOR MERGE: `civvis::chipcheck::report` for this game.
+    /// SCRATCH: `civvis::chipcheck::report` for this game.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     chip_census: Vec<String>,
     /// ⭐ THE OPENING BAND: cities held at the start of the turn equivalent to
@@ -3867,7 +3845,7 @@ fn normal_quantile_upper(p: f64) -> f64 {
 fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
     let n = b.len();
     for col in 0..n {
-        let pivot = (col..n).max_by(|&i, &j| a[i][col].abs().chip_cmp(&a[j][col].abs()))?;
+        let pivot = (col..n).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))?;
         if a[pivot][col].abs() < 1e-9 {
             return None;
         }
@@ -3914,7 +3892,7 @@ fn invert(a: &[Vec<f64>]) -> Option<Vec<Vec<f64>>> {
         .map(|row| (0..n).map(|j| if row == j { 1.0 } else { 0.0 }).collect())
         .collect();
     for col in 0..n {
-        let pivot = (col..n).max_by(|&i, &j| a[i][col].abs().chip_cmp(&a[j][col].abs()))?;
+        let pivot = (col..n).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))?;
         if a[pivot][col].abs() < 1e-9 {
             return None;
         }
@@ -5460,7 +5438,7 @@ fn print_interactions(
         .collect();
     let tests = found.len();
     let family_z = normal_quantile_upper(0.025 / tests as f64);
-    found.sort_by(|a, b| b.z().abs().chip_cmp(&a.z().abs()));
+    found.sort_by(|a, b| b.z().abs().total_cmp(&a.z().abs()));
     let flagged = found.iter().filter(|row| row.z().abs() >= family_z).count();
     // ⚠ THE COUNT AT |z|≥2 IS THE ONLY HONEST HEADLINE HERE, and it is a
     // count against an expectation, not a list of exciting rows. 4,950 tests
@@ -5813,7 +5791,7 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
             .map(|e| e.win_se)
             .filter(|se| se.is_finite())
             .collect();
-        ses.sort_by(|a, b| a.chip_cmp(b));
+        ses.sort_by(|a, b| a.total_cmp(b));
         ses.get(ses.len() / 2).copied().unwrap_or(f64::INFINITY)
     };
     let median_share_se = {
@@ -5822,7 +5800,7 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
             .map(|e| e.share_se)
             .filter(|se| se.is_finite())
             .collect();
-        ses.sort_by(|a, b| a.chip_cmp(b));
+        ses.sort_by(|a, b| a.total_cmp(b));
         ses.get(ses.len() / 2).copied().unwrap_or(f64::INFINITY)
     };
     println!(
@@ -5841,7 +5819,7 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
             k + 11
         );
     }
-    genes.sort_by(|a, b| b.win_z().chip_cmp(&a.win_z()));
+    genes.sort_by(|a, b| b.win_z().total_cmp(&a.win_z()));
     println!(
         "\n{:<28} {:>13} {:>6} {:>6} {:>16} {:>16} {:>16} {:>15} {:>6}  {:>8} {:>6}  {:>9}  {:>16} {:>16}  read",
         "gene",
@@ -5920,7 +5898,7 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
             } else {
                 0.0
             };
-            za.abs().chip_cmp(&zb.abs()).reverse()
+            za.abs().total_cmp(&zb.abs()).reverse()
         });
         for e in by_forgotten {
             let z = |delta: f64, se: f64| {
@@ -5953,7 +5931,7 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
         let mut by_pace: Vec<&GeneEstimate> = genes.iter().collect();
         by_pace.sort_by(|a, b| {
             pace_abs_z(a.techs_150)
-                .chip_cmp(&pace_abs_z(b.techs_150))
+                .total_cmp(&pace_abs_z(b.techs_150))
                 .reverse()
         });
         for e in by_pace {
@@ -5982,7 +5960,7 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
         let mut by_share: Vec<&GeneEstimate> = genes.iter().collect();
         by_share.sort_by(|a, b| {
             pace_abs_z(a.techs_boosted_share)
-                .chip_cmp(&pace_abs_z(b.techs_boosted_share))
+                .total_cmp(&pace_abs_z(b.techs_boosted_share))
                 .reverse()
         });
         for e in by_share {
@@ -6164,7 +6142,7 @@ fn print_by_civ(header: &Header, rows: &[Row], tag: &str) {
         } else {
             0.0
         };
-        zb.chip_cmp(&za)
+        zb.total_cmp(&za)
     });
     for (civ, seats, wd, wse, sd, sz) in table {
         let z = if wse > 0.0 && wse.is_finite() {
@@ -6263,7 +6241,7 @@ fn median_share_se(genes: &[GeneEstimate]) -> f64 {
 
 fn median_se(values: impl Iterator<Item = f64>) -> f64 {
     let mut finite: Vec<f64> = values.filter(|se| se.is_finite()).collect();
-    finite.sort_by(|left, right| left.chip_cmp(right));
+    finite.sort_by(|left, right| left.total_cmp(right));
     finite
         .get(finite.len() / 2)
         .copied()
@@ -6647,11 +6625,6 @@ fn shape_of(header: &Header) -> &'static str {
         && !header.rival_contests_diplomacy
         && header.rival_apostle_attacks.is_none()
         && !header.rival_no_era_boosts
-        // Files from before the field was written are Deity's or unrecorded.
-        && matches!(
-            header.barbarian_difficulty.as_str(),
-            "" | SCREEN_BARBARIAN_DIFFICULTY
-        )
         && header.seat_cheat_level.is_none()
         && header.native_competitions
             == (header.player_contract == civvis::ai::player::CONTRACT)
@@ -7792,7 +7765,7 @@ impl GradedSummary {
             if values.is_empty() {
                 return None;
             }
-            values.sort_by(|a, b| a.chip_cmp(b));
+            values.sort_by(|a, b| a.total_cmp(b));
             let mid = values.len() / 2;
             Some(if values.len() % 2 == 1 {
                 values[mid]
@@ -10714,28 +10687,6 @@ mod tests {
         );
         assert!(clock.keys().all(|tech| game.rules.techs.contains_key(tech)));
         assert!(clock.values().all(|turn| (1..=250).contains(turn)));
-    }
-
-    /// `--barbarian-difficulty` changes the Barbarians and nothing else, and a
-    /// batch played with it is a probe, never the standard screen.
-    #[test]
-    fn a_named_barbarian_rung_is_played_and_makes_the_batch_a_probe() {
-        let options = GameOptions::new(2, 12, 10, 42, 5, 0);
-        let seats = options.difficulty.clone();
-        let game = Game::new_with(with_barbarians(options, "prince"));
-        assert_eq!(game.barbarian_difficulty, "prince");
-        assert_eq!(game.difficulty, seats);
-        assert_eq!(barbarian_rung(), SCREEN_BARBARIAN_DIFFICULTY);
-
-        let mut header = screen_header(&["a"]);
-        for (rung, shape) in [
-            ("", "standard"),
-            ("deity", "standard"),
-            ("prince", "legacy"),
-        ] {
-            header.barbarian_difficulty = rung.into();
-            assert_eq!(shape_of(&header), shape, "{rung}");
-        }
     }
 
     #[test]

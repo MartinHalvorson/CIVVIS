@@ -39,7 +39,7 @@
 use super::{AdvancedAi, EmpireCounts, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::ai::BasicAi;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::adjacency::PlanAssumption;
 use crate::game::{Game, Item};
 use crate::name::Name;

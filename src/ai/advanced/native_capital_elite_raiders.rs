@@ -5,7 +5,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const NEAR: i32 = 2;
 const APPROACH: i32 = 4;

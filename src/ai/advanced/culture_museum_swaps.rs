@@ -2,7 +2,7 @@
 //! the native bridge checks city-specific Tourism before issuing a swap.
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::mirror::{StateGreatWork, StateSnapshot};
 use crate::shared_sort::SharedSort;
 

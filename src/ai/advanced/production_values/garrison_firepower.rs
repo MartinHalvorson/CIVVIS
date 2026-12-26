@@ -3,7 +3,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// An existing wall and healthy melee garrison can cover a short reinforcement
 /// build. Longer or unobserved timings retain the immediate melee answer.

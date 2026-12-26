@@ -14,7 +14,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// One blow, as the player should expect it. The roll lands 19% either
 /// side of the centre at most (`damage`), which is what `low`/`high` report.

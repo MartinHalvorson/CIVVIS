@@ -12,7 +12,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 #[derive(Clone)]
 struct TechChildUnlockSummary {
@@ -316,7 +316,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<Name> {
-        if !self.plays_planning_rules() {
+        if !self.victory_planning {
             return None;
         }
         let ours = g.military_power(pid).max(1.0);
@@ -660,7 +660,7 @@ impl AdvancedAi {
         objective: GrandStrategy,
         plan: &StrategicPlan,
     ) -> Option<&'static str> {
-        if !self.plays_planning_rules() {
+        if !self.victory_planning {
             return None;
         }
         let science_seat = objective == GrandStrategy::Science

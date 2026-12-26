@@ -13,7 +13,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::setup::{MapScript, TacticsRules};
 
 /// Medieval, in `ERA_NAMES`' numbering: the first era whose arena would

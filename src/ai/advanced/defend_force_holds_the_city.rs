@@ -129,7 +129,7 @@ use super::fight_model::host_enemy::{strike_probability, HostClass, Owner, Strik
 use super::objective_board::ObjectiveKey;
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::expected_damage;
 use crate::shared_sort::SharedSort;
 

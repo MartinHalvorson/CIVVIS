@@ -28,11 +28,6 @@ except ImportError:
 
 class RivalsBuild(unittest.TestCase):
     def setUp(self):
-        # Exercise the real subscription assembly. Translation and replay have a separate suite.
-        pages = {"CivvisPlanner.lua": 'include("CivvisPlanner0000")', "CivvisPlanner0000.lua": "-- page"}
-        compiler = patch("workshop_planner.certified", return_value=(pages, {}))
-        compiler.start()
-        self.addCleanup(compiler.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.stage = Path(tmp.name) / "Workshop folder"
@@ -58,11 +53,8 @@ class RivalsBuild(unittest.TestCase):
         actions = mod.findall("./FrontEndActions/*/File") + mod.findall("./InGameActions/*/File")
         contexts = {f"{Path(f.text).stem}.lua" for f in actions if f.text.endswith(".xml")}
         self.assertEqual({f.text for f in actions} | contexts, listed)
-        engine = solo.payload(embedded=True)
+        engine = solo.payload()
         self.assertLess(engine.keys(), listed)
-        self.assertIn("CivvisPlanner.lua", listed)
-        self.assertIn("CivvisPlanner0000.lua", listed)
-        self.assertIn('include("CivvisPlanner")', (self.content / "CivvisSoloMark.lua").read_text())
         for path in self.content.iterdir():
             self.assertIn(path.suffix, {".xml", ".lua", ".modinfo", ".sql"})
             text = path.read_text(encoding="utf-8")
@@ -484,36 +476,6 @@ class RivalsBuild(unittest.TestCase):
                        "1, 1, CIVVIS_CAMPUS, Forbidden\n1, 0, STRATEGY_NAVAL, Following\n")
         self.record = "8, 1, CIVVIS_CAMPUS, Following\n"
         self.ai.write_text(self.header + self.record, encoding="utf-8-sig")
-
-    def test_autoplay_must_have_used_the_build_being_verified(self):
-        self.log_fixture()
-        self.modding.write_text(self.mod + "\nApplying Component - CivvisControlAgentUI (AddUserInterfaces)")
-        log = self.stage / "Automation.log"
-        actual = (self.content / "CivvisRivals.lua").read_text().split('"')[1]
-
-        def receipt(build, **settings):
-            event = dict(kind="autoplay", ai_fix_build=build, **settings)
-            return "CIVVISJSON " + json.dumps(event) + "\n"
-
-        # A workshop download can take precedence over a different staged
-        # package with the same mod ID. Both can use the same strategy names.
-        wrong = "000000000000"
-        log.write_text(receipt(actual) + receipt(wrong))
-        with self.assertRaisesRegex(ValueError, f"Autoplay.*{wrong}.*{actual}"):
-            verify.verify(self.content, logs=self.stage)
-        log.write_text(receipt(wrong) + "unrelated line\n" + receipt(actual))
-        self.assertEqual(verify.verify(self.content, logs=self.stage)["autoplay_build"], actual)
-
-        # A separate trial copy reports its own stamp. A manual launch can
-        # also leave an earlier controller log on disk.
-        log.write_text(receipt(wrong, ai_fix_trial=True))
-        self.assertNotIn("autoplay_build", verify.verify(self.content, logs=self.stage))
-        log.write_text(receipt(wrong))
-        os.utime(log, (1, 1))
-        self.assertNotIn("autoplay_build", verify.verify(self.content, logs=self.stage))
-        log.write_text(receipt(wrong))
-        self.modding.write_text(self.mod)
-        self.assertNotIn("autoplay_build", verify.verify(self.content, logs=self.stage))
 
     def test_check_the_bonus_components_against_the_last_configured_game(self):
         self.log_fixture()

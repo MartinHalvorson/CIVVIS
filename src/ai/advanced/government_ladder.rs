@@ -5,7 +5,7 @@ use super::{
     GOVERNMENT_LADDER_WINDOW,
 };
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use std::collections::BTreeSet;
 
 /// A late government must leave twenty Standard turns to use its extra slots.

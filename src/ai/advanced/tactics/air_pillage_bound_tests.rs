@@ -1,6 +1,6 @@
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// A bomber of seat 0 within range of an enemy city ringed with every kind of
 /// pillage target: improvements of each price, a district with buildings, and

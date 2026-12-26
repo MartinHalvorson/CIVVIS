@@ -11,8 +11,6 @@
 //! can be told from one that only moves the game.
 
 use super::{pace_abs_z, pace_cell, pace_json, GeneEstimate, Row};
-#[allow(unused_imports)]
-use civvis::chipcheck::ChipCmp as _;
 use civvis::game::Game;
 
 /// How a column is read off one row.
@@ -100,7 +98,7 @@ pub(super) fn print(genes: &[GeneEstimate]) {
     }
     let mut by_losses: Vec<&GeneEstimate> = genes.iter().collect();
     by_losses.sort_by(|a, b| {
-        pace_abs_z(b.unit_ledger[units]).chip_cmp(&pace_abs_z(a.unit_ledger[units]))
+        pace_abs_z(b.unit_ledger[units]).total_cmp(&pace_abs_z(a.unit_ledger[units]))
     });
     let cell = |e: &GeneEstimate, name: &str| {
         let column = COLUMNS
@@ -164,8 +162,9 @@ pub(super) fn print(genes: &[GeneEstimate]) {
         .position(|(name, _)| *name == "cities_150")
         .expect("a cities_150 column");
     let mut by_cities: Vec<&GeneEstimate> = genes.iter().collect();
-    by_cities
-        .sort_by(|a, b| pace_abs_z(b.unit_ledger[held]).chip_cmp(&pace_abs_z(a.unit_ledger[held])));
+    by_cities.sort_by(|a, b| {
+        pace_abs_z(b.unit_ledger[held]).total_cmp(&pace_abs_z(a.unit_ledger[held]))
+    });
     for e in &by_cities {
         println!(
             "{:<28} {}  {}  {}  {}",

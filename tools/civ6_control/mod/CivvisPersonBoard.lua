@@ -148,8 +148,7 @@ local function typeName(tableName, column, index)
 end
 
 -- A resource the seat can see, else nil. The engine's answer and the two
--- prerequisite columns both, as `visibleResourceName` in the agent has it: for
--- Oil the engine's answer alone, since James Young shows it without Refining.
+-- prerequisite columns both, as `visibleResourceName` in the agent has it.
 -- Asked once per resource and look (`seat.resources`).
 function CivvisPersonBoard.resource(seat, player, plot)
 	local index = try(function() return plot:GetResourceType(); end, -1);
@@ -162,7 +161,7 @@ function CivvisPersonBoard.resource(seat, player, plot)
 			if row == nil or resources == nil or not resources:IsResourceVisible(row.Hash) then
 				return false;
 			end
-			if row.PrereqTech ~= nil and row.ResourceType ~= "RESOURCE_OIL" then
+			if row.PrereqTech ~= nil then
 				local tech = GameInfo.Technologies[row.PrereqTech];
 				if tech == nil or not player:GetTechs():HasTech(tech.Index) then return false; end
 			end

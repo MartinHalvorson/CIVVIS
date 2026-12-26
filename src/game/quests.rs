@@ -472,7 +472,7 @@ impl Game {
             };
             if self.quest_done(pid, minor, &quest) {
                 self.end_quest(pid, minor);
-                self.envoy_arrives(pid, minor);
+                self.land_envoys(pid, minor, 1);
                 let state = self.players[minor].civ.clone();
                 self.note_important(
                     pid,

@@ -49,7 +49,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 
 /// What each card pays and the deck the turn began with: the projection the

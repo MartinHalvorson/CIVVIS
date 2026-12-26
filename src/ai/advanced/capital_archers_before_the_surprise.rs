@@ -116,7 +116,7 @@
 use super::capital_walls_before_the_surprise::{CAPITAL_WALLS_SETTLER_TURNS, CAPITAL_WATCH_TILES};
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// A watched major's military power over ours that arms the capital's
 /// spending legs (research, Gold, production, purchase, and the keeper

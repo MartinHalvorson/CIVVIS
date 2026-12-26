@@ -14,7 +14,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// A tile must be missed less by this much a turn before the Wonder moves.
 const GROUND_MARGIN: f64 = 1.0;

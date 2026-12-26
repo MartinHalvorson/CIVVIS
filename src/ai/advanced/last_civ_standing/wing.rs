@@ -3,7 +3,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Bombers a seat flies at most.
 const FINAL_WAR_WING: usize = 8;

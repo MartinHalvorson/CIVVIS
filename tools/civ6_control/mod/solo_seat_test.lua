@@ -16,8 +16,7 @@ local function run(name, env, before)
 		setfenv(loader, env); loader()
 		env.CivvisControlConfig = original
 	end
-	local extra = name == "CivvisSoloMark.lua" and env.embedded and read(here .. "/CivvisSoloEmbedded.lua") or ""
-	local chunk = assert(loadstring((before and read(here .. "/" .. before) or "") .. extra .. read(here .. "/" .. name), name))
+	local chunk = assert(loadstring((before and read(here .. "/" .. before) or "") .. read(here .. "/" .. name), name))
 	setfenv(chunk, env); chunk()
 end
 local function event(list) return { Add = function(f) list[#list + 1] = f end } end
@@ -255,17 +254,6 @@ local function game(refuse, set, X0)
 	local function context(more) return setmetatable(more or {}, { __index = function(_, k)
 		local v = shared[k]; if v == nil then return _G[k] end; return v
 	end }) end
-	if set and set.embedded then
-		shared.embedded = true
-		shared.CivvisControlConfig.SoloDeploymentLanes = {jack="civvis"}
-		shared.include = function(name)
-			assert(name == "CivvisPlanner")
-			shared.CivvisPlanner = {version=1, new=function()
-				return {decide=function() return set.response end}
-			end}
-		end
-		X.CivvisRivalsAgent = function(id) return "jack" end
-	end
 	run("CivvisSolo.lua", context())
 	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) g.talked = g.asked; f(dt); g.work(dt) end end, SetHide = function(_, hide) g.hidden = hide end,
 		SetShutdown = function(_, f) g.shutdown = f end,
@@ -285,13 +273,6 @@ local function game(refuse, set, X0)
 		end } or nil end } }), "CivvisSoloLive.lua")
 	g.agent = context({ CivvisControlConfig = { SoloSeat = true, HotseatSeat = 1, HotseatSeats = { 1, 2, 4 } } })
 	run("CivvisSoloSeat.lua", g.agent)
-	if set and set.embedded then
-		for id=1,5 do
-			local port = X.CivvisSoloPlanner.connect(id, {})
-			port.loaded()
-			if id == 1 then g.agent.CivvisSolo.channel = port end
-		end
-	end
 	-- The engine of another seat, to answer it.
 	function g.other(id)
 		local a = context({ CivvisControlConfig = { SoloSeat = true, HotseatSeat = id, HotseatSeats = { 1, 2, 4 } } })
@@ -559,38 +540,6 @@ end
 -- is turned down in a session from the other side; so is the person's, but later, for
 -- they see it as a refusal.
 local function frames(g, n, dt) for _ = 1, n do g.frame(dt or 0.1) end end
-
--- In a Workshop game with no app, borrow the same seat, then exercise
--- the game's real press/release path, including an invalid decision.
-for _, fail in ipairs({false, true}) do
-	local setting = {embedded=true, lineup="site"}
-	local h = game(1, setting)
-	fire(h.hooks.loaded)
-	h.toFirst()
-	local open, port = h.X.CivvisSoloOpen, h.agent.CivvisSolo.channel
-	assert(open.seat == 1 and h.hooks.plays[1](1) and h.agent.CivvisSolo.open())
-	setting.response = fail and "broken" or open.turn.."\t0\t0\n"
-	port.emit("state", {turn=open.turn}, "{}")
-	h.ending = true
-	frames(h, 3)
-	assert(port.live() and not port.ready(open.turn, 0), "paused behind the results screen")
-	h.ending = nil
-	h.frame(0.1)
-	if fail then
-		assert(open.close=="planner" and not h.hooks.plays[1](1) and not h.agent.CivvisSolo.open())
-	else
-		assert(port.ready(open.turn, 0) == 0)
-		h.agent.UI.RequestAction("end")
-	end
-	frames(h, 30)
-	assert(h.over and #h.sent == 2 and h.slot[2] == (fail and 1 or 3))
-	h.close(1)
-	h.open(2)
-	assert(h.slot[1] == 1 and h.localPlayer == 0)
-	if fail then assert(not h.X.CivvisSoloOpen and not h.hooks.plays[1](2)) end
-	h.shutdown()
-	assert(not h.X.CivvisSoloPlanner)
-end
 
 -- A deal of theirs still waiting at such a seat keeps them in their turn for good. It is
 -- let go of, once, and nothing is asked in a turn without one.
@@ -1144,46 +1093,6 @@ do
     assert(not deal(true, nil))
     assert(not deal(true, function() error("unavailable") end))
     assert(not deal(true, function() return "2=jack" end))
-end
-
--- A verified package sends one complete draw to the app. A saved goal
--- carries its guard state across the boundary, even on an older named app.
-do
-	local function deal(mode, shared, names)
-		local h = game(0, { age = 1, lineup = mode })
-		local cfg = h.shared.CivvisControlConfig
-		cfg.SoloNamed, cfg.SoloRoster, cfg.SoloSharedDeal = true, true, shared
-		cfg.SoloDeploymentLanes = { moonshot = "science", siege = "domination", holy = "religious",
-			swing = "diplomatic", jack = "civvis" }
-		h.X.CivvisRivalsAgent = function(id, order)
-			local seats = mode == "split" and "1,3,5" or "1,2,3,4,5"
-			assert(table.concat(order, ",") == seats and names[id], id)
-			return names[id], true
-		end
-		h.saved = "holy|moonshot|34|0"
-		h.shared.Players[1].GetProperty = function(_, k) if k == "CivvisRivalsMemory1" then return h.saved end end
-		h.shared.Players[1].SetProperty = function(_, k, v) if k == "CivvisRivalsMemory1" then h.saved = v end end
-		fire(h.hooks.loaded)
-		return h, table.concat(h.log)
-	end
-	for _, version in ipairs({ "legacy", "current" }) do
-		local shared = version == "current" or nil
-		local h, log = deal("mixed", shared, { "moonshot", "siege", "holy", "swing", "moonshot" })
-		assert(log:find('"lineup":"mixed"', 1, true), log)
-		assert(log:find('"complete_plans":true,"saved_plans":{"1":"moonshot","2":"siege","3":"holy","4":"swing","5":"moonshot"}', 1, true), log)
-		assert(h.X.CivvisSoloPlans[1] == "moonshot")
-		h.open(0); h.close(0); h.open(1)
-		assert(h.saved == "holy|moonshot|34|0", h.saved)
-		h, log = deal("split", shared, { "jack", [3] = "siege", [5] = "jack" })
-		assert(log:find('"seats":[1,3,5],"lineup":"' .. (shared and "split" or "site") .. '"', 1, true), log)
-		local key = shared and '"complete_plans":true,"saved_plans":' or '"selected_lineup":"split","site_agents":'
-		assert(log:find(key .. '{"1":"jack","3":"siege","5":"jack"}', 1, true), log)
-		assert(not h.X.CivvisSoloSeats[2] and not h.X.CivvisSoloSeats[4] and h.X.CivvisAiFixRest == ",2,4,")
-		assert(not h.X.CivvisSoloPlans[1] and h.X.CivvisSoloPlans[3] == "siege" and not h.X.CivvisSoloPlans[2])
-		h, log = deal("split", shared, { "jack", [3] = "siege" })
-		assert(h.X.CivvisRivalsEngine == "missing plan" and not next(h.X.CivvisSoloSeats))
-		assert(log:find("missing Workshop assignment", 1, true) and not log:find('"solo_game"', 1, true), log)
-	end
 end
 
 -- A mixed save keeps its current goal in both directions across the app boundary.

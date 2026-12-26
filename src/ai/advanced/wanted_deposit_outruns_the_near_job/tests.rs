@@ -1,7 +1,7 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::reasoning::Journal;
 
 const STRATEGY: GrandStrategy = GrandStrategy::Conquest;

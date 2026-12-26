@@ -578,10 +578,12 @@ impl Game {
                 .map(|era| era.liberated_envoys as i64)
                 .filter(|envoys| *envoys > 0)
                 .unwrap_or(9);
-            for other in (0..self.players.len()).filter(|&other| other != pid) {
-                self.set_envoys(other, original_owner, 0);
+            for player in self.players.iter_mut() {
+                player.envoys.retain(|(minor, _)| *minor != original_owner);
             }
-            self.set_envoys(pid, original_owner, liberation_envoys);
+            self.players[pid]
+                .envoys
+                .push((original_owner, liberation_envoys));
             for _ in 0..liberation_envoys {
                 self.expand_borders(cid);
             }

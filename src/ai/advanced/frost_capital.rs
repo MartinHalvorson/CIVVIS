@@ -33,7 +33,7 @@
 
 use super::{AdvancedAi, SETTLER_STEP_RISK_LIMIT};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use crate::think;
@@ -227,7 +227,6 @@ impl AdvancedAi {
 mod tests {
     use super::super::AdvancedAi;
     use super::FROST_CAPITAL_TILE_PRICE;
-    use crate::chipcheck::ChipCmp as _;
     use crate::game::Game;
     use crate::name::Name;
     use crate::Pos;

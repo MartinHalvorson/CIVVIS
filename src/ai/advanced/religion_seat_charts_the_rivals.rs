@@ -137,7 +137,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Cities beyond a strict majority the seat wants to know of each rival, so
 /// one city that will not flip does not end the campaign against its owner.

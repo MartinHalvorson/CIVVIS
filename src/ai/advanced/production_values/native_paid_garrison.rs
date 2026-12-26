@@ -2,7 +2,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const NATIVE_GARRISON_THREAT_RADIUS: i32 = 3;
 const NATIVE_GARRISON_MAX_TURNS: f64 = 5.0;

@@ -6,7 +6,7 @@
 use super::military_turn::{Front, Soldier};
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::reasoning::Level;
 
 /// One blow and its price. The parts are kept beside the sum so that a declined blow can

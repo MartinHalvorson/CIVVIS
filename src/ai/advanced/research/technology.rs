@@ -954,7 +954,7 @@ impl AdvancedAi {
             || owns(goals.arms_continuity.or(goals.frontier_archers))
             || owns(goals.standing_archers_machinery)
             || owns(goals.wartime_defense_lifeline)
-            || (self.plays_planning_rules() && owns(goals.modernization))
+            || (self.victory_planning && owns(goals.modernization))
             || (goals.founder_crossing && goal == "cartography")
         {
             self.admit_steps(g, pid, goal, available);
@@ -1262,7 +1262,7 @@ impl AdvancedAi {
     ) -> Option<&'static str> {
         let player = g.players.get(pid)?;
         let machinery = crate::name!("machinery");
-        if !self.plays_planning_rules()
+        if !self.victory_planning
             || !player.is_major()
             || player.techs.contains(&machinery)
             || !player.techs.contains(&crate::name!("archery"))
@@ -1327,7 +1327,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<&'static str> {
-        if !self.plays_planning_rules() || !self.wartime_major_in_home_reach(g, pid, plan) {
+        if !self.victory_planning || !self.wartime_major_in_home_reach(g, pid, plan) {
             return None;
         }
         let player = g.players.get(pid)?;

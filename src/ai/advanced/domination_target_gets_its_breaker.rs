@@ -60,7 +60,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::expected_damage;
 
 /// Standard turns before a land capital the plan does not target yet is named

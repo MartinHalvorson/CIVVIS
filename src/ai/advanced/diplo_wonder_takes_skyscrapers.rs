@@ -66,7 +66,7 @@ use super::diplo_wonder_claim::diplomatic_points;
 use super::*;
 use crate::ai::policy_deck::empire_reading;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 
 /// The card the gene seats: +15% Production toward every wonder.

@@ -21,7 +21,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl Game {
     /// Score by category: civics, cities, districts and buildings, Population,
@@ -194,25 +194,6 @@ impl Game {
             .and_then(|stats| stats.science_victory_points_per_turn)
             .filter(|speed| speed.is_finite() && *speed >= 0.0)
             .unwrap_or_else(|| self.modeled_exoplanet_speed(pid, self.turn))
-    }
-
-    /// The religion `pid` founded, or else the one more than half its cities
-    /// follow. Most rules that speak of a player's religion mean this one
-    /// (`docs/FIDELITY.md`, "Which religion is a player's").
-    pub(crate) fn religion_or_majority_of(&self, pid: usize) -> Option<&str> {
-        self.players[pid]
-            .religion
-            .as_deref()
-            .or_else(|| self.majority_religion_of(pid))
-    }
-
-    /// The religion of Warrior Monks that `pid` gets at `pos`: the city's, or else
-    /// the one founded, or else the one of most of the empire. Without any there
-    /// are none to get.
-    pub(crate) fn faith_of_new_monks(&self, pid: usize, pos: Pos) -> Option<&str> {
-        self.city_at(pos)
-            .and_then(|city| self.city_religion(&self.cities[&city]))
-            .or_else(|| self.religion_or_majority_of(pid))
     }
 
     /// The religion a majority of `pid`'s cities follow — the shipped test for

@@ -210,7 +210,7 @@ impl Game {
         let Some(resource_spec) = self.rules.resources.get_interned(resource) else {
             return 0.0;
         };
-        if !self.resource_visible_to(pid, resource) {
+        if !self.unlocked(pid, &resource_spec.tech, &resource_spec.civic) {
             return 0.0;
         }
         let player = &self.players[pid];
@@ -485,7 +485,7 @@ impl Game {
             let Some(spec) = self.rules.resources.get_interned(res) else {
                 continue;
             };
-            if !self.resource_visible_to(pid, res) {
+            if !self.unlocked(pid, &spec.tech, &spec.civic) {
                 continue;
             }
             unlocked[i] = true;

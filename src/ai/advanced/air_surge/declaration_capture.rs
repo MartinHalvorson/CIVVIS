@@ -5,7 +5,7 @@ use crate::ai::advanced::{
     assault_forecast::AirVolley, declaration_needs_a_capture::WALLED_WINDOW, CITY_MAX_HP,
 };
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use std::collections::BTreeMap;
 
 const MAX_AIR_BREACH_TURNS: usize = 4;

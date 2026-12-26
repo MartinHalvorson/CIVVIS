@@ -22,7 +22,7 @@
 use super::siege_train::{SiegeStage, MUSTER_BREACH_FAR};
 use super::{AdvancedAi, VictoryTarget};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{expected_damage, Game};
 use crate::Pos;
 use std::collections::{BTreeMap, VecDeque};

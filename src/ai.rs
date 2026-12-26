@@ -1,7 +1,7 @@
 //! Scripted AIs (mirrors civvis/ai/). BasicAi reads full state (no fog) —
 //! sparring partner, not a fair-play agent.
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 pub mod decision_ranker;
 pub mod finishing;
 pub mod player;
@@ -7738,16 +7738,6 @@ impl BasicAi {
     }
 
     pub(crate) fn rock_band_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
-        self.rock_band_step_with_reachable(g, pid, uid, self.band_plays_what_it_can_reach)
-    }
-
-    pub(crate) fn rock_band_step_with_reachable(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        reachable_fallback: bool,
-    ) -> bool {
         let Some(here) = g.units.get(&uid).map(|unit| unit.pos) else {
             return false;
         };
@@ -7772,7 +7762,7 @@ impl BasicAi {
             // higher-level stage is on the tour.
             can_perform_here = Self::rock_band_may_play_here(g, pid, uid, here, &tour.stages);
         }
-        let acted = if reachable_fallback {
+        let acted = if self.band_plays_what_it_can_reach {
             self.rock_band_reachable_step(g, pid, uid, here, can_perform_here, &tour.stages)
         } else {
             self.rock_band_tour_step(g, pid, uid, here, can_perform_here, &tour.stages)

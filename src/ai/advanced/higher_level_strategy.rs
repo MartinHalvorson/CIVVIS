@@ -4,7 +4,7 @@
 //! and before either generic governor. Never replace work already under way.
 use super::{AdvancedAi, GrandStrategy, StrategicPlan};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, Game, Item};
 use crate::reasoning::Level;
 use crate::shared_sort::SharedSort;

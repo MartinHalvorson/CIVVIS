@@ -6,7 +6,7 @@
 
 use super::{AdvancedAi, GrandStrategy, VictoryFocus, VictoryTarget};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeMap;

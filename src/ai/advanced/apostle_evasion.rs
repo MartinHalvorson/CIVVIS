@@ -56,7 +56,7 @@
 
 use super::{AdvancedAi, VictoryTarget};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, Game};
 use crate::shared_sort::SharedSort;
 use crate::Pos;

@@ -2,7 +2,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const CAPITAL_WATCH_RANGE: i32 = 6;
 const CAPITAL_SIEGE_RANGE: i32 = 5;

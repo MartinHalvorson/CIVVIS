@@ -6,8 +6,6 @@
 //! already landed a Moon project, but none of their territory was located.
 
 use civvis::ai::AdvancedAi;
-#[allow(unused_imports)]
-use civvis::chipcheck::ChipCmp as _;
 use civvis::mirror::{LiveMirror, StateCity, StateSnapshot};
 
 fn paid_soon(city: &StateCity) -> bool {
@@ -38,8 +36,8 @@ pub(super) fn paid_scout<'a>(
         })
         .min_by(|a, b| {
             a.production_turns
-                .chip_cmp(&b.production_turns)
-                .then_with(|| b.production_progress.chip_cmp(&a.production_progress))
+                .total_cmp(&b.production_turns)
+                .then_with(|| b.production_progress.total_cmp(&a.production_progress))
                 .then_with(|| a.id.cmp(&b.id))
         })?;
     ai.native_unlocated_launch_needs_contact_hull(&board.game, 0)

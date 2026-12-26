@@ -37,7 +37,7 @@
 use super::army_edge_raids_the_neighbour::RAID_EDGE_MIN_VALUE;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, ActionFamilies, Game};
 use crate::shared_sort::SharedSort;
 use crate::think;

@@ -28,7 +28,7 @@
 use super::{Deal, Item};
 use crate::ai::VictoryTarget;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::hex::{distance, offset_to_axial};
 use crate::mirror::{StateCity, StateRival, StateSnapshot};
 use crate::shared_sort::SharedSort;

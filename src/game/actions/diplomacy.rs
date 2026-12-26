@@ -541,7 +541,9 @@ impl Game {
                 let opened = self.at_war.insert(front);
                 self.end_bilateral_relations_for_war(attacker, defender);
                 if self.players[defender].is_minor {
-                    self.set_envoys(attacker, defender, 0);
+                    self.players[attacker]
+                        .envoys
+                        .retain(|(minor, _)| *minor != defender);
                 }
                 if opened {
                     received.insert(if initial_defenders.contains(&defender) {

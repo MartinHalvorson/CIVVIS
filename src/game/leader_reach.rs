@@ -26,7 +26,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// `IDENTITY_NEARBY_GREATWORKS`, and the reach its text gives.
 const COURT_LOYALTY_PER_WORK: f64 = 1.0;

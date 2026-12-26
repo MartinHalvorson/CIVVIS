@@ -178,11 +178,17 @@ impl Game {
             return false;
         };
         let missing = (best + 1).max(3) - self.envoys_at(pid, minor);
-        for other in (0..self.players.len()).filter(|&other| other != pid) {
-            self.set_envoys(other, minor, 0);
+        for player in self.players.iter_mut() {
+            if player.id != pid {
+                player.envoys.retain(|(held, _)| *held != minor);
+            }
         }
         if missing > 0 {
-            self.set_envoys(pid, minor, self.raw_envoys_at(pid, minor) + missing);
+            let envoys = &mut self.players[pid].envoys;
+            match envoys.iter_mut().find(|(held, _)| *held == minor) {
+                Some((_, count)) => *count += missing,
+                None => envoys.push((minor, missing)),
+            }
         }
         true
     }

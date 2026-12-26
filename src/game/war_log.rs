@@ -14,7 +14,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl Game {
     pub(super) fn allocate_conflict_id(&mut self) -> u32 {

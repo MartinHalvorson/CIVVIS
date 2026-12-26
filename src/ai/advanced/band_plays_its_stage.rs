@@ -29,7 +29,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 
 /// Seen stages by family, foreign and unpillaged, that a band might play.
@@ -277,8 +277,8 @@ impl AdvancedAi {
         if offered.is_empty() {
             return None;
         }
-        let reachable_on = self.base.band_plays_what_it_can_reach || self.plays_planning_rules();
-        let ordinary = (self.base.band_plays_at_level_three || reachable_on)
+        let ordinary = (self.base.band_plays_at_level_three
+            || self.base.band_plays_what_it_can_reach)
             .then(|| OrdinaryStageEvidence::for_promotion(g, pid, uid))
             .flatten();
         let mut reachable_counts = None;
@@ -289,7 +289,7 @@ impl AdvancedAi {
                 return Some(promotion);
             }
         }
-        let counts = if reachable_on {
+        let counts = if self.base.band_plays_what_it_can_reach {
             reachable_counts.unwrap_or_else(|| stage_counts(g, pid, Some(uid), ordinary.as_ref()))
         } else {
             stage_counts(g, pid, None, None)
@@ -331,7 +331,7 @@ impl AdvancedAi {
                     // that raises the level on a reachable stage.
                     let first_tour = unit.promotions.is_empty()
                         && self.base.band_plays_at_level_three
-                        && reachable_on
+                        && self.base.band_plays_what_it_can_reach
                         && !self.lane_lost
                         && self.active_victory_target(g) == Some(VictoryTarget::Culture);
                     let mobility = if first_tour || (held_bonus > 0 && held_stages >= 5) {

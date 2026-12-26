@@ -17,7 +17,7 @@
 
 use super::{AdvancedAi, GrandStrategy, VictoryFocus, VictoryTarget};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::Game;
 use std::collections::BTreeMap;
 
@@ -269,10 +269,10 @@ impl AdvancedAi {
         if foreign as f64 >= target {
             return Some(0.0);
         }
-        let growth = ((foreign as f64 / first_foreign as f64).ln()
-            - (bar.max(1) as f64 / first_bar.max(1) as f64).ln())
+        let growth = ((foreign as f64 / first_foreign as f64).pm_ln()
+            - (bar.max(1) as f64 / first_bar.max(1) as f64).pm_ln())
             / f64::from(span);
-        (growth > 0.0).then(|| (target / foreign as f64).ln() / growth)
+        (growth > 0.0).then(|| (target / foreign as f64).pm_ln() / growth)
     }
 
     /// The culture clock a Domination army answers when `rival`'s race is

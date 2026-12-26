@@ -2053,8 +2053,6 @@ impl Game {
                 (0x1007, "emergency_city_state_route_gold"),
                 (0x1008, "great_person:factory_production"),
                 (0x100b, "great_person:domestic_route_gold_per_specialty_pct"),
-                (0x100c, "great_person:city_state_route_faith"),
-                (0x100d, "great_person:reveals_oil"),
             ] {
                 if let Some(&v) = player.counters.get(key) {
                     h.u64(tag);
@@ -2149,12 +2147,6 @@ impl Game {
         let temple = self.cities.temple_of_artemis();
         let cache = self.query_memo.public_city_rates.borrow();
         out_city_sigs.clear();
-        // Chinguetti pays by the faith of most of the empire, so one city's
-        // conversion can change what the routes of all the others bring.
-        if need_follower_counts {
-            let faith = self.majority_religion_of(other).unwrap_or_default();
-            shared_h.bytes(faith.as_bytes());
-        }
         self.cities.with_ids_for_owner(other, |cids| {
             shared_h.usize(cids.len());
             out_city_sigs.reserve(cids.len());

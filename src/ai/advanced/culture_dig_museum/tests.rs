@@ -57,8 +57,7 @@ fn one_dig_museum_built_or_queued_ends_the_bonus() {
 fn off_or_another_lane_adds_nothing() {
     let dig = crate::name!("archaeological_museum");
 
-    let (mut ai, game, _) = culture_seat_with_a_city(false);
-    ai.victory_planning = false;
+    let (ai, game, _) = culture_seat_with_a_city(false);
     assert_eq!(ai.dig_museum_bonus(&game, 0, dig), 0.0, "gene off");
 
     let (_, game, _) = culture_seat_with_a_city(true);

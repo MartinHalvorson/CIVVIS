@@ -15,7 +15,7 @@ use super::board::{IncomingDeal, Terms};
 use super::value::Position;
 use super::Deal;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::mirror::StateRival;
 use std::collections::{BTreeMap, BTreeSet};
 

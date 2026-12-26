@@ -16,7 +16,7 @@
 use crate::ai::player::scripted::ScriptedSeat;
 use crate::ai::{AdvancedAi, Ai, BasicAi, VictoryTarget};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use serde::Deserialize;
@@ -1026,14 +1026,14 @@ pub fn fit(entrants: usize, tables: &[Table]) -> Vec<f64> {
         let mut moved = 0.0_f64;
         for index in 0..entrants {
             let next = wins[index] / exposure[index];
-            moved = moved.max((next / strength[index]).ln().abs());
+            moved = moved.max((next / strength[index]).pm_ln().abs());
             strength[index] = next;
         }
         if moved < 1e-10 {
             break;
         }
     }
-    strength.iter().map(|s| 400.0 * s.log10()).collect()
+    strength.iter().map(|s| 400.0 * s.pm_log10()).collect()
 }
 
 /// The standard deviation of each entrant's Elo relative to `anchor`, from
@@ -1670,7 +1670,7 @@ mod tests {
             })
             .collect();
         let both: Vec<Table> = crowded.iter().chain(&alone).cloned().collect();
-        let truth = 400.0 * 4.0_f64.log10();
+        let truth = 400.0 * 4.0_f64.pm_log10();
         for tables in [&crowded, &alone, &both] {
             let elo = fit(2, tables);
             assert!((elo[1] - elo[0] - truth).abs() < 12.0, "{elo:?}");

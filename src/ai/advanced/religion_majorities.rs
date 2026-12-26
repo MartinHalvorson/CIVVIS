@@ -59,7 +59,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 fn spread_city_at(g: &Game, pos: Pos) -> Option<u32> {
     g.city_at(pos)

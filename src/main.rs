@@ -1,6 +1,4 @@
 //! CLI: simulate / soak / benchmark (mirrors the Python CLI outputs).
-#[allow(unused_imports)]
-use civvis::chipcheck::ChipCmp as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
@@ -77,14 +75,14 @@ use civvis::setup::{
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0x104a_cc1d_6746_df27;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0xaa19_bd17_b73d_d714;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 15_481;
+const ANCHOR_DECISIONS: usize = 15_490;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -1564,7 +1562,7 @@ fn odds_audit_command(args: Vec<String>) {
                 // terms — score, military, cities, victory races,
                 // and the clock — separate the table.
                 let table = civvis::odds::table(&g, |_pid| 1500.0f64);
-                let Some((leader, seat)) = table.iter().max_by(|a, b| a.1.now.chip_cmp(&b.1.now))
+                let Some((leader, seat)) = table.iter().max_by(|a, b| a.1.now.total_cmp(&b.1.now))
                 else {
                     continue;
                 };

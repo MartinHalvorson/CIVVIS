@@ -22,7 +22,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl AdvancedAi {
     fn religion_prophet_race_queue_active(&self, g: &Game, pid: usize) -> bool {

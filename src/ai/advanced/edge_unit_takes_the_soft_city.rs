@@ -193,7 +193,7 @@ use super::city_state_harvest::harvest_floor;
 use super::declaration_needs_a_capture::DECLARE_P;
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 use crate::think;
 use std::collections::{BTreeSet, HashSet};

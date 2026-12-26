@@ -3,7 +3,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const DOMAINS: [ForceDomain; 2] = [ForceDomain::Land, ForceDomain::Sea];
 

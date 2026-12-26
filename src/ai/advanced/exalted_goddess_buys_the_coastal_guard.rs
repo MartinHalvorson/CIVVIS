@@ -19,7 +19,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// How near a hostile soldier or ship must stand to the coastal city.
 pub(super) const COASTAL_GUARD_REACH: i32 = 3;

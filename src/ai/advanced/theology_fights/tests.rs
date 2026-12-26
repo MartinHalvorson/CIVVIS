@@ -70,7 +70,7 @@ fn the_gene_drops_the_losing_attack_from_the_step() {
             .any(|action| matches!(action, Action::TheologicalAttack { unit, target: t } if *unit == mine && *t == target)),
         "fixture: the attack is legal"
     );
-    let mut on = AdvancedAi::legacy();
+    let mut on = AdvancedAi::new();
     on.enable_theology_fights_only_to_win();
     let mut fought = game.clone();
     on.advanced_religious_step(&mut fought, 0, mine, false);
@@ -81,20 +81,11 @@ fn the_gene_drops_the_losing_attack_from_the_step() {
         "on: the losing fight is not started"
     );
 
-    let default_ai = AdvancedAi::new();
-    let mut default_game = game.clone();
-    default_ai.advanced_religious_step(&mut default_game, 0, mine, false);
-    assert_eq!(
-        default_game.units.get(&rival).map(|u| u.hp),
-        Some(100),
-        "victory_planning default: the losing fight is not started"
-    );
-
-    let off = AdvancedAi::legacy();
+    let off = AdvancedAi::new();
     let mut stock = game.clone();
     off.advanced_religious_step(&mut stock, 0, mine, false);
     let hurt = stock.units.get(&rival).map_or(0, |u| u.hp);
-    assert!(hurt < 100, "legacy off: the legacy step starts the fight");
+    assert!(hurt < 100, "off: the stock step starts the fight");
 }
 
 /// Two Apostles at Deity with our seat human, so only the rival carries the

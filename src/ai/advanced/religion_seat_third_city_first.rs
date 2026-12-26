@@ -39,7 +39,7 @@
 use super::early_settler_floor::{EARLY_SETTLER_FLOOR_STANDARD_TURN, EARLY_SETTLER_MAX_BUILD};
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// A city attacked this recently keeps its queue.
 const THIRD_CITY_ATTACK_MEMORY: u32 = 4;

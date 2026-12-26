@@ -56,7 +56,7 @@
 use super::duel_lead_keeps_the_offensive::two_major_world;
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Standard turns before the claim acts: turn 25 Online, once the opening
 /// Scout's job is over.

@@ -11,7 +11,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Adjacency a dry site may give up. A sunken district loses its adjacency,
 /// its buildings and the Production paid for them, so a point or two of

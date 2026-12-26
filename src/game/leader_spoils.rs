@@ -19,7 +19,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// `HARALD_MAINTENANCE_DISCOUNT`.
 const VARANGIAN_UPKEEP_DISCOUNT: f64 = 2.0;

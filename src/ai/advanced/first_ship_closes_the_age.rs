@@ -34,7 +34,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// The ordinary Moment, and the world-first one.
 const FIRST_SHIP_MOMENT: &str = "MOMENT_UNIT_CREATED_FIRST_DOMAIN_SEA";

@@ -89,13 +89,8 @@ fn the_last_mines_of_apprenticeship_earn_the_premium() {
     assert_eq!(ai.science_road_builder_premium(&g, site, "farm"), 0.0);
     assert_eq!(
         science_ai(false).science_road_builder_premium(&g, site, "mine"),
-        SCIENCE_ROAD_IMPROVEMENT_PREMIUM,
-        "victory-planning Science seat activates road Eureka builder claims"
-    );
-    assert_eq!(
-        AdvancedAi::legacy().science_road_builder_premium(&g, site, "mine"),
         0.0,
-        "legacy controller remains an exact no-op"
+        "off"
     );
     let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
     culture.enable_science_road_builds_its_eurekas();
@@ -192,11 +187,11 @@ fn two_banks_short_another_target_or_off_claims_nothing() {
     ai.claim_science_road_builds(&mut g, 0, &plan);
     assert_eq!(g.cities[&cities[0]].queue, before, "two short");
     let (mut g, cities) = bank_board();
-    let legacy = AdvancedAi::legacy();
-    let plan = legacy.assess(&g, 0);
+    let off = science_ai(false);
+    let plan = off.assess(&g, 0);
     let before = g.cities[&cities[0]].queue.clone();
-    legacy.claim_science_road_builds(&mut g, 0, &plan);
-    assert_eq!(g.cities[&cities[0]].queue, before, "legacy controller off");
+    off.claim_science_road_builds(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cities[0]].queue, before, "off");
     let (mut g, cities) = bank_board();
     let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
     culture.enable_science_road_builds_its_eurekas();
@@ -221,51 +216,4 @@ fn a_campus_head_is_never_displaced() {
     let plan = ai.assess(&g, 0);
     ai.claim_science_road_builds(&mut g, 0, &plan);
     assert_eq!(g.cities[&cities[0]].queue.first(), Some(&library));
-}
-
-#[test]
-fn post_rocketry_launch_eurekas_price_aluminum_mines_and_protect_spaceport_heads() {
-    let (mut g, site) = mine_board(0, 2);
-    know(&mut g, &["rocketry", "composites"]);
-    let tile = g.map.tiles.get_mut(&site).unwrap();
-    tile.resource = Some(name!("aluminum"));
-    tile.improvement = None;
-
-    let active = science_ai(false);
-    assert!(
-        g.available_techs(0).contains(&name!("nanotechnology")),
-        "nanotechnology should be researchable after composites"
-    );
-    assert_eq!(
-        active.science_road_builder_premium(&g, site, "mine"),
-        SCIENCE_ROAD_IMPROVEMENT_PREMIUM,
-        "post-Rocketry Aluminum Mine earns the launch-era Eureka builder premium"
-    );
-    assert_eq!(
-        AdvancedAi::legacy().science_road_builder_premium(&g, site, "mine"),
-        0.0,
-        "legacy controller stays unchanged past Rocketry"
-    );
-
-    let (g, cities) = bank_board();
-    let spaceport_project = Item::Project {
-        project: name!("launch_earth_satellite"),
-    };
-    let coal_power_plant = Item::Building {
-        building: name!("coal_power_plant"),
-    };
-    assert!(!AdvancedAi::science_road_head_may_defer(
-        &g,
-        0,
-        cities[0],
-        &spaceport_project,
-        false
-    ));
-    assert!(!AdvancedAi::science_road_head_may_defer(
-        &g,
-        0,
-        cities[0],
-        &coal_power_plant,
-        false
-    ));
 }

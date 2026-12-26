@@ -59,15 +59,11 @@ impl AdvancedAi {
             }
             return dvp >= DIPLO_POST_STATUE_MATCH_POINT_DVP && !Self::statue_still_open(g);
         }
-        // Any non-Diplomatic seat within unblockable tech/civic tree reach of
-        // 20/20 (including a banked finisher Statue) takes Seasteads and/or
-        // Global Warming Mitigation for an unblockable immediate win.
+        // Any non-Diplomatic seat one point from 20/20 (including a banked
+        // finisher Statue) takes Seasteads or Global Warming Mitigation for an
+        // unblockable immediate win.
         let tree_points = Self::remaining_diplo_tree_points(g, pid);
-        if self.victory_planning {
-            tree_points > 0 && dvp + banked + tree_points >= crate::game::DIPLOMATIC_VICTORY_POINTS
-        } else {
-            tree_points > 0 && dvp + banked >= 19
-        }
+        tree_points > 0 && dvp + banked >= 19
     }
 
     /// The research goal at a Diplomatic match point: Seasteads until known.

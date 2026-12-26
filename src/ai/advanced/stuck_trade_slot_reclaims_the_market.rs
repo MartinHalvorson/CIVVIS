@@ -51,7 +51,7 @@ use super::trade_district_follows_the_campus::{
 };
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 
 /// The slowest Market or Lighthouse, in Online turns, that retakes the head.

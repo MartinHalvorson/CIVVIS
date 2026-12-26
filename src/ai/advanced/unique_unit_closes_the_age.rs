@@ -39,7 +39,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Standard turns of the first era. Online's first era closes at t30.
 const FIRST_ERA_STANDARD: u32 = 45;

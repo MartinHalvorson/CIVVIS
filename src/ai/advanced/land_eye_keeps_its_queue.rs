@@ -56,7 +56,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use std::collections::{HashSet, VecDeque};
 
 /// The longest a replacement eye may take and still keep or take a queue, in

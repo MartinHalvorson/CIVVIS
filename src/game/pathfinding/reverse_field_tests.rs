@@ -1,7 +1,7 @@
 //! Reverse route fields may stop early, but only at a complete distance.
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 fn level_map() -> Game {
     let mut g = Game::new_full(2, 24, 16, 14_233, 80, 0, false);

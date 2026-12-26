@@ -37,7 +37,7 @@
 //! six-tile door radius, so construction can begin before the declaration.
 
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 mod native_contact_archer;
 
 use super::*;

@@ -31,7 +31,7 @@
 //! leaves a producer's slot to the zone.
 use super::BasicAi;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Game, Item};
 use crate::shared_sort::SharedSort;
 

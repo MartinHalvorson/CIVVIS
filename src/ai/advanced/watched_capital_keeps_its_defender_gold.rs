@@ -36,7 +36,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Gold per Production of a unit's purchase price, the model's base rate,
 /// when the host quotes none because a soldier holds the City Center.

@@ -4,7 +4,7 @@
 use super::*;
 use crate::ai::VictoryTarget;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl AdvancedAi {
     pub(super) fn native_space_chop_is_scoped(&self, g: &Game, pid: usize) -> bool {

@@ -143,7 +143,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// `religion-seat-claims-the-mahabodhi`: the one wonder a Religious seat's
 /// claim takes for its own lane.

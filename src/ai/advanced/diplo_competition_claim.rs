@@ -104,7 +104,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::HostCompetition;
 
 /// The fewest cities a seat holds before one of them is lent to a

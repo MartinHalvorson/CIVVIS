@@ -14,8 +14,6 @@
 use super::luxury_market::{listens, room, STRATEGICS, STRATEGIC_FLOOR, STRATEGIC_LOT};
 use super::*;
 use civvis::ai::BarterSpare;
-#[allow(unused_imports)]
-use civvis::chipcheck::ChipCmp as _;
 use civvis::trade_decider::board::DealBoard;
 use std::collections::BTreeSet;
 
@@ -60,7 +58,7 @@ pub(super) fn asks(
     buyers.sort_by(|left, right| {
         right
             .gold_per_turn
-            .chip_cmp(&left.gold_per_turn)
+            .total_cmp(&left.gold_per_turn)
             .then_with(|| left.player.cmp(&right.player))
     });
     // A city short of Amenities needs the last transferable spare for barter.

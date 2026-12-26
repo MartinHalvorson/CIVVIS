@@ -35,7 +35,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Turns of Faith income within which the Inquisition's next unit is still
 /// worth saving for, holding every other purchase.

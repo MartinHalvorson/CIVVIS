@@ -1,6 +1,6 @@
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::ObservedCityFaith;
 
 fn rows(pop: i32, own: f64, others: &[f64], none: f64) -> FlipRows {

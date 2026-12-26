@@ -2,7 +2,7 @@ use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::ai::advanced::VictoryTarget;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Seat 0 with three idle cities and the Diplomatic Service and Nationalism
 /// civics (Spy capacity 2); seat 1 a met rival with one city. With `racing`

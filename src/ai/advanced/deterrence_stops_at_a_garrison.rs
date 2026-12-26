@@ -29,7 +29,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// A land ranged unit that is not a siege gun: a city's garrison.
 fn garrison_shooter(spec: &crate::rules::UnitSpec) -> bool {

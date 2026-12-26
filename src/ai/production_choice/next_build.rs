@@ -5,7 +5,7 @@
 //! and put it in the list where it belongs.
 
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use std::cell::OnceCell;
 use std::cmp::Ordering;
 

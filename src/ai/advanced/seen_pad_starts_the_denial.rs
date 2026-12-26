@@ -96,7 +96,7 @@
 //! and every rule below returns before it reads the board.
 
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use std::collections::BTreeSet;
 
 use super::racer_keeps_the_spies::RACER_SCIENCE_EDGE;

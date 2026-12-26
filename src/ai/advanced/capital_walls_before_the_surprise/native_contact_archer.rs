@@ -2,7 +2,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const CONTACT_FIRST_TURN: u32 = 15;
 const CONTACT_LAST_TURN: u32 = 28;

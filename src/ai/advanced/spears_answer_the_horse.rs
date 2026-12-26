@@ -9,7 +9,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const LOCAL_THREAT_STEPS: usize = 6;
 

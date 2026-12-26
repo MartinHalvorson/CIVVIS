@@ -17,7 +17,7 @@
 //! self-play trajectories.
 use crate::ai::{run_game, AdvancedAi, Ai, PlanReport, VictoryTarget, Weights};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::evolve::features;
 use crate::game::{Action, ActionFamilies, Game, Item};
 use crate::obs_tensor::obs_tensor;

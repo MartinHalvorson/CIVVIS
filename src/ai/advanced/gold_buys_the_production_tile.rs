@@ -39,7 +39,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// The window, in standard turns (live turn 100 at Online, 150 at Standard).
 pub(crate) const PRODUCTION_TILE_END_STANDARD: u32 = 150;

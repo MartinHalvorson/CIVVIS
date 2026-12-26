@@ -1,6 +1,6 @@
 //! Core turn engine (mirrors civvis/game.py — same mechanics and action protocol).
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 use serde::ser::SerializeMap;
 #[cfg(test)]
@@ -839,9 +839,6 @@ mod housing_source_tests;
 mod city_state_unique_tests;
 
 #[cfg(test)]
-mod whose_religion_tests;
-
-#[cfg(test)]
 mod modifier_tests;
 
 #[cfg(test)]
@@ -968,7 +965,7 @@ mod government_runtime_tests;
 mod district_building_wonder_runtime_tests;
 
 pub fn growth_threshold(pop: i32) -> f64 {
-    15.0 + 8.0 * (pop - 1) as f64 + ((pop - 1) as f64).powf(1.5).trunc()
+    15.0 + 8.0 * (pop - 1) as f64 + ((pop - 1) as f64).pm_powf(1.5).trunc()
 }
 
 /// Gathering Storm victory thresholds on standard speed.
@@ -1411,7 +1408,7 @@ const LN_BLOW_STEP: f64 = 0.039_220_713_153_281_33;
 /// How much harder than an even blow one lands at these strengths.
 #[inline]
 pub fn blow_scale(att: f64, def: f64) -> f64 {
-    ((att - def) * LN_BLOW_STEP).exp()
+    ((att - def) * LN_BLOW_STEP).pm_exp()
 }
 
 /// The mean blow, before any rounding or clamp.
@@ -8706,7 +8703,7 @@ const RULE_HOT_GP_LIBRARY: u16 = 1 << 4;
 const RULE_HOT_GP_UNIVERSITY: u16 = 1 << 5;
 const RULE_HOT_GP_RESEARCH_LAB: u16 = 1 << 6;
 const RULE_HOT_GP_WORKSHOP: u16 = 1 << 7;
-/// Rockefeller, Raja Todar Mal and Ibn Fadlan, by where a route goes.
+/// Rockefeller and Raja Todar Mal, by what stands at a route's destination.
 const RULE_HOT_GP_ROUTE: u16 = 1 << 8;
 const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
 const RULE_HOT_TRADING_POST: u16 = 1 << 10;
@@ -8754,14 +8751,13 @@ fn rule_hot_bit(key: &str) -> u16 {
                 RULE_HOT_GREAT_WORK
             } else if let Some(rest) = bytes.strip_prefix(b"great_person:") {
                 match rest {
-                    b"oil_per_turn" | b"reveals_oil" => RULE_HOT_GP_OIL,
+                    b"oil_per_turn" => RULE_HOT_GP_OIL,
                     b"library_science" => RULE_HOT_GP_LIBRARY,
                     b"university_science" => RULE_HOT_GP_UNIVERSITY,
                     b"research_lab_science" => RULE_HOT_GP_RESEARCH_LAB,
                     b"workshop_culture" => RULE_HOT_GP_WORKSHOP,
                     b"factory_production" => RULE_HOT_GP_FACTORY,
                     b"strategic_destination_trade_gold"
-                    | b"city_state_route_faith"
                     | b"domestic_route_gold_per_specialty_pct" => RULE_HOT_GP_ROUTE,
                     b"land_unit_heal" => RULE_HOT_GP_HEALER,
                     b"naval_ocean_access" | b"naval_sight" | b"naval_combat_strength" => {
@@ -16890,19 +16886,16 @@ impl Game {
                     .and_then(wolin_great_person_class)
             });
             if let Some(point_kind) = point_kind {
-                // A Corps' 10 and a unit at sea count here as they do for any
-                // other reward: so paid in all 42 logged kills.
-                // It is cut to a whole number before the game's speed and after.
-                let quarter = (self.strength_a_kill_pays_on(victim) * 0.25).floor();
-                let points = self.one_time_yield(quarter);
                 *self.players[pid]
                     .gpp
                     .entry(point_kind.to_string())
-                    .or_insert(0.0) += points;
+                    .or_insert(0.0) += self
+                    .game_speed
+                    .scale(self.rules.units[victim.kind].strength * 0.25);
             }
         }
         if !self.players[victim.owner].is_barbarian && self.has_ability(pid, "taxis") {
-            if let Some(religion) = self.religion_or_majority_of(pid).map(str::to_string) {
+            if let Some(religion) = self.players[pid].religion.clone() {
                 let pressure = self.civ_effect(pid, crate::name!("unit_kill_religious_pressure"));
                 let targets: Vec<u32> = self
                     .cities

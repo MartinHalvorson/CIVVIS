@@ -1,7 +1,7 @@
 use super::*;
 use crate::ai::commercial_hub::tests::emperor_governor;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{install_test_district, Action};
 use crate::name::Name;
 use crate::rules::Yields;

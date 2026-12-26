@@ -51,7 +51,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// The ranking bonus for the nearest possible partner.
 pub(super) const CULTURE_ALLY_NEAR_BONUS: f64 = 400.0;

@@ -43,7 +43,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// The Loyalty at or below which a governed city keeps Praetorium in the
 /// deck: the engine's Loyal band starts above 75 (`Game::loyalty_state`), and

@@ -32,7 +32,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// The longest the claimed Trader may take, in standard turns (8 live turns
 /// at the seat's speed): a slot is worth claiming in a city that can fill it

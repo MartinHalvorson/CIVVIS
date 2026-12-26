@@ -67,7 +67,7 @@
 use super::settler_walk_deadline::SETTLER_WALK_DEADLINE_STEP_MARGIN;
 use super::{AdvancedAi, SETTLER_STEP_RISK_LIMIT};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{Action, Game};
 use crate::think;
 use crate::Pos;

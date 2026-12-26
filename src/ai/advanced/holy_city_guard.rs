@@ -45,7 +45,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Standard turns a rival faith named as the Holy City's next majority keeps
 /// the guard up after the host stops naming it: the host's next faith comes and

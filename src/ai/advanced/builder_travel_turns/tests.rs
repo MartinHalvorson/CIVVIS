@@ -1,6 +1,6 @@
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const STRATEGY: GrandStrategy = GrandStrategy::Science;
 

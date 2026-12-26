@@ -72,7 +72,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// A hostile soldier this close to the pillaged site holds its repair: it
 /// would pillage the site again.

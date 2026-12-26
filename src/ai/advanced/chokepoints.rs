@@ -41,7 +41,7 @@
 
 use super::AdvancedAi;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::fast_map::FastMap;
 use crate::game::Game;
 use crate::hex::Neighbors;

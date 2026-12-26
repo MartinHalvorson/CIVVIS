@@ -43,7 +43,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::City;
 use crate::rules::BuildingSpec;
 use crate::shared_sort::SharedSort;

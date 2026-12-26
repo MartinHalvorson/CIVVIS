@@ -47,7 +47,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use capital_walls_before_the_surprise::{
     CAPITAL_DOOR_TILES, CAPITAL_GARRISON, CAPITAL_GARRISON_TILES, CAPITAL_WALLS_SETTLER_TURNS,
     CAPITAL_WATCH_TILES,

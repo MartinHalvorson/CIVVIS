@@ -157,7 +157,7 @@
 use super::chop_for_expansion::CHOP_OPERATIONS;
 use super::{Action, AdvancedAi, Game, GrandStrategy, Item, Pos};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::name::Name;
 use crate::reasoning::plain;
 use crate::think;

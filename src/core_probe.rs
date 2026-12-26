@@ -754,7 +754,7 @@ fn bench(args: &[String]) {
         }
         samples.push(t.elapsed().as_secs_f64() / n as f64);
     }
-    samples.sort_by_shared(|a: &f64, b: &f64| a.total_cmp(b));
+    samples.sort_by_shared(f64::total_cmp);
     let clone_us = samples[4] * 1e6;
     // A clone is shallow: seats, units and the map are shared until written.
     // What a search branch really pays is the first write to each, which
@@ -770,7 +770,7 @@ fn bench(args: &[String]) {
                 t.elapsed().as_secs_f64() / n as f64 * 1e6
             })
             .collect();
-        xs.sort_by_shared(|a: &f64, b: &f64| a.total_cmp(b));
+        xs.sort_by_shared(f64::total_cmp);
         xs[4] - clone_us
     };
     let seats = g.players.len();

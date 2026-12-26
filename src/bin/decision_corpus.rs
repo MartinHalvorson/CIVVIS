@@ -31,8 +31,6 @@
 //!    `WarDecisionRanker` (`--war-ranker`) JSON artifacts and plays exact
 //!    paired Deity maps on unseen seeds.
 
-#[allow(unused_imports)]
-use civvis::chipcheck::ChipCmp as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
@@ -425,7 +423,6 @@ fn build_rhai_live_chair(seed: u64, offset: usize) -> AdvancedAi {
     }
     configure_faithful_rival(&mut ai, seed, offset, false);
     ai.set_rival_votes_as_rhai_five();
-    ai.set_rival_rules_frozen();
     ai.enable_gold_unit_buys_read_the_host_quote();
     ai
 }
@@ -894,7 +891,7 @@ fn select_diverse_candidates(
             .filter(|(i, _)| !already(&chosen, *i))
             .max_by(|a, b| {
                 a.1 .3.values[1]
-                    .chip_cmp(&b.1 .3.values[1])
+                    .total_cmp(&b.1 .3.values[1])
                     .then_with(|| b.0.cmp(&a.0))
             })
         {
@@ -916,7 +913,7 @@ fn select_diverse_candidates(
             .filter(|(i, _)| !already(&chosen, *i))
             .max_by(|a, b| {
                 safety_key(&a.1 .3)
-                    .chip_cmp(&safety_key(&b.1 .3))
+                    .total_cmp(&safety_key(&b.1 .3))
                     .then_with(|| b.0.cmp(&a.0))
             })
         {
@@ -931,8 +928,8 @@ fn select_diverse_candidates(
             .filter(|(i, _)| !already(&chosen, *i))
             .min_by(|a, b| {
                 a.1 .2
-                    .chip_cmp(&b.1 .2)
-                    .then_with(|| b.1 .1.chip_cmp(&a.1 .1))
+                    .total_cmp(&b.1 .2)
+                    .then_with(|| b.1 .1.total_cmp(&a.1 .1))
                     .then_with(|| a.0.cmp(&b.0))
             })
         {
@@ -1463,7 +1460,7 @@ fn collect_war_game_decisions(
                             // Prefer nearer + weaker rivals when truncating to max_candidates.
                             let ka = a.2[4] + 0.5 * a.2[2];
                             let kb = b.2[4] + 0.5 * b.2[2];
-                            kb.chip_cmp(&ka).then_with(|| a.0.cmp(&b.0))
+                            kb.total_cmp(&ka).then_with(|| a.0.cmp(&b.0))
                         });
                         for (tid, _, vals) in extras {
                             if pool.len() >= max_candidates {

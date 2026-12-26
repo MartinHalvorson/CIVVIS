@@ -207,7 +207,7 @@ impl AdvancedAi {
     /// `phase_specialization_active` opens for a Domination seat).
     fn stalled_conquest_handover_turn(&self, g: &Game) -> u32 {
         let base = g.standard_duration(STALLED_CONQUEST_STANDARD);
-        if !self.plays_planning_rules() || g.max_turns == 0 {
+        if !self.victory_planning || g.max_turns == 0 {
             return base;
         }
         let clock = g.max_turns.min(g.game_speed.turn_limit());

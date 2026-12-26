@@ -22,7 +22,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl BasicAi {
     pub(super) fn live_great_person_district_item(

@@ -6,7 +6,7 @@
 use super::*;
 use crate::ai::advanced::GrandStrategy;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Limit the expensive movement forecasts to a small number of choices.
 const BODIES: usize = 4;

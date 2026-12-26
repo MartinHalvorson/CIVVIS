@@ -2,7 +2,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const FIRST_CAMPUS_CITIES: usize = 4;
 const CAMPUS_DEBT_RATIO: f64 = 1.5;

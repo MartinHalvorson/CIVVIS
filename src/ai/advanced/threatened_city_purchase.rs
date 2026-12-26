@@ -26,7 +26,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// How near a hostile land soldier must stand to the threatened city.
 pub(super) const THREATENED_PURCHASE_REACH: i32 = 3;

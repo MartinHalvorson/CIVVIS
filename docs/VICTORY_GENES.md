@@ -1905,38 +1905,6 @@ Free seats that vote against a leader's World Leader award were tried beside it 
 did nothing: the strong player won 70 and 78 of 100 with six and twenty votes, and
 68 without.
 
-### With three players a seat that plays for Science fights the Culture leader (2026-12-26)
-
-Among equals Culture is won some 15 turns before Science, and that is what beats a
-Science seat most often: with three players at King 126 of the 228 games one
-MoonshotMaxxer lost. So while a seat plays for Science it answers whoever leads the
-Culture race, the ordinary leader too, in the way of the section above: no new pact
-from a tenth of the race on and three visitors, war at a quarter, no siege. Three
-civilizations, no teams, no live board.
-
-One assigned Science seat in every game, with the rule and without it on the same maps
-(`ba68ab4ad`, random civilizations, half the games with Diplomacy closed). Games it won:
-
-| Table | Maps | Before | Now | Maps only one way won | z |
-|---|---:|---:|---:|---:|---:|
-| King, 3 players | 300 | 72 | **96** | 35 to 11 | +3.5 |
-| Prince, 3 players | 300 | 54 | **66** | 16 to 4 | +2.7 |
-| Prince, 4 players | 300 | 74 | 76 | 7 to 5 | +0.6 |
-| King, 4 players | 300 | 89 | 98 | 24 to 15 | +1.4 |
-
-At King it lost 101 games to a Culture win and not 126, and all 96 wins are by Science. At Prince a Science seat that trails leaves for Culture on turn 75, so the rule
-has less to do there: 218 of the 300 games were the same turn for turn.
-
-ProdMaxxer is on Science too for most of a game, and gains as much. One in every game with
-three players at King, 300 maps: **79** won with the rule and 62 without (23 to 6, z +3.2),
-and 110 lost to a Culture win where 138 were.
-
-**Why not with more.** With four players the gain is too small to tell from chance. The
-tournament's own games (six players at Prince, random genomes, 200 on the same maps) with the rule for every seat on Science and for none: 3.2% more CPU
-time a game (standard error 0.9%) and an end 1.7 turns later, most of it from games that
-went another way. Assigned Science seats won 25 of 169 with it and 26 without, ProdMaxxer
-43 of 138 and 36, assigned Culture 22 of 133 and 26. Five players were not played.
-
 ### So a duel opens on Diplomacy (2026-12-24)
 
 Religion opened every duel, the race won soonest by far. That was before both

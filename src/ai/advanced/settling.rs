@@ -19,7 +19,7 @@
 use super::settlement_value::SiteThreats;
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::adjacency::PlotAdjacencies;
 use crate::game::{LoyaltyEmpireCtx, SpeculativeLoyaltyBounds};
 use crate::per_rules::PerRules;
@@ -1911,7 +1911,7 @@ impl AdvancedAi {
         // risk it has never measured. Price staying the same way, and take
         // the safest reachable neighbour that strictly improves on it.
         // Safety orders the pick; progress toward the target breaks ties.
-        if self.standing_still_is_a_risk || self.plays_planning_rules() {
+        if self.standing_still_is_a_risk {
             let staying = self.settlement_tile_risk_with_support(
                 g,
                 pid,

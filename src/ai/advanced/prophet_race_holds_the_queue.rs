@@ -59,7 +59,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// A city attacked this recently keeps its queue for defence.
 const PROPHET_RACE_ATTACK_MEMORY: u32 = 4;

@@ -56,7 +56,7 @@
 
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{expected_damage, Game};
 use crate::name::Name;
 use crate::rules::UnitSpec;

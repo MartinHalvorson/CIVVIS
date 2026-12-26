@@ -43,7 +43,6 @@ impl Game {
         self.palace_after_handover(cid, old, had_palace);
         self.restore_other_defending_districts(cid);
         self.hand_over_outer_defenses(cid, old_walls);
-        self.conquistadors_convert(cid, new_owner);
         self.invalidate_routing_paths();
         self.hand_over_great_works(works, old, new_owner);
         if conquest {
@@ -90,14 +89,7 @@ impl Game {
         }
         let verb = if conquest { "captured" } else { "took over" };
         let (taker, loser) = (self.civ_name(new_owner), self.civ_name(old));
-        // Nobody takes a city that rebels, and a city-state shares its city's name.
-        let message = if self.players[new_owner].is_free_city {
-            format!("{loser} lost {name} to the Free Cities")
-        } else if self.players[old].is_city_state() && loser == name {
-            format!("{taker} {verb} the city-state {name}")
-        } else {
-            format!("{taker} {verb} {name} from {loser}")
-        };
+        let message = format!("{taker} {verb} {name} from {loser}");
         self.note(new_owner, "War", message.clone(), Some(pos));
         self.note(old, "War", message, Some(pos));
         if conquest {
@@ -127,13 +119,11 @@ impl Game {
         self.move_to_the_list_of(cid, owner);
         let city = self.cities.get_mut(&cid).unwrap();
         city.owner = owner;
-        // What Great People left here was for the old city and its districts,
-        // and the new owner's coastal bonuses are handed out anew.
-        city.keepsakes = crate::rules::CityKeepsakes {
-            missed,
-            ..Default::default()
-        };
-        city.great_person_foreign_route_gold = 0.0;
+        city.keepsakes.missed = missed;
+        // The new owner's bonuses and its Lighthouse's are handed out anew.
+        city.keepsakes.sea_came_late = 0;
+        city.keepsakes.water_came_late = 0;
+        city.keepsakes.lighthouse_came_first = 0;
         for held in &city.owned_tiles {
             let tile = self.map.tiles.get_mut(held).unwrap();
             tile.still_walked = false;
@@ -145,7 +135,9 @@ impl Game {
                 .artemis_outlived
                 .retain(|kept| !city.owned_tiles.contains(kept));
         }
-        Self::empty_the_stores_of(city);
+        city.queue.clear();
+        city.production_progress
+            .retain(|item, _| !item.starts_with("district:"));
         for state in &mut city.defending_districts {
             state.struck = false;
             state.extra_strikes_used = 0;
@@ -158,20 +150,6 @@ impl Game {
         city.won_in_war = false;
         city.freed_by = None;
         city.asks_to_join = false;
-    }
-
-    /// A city that changes hands is a new one to the game. Its Food box, the work it had
-    /// begun, and the tiles its Culture had taken and was saving for all start from nothing
-    /// (`docs/FIDELITY.md`, "A city starts afresh with each owner").
-    fn empty_the_stores_of(city: &mut City) {
-        city.food = 0.0;
-        city.queue.clear();
-        city.production = 0.0;
-        city.leftover_production = 0.0;
-        city.production_progress.clear();
-        city.strategic_resource_commitments.clear();
-        city.border_culture = 0.0;
-        city.border_tiles_grown = 0;
     }
 
     /// The city has fallen to its new owner, who took it from `old`. `taken_from` is whom

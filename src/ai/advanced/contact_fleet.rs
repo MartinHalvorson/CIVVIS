@@ -82,7 +82,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// The longest the faster hull may take in the launching city, in standard
 /// turns. A Caravel's fourth move saves a few turns of a long voyage; it is

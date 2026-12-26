@@ -7,7 +7,7 @@
 //! `valuenet.json` is committed or embedded, so normal runtime construction
 //! uses each agent's documented non-neural fallback.
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use std::fs;
 use std::path::Path;
 
@@ -121,9 +121,9 @@ impl ActionPolicy {
             return None;
         }
         let probability = if margin >= 0.0 {
-            1.0 / (1.0 + (-margin).exp())
+            1.0 / (1.0 + (-margin).pm_exp())
         } else {
-            let exponential = margin.exp();
+            let exponential = margin.pm_exp();
             exponential / (1.0 + exponential)
         };
         (probability >= self.min_probability).then_some(sibling)
@@ -278,7 +278,7 @@ impl ValueNet {
                 *v = if l < last {
                     v.max(0.0)
                 } else {
-                    1.0 / (1.0 + (-*v).exp())
+                    1.0 / (1.0 + (-*v).pm_exp())
                 };
             }
             a = next;

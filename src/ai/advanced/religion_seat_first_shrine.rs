@@ -28,7 +28,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// A city attacked this recently keeps its queue.
 const FIRST_SHRINE_ATTACK_MEMORY: u32 = 4;

@@ -68,7 +68,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// A reading this low one plot from an unread site condemns it.
 pub(super) const LENS_BESIDE_FLOOR: f64 = -15.0;

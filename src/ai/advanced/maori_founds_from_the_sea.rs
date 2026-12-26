@@ -116,7 +116,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// `founding-voyage-3`: how far apart two rows of plots stand, in column
 /// widths (the hexes' rows are three quarters of a hex apart; a column is

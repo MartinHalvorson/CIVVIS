@@ -13,7 +13,7 @@
 use super::experience::MAX_LEVEL;
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
 use std::rc::Rc;
@@ -4451,7 +4451,13 @@ impl Game {
             .ok_or_else(|| "no enemy military target".to_string())?;
         let defender = self.units[&defender_id].clone();
         self.record_war_unit_participation(&defender, pid);
-        let defense = self.strength_under_city_fire(&defender, pid, false);
+        let defense = self.struck_afloat(&defender).unwrap_or_else(|| {
+            effective_strength(
+                self.unit_strength(&defender, true) + self.ranged_defense_bonus(&defender, false)
+                    - self.enemy_beside_penalty(&defender),
+                defender.hp,
+            ) + self.tile_defense_bonus(target)
+        });
         let emergency_bonus = self.players[pid]
             .counters
             .get(&format!("emergency_city_strike_vs:{}", defender.owner))

@@ -82,8 +82,11 @@ impl Game {
         if !self.led_by_the_raven_king(pid) {
             return;
         }
-        for _ in 0..self.rules.abilities.levy_military_two_free_envoys as usize {
-            self.envoy_arrives(pid, minor);
+        let brought = self.rules.abilities.levy_military_two_free_envoys as i64;
+        let envoys = &mut self.players[pid].envoys;
+        match envoys.iter_mut().find(|(at, _)| *at == minor) {
+            Some((_, sent)) => *sent += brought,
+            None => envoys.push((minor, brought)),
         }
     }
 

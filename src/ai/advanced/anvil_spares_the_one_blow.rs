@@ -40,7 +40,7 @@ use super::battle_planner::DangerField;
 use super::spared_soldiers_come_to_the_capital::CAPITAL_STAND_OFF;
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use std::cmp::Reverse;
 
 /// A land soldier the Anvil may post: military, on land and not embarked,

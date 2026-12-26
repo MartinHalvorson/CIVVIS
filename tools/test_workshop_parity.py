@@ -27,7 +27,6 @@ class WorkshopParityTests(unittest.TestCase):
             """, encoding="utf-8")
             source = """
 import assert from 'node:assert/strict';
-import {writeFileSync} from 'node:fs';
 import {check} from './workshop_parity.mjs';
 const folder = process.argv[1];
 const roster = [{name:'left',username:'Left'},{name:'right',username:'Right'},{name:'stock',username:'Stock'}];
@@ -61,42 +60,6 @@ assert.throws(() => check(folder, ask, worker), /Choose AI/);
         self.compare("""
 assert.throws(() => check(folder, ask, name => ({...worker(name), treatments:['off']})), /settings differ/);
 assert.throws(() => check(folder, ask, name => ({...worker(name), treatments:['common']})), /duplicate settings/);
-""")
-
-    def test_a_missing_builtin_cannot_silently_pass_on_desktop_receipts(self):
-        self.compare("""
-assert.throws(() => check(folder, ask), /no built-in planner/);
-writeFileSync(folder + '/CivvisRivals.modinfo', '<Mod id="standalone" version="13"/>');
-assert.throws(() => check(folder, ask, worker), /requires a built-in planner/);
-""")
-
-    @unittest.skipUnless(shutil.which("lua5.1"), "requires the release machine's Lua 5.1")
-    def test_verify_standalone_and_detect_a_different_packaged_planner(self):
-        self.compare(r"""
-const image = '7a'.repeat(32);
-function make(left) {
-  const answer = {
-    roster: JSON.stringify({left:'Left', right:'Right'}),
-    left: JSON.stringify(left), right: JSON.stringify(worker('right'))
-  };
-  writeFileSync(folder + '/CivvisPlanner.lua', `
-    include('CivvisPlanner0000')
-    CivvisPlanner={version=1,module='${image}',new=function() return {decide=decide} end}
-  `);
-  writeFileSync(folder + '/CivvisPlanner0000.lua', `
-    function decide(self, input)
-      if input:find('roster',1,true) then return [=[${answer.roster}]=] end
-      if input:find('workshop:left',1,true) then return [=[${answer.left}]=] end
-      if input:find('workshop:right',1,true) then return [=[${answer.right}]=] end
-    end
-  `);
-}
-make({...worker('left'), revision:'mod'});
-assert.equal(check(folder, ask).planner_sha256, image);
-assert.equal(check(folder, ask, k => ({...worker(k),revision:'app'})).planner_sha256, image);
-make({...worker('left'), treatments:['off']});
-assert.throws(() => check(folder, ask), /settings differ/);
-assert.throws(() => check(folder, ask, worker), /built-in and desktop planners differ/);
 """)
 
     @unittest.skipUnless(shutil.which("lua5.1"), "requires the release machine's Lua 5.1")

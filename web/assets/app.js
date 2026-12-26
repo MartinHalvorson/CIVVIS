@@ -861,20 +861,13 @@ const INTERFACE_MODE_NOTE = {
   paradrop: "PARADROP — click a lit tile to come down on (Esc to cancel)",
   airlift: "AIRLIFT — click a lit tile by another Airport or Airstrip (Esc to cancel)",
 };
-// The tiles across a tile's edges, by key: on a globe the next tile can be a
-// distant row and column.
-function besideKeys(pos) {
-  const cell = planetMap() && PLANET?.cells?.get(key(pos));
-  return cell ? cell.nbrs : DIRS.map(d => key(canonPos([pos[0] + d[0], pos[1] + d[1]])));
-}
 // The selected unit's orders to fly somewhere, for `mode` "paradrop" or
 // "airlift"; null for every other mode. An airlift is a move past the next tile.
 function flightOrders(mode) {
   if (!sel || !state || (mode !== "paradrop" && mode !== "airlift")) return null;
-  const beside = new Set(besideKeys(sel.pos));
   return (state.legal_actions || []).filter(action => action.unit === sel.id &&
     (mode === "paradrop" ? action.type === "paradrop"
-      : action.type === "move" && !beside.has(key(action.to))));
+      : action.type === "move" && whexDist(sel.pos, action.to) > 1));
 }
 // The tiles the map lights for the selected unit: where it can walk this turn,
 // or where the flight that is armed can take it.
@@ -5612,11 +5605,7 @@ window.addEventListener("resize", () => paintMapOnceAfter(() => {
 // small local preference, just as the overlay layout does.
 const SIDEBAR_MIN_WIDTH = 220;
 const SIDEBAR_COMPACT_WIDTH = 720;
-// The widest map that has its instruments stacked across the top. A window of
-// 1280, which is a small laptop's, leaves the map 1050: beside the globe the
-// victory tracker takes width nothing else wants, and over it a third of the
-// globe's height (238 pixels against 374 in a window 585 high).
-const PLAYER_HUD_COMPACT_WIDTH = 1040;
+const PLAYER_HUD_COMPACT_WIDTH = 1100;
 let sidebarWidth = null;
 let sidebarResizeGesture = null;
 let sidebarGeometryFrame = 0;
@@ -5696,8 +5685,7 @@ function syncSidebarGeometry() {
   sidebarDeckLaid = sidebarDeckSize();
   const inset = playerHudSidebarInset();
   area.style.setProperty("--player-hud-left", `${inset}px`);
-  // In a window up to 1100 the stylesheet stacks them whatever the map has.
-  area.classList.toggle("player-hud-compact", width <= PLAYER_HUD_COMPACT_WIDTH || window.innerWidth <= 1100);
+  area.classList.toggle("player-hud-compact", width <= PLAYER_HUD_COMPACT_WIDTH);
   area.classList.toggle("player-hud-narrow", width <= SIDEBAR_COMPACT_WIDTH);
   area.classList.toggle("player-hud-tiny", width <= 620);
   updateSidebarResizeHandle();
@@ -8872,7 +8860,7 @@ const SERVER_EVENT_ICONS = {
 // A detonation outranks everything: it is the one entry that must still be in
 // the panel when a viewer looks back at it, so it is never the one evicted.
 const SERVER_EVENT_VALUES = {
-  Nuclear: 6, General: 4, War: 5, Cities: 3, Faith: 3, People: 2, Diplomacy: 2,
+  Nuclear: 6, General: 4, War: 3, Cities: 3, Faith: 3, People: 2, Diplomacy: 2,
   Science: 1, Culture: 1,
 };
 let seenServerEvents = new Set(), seenServerEventsPrev = new Set();
@@ -8892,37 +8880,36 @@ function includeServerEventInGameLog(event, text) {
   if (event.category === "Diplomacy" && /\b(?:approves|disapproves) of\b/i.test(text)) return false;
   return true;
 }
-// A city founded or changing hands reaches the log down two paths: the engine
-// notes it on the turn it happened, and the city diff below sees it a picture
-// later, which after a run of turns is the wrong turn and only the last of
-// several owners. The diff speaks for what the notes no longer hold.
-const cityNoted = (next, city) => (next.events || []).some(event =>
-  (event.category === "Cities" && event.text.endsWith(` founded ${city.name}`)) ||
-  (event.category === "War" && `${event.text} `.includes(` ${city.name} `)));
-// An era begins for every civilization at once: the whole world's log says it once.
-const WORLD_ERA = /^.+ entered the (.+ era)$/;
-function chronicleServer(next) {
+// A founding reaches the log down two paths: the engine notes it for the
+// observed seat, and the city diff below spots the new city for every seat.
+// Both fired, so the seat being watched saw its own cities founded twice, one
+// line apart, differing only by the full stop the diff writes. The diff is the
+// one that covers every civilization, so it owns a founding whenever there is
+// a previous state to diff against; on the first frame there is none, and the
+// engine's notes are what give a viewer who just arrived any history at all.
+const SERVER_FOUNDING = /^.+ founded .+$/;
+function chronicleServer(next, foundingsFromDiff = false) {
   const events = Array.isArray(next.events) ? next.events : [];
-  const viewKey = eventViewKey(next), whole = (eventViewPlayer(next) ?? null) === null;
+  const viewKey = eventViewKey(next);
   for (const event of events) {
-    const era = whole && WORLD_ERA.exec(event.text);
-    const said = era ? `The world entered the ${era[1]}` : event.text;
-    const rawKey = `${viewKey}|${event.turn}|${event.category}|${said}`;
+    const rawKey = `${viewKey}|${event.turn}|${event.category}|${event.text}`;
     if (seenServerEvents.has(rawKey) || seenServerEventsPrev.has(rawKey)) continue;
     seenServerEvents.add(rawKey);
-    const text = civilizationEventText(said, next);
+    const text = civilizationEventText(event.text, next);
+    if (foundingsFromDiff && event.category === "Cities" && SERVER_FOUNDING.test(text))
+      continue;
     if (!includeServerEventInGameLog(event, text)) continue;
     // The engine marks the handful of events that must not scroll past, which
     // category alone cannot say: a detonation and a unit upgrade were both War.
     const important = !!event.important || event.category === "General";
     // The engine keeps one log per civilization and says whose each entry is.
-    // A war or a treaty names the other side too, and is about both.
-    const about = (next.players || []).filter(p => era ? !p.is_minor && !p.is_barbarian
-      : p.civ && text.includes(p.civ)).map(p => p.id);
+    // Reading it as "the seat being observed" instead would be wrong on the
+    // spectator's feed, which rotates through the seats between frames — the
+    // combined log's entries come from all of them.
     addEvent(SERVER_EVENT_ICONS[event.category] || "✦", text, event.turn,
       next, important, SERVER_EVENT_VALUES[event.category] ?? 2,
       event.category === "Nuclear" ? "nuclear" : "",
-      event.category, [event.player ?? eventViewPlayer(next), ...about]);
+      event.category, [event.player ?? eventViewPlayer(next)]);
   }
   if (seenServerEvents.size > 1200) {
     seenServerEventsPrev = seenServerEvents;
@@ -9031,24 +9018,22 @@ function chronicle(prev, next) {
     chronicleServer(next);
     return;
   }
-  // First, since the notes are of turns up to this one and all below is stamped with it.
-  chronicleServer(next);
-  const viewer = eventViewPlayer(next) ?? null;
-  const playerView = viewer !== null;
+  const viewer = eventViewPlayer(next);
+  const playerView = viewer !== null && viewer !== undefined;
   const oldCities = new Map(prev.cities.map(c => [c.id, c]));
   for (const city of next.cities) {
     const old = oldCities.get(city.id);
-    oldCities.delete(city.id);
-    const fresh = !old && (viewer === null || city.owner === viewer);
-    const taken = playerView && old && old.owner !== city.owner &&
-      (city.owner === viewer || old.owner === viewer);
-    if (!(fresh || taken) || cityNoted(next, city)) continue;
     const civ = (next.players[city.owner] || {}).civ || "An unknown civilization";
-    if (fresh) addEvent("🏛", `${civ} founded ${city.name}`, next.turn, next, false, 3,
-      "", "Cities", [city.owner]);
-    else addEvent("⚔", `${civ} took over ${city.name} from ` +
-      ((prev.players[old.owner] || {}).civ || "its former ruler"), next.turn, next, false, 5,
-      "", "War", [city.owner, old.owner]);
+    if (!old && (viewer === null || city.owner === viewer))
+      addEvent("🏛", `${civ} founded ${city.name}.`, next.turn, next, false, 3,
+        "", "Cities", [city.owner]);
+    else if (playerView && old && old.owner !== city.owner &&
+             (viewer === null || city.owner === viewer || old.owner === viewer)) {
+      const former = (prev.players[old.owner] || {}).civ || "its former ruler";
+      addEvent("⚔", `${civ} captured ${city.name} from ${former}.`, next.turn, next, false, 5,
+        "", "War", [city.owner, old.owner]);
+    }
+    oldCities.delete(city.id);
   }
   for (const city of oldCities.values()) {
     if (viewer === null || city.owner === viewer) {
@@ -9059,10 +9044,8 @@ function chronicle(prev, next) {
   }
   for (const p of next.players) {
     const old = prev.players.find(x => x.id === p.id);
-    // The Free Cities come and go, and a city-state can join a civilization in peace.
-    if (old && old.alive && !p.alive && !p.is_free_city && (viewer === null || p.id === viewer))
-      addEvent("☠", p.is_minor ? `The city-state ${p.civ} lost its independence.`
-        : `${p.civ} has been defeated.`, next.turn, next, false, 5,
+    if (old && old.alive && !p.alive && (viewer === null || p.id === viewer))
+      addEvent("☠", `${p.civ} has been defeated.`, next.turn, next, false, 5,
         "", "General", [p.id]);
     if (old && !p.is_minor && !p.is_barbarian && old.ai_strategy && p.ai_strategy &&
         old.ai_strategy !== p.ai_strategy && (viewer === null || p.id === viewer)) {
@@ -9084,6 +9067,7 @@ function chronicle(prev, next) {
     if (majors.length) lastLeaderByView.set(viewKey, majors[0].id);
     chronicleWorldEvents(next);
   }
+  chronicleServer(next, true);
 }
 
 function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false) {
@@ -28617,12 +28601,6 @@ function eloDeltaTitle(player) {
     : `Elo its position is worth against the rivals still in the game: ${signedEloDelta(delta)}`;
 }
 
-// Whom opinions, grievances and treaties are toward: the person playing, the
-// civilization a watcher looks through, or "" for the whole world's view.
-function opinionHolder() {
-  return SPEC ? (state.players?.[state.view_player] || {}).civ || "" : "you";
-}
-
 function anyVictoryEnabled() {
   return VICTORY_TRACKS.some(track => state?.victory_conditions?.[track.id] !== false);
 }
@@ -28639,8 +28617,7 @@ function oddsTitle(player) {
     `${Number.isFinite(standing) && standing !== 0
       ? ` · its position is worth ${standing > 0 ? "+" : ""}${standing} Elo against its rivals` : ""}` +
     `${oddsValue(player.odds_now) === 0
-      ? gameFinished() ? " · the game is over"
-        : anyVictoryEnabled() ? " · out of the game" : " · no victory condition is enabled"
+      ? anyVictoryEnabled() ? " · out of the game" : " · no victory condition is enabled"
       : ""}`;
 }
 
@@ -28872,7 +28849,7 @@ function drawPlayerHud() {
       applyHudWidgetMetrics("players", metrics);
   }
   const capitals = capitalIndex();
-  const known = amongMet(), whom = opinionHolder();
+  const known = amongMet();
   // Each column's highest value, Elo rightward (`playerHudColumnHighs`).
   const highestByStat = playerHudColumnHighs(scoreRankedMajors, p => [...statsByPlayer.get(p.id).map(([kind, , value]) => [kind, Number(value) || 0]),
     ...PLAYER_HUD_LEADER_FACTS.map(key => [key, playerHudSortValue(p, key, statsByPlayer.get(p.id), rankById)])]);
@@ -28916,7 +28893,6 @@ function drawPlayerHud() {
       const relation = !p.alive ? "Defeated"
         : atWar ? "At war"
         : p.id === acting ? "Acting civilization"
-        : !whom || p.id === state.view_player ? "At peace"
         : alliance ? `${titleCase(alliance.kind)} Alliance · Level ${alliance.level}`
         : p.friend ? "Declared Friend"
         : "Neutral standing";
@@ -28931,18 +28907,18 @@ function drawPlayerHud() {
       const opinion = +p.opinion_of_me || 0;
       const stance = opinion >= 15 ? "approves" : opinion <= -15 ? "disapproves" : "";
       // Nobody reports how they feel about themselves, so the seat you are
-      // playing or watching through wears no mark of its own.
-      const shownStance = !whom || p.id === (SPEC ? state.view_player : acting) ? "" : stance;
+      // playing wears no mark of its own.
+      const shownStance = p.id === acting && !SPEC ? "" : stance;
       // The glyph rides in the CIV cell before its name, and the empty span
       // holds that gutter open on the rows that have nothing to say.
       const agendaGlyph =
-        shownStance === "approves" ? `<span class="agenda-mark up" title="Approves of ${whom}">▲</span>`
-        : shownStance === "disapproves" ? `<span class="agenda-mark down" title="Disapproves of ${whom}">▼</span>`
+        shownStance === "approves" ? `<span class="agenda-mark up" title="Approves of you">▲</span>`
+        : shownStance === "disapproves" ? `<span class="agenda-mark down" title="Disapproves of you">▼</span>`
         : `<span class="agenda-mark" aria-hidden="true"></span>`;
       const agendaText = p.agenda
-        ? ` · ${p.agenda.name}${shownStance ? ` (${shownStance} of ${whom})` : ""}: ${p.agenda.description}`
+        ? ` · ${p.agenda.name}${stance ? ` (${stance} of you)` : ""}: ${p.agenda.description}`
         : "";
-      const civTitle = `${empireTitle}${shownStance ? ` · ${leader} ${shownStance} of ${whom}` : ""}`;
+      const civTitle = `${empireTitle}${shownStance ? ` · ${leader} ${shownStance} of you` : ""}`;
       const age = ["heroic", "golden", "normal", "dark"].includes(p.age) ? p.age : "";
       const ageLabel = age ? titleCase(age) : "—";
       const ageTitle = age ? `${ageLabel} Age` : "Age unavailable";
@@ -29817,23 +29793,22 @@ function civDossier(p, rank, relation) {
     }).join("");
 
   // --- how the rest of the world sees them
-  const wars = activeWarsFor(p.id), whom = opinionHolder();
-  const toward = whom && p.id !== (SPEC ? state.view_player : 0);
+  const wars = activeWarsFor(p.id);
   const borders = p.open_borders_to_me && p.my_open_borders_to_them ? "Mutual"
     : p.open_borders_to_me ? "They granted"
-    : p.my_open_borders_to_them ? `${whom === "you" ? "You" : whom} granted`
+    : p.my_open_borders_to_them ? "You granted"
     : "Closed";
   const opinion = +p.opinion_of_me || 0;
   const diplomacy =
     row("Government", p.government ? titleCase(p.government) : "None yet") +
     row("Standing", relation) +
     row("Agenda", p.agenda ? p.agenda.name : "Unrevealed", p.agenda ? p.agenda.description : "") +
-    (!toward ? "" :
-      row(`Opinion of ${whom}`, `${opinion > 0 ? "+" : ""}${exactStat(opinion)}`,
-        `From +15 they approve of ${whom}, from -15 they disapprove`) +
-      row("Grievances", `${exactStat(p.my_grievances)} ↔ ${exactStat(p.grievances_against_me)}`,
-        `Grievances ${whom} ${whom === "you" ? "hold" : "holds"} against them ↔ grievances they hold against ${whom}`) +
-      row("Open borders", borders)) +
+    row("Opinion of you", `${opinion > 0 ? "+" : ""}${exactStat(opinion)}`,
+      "Above +15 they approve of you, below -15 they disapprove") +
+    row("Grievances", `${exactStat(p.my_grievances)} ↔ ${exactStat(p.grievances_against_me)}`,
+      "Grievances you hold against them ↔ grievances they hold against you") +
+    row("Your envoys", p.my_envoys || 0) +
+    row("Open borders", borders) +
     (wars.length
       ? `<div class="dossier-note">${wars.slice(0, 3).map(war =>
           `<span class="force-chip engage" title="${war.aggressor ? "Declared war on" : "Was attacked by"} ${civName(war.enemy)} ${war.turns} turns ago · ` +
@@ -29849,8 +29824,8 @@ function civDossier(p, rank, relation) {
     row("Output", `${exactStat(y.production)}⚒ ${exactStat(y.science)}🔬 ${exactStat(y.culture)}🎭`,
       `Production ${exactStat(y.production)} · Science ${exactStat(y.science)} · Culture ${exactStat(y.culture)} · Food ${exactStat(y.food)} per turn`) +
     row("Military", exactStat(p.military), "Total strength of every unit in the field") +
-    row("Holdings", `${p.cities} cit${+p.cities === 1 ? "y" : "ies"} · ${p.wonder_count} wonder${+p.wonder_count === 1 ? "" : "s"}`) +
-    row("Suzerainty", `${p.suzerain_count} city-state${+p.suzerain_count === 1 ? "" : "s"}`) +
+    row("Holdings", `${p.cities} cities · ${p.wonder_count} wonders`) +
+    row("Suzerainty", `${p.suzerain_count} city-states`) +
     row("Tourism", `${compactStat(p.foreign_tourists)} visiting · ${compactStat(p.domestic_tourists)} domestic`,
       "Foreign tourists attracted, against the domestic tourists other civilizations must out-attract") +
     row("Space race", projects
@@ -30152,25 +30127,23 @@ function empireBadge(tab) {
         !(city.queue && city.queue.length) &&
         state.legal_actions.some(a => a.type === "produce" && a.city === city.id)).length;
     case "government":
-      return (legalFor("slot_policy").length ? emptyPolicySlots() : 0) +
-        (!me.government && legalFor("government").length ? 1 : 0);
+      return emptyPolicySlots() + legalFor("government").length;
     case "religion":
       return (legalFor("choose_pantheon").length ? 1 : 0) +
         (legalFor("found_religion").length ? 1 : 0) +
-        (legalFor("evangelize_belief").length ? 1 : 0);
+        legalFor("evangelize_belief").length;
     case "people":
-      return new Set(legalFor("recruit_great_person").map(act => act.kind)).size;
+      return legalFor("recruit_great_person").length;
     case "governors":
-      return (me.governor_titles_available || 0) + (!legalFor("assign_governor").length ? 0
-        : Object.values(me.governor_roster || {}).filter(posting => posting.city === null).length);
+      return (me.governor_titles_available || 0) + legalFor("assign_governor").length;
     case "states":
       return me.envoys_free || 0;
     case "trade":
       return Math.max(0, (me.trade_capacity || 0) - (me.routes || []).length);
     case "spies":
-      return new Set([...legalFor("assign_spy"), ...legalFor("promote_spy")].map(act => act.spy)).size;
+      return legalFor("assign_spy").length + legalFor("promote_spy").length;
     case "era":
-      return legalFor("choose_dedication").length ? me.dedication_choices || 1 : 0;
+      return legalFor("choose_dedication").length;
     default: return 0;
   }
 }
@@ -30421,9 +30394,9 @@ function drawCivTop() {
   const favor = Math.round(Number(me.diplomatic_favor) || 0);
   const yields = !empire ? "" :
     soloYieldChip({key:"science", icon:"⌬", rate:soloRate(y.science),
-      title:`Science — ${soloRate(y.science)} per turn${me.research ? ` toward ${studyName("techs", me.research)}` : ", with nothing being researched"}`}) +
+      title:`Science — ${soloRate(y.science)} per turn toward the current research`}) +
     soloYieldChip({key:"culture", icon:"❦", rate:soloRate(y.culture),
-      title:`Culture — ${soloRate(y.culture)} per turn${me.civic ? ` toward ${studyName("civics", me.civic)}` : ", with no civic chosen"}`}) +
+      title:`Culture — ${soloRate(y.culture)} per turn toward the current civic`}) +
     soloYieldChip({key:"faith", icon:"☼", stock:soloStock(me.faith), rate:soloRate(y.faith),
       title:`Faith — ${soloStock(me.faith)} saved, ${soloRate(y.faith)} per turn`}) +
     soloYieldChip({key:"gold", icon:"⛁", stock:soloStock(me.gold), rate:soloRate(me.gold_per_turn),
@@ -32440,7 +32413,7 @@ function unitPlaque(u, {linked, escortName}) {
     linked ? `🔗 Escort with ${escortName || `#${u.linked_to}`}` : "",
     u.religion ? titleCase(u.religion) : "",
     u.charges ? `${u.charges} charge${u.charges === 1 ? "" : "s"}` : "",
-    u.obsolete ? `<span class="obsolete" title="A newer unit has taken its place, so no more can be built">Obsolete</span>` : "",
+    u.obsolete ? `<span class="obsolete">Obsolete</span>` : "",
   ].filter(Boolean);
   return `<div class="ubar-head">` +
     `<span class="ubar-name">${escapeAttr(titleCase(u.type))}` +
@@ -32490,9 +32463,9 @@ function drawUbar() {
     if (a.type === "found_city")
       h += `<button onclick='send({type:"found_city",unit:${u.id}})'>🏛 Found city</button>`;
     if (a.type === "improve")
-      h += `<button onclick='send({type:"improve",unit:${u.id},improvement:"${a.improvement}"})'>⚒ ${titleCase(a.improvement)}</button>`;
+      h += `<button onclick='send({type:"improve",unit:${u.id},improvement:"${a.improvement}"})'>⚒ ${a.improvement.replaceAll("_"," ")}</button>`;
     if (a.type === "improve_beside")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ ${titleCase(a.improvement)} on the next tile, ${targetWords(a.pos)}</button>`;
+      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ ${a.improvement.replaceAll("_"," ")} @ ${a.pos.join(",")}</button>`;
     if (a.type === "contribute_project") {
       const city = state.cities.find(candidate => candidate.id === a.city);
       h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>🚀 Contribute to ${city ? city.name : "project"}</button>`;
@@ -32506,15 +32479,15 @@ function drawUbar() {
     if (a.type === "clear_contamination")
       h += `<button onclick='send(${JSON.stringify(a)})'>☢ Clear contamination</button>`;
     if (a.type === "coastal_raid")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☠ Coastal raid: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☠ Coastal raid @ ${a.target.join(",")}</button>`;
     if (a.type === "air_rebase")
-      h += `<button onclick='send(${JSON.stringify(a)})'>✈ Rebase to ${targetWords(a.to)}</button>`;
+      h += `<button onclick='send(${JSON.stringify(a)})'>✈ Rebase @ ${a.to.join(",")}</button>`;
     if (a.type === "air_strike")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✈ Air strike: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✈ Air strike @ ${a.target.join(",")}</button>`;
     if (a.type === "air_pillage")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✈ Air pillage: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✈ Air pillage @ ${a.target.join(",")}</button>`;
     if (a.type === "priority_target")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⌖ Priority target: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⌖ Priority target @ ${a.target.join(",")}</button>`;
     if (a.type === "air_patrol")
       h += `<button onclick='send(${JSON.stringify(a)})'>✈ Air patrol</button>`;
     if (a.type === "swap") {
@@ -32530,7 +32503,7 @@ function drawUbar() {
     if (a.type === "disband_unit")
       h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✖ Disband</button>`;
     if (a.type === "fortify")
-      h += `<button title="Dig in: stronger in defence until it moves (F)" onclick='send({type:"fortify",unit:${u.id}})'>⛨ Fortify</button>`;
+      h += `<button title="Fortify (F)" onclick='send({type:"fortify",unit:${u.id}})'>⛨ Fortify</button>`;
     if (a.type === "upgrade_unit")
       h += `<button class="primary" onclick='send({type:"upgrade_unit",unit:${u.id}})'>⬆ Upgrade to ${titleCase(u.upgrade.to)} (${Math.round(u.upgrade.gold)} gold)</button>`;
     if (a.type === "promote") {
@@ -32540,7 +32513,7 @@ function drawUbar() {
     if (a.type === "upgrade")
       h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>⬆ Upgrade to ${titleCase(a.to)}</button>`;
     if (a.type === "combine_units")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚔ Form ${formationName(u.type, u.formation === 1 ? 2 : 1)} with the ${titleCase(u.type)} beside it</button>`;
+      h += `<button onclick='send(${JSON.stringify(a)})'>⚔ Form ${formationName(u.type, u.formation === 1 ? 2 : 1)} with #${a.unit === u.id ? a.with : a.unit}</button>`;
     if (a.type === "link_units") {
       const peerId = a.unit === u.id ? a.with : a.unit;
       const peer = state.units.find(candidate => candidate.id === peerId);
@@ -32552,9 +32525,9 @@ function drawUbar() {
     if (a.type === "spread")
       h += `<button onclick='send(${JSON.stringify(a)})'>☼ Spread religion</button>`;
     if (a.type === "theological_attack")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☼ Theological attack: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☼ Theological attack @ ${a.target.join(",")}</button>`;
     if (a.type === "condemn_heretic")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⚔ Condemn Heretic: ${titleCase((state.units.find(unit => unit.id === a.target_unit) || {}).type || "unit")}</button>`;
+      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⚔ Condemn Heretic #${a.target_unit}</button>`;
     if (a.type === "plunder_trade_route")
       h += `<button class="primary" title="Ends the Trade Route on this tile and takes Gold for it; uses the rest of this unit's turn" onclick='send(${JSON.stringify(a)})'>⚔ Plunder Trade Route</button>`;
     if (a.type === "heal_religious")
@@ -32884,8 +32857,8 @@ function strategyPlanHtml(p) {
     (state.spectate ? row("Agent", siteAgentName(p), SITE_AGENT_STORY) : "") +
     (plan ? row("Victory aimed for", plan.victory_target ? titleCase(plan.victory_target) : "Whichever is going best",
       plan.victory_target
-        ? "The victory this AI has settled on, by its orders or its own choice. Every row below serves it"
-        : "No victory settled on. Each time it reassesses, it follows its own best chance of a victory, " +
+        ? "The victory this AI was told to aim for. Every row below serves it"
+        : "No victory assigned. Each time it reassesses, it follows its own best chance of a victory, " +
           "unless a threat at home, open land to settle, or a rival close to winning comes first") : "") +
     row("Current plan", strategy
       ? `<span class="ai-plan ${reasonEscape(strategy)}">${titleCase(strategy)}</span>` : "",
@@ -34957,7 +34930,7 @@ function treeAbilityText(key, value) {
 // rather than as a wall of "Unlocks Building: … · District: …".
 function treeChips(spec, node) {
   const words = (RULES.tree_words || {})[node] || {};
-  const chips = treeUnlocks(spec).map(unlock => {
+  const chips = (spec.unlocks || []).map(unlock => {
     const cls = unlock.kind === "policy"
       ? `k-policy slot-${escapeAttr(policySlotOf(unlock.id))}` : `k-${escapeAttr(unlock.kind)}`;
     return `<span class="tn-chip ${cls}" title="${escapeAttr(`${titleCase(unlock.kind)}: ${titleCase(unlock.id)}`)}">` +
@@ -35009,7 +34982,7 @@ function openTree(kind) {
   const speed = gameSpeedPercent() / 100;
   const nodeTurns = (cost, name) => {
     if (perTurn <= 0) return null;
-    const banked = name === current ? progress : studyBanked(kind, name);
+    const banked = name === current ? progress : 0;
     return Math.max(1, Math.ceil((cost * speed - banked) / perTurn));
   };
   const turnsText = turns => turns ? `${turns} turn${turns === 1 ? "" : "s"}` : "";
@@ -35033,7 +35006,7 @@ function openTree(kind) {
       const canPick = avail && !current;
       const planned = plan.indexOf(n);
       const turns = completed ? null : nodeTurns(s.cost, n);
-      const unlocks = treeUnlocks(s).map(u => titleCase(u.id));
+      const unlocks = (s.unlocks || []).map(u => titleCase(u.id));
       const why = completed
         ? `Already ${techs ? "researched" : "studied"}`
         : n === current
@@ -38513,7 +38486,7 @@ function standingNotices() {
     if (!Array.isArray(alert.camp)) continue;
     out.push({kind: `barb:${key(alert.camp)}`, icon: "☠", tone: "bad",
       label: "A barbarian camp has your scent",
-      detail: alert.target ? `Raiders are heading for ${targetWords(alert.target)}.`
+      detail: alert.target ? `Raiders are heading for ${alert.target.join(",")}.`
         : "Its scouts have found you.", pos: alert.camp});
   }
   for (const city of state.cities) {
@@ -38547,10 +38520,7 @@ function captureTurnNotices() {
     noticeLog.push({kind: `law:${law.key}`, turn: state.turn, icon: "⚖", tone: "good",
       label: `World Congress passed ${law.title}`, detail: law.words, act: () => focusSection("politicssec")});
   knownLaws = new Set(laws.map(law => law.key));
-  // Another leader's opinion is news. Our own leader's is the player's to have.
-  const ours = new RegExp(`^${(state.players[0] || {}).civ} (?:no longer )?(?:dis)?approves of `);
   for (const event of fresh) {
-    if (event.category === "Diplomacy" && ours.test(event.text)) continue;
     const kind = `ev:${event.turn}:${event.text}`;
     if (noticeDismissed.has(kind)) continue;
     noticeLog.push({kind, turn: event.turn, pos: event.pos,
@@ -38712,14 +38682,13 @@ function actionOptionsFor(next) {
     return names.slice(0, ACTION_OPTION_CAP).map(n => {
       const cost = science ? techCost(n) : civicCost(n);
       const has = boosted.includes(n);
-      const paid = studyBanked(tree, n);
-      const turns = perTurn > 0 ? Math.max(1, Math.ceil((cost - paid) / perTurn)) : null;
+      const turns = perTurn > 0 ? Math.max(1, Math.ceil(cost / perTurn)) : null;
       return actionOption({icon: science ? "⌬" : "❦",
         name: escapeAttr(studyName(tree, n)) + (has ? ` <span class="boost">⚡</span>` : ""),
         note: `${Math.round(cost)} · ${turns ? `${turns}t` : "∞"}`,
         onclick: `pickTree(${JSON.stringify(tree)},${JSON.stringify(n)})`,
         title: `${studyName(tree, n)} — ${Math.round(cost)} ${science ? "science" : "culture"}` +
-          (paid ? `, ${Math.round(paid)} already paid${has ? " by its boost" : ""}` : has ? ", boosted" : "")});
+          (has ? ", boosted" : "")});
     }).join("") + actionMore(names.length, `openTree(${JSON.stringify(tree)})`,
       science ? "Technology tree" : "Civics tree");
   }
@@ -38764,8 +38733,7 @@ function actionOptionsFor(next) {
     const waiting = unitsNeedingOrders();
     return waiting.slice(0, ACTION_OPTION_CAP).map(unit => actionOption({icon: "⚑",
       name: escapeAttr(titleCase(unit.type)) + (unit.level > 1 ? ` <small>★${unit.level}</small>` : ""),
-      note: `${unitHasHealth(unit) ? `${Math.round(unit.hp)} health · ` : ""}` +
-        `${Math.round(unit.moves_left * 10) / 10} move${+unit.moves_left === 1 ? "" : "s"} left`,
+      note: `${Math.round(unit.hp)} hp · ${Math.round(unit.moves_left * 10) / 10} mp · ${unit.pos.join(",")}`,
       onclick: `selectUnitById(${unit.id})`, cls: sel && sel.id === unit.id ? "primary" : "",
       title: "Select this unit — its orders are on the unit panel"})).join("") +
       (waiting.length > ACTION_OPTION_CAP
@@ -39091,7 +39059,9 @@ function exploreFrontier(from) {
   let best = null, bestDist = Infinity;
   for (const t of state.map.tiles) {
     if (t.terrain === "mountain") continue;
-    if (besideKeys(t.pos).every(beside => TMAP.has(beside))) continue;
+    let frontier = false;
+    for (const d of DIRS) if (!nbrTile(t.pos, d)) { frontier = true; break; }
+    if (!frontier) continue;
     const dist = whexDist(from, t.pos);
     if (dist > 0 && dist < bestDist) { bestDist = dist; best = t.pos; }
   }

@@ -155,7 +155,7 @@
 //! two such wars in three end with the city taken.
 
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ai::{AdvancedAi, Ai, PlanReport, VictoryTarget};
@@ -954,7 +954,7 @@ pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, lift: f64) -
         ratio,
         g.turn >= g.standard_duration(LATE_STANDARD_TURN),
     ) + lift
-        + (pct as f64 / 100.0).ln();
+        + (pct as f64 / 100.0).pm_ln();
     Some(per_turn(logit))
 }
 
@@ -1008,7 +1008,7 @@ pub fn reach(
                 && (!seen_only || g.player_can_see(target, unit.pos))
         })
         .count();
-    let ratio = (g.military_power(rival).max(1.0) / g.military_power(target).max(1.0)).ln();
+    let ratio = (g.military_power(rival).max(1.0) / g.military_power(target).max(1.0)).pm_ln();
     Some((nearest, soldiers, ratio))
 }
 
@@ -1060,8 +1060,8 @@ pub fn hazard_logit(
 
 /// The per-turn chance from a 10-turn logit.
 pub fn per_turn(logit: f64) -> f64 {
-    let window = 1.0 / (1.0 + (-logit).exp());
-    1.0 - (1.0 - window).powf(1.0 / WINDOW)
+    let window = 1.0 / (1.0 + (-logit).pm_exp());
+    1.0 - (1.0 - window).pm_powf(1.0 / WINDOW)
 }
 
 /// A uniform draw in `[0, 1)` from the game's seed and this rival-target
@@ -1174,7 +1174,7 @@ mod tests {
     #[test]
     fn the_pace_scales_the_odds() {
         let base = hazard_logit(Some(6), 2, false, false, 0.5, false);
-        let doubled = per_turn(base + 2.0f64.ln());
+        let doubled = per_turn(base + 2.0f64.pm_ln());
         let plain = per_turn(base);
         assert!(
             doubled > 1.8 * plain && doubled < 2.0 * plain,

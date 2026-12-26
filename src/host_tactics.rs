@@ -57,7 +57,7 @@
 //! spent, so an AI loop that retries a refused order still ends.
 
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -1257,11 +1257,11 @@ fn govern(
                     .map(|t| target_utility(&t.features) as f64)
                     .collect();
                 let top = utility.iter().copied().fold(f64::MIN, f64::max);
-                let total: f64 = utility.iter().map(|u| (u - top).exp()).sum();
+                let total: f64 = utility.iter().map(|u| (u - top).pm_exp()).sum();
                 let mut left = draw(host.seed, turn, uid, 2) * total;
                 let mut pick = exact.len() - 1;
                 for (k, u) in utility.iter().enumerate() {
-                    left -= (u - top).exp();
+                    left -= (u - top).pm_exp();
                     if left < 0.0 {
                         pick = k;
                         break;

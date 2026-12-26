@@ -18,7 +18,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// `opening-defense-spares-the-holy-site`: a capital attacked within this
 /// many turns lets the opening defense take its Holy Site's queue again.

@@ -75,7 +75,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// XVI: score taken off a blow per point of defence the defender's ground
 /// gives it. A hill or a wood is 3 points (9 off), a river crossing 5, a

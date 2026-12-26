@@ -31,7 +31,6 @@ pub(super) fn play_game_with_target(
     let started = Instant::now();
     let cpu_started = thread_cpu_seconds();
     let table = Table::new(profile, genes, game, seed, genomes, change);
-    // EXPERIMENT, NOT FOR MERGE: see `civvis::chipcheck`.
     civvis::chipcheck::reset();
     let mut world = table.world();
     let seating = table.seating(&world);
@@ -77,6 +76,20 @@ pub(super) fn play_game_with_target(
         VIEW_YIELD_READS[1].fetch_add(seat.derived, Ordering::Relaxed);
     }
     test_observe(&world);
+    // SCRATCH, NOT FOR MERGE: every action of the game and the ordering census.
+    if let Ok(dir) = std::env::var("CIVVIS_DUMP_ACTIONS") {
+        use std::io::Write;
+        let file = std::fs::File::create(format!("{dir}/{seed}.actions.txt")).expect("dump file");
+        let mut out = std::io::BufWriter::new(file);
+        for (seat, action) in world.log.iter() {
+            writeln!(out, "{seat} {action:?}").expect("dump line");
+        }
+        std::fs::write(
+            format!("{dir}/{seed}.census.txt"),
+            civvis::chipcheck::report().join("\n"),
+        )
+        .expect("census file");
+    }
     readings.write_journal(&format!("{}.journal.{seed}.txt", profile.journal_base));
     let secs = started.elapsed().as_secs_f64();
     let cpu_secs = cpu_started
@@ -358,9 +371,6 @@ impl<'a> Table<'a> {
             let genome = rhai_live_genome(genes);
             let mut rhai = rival_seat_on(genes, &genome, seed, offset, profile.rival_pace);
             rhai.set_rival_votes_as_rhai_five();
-            // Frozen means the rules of every planning seat too, not only the
-            // list: see `AdvancedAi::plays_planning_rules`.
-            rhai.set_rival_rules_frozen();
             rhai
         } else if profile.faithful {
             faithful_rival_seat(genes, seed, offset, profile.rival_pace)
@@ -648,30 +658,6 @@ mod tests {
             .expect("a thread")
             .join()
             .expect("the game");
-    }
-
-    /// ⭐ FROZEN MEANS THE PLANNING SEATS' RULES TOO. A `rhai-5-live` chair
-    /// plays its frozen list and no rule switched on for every
-    /// victory-planning seat; the measured seat, and a chair that follows our
-    /// defaults by design, play them.
-    #[test]
-    fn a_rhai_live_chair_takes_no_rule_from_victory_planning() {
-        let genes = gene_table();
-        let chair_of = |rival_mod: Option<&str>| {
-            let profile = Profile {
-                rival_mod: rival_mod.map(str::to_string),
-                ..Profile::deity_field()
-            };
-            let table = Table::new(&profile, &genes, 0, 7, &[], None);
-            let index = (0..profile.players)
-                .find(|&index| table.rival_chair(index).is_some())
-                .expect("a rival chair");
-            table.seat(index, &mut Vec::new())
-        };
-        assert!(!chair_of(Some(RHAI_LIVE)).plays_planning_rules());
-        assert!(!chair_of(Some(RHAI_MOODS)).plays_planning_rules());
-        assert!(chair_of(None).plays_planning_rules());
-        assert!(seat_with_genome(&genes, &faithful_genome(&genes)).plays_planning_rules());
     }
 
     /// `--seat-cheat-level` pays the measured seat what a Deity rival is paid

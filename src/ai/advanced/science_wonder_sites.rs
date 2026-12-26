@@ -26,7 +26,7 @@
 use super::settling::{board_wonder_proximity, BoardWonderProximity};
 use super::{AdvancedAi, SETTLEMENT_FORECAST_POPULATION};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::Game;
 use crate::rules::Yields;
 use crate::shared_sort::SharedSort;

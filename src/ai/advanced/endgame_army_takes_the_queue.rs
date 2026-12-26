@@ -93,7 +93,7 @@
 use super::hopeless_walls::HopelessWalls;
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 
 /// Percent of the game's length (the turn limit, or the speed's own if

@@ -3,7 +3,7 @@
 use super::super::super::siege_train::SiegeStage;
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl AdvancedAi {
     /// The Siege rows in order, each behind the one before it, and where the

@@ -114,7 +114,6 @@ impl Session {
             self.run.jobs,
             |at| {
                 let game = mine[at];
-                let _room = room::wait_for_room();
                 play_game(
                     &self.profile,
                     &self.genes,
@@ -284,7 +283,7 @@ impl Header {
                 .unwrap_or_default(),
             difficulty: when(rotation.is_none(), &profile.difficulty),
             difficulty_rotate: rotation.map(DifficultyRotation::id).unwrap_or_default(),
-            barbarian_difficulty: barbarian_rung().to_string(),
+            barbarian_difficulty: SCREEN_BARBARIAN_DIFFICULTY.to_string(),
             difficulty_games: rotation
                 .map(|rotation| rotation.games_by_rung(seed, games))
                 .unwrap_or_default(),

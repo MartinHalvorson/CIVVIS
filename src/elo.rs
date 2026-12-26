@@ -12,6 +12,8 @@
 //! `docs/ELO_REPINS.md` remains its paper trail. Finished genomes are rated
 //! again by `crate::strategies` and `strategy_elo`; see docs/ELO.md.
 use crate::ai::{AdvancedAi, Ai, BasicAi, RandomAi};
+#[allow(unused_imports)]
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 pub const BUILTIN_AIS: &[&str] = &[
     "advanced",
@@ -34,7 +36,7 @@ pub const BUILTIN_AIS: &[&str] = &[
 // `repair_tags()`, `repair_tags_on(axis)`).
 
 pub fn expected(ra: f64, rb: f64) -> f64 {
-    1.0 / (1.0 + 10f64.powf((rb - ra) / 400.0))
+    1.0 / (1.0 + 10f64.pm_powf((rb - ra) / 400.0))
 }
 
 /// Each rating's chance of *winning outright* against the rest of the table,
@@ -43,7 +45,7 @@ pub fn win_shares(ratings: &[f64]) -> Vec<f64> {
     let top = ratings.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let weights: Vec<f64> = ratings
         .iter()
-        .map(|rating| 10f64.powf((rating - top) / 400.0))
+        .map(|rating| 10f64.pm_powf((rating - top) / 400.0))
         .collect();
     let total: f64 = weights.iter().sum();
     if total <= 0.0 || !total.is_finite() {

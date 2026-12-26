@@ -13,7 +13,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 
 mod items;
@@ -168,11 +168,6 @@ impl Game {
             ("battering_ram", "free_battering_rams"),
             ("warrior_monk", "free_warrior_monks"),
         ] {
-            // "Warrior Monks can only be received if player has founded a religion
-            // or if there is a majority religion for this player or city."
-            if unit == "warrior_monk" && self.faith_of_new_monks(pid, city_pos).is_none() {
-                continue;
-            }
             for _ in 0..effect(key) as usize {
                 self.place_new_unit(unit, pid, city_pos);
             }

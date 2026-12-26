@@ -13,7 +13,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl BasicAi {
     /// Whether this empire has any tile left for a Builder to work on: an

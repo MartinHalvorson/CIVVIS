@@ -98,11 +98,6 @@ impl Game {
         UnitPowerTable::get(&self.rules).ability_of(u.kind)
     }
 
-    /// Whether a city that falls beside `u` takes its new owner's religion.
-    pub(super) fn converts_a_fallen_city(&self, u: &Unit) -> bool {
-        self.ability_of(u) == Some(UnitAbility::Conquistador)
-    }
-
     /// What `u` has whatever it fights, and wherever. It joins its own strength,
     /// melee and ranged, so an embarked unit defends without it, as it does
     /// without Oligarchy's.
@@ -371,30 +366,21 @@ impl Game {
     /// strike is priced without them.
     #[inline]
     pub(super) fn ability_against_district(&self, u: &Unit) -> f64 {
-        // `UNIT_STRONG_WHEN_ATTACKING`, whatever it attacks.
-        let berserker = match self.ability_of(u) {
-            Some(UnitAbility::Berserker) => 10.0,
-            _ => 0.0,
-        };
-        berserker
-            + self.ability_facing_district(u)
-            + self.attack_card_strength(u)
-            + self.cyrus_attack_strength(u.owner)
-            + self.serasker_strength(u)
-    }
-
-    /// The part of it whose rows ask for `OPPONENT_IS_DISTRICT` and for no side,
-    /// so that a unit has it under a district's fire too.
-    pub(super) fn ability_facing_district(&self, u: &Unit) -> f64 {
         let ability = match self.ability_of(u) {
             // `GAESATAE_STRONG_AGAINST_DISTRICTS`.
             Some(UnitAbility::Gaesatae) => 5.0,
             Some(UnitAbility::Hypaspist) => self.rules.abilities.hypaspist_siege_bonus,
             // `ZEVEN_PROVINCIEN_BONUS_VS_DEF_DISTRICTS`.
             Some(UnitAbility::DeZevenProvincien) => 7.0,
+            // `UNIT_STRONG_WHEN_ATTACKING`, whatever it attacks.
+            Some(UnitAbility::Berserker) => 10.0,
             _ => 0.0,
         };
-        ability + Self::montilla_strength(u)
+        ability
+            + self.attack_card_strength(u)
+            + self.cyrus_attack_strength(u.owner)
+            + self.serasker_strength(u)
+            + Self::montilla_strength(u)
     }
 
     /// `UNIT_WEAK_WHEN_DEFENDING`: a Berserker under a melee blow, and not a shot.

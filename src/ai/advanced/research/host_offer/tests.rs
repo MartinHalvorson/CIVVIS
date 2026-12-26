@@ -1,6 +1,6 @@
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// civvis-t7-20261123T123605Z t172: every fixed technology known, and the
 /// drawn layout offers future technologies the host has not shown.

@@ -123,7 +123,7 @@
 //! value untouched and the ladder is not consulted.
 
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 pub(super) mod native_library_fund;
 
 use super::{AdvancedAi, StrategicPlan, CITY_MAX_HP};

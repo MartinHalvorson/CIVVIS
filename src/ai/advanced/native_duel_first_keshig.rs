@@ -2,7 +2,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 const MAX_KESHIG_TURNS: f64 = 8.0;
 const NATIVE_KESHIG_NEAR_PARITY: f64 = 0.85;

@@ -250,11 +250,8 @@ fn an_encampment_wall_takes_what_a_city_wall_takes() {
     assert_eq!(share(&game, "swordsman", false), 0.15);
     assert_eq!(share(&game, "swordsman", true), 1.0);
     game.players[0].civ = "Byzantium".to_string();
-    // Basil founded no religion and the city follows none: the game takes the two
-    // for the same.
-    assert_eq!(share(&game, "knight", false), 1.0, "neither has a faith");
-    game.players[0].religion = Some("ours".to_string());
     assert_eq!(share(&game, "knight", false), 0.15, "not our faith");
+    game.players[0].religion = Some("ours".to_string());
     game.cities.get_mut(&city).unwrap().pop = 1;
     game.cities
         .get_mut(&city)

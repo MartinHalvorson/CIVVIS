@@ -5,7 +5,7 @@
 use super::builder_travel_turns::BuilderTravel;
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 impl AdvancedAi {
     /// Named victory cities reconsider their queues. A 25% gain must justify

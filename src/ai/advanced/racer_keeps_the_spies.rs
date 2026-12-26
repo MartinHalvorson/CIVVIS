@@ -118,7 +118,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Operations a Spy outside every space racer's cities does not start while
 /// a racer exists: each risks the agent, and a captured agent keeps its slot.

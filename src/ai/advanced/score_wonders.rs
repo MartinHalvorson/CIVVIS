@@ -89,7 +89,7 @@
 //! the threat hold) was removed on 2026-12-18 after it lost in the tournament.
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 
 /// The first lane opens on this turn, in Standard turns (40 at Online).
@@ -277,7 +277,7 @@ impl AdvancedAi {
                 1 => 2.0,
                 _ => 4.0,
             };
-        (-turns.max(0.0) / pace).exp()
+        (-turns.max(0.0) / pace).pm_exp()
     }
 
     /// How many lanes are open this turn.

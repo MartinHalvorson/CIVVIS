@@ -78,7 +78,7 @@
 //! waits on a speculative diplomatic answer.
 
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeMap;
 

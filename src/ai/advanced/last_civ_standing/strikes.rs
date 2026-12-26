@@ -3,7 +3,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// Launches a seat orders in one turn.
 const FINAL_WAR_STRIKES_A_TURN: usize = 12;

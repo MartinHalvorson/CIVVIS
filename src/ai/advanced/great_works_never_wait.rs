@@ -46,7 +46,7 @@
 
 use super::*;
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 
 /// The longest slot building the claim takes, in standard turns.
 pub(super) const SLOT_BUILDING_MAX_STANDARD: u32 = 30;

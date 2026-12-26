@@ -3,7 +3,7 @@
 //! conservative damage used to price losing an individual unit.
 use super::{AttackEnvelopes, BasicAi, EnvelopeReach, COMBAT_ROLL_MAX};
 #[allow(unused_imports)]
-use crate::chipcheck::ChipCmp as _;
+use crate::chipcheck::{ChipCmp as _, PlatMath as _};
 use crate::game::{effective_strength, Game};
 use crate::shared_sort::SharedSort;
 use crate::Pos;
