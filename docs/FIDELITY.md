@@ -5422,7 +5422,7 @@ resolved. The largest:
 | Movement was max-based, the game's is additive | `move_cost = terrain + hills + feature`: Woods on Hills is 3 MP, not 2. Feature data now stores the database's `MovementChange` |
 | Floodplains carried vanilla values | Desert floodplains 3→2 Food; grassland/plains floodplains add no yields at all; all three impose −2 defense like Marsh |
 | Reef defense was on the wrong feature | The bonus Reef grants +3, Great Barrier Reef grants nothing |
-| Pamukkale modeled as tile culture | Its real effect: +1 Amenity to the owning city, +1 more while its plot is adjacent to an Entertainment Complex |
+| Pamukkale modeled as tile culture | Its real effect: +1 Amenity to the owning city, +1 more while the City Center is beside an Entertainment Complex ("Whose Amenity the Temple of Artemis and Pamukkale give") |
 | 32 resources missing | Every Gathering Storm luxury and bonus resource now exists with exact class, yields, placement and improvement — including the manufactured four (Toys, Jeans, Perfume, Cosmetics) no tile improvement works |
 | Wrong valid-placement lists | Wheat is plains-only (plus floodplains), Stone grassland-only, Sheep spawn on grassland too, Uranium anywhere including snow; camps/mines/quarries/plantations/fishing boats accept their full resource sets |
 | Oil Wells unlocked two eras early | Steel → Refining, as shipped |
@@ -8743,6 +8743,24 @@ The shipped panel orders the repair with no plot, because the city "already has 
 building" (`BuildBuilding` in `ProductionPanel.lua`). The control mod looked for
 ground instead and would have refused its own order; it asks the city first now.
 
+## Two incomes that are the player's (2026-12-25)
+
+The library adds a civilization's Science, Culture, Gold and Faith up from its cities and
+then from a list of its own: beliefs, Envoys, tributaries, Delegations, alliances
+(`a391dc`, `8ddeb4`, `9fda90`). Two of ours were off.
+
+**Gold for each Envoy** (Merchant Confederation, a City-State Emergency's prize) counts
+every Envoy that counts in the city-state (`9a8714`): Amani's two and Puppeteer's doubling
+with those sent. CIVVIS counted those sent. In 420 logged games the card went in or out
+three times with Amani established in a city-state. Gold a turn moved by 57.0 for 57
+Envoys and by 10 for 10, her two among them both times; the third time four other Gold a
+turn moved with it.
+
+**The Faith of a Religious Alliance at Level 3**, 1 for each citizen who follows the
+religion the ally founded, is paid to the player (`925d04`). CIVVIS paid it into the city,
+where Amenities and a rival's handicap took their percentages of it. None of the 420
+games had a Religious Alliance to measure.
+
 ## An Alliance is a Defensive Pact (2026-12-24)
 
 `LOC_DIPLOACTION_ALLIANCE_DESCRIPTION`: "Allies may not go to war, automatically have
@@ -11013,6 +11031,22 @@ the museum of the city that trained it: 99 of 99 Artifacts, and three more came 
 a captured museum. The engine still houses works anywhere in the empire. The rule is
 `Game::museum_wants_an_archaeologist`, for training and buying alike.
 
+## Pillage leaves Great Works alone (2026-12-25)
+
+A pillaged building stops paying its own yields. CIVVIS closed its Great Work slots too,
+so the works in it paid no Culture, Faith or Tourism until it was repaired, and a full
+museum lost its theme. The game does neither.
+
+| What was read | What it says |
+|---|---|
+| The host's own ledger of each city's yields, on the 260 city-turns in the logged games when a building holding works was pillaged or repaired and the works did not change | the line "from GreatWorks", Culture and Faith, was the same on 254; it rose on the other six, two of them for works in the Palace. A museum with all three slots full was in 99 of them, and the line was the same on 98 |
+| The library's sum of a city's Great Work Tourism (`2a23dc`, `2a2448`) and its search for a free slot (`2a1bc0`, `2a1c64`) | neither asks whether the building is pillaged |
+
+So a work in a pillaged building goes on paying, a full hall stays themed, and a new work
+can go in. The building's own Culture goes, as before. An Archaeological Museum still
+trains nobody while it is pillaged (above). For Sundiata's Market the live board goes on
+reading a pillaged one as closed, which only makes its orders more careful.
+
 **A tied score.** The expansion's three lines of the score have places in the order
 that breaks a tie: `TieBreakerPriority` is 1030 for buildings, 1020 for foreign
 cities of the player's religion and 1010 for Era Score, against 100 for civics down
@@ -11273,6 +11307,47 @@ same 24 games after it: never, and 46 fronts opened a game where there had been
 Not ported: teammates may also renew an alliance before it ends
 (`DIPLOACTION_RENEW_ALLIANCE`, `RequiresAllianceSoonToEnd`). How soon is in the
 game's code and not in its data, so here they sign again once it has run out.
+
+## Whose Amenity the Temple of Artemis and Pamukkale give (2026-12-25)
+
+**Temple of Artemis.** The rows (`TEMPLE_ARTEMIS_CAMP_AMENITY` and its Pasture
+and Plantation twins) sit on the improvement and pay a `SINGLE_CITY`: the one that
+owns the Camp. All they ask is a working Temple within 4 tiles of the
+improvement, whoever built it. The engine paid the Temple's own city for every
+Camp of the empire in reach. In 300 logged games:
+
+| City-turns | Amenities from improvements equal the city's own Camps, Pastures and Plantations in reach |
+|---|---|
+| the Temple's own city | 8,162 of 8,168 |
+| another city of the same player, one or more in reach | 8,037 of 8,117 |
+| a city of ours, a rival's Temple in reach | 1,300 of 1,304 |
+| our own Temple still being built | none paid, 603 of 603 |
+
+An improvement or a Temple that is pillaged pays nothing ("Closed: what a
+pillaged district is still worth"). A player's view of the board counts a
+rival's Temple only once it has seen it.
+
+**Pamukkale.** `PAMUKKALE_AMENITY` asks whether the city has the feature, so its two
+tiles pay 1 between them and not 1 each. The second Amenity
+(`PAMUKKALE_AMENITY_ENTERTAINMENT_COMPLEX`) reads as if the wonder had to be
+beside an Entertainment Complex, and the text says so. But the subject of the row
+is the city, and the library looks around the subject's plot, the City Center.
+Seven cities had the wonder in 330 logged games:
+
+| Entertainment Complex | Cities | Amenities |
+|---|---|---|
+| none beside the wonder or the City Center | all seven | 1 on all 1,581 readings, with one tile or both |
+| another city's, beside the wonder and 3 tiles from the City Center | Anashan | 1 on all 183 readings |
+| its own, beside the City Center and 2 tiles from the wonder | Con Cuông | 2 on 154 of 156 readings, from the turn it was finished |
+| the same one, pillaged | Con Cuông | 1 on 151 of 168 readings |
+
+So the City Center rests on one city, and that the wonder's own tile does not
+count on another. The readings that differ came just after the district was
+pillaged or repaired: the host was some turns late to notice, and the engine is not.
+
+**India on a live board.** A board rebuilt from a live game keeps the pressure of a
+city's majority religion alone, so India's Amenity for each religion followed
+counted one. It now reads the rows of the city's banner.
 
 ## A Winged Hussar pushes a pair back as one (2026-12-25)
 

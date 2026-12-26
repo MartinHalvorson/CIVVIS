@@ -11,6 +11,7 @@ password, makes a new item or changes who can see one.
     python3 tools/civ6_control/workshop_upload.py check OUT --build ID     # asks Steam, changes nothing
     python3 tools/civ6_control/workshop_upload.py upload OUT --build ID    # players get it within minutes
     python3 tools/civ6_control/workshop_upload.py fetch OUT --build ID     # brings Steam's copy here and compares it
+    python3 tools/civ6_control/workshop_upload.py cover                    # the page's picture, if it has none
 
 ID is the build that was tested: `check OUT` without it prints the ID of the files in OUT.
 An upload stops before it sends anything if
@@ -47,6 +48,9 @@ LOCK_TAG = "civvis-workshop-upload"
 #: Steam's limits for the item page and a change note (k_cchPublishedDocumentDescriptionMax
 #: and k_cchPublishedDocumentChangeDescriptionMax), less the closing zero.
 TEXT_BYTES = 7999
+#: The picture of the item's page and of every list it stands in, and Steam's limit for one.
+COVER = rivals.SOURCE / "preview.jpg"
+COVER_BYTES = 1024 * 1024
 SUBSCRIBED = 1  # EItemState
 PUBLIC = 0      # ERemoteStoragePublishedFileVisibility
 OK = 1          # EResult
@@ -219,6 +223,16 @@ class Steam:
         request = self.item("SubmitItemUpdate", C.c_uint64, update, C.c_char_p(note.encode()))
         return self.wait(request, UpdateDone, UPDATE_DONE, 300)
 
+    def cover(self, picture: Path) -> UpdateDone:
+        """Send the picture alone: no new version, so nobody downloads anything."""
+        handle = self.item("StartItemUpdate", C.c_uint64, C.c_uint32(APP), C.c_uint64(ITEM))
+        require(handle not in NO_HANDLE, "Steam did not open an update")
+        update = C.c_uint64(handle)
+        require(self.item("SetItemPreview", C.c_bool, update, C.c_char_p(str(picture).encode())),
+                "Steam did not take the picture")
+        request = self.item("SubmitItemUpdate", C.c_uint64, update, C.c_char_p(None))
+        return self.wait(request, UpdateDone, UPDATE_DONE, 300)
+
     def download(self) -> None:
         require(self.item("DownloadItem", C.c_bool, C.c_uint64(ITEM), C.c_bool(True)),
                 "Steam did not start the download")
@@ -248,7 +262,7 @@ def session(library: Path | None = None, *, steam=Steam, game_pids=env.game_pids
         gamelock.release()
 
 
-# --- the three commands ----------------------------------------------------
+# --- the commands ----------------------------------------------------------
 
 def installed() -> Path:
     return env.macos_workshop_dir() / str(ITEM)
@@ -259,14 +273,23 @@ def tidy(text: str | bytes) -> str:
     return text.replace("\r\n", "\n").strip()
 
 
-def listing(client, new: dict) -> dict:
+def ours(client):
     """The item as Steam has it now, once it is known to be ours and public."""
     row = client.details()
     require(row.item == ITEM and row.app == APP, "Steam answered about another item")
     require(row.owner == client.me, "the account signed in to Steam does not own the item")
     require(row.visibility == PUBLIC and not row.banned, "the item is not public")
     require(row.title.decode("utf-8", "replace") == rivals.NAME, "the item has another title")
-    return {"updated": row.updated, "bytes": row.bytes,
+    return row
+
+
+def has_picture(row) -> bool:
+    return row.preview not in NO_HANDLE or row.preview_bytes > 0
+
+
+def listing(client, new: dict) -> dict:
+    row = ours(client)
+    return {"updated": row.updated, "bytes": row.bytes, "picture": has_picture(row),
             "text_is_new": tidy(row.description) == tidy(new["description"]),
             "size_is_new": row.bytes == new["bytes"], "subscribed": bool(client.state() & SUBSCRIBED)}
 
@@ -321,20 +344,38 @@ def fetch(client, new: dict, *, copy: Path | None = None, seconds: float = 180) 
     return {"delivered": True, "folder": str(copy), **report(new, live)}
 
 
+def cover(client, picture: Path = COVER, *, seconds: float = 60) -> dict:
+    """Give the page its picture. One that is there stays, whoever chose it."""
+    require(picture.is_file() and 0 < picture.stat().st_size < COVER_BYTES,
+            f"{picture} is not a picture of less than 1 MiB")
+    if has_picture(ours(client)):
+        return {"item": ITEM, "uploaded": False, "picture": True}
+    answer = client.cover(picture.resolve())
+    require(answer.item == ITEM, f"Steam updated item {answer.item}")
+    client.until(lambda: has_picture(ours(client)), seconds, "Steam still shows no picture")
+    return {"item": ITEM, "uploaded": True, "picture": True, "agreement_needed": bool(answer.agreement)}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("command", choices=("check", "upload", "fetch"))
-    ap.add_argument("stage", type=Path, metavar="OUT", help="the folder `workshop.py vdf` wrote")
+    ap.add_argument("command", choices=("check", "upload", "fetch", "cover"))
+    ap.add_argument("stage", type=Path, nargs="?", metavar="OUT", help="the folder `workshop.py vdf` wrote")
     ap.add_argument("--build", help="the build that was tested (12 hex digits); an upload needs it")
     args = ap.parse_args(argv)
     if args.build and not re.fullmatch("[0-9a-f]{12}", args.build):
         ap.error("--build takes the 12 hex digits `check` prints")
-    if args.command != "check" and not args.build:
+    if args.command == "cover":
+        if args.stage or args.build:
+            ap.error("cover sends the picture alone: it takes no build")
+    elif args.stage is None:
+        ap.error(f"{args.command} needs OUT, the folder `workshop.py vdf` wrote")
+    elif args.command != "check" and not args.build:
         ap.error(f"{args.command} needs --build: name the build that was tested")
     try:
-        new = candidate(args.stage, args.build)
+        new = None if args.command == "cover" else candidate(args.stage, args.build)
         with session() as client:
-            result = {"check": check, "upload": upload, "fetch": fetch}[args.command](client, new)
+            result = cover(client) if new is None else {
+                "check": check, "upload": upload, "fetch": fetch}[args.command](client, new)
     except Refused as error:
         print(f"nothing more was done: {error}", file=sys.stderr)
         return 1

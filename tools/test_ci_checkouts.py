@@ -1,4 +1,4 @@
-"""Ten jobs check out the tree without the evidence archives, and none needs them.
+"""Jobs that build and test without the evidence archives.
 
 `docs/eval` and `docs/gene_screens` are the record of finished experiments.
 On 2026-12-23 they were 1,765 MB of the tree's 1,920 MB, and grew by some
@@ -17,25 +17,24 @@ archives of `docs/eval` (`.github/actions/site-checks`).
 The risk of a job whose tree is not the repository's is a file that is there
 for everybody and missing on the runner. So this holds, on anybody's machine:
 
-* the ten leave out the same two directories, and nothing else;
+* these jobs leave out the same two directories, and nothing else;
 * every archive file the Rust sources name is one they keep, or one that is
   only cited and never opened;
 * no script those jobs run reads the archives.
 
 A job that comes to need them drops the `sparse-checkout` lines and its name
-here. A Rust test that reads one more file adds it to `KEPT` and to the ten.
+here. A Rust test that reads one more file adds it to `KEPT` and to each checkout.
 
-What is left is some 3,770 files, and GitHub takes 12 s to put them together.
-So the ten, the one that reads some, and `collaboration-policy` begin with the git objects `main` had an
-hour ago, which `git-objects-auto-1h.yml` keeps in the Actions cache, and ask
-for the rest. Three things have to agree for that, in two files: the cache's
-path, its key, and the template folder the checkout copies.
+These jobs, the one that reads some, and `collaboration-policy` start with
+the Git objects cached by `git-objects-auto-1h.yml` and fetch the rest.
+Both workflows need to agree on the path, key and Git template folder.
 """
 
 from pathlib import Path
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -54,9 +53,12 @@ CITED = ("docs/eval/2026-08-18-we-screen-against-a-religion-game-and-lose-a-dipl
 LEAN = {
     "tests.yml": ("cargo-test", "rust-unit-tests-second", "rust-target-tests",
                   "rust-warnings", "control-mod", "published-build"),
+    "games-manual-only.yml": ("build",),
+    "live-decisions.yml": ("live-decisions",),
     "speed.yml": ("paired-cost", "paired-cost-baseline"),
     "quality.yml": ("rust-quality",),
     "overwrite-guard.yml": ("overwrite-guard",),
+    "release.yml": ("build",),
 }
 PATTERNS = ["/*", *(f"!/{directory}/" for directory in ARCHIVES),
             *(f"/{path}" for path in KEPT)]
@@ -114,7 +116,7 @@ def sparse_patterns(job: str):
 
 
 class LeanCheckoutTests(unittest.TestCase):
-    def test_the_ten_leave_out_the_archives_and_nothing_else(self):
+    def test_lean_jobs_leave_out_the_archives_and_nothing_else(self):
         for workflow, name, job in lean_jobs():
             with self.subTest(workflow=workflow, job=name):
                 self.assertEqual(sparse_patterns(job), PATTERNS)
@@ -179,7 +181,7 @@ class LeanCheckoutTests(unittest.TestCase):
 
     def test_rust_opens_no_archive_file_that_is_left_out(self):
         named = {}
-        for folder in ("src", "tests", "benches"):
+        for folder in ("src", "crates", "tests", "benches"):
             for source in sorted((ROOT / folder).rglob("*.rs")):
                 for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
                     if line.lstrip().startswith("//"):
@@ -212,6 +214,48 @@ class LeanCheckoutTests(unittest.TestCase):
             self.assertIsNotNone(reads_an_archive(f'READ = ("{path}",)\n'))
 
 
+class ReleaseCheckouts(unittest.TestCase):
+    def setUp(self):
+        self.jobs = workflow_jobs(WORKFLOWS / "release.yml")
+
+    def test_workspace_outputs_leave_after_upload_and_only_on_cache_miss(self):
+        build = self.jobs["build"]
+        self.assertIn("ref: ${{ inputs.sha }}", build)
+        self.assertIn("id: rust", build)
+        self.assertIn("id: dependencies", build)
+        self.assertIn("key: cargo-release-deps-v1-${{ matrix.target }}-"
+                      "${{ steps.rust.outputs.cachekey }}-${{ hashFiles('Cargo.lock') }}", build)
+        self.assertNotIn("restore-keys:", build)
+        clean = ("if: steps.dependencies.outputs.cache-hit != 'true'\n"
+                 "        run: cargo clean --locked --release --target ${{ matrix.target }} --workspace")
+        self.assertLess(build.index("path: dist/*"), build.index(clean))
+
+    def test_only_the_download_page_is_needed_for_publishing(self):
+        publish = self.jobs["publish"]
+        self.assertIn("ref: ${{ inputs.sha }}", publish)
+        self.assertIn("sparse-checkout-cone-mode: false", publish)
+        self.assertIn("sparse-checkout: /beta/download.html", publish)
+        self.assertIn("set -euo pipefail", publish)
+        self.assertIn('assets="$(grep -o ', publish)
+        self.assertIn('done <<< "$assets"', publish)
+
+    def test_native_helper_runs_in_isolation_and_the_receipt_gets_the_whole_tree(self):
+        _, helper, source = self.jobs["native-candidate"].split("uses: actions/checkout@v4")
+        self.assertIn("path: automation", helper)
+        self.assertIn("sparse-checkout-cone-mode: false", helper)
+        self.assertIn("ref: ${{ inputs.native_source_sha }}", source)
+        self.assertNotIn("sparse-checkout", source)
+        self.assertNotIn("filter:", source)
+        files = ("tools/native_build_artifact.py", "tools/_common.py")
+        self.assertCountEqual(sparse_patterns(helper), ["/" + path for path in files])
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "tools").mkdir()
+            for path in files:
+                (Path(tmp) / path).write_bytes((ROOT / path).read_bytes())
+            subprocess.run([sys.executable, "-E", "-S", "tools/native_build_artifact.py", "--help"],
+                           cwd=tmp, check=True, stdout=subprocess.DEVNULL)
+
+
 class KeptObjectsTests(unittest.TestCase):
     def test_every_checkout_of_nearly_the_whole_tree_starts_from_the_kept_objects(self):
         found = []
@@ -223,9 +267,20 @@ class KeptObjectsTests(unittest.TestCase):
                     continue
                 with self.subTest(workflow=path.name, job=name):
                     found.append((path.name, name))
+                    if (path.name, name) == ("release.yml", "build"):
+                        # The object template names an absolute Ubuntu path.
+                        self.assertIn("runs-on: ${{ matrix.os }}", job)
+                        self.assertNotIn("GIT_TEMPLATE_DIR", job)
+                        continue
                     steps = without_comments(job).split("    steps:\n", 1)[1]
-                    self.assertTrue(steps.startswith(BRINGS_THE_OBJECTS), steps[:600])
-                    checkout = steps[len(BRINGS_THE_OBJECTS):].split("\n      - ", 1)[0] + "\n"
+                    expected = BRINGS_THE_OBJECTS
+                    if path.name == "games-manual-only.yml":
+                        # First look for the executable. Only a miss needs source.
+                        steps = steps[steps.index("      - id: objects\n"):]
+                        miss = "        if: steps.kept.outputs.cache-hit != 'true'\n"
+                        expected = expected.replace("        with:\n", miss + "        with:\n")
+                    self.assertTrue(steps.startswith(expected), steps[:600])
+                    checkout = steps[len(expected):].split("\n      - ", 1)[0] + "\n"
                     self.assertTrue(checkout.endswith(STARTS_FROM_THEM), checkout)
                     self.assertIn("    runs-on: ubuntu-latest\n", job)
         self.assertEqual(sorted(found), sorted([*((workflow, name) for workflow, names in LEAN.items() for name in names),

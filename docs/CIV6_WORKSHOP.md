@@ -379,6 +379,10 @@ on which tile. It reads the scripts only. `not_compared` names the other files t
    "Version N. " and the page must say what changed in that version.
    `~/AI-fix-stage/upload-BUILD.json` records the upload. If it ends without an answer,
    run `check` before anything else: a second upload is a second update for every player.
+
+   An upload leaves the page's picture alone. `check` says whether there is one
+   (`"picture"`), and `workshop_upload.py cover` sends `rivals/preview.jpg` when there
+   is none. That makes no new version, so no player downloads anything.
    Elsewhere, `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`
    does the same from the publishing account. Check the item ID, visibility and
    description while signed out.

@@ -79,12 +79,12 @@ fn board_with_a_stronger_founder(majors: usize) -> Game {
 }
 
 #[test]
-fn a_founder_with_more_bonuses_is_met_early_at_three_and_four() {
+fn a_founder_with_more_bonuses_is_met_early_at_three_and_more() {
     for majors in 2..=5 {
         let g = board_with_a_stronger_founder(majors);
         assert_eq!(
             seat(&g, true).meets_the_converter_early(&g, 0, 1),
-            (3..=4).contains(&majors),
+            majors >= 3,
             "{majors} civilizations"
         );
         assert!(!seat(&g, false).meets_the_converter_early(&g, 0, 1));
@@ -128,5 +128,37 @@ fn the_war_opens_at_the_first_city_that_turns() {
         assert_eq!(ai.faith_war_v2_reading(&g, 0, 1).is_some(), early);
         assert_eq!(ai.faith_war_at_match_point_2_opening(&mut g, 0), early);
         assert_eq!(g.is_at_war(0, 1), early);
+    }
+}
+
+#[test]
+fn a_larger_table_answers_only_the_stronger_founder() {
+    let mut g = board_with_a_stronger_founder(5);
+    g.players[2].religion = Some("Islam".into());
+    let ai = seat(&g, true);
+    assert!(ai.answers_the_faith_of(&g, 0, 1));
+    assert!(!ai.answers_the_faith_of(&g, 0, 2), "on level terms with us");
+    assert!(!seat(&g, false).answers_the_faith_of(&g, 0, 1));
+    let four = seat(&board_with_a_stronger_founder(4), true);
+    assert!(four.answers_the_faith_of(&board_with_a_stronger_founder(4), 0, 2));
+
+    g.players[1].religion = None;
+    assert!(
+        !seat(&g, true).fights_the_converter(),
+        "the stronger rival has founded nothing"
+    );
+}
+
+#[test]
+fn a_seat_with_only_stronger_rivals_keeps_the_later_answer() {
+    for majors in 3..=5 {
+        let mut g = board_with_a_stronger_founder(majors);
+        g.handicap_exempt = [0].into();
+        let ai = seat(&g, true);
+        assert!(
+            !ai.meets_the_converter_early(&g, 0, 1),
+            "{majors} civilizations"
+        );
+        assert_eq!(ai.answers_the_faith_of(&g, 0, 1), majors <= SMALL_TABLE);
     }
 }
