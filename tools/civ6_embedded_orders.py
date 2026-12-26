@@ -1,0 +1,357 @@
+"""Build the standalone CIVVIS decision module and replay the same frames natively.
+
+The companion, Steam, and the game need not be running. Node is a test host
+for the build artifact. No filesystem, time, network or random imports are
+available to the decision module. Run from a source checkout with the
+wasm32-unknown-unknown Rust target installed.
+
+    python3 tools/civ6_embedded_orders.py build OUT.wasm --jobs 2
+    cargo build --locked --release --bin civvis_orders
+    python3 tools/civ6_embedded_orders.py verify OUT.wasm
+    python3 tools/civ6_embedded_orders.py verify OUT.wasm --events RUN/events.jsonl --plan workshop:jack
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = "wasm32-unknown-unknown"
+BINARY = "civvis_orders"
+FIXTURE = ROOT / "tests/fixtures/differential/live_mirror_events.jsonl"
+NATIVE = ROOT / "target/release" / (BINARY + (".exe" if os.name == "nt" else ""))
+
+
+
+def inputs() -> list[str]:
+    """Conservative source set, relative to the checkout even before compilation.
+
+    The standalone worker links the same library as the companion. Cargo's
+    dep-info also names generated files, whose source inputs are included here.
+    """
+    files = {"Cargo.toml", "Cargo.lock", "build.rs", "tools/civ6_embedded_orders.py",
+             "GENE_HEURISTIC_RANKING.md", "beta/rule_words.json",
+             "tools/civ6_control/vocab.json", "deploy/live-force-on.txt",
+             "deploy/hotseat-force-on.txt", "web/index.html"}
+    for pattern in ("src/**/*.rs", "crates/**/Cargo.toml", "crates/**/*.rs", "data/*.json",
+                    "data/*.txt", "data/evolved/best.json", "mods/better-balanced-game/*.json", "mods/modified-future-era/*.json",
+                    "deploy/lane-force-on/*.txt", "web/assets/*.js", "web/assets/*.png"):
+        files.update(p.relative_to(ROOT).as_posix() for p in ROOT.glob(pattern)
+                     if p.is_file() and "target" not in p.relative_to(ROOT).parts)
+    return sorted(files)
+
+
+
+PAGE = 65536
+STACK = 2 << 20
+
+PRIME = r"""
+const fs = require("fs");
+const mod = new WebAssembly.Module(fs.readFileSync(process.argv[1]));
+const e = new WebAssembly.Instance(mod).exports;
+if (Object.keys(e).sort().join(" ") !== "decide init input memory output_len reset")
+  throw Error("unexpected decision module exports");
+e.init();
+fs.writeFileSync(1,Buffer.from(e.memory.buffer));
+"""
+
+
+def uint(n: int, signed: bool = False) -> bytes:
+    """Wasm unsigned or nonnegative signed LEB128."""
+    out = bytearray()
+    while n >= (64 if signed else 128):
+        out.append(128 | (n & 127))
+        n >>= 7
+    out.append(n)
+    return bytes(out)
+
+
+def read_uint(data: bytes, start: int) -> tuple[int, int]:
+    n = 0
+    for i in range(5):
+        b = data[start+i]
+        n |= (b & 127) << (i*7)
+        if b < 128:
+            return n, start+i+1
+    raise ValueError("invalid WebAssembly section length")
+
+
+def snapshot(wasm: Path, output: Path) -> None:
+    """Replace the initial heap with Rust's own initialized memory.
+
+    The linker places the stack first. It is zeroed afresh on every instantiation.
+    Keep only the static data and heap after the stack. This target has no imports,
+    start function, mutable tables or passive data, and its only global is the stack
+    pointer. Guard these assumptions when the compiler or flags change.
+    """
+    mem = subprocess.check_output(["node", "-e", PRIME, str(wasm)])
+    if len(mem) % PAGE or len(mem) <= STACK:
+        raise ValueError("invalid initialized memory")
+    data = wasm.read_bytes()
+    result = bytearray(data[:8])
+    offset = 8
+    seen = set()
+    while offset < len(data):
+        tag = data[offset]
+        n, offset = read_uint(data, offset+1)
+        body = data[offset:offset+n]
+        offset += n
+        seen.add(tag)
+        if tag in (2, 8):
+            raise ValueError("unexpected host dependency or start function")
+        if tag == 5:  # memory
+            if body[:2] != b"\x01\x00" or read_uint(body, 2)[1] != len(body):
+                raise ValueError("expected a single growable memory")
+            body = b"\x01\x00" + uint(len(mem) // PAGE)
+        if tag == 6 and body != b"\x01\x7f\x01\x41" + uint(STACK, True) + b"\x0b":
+            raise ValueError("expected the stack pointer as the only global")
+        if tag == 12:  # data count
+            body = b"\x01"
+        if tag == 11:  # data
+            count, pos = read_uint(body, 0)
+            for _ in range(count):
+                if body[pos:pos+2] != b"\x00\x41":
+                    raise ValueError("expected only active data segments")
+                addr, pos = read_uint(body, pos+2)
+                if addr < STACK or body[pos] != 11:
+                    raise ValueError("invalid static data offset")
+                size, pos = read_uint(body, pos+1)
+                pos += size
+            if pos != len(body):
+                raise ValueError("invalid data section")
+            heap = mem[STACK:].rstrip(b"\0")
+            body = b"\x01\x00\x41" + uint(STACK, True) + b"\x0b" + uint(len(heap)) + heap
+        result.extend(bytes([tag]) + uint(len(body)) + body)
+    if not {5, 6, 11}.issubset(seen):
+        raise ValueError("not a Rust decision module")
+    output.write_bytes(result)
+
+
+
+def build(output: Path, jobs: int, *, symbols: bool = False) -> None:
+    if jobs <= 0:
+        raise ValueError("positive job count required")
+    env = dict(os.environ, CARGO_PROFILE_RELEASE_OPT_LEVEL="s", CARGO_PROFILE_RELEASE_LTO="off",
+               CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16", CARGO_PROFILE_RELEASE_PANIC="abort",
+               CARGO_PROFILE_RELEASE_STRIP="symbols",
+               CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS=(
+                   "-C target-feature=-multivalue,-reference-types -C link-arg=-zstack-size=2097152"))
+    subprocess.run(["cargo", "rustc", "--locked", "--release", "--bin", BINARY,
+                    "--features", "embedded-orders", "--target", TARGET, "--jobs", str(jobs),
+                    "--target-dir", str(ROOT / "target"),
+                    "--", "-Cstrip=none" if symbols else "-Cstrip=symbols"],
+                   cwd=ROOT, env=env, check=True)
+    built = ROOT / "target" / TARGET / "release" / (BINARY + ".wasm")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if output.resolve() == built.resolve():
+        raise ValueError("use an output path outside Cargo's artifacts")
+    snapshot(built, output)
+    print(f"{output} ({output.stat().st_size:,} bytes)")
+
+
+# Binary outer framing keeps the incremental, already encoded JSON lines intact.
+# The inner request is exactly what the game passes to the four exports.
+RUNNER = r"""
+const fs = require("fs");
+const mod = new WebAssembly.Module(fs.readFileSync(process.argv[1]));
+if (WebAssembly.Module.imports(mod).length) throw Error("unexpected host imports");
+const e = new WebAssembly.Instance(mod).exports;
+function read(n) {
+  const b = Buffer.alloc(n);
+  for (let i=0; i<n;) {
+    const got = fs.readSync(0,b,i,n-i,null);
+    if (!got) process.exit(i ? 1 : 0);
+    i+=got;
+  }
+  return b;
+}
+while (true) {
+  const n=read(4).readUInt32LE();
+  if (!n) { e.reset(); continue; }
+  const bytes=read(n);
+  const start=e.input(n);
+  new Uint8Array(e.memory.buffer,start,n).set(bytes);
+  const ptr=e.decide(n), len=e.output_len();
+  const size=Buffer.alloc(8);
+  size.writeUInt32LE(len,0);
+  size.writeUInt32LE(e.memory.buffer.byteLength,4);
+  fs.writeFileSync(1,size);
+  fs.writeFileSync(1,Buffer.from(e.memory.buffer,ptr,len));
+}
+"""
+
+
+class Instance:
+    def __init__(self, wasm: Path):
+        self.path = wasm
+        self.memory = 0
+
+    def __enter__(self):
+        self.proc = subprocess.Popen(["node", "-e", RUNNER, str(self.path)],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        return self
+
+    def __exit__(self, *exc):
+        self.proc.stdin.close()
+        self.proc.stdout.close()
+        if self.proc.wait(timeout=10) and not exc[0]:
+            raise RuntimeError("decision module host exited abnormally")
+
+    def reset(self):
+        self.proc.stdin.write(bytes(4))
+
+    def ask(self, header: dict, events: bytes = b"") -> bytes:
+        message = json.dumps(header, separators=(",", ":")).encode() + b"\n" + events
+        self.proc.stdin.write(len(message).to_bytes(4, "little"))
+        self.proc.stdin.write(message)
+        self.proc.stdin.flush()
+        answer = self.proc.stdout.read(8)
+        if len(answer) != 8:
+            raise ValueError(f"module failed during {header}")
+        size = int.from_bytes(answer[:4], "little")
+        self.memory = int.from_bytes(answer[4:], "little")
+        value = self.proc.stdout.read(size)
+        if len(value) != size:
+            raise ValueError(f"short output during {header}")
+        if value.startswith(b'{"error":'):
+            raise ValueError(f"{header}: {json.loads(value)['error']}")
+        return value
+
+
+def frames(source: Path, limit: int):
+    """Pass each decision only the events published by its state line."""
+    pending = bytearray()
+    last = None
+    seat = 0
+    seen = 0
+    with source.open("rb") as f:
+        for line in f:
+            pending.extend(line)
+            if b'"state"' not in line and b'"seat"' not in line:
+                continue
+            data = json.loads(line)
+            if data.get("kind") == "seat":
+                seat = data.get("local_player", 0)
+            if data.get("kind") != "state":
+                continue
+            stamp = (data["turn"], data.get("frame", 0))
+            if stamp == last:
+                # A retry of an already answered frame contributes observations
+                # to the next call, without letting the same seat act twice.
+                continue
+            if last and stamp < last:
+                raise ValueError("recording restarts; replay one seat and game at a time")
+            last = stamp
+            yield {"seat": seat, "turn": stamp[0], "frame": stamp[1]}, bytes(pending)
+            pending.clear()
+            seen += 1
+            if seen == limit:
+                break
+    if not seen:
+        raise ValueError("recording has no state frames")
+
+
+def tsv_orders(text: bytes, header: dict) -> list[dict]:
+    rows = text.decode().split("\n")
+    if not rows or rows.pop() != "":
+        raise ValueError("unterminated TSV")
+    turn, frame, count = map(int, rows.pop(0).split("\t"))
+    if (turn, frame, count) != (header["turn"], header["frame"], len(rows)):
+        raise ValueError("incorrect TSV header")
+    result = []
+    for row in rows:
+        kind, subject, verb, x, y = row.split("\t")
+        result.append(dict(kind=kind, subject=int(subject) if subject else None, verb=verb or None,
+                           x=int(x) if x else None, y=int(y) if y else None))
+    return result
+
+
+def verify(wasm: Path, native: Path, events: Path, plans: list[str], limit: int, output: str) -> dict:
+    import civ6_brain
+    import civ6_hotseat
+    import civ6_solo
+    if not plans:
+        plans = ["workshop:" + name for name in (*civ6_solo.hotseat_options.AGENT_LANES, "forward", "foundry")]
+    results = {}
+    native = native.resolve()
+    with Instance(wasm) as instance, tempfile.TemporaryDirectory() as tmp:
+        run = Path(tmp)
+        if any(not p.startswith("workshop:") for p in plans):
+            table = argparse.Namespace(genome="live")
+            civ6_hotseat.live_genome(table, native, run, lambda _: None, roster=civ6_solo.ROSTER_GENES)
+        for plan in plans:
+            instance.reset()
+            tags = ([] if plan.startswith("workshop:") else
+                    civ6_hotseat.seat_treatments(table.treatments, table.lane_treatments, plan))
+            command = civ6_brain.Decider(native, run, plan, with_=tags, explain=False).command()
+            header = dict(seat=0, turn=0, frame=0, plan=plan, format="genome")
+            genome = json.loads(instance.ask(header))
+            count = requests = replans = 0
+            with (run / "events.jsonl").open("wb") as f, subprocess.Popen(
+                    command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+                try:
+                    banner = proc.stderr.readline()
+                    if not banner.startswith(b"{"):
+                        raise ValueError(f"native startup failed: {banner[:140]}")
+                    expected = json.loads(banner)
+                    for key in ("strategy", "victory", "source", "treatments", "production_on", "forced"):
+                        if genome.get(key) != expected.get(key):
+                            raise ValueError(f"{plan} differs in {key}")
+                    for stamp, prefix in frames(events, limit):
+                        header = dict(stamp, plan=plan, format=output)
+                        f.write(prefix)
+                        f.flush()
+                        proc.stdin.write(f"{stamp['turn']}\n".encode())
+                        proc.stdin.flush()
+                        reply = json.loads(proc.stdout.readline())
+                        if reply.get("decision", {}).get("frame") != stamp["frame"]:
+                            raise ValueError(f"native did not answer {stamp}")
+                        value = instance.ask(header, prefix)
+                        actual = (tsv_orders(value, stamp) if output == "tsv" else json.loads(value)["orders"])
+                        if actual != reply["orders"]:
+                            raise ValueError(f"order mismatch {header}: native {len(reply['orders'])}, wasm {len(actual)}")
+                        count += len(actual)
+                        requests += 1
+                        replans += int(stamp["frame"] > 0)
+                finally:
+                    proc.stdin.close()
+                    with contextlib.suppress(ProcessLookupError):
+                        if proc.poll() is None and sys.exc_info()[0]:
+                            proc.terminate()
+                if proc.wait(timeout=10):
+                    raise ValueError(f"native failed for {plan}")
+            if not count:
+                raise ValueError(f"no orders to compare for {plan}")
+            results[plan] = dict(frames=requests, replans=replans, orders=count, memory_bytes=instance.memory)
+    return results
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    sub = ap.add_subparsers(dest="command", required=True)
+    compile_ = sub.add_parser("build")
+    compile_.add_argument("wasm", type=Path)
+    compile_.add_argument("--jobs", type=int, default=1)
+    compile_.add_argument("--symbols", action="store_true", help="keep function names for profiling")
+    check = sub.add_parser("verify")
+    check.add_argument("wasm", type=Path)
+    check.add_argument("--native", type=Path, default=NATIVE)
+    check.add_argument("--events", type=Path, default=FIXTURE)
+    check.add_argument("--frames", type=int, default=0)
+    check.add_argument("--plan", action="append", default=[])
+    check.add_argument("--format", choices=("tsv", "json"), default="tsv")
+    args = ap.parse_args(argv)
+    if args.command == "build":
+        build(args.wasm, args.jobs, symbols=args.symbols)
+    else:
+        print(json.dumps(verify(args.wasm, args.native, args.events, args.plan, args.frames, args.format), indent=2))
+
+
+if __name__ == "__main__":
+    main()

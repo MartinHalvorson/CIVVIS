@@ -3,6 +3,30 @@
 
 use super::*;
 
+/// Give every incremental host ledger a seekable view of exactly the
+/// journal the mirror read, including when there is no filesystem.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn open_events(path: &Path) -> std::io::Result<(std::fs::File, Option<u64>)> {
+    let file = std::fs::File::open(path)?;
+    let length = file.metadata().ok().map(|meta| meta.len());
+    Ok((file, length))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn open_events(
+    path: &Path,
+) -> std::io::Result<(impl std::io::Read + std::io::Seek, Option<u64>)> {
+    struct Bytes(std::rc::Rc<String>);
+    impl AsRef<[u8]> for Bytes {
+        fn as_ref(&self) -> &[u8] {
+            self.0.as_bytes()
+        }
+    }
+    let text = mirror::read_events(path)?;
+    let length = text.len() as u64;
+    Ok((std::io::Cursor::new(Bytes(text)), Some(length)))
+}
+
 /// The events that [`Readback`] reads as proof, or as the reason why there is none.
 pub(super) const EVIDENCE_KINDS: &[&str] = &[
     // A step. `move_refused`, `move_noop`, `move_fallback` and `order_refused` carry the

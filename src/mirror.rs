@@ -56,6 +56,8 @@ mod city_power;
 mod climate_history;
 pub use climate_history::note_rivals_since;
 mod dedication_history;
+#[cfg(any(target_arch = "wasm32", test))]
+mod embedded_search;
 mod era_history;
 pub use era_history::EraClock;
 mod great_people;
@@ -959,6 +961,8 @@ struct EventsRead {
     /// Per needle: the byte ranges of the lines that contain it, and how far
     /// into `text` they were looked for. Kept while the log only grows.
     hits: std::collections::HashMap<String, NeedleHits>,
+    #[cfg(target_arch = "wasm32")]
+    recent: embedded_search::Recent,
     /// Lexical digit offsets, keyed by the enclosing event's line range.
     /// Prefix offsets survive append-only growth; a full read discards them.
     turn_hints: std::collections::HashMap<(usize, usize), Vec<(usize, usize)>>,
@@ -1023,7 +1027,53 @@ pub fn read_events(path: &std::path::Path) -> std::io::Result<std::rc::Rc<String
     result
 }
 
+/// Feed one incremental board export to the standalone decision engine.
+/// All readers see the same prefix until the host submits another frame.
+#[cfg(target_arch = "wasm32")]
+pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) {
+    EVENTS_READ.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if reset || slot.as_ref().is_none_or(|read| read.path != path) {
+            SNAPSHOT_PREFIX.with(|prefix| *prefix.borrow_mut() = None);
+            let generation = EVENTS_GENERATION.with(|counter| {
+                counter.set(counter.get() + 1);
+                counter.get()
+            });
+            *slot = Some(EventsRead {
+                path: path.to_owned(),
+                text: Default::default(),
+                generation,
+                hits: Default::default(),
+                recent: Default::default(),
+                turn_hints: Default::default(),
+                combat_hints: Default::default(),
+                requested_state: None,
+            });
+        }
+        let read = slot.as_mut().unwrap();
+        let text = std::rc::Rc::make_mut(&mut read.text);
+        let from = text.len();
+        text.push_str(lines);
+        if !lines.is_empty() && !lines.ends_with('\n') {
+            text.push('\n');
+        }
+        if text.len() > from {
+            read.recent.append(text, from);
+        }
+    });
+}
+
 fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc<String>> {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(text) = EVENTS_READ.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .filter(|read| read.path == path)
+            .map(|read| read.text.clone())
+    }) {
+        return Ok(text);
+    }
+
     use std::io::{Read, Seek, SeekFrom};
     const TAIL: u64 = 4096;
     let len = std::fs::metadata(path)?.len();
@@ -1106,6 +1156,8 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             text: text.clone(),
             generation,
             hits: Default::default(),
+            #[cfg(target_arch = "wasm32")]
+            recent: Default::default(),
             turn_hints: Default::default(),
             combat_hints: Default::default(),
             requested_state: None,
@@ -1168,12 +1220,12 @@ fn line_ranges_containing_rc(raw: &str, needle: &str) -> std::rc::Rc<Vec<(usize,
                     lines: std::rc::Rc::new(Vec::new()),
                 });
             if found.scanned < raw.len() {
-                found.scanned = line_hits(
-                    raw,
-                    found.scanned,
-                    needle,
-                    std::rc::Rc::make_mut(&mut found.lines),
-                );
+                let lines = std::rc::Rc::make_mut(&mut found.lines);
+                #[cfg(target_arch = "wasm32")]
+                let scanned = read.recent.hits(raw, found.scanned, needle, lines);
+                #[cfg(not(target_arch = "wasm32"))]
+                let scanned = line_hits(raw, found.scanned, needle, lines);
+                found.scanned = scanned;
             }
             Some(found.lines.clone())
         })
@@ -1774,6 +1826,7 @@ fn native_base_game_with_rules(
                 return game.clone_for_native_rebuild();
             }
         }
+        #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
         let mut game = crate::game::Game::new(
             key.players,
             key.width,
@@ -1782,6 +1835,15 @@ fn native_base_game_with_rules(
             500,
             key.city_states,
         );
+        #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+        let mut game = crate::game::Game::empty_mirror(crate::game::GameOptions::new(
+            key.players,
+            key.width,
+            key.height,
+            key.seed,
+            500,
+            key.city_states,
+        ));
         let rules = game.edit_rules();
         rules.enable_unknown_terrain();
         key.city_rules.apply(rules);
@@ -1861,7 +1923,10 @@ fn rebuild_game_with_rules(
         city_rules,
     );
 
+    #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
     apply_terrain(&mut game, snapshot);
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    board::apply_blank_terrain(&mut game, snapshot);
     game
 }
 
@@ -3743,6 +3808,14 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
 }
 
 pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
+    // Deployed orders use the same typed state but do not display the
+    // companion's schema-gap diagnostics. Decode directly on the common path.
+    // Retain the normal decoder for old recordings with duplicate keys.
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    if let Ok(state) = serde_json::from_str::<StateSnapshot>(line) {
+        return Ok(state);
+    }
+
     let value: serde_json::Value = serde_json::from_str(line)?;
     let schema_gaps = state_schema_gaps(&value);
     let mut state: StateSnapshot = serde_json::from_value(value)?;
@@ -8261,6 +8334,7 @@ pub fn rebuild_from_state(
     );
     // Keep the generated minor player slots, but none of their generated cities
     // or territory describes the Firaxis world being mirrored.
+    #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
     game.clear_mirror_cities();
 
     // ⚠ ONE ORDERED STEP LIST, WALKED BY BOTH PASSES. Everything this function
