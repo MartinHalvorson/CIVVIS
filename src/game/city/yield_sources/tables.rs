@@ -55,7 +55,7 @@ pub(super) struct FromAdjacency {
 
 impl FromAdjacency {
     pub(super) fn of(effects: &EffectMap) -> Option<Self> {
-        let worth = |effect: Name| effects.get_name(effect).unwrap_or(0.0);
+        let effect = |key: Name| effects.get_name(key).unwrap_or(0.0);
         let row = Self {
             production_of_gold: effect(crate::name!("production_equal_harbor_adjacency")),
             production_of_production: effect(crate::name!("production_equal_industrial_adjacency")),
