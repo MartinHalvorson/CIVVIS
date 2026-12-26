@@ -8,6 +8,7 @@ use crate::small_list::SmallList;
 use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
 
+use super::city::parks::is_unimproved;
 use super::modifiers::CardEffects;
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -759,7 +760,7 @@ impl Game {
             let Some(resource) = tile.resource else {
                 continue;
             };
-            if tile.improvement.is_none()
+            if is_unimproved(tile)
                 || tile.pillaged
                 || tile.district.is_some()
                 || self.wdist(city.pos, position) > CITY_WORK_RANGE

@@ -182,9 +182,11 @@ fn district_projects_convert_live_production_and_stop_when_the_district_is_pilla
     game.cities.get_mut(&city).unwrap().production = 0.0;
     game.map.tiles.get_mut(&positions[0]).unwrap().pillaged = true;
     assert!(!game.can_produce(0, city, &project));
-    let stalled = game.process_city(0, city);
-    assert_eq!(game.cities[&city].production, 0.0);
-    assert_eq!(stalled.science, game.city_yields(city).science);
+    // The order goes, and the city keeps the turn for its next one.
+    let stopped = game.process_city(0, city);
+    assert!(game.cities[&city].queue.is_empty());
+    assert!((game.cities[&city].production - stopped.production).abs() < 1e-9);
+    assert_eq!(stopped.science, game.city_yields(city).science);
 }
 
 #[test]

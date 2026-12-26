@@ -2029,7 +2029,7 @@ fn victory_metrics_carry_researched_trees_and_every_capital() {
 
 /// The Domination meter is a civilization's cities out of every city on the
 /// map. The spectator counts all of them. A seat counts the empires it has
-/// met, and where a host reports an empire's size that figure stands in for
+/// met and says how many it has not, and where a host reports an empire's size that figure stands in for
 /// the cities the seat's own board cannot see.
 #[test]
 fn domination_metric_counts_cities_against_every_city_on_the_map() {
@@ -2064,6 +2064,7 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
             domination(&everything, pid)["city_total"],
             json!(on_the_map)
         );
+        assert_eq!(domination(&everything, pid)["unmet"], json!(0));
         assert_eq!(domination(&everything, pid)["target"], json!(3));
         assert_eq!(religious(&everything, pid)["city_total"], json!(on_the_map));
     }
@@ -2075,6 +2076,14 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
         json!(2),
         "an empire the seat has not met is on no ledger"
     );
+    // The two other civilizations and the city-state.
+    let others = game
+        .players
+        .iter()
+        .filter(|player| player.id != 0 && (player.is_major() || player.is_city_state()));
+    let others = others.count();
+    assert!(others >= 2);
+    assert_eq!(domination(&alone, 0)["unmet"], json!(others));
     assert_eq!(
         religious(&alone, 0)["city_total"],
         Value::Null,
@@ -2085,6 +2094,7 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
     let met = observation(&game, 0);
     assert_eq!(domination(&met, 1)["cities"], json!(1));
     assert_eq!(domination(&met, 0)["city_total"], json!(3));
+    assert_eq!(domination(&met, 0)["unmet"], json!(others - 1));
 
     std::sync::Arc::make_mut(&mut game.observed_public_empire_stats).insert(
         1,
@@ -2108,6 +2118,7 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
         json!(on_the_map + 3),
         "the world denominator includes the host's additional cities"
     );
+    assert_eq!(domination(&reported, 0)["unmet"], json!(0));
 }
 
 /// The score race ends on the turn limit rather than at a threshold, so

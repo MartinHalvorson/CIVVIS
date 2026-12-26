@@ -15,6 +15,7 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+use crate::game::city::parks::is_unimproved;
 use crate::small_list::SmallList;
 use std::sync::OnceLock;
 
@@ -265,7 +266,7 @@ impl Game {
                     if tile.resource != Some(resource) {
                         continue;
                     }
-                    any_improvement |= tile.improvement.is_some() && !tile.pillaged;
+                    any_improvement |= !is_unimproved(tile) && !tile.pillaged;
                     if tile.pillaged {
                         continue;
                     }
@@ -571,7 +572,7 @@ impl Game {
                     if slot_idx == usize::MAX {
                         continue;
                     }
-                    any_improvement[slot_idx] |= tile.improvement.is_some() && !tile.pillaged;
+                    any_improvement[slot_idx] |= !is_unimproved(tile) && !tile.pillaged;
                     if tile.pillaged {
                         continue;
                     }
