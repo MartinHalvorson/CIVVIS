@@ -57,7 +57,7 @@ In Gathering Storm, look below Game Modes on the regular Create Game screen. In 
 [*][b]Firaxis (original AI)[/b] turns off CIVVIS strategies and the report for this game.
 [*][b]CIVVIS + Firaxis[/b] alternates computer opponents in slot order, starting with CIVVIS. Use at least two to face both.
 [/list]
-Choose Strongest for a focus on science and culture. With the CIVVIS app, five computer opponents and all victories enabled, one can also race for Religion. Choose JackOfAllTrades for opponents that adapt to their position, or one of these specialties for every opponent.
+Choose Strongest for a focus on science and culture. With the CIVVIS app, five computer opponents and all victories enabled, one can also race for Religion. JackOfAllTrades and ForwardSettle share an adaptive plan and expand where a new city can pay for itself. ProdMaxxer builds industry before choosing a victory. You can also give every opponent one of these specialties.
 [list]
 [*]HolyRoller races for a religion and sends Apostles.
 [*]TouristTrap develops a cultural core and pursues tourism.

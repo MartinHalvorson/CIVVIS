@@ -1269,6 +1269,11 @@ local function heartbeat(age, missing, windows)
 		end },
 	}, { __index = _G })
 	run("CivvisSoloLive.lua", env)
+	for _, mode in ipairs({"foundry", "forward"}) do
+		env.GameConfiguration = {GetValue = function() return mode end}
+		assert(not env.CivvisSoloLive() and #seen == 0, "old app must leave the roster to AI fix")
+	end
+	env.CivvisControlConfig.SoloRoster = true
 	local active = env.CivvisSoloLive()
 	assert(next(open) == nil, "the ping left an orders database attached")
 	local count = #seen

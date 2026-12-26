@@ -488,6 +488,7 @@ local function winning(more)
     return race(more)
 end
 gets(shore(12), winning({points = 2}), LIBERTY .. " 7")
+gets(shore(12), race({lane="swing",job="CONGRESS",own=8}), LIBERTY .. " 7")
 gets(shore(12), winning({points = 16}), LIBERTY .. " 7")
 gets(again(shore(9, nil, 100)), winning({own = 19}), LIBERTY)
 gets(shore(12), winning({own = 15}), LIBRARY)
@@ -697,9 +698,10 @@ local function early(more)
     return more
 end
 local strong, weak = {now = "UNIT_WARRIOR", can = {SHOP}, pace = 30}, {now = "UNIT_WARRIOR", can = {SHOP}, pace = 20}
-for _, lane in ipairs({"holy", "tourist", "swing", "siege", "score", "moonshot"}) do
+for _, lane in ipairs({"holy", "tourist", "swing", "foundry", "score", "moonshot"}) do
     race({weak, strong}, early({lane = lane}), {nil, SHOP})
 end
+race({weak, strong}, early({lane = "siege"}), {nil, nil})
 race({strong, weak}, early(), {SHOP, nil})
 gets({now = "UNIT_WARRIOR", can = {FACTORY, PLANT}}, early(), FACTORY)
 gets({now = "UNIT_WARRIOR", can = {PLANT}}, early(), PLANT)
@@ -779,21 +781,39 @@ race({port, {can = {GRANTS}}, {can = {WORKS}}}, {job = "LAUNCH", people = koro},
 local all = direct({{can = {LIBRARY}}, {now = "UNIT_SETTLER", can = {LIBRARY}}, {can = {CAMPUS}, tiles = {3}}}, {turn = 50})
 assert(all[1] == LIBRARY and all[2] == nil and all[3] == CAMPUS .. " 3")
 
--- Schools come first for every opening, since most rivals end up in the space race: a Campus before
--- an Industrial Zone, a Holy Site or a Diplomatic Quarter, and those are left to Civ VI's own choice.
-for _, lane in ipairs({"moonshot", "tourist", "holy", "swing", "siege", "score"}) do
-    for _, job in ipairs({"FOUND", "INDUSTRY", "SIEGE", "CONGRESS"}) do
-        for _, other in ipairs({"DISTRICT_INDUSTRIAL_ZONE", "DISTRICT_HOLY_SITE", "DISTRICT_DIPLOMATIC_QUARTER"}) do
-            gets({can = {other, CAMPUS}, tiles = {1}}, {lane = lane, job = job}, CAMPUS .. " 1")
-            gets({can = {other}, tiles = {1}}, {lane = lane, job = job}, nil)
-        end
-        -- In peace soldiers and Encampments wait for a school whatever the opening.
-        for _, now in ipairs({"UNIT_WARRIOR", "DISTRICT_ENCAMPMENT", "BUILDING_BARRACKS"}) do
-            gets({now = now, can = {LIBRARY}}, {lane = lane, job = job}, LIBRARY)
-        end
+-- When a city could start a school or its specialty, the current
+-- job wins. An occupied queue, illegal tile or alarm still takes priority.
+do
+    for _, plan in ipairs({
+        {"holy", "FOUND", "DISTRICT_HOLY_SITE"}, {"holy", "TEMPLE", "DISTRICT_LAVRA"},
+        {"swing", "ENVOYS", "DISTRICT_DIPLOMATIC_QUARTER"}, {"siege", "MUSTER", "DISTRICT_ENCAMPMENT"},
+        {"siege", "AIR", "DISTRICT_AERODROME"}, {"foundry", "INDUSTRY", "DISTRICT_INDUSTRIAL_ZONE"},
+        {"moonshot", "INDUSTRY", "DISTRICT_INDUSTRIAL_ZONE"}, {"tourist", "TOUR", "DISTRICT_THEATER"}
+    }) do
+        local lane, job, district = unpack(plan)
+        local options = {lane=lane,job=job}
+        local choice = {can={district,CAMPUS},tiles={1}}
+        gets(choice, options, district .. " 1")
+        gets({can={district,LIBRARY},tiles={}}, options, LIBRARY)
+        gets({can={district,CAMPUS},tiles={1},now="UNIT_SETTLER"}, options, nil)
+        options.support = "GUARD"
+        gets(choice, options, nil)
     end
-    -- Nothing but Settlers and Civ VI's own orders before the fourth city, not even a Holy Site.
-    gets({can = {"DISTRICT_HOLY_SITE", CAMPUS}, tiles = {1}}, {lane = lane, job = "FOUND", count = 1, turn = 15}, nil)
+    local site = {can={"DISTRICT_HOLY_SITE",CAMPUS},tiles={1}}
+    gets(site,{lane="holy",job="FOUND",count=1,turn=15},nil)
+    gets(site,{lane="holy",job="FOUND",count=2,turn=15},"DISTRICT_HOLY_SITE 1")
+    gets(site,{lane="moonshot",job="CAMPUS"},CAMPUS.." 1")
+    local q = {can={"DISTRICT_DIPLOMATIC_QUARTER",LIBRARY},tiles={1}}
+    local built = direct({q,q},{lane="swing",job="ENVOYS",count=4})
+    assert(built[1]=="DISTRICT_DIPLOMATIC_QUARTER 1" and built[2]==LIBRARY)
+    gets({can={"BUILDING_BROADCAST_CENTER",LIBRARY}},{lane="tourist",job="TOUR"},"BUILDING_BROADCAST_CENTER")
+    gets({can={"BUILDING_FACTORY",LIBRARY}},{lane="foundry"},"BUILDING_FACTORY")
+    gets({can={"BUILDING_CONSULATE",LIBRARY}},{lane="swing"},"BUILDING_CONSULATE")
+    gets({can={"BUILDING_HANGAR",LIBRARY}},{lane="siege",job="AIR"},"BUILDING_HANGAR")
+    for _, now in ipairs({"UNIT_WARRIOR", "DISTRICT_ENCAMPMENT", "BUILDING_BARRACKS"}) do
+        gets({now=now,can={LIBRARY}}, {lane="siege",job="SIEGE"}, nil)
+        gets({now=now,can={LIBRARY}}, {lane="moonshot",job="CAMPUS"}, LIBRARY)
+    end
 end
 
 -- 7. Government Plaza (`DISTRICT_GOVERNMENT`) + Tier 1-3 Plaza buildings.
