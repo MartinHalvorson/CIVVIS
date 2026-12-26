@@ -150,7 +150,7 @@ const MOMENT_KINDS = [
    name: match => match[2], category: "People", place: true},
   {kicker: "Technology researched", test: /^(.+) researched (.+)$/, sound: "research",
    name: match => match[2], category: "Science", unlocks: "techs"},
-  {kicker: "Civic completed", test: /^(.+) adopted (.+)$/, sound: "civic",
+  {kicker: "Civic completed", test: /^(.+?) completed (?:the )?(.+) civic$/, sound: "civic",
    name: match => match[2], category: "Culture", unlocks: "civics"},
 ];
 let momentUnlocksRules = null, momentUnlocksIndex = null;
@@ -163,7 +163,7 @@ function momentUnlocks(table, name) {
   if (!byName) {
     byName = new Map();
     for (const [id, spec] of Object.entries(RULES?.[table] || {}))
-      byName.set(titleCase(id).toLowerCase(), spec);
+      byName.set(studyName(table, id).toLowerCase(), spec);
     momentUnlocksIndex.set(table, byName);
   }
   const spec = byName.get(name.toLowerCase());
@@ -687,3 +687,102 @@ function gameStatsHover(event) {
 }
 document.getElementById("winner")?.addEventListener("pointermove", gameStatsHover);
 document.getElementById("winner")?.addEventListener("pointerleave", gameStatsHover);
+
+// ------------------------------------------------------ the World Congress
+// Whom or what a World Congress resolution is aimed at: a civilization by its
+// seat's number, or an id the ruleset has a name for.
+const congressTarget = target => state.players[target] ? state.players[target].civ : titleCase(target);
+// What a side of a resolution does (`congress_words` of /rules).
+function congressWords(resolution, side, target) {
+  const sides = (RULES.congress_words || {})[resolution];
+  return sides ? sides[side === "B" ? 1 : 0].replaceAll("{}", congressTarget(target))
+    : `Option ${side}: ${congressTarget(target)}`;
+}
+// The ballot: a resolution each, with its target and how many votes to cast.
+// The engine offers every vote at the most the seat's Favor can buy, so the
+// page starts at the free one and prints what more would cost.
+const congressPicks = new Map();
+function pickBallot(resolution, field, value) {
+  congressPicks.set(resolution, {...congressPicks.get(resolution), [field]: value});
+  drawSide();
+  drawTurnLoop();
+}
+function congressBallots() {
+  const offered = new Map();
+  for (const vote of legalFor("congress_vote")) {
+    if (!offered.has(vote.resolution)) offered.set(vote.resolution, []);
+    offered.get(vote.resolution).push(vote);
+  }
+  return [...offered].map(([id, votes]) => {
+    const resolution = (state.congress?.resolutions || []).find(r => r.id === id);
+    const request = (state.pending_emergencies || []).find(e => id === `emergency:${e.id}`);
+    const about = request ? `: ${state.players[request.target]?.civ || `player ${request.target}`}` : "";
+    const picked = congressPicks.get(id) || {};
+    const most = votes[0].votes, bank = votes[0].cost || 0;
+    const price = n => most > 1 ? Math.round(bank * n * (n - 1) / (most * (most - 1))) : 0;
+    const cast = Math.min(most, Number(picked.votes) || 1);
+    const menu = (field, label, options, chosen) => `<label>${label} <select ` +
+      `onchange="pickBallot(${escapeAttr(JSON.stringify(id))}, '${field}', this.value)">` +
+      options.map(([value, words]) => `<option value="${escapeAttr(value)}"${String(value) === String(chosen)
+        ? " selected" : ""}>${escapeAttr(words)}</option>`).join("") + `</select></label>`;
+    const button = (vote, words) => vote ? `<button type="button" onclick="${escapeAttr(
+      `send(${JSON.stringify({type: "congress_vote", resolution: id, choice: vote.choice, votes: cast})})`)}">${words}</button>` : "";
+    const targets = [...new Set(votes.map(vote => vote.choice.slice(2)))];
+    const plain = targets.every(target => target === "support" || target === "oppose");
+    const target = targets.includes(picked.target) ? picked.target : targets[0];
+    const side = letter => {
+      const vote = votes.find(other => other.choice === `${letter}:${plain ? letter === "A" ? "support" : "oppose" : target}`);
+      return button(vote, plain ? letter === "A"
+        ? `<b>Support</b> It goes ahead if this side wins${request?.target === (state.me || {}).id ? "" : ", and you take part"}.`
+        : "<b>Oppose</b> It does not go ahead if this side wins."
+        : `<b>${letter}</b> ${escapeAttr(congressWords(id, letter, target))}`);
+    };
+    return `<div class="ballot"><div class="ballot-title">⚖ ${escapeAttr((resolution?.title || titleCase(id)) + about)}</div>` +
+      `<div class="ballot-menus">` +
+      (plain ? "" : menu("target", "Target", targets.map(value => [value, congressTarget(value)]), target)) +
+      menu("votes", "Cast", Array.from({length: most}, (_, i) => [i + 1,
+        `${i + 1} vote${i ? "s" : ""} · ${i ? `${price(i + 1)} Favor` : "free"}`]), cast) +
+      `</div>${side("A")}${side("B")}</div>`;
+  }).join("") + `<div class="action-sub">Favor spent on the side that loses comes back.</div>`;
+}
+// The resolutions the Congress has passed that still hold.
+function congressLaws() {
+  return (state.active_congress_effects || []).filter(law => law.expires > state.turn).map(law => ({
+    key: `${law.resolution}|${law.outcome}|${law.target}|${law.expires}`,
+    title: titleCase(law.resolution), turns: law.expires - state.turn,
+    words: congressWords(law.resolution, law.outcome, law.target)}));
+}
+// Civ 6's names for a Spy's four levels. The engine counts them from 0.
+const SPY_RANKS = ["Recruit", "Agent", "Secret Agent", "Master Spy"];
+function spyRank(spy) {
+  const level = Math.min(Math.max(Number(spy.level) || 0, 0), 3);
+  return `Level ${level + 1} of 4 · ${SPY_RANKS[level]}`;
+}
+// What a mission does when it succeeds (src/game/espionage.rs, `apply_spy_mission_effect`).
+const SPY_MISSIONS = {
+  gain_sources: "Makes your later missions in this city likelier to succeed, for a time.",
+  listening_post: "Shows you more of what this player is doing while it runs.",
+  counterspy: "Guards this district and the ones beside it from enemy Spies.",
+  fabricate_scandal: "The rival with the most Envoys here loses 2, and 1 more for each level above the first.",
+  siphon_funds: "Steals the Gold this city earns while the mission runs.",
+  steal_tech_boost: "Takes a Eureka for a technology they have and you do not.",
+  great_work_heist: "Steals a Great Work from this city.",
+  sabotage_production: "Pillages every building in the Industrial Zone.",
+  recruit_partisans: "Rebels appear around this city and attack it.",
+  foment_unrest: "This city loses 15 Loyalty, and 5 more for each level above the first.",
+  neutralize_governor: "Its Governor has to leave and cannot serve for a few turns.",
+  disrupt_rocketry: "Pillages the Spaceport.",
+  breach_dam: "Pillages the Dam and floods the river below it.",
+};
+// One mission on offer: its button, its length and odds, and what it does. A
+// Counterspy is offered once for each district, so its button names the one.
+function spyMissionRow(offer) {
+  const tile = offer.mission === "counterspy" && TMAP.get(key(offer.target));
+  const where = tile ? `: ${titleCase(tile.district || "city_center")}` : "";
+  const terms = [
+    typeof offer.odds === "number" ? `${Math.round(offer.odds * 100)}% to succeed` : "",
+    offer.turns ? `${offer.turns} turn${offer.turns === 1 ? "" : "s"}` : "",
+  ].filter(Boolean).join(" · ");
+  return `<div class="spy-mission">${empireAct(offer, `⚙ ${titleCase(offer.mission)}${where}`, "primary")}` +
+    `<span>${terms ? `<b>${terms}.</b> ` : ""}${SPY_MISSIONS[offer.mission] || ""}</span></div>`;
+}

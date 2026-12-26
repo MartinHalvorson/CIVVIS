@@ -25,6 +25,7 @@
 
 use super::*;
 use crate::name::Name;
+use crate::pedia::with_article;
 
 /// One outstanding request, as stored on the civilization that owes it.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -477,8 +478,8 @@ impl Game {
                     pid,
                     "CityState",
                     format!(
-                        "completed {state}'s {} and earned an Envoy there",
-                        Self::quest_name(&quest.kind)
+                        "finished {state}'s quest ({}) and earned an Envoy there",
+                        self.quest_description(&quest).trim_end_matches('.')
                     ),
                     self.player_city_ids(minor)
                         .first()
@@ -513,8 +514,8 @@ impl Game {
             "clear_barbarian_camp" => {
                 "Destroy one Barbarian Outpost within 5 tiles of the city.".to_string()
             }
-            "train_unit_type" => format!("Train a {} military unit.", pretty(&quest.target)),
-            "zone_district_type" => format!("Construct a {} district.", pretty(&quest.target)),
+            "train_unit_type" => format!("Train {}.", with_article(&quest.target)),
+            "zone_district_type" => format!("Build {} district.", with_article(&quest.target)),
             "trigger_tech_boost" => format!(
                 "Trigger the Eureka moment for the {} technology.",
                 pretty(&quest.target)

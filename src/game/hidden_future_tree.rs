@@ -71,8 +71,8 @@ struct ShownTree {
     guess: usize,
     /// The seat, and all of the seat that decides what it is shown.
     seat: usize,
-    techs: BTreeSet<Name>,
-    boosted: BTreeSet<Name>,
+    techs: NameSet,
+    boosted: NameSet,
     observations: BTreeMap<Name, Vec<Name>>,
     eligibility: Arc<BTreeMap<usize, BTreeMap<Name, bool>>>,
     /// The planning rules that came of it, and the shown nodes.

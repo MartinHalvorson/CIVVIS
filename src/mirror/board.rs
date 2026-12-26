@@ -123,6 +123,7 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
                 tile.coastal_lowland = 0;
                 tile.flooded = false;
                 tile.submerged = false;
+                tile.still_walked = false;
                 tile.drought = false;
                 tile.storm = None;
                 tile.fallout_until = 0;
@@ -220,6 +221,7 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
             // generated value rather than to keep it.
             tile.flooded = false;
             tile.submerged = false;
+            tile.still_walked = false;
             tile.drought = false;
             tile.storm = None;
             tile.fallout_until = 0;

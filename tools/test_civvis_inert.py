@@ -47,7 +47,20 @@ class DuplicateKeys(unittest.TestCase):
 class ProductionSources(unittest.TestCase):
     def sources(self, files):
         with tree({f"src/{name}": text for name, text in files.items()}) as root:
-            return inert.production_sources(Path(root) / "src")
+            return inert.production_sources(Path(root))
+
+    def test_a_crate_ships_too_and_its_test_modules_are_its_own(self):
+        with tree({
+            "src/a.rs": "#[cfg(test)]\nmod wall;\n",
+            "src/wall.rs": "fn w() {}\n",
+            "crates/rules/src/lib.rs": "fn r() {}\n",
+            "crates/rules/src/wall.rs": "fn w() {}\n",
+            "crates/rules/tests/all.rs": "fn t() {}\n",
+        }) as root:
+            self.assertEqual(
+                sorted(inert.production_sources(Path(root))),
+                ["crates/rules/src/lib.rs", "crates/rules/src/wall.rs", "src/a.rs"],
+            )
 
     def test_every_shape_of_test_code_is_dropped(self):
         found = self.sources(
@@ -135,6 +148,40 @@ class AuditNames(unittest.TestCase):
         self.assertEqual(inert.audit_names("x", {}, set(), {"gone": "y"}), ["gone"])
 
 
+class BothRulesets(unittest.TestCase):
+    """The game's rules and the league's changes to them ship together."""
+
+    def test_a_folder_is_read_without_its_manifest(self):
+        card = '{"siege": {"effects": {"siege_production_pct": 50}}}'
+        manifest = '{"effects": {"name": 1}}'
+        with tree({"league/policies.json": card, "league/mod.json": manifest}) as root:
+            keys = inert.effect_keys(Path(root) / "league")
+            self.assertEqual(keys, {"siege_production_pct": {"league/policies.json"}})
+            self.assertIn("siege", inert.data_strings(Path(root) / "league"))
+
+    def test_the_league_ships_effects_of_its_own(self):
+        game, league = (set(inert.effect_keys(root)) for root in inert.SHIPPED_RULES)
+        self.assertGreater(len(game), 500)
+        self.assertIn("siege_production_pct", league - game)
+
+    def test_a_prefix_in_a_constant_is_a_consumer(self):
+        source = '''
+            pub const BUILDING: &str = "building_yield:";
+            pub const DISTRICT: &str = "city_yield_with:";
+            pub const NOBODYS: &str = "nobody_reads:";
+            format!("{BUILDING}{building}:{kind}");
+            key.strip_prefix(crate::rules::DISTRICT)?;
+        '''
+        templates = inert.format_templates(source)
+        for key, read in (
+            ("building_yield:armory:science", True),
+            ("city_yield_with:campus:food", True),
+            ("nobody_reads:campus:food", False),
+            ("yield_with:campus:food", False),
+        ):
+            self.assertEqual(any(at.match(key) for at in templates), read, key)
+
+
 class TheRealTree(unittest.TestCase):
     """Floors: a scrape that broke would otherwise look like a clean tree."""
 
@@ -150,6 +197,9 @@ class TheRealTree(unittest.TestCase):
 
     def test_the_effect_scrape_still_sees_the_engine(self):
         self.assertGreater(len(inert.effect_reads(self.sources)), 500)
+
+    def test_the_rules_crate_is_read(self):
+        self.assertIn("crates/civvis-rules/src/rules.rs", self.sources)
 
     def test_test_only_modules_are_not_scanned(self):
         self.assertNotIn("src/game/victory_conditions.rs", self.sources)

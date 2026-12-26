@@ -4,6 +4,7 @@
 //! POST /action, POST /travel, POST /step, POST /autoplay, POST /view,
 //! POST /spectator-status, POST /next-game-settings, POST /new,
 //! POST /supervisor-new.
+use crate::name_set::NameSet;
 use crate::shared_sort::SharedSort;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
@@ -472,6 +473,9 @@ pub(crate) fn offered_cost(game: &Game, action: &Action) -> Option<f64> {
             city,
             item: item @ (crate::game::Item::Repair { .. } | crate::game::Item::Product { .. }),
         } => Some(game.item_cost_for_city(0, *city, item)),
+        // Favor: the first vote is free and each one after it costs more.
+        Action::CongressVote { votes, .. } => Some(game.congress_vote_cost(*votes)),
+        Action::LevyMilitary { player } => game.levy_cost(0, *player),
         _ => None,
     }
 }
@@ -851,7 +855,7 @@ impl ChronicleSnapshot {
                 (unit.id, unit.owner)
             })
             .collect();
-        let tree_era = |nodes: &BTreeSet<Name>, technology: bool| {
+        let tree_era = |nodes: &NameSet, technology: bool| {
             nodes
                 .iter()
                 .filter_map(|node| {
@@ -3167,6 +3171,17 @@ impl Session {
             for (row, action) in rows.iter_mut().zip(&legal) {
                 if let Some(cost) = offered_cost(&self.game, action) {
                     row["cost"] = json!(cost);
+                }
+                if let Action::SpyMission {
+                    spy,
+                    mission,
+                    target,
+                } = action
+                {
+                    if let Some((turns, odds)) = self.game.spy_offer_terms(*spy, mission, *target) {
+                        row["turns"] = json!(turns);
+                        row["odds"] = json!(odds);
+                    }
                 }
             }
         }

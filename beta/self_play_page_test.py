@@ -395,7 +395,8 @@ class Slot(unittest.TestCase):
 
     def test_the_intro_names_both_kinds_of_tournament(self):
         intro = re.search(r'<p class="intro">(.*?)</p>', PAGE, re.S)[1]
-        self.assertIn("against the game&#8217;s own AI, or CIVVIS against itself in the simulator.", intro)
+        self.assertIn("<cite>Civilization VI</cite> against the built-in AI or mods", intro)
+        self.assertIn("CIVVIS strategies against each other in the simulator", intro)
 
     def test_a_victory_has_the_colour_charts_gives_it(self):
         for kind in self_play_page.VICTORIES:

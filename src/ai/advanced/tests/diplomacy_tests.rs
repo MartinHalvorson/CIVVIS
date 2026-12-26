@@ -2897,3 +2897,156 @@ fn low_treasury_routed_seat_offers_and_prices_peace_gpt_tribute() {
         "Domination seat still refuses GPT tribute from its campaign target"
     );
 }
+
+fn surplus_market_board(turn: u32) -> Game {
+    let mut game = Game::new_full(2, 24, 16, 77_911, 200, 0, false);
+    game.record_contact(0, 1);
+    game.turn = turn;
+    for pid in 0..2 {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.found_city_for(pid, game.units[&settler].pos, None);
+        game.players[pid].gold = 500.0;
+        game.players[pid].diplomatic_favor = 100.0;
+        for cid in game.player_city_ids(pid) {
+            game.cities.get_mut(&cid).unwrap().pop = 6;
+            for pos in game.cities[&cid].owned_tiles.clone() {
+                let tile = game.map.tiles.get_mut(&pos).unwrap();
+                tile.resource = None;
+                tile.improvement = None;
+                tile.pillaged = false;
+            }
+        }
+    }
+    for (pid, resource) in [(0, "silk"), (1, "wine")] {
+        let plots: Vec<Pos> = game
+            .player_city_ids(pid)
+            .into_iter()
+            .flat_map(|cid| game.cities[&cid].owned_tiles.clone())
+            .filter(|pos| game.city_at(*pos).is_none())
+            .take(2)
+            .collect();
+        assert_eq!(plots.len(), 2);
+        for pos in plots {
+            let tile = game.map.tiles.get_mut(&pos).unwrap();
+            tile.resource = Some(Name::new(resource));
+            tile.improvement = Some(crate::name!("plantation"));
+        }
+    }
+    game
+}
+
+#[test]
+fn surplus_market_clears_multiple_deals_every_two_turns_and_preserves_legacy() {
+    let base = surplus_market_board(2);
+    assert!(
+        base.quick_deals(0).len() >= 2,
+        "fixture must expose multiple surplus quick deals"
+    );
+
+    // Frozen legacy AI stays inactive off the 6-turn cadence.
+    let mut legacy_game = base.clone();
+    AdvancedAi::legacy().strategic_bilateral_trade(
+        &mut legacy_game,
+        0,
+        None,
+        GrandStrategy::Science,
+    );
+    assert!(
+        legacy_game.active_trade_deals.is_empty()
+            && legacy_game.players[0].diplomatic_favor == 100.0,
+        "legacy AI must not trade off the 6-turn cadence"
+    );
+
+    // Modern AI clears multiple surplus deals on a 2-turn cadence (duplicate luxury,
+    // missing amenity luxury, and non-Diplomatic Favor).
+    let mut modern_game = base;
+    AdvancedAi::targeting(VictoryTarget::Science).strategic_bilateral_trade(
+        &mut modern_game,
+        0,
+        None,
+        GrandStrategy::Science,
+    );
+    let deals_closed = modern_game.active_trade_deals.len()
+        + usize::from(modern_game.players[0].diplomatic_favor < 100.0);
+    assert!(
+        deals_closed >= 2,
+        "modern seat should clear multiple surplus deals in one cycle, closed {deals_closed}"
+    );
+
+    // A live board keeps the one deal of the 6-turn cadence and nothing between:
+    // its own market turns are in `civvis_orders/luxury_market.rs`.
+    for (turn, trades) in [(2, 0), (6, 1)] {
+        let mut live_game = surplus_market_board(turn);
+        let observed_pos = live_game.cities[&live_game.player_city_ids(0)[0]].pos;
+        std::sync::Arc::make_mut(&mut live_game.host_observed).insert(observed_pos);
+        let logged = |game: &Game| {
+            game.log
+                .iter()
+                .filter(|(_, act)| matches!(act, Action::Trade { .. }))
+                .count()
+        };
+        let before = logged(&live_game);
+        AdvancedAi::targeting(VictoryTarget::Science).strategic_bilateral_trade(
+            &mut live_game,
+            0,
+            None,
+            GrandStrategy::Science,
+        );
+        assert_eq!(logged(&live_game) - before, trades, "live turn {turn}");
+    }
+}
+
+#[test]
+fn diplomacy_seat_protects_favor_from_bilateral_sales() {
+    for turn in [2, 6] {
+        let mut base = surplus_market_board(turn);
+        // Seat 1 values Diplomatic Favor higher (higher DVP), creating a genuine
+        // mutually profitable Favor quote (`>= 2.0` utility each) while duplicate
+        // luxuries are absent.
+        base.players[1].dvp = 14;
+        for pid in 0..2 {
+            for cid in base.player_city_ids(pid) {
+                for pos in base.cities[&cid].owned_tiles.clone() {
+                    let tile = base.map.tiles.get_mut(&pos).unwrap();
+                    tile.resource = None;
+                    tile.improvement = None;
+                }
+            }
+        }
+        assert!(
+            base.quick_deals(0).iter().any(|d| d.direction == "sell"
+                && d.category == "favor"
+                && d.my_value >= 2.0
+                && d.partner_value >= 2.0),
+            "fixture must offer a mutually beneficial favor sale at turn {turn}"
+        );
+
+        let mut diplo_game = base.clone();
+        AdvancedAi::targeting(VictoryTarget::Diplomacy).strategic_bilateral_trade(
+            &mut diplo_game,
+            0,
+            None,
+            GrandStrategy::Diplomacy,
+        );
+        assert_eq!(
+            diplo_game.players[0].diplomatic_favor, 100.0,
+            "Diplomacy seat must protect Diplomatic Favor from bilateral sales at turn {turn}"
+        );
+
+        let mut sci_game = base;
+        AdvancedAi::targeting(VictoryTarget::Science).strategic_bilateral_trade(
+            &mut sci_game,
+            0,
+            None,
+            GrandStrategy::Science,
+        );
+        assert!(
+            sci_game.players[0].diplomatic_favor < 100.0,
+            "non-Diplomacy seat should sell surplus Favor at turn {turn}"
+        );
+    }
+}

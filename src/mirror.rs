@@ -33,6 +33,7 @@
 //! `ValueNet::load` is a single cwd-relative read. A translation table that
 //! silently comes back empty would put the simulator on ground that does not
 //! exist, which is a worse failure than any of those.
+use crate::name_set::NameSet;
 use crate::shared_sort::SharedSort;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -59,6 +60,7 @@ mod era_history;
 pub use era_history::EraClock;
 mod great_people;
 use great_people::*;
+mod emergencies;
 mod great_commanders;
 mod great_people_used;
 mod host_deaths;
@@ -7509,6 +7511,7 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             ("great_person_points", BOTH, step_great_person_points),
             ("great_people_used", BOTH, great_people_used::apply),
             ("great_commanders", BOTH, great_commanders::apply),
+            ("emergencies", BOTH, emergencies::apply),
             ("strategic_stockpiles", BOTH, step_strategic_stockpiles),
             ("player_ages", BOTH, step_player_ages),
             ("host_congress", BOTH, step_host_congress),
@@ -8085,6 +8088,8 @@ fn step_host_climate(ctx: &mut HostStepCtx<'_>) {
             }
             if let Some(submerged) = plot.submerged {
                 tile.submerged = submerged;
+                // The host does not say whether it has changed hands since.
+                tile.still_walked = submerged;
             }
             tile.fallout_until = plot.fo.unwrap_or(0);
         }
@@ -9887,7 +9892,7 @@ impl LiveMirror {
                 self.game.players[0].religion_beliefs.push(belief);
             }
         }
-        let mut policies = std::collections::BTreeSet::new();
+        let mut policies = NameSet::new();
         for civ6 in &state.policies {
             if let Some(name) = civvis_node_name(&self.game.rules.policies, civ6, "POLICY_") {
                 policies.insert(crate::name::Name::new(&name));

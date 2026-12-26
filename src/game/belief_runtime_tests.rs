@@ -122,12 +122,22 @@ fn a_lost_scout_is_replaced() {
     for scout in scouts(&game) {
         game.remove_unit(scout);
     }
+    // A turn of the Barbarians, with nobody from another camp about: a Scout of
+    // theirs looks round and takes a Builder it meets.
+    let turn = |game: &mut Game| {
+        for unit in game.player_unit_ids(barbarian) {
+            if game.barbarian_unit_home(unit) != Some(camp) {
+                game.remove_unit(unit);
+            }
+        }
+        game.turn += 1;
+        game.barbarian_phase();
+    };
     let mut waited = 0;
     while scouts(&game).is_empty() {
         waited += 1;
         assert!(waited < 100, "the camp never raised another Scout");
-        game.turn += 1;
-        game.barbarian_phase();
+        turn(&mut game);
     }
     assert_eq!(scouts(&game).len(), 1);
     assert_eq!(game.units[&scouts(&game)[0]].owner, barbarian);
@@ -141,16 +151,14 @@ fn a_lost_scout_is_replaced() {
         .map(|near| game.spawn_unit("builder", 0, near))
         .collect();
     for _ in 0..100 {
-        game.turn += 1;
-        game.barbarian_phase();
+        turn(&mut game);
         assert!(scouts(&game).is_empty(), "raised on top of a Builder");
     }
     for builder in builders {
         game.remove_unit(builder);
     }
     for _ in 0..100 {
-        game.turn += 1;
-        game.barbarian_phase();
+        turn(&mut game);
     }
     assert_eq!(scouts(&game).len(), 1);
 }
@@ -2337,6 +2345,13 @@ fn founder_unity_combat_and_loyalty_beliefs_use_runtime_city_state() {
     let warrior = game.spawn_unit("warrior", 0, game.cities[&cities[1]].pos);
     game.players[0].religion_beliefs = vec!["just_war".into()];
     assert_eq!(game.unit_unembarked_strength(&game.units[&warrior]), 30.0);
+    // A friend's or a client's city is as foreign as an enemy's.
+    game.players[0].envoys = vec![(1, 6)];
+    game.players[0].friends_until.insert(1, game.turn + 30);
+    assert_eq!(game.suzerain_of(1), Some(0));
+    assert_eq!(game.unit_unembarked_strength(&game.units[&warrior]), 30.0);
+    game.players[0].envoys = vec![(1, 1)];
+    game.players[0].friends_until.clear();
     game.relocate(warrior, game.cities[&cities[0]].pos);
     game.players[0].religion_beliefs = vec!["defender_of_the_faith".into()];
     assert_eq!(game.unit_unembarked_strength(&game.units[&warrior]), 25.0);
@@ -2595,11 +2610,9 @@ fn god_of_war_pays_half_a_kills_strength_within_eight_of_any_holy_site() {
 }
 
 /// God of Healing lifts the rate on the Holy Site's own plot and the ring
-/// around it (`MinRange 0`), and only for the empire that owns the district —
-/// the shipped text says "your Holy Site district", which the requirement set
-/// does not spell out.
+/// around it (`MinRange 0`), whoever owns the district.
 #[test]
-fn god_of_healing_lifts_the_rate_beside_our_own_holy_site() {
+fn god_of_healing_lifts_the_rate_beside_any_working_holy_site() {
     let (mut game, cities) = game_with_capitals(91_850);
     let holy_site = place_district(&mut game, cities[0], "holy_site");
     let beside = game
@@ -2629,17 +2642,15 @@ fn god_of_healing_lifts_the_rate_beside_our_own_holy_site() {
     assert_eq!(healed[1] - bare[1], 30, "and every plot adjacent to it");
     assert_eq!(healed[2] - bare[2], 0, "and nothing further out");
 
-    // A rival's Holy Site is not ours, and the belief says "your".
+    // The game's test does not ask whose it is, only that it works.
     let (mut rival, cities) = game_with_capitals(91_851);
     let theirs = place_district(&mut rival, cities[1], "holy_site");
     let ours = rival.spawn_test_unit("warrior", 0, theirs);
     let bare = rival.unit_heal_rate(ours);
     rival.players[0].pantheon = Some("god_of_healing".to_string());
-    assert_eq!(
-        rival.unit_heal_rate(ours) - bare,
-        0,
-        "a rival's Holy Site does not heal our army"
-    );
+    assert_eq!(rival.unit_heal_rate(ours) - bare, 30);
+    rival.map.tiles.get_mut(&theirs).unwrap().pillaged = true;
+    assert_eq!(rival.unit_heal_rate(ours), bare);
 }
 
 #[test]

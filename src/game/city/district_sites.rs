@@ -718,7 +718,7 @@ impl Game {
         let slot_slice = self.map.tiles.slot_slice();
         let adj = self.map.cached_neighbor_indices();
         let city_slots = self.city_by_pos.slots().as_slice();
-        let city_is_capital = self.city_capital_flag(city);
+        let city_is_capital = self.city_has_palace(city);
 
         with_site_rule_tables(&self.rules, |stables| {
             for &pos in &city.owned_tiles {
@@ -960,7 +960,7 @@ impl Game {
                                 flags |= SITE_ADJ_OWN_CAPITAL;
                             }
                         } else if self.cities.owner_of(adj_cid) == Some(city.owner)
-                            && self.city_capital_flag(&self.cities[&adj_cid])
+                            && self.city_has_palace(&self.cities[&adj_cid])
                         {
                             flags |= SITE_ADJ_OWN_CAPITAL;
                         }
@@ -2087,7 +2087,7 @@ impl Game {
                             .get_index(ni as usize)
                             .is_some_and(|candidate| {
                                 self.cities[&candidate].owner == city.owner
-                                    && self.city_capital_flag(&self.cities[&candidate])
+                                    && self.city_has_palace(&self.cities[&candidate])
                             })
                     }),
                     WonderPlacement::LakeAdjacentLand => nbrs_slice
@@ -2175,7 +2175,7 @@ impl Game {
                 WonderPlacement::AdjacentCapital => neighbors.iter().any(|neighbor| {
                     self.city_at(*neighbor).is_some_and(|candidate| {
                         self.cities[&candidate].owner == city.owner
-                            && self.city_capital_flag(&self.cities[&candidate])
+                            && self.city_has_palace(&self.cities[&candidate])
                     })
                 }),
                 WonderPlacement::PanamaCanal => {

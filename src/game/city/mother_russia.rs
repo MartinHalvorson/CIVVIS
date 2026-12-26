@@ -80,7 +80,8 @@ impl Game {
             let Some((_, pos)) = cheapest else {
                 return;
             };
-            self.map.tiles.get_mut(&pos).unwrap().owner_city = Some(cid);
+            let claimed = self.map.tiles.get_mut(&pos).unwrap();
+            claimed.change_hands(Some(cid));
             self.cities.get_mut(&cid).unwrap().owned_tiles.push(pos);
         }
     }
