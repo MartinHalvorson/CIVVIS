@@ -1,6 +1,7 @@
 -- The interface half of CivvisSolo.lua: only this side can write the slot table
 -- and press End Turn, and it watches for a turn nobody closes.
 -- Ships in one file with CivvisSoloLive.lua
+-- Ships in one file with CivvisSoloEmbedded.lua (verified Workshop build only)
 local cfg = CivvisControlConfig or {};
 local X = ExposedMembers;
 local function clock()
@@ -181,6 +182,8 @@ if ContextPtr.SetShutdown then
 	ContextPtr:SetShutdown(function()
 		endView();
 		if X.CivvisSoloMark == thisMark then
+			if cfg.SoloEmbedded == true then CivvisEmbedded.shutdown(); end
+			X.CivvisRivalsEngine, X.CivvisRivalsAppLane = nil, nil;
 			X.CivvisHandicapReports, X.CivvisHandicapRelayed = nil, nil;
 		end
 	end);
@@ -724,6 +727,7 @@ ContextPtr:SetUpdate(function(dt)
 	end
 	if told ~= nil and told ~= open then told = nil; Controls.Notice:SetHide(true); end
 	if type(open) ~= "table" then
+		if cfg.SoloEmbedded == true then CivvisEmbedded.advance(nil, dt); end
 		since, seat = nil, nil;
 		if home() == nil then return; end
 		pcall(unheard, dt);
@@ -734,6 +738,7 @@ ContextPtr:SetUpdate(function(dt)
 	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,
 	-- until the person leaves or plays on (single-20261224T124449Z t140).
 	if shows("EndGameMenu") then return; end
+	if cfg.SoloEmbedded == true and CivvisEmbedded.advance(open, dt) then since = clock(); end
 	-- Whatever goes wrong in a talk, the turn is still ended.
 	busy = hold(open, dt) or busy;
 	if not busy then
@@ -859,12 +864,35 @@ local function aliveSeats(list)
 	return table.concat(alive, ",");
 end
 
+-- Both transports use the Workshop's original computer order and
+-- current saved specialties. Only these seats may be assigned. Never
+-- let another draw, or an old database reply, change this game's plans.
+local function workshopGoals(list, lineup)
+	local rows, saved, adaptive = {}, {}, false;
+	for i, id in ipairs(list) do
+		local ok, name, assigned = pcall(X.CivvisRivalsAgent, id, list);
+		if not ok or not assigned or not cfg.SoloDeploymentLanes[name]
+				or name == "forward" or name == "foundry" then return; end
+		rows[i] = string.format('"%d":"%s"', id, name);
+		if name == "jack" then adaptive = true; else saved[id] = name; end
+	end
+	X.CivvisSoloPlans = saved;
+	local seats = "{" .. table.concat(rows, ",") .. "}";
+	-- Older named apps read saved specialties, but cannot express an
+	-- adaptive seat alongside them. Their explicit roster format can.
+	-- Only the message to those apps needs that spelling.
+	if cfg.SoloSharedDeal ~= true and adaptive and next(saved) then
+		return "site", ',"selected_lineup":"' .. lineup .. '","site_agents":' .. seats;
+	end
+	return lineup, ',"complete_plans":true,"saved_plans":' .. seats;
+end
+
 -- One line for the CIVVIS program: which seats it is to play in this game, and what it
 -- needs to share the races out between them (civ6_solo.py, `share_out`). The seed names
 -- the game, so a save goes on with the goals it had. Without these the seats still play.
 local function announce(list, lineup, agents)
 	local races = agents or "";
-	if lineup == "mixed" or lineup == "strong" or lineup == "split" then
+	if not agents and (lineup == "mixed" or lineup == "strong" or lineup == "split") then
 		pcall(function()
 			local saved = {};
 			for _, id in ipairs(list) do
@@ -943,10 +971,15 @@ local function start()
 	X.CivvisSoloWelcome, X.CivvisSoloWooed = nil, nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
 	local found, list, others, lineup = rivals();
-	-- The seats' agents load only beside the program (CivvisSoloAgent{seat}.lua). It
-	-- was not there when this game loaded, so no seat has one: Civ VI and the mod's
-	-- own AI play them all until the game is loaded again.
+	-- Only reserve seats for a working controller. Without one, the
+	-- game's own AI and the mod play them until the next load.
 	if not CivvisSoloLive() then return; end
+	if cfg.SoloEmbedded == true then
+		if #list == 0 or not CivvisEmbedded.start(list) then return; end
+		X.CivvisSoloSeats, rest = found, others;
+		standIn();
+		return true;
+	end
 	-- Take the mod's deal, including the plans saved before a Workshop
 	-- update. A partial read must leave *all* rivals with the mod.
 	local agents;
@@ -965,6 +998,15 @@ local function start()
 			rows[i] = string.format('"%d":"%s"', id, bySeat[id]);
 		end
 		agents = ',"site_agents":{' .. table.concat(rows, ",") .. '}';
+	elseif #list > 0 and cfg.SoloNamed == true and type(cfg.SoloDeploymentLanes) == "table"
+			and (not lineup or lineup == "mixed" or lineup == "strong" or lineup == "split") then
+		-- A save predating the selector and the Site deal used Mixed.
+		lineup, agents = workshopGoals(list, lineup or "mixed");
+		if not agents then
+			X.CivvisRivalsEngine = "missing plan";
+			pcall(function() Automation.Log("CIVVIS_SOLO missing Workshop assignment\n"); end);
+			return;
+		end
 	end
 	-- Identify this load without using the game's random stream. A failed
 	-- read leaves the rivals with the game until the next load callback.
@@ -996,6 +1038,7 @@ local function show()
 			playing = found == true;
 		else
 			X.CivvisSoloSeats, X.CivvisAiFixRest, rest = {}, nil, nil;
+			if cfg.SoloEmbedded == true then X.CivvisRivalsEngine = "unavailable"; end
 			pcall(function() Automation.Log("CIVVIS_SOLO start failed: " .. tostring(found) .. "\n"); Automation.Log("CIVVIS_SOLO .\n"); end);
 		end
 	end

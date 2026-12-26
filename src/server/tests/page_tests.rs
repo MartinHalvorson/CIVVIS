@@ -2943,7 +2943,7 @@ fn the_strategy_panel_is_shown_in_every_view() {
         .contains("if (!fullMapSpectator && !watchingBattlefield() && (SPEC || govs.length"));
     assert!(EMBEDDED_INDEX.contains(".sort((a, b) => b.score - a.score || a.id - b.id)"));
     assert!(EMBEDDED_INDEX.contains(
-        "class=\"diplomacy-rank\" data-hud-col=\"rank\" title=\"Score rank ${rank}\">#${rank}"
+        "class=\"diplomacy-rank\" data-hud-col=\"rank\" title=\"Score rank ${rank}${known}\">#${rank}"
     ));
 }
 

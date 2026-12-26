@@ -1170,6 +1170,16 @@ probe:
 The batch's closing lines say which of the three ran and how many yields the
 views answered from what they had kept.
 
+**Beside a live game.** While Civilization VI plays a recorded game on the same
+computer (a run's `events.jsonl` under `~/civvis-civ6-runs` grew in the last
+five minutes), every batch there shares one set of places, six fewer than the
+computer has cores, and each simulated game waits for one
+(`src/bin/gene_screen/room.rs`). Civ VI's worker threads get a core only when
+nothing else wants one: on 2026-12-26 four batches of four jobs held all 16
+cores, and a filmed turn went from 90 seconds to nine minutes. The rows are the
+same and `secs` does not count the wait. `CIVVIS_GAME_PLACES=0` turns it off for
+a batch, and another number is the places there are.
+
 ## The rows file
 
 The first line is a header (`kind: header`, the gene order, the screened set,
@@ -3365,6 +3375,14 @@ recorded barbarian rungs. Historical headers without that field remain
 explicitly unrecorded, not retroactively labeled Deity. Keep existing
 Immortal batches separate from new Emperor-default batches.
 
+`--barbarian-difficulty RUNG` (2026-12-26) plays the Barbarians at another rung,
+for a probe that stands for a table below Deity. A batch played with it is a
+probe: the ledger does not take it. At the filmed Hot Seat tables, which play
+Prince, 30 of our seats lost 0.83 Builders and 0.17 Settlers each to Barbarians
+in a whole game. The same line-up on 80 simulated maps had lost 3.97 and 0.62 by
+turn 151 with Deity Barbarians, and 2.70 and 0.48 with Prince ones, which also
+killed half as many of our units (1.7 against 3.4 a seat).
+
 **What the Deity rung means changed on 2026-12-13.** Until then it set the
 raid band and the spawn rate, and the Barbarians fought with the first half of
 the leading seat's technology count: on a board of six Prince seats, whose
@@ -3568,6 +3586,13 @@ most of the games that went to the tally. King, against 15 live duels:
 | The rival's wonders, turn 100 / 150 / 200 | 4.3 / 9.1 / 13.8 | 0.2 / 1.5 / 4.8 | 5.0 / 10.9 / 17.2 |
 | The rival's army, turn 50 / 100 / 150 | 220 / 583 / 901 | 316 / 785 / 1,197 | 239 / 669 / 1,042 |
 | Our wins | 5 of 15 (33%) | 189 of 300 (63%) | 380 of 900 (42%) |
+
+**The seat's opening (2026-12-26).** Until this date `rhai-5-live` gave the seat
+its Deity opening at King, Emperor and Immortal too: Oligarchy first and four
+Archers (`outgunned-seat-opens-armed`), where the live seat takes the Classical
+Republic. The rule asks for a rival 4 Combat Strength above us, and it read the
+rung's own 1 to 3 together with the 3 this mod adds. Every King and Emperor
+figure in this section is from such games. Deity games were right.
 
 **Screen at King.** The seat wins 19 of 300 at Emperor (6%) and 0 of 60 at
 Deity; live it won 0 of 28 and 0 of 45. A King game costs about 6 core-seconds.

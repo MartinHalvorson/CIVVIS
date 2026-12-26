@@ -1,0 +1,99 @@
+//! The host retains the same observations across a change of journal offsets.
+
+use super::*;
+use crate::mirror::{
+    append_embedded_events, events_generation, line_ranges_containing, Snapshot, SnapshotPrefix,
+};
+use std::path::Path;
+
+fn log() -> std::rc::Rc<String> {
+    EVENTS_READ.with(|cell| cell.borrow().as_ref().unwrap().text.clone())
+}
+
+#[test]
+fn retirement_preserves_the_snapshot_active_board_refusals_and_dormant_ledgers() {
+    let path = Path::new("/seat/events.jsonl");
+    let terrain = "{\"kind\":\"tiles\",\"turn\":3,\"plots\":[]}\r\n";
+    let before = "{\"kind\":\"order_refused\",\"turn\":3,\"why\":\"denied\"}\n";
+    let board = "{\"kind\":\"state\",\"turn\":3,\"run\":\"one\",\"gold\":88,\"frame\":1,\"unit_maintenance_discount\":0}\n";
+    let after = "{\"kind\":\"combat\",\"turn\":3}\n";
+    let next = "{\"kind\":\"state\",\"turn\":4,\"gold\":100}\n";
+    let raw = [terrain, before, board, after, next].concat();
+    append_embedded_events(path, &raw, true);
+    let raw = log();
+    let generation = events_generation(path, &raw).unwrap();
+    SNAPSHOT_PREFIX.with(|cell| {
+        *cell.borrow_mut() = Some(SnapshotPrefix {
+            path: path.into(),
+            generation,
+            covered: 1,
+            max_turn: 3,
+            snapshot: Snapshot {
+                turn: 3,
+                width: 60,
+                ..Default::default()
+            },
+        });
+    });
+    assert_eq!(line_ranges_containing(&raw, "\"tiles\"").len(), 1);
+    assert_eq!(line_ranges_containing(&raw, "order_refused").len(), 1);
+    for (start, end) in line_ranges_containing(&raw, "\"state\"") {
+        let event = serde_json::from_str(&raw[start..end]).unwrap();
+        embedded_ledger_state(&raw, start, end, event).unwrap();
+    }
+    let mut dormant = 0;
+    let mut midway = (terrain.len() + before.len() + board.len()) as u64;
+    let mut current = raw.len() as u64;
+    let mut cursors = [&mut dormant, &mut midway, &mut current];
+    compact_embedded_history(3, &mut cursors);
+    assert_eq!(log(), raw);
+    compact_embedded_history(4, &mut cursors);
+    let compact = log();
+    assert_eq!(events_generation(path, &compact), Some(generation));
+    assert_eq!(dormant, 0);
+    assert_eq!(&compact[midway as usize..], [after, next].concat());
+    assert_eq!(current, compact.len() as u64);
+    assert!(compact.starts_with(before));
+    assert!(compact.contains("\"turn\":3,\"unit_maintenance_discount\":0"));
+    assert!(!compact.contains("\"gold\":88"));
+    assert_eq!(
+        line_ranges_containing(&compact, "order_refused"),
+        [(0, before.len() - 1)]
+    );
+    assert!(line_ranges_containing(&compact, "\"tiles\"").is_empty());
+    SNAPSHOT_PREFIX.with(|cell| {
+        let kept = cell.borrow();
+        let kept = kept.as_ref().unwrap();
+        assert_eq!(kept.covered, 0);
+        assert_eq!(kept.snapshot.width, 60);
+    });
+    // A held reader sees the original bytes. A new game gets no old prefix.
+    assert!(raw.starts_with(terrain));
+    append_embedded_events(path, "", true);
+    assert!(log().is_empty());
+    SNAPSHOT_PREFIX.with(|cell| assert!(cell.borrow().is_none()));
+}
+
+#[test]
+fn retain_dedication_presence_climate_people_preview_and_era_spelling() {
+    let board = serde_json::json!({
+        "kind":"state", "run":"seat", "turn":31, "world_era":2,
+        "climate":{"level":3, "co2_total":500},
+        "boosted_techs":["TECH_FLIGHT"], "boosted_civics":[],
+        "cities":[{"id":9,"name":"Salé","original_owner":2,
+                   "buildings":["BUILDING_LIBRARY"],
+                   "districts":[{"type":"DISTRICT_CAMPUS","x":5,"y":8}]}],
+        "rivals":[{"player":1,"government":"GOVERNMENT_OLIGARCHY",
+            "cities":[{"x":2,"y":3}],
+            "units":[{"x":8,"y":2,"class":"PROMOTION_CLASS_MELEE",
+                      "combat":25,"embarked":false}]}]
+    });
+    for line in [board.to_string(), board.to_string().replace(":", ": ")] {
+        let text = historical_state(&board, &line);
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), board);
+        assert_eq!(
+            text.contains("\"world_era\":2"),
+            line.contains("\"world_era\":2")
+        );
+    }
+}

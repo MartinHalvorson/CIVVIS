@@ -536,6 +536,14 @@
   .bt-copy:hover { border-color: var(--accent); background: #315d7e; }
   .bt-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+  /* For a visitor on a phone or tablet, which runs neither the game nor the app. */
+  .bt-phone { margin: 16px 0 0; padding: 14px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--panel-raised); }
+  .bt-phone p { margin: 0 0 12px; line-height: 1.55; }
+  .bt-phone button {
+    min-height: 44px; padding: 8px 16px; border: 1px solid var(--accent); border-radius: 7px;
+    background: transparent; color: #fff; font: 700 15px var(--sans); cursor: pointer;
+  }
+
   /* Troubleshooting and alternate game flows. */
   .bt-play { margin: 22px 0 0; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
   .bt-play-title { margin: 0 0 12px; color: #fff; font-size: 19px; font-weight: 800; }
@@ -653,6 +661,10 @@
     <div class="bt-hero">
       <h2 class="bt-title">Battle CIVVIS AI in Civ 6 <span aria-hidden="true">⚔️</span></h2>
       <p class="bt-setup-hint">You’ll need your own copy of <cite>Civilization VI</cite>. For Single Player, the Steam Workshop mod works on its own. Choose the <a href="#desktop-app">desktop app</a> for the full AI engine or Hot Seat, where players take turns on one computer.</p>
+      <div class="bt-phone" id="bt-phone" hidden>
+        <p><b>On your phone?</b> You can subscribe on Steam from here. Steam puts the mod on your computer the next time you open it there. The app has to be downloaded on the computer.</p>
+        <button type="button">Send this page to my computer</button>
+      </div>
     </div>
 
     <section id="steam-workshop" class="bt-workshop" aria-labelledby="bt-mod-title">
@@ -901,6 +913,25 @@
     }
     show(guess(), false);
     addEventListener("hashchange", () => show(guess(), false));
+    // A phone or tablet, an iPad too (it says it is a Mac, and has a touch
+    // screen): what can be done from here, and the page to take along.
+    const device = `${navigator.platform || ""} ${navigator.userAgent || ""}`;
+    if (/iphone|ipad|ipod|android/i.test(device) || (/mac/i.test(device) && navigator.maxTouchPoints > 1)) {
+      const note = document.getElementById("bt-phone"), send = note.querySelector("button"), words = send.textContent;
+      note.hidden = false;
+      send.addEventListener("click", async () => {
+        const url = location.origin + location.pathname;
+        try {
+          if (navigator.share) return await navigator.share({ title: document.title, url });
+          await navigator.clipboard.writeText(url);
+          send.textContent = "Link copied";
+        } catch (error) {
+          if (error.name === "AbortError") return;
+          send.textContent = url;
+        }
+        setTimeout(() => { send.textContent = words; }, 4000);
+      });
+    }
     // Copy the Terminal line.
     for (const button of document.querySelectorAll(".bt-copy")) {
       button.addEventListener("click", async () => {

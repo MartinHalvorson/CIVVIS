@@ -39,7 +39,7 @@ mod approach;
 /// as the live game did.
 #[derive(Default)]
 pub(super) struct Ledger {
-    offset: u64,
+    pub(super) offset: u64,
     pub(super) refused: BTreeMap<(i32, i32), BTreeSet<u32>>,
     /// An order refusal also names the actor, origin and observed frame.
     stops: BTreeMap<(u32, i64), Vec<approach::Stop>>,
@@ -50,11 +50,10 @@ impl Ledger {
     /// file is a new run and starts the ledger over.
     pub(super) fn refresh(&mut self, events: &Path) {
         use std::io::{BufRead, Seek, SeekFrom};
-        let Ok(mut file) = std::fs::File::open(events) else {
+        let Ok((mut file, length)) = super::host_log::open_events(events) else {
             return;
         };
-        let length = file.metadata().map_or(0, |meta| meta.len());
-        if length < self.offset {
+        if length.unwrap_or(0) < self.offset {
             *self = Self::default();
         }
         if file.seek(SeekFrom::Start(self.offset)).is_err() {

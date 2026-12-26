@@ -117,7 +117,7 @@
   "international_space_agency": {"slot":"diplomatic","civic":"globalization","note":"+5% Science for each city-state you are Suzerain of.","effects":{"science_pct_per_suzerain":5}},
   "strategic_air_force": {"slot":"military","civic":"globalization","note":"+50% Production toward Information era aircraft and toward Aircraft Carriers.","effects":{"air_production_pct":50,"carrier_production_pct":50},"unit_eras":[6, 7],"unit_era_gaps":{"air_bomber":[6],"air_fighter":[6]}},
   "collective_activism": {"slot":"diplomatic","civic":"social_media","note":"+5% Culture for each city-state you are Suzerain of.","effects":{"culture_pct_per_suzerain":5}},
-  "communications_office": {"slot":"diplomatic","civic":"social_media","replaces":"praetorium","note":"+1 Loyalty a turn in each city with a Governor. In Civ 6 it is +1 for each Promotion the Governor has.","effects":{"governor_loyalty":1}},
+  "communications_office": {"slot":"diplomatic","civic":"social_media","replaces":"praetorium","note":"In each city with a Governor, +1 Loyalty a turn for each title spent on them: the appointment and each promotion.","effects":{"governor_loyalty_per_title":1}},
   "online_communities": {"slot":"economic","civic":"social_media","note":"+50% Tourism toward each civilization you have a Trade Route to.","effects":{"trade_partner_tourism_pct":50}},
 
   "future_counter_diplomatic": {"slot":"wildcard","civic":"information_warfare","note":"+1 Diplomatic Favor a turn. A World Congress vote that takes Diplomatic Victory Points from a player gives you back half the Favor you spent on it.","effects":{"diplomatic_favor_per_turn":1,"victory_point_loss_refund_pct":50}},

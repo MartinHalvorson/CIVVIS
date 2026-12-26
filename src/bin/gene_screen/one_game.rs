@@ -305,6 +305,7 @@ impl<'a> Table<'a> {
             let rules = world.edit_rules();
             if let Some(rung) = rules.difficulties.get_mut(self.difficulty.as_str()) {
                 rung.ai_combat_strength += RHAI_LIVE_EDGE;
+                rung.ai_strength_not_the_rungs += RHAI_LIVE_EDGE;
             }
         }
         if profile.rival_no_era_boosts {

@@ -22,6 +22,11 @@ name: to-prod-auto-6h
 # something that is not on main. When `/` already serves what /test serves,
 # the run ends in seconds and deploys nothing.
 #
+# While the tag `site-held` exists it promotes nothing. site-back-manual-only
+# puts it there when somebody takes a broken build off `/`, which would
+# otherwise be back within six hours: `/test` contains the older one. The next
+# to-prod-manual-only takes it away.
+#
 # After moving the tag this runs the ordinary to-test-auto-30 job, as
 # to-prod-manual-only does: one code path, no drift.
 #
@@ -104,6 +109,10 @@ jobs:
           known() {
             [[ "$1" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$1^{commit}" 2>/dev/null
           }
+
+          if held="$(git rev-parse --verify --quiet 'refs/tags/site-held^{commit}')"; then
+            stay "${held:0:9} was taken off / with site-back-manual-only; run to-prod-manual-only to publish a repaired commit and start these again"
+          fi
 
           candidate="$(serving test/)"
           front="$(serving "")"

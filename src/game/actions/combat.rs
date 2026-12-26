@@ -232,15 +232,53 @@ impl Game {
     /// units, and the shooter's own ability, less an enemy's beside it.
     pub(in crate::game) fn siege_trait_bonus(&self, unit: &Unit) -> f64 {
         self.gdr_siege_bonus(unit)
-            + if self.rules.units[unit.kind].promotion_class == "siege"
-                && self.owns_civ_unique(unit.owner, "Ottomans")
-            {
-                self.rules.abilities.great_turkish_bombard_strength
-            } else {
-                0.0
-            }
+            + self.turkish_bombard_strength(unit)
             + self.ability_against_district(unit)
             - self.enemy_beside_penalty(unit)
+    }
+
+    fn turkish_bombard_strength(&self, unit: &Unit) -> f64 {
+        if self.rules.units[unit.kind].promotion_class == "siege"
+            && self.owns_civ_unique(unit.owner, "Ottomans")
+        {
+            self.rules.abilities.great_turkish_bombard_strength
+        } else {
+            0.0
+        }
+    }
+
+    /// What `unit` is struck at by the shot of a city of `owner`'s, or of an
+    /// Encampment. It has all that asks only whose the enemy is, and all that
+    /// asks only for `OPPONENT_IS_DISTRICT`, which is no matter of who shoots
+    /// (`docs/FIDELITY.md`, "What a unit brings under a city's fire").
+    pub(in crate::game) fn strength_under_city_fire(
+        &self,
+        unit: &Unit,
+        owner: usize,
+        from_the_center: bool,
+    ) -> f64 {
+        self.struck_afloat(unit).unwrap_or_else(|| {
+            let base = self.unit_strength(unit, true)
+                + self.ranged_defense_bonus(unit, from_the_center)
+                + self.vs_bonus(unit, owner)
+                + self.matchup_bonus_against_player(unit.owner, owner)
+                + self.gdr_siege_bonus(unit)
+                + self.turkish_bombard_strength(unit)
+                + self.ability_facing_district(unit)
+                + self.shells_strength(unit)
+                - self.enemy_beside_penalty(unit);
+            effective_strength(base, unit.hp) + self.tile_defense_bonus(unit.pos)
+        })
+    }
+
+    /// `SHELLS_BONUS_VS_DISTRICTS`. The other promotions with this effect are
+    /// for attacks (`PLAYER_IS_ATTACKER_REQUIREMENTS`).
+    fn shells_strength(&self, unit: &Unit) -> f64 {
+        if !unit.promotions.is_empty() && self.rules.units[unit.kind].promotion_class == "siege" {
+            self.promotion_effect(unit, crate::name!("ranged_vs_district"))
+        } else {
+            0.0
+        }
     }
 
     /// The 17 a land unit's Ranged Strength loses against a city or an
@@ -656,6 +694,8 @@ impl Game {
         if !self.flanking_support_unlocked(owner) {
             return 0.0;
         }
+        // Every percentage goes into one number on the unit (`cb4930`), so a
+        // promotion's, a Great Person's and a leader's add up.
         let multiplier =
             self.percent_multiplier(&self.units[&uid], crate::name!("flanking_multiplier"));
         // Horatio Nelson's ships and Georgy Zhukov's land units.
@@ -664,8 +704,8 @@ impl Game {
             Some("air") => 0.0,
             _ => self.great_person_bonus(owner, "great_person:land_flanking_bonus_pct"),
         };
-        let person_multiplier = 1.0 + taught / 100.0;
-        2.0 * additional as f64 * multiplier * person_multiplier
+        let more = (taught + self.leader_company_pct(owner)) / 100.0;
+        2.0 * additional as f64 * (multiplier + more)
     }
 
     pub(in crate::game) fn support_bonus(&self, defender: &Unit) -> f64 {
@@ -681,7 +721,8 @@ impl Game {
                 u.owner == defender.owner && self.rules.units[u.kind].class == "military"
             })
             .count();
-        let multiplier = self.percent_multiplier(defender, crate::name!("support_multiplier"));
+        let multiplier = self.percent_multiplier(defender, crate::name!("support_multiplier"))
+            + self.leader_company_pct(defender.owner) / 100.0;
         2.0 * adjacent as f64 * multiplier
     }
 
@@ -2293,13 +2334,7 @@ impl Game {
     pub(crate) fn city_unit_strike_strengths(&self, cid: u32, uid: u32) -> Option<(f64, f64)> {
         let city = self.cities.get(&cid)?;
         let d = self.units.get(&uid)?;
-        let def = self.struck_afloat(d).unwrap_or_else(|| {
-            effective_strength(
-                self.unit_strength(d, true) + self.ranged_defense_bonus(d, true)
-                    - self.enemy_beside_penalty(d),
-                d.hp,
-            ) + self.tile_defense_bonus(d.pos)
-        });
+        let def = self.strength_under_city_fire(d, city.owner, true);
         let emergency_bonus = self.players[city.owner]
             .counters
             .get(&format!("emergency_city_strike_vs:{}", d.owner))

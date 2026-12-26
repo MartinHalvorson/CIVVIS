@@ -19,6 +19,54 @@ use super::*;
 use crate::game::city_roster::CityVisionStamps;
 use crate::shared_sort::SharedSort;
 
+/// All and only the tile fields used to compute one term of the vision stamp.
+#[derive(Copy, Clone, PartialEq)]
+struct TileSight {
+    pos: Pos,
+    terrain: Name,
+    feature: Option<Name>,
+    district: Option<Name>,
+    owner_city: Option<u32>,
+    hills: bool,
+    pillaged: bool,
+}
+
+impl From<&Tile> for TileSight {
+    #[inline]
+    fn from(tile: &Tile) -> Self {
+        Self {
+            pos: tile.pos,
+            terrain: tile.terrain,
+            feature: tile.feature,
+            district: tile.district,
+            owner_city: tile.owner_city,
+            hills: tile.hills,
+            pillaged: tile.pillaged,
+        }
+    }
+}
+
+impl TileSight {
+    #[inline]
+    fn key(self) -> u64 {
+        let district_and_owner = match self.district {
+            Some(district) => {
+                (u64::from(district.id()) << 32) | u64::from(self.owner_city.unwrap_or(u32::MAX))
+            }
+            None => (u64::from(u32::MAX) << 32) | u64::from(u32::MAX),
+        };
+        let flags =
+            u64::from(self.hills) | (u64::from(self.district.is_some() && self.pillaged) << 1);
+        vision_key(&[
+            (u64::from(self.pos.0 as u32) << 32) | u64::from(self.pos.1 as u32),
+            (u64::from(self.terrain.id()) << 32)
+                | u64::from(self.feature.map_or(u32::MAX, Name::id)),
+            district_and_owner,
+            flags,
+        ])
+    }
+}
+
 /// How far beyond its own reach a changed tile still drops a kept ray. A
 /// globe's sight arc follows the nearest tiles of a great circle, which can
 /// step one tile wide of the straight path; two more keeps clear of that.
@@ -261,17 +309,23 @@ impl Game {
             return stamp;
         }
         let tiles = grid.values().as_slice();
-        let mut keys = Vec::with_capacity(tiles.len());
-        let mut sum = 0u64;
-        for tile in tiles {
-            let key = Self::tile_geometry_key(tile);
-            sum = sum.wrapping_add(key);
-            keys.push(key);
-        }
+        #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+        let (keys, sum) = {
+            let mut keys = Vec::with_capacity(tiles.len());
+            let mut sum = 0u64;
+            for tile in tiles {
+                let key = Self::tile_geometry_key(tile);
+                sum = sum.wrapping_add(key);
+                keys.push(key);
+            }
+            (Arc::new(keys), sum)
+        };
+        #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+        let (keys, sum) = Self::embedded_geometry(tiles);
         let geometry = MapGeometry {
             epoch,
             chain,
-            tiles: Arc::new(keys),
+            tiles: keys,
             sum,
             changes: Arc::default(),
             changes_base: sum,
@@ -291,26 +345,57 @@ impl Game {
         stamp
     }
 
+    /// A rebuilt board has a new grid identity even when no sight geometry
+    /// changed. Keep the last tile inputs across rebuilds and update only the
+    /// changed terms of the very same wrapping sum. This also handles a new
+    /// map with the same area, since position is part of each tile's input.
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    fn embedded_geometry(tiles: &[Tile]) -> (Arc<Vec<u64>>, u64) {
+        #[derive(Default)]
+        struct Geometry {
+            inputs: Vec<TileSight>,
+            keys: Arc<Vec<u64>>,
+            sum: u64,
+        }
+        thread_local! {
+            static LAST: std::cell::RefCell<Geometry> = std::cell::RefCell::default();
+        }
+        LAST.with_borrow_mut(|last| {
+            if tiles.len() != last.inputs.len() {
+                last.inputs.clear();
+                last.sum = 0;
+                let keys = Arc::make_mut(&mut last.keys);
+                keys.clear();
+                keys.reserve(tiles.len());
+                for tile in tiles {
+                    let input = TileSight::from(tile);
+                    let key = input.key();
+                    last.sum = last.sum.wrapping_add(key);
+                    last.inputs.push(input);
+                    keys.push(key);
+                }
+            } else {
+                for (index, (tile, previous)) in tiles.iter().zip(&mut last.inputs).enumerate() {
+                    let input = TileSight::from(tile);
+                    if *previous != input {
+                        let key = input.key();
+                        let keys = Arc::make_mut(&mut last.keys);
+                        last.sum = last.sum.wrapping_sub(keys[index]).wrapping_add(key);
+                        keys[index] = key;
+                        *previous = input;
+                    }
+                }
+            }
+            (last.keys.clone(), last.sum)
+        })
+    }
+
     /// One tile's sight fields, the terms [`Self::map_vision_geometry_stamp`]
     /// sums. The position is part of the key, so two tiles trading contents
     /// still move the sum.
     #[inline]
     fn tile_geometry_key(tile: &Tile) -> u64 {
-        let district_and_owner = match tile.district {
-            Some(district) => {
-                (u64::from(district.id()) << 32) | u64::from(tile.owner_city.unwrap_or(u32::MAX))
-            }
-            None => (u64::from(u32::MAX) << 32) | u64::from(u32::MAX),
-        };
-        let flags =
-            u64::from(tile.hills) | (u64::from(tile.district.is_some() && tile.pillaged) << 1);
-        vision_key(&[
-            (u64::from(tile.pos.0 as u32) << 32) | u64::from(tile.pos.1 as u32),
-            (u64::from(tile.terrain.id()) << 32)
-                | u64::from(tile.feature.map_or(u32::MAX, Name::id)),
-            district_and_owner,
-            flags,
-        ])
+        TileSight::from(tile).key()
     }
 
     fn map_geometry_stamp(geometry: &MapGeometry) -> u64 {

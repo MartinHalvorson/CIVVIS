@@ -64,7 +64,7 @@ mod wonder_ground;
 /// The two longest sources of a city's yields: its buildings and its trade
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
-use tile_yields::CityTileBonuses;
+pub(in crate::game) use tile_yields::CityTileBonuses;
 use tile_yields::{BuildingTileYields, PantheonTileYields, WonderTileYields};
 
 #[cfg(test)]
@@ -3995,7 +3995,7 @@ impl Game {
             memo.auditing_rival_yields.set(true);
             let fresh = {
                 let _memo = self.query_memo();
-                self.empire_luxury_names_uncached(pid)
+                self.amenity_kinds_uncached(pid)
             };
             memo.auditing_rival_yields.set(false);
             assert!(
@@ -6291,12 +6291,8 @@ impl Game {
             }
             None => (None, None),
         };
-        let visible_resource = t.resource.filter(|&resource| {
-            self.rules
-                .resources
-                .get_interned(resource)
-                .is_some_and(|spec| self.unlocked(pid, &spec.tech, &spec.civic))
-        });
+        let visible_resource =
+            (t.resource).filter(|&resource| self.resource_visible_to(pid, resource));
         let visible_resource_str = visible_resource.map(Name::as_str);
         let visible_resource_stock =
             visible_resource.map(|resource| self.rules.resources[resource].improvement.as_str());

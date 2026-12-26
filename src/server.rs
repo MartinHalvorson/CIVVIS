@@ -37,7 +37,9 @@ use crate::Pos;
 /// endpoints inside the page instead of over a socket. A child module so it
 /// can reach the private helpers below rather than widening them; `cfg`-gated
 /// so no native build compiles it.
-#[cfg(target_arch = "wasm32")]
+// A standalone orders worker has no browser API. Keeping these exports in
+// the link would retain the viewer and the entire HTTP router in every mod.
+#[cfg(all(target_arch = "wasm32", not(feature = "embedded-orders")))]
 #[path = "wasm.rs"]
 pub mod wasm;
 

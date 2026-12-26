@@ -78,8 +78,9 @@
 //!
 //! **The orders**, before the battle is planned, nearest shooter first:
 //!
-//! 1. A siege gun at war with us that it can shoot from where it stands is
-//!    shot: the weakest first.
+//! 1. Fire from the current tile. At an unwalled capital with 40 HP or less,
+//!    first stop the one or two adjacent soldiers who can take it. Otherwise
+//!    shoot the weakest siege gun in reach.
 //! 2. Otherwise, when a dry tile within [`MAN_STAND_TILES`] of the City
 //!    Center that it can reach this turn has such a gun in reach, it goes
 //!    there and fires if it still can. The shooter on the centre keeps the
@@ -93,7 +94,7 @@
 //!
 //! A shooter linked to a civilian or a support unit, or guarding a Settler or
 //! a Builder, that stands in or beside the City Center is not called and not
-//! held. At war it fires from its tile by the same rule, the gun first: on
+//! held. At war it fires from its tile by the same rule. On
 //! Beijing's boards of turns 70-72 the Archer on the centre was linked to a
 //! Battering Ram of ours, and it was the one shooter two tiles from the
 //! Trebuchet.
@@ -129,6 +130,10 @@ pub(crate) const MAN_CALL_RANGE: i32 = 12;
 /// The shortest reach that mans the capital: an Archer's. From the centre it
 /// reaches a gun shelling the centre from two tiles; a Slinger's does not.
 pub(crate) const MAN_SHOOTER_REACH: i32 = 2;
+
+/// A capturer can finish the city before the shooters get a second turn.
+/// Above this point keep suppressing the siege engines.
+const MAN_LAST_STAND_HP: i32 = 40;
 
 /// The fewest shooters a watched party calls.
 pub(crate) const MAN_GUARD_MIN: usize = 2;
@@ -189,6 +194,12 @@ impl AdvancedAi {
         if g.is_at_war(pid, other) {
             return true;
         }
+        // Default victory-planning seats only recall shooters during active
+        // wars; explicit `shooters-man-the-capital` also watches peacetime
+        // parties and siege engines approaching the capital.
+        if !self.shooters_man_the_capital {
+            return false;
+        }
         !player.is_minor
             && g.has_met(pid, other)
             && !g.are_friends(pid, other)
@@ -196,10 +207,17 @@ impl AdvancedAi {
             && !self.four_faces_spares(g, pid, other)
     }
 
+    /// Whether `shooters-man-the-capital` is active on this seat: full
+    /// peacetime+wartime watch when explicitly enabled, wartime-only watch by
+    /// default on victory-planning seats, and off on `AdvancedAi::legacy()`.
+    pub(super) fn shooters_man_the_capital_active(&self) -> bool {
+        self.shooters_man_the_capital || self.victory_planning
+    }
+
     /// The watch: see the module. `None` with the gene off, without the
     /// original capital, or with nothing watched in sight.
     pub(super) fn shooters_man_reading(&self, g: &Game, pid: usize) -> Option<ManReading> {
-        if !self.shooters_man_the_capital || self.base.minor || self.base.barb {
+        if !self.shooters_man_the_capital_active() || self.base.minor || self.base.barb {
             return None;
         }
         let capital = Self::capital_watch_city(g, pid)?;
@@ -448,9 +466,11 @@ impl AdvancedAi {
         best.map(|(_, _, uid, post)| (uid, post))
     }
 
-    /// The watched siege gun `uid` can shoot from where it stands: the
-    /// weakest, then the nearest the capital.
-    fn man_gun_in_reach(
+    /// At Stockholm on turn 63 the garrison shot a Trebuchet while an
+    /// embarked Warrior stood beside the 20 HP capital. This watch acts
+    /// before the normal city defence, so it must see the same capturers.
+    /// Re-read after each shot. Once they fall we can go back to the guns.
+    fn man_priority_target(
         &self,
         g: &Game,
         pid: usize,
@@ -459,15 +479,31 @@ impl AdvancedAi {
     ) -> Option<u32> {
         let frame = g.player_vision_frame(pid);
         let viewers = g.visibility_viewers(pid);
+        let legal = |id: &u32| {
+            g.units.get(id).is_some_and(|target| {
+                g.ranged_order_is_legal(pid, uid, target.pos, frame.as_ref(), &viewers)
+            })
+        };
+        if let Some(cid) = g.city_at(reading.home) {
+            let city = &g.cities[&cid];
+            if city.wall_hp <= 0 && city.hp <= MAN_LAST_STAND_HP {
+                let (exposed, capturers) = self.breach_relief_capturers_at(g, pid, cid);
+                if exposed {
+                    if let Some(id) = capturers
+                        .into_iter()
+                        .filter(legal)
+                        .min_by_key(|id| (g.units[id].hp, *id))
+                    {
+                        return Some(id);
+                    }
+                }
+            }
+        }
         reading
             .guns
             .iter()
             .copied()
-            .filter(|gun| {
-                g.units.get(gun).is_some_and(|target| {
-                    g.ranged_order_is_legal(pid, uid, target.pos, frame.as_ref(), &viewers)
-                })
-            })
+            .filter(legal)
             .min_by_key(|gun| {
                 let target = &g.units[gun];
                 (target.hp, g.wdist(target.pos, reading.home), *gun)
@@ -561,10 +597,19 @@ impl AdvancedAi {
             .map(|(_, _, tile)| tile)
     }
 
-    /// The best shot `uid` has from where it stands: a watched siege gun
-    /// first, then a soldier (`centre_keeper_shot`). Fires it. `true` when a
-    /// shot was fired.
+    /// Fire from this tile. Before moving, take only a priority shot.
     fn man_fire(&mut self, g: &mut Game, pid: usize, uid: u32, reading: &ManReading) -> bool {
+        self.man_fire_from_stand(g, pid, uid, reading, false)
+    }
+
+    fn man_fire_from_stand(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        reading: &ManReading,
+        priority_only: bool,
+    ) -> bool {
         if !reading.war {
             return false;
         }
@@ -575,27 +620,30 @@ impl AdvancedAi {
             return false;
         }
         let kind = unit.kind;
-        let gun = self.man_gun_in_reach(g, pid, uid, reading);
-        let target = gun
-            .map(|gun| g.units[&gun].pos)
+        let priority = self.man_priority_target(g, pid, uid, reading);
+        if priority_only && priority.is_none() {
+            return false;
+        }
+        let target = priority
+            .map(|id| g.units[&id].pos)
             .or_else(|| self.centre_keeper_shot(g, pid, uid));
         let Some(target) = target else {
             return false;
         };
-        let what = gun.map_or("soldier", |gun| g.units[&gun].kind.as_str());
-        let what = plain(what);
+        let kind_at_target = priority.map(|id| g.units[&id].kind);
+        let what = plain(kind_at_target.as_ref().map_or("soldier", |k| k.as_str()));
+        let reason = match kind_at_target {
+            Some(k) if g.rules.units[k].siege => "a siege gun in reach is the first target",
+            Some(_) => "the adjacent soldier can take the open city",
+            None => "no siege gun in reach; the best shot from its stand",
+        };
         if g.apply(pid, &Action::Ranged { unit: uid, target }).is_err() {
             return false;
         }
         self.force_groups_dirty = true;
         think!(self.journal(), Military, Decision,
         "The {} fires on the {} at {}", plain(kind.as_str()), what, Self::man_post_name(g, reading.home);
-        "shooters-man-the-capital: {} at {target:?}",
-        if gun.is_some() {
-            "a siege gun in reach is the first target"
-        } else {
-            "no siege gun in reach; the best shot from its stand"
-        });
+        "shooters-man-the-capital: {reason} at {target:?}");
         true
     }
 
@@ -607,10 +655,8 @@ impl AdvancedAi {
         };
         let kind = unit.kind;
         let from = unit.pos;
-        // 1. A gun in reach from where it stands.
-        if self.man_gun_in_reach(g, pid, uid, reading).is_some()
-            && self.man_fire(g, pid, uid, reading)
-        {
+        // 1. A capturer at the breach or a gun in reach from this tile.
+        if self.man_fire_from_stand(g, pid, uid, reading, true) {
             return;
         }
         // 2. A stand near the centre with a gun in reach. The shooter on the
@@ -716,7 +762,7 @@ impl AdvancedAi {
             "Shooters man the capital: {} called, {} in or beside the City Center",
             called.len(), home_now;
             "shooters-man-the-capital: {} engine(s) within {MAN_ENGINE_TILES} tiles and a party \
-             of {} within {MAN_PARTY_TILES}, of {} ({}); {} siege gun(s) to shoot first",
+             of {} within {MAN_PARTY_TILES}, of {} ({}); {} siege gun(s) in sight",
             reading.engines, reading.soldiers, g.players[reading.owner].civ,
             if reading.war { "at war with us" } else { "at peace" },
             reading.guns.len());

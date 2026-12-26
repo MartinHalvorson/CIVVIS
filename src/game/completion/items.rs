@@ -21,11 +21,20 @@ impl Game {
                 self.complete_unit(pid, cid, item, *unit, *formation)
             }
             Item::Building { building } => {
+                if !self.cities[&cid].buildings.contains(building) {
+                    self.pay_ramses_for_a_building(pid, item);
+                }
                 self.complete_building(pid, cid, *building);
                 true
             }
             Item::District { district, pos } => self.complete_district(pid, cid, *district, *pos),
-            Item::Wonder { wonder, pos } => self.complete_wonder(pid, cid, *wonder, *pos),
+            Item::Wonder { wonder, pos } => {
+                let finished = self.complete_wonder(pid, cid, *wonder, *pos);
+                if finished {
+                    self.pay_ramses_for_a_building(pid, item);
+                }
+                finished
+            }
             Item::Repair { repair, pos } => self.complete_repair(cid, *repair, *pos),
             Item::Project { project } => self.complete_project(pid, cid, item, *project),
             Item::Product { product } => self.complete_product(pid, cid, *product),

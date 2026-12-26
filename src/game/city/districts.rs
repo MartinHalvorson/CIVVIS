@@ -180,24 +180,7 @@ impl Game {
     /// would pay here. The one, two and three district bonuses require
     /// functioning districts, including the city's unique replacements.
     pub(crate) fn city_has_active_specialty_districts(&self, city: &City, minimum: usize) -> bool {
-        if minimum == 0 {
-            return true;
-        }
-        let mut active = 0usize;
-        for (district, positions) in &city.districts.0 {
-            if positions.is_empty() || !self.rules.districts[district].specialty {
-                continue;
-            }
-            for &position in positions {
-                if self.district_is_active(city, district, position) {
-                    active += 1;
-                    if active >= minimum {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
+        self.working_specialty_districts(city) >= minimum
     }
 
     pub(in crate::game) fn city_foundation_count(
@@ -376,41 +359,15 @@ impl Game {
         None
     }
 
-    #[cfg(test)]
-    pub(in crate::game) fn district_housing(&self, district: &str, position: Pos) -> f64 {
-        let river_goddess =
-            self.pantheon_river_holy_site(district, position, "river_holy_site_housing");
+    /// What a district houses at `position`, whether or not it stands there.
+    pub(in crate::game) fn district_housing(&self, district: Name, position: Pos) -> f64 {
         let spec = &self.rules.districts[district];
-        self.district_housing_with_spec(spec, position, river_goddess)
-    }
-
-    pub(in crate::game) fn district_housing_for_family(
-        &self,
-        district: Name,
-        family: Name,
-        position: Pos,
-    ) -> f64 {
-        let river_goddess = self.pantheon_river_holy_site_by_family(
-            family,
-            position,
-            crate::name!("river_holy_site_housing"),
-        );
-        let spec = &self.rules.districts[district];
-        self.district_housing_with_spec(spec, position, river_goddess)
-    }
-
-    #[inline]
-    fn district_housing_with_spec(
-        &self,
-        spec: &crate::rules::DistrictSpec,
-        position: Pos,
-        river_goddess: f64,
-    ) -> f64 {
-        let Some(maximum) = (!spec.effects.is_empty())
-            .then(|| spec.effects.get("appeal_housing_max").copied())
-            .flatten()
-        else {
-            return spec.housing + river_goddess;
+        let river_goddess = crate::name!("river_holy_site_housing");
+        let housing =
+            spec.housing + self.pantheon_river_holy_site(district, position, river_goddess);
+        let maximum = spec.effects.get("appeal_housing_max").copied();
+        let Some(maximum) = maximum else {
+            return housing;
         };
         let appeal = self.tile_appeal(position);
         // `AppealHousingChanges.MinimumValue`: 4, 2, -1 and -3.
@@ -430,62 +387,23 @@ impl Game {
                 _ => 0.0,
             }
         };
-        spec.housing + dynamic.min(maximum) + river_goddess
+        housing + dynamic.min(maximum)
     }
 
-    pub(crate) fn district_amenity(&self, district: &str, position: Pos) -> f64 {
-        let river_goddess =
-            self.pantheon_river_holy_site(district, position, "river_holy_site_amenities");
+    /// What a district pays at `position`, whether or not it stands there.
+    pub(crate) fn district_amenity(&self, district: Name, position: Pos) -> f64 {
         let spec = &self.rules.districts[district];
-        self.district_amenity_with_spec(spec, position, river_goddess)
-    }
-
-    pub(in crate::game) fn district_amenity_for_family(
-        &self,
-        district: Name,
-        family: Name,
-        position: Pos,
-    ) -> f64 {
-        let river_goddess = self.pantheon_river_holy_site_by_family(
-            family,
-            position,
-            crate::name!("river_holy_site_amenities"),
-        );
-        let spec = &self.rules.districts[district];
-        self.district_amenity_with_spec(spec, position, river_goddess)
-    }
-
-    #[inline]
-    fn district_amenity_with_spec(
-        &self,
-        spec: &crate::rules::DistrictSpec,
-        position: Pos,
-        river_goddess: f64,
-    ) -> f64 {
-        let geothermal = if spec.effects.is_empty() {
-            0.0
-        } else {
-            spec.effects
-                .get("geothermal_amenity")
-                .copied()
-                .unwrap_or(0.0)
-        };
-        let has_geothermal = geothermal > 0.0
-            && self.map.tiles.index_of(position).is_some_and(|index| {
-                let tiles = self.map.tiles.values().as_slice();
-                let fissure = crate::name!("geothermal_fissure");
-                let fallback_nbrs;
-                let nbrs = match self.map.cached_neighbor_indices() {
-                    Some(adj) => adj[index].as_slice(),
-                    None => {
-                        fallback_nbrs = self.map.neighbor_indices(index);
-                        fallback_nbrs.as_slice()
-                    }
-                };
-                nbrs.iter()
-                    .any(|&neighbor_index| tiles[neighbor_index as usize].feature == Some(fissure))
-            });
-        spec.amenity + river_goddess + if has_geothermal { geothermal } else { 0.0 }
+        let river_goddess = crate::name!("river_holy_site_amenities");
+        let mut amenity =
+            spec.amenity + self.pantheon_river_holy_site(district, position, river_goddess);
+        let geothermal = spec.effects.get("geothermal_amenity").copied();
+        if let Some(geothermal) = geothermal.filter(|&more| more > 0.0) {
+            let fissure = Some(crate::name!("geothermal_fissure"));
+            if self.plot_borders(position, |tile| tile.feature == fissure) {
+                amenity += geothermal;
+            }
+        }
+        amenity
     }
 
     pub fn district_yields(&self, dname: impl AsName, dpos: Pos) -> Yields {

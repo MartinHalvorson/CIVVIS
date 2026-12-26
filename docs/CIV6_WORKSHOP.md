@@ -555,8 +555,35 @@ Check game results separately.
    new match with the default civvis.ai lineup, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
-   from the revision that built the item. For version 9 (build
-   `621c5f6eea13`, on Steam since 2026-12-25), use
+   from the revision that built the item. For **version 12** (build
+   `8a4d82c14c18`, [published December 26, 2026](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201)),
+   use [`5800c35398`](https://civvis.ai/github/commit/5800c3539863f845c37e4d6a4c592b170f515f79).
+   All 38 files in the subscription match that revision. The stamp in
+   `CivvisRivals.lua` is `43a439302568`. A later research change on the
+   development branch kept the same version number and changed that script.
+
+   To run that check from a newer checkout, paste the following into a
+   POSIX shell at the repository root. It needs Git, Python 3.12 and the
+   release commit in the local history. It reads the checker and its data
+   into a temporary folder and leaves your branch and build alone.
+
+   ```sh
+   python3 -B - <<'PY'
+   import io, subprocess, sys, tarfile, tempfile
+
+   release = "5800c3539863f845c37e4d6a4c592b170f515f79"
+   files = ["tools/civ6_control", "tools/civ6_env.py", "data/strategy_elo.json"]
+   archive = subprocess.check_output(["git", "archive", release, *files])
+   with tempfile.TemporaryDirectory() as folder:
+       with tarfile.open(fileobj=io.BytesIO(archive)) as source:
+           source.extractall(folder, filter="data")
+       result = subprocess.run([sys.executable, "-B", "tools/civ6_control/workshop.py",
+                                "check-subscription", "--item", "3859997201"], cwd=folder)
+       sys.exit(result.returncode)
+   PY
+   ```
+
+   For version 9 (build `621c5f6eea13`, published December 25, 2026), use
    [`3408acf210`](https://civvis.ai/github/commit/3408acf210c7c8fc2bed8f5cfdcc67279e84e793)
    from the branch of [the version 9 release](https://civvis.ai/github/pull/9447).
    Its merge holds later changes under the same number. For version 8 (build

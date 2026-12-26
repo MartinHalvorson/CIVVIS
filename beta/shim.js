@@ -2162,6 +2162,10 @@
   function engineWords() {
     const load = engineWanted ? engineRest : engineLoad;
     if (!load) return "";
+    // Lockdown Mode on an iPhone, iPad or Mac switches it off, and so do some
+    // strict settings elsewhere: no reload brings that back.
+    if (load.failed && typeof WebAssembly === "undefined")
+      return "This browser has WebAssembly switched off, and the game needs it. If Lockdown Mode is on, turn it off for this website";
     if (load.failed) return "The game engine could not load. Reload the page to try again";
     if (load.retrying) return /stopped/.test(load.why || "")
       ? "The download stalled · trying again"

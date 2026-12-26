@@ -152,6 +152,13 @@ fn effect(key: &str, n: f64, spec: &GreatPersonSpec) -> Option<String> {
             "Each new Industrial Zone claims the tiles around it".into()
         }
         "oil_per_turn" => format!("+{amount} Oil a turn"),
+        "reveals_oil" => "Shows Oil on the map, whatever you have researched".into(),
+        "city_state_route_faith" => {
+            format!("+{amount} Faith from each of your Trade Routes to a city-state")
+        }
+        "promoted_unit_xp_pct" => {
+            format!("That unit earns {amount}% more experience from then on")
+        }
         "coal_per_turn" => format!("+{amount} Coal a turn"),
         "destination_foreign_trade_gold" => {
             format!(
@@ -331,13 +338,17 @@ fn gifts(gifts: &GreatPersonGifts) -> Vec<String> {
             } else {
                 ""
             };
+            let faster = match gifts.unit_movement {
+                0.0 => String::new(),
+                more => format!(" with {} more Movement", number(more)),
+            };
             if let Some(unit) = &gifts.unit {
-                said.push(format!("A free {}{trained}", title(unit)));
+                said.push(format!("A free {}{trained}{faster}", title(unit)));
             }
             if let Some(class) = &gifts.unit_class {
                 let class = title(class).to_lowercase();
                 said.push(format!(
-                    "A free unit{trained}, the newest {class} one you can train"
+                    "A free unit{trained}{faster}, the newest {class} one you can train"
                 ));
             }
         }

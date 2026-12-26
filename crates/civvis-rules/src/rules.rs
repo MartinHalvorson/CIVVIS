@@ -1215,6 +1215,8 @@ pub struct GreatPersonGifts {
     pub unit_class: Option<String>,
     /// Whether that unit has its first promotion earned.
     pub unit_promoted: bool,
+    /// Movement that unit has beyond others of its kind.
+    pub unit_movement: f64,
     /// Building families one city gets, where it lacks them.
     pub buildings: Vec<Name>,
     /// What stays for good with the city, or the district, they retire in.
@@ -2589,6 +2591,11 @@ pub struct DifficultySpec {
     pub ai_yield_pct: Yields,
     /// Flat Combat Strength added to every AI unit.
     pub ai_combat_strength: f64,
+    /// How much of [`DifficultySpec::ai_combat_strength`] a test table put there for
+    /// something else than the rung (`gene_screen --rival-mod rhai-5-live`). A rule that
+    /// asks what the difficulty gives takes it off. 0 in every shipped rung.
+    #[serde(skip)]
+    pub ai_strength_not_the_rungs: f64,
     /// Percentage added to AI experience awards.
     pub ai_xp_pct: f64,
     /// Random Eurekas and Inspirations granted to each AI on a new world era.

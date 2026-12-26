@@ -351,9 +351,8 @@ impl Game {
                 return Ok((target, gold, resources));
             }
         }
-        if self.is_embarked(unit) {
-            return Err("embarked");
-        }
+        // Land units upgrade at sea too: 268 of the 2,903 upgrades in 110 logged
+        // games were of embarked units.
         if self.noncombat_action_blocked_by_zoc(uid) {
             return Err("zone of control");
         }
@@ -415,6 +414,18 @@ impl Game {
         }
     }
 
+    /// The Combat Strength that upgrading `unit` into `target` lends its
+    /// owner's cities: the new unit's own with a Corps' or Army's bonus, or, for
+    /// a land unit upgraded at sea, its era's embarked strength with that bonus.
+    pub fn strength_an_upgrade_lends(&self, unit: &Unit, target: Name) -> f64 {
+        let own = if self.is_embarked(unit) {
+            self.embarked_strength_of(unit.owner)
+        } else {
+            self.rules.units[target].strength
+        };
+        own + self.unit_formation_bonus(unit)
+    }
+
     pub(super) fn do_upgrade_unit(&mut self, pid: usize, uid: u32) -> Result<(), String> {
         let unit = self.own_unit(pid, uid)?;
         if unit.acted || unit.moves_left <= 0.0 {
@@ -467,8 +478,9 @@ impl Game {
         // every city's Strength. Joining units, or training a Fleet, does not
         // (14 logged games, 2026-12-24).
         let formation = self.unit_formation_bonus(&self.units[&uid]);
+        let strength = self.strength_an_upgrade_lends(&self.units[&uid], target);
         let target_spec = &self.rules.units[&target];
-        self.players[pid].arm_cities(target_spec, formation);
+        self.players[pid].arm_cities(target_spec, strength, formation);
         self.note(
             pid,
             "War",

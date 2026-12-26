@@ -807,6 +807,12 @@ local function emit(kind, payload)
 	-- for a line that was already on disk. Terminating it here fixes every reader
 	-- rather than relying on some later event to flush the earlier one.
 	local memo = (kind == "state" or kind == "tiles") and {} or nil;
+	-- Hand the very same observations and receipts straight to the planner.
+	-- No board, especially a rival's fogged view, belongs in the user's log.
+	if cfg.SoloEmbedded == true then
+		CivvisSolo.channel.emit(kind, payload, encode(payload, memo));
+		return;
+	end
 	local line = CivvisK.PREFIX .. encode(payload, memo);
 	pcall(function() print(line); end);
 	pcall(function() Automation.Log(line .. "\n"); end);
@@ -13404,11 +13410,15 @@ end
 -- Refining not among them, and the export still carried seven RESOURCE_OIL
 -- plots — `civ6_mirror_check` flagged every one ("raw resource leak(s) hidden
 -- by CIVVIS"), while the shipped database and data/resources.json agree oil
--- reveals with TECH_REFINING. So on this build the engine call answers true
--- for a resource the seat has not unlocked. The database's own PrereqTech /
--- PrereqCivic columns are checked HERE as well, which cannot be wrong about
--- reveal rules regardless of what the engine call means by "visible" — and
--- the engine call is kept, because it also hides game-mode-disabled rows.
+-- reveals with TECH_REFINING. The database's own PrereqTech / PrereqCivic
+-- columns are checked HERE as well, and the engine call is kept, because it
+-- also hides game-mode-disabled rows.
+--
+-- Oil is the exception: James Young, a Great Scientist, shows it to his owner
+-- without Refining (`GREATPERSON_REVEAL_OIL`), and the game's own map draws it
+-- from then on. He is the only one who shows a resource early, and the engine
+-- call is the only place that knows, so for Oil it decides alone. The board
+-- still hides an Oil plot from a seat that has neither him nor Refining.
 local function visibleResourceName(player, plot)
 	local index = try(function() return plot:GetResourceType(); end, -1);
 	if index == nil or index < 0 then return nil; end
@@ -13419,7 +13429,7 @@ local function visibleResourceName(player, plot)
 			or not resources:IsResourceVisible(row.Hash) then
 			return nil;
 		end
-		if row.PrereqTech ~= nil then
+		if row.PrereqTech ~= nil and row.ResourceType ~= "RESOURCE_OIL" then
 			local tech = GameInfo.Technologies[row.PrereqTech];
 			local techs = player:GetTechs();
 			if tech == nil or techs == nil or not techs:HasTech(tech.Index) then
@@ -13467,6 +13477,8 @@ function CivvisTiles.researchChanges(player, pid, full)
 			local tech = row.PrereqTech and GameInfo.Technologies and GameInfo.Technologies[row.PrereqTech];
 			local civic = row.PrereqCivic and GameInfo.Civics and GameInfo.Civics[row.PrereqCivic];
 			if (row.PrereqTech and not tech) or (row.PrereqCivic and not civic) then return; end
+			-- `visibleResourceName` says why Oil waits for no technology.
+			if resource and resource.ResourceType == "RESOURCE_OIL" then tech = nil; end
 			pending[#pending + 1] = {
 				tech = tech and tech.Index, civic = civic and civic.Index,
 				resource = resource, improvement = improvement,
@@ -14624,6 +14636,7 @@ end
 -- 0, instead of a query naming a column the table lacks and failing inside
 -- the pcall forever.
 local function ordersReady(turn, frame)
+	if cfg.SoloEmbedded == true then return CivvisSolo.channel.ready(turn, frame or 0); end
 	if not attachOrders() or not CivvisHarness.currentLoad() then return nil; end
 	frame = frame or 0;
 	local count = nil;
@@ -14639,6 +14652,7 @@ local function ordersReady(turn, frame)
 end
 
 local function fetchOrders(turn, frame)
+	if cfg.SoloEmbedded == true then return CivvisSolo.channel.rows(turn, frame or 0); end
 	if not CivvisHarness.currentLoad() then return {}; end
 	frame = frame or 0;
 	local out = {};
@@ -14662,6 +14676,7 @@ end
 -- A unit told to walk somewhere it already stands is refused harmlessly and
 -- counted; a wrong doctrine is not.
 local function newestAnsweredTurn(turn)
+	if cfg.SoloEmbedded == true then return nil; end
 	if not CivvisHarness.currentLoad() then return nil; end
 	local best = nil;
 	CivvisK.guard(function()
@@ -33322,6 +33337,10 @@ end;
 -- orders settle. Two repair frames per turn bound a persistent refusal without
 -- handing the production decision to the harness.
 CivvisFrames.repairProduction = function(player, pid, turn)
+	-- The Single Player adapter deliberately hides the person's
+	-- HasSentTurnComplete. Check our own handoff before opening a
+	-- second repair while the first production request is settling.
+	if cfg.SoloEmbedded == true and CivvisSolo.channel.closing(turn) then return false; end
 	if not cfg.CivvisDecides or (CivvisFrames.productionRepairs or 0) >= 2 then return false; end
 	if CivvisQueue.parkingClosedTurn == turn and CivvisQueue.congressHandoffTurn ~= turn then return false; end
 	-- A forced end can already be settling when an empty queue is noticed.
@@ -35042,6 +35061,11 @@ local function settleTurn(player, pid, turn, playFallback)
 			return false;
 		end
 	end
+
+	-- The in-process engine resumes on UI frames. A burst of core
+	-- events cannot count down its time limit. The Mark context owns
+	-- the watchdog and releases the seat on failure or timeout.
+	if cfg.SoloEmbedded == true then return false; end
 
 	-- A combat frame has its own short budget and no fallback: past it the
 	-- frame is abandoned by name and the turn ends as it always did. The

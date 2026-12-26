@@ -210,7 +210,7 @@ impl Game {
         let Some(resource_spec) = self.rules.resources.get_interned(resource) else {
             return 0.0;
         };
-        if !self.unlocked(pid, &resource_spec.tech, &resource_spec.civic) {
+        if !self.resource_visible_to(pid, resource) {
             return 0.0;
         }
         let player = &self.players[pid];
@@ -357,7 +357,7 @@ impl Game {
                         && (amani_minor == Some(minor.id) || self.raw_envoys_at(pid, minor.id) >= 3)
                         && self.suzerain_of(minor.id) == Some(pid)
                 })
-                .map(|minor| self.connected_resource_count_unchecked(minor.id, res) as f64 * base)
+                .map(|minor| f64::from(self.connected_resources(minor.id).of(resource)) * base)
                 .sum::<f64>()
         } else {
             0.0
@@ -485,7 +485,7 @@ impl Game {
             let Some(spec) = self.rules.resources.get_interned(res) else {
                 continue;
             };
-            if !self.unlocked(pid, &spec.tech, &spec.civic) {
+            if !self.resource_visible_to(pid, res) {
                 continue;
             }
             unlocked[i] = true;

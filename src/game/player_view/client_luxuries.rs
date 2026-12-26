@@ -24,7 +24,7 @@ impl Game {
         if enjoyed.is_empty() {
             return None;
         }
-        let on_board = view.empire_luxury_names_on_board(pid);
+        let on_board = view.amenity_kinds_uncached(pid);
         let missing: BTreeSet<Name> = enjoyed.difference(&on_board).copied().collect();
         (!missing.is_empty()).then(|| (pid, Arc::new(missing)))
     }

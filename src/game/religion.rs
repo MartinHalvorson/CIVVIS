@@ -1363,7 +1363,7 @@ impl Game {
     /// Flanking for whoever attacks `ground`, and Support for whoever defends
     /// it: 2 for each other religious unit of the same player beside it. Neither
     /// waits for Military Tradition here (137 logged fights had Flanking before
-    /// it), and neither counts soldiers.
+    /// it), and neither counts soldiers. The Sultan's count twice.
     fn religious_company(&self, unit: &Unit, ground: Pos) -> f64 {
         let beside = self
             .nbrs(ground)
@@ -1376,7 +1376,7 @@ impl Game {
                     && self.rules.units[other.kind].class == "religious"
             })
             .count();
-        2.0 * beside as f64
+        2.0 * beside as f64 * (1.0 + self.leader_company_pct(unit.owner) / 100.0)
     }
 
     /// `unit`'s strength against `foe` over `ground`, before its wounds, less

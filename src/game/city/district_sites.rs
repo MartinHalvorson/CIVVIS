@@ -1554,7 +1554,7 @@ impl Game {
             .resources
             .get_interned(resource)
             .is_some_and(|spec| {
-                self.unlocked(pid, &spec.tech, &spec.civic)
+                self.resource_visible_to(pid, resource)
                     && spec.harvest.as_ref().is_none_or(|harvest| {
                         harvest
                             .tech

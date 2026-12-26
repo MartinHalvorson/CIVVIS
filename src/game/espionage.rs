@@ -549,6 +549,7 @@ impl Game {
         if city.owner == spy.owner {
             return level;
         }
+        level += self.wu_zetian_spy_levels(spy.owner);
         level += self.spy_modifiers(city.owner).3;
         level += self.governor_effect(city.owner, city.id, crate::name!("enemy_spy_level")) as i64;
         level -= self.spy_defense_level(city.id, mission.target);
@@ -1154,6 +1155,7 @@ impl Game {
             // Bodyguard of Lies pays for offensive work only — a counterspy
             // succeeding at home is not a Historic Moment.
             self.dedication_trigger(spy.owner, "spy_success", 1);
+            self.pay_wu_zetian_for_a_success(spy.owner, mission.city);
         }
         let captured = match outcome {
             Outcome::SuccessUndetected | Outcome::FailUndetected => {

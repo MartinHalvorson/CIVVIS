@@ -37,7 +37,7 @@ fn ranked_allocations(game: &Game, pid: usize) -> BTreeMap<u32, i64> {
             4
         };
         // The Aztecs' own serve two more, however many copies count.
-        let own = aztec && game.connected_resource_census(pid).contains_key(&luxury);
+        let own = aztec && game.connected_resources(pid).of(luxury) > 0;
         helpings.push((each * copies + if own { 2 } else { 0 }, copies > 1));
     }
     // The widest go first, down one queue that each luxury sorts again: cities
