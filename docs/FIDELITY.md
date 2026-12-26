@@ -1546,9 +1546,9 @@ decided by whose city it is:
 Encampment was fought without them. `matchup_bonus_against_player` is the part
 that asks only for the owner, and every attack on a city or an Encampment reads
 it: melee, ranged and from the air, the fight model's bases included. The
-attacker's figure is the host's own in 147 of the 158, from 104. No log has
-a preview of an aircraft over a city; its bonuses are the ones the same
-abilities give every other unit.
+attacker's figure is the host's own in 147 of the 158, from 104. Aircraft over
+a city have the bonuses the same abilities give every other unit, and over a
+unit too: "Which units a Strength bonus reaches".
 
 The Spear of Fionn's +5 is in "What Natural Wonders give the units that visit
 them", and the Garde Impériale's +10 in "What unique units fight with".
@@ -11191,3 +11191,92 @@ Pressure instead of adding to it, so a band could weaken its own faith.
 
 **Not measured:** whether Gilgamesh's fights with cities teach his ally too, which the
 simulator leaves out.
+
+## Which units a Strength bonus reaches (2026-12-25)
+
+A card, a government or a trait that gives units Combat Strength grants them an
+ability, and `TypeTags` lists the classes that have it. The simulator gave most of
+them to every unit. The previews name each bonus, so on the turns when every ordinary
+unit of a player had one, the others could be asked too (`strength_reach.rs`):
+
+| Bonus | Leaves out | In the logged fights |
+|---|---|---|
+| Fascism, its card, Finest Hour, the Raven King's levies | Giant Death Robots, Warrior Monks, Aircraft Carriers | robots 0 of 63, aircraft 369 of 372 (Fascism) |
+| Digital Democracy's -3 | the same | robots 0 of 78, Monks 0 of 14, aircraft 32 of 32 |
+| Global Coalition, Cyber Warfare | the same and aircraft | no robot of 39 and 10 |
+| Taxis | aircraft, Aircraft Carriers | aircraft 0 of 24; robots 7 of 7, Monks 6 of 6 |
+| Lady Six Sky | Warrior Monks, Aircraft Carriers | aircraft 38 of 38 |
+| Gorgo, Tomyris | robots, Monks, the War Cart | robots 0 of 6, Monks 0 of 3 (Gorgo) |
+| Montezuma, Philip II, Barbarossa, Roosevelt the Rough Rider, Hojo Tokimune | those and cavalry that shoots | robots 0 of 7 (Philip); aircraft 24 of 24 (Montezuma) |
+| Great Generals, Comandantes, Ba Trieu | robots | robots 0 of 4 (Generals) |
+
+Lautaro's ability leaves robots out as well, but his trait also pays the player's units
+and 4 of 4 robots had it, so they keep it. War Carts and shooting cavalry are read off the
+tags alone.
+
+**Ranged attackers had no Taxis, Finest Hour or Global Coalition.** Those were in the
+melee sum only. 322 Archers and 174 Crossbowmen of Byzantium's were previewed with Taxis.
+
+**Frederick Barbarossa had no +7 against city-states** (`TRAIT_COMBAT_BONUS_CITY_STATES`),
+and Germany plays him unless a board shows Ludwig. Six logged blows of his named it, all by
+units that shoot. It is a row of `leader_combat.rs` now.
+
+**Where Global Coalition counts** is as "Whose tile a combat row asks about" has it from
+the library: all 175 logged fights that named it were on the player's own land (138) or that
+of a city-state it was Suzerain of (37), and six attackers who stood at home and struck out
+of it had nothing.
+
+**An air strike is a fight like any other.** The strike of an aircraft on a unit had its
+base strengths, promotions and governments, and nothing else. In 2,468 logged ones, 968 of
+the aircraft and 1,176 of their targets had a bonus there was no term for:
+
+| Side | Bonuses that were missing |
+|---|---|
+| The aircraft | Diplomatic Visibility 550, an Emergency 248, religion cards and Philip II 178, Garrison Commander 83, other leaders 60, a Military Alliance 10 |
+| The target | terrain 714, religion cards and Philip II 293, Visibility 178, Lautaro 78, Global Coalition 56, Cyber Warfare 39, Garrison Commander 28 |
+
+It is now the ranged exchange with three differences:
+
+- a unit with Anti-Air Strength defends with that, with all its player's bonuses, and has
+  nothing from terrain, Fortify or a robot's armor (0 of 253);
+- promotions against `COMBAT_RANGED` (Tortoise, Barding, Reinforced Hull) do not count:
+  a strike from the air is `COMBAT_AIR`;
+- the aircraft's own promotions.
+
+**A shield against archers is none against siege guns.** Tortoise, Barding, Reinforced
+Hull and the Ngao Mbeba's shield all ask for `COMBAT_RANGED`, and a shot by a unit with
+Bombard Strength is `COMBAT_BOMBARD`. The previews named one of the three promotions in 357
+of 26,789 shots by ranged attackers and in none of 1,724 by siege units. Where a unit had
+shown one to a ranged attacker on the same turn, siege units met it in 0 of 12.
+
+`civvis_orders --audit-previews` scores these strikes apart (`air`), and planners that ask
+`ranged_strike_strengths` about an aircraft get the same figures.
+
+**What the preview audit says now** (`civvis_orders --audit-previews`, 40 logged games full
+of aircraft; "before" has all of this section but the fuel and embarked rules):
+
+| Our figure is the game's | Before | Now |
+|---|---:|---:|
+| our units against cities, 2,557 | 1,775 | 2,163 |
+| our units against units, 4,388 | 3,908 | 3,935 |
+| our aircraft against units, 1,582 | 880 | 1,121 |
+| the units those aircraft struck, 1,582 | 1,063 | 1,090 |
+
+Of the 461 aircraft still off, most are the target of an Emergency, which a replayed board is
+not told. The embarked units still off belong mostly to city-states, whose era it cannot see:
+it takes them for Ancient.
+
+**A unit without fuel shot and flew at full Strength.** The penalty of "What an unpaid
+fuel bill costs" stood in the melee sum alone. In the 40 logged games below, the shots and
+strikes that named it were off by exactly that figure for 428 Jet Bombers, 235 Bombers, 61
+Giant Death Robots, 6 Missile Cruisers and 5 Artillery, and right for none. It now counts
+in Ranged, Bombard and Anti-Air Strength too (`unpaid_fuel_strength`).
+
+**An embarked unit fights with its era's Strength and nothing else.** Of 2,253 logged
+fights with an embarked defender, in 150 games, every one named at most its wounds and its
+player's fuel: a Corps or an Army has its 10 or 17 inside the base, and terrain, Support,
+matchups, leaders, cards and Visibility never count. The simulator added all of those, and
+not the fuel. A city's own shot at one follows the same rule here, which no preview shows.
+
+**Not measured:** fights between aircraft, which still have none of these but the two
+cards.
