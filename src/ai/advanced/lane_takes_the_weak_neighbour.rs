@@ -47,6 +47,13 @@
 //! [`WEAK_NEIGHBOUR_PATIENCE`] without a war or another city, and then rests
 //! for [`WEAK_NEIGHBOUR_REST`]. Off, nothing changes.
 //!
+//! Before the war the neighbour's losses do not renew that patience: they are
+//! another civilization's captures. In the filmed game
+//! `rhai5-ffa-20261226T063213Z` seat 0 (Korea) left Culture for Brazil on turn
+//! 115. Rio de Janeiro fell to Japan on turn 121 and Salvador revolted by 132,
+//! each loss began the count again, and the seat came home on turn 152 without
+//! a war.
+//!
 //! ## A Science seat with Rocketry stays
 //!
 //! Once its space race can start, a Science seat neither leaves nor arms, and
@@ -97,7 +104,8 @@ pub(crate) const ARMING_SOLDIERS: f64 = 2.0;
 pub(crate) struct NeighbourCampaign {
     /// The neighbour, by name: a live board may renumber its players.
     pub(crate) civ: String,
-    /// The turn it began, its war opened or it last took a city.
+    /// The turn it began, its war opened or, in that war, the neighbour last
+    /// lost a city.
     pub(crate) since: u32,
     /// The neighbour's cities when last counted.
     pub(crate) cities: usize,
@@ -238,7 +246,8 @@ impl AdvancedAi {
                 .map(|p| p.id);
             if let Some(rival) = rival {
                 let cities = g.player_city_ids(rival).len();
-                if cities < campaign.cities {
+                // A city that falls before our war began fell to somebody else.
+                if campaign.at_war && cities < campaign.cities {
                     campaign.since = g.turn;
                 }
                 campaign.cities = cities;
