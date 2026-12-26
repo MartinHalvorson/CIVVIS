@@ -1570,7 +1570,7 @@
     }
     finaleEndsAt = null;
     // Always on: the count ends in Last civ standing. The engine refuses it for a
-    // draw and for a world already down to one civilization, and for one the
+    // draw and for a world whose cities are all one side's, and for one the
     // viewer has just played on by hand; those go the ordinary way below.
     if (alwaysPlayOn) {
       const live = await ask("POST", "/play-on", '{"mode":"last_civ_standing"}');

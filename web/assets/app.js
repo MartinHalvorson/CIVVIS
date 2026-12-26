@@ -9471,8 +9471,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     if (w.dataset.signature !== signature) {
       w.dataset.signature = signature;
       const kicker = SPEC || winnerIds.includes(0) ? "Victory" : "Defeat";
-      // Last civ standing plays to the last civilization, so a result that
-      // already left only one has no further turn to offer.
+      // Last civ standing plays until one civilization owns every city, so a
+      // result that already left it so has no further turn to offer.
       const oneMoreTurn = st.last_civ_standing === null || st.last_civ_standing === undefined
         ? oneMoreTurnMarkup(st) : ``;
       // A watched result's answers are one row under its table: watchedResultMenu(), app_standings.js.
@@ -28228,7 +28228,7 @@ function hudTurnPlate() {
   const playOnLabel = decided
     ? `Playing on past ${decided.civ || "the winner"}'s ${victoryVerdict(decided.victory_type, decided.victory_label)} on turn ${decided.turn}` +
       (decided.mode === "indefinite" ? " indefinitely"
-        : decided.mode === "last_civ_standing" ? " until one civ remains"
+        : decided.mode === "last_civ_standing" ? " until one civ owns every city"
         : " until the next victory")
     : "";
   const context = identityContext + (playOnLabel ? ` · ${playOnLabel}` : "");

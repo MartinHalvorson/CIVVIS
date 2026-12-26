@@ -627,11 +627,13 @@ result screen shows it with **Pause**, which keeps the result up until
 **Charts** and:
 
 - **Last civ standing** (called *One more turn* until December 2026) resumes
-  the same map, seed, and empires with no turn limit until only one
-  civilization remains. Every other victory is ignored, and every civilization
-  left is at war with every other until then: peace is refused and no AI offers
-  it, agreements and open offers end, and no Emergency is called, because its
-  members would make peace with each other.
+  the same map, seed, and empires with no turn limit until one civilization
+  owns every city on the map. Taking every capital is not enough, nor is
+  outliving every rival: the cities of city-states and Free Cities count too.
+  Every other victory is ignored, and every civilization left is at war with
+  every other until then: peace is refused and no AI offers it, agreements and
+  open offers end, and no Emergency is called, because its members would make
+  peace with each other.
 
   Every AI plays to conquer the world as a total war, and none falls back to a
   defensive plan. Each one:
@@ -651,16 +653,17 @@ result screen shows it with **Pause**, which keeps the result up until
   The nearest soldiers take every city standing open, and those the war has
   left behind march to the nearest rival.
   A civilization that loses its last city is out at once, even with a Settler
-  left, and liberating a city does not bring one back.
-  City-states and Free Cities do not count, and a team left together counts as
-  one. **Restart sim** still ends it early. The button is not offered when one
-  civilization is already left.
+  left, and liberating a city does not bring it, or a city-state, back.
+  @@CS@@
+  A team left together counts as one civilization. **Restart sim** still ends
+  it early. The button is not offered when one civilization already owns every
+  city.
 - **Always on**, to the right of **Last civ standing**, does the same after every
   game. It is off until you tick it, and the browser remembers it. The result
   still shows for the time set in **Between games**, the count reads *Last civ
   standing in* instead of *Next game in*, and at zero the same world plays on. Once
-  one civilization is left, or after a drawn battle, the next game starts as
-  usual.
+  one civilization owns every city, or after a drawn battle, the next game
+  starts as usual.
 - While **Last civ standing** is chosen, by the button or by **Always on**, the
   standings keep their **NUK** column, the nuclear devices each civilization
   holds. At other times it is one of the first columns a narrow table drops.

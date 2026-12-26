@@ -54,10 +54,12 @@ pub(super) fn fights_the_final_war(g: &Game, pid: usize) -> bool {
     g.plays_to_the_last_civ() && g.players[pid].is_major()
 }
 
-/// A rival civilization a final war has to finish.
+/// Somebody whose cities a final war has to take: a rival civilization, a
+/// city-state once those are in the war, or the Free Cities.
 fn final_war_enemy(g: &Game, pid: usize, owner: usize) -> bool {
     let player = &g.players[owner];
-    owner != pid && player.alive && player.is_major() && !g.same_team(pid, owner)
+    player.alive
+        && (g.fight_to_the_last(pid, owner) || player.is_free_city && g.is_at_war(pid, owner))
 }
 
 impl AdvancedAi {
@@ -155,12 +157,7 @@ impl AdvancedAi {
         let mut by_land: BTreeMap<usize, bool> = BTreeMap::new();
         let mut ranked: Vec<(u8, i32, u32, usize)> = Vec::new();
         for city in g.cities.values() {
-            let owner = &g.players[city.owner];
-            if city.owner == pid
-                || !owner.alive
-                || !owner.is_major()
-                || g.same_team(pid, city.owner)
-            {
+            if !final_war_enemy(g, pid, city.owner) {
                 continue;
             }
             let land = *by_land

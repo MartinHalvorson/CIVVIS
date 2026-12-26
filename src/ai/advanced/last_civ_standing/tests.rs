@@ -261,6 +261,39 @@ fn the_final_war_aims_at_the_nearest_rival_city_and_stays_on_it() {
     assert_eq!(ai.final_war_objective(&game, 0), Some((2, far_city)));
 }
 
+/// With no rival civilization left the cities still to take are the city-
+/// states' and the Free Cities', and the war aims at those.
+#[test]
+fn the_final_war_goes_on_to_the_cities_nobody_s_civ_holds() {
+    let (mut game, near_city, far_city) = three_civs_on_open_ground();
+    game.players[1].is_minor = true;
+    game.at_war.clear();
+    play_to_the_last_civ(&mut game);
+    let mut ai = AdvancedAi::new();
+    ai.plays_for_the_last_civ(&game, 0);
+    game.cities.get_mut(&far_city).unwrap().owner = 0;
+    game.check_elimination(2);
+    assert!(!game.is_finished(), "a city-state holds a city");
+    assert_eq!(ai.final_war_objective(&game, 0), Some((1, near_city)));
+    let plan = ai.assess(&game, 0);
+    assert_eq!(
+        (plan.target_player, plan.target_city),
+        (Some(1), Some(near_city))
+    );
+
+    let free = game
+        .players
+        .iter()
+        .find(|player| player.is_free_city)
+        .expect("a seat for the Free Cities")
+        .id;
+    game.players[free].alive = true;
+    game.cities.get_mut(&near_city).unwrap().owner = free;
+    game.check_elimination(1);
+    assert!(!game.is_finished(), "the Free Cities hold it now");
+    assert_eq!(ai.final_war_objective(&game, 0), Some((free, near_city)));
+}
+
 /// Seat 0 with a silo, one nuclear device and a tank `gap` tiles from the
 /// rival city five tiles from home, in a world played to its last civ.
 fn armed_beside_a_rival(gap: i32) -> (Game, u32, u32) {
