@@ -4,7 +4,7 @@
 //! **The finding (filmed free-for-all games, 2026-12-25 and 26).** In seven
 //! games, 21 seats of ours, our land soldiers began a turn of war standing on
 //! an enemy district or improvement 234 times and pillaged it 22 times. On
-//! about 40 of the others the soldier stayed where it stood: a Cuirassier at
+//! 27 of the others the soldier stayed where it stood: a Cuirassier at
 //! 68 health on a Campus four tiles from any enemy, Line Infantry two turns
 //! running on a Farm. `advanced/war_pillage.rs` had passed it over, because
 //! the battle planner had already placed it or because the tile read as
