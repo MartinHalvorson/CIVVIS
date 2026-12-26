@@ -1059,31 +1059,22 @@ impl AdvancedAi {
             .filter(|n| condemnable(g, *n).is_some() && g.can_move(uid, *n))
             .collect();
         targets.sort();
-        // Step only where the condemnation follows. A land unit at sea
-        // condemns nobody, and one that spends its last movement on the step
-        // cannot either: of 185 such steps in the replays of seven filmed
-        // free-for-all games, 165 were refused, nearly all of them at sea. In
-        // rhai5-ffa-20261226T121245Z, turn 133, a Bombard waded from Apostle
-        // to Apostle until its five moves were gone.
-        for to in targets {
-            let Some(target_unit) = condemnable(g, to) else {
-                continue;
-            };
-            let walk = Action::Move { unit: uid, to };
-            let condemn = Action::CondemnHeretic {
-                unit: uid,
-                target_unit,
-            };
-            let mut trial = g.speculative_clone();
-            if trial.apply(pid, &walk).is_ok()
-                && trial.apply(pid, &condemn).is_ok()
-                && g.apply(pid, &walk).is_ok()
-            {
-                let _ = g.apply(pid, &condemn);
-                return true;
-            }
+        let Some(to) = targets.first().copied() else {
+            return false;
+        };
+        if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
+            return false;
         }
-        false
+        if let Some(target_unit) = condemnable(g, to) {
+            let _ = g.apply(
+                pid,
+                &Action::CondemnHeretic {
+                    unit: uid,
+                    target_unit,
+                },
+            );
+        }
+        true
     }
 
     pub(super) fn unit_uses_general_planner(&self, g: &Game, uid: u32) -> bool {

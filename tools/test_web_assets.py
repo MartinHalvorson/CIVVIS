@@ -1403,20 +1403,20 @@ const st = {turn:187, players:[
   {id:4, civ:"Geneva", score:999, is_minor:true}, {id:5, civ:"Barbarians", score:999, is_barbarian:true},
 ], cities:[capital(0, 0), capital(1, 1), capital(0, 2), capital(2, 3), {is_capital:false, owner:2, original_owner:2}]};
 
-// Two lines: the turn, bar, time; then how, which civilization, played by whom.
+// Two lines: the turn, bar, time; then which civilization, how, played by whom.
 const line = watchedResultHeadline(st, [0], "Science victory");
 const said = line.replace(/<[^>]+>/g, "");
-check(said === "Turn 187 | 9.86s Science - Rome played by Agent0", `the headline reads ${said}`);
+check(said === "Turn 187 | 9.86s Rome - Science played by Agent0", `the headline reads ${said}`);
 check(line.startsWith('<strong class="winner-title"><span class="winner-turn"><span>Turn 187</span> <span class="winner-bar" aria-hidden="true">|</span> <span>9.86s</span></span> '),
   "the turn, the bar and the time are the first line, each its own part");
-check(line.endsWith('<span class="winner-kind">Science -</span> <span class="winner-who">Rome <small>played by</small> Agent0</span></strong>'), "how it was won and who won it are the line under it");
+check(line.endsWith('<span class="winner-who">Rome -</span> <span class="winner-kind">Science</span> <span class="winner-by"><small>played by</small> Agent0</span></strong>'), "who won it and how are the line under it");
 check(!line.includes("✦"), "with a dash and no star");
 took = null;
-check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-kind">'),
+check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-who">'),
   "a game this page did not time says its turn, with no bar after it");
-check(watchedResultHeadline(st, [0, 1], "Science victory").includes("Rome <small>played by</small> Agent0 + Korea <small>played by</small> Agent1"), "a team is each civ with its player");
+check(watchedResultHeadline(st, [0, 1], "Science victory").replace(/<[^>]+>/g, "") === "Turn 187 Rome + Korea - Science played by Agent0 + Agent1", "a team is its civs, how, and its players in the same order");
 const unnamed = {turn:9, players:[{id:0, civ:"<Rome>"}]};
-check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 Mercy Rule - Science - &lt;Rome&gt;",
+check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 &lt;Rome&gt; - Mercy Rule - Science",
   "a table that names nobody says the civ, escaped, and a notation is kept whole");
 
 // The line under the title is the count alone; the menu under the table is what
@@ -1516,8 +1516,10 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     between game countdown dropdown", "we should have the "next action" be
     gold", "pause can always be gold", "move always on cleanly inside the one
     more turn box", "make the table text a tad larger and more readable", and
-    of the second line "victory type - Civ (small text: played by) Player". A
-    played game's card keeps its Victory or Defeat, its "wins" and its verdict.
+    of the second line "victory type - Civ (small text: played by) Player".
+    Operator 2026-12-26: "swap win screen order to civ - victory type (rather
+    than the reverse)". A played game's card keeps its Victory or Defeat, its
+    "wins" and its verdict.
     """
 
     def setUp(self):
@@ -1683,7 +1685,7 @@ console.log(JSON.stringify(out));
         band = "  #winner:has(.game-stats) .winner-turn:has(.winner-bar) { grid-template-columns: auto auto minmax(0, 1fr); }\n"
         for rule in (centred, band):
             self.assertEqual(self.page.count(rule), 1, rule)
-        self.assertIn("  .winner-who small { color: #cbd3ce; font-size: .58em; }\n", self.page)
+        self.assertIn("  .winner-by small { color: #cbd3ce; font-size: .58em; white-space: nowrap; }\n", self.page)
         # The count keeps its height when it reads Game paused, and Pause its
         # width when it reads Unpause, so nothing moves under the pointer.
         # Gold is a colour alone: the words are one size with it or without.
@@ -2769,6 +2771,28 @@ eq(closestVictoryTitle(rome), "Won: Science victory on turn 187", "the winner wi
 state = {turn:300, winner:0, winners:[0], finished:true, victory_type:"last_civ_standing"};
 eq(playerClosestVictory({id:0, victory_eta:[["last_civ_standing", 0]]}), {victory:"last civ standing", turns:0}, "words, not a key");
 eq(playerClosestVictory({id:0}), null, "no road, no reading");
+// A player is sent their own estimate and nobody else's, and is told so.
+let SPEC = false;
+state = {turn:81, player:0, winner:null, winners:[], finished:false};
+eq(closestVictoryTitle({id:3}), "Closest victory: shown for your own civilization only", "a rival's, while playing");
+eq(closestVictoryTitle({id:0}), "Closest victory unavailable", "our own, where the server sends none");
+SPEC = true;
+eq(closestVictoryTitle({id:3}), "Closest victory unavailable", "a watched game");
+// What a rank and a leader are read against, and a capital behind the fog.
+const seat = (id, civ, met = true, rest = {}) => ({id, civ, met, alive:true, ...rest});
+SPEC = false;
+state = {player:0, players:[seat(0, "Australia"), seat(1, "Portugal", false), seat(2, "Khmer"), seat(3, "Mitla", false, {is_minor:true})]};
+eq(amongMet(), " among the 2 civilizations met so far", "one is unmet");
+eq(noCapitalTitle(state.players[2]), "You have not found Khmer's capital yet", "behind the fog");
+eq(noCapitalTitle(state.players[0]), "Australia has no capital to view", "our own, before it is founded");
+state.players[2].met = false;
+eq(amongMet(), ", no other civilization met yet", "alone so far");
+state.players[1].met = state.players[2].met = true;
+eq(amongMet(), "", "a city-state unmet changes no rank");
+SPEC = true; state.view_player = 0;
+eq(noCapitalTitle(state.players[2]), "Australia has not found Khmer's capital yet", "watching as one");
+state.view_player = null;
+eq(noCapitalTitle(state.players[2]), "Khmer has no capital to view", "the whole map in view");
 console.log("closest victory checks passed");
 """
 
@@ -2790,10 +2814,208 @@ class TheWinnersClosestVictoryIsTheOneItWon(unittest.TestCase):
                   .replace("__GAME__", function("gameFinished") + function("reportedTurn"))
                   .replace("__VERDICT__", title_case + "\n" + function("victoryVerdict"))
                   .replace("__BLOCK__", function("playerClosestVictory") +
-                           function("closestVictoryTurnsLabel") + function("closestVictoryTitle")))
+                           function("closestVictoryTurnsLabel") + function("closestVictoryTitle") +
+                           "const civPossessive = civ => civ + (civ.endsWith('s') ? \"'\" : \"'s\");\n" +
+                           function("metPlayer") + function("amongMet") + function("noCapitalTitle")))
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("closest victory checks passed", done.stdout)
+
+
+PLAY_SCREEN_SCENARIOS = r"""
+const assert = require("node:assert/strict");
+const key = pos => pos.join(","), titleCase = text => String(text).replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase());
+const DIRS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]], canonPos = pos => pos;
+let globe = false, PLANET = null;
+const planetMap = () => globe, SPEC = false;
+let sel = {id: 7, pos: [4, 4]};
+const RULES = {
+  units: {pikeman: {}, shotgun: {unique_to: "Rome", replaces: "pikeman"}, impi: {unique_to: "Zulu", replaces: "pikeman"}},
+  improvements: {camp: {}, kurgan: {unique_to: "Scythia"}}, policies: {}};
+const TMAP = new Map([["9,9", {terrain: "grassland", district: "aerodrome"}], ["8,8", {terrain: "tundra"}]]);
+const state = {player: 0, players: [{civ: "Rome"}, {civ: "Egypt"}], cities: [{pos: [2, 2], name: "Ostia"}],
+  units: [{pos: [3, 3], owner: 1, type: "giant_death_robot"}], legal_actions: [],
+  me: {policies: [], policy_slots: {military: 1}, government: "chiefdom", governor_roster: {}, dedication_choices: 1,
+       banked_study: {techs: {sailing: 10}, civics: {}}}};
+const legalFor = type => state.legal_actions.filter(action => action.type === type);
+__BLOCK__
+// An airlift is a move past the next tile, and on a globe the next tile can be
+// a distant row and column.
+const move = to => ({type: "move", unit: 7, to});
+state.legal_actions = [move([5, 4]), move([20, 9])];
+assert.deepEqual(flightOrders("airlift").map(a => a.to), [[20, 9]], "a flat map");
+globe = true; PLANET = {cells: new Map([["4,4", {nbrs: ["5,4", "20,9"]}]])};
+assert.deepEqual(flightOrders("airlift"), [], "a neighbour across a globe's seam is a walk");
+
+// What is waiting is decisions, not the ways each can go.
+state.legal_actions = [];
+for (const spy of [1, 2]) for (const city of [1, 2, 3]) state.legal_actions.push({type: "assign_spy", spy, city});
+for (const government of ["autocracy", "oligarchy"]) state.legal_actions.push({type: "government", government});
+for (const city of [1, 2, 3]) state.legal_actions.push({type: "assign_governor", city});
+for (const dedication of ["monumentality", "free_inquiry"]) state.legal_actions.push({type: "choose_dedication", dedication});
+assert.equal(empireBadge("spies"), 2, "two spies, six postings");
+assert.equal(empireBadge("government"), 0, "a government held, and no card fits the empty slot");
+state.legal_actions.push({type: "slot_policy", policy: "survey"});
+assert.equal(empireBadge("government"), 1);
+state.me.policies = ["survey"]; state.me.government = null;
+assert.equal(empireBadge("government"), 1, "one government to choose, out of two");
+assert.equal(empireBadge("governors"), 0, "nobody is unposted");
+state.me.governor_roster = {amani: {city: null}, magnus: {city: 1}};
+assert.equal(empireBadge("governors"), 1);
+assert.equal(empireBadge("era"), 1, "one dedication, out of two");
+
+// An order's target is named, and a study's boost is already paid.
+assert.equal(targetWords([2, 2]), "Ostia");
+assert.equal(targetWords([3, 3]), "Egypt Giant Death Robot");
+assert.equal(targetWords([9, 9]), "Aerodrome");
+assert.equal(targetWords([8, 8]), "Tundra");
+assert.equal(studyBanked("techs", "sailing"), 10);
+assert.equal(studyBanked("civics", "sailing"), 0);
+
+// Only what this civilization can have, and its own in place of the common one.
+const ids = spec => treeUnlocks(spec).map(entry => entry.id);
+assert.deepEqual(ids({unlocks: [{kind: "improvement", id: "camp"}, {kind: "improvement", id: "kurgan"},
+  {kind: "policy", id: "survey"}]}), ["camp", "survey"]);
+assert.deepEqual(ids({unlocks: [{kind: "unit", id: "pikeman"}, {kind: "unit", id: "shotgun"}, {kind: "unit", id: "impi"}]}), ["shotgun"]);
+state.players[0].civ = "Egypt";
+assert.deepEqual(ids({unlocks: [{kind: "unit", id: "pikeman"}, {kind: "unit", id: "impi"}]}), ["pikeman"]);
+console.log("play screen checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class ThePlayScreenSaysWhatIsSo(unittest.TestCase):
+    """A Settler was offered an Airlift on turn 1, thirty-one things waited on
+    Espionage for a few spies, and Animal Husbandry unlocked Scythia's Kurgan
+    for everybody."""
+
+    def test_the_worth_of_the_policy_cards_wraps_inside_its_box(self):
+        """Nine numbers in a row that could not shrink: the last three were cut off."""
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        self.assertIn("#livetracker .lt-net .lt-worth { flex: 1 1 auto; min-width: 0; }", page)
+
+    def test_nothing_that_names_a_thing_is_cut_off(self):
+        """Read at 1280 wide: "Political Philo…", "Keyboard sho…", and deal cards shorter than their text."""
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+
+        def rule(selector):
+            at = page.index(f"  {selector} {{")
+            return page[at:page.index("}", at)]
+
+        for selector in (".research-title", ".advanced-settings-summary small"):
+            self.assertNotIn("nowrap", rule(selector), selector)
+        self.assertIn("white-space: normal",
+                      rule('#side[data-type-size="compact"] .sidebar-section[open] .section-title > :last-child'))
+        self.assertIn("grid-auto-rows: max-content", rule("#tradelist"))
+
+    def test_a_deal_says_what_its_numbers_are(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        deals = app[app.index("function drawQuickDeals()"):]
+        deals = deals[:deals.index("\n}\n")]
+        self.assertIn("gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}", deals)
+        self.assertEqual(deals.count("the best for you first"), 1)
+
+    def test_the_words(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        moments = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+
+        def function(source, name):
+            block = source[source.index(f"function {name}("):]
+            return block[:block.index("\n}\n") + 3]
+
+        banked = next(line for line in moments.splitlines() if line.startswith("const studyBanked = "))
+        block = "".join(function(app, name) for name in
+                        ("besideKeys", "flightOrders", "emptyPolicySlots", "empireBadge"))
+        block += function(moments, "treeUnlocks") + function(moments, "targetWords") + banked + "\n"
+        done = subprocess.run([NODE, "-e", PLAY_SCREEN_SCENARIOS.replace("__BLOCK__", block)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("play screen checks passed", done.stdout)
+
+
+EVENT_LOG_SCENARIOS = r"""
+const assert = require("node:assert/strict");
+let eventLogs = new Map(), nextEventId = 1, lastLeaderByView = new Map();
+let eventFilters = {player: "all", kind: "all"};
+const titleCase = text => String(text).charAt(0).toUpperCase() + String(text).slice(1), ERA_NAMES = [];
+__BLOCK__
+const seat = (id, civ, more = {}) => ({id, civ, alive: true, score: 10 - id, ai_strategy: "science", ...more});
+const world = more => ({seed: 7, spectate: true, view_player: null, player: 2, cities: [],
+  players: [seat(0, "Rome"), seat(1, "Egypt"), seat(2, "Kongo"), seat(3, "Geneva", {is_minor: true}),
+    seat(4, "Free Cities", {is_barbarian: true, is_free_city: true})], events: [], ...more});
+const lines = st => eventsFor(st).map(e => `${e.turn} ${e.text}`);
+const about = (st, words) => eventsFor(st).find(e => e.text.includes(words)).subjects;
+
+// The whole world: everybody's news, an era once, and what is no defeat is not called one.
+let before = world({turn: 30, cities: [{id: 1, owner: 0, name: "Ostia"}]});
+chronicle(null, before);
+let after = world({turn: 33, cities: [{id: 1, owner: 4, name: "Ostia"}, {id: 2, owner: 1, name: "Giza"}],
+  players: before.players.map(p => p.id >= 3 ? {...p, alive: false} : p.id ? p : {...p, ai_strategy: "culture"}),
+  events: [
+    {turn: 31, player: 0, category: "General", text: "Rome entered the Classical era"},
+    {turn: 31, player: 1, category: "General", text: "Egypt entered the Classical era"},
+    {turn: 32, player: 1, category: "Cities", text: "Egypt founded Giza"},
+    {turn: 32, player: 0, category: "War", text: "Rome declared war on Egypt"},
+    {turn: 33, player: 0, category: "War", text: "Rome lost Ostia to the Free Cities"}]});
+chronicle(before, after);
+assert.deepEqual(lines(after), [
+  "33 The city-state Geneva lost its independence.",
+  "33 Rome changed its plan from Science to Culture.",
+  "33 Rome lost Ostia to the Free Cities",
+  "32 Rome declared war on Egypt",
+  "32 Egypt founded Giza",
+  "31 The world entered the Classical era",
+  "1 A new world begins with seed 7."]);
+assert.deepEqual([...new Set(about(after, "declared war"))], [0, 1], "a war is about both sides");
+assert.deepEqual([...new Set(about(after, "The world entered"))].sort(), [0, 1, 2], "an era is everybody's");
+chronicle(after, {...after, turn: 34});
+assert.equal(lines(after).length, 7, "nothing is said twice");
+
+// Twenty turns in one go, in a game somebody plays. Ostia rebelled and Kongo took it
+// from the Free Cities: it was never captured from Rome.
+eventLogs = new Map();
+const mine = more => world({spectate: false, view_player: 0, player: 0, ...more});
+before = mine({turn: 40, cities: [{id: 1, owner: 0, name: "Ostia"}, {id: 3, owner: 0, name: "Pisa"}]});
+chronicle(null, before);
+after = mine({turn: 60, cities: [{id: 1, owner: 2, name: "Ostia"}, {id: 3, owner: 1, name: "Pisa"},
+    {id: 5, owner: 0, name: "Capua"}, {id: 6, owner: 0, name: "Nola"}],
+  events: [{turn: 44, player: 0, category: "Cities", text: "Rome founded Capua"},
+    {turn: 47, player: 0, category: "War", text: "Rome lost Ostia to the Free Cities"}]});
+chronicle(before, after);
+assert.deepEqual(lines(after), [
+  "60 Rome founded Nola",                  // no note holds it any more
+  "60 Egypt took over Pisa from Rome",     // nor this
+  "47 Rome lost Ostia to the Free Cities",
+  "44 Rome founded Capua",
+  "1 A new world begins with seed 7."]);
+
+// Whose opinion a row shows.
+let SPEC = false, state = {view_player: 0, players: before.players};
+assert.equal(opinionHolder(), "you");
+SPEC = true; assert.equal(opinionHolder(), "Rome");
+state.view_player = null; assert.equal(opinionHolder(), "", "the whole world holds no opinion");
+console.log("event log checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class TheEventLogSaysWhatHappenedAndWhen(unittest.TestCase):
+    """The whole world's log was the news of one civilization, a rebellion was
+    a city "captured", and a city founded during a run of turns was dated to
+    the picture after it."""
+
+    def test_the_log(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+        def end(name, start=0):
+            return source.index("\n}\n", source.index(f"function {name}(", start)) + 3
+
+        block = source[source.index("function eventViewKey("):end("chronicle")]
+        holder = source[source.index("function opinionHolder("):end("opinionHolder")]
+        done = subprocess.run([NODE, "-e", EVENT_LOG_SCENARIOS.replace("__BLOCK__", block + holder)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("event log checks passed", done.stdout)
 
 
 PLAYER_SCREEN_SCENARIOS = r"""
@@ -2839,7 +3061,7 @@ Object.assign(state.me, {government: "chiefdom", civics: ["code_of_laws"], polic
   policies: ["discipline"], available_policies: ["discipline", "survey"]});
 assert.match(empireGovernment(), /No other government is unlocked yet[^]*1 unlocked[^]*Every slot that could take one is full/);
 state.me.civics.push("political_philosophy");
-assert.match(empireGovernment(), /cannot be changed right now/);
+assert.match(empireGovernment(), /on a turn you finish a civic/);
 over = true;
 assert.match(empireGovernment(), /The game is over/);
 console.log("player screen checks passed");
@@ -3067,6 +3289,15 @@ turn = 2;
 eq(victoryCityShare({cities:1, city_total:15}), "7%", "a whole percent");
 eq(victoryCityShare({city_total:15}), "0%", "a civilization that holds no city");
 eq(victoryCityShare({cities:15, city_total:15}), "100%", "every city on the map");
+// A seat that has not met everyone knows of too few cities: each it has not met
+// counts as one, and the share is the most it can be. It once read 100%.
+const alone = {capitals:1, target:6, cities:2, city_total:2, unmet:14, progress:16.7};
+eq(victoryCityShare(alone), "\u226413%", "two cities known, fourteen more at the least");
+eq(victoryMeterFill("domination", alone), 12.5, "and the meter with it");
+eq(victoryDescription("domination", alone),
+   "2 of at least 16 cities on the map (one counted for each of the 14 not met yet) · " +
+   "1 of 6 original capitals controlled, their own counted", "and the hover");
+eq(victoryCityShare({...metric, unmet:0}), "25%", "everyone met");
 eq(victoryCityShare({capitals:3, target:6, progress:50}), "", "an older frame has no share to print");
 eq(victoryTrackerStats("domination", {capitals:3, target:6, progress:50}), "3/6", "nor a column for it");
 // Religion prints the spread of the faith, not the ownership of cities or

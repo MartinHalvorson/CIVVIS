@@ -1313,18 +1313,17 @@ each by a different guard.
 
 ## A fault that only `main` has
 
-`README.md` is edited on `main` directly, with no pull request and so no
-check. Two tests read it: the licence and trademark notice it must end with
-(`tools/test_third_party_notices.py`, in the required policy check) and the
-setup section's anchors (`beta/battle_page_test.py`, in `published-build`).
-A pull request is held to them only when it changes `README.md` or the
-test's own file; an edit on `main` that dropped either used to fail every
-open pull request (48 times on 2026-12-13). `main` is held to both on every
-push, the policy run of other pull requests warns `main is broken`, and
+When the owner edits the root `README.md` directly on `main`, two tests check
+the result on push. `tools/test_third_party_notices.py` checks the closing
+licence and trademark notice. `beta/battle_page_test.py` checks the setup
+links and anchors. Each test runs on pull requests that change `README.md`
+or the test itself. A missing notice or anchor on `main` used to fail
+unrelated pull requests (48 times on 2026-12-13). Those pull requests
+now get a warning that `main is broken`, and
 `python3 tools/civvis_collab.py start` ends with a `note: main is red` line
-while it is. If you see that line and no open pull request repairs it, the
-repair is a task of its own: restore what the test asks for and nothing
-else, and leave the wording of the README as its owner wrote it.
+while it is. If a check flags the README, preserve the owner's text and
+report the problem. Only an explicit request from the owner authorizes a
+README change. Record it in the [ownership block](collaboration-policy.md).
 
 A test may be scoped this way only when the file it reads is changed on
 `main` outside a pull request; `tools/test_no_personal_information.py`,

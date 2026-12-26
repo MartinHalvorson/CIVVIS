@@ -3993,3 +3993,54 @@ The engine before this change measures **15,666 decisions /
 `0x5c2f_74e3_522f_c2ac`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v147 (2026-12-26) — nothing new on a pillaged building
+
+A new building, Wonder or unit waits until the building it needs is repaired, and a Wonder
+needs a neighbouring district that is not pillaged. An order whose district or building is
+pillaged leaves the queue and keeps the Production paid into it; the city goes on with its
+next order. The rule is in `FIDELITY.md`, "Nothing new on a pillaged building".
+
+The engine before this change measures **15,544 decisions /
+`0x5c2f_74e3_522f_c2ac`**. The corrected engine measures **15,529 decisions /
+`0xff15_2078_3ebb_6ba0`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v148 (2026-12-26) — a tile that came free does not raise the price of the next
+
+A Wonder's two tiles, a Lavra's, an Envoy's and a liberated city's no longer count among the
+tiles a city's Culture has taken, so the next one costs less. A Lavra's tile goes to the
+largest city with a Lavra that still has land to take. The rule is in `FIDELITY.md`, "What a
+city's next tile costs in Culture".
+
+The engine before this change measures **15,529 decisions /
+`0xff15_2078_3ebb_6ba0`**. The corrected engine measures **15,490 decisions /
+`0xaa19_bd17_b73d_d714`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v149 (2026-12-26) — a city that changes hands starts with nothing saved up
+
+A city taken, ceded, freed or revolted begins with an empty Food box, no Production kept over,
+no work in hand, the price of its next tile as at the start, and none of what its last owner's
+Great People left. The rule is in `FIDELITY.md`, "A city starts afresh with each owner".
+
+The engine before this change measures **15,490 decisions /
+`0xaa19_bd17_b73d_d714`**. The corrected engine measures **15,481 decisions /
+`0x104a_cc1d_6746_df27`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v150 (2026-12-26) — only a unit told to fortify digs in
+
+A soldier left idle stays as it is until it is told to fortify, a Fort gives its bonus to the
+unit that steps in and not again every turn, and a government changes free only on a turn a
+civic is finished or a policy slot comes or goes. The controllers now give the order themselves
+and wait for such a turn. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **15,481 decisions /
+`0x104a_cc1d_6746_df27`**. The corrected engine measures **15,413 decisions /
+`0xc4b8_c64e_aaa1_6b14`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

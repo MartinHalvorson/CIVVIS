@@ -140,15 +140,15 @@ impl AdvancedAi {
                 }
             }
         }
-        // The router names the best legal neighbour. Where closed borders or
-        // our own column bar the way that is a sidestep, and from there it
-        // names the tile just left: filmed game rhai5-ffa-20261225T084442Z
-        // seat 2, turns 148-183, 1,283 of 2,107 staging steps in the replay
-        // went to a tile the unit had already been sent to on that frame. A
-        // recorded step refuses the return, and the unit rests.
         Some(
-            self.base.tactical_apply_move(g, pid, uid, next)
-                || self.base.fortify_or_stop(g, pid, uid),
+            g.apply(
+                pid,
+                &Action::Move {
+                    unit: uid,
+                    to: next,
+                },
+            )
+            .is_ok(),
         )
     }
 
@@ -454,22 +454,12 @@ impl AdvancedAi {
             }
         }
         let visible = self.battlefront_visibility(g, pid);
-        // An army is not sent at an Apostle or a Trader either; see
-        // `rebuild_force_groups`. In the same replays 223 of the steps taken
-        // in "Advance" had one as their objective. With no enemy soldier near
-        // it, the threatened city itself is the objective.
-        let worth_an_army = |unit: &crate::game::Unit| {
-            !self.relief_column_marches
-                || domain == ForceDomain::Sea
-                || g.rules.units[unit.kind].class == "military"
-        };
         let threatened_enemy = plan.threatened_city.and_then(|cid| {
             let city = g.cities.get(&cid)?;
             g.units
                 .values()
                 .filter(|unit| {
                     enemies.contains(&unit.owner)
-                        && worth_an_army(unit)
                         && (!self.battlefront_observation
                             || (g.sees(&visible, unit.pos)
                                 && self.battlefront_unit_visible(g, pid, unit.id)))
@@ -506,7 +496,7 @@ impl AdvancedAi {
                     if self.battlefront_observation {
                         g.units
                             .values()
-                            .filter(|unit| enemies.contains(&unit.owner) && worth_an_army(unit))
+                            .filter(|unit| enemies.contains(&unit.owner))
                             .filter(|unit| {
                                 g.sees(&visible, unit.pos)
                                     && self.battlefront_unit_visible(g, pid, unit.id)
@@ -606,9 +596,10 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> Option<Pos> {
         let visible = self.battlefront_visibility(g, pid);
-        // `relief_column_marches`: only a combatant or a city can be the
-        // force's focus. See `rebuild_force_groups`.
-        let combatants_only = self.relief_column_marches;
+        // `relief_column_marches`: with a city under threat, only a
+        // combatant or a city can be the force's focus. See
+        // `rebuild_force_groups`.
+        let combatants_only = self.relief_column_marches && plan.threatened_city.is_some();
         let is_contact = |other: u32| {
             enemies.contains(&g.units[&other].owner)
                 && (!combatants_only || g.rules.units[g.units[&other].kind].class == "military")
@@ -842,18 +833,11 @@ impl AdvancedAi {
             let relief_column = self.relief_column_marches
                 && !arena
                 && relief_distance.is_some_and(|distance| distance > THREAT_RELIEF_RADIUS);
-            // A column's contact is a combatant: an Apostle or a Builder
-            // standing beside the army must not hold it in "Engage" nine
-            // hexes from the siege (t160 of the same run, "crossbowman
-            // declines apostle" on every frame).
-            //
-            // This applied only while a city of ours was threatened. In
-            // seven filmed free-for-all games (2026-12-25 and 26, 21 seats
-            // replayed from turn 90) 382 of the 1,810 steps taken in "Engage"
-            // were aimed at an Apostle, a Missionary, a Trader or another
-            // unit that does not fight, 291 of them by a group with three
-            // times the enemy's local strength.
-            let combatants_only = self.relief_column_marches;
+            // While a city is threatened a column's contact is a combatant:
+            // an Apostle or a Builder standing beside the army must not hold
+            // it in "Engage" nine hexes from the siege (t160 of the same run,
+            // "crossbowman declines apostle" on every frame).
+            let combatants_only = self.relief_column_marches && plan.threatened_city.is_some();
             // Recovery is a bounded defensive posture when it was selected
             // solely because the empire is globally outmatched. A fogged
             // enemy city can still make the local ratio read 3.00, but that
