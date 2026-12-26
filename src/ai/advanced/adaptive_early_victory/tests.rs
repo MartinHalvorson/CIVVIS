@@ -376,7 +376,7 @@ fn a_contested_live_duel_is_left_for_culture_at_any_difficulty() {
 }
 
 #[test]
-fn an_assigned_crusade_is_left_when_lost_or_in_a_contested_duel() {
+fn an_assigned_crusade_is_left_when_lost_or_contested_among_few() {
     let table = |players: usize, difficulty: &str| {
         let mut g = opening(players);
         g.difficulty = difficulty.to_string();
@@ -391,7 +391,7 @@ fn an_assigned_crusade_is_left_when_lost_or_in_a_contested_duel() {
         ai.choose_early_victory(g, 0);
         ai.victory_target().unwrap()
     };
-    // Among three or more a seat with a religion plays a contested race out. One
+    // Among four or more a seat with a religion plays a contested race out. One
     // that can no longer found any leaves, once that has read so on two turns.
     let no_prophet_left = |players: usize, rung: &str| {
         let mut g = table(players, rung);
@@ -410,8 +410,15 @@ fn an_assigned_crusade_is_left_when_lost_or_in_a_contested_duel() {
         ai.victory_target().unwrap()
     };
     for players in [3, 4, 5, 6, 8] {
-        let contested = table(players, "prince");
-        assert_eq!(after(&contested), VictoryTarget::Religion, "contested");
+        let mut contested = table(players, "prince");
+        let lane = if players == 3 {
+            VictoryTarget::Culture
+        } else {
+            VictoryTarget::Religion
+        };
+        assert_eq!(after(&contested), lane, "contested by {players}");
+        contested.turn = 49;
+        assert_eq!(after(&contested), VictoryTarget::Religion, "too early");
         let mut g = no_prophet_left(players, "prince");
         let left = two_turns_on(&g, adaptive());
         assert_eq!(left, VictoryTarget::Culture, "{players} players");

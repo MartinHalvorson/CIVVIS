@@ -60,9 +60,9 @@
 //! home.
 //!
 //! A seat leaves the Religion it opened on once a rival it has met holds to a
-//! faith of its own ([`AdvancedAi::leave_a_contested_religion`]). A seat assigned
-//! Religion leaves, for Culture, on level terms and among three or more, once it
-//! can no longer found one.
+//! faith of its own ([`AdvancedAi::leave_a_contested_religion`]). So does a
+//! seat assigned Religion, for Culture, on level terms and among three. Among
+//! four or more it leaves only once it can no longer found one.
 //!
 //! In a team one member founds a religion and stays with it; the others play
 //! for Science in a team of three or more and for Culture in a pair
@@ -460,8 +460,8 @@ impl AdvancedAi {
     /// A seat that chose Religion for itself, or an assigned one whose table
     /// allows it ([`Self::assigned_crusade_may_end`]), leaves it when no
     /// religion of its own can be founded any more. One that chose it, or that
-    /// was assigned it in a duel, also leaves when a rival it has met holds to a
-    /// faith of its own while nobody has taken ours. Read from a
+    /// was assigned it among up to three, also leaves when a rival it has met
+    /// holds to a faith of its own while nobody has taken ours. Read from a
     /// fifth of the speed's clock (turn 50 Online), when a rival set on the
     /// same race has founded, to two fifths, after which there is no time to
     /// change plans.
@@ -495,9 +495,9 @@ impl AdvancedAi {
             let Some(majors) = majors else {
                 return;
             };
-            // Among three or more an assigned seat with a religion plays it out:
+            // Among four or more an assigned seat with a religion plays it out:
             // see `assigned_crusade_may_end`.
-            if !(self.chose_its_lane || for_the_congress)
+            if !(self.chose_its_lane || for_the_congress || majors == 3)
                 || Self::strangers_at_a_bonus(g, pid, majors)
                 || !(normal / 5..=2 * normal / 5).contains(&g.turn)
                 || !Self::religion_is_contested(g, pid)
@@ -524,10 +524,11 @@ impl AdvancedAi {
     /// religion of its own left to found: for Culture, on level terms, without
     /// teams and among three civilizations or more. Six-player seats at Prince
     /// that founded no religion won 76 of 397 with this and 11 of 118 without.
-    /// Until 2026-12-25 a merely contested race was left too. That took seven in
-    /// ten seats with a religion out of the race, and they won 2045 of 10868
-    /// against 746 of 3648: `docs/VICTORY_GENES.md`, section 12. A live
-    /// Civilization VI seat keeps its assignment.
+    /// Among three a merely contested race is left too: 63 of 120 against 50 of
+    /// 107. Until 2026-12-25 so it was among more. That took seven in ten seats
+    /// with a religion out of the race, and they won 2045 of 10868 against 746 of
+    /// 3648: `docs/VICTORY_GENES.md`, section 12. A live Civilization VI seat
+    /// keeps its assignment.
     fn assigned_crusade_may_end(g: &Game, pid: usize) -> bool {
         g.victory_conditions.culture
             && Self::on_level_terms(g)
