@@ -30,10 +30,9 @@ fn the_full_map_pass_matches_every_individual_appeal_query() {
             let _scope = game.query_memo();
             game.prepare_map_tile_queries();
             {
-                let held = game.memo.appeal.borrow();
-                let cache = held.as_ref().unwrap();
+                let kept = game.memo.appeal.entries().unwrap();
                 for tile in game.map.tiles.values() {
-                    assert_eq!(cache.contains_key(&tile.pos), tile.owner_city.is_none());
+                    assert_eq!(kept.contains_key(&tile.pos), tile.owner_city.is_none());
                 }
             }
             for &pos in game.map.tiles.keys() {

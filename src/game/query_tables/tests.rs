@@ -44,7 +44,7 @@ fn a_table_that_grew_large_gives_its_memory_back() {
 #[test]
 fn each_guard_opens_its_own_tables() {
     let game = board();
-    let tables = &game.query_memo.tables;
+    let tables = &game.memo;
     let open = || {
         [
             tables.yields.is_open(),
@@ -74,7 +74,7 @@ fn each_guard_opens_its_own_tables() {
 #[test]
 fn a_guard_leaves_what_an_outer_one_opened() {
     let game = board();
-    let tables = &game.query_memo.tables;
+    let tables = &game.memo;
     let unit = *game.units.keys().next().unwrap();
     let outer = game.movement_query_memo();
     game.traversal_class(unit);
@@ -95,7 +95,7 @@ fn a_guard_leaves_what_an_outer_one_opened() {
 #[test]
 fn guards_that_end_out_of_order_leave_nothing_open() {
     let game = board();
-    let tables = &game.query_memo.tables;
+    let tables = &game.memo;
     let first = game.movement_query_memo();
     let second = game.city_yields_query_memo();
     drop(first);

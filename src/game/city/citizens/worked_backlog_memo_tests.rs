@@ -87,9 +87,9 @@ fn nested_scopes_reuse_separate_player_counts_and_zero() {
             }
             assert_eq!(game.unimproved_worked_tiles(99), 0);
         }
-        let memo = game.memo.worked_backlog.borrow();
-        assert_eq!(memo.as_ref().unwrap().len(), 3);
-        assert_eq!(memo.as_ref().unwrap().get(&99), Some(&0));
+        let kept = game.memo.worked_backlog.entries().unwrap();
+        assert_eq!(kept.len(), 3);
+        assert_eq!(kept.get(&99), Some(&0));
     }
     assert!(!game.memo.worked_backlog.is_open());
 }
