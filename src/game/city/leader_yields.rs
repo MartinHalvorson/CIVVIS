@@ -8,10 +8,11 @@
 //! no row here costs one `None` check.
 
 use super::*;
+use crate::game::adjacency::Kinds;
 
 /// The civilizations with a row, some of them for one of their leaders only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum LeaderYields {
+pub(in crate::game) enum LeaderYields {
     /// Lady Six Sky: `OBJECT_IS_6_TILES_FROM_CAPITAL_NOT_CAPITAL` +10% of all
     /// six yields, `OBJECT_IS_7_OR_MORE_TILES_FROM_CAPITAL` -15%.
     Maya,
@@ -94,7 +95,11 @@ impl LeaderYields {
 
 impl Game {
     /// `row` if the leader `pid` plays is the one it belongs to.
-    pub(super) fn leader_yields(&self, pid: usize, row: LeaderYields) -> Option<LeaderYields> {
+    pub(in crate::game) fn leader_yields(
+        &self,
+        pid: usize,
+        row: LeaderYields,
+    ) -> Option<LeaderYields> {
         let Some((leader, by_default)) = row.leader() else {
             return Some(row);
         };
@@ -269,11 +274,9 @@ impl Game {
 
     /// The Culture Ludwig is paid for the Wonder at `at`. A City Center beside
     /// it counts as a district, as it does for every other adjacency, and so does
-    /// a pillaged district: the row is one of `leader_adjacency.rs`'s kind.
+    /// a pillaged district: the row is one of `adjacency/leaders.rs`'s kind.
     fn swan_king_culture(&self, pid: usize, at: Pos) -> f64 {
-        let (_, neighbors) = self.district_neighbors_at(at);
-        let districts = self.neighbor_districts(Some(pid), &neighbors, None).general
-            + self.pillaged_districts_beside(Some(pid), &neighbors);
+        let districts = self.surroundings(pid, at).count(Kinds::ANY_DISTRICT);
         self.rules.abilities.ludwig_wonder_adjacency * districts as f64
     }
 

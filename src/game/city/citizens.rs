@@ -1051,9 +1051,7 @@ impl Game {
         // The roster boundary matters here too: historical identities keep a
         // neutral plan even where a legacy rules row shares their name.
         if player.is_major() {
-            if let Some((true, Some(civ_idx))) =
-                self.with_player_fast(city.owner, |entry| (entry.uses_civ6, entry.civ_idx))
-            {
+            if let Some(civ_idx) = self.civ6_place(city.owner) {
                 match ctables.civ_strategy_tag.get(civ_idx).copied().unwrap_or(0) {
                     1 => {
                         weights.production += 0.30;

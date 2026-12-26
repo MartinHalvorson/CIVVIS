@@ -562,7 +562,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // belief; the rule is in `game/follower_beliefs.rs`.
     // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
     // abilities do; the rules are in `game/leader_learning.rs` and
-    // `game/city/districts/leader_adjacency.rs`.
+    // `game/adjacency/leaders.rs`.
     // 2026-12-24: America's, Byzantium's, China's, Phoenicia's and Sweden's notes
     // say what `game/leader_grants.rs` now gives them.
     // 2026-12-24: the Statue of Liberty brings no Settlers, the Chancery no spy
@@ -731,10 +731,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // have the accents of their names.
     // 2026-12-25: Catherine's Court Festival and Yongle's three Lijia projects.
     // 2026-12-25, words only: the beliefs say what they pay, for what, and to whom.
+    // 2026-12-26: a Seastead's Tourism is its Culture, not a second number.
     // 2026-12-26: a Stepwell keeps its city's Food in a drought, as an Aqueduct does.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:348259bf094f8986"
+        "fnv1a64:8b1b6830852fcb66"
     );
 }
 

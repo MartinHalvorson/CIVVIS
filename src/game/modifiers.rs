@@ -646,7 +646,7 @@ impl Game {
             let Some((&named, ())) = self.rules.effect_index.policies.get_key_value(effect) else {
                 return 0.0;
             };
-            return self.player_policy_effect_sum(pid, named);
+            return self.card_total(pid, named).unwrap_or(0.0);
         }
         self.policy_effect_slow(pid, effect, no_attachments, tracing)
     }
@@ -716,7 +716,7 @@ impl Game {
             return attached; // the cards come out; external modifiers remain
         }
         if let Some((_, named)) = indexed {
-            return attached + self.player_policy_effect_sum(pid, named);
+            return attached + self.card_total(pid, named).unwrap_or(0.0);
         }
         attached
             + self.players[pid]
@@ -872,7 +872,7 @@ impl Game {
             let Some((&named, ())) = self.rules.effect_index.policies.get_key_value(effect) else {
                 return 0.0;
             };
-            if !self.player_policy_may_have_effect(pid, named) {
+            if self.card_total(pid, named).is_none() {
                 return 0.0;
             }
             return 0.0 + self.policy_effect_for_unit_cards(player, Some(named), effect, unit);
@@ -912,7 +912,7 @@ impl Game {
         }
         let named = indexed.map(|(_, named)| named);
         if let Some(named) = named {
-            if !self.player_policy_may_have_effect(pid, named) {
+            if self.card_total(pid, named).is_none() {
                 return attached;
             }
         }

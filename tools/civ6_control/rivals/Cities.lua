@@ -511,16 +511,17 @@ end
 -- lasted nine turns on average (94 of them, read every five turns, so short ones are
 -- missed), and after the opening the plan asks for no Settler as long as it lasts.
 --
--- The plan says when either is wanted, and that none is in a queue (EXPAND and TRADE,
--- see `response`). The city that is done first trains it, in place of work that can
+-- Ask at most one city per turn. Check the queues again against the plan's
+-- limit. The city that is done first trains it, in place of work that can
 -- wait. A soldier under way only waits when every city has one, and a rival without
 -- any gets that first: a Settler does not travel alone.
 local trainees = {EXPAND = "UNIT_SETTLER", TRADE = "UNIT_TRADER"}
-function train(player, taken, atWar, support)
+function train(player, taken, atWar, support, settlerLimit)
     local unit = trainees[support] and GameInfo.Units[trainees[support]]
     if not unit then return end
     local guards = guardsOf(player)
     if guards == 0 then return end
+    local room = support == "EXPAND" and settlerLimit or 1
     local ask = {Hash = {UnitType = unit.Hash, MilitaryFormationType = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION}}
     -- 12 turns on Online speed, where everything costs half. A city that needs longer
     -- does more for its rival by growing.
@@ -528,7 +529,10 @@ function train(player, taken, atWar, support)
     for _, city in player:GetCities():Members() do
         local queue = city:GetBuildQueue()
         local now = queue:GetCurrentProductionTypeHash()
-        if now == unit.Hash then return end
+        if now == unit.Hash then
+            room = room - 1
+            if room <= 0 then return end
+        end
         local free = not now or now == 0 or canWait(now, atWar)
             and (not GameInfo.Units[now] or guards >= player:GetCities():GetCount())
         if free and not taken[city:GetID()] and city:GetPopulation() > (unit.PopulationCost or 0) then
@@ -1372,7 +1376,7 @@ if civvisGame and not GameConfiguration.IsAnyMultiplayer() and Events and Events
     end)
 end
 
-function directCities(id, lane, job, support, picked)
+function directCities(id, lane, job, support, picked, settlerLimit)
     local player = Players[id]
     if not eligible(player, id) or not (CityManager and CityManager.RequestOperation) then return end
     cityTypes()
@@ -1388,7 +1392,7 @@ function directCities(id, lane, job, support, picked)
     end
     -- ProdMaxxer asks for one profitable Builder before its Settler, including before four cities.
     if lane == "foundry" and not guard and job ~= "LASER" then sendBuilders(player, taken, atWar, nil, 40 * speedCost() / 100) end
-    train(player, taken, atWar, support)
+    train(player, taken, atWar, support, settlerLimit)
     local settled = pastOpening(player)
     local site = settled and not guard and launchSite(player) or nil
     if settled and not guard and job ~= "LASER" then

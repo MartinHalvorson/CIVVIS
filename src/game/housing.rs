@@ -647,13 +647,15 @@ impl Game {
         owner: usize,
         names: &HousingNames,
     ) -> [bool; LATER_HOUSING.len()] {
-        let bits = self.player_tech_civic_bits(owner);
+        let player = &self.players[owner];
         std::array::from_fn(|at| {
-            if LATER_HOUSING[at].2 {
-                self.has_tech_with_bits(owner, bits, names.later[at])
+            let is_tech = LATER_HOUSING[at].2;
+            let known = if is_tech {
+                &player.techs
             } else {
-                self.has_civic_with_bits(owner, bits, names.later[at])
-            }
+                &player.civics
+            };
+            known.contains(&names.later[at])
         })
     }
 
