@@ -813,6 +813,27 @@ local function emit(kind, payload)
 	pcall(function() UI.DataError(line); end);
 end
 
+-- A Single Player rival has no diplomacy choice to close when another
+-- engine attacks it. Report the game's declaration only on the defender's
+-- own board, after it sees that war with a known major, once per attacker.
+function CivvisK.surpriseWars(pid, turn, rivals)
+	if cfg.SoloSeat ~= true then return; end
+	local open = ExposedMembers.CivvisSoloOpen;
+	if type(open) ~= "table" or open.seat ~= pid or open.turn ~= turn
+			or type(open.surprises) ~= "table" then return; end
+	for _, rival in ipairs(rivals) do
+		local from = rival.player;
+		if rival.at_war == true and open.surprises[from] == true then
+			CivvisK.warsHeard = CivvisK.warsHeard or {};
+			if CivvisK.warsHeard[from] ~= turn then
+				emit("solo_declaration", { from_player = from, to_player = pid,
+					turn = turn, statement = "DECLARE_SURPRISE_WAR" });
+				CivvisK.warsHeard[from] = turn;
+			end
+		end
+	end
+end
+
 -- ★ WHAT THE GUARDS SWALLOW. Everything below runs inside a guard, because a
 -- controller that dies mid-turn leaves the game at a prompt forever. The price
 -- is that a bug in a handler becomes a quietly missing decision, with nothing
@@ -12420,6 +12441,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		end);
 	end
 	if eventKind == nil then
+		CivvisK.surpriseWars(pid, turn, rivals);
 		emit("settlement_loyalty", CivvisSettlementLoyalty(pid, turn, frame, units));
 	end
 	emit(eventKind or "state", {

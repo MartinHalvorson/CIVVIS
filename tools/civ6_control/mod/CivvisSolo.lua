@@ -57,6 +57,9 @@ GameEvents.CivvisSoloPlays.Add(function(pid)
 end);
 local person = nil;
 X.CivvisSoloAfter = following;
+-- A war between engines has no leader screen. Keep each confirmed surprise
+-- inside this game until the defender's first turn, even across the round.
+local surprises = {};
 
 -- `SoloDiag`: what a seat earns while it counts as a person and while it
 -- counts as a computer player, whose difficulty bonuses ask which it is.
@@ -104,8 +107,10 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 	if ours(pid) then yields(pid, "started"); end
 	X.CivvisSoloRelease();
 	if ours(pid) and Players[pid]:IsHuman() then
-		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn(), person = person or 0 };
+		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn(), person = person or 0,
+			surprises = surprises[pid] };
 	end
+	surprises[pid] = nil;
 end);
 GameEvents.PlayerTurnStartComplete.Add(function(pid)
 	local mine = ours(pid);
@@ -153,7 +158,15 @@ end);
 GameEvents.CivvisSoloWar.Add(function(pid, order)
 	local war = WarTypes[(string.gsub(order.Statement, "^DECLARE_", ""))];
 	local diplomacy = Players[pid]:GetDiplomacy();
-	if war ~= nil and diplomacy:CanDeclareWarOn(order.Target) then diplomacy:DeclareWarOn(order.Target, war, true); end
+	local target = order.Target;
+	if war == nil or not diplomacy:CanDeclareWarOn(target) then return; end
+	local surprise = order.Statement == "DECLARE_SURPRISE_WAR" and ours(pid) and ours(target)
+		and diplomacy:IsAtWarWith(target) == false;
+	local declared = diplomacy:DeclareWarOn(target, war, true);
+	if surprise and declared ~= false and diplomacy:IsAtWarWith(target) == true then
+		surprises[target] = surprises[target] or {};
+		surprises[target][pid] = true;
+	end
 end);
 -- Two CIVVIS rivals become friends or allies: one engine asked, the other had said it
 -- would accept, and the game had offered it (CivvisSoloSeat.lua, `CivvisSolo.pact`).
