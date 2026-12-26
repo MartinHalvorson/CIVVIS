@@ -75,6 +75,12 @@ local function report(pid, status, fields)
 		entry[pair[1]] = pair[2];
 		text = text .. " " .. pair[1] .. "=" .. tostring(pair[2]);
 	end
+	-- Both Prince choices report step zero. Read the save receipt, since
+	-- the setup choice alone cannot confirm what this opponent received.
+	if cfg.HandicapExact and entry.level == 0 and (status == "applied" or status == "carried")
+		and number(Players[pid], difficultyKey) == 4 and number(Players[pid], levelKey) == nil then
+		entry.fair_prince = true;
+	end
 	local line = "CIVVIS_HOTSEAT_HANDICAP seat=" .. tostring(pid) .. " " .. status .. text;
 	print(line);
 	pcall(function()

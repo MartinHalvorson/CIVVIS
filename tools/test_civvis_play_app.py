@@ -95,7 +95,7 @@ class ScreensTest(unittest.TestCase):
             self.assertIn(phrase, window.SINGLE_NOTE)
         steps = " ".join(window.SINGLE_STEPS)
         for phrase in ("Choose AI", "Ancient Era", "Advanced Setup", "CIVVIS bonuses",
-                       "Match game difficulty", "Saves keep"):
+                       "Match game difficulty", "Lv 4 with no bonuses", "Saves keep"):
             self.assertIn(phrase, steps)
 
     def test_single_player_checks_each_living_rival_against_the_chosen_level(self):
@@ -110,6 +110,12 @@ class ScreensTest(unittest.TestCase):
             self.assertIn("confirmed at " + name,
                           show({"1": level, "3": level, "5": 2}, level).body)
         self.assertNotIn("Checking", show({}, None).body)
+        both = {"1": 4, "3": 4}
+        self.assertIn("with Firaxis bonuses", show(both, 4).body)
+        self.assertIn("with no bonuses", show(both, 4, fair_prince=True).body)
+        unverified = show(both, 4, fair_prince=True, bonus_error=True)
+        self.assertEqual(unverified.tone, "warn")
+        self.assertNotIn("confirmed", unverified.body)
         for flagged in (False, True):
             different = show({"1": 1, "3": 1}, bonus_error=flagged)
             self.assertEqual(different.tone, "warn")

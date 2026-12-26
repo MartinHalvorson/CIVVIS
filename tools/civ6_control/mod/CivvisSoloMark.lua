@@ -832,6 +832,7 @@ local function announce(list, lineup)
 	local requested = bonuses == "fair4" and 4 or tonumber((bonuses:match("^ai([1-8])$") or bonuses:match("^lv(%d+)$")));
 	if requested and requested >= 1 and requested <= 10 then
 		races = string.format(',"requested_difficulty":%d', requested);
+		if bonuses == "fair4" then races = races .. ',"fair_prince":true'; end
 	end
 	pcall(function()
 		local open, barred = {}, {};

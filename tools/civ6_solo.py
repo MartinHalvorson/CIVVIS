@@ -344,7 +344,8 @@ class Status:
         self.errors.clear()
         self.pending.clear()
         self.alive(event.get("alive_seats", self.assigned), phase="playing", lineup=event.get("lineup"),
-                   turn=event.get("turn"), requested=event.get("requested_difficulty"), levels={})
+                   turn=event.get("turn"), requested=event.get("requested_difficulty"),
+                   fair_prince=event.get("fair_prince") is True, levels={})
 
     def warnings(self, seats: list[int]) -> dict:
         return dict(bonus_error=not self.errors.isdisjoint(seats),
@@ -375,7 +376,9 @@ class Status:
                 status, step = event.get("status"), event.get("level")
                 if status in ("applied", "carried") and type(step) is int and -3 <= step <= 6:
                     changes["levels"] = {**levels, str(seat): step + 4}
-                    if requested and step + 4 != requested:
+                    wrong_prince = requested == 4 and self.now.get("fair_prince", False) != (
+                        event.get("fair_prince") is True)
+                    if requested and (step + 4 != requested or wrong_prince):
                         self.errors.add(seat)
                 elif status in ("refused", "failed", "kept"):
                     self.errors.add(seat)

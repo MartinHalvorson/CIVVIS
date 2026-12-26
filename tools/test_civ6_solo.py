@@ -595,6 +595,17 @@ class Said(unittest.TestCase):
             status.load(dict(game, requested_difficulty=None))
             send(1, kind="turn", turn=8)
             self.assertFalse(status.now["bonus_error"])
+            for fair in (True, False):
+                request = dict(game, requested_difficulty=4)
+                if fair:
+                    request["fair_prince"] = True
+                status.load(request)
+                self.assertEqual(status.now["fair_prince"], fair)
+                send(1, status="applied", level=0, fair_prince=fair)
+                self.assertFalse(status.now["bonus_error"])
+                send(3, status="carried", level=0, fair_prince=not fair)
+                self.assertTrue(status.now["bonus_error"])
+                self.assertEqual(status.now["levels"], {"1": 4, "3": 4})
             relay.close()
 
     def test_defeat_and_liberation_change_only_whose_bonuses_the_window_checks(self) -> None:

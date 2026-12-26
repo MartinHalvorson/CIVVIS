@@ -184,7 +184,17 @@ for _, native in ipairs({"DIFFICULTY_PRINCE", "DIFFICULTY_DEITY"}) do
 			eq(p.mods[1], "HIGH_DIFFICULTY_SCIENCE_SCALING");
 		end
 	end
+	local count = 0;
+	for _, event in ipairs(ExposedMembers.CivvisHandicapReports) do
+		if event.status == "applied" or event.status == "carried" then
+			eq(event.fair_prince == true, event.seat % 2 == 1);
+			if event.fair_prince then count = count + 1; end
+		end
+	end
+	eq(count, 6);
 end
+game("split", "ai4", "DIFFICULTY_DEITY");
+for _, event in ipairs(ExposedMembers.CivvisHandicapReports) do eq(event.fair_prince, nil); end
 -- The host can be in any slot. Difficulty belongs to the original
 -- Computer rows only. A person taking a seat gets no new city grants.
 for _, network in ipairs({1161765858, 20463770, -413661464, 3881305832, 285185446}) do
