@@ -152,9 +152,14 @@ def look_again(repo, sleep=time.sleep):
     return wrong
 
 
-def compose(wrong):
+def compose(repo, wrong):
+    # The app's files are the release's: an older site has the same links.
+    back = [] if set(wrong) <= {"The app's files"} else [
+        "If this began with an update of the site, the build before it can be back in about a minute: "
+        f"[site-back-manual-only](https://github.com/{repo}/actions/workflows/site-back-manual-only.yml), "
+        "then **Run workflow**, and again **Run workflow** in the box that opens.", ""]
     return "\n".join([MARKER, "Three looks in a row, over a minute and a half, found this:", "",
-                      *(f"- **{name}** {what}" for name, what in wrong.items()), "",
+                      *(f"- **{name}** {what}" for name, what in wrong.items()), "", *back,
                       "`tools/site_watch.py` looks every 15 minutes and closes this when everything answers again."])
 
 
@@ -169,7 +174,7 @@ def update(repo, wrong):
             api(f"{base}/{issue['number']}/comments", method="POST", data={"body": "Everything answers again."})
             api(f"{base}/{issue['number']}", method="PATCH", data={"state": "closed"})
         return
-    body = compose(wrong)
+    body = compose(repo, wrong)
     if issue and issue["state"] == "open":
         if issue["body"] != body:
             api(f"{base}/{issue['number']}", method="PATCH", data={"body": body})
