@@ -3,17 +3,22 @@
 //! The game shows a rival's Score, Science and number of cities, and never its
 //! Production. Up to #10702 our mod sent the Production all the same, and
 //! `declaration-needs-production-parity` read it. Without a reading that rule
-//! lets every war open, and it had held 97% of the wars it was asked about at
-//! Deity against five rivals, 75% of those at peace with an army of .85 of the
-//! rival's or more.
+//! lets every war open.
+//!
+//! A seat seldom gets as far as asking it. Of four recorded six-player games
+//! replayed with the rule off, one gave other orders: in
+//! civvis-t12-20261222T152134Z (King, Domination) the seat turned four cities
+//! to siege units for a war from turn 124. With the hidden figures taken out of
+//! the log and this estimate in their place, all 478 replies of that game are
+//! the ones it gave on the real figures.
 //!
 //! The estimate is a fit to 2,310 readings of rivals in 94 of our own games
 //! (Prince to Deity, every tenth turn, two and six players), all from before
 //! that change. Judged on games left out of the fit it explains 92% of the
 //! variation in the logarithm of Production, with a median error of 21%, and
-//! the rule decides the same on it as on the real figure in
+//! the rule's comparison comes out the same on it as on the real figure in
 //! - 98% of the 1,305 six-player readings at Deity, and
-//! - 93% of the 71 of those at peace with such an army.
+//! - 93% of the 71 of those at peace with an army of .85 of the rival's or more.
 //!
 //! No estimate in a game of two civilizations: the rule stays without a
 //! reading there. In 8,400 simulated King duels seats with it won 3.5 points
