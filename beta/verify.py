@@ -1345,7 +1345,8 @@ def check_openings(lane: Lane) -> Openings:
 def check_pictures(lane: Lane) -> None:
     """Every picture the viewer and the landing page ask for ships beside
     them, by its version, and every file a chart page keeps figures in."""
-    asset_urls = re.findall(r'''["'](assets/[^"']+)["']''', lane.page)
+    asset = re.compile(r'''["'](assets/[^"']+)["']''')
+    asset_urls = asset.findall(lane.page)
     if not asset_urls:
         raise Refused("the published viewer contains no atlas references")
     for asset_url in asset_urls:
@@ -1356,7 +1357,18 @@ def check_pictures(lane: Lane) -> None:
     # atlases. Reference-driven rather than a pinned filename list, because
     # each lane carries its own revision's art.
     home_page = lane.read("home/index.html") if "home" in lane.pages else ""
-    for asset_url in re.findall(r'''["'](assets/[^"']+)["']''', home_page):
+    # cache_bust.prefetch_engine joins these addresses to "../" at run time.
+    # Only that script may name the two files check_engine_halves verified
+    # at the lane root. An image with the very same URL still needs home/assets.
+    prefetch = re.search(r"<script data-engine-prefetch>(.*?)</script>", home_page, re.DOTALL)
+    if prefetch:
+        hints = asset.findall(prefetch.group(1))
+        if hints:
+            parts = lane.shim_table("ENGINE_HALVES", "the landing page expects an engine in two parts")
+            if not parts or hints != [parts.get("first"), parts.get("second")]:
+                raise Refused("the landing page prefetches different engine parts from its shim")
+        home_page = home_page[:prefetch.start()] + home_page[prefetch.end():]
+    for asset_url in asset.findall(home_page):
         if not lane.holds_picture(asset_url, "home/"):
             raise Refused(f"the landing page has a missing, unversioned, or mismatched photograph: {asset_url}")
     problem = rest_problem(lane.folder, lane.pages)
