@@ -581,6 +581,15 @@ impl Game {
         current
     }
 
+    /// The kind of district the building stands in: the City Center where its row names
+    /// none.
+    pub(in crate::game) fn district_family_of_building(&self, building: Name) -> Name {
+        let district = self.rules.buildings[building].district;
+        district.map_or(crate::name!("city_center"), |district| {
+            self.district_family(district)
+        })
+    }
+
     #[inline]
     pub(in crate::game) fn district_is_family(
         &self,

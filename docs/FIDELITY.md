@@ -4983,8 +4983,8 @@ pantheons set — *one predicate rather than five* — is what decided the shape
 | God of War | Faith = 50% of a combat unit's strength, killed within 8 of a Holy Site, by game speed | `kill_rewards`, beside the identical promotion arm |
 | God of Healing | +30 healing on and beside a Holy Site that works, whoever owns it | `pantheon_holy_site_heal_at`, added to every branch of `unit_heal_rate` |
 | River Goddess | +2 Amenities **and** +2 Housing from a Holy Site on a river | `pantheon_river_holy_site`, one plot test, two callers |
-| City Patron Goddess | +25% district Production while the city has no specialty district | `item_prod_mult`, District arm |
-| Monument to the Gods | +15% Production toward Ancient/Classical wonders | `item_prod_mult`, Wonder arm — the same `era <= 1` window two policy cards already use |
+| City Patron Goddess | +25% district Production while the city has no specialty district | `BuildSpeed::add_district` |
+| Monument to the Gods | +15% Production toward Ancient/Classical wonders | `BuildSpeed::add_wonder` — the same `era <= 1` window two policy cards already use |
 | Initiation Rites | +50 Faith per camp cleared, **and the clearing unit heals 100 HP** | `clear_barbarian_camp` |
 | Lady of the Reeds and Marshes | +2 Production from Marsh, Oasis, Desert Floodplains | `player_tile_yields`, one plot predicate |
 | Goddess of Fire | +2 Faith from Geothermal Fissure and Volcanic Soil | same predicate, second row |
