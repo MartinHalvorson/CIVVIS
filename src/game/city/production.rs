@@ -1358,7 +1358,7 @@ impl Game {
         if let Item::District { district, .. } = item {
             return self
                 .game_speed
-                .scale(self.district_cost_for_placement(pid, district, false))
+                .scale(self.district_cost_for_placement(pid, district))
                 .floor();
         }
         // Nothing was ever paid for a City Center, so its repair is the whole
