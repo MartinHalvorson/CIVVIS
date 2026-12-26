@@ -61,6 +61,7 @@ KNOWN_ARCHIVE_ASSETS: tuple[str, ...] = REQUIRED_ARCHIVE_ASSETS + OPTIONAL_ARCHI
 #: Single Player companion packaging, harness, or control-mod drift.
 HOTSEAT_RELEVANT_PATHS: tuple[str, ...] = (
     "tools/package_hotseat.py",
+    "tools/workshop_archive.py",
     "tools/civvis_hotseat_app.py",
     "tools/civvis_play_app.py",
     "tools/hotseat_app",
@@ -860,6 +861,14 @@ def check_workflow_parity(
             guard_errors.append(
                 "`hotseat-release` must pass `--prerelease --latest=false` on both `gh release create` and `gh release edit`"
             )
+    before_upload = release_job_section.partition("gh release upload")[0]
+    if not ("tools/workshop_archive.py capture" in jobs_section
+            and "tools/workshop_archive.py reference" in jobs_section
+            and "tools/workshop_archive.py compare" in jobs_section
+            and "needs: archive-parity" in release_job_section
+            and "needs.archive-parity.outputs.verified" in before_upload
+            and '"$VERIFIED  archives/SHA256SUMS.txt" | sha256sum -c -' in before_upload):
+        guard_errors.append("release must verify the exact archives against the certified planner")
     if not signature_verify_wired:
         guard_errors.append(
             "workflow must invoke `package_hotseat.py --verify-signature` (macOS & Windows) and `Get-AuthenticodeSignature`"

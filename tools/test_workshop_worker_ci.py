@@ -34,7 +34,10 @@ class WorkshopCertification(unittest.TestCase):
         self.assertIn("github.event_name == 'workflow_dispatch' && inputs.release != 'none'", replay)
         self.assertIn(f"bash {CHECK} --build-browser", replay)
         self.assertNotIn("contents: write", replay)
-        self.assertIn("needs: [hotseat-bundle, workshop-planner]", publish)
+        comparison = replay.partition("\n  archive-parity:")[2]
+        self.assertIn("needs: [hotseat-bundle, workshop-planner]", comparison)
+        self.assertIn("needs.workshop-planner.result == 'success'", comparison)
+        self.assertIn("needs: archive-parity", publish)
 
     def test_an_unrelated_pr_does_not_wait_for_a_replay(self):
         def row(name, conclusion="SUCCESS"):
@@ -46,6 +49,12 @@ class WorkshopCertification(unittest.TestCase):
         self.assertEqual(collab.required_check_state(ordinary + [row("wasm-qualify")]), ("success", []))
         self.assertEqual(collab.required_check_state(ordinary + [row("wasm-qualify", "FAILURE")]),
                          ("failed", ["wasm-qualify"]))
+        packaging = ordinary + [row("hotseat-bundle (macos-arm64)")]
+        self.assertEqual(collab.required_check_state(packaging), ("pending", ["archive-parity"]))
+        for verdict in ("FAILURE", "SKIPPED"):
+            self.assertEqual(collab.required_check_state(packaging + [row("archive-parity", verdict)]),
+                             ("failed", ["archive-parity"]))
+        self.assertEqual(collab.required_check_state(packaging + [row("archive-parity")]), ("success", []))
 
     def exercise(self, site, fail="", publish=False):
         # Run the actual CI script under a temporary checkout. Only the tools

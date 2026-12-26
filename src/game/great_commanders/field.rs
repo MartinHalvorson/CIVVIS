@@ -15,6 +15,7 @@
 //!
 //! `docs/FIDELITY.md`, "Generals and Admirals stand on the map".
 
+use super::super::comandantes::Deed;
 use super::super::*;
 use crate::rules::{GreatPersonErrand, GreatPersonSpec, RetirePlace};
 
@@ -85,18 +86,31 @@ impl Game {
         } else {
             ("great_general", Leads::Land(person.era))
         };
+        let charges = person.charges as i32;
+        self.put_a_commander_on_the_map(pid, kind, at, leads, Name::new(id), charges);
+    }
+
+    pub(in crate::game) fn put_a_commander_on_the_map(
+        &mut self,
+        pid: usize,
+        kind: &str,
+        at: Pos,
+        leads: Leads,
+        person: Name,
+        charges: i32,
+    ) {
         let unit = self
             .place_new_unit(kind, pid, at)
             .unwrap_or_else(|| self.spawn_unit(kind, pid, at));
         let recruited = self.units.get_mut(&unit).unwrap();
-        recruited.charges = person.charges as i32;
+        recruited.charges = charges;
         let pos = recruited.pos;
         Arc::make_mut(&mut self.great_commanders).push(GreatCommander {
             owner: pid,
             pos,
             leads,
             unit: Some(unit),
-            person: Some(Name::new(id)),
+            person: Some(person),
         });
     }
 
@@ -233,7 +247,10 @@ impl Game {
                 && unit.moves_left > 0.0
                 && self
                     .commander_person(uid)
-                    .is_some_and(|id| self.retires_at(pid, &self.rules.great_people[id], unit.pos))
+                    .is_some_and(|id| match Deed::of(id) {
+                        Some(deed) => self.comandante_retires_at(pid, deed, unit.pos),
+                        None => self.retires_at(pid, &self.rules.great_people[id], unit.pos),
+                    })
         })
     }
 
@@ -243,7 +260,6 @@ impl Game {
         let Some(id) = self.commander_person(uid) else {
             return Vec::new();
         };
-        let person = &self.rules.great_people[id];
         let known = &self.players[pid].explored;
         let soldiers = self.units.with_owner_ids(pid, |units| {
             units
@@ -266,6 +282,15 @@ impl Game {
             })
             .collect::<BTreeSet<Pos>>();
         let mut places: BTreeSet<Pos> = own.union(&soldiers).copied().collect();
+        let water = |place: Pos| {
+            let tile = self.map.get(place);
+            tile.is_some_and(|tile| self.rules.is_water(tile))
+        };
+        if let Some(deed) = Deed::of(id) {
+            places.retain(|&at| !water(at) && self.comandante_retires_at(pid, deed, at));
+            return places.into_iter().collect();
+        }
+        let person = &self.rules.great_people[id];
         let errand = person.gifts.as_deref().and_then(|gifts| gifts.errand);
         match errand {
             Some(GreatPersonErrand::AdjacentBarbarians) => {
@@ -300,11 +325,7 @@ impl Game {
         }
         let sea = person.kind == "admiral";
         places.retain(|&place| {
-            let water = self
-                .map
-                .get(place)
-                .is_some_and(|tile| self.rules.is_water(tile));
-            (water == sea || sea && self.city_at(place).is_some())
+            (water(place) == sea || sea && self.city_at(place).is_some())
                 && self.retires_at(pid, person, place)
         });
         places.into_iter().collect()
@@ -313,7 +334,11 @@ impl Game {
     /// The one of `places` where his deed is worth the most: the strongest
     /// soldier, the city that needs him, a luxury `pid` lacks.
     pub(crate) fn best_commander_place(&self, pid: usize, uid: u32, places: &[Pos]) -> Option<Pos> {
-        let person = &self.rules.great_people[self.commander_person(uid)?];
+        let id = self.commander_person(uid)?;
+        if let Some(deed) = Deed::of(id) {
+            return self.best_comandante_place(pid, deed, places);
+        }
+        let person = &self.rules.great_people[id];
         let has = |effect: &str| person.effects.contains_key(effect);
         let sea = person.kind == "admiral";
         let soldier = if has("land_unit_promotion_level") || has("naval_unit_promotion_level") {
@@ -362,8 +387,18 @@ impl Game {
         if unit.moves_left <= 0.0 {
             return Err("a Great Person with no movement left cannot retire".into());
         }
-        let person = self.rules.great_people[id].clone();
         let at = unit.pos;
+        if let Some(deed) = Deed::of(id) {
+            if !self.comandante_retires_at(pid, deed, at) {
+                return Err(format!("{} cannot retire here", deed.name()));
+            }
+            self.comandante_acts(pid, deed, at);
+            self.note(pid, "People", format!("retired {}", deed.name()), Some(at));
+            self.remove_unit(uid);
+            self.grow_the_lavra_he_retired_in(pid, at);
+            return Ok(());
+        }
+        let person = self.rules.great_people[id].clone();
         if !self.retires_at(pid, &person, at) || !self.act_on_errand(pid, &person, Some(at)) {
             return Err(format!("{} cannot retire here", person.name));
         }

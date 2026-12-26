@@ -497,7 +497,7 @@ class Pages(unittest.TestCase):
         # so Other, as Charts/ is named since 2026-12-25, opens it, from
         # this page too.
         self.assertEqual(names[:2], [("./", "General"), ("../elo-rankings/", "ELO Rankings")])
-        self.assertIn('<a class="site-link" href="./" title="Charts read off the CIVVIS AI agents&#8217; games, and the thought exercises played on the simulator.">Other</a>', nav)
+        self.assertIn('<a class="site-link" href="./" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>', nav)
         self.assertEqual(nav.count('aria-current="page"'), 1)
         self.assertIn('<a class="site-link sub-link" href="./" aria-current="page">General</a>', nav)
 

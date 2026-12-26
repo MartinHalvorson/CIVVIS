@@ -84,6 +84,20 @@ class FairPlay(unittest.TestCase):
         self.assertGreater(len(re.findall(r"\bRequest\w*\(", agent)), 50)
         self.assertIn("PlayersVisibility[pid]", agent)
 
+    def test_the_agent_exports_no_private_rival_state(self):
+        # Civ VI's UI shows foreign tech/civic totals and age icons, never
+        # individual foreign tech/civic names, numeric foreign Era Score, or
+        # foreign-to-foreign trade routes (WorldRankings.lua:55,1104;
+        # ActionPanel_Expansion1.lua:45; TradeOverview.lua:70,157-160).
+        agent = code(MOD / "CivvisControlAgent.lua")
+        record = re.search(r"rivals\[#rivals \+ 1\] = \{(.*?)\n\t\t\t\};", agent, re.S)
+        self.assertIsNotNone(record, "rival export record moved")
+        body = record.group(1)
+        for hidden in ("tech_names", "civic_names", "era_score", "trade_routes"):
+            self.assertNotRegex(body, rf"\b{hidden}\s*=",
+                                f"rivals[] exports private rival field {hidden}")
+        self.assertNotIn("GetPlayerCurrentScore(otherId)", agent)
+
     def test_the_mod_as_written_runs_no_gameplay_script(self):
         tree = ElementTree.parse(MOD / "CivvisControl.modinfo")
         self.assertEqual(tree.findall(".//AddGameplayScripts"), [])

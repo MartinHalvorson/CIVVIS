@@ -4,13 +4,18 @@
 -- Generated code reads and writes aligned words by itself.
 do
     local byte, char, concat, floor = string.byte, string.char, table.concat, math.floor
-    local base = { size=initial, limit=initial*65536 }
+    -- What the memory holds at the start, as text: a second table of numbers
+    -- would take thirty times the room.
+    local start = {}
     local function trap() error("planner memory out of bounds") end
 
-    for i=0,initial*16384-1 do base[i]=0 end
+    function M.init(a,s)
+        start[#start+1] = {a,s}
+    end
     function M.new()
         local m = { size=initial, limit=initial*65536, fuel=1024 }
-        for i=0,initial*16384-1 do m[i]=base[i] end
+        for i=0,initial*16384-1 do m[i]=0 end
+        for _, part in ipairs(start) do M.write(m,part[1],part[2]) end
         return m
     end
 
@@ -154,7 +159,7 @@ do
                 m[j+2]=d0+d1*256+d2*65536+d3*16777216
                 m[j+3]=e0+e1*256+e2*65536+e3*16777216
                 j=j+4
-                if m~=base and (pos+15)%4096==0 then M.step(m,1024) end
+                if (pos+15)%4096==0 then M.step(m,1024) end
             end
             a,i=j*4,#s-#s%16+1
         end
@@ -162,12 +167,9 @@ do
             local b,c,d,e=byte(s,i,i+3)
             store32(m,a,b+c*256+d*65536+e*16777216)
             a,i=a+4,i+4
-            if i%4096==1 and m~=base then M.step(m,1024) end
+            if i%4096==1 then M.step(m,1024) end
         end
         for j=i,#s do store8(m,a+j-i,byte(s,j)) end
-    end
-    function M.init(a,s)
-        M.write(base,a,s)
     end
     function M.read(m,a,n)
         if a+n>m.limit then trap() end

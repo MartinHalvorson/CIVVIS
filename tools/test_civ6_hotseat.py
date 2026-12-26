@@ -2260,14 +2260,17 @@ class UnattendedTableTest(unittest.TestCase):
         self.assertTrue(hotseat.settings_from_config(config)["free_for_all"])
         self.assertFalse(hotseat.settings_from_config(normal)["free_for_all"])
 
-    def test_only_a_table_against_rhai_v5_forecasts_its_congress_votes(self) -> None:
+    def test_rival_mod_does_not_select_a_congress_forecast(self) -> None:
         root = Path("/tmp/run")
-        for mods, on in (([], False), (["rhai"], False), (["rhai-5"], True)):
-            args = game_args(players=6, civvis_seats=3, leader=None, rival_mods=mods)
-            config = hotseat.hotseat_config(args, root, root / "o.sqlite")
-            self.assertEqual("HotseatForecastBallot" in config, on, mods)
-            self.assertEqual(install.hotseat_seat_config(config, 1).get("HotseatForecastBallot"),
-                             True if on else None, mods)
+        for mods in ([], ["rhai"], ["rhai-5"], ["rhai-5-fair"]):
+            with self.subTest(mods=mods):
+                args = game_args(players=6, civvis_seats=3, leader=None, rival_mods=mods,
+                                 free_for_all=True)
+                config = hotseat.hotseat_config(args, root, root / "o.sqlite")
+                self.assertNotIn("HotseatForecastBallot", config)
+                for i in range(3):
+                    seat = install.hotseat_seat_config(config, i)
+                    self.assertNotIn("HotseatForecastBallot", seat)
 
     def test_free_for_all_checks_the_loaded_rules_and_native_teams(self) -> None:
         for enabled, teams, ok in [(True, [0, 1, 2, 3], True), (None, [0, 1, 2, 3], False),
