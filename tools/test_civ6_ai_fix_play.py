@@ -328,9 +328,15 @@ class WholeGames(unittest.TestCase):
             self.assertIn("4 a rival ignored its saved strategy", play._game(job)[1]["problems"])
 
     def test_the_build_plays_and_a_fault_in_it_shows(self) -> None:
-        some = play.games
-        with tempfile.TemporaryDirectory() as stage, \
-                patch.object(play, "games", lambda *given, **more: some(*given, **more)[::25]):
+        every = play.games
+
+        def some(*given, **more):
+            # Seed 14 has a Prophet before founding. The regular sample can
+            # miss that short window when the list of lineups changes.
+            jobs = every(*given, **more)
+            return [job for i, job in enumerate(jobs) if i % 25 == 0 or job["seed"] == 14]
+
+        with tempfile.TemporaryDirectory() as stage, patch.object(play, "games", some):
             content = workshop.build_item(Path(stage) / "content")
             self.assertGreater(play.play(content)["orders"]["build"], 1000)
             for name, right, wrong in (
@@ -343,9 +349,9 @@ class WholeGames(unittest.TestCase):
                     ("CivvisReport.lua", "NotificationManager.Dismiss(id, number)", "NotificationManager.Find(id, number)"),
                     ("CivvisRivals.lua", "techs:SetResearchingTech(order)", "techs:SetResearchingTech(order + 1)")):
                 text = (content / name).read_text(encoding="utf-8")
-                self.assertEqual(text.count(right), 1)
+                self.assertEqual(text.count(right), 1, (name, right))
                 (content / name).write_text(text.replace(right, wrong), encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, "faults in"):
+                with self.assertRaisesRegex(ValueError, "faults in", msg=right):
                     play.play(content)
                 (content / name).write_text(text, encoding="utf-8")
 
@@ -398,10 +404,10 @@ class WholeGames(unittest.TestCase):
                     # The game script has no such function. Hot Seat rivals of version 8 played without a strategy.
                     ('return GameConfiguration.GetValue("GAME_MODE") == 208129763\n', "return GameConfiguration.IsHotseat()\n",
                      "the game stopped: .*IsHotseat"),
-                    ("    return assigned[id] == true\n", "    return true\n", "original AI got an order.*, split,")):
+                    ("    return assigned ~= nil and assigned[id] == true\n", "    return true\n", "original AI got an order.*, split,")):
                 kept = {name: (content / name).read_text(encoding="utf-8") for name in ("CivvisRivals.lua", "CivvisReport.lua")}
                 for name, text in kept.items():
-                    self.assertEqual(text.count(right), 1)
+                    self.assertEqual(text.count(right), 1, (name, right))
                     (content / name).write_text(text.replace(right, wrong), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, fault):
                     play.play(content)
