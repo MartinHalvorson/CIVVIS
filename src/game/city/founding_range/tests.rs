@@ -102,6 +102,10 @@ fn land_going_around_the_bay_counts_even_across_the_wrap() {
     assert!(!game.founding_conflict(a, b));
 }
 
+fn shores(land: &[u8]) -> Shores {
+    Shores::of(land, |land| *land)
+}
+
 /// Whether two divisions of one map put the same tiles together.
 fn same_areas(a: &[u32], b: &[u32]) -> bool {
     let mut pairs = std::collections::BTreeSet::new();
@@ -126,18 +130,22 @@ fn areas_kept_while_ground_is_revealed_match_a_new_flood() {
         let truth: Vec<u8> = (0..game.map.tiles.len())
             .map(|_| if next(5) < 3 { LAND } else { WATER })
             .collect();
-        let mut flood = Flood::of(&game, vec![UNSEEN; truth.len()]);
+        let mut seen = vec![UNSEEN; truth.len()];
+        let mut flood = LandAreas::with_land(&game, shores(&seen));
         let (mut kept, mut flooded) = (0, 0);
-        while flood.land != truth {
-            let mut land = flood.land.clone();
+        while seen != truth {
+            let before = seen.clone();
             for _ in 0..3 {
                 let at = next(truth.len());
-                land[at] = truth[at];
+                seen[at] = truth[at];
             }
-            if flood.changes_to(&land).unwrap() == 0 {
+            let land = shores(&seen);
+            let changes = before.iter().zip(&seen).filter(|(a, b)| a != b).count();
+            assert_eq!(flood.changes_to(&land), Some(changes));
+            if changes == 0 {
                 continue;
             }
-            let fresh = game.label_routing_zones(&land);
+            let fresh = game.label_routing_zones(&seen);
             match flood.revealed(&game.map, &land) {
                 Some(areas) => {
                     kept += 1;
@@ -145,11 +153,12 @@ fn areas_kept_while_ground_is_revealed_match_a_new_flood() {
                 }
                 None => flooded += 1,
             }
-            flood = Flood::of(&game, land);
+            flood = LandAreas::with_land(&game, land);
             assert!(same_areas(&flood.areas, &fresh));
             for (index, &label) in flood.labels.iter().enumerate() {
-                let seen = flood.land[index] == LAND;
-                assert_eq!(label, if seen { flood.areas[index] } else { 0 });
+                assert_eq!(flood.land.at(index), seen[index]);
+                let land = seen[index] == LAND;
+                assert_eq!(label, if land { flood.areas[index] } else { 0 });
             }
         }
         assert!(kept > 50 && flooded > 5, "{kept} kept, {flooded} flooded");
@@ -164,11 +173,11 @@ fn a_view_of_the_same_land_shares_its_areas_on_a_globe_too() {
         game.map.tiles.values_mut().step_by(3).for_each(|tile| {
             tile.terrain = crate::name!("grassland");
         });
-        let first = LandAreas::new(&game);
-        assert!(Arc::ptr_eq(&first.flood, &LandAreas::new(&game).flood));
+        let first = LandAreas::of(&game);
+        assert!(Arc::ptr_eq(&first, &LandAreas::of(&game)));
         let mut other = game.clone();
         other.map.tiles.values_mut().for_each(|tile| tile.road = 1);
-        assert!(Arc::ptr_eq(&first.flood, &LandAreas::new(&other).flood));
+        assert!(Arc::ptr_eq(&first, &LandAreas::of(&other)));
     }
 }
 
@@ -176,9 +185,51 @@ fn a_view_of_the_same_land_shares_its_areas_on_a_globe_too() {
 fn ground_rising_from_the_water_is_flooded_again() {
     let mut game = channel();
     game.map = WorldMap::globe(6);
-    let dry = Flood::of(&game, vec![WATER; game.map.tiles.len()]);
-    let mut land = dry.land.clone();
+    let mut land = vec![WATER; game.map.tiles.len()];
+    let dry = LandAreas::with_land(&game, shores(&land));
     land[7] = LAND;
-    assert!(dry.changes_to(&land).is_none());
-    assert_ne!(Flood::of(&game, land).areas[7], 0);
+    assert!(dry.changes_to(&shores(&land)).is_none());
+    assert_ne!(LandAreas::with_land(&game, shores(&land)).areas[7], 0);
+}
+
+/// Only written tiles are read again. What comes of it must be what reading the
+/// whole map gives, whichever kept map the writes lead back to.
+#[test]
+fn land_followed_through_its_writes_is_the_land_there_is() {
+    let mut game = channel();
+    let kinds = ["ocean", "grassland", "mountain", "coast"].map(crate::name::Name::new);
+    let mut draw = 40_213_u64;
+    let mut next = |below: usize| {
+        draw = draw.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (draw >> 33) as usize % below
+    };
+    for map in [WorldMap::globe(6), WorldMap::new(24, 18)] {
+        game.map = map;
+        let mut boards = vec![game.clone(), game.clone(), game.clone()];
+        let mut followed = 0;
+        for _ in 0..300 {
+            let at = next(3);
+            let board = &mut boards[at];
+            let before = LandAreas::of(board);
+            let since = board.map.tiles.state_id();
+            for _ in 0..next(4) {
+                let pos = board.map.tiles.values().as_slice()[next(board.map.tiles.len())].pos;
+                board.map.tiles.get_mut(&pos).unwrap().terrain = kinds[next(4)];
+            }
+            let terrain = board.movement_tables();
+            let whole = Shores::of(board.map.tiles.values().as_slice(), |tile| {
+                land(terrain, tile)
+            });
+            if let Some(land) = before.land_since(board, since) {
+                followed += 1;
+                assert!(land == whole);
+            }
+            assert!(LandAreas::of(board).land == whole);
+            assert!(board.land_areas().land == whole);
+            if next(20) == 0 {
+                boards[next(3)] = boards[at].clone();
+            }
+        }
+        assert!(followed > 200, "{followed} followed");
+    }
 }
