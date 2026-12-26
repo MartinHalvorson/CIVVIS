@@ -6379,7 +6379,6 @@ impl BasicAi {
         want_ranged: Option<bool>,
     ) -> Option<String> {
         let mut best: Option<(f64, String)> = None;
-        let can_train = g.can_train(pid, cid);
         for (name, spec) in &g.rules.units {
             if spec.class != "military" || spec.domain.as_deref() == Some("sea") {
                 continue;
@@ -6392,7 +6391,7 @@ impl BasicAi {
             if !matches_role {
                 continue;
             }
-            if !can_train(*name) {
+            if !g.can_produce(pid, cid, &Item::Unit { unit: *name }) {
                 continue;
             }
             let mut power = spec.strength.max(spec.ranged_attack_strength());
@@ -6456,7 +6455,6 @@ impl BasicAi {
         let mut land = 0.0_f64;
         let mut sea = 0.0_f64;
         for cid in city_ids {
-            let can_train = g.can_train(pid, *cid);
             for (name, spec) in &g.rules.units {
                 if spec.class != "military" {
                     continue;
@@ -6468,7 +6466,7 @@ impl BasicAi {
                 if power <= if naval { sea } else { land } {
                     continue;
                 }
-                if !can_train(*name) {
+                if !g.can_produce(pid, *cid, &Item::Unit { unit: *name }) {
                     continue;
                 }
                 if naval {

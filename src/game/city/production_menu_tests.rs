@@ -19,10 +19,7 @@ fn capital() -> (Game, u32) {
 fn assert_unit_menu(game: &Game, cid: u32) -> Vec<Item> {
     let g = game.clone();
     let mut expected = Vec::new();
-    // One menu asked of every unit says what a menu for each says.
-    let can_train = g.can_train(0, cid);
     for &unit in g.rules.units.keys() {
-        assert_eq!(can_train(unit), g.can_produce(0, cid, &Item::Unit { unit }));
         for item in [
             Item::Unit { unit },
             Item::Formation { unit, formation: 1 },

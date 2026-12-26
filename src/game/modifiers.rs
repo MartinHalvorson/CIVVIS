@@ -260,7 +260,7 @@ impl Game {
         if !self.uses_civ6_content(pid) {
             return false;
         }
-        self.player_civ_spec(pid).is_some_and(|civ| {
+        self.rules.civs.get(player.civ.as_str()).is_some_and(|civ| {
             civ.contextual_modifiers.iter().any(|name| {
                 self.rules.modifiers.get(name).is_some_and(|spec| {
                     spec.collection == ModifierCollection::PlayerUnits
