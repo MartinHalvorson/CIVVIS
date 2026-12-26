@@ -52,6 +52,82 @@ states agree. A declaration is a plain `Action::DeclareWar`, which the engine
 may refuse (for example while a peace treaty runs). After that the rival
 chair's own AI prosecutes the war.
 
+## The RHAI chairs roll their own fit (2026-12-26)
+
+With `--rival-mod rhai-5-live` the chairs do not roll the model above. It was
+fitted on Firaxis' own AI at Immortal, and RHAI v5 at Deity keeps another
+distance: a city within 7 tiles is nothing special to it.
+
+| Nearest city of the rival's that our seat has seen, in tiles from one of ours | Live rival-turns at peace | Wars opened | Wars per 100 turns |
+|---|---:|---:|---:|
+| 5 and under | 2,044 | 57 | 2.79 |
+| 6 to 7 | 997 | 17 | 1.71 |
+| 8 to 10 | 668 | 17 | 2.54 |
+| 11 to 15 | 734 | 11 | 1.50 |
+| over 15 | 2,701 | 11 | 0.41 |
+| none seen | 3,972 | 32 | 0.81 |
+
+47 six-player Deity games against RHAI v5 from 12-20 on, 145 wars on our seat.
+The old model gave odds x3.6 across the line between 7 and 8 tiles; the live
+games give x1.0. The higher count at 5 tiles and under belongs to the rival's
+soldiers, which stand near our cities there: with them in the fit, 5 and under
+is +1.21, 6 to 10 is +1.13 and 11 to 15 is +0.94.
+
+The chairs roll this instead, once a turn (`rhai_logit` in
+`src/rival_war_pace.rs`):
+
+```text
+logit = −4.93
+      + 1.13 · [a city of its that we have seen within 15 tiles of one of ours]
+      + 0.37 · [we have seen no city of its]
+      + 2.06 · min(n, 4) / 4    n = its land soldiers in our sight within 4 tiles of our cities
+      + 0.46 · [another major is at war with us]
+      − 0.80 · [raw turn 76 to 150]
+      + ln(PCT / 560)
+p(turn) = sigmoid(logit)
+```
+
+Each term counts what the live log can count, so the chairs read the same
+things: a rival's city from the turn our seat has revealed its tile, a soldier
+while our seat sees it. The army ratio added +0.06 (error 0.11) and is left out.
+
+**The fit reads the turns on which a rival could declare, and the chair rolls on
+those.** A declared friend or ally opened no war in 1,980 live turns, and a rival
+inside the ten-turn peace treaty of its last war on us none in 533. The engine
+refuses both wars. A chair that rolled through its treaties lost 28 of 140 wars
+it drew to them (48 maps to turn 100).
+
+**The chairs' soldiers count three to one.** A chair keeps 0.79, 1.46 and 0.98
+soldiers in our sight near our cities a turn in turns 1-30, 31-60 and 61-100 (48
+maps); a live rival keeps 0.29, 0.42 and 0.43. Its Scouts never go home, and its
+army stands closer. Rolled on its own count, 26% of seats were at war by turn 30
+against 13% live. So `n` above is the chair's count divided by three
+(`RHAI_SOLDIERS_SEEN`). Bring the chairs' armies home and this number goes to one.
+
+**`--rival-war-pace 560` plays the fit as it stands.** It is the number every
+profile and saved command line already carried, so none of them changes.
+
+| 96 maps to turn 150 (942000000+) | Live, 47 games | Before (600 maps, `main` 4cf082a993) | **Now** |
+|---|---:|---:|---:|
+| Wars per 100 chair-turns at peace, turns 1-30 | 1.68 | 1.39 | **1.71** |
+| turns 31-60 | 2.47 | 2.11 | **2.27** |
+| turns 61-90 | 1.39 | 1.57 | **1.26** |
+| turns 91-120 | 0.95 | 1.15 | **0.76** |
+| turns 121-150 | 0.87 | 1.17 | **0.80** |
+| Wars opened on our seat by turn 100, a game | 1.76 | 2.21 | **1.95** |
+| A war on our seat by turn 30 / 45 / 60 / 100 | 13 / 37 / 59 / 87% | 16 / 45 / 67 / 90% | **21 / 46 / 72 / 88%** |
+| Rivals met by turn 30 / 45 | 1.00 / 1.61 | 1.25 / 1.85 | 1.28 / 1.72 |
+
+The rate a chair-turn is the live one in every band. More seats are still at war
+early than live because the simulated seat meets its rivals sooner: 14 chair-turns
+met and at peace a game by turn 30, against 10 live. That is a gap in contacts,
+not in the odds.
+
+`python3 tools/rhai_war_fit.py` reads the pulled ledger again, prints every live
+number above and puts its fit beside the constants, with the error of each. Run
+it after more live games against RHAI are in; it says when a term has moved by
+more than two errors.
+
 ## Peace at the live rate: `--rival-peace-rate PERMILLE` (2026-12-24)
 
 Without it a rival chair answers a peace offer with its own AI. Since #9344 that
