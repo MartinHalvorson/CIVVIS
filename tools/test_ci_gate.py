@@ -1320,8 +1320,7 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         that reached the suite took 116 s each."""
         workflows = WORKFLOW.parent
         policy = workflow_jobs(workflows / "collaboration-policy.yml")["collaboration-policy"]
-        brings, checks_out, reads = re.sub(r"(?m)^ *#.*\n", "", policy).split("      - ")[1:]
-        self.assertTrue(brings.startswith("id: objects\n"))
+        checks_out, reads = re.sub(r"(?m)^ *#.*\n", "", policy).split("      - ")[1:]
         self.assertTrue(checks_out.startswith("uses: actions/checkout@v4\n"))
         self.assertTrue(reads.rstrip().endswith("run: python3 tools/civvis_collab.py check-pr"), reads)
         # The suite is where a commit has it once, and `cargo-test` reads it.

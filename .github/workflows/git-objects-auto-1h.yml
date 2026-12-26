@@ -54,8 +54,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # What `repository-ratchets` and `collaboration-policy` check out:
-          # the ten others take less, and this is one copy for all twelve.
+          # Cover the largest checkout that uses these objects.
+          # `repository-ratchets` reads some reports the Rust jobs omit.
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
