@@ -2394,8 +2394,13 @@ fn compile_modifier_selectors(
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct AgendaSpec {
+    /// The agenda's name in Civilization VI.
     pub name: String,
+    /// What the leader goes by here: the sentence of its `measure`.
     pub description: String,
+    /// What the leader goes by in Civilization VI, where that is something
+    /// else than `measure`. Empty where it is the same.
+    pub in_civ6: String,
     /// What the leader measures other civilizations by. Each value has an
     /// engine handler in `Game::agenda_measure`.
     pub measure: String,
