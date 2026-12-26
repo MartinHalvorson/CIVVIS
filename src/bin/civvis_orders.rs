@@ -3381,31 +3381,23 @@ fn plan_races_diplomacy(plan: Option<(&str, Option<&str>)>) -> bool {
     plan.is_some_and(|(_, victory)| victory == Some("diplomatic"))
 }
 
-/// Drop the planner's alliance orders unless the seat is assigned the
-/// Diplomatic lane ([`plan_races_diplomacy`]): an alliance forbids a war on
-/// the ally, and the domination campaign planner does not price that. The
-/// agent's `CivvisAllianceStep` refuses them off the lane too; holding them
-/// here keeps eight to fifteen refusals a game out of the order ledger.
-/// `culture_allies` (`culture-seat-allies` armed on a seat aiming at
-/// Culture, or `science-seat-allies` on one aiming at Science) keeps them for
-/// that lane as well; the agent takes them under `CultureAllies` /
-/// `ScienceAllies`. `shield` is the host player and alliance type
-/// `military-alliance-shield-2` asked this turn
-/// ([`AdvancedAi::military_alliance_shield_ask`]): that one order crosses on
-/// every lane, since that desk prices the Domination target and prey itself,
-/// and the agent takes it under `MilitaryAllies` (`ALLIANCE_MILITARY`) or,
-/// for version two's other kinds, `ShieldAllies`. Returns how many were
-/// dropped.
+/// Drop the planner's alliance orders on a lane that does not send them
+/// ([`AdvancedAi::lane_alliances_cross`]): an alliance forbids a war on the ally,
+/// and the domination campaign planner does not price that. The agent's
+/// `CivvisAllianceStep` refuses them off the lane too; holding them here keeps
+/// eight to fifteen refusals a game out of the order ledger. The desks do not ask
+/// on such a lane ([`AdvancedAi::hold_lane_alliances`]), so this is the backstop.
+/// `shield` is the host player and alliance type `military-alliance-shield-2`
+/// asked this turn ([`AdvancedAi::military_alliance_shield_ask`]): that one order
+/// crosses on every lane, since that desk prices the Domination target and prey
+/// itself, and the agent takes it under `MilitaryAllies` (`ALLIANCE_MILITARY`) or,
+/// for version two's other kinds, `ShieldAllies`. Returns how many were dropped.
 fn drop_off_lane_alliances(
-    plan: Option<(&str, Option<&str>)>,
-    culture_allies: bool,
+    lane_crosses: bool,
     shield: Option<(i64, &str)>,
     orders: &mut Vec<Order>,
 ) -> usize {
-    if plan_races_diplomacy(plan)
-        || (culture_allies
-            && plan.is_some_and(|(_, victory)| matches!(victory, Some("culture" | "science"))))
-    {
+    if lane_crosses {
         return 0;
     }
     let before = orders.len();
