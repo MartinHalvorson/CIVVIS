@@ -40,28 +40,30 @@ struct Shores(Vec<[u64; 2]>);
 
 impl Shores {
     fn of<T>(tiles: &[T], land: impl Fn(&T) -> u8) -> Self {
-        let run = |tiles: &[T]| {
-            tiles
-                .iter()
-                .enumerate()
-                .fold([0, 0], |[ground, unseen], (at, tile)| {
-                    let land = u64::from(land(tile));
-                    [ground | (land & 1) << at, unseen | (land >> 1) << at]
-                })
-        };
-        Self(tiles.chunks(64).map(run).collect())
+        let mut shores = Self(vec![[0; 2]; tiles.len().div_ceil(64)]);
+        for (index, tile) in tiles.iter().enumerate() {
+            shores.set(index, land(tile));
+        }
+        shores
     }
 
     fn at(&self, index: usize) -> u8 {
         let [ground, unseen] = self.0[index / 64].map(|bits| (bits >> (index % 64) & 1) as u8);
         ground | unseen << 1
     }
+
+    fn set(&mut self, index: usize, land: u8) {
+        for (bits, is) in self.0[index / 64].iter_mut().zip([land & 1, land >> 1]) {
+            *bits = *bits & !(1 << (index % 64)) | u64::from(is) << (index % 64);
+        }
+    }
 }
 
 /// One division of a map into land areas. Every view of a game asks for its
 /// own, so the last few are kept: a view mostly shows the same land as before,
 /// or the same land with more of it revealed.
-struct Flood {
+pub(in crate::game) struct LandAreas {
+    rules: Arc<Rules>,
     layout: Arc<Vec<u32>>,
     topology: Topology,
     land: Shores,
@@ -69,22 +71,18 @@ struct Flood {
     areas: Vec<u32>,
     /// `areas`, with zero for unseen ground too.
     labels: Arc<Vec<u32>>,
-    /// Names these areas in a cache key: no two floods share one. Never
+    /// Names these areas in a cache key: no two divisions share one. Never
     /// persisted, and never part of a game decision.
     stamp: u64,
 }
 
 /// Room for every major's view and the board itself, on each thread.
-const FLOODS_KEPT: usize = 16;
+const AREAS_KEPT: usize = 16;
 
 thread_local! {
-    /// The most recently used last.
-    static FLOODS: RefCell<Vec<Arc<Flood>>> = const { RefCell::new(Vec::new()) };
-}
-
-pub(in crate::game) struct LandAreas {
-    rules: Arc<Rules>,
-    flood: Arc<Flood>,
+    /// Each with the state of the tiles it was last asked for. The most
+    /// recently used last.
+    static KEPT: RefCell<Vec<(u64, Arc<LandAreas>)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The sites one controller's spacing rules out, for callers that mark whole
@@ -98,12 +96,12 @@ impl FoundingSpacing {
     /// Changes whenever the land areas this spacing reads were drawn again.
     /// Zero for a spacing that reads none.
     pub(crate) fn stamp(&self) -> u64 {
-        self.areas.as_ref().map_or(0, |areas| areas.flood.stamp)
+        self.areas.as_ref().map_or(0, |areas| areas.stamp)
     }
 }
 
-impl Flood {
-    fn new(map: &WorldMap, land: Shores, areas: Vec<u32>) -> Self {
+impl LandAreas {
+    fn new(g: &Game, land: Shores, areas: Vec<u32>) -> Self {
         static NEXT_STAMP: AtomicU64 = AtomicU64::new(1);
         // Unknowns joined any land on either side in the flood, but cannot
         // themselves be the endpoint of a confirmed crossing.
@@ -113,8 +111,9 @@ impl Flood {
             .map(|(at, &area)| if land.at(at) == LAND { area } else { 0 })
             .collect();
         Self {
-            layout: Arc::clone(map.tiles.slot_arc()),
-            topology: map.topology,
+            rules: Arc::clone(&g.rules),
+            layout: Arc::clone(g.map.tiles.slot_arc()),
+            topology: g.map.topology,
             land,
             areas,
             labels: Arc::new(labels),
@@ -122,13 +121,25 @@ impl Flood {
         }
     }
 
-    fn of(g: &Game, land: Shores) -> Arc<Self> {
+    fn of(g: &Game) -> Arc<Self> {
+        let written = KEPT.with_borrow(|kept| {
+            let mut kept = kept.iter().rev();
+            kept.find_map(|(since, areas)| areas.land_since(g, *since))
+        });
+        let land = written.unwrap_or_else(|| {
+            let terrain = g.movement_tables();
+            Shores::of(g.map.tiles.values().as_slice(), |tile| land(terrain, tile))
+        });
+        Self::with_land(g, land)
+    }
+
+    fn with_land(g: &Game, land: Shores) -> Arc<Self> {
         let map = &g.map;
-        FLOODS.with_borrow_mut(|kept| {
+        KEPT.with_borrow_mut(|kept| {
             // The oldest of those that differ least. No two are the same.
             let mut nearest: Option<(usize, usize)> = None;
-            for (at, flood) in kept.iter().enumerate().rev() {
-                let changes = flood.lies_on(map).then(|| flood.changes_to(&land));
+            for (at, (_, areas)) in kept.iter().enumerate().rev() {
+                let changes = areas.lies_on(g).then(|| areas.changes_to(&land));
                 let Some(changes) = changes.flatten() else {
                     continue;
                 };
@@ -139,11 +150,11 @@ impl Flood {
                     break;
                 }
             }
-            let flood = if let Some((0, at)) = nearest {
-                kept.remove(at)
+            let areas = if let Some((0, at)) = nearest {
+                kept.remove(at).1
             } else {
                 let revealed =
-                    nearest.and_then(|(_, at)| Some((at, kept[at].revealed(map, &land)?)));
+                    nearest.and_then(|(_, at)| Some((at, kept[at].1.revealed(map, &land)?)));
                 let areas = match revealed {
                     // The view that asked has moved on from the older one.
                     Some((at, areas)) => {
@@ -155,24 +166,44 @@ impl Flood {
                         g.label_routing_zones(&ground)
                     }
                 };
-                Arc::new(Self::new(map, land, areas))
+                Arc::new(Self::new(g, land, areas))
             };
-            if kept.len() == FLOODS_KEPT {
+            if kept.len() == AREAS_KEPT {
                 kept.remove(0);
             }
-            kept.push(Arc::clone(&flood));
-            flood
+            kept.push((map.tiles.state_id(), Arc::clone(&areas)));
+            areas
         })
     }
 
     /// One layout is one set of tiles in one order, which is also what the
     /// map's own table of neighbors goes by.
-    fn lies_on(&self, map: &WorldMap) -> bool {
-        self.topology == map.topology && Arc::ptr_eq(&self.layout, map.tiles.slot_arc())
+    fn lies_on(&self, g: &Game) -> bool {
+        self.topology == g.map.topology
+            && Arc::ptr_eq(&self.layout, g.map.tiles.slot_arc())
+            && Arc::ptr_eq(&self.rules, &g.rules)
+    }
+
+    /// The land of `g`, whose tiles were this land in the state `since`: only
+    /// what was written on them after it is read. `None` for another map, or
+    /// when the log of writes does not go back that far.
+    fn land_since(&self, g: &Game, since: u64) -> Option<Shores> {
+        let grid = &g.map.tiles;
+        let writes = grid
+            .single_writes_since_state(since)
+            .filter(|_| self.lies_on(g))?;
+        let terrain = g.movement_tables();
+        let tiles = grid.values().as_slice();
+        let mut now = self.land.clone();
+        for &(_, _, pos) in writes {
+            let index = grid.index_of(pos?)?;
+            now.set(index, land(terrain, &tiles[index]));
+        }
+        Some(now)
     }
 
     /// How many tiles differ from `land`. `None` when water has become
-    /// ground, which can join areas this flood keeps apart.
+    /// ground, which can join areas this division keeps apart.
     fn changes_to(&self, land: &Shores) -> Option<usize> {
         let mut changed = 0;
         for (old, new) in self.land.0.iter().zip(&land.0) {
@@ -230,53 +261,28 @@ fn still_touches_around(map: &WorldMap, areas: &[u32], index: usize) -> bool {
     joined == all
 }
 
-impl LandAreas {
-    fn new(g: &Game) -> Self {
-        let terrain = g.movement_tables();
-        let tiles = g.map.tiles.values().as_slice();
-        Self {
-            rules: Arc::clone(&g.rules),
-            flood: Flood::of(g, Shores::of(tiles, |tile| land(terrain, tile))),
-        }
-    }
-
-    /// Reuse across ownership changes, roads and improvements. A new map,
-    /// a lost write log or one changed shoreline requires a fresh flood.
-    fn current(&self, g: &Game, since: u64) -> bool {
-        let grid = &g.map.tiles;
-        if !Arc::ptr_eq(&self.rules, &g.rules) || !self.flood.lies_on(&g.map) {
-            return false;
-        }
-        let Some(writes) = grid.single_writes_since_state(since) else {
-            return false;
-        };
-        let terrain = g.movement_tables();
-        let tiles = grid.values().as_slice();
-        writes.iter().all(|&(_, _, pos)| {
-            pos.and_then(|pos| grid.index_of(pos))
-                .is_some_and(|i| self.flood.land.at(i) == land(terrain, &tiles[i]))
-        })
-    }
-}
-
 impl Game {
+    /// Kept across ownership changes, roads and improvements: only a changed
+    /// shoreline, another map or a lost write log asks for another division.
     fn land_areas(&self) -> Arc<LandAreas> {
         let mut cache = self.routing.borrow_mut();
         let state = self.map.tiles.state_id();
         if let Some((since, areas)) = &mut cache.founding_areas {
-            if areas.current(self, *since) {
+            if *since == state && areas.lies_on(self)
+                || areas.land_since(self, *since).as_ref() == Some(&areas.land)
+            {
                 *since = state;
                 return Arc::clone(areas);
             }
         }
-        let areas = Arc::new(LandAreas::new(self));
+        let areas = LandAreas::of(self);
         cache.founding_areas = Some((state, Arc::clone(&areas)));
         areas
     }
 
     /// Labels in tile order. Zero denotes water or unknown ground.
     pub(crate) fn founding_land_areas(&self) -> Arc<Vec<u32>> {
-        Arc::clone(&self.land_areas().flood.labels)
+        Arc::clone(&self.land_areas().labels)
     }
 
     /// The spacing of a controller that keeps cities `min_dist` tiles apart.
@@ -307,10 +313,7 @@ impl Game {
             return;
         }
         let map = &self.map;
-        let labels = spacing
-            .areas
-            .as_ref()
-            .map(|areas| areas.flood.labels.as_slice());
+        let labels = spacing.areas.as_ref().map(|areas| areas.labels.as_slice());
         let label = |index: usize| labels.map_or(0, |labels| labels[index]);
         let home = map.tiles.index_of(city).map_or(0, label);
         map.for_each_disk(city, spacing.radius, |pos| {
