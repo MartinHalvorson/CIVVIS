@@ -2174,8 +2174,10 @@ impl Game {
             + self.monopoly_bonuses(pid).1
             + self.gov_effects(pid).tourism_pct)
             .max(-100.0);
+        // What matches a simulated rival to the live ones is no rule of the
+        // game's: it scales the whole number.
         let field = self.live_tourism_factor(pid);
-        let whole = |raw: f64| (raw * (100.0 + empire_pct) / 100.0 * field).trunc();
+        let whole = |raw: f64| (raw * (100.0 + empire_pct) / 100.0).trunc() * field;
         let housed_works = self.housed_great_works(pid);
         let player = &self.players[pid];
         let housed_pieces = if !player.great_work_pieces.is_empty() {
