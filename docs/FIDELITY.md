@@ -7352,8 +7352,31 @@ ahead. It also put the host's CO2, which counts in points, on a board that
 counts in thousandths of one: 500 points of ours read as half a point, and the
 Carbon Recapture project's value saw a clean world.
 
-Still open: whether Carbon Recapture lowers the turn's penalty as well as the
-lifetime total. No logged game ran it.
+## A world that cools again (2026-12-25)
+
+Carbon Recapture takes from the world's CO2, and in six of 330 logged games rivals
+took it below zero. The library adds up every player's total, plus or minus,
+and nothing stops it at zero (`5717ec`). So:
+
+- **Fewer disasters.** The climate screen's chances go on down the same line. In
+  `civvis-t12-20261220T220542Z` a flood, a storm and a drought read 23%, 13% and 6%
+  at 16.2 degrees, 6%, 5% and 2% at none, and -15%, -3% and -1% at -19.4. The library
+  keeps a slice that is less than nothing (`f908dc`, `57b4d8`): the turn's roll adds
+  it back, and it can never be struck. The engine stopped the total at zero.
+- **The sea does not fall.** The level fell from 32 to -39 there, and the Flood
+  Barrier in Mecca cost 1,600 from turn 197 to 251. A simulated game had this right. A
+  board rebuilt from a live game took the sea from the turn's level, so it asked 200.
+  It now takes the highest level in the event log. It also threw away a total
+  below zero and counted our own CO2 as the world's.
+
+**One rise of the sea a turn.** The turn has one event, and a rise is one
+(`6442e8` stops at the first that is due). A world that gains two points in a
+turn has its rises on two turns; the engine had both at once. In
+`civvis-t12-20261214T210129Z` the level went from 4 to 6 on turn 163: the 1 m land
+sank that turn and the 3 m land flooded on the next.
+
+Still open: whether Carbon Recapture lowers its owner's own Favor charge for the
+turn. Only rivals have run it.
 
 ## Closed: the Appeal of Mountains, Natural Wonders and water (2026-12-24)
 
@@ -7891,6 +7914,35 @@ Combat Strength belong to `EMERGENCY_MILITARY` and `EMERGENCY_NUCLEAR`, and to
 in every Emergency (`Emergency::arms_its_members`). The one logged game with a
 City-State Emergency had a Military one at the same time, so this is read from the
 table only.
+
+## One Power Plant pays a city (2026-12-25)
+
+An Oil Power Plant sends 3 Production to every city within 6 tiles and a Nuclear one
+4. A Coal one sends nothing, and pays its own city what the Industrial Zone's adjacency
+is. The engine kept the best of what was sent and then added the Coal Power Plant's
+own, so such a city had 3 or 4 Production too much.
+
+330 logged games say what a city with a Coal Power Plant of its own is paid when it
+is in reach of an Oil or Nuclear one, by the city's own Production ledger:
+
+| The city | paid for one plant | paid for two |
+|---|---|---|
+| without Vertical Integration | 6,004 turns | 0 |
+| with Magnus and Vertical Integration | 0 | 449 turns |
+
+It is the better one that pays. Magnus's Industrialist counts for the city's own
+plant: Zaragoza's Oil Power Plant paid 5, not a Nuclear one's 4, on turn 241 of
+`civvis-t12-20261214T220329Z`. Tervanna's Coal one paid only his 2 on turn 233 of
+`civvis-t12-20261215T025820Z`, and the turn after an Oil one's 3 took its place.
+
+**Tesla's 2 on a Coal Power Plant** go the same way. With Vertical Integration a city
+has them beside its own plant's, on all 54 logged turns; the engine left them out.
+
+**Zhang Qian and Marco Polo on a live board.** Each leaves 2 Gold for every foreign
+Trade Route to the city he retires in. Simulated games had this. A board rebuilt from
+a live game did not: Cairo's ledger in `civvis-t12-20261220T220542Z` read 8 Gold from
+four incoming routes on turn 112, 6 from three on turn 130 and 4 from two on turn 167,
+and the board had none.
 
 ## Who gets the Power when fuel is short (2026-12-23)
 
