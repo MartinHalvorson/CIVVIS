@@ -16,22 +16,43 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> bool {
+        let before = g.units[&uid].pos;
+        let acted = self.advanced_settler_step_traced(g, pid, uid);
+        if super::super::far_refuge::FAR_REFUGE.get().is_some() && g.is_handicap_exempt(pid) && g.turn >= 55 {
+            let unit = g.units.get(&uid);
+            eprintln!("REFUGE step {} turn {} unit {uid} from {before:?} at {:?} moves {:?} target {:?} linked {:?} acted {acted} water {} city {}", g.players[pid].civ, g.turn,
+                unit.map(|u| u.pos), unit.map(|u| u.moves_left), self.settler_targets.get(&uid), unit.and_then(|u| u.linked_to).map(|o| g.units.get(&o).map(|u| u.kind)),
+                g.map.get(before).is_some_and(|t| g.rules.is_water(t)), g.city_at(before).is_some());
+        }
+        acted
+    }
+
+    fn advanced_settler_step_traced(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let current = g.units[&uid].pos;
         self.refresh_settler_memory(g, pid, uid, current);
-        if let Some(acted) = self.settler_seeks_safety(g, pid, uid, current) {
+        let to_refuge = self.far_refuge_takes(g, pid, uid);
+        if let Some(acted) = self.settler_seeks_safety(g, pid, uid, current, to_refuge) {
             return acted;
         }
         if !g.cities.values().any(|city| city.owner == pid) {
             return self.first_settler_step(g, pid, uid, current);
         }
-        if let Some(acted) = self.late_settler_step(g, pid, uid) {
+        if let Some(acted) = self.far_refuge_search_step(g, pid, uid) {
             return acted;
+        }
+        if !self.is_far_refuge_settler(uid) {
+            if let Some(acted) = self.late_settler_step(g, pid, uid) {
+                return acted;
+            }
         }
         let visible = self.battlefront_visibility(g, pid);
         let Some(target) = self.choose_settler_target(g, pid, uid, current, &visible) else {
             return self.settler_without_a_site(g, pid, uid, current);
         };
         let detour = self.detour_settler_around_visible_threat(g, pid, uid, target);
+        if detour.is_some() && self.is_far_refuge_settler(uid) {
+            eprintln!("REFUGE detour {} turn {} unit {uid}", g.players[pid].civ, g.turn);
+        }
         let target = detour.unwrap_or(target);
         if current == target && g.can_found_city(uid) {
             return self.settler_arrives(g, pid, uid, current, &visible);
@@ -129,6 +150,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
         current: Pos,
+        to_refuge: bool,
     ) -> Option<bool> {
         if self.capital_founds_before_it_flees_step(g, pid, uid)
             || self.settler_founds_for_shelter(g, pid, uid)
@@ -144,8 +166,11 @@ impl AdvancedAi {
                 return Some(acted);
             }
         }
-        if let Some(acted) = self.settler_shelters_from_the_war_step(g, pid, uid) {
-            return Some(acted);
+        // A city under siege is no shelter for the Settler that has to outlive it.
+        if !to_refuge {
+            if let Some(acted) = self.settler_shelters_from_the_war_step(g, pid, uid) {
+                return Some(acted);
+            }
         }
         if let Some(home) = self.early_settler_homeward_target(g, uid) {
             return Some(self.return_early_settler_home(g, pid, uid, home));
@@ -432,6 +457,9 @@ impl AdvancedAi {
             self.settler_site_objection(g, pid, uid, current, site, avoid, visible)
         });
         if let Some((site, why)) = named.zip(objection) {
+            if self.is_far_refuge_settler(uid) {
+                eprintln!("REFUGE objection {} turn {} unit {uid} left {} :: {why}", g.players[pid].civ, g.turn, g.wdist(current, site));
+            }
             if why == COLONY_LOST_ITS_PERMISSION || why == LENS_REFUSES_THE_MARCH {
                 // Its worth alone must not bring the site back at once.
                 self.retire_settler_site(g, uid, site);
@@ -691,6 +719,9 @@ impl AdvancedAi {
         uid: u32,
         current: Pos,
     ) -> Option<String> {
+        if self.far_refuge_target == Some((uid, current)) {
+            return None;
+        }
         if self.air_resource_colony_refused(g, pid, current) {
             return Some("the resource colony no longer has its required supply need, friendly city-states, defense and Loyalty".to_string());
         }
@@ -717,6 +748,9 @@ impl AdvancedAi {
         let yielded = self.hidden_border_yield_before_founding(g, pid, current);
         let fogged = self.fog_yield_before_founding(g, pid, current);
         let founded = g.apply(pid, &Action::FoundCity { unit: uid }).is_ok();
+        if founded && super::super::far_refuge::FAR_REFUGE.get().is_some() && g.turn >= 75 && g.is_handicap_exempt(pid) {
+            eprintln!("REFUGE founded {} turn {} pid {pid} unit {uid} rival {} refuge {}", g.players[pid].civ, g.turn, Self::far_refuge_rival_distance(g, pid, current), self.far_refuge_target == Some((uid, current)));
+        }
         if founded {
             self.note_hidden_border_founding(current, yielded);
             self.note_fog_founding(current, fogged);

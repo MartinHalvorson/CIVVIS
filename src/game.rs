@@ -1539,6 +1539,8 @@ fn pair(a: usize, b: usize) -> (usize, usize) {
 
 /// The turn of `Game::gift_far_city`. Experiment only.
 pub static FAR_CITY_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+/// The gift stands on charted ground of our own land within 10 tiles of our cities.
+pub static FAR_CITY_NEAR: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
 fn cube_round(q: f64, r: f64, s: f64) -> Pos {
     let mut rq = q.round();
@@ -13153,6 +13155,17 @@ impl Game {
             .filter(|(_, tile)| tile.owner_city.is_none() && self.terrain_allows_founding(tile))
             .map(|(&pos, _)| pos)
             .collect();
+        // The land our cities stand on, by feet alone.
+        let mut same_land: std::collections::BTreeSet<Pos> = ours.iter().copied().collect();
+        let mut queue: Vec<Pos> = ours.clone();
+        while let Some(at) = queue.pop() {
+            for next in self.nbrs(at) {
+                let foot = self.map.get(next).is_some_and(|t| !self.rules.is_water(t) && self.rules.is_passable(t));
+                if foot && same_land.insert(next) {
+                    queue.push(next);
+                }
+            }
+        }
         let best = tiles
             .into_iter()
             .filter(|&at| least(&every, at) >= 4)
@@ -13161,13 +13174,27 @@ impl Game {
                 let (fresh, coast) = self.city_site_water(pid, at);
                 ((rival.min(18), -home, i32::from(fresh) * 2 + i32::from(coast)), at, home, rival)
             })
-            .filter(|(_, _, home, _)| *home <= 25)
+            .filter(|(_, at, home, _)| {
+                if FAR_CITY_NEAR.get().is_some() {
+                    *home <= 10 && self.players[pid].explored.contains(at) && same_land.contains(at)
+                } else {
+                    *home <= 25
+                }
+            })
             .max_by_key(|(key, at, _, _)| (*key, std::cmp::Reverse(*at)));
         if let Some((_, at, home, rival)) = best {
+            let facts = [
+                ("gift:home", i64::from(home)),
+                ("gift:rival", i64::from(rival)),
+                ("gift:same-land", i64::from(same_land.contains(&at))),
+                ("gift:charted", i64::from(self.players[pid].explored.contains(&at))),
+            ];
             self.found_city_for(pid, at, None);
-            eprintln!("GIFT turn {} home {home} rival {rival} cities {}", self.turn, ours.len());
+            for (key, value) in facts {
+                *self.players[pid].counters.entry(key.into()).or_insert(0) = value;
+            }
         } else {
-            eprintln!("GIFT turn {} no ground, cities {}", self.turn, ours.len());
+            *self.players[pid].counters.entry("gift:home".into()).or_insert(0) = -1;
         }
     }
 
