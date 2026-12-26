@@ -1,5 +1,7 @@
 """The ability audit on small tables of its own, and the committed pairs."""
 
+from __future__ import annotations
+
 import json
 import re
 import sys
