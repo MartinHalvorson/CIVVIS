@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::name::Name;
+use crate::specmap::SpecMap;
 
 /// An effect's key as the effect lookups (`Game::policy_effect`,
 /// `governor_effect`, `city_building_effect`, …) take it: its text, or the
@@ -198,6 +199,67 @@ impl EffectMap {
     #[inline]
     pub fn values(&self) -> impl DoubleEndedIterator<Item = &f64> + ExactSizeIterator {
         self.entries.iter().map(|(_, value)| value)
+    }
+}
+
+/// What `N` effects are worth to each entry that has one of them: the policy
+/// cards that pay an Amenity, say, with what each pays. Asked by name, and
+/// added up over the names somebody holds.
+#[derive(Clone, Debug)]
+pub struct EffectRows<const N: usize> {
+    effects: [Name; N],
+    rows: SpecMap<[f64; N]>,
+}
+
+impl<const N: usize> EffectRows<N> {
+    pub fn of<'a>(
+        effects: [Name; N],
+        entries: impl IntoIterator<Item = (&'a Name, &'a EffectMap)>,
+    ) -> Self {
+        let rows = entries.into_iter().filter_map(|(&name, worth)| {
+            let row = effects.map(|effect| worth.get_name(effect).unwrap_or(0.0));
+            row.iter().any(|&worth| worth != 0.0).then_some((name, row))
+        });
+        let rows = rows.collect();
+        Self { effects, rows }
+    }
+
+    /// The effects, in the order of a row.
+    #[inline]
+    pub fn effects(&self) -> &[Name; N] {
+        &self.effects
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    #[inline]
+    pub fn get(&self, name: Name) -> Option<&[f64; N]> {
+        self.rows.get_interned(name)
+    }
+
+    /// What `effect`, one of the table's, is worth to `name`.
+    pub fn worth(&self, name: Name, effect: Name) -> f64 {
+        let at = self.effects.iter().position(|named| *named == effect);
+        let at = at.expect("an effect of the table");
+        self.get(name).map_or(0.0, |row| row[at])
+    }
+
+    /// Each effect, over all of `held`.
+    #[inline]
+    pub fn sum<'a>(&self, held: impl IntoIterator<Item = &'a Name>) -> [f64; N] {
+        let mut sum = [0.0; N];
+        if self.is_empty() {
+            return sum;
+        }
+        for row in held.into_iter().filter_map(|&name| self.get(name)) {
+            for (total, worth) in sum.iter_mut().zip(row) {
+                *total += worth;
+            }
+        }
+        sum
     }
 }
 

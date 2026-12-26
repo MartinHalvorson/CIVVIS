@@ -497,6 +497,17 @@ impl<T> FromIterator<(String, T)> for SpecMap<T> {
     }
 }
 
+impl<T> FromIterator<(Name, T)> for SpecMap<T> {
+    /// A table of what was worked out about some of the ruleset's names.
+    fn from_iter<I: IntoIterator<Item = (Name, T)>>(iter: I) -> Self {
+        let ordered: BTreeMap<Name, T> = iter.into_iter().collect();
+        let mut map = SpecMap::default();
+        (map.keys, map.values) = ordered.into_iter().unzip();
+        map.reindex();
+        map
+    }
+}
+
 impl<T> Extend<(String, T)> for SpecMap<T> {
     fn extend<I: IntoIterator<Item = (String, T)>>(&mut self, iter: I) {
         for (key, value) in iter {

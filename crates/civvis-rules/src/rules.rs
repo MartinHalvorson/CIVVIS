@@ -1028,6 +1028,16 @@ impl BuildingSpec {
         self.outer_defense > 0
     }
 
+    /// The group of `building`, whose row this is, among the buildings that pay
+    /// every city in their range. A city is paid by the best of each group.
+    pub fn regional_group_of(&self, building: Name) -> &str {
+        if self.regional_group.is_empty() {
+            self.replaces.unwrap_or(building).as_str()
+        } else {
+            &self.regional_group
+        }
+    }
+
     /// `Buildings_XP2.Pillage="false"`: neither a natural disaster nor the
     /// capture of its city pillages this building.
     pub fn not_pillaged(&self) -> bool {
