@@ -7279,11 +7279,9 @@ impl Game {
             } else {
                 let key = (u.owner, access_class);
                 let cached = self
-                    .query_memo
+                    .memo
                     .unit_territory_access
-                    .borrow()
-                    .as_ref()
-                    .and_then(|memo| memo.get(&key))
+                    .peek(&key)
                     .map(|access| pack_denied(access.as_slice()));
                 cached.unwrap_or_else(|| {
                     let access = self.unit_territory_access(u);

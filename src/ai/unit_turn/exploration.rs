@@ -522,7 +522,7 @@ impl BasicAi {
             (false, true) => EXPLORE_COMMIT_LOOKAHEAD,
             (false, false) => 0,
         };
-        let _memo = g.scoped_movement_query_memo();
+        let _memo = g.movement_query_memo();
         let walks = match island {
             Some(_) => None,
             None => self.charted_fog_frontier(g, pid, uid),

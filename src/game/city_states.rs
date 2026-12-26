@@ -681,7 +681,7 @@ impl Game {
             let h2 = mid.wrapping_mul(17) ^ first.wrapping_add(len.wrapping_mul(7));
             (1_u64.wrapping_shl(h1)) | (1_u64.wrapping_shl(h2))
         };
-        let held = &self.query_memo.city_state_names;
+        let held = &self.memo.city_state_names;
         let names = match held.get() {
             Some(names) => names,
             None => {
@@ -702,7 +702,7 @@ impl Game {
                         bits
                     }
                 };
-                if self.query_memo.yields.borrow().is_some() {
+                if self.memo.yields.is_open() {
                     held.set(Some(bits));
                 }
                 bits
