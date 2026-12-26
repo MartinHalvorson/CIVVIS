@@ -37,12 +37,28 @@ struct ImpAmenityEntry {
     adj_water_amenity: f64,
 }
 
+/// What an improvement houses more once its owner has a technology or a civic
+/// (`MODIFIER_SINGLE_CITY_ADJUST_IMPROVEMENT_HOUSING`): the effect, what brings
+/// it, and whether that is a technology.
+pub(super) const LATER_HOUSING: [(&str, &str, bool); 6] = [
+    ("housing_after_colonialism", "colonialism", false),
+    (
+        "housing_after_cultural_heritage",
+        "cultural_heritage",
+        false,
+    ),
+    ("housing_after_civil_service", "civil_service", false),
+    ("housing_after_globalization", "globalization", false),
+    ("housing_after_sanitation", "sanitation", true),
+    ("housing_after_mass_production", "mass_production", true),
+];
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct ImpHousingEntry {
     pub(super) base: f64,
-    /// `[colonialism, cultural_heritage (mound), civil_service (mekewap), civil_engineering (kampung)]`.
-    pub(super) civic: [f64; 4],
-    pub(super) has_civic: bool,
+    /// In the order of [`LATER_HOUSING`].
+    pub(super) later: [f64; LATER_HOUSING.len()],
+    pub(super) has_later: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -199,8 +215,6 @@ impl AmenityRuleTables {
         let names = AmenityNames::get();
         let city_center_name = crate::name!("city_center");
         let mound = names.mound;
-        let mekewap = crate::name!("mekewap");
-        let kampung = crate::name!("kampung");
         let coastal_city_housing = crate::name!("coastal_city_housing");
         let governor_city_housing = crate::name!("governor_city_housing");
         let shrine = crate::name!("shrine");
@@ -287,7 +301,7 @@ impl AmenityRuleTables {
             }
             let mut ia = 0.0;
             let mut wa = 0.0;
-            let mut civic = [0.0; 4];
+            let mut later = [0.0; LATER_HOUSING.len()];
             if !spec.effects.is_empty() {
                 ia = spec.effects.get("amenity").copied().unwrap_or(0.0);
                 wa = spec
@@ -301,31 +315,8 @@ impl AmenityRuleTables {
                 if *name == names.city_park && wa != 0.0 {
                     aflags |= IMP_AMENITY_CITY_PARK_WATER;
                 }
-                civic[0] = spec
-                    .effects
-                    .get("housing_after_colonialism")
-                    .copied()
-                    .unwrap_or(0.0);
-                if *name == mound {
-                    civic[1] = spec
-                        .effects
-                        .get("housing_after_cultural_heritage")
-                        .copied()
-                        .unwrap_or(0.0);
-                }
-                if *name == mekewap {
-                    civic[2] = spec
-                        .effects
-                        .get("housing_after_civil_service")
-                        .copied()
-                        .unwrap_or(0.0);
-                }
-                if *name == kampung {
-                    civic[3] = spec
-                        .effects
-                        .get("housing_after_civil_engineering")
-                        .copied()
-                        .unwrap_or(0.0);
+                for (more, (effect, ..)) in later.iter_mut().zip(LATER_HOUSING) {
+                    *more = spec.effects.get(effect).copied().unwrap_or(0.0);
                 }
             }
             let amenity_idx = if aflags != 0 {
@@ -339,13 +330,13 @@ impl AmenityRuleTables {
             } else {
                 u16::MAX
             };
-            let has_civic = civic.iter().any(|&v| v != 0.0);
-            let housing_idx = if spec.housing != 0.0 || has_civic {
+            let has_later = later.iter().any(|&v| v != 0.0);
+            let housing_idx = if spec.housing != 0.0 || has_later {
                 let slot = imp_housing_entries.len() as u16;
                 imp_housing_entries.push(ImpHousingEntry {
                     base: spec.housing,
-                    civic,
-                    has_civic,
+                    later,
+                    has_later,
                 });
                 slot
             } else {

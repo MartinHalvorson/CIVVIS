@@ -138,7 +138,7 @@ impl Game {
                         self.nbrs(at).into_iter().any(|beside| {
                             self.map.get(beside).is_some_and(|tile| {
                                 tile.terrain == crate::name!("coast")
-                                    || tile.terrain == crate::name!("ocean")
+                                    || tile.terrain == crate::name!("lake")
                             })
                         })
                     });

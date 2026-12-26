@@ -392,6 +392,7 @@ impl TerrainFlagsTable {
             crate::name!("smart_materials"),
             crate::name!("predictive_systems"),
             crate::name!("mass_production"),
+            crate::name!("sanitation"),
             crate::name!("steam_power"),
             crate::name!("currency"),
             crate::name!("electricity"),
