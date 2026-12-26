@@ -6,7 +6,7 @@
 //! often than by anything else. The seat leaves from [`FROM_PERCENT`] to
 //! [`UNTIL_PERCENT`] of the clock, turns 75 to 125 of an Online game, on the first
 //! turn it does not make more culture. Of the duels in which it was behind at turn 75
-//! it won @@BRULE@@ that way and @@BSTAY@@ when it stayed. Ahead at turn 75 both won
+//! it won 45 of 98 that way and 24 of 111 when it stayed. Ahead at turn 75 both won
 //! as often. `docs/VICTORY_GENES.md`, section 12, has the table.
 //!
 //! The duels a stalled conquest leaves for Diplomacy

@@ -1624,12 +1624,12 @@ other strategies. Each seat drew one of the three at random:
 
 | Culture a turn at turn 75 | Stays | Leaves unless it makes more | Leaves at turn 75 | z, second against first |
 |---|---:|---:|---:|---:|
-| No more than the rival | @@BSTAY@@ | **@@BRULE@@** | @@BALWAYS@@ | @@BZ@@ |
-| More than the rival | @@ASTAY@@ | @@ARULE@@ | @@AALWAYS@@ | @@AZ@@ |
-| All duels | @@STAY@@ | @@RULE@@ | @@ALWAYS@@ | @@Z@@ |
+| No more than the rival | 24 of 111 | **45 of 98** | 46 of 108 | +3.7 |
+| More than the rival | 97 of 229 | 89 of 197 | 108 of 231 | +0.6 |
+| All duels | 123 of 345 | 135 of 303 | 156 of 344 | +2.3 |
 
 The gain is in the duels where the seat is behind, which are the ones the rule changes
-at turn 75. It held on the first maps (@@B1@@) and again on new ones (@@B2@@). Over all
+at turn 75. It held on the first maps (22 of 47 against 13 of 57) and again on new ones (23 of 51 against 10 of 46). Over all
 duels it is smaller and, by itself, not proven.
 
 A seat plans on what it can see, and a rival's unseen cities are missing from a plain
