@@ -86,9 +86,11 @@ class FairPlay(unittest.TestCase):
 
     def test_the_agent_exports_no_private_rival_state(self):
         # Civ VI's UI shows foreign tech/civic totals and age icons, never
-        # individual foreign tech/civic names, numeric foreign Era Score, or
-        # foreign-to-foreign trade routes (WorldRankings.lua:55,1104;
-        # ActionPanel_Expansion1.lua:45; TradeOverview.lua:70,157-160).
+        # individual foreign tech/civic names, numeric foreign Era Score,
+        # foreign-to-foreign trade routes, or fogged rival food/production/unit
+        # counts (WorldRankings.lua:55,1104; ActionPanel_Expansion1.lua:45;
+        # TradeOverview.lua:70,157-160; DiplomacyRibbon.lua:519-540;
+        # ReportScreen.lua:206-241).
         agent = code(MOD / "CivvisControlAgent.lua")
         record = re.search(r"rivals\[#rivals \+ 1\] = \{(.*?)\n\t\t\t\};", agent, re.S)
         self.assertIsNotNone(record, "rival export record moved")
@@ -97,6 +99,17 @@ class FairPlay(unittest.TestCase):
             self.assertNotRegex(body, rf"\b{hidden}\s*=",
                                 f"rivals[] exports private rival field {hidden}")
         self.assertNotIn("GetPlayerCurrentScore(otherId)", agent)
+        pub = re.search(
+            r"local function publicEmpireStats\(subject, suzerainCounts\)(.*?)\n\tend\n",
+            agent,
+            re.S,
+        )
+        self.assertIsNotNone(pub, "publicEmpireStats moved")
+        pub_body = pub.group(1)
+        self.assertIn("local isOwn = (pid ~= nil and subjectId >= 0 and subjectId == pid);", pub_body)
+        self.assertIn("food = isOwn and -1 or nil, production = isOwn and -1 or nil,", pub_body)
+        self.assertIn("unit_count = isOwn and -1 or nil, military_unit_count = isOwn and -1 or nil,", pub_body)
+        self.assertIn("local roster = isOwn and try(function()", pub_body)
 
     def test_the_mod_as_written_runs_no_gameplay_script(self):
         tree = ElementTree.parse(MOD / "CivvisControl.modinfo")
