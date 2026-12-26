@@ -45,26 +45,27 @@ mod parks;
 /// Canals and the two Wonders that cut a ship passage. See
 /// `game/city/passages.rs`.
 mod passages;
+/// The districts of one city, looked up once. See `game/city/placed_districts.rs`.
+pub(in crate::game) mod placed_districts;
 /// The production catalogue: what a city may produce, its costs, and what
 /// blocks it. See `game/city/production.rs`.
 mod production;
 pub(in crate::game) use production::Menu;
+/// What a leader's own trait pays a city. See `game/city/leader_yields.rs`.
+mod leader_yields;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
-mod wonder_ground;
-/// The two longest sources of a city's yields: its buildings and its trade
-/// routes. See `game/city/yield_sources.rs`.
-mod yield_sources;
-pub(crate) use yield_sources::BuildingYieldTable;
-/// What a leader's own trait pays a city. See `game/city/leader_yields.rs`.
-mod leader_yields;
 /// What a tile pays, with all that its owner and its city add. See
 /// `game/city/tile_yields.rs`.
 mod tile_yields;
 /// What a unique improvement would pay on a plot. See
 /// `game/city/unique_improvement_pay.rs`.
 mod unique_improvement_pay;
+mod wonder_ground;
+/// The two longest sources of a city's yields: its buildings and its trade
+/// routes. See `game/city/yield_sources.rs`.
+mod yield_sources;
 use tile_yields::CityTileBonuses;
 use tile_yields::{BuildingTileYields, PantheonTileYields, WonderTileYields};
 
