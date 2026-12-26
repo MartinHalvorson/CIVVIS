@@ -653,6 +653,20 @@ impl Game {
         count
     }
 
+    /// The specialty districts of the city that work: what the host counts in
+    /// "from having 3 districts" (`EFFECT_ADJUST_CITY_YIELD_PER_DISTRICT`).
+    pub(in crate::game) fn working_specialty_districts(&self, city: &City) -> usize {
+        let mut working = 0;
+        for (district, positions) in &city.districts.0 {
+            if self.rules.districts[district].specialty {
+                working += (positions.iter())
+                    .filter(|&&position| self.district_is_active(city, district, position))
+                    .count();
+            }
+        }
+        working
+    }
+
     /// Whether a policy with REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS
     /// would pay here. The one, two and three district bonuses require
     /// functioning districts, including the city's unique replacements.
