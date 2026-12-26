@@ -78,8 +78,15 @@ impl<'a> UnitReadback<'a> {
             }
 
             "ATTACK" | "RANGE_ATTACK" | "AIR_ATTACK" | "PRIORITY_TARGET" => self.strike(),
-            "PARADROP" => match order.pos {
-                Some(at) => self.still_ours(|unit| Verdict::of(hex(unit) == at, "not_paradropped")),
+            "PARADROP" | "MOVE_JUMP" => match order.pos {
+                Some(at) => self.still_ours(|unit| {
+                    let reason = if self.op == "MOVE_JUMP" {
+                        "not_jumped"
+                    } else {
+                        "not_paradropped"
+                    };
+                    Verdict::of(hex(unit) == at, reason)
+                }),
                 None => Verdict::failed("no_destination"),
             },
             "BUILD_RAILROAD" => {

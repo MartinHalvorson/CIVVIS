@@ -14,6 +14,7 @@ local commands = {
 	UNITCOMMAND_PRIORITY_TARGET = { Hash = 101 },
 	UNITCOMMAND_PARADROP = { Hash = 102 },
 	UNITCOMMAND_PLUNDER_TRADE_ROUTE = { Hash = 103 },
+	UNITCOMMAND_MOVE_JUMP = { Hash = 105 },
 }
 GameInfo = { UnitCommands = commands, UnitOperations = { UNITOPERATION_BUILD_ROUTE = { Hash = 104 } } }
 local actor = {
@@ -46,8 +47,8 @@ local function issue(verb, outcome, reason, x, y)
 	assert((sent ~= nil) == outcome and operations == 0)
 end
 
--- WorldInput_Expansion1.lua gives both calls the same command coordinates.
-for _, verb in ipairs({ "PRIORITY_TARGET", "PARADROP" }) do
+-- The two WorldInput expansions pass the same coordinates to both calls.
+for _, verb in ipairs({ "PRIORITY_TARGET", "PARADROP", "MOVE_JUMP" }) do
 	local hash = commands["UNITCOMMAND_" .. verb].Hash
 	issue(verb, true, verb, 9, 4)
 	assert(gate.n == 3 and gate[1] == actor and gate[2] == hash)
@@ -61,7 +62,7 @@ assert(sent.n == 2 and sent[1] == actor and sent[2] == 103)
 issue("PLUNDER_TRADE_ROUTE", false, "plunder_position_changed", 6, 5)
 assert(not gate)
 allowed = false
-for _, verb in ipairs({ "PRIORITY_TARGET", "PARADROP", "PLUNDER_TRADE_ROUTE" }) do
+for _, verb in ipairs({ "PRIORITY_TARGET", "PARADROP", "MOVE_JUMP", "PLUNDER_TRADE_ROUTE" }) do
 	issue(verb, false, "cannot_" .. verb, 7, 5)
 	assert(gate)
 	issue(verb, false, "no_plot_" .. verb, 7, nil)
@@ -73,15 +74,18 @@ for _, verb in ipairs({ "PRIORITY_TARGET", "PLUNDER_TRADE_ROUTE" }) do
 	assert(not gate)
 end
 commands.UNITCOMMAND_PARADROP, commands.UNITCOMMAND_PRIORITY_TARGET = nil, nil
+commands.UNITCOMMAND_MOVE_JUMP = nil
 CivvisResolveActions()
-for _, verb in ipairs({ "PRIORITY_TARGET", "PARADROP" }) do
+for _, verb in ipairs({ "PRIORITY_TARGET", "PARADROP", "MOVE_JUMP" }) do
 	issue(verb, false, "unknown_cmd_" .. verb, 7, 5)
 	assert(not gate)
 end
-local expected = CivvisQueue.expectFor({ verb = "PARADROP", x = 9, y = 4 })
-assert(expected.x == 9 and expected.y == 4)
+for _, verb in ipairs({ "PARADROP", "MOVE_JUMP" }) do
+	local expected = CivvisQueue.expectFor({ verb = verb, x = 9, y = 4 })
+	assert(expected.x == 9 and expected.y == 4)
+	assert(not CivvisQueue.isStrike({ verb = verb }))
+end
 assert(CivvisQueue.isStrike({ verb = "PRIORITY_TARGET" }))
-assert(not CivvisQueue.isStrike({ verb = "PARADROP" }))
 
 -- UnitPanel_Expansion2.lua:161. BUILD_ROUTE can also spend a charge
 -- building an ordinary road. Only act on a positive railroad offer.
