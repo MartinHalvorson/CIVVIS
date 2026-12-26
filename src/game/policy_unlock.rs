@@ -116,7 +116,7 @@ impl Game {
 
     /// The same for the new owner of a Wonder that holds a policy slot.
     pub(super) fn note_wonder_slots(&mut self, pid: usize, wonder: Name) {
-        let Some(spec) = self.rules.wonders.get(&wonder) else {
+        let Some(spec) = self.rules.wonders.get(wonder) else {
             return;
         };
         let holds_a_slot = [
