@@ -1015,8 +1015,8 @@ Read against the game's loaded database on 2026-12-24 (#9249):
 | Estée Lauder | `GREATPERSON_GRANT_PERFUME`: 2 copies of Perfume | 1,320 Gold, which no row pays |
 
 `EFFECT_SINGLE_CITY_GRANT_RESOURCE_IN_CITY` puts the copies in one city, so
-they are `CityKeepsakes`: they go with the city, can be traded, and serve the
-empire like a connected luxury. `Resources.Happiness` is 6 for Perfume, as for
+they are `CityKeepsakes`: they are there until the city changes hands, can be
+traded, and serve the empire like a connected luxury. `Resources.Happiness` is 6 for Perfume, as for
 Cinnamon and Cloves, and 4 for the other three.
 
 ### How a Great Scientist picks Eurekas
@@ -1095,7 +1095,8 @@ In a mirrored game the host handles activation after physical recruitment.
 
 ### What stays with one city
 
-Some people change the city, or the district, they retire in for good. The
+Some people change the city, or the district, they retire in until it changes
+hands ("A city starts afresh with each owner"). The
 `keeps` of their `gifts` say what, `City::keepsakes` holds the sum, and each
 reading below adds it.
 
@@ -1830,8 +1831,47 @@ prints. With those in, 745 strikes whose target could not have died sit 0.65
 points above the rule, half of which is the middle of the roll (30 against the
 mean of 29.5).
 
-An Encampment takes the same rule by its own wounds. That is by likeness: the
-logs hold too few of its strikes to read.
+An Encampment takes the same rule by its own wounds. The logs hold seven shots
+of a wounded one, and none was harder than its wounds allow.
+
+## What a unit brings under a city's fire (2026-12-26)
+
+The unit's side of the same shot. 9,737 shots of ours in 503 logged games, each
+at a unit whose defence one of our own units had previewed that turn, are read
+against what the preview names. A bonus that counts leaves the damage on the
+rule; one that does not leaves its own size.
+
+| The preview names for the target | Shots | Off the rule | So it |
+|---|---|---|---|
+| "+3 Intel on opponent's movements" | 3,756 | +0.1 | counts |
+| Wars of Religion, +4 | 534 | +0.3 | counts |
+| Crusade | 1,041 | +0.2 | counts |
+| Tortoise, +10 | 106 | +0.4 | counts |
+| Support, +2 and more | 306 | +2.9 | does not |
+| River Defense, +5 | 150 | +5.4 | does not |
+| Grape Shot, +7, for land units | 60 | +5.6 | does not |
+
+Ours left out the first two, and with them all that `vs_bonus` and
+`matchup_bonus_against_player` pay by whose the enemy is. The city has nothing
+of the kind for its shot: 527 shots at a civilization that our own Intel was 3
+ahead of are 0.2 under the rule, not 3 over.
+
+**`OPPONENT_IS_DISTRICT` names no side**, and the rows that ask for that alone
+pay the unit while the district shoots: Shells 10, the robot's siege cannon 30,
+the Ottomans' siege units 5, Gaesatae and Hypaspists 5, De Zeven Provinciën 7,
+Mariano Montilla's units 4. Ours had them for the attack only.
+
+- A Bombard of a rival's was hit by one of our cities for 8 and 10 (turns 103 and
+  108, at 100 and 60 hit points). It took Shells on turn 109 and was hit for 5
+  and 5, at 65 and 26 hit points.
+- The 196 shots at Giant Death Robots fall in two heaps, about 30 points apart.
+
+The other promotions against districts (Incendiaries, Bombardment, Rolling
+Barrage) ask for an attacker and stay as they were.
+
+**An Encampment's shot is the same.** 254 of ours in 60 games sit 0.8 under the
+rule: 0.5 with "+3 Intel" or more on the target (76), 0.9 without. The one row
+that asks for a City Center is Emplacement's.
 
 ## Flanking and Support (2026-12-23)
 
@@ -9369,6 +9409,28 @@ some movement left, as before, and no zone of control stops it.
 - 🟡 An embarked Spec Ops does not drop here. Nothing shipped says either way.
 - No computer player uses either yet, and the live bridge has no verb for them.
 
+## A city starts afresh with each owner (2026-12-26)
+
+The game makes a new city, with a new id, for whoever takes one over. The hand-over in the
+installed library (`0x320840`) destroys the old one and copies its people, religion, land,
+districts, buildings and their damage. What the last owner had saved up in it is not on that
+list, nor are modifiers fixed to the old city or its districts. Read off the first turns of cities that came to our seat, by
+war, by Loyalty or in a deal:
+
+| What | Live | CIVVIS before |
+|---|---|---|
+| Food box | empty: 83 of 90 cities showed no more than a turn or so of surplus at first sight; the other 7 were nearly full, as a city is that has just starved a citizen away | kept |
+| work begun | none: of 66 cities no menu showed progress on anything but the build its new owner had just begun, and repairs at the usual quarter of the price | kept, except on districts; what was at the head of the queue went into the new owner's first build |
+| price of the next tile | as for a city whose Culture has taken none: 92 cities that came with 17 tiles or so were 0.0 tiles off that price at the median, -0.3 to 1.0 from the 10th to the 90th percentile | the tiles taken before still counted |
+| Housing and Amenities from Great People | none: 508 of 508 cities, where 65 of 7,097 of our own had some | kept, like all else a Great Person had left there |
+
+The city keeps its land, people and buildings; the next section has the rest. Cities of
+rivals show none of the three, so a city that rebels or that a rival takes is assumed to do
+the same 🟡, and strategic resources paid into an unfinished unit are assumed lost 🟡. A
+board read from a live game does not say how many tiles a city has taken since it came, so
+one that somebody else founded counts none there, and a city of ours lost and taken back is
+still thought to have what our Great People left 🟡.
+
 ## What a city keeps when it changes hands (2026-12-25)
 
 Read off the frame each city first appears in as ours, 158 of them in 330 logged
@@ -10267,9 +10329,9 @@ The Robot's one tag is `CLASS_GIANT_DEATH_ROBOT` and its class
 Two more things the previews say were right: a shot at a ship keeps the 17 with every
 upgrade, and a Robot with none of its 3 Uranium a turn paid fights with 20 less.
 
-🟡 The row of the 30 names no side, so by the letter a Robot would have it in melee and
-under a city's fire. The text says "ranged attacks", and no log shows either; ours has it
-for shots. `MajorCivOnly` keeps the Robot from city-states ("Shipped columns nobody
+The row of the 30 names no side, and a Robot has it under a city's fire too ("What a unit
+brings under a city's fire"). 🟡 By the letter it would have it in melee as well. The text
+says "ranged attacks" and no log shows it; ours has it for shots. `MajorCivOnly` keeps the Robot from city-states ("Shipped columns nobody
 read", below).
 
 **Levels.** `EXPERIENCE_MAX_LEVEL` is 6, so a unit takes five of its class's seven

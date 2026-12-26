@@ -447,7 +447,7 @@ impl AdvancedAi {
         // won a queue outside a crisis: no Entertainment Complex at all
         // in four of the last five live runs, 57–83% of city-turns
         // Displeased. See `amenity_district_path`.
-        let amenity_gain = g.district_amenity(district, *pos)
+        let amenity_gain = g.district_amenity(*district, *pos)
             + if self.amenity_district_path {
                 Self::hosted_amenity_path(g, pid, &family)
             } else {

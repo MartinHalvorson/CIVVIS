@@ -50,6 +50,50 @@ fn a_revolt_turns_soldiers_out_and_leaves_the_rest_inside() {
     }
 }
 
+/// The log says "captured" of a conquest alone: a city that rebels is lost to
+/// the Free Cities, and a city-state is not taken "from" itself.
+#[test]
+fn the_log_says_how_a_city_changed_hands() {
+    let (mut game, city) = world();
+    let name = game.cities[&city].name.clone();
+    let (home, rival) = (game.players[0].civ.clone(), game.players[1].civ.clone());
+    let last = |game: &Game, seat: usize| game.events_for(seat).last().unwrap().text.clone();
+
+    game.revolt_to_free_cities(city, 0);
+    assert_eq!(
+        last(&game, 0),
+        format!("{home} lost {name} to the Free Cities")
+    );
+
+    game.transfer_city(city, 1, true);
+    assert_eq!(
+        last(&game, 1),
+        format!("{rival} captured {name} from Free Cities")
+    );
+
+    game.transfer_city(city, 0, false);
+    assert_eq!(
+        last(&game, 1),
+        format!("{home} took over {name} from {rival}")
+    );
+
+    // A city-state goes by its city's name. So does Rome, which is none.
+    game.players[1].civ = name.clone();
+    game.transfer_city(city, 1, false);
+    game.transfer_city(city, 0, true);
+    assert_eq!(
+        last(&game, 0),
+        format!("{home} captured {name} from {name}")
+    );
+    game.players[1].is_minor = true;
+    game.transfer_city(city, 1, false);
+    game.transfer_city(city, 0, true);
+    assert_eq!(
+        last(&game, 0),
+        format!("{home} captured the city-state {name}")
+    );
+}
+
 #[test]
 fn a_linked_civilian_stays_when_its_escort_is_turned_out() {
     let (mut game, city) = world();
@@ -105,4 +149,52 @@ fn a_captured_city_keeps_its_flood_barrier_whole() {
     assert!(taken.buildings.contains(&granary) && taken.buildings.contains(&barrier));
     assert!(taken.pillaged_buildings.contains(&granary));
     assert!(!taken.pillaged_buildings.contains(&barrier));
+}
+
+/// 90 live cities came with an empty Food box, 66 with nothing begun, 508 without anything
+/// from a Great Person, and 92 paid for their next tiles as if their Culture had never taken
+/// one.
+#[test]
+fn a_city_starts_afresh_with_each_owner() {
+    let full = || {
+        let (mut game, city) = world();
+        let granary = Item::Building {
+            building: crate::name!("granary"),
+        };
+        let held = game.cities.get_mut(&city).unwrap();
+        held.food = 9.0;
+        held.queue = vec![granary.clone()];
+        held.production = 30.0;
+        held.leftover_production = 4.0;
+        held.production_progress = [("unit:warrior".to_string(), 12.0)].into();
+        held.strategic_resource_commitments = [("unit:swordsman".to_string(), 20.0)].into();
+        held.border_culture = 8.0;
+        held.border_tiles_grown = 7;
+        held.great_person_foreign_route_gold = 2.0;
+        held.keepsakes.housing = 4;
+        held.keepsakes.jeans = 2;
+        assert_eq!(game.item_invested_production(city, &granary), 30.0);
+        (game, city, granary)
+    };
+    let change: [fn(&mut Game, u32); 3] = [
+        |game, city| game.capture_city(city, 1),
+        |game, city| game.revolt_to_free_cities(city, 0),
+        |game, city| game.transfer_city(city, 1, false),
+    ];
+    for hand_over in change {
+        let (mut game, city, granary) = full();
+        let before = game.cities[&city].owned_tiles.len();
+        hand_over(&mut game, city);
+        assert_eq!(game.item_invested_production(city, &granary), 0.0);
+        let new = &game.cities[&city];
+        assert_ne!(new.owner, 0);
+        assert_eq!((new.food, new.production), (0.0, 0.0));
+        assert_eq!(new.leftover_production, 0.0);
+        assert!(new.queue.is_empty() && new.production_progress.is_empty());
+        assert!(new.strategic_resource_commitments.is_empty());
+        assert_eq!((new.border_culture, new.border_tiles_grown), (0.0, 0));
+        assert_eq!(new.great_person_foreign_route_gold, 0.0);
+        assert_eq!((new.keepsakes.housing, new.keepsakes.jeans), (0, 0));
+        assert_eq!(new.owned_tiles.len(), before, "it keeps its land");
+    }
 }
