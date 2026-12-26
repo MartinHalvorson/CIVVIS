@@ -323,11 +323,31 @@ fn non_diplomatic_seat_closes_unblockable_twenty_dvp_from_trees() {
     );
     assert_eq!(culture.diplo_match_point_tech(&g, 0), Some("seasteads"));
 
-    // 18 DVP (two short of 20): a non-Diplomatic seat keeps its own lane and
-    // spy civics rather than diverting prematurely.
+    // 18 DVP with both Seasteads and Global Warming Mitigation still open:
+    // 18 + 2 = 20/20 is an unblockable tree win, so the seat takes both.
     g.players[0].dvp = 18;
+    assert_eq!(culture.diplo_match_point_tech(&g, 0), Some("seasteads"));
+    assert_eq!(
+        culture.diplo_match_point_civic(&g, 0),
+        Some("global_warming_mitigation")
+    );
+
+    // 18 DVP with only one tree point remaining (18 + 1 = 19 < 20): keeps its
+    // own lane rather than diverting short of 20/20.
+    g.players[0]
+        .civics
+        .insert(crate::name!("global_warming_mitigation"));
     assert_eq!(culture.diplo_match_point_tech(&g, 0), None);
     assert_eq!(culture.diplo_match_point_civic(&g, 0), None);
+
+    // Legacy controller (victory_planning = false) preserves the 19-DVP bar.
+    g.players[0]
+        .civics
+        .remove(&crate::name!("global_warming_mitigation"));
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_diplo_match_point_beelines_the_points();
+    assert_eq!(legacy.diplo_match_point_tech(&g, 0), None);
+    assert_eq!(legacy.diplo_match_point_civic(&g, 0), None);
 
     // 19 DVP with one tree point already taken: still takes the other open point.
     g.players[0].dvp = 19;
