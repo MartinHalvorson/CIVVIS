@@ -7479,12 +7479,10 @@ pub struct AdvancedAi {
     /// The neighbour it builds soldiers for, until it can attack it.
     neighbour_to_arm_for: Option<String>,
     /// `near-home-walk-gives-up-a-stalled-site`: the walk of
-    /// `settler-founds-close-to-home` steps back onto no tile the Settler has
-    /// stood on, and gives its site up after three Online turns on old
-    /// ground. See `advanced/settler_founds_close_to_home.rs`. Off by default.
+    /// `settler-founds-close-to-home` goes around a tile its route led it
+    /// back out of, and sets aside a site no route leads around to. See
+    /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_gives_up_a_stalled_site: bool,
-    /// What that rule remembers of each Settler.
-    settler_home_walks: BTreeMap<u32, settler_founds_close_to_home::HomeWalk>,
     // ---- append: p-r ------------------------------------------------
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
@@ -8924,6 +8922,9 @@ pub struct AdvancedAi {
     settler_founds_close_to_home: bool,
     /// The site each Settler holds under `settler-founds-close-to-home`.
     settler_home_sites: BTreeMap<u32, Pos>,
+    /// What `near-home-walk-gives-up-a-stalled-site` remembers of each
+    /// Settler's walk.
+    settler_home_walks: BTreeMap<u32, settler_founds_close_to_home::HomeWalk>,
     // ---- append: t-z ------------------------------------------------
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
