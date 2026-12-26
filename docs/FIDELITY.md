@@ -779,6 +779,22 @@ site calculator and the settling scan. Not modelled: Theodora's Farms and
 Ludwig's Wonders, because a player here is a civilization and not a leader, and
 the Food that Khmer Holy Sites mirror from their Faith.
 
+## When a Mine brings a Eureka (2026-12-25)
+
+Two kinds of Eureka ask for an improvement on a resource, and the host judges them
+at different times. The engine looked every turn at what stood on what, hidden
+deposits included.
+
+| Kind | Asks for | In the live logs |
+|---|---|---|
+| `HAVE_X_IMPROVEMENTS` with `RequiresResource`: Irrigation, Masonry, the Wheel, Horseback Riding, Celestial Navigation | the improvement **built** on a resource then in sight | A Mine or Farm whose deposit was found later never brought it: nine games of nine. Two went on to build another on bare ground, which did not either. Two built one on a resource they could see, and had it by the next turn. |
+| `IMPROVE_SPECIFIC_RESOURCE`: Iron Working, Rifling, Plastics, Nanotechnology, Corporate Libertarianism | the improvement on that resource, once it is in sight | Finding Iron under a Mine brought Iron Working's Eureka at once in 12 games of 12, and Aluminum Nanotechnology's in 8 of 9. |
+
+`Player::resource_builds` counts the first kind as they go up. A board rebuilt from a
+live game has not seen that. It takes what stands on a visible resource for built
+there, one short of any Eureka the host has not given. Not measured: whether an
+improvement that comes with a captured city counts. It does not here.
+
 ## A deposit nobody has found pays nothing beside it (2026-12-25)
 
 An Industrial Zone is paid for the strategic resources beside it, a Harbor for the

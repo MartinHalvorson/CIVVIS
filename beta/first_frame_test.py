@@ -25,7 +25,7 @@ What it does, in a few seconds and with no engine built or downloaded:
   - stages this tree's viewer as a lane holds it: the page as
     `beta/publish.sh`'s own lines assemble it, the scripts, the shim;
   - gives it one world from the bank of the live test lane (civvis.ai/test):
-    the state, rules and gene program a first visit is sent to draw before
+    the state and rules a first visit is sent to draw before
     its engine has arrived, which is the world the site would open on now;
   - holds the engine back, as a slow line does, opens the page in Chrome and
     waits for it to draw;
@@ -169,8 +169,8 @@ def world_of(body: bytes) -> dict:
         world = json.loads(text)
     except (OSError, EOFError, ValueError) as error:
         raise Unavailable(f"the live lane's world could not be read ({error})") from error
-    if not isinstance(world, dict) or not {"state", "rules", "gene_program"} <= set(world):
-        raise Unavailable("the live lane's world is not a state, its rules and its gene program")
+    if not isinstance(world, dict) or not {"state", "rules"} <= set(world):
+        raise Unavailable("the live lane's world is not a state and its rules")
     return world
 
 
@@ -466,12 +466,12 @@ class WhatItIsGiven(unittest.TestCase):
         self.assertEqual(len(pages), len(set(pages)))
 
     def test_a_world_is_read_gzip_or_not_and_nothing_else_is_a_world(self):
-        world = {"state": {"turn": 1}, "rules": {}, "gene_program": {}}
+        world = {"state": {"turn": 1}, "rules": {}}
         text = json.dumps(world).encode("utf-8")
         self.assertEqual(world_of(gzip.compress(text)), world)
         self.assertEqual(world_of(text), world)
         for body in (b"", b"<!doctype html><title>404</title>", b"\x1f\x8bnot gzip at all", b"[1, 2]",
-                     json.dumps({"state": {}, "rules": {}}).encode("utf-8")):
+                     json.dumps({"state": {}}).encode("utf-8")):
             with self.assertRaises(Unavailable, msg=body[:20]):
                 world_of(body)
 

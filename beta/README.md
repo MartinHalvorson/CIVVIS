@@ -312,19 +312,22 @@ which is how a world worth showing gets shared.
 A first visit's world is drawn **before the engine has arrived**. The engine
 is ~3.2 MB of the ~4 MB a first visit fetches, and until 2026-11-27 nothing
 was drawn until it had downloaded, compiled and answered. The answers the
-first frame needs (the opening `/state`, `/rules`, `/gene-program`) are fixed
-by the build and the seed, so `publish.sh` has `bake_openings.mjs` ask the
-lane's own engine for them for a bank of 8 seeds drawn from the build's
-commit, each about 190 KB of gzip in `assets/openings/`, and writes the bank
-into `shim.js` (`OPENING_BANK`). The files are gzip the page decodes itself
+first frame needs (the opening `/state` and `/rules`) are fixed by the build
+and the seed, so `publish.sh` has `bake_openings.mjs` ask the lane's own
+engine for them for a bank of 8 seeds drawn from the build's commit, writes
+each world to a file of gzip in `assets/openings/`, and writes the bank into
+`shim.js` (`OPENING_BANK`). A globe's grid, 55 KB of a file's brotli, is
+written as which corners its cells share, 3.5 KB, and `shim.js` works the
+rest out (`globeGrid`); the bake runs that very function and leaves a grid
+whole unless every number comes out as the engine's. The files are gzip the page decodes itself
 (`DecompressionStream`, which reads no brotli), so any static host serves
 them: the desktop app's, the publish check's. On the site a browser that
 reads brotli is sent a file's text in brotli in its place
 (`<name>.json.br` beside `<name>.json.gz`, written by the bake and read back
 there; `BANKED` in `_worker.js`), which it decodes on the way in, and the
 shim reads what arrives as gzip or as its text. Gzip sees 32 KB back and a
-world's file is 2.5 MB of text: in brotli it is 140 KB, and those 50 KB
-are a seventh of a second of a 3 Mbit/s line before the world is drawn.
+world's file is 2.5 MB of text, which brotli writes a quarter shorter, all
+of it time before the world is drawn.
 `verify.py` holds each copy to its file's text and a bank to all of them or
 none, and its own server sends them as the site does, so the first visits
 it makes read the bytes a visitor's browser is sent. A visit that opens on the stock world, at the
@@ -332,8 +335,8 @@ pace and hold the bank was baked at, while this browser does not yet hold the
 build's engine (`civvis-engine-seen`), takes one of those seeds and draws its
 world from the baked answers. The engine is still asked for its world, in the
 same order, so the world it builds is the one on screen, and the next turn is
-its own; it is asked for the rules and the gene program only if the file does
-not bring them. So a first visit after each publish shows one of that build's 8
+its own; it is asked for the rules only if the file does not bring them. The
+gene program, which one closed panel shows, is the engine's to say. So a first visit after each publish shows one of that build's 8
 worlds; once the engine is in the browser's cache, which a returning visit
 loads in well under a second anyway, every world is new again.
 
