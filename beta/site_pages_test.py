@@ -14,6 +14,7 @@ The server's tests keep what the simulator and the site share: the shim
 from __future__ import annotations
 
 import pathlib
+import re
 import unittest
 
 BETA = pathlib.Path(__file__).resolve().parent
@@ -136,6 +137,27 @@ class Home(Page):
             '<ul class="utility-lists" aria-label="Top playlists">',
             '<script type="application/json" id="home-videos">null</script>',
         ))
+
+    def test_every_page_s_report_button_opens_the_form_that_needs_no_account(self):
+        # Until 2026-12-25 every other page's button opened GitHub's form,
+        # which asks for a GitHub account: few who play the game have one.
+        self.holds(self.landing, (
+            'if (location.hash !== "#report" || dialog.open',
+            'addEventListener("hashchange", byName);\n    byName();',
+            # GitHub's refusal reaches the page as a 502, not a 503.
+            'answer.status >= 500',
+        ))
+        linked = 0
+        for path in sorted(BETA.glob("*.html")):
+            text = path.read_text(encoding="utf-8")
+            address = re.search(r'<link rel="canonical" href="https://civvis\.ai/([^"]*)">', text)
+            if "Suggest Feature / Report Issue" not in text or path.name == "landing.html":
+                continue
+            with self.subTest(page=path.name):
+                self.assertIn(f'<a class="utility-link" href="{"../" * address[1].count("/")}home/#report">', text)
+                self.assertNotIn("issues/new", text)
+                linked += 1
+        self.assertEqual(linked, 10)
 
     def test_what_left_the_page_stays_away(self):
         # The speed timeline went to CIVVIS Performance on 2026-11-24, the

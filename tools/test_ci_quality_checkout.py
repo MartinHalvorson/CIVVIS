@@ -1,11 +1,15 @@
 """Exercise the quality gate against a real filtered Git clone."""
 
 from pathlib import Path
+import os
 import subprocess
 import tempfile
+import textwrap
 import unittest
 
 import rust_quality as quality
+
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/quality.yml"
 
 
 class FilteredQualityCheckoutTests(unittest.TestCase):
@@ -82,6 +86,21 @@ class FilteredQualityCheckoutTests(unittest.TestCase):
                     self.assertEqual(observed[0], observed[1])
                     self.assertEqual(observed[1][0], [Path("src/main.rs")])
                     self.assertTrue(observed[1][1])
+                    if head == synthetic:
+                        # actions/checkout fetches the merge and its parents,
+                        # without origin/main or the stale event base.
+                        shallow = root / "shallow"
+                        self.git(root, "clone", "--depth=2", "--filter=blob:none",
+                                 "--branch=synthetic", source.as_uri(), str(shallow))
+                        self.assertEqual(self.git(shallow, "rev-list", "--count", "HEAD"), "3")
+                        self.assertEqual(self.run_changes(shallow, feature), "")
+                        self.run_changes(shallow, trunk, success=False)
+                        resolved = quality.revision(shallow, None, "HEAD^")
+                        actual_base = quality.merge_base(shallow, resolved, synthetic)
+                        self.assertEqual(actual_base, trunk)
+                        self.assertEqual(quality.changed_rust_files(shallow, actual_base, head), observed[0][0])
+                        ranges = quality.changed_line_ranges(shallow, actual_base, head)
+                        self.assertEqual({str(p.relative_to(shallow)): r for p, r in ranges.items()}, observed[0][1])
             # Quality diffs fetched the old Rust source, not an unrelated archive.
             missing = self.git(filtered, "rev-list", "--objects", "--all", "--missing=print")
             self.assertIn("?" + retired, missing.splitlines())
@@ -99,11 +118,44 @@ class FilteredQualityCheckoutTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 quality.changed_line_ranges(unavailable, trunk, synthetic)
 
-    def test_workflow_retains_full_history_and_runs_the_same_quality_gate(self):
-        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/quality.yml").read_text()
+    def run_changes(self, repo, head, *, success=True):
+        steps = WORKFLOW.read_text().split("        id: changes\n", 1)[1].split("\n      - ", 1)[0]
+        script = textwrap.dedent(steps.split("        run: |\n", 1)[1])
+        output = repo.parent / "output"
+        output.write_text("")
+        result = subprocess.run(["bash", "-c", script], cwd=repo, capture_output=True, text=True,
+                                env={**os.environ, "PR_HEAD": head, "GITHUB_OUTPUT": str(output)})
+        self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+        return output.read_text().strip()
+
+    def test_only_a_merge_without_rust_changes_skips_setup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory).resolve() / "source"
+            repo.mkdir()
+            self.git(repo, "init", "-b", "main")
+            self.git(repo, "config", "user.name", "Quality fixture")
+            self.git(repo, "config", "user.email", "fixture@example.invalid")
+            self.git(repo, "commit", "--allow-empty", "-m", "Base")
+            self.git(repo, "checkout", "-b", "feature")
+            (repo / "note.md").write_text("A note")
+            self.git(repo, "add", "note.md")
+            self.git(repo, "commit", "-m", "Write a note")
+            feature = self.git(repo, "rev-parse", "HEAD")
+            self.run_changes(repo, feature, success=False)
+            self.git(repo, "checkout", "main")
+            self.git(repo, "merge", "--no-ff", "feature", "-m", "Test merge")
+            self.assertEqual(self.run_changes(repo, feature), "no_rust=true")
+
+    def test_workflow_retains_history_on_dispatch_and_always_runs_quality(self):
+        workflow = WORKFLOW.read_text()
         self.assertIn("filter: blob:none", workflow)
-        self.assertIn("fetch-depth: 0", workflow)
-        self.assertIn("run: python3 tools/rust_quality.py", workflow)
+        self.assertIn("fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}", workflow)
+        self.assertIn("PR_HEAD: ${{ github.event.pull_request.head.sha }}", workflow)
+        self.assertNotIn("QUALITY_BASE:", workflow)
+        self.assertEqual(workflow.count("if: steps.changes.outputs.no_rust != 'true'"), 2)
+        check = workflow.split("      - name: Check changed Rust files\n")[1]
+        self.assertNotIn("if:", check)
+        self.assertIn("run: python3 tools/rust_quality.py", check)
 
 
 if __name__ == "__main__":

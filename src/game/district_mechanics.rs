@@ -621,6 +621,28 @@ fn neighborhood_and_preserve_housing_follow_tile_appeal() {
     game.map.tiles.get_mut(&ring[0]).unwrap().pillaged = true;
     assert_eq!(game.tile_appeal(position), 3);
     assert_eq!(game.district_housing("neighborhood", position), 5.0);
+
+    // Each step down, from Average (to -1) and Uninviting (to -3).
+    for neighbor in &ring {
+        let tile = game.map.tiles.get_mut(neighbor).unwrap();
+        tile.pillaged = false;
+        tile.feature = None;
+    }
+    assert_eq!(game.tile_appeal(position), 0);
+    for (at, neighbor) in ring.iter().enumerate() {
+        let tile = game.map.tiles.get_mut(neighbor).unwrap();
+        tile.improvement = Some(crate::name!("mine"));
+        let mines = at as i32 + 1;
+        assert_eq!(game.tile_appeal(position), -mines);
+        let housing = |district| game.district_housing(district, position);
+        let (homes, preserve) = match mines {
+            1 => (4.0, 1.0),
+            2 | 3 => (3.0, 0.0),
+            _ => (2.0, 0.0),
+        };
+        assert_eq!(housing("neighborhood"), homes, "{mines} mines");
+        assert_eq!(housing("preserve"), preserve, "{mines} mines");
+    }
 }
 
 /// The Water Mill names three resources and asks nothing of the tile
