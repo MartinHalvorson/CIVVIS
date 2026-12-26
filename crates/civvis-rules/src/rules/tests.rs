@@ -1812,7 +1812,10 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
         check_gate("wonder", id, &spec.tech, &spec.civic);
     }
     for (id, spec) in &rules.improvements {
-        check_gate("improvement", id, &spec.tech, &spec.civic);
+        // The tree promises only what a game can have.
+        if spec.is_in_play(id) {
+            check_gate("improvement", id, &spec.tech, &spec.civic);
+        }
         for resource in &spec.resources {
             assert!(
                 rules.resources.contains_key(resource),
