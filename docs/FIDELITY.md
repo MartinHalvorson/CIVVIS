@@ -10928,6 +10928,37 @@ What is left is mostly in the reading:
   and shows it a turn later. Solikamsk banked 20 of Holy Site Prayers with 14
   Production and was paid 2.9, then 2.0 a turn. We pay on the 14.
 
+## Nothing new on a pillaged building (2026-12-26)
+
+The city menu of 240 logged games, wherever something was pillaged:
+
+| Rule | In the logs | Before |
+|---|---|---|
+| A building waits until the building it needs is repaired (a University on a Library, a Factory on a Workshop) | left out on 7,115 readings, listed on 1 | listed |
+| So does a Wonder (Oxford on a University, the Colosseum on an Arena) | left out on 2,161, listed on 1 | listed |
+| and a unit (a Military Engineer on an Armory, an Archaeologist on a museum) | left out on 726 of 726 | Military Engineers were listed |
+| A pillaged Military Academy trains no Corps or Army | left out on 744; the other 57 are Fleets of a whole Seaport (400 games) | trained |
+| A pillaged Seaport trains no Fleet | none on 359 of 359, against 3,757 of 3,760 when whole (300 games) | trained |
+| A Wonder needs a district beside it that is not pillaged | with every such district near the city pillaged, left out on 3,689 and listed on 60 (300 games); 🟡 the 60 may have had another player's | a pillaged one would do |
+| Projects ask for the district alone, not for the buildings | a pillaged power plant or Factory leaves its conversions on the menu (1,599 readings) | the same |
+
+The two listed all the same are one city's on the last turn of its game.
+
+**An order under way stops too.** When a pillage took the district or the building an
+order needs, the host dropped the order that turn in 349 of 350 cases in 400 games:
+297 buildings and Wonders, 40 projects and 13 units. The work paid stays with it: of
+120 orders that came back after the repair 113 had the same Production in them (a
+Factory 106 of 165, a Bank 100 of 145). Six had none: the sea had taken their Campus
+in the meantime, and work set aside on a building goes with its district. The last had
+been worked on since. Ours finished a University on a pillaged Library, and held a
+project at the head of the queue while the city's Production went nowhere. Now the
+order leaves, its work waits, and the city keeps the turn for its next build.
+
+🟡 Two of four Wonders stopped when the one district beside them that we could see
+fell. Ours stops them all, since the menu leaves such a Wonder out. 🟡 Recommission
+Reactor asks for no district in the rows and stayed listed in some pillaged
+Industrial Zones and not in others; ours still waits for the repair.
+
 ## What a finished build leaves over (2026-12-24)
 
 `City_BuildQueue.csv`, a log the game writes itself, has one row a turn for each
