@@ -9493,6 +9493,7 @@ logged games, on the turns an eruption laid soil:
 | Floodplains | still there, 95 of 95, and their improvements whole, 19 of 19 |
 | Geothermal Fissure | still there, 34 of 34 |
 | improvement on water | pillaged or gone, 5 of 5 |
+| improvement whose Bonus resource goes | left standing, pillaged, 52 times; destroyed with it 29 times |
 
 Liang's Reinforced Materials keep the damage out and let the soil and the fertility
 in, from a storm too: the library asks for them inside each kind of damage. The
