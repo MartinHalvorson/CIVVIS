@@ -27707,8 +27707,8 @@ function turnGauge() {
 // beside it (operator, 2026-11-19). A frame from before the server counted
 // cities keeps the capitals meter it was recorded with.
 function victoryMeterFill(victory, metric) {
-  return victory === "domination" && +metric.city_total > 0
-    ? 100 * (+metric.cities || 0) / metric.city_total : +metric.progress || 0;
+  const total = victory === "domination" ? victoryCityTotal(metric) : 0;
+  return total ? 100 * (+metric.cities || 0) / total : +metric.progress || 0;
 }
 function victoryMeter(victory, metric, progress) {
   const bar = pct => `<b style="width:${Math.max(0, Math.min(100, pct))}%"></b>`;
@@ -27781,13 +27781,22 @@ function victoryTrackerStats(victory, metric) {
     : victory === "religious" ? victoryReligionCityShare(metric) : "";
   return (share ? `<i class="victory-share">${share}</i>` : "") + victoryValue(victory, metric);
 }
+// The cities on the map, as far as the seat knows: those of everyone it has
+// met, and one for each civilization and city-state it has not (`unmet`),
+// which is the least they can hold. On the met alone an empire that had seen
+// nobody held 100% of the map.
+function victoryCityTotal(metric) {
+  return +metric.city_total > 0 ? +metric.city_total + (+metric.unmet || 0) : 0;
+}
 // Domination's second column, left of its capitals: the share of every city on
 // the map, city-states' included, that the civilization holds. It is blank on
 // turn 1 and starts on turn 2 (operator, 2026-11-19): a world opens with its
 // city-states standing and no capital founded, so turn 1 is 0% on every row.
+// While somebody is unmet it is the most the share can be, and says so.
 function victoryCityShare(metric, turn = reportedTurn()) {
-  return turn >= 2 && +metric.city_total > 0
-    ? `${Math.round(100 * (+metric.cities || 0) / metric.city_total)}%` : "";
+  const total = victoryCityTotal(metric);
+  return turn >= 2 && total
+    ? `${+metric.unmet > 0 ? "\u2264" : ""}${Math.round(100 * (+metric.cities || 0) / total)}%` : "";
 }
 
 // For Religion the same column counts cities following the founded faith,
@@ -27832,7 +27841,9 @@ function victoryDescription(victory, metric) {
   }
   if (victory === "diplomatic") return `${metric.points || 0} of ${metric.target || 20} victory points`;
   if (victory === "domination") {
-    return (+metric.city_total > 0 ? `${metric.cities || 0} of ${metric.city_total} cities on the map · ` : "") +
+    const total = victoryCityTotal(metric), unmet = +metric.unmet || 0;
+    return (total ? `${metric.cities || 0} of ${unmet ? "at least " : ""}${total} cities on the map` +
+      `${unmet ? ` (one counted for each of the ${unmet} not met yet)` : ""} · ` : "") +
       `${metric.capitals || 0} of ${metric.target || 0} original capitals controlled, their own counted`;
   }
   return `${compactStat(metric.points || 0)} points · the highest score at the turn limit wins; ` +

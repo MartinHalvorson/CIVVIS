@@ -3993,3 +3993,16 @@ The engine before this change measures **15,666 decisions /
 `0x5c2f_74e3_522f_c2ac`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v147 (2026-12-26) — nothing new on a pillaged building
+
+A new building, Wonder or unit waits until the building it needs is repaired, and a Wonder
+needs a neighbouring district that is not pillaged. An order whose district or building is
+pillaged leaves the queue and keeps the Production paid into it; the city goes on with its
+next order. The rule is in `FIDELITY.md`, "Nothing new on a pillaged building".
+
+The engine before this change measures **15,544 decisions /
+`0x5c2f_74e3_522f_c2ac`**. The corrected engine measures **15,529 decisions /
+`0xff15_2078_3ebb_6ba0`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
