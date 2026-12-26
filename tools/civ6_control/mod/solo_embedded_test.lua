@@ -41,7 +41,7 @@ local function game(mode)
         assert(name == "CivvisPlanner")
         if mode == "missing" then error("missing") end
         h.loaded = h.loaded + 1
-        env.CivvisPlanner = {version=mode == "old" and 0 or 1}
+        env.CivvisPlanner = {version=mode == "old" and 0 or 1, module=string.rep("a",64)}
         function env.CivvisPlanner.new(seat)
             assert(not h.starts[seat])
             h.starts[seat] = true
@@ -131,8 +131,12 @@ assert(rows[2].seq == 1 and rows[2].subject == nil and rows[2].run == "embedded-
 -- Yield by elapsed time. The same seat's next request contains only the
 -- new receipt, map delta and combat frame, with its own sequence range.
 assert(g.X.CivvisRivalsEngine == "ready", "computing alone does not confirm dispatch")
-a.send("orders", {turn=10, frame=0, source="civvis", applied=2})
+a.send("orders", {turn=10, frame=0, source="civvis", seen=2, applied=2})
 assert(g.X.CivvisRivalsEngine == "active")
+local recorded = table.concat(g.log)
+assert(recorded:find("CIVVIS_SOLO module "..string.rep("a",64).."\n",1,true))
+assert(recorded:find("CIVVIS_SOLO decided seat=1 turn=10 frame=0 seen=2 applied=2 refused=0\n",1,true))
+assert(not recorded:find("moonshot") and not recorded:find("Dido") and not recorded:find("MOVE_TO"))
 a.send("order", {turn=10, applied=true})
 a.send("tiles_delta", {turn=10, frame=1})
 a.send("state", {turn=10, frame=1, government="B"})
