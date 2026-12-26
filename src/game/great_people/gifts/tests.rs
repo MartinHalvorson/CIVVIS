@@ -189,6 +189,7 @@ fn an_admirals_promotion_goes_to_a_ship_and_a_generals_to_the_army() {
 #[test]
 fn james_young_shows_oil_before_refining() {
     let (mut game, city) = offer("james_young", &["campus"]);
+    game.cities.get_mut(&city).unwrap().pop = 10;
     let at = (game.nbrs(game.cities[&city].pos).into_iter())
         .find(|pos| game.map.tiles[pos].district.is_none())
         .unwrap();

@@ -178,6 +178,7 @@ fn matthew_perry_takes_the_city_state_a_rival_holds() {
 fn ibn_fadlans_owner_earns_faith_on_routes_to_city_states() {
     let (mut game, minors) = among_city_states("ibn_fadlan");
     let home = game.player_city_ids(0)[0];
+    install_test_district(&mut game, home, "commercial_hub");
     let abroad = game.player_city_ids(minors[0])[0];
     let rivals = {
         let settler = (game.player_unit_ids(1).into_iter())
