@@ -87,6 +87,19 @@ that leaves the most of the game to industry.
 Production at turn 150, over all the games still going, was 174 under the rule and
 163 without it with every victory open, and 169 and 217 with Religion closed.
 
+Above Prince it does this with Religion closed only. There the same four ways won, in
+600 duels at King, Emperor, Immortal and Deity against the other agents:
+
+| Above Prince, Religion closed | Science at turn 120 | Turn 75, industry stays | Turn 75, industry given back | Turn 50, industry stays |
+| --- | ---: | ---: | ---: | ---: |
+| King | 4 of 25 | **6 of 20** | 15 of 18 | 15 of 20 |
+| Emperor | 4 of 14 | **8 of 16** | 15 of 24 | 12 of 16 |
+| Immortal | 4 of 19 | **8 of 11** | 15 of 25 | 16 of 22 |
+| Deity | 5 of 16 | **13 of 21** | 6 of 13 | 13 of 21 |
+| All | 17 of 74 | **35 of 68** | 51 of 80 | 56 of 79 |
+
+Turn 50 won more there (z +2.4 against turn 75), which is not enough to choose it by.
+
 With only Diplomacy closed, on a live Civilization VI board, in teams and at larger
 tables it still names Science on turn 120.
 
