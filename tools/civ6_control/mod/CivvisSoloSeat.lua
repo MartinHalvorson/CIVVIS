@@ -136,6 +136,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			items[i] = setmetatable({ GetFromPlayerID = function() return term.from; end,
 				GetType = function() return term.kind; end, GetSubType = function() return term.sub; end,
 				GetValueType = function() return term.value; end, GetAmount = function() return term.amount; end,
+				GetParameterValue = function(_, name) if name == "WarType" then return term.war_type; end end,
 				GetDuration = function() return term.duration; end }, quiet);
 		end
 		return setmetatable({ GetItemCount = function() return #items; end,

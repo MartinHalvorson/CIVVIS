@@ -177,6 +177,8 @@ local function game(refuse, set, X0)
 					function item:GetFromPlayerID() return self.from end
 					function item:GetType() return self.kind end
 					function item:GetSubType() return self.sub end
+					function item:GetParameterValue(k) return self[k] end
+					function item:SetParameterValue(k, v) self[k] = v end
 					function item:GetValueType() return self.value end
 					function item:GetAmount() return self.amount end
 					function item:GetDuration() return self.duration end
@@ -188,7 +190,8 @@ local function game(refuse, set, X0)
 					return item
 				end }
 		end },
-		DealDirection = { OUTGOING = "out", INCOMING = "in" }, DealItemTypes = { GOLD = "gold", FAVOR = "favor", RESOURCES = "resource" },
+		DealDirection = { OUTGOING = "out", INCOMING = "in" }, DealItemTypes = { GOLD = "gold", FAVOR = "favor", RESOURCES = "resource", AGREEMENTS = "agreement" },
+		DealAgreementTypes = { JOINT_WAR = 8 },
 		DealProposalAction = { PROPOSED = "proposed", ADJUSTED = "adjusted", CLOSED = "closed", ACCEPTED = "accepted",
 			REJECTED = "rejected", REJECTED_PERMANENT = "never", INSPECT = "inspect" },
 		-- `memory`: what the scripts hold, in MB. 130 of it stay in use.
@@ -947,6 +950,31 @@ for _, seat in ipairs({ 1, 2 }) do
 end
 frames(g, 12)
 assert(g.deals[1] == "2>1 accepted 2x0+1x0 marked" and #g.closed == 1)
+-- The target and the cause of the war both survive the second engine and the
+-- game's final validation. Changing either cancels the agreement.
+for _, change in ipairs({ "none", "target", "war", "validated" }) do
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
+	for _, seat in ipairs({ 1, 2 }) do
+		local agent = seat == 1 and g.agent or two
+		if seat == 2 then
+			local theirs = agent.DealManager.GetWorkingDeal("out", 1, 2)
+			assert(theirs:GetItemCount() == 1)
+			for term in theirs:Items() do
+				assert(term:GetValueType() == 0 and term:GetParameterValue("WarType") == -57)
+			end
+		end
+		local side = agent.DealManager.GetWorkingDeal("out", seat, 3 - seat)
+		local war = side:AddItemOfType("agreement", 1)
+		war:SetSubType(8); war:SetDuration(30)
+		war:SetValueType(seat == 2 and change == "target" and 3 or 0)
+		war:SetParameterValue("WarType", seat == 2 and change == "war" and 13 or -57)
+		put(g, agent, seat, 3 - seat, seat == 1 and "proposed" or "accepted")
+		if seat == 1 then second(g) end
+	end
+	if change == "validated" then g.validate = function(items) items[1].WarType = 13 end end
+	frames(g, 12)
+	assert(#g.deals == (change == "none" and 1 or 0), change)
+end
 -- Same length, different terms, including a second copy of just one item.
 -- Check both when the engine replies and after Civ VI validates the table.
 for _, change in ipairs({

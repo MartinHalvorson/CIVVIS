@@ -265,6 +265,9 @@ pub(crate) fn translate_with_pos(
             casus_belli,
         } => bridge.player("war", *player, native_war_statement(casus_belli)?),
         Action::MakePeace { player } => bridge.player("peace", *player, "MAKE_PEACE"),
+        Action::ProposeJointWar { player, target } => {
+            super::joint_war::invite(mirror_state, state, *player, *target)
+        }
         // The planner makes peace, friends and allies by a deal, so that the other
         // side's own valuation answers. The host has a session for each; an alliance
         // asks for the friendship first while there is none
@@ -337,7 +340,6 @@ pub(crate) fn translate_with_pos(
         | Action::DemandGold { .. }
         | Action::RefuseCity { .. }
         | Action::ProposeDefensivePact { .. }
-        | Action::ProposeJointWar { .. }
         | Action::RequestPromise { .. }
         | Action::Upgrade { .. } => None,
     }
