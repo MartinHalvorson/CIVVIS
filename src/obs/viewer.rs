@@ -54,6 +54,13 @@ impl<'a> Viewer<'a> {
         self.omniscient || self.in_sight.contains(pos)
     }
 
+    /// Whether this viewer has ever seen `pos`.
+    pub(super) fn has_explored(&self, pos: &Pos) -> bool {
+        self.explored
+            .as_ref()
+            .is_none_or(|explored| explored.contains(pos))
+    }
+
     /// The seats this one sees and remembers with, itself among them.
     pub(super) fn watching_seats(&self) -> impl Iterator<Item = &'a Player> + '_ {
         let g = self.g;

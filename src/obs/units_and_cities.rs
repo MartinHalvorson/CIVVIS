@@ -119,28 +119,21 @@ pub(super) fn cities(viewer: &Viewer, for_the_page: bool) -> (Listed, CityMetric
 /// The cities a seat knows of: its own and those in sight as they are, the
 /// others as whoever saw them last remembers them.
 fn known_cities<'a>(viewer: &Viewer<'a>) -> BTreeMap<u32, KnownCity<'a>> {
-    let explored = |pos: &Pos| {
-        viewer
-            .explored
-            .as_ref()
-            .is_some_and(|all| all.contains(pos))
-    };
-    let mut known: BTreeMap<u32, KnownCity<'_>> = BTreeMap::new();
+    let mut freshest: BTreeMap<u32, &RememberedCity> = BTreeMap::new();
     for seat in viewer.watching_seats() {
         for memory in seat.remembered_cities.values() {
-            if !explored(&memory.pos) || viewer.in_sight.contains(&memory.pos) {
-                continue;
-            }
-            let fresher = match known.get(&memory.id) {
-                Some(KnownCity::Remembered(old)) => memory.seen_turn > old.seen_turn,
-                Some(KnownCity::Live(_)) => false,
-                None => true,
-            };
-            if fresher {
-                known.insert(memory.id, KnownCity::Remembered(memory));
+            if viewer.has_explored(&memory.pos) && !viewer.in_sight.contains(&memory.pos) {
+                let known = freshest.entry(memory.id).or_insert(memory);
+                if memory.seen_turn > known.seen_turn {
+                    *known = memory;
+                }
             }
         }
     }
+    let mut known: BTreeMap<u32, KnownCity> = freshest
+        .into_iter()
+        .map(|(id, memory)| (id, KnownCity::Remembered(memory)))
+        .collect();
     for city in viewer.g.cities.values() {
         if city.owner == viewer.pid || viewer.in_sight.contains(&city.pos) {
             known.insert(city.id, KnownCity::Live(city));
