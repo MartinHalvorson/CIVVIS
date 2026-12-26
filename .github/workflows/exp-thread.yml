@@ -1,0 +1,157 @@
+name: exp-thread
+
+# An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"): what holds the page's thread in the first seconds of a first visit
+
+on:
+  pull_request:
+    paths: ['.github/workflows/exp-thread.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-thread-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: beta
+      - name: Measure
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+          JOBS: 'phone:,phone:,laptop:'
+        run: |
+          cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
+          """Linux runner. What holds the page's thread in the first seconds of a first visit, as a phone: by function, by kind of work, and the longest single holds."""
+          import collections, http.server, json, os, pathlib, re, shutil, statistics, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+          SITE = "https://www.civvis.ai"; over = {"whole": {}}
+          def sh(line, **k): return subprocess.run(line, shell=True, capture_output=True, text=True, **k)
+          sys.path.insert(0, "beta"); import headless
+          if not shutil.which("brotli"): sh("sudo apt-get install -y -q brotli")
+          def get(u, enc="identity"): return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": enc}), timeout=120)
+          def pack(b): pathlib.Path("p").write_bytes(b); subprocess.run(["brotli", "-q", "9", "-f", "-o", "p.br", "p"], check=True); return pathlib.Path("p.br").read_bytes()
+          KINDS = {"phone": dict(cpu=4, down=5e6, ms=.08, w=412, h=823, mobile=True, wait=16), "laptop": dict(cpu=2, down=1e7, ms=.05, w=1366, h=720, mobile=False, wait=12)}
+          kept, lock, line, rate, sent, arm = {}, threading.Lock(), threading.Lock(), [1e9, 0.0], [], ["whole"]
+          def published(status, kind, coded, body):
+              """A page of the site says by its host's name that it is the site's (web/index.html); this one is told so."""
+              if "text/html" not in kind: return status, kind, coded, body
+              if coded == "br": pathlib.Path("h.br").write_bytes(body); body = subprocess.run(["brotli", "-d", "-c", "h.br"], capture_output=True, check=True).stdout
+              elif coded == "gzip": import gzip; body = gzip.decompress(body)
+              text, n = re.subn(r"/\(\^\|\\\.\)civvis\\\.ai\$[^/]*/\.test\(location\.hostname\)", "true", body.decode()); print("  page told it is the site's:", n, flush=True)
+              return status, kind, "br", pack(text.encode())
+          class Site(http.server.BaseHTTPRequestHandler):
+              protocol_version = "HTTP/1.1"
+              def log_message(self, *_): pass
+              def do_POST(self): self.rfile.read(int(self.headers.get("Content-Length") or 0)); self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
+              def do_GET(self):
+                  path = self.path.split("?")[0]
+                  if path in over[arm[0]]: status, kind, coded, body = 200, over[arm[0]][path][0], "br", over[arm[0]][path][1]
+                  else:
+                      with lock:
+                          if self.path not in kept:
+                              try: r = get(SITE + self.path, "br, gzip"); kept[self.path] = published(r.status, r.headers.get("Content-Type", ""), r.headers.get("Content-Encoding"), r.read())
+                              except urllib.error.HTTPError as e: kept[self.path] = e.code, "text/plain", None, b""
+                      status, kind, coded, body = kept[self.path]
+                  began = time.time(); time.sleep(rate[1])
+                  try:
+                      self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
+                      if coded: self.send_header("Content-Encoding", coded)
+                      self.send_header("Cache-Control", "public, max-age=31536000, immutable" if "v=" in self.path and path != "/test/shim.js" else "no-cache"); self.end_headers()
+                      for i in range(0, len(body), 4096):
+                          piece = body[i:i + 4096]
+                          with line: time.sleep(max(0, len(piece) * 8 / rate[0] - .00007))
+                          self.wfile.write(piece)
+                      sent.append((path.split("/")[-1], len(body), began, time.time()))
+                  except OSError: pass
+          class Server(http.server.ThreadingHTTPServer):
+              daemon_threads = True; request_queue_size = 128
+              def handle_error(self, *_): pass
+          site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); port = site.server_address[1]; base = f"http://127.0.0.1:{port}"
+          BIN = headless.find_chrome(); CATS = "devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-v8.cpu_profiler,blink.user_timing,loading,toplevel,v8"
+          MARK = """(() => { if (top !== window) return; const at = (k, yes) => { if (yes && !at[k]) { at[k] = 1; performance.mark('exp ' + k); } };
+            const step = () => { const told = window.__civvisBeta; at('drawn', document.documentElement?.classList.contains('seat-known')); at('engine', told?.ready); for (const n of [2, 10, 20]) at('turn ' + n, (told?.lastTurn || 0) >= n); setTimeout(step, 20); }; step(); })()"""
+          def visit(kind, page_, traced=True):
+              k = KINDS[kind]; prof = tempfile.mkdtemp(prefix="exp-"); dp = headless.free_port(); out = pathlib.Path(prof, "trace.json")
+              run = subprocess.Popen([BIN, "--headless=new", "--no-sandbox", f"--remote-debugging-port={dp}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--disable-component-update", f"--window-size={k['w']},{k['h']}"] + ([f"--trace-startup={CATS}", f"--trace-startup-file={out}", f"--trace-startup-duration={k['wait'] + 3}", "--trace-startup-format=json"] if traced else []) + ["about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              try:
+                  for _ in range(60):
+                      try: tab = next(t for t in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{dp}/json/list", timeout=5).read()) if t["type"] == "page"); break
+                      except (OSError, StopIteration): time.sleep(.3)
+                  dev = headless.Devtools(tab["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Emulation.setDeviceMetricsOverride", {"width": k["w"], "height": k["h"], "deviceScaleFactor": 1, "mobile": k["mobile"]})
+                  dev.call("Emulation.setCPUThrottlingRate", {"rate": k["cpu"]}); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": MARK}); dev.call("Page.navigate", {"url": base + "/test/" + page_}); time.sleep(k["wait"])
+                  if not traced: return None
+                  size = -1
+                  for _ in range(60):
+                      now = out.stat().st_size if out.exists() else 0
+                      if now and now == size: break
+                      size = now; time.sleep(1.5)
+                  return json.loads(out.read_text())["traceEvents"]
+              finally: run.kill(); sh(f"pkill -9 -f remote-debugging-port={dp}"); shutil.rmtree(prof, ignore_errors=True)
+          def tell(kind, page_, events):
+              marks = [e for e in events if e.get("name", "").startswith("exp ")]; pid, tid = marks[0]["pid"], marks[0]["tid"]
+              zero = next(e["ts"] for e in sorted((e for e in events if e.get("name") == "navigationStart" and e["pid"] == pid), key=lambda e: -e["ts"]))
+              ms = lambda ts: (ts - zero) / 1000; mine = [e for e in events if e["pid"] == pid and e["tid"] == tid and e.get("ph") == "X" and e["ts"] >= zero]
+              print(f"== {kind} /{page_}: " + ", ".join(f"{m['name'][4:]} {ms(m['ts']):.0f}" for m in marks), flush=True)
+              nodes, self_, line_of, samples = {}, collections.Counter(), {}, []
+              ids = {e["id"] for e in events if e["name"] == "Profile" and e["pid"] == pid and e["tid"] == tid}; starts = {e["id"]: e["args"]["data"]["startTime"] for e in events if e["name"] == "Profile" and e["id"] in ids and e["pid"] == pid}
+              for id_ in ids:
+                  clock = starts[id_]
+                  for e in sorted((e for e in events if e["name"] == "ProfileChunk" and e.get("id") == id_ and e["pid"] == pid), key=lambda e: e["ts"]):
+                      d = e["args"]["data"]
+                      for n in d.get("cpuProfile", {}).get("nodes", []): nodes[id_, n["id"]] = (n["callFrame"], n.get("parent"))
+                      for s, dt in zip(d.get("cpuProfile", {}).get("samples", []), d.get("timeDeltas", [])): clock += dt; samples.append((clock, id_, s, dt))
+              name = lambda f: f"{f.get('functionName') or '(anonymous)'} {f.get('url', '').split('/')[-1].split('?')[0]}:{f.get('lineNumber', 0) + 1}"
+              tasks = sorted((e for e in mine if e["name"] in ("RunTask", "ThreadControllerImpl::RunTask")), key=lambda e: e["ts"]); top = []
+              for e in tasks:
+                  if not top or e["ts"] >= top[-1]["ts"] + top[-1]["dur"]: top.append(e)
+              edges = [0, *sorted(ms(m["ts"]) for m in marks), KINDS[kind]["wait"] * 1000]
+              print("   thread held: " + ", ".join(f"{a:.0f}-{b:.0f} ms: {sum(max(0, min(ms(e['ts'] + e['dur']), b) - max(ms(e['ts']), a)) for e in top):.0f}" for a, b in zip(edges, edges[1:]) if b > a))
+              whole = collections.Counter(); by = collections.Counter(); until = dict((m["name"][4:], ms(m["ts"])) for m in marks)
+              for clock, id_, s, dt in samples:
+                  t = ms(clock)
+                  if t < 0: continue
+                  f, parent = nodes.get((id_, s), ({}, None)); part = "to drawn" if t < until.get("drawn", 0) else "to engine" if t < until.get("engine", 1e9) else "playing"; by[part, name(f)] += dt / 1000; seen, at = set(), s
+                  while at is not None:
+                      f, parent = nodes.get((id_, at), ({}, None)); n = name(f)
+                      if n not in seen: seen.add(n); whole[part, n] += dt / 1000
+                      at = parent
+              for part in ("to drawn", "to engine", "playing"):
+                  skip = ("(root)", "(idle)", "(program)", "step :", "(anonymous) :")
+                  print(f"   {part}, own time: " + "; ".join(f"{n} {v:.0f}" for (p, n), v in by.most_common(4000) if p == part and not n.startswith("(idle)"))[:1500]); print(f"   {part}, with what it calls: " + "; ".join([f"{n} {v:.0f}" for (p, n), v in whole.most_common(8000) if p == part and not n.startswith(skip)][:40])[:2600])
+              kinds = collections.Counter()
+              for e in mine:
+                  if e["name"] in ("Layout", "UpdateLayoutTree", "PrePaint", "Paint", "Layerize", "Commit", "EvaluateScript", "v8.compile", "FunctionCall", "FireAnimationFrame", "ParseHTML", "TimerFire", "EventDispatch", "MinorGC", "MajorGC", "HitTest", "DecodeImage", "RunMicrotasks", "HandlePostMessage"): kinds["to drawn" if ms(e["ts"]) < until.get("drawn", 0) else "to engine" if ms(e["ts"]) < until.get("engine", 1e9) else "playing", e["name"]] += e["dur"] / 1000
+              print("   by kind (one within another counts twice): " + "; ".join(f"{p} {n} {v:.0f}" for (p, n), v in kinds.most_common(34)))
+              for e in sorted(top, key=lambda e: -e["dur"])[:12]:
+                  a, b = e["ts"], e["ts"] + e["dur"]; inside = collections.Counter()
+                  for clock, id_, s, dt in samples:
+                      if a <= clock <= b:
+                          f, parent = nodes.get((id_, s), ({}, None)); at = s; chain = []
+                          while at is not None: f, parent = nodes.get((id_, at), ({}, None)); chain.append(name(f)); at = parent
+                          for n in set(chain): inside[n] += dt / 1000
+                  held = collections.Counter()
+                  for x in mine:
+                      if a <= x["ts"] < b and x is not e and x["name"] not in ("RunTask", "ThreadControllerImpl::RunTask"): held[x["name"]] += x["dur"] / 1000
+                  print(f"   hold of {e['dur'] / 1000:.0f} ms at {ms(a):.0f}: " + "; ".join(f"{n} {v:.0f}" for n, v in inside.most_common(14) if not n.startswith("(root)")) + " | " + "; ".join(f"{n} {v:.0f}" for n, v in held.most_common(6)))
+          JOBS = [tuple(j.split(":")) for j in os.environ["JOBS"].split(",")]
+          for kind, page_ in dict.fromkeys(JOBS): visit("laptop", page_, traced=False)
+          for kind, page_ in JOBS:
+              rate[:] = [KINDS[kind]["down"], KINDS[kind]["ms"]]
+              try: tell(kind, page_, visit(kind, page_))
+              except Exception as e: print("  lost:", repr(e)[:300], flush=True)
+              rate[:] = [1e9, 0]
+          EOF_PY
+          python "$RUNNER_TEMP/exp.py" 
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out
+          path: out
+          if-no-files-found: ignore

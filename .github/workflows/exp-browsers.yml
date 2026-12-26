@@ -1,7 +1,7 @@
 name: exp-browsers
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): the engine in two parts in Firefox and WebKit
+# runner"): the engine in two parts in Firefox and WebKit; what holds the page's thread
 
 on:
   pull_request:
@@ -88,6 +88,7 @@ jobs:
           site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); port = site.server_address[1]; base = f"http://127.0.0.1:{port}"
           TABLE = json.loads(re.search(r"const ENGINE_HALVES = (\{.*?\});", parted).group(1)); SEED = int(next(iter(bank["seeds"])))
           r = sh("pip install -q playwright && python -m playwright install --with-deps firefox webkit chromium"); print("browsers", r.returncode, r.stderr[-300:], flush=True)
+          import importlib; sys.path.append(__import__("site").getusersitepackages()); importlib.invalidate_caches()
           from playwright.sync_api import sync_playwright
           PLAY = """async ({wasmUrl, halves, seed, made, turns}) => {
             const thread = new Worker('/test/worker.js'), waits = new Map(), told = []; let id = 0, digest = new Uint8Array(32), n = 0; const began = performance.now();
