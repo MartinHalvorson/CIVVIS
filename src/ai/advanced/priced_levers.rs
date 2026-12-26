@@ -58,6 +58,15 @@
 //!   in 43 recorded Deity games against RHAI elimination was 3 of the 4
 //!   losses with the Diplomatic Victory on and 19 of the 32 with it off.
 //!
+//! - `price-city-state-joins`: on turn [`CITY_STATE_TURN`] the city-state
+//!   city nearest our capital, if one stands within [`CITY_STATE_REACH`]
+//!   tiles, falls to us and is kept as a conquest would leave it
+//!   (`Game::priced_lever_takes_city`): the population a conquest costs, the
+//!   city-state gone, the grievances of its elimination. What a perfect
+//!   harvest of the near city-state is worth. The seat took no city in any of
+//!   the pilot's 100 baseline games with `city-state-harvest` on its list,
+//!   and a free Settler on turn 20 won 56 of 100 against 47.
+//!
 //! The nearest rival is the living major whose capital is nearest ours when
 //! a lever is first pulled, and stays the same one.
 //!
@@ -85,6 +94,14 @@ pub(super) const BLOCK_FROM_TURN: u32 = 15;
 
 /// The last turn of `price-neighbour-founds-nothing`.
 pub(super) const BLOCK_THROUGH_TURN: u32 = 60;
+
+/// The turn the near city-state falls to us: a Classical army is the first
+/// that takes a city, and the seat's third and fourth cities stand by now.
+pub(super) const CITY_STATE_TURN: u32 = 50;
+
+/// How far from our capital the city-state city may stand, in tiles: the
+/// reach `raid-takes-the-lone-settler` uses for a prize near home.
+pub(super) const CITY_STATE_REACH: i32 = 12;
 
 /// The first turn the rivals' Spaceports are pillaged: the earliest rival
 /// launch in the pilot's lost games was turn 161 and a first project takes
@@ -119,6 +136,8 @@ pub(super) struct Pulled {
     invasions_met: std::collections::BTreeSet<(usize, u32)>,
     /// How many invading soldiers were removed.
     pub(super) invaders_removed: u32,
+    /// The near city-state was looked for, on its turn.
+    city_state_tried: bool,
 }
 
 impl AdvancedAi {
@@ -141,7 +160,8 @@ impl AdvancedAi {
             || self.price_neighbour_founds_nothing
             || self.price_rival_pads_disrupted
             || self.price_rival_pads_disrupted_often
-            || self.price_invaders_halved)
+            || self.price_invaders_halved
+            || self.price_city_state_joins)
             || !g.is_handicap_exempt(pid)
         {
             return;
@@ -151,6 +171,7 @@ impl AdvancedAi {
         let Some(home) = capital_of(g, pid) else {
             return;
         };
+        self.take_the_near_city_state(g, pid, home);
         if self.price_free_settler
             && !self.priced_levers.settler_given
             && g.turn >= FREE_SETTLER_TURN
@@ -243,6 +264,34 @@ impl AdvancedAi {
             .counters
             .entry("price:pads_disrupted".to_string())
             .or_insert(0) += i64::from(disrupted);
+    }
+
+    /// `price-city-state-joins`: on its turn, the city-state city nearest
+    /// `home` and within reach falls to us and is kept. Once a game.
+    fn take_the_near_city_state(&mut self, g: &mut Game, pid: usize, home: crate::Pos) {
+        if !self.price_city_state_joins
+            || self.priced_levers.city_state_tried
+            || g.turn < CITY_STATE_TURN
+        {
+            return;
+        }
+        self.priced_levers.city_state_tried = true;
+        let near = g
+            .cities
+            .values()
+            .filter(|city| g.players[city.owner].alive && g.players[city.owner].is_city_state())
+            .map(|city| (g.wdist(home, city.pos), city.id))
+            .filter(|(gap, _)| *gap <= CITY_STATE_REACH)
+            .min();
+        let Some((_, cid)) = near else {
+            return;
+        };
+        if g.priced_lever_takes_city(cid, pid) {
+            *g.players[pid]
+                .counters
+                .entry("price:city_states_taken".to_string())
+                .or_insert(0) += 1;
+        }
     }
 
     /// `price-invaders-halved`: on the first turn our seat plays in a war a

@@ -2400,6 +2400,10 @@ struct Row {
     /// removed.
     #[serde(default)]
     invaders_removed: i64,
+    /// `price-city-state-joins` (#10664): the city-state cities the lever
+    /// handed to the seat.
+    #[serde(default)]
+    city_states_taken: i64,
     /// ⭐ WHERE THIS SEAT STOOD IN THE TWO LANES THAT ACTUALLY BEAT US, and
     /// where the best rival stood.
     ///
@@ -3820,6 +3824,7 @@ fn row_for_seat(
         lone_settler_turns: counter("lone_settler:turns"),
         pads_disrupted: counter("price:pads_disrupted"),
         invaders_removed: counter("price:invaders_removed"),
+        city_states_taken: counter("price:city_states_taken"),
         commit_made: counter("commit:made"),
         commit_completed: counter("commit:completed"),
         commit_retargeted: counter("commit:retargeted"),
@@ -9015,6 +9020,7 @@ mod tests {
             lone_settler_turns: 0,
             pads_disrupted: 0,
             invaders_removed: 0,
+            city_states_taken: 0,
             commit_made: 0,
             commit_completed: 0,
             commit_retargeted: 0,

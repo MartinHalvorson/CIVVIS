@@ -3562,6 +3562,7 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "price-rival-pads-disrupted", field: "price_rival_pads_disrupted", kind: Kind::OptIn, enable: AdvancedAi::enable_price_rival_pads_disrupted, disable: AdvancedAi::disable_price_rival_pads_disrupted },
     Gene { tag: "price-rival-pads-disrupted-often", field: "price_rival_pads_disrupted_often", kind: Kind::OptIn, enable: AdvancedAi::enable_price_rival_pads_disrupted_often, disable: AdvancedAi::disable_price_rival_pads_disrupted_often },
     Gene { tag: "price-invaders-halved", field: "price_invaders_halved", kind: Kind::OptIn, enable: AdvancedAi::enable_price_invaders_halved, disable: AdvancedAi::disable_price_invaders_halved },
+    Gene { tag: "price-city-state-joins", field: "price_city_state_joins", kind: Kind::OptIn, enable: AdvancedAi::enable_price_city_state_joins, disable: AdvancedAi::disable_price_city_state_joins },
     Gene { tag: "price-meets-every-rival", field: "price_meets_every_rival", kind: Kind::OptIn, enable: AdvancedAi::enable_price_meets_every_rival, disable: AdvancedAi::disable_price_meets_every_rival },
     Gene { tag: "price-explorers-keep-near-home", field: "explorers_keep_near_home", kind: Kind::OptIn, enable: AdvancedAi::enable_price_explorers_keep_near_home, disable: AdvancedAi::disable_price_explorers_keep_near_home },
     // `advanced/spies_price_the_science_head.rs`: coordinate both Spy claims.

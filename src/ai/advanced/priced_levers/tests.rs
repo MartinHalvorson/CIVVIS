@@ -8,7 +8,12 @@ const FAR_CITY: Pos = (24, 10);
 /// Open grassland with no units: our capital at (4, 10), a rival major's at
 /// (12, 10) and another's at (24, 10). Seat 0 is the measured one.
 fn board() -> Game {
-    let mut g = Game::new_full(3, 32, 20, 48_551, 250, 0, true);
+    board_with(0)
+}
+
+/// `board()` with `city_states` city-states on it as well.
+fn board_with(city_states: usize) -> Game {
+    let mut g = Game::new_full(3, 32, 20, 48_551, 250, city_states, true);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }
@@ -375,4 +380,47 @@ fn the_invaders_are_halved_once_a_war() {
         g.players[0].counters.get("price:invaders_removed"),
         Some(&2)
     );
+}
+
+/// On turn 50 the city-state city nearest our capital falls to us, once; a
+/// board whose city-states stand out of reach is left alone.
+#[test]
+fn the_near_city_state_joins_on_its_turn() {
+    let mut g = board_with(1);
+    let minor = (0..g.players.len())
+        .find(|&seat| g.players[seat].is_city_state())
+        .expect("the board has a city-state");
+    g.found_city_for(minor, (8, 14), None);
+    let (gap, cid) = g
+        .cities
+        .values()
+        .filter(|city| city.owner == minor)
+        .map(|city| (g.wdist(OUR_CITY, city.pos), city.id))
+        .min()
+        .unwrap();
+    assert!(gap <= CITY_STATE_REACH, "{gap}");
+    let mut seat = AdvancedAi::new();
+    seat.enable_price_city_state_joins();
+    g.turn = CITY_STATE_TURN - 1;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(g.cities[&cid].owner, minor, "not before its turn");
+    g.turn = CITY_STATE_TURN;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(g.cities[&cid].owner, 0);
+    assert_eq!(
+        g.players[0].counters.get("price:city_states_taken"),
+        Some(&1)
+    );
+    let held = g.player_city_ids(0).len();
+    g.turn += 1;
+    seat.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(g.player_city_ids(0).len(), held, "once a game");
+
+    let mut far = board();
+    let mut seat = AdvancedAi::new();
+    seat.enable_price_city_state_joins();
+    far.turn = CITY_STATE_TURN;
+    seat.pull_the_priced_levers(&mut far, 0);
+    assert_eq!(far.player_city_ids(0).len(), 1, "no city-state, no city");
+    assert_eq!(far.players[0].counters.get("price:city_states_taken"), None);
 }

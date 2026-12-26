@@ -6868,6 +6868,10 @@ pub struct AdvancedAi {
     /// us loses the half of its land soldiers nearest our cities. See
     /// `advanced/priced_levers.rs`. Off by default.
     price_invaders_halved: bool,
+    /// `price-city-state-joins`: experiment lever, the city-state city
+    /// nearest our capital falls to us on turn 50. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_city_state_joins: bool,
     /// What the `price-*` levers have done this game.
     priced_levers: priced_levers::Pulled,
     /// `outmatched-war-prices-the-army`: a missing land unit gains raw value
@@ -11825,6 +11829,7 @@ impl AdvancedAi {
             price_rival_pads_disrupted: false,
             price_rival_pads_disrupted_often: false,
             price_invaders_halved: false,
+            price_city_state_joins: false,
             priced_levers: priced_levers::Pulled::default(),
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,

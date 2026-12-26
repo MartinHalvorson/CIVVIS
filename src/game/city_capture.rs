@@ -34,6 +34,22 @@ impl Game {
         }
     }
 
+    /// Experiment hook for the `price-*` levers (`ai/advanced/priced_levers.rs`);
+    /// no order in the game does this. The city `cid` falls to `new_owner`
+    /// and is kept, with all that a conquest leaves behind. False when it is
+    /// already theirs or the engine does not let them keep it.
+    pub fn priced_lever_takes_city(&mut self, cid: u32, new_owner: usize) -> bool {
+        if self
+            .cities
+            .get(&cid)
+            .is_none_or(|city| city.owner == new_owner)
+        {
+            return false;
+        }
+        self.capture_city(cid, new_owner);
+        self.do_keep_city(new_owner, cid).is_ok()
+    }
+
     /// A Military, Nuclear or Betrayal Emergency asks its members to capture
     /// the city, whatever they do with it then (`GoalTrigger` `EMERGENCY_TRIGGER_TAKE_CITY`,
     /// `LOC_EMERGENCY_GOAL_CAPTURE_SPECIFIC_CITY`). The City-State Emergency
