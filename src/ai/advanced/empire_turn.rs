@@ -68,6 +68,7 @@ impl AdvancedAi {
     pub(super) fn take_turn_inner(&mut self, g: &mut Game, pid: usize) {
         crate::scratch::deny(g, pid);
         crate::scratch::production_ledger(g, pid);
+        crate::scratch::onlux_note(g, pid);
         // An earlier planning pass may write a different local queue. Read
         // the paid native commitment before pricing a secondary wall.
         let observed_frontier_queues = self.take_frontier_wall_production(g, pid);

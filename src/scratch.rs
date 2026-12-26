@@ -25,8 +25,15 @@ pub fn take(seed: u64) -> Vec<String> {
         all.remove(&seed);
     }
     if std::env::var_os("CIVVIS_GIFTS").is_some() {
-        let on: String = gifts(seed).iter().map(|&g| if g { '1' } else { '0' }).collect();
-        let given = GIVEN.lock().ok().and_then(|mut all| all.remove(&seed)).unwrap_or_default();
+        let on: String = gifts(seed)
+            .iter()
+            .map(|&g| if g { '1' } else { '0' })
+            .collect();
+        let given = GIVEN
+            .lock()
+            .ok()
+            .and_then(|mut all| all.remove(&seed))
+            .unwrap_or_default();
         lines.push(format!("GIFTS {on} {given:?}"));
     }
     if let Some(paid) = paid.filter(|_| owed.is_some()) {
@@ -288,7 +295,8 @@ pub fn deck(g: &crate::game::Game, pid: usize) -> bool {
 
 /// The gifts of the growth test, each in a quarter of the games.
 pub const GIFTS: [&str; 10] = [
-    "housing", "amenity", "improve", "food", "settler", "soldier", "district", "building", "walls", "all",
+    "housing", "amenity", "improve", "food", "settler", "soldier", "district", "building", "walls",
+    "all",
 ];
 static GIVEN: Mutex<BTreeMap<u64, [f64; 10]>> = Mutex::new(BTreeMap::new());
 
@@ -298,7 +306,8 @@ pub fn gifts(seed: u64) -> [bool; 10] {
     let mut out = [false; 10];
     if *ON.get_or_init(|| std::env::var_os("CIVVIS_GIFTS").is_some()) {
         for (i, on) in out.iter_mut().enumerate() {
-            let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (i as u64 + 1).wrapping_mul(0xD6E8_FEB8_6659_FD93);
+            let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                ^ (i as u64 + 1).wrapping_mul(0xD6E8_FEB8_6659_FD93);
             x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
             x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
             *on = (x ^ (x >> 31)) % 4 == 0;
@@ -430,9 +439,15 @@ pub fn production_ledger(g: &crate::game::Game, pid: usize) {
         add("pop", f64::from(city.pop));
         add("total", g.city_yields(cid).production);
         add("center", l.center.production);
-        add("specialists", l.specialists.iter().map(|s| s.1.production).sum());
+        add(
+            "specialists",
+            l.specialists.iter().map(|s| s.1.production).sum(),
+        );
         add("nspec", l.specialists.len() as f64);
-        add("districts", l.districts.iter().map(|d| d.2.production).sum());
+        add(
+            "districts",
+            l.districts.iter().map(|d| d.2.production).sum(),
+        );
         add(
             "buildings",
             city.buildings
@@ -481,4 +496,52 @@ pub fn lean_all(g: &crate::game::Game, pid: usize) -> Option<f64> {
     static LEAN: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
     let set = *LEAN.get_or_init(|| std::env::var("CIVVIS_LEANALL").ok()?.parse().ok());
     set.filter(|_| g.turn <= 120 && g.handicap_exempt.contains(&pid))
+}
+
+/// `CIVVIS_ONLUX=x`: our seat adds `x` to a city site whose own plot holds a Luxury kind it has
+/// not connected: the City Center connects it at once, with no Builder and no technology.
+fn onlux_set() -> Option<f64> {
+    static ON: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("CIVVIS_ONLUX").ok()?.parse().ok())
+}
+
+fn luxury_at(g: &crate::game::Game, pos: crate::Pos) -> Option<crate::name::Name> {
+    let resource = g.map.get(pos)?.resource?;
+    (g.rules.resources.get(&resource)?.class == "luxury").then_some(resource)
+}
+
+pub fn onlux(g: &crate::game::Game, pid: usize, pos: crate::Pos) -> f64 {
+    let Some(worth) = onlux_set() else {
+        return 0.0;
+    };
+    if !g.handicap_exempt.contains(&pid) {
+        return 0.0;
+    }
+    match luxury_at(g, pos) {
+        Some(kind) if g.connected_resource_count(pid, kind.as_str()) == 0 => worth,
+        _ => 0.0,
+    }
+}
+
+/// With `CIVVIS_ONLUX` set (0 too): at turns 12, 30, 60 and 100, our cities and those on a Luxury.
+pub fn onlux_note(g: &crate::game::Game, pid: usize) {
+    if onlux_set().is_none()
+        || !matches!(g.turn, 12 | 30 | 60 | 100)
+        || !g.handicap_exempt.contains(&pid)
+    {
+        return;
+    }
+    let ids = g.player_city_ids(pid);
+    let on: Vec<String> = ids
+        .iter()
+        .filter_map(|cid| luxury_at(g, g.cities[cid].pos))
+        .map(|kind| kind.to_string())
+        .collect();
+    eprintln!(
+        "ONLUX t={} cities={} on={} {}",
+        g.turn,
+        ids.len(),
+        on.len(),
+        on.join(",")
+    );
 }

@@ -2360,6 +2360,7 @@ impl AdvancedAi {
         scan: Option<SettleValueScan<'_>>,
     ) -> f64 {
         value -= safety;
+        value += crate::scratch::onlux(g, pid, pos);
         // `capital-leaves-the-frost`: the first city's frozen ground. Zero
         // with the gene off and once the empire holds a city.
         value -= match scan {
