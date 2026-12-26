@@ -399,7 +399,9 @@ pub(super) fn dump_mirror(options: &Options) {
             .named()
             .into_iter()
             .collect::<std::collections::BTreeMap<_, _>>());
-        let amenities = game.city_amenities(city);
+        let (amenities, required) = state
+            .seat
+            .displayed_amenities(city, game.city_amenities(city));
         let amenity_adjustment = game
             .observed_city_amenity_adjustments
             .get(&city.id)
@@ -426,7 +428,7 @@ pub(super) fn dump_mirror(options: &Options) {
             "model_housing_sources": housing_sources,
             "amenities": amenities,
             "model_amenities": amenities - amenity_adjustment,
-            "amenities_required": civvis::game::Game::city_amenities_required(city),
+            "amenities_required": required,
             "amenity_surplus": game.city_amenity_surplus(city),
         }));
     }

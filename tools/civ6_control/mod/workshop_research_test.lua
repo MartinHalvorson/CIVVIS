@@ -437,6 +437,12 @@ end
 -- so traceLane steps cleanly past the cheap opening floor (120).
 local ancientOpening = closure({ID.SAILING, ID.WRITING, ID.ARCHERY, ID.MASONRY, ID.BRONZE_WORKING, ID.THE_WHEEL})
 
+do
+    local industry = indexMap(traceLane("foundry", ancientOpening))
+    assert(industry.CONSTRUCTION < industry.APPRENTICESHIP and industry.APPRENTICESHIP < industry.EDUCATION
+        and industry.EDUCATION < industry.INDUSTRIALIZATION and not industry.ROCKETRY)
+end
+
 -- 2a. Moonshot (Science): Shipbuilding -> Education -> Machinery -> Chemistry -> Rocketry -> Satellites -> Nanotechnology.
 local moonOrder, moonT, moonSpent = traceLane("moonshot", ancientOpening)
 local moonIdx = indexMap(moonOrder)

@@ -40,6 +40,14 @@ pub(super) fn live_agent(options: &Options) -> Result<AdvancedAi, String> {
     let mut ai = victory_lane(victory)
         .ok_or_else(|| format!("unknown --victory {victory}; use {VICTORY_LANES}"))?;
     configure_live_bridge(&mut ai, &options.forced_on, &options.withheld)?;
+    // The production-first gene is shared. Only ProdMaxxer delays its
+    // victory choice. Use the same plan as the tournament seat.
+    if options.has("--industry-first") {
+        if victory != "civvis" {
+            return Err("--industry-first requires --victory civvis".into());
+        }
+        civvis::ai::player::SeatPlan::Production.give(&mut ai);
+    }
     // Hold a Settler's site across a turn it could not move. The host stops our
     // Settlers more often than the engine does, for a unit in the way or a step into a
     // captor's reach. `SETTLER_STALL_LIMIT` lets go of a site it comes no closer to,
@@ -68,7 +76,7 @@ pub(super) fn genome_line(options: &Options, ai: &AdvancedAi) -> serde_json::Val
         "kind": "genome",
         // The league's named genomes are retired (#2357). `civ6_ladder.decider_genome`
         // still reads these keys.
-        "strategy": "stock",
+        "strategy": if options.has("--industry-first") { "foundry" } else { "stock" },
         "source": "AdvancedAi::new",
         "civ": null,
         "strength_bound": null,
@@ -288,5 +296,28 @@ pub(super) fn refuse_retired_strategy_flag(args: &[String]) -> Result<(), String
             "--strategy {want} names a league genome, and the league is retired (#2357); the \
              live seat plays the deployment genome. Drop the flag."
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn industry_first_is_a_plan_and_cannot_displace_an_assigned_victory() {
+        let options = |lane: &str| {
+            Options::read(
+                ["--mirror", "/absent", "--victory", lane, "--industry-first"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+            )
+            .unwrap()
+        };
+        let open = options("civvis");
+        let ai = live_agent(&open).unwrap();
+        assert_eq!(ai.victory_target(), None);
+        assert_eq!(genome_line(&open, &ai)["strategy"], "foundry");
+        assert!(live_agent(&options("science")).is_err());
     }
 }

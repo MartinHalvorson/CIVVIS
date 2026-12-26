@@ -16,6 +16,7 @@
     "envoys_per_threshold": 1,
     "diplomatic_favor_per_turn": 1,
     "effects": {
+      "capital_yields": {"food": 1, "production": 1, "gold": 1, "science": 1, "culture": 1, "faith": 1},
       "government_building_yields": {"food": 1, "production": 1, "gold": 1, "science": 1, "culture": 1, "faith": 1},
       "wonder_production_pct": 10
     },
@@ -28,7 +29,7 @@
     "influence_threshold": 100,
     "envoys_per_threshold": 1,
     "diplomatic_favor_per_turn": 1,
-    "effects": {"combat_strength": 4},
+    "effects": {"melee_combat_strength": 4, "unit_xp_pct": 20},
     "slots": {"military": 2, "economic": 1, "wildcard": 1}
   },
   "classical_republic": {
@@ -78,6 +79,7 @@
     "influence_threshold": 200,
     "envoys_per_threshold": 3,
     "diplomatic_favor_per_turn": 3,
+    "tourism_intolerance": 20,
     "effects": {"governor_production_per_pop": 0.6, "science_pct": 10},
     "slots": {"military": 3, "economic": 3, "diplomatic": 1, "wildcard": 1}
   },
@@ -88,7 +90,8 @@
     "influence_threshold": 200,
     "envoys_per_threshold": 3,
     "diplomatic_favor_per_turn": 3,
-    "effects": {"allied_suzerain_trade_food": 4, "allied_suzerain_trade_production": 4, "gold_purchase_discount_pct": 15},
+    "tourism_intolerance": 20,
+    "effects": {"allied_suzerain_trade_food": 4, "allied_suzerain_trade_production": 4, "alliance_points": 1, "gold_purchase_discount_pct": 15},
     "slots": {"military": 1, "economic": 3, "diplomatic": 2, "wildcard": 2}
   },
   "fascism": {
@@ -98,7 +101,8 @@
     "influence_threshold": 200,
     "envoys_per_threshold": 3,
     "diplomatic_favor_per_turn": 3,
-    "effects": {"combat_strength": 5, "unit_production_pct": 50, "war_weariness_reduction_pct": -20},
+    "tourism_intolerance": 20,
+    "effects": {"attack_combat_strength": 5, "unit_production_pct": 50, "war_weariness_reduction_pct": -20},
     "slots": {"military": 4, "economic": 1, "diplomatic": 1, "wildcard": 2}
   },
   "corporate_libertarianism": {
@@ -108,6 +112,7 @@
     "influence_threshold": 250,
     "envoys_per_threshold": 4,
     "diplomatic_favor_per_turn": 4,
+    "tourism_intolerance": 20,
     "effects": {"commercial_encampment_production_pct": 10, "improved_strategic_resource_rate": 1, "science_pct": -10},
     "slots": {"military": 3, "economic": 1, "diplomatic": 1, "wildcard": 5}
   },
@@ -118,6 +123,7 @@
     "influence_threshold": 250,
     "envoys_per_threshold": 4,
     "diplomatic_favor_per_turn": 4,
+    "tourism_intolerance": 20,
     "effects": {"amenity": 2, "culture_per_district": 2, "combat_strength": -3},
     "slots": {"military": 1, "economic": 1, "diplomatic": 3, "wildcard": 5}
   },
@@ -128,6 +134,7 @@
     "influence_threshold": 250,
     "envoys_per_threshold": 4,
     "diplomatic_favor_per_turn": 4,
+    "tourism_intolerance": 20,
     "modifiers": ["synthetic_technocracy_tourism_penalty"],
     "effects": {"power_per_city": 3, "project_production_pct": 30},
     "slots": {"military": 1, "economic": 3, "diplomatic": 1, "wildcard": 5}

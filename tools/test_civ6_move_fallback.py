@@ -44,7 +44,7 @@ class MoveFallbackLuaTests(unittest.TestCase):
     def test_the_noop_is_answered_before_the_watch_is_dropped(self) -> None:
         drain = self.source[self.source.index("CivvisQueue.drain = function(player, pid, turn)"):]
         drain = drain[: drain.index("CivvisQueue.giveUp = function(turn)")]
-        hook = drain.index("CivvisBoard.moveNoop(player, pid, subject, unit, entry, turn, ux, uy, moves)")
+        hook = drain.index("CivvisBoard.moveNoop(player, pid, subject, unit, entry, turn, ux, uy, moves, grace)")
         drop = drain.index("elseif ready and CivvisQueue.dropWatch(subject, entry) then")
         self.assertLess(hook, drop, "the no-op must be named before the watch is dropped in silence")
         # Only a leg that was accepted, not arrived, not spent, and still on

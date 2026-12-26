@@ -156,13 +156,39 @@ def engine(asked: Path | None) -> Path:
     raise SystemExit("no civvis_orders binary: build target/release/civvis_orders or name one with --bin")
 
 
+# Shared by the deployment rows in src/strategies.rs. Check the tags
+# against the actual binary before launching any of the player's rivals.
+ROSTER_GENES = ("no-city-limit",)
+
+
+def supports_roster(binary: Path, run_dir: Path, genes: list[str]) -> bool:
+    """Older deciders ignore --industry-first. Require their own readback."""
+    command = [str(binary), "--mirror", str(run_dir), "--serve", "--victory", "civvis", "--industry-first"]
+    for tag in genes:
+        command.extend(["--with", tag])
+    try:
+        result = subprocess.run(command, input="", text=True, capture_output=True, timeout=10,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return False
+    for line in result.stderr.splitlines():
+        try:
+            reply = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(reply, dict) and reply.get("kind") == "genome":
+            return (result.returncode == 0 and reply.get("strategy") == "foundry"
+                    and set(ROSTER_GENES).issubset(reply.get("treatments") or ()))
+    return False
+
+
 def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: Path,
                   run_dir: Path, log) -> tuple[dict, list[str], dict[str, list[str]]]:
     """The mod settings of a seat the engine plays, its decider's genes, and those
-    a seat of each lane adds: the live ladder's, exactly as a Hot Seat seat gets
-    them (`hotseat_config`)."""
+    a seat of each lane adds. The person's game also carries the roster's
+    shared expansion rule."""
     table = argparse.Namespace(genome=args.genome)
-    hotseat.live_genome(table, binary, run_dir, log)
+    hotseat.live_genome(table, binary, run_dir, log, roster=ROSTER_GENES if args.person else ())
     genes = list(dict.fromkeys(table.treatments + args.treatments))
     flags = ["--tag", tag, "--difficulty", args.difficulty, "--max-turns", str(args.max_turns),
              "--civvis-decides", "--civvis-victory", args.victory, "--orders-db", str(orders_db)]
@@ -173,6 +199,10 @@ def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: P
     if args.genome == "live":
         play.apply_tree_mod_arms(settings, hotseat.MOD_ARMS_FILE)
     config = play.build_config(settings)
+    if args.person:
+        config["SoloRoster"] = supports_roster(binary, run_dir, genes)
+        if not config["SoloRoster"]:
+            log("This decider could not confirm the roster. AI fix will play ForwardSettle and ProdMaxxer.")
     # The clock and the picture are the person's.
     config.update({"DebugTimeScale": None, "DebugTimeScaleAB": None, "VSyncABTurns": None,
                    "SoloDiag": args.diag,
@@ -406,7 +436,9 @@ class Table:
     def goals(self, seats: list[int], event: dict) -> str | dict[int, str]:
         """Translate Choose AI into the victory target each decision worker receives."""
         choice = str(event.get("lineup"))
-        if choice == "jack":
+        if choice == "foundry":
+            return "production"
+        if choice in ("jack", "forward"):
             # --victory civvis leaves each worker free to choose its own path.
             return self.victory
 
@@ -433,8 +465,21 @@ class Table:
                 seed = int(event.get("seed", 0))
             except (TypeError, ValueError):
                 seed = 0
-            return {seat: "culture" if (i + seed) % 5 == 0 else "science"
-                    for i, seat in enumerate(sorted(seats))}
+            rivals = sorted(seats)
+            goals = {seat: "culture" if (i + seed) % 5 == 0 else "science"
+                     for i, seat in enumerate(rivals)}
+            # With the full engine, five rivals and every race open, a founder
+            # beat a fourth Science seat on 360 paired maps (CIV6_WORKSHOP.md).
+            # Older seat scripts can omit both the races and Prophet exclusions.
+            barred = event.get("no_religion")
+            if len(rivals) == 5 and "open" in event and enabled == set(RACES.values()) and isinstance(barred, list):
+                culture = (-seed) % 5
+                for offset in range(1, 5):
+                    seat = rivals[(culture + offset) % 5]
+                    if seat not in barred:
+                        goals[seat] = "religious"
+                        break
+            return goals
         return share_out(seats, event)
 
     def seat(self, event: dict, relay, *, loaded: set[int] | None = None, count: int = 1) -> list[int]:
