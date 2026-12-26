@@ -1218,7 +1218,8 @@ def check_the_curtain_waits_for_the_page_s_own_scripts(dev, port: int) -> None:
 
     Until 2026-12-25 the curtain went with that answer, off a page that could
     not be used: a phone showed its menu for two and a half seconds, with
-    buttons that did nothing."""
+    buttons that did nothing. And until later that day it went as soon as the
+    page had its world, half a second before a slow computer had drawn it."""
     curtain = """(() => { const one = document.getElementById('civvis-beta-loading');
       return one ? (one.classList.contains('gone') ? 'going' : 'up') : 'gone'; })()"""
 
@@ -1244,7 +1245,20 @@ def check_the_curtain_waits_for_the_page_s_own_scripts(dev, port: int) -> None:
     finally:
         HOLD_PAGE.set()
     until("window.pageRan === true", True, "the page's script has run")
-    until(curtain, "gone", "and the curtain goes")
+    until("document.readyState !== 'loading'", True, "the page has arrived")
+    time.sleep(0.6)
+    assert dev.evaluate(curtain) == "up", "the curtain left a page that has not drawn its world"
+    dev.evaluate("document.documentElement.classList.add('seat-known'), true")
+    until(curtain, "gone", "and the curtain goes once the world is drawn")
+    # The exhibition keeps its own stage unseen until its world is in place, so
+    # its menu is not kept from anyone.
+    dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/?slow=1&site=1&late=3"})
+    until("location.search.includes('late=3') && !!window.heldRuntime", True, "the engine is asked")
+    until(curtain, "up", "the curtain is up")
+    dev.evaluate("document.documentElement.classList.add('exhibition-boot'), window.releaseRuntime(), true")
+    until(ready, True, "the engine has answered")
+    time.sleep(0.2)
+    assert dev.evaluate(curtain) != "up", "the exhibition's curtain waited for its world"
     # One that was never needed is not raised for them: a browser that holds
     # the engine is answered before the curtain's short grace is over.
     HOLD_PAGE.clear()
@@ -1304,8 +1318,9 @@ def main() -> int:
             "window.__civvisBeta && window.__civvisBeta.ready"
         ):
             time.sleep(0.1)
-        # The notice fades for 450ms after `ready`, so wait for it to go rather
-        # than sleeping 500ms and trusting a loaded runner to keep that margin.
+        # This page never draws a world, and the notice gives it four seconds and
+        # then fades for 450ms, so wait for it to go rather than sleeping and
+        # trusting a loaded runner to keep that margin.
         deadline = time.time() + 10
         while time.time() < deadline and dev.evaluate(
             "!!document.getElementById('civvis-beta-loading')"
