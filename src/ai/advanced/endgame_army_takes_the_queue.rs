@@ -488,6 +488,16 @@ impl AdvancedAi {
             else {
                 continue;
             };
+            // A siege gun defends nothing: a front-line soldier instead.
+            let siege = |unit: &str| g.rules.units[&Name::new(unit)].promotion_class == "siege";
+            let unit = if siege(&unit) {
+                match self.base.best_military(g, pid, cid, Some(false)) {
+                    Some(other) if !siege(&other) => other,
+                    _ => continue,
+                }
+            } else {
+                unit
+            };
             let unit = Name::new(&unit);
             let item = Item::Unit { unit };
             let upkeep = Self::item_added_upkeep(g, &item);
