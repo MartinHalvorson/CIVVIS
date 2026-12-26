@@ -197,12 +197,11 @@ def compile_and_test(jobs: int, directory: Path, samples: dict | None = None) ->
     # on large build hosts, and still test more than one match per image.
     slots = max(1, min(jobs, 4, len(names) // 2))
     with ThreadPoolExecutor(max_workers=slots) as pool:
-        # Translating needs only the finished Wasm. Cargo may be waiting
-        # for the website build to release its lock on target/. Use one
-        # slot for Lua while it waits and join both before any replay.
+        # Translating needs only the finished Wasm. Reserve one worker for
+        # Lua during the native build and join both before any replay.
         translating = pool.submit(_translate, wasm, directory, roster) if jobs > 1 else None
         subprocess.run(["cargo", "build", "--locked", "--release", "--bin", worker.BINARY,
-                        "--jobs", str(max(1, jobs - 1)), "--target-dir", str(ROOT / "target")],
+                        "--jobs", str(max(1, jobs - 1)), "--target-dir", str(worker.CARGO_DIR)],
                        cwd=ROOT, check=True)
         pages, receipt = translating.result() if translating else _translate(wasm, directory, roster)
         for events in EVENTS:
