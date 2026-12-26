@@ -1,0 +1,240 @@
+-- Only the Workshop package carrying a verified planner includes this file.
+-- The app keeps its existing transport. Otherwise the Mark context owns one
+-- code image and a separate, lazily constructed engine for each assigned seat.
+-- The agents call the same order dispatcher in either case. The gameplay
+-- context never runs a planner, and the planner never receives game objects.
+do
+	local X = ExposedMembers;
+	X.CivvisSoloPlanner = nil;
+
+	local function diagnostic(reason)
+		-- Keep board data and errors that might quote it off the player's log.
+		pcall(function() Automation.Log("CIVVIS_SOLO embedded " .. reason .. "\n"); end);
+	end
+
+	-- A complete batch or no answer at all. Match the brain's SQLite rows,
+	-- including the per-frame sequence numbers and its government guard.
+	local function number(field)
+		if field == "" then return nil; end
+		assert(field:match("^%-?%d+$"));
+		return assert(tonumber(field));
+	end
+	local function decode(answer, request, owner)
+		local turn, frame, count, pos = answer:match("^(%d+)\t(%d+)\t(%d+)\n()");
+		count = tonumber(count);
+		assert(tonumber(turn) == request.turn and tonumber(frame) == request.frame
+			and count and count < 10000);
+		local rows = {};
+		for i = 1, count do
+			local last = assert(answer:find("\n", pos, true));
+			local kind, subject, verb, x, y = answer:sub(pos, last - 1):match(
+				"^([%w_]+)\t([^\t\r\n]*)\t([^\t\r\n]*)\t([^\t\r\n]*)\t([^\t\r\n]*)$");
+			assert(kind);
+			pos = last + 1;
+			-- Returning to an old government restarts anarchy. While the
+			-- host shows a transition, do not redirect it to another one.
+			local current = owner.government;
+			if kind ~= "government" or (not current and not next(owner.seen))
+					or (current and (verb == current or not owner.seen[verb])) then
+				rows[#rows + 1] = {
+					kind = kind, subject = number(subject), verb = verb ~= "" and verb or nil,
+					x = number(x), y = number(y), turn = request.turn, frame = request.frame,
+					seq = request.frame * 10000 + #rows, run = owner.config.RunTag
+				};
+			end
+		end
+		assert(pos == #answer + 1);
+		return rows;
+	end
+
+	local function setup()
+		if GameConfiguration.IsAnyMultiplayer() or GameConfiguration.GetValue("CIVVIS_LINEUP") == "firaxis"
+				or CivvisSoloLive() then return; end
+		-- The game uses its own Lua build. Confirm a thread really can
+		-- yield and resume before allowing it to hold anyone's turn.
+		local co = coroutine;
+		local test = co.create(function() co.yield(); return true; end);
+		assert(co.resume(test) and co.status(test) == "suspended");
+		local ok, returned = co.resume(test);
+		assert(ok and returned == true and co.status(test) == "dead");
+		-- A failed include cannot reuse an image left by another load.
+		CivvisPlanner = nil;
+		include("CivvisPlanner");
+		local code = CivvisPlanner;
+		assert(type(code) == "table" and code.version == 1 and type(code.new) == "function");
+
+		local plans = { jack = "civvis", forward = "civvis", foundry = "production",
+			holy = "religious", moonshot = "science", swing = "diplomatic",
+			siege = "domination", tourist = "culture" };
+		local workers, bridge, alive, started = {}, {}, true, false;
+		local pending, watched, idle, working, frames = nil, nil, 0, 0, 0;
+		local function live()
+			return alive and X.CivvisSoloPlanner == bridge;
+		end
+		local function stop(reason)
+			if not live() then return; end
+			alive, pending = false, nil;
+			-- The current seat already has the human mark. Let the usual
+			-- press/release handshake finish it. Leave future seats unmarked,
+			-- so Firaxis and the Workshop priorities take over on their turns.
+			X.CivvisAiFixRest = nil;
+			for _, w in pairs(workers) do
+				w.engine, w.events, w.answer = nil, {}, nil;
+			end
+			if reason then
+				diagnostic(reason);
+				local open = X.CivvisSoloOpen;
+				if open and not open.close then pcall(X.CivvisSoloClose, open.seat, "planner"); end
+			end
+		end
+
+		-- Stop at a regular checkpoint even if the UI clock has only
+		-- frame resolution. Only the generated engine calls this, from
+		-- inside its own Lua coroutine. No yield crosses a native callback.
+		local clock = (UI and UI.GetElapsedTime) or (os and os.clock) or function() return 0; end;
+		-- Even when the clock only advances between callbacks, slow
+		-- frames shorten the next slice. Keep a hard cap in either case.
+		local slice, limit, charged = 0.024, 512, nil;
+		local budget, deadline;
+		local function checkpoint()
+			budget = budget - 1;
+			if budget <= 0 or (budget % 4 == 0 and clock() >= deadline) then co.yield(); end
+		end
+		local function run(request)
+			local w = request.owner;
+			w.engine = w.engine or code.new(request.open.seat, checkpoint);
+			local result = w.engine:decide(request.input, checkpoint);
+			request.input = nil;
+			return decode(result, request, w);
+		end
+		local function advance(open, dt)
+			if not live() then return; end
+			if pending and (pending.open ~= open or open.close or open.turn ~= pending.turn) then
+				stop("turn changed while deciding");
+				return;
+			end
+			if not open then watched, charged = nil, nil; return; end
+			if open ~= watched then watched, idle, working, frames, charged = open, 0, 0, 0, nil; end
+			if open.close then return; end
+			dt = math.max(0, dt or 0);
+			frames = frames + 1;
+			if charged then
+				local cost = math.max(charged, dt);
+				if cost > 0 then
+					limit = math.max(16, math.min(1536, math.floor(limit * (1 + slice / cost) / 2)));
+				end
+				charged = nil;
+			end
+			-- A live decision can take more than the turn's idle budget,
+			-- especially when creating a seat's engine on the first board.
+			-- Bound the whole turn, including replans, even without a clock.
+			local request = pending;
+			if request then working = working + dt; else idle = idle + dt; end
+			if working > 120 or idle > 40 or frames > 15000 then stop("time limit"); return; end
+			if not request then return; end
+			local begin = clock();
+			budget, deadline = limit, begin + slice;
+			local resumed, result = co.resume(request.thread, request);
+			if not resumed then stop("invalid decision"); return; end
+			if co.status(request.thread) == "dead" then
+				pending = nil;
+				if X.CivvisSoloOpen ~= open or open.close then stop("late decision"); return; end
+				request.thread, request.rows = nil, result;
+				request.owner.answer = request;
+			else
+				charged = clock() - begin;
+			end
+			return true;
+		end
+
+		-- Each seat holds only its own port. Append the exact UTF-8 lines
+		-- used by the desktop worker, including receipts between decisions.
+		-- A state closes one frame, even when its answer has no orders.
+		function bridge.connect(seat, config)
+			assert(live() and not started and not workers[seat]);
+			local w = { config = config, events = {}, bytes = 0, seen = {} };
+			workers[seat] = w;
+			local port = { live = live };
+			function port.loaded() w.loaded = true; end
+			function port.emit(kind, payload, line)
+				if not live() or kind == "await" or payload.terminal_snapshot then return; end
+				if kind == "seat" and payload.local_player ~= seat then stop("wrong seat"); return; end
+				w.bytes = w.bytes + #line;
+				if w.bytes > 24 * 1024 * 1024 then stop("board limit"); return; end
+				w.events[#w.events + 1] = line;
+				if kind ~= "state" then return; end
+				local open = X.CivvisSoloOpen;
+				local frame = payload.frame or 0;
+				if not started or not w.plan or not open or open.seat ~= seat
+						or open.turn ~= payload.turn or open.close or pending
+						or (w.answer and (w.answer.turn > payload.turn
+							or (w.answer.turn == payload.turn and w.answer.frame >= frame))) then
+					stop("unexpected board");
+					return;
+				end
+				w.answer = nil;
+				local current = payload.government;
+				w.government = type(current) == "string" and current ~= "" and current or nil;
+				if w.government then w.seen[w.government] = true; end
+				local head = string.format('{"seat":%d,"turn":%d,"frame":%d,"plan":"workshop:%s","format":"tsv"}',
+					seat, open.turn, frame, w.plan);
+				w.events[0], w.events[#w.events + 1] = head, "";
+				pending = { owner = w, open = open, turn = open.turn, frame = frame, thread = co.create(run),
+					input = table.concat(w.events, "\n", 0) };
+				w.events, w.bytes = {}, 0;
+			end
+			function port.ready(turn, frame)
+				local a = w.answer;
+				if live() and a and a.open == X.CivvisSoloOpen and not a.open.close
+						and a.turn == turn and a.frame == frame then return #a.rows; end
+			end
+			function port.rows(turn, frame)
+				if port.ready(turn, frame) then return w.answer.rows; end
+				return {};
+			end
+			return port;
+		end
+
+		-- UI contexts load in either order. Invite this game's agents
+		-- synchronously once all contexts are present. Only a successfully
+		-- included body can acknowledge the invitation.
+		local wanted;
+		function bridge.wants(id) return live() and wanted and wanted[id]; end
+		local function start(list)
+			if started or not live() then return false; end
+			wanted = {};
+			for _, id in ipairs(list) do wanted[id] = true; end
+			pcall(function() LuaEvents.CivvisSoloPlannerReady(); end);
+			wanted = nil;
+			local assigned = {};
+			for _, id in ipairs(list) do
+				local w = workers[id];
+				if not w or not w.loaded then stop("missing seat"); return false; end
+				local ok, name = pcall(X.CivvisRivalsAgent, id);
+				if not ok or not plans[name] then stop("missing plan"); return false; end
+				w.plan, w.config.VictoryLane = name, plans[name];
+				if plans[name] ~= "civvis" and plans[name] ~= "production" then assigned[id] = name; end
+			end
+			X.CivvisSoloPlans, started = assigned, true;
+			diagnostic("ready");
+			return true;
+		end
+		CivvisEmbedded = {
+			start = start,
+			advance = function(open, dt)
+				local ok, progressed = pcall(advance, open, dt);
+				if not ok then stop("update error"); return; end
+				return progressed;
+			end,
+			shutdown = function()
+				if X.CivvisSoloPlanner == bridge then stop(); X.CivvisSoloPlanner = nil; end
+			end,
+		};
+		X.CivvisSoloPlanner = bridge;
+		CivvisSoloLive = live;
+		-- Keep the discovery, camera and watchdog path of a person's
+		-- Single Player game. Never inherit a stale app's run or database.
+		CivvisControlConfig = { RequireHarness = true, SoloEmbedded = true };
+	end
+	if not pcall(setup) then diagnostic("unavailable"); end
+end

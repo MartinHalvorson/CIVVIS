@@ -123,6 +123,9 @@ const env = {
 // test records what would have been filed and answers with a scripted reply,
 // so no real issue is ever opened by a test run.
 window.githubCalls = [];
+// What the endpoint reads first: the newest reports, none of late.
+window.githubReads = [];
+window.githubRecent = [];
 window.githubReply = {
   status: 201,
   body: { html_url: "https://github.com/someone/civvis/issues/999", number: 999 },
@@ -132,6 +135,10 @@ globalThis.fetch = async (resource, init) => {
   const target = typeof resource === "string" ? resource : resource.url;
   if (target.startsWith("https://api.github.com/")) {
     const headers = (init && init.headers) || {};
+    if (!init || !init.method) {
+      window.githubReads.push(target);
+      return new Response(JSON.stringify(window.githubRecent), { status: 200 });
+    }
     window.githubCalls.push({
       url: target,
       method: (init && init.method) || "GET",
@@ -1873,6 +1880,37 @@ def filed_reports(hit: Hit, check) -> None:
           f"got {consented['status']} {quoted[-120:]!r}")
     check("an unticked box records no browser line",
           "Browser:" not in (hit.page.evaluate("githubCalls[0]") or {}).get("payload", {}).get("body", ""))
+
+    # The issue is the owner's account speaking. Nothing a stranger types may
+    # write to a person, mark another issue or show a picture there.
+    calls_before = hit.page.evaluate("githubCalls.length")
+    hit(path="/report", method="POST", env=tokened, json={
+        **report, "title": "Ask @someone about #12",
+        "details": "Hey @someone/team and @x-y, see #34 and a@b.example\n![p](https://x.example/p.png) <img src=x> <!-- -->\n"
+                   "# A heading, 3 < 4, C# and done!", "device": "Browser @someone <b>"})
+    quietly = (hit.page.evaluate(f"githubCalls[{calls_before}]") or {}).get("payload", {})
+    text = quietly.get("title", "") + quietly.get("body", "")
+    check("a report calls nobody and shows no picture",
+          not re.search(r"@\w|#\d|<[\w/!]|!\[", text), f"got {text!r}")
+    check("and reads as it was typed",
+          "# A heading, 3 < 4, C# and done!" in text and "Hey @someone/team" in text.replace("\u200b", ""), f"got {text!r}")
+    check("the first line says whose words they are",
+          quietly.get("body", "").startswith("*A visitor of civvis.ai wrote this"), f"got {quietly.get('body')!r}")
+
+    # Thirty in an hour are no visitors'. The dialog offers GitHub's own form.
+    calls_before = hit.page.evaluate("githubCalls.length")
+    recent = "githubRecent = Array.from({ length: %d }, () => ({ created_at: new Date(Date.now() - %d * 60000).toISOString() }))"
+    hit.page.evaluate(recent % (30, 59))
+    flooded = hit(path="/report", method="POST", json=report, env=tokened)
+    check("the thirty-first report of an hour is not filed",
+          flooded["status"] == 503 and hit.page.evaluate("githubCalls.length") == calls_before, f"got {flooded['status']}")
+    check("only the site's own reports are counted, and no more than needed",
+          "labels=from-site" in hit.page.evaluate("githubReads[0]") and "per_page=30" in hit.page.evaluate("githubReads[0]"))
+    for count, minutes in ((30, 61), (29, 1)):
+        hit.page.evaluate(recent % (count, minutes))
+        check(f"{count} reports within {minutes} minutes stop nobody",
+              hit(path="/report", method="POST", json=report, env=tokened)["status"] == 201)
+    hit.page.evaluate("githubRecent = []")
 
     hit.page.evaluate("githubReply.status = 401")
     refused = hit(path="/report", method="POST", json=report, env=tokened)

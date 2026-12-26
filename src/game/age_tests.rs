@@ -792,6 +792,33 @@ fn monasticism_docks_culture_in_every_city_and_robber_barons_reads_its_own_build
 }
 
 #[test]
+fn an_evangelists_age_hurries_three_units_and_not_the_guru() {
+    // `UNIT_IS_RELIGIOUS` names three units. In 24 logged games with such an
+    // age, over 1,648 turns, those had 6 Movement and the Gurus beside them 4.
+    let mut game = two_player_game();
+    let position = game.units[&game.player_unit_ids(0)[0]].pos;
+    game.players[0]
+        .dedications
+        .insert("exodus_of_the_evangelists".to_string());
+    for (age, more) in [("normal", 0.0), ("golden", 2.0)] {
+        game.players[0].age = age.to_string();
+        for (kind, more) in [
+            ("missionary", more),
+            ("apostle", more),
+            ("inquisitor", more),
+            ("guru", 0.0),
+        ] {
+            let unit = game.spawn_unit(kind, 0, position);
+            assert_eq!(
+                game.unit_base_max_moves(unit),
+                game.rules.units[kind].moves + more,
+                "{kind} in a {age} age"
+            );
+        }
+    }
+}
+
+#[test]
 fn exodus_of_the_evangelists_pays_four_prophet_points_a_turn_in_a_golden_age() {
     // COMMEMORATION_RELIGIOUS_GA_GREAT_PROPHET_POINTS: +4 Great Prophet points
     // at the player level (live Rome, run civvis-20260816T223457Z t66: 8.04 a
