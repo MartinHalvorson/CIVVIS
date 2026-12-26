@@ -24,10 +24,10 @@ local function game(mode)
     end
     function X.CivvisRivalsAgent(seat)
         if mode == "unknown" then return "unknown" end
-        return seat == 1 and "moonshot" or "forward"
+        return seat == 1 and "moonshot" or "forward", seat == 1
     end
     local env = {
-        ExposedMembers=X, CivvisControlConfig={RequireHarness=true},
+        ExposedMembers=X, CivvisControlConfig={RequireHarness=true, SoloDeploymentLanes={moonshot="science",forward="civvis"}},
         GameConfiguration={
             IsAnyMultiplayer=function() return mode == "multiplayer" end,
             GetValue=function() return mode end,
@@ -88,6 +88,11 @@ for _, mode in ipairs({"app", "multiplayer", "firaxis", "missing", "old", "no_th
     local g = game(mode)
     assert(not g.scheduler and not g.X.CivvisSoloPlanner and g.live() == (mode == "app"), mode)
     if mode ~= "old" then assert(g.loaded == 0, mode) end
+    if mode == "missing" or mode == "old" or mode == "no_threads" then
+        assert(g.X.CivvisRivalsEngine == "unavailable")
+    else
+        assert(not g.X.CivvisRivalsEngine)
+    end
 end
 for _, mode in ipairs({"partial", "unknown"}) do
     local g = game(mode)
@@ -99,6 +104,7 @@ local g = game()
 local a, b = g.agent(1), g.agent(2)
 assert(g.scheduler.start({1,2}) and g.live() and g.loaded == 1 and not next(g.starts))
 assert(a.CivvisControlConfig.VictoryLane == "science" and b.CivvisControlConfig.VictoryLane == "civvis")
+assert(g.X.CivvisRivalsEngine == "ready" and g.X.CivvisSoloPlans[1] == "moonshot" and not g.X.CivvisSoloPlans[2])
 local first = g.open(1, 10)
 a.send("seat", {local_player=1, leader="Dido"})
 a.send("tiles", {visible="首都"})
@@ -124,6 +130,9 @@ assert(rows[2].seq == 1 and rows[2].subject == nil and rows[2].run == "embedded-
 
 -- Yield by elapsed time. The same seat's next request contains only the
 -- new receipt, map delta and combat frame, with its own sequence range.
+assert(g.X.CivvisRivalsEngine == "ready", "computing alone does not confirm dispatch")
+a.send("orders", {turn=10, frame=0, source="civvis", applied=2})
+assert(g.X.CivvisRivalsEngine == "active")
 a.send("order", {turn=10, applied=true})
 a.send("tiles_delta", {turn=10, frame=1})
 a.send("state", {turn=10, frame=1, government="B"})
@@ -139,8 +148,16 @@ rows = a.CivvisFetchOrders(10,1)
 assert(rows[1].seq == 10000 and rows[1].verb == "C" and rows[2].y == -1)
 assert(g.inputs[2].n == 2 and g.inputs[2].input:match('"kind":"order".-"kind":"tiles_delta".-"kind":"state"'))
 assert(not g.inputs[2].input:match("Dido"))
-first.close = "finished"
+first.close = "agent"
 assert(not a.CivvisOrdersReady(10,1))
+-- An empty production prompt can arrive after this very seat
+-- already asked Mark to press the end-turn button.
+local channel = a.CivvisSolo.channel
+assert(channel.closing(10) and not channel.closing(11))
+assert(not a.CivvisFrames.repairProduction({}, 1, 10))
+a.send("state", {turn=10, frame=2})
+g.frame()
+assert(g.live() and #g.inputs == 2 and not a.CivvisOrdersReady(10,2))
 a.send("order", {turn=10, receipt="delayed"})
 g.open(2,10)
 g.response, g.work = "10\t0\t0\n", 0
@@ -158,7 +175,22 @@ a.send("state", {turn=11, terminal_snapshot=true})
 g.frame()
 assert(#g.inputs == 4 and g.live())
 g.scheduler.shutdown()
-assert(not g.live() and not a.CivvisOrdersReady(11) and not g.X.CivvisSoloPlanner)
+assert(not g.live() and not a.CivvisOrdersReady(11) and not g.X.CivvisSoloPlanner and not g.X.CivvisRivalsEngine)
+
+-- A scaled UI clock should give the engine the same real-time allowance.
+-- At 120 Hz and 3x speed the frame alone can exceed the slice target.
+do
+    local h = game()
+    local agent = h.agent(1)
+    h.X.CivvisTimeScale = 3
+    assert(h.scheduler.start({1}))
+    h.frame(0.025)
+    h.open(1, 1)
+    h.response, h.work = "1\t0\t0\n", 5000
+    agent.send("state", {turn=1})
+    for i = 1, 7 do h.frame(0.025) end
+    assert(agent.CivvisOrdersReady(1) == 0 and h.live())
+end
 
 -- Refuse malformed, stale, failed and timed-out decisions as a whole.
 -- The original human-slot handoff still gets to complete this turn.
@@ -182,7 +214,8 @@ for _, failure in ipairs({"error", "timeout", "wrong seat", "duplicate", "stale"
     h.frame(121)
     assert(not h.live() and open.close == "planner" and not h.X.CivvisAiFixRest, failure)
     assert(not agent.CivvisOrdersReady(2) and not table.concat(h.log):match("Dido"))
+    assert(h.X.CivvisRivalsEngine and h.X.CivvisRivalsEngine ~= "ready" and h.X.CivvisRivalsEngine ~= "active")
     h.scheduler.shutdown()
-    assert(not h.X.CivvisSoloPlanner)
+    assert(not h.X.CivvisSoloPlanner and not h.X.CivvisRivalsEngine)
 end
 print("solo_embedded_test: ok")

@@ -244,24 +244,75 @@ local function active(id, threshold)
     return yes
 end
 
--- The embedded controller asks once, before it reserves any turns. Use
--- the same saved race and opening deal that the scripts themselves read.
--- A disabled victory or a leader barred from founding gets the adaptive
--- agent. No seat receives another player's board or a mutable plan table.
-local function workshopAgent(id)
+-- Mirror the full engine's Single Player roster (civ6_solo.Table).
+-- Use the game's own saved plan first. A fresh mixed table uses the
+-- Workshop's deterministic draw, without consuming a Civ VI random roll.
+local function engineGoals(config, seats)
+    local order, goals = {}, {}
+    for i, seat in ipairs(seats) do order[i] = seat end
+    table.sort(order)
+    local n, enabled = #order, config.enabled
+    if n == 1 then return {[order[1]] = "jack"} end
+    if config.mode == "strong" and (enabled.moonshot or enabled.tourist) then
+        for i, id in ipairs(order) do
+            local culture = enabled.tourist and (not enabled.moonshot or (i - 1 + config.seed) % 5 == 0)
+            goals[id] = culture and "tourist" or "moonshot"
+        end
+        -- On a five-rival table with every race open, give one of the
+        -- Science seats to the first eligible founder after Culture.
+        if n == 5 and enabled.moonshot and enabled.tourist and enabled.swing and enabled.siege and enabled.holy then
+            for offset = 1, 4 do
+                local id = order[1 + (offset - config.seed) % 5]
+                if not excluded(id) then goals[id] = "holy" break end
+            end
+        end
+        return goals
+    end
+    local draw = tableDraw(config.seed)
+    for i = n, 2, -1 do
+        local j = draw(i)
+        order[i], order[j] = order[j], order[i]
+    end
+    local religion = enabled.holy and config.mode ~= "split"
+    if religion and enabled.tourist and n >= 2 and not excluded(order[1]) then
+        local another
+        for i = 2, n do
+            if not excluded(order[i]) then another = true break end
+        end
+        -- Leave the only eligible founder available for the second race.
+        if not another then order[1], order[2] = order[2], order[1] end
+    end
+    for _, key in ipairs({"tourist", "holy", "moonshot", "swing", "siege"}) do
+        if enabled[key] and (key ~= "holy" or religion) then
+            for i, id in ipairs(order) do
+                if key ~= "holy" or not excluded(id) then
+                    goals[id] = key
+                    table.remove(order, i)
+                    break
+                end
+            end
+        end
+    end
+    local rest = enabled.moonshot and "moonshot" or enabled.tourist and "tourist" or "jack"
+    for _, id in ipairs(order) do goals[id] = rest end
+    return goals
+end
+
+-- Only a name leaves this context. The second return says whether a new
+-- assignment should also be saved for the app and the strategy scripts.
+local fresh
+local function workshopAgent(id, seats)
     if not civvisSeat(id) or not inTest(id) then return nil end
     local config = getSettings()
     local key = config.agents and config.agents[id] or config.mode
     if key == "mixed" or key == "split" or key == "strong" then
-        local player = Players[id]
-        local saved = read(player, "GetProperty", "", memoryKey):match("^%a+|(%a+)|%d+|%d+$")
-        if saved and config.enabled[saved] then
-            key = saved
-        elseif player and player:IsAlive() then
-            key = assess(player, Game.GetCurrentGameTurn(), {}).opening
-        else
-            key = "jack"
+        local saved = read(Players[id], "GetProperty", "", memoryKey):match("^%a+|(%a+)|%d+|%d+$")
+        if saved and config.enabled[saved] and (saved ~= "holy" or not excluded(id)) then
+            return saved, true
         end
+        if not seats then return nil, true end
+        fresh = fresh or engineGoals(config, seats)
+        return fresh[id], true
     end
     if key == "jack" and lineup == "forward" then return "forward" end
     if key == "foundry" or key == "forward" then return key end
