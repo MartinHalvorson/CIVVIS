@@ -401,3 +401,13 @@ pub fn amen() -> Option<(i64, u32, u32)> {
         ))
     })
 }
+
+/// `CIVVIS_FLOOR=cities:turn`: the early Settler floor of our seat.
+pub fn floor() -> Option<(usize, u32)> {
+    static ON: std::sync::OnceLock<Option<(usize, u32)>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let set = std::env::var("CIVVIS_FLOOR").ok()?;
+        let (cities, until) = set.split_once(':')?;
+        Some((cities.parse().ok()?, until.parse().ok()?))
+    })
+}

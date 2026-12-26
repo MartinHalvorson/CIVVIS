@@ -86,6 +86,16 @@ impl AdvancedAi {
     /// above the plan's own target. Zero with the gene off and past the band
     /// turn.
     pub(super) fn early_settler_floor(&self, g: &Game, plan: &StrategicPlan) -> usize {
+        // SCRATCH `CIVVIS_FLOOR=cities:turn`: our seat's own floor, until that turn.
+        if let Some((cities, until)) = crate::scratch::floor() {
+            if self.early_settler_floor
+                && g.players
+                    .iter()
+                    .any(|p| p.is_major() && g.handicap_exempt.contains(&p.id) && p.id == g.current)
+            {
+                return if g.turn < until { cities.min(plan.desired_cities.max(1)) } else { 0 };
+            }
+        }
         if !(self.early_settler_floor || self.no_city_limit)
             || (g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN))
         {
