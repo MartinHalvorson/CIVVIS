@@ -122,18 +122,31 @@ local function plazaWorth(plot)
     end
     return score
 end
+
+-- Placing a district takes the tile out of use. Among equally good sites
+-- spare the tile a citizen works or a Builder improved (PlotToolTip.lua:652,670).
+local function unusedSite(plot)
+    return read(plot, "GetWorkerCount", 0) == 0 and read(plot, "GetImprovementType", -1) < 0
+end
+
 local function districtOrder(player, city, row, yield, fits)
     local offer = CityManager.GetOperationTargets(city, CityOperationTypes.BUILD, {[CityOperationTypes.PARAM_DISTRICT_TYPE] = row.Hash})
     local yieldRow = yield and GameInfo.Yields and GameInfo.Yields[yield]
-    local best, highest, most
+    local best, highest, most, unused
     for _, index in pairs(offer and offer[CityOperationResults.PLOTS] or {}) do
         local plot = Map.GetPlotByIndex(index)
         if plot and (not fits or fits(plot, player)) then
             local worth = yieldRow and read(plot, "GetAdjacencyYield", 0, player:GetID(), city:GetID(), row.Index, yieldRow.Index)
                 or row.DistrictType == "DISTRICT_GOVERNMENT" and plazaWorth(plot) or 0
             local height = row.DistrictType == "DISTRICT_SPACEPORT" and lowland(plot) or math.huge
-            if not best or height > highest or height == highest and (worth > most or worth == most and index < best:GetIndex()) then
-                best, highest, most = plot, height, worth
+            if not best or height > highest or height == highest and worth > most then
+                best, highest, most, unused = plot, height, worth, nil
+            elseif height == highest and worth == most then
+                if unused == nil then unused = unusedSite(best) end
+                local free = unusedSite(plot)
+                if free and not unused or free == unused and index < best:GetIndex() then
+                    best, unused = plot, free
+                end
             end
         end
     end

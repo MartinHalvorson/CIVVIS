@@ -233,6 +233,8 @@ local function direct(cities, options)
         end}), GetPlotByIndex = function(index)
             if index > 100 then return plots[index] end
             return {GetIndex = constant(index), GetX = constant(index * 10), GetY = constant(index * 10 + 1),
+                GetWorkerCount = options.workers and constant(options.workers[index] or 0),
+                GetImprovementType = options.improvements and constant(options.improvements[index] or -1),
                 GetOwner = constant(1), GetAdjacencyYield = function(_, owner, town, district, yield)
                     assert(owner == 1 and list[town] and info.Districts[district])
                     local wanted = {DISTRICT_THEATER = 12, DISTRICT_SPACEPORT = 13, DISTRICT_INDUSTRIAL_ZONE = 13,
@@ -298,6 +300,15 @@ gets({ever = {LIBRARY}, can = {UNIVERSITY}}, nil, UNIVERSITY)
 
 -- A Campus goes on the offered tile with the best neighbors, once, in an empire that has settled.
 gets({can = {CAMPUS}, tiles = {1, 4, 3, 2}}, nil, CAMPUS .. " 2")
+-- Plots 2 and 3 give the same adjacency. An improved plot can have improvement index zero.
+for _, order in ipairs({{2, 3}, {3, 2}}) do
+    gets({can = {CAMPUS}, tiles = order}, {workers = {[2] = 1}}, CAMPUS .. " 3")
+    gets({can = {CAMPUS}, tiles = order}, {improvements = {[2] = 0}}, CAMPUS .. " 3")
+    gets({can = {"DISTRICT_SEOWON"}, tiles = order}, {workers = {[2] = 1}}, "DISTRICT_SEOWON 3")
+    gets({can = {CAMPUS}, tiles = order}, {workers = {[2] = 1, [3] = 1}}, CAMPUS .. " 2")
+    gets({can = {CAMPUS}, tiles = order}, {workers = {[2] = 1}, improvements = {[3] = 0}}, CAMPUS .. " 2")
+end
+gets({can = {CAMPUS}, tiles = {1, 2}}, {workers = {[2] = 1}, improvements = {[2] = 1}}, CAMPUS .. " 2")
 gets({can = {CAMPUS}, tiles = {4, 1}}, nil, CAMPUS .. " 4")
 gets({can = {CAMPUS, "BUILDING_WORKSHOP"}, tiles = nil}, nil, "BUILDING_WORKSHOP")
 gets({can = {CAMPUS}, tiles = {1}, has = {CAMPUS}}, nil, nil)
@@ -572,6 +583,8 @@ local coast = {job = "PORT", low = {[2] = 0, [3] = 0, [4] = 2}}
 gets({can = {PORT}, tiles = {2, 4, 1}}, coast, PORT .. " 1")
 gets({can = {PORT}, tiles = {2, 4}}, coast, PORT .. " 4")
 gets({can = {PORT}, tiles = {3, 2}}, coast, PORT .. " 2")
+gets({can = {PORT}, tiles = {2, 3}}, {job = "PORT", low = coast.low, workers = {[2] = 1}}, PORT .. " 3")
+gets({can = {PORT}, tiles = {3, 2}}, {job = "PORT", low = {[3] = 0}, workers = {[2] = 1}}, PORT .. " 2")
 gets({can = {PORT}, tiles = {2}}, coast, PORT .. " 2")
 gets({can = {PORT}, tiles = {2, 1}}, {job = "PORT", low = {[2] = 0}, protected = {[2] = true}}, PORT .. " 2")
 gets({can = {CAMPUS}, tiles = {1, 2}}, coast, CAMPUS .. " 2")
