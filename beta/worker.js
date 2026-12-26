@@ -83,7 +83,13 @@ async function download(wasmUrl) {
       tell({ attempt: 0, unpatched: String((error && error.message) || error) });
     }
   }
-  if (halves) return inHalves(halves);
+  if (halves) {
+    try {
+      return await inHalves(wasmUrl, halves);
+    } catch (_) {
+      // The same: the first part was not to be had, and the whole engine is.
+    }
+  }
   const result = await arrived(wasmUrl);
   // `held`: all of it came by its own address, so the browser's cache
   // has it for the next visit.
@@ -213,24 +219,46 @@ async function downloadOnce(wasmUrl, attempt, imports, about) {
 // from the first request on: the engine is the same every time it is asked
 // the same, so it comes to the same place, and answers. No answer is ever
 // given that the whole engine would not have given.
+//
+// A second part that is not to be had (the site was published anew since the
+// page was opened) leaves an engine that would stop sooner or later, so the
+// whole one is fetched in its place and takes over in the same way.
 let halves = null;
-let behind = null;   // while only the first part is in: `{asked, rest}`
+// While only the first part is in: `asked`, every request so far; `rest`, the
+// second's arrival; `waiting`, that something waits for it and will go on to
+// the new engine itself; `whole`, the engine that came in its place.
+let behind = null;
 
-async function inHalves({ first, second, bytes, held }) {
+async function inHalves(wasmUrl, { first, second, bytes, held }) {
   const one = await arrived(first, {}, { of: bytes[0] });
-  const now = behind = { asked: [], rest: null };
+  // Both parts in this browser's cache: nothing is gained by a start on one.
+  const now = behind = { asked: [], rest: null, waiting: held, whole: null };
   now.rest = arrived(second, { first: one.instance.exports }, { behind: true, of: bytes[1] }).then((two) => {
     compiled = { first: one.module, second: two.module };
     behind = null;
     tell({ behind: true, attempt: two.attempt, held: true });
+  }, async () => {
+    now.whole = await arrived(wasmUrl, {}, { behind: true });
+    compiled = now.whole.module;
+    behind = null;
+    tell({ behind: true, attempt: now.whole.attempt, held: true, whole: true });
+    if (!now.waiting) await (ready = askedAgain(now));
   });
   // Told to the page above, and to whatever request comes to need it.
   now.rest.catch(() => {});
-  // Both parts lie in this browser's cache: nothing to be gained by a start
-  // on one of them.
   if (held) await now.rest;
   tell({ attempt: one.attempt, done: true });
-  return { module: compiled || one.module, instance: one.instance };
+  return now.whole || { module: compiled || one.module, instance: one.instance };
+}
+
+// Another engine in place of the one that had only its first part, come to
+// where that one was; `answer` is of the last thing it was asked.
+async function askedAgain({ asked }, heard = () => {}) {
+  engine = await instanceOf(compiled);
+  let answer = null;
+  for (const one of asked) answer = request(...one);
+  heard(answer);
+  return engine;
 }
 
 // An engine of a module `boot` or `leave` had: the whole one, or its parts.
@@ -250,12 +278,9 @@ async function answered(asked) {
     return request(...asked);
   } catch (_) {
     let answer = null;
+    short.waiting = true;
     // Before anything is awaited, so that what the page asks next waits too.
-    ready = short.rest.then(async () => {
-      engine = await instanceOf(compiled);
-      for (const one of short.asked) answer = request(...one);
-      return engine;
-    });
+    ready = short.rest.then(() => askedAgain(short, (last) => { answer = last; }));
     tell({ behind: true, wanted: true });
     await ready;
     return answer;

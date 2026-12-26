@@ -77,8 +77,13 @@
     const said = parts && [parts.whole, parts.first, parts.second].every((url) => typeof url === "string");
     return { whole: kept(ENGINE_SEEN_KEY), parts: said ? parts : null };
   })();
-  // This build's engine is in the browser's cache already, one way or the other.
-  const ENGINE_KEPT = ENGINE_HELD.whole === WASM_URL || ENGINE_HELD.parts?.whole === WASM_URL;
+  // This build's engine is in the browser's cache already, whole or in the
+  // two parts this build has it in: the same engine cut for other worlds is
+  // two other files.
+  const ENGINE_CUT = ENGINE_HALVES && ["first", "second"].map((part) => new URL(ENGINE_HALVES[part], here).href);
+  const ENGINE_IN_PARTS = Boolean(ENGINE_CUT && ENGINE_HELD.parts && ENGINE_HELD.whole !== WASM_URL &&
+    [WASM_URL, ...ENGINE_CUT].join() === [ENGINE_HELD.parts.whole, ENGINE_HELD.parts.first, ENGINE_HELD.parts.second].join());
+  const ENGINE_KEPT = ENGINE_HELD.whole === WASM_URL || ENGINE_IN_PARTS;
   const ENGINE_FROM = (() => {
     if (!ENGINE_DELTAS || ENGINE_KEPT) return null;
     const made = (whole, held) => {
@@ -1258,11 +1263,9 @@
   // Moneyball, which plays its columns' futures on copies of the engine before
   // it shows its first figure, and a copy takes all of it.
   const ENGINE_PARTS = (() => {
-    if (!ENGINE_HALVES || LOCAL_DESKTOP_HOST || ENGINE_HELD.whole === WASM_URL) return null;
-    const held = ENGINE_HELD.parts?.whole === WASM_URL;
-    if (!held && (baked === null || PAGE_MODE === "moneyball")) return null;
-    const { first, second, bytes } = ENGINE_HALVES;
-    return { first: new URL(first, here).href, second: new URL(second, here).href, bytes, held };
+    if (!ENGINE_CUT || LOCAL_DESKTOP_HOST || ENGINE_HELD.whole === WASM_URL) return null;
+    if (!ENGINE_IN_PARTS && (baked === null || PAGE_MODE === "moneyball")) return null;
+    return { first: ENGINE_CUT[0], second: ENGINE_CUT[1], bytes: ENGINE_HALVES.bytes, held: ENGINE_IN_PARTS };
   })();
   if (worker && ENGINE_PARTS) worker.postMessage({ engineHalves: ENGINE_PARTS });
   // One file of the bank: gzip the page decodes itself, so it reads the same
@@ -2179,8 +2182,10 @@
     if (loading.held) {
       engineWanted = false;
       if (report.ready) dropEngineNote();
+      // `whole`: the second part was not to be had, and the engine came whole.
+      if (loading.whole) engineHeld();
       const { first, second } = ENGINE_PARTS;
-      try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second })); } catch (_) {}
+      if (!loading.whole) try { localStorage.setItem(ENGINE_PARTS_KEY, JSON.stringify({ whole: WASM_URL, first, second })); } catch (_) {}
     }
     engineSay();
   }

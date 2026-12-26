@@ -206,8 +206,9 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
   assert.ok(!one.told.some((told) => told.wanted));
 }
 
-// A second part that breaks on its way is asked for again. One that is gone,
-// or is another build's, stops only what needs it.
+// A second part that breaks on its way is asked for again. For one that is
+// gone, or is another build's, the whole engine comes, and is asked all the
+// first part was; so it is for a first part that is gone.
 {
   let tries = 0;
   const one = thread({ "first.wasm": first, get "second.wasm"() { return tries++ ? second : 503; } });
@@ -216,12 +217,38 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
   assert.deepEqual(one.told.filter((told) => told.retrying).map(({ behind, attempt, why }) => [behind, attempt, why]),
     [[true, 0, "could not load CIVVIS (503)"]]);
   for (const [sent, why] of [[404, /could not load CIVVIS \(404\)/], [others.second, /unknown import|not (an object|a function)|import/i]]) {
-    const two = thread({ "first.wasm": first, "second.wasm": sent });
+    // Asked for something it needs the rest for, before the engine is in.
+    const whole = later(), two = thread({ "first.wasm": first, "second.wasm": sent, "engine.wasm": whole.promise });
     two.say({ engineHalves: parts() });
     assert.deepEqual([await two.answer(), await two.answer()], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
-    assert.match(await two.answer(LONG), why);
-    assert.ok(two.told.some((told) => told.behind && told.failed));
+    const long = two.answer(LONG), after = two.answer();
+    assert.equal(await settled(long), "waiting");
+    assert.match(two.told.find((told) => told.behind && told.failed).failed, why);
+    whole.done(ENGINE);
+    assert.deepEqual([await long, await after], [{ k: "R", n: 3 }, { k: "C", n: 4 }]);
+    assert.ok(two.told.some((told) => told.behind && told.held && told.whole));
+    // Asked for nothing of the kind: it takes over by itself, where that one was.
+    const late = later(), three = thread({ "first.wasm": first, "second.wasm": sent, "engine.wasm": late.promise });
+    three.say({ engineHalves: parts() });
+    assert.deepEqual(await three.answer(), { k: "C", n: 1 });
+    late.done(ENGINE);
+    while (!three.told.some((told) => told.whole)) await new Promise((next) => setTimeout(next, 5));
+    assert.deepEqual([await three.answer(), await three.answer(LONG)], [{ k: "C", n: 2 }, { k: "R", n: 3 }]);
+    assert.ok(!three.told.some((told) => told.wanted));
+    // The browser said it held both.
+    const four = thread({ "first.wasm": first, "second.wasm": sent, "engine.wasm": ENGINE });
+    four.say({ engineHalves: parts({ held: true }) });
+    assert.deepEqual([await four.answer(LONG), await four.answer()], [{ k: "R", n: 1 }, { k: "C", n: 2 }]);
   }
+  const five = thread({ "first.wasm": 404, "engine.wasm": ENGINE });
+  five.say({ engineHalves: parts() });
+  assert.deepEqual([await five.answer(LONG), await five.answer()], [{ k: "R", n: 1 }, { k: "C", n: 2 }]);
+  assert.deepEqual(five.told.at(-1), { attempt: 0, done: true, held: true });
+  // None of it is to be had.
+  const six = thread({ "first.wasm": first, "second.wasm": 404, "engine.wasm": 404 });
+  six.say({ engineHalves: parts() });
+  assert.deepEqual(await six.answer(), { k: "C", n: 1 });
+  assert.match(await six.answer(LONG), /could not load CIVVIS \(404\)/);
 }
 
 // The next build's engine is made of the parts of this one's a browser holds.

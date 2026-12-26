@@ -1192,6 +1192,16 @@ def check_a_browser_holding_no_engine_takes_it_in_two_parts(dev, port: int) -> N
     # Should that fail, this build's are taken as on a first visit.
     assert [parts["held"] for parts in told()[0]] == [False], told()
 
+    # This engine cut for other worlds is two files this browser has not got.
+    forget_the_visits_before(dev, port)
+    other = {"whole": f"{site}/civvis.wasm", "first": f"{site}/a.wasm", "second": second}
+    dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(json.dumps(other))}), true")
+    visit("partscut")
+    assert [parts["held"] for parts in told()[0]] == [False] and told()[1] == [], told()
+    # A second part that was not to be had, and the whole engine in its place.
+    dev.evaluate("window.engineTells({ behind: true, held: true, whole: true }), true")
+    assert dev.evaluate(seen) == f"{site}/civvis.wasm", dev.evaluate(seen)
+
     # A note this cannot read is no engine held.
     forget_the_visits_before(dev, port)
     dev.evaluate("localStorage.setItem('civvis-engine-parts', '{\"whole\": 7'), true")
