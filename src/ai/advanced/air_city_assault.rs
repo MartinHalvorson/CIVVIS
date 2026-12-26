@@ -867,6 +867,22 @@ impl AdvancedAi {
         self.capture_from_ring(g, pid, uid, cid, None)
     }
 
+    /// Use the same survival threshold for the march and the capture.
+    pub(super) fn air_assault_retained_hp(&self) -> i32 {
+        // `wounded-taker-finishes-the-breach`: a taker down to
+        // BREACH_TAKER_MIN_HP may strike the blow that takes the city. Live
+        // Emperor civvis-20261006T151813Z (game 242) held Tüngliyou at walls
+        // 0 and one health from turn 155 to 158, "city captured false" each
+        // turn, its reserved Pike and Shot beside it at 29 health, one under
+        // the 30 a taker had to keep. The danger at the city is no bar: a
+        // garrison is not a combat target (`DangerField`).
+        if self.wounded_taker_finishes_the_breach {
+            BREACH_TAKER_MIN_HP
+        } else {
+            AIR_ASSAULT_BREACH_TAKER_HP
+        }
+    }
+
     /// With a floor on the required blow, the actual ring step must leave
     /// enough damage on a low roll and enough health on a high reply.
     /// Existing air maneuvers continue to use their observed-board test.
@@ -885,18 +901,7 @@ impl AdvancedAi {
         let mut ring = g.wdisk(target, 1);
         ring.retain(|pos| *pos != target);
         ring.sort_by_key_shared(|pos| (g.wdist(g.units[&uid].pos, *pos), *pos));
-        // `wounded-taker-finishes-the-breach`: a taker down to
-        // BREACH_TAKER_MIN_HP may strike the blow that takes the city. Live
-        // Emperor civvis-20261006T151813Z (game 242) held Tüngliyou at walls
-        // 0 and one health from turn 155 to 158, "city captured false" each
-        // turn, its reserved Pike and Shot beside it at 29 health, one under
-        // the 30 a taker had to keep. The danger at the city is no bar: a
-        // garrison is not a combat target (`DangerField`).
-        let min_hp = if self.wounded_taker_finishes_the_breach {
-            BREACH_TAKER_MIN_HP
-        } else {
-            30
-        };
+        let min_hp = self.air_assault_retained_hp();
         let mut refused = [0usize; 5];
         let mut worst_danger = 0.0_f64;
         for stand in ring {

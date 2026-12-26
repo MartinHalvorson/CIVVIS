@@ -1424,3 +1424,41 @@ fn a_heist_takes_a_work_the_city_houses() {
         assert_eq!(robbed.players[1].counters["great_work:writing"], 3);
     }
 }
+
+#[test]
+fn a_mission_on_offer_is_quoted_with_its_turns_and_its_odds() {
+    let (mut game, _, target, district) = game_with_spy_cities(774_261);
+    let spy = 1;
+    game.spies.insert(
+        spy,
+        Spy {
+            id: spy,
+            owner: 0,
+            level: 0,
+            promotions: Default::default(),
+            city: Some(target),
+            ready_turn: 0,
+            mission: None,
+            sources_city: None,
+            sources_until: 0,
+            captured_by: None,
+        },
+    );
+    let (turns, odds) = game.spy_offer_terms(spy, "siphon_funds", district).unwrap();
+    assert_eq!(turns, 8);
+    let fresh = odds.unwrap();
+    assert!(fresh > 0.0 && fresh < 1.0, "{fresh}");
+    // A better Spy is likelier to succeed.
+    game.spies.get_mut(&spy).unwrap().level = 3;
+    let (_, odds) = game.spy_offer_terms(spy, "siphon_funds", district).unwrap();
+    assert!(odds.unwrap() > fresh);
+    // Gaining sources rolls nothing, so it is quoted no odds.
+    let center = game.cities[&target].pos;
+    assert_eq!(
+        game.spy_offer_terms(spy, "gain_sources", center).unwrap().1,
+        None
+    );
+    assert!(game
+        .spy_offer_terms(spy, "no_such_mission", center)
+        .is_none());
+}
