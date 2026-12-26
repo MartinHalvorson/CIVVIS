@@ -382,20 +382,23 @@ impl Game {
         let on_the_map = |is_there: fn(&AdjYieldNeighborMask) -> bool| {
             bonuses.is_none_or(|bonuses| is_there(&bonuses.neighbors))
         };
-        let partner =
-            match kind {
-                Some(ImpYieldKind::Farm) => Some(names.farm).filter(|_| {
-                    self.tree_effect(pid, names.farm_adjacency_food) > 0.0
-                        || self.tree_effect(pid, names.farm_pair_adjacency_food) != 0.0
-                }),
-                Some(ImpYieldKind::Plantation) => Some(names.hacienda)
-                    .filter(|_| on_the_map(AdjYieldNeighborMask::has_any_hacienda)),
-                Some(ImpYieldKind::FishingBoats) => Some(names.seastead)
-                    .filter(|_| on_the_map(AdjYieldNeighborMask::has_any_seastead)),
-                Some(ImpYieldKind::Pasture) => Some(names.outback_station)
-                    .filter(|_| on_the_map(AdjYieldNeighborMask::has_any_outback)),
-                _ => None,
-            };
+        let farms_pay = || {
+            self.tree_effect(pid, names.farm_adjacency_food) > 0.0
+                || self.tree_effect(pid, names.farm_pair_adjacency_food) != 0.0
+        };
+        let partner = match kind {
+            Some(ImpYieldKind::Farm) => farms_pay().then_some(names.farm),
+            Some(ImpYieldKind::Plantation) => {
+                on_the_map(AdjYieldNeighborMask::has_any_hacienda).then_some(names.hacienda)
+            }
+            Some(ImpYieldKind::FishingBoats) => {
+                on_the_map(AdjYieldNeighborMask::has_any_seastead).then_some(names.seastead)
+            }
+            Some(ImpYieldKind::Pasture) => {
+                on_the_map(AdjYieldNeighborMask::has_any_outback).then_some(names.outback_station)
+            }
+            _ => None,
+        };
         let watered = |buildings: &BuildingTileYields| buildings.fresh_water_tile_food != 0.0;
         Wanted {
             partner,
