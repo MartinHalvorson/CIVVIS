@@ -164,6 +164,28 @@ impl Yields {
         self.food + self.production + self.gold + self.science + self.culture + self.faith
     }
 
+    /// Every yield times `factor`.
+    #[inline]
+    #[must_use]
+    pub fn times(mut self, factor: f64) -> Self {
+        self.scale(factor);
+        self
+    }
+
+    /// Every yield without its fraction.
+    #[inline]
+    #[must_use]
+    pub fn trunc(self) -> Self {
+        Self {
+            food: self.food.trunc(),
+            production: self.production.trunc(),
+            gold: self.gold.trunc(),
+            science: self.science.trunc(),
+            culture: self.culture.trunc(),
+            faith: self.faith.trunc(),
+        }
+    }
+
     #[inline]
     pub fn add_scaled(&mut self, other: Yields, scale: f64) {
         self.food += other.food * scale;
@@ -2697,7 +2719,7 @@ pub struct Rules {
     pub zoc_tables: DerivedAnyCache,
     pub embark_tables: DerivedAnyCache,
     pub worked_yield_tables: DerivedAnyCache,
-    pub district_adj_cache: DerivedAnyCache,
+    pub adjacency_tables: DerivedAnyCache,
     pub tech_civic_era_table: DerivedAnyCache,
     pub amenity_rule_tables: DerivedAnyCache,
     pub cs_type_cache: DerivedAnyCache,
@@ -2817,64 +2839,11 @@ pub struct RuleSheet {
     pub civic_ancestors: SpecMap<BTreeSet<String>>,
     /// Which effect keys each family of specs declares at all.
     pub effect_index: EffectIndex,
-    /// For each district, what each of its adjacency keys counts — in
-    /// `DistrictSpec::adjacency`'s own key order. See [`AdjacencyCount`].
-    ///
-    /// The district adjacency count runs once per (plot, district, key), and
-    /// a settlement scan asks it for nineteen plots at each of ~154 candidate
-    /// sites: about twenty million times in a six-player game. Read from the
-    /// key's text each time, that was a match against two dozen string
-    /// literals, then a hashed district lookup, then for a district key an
-    /// `RwLock` read and a hash to intern it. The keys are fixed when the
-    /// ruleset loads and never change afterwards, so they are read once here.
-    pub district_adjacency_counts: SpecMap<Vec<AdjacencyCount>>,
     /// For each unit, the units that declare they replace it, in
     /// `Rules::units` order. `Game::player_unit_replacement` read every unit
     /// spec to find a civilization's replacement, once per unit kind per
     /// city whenever production was listed; `replaces` is fixed at load.
     pub unit_replacements: SpecMap<Vec<Name>>,
-}
-
-/// What a district adjacency key (`DistrictSpec::adjacency`) counts among
-/// the plot's neighbours. Read from the key's text by
-/// [`Rules::adjacency_count_of`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AdjacencyCount {
-    /// `self`: the plot itself, always one.
-    Itself,
-    /// `river`: one when the plot itself has a river.
-    River,
-    Mountain,
-    /// `forest` or `woods`.
-    Forest,
-    /// `rainforest` or `jungle`.
-    Jungle,
-    NaturalWonder,
-    /// `reef`, which the Great Barrier Reef also is.
-    Reef,
-    GreatBarrierReef,
-    GeothermalFissure,
-    Pamukkale,
-    /// `district`: every standing district or City Center.
-    District,
-    /// Coast and lake tiles, which Civilization VI calls one terrain. No
-    /// district lists it; Indonesia's own rule counts it.
-    Coast,
-    CityCenter,
-    Wonder,
-    /// `coast_resource` or `sea_resource`.
-    SeaResource,
-    StrategicResource,
-    LuxuryResource,
-    Resource,
-    /// `mine`, `quarry`, `lumber_mill`, `plantation` or `farm`: that
-    /// improvement.
-    Improvement(Name),
-    /// A district's name: every standing district of that family, which is
-    /// the one named here.
-    Family(Name),
-    /// A key the engine does not count; it scores zero.
-    Nothing,
 }
 
 /// The effect keys each family of specs actually grants something towards.
@@ -4374,7 +4343,7 @@ impl From<RuleSheet> for Rules {
             zoc_tables: DerivedAnyCache::default(),
             embark_tables: DerivedAnyCache::default(),
             worked_yield_tables: DerivedAnyCache::default(),
-            district_adj_cache: DerivedAnyCache::default(),
+            adjacency_tables: DerivedAnyCache::default(),
             tech_civic_era_table: DerivedAnyCache::default(),
             amenity_rule_tables: DerivedAnyCache::default(),
             cs_type_cache: DerivedAnyCache::default(),
@@ -4766,7 +4735,6 @@ impl Rules {
             rocketry_path: Vec::new(),
             civic_ancestors: SpecMap::default(),
             effect_index: EffectIndex::default(),
-            district_adjacency_counts: SpecMap::default(),
             unit_replacements: SpecMap::default(),
         };
         for (civ, spec) in &rules.civs {
@@ -4859,52 +4827,12 @@ impl Rules {
         rules.index_tech_ancestors();
         rules.civic_ancestors = ancestry(&rules.civics);
         rules.effect_index = rules.build_effect_index();
-        rules.district_adjacency_counts = rules.build_district_adjacency_counts();
         rules.unit_replacements = rules.build_unit_replacements();
         Ok(rules.into())
     }
 }
 
 impl RuleSheet {
-    /// What one district adjacency key counts. The named kinds come first, so
-    /// a key that is both a kind and a district (`city_center`) counts as the
-    /// kind; any other key naming a district counts that district's family.
-    ///
-    /// The district test is `SpecMap::contains_key(&str)`, which probes by
-    /// string hash and does not intern, and every key that passes it was
-    /// already interned as a district id at load, so the `Name::new` below
-    /// cannot hand out a new id for a district.
-    pub fn adjacency_count_of(&self, key: &str) -> AdjacencyCount {
-        match key {
-            "self" => AdjacencyCount::Itself,
-            "river" => AdjacencyCount::River,
-            "mountain" => AdjacencyCount::Mountain,
-            "forest" | "woods" => AdjacencyCount::Forest,
-            "rainforest" | "jungle" => AdjacencyCount::Jungle,
-            "natural_wonder" => AdjacencyCount::NaturalWonder,
-            "reef" => AdjacencyCount::Reef,
-            "great_barrier_reef" => AdjacencyCount::GreatBarrierReef,
-            "geothermal_fissure" => AdjacencyCount::GeothermalFissure,
-            "pamukkale" => AdjacencyCount::Pamukkale,
-            "district" => AdjacencyCount::District,
-            "city_center" => AdjacencyCount::CityCenter,
-            "wonder" => AdjacencyCount::Wonder,
-            "coast_resource" | "sea_resource" => AdjacencyCount::SeaResource,
-            "strategic_resource" => AdjacencyCount::StrategicResource,
-            "luxury_resource" => AdjacencyCount::LuxuryResource,
-            "resource" => AdjacencyCount::Resource,
-            "mine" | "quarry" | "lumber_mill" | "plantation" | "farm" => {
-                AdjacencyCount::Improvement(Name::new(key))
-            }
-            district if self.districts.contains_key(district) => {
-                AdjacencyCount::Family(self.district_family_of(Name::new(district)))
-            }
-            _ => AdjacencyCount::Nothing,
-        }
-    }
-
-    /// Read every district adjacency key once. See
-    /// [`Rules::district_adjacency_counts`].
     /// [`Rules::unit_replacements`].
     fn build_unit_replacements(&self) -> SpecMap<Vec<Name>> {
         let mut replacements: SpecMap<Vec<Name>> = SpecMap::new();
@@ -4937,20 +4865,6 @@ impl RuleSheet {
             people.sort_by_key_shared(|id| (self.great_people[*id].era, *id));
         }
         by_kind
-    }
-
-    fn build_district_adjacency_counts(&self) -> SpecMap<Vec<AdjacencyCount>> {
-        self.districts
-            .iter()
-            .map(|(district, spec)| {
-                let counts = spec
-                    .adjacency
-                    .keys()
-                    .map(|key| self.adjacency_count_of(key))
-                    .collect::<Vec<_>>();
-                (district.to_string(), counts)
-            })
-            .collect()
     }
 
     /// Whether `building` is a wall ([`BuildingSpec::is_wall`]).
