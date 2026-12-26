@@ -2,6 +2,8 @@
 <Context ColorSet="BodyTextCool" Style="FontNormal16" FontStyle="Shadow">
   <GridButton ID="RivalsButton" Size="160,34" Style="TabButton" FontSize="14"
               TextOffset="0,2" String="CIVVIS AI fix" Hidden="1"/>
+  <Label ID="FinalElo" Anchor="R,T" Offset="12,8" Style="FontNormal16" FontStyle="Bold"
+         Color="255,207,112,255" TruncateWidth="170" ConsumeMouse="1" Hidden="1" String=""/>
   <Grid ID="Report" Size="540,430" Anchor="C,C" Style="EventPopupFrame" Hidden="1" ConsumeMouse="1">
     <Box Size="516,406" Anchor="C,C" Color="12,28,43,255"/>
     <Label Anchor="L,T" Offset="32,29" Style="FontNormal14" FontStyle="Bold"
@@ -21,6 +23,19 @@
       <Box Size="3,120" Anchor="L,T" Offset="31,203" Color="226,195,125,255"/>
       <Label ID="HistoryLabel" Anchor="L,T" Offset="48,215" Style="FontNormal14" Color="226,195,125,255" String=""/>
       <Label ID="History" Anchor="L,T" Offset="48,243" Style="FontNormal14" WrapWidth="443" String=""/>
+    </Container>
+    <Container ID="EloTable" Anchor="C,T" Offset="0,198" Size="478,125" Hidden="1">
+      <Box Size="parent,parent" Color="23,47,63,255"/>
+      <Box Offset="147,0" Size="100,125" Color="35,67,79,255"/>
+      <Label Offset="16,9" Style="FontNormal14" Color="176,194,206,255" String="PACE"/>
+      <Label Anchor="R,T" Offset="247,9" Style="FontNormal14" Color="255,207,112,255" String="YOU"/>
+      <Label Anchor="R,T" Offset="125,9" Style="FontNormal14" Color="176,194,206,255" String="PRINCE"/>
+      <Label Anchor="R,T" Offset="16,9" Style="FontNormal14" Color="176,194,206,255" String="DEITY"/>
+      <Box Offset="12,33" Size="454,1" Color="128,215,203,80"/>
+      <Label Offset="16,44" Style="FontNormal16" String="Score[NEWLINE]Science / turn[NEWLINE]Culture / turn"/>
+      <Label ID="EloYou" Align="right" Anchor="R,T" Offset="247,44" Style="FontNormal16" Color="255,207,112,255" String=""/>
+      <Label ID="EloPrince" Align="right" Anchor="R,T" Offset="125,44" Style="FontNormal16" String=""/>
+      <Label ID="EloDeity" Align="right" Anchor="R,T" Offset="16,44" Style="FontNormal16" String=""/>
     </Container>
     <Stack ID="ClockRows" Anchor="L,T" Offset="33,147" StackGrowth="Down" Hidden="1"/>
     <Label ID="Caption" Anchor="C,T" Offset="0,335" Style="FontNormal14" Color="176,194,206,255" String=""/>

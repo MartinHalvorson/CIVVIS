@@ -1713,6 +1713,32 @@ the split, 12 pairs of whole games on GitHub's Macs, all the same games: the sec
 processor time (the middle one; they read from 41% less to 19% more). Records are now kept under the
 compiler and `Cargo.lock`, so a publish that finds none for its crates makes one.
 
+### The record covers every crate (2026-12-25)
+
+`cargo rustc -- <flags>` hands its flags to the last crate only. The four crates split off the
+engine by then had no counters in the build that counts, and neither the record nor the inline
+limits in the one that is published; nor had `serde_json`. They now go to every crate, through
+`CARGO_ENCODED_RUSTFLAGS`: 15,932 functions of a record ran, where 13,545 did. With it,
+`wasm-opt --low-memory-unused`.
+
+One revision, each engine with a record of its own, the same games in both, instructions counted:
+
+| | turns 1 to 100, 3 worlds | whole games, 2 worlds |
+|---|---|---|
+| flags to every crate, the engine once compiled | -1.2, -0.3, 0.0% | |
+| and `--low-memory-unused` | -0.2, 0.0% more | -1.0, -1.1% |
+| a first game, the browser's compiling included | -4.2 to -5.7% | -4.0, -4.1% |
+
+The module goes from 15.4 to 14.8 MB, and from 4.84 to 4.68 MB under brotli.
+
+Link-time optimisation of all the crates as one (`lto = "fat"`) did 0.2 to 1.5% more work with the
+flags on the last crate, and 0.0 to 0.8% more with them on every crate.
+
+A module's work can be counted to within 0.2% on a computer that is busy with other things, where
+its time cannot be told to within 20%: `node --wasm-sync-tier-up` under `/usr/bin/time -l`
+(macOS), one process playing a game three times less one playing it once, halved. The first game of
+a process has the compiling in it.
+
 A record need not be fresh. One made of a revision 118 engine commits newer
 than the engine compiled from it (three days, 13,000 lines) still gave -5.3% of
 the engine's time and -2.4% of all cycles, in the same six pairs.
@@ -5361,3 +5387,35 @@ to .53 in the browser's measure of movement). In Doctor Strange, and in Moneybal
 happens under the opening card. In Moneyball on a laptop the card is gone too soon: an empty map and a
 bare menu are seen for about a third of a second, then the menu moves down by 295 pixels and the board
 comes. Edge of Tomorrow was not looked at.
+
+## The engine in two parts (2026-12-25)
+
+A first visit has its world drawn within a few seconds, and then that world stood still until the last
+byte of a 4.1 MB engine was in. Of that engine a world's first hundred turns call seven tenths. So a
+lane carries its engine a second time in two parts (`beta/engine_halves.mjs`): the world plays once the
+first is in, and the second is fetched behind it. `civvis.wasm` is not changed, and neither is any game.
+
+First visits to `/test` through one line that every file shares, with this page script and engine thread
+in place of the published ones, the engine whole and in two parts by turns; the middle of three visits
+each (Linux runner, Chrome, its processor held to a quarter for the phone and to half for the laptop):
+
+| the world plays | whole | in two parts |
+|---|---:|---:|
+| laptop, 10 Mbit/s | 4.8 s | 3.7 s |
+| phone, 5 Mbit/s | 8.7 s | 6.8 s |
+| phone, 1.6 Mbit/s | 25.7 s | 19.4 s |
+| Doctor Strange, phone, 5 Mbit/s | 8.4 s | 6.4 s |
+
+Turn 20 comes sooner by about the same time (on the laptop 6.4 -> 5.3 s). None of the twelve
+visits in two parts wanted the second before it was in. The first is 2,889 KB in brotli and the second
+1,507 KB, together 6% more than the engine. The three visits after a first one were alike either way.
+
+Three things were weighed:
+
+- What goes first. The functions of the openings' first ten turns alone were 2,372 KB, but a game to turn
+  160 then took 2.7 to 4.5% more engine time. With one long game counted too (2,760 KB) it took the same
+  time, within 0.5%: three seeds, three rounds, the same games answer for answer. The openings are now
+  counted to turn 100, so that a slow line does not outlast them, which is the 2,889 KB above.
+- Whom it is for. On eighteen worlds the first part was not made for, sixteen wanted something of the
+  second before turn 11. So only a visit that opens on one of the baked worlds starts on it.
+- What it costs to publish: 33 s of counting on a four-core runner, and packing the two parts.

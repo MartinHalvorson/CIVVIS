@@ -156,15 +156,36 @@ local function districtOrder(player, city, row, yield, fits)
     return order
 end
 
-local function nextOrder(player, city, queue, plan, settled)
+-- A placed district keeps its plot. A repair can be absent from the list of
+-- new districts. Check the city can start work now, including flood warnings
+-- (ProductionPanel.lua:386-404, 1910-1941, 1996).
+local function canResume(queue, row)
+    local ready, results = queue:CanProduce(row.Hash, false, true)
+    local reasons = results and CityCommandResults and results[CityCommandResults.FAILURE_REASONS]
+    return ready == true and not (reasons and next(reasons))
+end
+
+local function plannedDistrict(player, city, queue, row, yield, district, idle)
+    if district then
+        if not idle or district:GetType() ~= row.Index then return end
+        if read(district, "IsComplete", true) and not read(city:GetDistricts(), "IsPillaged", false, row.Index) then return end
+    elseif not canMake(queue, row) then return end
+    if read(queue, "HasBeenPlaced", false, row.Hash) then
+        if idle and canResume(queue, row) then return buildOrder(row, "DISTRICT") end
+    elseif not district then
+        return districtOrder(player, city, row, yield)
+    end
+end
+
+local function nextOrder(player, city, queue, plan, settled, idle)
     local has = {}
-    for _, district in city:GetDistricts():Members() do has[districtBase[district:GetType()]] = true end
+    for _, district in city:GetDistricts():Members() do has[districtBase[district:GetType()]] = district end
     for _, name in ipairs(plan) do
         for _, choice in ipairs(cityChoices[name] or {}) do
             if choice.kind == "BUILDING" then
                 if canMake(queue, choice.row) then return buildOrder(choice.row, "BUILDING") end
-            elseif settled and not has[name] and canMake(queue, choice.row) then
-                local order = districtOrder(player, city, choice.row, neighborYield[name])
+            elseif settled then
+                local order = plannedDistrict(player, city, queue, choice.row, neighborYield[name], has[name], idle)
                 if order then return order end
             end
         end
@@ -199,10 +220,7 @@ local function canBuildPort(site, port)
     if not site.pillaged then return canMake(site.queue, port) end
     -- Only interrupt work that can wait for a school. Keep soldiers even in peace.
     if site.now and site.now ~= 0 and not canWait(site.now, true) then return false end
-    if not read(site.queue, "HasBeenPlaced", false, port.Hash) then return false end
-    local ready, results = site.queue:CanProduce(port.Hash, false, true)
-    local reasons = results and CityCommandResults and results[CityCommandResults.FAILURE_REASONS]
-    return ready == true and not (reasons and next(reasons))
+    return read(site.queue, "HasBeenPlaced", false, port.Hash) and canResume(site.queue, port)
 end
 
 -- What a Spaceport still takes. A repair starts with three quarters done (52 of 54
@@ -707,6 +725,81 @@ local function compete(player, taken, atWar)
     end
 end
 
+-- Ask about the strongest ranged units first, including unique replacements.
+-- The production panel checks both listing and current availability for the
+-- standard formation (ProductionPanel.lua:2119-2138).
+local rangedUnits
+local function rangedChoices()
+    if rangedUnits then return rangedUnits end
+    rangedUnits = {}
+    for row in GameInfo.Units() do
+        if row.Domain == "DOMAIN_LAND" and row.PromotionClass == "PROMOTION_CLASS_RANGED" and row.RangedCombat then
+            rangedUnits[#rangedUnits+1] = row
+        end
+    end
+    table.sort(rangedUnits, function(a, b)
+        if a.RangedCombat ~= b.RangedCombat then return a.RangedCombat > b.RangedCombat end
+        return a.Hash < b.Hash
+    end)
+    return rangedUnits
+end
+
+-- Training the first Crossbowman also upgrades the shots of every walled city.
+-- Ask the city itself, since the unit that set the mark may have died long ago
+-- (UnitPanel.lua:2322-2326). A city whose walls fell reports zero, so check
+-- the others. Count stronger units already in production.
+local function strengthenStrikes(player, taken)
+    local districts = read(player, "GetDistricts")
+    if not (districts and districts.Members and DefenseTypes and DefenseTypes.DISTRICT_OUTER) then return end
+    local strength = 0
+    for _, district in districts:Members() do
+        local row = GameInfo.Districts[district:GetType()]
+        if row and row.CityCenter and read(district, "GetMaxDamage", 0, DefenseTypes.DISTRICT_OUTER) > 0 then
+            local strike = read(district, "GetAttackStrength")
+            if type(strike) == "number" and strike > strength then strength = strike end
+        end
+    end
+    if strength == 0 then return end
+    local free = {}
+    for _, city in player:GetCities():Members() do
+        local queue = city:GetBuildQueue()
+        local current = queue:GetCurrentProductionTypeHash()
+        local unit = current and GameInfo.Units[current]
+        if unit and unit.Domain ~= "DOMAIN_AIR" and unit.UnitType ~= "UNIT_GIANT_DEATH_ROBOT" then
+            strength = math.max(strength, unit.RangedCombat or 0)
+        end
+        -- Leave walls, soldiers, civilian work and space projects in place.
+        local building = current and GameInfo.Buildings[current]
+        local project = current and GameInfo.Projects[current]
+        if not taken[city:GetID()] and (not current or current == 0 or canWait(current, true)
+                and not (project and project.OuterDefenseRepair)
+                and (not building or (building.OuterDefenseHitPoints or 0) == 0)) then
+            free[#free+1] = city
+        end
+    end
+    if #free == 0 then return end
+    -- A whole tier of improvement, within six turns on Online speed.
+    local limit = 6 * speedCost() / 50
+    local best, choice, turns
+    for _, row in ipairs(rangedChoices()) do
+        if row.RangedCombat < strength + 10 or choice and row.RangedCombat < choice.RangedCombat then break end
+        local ask = {Hash = {UnitType = row.Hash, MilitaryFormationType = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION}}
+        for _, city in ipairs(free) do
+            local queue = city:GetBuildQueue()
+            if canMake(queue, ask) then
+                local time = read(queue, "GetTurnsLeft", 0, row.Hash)
+                if time > 0 and time <= limit and (not best or time < turns or time == turns and city:GetID() < best:GetID()) then
+                    best, choice, turns = city, row, time
+                end
+            end
+        end
+    end
+    if best then
+        taken[best:GetID()] = true
+        CityManager.RequestOperation(best, CityOperationTypes.BUILD, buildOrder(choice, "UNIT"))
+    end
+end
+
 -- One city builds the Spaceport and nearly every launch, and most rivals end up in that
 -- race whatever they opened with. From Apprenticeship until Rocketry the city that is to do
 -- it gets its Industrial Zone, Workshop, Factory and power plant before work that can wait,
@@ -741,8 +834,8 @@ local function directCities(id, lane, job, support)
     cityTypes()
     local taken, ports = {}, {}
     if job == "PORT" or job == "LAUNCH" or job == "RESEARCH" then spaceProgram(player, taken, ports) end
-    -- A rival that must defend itself keeps its own choices, all but the space race.
     local guard = support == "GUARD"
+    if guard and job ~= "LASER" then strengthenStrikes(player, taken) end
     local diplo, atWar = player:GetDiplomacy(), false
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
@@ -789,8 +882,8 @@ local function directCities(id, lane, job, support)
         if not order and not guard and not taken[city:GetID()] and (idle or others or canWait(current, atWar)) then
             local port = ports[city:GetID()]
             order = port and portBarrier(port, queue)
-                or nextOrder(player, city, queue, idle and (cityPlans[lane] or otherPlan) or schools, settled)
-                or here and nextOrder(player, city, queue, sitePlan, settled)
+                or nextOrder(player, city, queue, idle and (cityPlans[lane] or otherPlan) or schools, settled, idle)
+                or here and nextOrder(player, city, queue, sitePlan, settled, idle)
         end
         if not order and (science or engineer) and not taken[city:GetID()] and current ~= campus.Hash and current ~= zone.Hash
             and (idle or canWait(current, atWar) and (safe or not GameInfo.Units[current])) then

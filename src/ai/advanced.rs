@@ -8013,6 +8013,9 @@ pub struct AdvancedAi {
     /// `production-first`: this turn's Builder jobs and the turn they were
     /// read on, dropped when one is done.
     production_first_jobs: Option<(u32, Vec<production_first::Job>)>,
+    /// `religion-founder-heads-for-the-ocean`: see
+    /// `advanced/religion_founder_heads_for_the_ocean.rs`. Off by default.
+    religion_founder_heads_for_the_ocean: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -9853,6 +9856,9 @@ mod culture_work_purchase;
 
 /// A stronger rival that leads the Culture race is fought before it wins.
 mod culture_leader_war;
+/// A Culture seat behind in a duel leaves it for the World Congress: see
+/// `advanced/culture_leaves_for_congress.rs`.
+mod culture_leaves_for_congress;
 /// `diplo-seat-claims-the-competition`: see
 /// `advanced/diplo_competition_claim.rs`.
 mod diplo_competition_claim;
@@ -11690,6 +11696,7 @@ impl AdvancedAi {
             pillaged_districts_repair_first: false,
             queue_claim_turns: BTreeMap::new(),
             religious_veto_defence_2: false,
+            religion_founder_heads_for_the_ocean: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -12024,11 +12031,12 @@ impl AdvancedAi {
         self.seat_city_pace = true;
     }
 
-    /// `gene_screen --assigned-lanes-stay`: a seat assigned Religion, Science or
-    /// Diplomacy never leaves it for a race that looks better, which a live board
-    /// already rules out (`advanced/adaptive_early_victory.rs`,
+    /// `gene_screen --assigned-lanes-stay`: a seat assigned Religion, Science,
+    /// Culture or Diplomacy never leaves it for a race that looks better, which a
+    /// live board already rules out (`advanced/adaptive_early_victory.rs`,
     /// `advanced/science_leaves_for_culture.rs`,
-    /// `advanced/congress_leaves_for_culture.rs`), and one assigned Domination
+    /// `advanced/congress_leaves_for_culture.rs`,
+    /// `advanced/culture_leaves_for_congress.rs`), and one assigned Domination
     /// leaves only at the live clock (`advanced/stalled_conquest_takes_science.rs`).
     pub fn set_keeps_its_assignment(&mut self) {
         self.keeps_its_assignment = true;
@@ -24094,6 +24102,9 @@ mod adopted_faith_balance;
 
 mod air_campaign;
 
+/// `religion-founder-heads-for-the-ocean`: see
+/// `advanced/religion_founder_heads_for_the_ocean.rs`.
+mod religion_founder_heads_for_the_ocean;
 mod religion_prophet_queue;
 /// `religion-seat-charts-the-rivals`: see
 /// `advanced/religion_seat_charts_the_rivals.rs`.

@@ -1,10 +1,9 @@
 //! [`Game::housed_great_works_with_extra`] prices each slot once and skips
 //! passes that cannot change what is housed, and
-//! [`Game::great_work_slots`] passes over buildings with no slots before it
-//! asks about their district. Both must answer exactly as the versions they
-//! replaced, which are kept here verbatim as the reference, on boards with
-//! more works than slots, fewer, and exactly as many; with idle and pillaged
-//! buildings; in the modern era, where a city's own buildings change its
+//! [`Game::great_work_slots`] passes over buildings with no slots. Both must
+//! answer exactly as the plain versions kept here as the reference, on boards
+//! with more works than slots, fewer, and exactly as many; with idle and
+//! pillaged buildings, whose slots are open like any other; in the modern era, where a city's own buildings change its
 //! multiplier; and with a work about to be added.
 use super::*;
 
@@ -20,10 +19,7 @@ fn reference_slots(game: &Game, pid: usize) -> Vec<(u32, String)> {
                 ));
             }
         }
-        for building in city.buildings.iter().filter(|building| {
-            !city.pillaged_buildings.contains(*building)
-                && game.building_district_is_active(city, building)
-        }) {
+        for building in &city.buildings {
             for (kind, count) in &game.rules.buildings[building].great_work_slots {
                 slots.extend(std::iter::repeat_n(
                     (city.id, kind.clone()),

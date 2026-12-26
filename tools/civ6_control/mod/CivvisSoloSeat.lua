@@ -16,6 +16,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- is a person reading an offer (single-20261224T091016Z t30 took one off their screen),
 	-- and what else is left open CivvisSoloMark.lua sees to.
 	CivvisControlConfig.OrphanSessionSeconds = math.huge;
+	-- While loading, this rival receives no ticks. Its first activated
+	-- turn can publish the board immediately. Survey the seat on that
+	-- same call so the first decision has the ruleset and player id.
+	CivvisControlConfig.StartAfterTicks = CivvisControlConfig.StartAfterTicks or 1;
 	CivvisSolo = { seat = tonumber(CivvisControlConfig.HotseatSeat), shipped = {
 		Game = Game, Events = Events, UI = UI, GameConfiguration = GameConfiguration,
 		DiplomacyManager = DiplomacyManager, DealManager = DealManager } };

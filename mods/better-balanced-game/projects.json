@@ -8,6 +8,7 @@
   "convert_reactor_to_oil": {
     "tech": "refining"
   },
+  "cothon_capital_move": null,
   "manhattan_project": {
     "cost": 1500
   }

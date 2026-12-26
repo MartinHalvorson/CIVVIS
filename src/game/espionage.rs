@@ -63,7 +63,12 @@ impl Game {
             .values()
             .filter(|unit| unit.owner == pid && unit.kind == "spy")
             .count();
-        agents.max(units)
+        let travelling = if pid == MIRRORED_SEAT {
+            self.observed_spies_travelling.unwrap_or(0).max(0) as usize
+        } else {
+            0
+        };
+        agents.max(units) + travelling
     }
 
     pub fn spy_capacity(&self, pid: usize) -> i64 {
