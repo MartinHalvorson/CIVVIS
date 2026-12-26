@@ -4704,6 +4704,7 @@ pub struct AdvancedAi {
     /// The Settler of `far_refuge` and its site.
     far_refuge_target: Option<(u32, Pos)>,
     far_refuge_search: Option<(u32, Pos, u32)>,
+    far_refuge_wait: (u32, Pos, u32),
     /// The delegated city governor's own Builder quota ahead of the
     /// Monument, the Settler and the military floor. Opt-in gene
     /// `builder-before-the-army`; see `BasicAi::builder_before_the_army`.

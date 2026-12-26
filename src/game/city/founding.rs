@@ -68,38 +68,12 @@ impl City {
 
 impl Game {
     pub(crate) fn found_city_for(&mut self, pid: usize, pos: Pos, name: Option<String>) -> u32 {
-        self.note_far_founding(pid, pos);
         let (cid, for_the_crown) = self.raise_city(pid, pos, name);
         self.compare_district_families_for_a_new_city(pid);
         if for_the_crown {
             self.grant_strongest(pid, pos, |class| class == "melee");
         }
         cid
-    }
-
-    /// Experiment only: the first city this seat founds from turn 45 on that is 10 tiles or
-    /// more from every rival major, by the true board.
-    fn note_far_founding(&mut self, pid: usize, pos: Pos) {
-        if self.turn < 45 || !self.is_handicap_exempt(pid) || self.players[pid].counters.contains_key("refuge:turn") {
-            return;
-        }
-        let least = |ours: bool| {
-            self.cities
-                .values()
-                .filter(|c| (c.owner == pid) == ours && (ours || !self.players[c.owner].is_minor))
-                .map(|c| self.wdist(c.pos, pos))
-                .min()
-                .unwrap_or(99)
-        };
-        let (home, rival) = (least(true), least(false));
-        if rival >= 10 {
-            for (key, value) in [("refuge:turn", self.turn as i32), ("refuge:home", home), ("refuge:rival", rival)] {
-                self.players[pid].counters.entry(key.into()).or_insert(0);
-                if let Some(slot) = self.players[pid].counters.get_mut(key) {
-                    *slot = i64::from(value);
-                }
-            }
-        }
     }
 
     /// Place a city for `pid` at `pos`.

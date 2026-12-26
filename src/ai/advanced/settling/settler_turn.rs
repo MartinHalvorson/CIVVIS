@@ -30,20 +30,17 @@ impl AdvancedAi {
     fn advanced_settler_step_traced(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let current = g.units[&uid].pos;
         self.refresh_settler_memory(g, pid, uid, current);
-        let to_refuge = self.far_refuge_takes(g, pid, uid);
-        if let Some(acted) = self.settler_seeks_safety(g, pid, uid, current, to_refuge) {
+        if let Some(acted) = self.far_refuge_step(g, pid, uid) {
+            return acted;
+        }
+        if let Some(acted) = self.settler_seeks_safety(g, pid, uid, current) {
             return acted;
         }
         if !g.cities.values().any(|city| city.owner == pid) {
             return self.first_settler_step(g, pid, uid, current);
         }
-        if let Some(acted) = self.far_refuge_search_step(g, pid, uid) {
+        if let Some(acted) = self.late_settler_step(g, pid, uid) {
             return acted;
-        }
-        if !self.is_far_refuge_settler(uid) {
-            if let Some(acted) = self.late_settler_step(g, pid, uid) {
-                return acted;
-            }
         }
         let visible = self.battlefront_visibility(g, pid);
         let Some(target) = self.choose_settler_target(g, pid, uid, current, &visible) else {
@@ -150,7 +147,6 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
         current: Pos,
-        to_refuge: bool,
     ) -> Option<bool> {
         if self.capital_founds_before_it_flees_step(g, pid, uid)
             || self.settler_founds_for_shelter(g, pid, uid)
@@ -166,11 +162,8 @@ impl AdvancedAi {
                 return Some(acted);
             }
         }
-        // A city under siege is no shelter for the Settler that has to outlive it.
-        if !to_refuge {
-            if let Some(acted) = self.settler_shelters_from_the_war_step(g, pid, uid) {
-                return Some(acted);
-            }
+        if let Some(acted) = self.settler_shelters_from_the_war_step(g, pid, uid) {
+            return Some(acted);
         }
         if let Some(home) = self.early_settler_homeward_target(g, uid) {
             return Some(self.return_early_settler_home(g, pid, uid, home));
@@ -741,15 +734,20 @@ impl AdvancedAi {
     ///
     /// The worth of the site is read first, because the city changes the land that it is
     /// read from. The journal claims a city only after the game has founded it.
-    fn settler_founds_here(&mut self, g: &mut Game, pid: usize, uid: u32, current: Pos) -> bool {
+    pub(in crate::ai::advanced) fn settler_founds_here(&mut self, g: &mut Game, pid: usize, uid: u32, current: Pos) -> bool {
         let capital = !g.cities.values().any(|city| city.owner == pid);
         self.settler_targets.remove(&uid);
         let worth = self.settle_value(g, pid, current);
         let yielded = self.hidden_border_yield_before_founding(g, pid, current);
         let fogged = self.fog_yield_before_founding(g, pid, current);
         let founded = g.apply(pid, &Action::FoundCity { unit: uid }).is_ok();
-        if founded && super::super::far_refuge::FAR_REFUGE.get().is_some() && g.turn >= 75 && g.is_handicap_exempt(pid) {
-            eprintln!("REFUGE founded {} turn {} pid {pid} unit {uid} rival {} refuge {}", g.players[pid].civ, g.turn, Self::far_refuge_rival_distance(g, pid, current), self.far_refuge_target == Some((uid, current)));
+        if founded && self.far_refuge_target == Some((uid, current)) {
+            let rival = Self::far_refuge_rival_distance(g, pid, current);
+            let home = g.player_city_ids(pid).iter().map(|city| g.wdist(g.cities[city].pos, current)).filter(|far| *far > 0).min().unwrap_or(0);
+            for (key, value) in [("refuge:turn", g.turn as i32), ("refuge:home", home), ("refuge:rival", rival)] {
+                *g.players[pid].counters.entry(key.into()).or_insert(0) = i64::from(value);
+            }
+            eprintln!("REFUGE founded {} turn {} home {home} rival {rival}", g.players[pid].civ, g.turn);
         }
         if founded {
             self.note_hidden_border_founding(current, yielded);
