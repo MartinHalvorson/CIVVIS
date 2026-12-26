@@ -412,6 +412,7 @@ const RAILROAD_RESOURCE_RESERVE: f64 = 4.0;
 type PlotPurchaseCandidate = (f64, std::cmp::Reverse<(u32, Pos)>, Action);
 
 mod advanced;
+pub use advanced::far_refuge::FAR_REFUGE;
 /// Enemy attack envelopes: where the enemy can strike next turn. See
 /// `ai/attack_envelopes.rs`.
 mod attack_envelopes;

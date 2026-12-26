@@ -4707,6 +4707,9 @@ pub struct AdvancedAi {
     /// One supply colony chosen by an otherwise untargeted Settler. Its
     /// guarded permission is rechecked while the ordinary escort walks it.
     air_resource_colony_target: Option<(u32, Pos)>,
+    /// The Settler of `far_refuge` and its site.
+    far_refuge_target: Option<(u32, Pos)>,
+    far_refuge_search: Option<(u32, Pos, u32)>,
     /// The delegated city governor's own Builder quota ahead of the
     /// Monument, the Settler and the military floor. Opt-in gene
     /// `builder-before-the-army`; see `BasicAi::builder_before_the_army`.
@@ -9604,6 +9607,7 @@ mod air_city_assault;
 mod air_resource_allocation;
 mod air_resource_builders;
 mod air_resource_colony;
+pub mod far_refuge;
 mod air_resource_settlement;
 mod air_surge;
 /// `air-surge-holds-its-queue`: see `advanced/air_surge_holds_its_queue.rs`.
@@ -11437,6 +11441,12 @@ impl AdvancedAi {
             .collect();
         self.air_resource_colony_target = self
             .air_resource_colony_target
+            .and_then(|(uid, site)| map.get(&uid).map(|new| (*new, site)));
+        self.far_refuge_search = self
+            .far_refuge_search
+            .and_then(|(uid, at, since)| map.get(&uid).map(|new| (*new, at, since)));
+        self.far_refuge_target = self
+            .far_refuge_target
             .and_then(|(uid, site)| map.get(&uid).map(|new| (*new, site)));
         self.wonder_clearance = self
             .wonder_clearance
@@ -18284,7 +18294,8 @@ impl AdvancedAi {
                     .is_some_and(|(source, reserved)| *source == cid && reserved == item)
             });
             let air_resource_colony_commitment =
-                self.air_resource_colony_queue_committed(g, pid, cid, plan);
+                self.air_resource_colony_queue_committed(g, pid, cid, plan)
+                    || self.far_refuge_queue_committed(g, pid, cid, plan);
             // A founder's Faith building or replacement Holy Site has not
             // banked its first hammer yet; ordinary rescoring lets it start.
             let faith_building_commitment = committed.as_ref().is_some_and(|(_, item)| {
@@ -19317,6 +19328,7 @@ impl AdvancedAi {
         let _ = preview.culture_faith_hold_the_slots(&mut board, pid);
         if !incoming_settler {
             preview.reserve_air_resource_colony(&mut board, pid, &plan);
+            preview.claim_far_refuge(&mut board, pid, &plan);
         }
         // `hint-runs-the-claims`: the idle-queue claims see the cleared queue
         // first, as they do on the main path. See

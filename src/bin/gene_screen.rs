@@ -2248,6 +2248,12 @@ struct Row {
     /// Accepted promotions changed by `siege-promotions-open-the-walls`.
     #[serde(default)]
     siege_wall_promotions: i64,
+    /// Experiment only: turn, tiles to home and to the nearest rival of the first far city.
+    #[serde(default)]
+    refuge: [i64; 3],
+    /// Experiment only: home, rival, same land, charted of the gift.
+    #[serde(default)]
+    gift: [i64; 4],
     #[serde(default)]
     settlers_captured: i64,
     /// Settlers this seat lost to a barbarian capture: the live ladder's
@@ -3720,6 +3726,8 @@ fn row_for_seat(
         campaign_captures: counter("campaign:taken"),
         campaign_pillages: counter("campaign:pillaged"),
         siege_wall_promotions: counter("siege-promotions:walls"),
+        gift: ["gift:home", "gift:rival", "gift:same-land", "gift:charted"].map(|key| counter(key)),
+        refuge: ["refuge:turn", "refuge:home", "refuge:rival"].map(|key| counter(key)),
         settlers_captured: counter("captured:settler"),
         builders_captured: counter("captured:builder"),
         settlers_lost_to_barbarians: Some(counter("lost_to_barbarians:settler")),
@@ -8817,6 +8825,8 @@ mod tests {
             campaign_captures: 0,
             campaign_pillages: 0,
             siege_wall_promotions: 0,
+            refuge: [0; 3],
+            gift: [0; 4],
             settlers_captured: 0,
             builders_captured: 0,
             settlers_lost_to_barbarians: None,

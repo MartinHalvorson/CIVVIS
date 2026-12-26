@@ -91,6 +91,14 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--gift-far-city") {
         let _ = civvis::game::FAR_CITY_GIFT.set(number(args, "--gift-far-city", 110) as u32);
     }
+    if present(args, "--gift-near") {
+        let _ = civvis::game::FAR_CITY_NEAR.set(());
+    }
+    // Experiment only: see `far_refuge`.
+    if let Some(at) = args.iter().position(|a| a == "--far-refuge") {
+        let numbers: Vec<i32> = args[at + 1].split(',').map(|n| n.parse().unwrap()).collect();
+        let _ = civvis::ai::FAR_REFUGE.set(numbers.try_into().unwrap());
+    }
     // See `ASSIGNED_LANES_STAY`.
     if present(args, "--assigned-lanes-stay") {
         let _ = ASSIGNED_LANES_STAY.set(());
