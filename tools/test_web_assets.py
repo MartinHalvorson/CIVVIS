@@ -2819,6 +2819,24 @@ for (const governor of Object.values(RULES.governors))
   for (const spec of [governor, ...Object.values(governor.promotions)])
     for (const effect of Object.keys(spec.effects)) assert.ok(GOVERNOR_EFFECTS[effect], effect);
 assert.deepEqual(governorEffects({harvest_pct: 50}), ["+50% yields from harvests and removed features"]);
+// A city-state's card has the quest it set.
+const metPlayer = () => true, legalFor = () => [];
+Object.assign(state, {me: {envoys: [[1, 1]], envoys_free: 1, city_state_quests:
+  [{city_state: 1, description: "Train an Archer."}]}});
+state.players.push({id: 1, civ: "Zanzibar", is_minor: true, alive: true, cs_type: "trade", suzerain: null});
+assert.match(empireCityStates(), /1 envoy unspent[^]*Quest, for an Envoy: Train an Archer\./);
+// With every slot full, the cards in hand are not said to be slotted.
+const gameFinished = () => over, currentPolicyLedger = () => null, emptyPolicySlots = () => 0;
+const policySlotOf = () => "military", policySpec = () => ({}), policyWorthHtml = () => "";
+let over = false;
+RULES.governments = {chiefdom: {civic: "code_of_laws"}, oligarchy: {civic: "political_philosophy"}};
+Object.assign(state.me, {government: "chiefdom", civics: ["code_of_laws"], policy_slots: {military: 1},
+  policies: ["discipline"], available_policies: ["discipline", "survey"]});
+assert.match(empireGovernment(), /No other government is unlocked yet[^]*1 unlocked[^]*Every slot that could take one is full/);
+state.me.civics.push("political_philosophy");
+assert.match(empireGovernment(), /cannot be changed right now/);
+over = true;
+assert.match(empireGovernment(), /The game is over/);
 console.log("player screen checks passed");
 """
 
@@ -2843,7 +2861,8 @@ class PlayerScreens(unittest.TestCase):
         title_case = next(line for line in source.splitlines() if line.startswith("function titleCase("))
         effects = source[source.index("const GOVERNOR_EFFECTS = {"):]
         code = "\n".join([title_case, block("function studyName("), effects[:effects.index("\n};\n") + 4],
-                          block("function governorEffects("), block("function empireGreatWorks(")])
+                          block("function governorEffects("), block("function empireGreatWorks("),
+                          block("function empireCityStates("), block("function empireGovernment(")])
         script = (PLAYER_SCREEN_SCENARIOS.replace("__RULES__", json.dumps(catalog))
                   .replace("__CODE__", code))
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)

@@ -4,8 +4,8 @@
 //! (`turn`, `kind`, `subject`, `verb`, `x`, `y`, and `frame` if there is one), and the
 //! run's own `events.jsonl`. The one line it prints compares our verdicts with the mod's
 //! `orders_reported` for the same turns, also for a run from before the checks existed.
-//! It replays no tiles, so failures that only the tile could disprove are counted apart
-//! as `plot_bound`.
+//! It reads same-turn tile deltas for raids, but does not reconstruct the full map.
+//! Failures that may need that map are counted apart as `plot_bound`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
