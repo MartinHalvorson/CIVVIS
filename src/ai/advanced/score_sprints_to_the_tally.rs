@@ -503,7 +503,7 @@ impl AdvancedAi {
                 })
             })
             .collect();
-        for kind in g.rules.great_people_by_kind.keys() {
+        for kind in g.great_person_classes().map(Name::as_str) {
             if !g.great_person_class_offered_now(pid, kind) {
                 continue;
             }

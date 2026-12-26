@@ -54,7 +54,7 @@ impl AdvancedAi {
             && g.players[rival].is_major()
             && g.has_met(pid, rival)
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
-            && !super::battle_planner::mirrored_board(g, pid)
+            && !self.plays_as_a_live_seat(g, pid)
             && ((Self::has_more_bonuses(g, pid, rival)
                 && Self::another_is_no_stronger(g, pid, rival))
                 || Self::runs_away(g, rival))

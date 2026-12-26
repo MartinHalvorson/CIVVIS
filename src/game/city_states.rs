@@ -1537,9 +1537,6 @@ impl Game {
             }
             masks
         };
-        if Arc::strong_count(&self.rules) <= 1 {
-            return (minor_alive_mask, compute());
-        }
         let rules_ptr = Arc::as_ptr(&self.rules);
         let kind_masks = CS_KIND_MASKS_TLS.with(|cell| {
             let mut slots = cell.borrow_mut();

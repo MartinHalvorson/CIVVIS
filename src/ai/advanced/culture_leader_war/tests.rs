@@ -43,6 +43,17 @@ fn seat() -> AdvancedAi {
 }
 
 #[test]
+fn a_bench_seat_that_plays_as_a_live_one_leaves_the_leader_alone() {
+    let mut g = board(4);
+    tourists(&mut g, 30, 40);
+    let mut ai = seat();
+    assert_eq!(ai.culture_leader_race(&g, 0, 1), Some(75));
+    ai.set_keeps_its_assignment();
+    assert_eq!(ai.culture_leader_race(&g, 0, 1), None);
+    assert!(!ai.culture_leader_bars_pact(&g, 0, 1));
+}
+
+#[test]
 fn a_quarter_of_the_race_is_war_and_the_first_visitor_ends_friendship() {
     let mut g = board(4);
     let ai = seat();
