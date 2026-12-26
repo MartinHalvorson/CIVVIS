@@ -10911,6 +10911,30 @@ The first state after a founding often still shows the old prices (82 of 138), s
 those are left out of the last row. The other rules on the list: aircraft and robots
 in a city's Strength are done (#9952), and the rest is being checked.
 
+## Units nobody trained (2026-12-26)
+
+The price of a Settler, a Builder, a Naturalist, a Rock Band and the religious units
+rises with each one before it. The game counts every such unit that a city makes or
+is given. CIVVIS counted those trained and bought. The next menu price after a unit
+had appeared, in the 200 newest suitable games without a rule-changing mod:
+
+| A unit appears | Builder | Settler |
+|---|---|---|
+| trained | up 4,428, the same 8 | up 1,838, the same 6 |
+| free, in a city its owner held | up 282, the same 0 | up 61, the same 0 |
+| free, in a city just founded (Ancestral Hall) | up 47, the same 0 | none seen |
+| taken with a conquered city | up 0, the same 11 | up 0, the same 2 |
+| taken outside a city | up 0, the same 127 | up 0, the same 34 |
+
+Bought ones go up too, once those captured on the turn of another purchase are told
+apart: 9 of 9 Settlers that appeared in a city, and none of 18 that did not.
+
+**A village's unit appears in the nearest city.** The shipped rewards are
+`MODIFIER_SINGLE_CITY_GRANT_UNIT_IN_NEAREST_CITY`, and the Scout's names the class: the
+strongest unit of it that the player can train. While a unit of ours stood on a known
+village, the free Builder was in a city 25 times of 25 and the free Scout 24 of 24.
+CIVVIS put them beside the village, and always a Scout.
+
 ## When a district's price is compared again (2026-12-26)
 
 A specialty district is 40% cheaper (the Government Plaza and Diplomatic Quarter 25%)
