@@ -78,13 +78,6 @@ impl AdvancedAi {
         self.culture_seat_allies_on()
     }
 
-    /// Whether this seat's alliance orders reach the host: the live orders
-    /// binary keeps them off the Diplomatic lane only when this is true and
-    /// the plan's lane is Culture or Science.
-    pub fn seat_allies_armed(&self) -> bool {
-        self.seat_allies_on()
-    }
-
     /// Whether `other` is never a partner under either seat gene: the
     /// strongest science rival or a rival that has landed a space project,
     /// and on a Culture seat the rival with the most domestic tourists. On a

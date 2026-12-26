@@ -5642,6 +5642,18 @@ expect(looked({t0:0, duration:3000, rate:4}) === "0,2000,2700,6700",
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
 
 
+class AMapLensSaysItsKey(unittest.TestCase):
+    def test_every_map_lens_names_the_key_that_opens_it(self):
+        """Settler alone wore a "4", which on a phone read as a count."""
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        keys = dict(re.findall(r'key: "(\d)", spectator: true, run: \(\) => setMapLens\("(\w+)"\)', app))
+        self.assertEqual(len(keys), 9)
+        for key, lens in keys.items():
+            title = re.search(rf'data-map-lens="{lens}"[^>]*title="([^"]*)"', page)[1]
+            self.assertTrue(title.endswith(f" ({key})"), title)
+
+
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class TheSolarSystemIsUnderTheRealEarthOnly(unittest.TestCase):
     """The Moon, Mars, the Sun's planets and the real stars stand over the real Earth.

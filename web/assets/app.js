@@ -2918,7 +2918,7 @@ const PLAYER_HUD_HEAD_LABELS = {
 // One heading cell per visible column. Every head carries the key of the
 // column it stands for; the seam bars, the reorder gesture and the content
 // fit all find a column through that one attribute.
-function playerHudColumnHead(column) {
+function playerHudColumnHead(column, _at, shown) {
   const attrs = `data-hud-col="${column.key}"`;
   // The row lock's heading is the panel's own drag handle, exactly where the
   // old fixed lock track kept it. It moves the whole standings panel, so it
@@ -2939,10 +2939,12 @@ function playerHudColumnHead(column) {
       `title="Global view · see everyone with full map visibility" ` +
       `aria-label="Global view: see everyone with full map visibility">Global</button></span>`;
   }
-  const [label, title, extra] = PLAYER_HUD_HEAD_LABELS[column.key];
+  let [label, title, extra] = PLAYER_HUD_HEAD_LABELS[column.key];
   const classes = column.block === "stats"
     ? `hud-head-cell hud-head-stat ${column.key}`
     : `hud-head-cell hud-head-identity${extra ? ` ${extra}` : ""}`;
+  // "Now" is read against "Start": with that column away, it names what it counts.
+  if (column.key === "win" && !shown.some(other => other.key === "win_start")) label = "WIN %";
   return playerHudSortHead(column.key, label, title, classes, attrs);
 }
 

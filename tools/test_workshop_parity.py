@@ -148,7 +148,8 @@ for turn in sys.stdin:
     frame = board.get('frame', 0)
     stale = plan == 'right' and frame and pathlib.Path(__file__).with_suffix('.old').exists()
     order = dict(kind='produce', subject=196610, verb='UNIT_SCOUT' if stale else 'UNIT_BUILDER', x=None, y=None)
-    print(json.dumps(dict(turn=board['turn'], decision=dict(frame=frame), orders=[order])), flush=True)
+    move = dict(kind='unit', subject=0, verb='MOVE_TO', x=5, y=6)
+    print(json.dumps(dict(turn=board['turn'], decision=dict(frame=frame), orders=[order, move])), flush=True)
 `, {mode: 0o700});
 writeFileSync(folder + '/CivvisPlanner.lua', String.raw`
 local function decide(self, message)
@@ -157,7 +158,7 @@ local function decide(self, message)
     local plan = head:match('"plan":"workshop:(%w+)"')
     if head:find('"format":"genome"', 1, true) then return '{"strategy":"'..plan..'"}' end
     local turn, frame = head:match('"turn":(%d+)'), head:match('"frame":(%d+)')
-    return turn.."\t"..frame.."\t1\nproduce\t196610\tUNIT_BUILDER\t\t\n"
+    return turn.."\t"..frame.."\t2\nproduce\t196610\tUNIT_BUILDER\t\t\nunit\t0\tMOVE_TO\t5\t6\n"
 end
 CivvisPlanner = {new=function() return {memory={size=1}, decide=decide} end}
 `);
@@ -165,7 +166,10 @@ const agents = roster.slice(0, 2);
 const replay = releaseReplay(true, app, folder, agents);
 for (const fixture of ['live_mirror_events.jsonl', 'live_mirror_midgame_events.jsonl']) {
   assert.deepEqual(Object.keys(replay[fixture]).sort(), ['workshop:left','workshop:right']);
-  for (const row of Object.values(replay[fixture])) assert.ok(row.replans && row.frames === row.orders);
+  for (const row of Object.values(replay[fixture])) {
+    assert.ok(row.replans && row.orders === 2 * row.frames);
+    assert.deepEqual(row.by_kind, {unit: row.frames, produce: row.frames});
+  }
 }
 assert.throws(() => releaseReplay(true, app, folder, agents.slice(0, 1)), /every deployed strategy/);
 writeFileSync(app + '.old', '');

@@ -234,12 +234,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        match self.active_victory_target(g) {
-            None | Some(VictoryTarget::Diplomacy) => true,
-            Some(VictoryTarget::Culture) => self.culture_seat_allies,
-            Some(VictoryTarget::Science) => self.science_seat_allies,
-            Some(_) => false,
-        }
+        self.lane_alliances_cross(g)
     }
 
     /// The living majors at war with `pid`.
