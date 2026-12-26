@@ -1,18 +1,12 @@
-//! Amenities: what a city needs, where its amenities come from, and what
-//! they do.
+//! Amenities: what a city needs, what it has, and what they do.
 //!
-//! Luxuries (`empire_luxuries`, `shared_luxuries`, `luxury_access_count`,
-//! the per-city luxury allocation), a city's required and local amenities,
-//! `city_amenities` and the surplus, war weariness, and the yield and growth
-//! multipliers amenities apply.
-//!
-//! Moved verbatim out of the main `impl Game` block in `game.rs`
-//! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
-//! methods stay public; the code is otherwise unchanged.
+//! `local.rs` counts what a city supplies itself with. Here an empire's
+//! luxuries (`game/holdings.rs`) are shared out among its cities; the two make
+//! `city_amenities` and its surplus, which set the city's yields and growth.
 
 use crate::small_list::SmallList;
 use std::cell::RefCell;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, OnceLock};
 
 use super::modifiers::CardEffects;
 use super::*;
@@ -127,30 +121,6 @@ impl AmenityNames {
     fn serves_six_cities(&self, luxury: Name) -> bool {
         luxury == self.cinnamon || luxury == self.cloves || luxury == self.perfume
     }
-}
-
-fn hash_bytes_fast(bytes: &[u8]) -> u64 {
-    const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
-    let mut h = 0xcbf2_9ce4_8422_2325u64 ^ (bytes.len() as u64);
-    let (chunks, rem) = bytes.as_chunks::<8>();
-    for &chunk in chunks {
-        let word = u64::from_le_bytes(chunk);
-        h = (h ^ word).wrapping_mul(MUL);
-    }
-    if !rem.is_empty() {
-        let mut tail = 0u64;
-        for (i, &b) in rem.iter().enumerate() {
-            tail |= u64::from(b) << (i * 8);
-        }
-        h = (h ^ tail).wrapping_mul(MUL);
-    }
-    h
-}
-
-#[inline]
-fn amenity_cache_audit_enabled() -> bool {
-    static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_AMENITY_CACHE_AUDIT").is_some())
 }
 
 /// A city's place in the queue for luxuries: its id, its surplus so far and
