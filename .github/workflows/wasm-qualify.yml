@@ -17,6 +17,11 @@ on:
       # worker here. test_workshop_worker_ci.py checks for new branches.
       - crates/civvis-foundation/src/shared_sort.rs
       - crates/civvis-rules/src/rules.rs
+      - crates/civvis-world/src/world.rs
+      - src/ai.rs
+      - src/ai/advanced.rs
+      - src/ai/advanced/settlement_value.rs
+      - src/ai/advanced/settling.rs
       - src/bin/civvis_orders.rs
       - src/bin/civvis_orders/closed_ground.rs
       - src/bin/civvis_orders/decision.rs
