@@ -807,6 +807,12 @@ local function emit(kind, payload)
 	-- for a line that was already on disk. Terminating it here fixes every reader
 	-- rather than relying on some later event to flush the earlier one.
 	local memo = (kind == "state" or kind == "tiles") and {} or nil;
+	-- Hand the very same observations and receipts straight to the planner.
+	-- No board, especially a rival's fogged view, belongs in the user's log.
+	if cfg.SoloEmbedded == true then
+		CivvisSolo.channel.emit(kind, payload, encode(payload, memo));
+		return;
+	end
 	local line = CivvisK.PREFIX .. encode(payload, memo);
 	pcall(function() print(line); end);
 	pcall(function() Automation.Log(line .. "\n"); end);
@@ -14630,6 +14636,7 @@ end
 -- 0, instead of a query naming a column the table lacks and failing inside
 -- the pcall forever.
 local function ordersReady(turn, frame)
+	if cfg.SoloEmbedded == true then return CivvisSolo.channel.ready(turn, frame or 0); end
 	if not attachOrders() or not CivvisHarness.currentLoad() then return nil; end
 	frame = frame or 0;
 	local count = nil;
@@ -14645,6 +14652,7 @@ local function ordersReady(turn, frame)
 end
 
 local function fetchOrders(turn, frame)
+	if cfg.SoloEmbedded == true then return CivvisSolo.channel.rows(turn, frame or 0); end
 	if not CivvisHarness.currentLoad() then return {}; end
 	frame = frame or 0;
 	local out = {};
@@ -14668,6 +14676,7 @@ end
 -- A unit told to walk somewhere it already stands is refused harmlessly and
 -- counted; a wrong doctrine is not.
 local function newestAnsweredTurn(turn)
+	if cfg.SoloEmbedded == true then return nil; end
 	if not CivvisHarness.currentLoad() then return nil; end
 	local best = nil;
 	CivvisK.guard(function()
@@ -33328,6 +33337,10 @@ end;
 -- orders settle. Two repair frames per turn bound a persistent refusal without
 -- handing the production decision to the harness.
 CivvisFrames.repairProduction = function(player, pid, turn)
+	-- The Single Player adapter deliberately hides the person's
+	-- HasSentTurnComplete. Check our own handoff before opening a
+	-- second repair while the first production request is settling.
+	if cfg.SoloEmbedded == true and CivvisSolo.channel.closing(turn) then return false; end
 	if not cfg.CivvisDecides or (CivvisFrames.productionRepairs or 0) >= 2 then return false; end
 	if CivvisQueue.parkingClosedTurn == turn and CivvisQueue.congressHandoffTurn ~= turn then return false; end
 	-- A forced end can already be settling when an empty queue is noticed.
@@ -35048,6 +35061,11 @@ local function settleTurn(player, pid, turn, playFallback)
 			return false;
 		end
 	end
+
+	-- The in-process engine resumes on UI frames. A burst of core
+	-- events cannot count down its time limit. The Mark context owns
+	-- the watchdog and releases the seat on failure or timeout.
+	if cfg.SoloEmbedded == true then return false; end
 
 	-- A combat frame has its own short budget and no fallback: past it the
 	-- frame is abandoned by name and the turn ends as it always did. The

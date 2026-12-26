@@ -19,9 +19,20 @@ do
     if not ldexp then ldexp = function(x, exponent) return x * 2 ^ exponent end end
     local type = type
     local W, SIGN, EXACT = 4294967296, 2147483648, 9007199254740992
+    -- The pair representing a wide integer is immutable. Consecutive
+    -- operations often recreate it while searching a memory buffer.
+    -- A collision replaces only this reference. Other slots and seats
+    -- keep their original value until they are done with it.
+    local wide = {}
     local function i64(lo, hi)
         if hi < 2097152 then return hi * W + lo end
-        return {lo, hi}
+        -- Small odd multipliers mix both words without rounding in binary64.
+        local key = (lo * 17 + hi * 91) % 16384
+        local value = wide[key]
+        if value and value[1] == lo and value[2] == hi then return value end
+        value = {lo, hi}
+        wide[key] = value
+        return value
     end
     local function low(v)
         if type(v) == "number" then return v % W end
@@ -35,7 +46,7 @@ do
         if type(v) == "number" then return v % W, floor(v / W) end
         return v[1], v[2]
     end
-    N.i64, N.lo, N.hi = i64, low, high
+    N.i64, N.lo, N.hi, N.words = i64, low, high, words
     local function signed(x)
         if x >= SIGN then return x - W end
         return x
@@ -139,37 +150,47 @@ do
         return i64(p % W, (u * v + floor(p / W) + mul32(al, bh) + mul32(bl, ah)) % W)
     end
 
-    -- Six-bit slices keep the lookup table at 4096 entries. The two
-    -- operands supply both the sum and the carry, hence OR and XOR.
+    -- AND on four byte pairs. The operands supply both the sum and the
+    -- carry, hence OR and XOR.
     local band, masks, powers, ones, zeros = {[0] = 0}, {}, {}, {[0] = 0}, {[0] = 8}
     for n = 0, 32 do powers[n], masks[2 ^ n - 1] = 2 ^ n, 2 ^ n end
     for n = 1, 255 do
         ones[n] = ones[floor(n / 2)] + n % 2
         zeros[n] = n % 2 == 0 and 1 + zeros[n / 2] or 0
     end
-    for x = 0, 63 do
-        for y = 0, 63 do
-            band[x * 64 + y] = 2 * band[floor(x / 2) * 64 + floor(y / 2)] + x % 2 * (y % 2)
+    for x = 0, 255 do
+        for y = 0, 255 do
+            band[x * 256 + y] = 2 * band[floor(x / 2) * 256 + floor(y / 2)] + x % 2 * (y % 2)
         end
     end
+    -- Word-at-a-time searches repeatedly mask the quote byte (0x22)
+    -- and the high bit (0x80) in all four bytes. Two 16-bit lookups
+    -- avoid splitting the word four times for these common masks.
+    local quote, highMask = {}, {}
+    for x = 0, 65535 do
+        local lo = x % 256
+        local hi = (x - lo) / 256
+        quote[x] = band[lo * 256 + 34] + band[hi * 256 + 34] * 256
+        highMask[x] = band[lo * 256 + 128] + band[hi * 256 + 128] * 256
+    end
     local function and32(x, y)
+        if y == 572662306 then
+            local lo = x % 65536
+            return quote[lo] + quote[(x-lo)/65536]*65536
+        elseif y == 2155905152 then
+            local lo = x % 65536
+            return highMask[lo] + highMask[(x-lo)/65536]*65536
+        end
         if masks[y] then return x % masks[y] end
         if masks[x] then return y % masks[x] end
-        -- Peel off low slices to avoid ten calls to floor in each word.
-        local a, b = x % 64, y % 64
-        local out = band[a * 64 + b]
-        x, y = (x - a) / 64, (y - b) / 64
-        a, b = x % 64, y % 64
-        out = out + band[a * 64 + b] * 64
-        x, y = (x - a) / 64, (y - b) / 64
-        a, b = x % 64, y % 64
-        out = out + band[a * 64 + b] * 4096
-        x, y = (x - a) / 64, (y - b) / 64
-        a, b = x % 64, y % 64
-        out = out + band[a * 64 + b] * 262144
-        x, y = (x - a) / 64, (y - b) / 64
-        a, b = x % 64, y % 64
-        return out + band[a * 64 + b] * 16777216 + band[(x - a) + (y - b) / 64] * 1073741824
+        local a, b = x % 256, y % 256
+        local out = band[a * 256 + b]
+        x, y = (x - a) / 256, (y - b) / 256
+        a, b = x % 256, y % 256
+        out = out + band[a * 256 + b] * 256
+        x, y = (x - a) / 256, (y - b) / 256
+        a, b = x % 256, y % 256
+        return out + band[a * 256 + b] * 65536 + band[(x - a) + (y - b) / 256] * 16777216
     end
     local function or32(a, b) return a + b - and32(a, b) end
     local function xor32(a, b) return a + b - 2 * and32(a, b) end
@@ -252,7 +273,7 @@ do
     N.i32_wrap_i64 = low
     function N.i64_extend_i32_u(x) return x end
     function N.i64_extend_i32_s(x)
-        if x >= SIGN then return {x, W - 1} end
+        if x >= SIGN then return i64(x, W - 1) end
         return x
     end
     local function extend(x, range)

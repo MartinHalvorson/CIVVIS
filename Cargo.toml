@@ -123,6 +123,8 @@ path = "src/bin/decision_corpus.rs"
 required-features = ["developer-tools"]
 
 [features]
+# The in-game decision worker starts with an undisclosed map.
+embedded-orders = []
 # Opt-in analysis and diagnostic executables under `src/bin/`.
 developer-tools = []
 # Only the downloadable simulator needs to pack the viewer it serves from disk.

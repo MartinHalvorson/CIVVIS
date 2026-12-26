@@ -77,6 +77,32 @@ pub(super) fn apply_finished_improvements(
 /// it as ground is revealed. An unresolved terrain name is unknown too: retaining the
 /// generated tile below it would turn a translation failure into plausible fiction.
 pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
+    let width = snapshot.width.max(1);
+    let height = snapshot.height.max(1);
+    apply_tiles(
+        game,
+        snapshot,
+        (0..height).map(|y| (0..width).map(move |x| (x, y))),
+        false,
+    );
+}
+
+/// The embedded template has only unknown terrain and no units, cities,
+/// cliffs or rivers. An unrevealed tile requires no work.
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+pub(super) fn apply_blank_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
+    let positions = snapshot
+        .revealed_positions()
+        .filter(|&(x, y)| (0..snapshot.width).contains(&x) && (0..snapshot.height).contains(&y));
+    apply_tiles(game, snapshot, [positions], true);
+}
+
+fn apply_tiles(
+    game: &mut crate::game::Game,
+    snapshot: &Snapshot,
+    rows: impl IntoIterator<Item = impl IntoIterator<Item = (i32, i32)>>,
+    blank: bool,
+) {
     let vocab = Vocabulary::embedded();
     let unknown = Name::new("unknown");
     let visible_resources: std::collections::BTreeSet<crate::name::Name> = game
@@ -86,8 +112,6 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
         .filter(|name| game.resource_visible_to(0, name.as_str()))
         .cloned()
         .collect();
-    let width = snapshot.width.max(1);
-    let height = snapshot.height.max(1);
     // A developed board repeats names (163 improvements from 14 distinct
     // host names in the Trajan t150 capture). Translate each once, including
     // unknowns, and use the actual ruleset's interned key. Keep no answers
@@ -95,8 +119,8 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
     let improvement_specs = &game.rules.improvements;
     let mut improvement_names = std::collections::HashMap::<&str, Option<Name>>::new();
     let mut unknown_positions = std::collections::BTreeSet::new();
-    for y in 0..height {
-        for x in 0..width {
+    for row in rows {
+        for (x, y) in row {
             let pos = crate::hex::offset_to_axial(x, y);
             let Some(tile) = game.map.tiles.get_mut(&pos) else {
                 continue;
@@ -270,9 +294,9 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
     }
     // Rivers before the memory below, so what the seat remembers is the mirrored
     // network and not the generated one.
-    apply_rivers(game, snapshot);
+    apply_rivers(game, snapshot, blank);
     apply_landmass(game, snapshot);
-    apply_cliffs(game, snapshot);
+    apply_cliffs(game, snapshot, blank);
     // Called from here, and never separately, because a map and an explored set that
     // disagree is the defect this pair repairs — see `apply_explored`.
     apply_explored(game, snapshot);
@@ -327,7 +351,7 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
 /// too, so the two tiles cannot disagree about a segment they share. A river whose far
 /// side is not revealed is simply not written — that is the part of the network the
 /// seat has not seen, and inventing it is what this function exists to stop.
-pub(crate) fn apply_rivers(game: &mut crate::game::Game, snapshot: &Snapshot) {
+pub(crate) fn apply_rivers(game: &mut crate::game::Game, snapshot: &Snapshot, blank: bool) {
     // ⚠⚠ `IsWOfRiver` MEANS "THIS PLOT IS WEST **OF** THE RIVER" — the river is on the
     // plot's EAST edge. Not "there is a river on the west edge", which is how this was
     // first written, and the two put the segment on opposite sides of the hex.
@@ -360,7 +384,9 @@ pub(crate) fn apply_rivers(game: &mut crate::game::Game, snapshot: &Snapshot) {
     //
     // Directions in this reconstruction's frame, where `r` IS Civilization VI's `y`
     // and Civ 6's `y` grows north: DIRS[0] E, [1] SE, [2] SW, [3] W, [4] NW, [5] NE.
-    game.map.clear_rivers();
+    if !blank {
+        game.map.clear_rivers();
+    }
     for (x, y) in snapshot.revealed_positions() {
         let Some(plot) = snapshot.plot((x, y)) else {
             continue;
@@ -489,9 +515,11 @@ pub(crate) fn apply_landmass(game: &mut crate::game::Game, snapshot: &Snapshot) 
 /// ⚠ Only a shore with both sides revealed can be written: `set_cliff_edge` asks
 /// which side is water. An invented cliff would shut units in, so a log without
 /// the field, or a shore half in the dark, stays open as before 2026-12-24.
-pub(crate) fn apply_cliffs(game: &mut crate::game::Game, snapshot: &Snapshot) {
-    for tile in game.map.tiles.values_mut() {
-        tile.cliff_edges = [false; 6];
+pub(crate) fn apply_cliffs(game: &mut crate::game::Game, snapshot: &Snapshot, blank: bool) {
+    if !blank {
+        for tile in game.map.tiles.values_mut() {
+            tile.cliff_edges = [false; 6];
+        }
     }
     for (x, y) in snapshot.revealed_positions() {
         let Some(plot) = snapshot.plot((x, y)).filter(|plot| plot.cf != 0) else {

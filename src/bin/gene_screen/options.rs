@@ -11,6 +11,29 @@ pub(super) fn refuse(why: impl std::fmt::Display) -> ! {
     std::process::exit(2);
 }
 
+/// Why the measured seat cannot play `--seat-civ CIV`, or `None` when the
+/// lobby seats it.
+///
+/// ⚠ A screen's lobby is Civilization VI's, and the game seats a named
+/// civilization only from its lobby's roster (`civvis::game::seat_civs`: a
+/// name outside it "is ignored rather than fatal"). Until 2026-12-26 this
+/// asked only whether the roster lists the name, so its 21 civilizations
+/// from outside Civilization VI were accepted, the measured seat played a
+/// shuffled one in their place, and a sweep of 630 games was read under
+/// names nobody had played.
+pub(super) fn seat_civ_refusal(civ: &str) -> Option<String> {
+    if !civvis::leader_roster::is_selectable(civ) {
+        return Some(format!("--seat-civ {civ}: not a selectable civilization"));
+    }
+    if !civvis::leader_roster::uses_civ6_mechanics(civ) {
+        return Some(format!(
+            "--seat-civ {civ}: not a Civilization VI civilization, so the lobby would seat \
+             another in its place"
+        ));
+    }
+    None
+}
+
 /// The value of `flag` as `parse` reads it. A value that does not parse is
 /// refused under the flag's own name.
 fn parsed<T, E: std::fmt::Display>(
@@ -512,11 +535,8 @@ impl Profile {
             refuse("--rival-peace-rate needs --rival-war-pace");
         }
         if let Some(civ) = &self.seat_civ {
-            if !civvis::leader_roster::all()
-                .iter()
-                .any(|record| record.available && record.civ == *civ)
-            {
-                refuse(format!("--seat-civ {civ}: not a selectable civilization"));
+            if let Some(why) = seat_civ_refusal(civ) {
+                refuse(why);
             }
             if !self.rivals {
                 refuse(
@@ -771,6 +791,38 @@ mod tests {
             union.entry(gene.tag.to_string()).or_insert(None);
         }
         assert_eq!(defaults_left_out(&genes, &union), 0);
+    }
+
+    /// Every civilization `--seat-civ` accepts is the one the game seats, and
+    /// the roster's civilizations from outside Civilization VI are refused by
+    /// name: the lobby would drop them without a word.
+    #[test]
+    fn a_seat_civilization_is_accepted_only_if_the_lobby_seats_it() {
+        let rules = civvis::rules::Rules::shared();
+        let known = rules.civs.keys().cloned().collect();
+        let lobby = GameOptions::new(6, 74, 46, 1, 10, 9).leader_pool;
+        let (mut accepted, mut refused) = (0, 0);
+        for record in civvis::leader_roster::all() {
+            let asked = [String::new(), record.civ.clone()];
+            let seated = civvis::game::seat_civs(6, &asked, &known, lobby);
+            match seat_civ_refusal(&record.civ) {
+                None => {
+                    assert_eq!(seated[1], record.civ, "accepted, and not seated");
+                    accepted += 1;
+                }
+                Some(why) => {
+                    assert_ne!(seated[1], record.civ, "refused, and seated: {why}");
+                    assert!(why.contains(&record.civ), "{why}");
+                    refused += 1;
+                }
+            }
+        }
+        // Civilization VI's fifty, and at least the roster's others.
+        assert_eq!(accepted, 50);
+        assert!(refused >= 21, "{refused}");
+        assert!(seat_civ_refusal("Rome").is_none());
+        assert!(seat_civ_refusal("Argentina").is_some_and(|why| why.contains("Civilization VI")));
+        assert!(seat_civ_refusal("Atlantis").is_some_and(|why| why.contains("selectable")));
     }
 
     #[test]
