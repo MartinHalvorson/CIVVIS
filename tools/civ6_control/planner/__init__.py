@@ -28,7 +28,12 @@ N.extend8 N.shr_u64 M.indirect N.ctz64 N.clz N.shl64 M.fill N.f32
 N.i64_trunc_sat_f64_s N.i32_trunc_sat_f64_s N.clz64""".split()
 _ALIASES = "ABCEGHIKOQRSTUVXYZabcdefghijk"
 _CALLS = {key + "(": alias + "(" for key, alias in zip(_HELPERS, _ALIASES, strict=True)}
-_CALL = re.compile(r"\b[MN]\.\w+\(")
+# Give the most frequent parameters and stack slots the remaining single
+# letters. Do this after lowering and spilling so the compiler can still
+# reason about register numbers. These are function locals, never upvalues.
+_REGISTERS = dict(zip("v0 v1 v2 v3 v4 v5 v6 v7 v8 s0 s1".split(), "lnoqstuvwz_", strict=True))
+_SHORT = _CALLS | _REGISTERS
+_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|(?:v[0-8]|s[01])\b)")
 BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
 ESCAPES = tuple(chr(i) if 32 <= i < 127 and i not in (34, 92)
                 else f"\\{i:03d}" for i in range(256))
@@ -55,6 +60,10 @@ def natives(m: Module) -> dict[int, str]:
     return found
 
 
+def _shorten(code: str) -> str:
+    return _TOKEN.sub(lambda match: _SHORT.get(match[0], match[0]), code)
+
+
 def _chunks(m: Module):
     own = natives(m)
     for pos, data in m.data:
@@ -79,7 +88,7 @@ def _chunks(m: Module):
             # Only rewrite emitted code. The initialized heap can contain
             # arbitrary strings, including exact copies of helper calls.
             for chunk in Output(lower(m, i)).chunks():
-                yield _CALL.sub(lambda match: _CALLS.get(match[0], match[0]), chunk)
+                yield _shorten(chunk)
         except Exception as exc:
             raise ValueError(f"planner function {i} failed to compile: {exc}") from exc
 
