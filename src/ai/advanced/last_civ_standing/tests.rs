@@ -835,8 +835,9 @@ fn a_seat_with_metal_builds_the_wing() {
 }
 
 /// The world of `three_civs_on_open_ground` played to its last civ, with a
-/// wall of mountains round the rival city nearest home, two tiles out. Seat 2
-/// is gone if `alone`, and seat 1 a city-state.
+/// wall of mountains round the rival city nearest home, two tiles out, and in
+/// it one bay under cliffs, which is where anybody can see in. Seat 2 is gone
+/// if `alone`, and seat 1 a city-state.
 fn a_city_behind_mountains(alone: bool) -> (Game, u32, u32, AdvancedAi) {
     let (mut game, near_city, far_city) = three_civs_on_open_ground();
     let near = game.cities[&near_city].pos;
@@ -845,9 +846,17 @@ fn a_city_behind_mountains(alone: bool) -> (Game, u32, u32, AdvancedAi) {
             game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("mountain");
         }
     }
+    let bay = (near.0 - 2, near.1);
+    game.map.tiles.get_mut(&bay).unwrap().terrain = crate::name!("coast");
+    for shore in game.nbrs(bay) {
+        game.map
+            .set_cliff_edge(bay, shore, game.wdist(near, shore) == 1);
+    }
     if alone {
         game.players[1].is_minor = true;
+        // The world opens this war itself once seat 2 has fallen.
         game.at_war.clear();
+        game.at_war.insert((0, 1));
     }
     play_to_the_last_civ(&mut game);
     if alone {
@@ -880,23 +889,11 @@ fn a_robot_jumps_into_the_city_no_soldier_can_reach() {
     };
     assert!(AdvancedAi::final_war_wants_a_robot(&game, 0));
     assert!(!ai.final_war_keeps_the_uranium(&game, 0, &item));
-    let post = game
-        .wdisk(target, 6)
-        .into_iter()
-        .find(|pos| game.wdist(*pos, target) == 6 && game.city_at(*pos).is_none())
-        .unwrap();
-    let robot = game.spawn_test_unit("giant_death_robot", 0, post);
+    let robot = game.spawn_test_unit("giant_death_robot", 0, (target.0 - 6, target.1));
     assert!(!AdvancedAi::final_war_wants_a_robot(&game, 0));
     assert!(ai.final_war_keeps_the_uranium(&game, 0, &item));
 
-    // It walks up, jumps, and takes the city. A plane shows it the ground.
-    let sight = game
-        .wdisk(target, 3)
-        .into_iter()
-        .find(|pos| game.wdist(*pos, target) == 3 && game.unit_ids_at(*pos).is_empty())
-        .unwrap();
-    game.players[0].techs.insert(crate::name!("satellites"));
-    game.spawn_test_unit("drone", 0, sight);
+    // It walks up to where it sees the ground, jumps, and takes the city.
     for turn in 0..6 {
         let fresh = game.unit_max_moves(robot);
         let unit = game.units.get_mut(&robot).unwrap();
@@ -906,6 +903,8 @@ fn a_robot_jumps_into_the_city_no_soldier_can_reach() {
         (open.wall_hp, open.hp) = if walled { (50, 200) } else { (0, 1) };
         let ordered = ai.final_war_jump_in(&mut game, 0, &BTreeSet::new());
         assert!(ordered.contains(&robot), "turn {turn}");
+        let here = game.units[&robot].pos;
+        assert!(turn < 3 || game.wdist(here, target) <= 1, "{here:?}");
         if game.cities[&city].owner == 0 {
             break;
         }
@@ -934,7 +933,7 @@ fn an_encampment_shuts_the_pass_until_it_falls() {
     let pass = game
         .wdisk(target, 2)
         .into_iter()
-        .find(|pos| game.wdist(*pos, target) == 2)
+        .find(|pos| game.map.tiles[pos].terrain == "mountain")
         .unwrap();
     game.map.tiles.get_mut(&pass).unwrap().terrain = crate::name!("grassland");
     assert!(AdvancedAi::sealed_ground(&game, 0, target).is_none());
