@@ -486,16 +486,18 @@ class Pages(unittest.TestCase):
         self.assertIn("<title>General · CIVVIS.ai</title>", PAGE)
         self.assertIn('<link rel="canonical" href="https://civvis.ai/charts/general/">', PAGE)
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
-        menu = nav[nav.index('<div class="site-menu">'):nav.index("</div>", nav.index('<div class="site-menu">'))]
+        # The charts: the thought exercises stand under them since 2026-12-25.
+        menu = nav[nav.index('<div class="site-menu">'):nav.index('<span class="site-group">')]
         names = re.findall(r'<a class="site-link sub-link" href="([^"]+)"[^>]*>([^<]+)</a>', menu)
         # The first page under Charts/ since 2026-12-20, the last until then
         # (operator: "lets move tournaments under charts/. please
         # reorder: general, elo rankings, tournaments, win analytics, civ
         # analytics, civvis ai interpretability, civvis performance, project
         # chronology, less refined gen ai charts"),
-        # so Charts/ opens it, from this page too.
+        # so Other, as Charts/ is named since 2026-12-25, opens it, from
+        # this page too.
         self.assertEqual(names[:2], [("./", "General"), ("../elo-rankings/", "ELO Rankings")])
-        self.assertIn('<a class="site-link" href="./" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>', nav)
+        self.assertIn('<a class="site-link" href="./" title="Charts read off the CIVVIS AI agents&#8217; games, and the thought exercises played on the simulator.">Other</a>', nav)
         self.assertEqual(nav.count('aria-current="page"'), 1)
         self.assertIn('<a class="site-link sub-link" href="./" aria-current="page">General</a>', nav)
 

@@ -2629,7 +2629,7 @@ impl Game {
         for tpos in claim {
             if let Some(t) = self.map.tiles.get_mut(&tpos) {
                 if t.owner_city.is_none() {
-                    t.owner_city = Some(cid);
+                    t.change_hands(Some(cid));
                     city.owned_tiles.push(tpos);
                 }
             }
@@ -5276,7 +5276,8 @@ impl Game {
             return Err("cannot afford".into());
         }
         self.players[pid].gold -= cost;
-        self.map.tiles.get_mut(&pos).unwrap().owner_city = Some(cid);
+        let bought = self.map.tiles.get_mut(&pos).unwrap();
+        bought.change_hands(Some(cid));
         let city = self.cities.get_mut(&cid).unwrap();
         if !city.owned_tiles.contains(&pos) {
             city.owned_tiles.push(pos);
