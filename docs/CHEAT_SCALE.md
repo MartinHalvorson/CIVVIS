@@ -896,6 +896,53 @@ ends were fitted to those ten games, so check them against new ones.
 - **A Statue that lands on the turn that ends the game** leaves
   `statue_built_turn` empty. Read `statue_of_liberty` (`ours` or `rival`) as well.
 
+#### The Mahabodhi Temple: the chairs race for it at the live pace, with no flag
+
+**Add nothing to test a rule about the Mahabodhi Temple** (2026-12-26). The wonder
+is two of the twenty Diplomatic points and our seat has to race for it. The
+chairs of `rhai-5-live-whole` build it when live RHAI does, on their own.
+
+Share of games in which a rival has finished it. Our own build and the end of
+the game leave the count without being a finish:
+
+| By turn | Live RHAI, Deity (14 offers) | Simulated (200 games) | Simulated, our seat founded a religion (41) |
+| --- | ---: | ---: | ---: |
+| 80 | 0% | 15% | 19% |
+| 90 | 14% | 26% | 26% |
+| 100 | 14% | 39% | 41% |
+| 110 | 51% | 47% | 49% |
+| 120 | 63% | 61% | 71% |
+| 130 | 63% | 70% | 71% |
+
+- **Live:** six-player Deity games against RHAI v5 and the RHAI of early
+  December. The wonder was offered to our seat in 14. We built it in 6 (turns 85
+  to 122), a rival finished it first in 7 (turns 82, 82, 101, 106, 106, 116 and
+  173), and one offer was open when the log ended.
+- **Simulated:** 200 whole games on the profile, main of 2026-12-26 11:00 PST,
+  seeds 942000000 to 199, the live rule list. A rival built it in 167 (median
+  turn 107, quartiles 88 and 125), our seat in 17 (median turn 78), nobody in
+  16. Where our seat founded a religion it won 17 of 40 races. Live it won 6 of 13.
+- **The two curves do not differ by more than chance** (log-rank: the simulated
+  rivals are 1.2 standard errors sooner, 1.3 where our seat founded). Fourteen
+  offers hold the live curve to about fifteen points.
+- **The live curve starts late.** A log sees the race only from the turn our seat
+  may build the wonder (median turn 87). A rival that finished before then never
+  shows as an offer. So some of what the simulated rivals have by turn 100 is
+  hidden live, and the gap there says little.
+
+`python3 tools/mahabodhi_race.py --rows FILE` prints this table for any batch
+and says whether its rivals are sooner or later than live. The rows carry
+`mahabodhi_temple` (`ours`, `rival` or `minor`: who built it) and
+`mahabodhi_built_turn` (the same on every row of a game).
+
+⚠ **Ask the real board, never a seat's view.** A view hides a wonder in a city
+the seat has not seen, so `Game::wonder_built` called from inside a rule says
+"unbuilt" of a wonder a far rival holds. On 2026-12-26 "the simulated rivals
+leave the Mahabodhi alone until turn 130" was read that way, a race flag
+(`--rival-mahabodhi`) was built to give them the live pace, and its first games
+showed rivals with the wonder by turn 100 in 62% of games. The flag was dropped.
+A paired test of a Mahabodhi rule on this profile already has the race in it.
+
 #### `--rival-contests-diplomacy`: rivals that fight a Diplomatic win
 
 **Add this to test anything about a Diplomatic victory against the CIVVIS

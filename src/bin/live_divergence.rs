@@ -787,6 +787,8 @@ fn main() {
                 if let Some(seat) = seat.as_ref() {
                     state.seat = seat.clone();
                 }
+                // The cities in it are the ones the next person used is used for.
+                great_people.observe(line);
                 great_people.record_on(&mut state);
                 eras.record_on(&mut state);
                 // `state_from_events` reads this off the log for a live board.

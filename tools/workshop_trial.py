@@ -5,6 +5,11 @@
     python3 tools/workshop_trial.py STAGE/content --turns 5 --opening PRIVATE_DIRECTORY
     python3 tools/workshop_trial.py STAGE/content --turns 5 --compare-native target/release/civvis_orders
 
+Cover all seven ranked plans with --map-size MAPSIZE_STANDARD in Gathering
+Storm. Run the same comparison with --map-size MAPSIZE_DUEL --lineup forward
+to exercise the other named plan. The verifier checks the requested strategy
+on every decision, even when another name would give identical orders.
+
 For repeated measurements use the same private opening directory from
 each release checkout. Its first use plays a short setup game and keeps
 the round-two autosave. Every timing run, including the first, reloads
@@ -41,7 +46,7 @@ import time
 
 import civ6_lab as lab
 import workshop_game
-from civ6_control import gamelock, install, operator_presence, rivals
+from civ6_control import gamelock, install, operator_presence, rivals, solo
 from civ6_control.rivals.verify import _resolved_setup, verify
 
 RULESETS = ("RULESET_EXPANSION_2", "RULESET_EXPANSION_1", "RULESET_STANDARD")
@@ -125,6 +130,7 @@ class Trial(lab.Game):
                  first: int = 1, opening: bytes | None = None, native: Path | None = None):
         super().__init__(1 if first == 1 else 2, lab.LAB / f"logs-{first}", None, turns)
         self.first, self.opening, self.native = first, opening, native
+        self.draw = None
         self.launched = None
         self.marks = {}
         self.content, self.size, self.lineup, self.ruleset = content, size, lineup, ruleset
@@ -302,7 +308,7 @@ def main() -> None:
     mode.add_argument("--reload", action="store_true", help="also reload the penultimate round in another home")
     mode.add_argument("--opening", type=Path, help="create or reuse a private trial directory with a turn-two save")
     p.add_argument("--compare-native", type=Path, metavar="CIVVIS_ORDERS",
-                   help="trace a private lineup trial and compare the actual game, packaged Lua and native worker")
+                   help="compare the actual game, packaged Lua and native worker for the site draw or a named plan")
     p.add_argument("--ruleset", choices=RULESETS, default=RULESETS[0])
     p.add_argument("--map-size", choices=SIZES, default="MAPSIZE_TINY")
     p.add_argument("--lineup", choices=(*install.AI_FIX_LINEUPS, "split"), default=install.AI_FIX_DEFAULT)
@@ -310,8 +316,8 @@ def main() -> None:
     if sys.platform != "darwin" or not 1 <= args.turns < 500:
         p.error("requires macOS and a trial of 1 to 499 rounds")
     if args.compare_native:
-        if args.lineup != "site" or args.turns < 2 or args.opening:
-            p.error("a recorded comparison requires a fresh site lineup and at least two rounds")
+        if args.lineup not in {"site", *solo.planner_lanes()} or args.turns < 2 or args.opening:
+            p.error("a recorded comparison requires a fresh site or named lineup and at least two rounds")
         if not args.compare_native.is_file() or not shutil.which("lua5.1"):
             p.error("a recorded comparison requires a native worker and lua5.1")
     if args.opening and args.turns >= 499:

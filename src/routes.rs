@@ -77,7 +77,7 @@ pub fn rules(session: &Session, include_civ6: bool) -> Value {
         "great_people_words": r.great_people.iter()
             .map(|(id, person)| (id.as_str(), crate::great_person_words::great_person_words(person)))
             .chain(crate::great_person_words::COMANDANTES
-                .map(|(id, words)| (id, vec![words.to_string()])))
+                .map(|(id, words)| (id, words.map(String::from).to_vec())))
             .collect::<std::collections::BTreeMap<_, _>>(),
         // What each side of a World Congress resolution does.
         "congress_words": crate::game::congress_words(r),

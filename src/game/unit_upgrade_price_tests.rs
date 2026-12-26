@@ -123,6 +123,26 @@ fn game_speed_scales_the_bill_and_purchase_divisor_rounds_it_down() {
     assert!(gold < GameSpeed::Quick.scale(110.0));
 }
 
+/// Two upgrades whose new unit has an odd cost, at the prices 2 logged games on
+/// Online quoted 33 times: half of 205 is 102 there, and half of 165 is 82.
+#[test]
+fn a_unit_costs_a_whole_number_before_the_difference_is_taken() {
+    let mut game = settled_seat(7_406);
+    game.game_speed = GameSpeed::Online;
+    let price = |game: &Game, from: &str, to: &str| {
+        let quote = game.unit_upgrade_price_to(0, Name::new(from), Name::new(to));
+        quote.expect("a direct upgrade").0
+    };
+    game.players[0].civ = "Hungary".to_string();
+    assert_eq!(price(&game, "horseman", "black_army"), 125.0);
+    let card = crate::name!("professional_army");
+    game.players[0].policies.insert(card);
+    assert_eq!(price(&game, "horseman", "black_army"), 60.0);
+    game.players[0].policies.remove(&card);
+    game.players[0].civ = "Inca".to_string();
+    assert_eq!(price(&game, "scout", "warakaq"), 135.0);
+}
+
 #[test]
 fn the_upgrade_discount_is_taken_before_the_floor_and_the_rounding() {
     let mut game = settled_seat(7_404);
