@@ -14994,6 +14994,12 @@ impl Game {
     /// works it out once rather than re-deciding every city-state's patron for
     /// each luxury in the ruleset.
     fn suzerained_minors(&self, pid: usize) -> Vec<usize> {
+        let out = crate::logged(|| self.suzerained_minors_inner(pid));
+        if (47..=49).contains(&self.turn) && crate::loud() { eprintln!("LOG t{} suzerained_minors {} {}", self.turn, { let v: Vec<String> = vec![crate::Show::show(&pid)]; v.join(",") }, crate::Show::show(&out)); }
+        out
+    }
+
+    fn suzerained_minors_inner(&self, pid: usize) -> Vec<usize> {
         self.players
             .iter()
             .filter(|player| player.is_city_state() && self.suzerain_of(player.id) == Some(pid))

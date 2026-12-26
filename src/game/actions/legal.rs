@@ -757,6 +757,12 @@ impl Game {
 
     /// Every action `pid` could legally take right now.
     pub fn legal_actions(&self, pid: usize) -> Vec<Action> {
+        let out = crate::logged(|| self.legal_actions_inner(pid));
+        if (47..=49).contains(&self.turn) && crate::loud() { eprintln!("LOG t{} legal_actions {} {}", self.turn, { let v: Vec<String> = vec![crate::Show::show(&pid)]; v.join(",") }, crate::Show::show(&out)); }
+        out
+    }
+
+    pub fn legal_actions_inner(&self, pid: usize) -> Vec<Action> {
         self.legal_actions_within(pid, ActionFamilies::ALL)
     }
 
@@ -2119,6 +2125,12 @@ impl Game {
     /// Borders quote and sort it by benefit to the requesting player,
     /// matching Quick Deals' compare-all-counterparties workflow.
     pub fn quick_deals(&self, viewer: usize) -> Vec<QuickDeal> {
+        let out = crate::logged(|| self.quick_deals_inner(viewer));
+        if (47..=49).contains(&self.turn) && crate::loud() { eprintln!("LOG t{} quick_deals {} {}", self.turn, { let v: Vec<String> = vec![crate::Show::show(&viewer)]; v.join(",") }, crate::Show::show(&out)); }
+        out
+    }
+
+    pub fn quick_deals_inner(&self, viewer: usize) -> Vec<QuickDeal> {
         if viewer >= self.players.len() || !self.players[viewer].alive {
             return Vec::new();
         }

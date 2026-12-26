@@ -264,6 +264,12 @@ impl Game {
     /// those the nearest to its Capital. `ActionRequiresVisibleLuxury` asks
     /// only that they stand on it, in anybody's land or none.
     pub(super) fn luxury_to_send_home(&self, pid: usize) -> Option<Name> {
+        let out = crate::logged(|| self.luxury_to_send_home_inner(pid));
+        if (47..=49).contains(&self.turn) && crate::loud() { eprintln!("LOG t{} luxury_to_send_home {} {}", self.turn, { let v: Vec<String> = vec![crate::Show::show(&pid)]; v.join(",") }, crate::Show::show(&out)); }
+        out
+    }
+
+    pub(super) fn luxury_to_send_home_inner(&self, pid: usize) -> Option<Name> {
         let home = self.home_capital(pid)?.pos;
         let held = self.empire_luxury_names_uncached(pid);
         let explored = &self.players[pid].explored;

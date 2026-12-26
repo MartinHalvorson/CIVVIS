@@ -250,6 +250,12 @@ impl Game {
 
     /// Connected native copies before temporary deal imports and exports.
     pub fn connected_resource_count(&self, pid: usize, res: &str) -> i32 {
+        let out = crate::logged(|| self.connected_resource_count_inner(pid, res));
+        if (47..=49).contains(&self.turn) && crate::loud() { eprintln!("LOG t{} connected_resource_count {} {}", self.turn, { let v: Vec<String> = vec![crate::Show::show(&pid), crate::Show::show(&res)]; v.join(",") }, crate::Show::show(&out)); }
+        out
+    }
+
+    pub fn connected_resource_count_inner(&self, pid: usize, res: &str) -> i32 {
         if !self.resource_visible_to(pid, res) {
             return 0;
         }
@@ -394,6 +400,12 @@ impl Game {
     /// Unlike ordinary resource access this includes suzerain city-states, but
     /// deliberately excludes diplomatic imports and synthetic luxury grants.
     pub fn controlled_resource_count(&self, pid: usize, res: &str) -> i32 {
+        let out = crate::logged(|| self.controlled_resource_count_inner(pid, res));
+        if (47..=49).contains(&self.turn) && crate::loud() { eprintln!("LOG t{} controlled_resource_count {} {}", self.turn, { let v: Vec<String> = vec![crate::Show::show(&pid), crate::Show::show(&res)]; v.join(",") }, crate::Show::show(&out)); }
+        out
+    }
+
+    pub fn controlled_resource_count_inner(&self, pid: usize, res: &str) -> i32 {
         let Some((&resource, spec)) = self.rules.resources.get_key_value(res) else {
             return 0;
         };

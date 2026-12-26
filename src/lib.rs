@@ -205,3 +205,21 @@ fn every_firaxis_improvement_type_has_a_ruleset_entry_or_named_alias() {
         );
     }
 }
+
+thread_local! { static DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
+pub(crate) fn logged<R>(f: impl FnOnce() -> R) -> R { DEPTH.set(DEPTH.get() + 1); let r = f(); DEPTH.set(DEPTH.get() - 1); r }
+pub(crate) fn loud() -> bool { DEPTH.get() == 0 }
+pub(crate) trait Show { fn show(&self) -> String; }
+macro_rules! shown { ($($t:ty),*) => { $(impl Show for $t { fn show(&self) -> String { format!("{:?}", self) } })* } }
+shown!(usize, i32, i64, u32, f64, bool, str, String, civvis_foundation::name::Name);
+impl Show for crate::game::City { fn show(&self) -> String { format!("c{}", self.id) } }
+impl Show for crate::game::Game { fn show(&self) -> String { "view".to_string() } }
+impl<T: Show + ?Sized> Show for &T { fn show(&self) -> String { (**self).show() } }
+impl<T: Show> Show for Option<T> { fn show(&self) -> String { self.as_ref().map_or("-".to_string(), |x| x.show()) } }
+impl<T: Show> Show for Vec<T> { fn show(&self) -> String { format!("[{}]", self.iter().map(|x| x.show()).collect::<Vec<_>>().join(" ")) } }
+impl<T: Show> Show for std::sync::Arc<T> { fn show(&self) -> String { (**self).show() } }
+impl<T: Show> Show for std::collections::BTreeSet<T> { fn show(&self) -> String { format!("{{{}}}", self.iter().map(|x| x.show()).collect::<Vec<_>>().join(" ")) } }
+impl<A: Show, B: Show> Show for (A, B) { fn show(&self) -> String { format!("({} {})", self.0.show(), self.1.show()) } }
+impl<A: Show, B: Show> Show for std::collections::BTreeMap<A, B> { fn show(&self) -> String { format!("{{{}}}", self.iter().map(|x| x.0.show()).collect::<Vec<_>>().join(" ")) } }
+impl Show for crate::game::Action { fn show(&self) -> String { format!("{:?}", self) } }
+impl Show for crate::game::QuickDeal { fn show(&self) -> String { format!("{:?}", self) } }

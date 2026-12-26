@@ -377,6 +377,12 @@ impl Game {
     /// Montezuma: he approves of luxuries he already enjoys, and covets the
     /// ones he does not.
     pub(super) fn shared_luxuries(&self, observer: usize, subject: usize) -> f64 {
+        let out = crate::logged(|| self.shared_luxuries_inner(observer, subject));
+        if (47..=49).contains(&self.turn) && crate::loud() { eprintln!("LOG t{} shared_luxuries {} {}", self.turn, { let v: Vec<String> = vec![crate::Show::show(&observer), crate::Show::show(&subject)]; v.join(",") }, crate::Show::show(&out)); }
+        out
+    }
+
+    pub(super) fn shared_luxuries_inner(&self, observer: usize, subject: usize) -> f64 {
         let mine = self.empire_luxury_names(observer);
         let theirs = self.empire_luxury_names(subject);
         if theirs.is_empty() {
@@ -734,6 +740,12 @@ impl Game {
     }
 
     pub fn empire_luxuries(&self, pid: usize) -> usize {
+        let out = crate::logged(|| self.empire_luxuries_inner(pid));
+        if (47..=49).contains(&self.turn) && crate::loud() { eprintln!("LOG t{} empire_luxuries {} {}", self.turn, { let v: Vec<String> = vec![crate::Show::show(&pid)]; v.join(",") }, crate::Show::show(&out)); }
+        out
+    }
+
+    pub fn empire_luxuries_inner(&self, pid: usize) -> usize {
         let kinds = self.amenity_kinds(pid);
         kinds.iter().filter(|kind| !self.is_bonus(**kind)).count()
     }
@@ -753,6 +765,12 @@ impl Game {
     /// [`Self::empire_luxury_names`], and for the Suzerain of Buenos Aires the
     /// bonus resources, which give an Amenity without being Luxuries.
     pub(super) fn amenity_kinds(&self, pid: usize) -> Arc<BTreeSet<Name>> {
+        let out = crate::logged(|| self.amenity_kinds_inner(pid));
+        if (47..=49).contains(&self.turn) && crate::loud() { eprintln!("LOG t{} amenity_kinds {} {}", self.turn, { let v: Vec<String> = vec![crate::Show::show(&pid)]; v.join(",") }, crate::Show::show(&out)); }
+        out
+    }
+
+    pub(super) fn amenity_kinds_inner(&self, pid: usize) -> Arc<BTreeSet<Name>> {
         self.memo.lux_names.remembered(pid, || {
             self.kept_luxury_names(pid).unwrap_or_else(|| {
                 let kinds = self.empire_luxury_names_arc(pid);
@@ -810,6 +828,12 @@ impl Game {
     /// each with its copies less those traded away. What a city-state or a
     /// deal brings is not among them.
     pub(super) fn luxuries_of_their_own(&self, pid: usize) -> BTreeMap<Name, i32> {
+        let out = crate::logged(|| self.luxuries_of_their_own_inner(pid));
+        if (47..=49).contains(&self.turn) && crate::loud() { eprintln!("LOG t{} luxuries_of_their_own {} {}", self.turn, { let v: Vec<String> = vec![crate::Show::show(&pid)]; v.join(",") }, crate::Show::show(&out)); }
+        out
+    }
+
+    pub(super) fn luxuries_of_their_own_inner(&self, pid: usize) -> BTreeMap<Name, i32> {
         let census = self.kept_resource_census(pid);
         let luxury = |name: &Name| {
             let spec = self.rules.resources.get_interned(*name);
@@ -891,9 +915,9 @@ impl Game {
     fn empire_luxury_names_arc(&self, pid: usize) -> Arc<BTreeSet<Name>> {
         let mut on_board = self.empire_luxury_names_on_board(pid);
         // Outside the kept answer, whose key is the tiles and the deals.
-        for (luxury, copies) in self.merchant_luxuries(pid) {
+        for (luxury, _) in self.merchant_luxuries(pid) {
             if !on_board.contains(&luxury)
-                && copies + self.resource_trade_balance(pid, luxury.as_str()) > 0
+                && self.resource_access_count(pid, luxury.as_str()) > 0
             {
                 Arc::make_mut(&mut on_board).insert(luxury);
             }
@@ -1558,6 +1582,12 @@ impl Game {
     /// each of N cities for its Amenities cost N * N of these. Under a memo
     /// scope each city is valued once.
     pub fn city_local_amenities(&self, city: &City) -> i64 {
+        let out = crate::logged(|| self.city_local_amenities_inner(city));
+        if (47..=49).contains(&self.turn) && crate::loud() { eprintln!("LOG t{} city_local_amenities {} {}", self.turn, { let v: Vec<String> = vec![crate::Show::show(&city)]; v.join(",") }, crate::Show::show(&out)); }
+        out
+    }
+
+    pub fn city_local_amenities_inner(&self, city: &City) -> i64 {
         let is_stored = self
             .cities
             .get(&city.id)
@@ -2307,6 +2337,12 @@ impl Game {
     /// The surplus below reads through here, so the correction is applied
     /// exactly once.
     pub fn city_amenities(&self, city: &City) -> i64 {
+        let out = crate::logged(|| self.city_amenities_inner(city));
+        if (47..=49).contains(&self.turn) && crate::loud() { eprintln!("LOG t{} city_amenities {} {}", self.turn, { let v: Vec<String> = vec![crate::Show::show(&city)]; v.join(",") }, crate::Show::show(&out)); }
+        out
+    }
+
+    pub fn city_amenities_inner(&self, city: &City) -> i64 {
         let adj = if self.observed_city_amenity_adjustments.is_empty() {
             0
         } else {
@@ -2351,6 +2387,12 @@ impl Game {
     }
 
     pub fn city_amenity_surplus(&self, city: &City) -> i64 {
+        let out = crate::logged(|| self.city_amenity_surplus_inner(city));
+        if (47..=49).contains(&self.turn) && crate::loud() { eprintln!("LOG t{} city_amenity_surplus {} {}", self.turn, { let v: Vec<String> = vec![crate::Show::show(&city)]; v.join(",") }, crate::Show::show(&out)); }
+        out
+    }
+
+    pub fn city_amenity_surplus_inner(&self, city: &City) -> i64 {
         self.city_amenities(city)
             - Self::city_amenities_required(city)
             - self.players[city.owner].bankruptcy_amenity_penalty
@@ -2360,7 +2402,17 @@ impl Game {
     /// freshly founded `pop == 1` city at `site` (`cid = next_id`), returning
     /// `None` on rare edge cases so the caller can fall back to
     /// `speculative_clone`.
-    pub(super) fn speculative_new_city_amenity_surplus(
+    pub(super) fn speculative_new_city_amenity_surplus(&self, pid: usize,
+        site: Pos,
+        is_capital: bool,
+        has_trajan_monument: bool,
+        next_id: u32,) -> Option<i64> {
+        let out = crate::logged(|| self.speculative_new_city_amenity_surplus_inner(pid, site, is_capital, has_trajan_monument, next_id));
+        if (47..=49).contains(&self.turn) && crate::loud() { eprintln!("LOG t{} speculative_new_city_amenity_surplus {} {}", self.turn, { let v: Vec<String> = vec![crate::Show::show(&pid), crate::Show::show(&site), crate::Show::show(&is_capital), crate::Show::show(&has_trajan_monument), crate::Show::show(&next_id)]; v.join(",") }, crate::Show::show(&out)); }
+        out
+    }
+
+    pub(super) fn speculative_new_city_amenity_surplus_inner(
         &self,
         pid: usize,
         site: Pos,
@@ -2711,6 +2763,12 @@ impl Game {
     }
 
     pub fn resource_access_count(&self, pid: usize, res: &str) -> i32 {
+        let out = crate::logged(|| self.resource_access_count_inner(pid, res));
+        if (47..=49).contains(&self.turn) && crate::loud() { eprintln!("LOG t{} resource_access_count {} {}", self.turn, { let v: Vec<String> = vec![crate::Show::show(&pid), crate::Show::show(&res)]; v.join(",") }, crate::Show::show(&out)); }
+        out
+    }
+
+    pub fn resource_access_count_inner(&self, pid: usize, res: &str) -> i32 {
         match self
             .rules
             .resources
