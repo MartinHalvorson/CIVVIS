@@ -7226,7 +7226,7 @@ function noteNamesRead() {
   }
   anywhere.sort((a, b) => b.length - a.length);
   const units = new Set(Object.keys(RULES?.units || {}).map(titleCase));
-  noteNames = {rules: RULES, all, units, anywhere: anywhere.length ? new RegExp(`(?<![\\w-])(${anywhere.join("|")})(s?)(?![\\w-])`, "g") : null};
+  noteNames = {rules: RULES, all, units, anywhere: anywhere.length ? new RegExp(`(^|[^\\w-])(${anywhere.join("|")})(s?)(?![\\w-])`, "g") : null};
   return noteNames;
 }
 function noteName(said) {
@@ -7397,7 +7397,7 @@ function noteWords(text) {
       .replace(/\bSome\(([^()]*)\)/g, "$1").replace(/\bNone\b/g, "none")
       .replace(/\bitem: (\w+) \{ ([^{}]*) \}/g, "$2")
       .replace(/\b([A-Z][A-Za-z]+) \{ ([^{}]*) \}/g, (_, order, fields) =>
-        `${order.replace(/(?<=[a-z])(?=[A-Z])/g, " ")} (${fields.replaceAll(": ", " ")})`)
+        `${order.replace(/([a-z])(?=[A-Z])/g, "$1 ")} (${fields.replaceAll(": ", " ")})`)
       .replace(/\[\]/g, "none").replace(/\["([^\]]*)"\]/g, (_, list) => list.split('", "').map(titleCase).join(", "))
       .replace(/"([^"]*)"/g, (_, id) => noteName(id))
       .replace(/\bcivilization (\d+)\b/g, (words, id) => state?.players?.[id]?.civ || words)
@@ -7405,8 +7405,8 @@ function noteWords(text) {
       .replace(/(^|[^\w.])-0(?![.\d])/g, "$10")
       .replace(/(\d+\.\d)\d{2,}/g, "$1")
       .replace(/(\d+)((?: [\w'-]+){1,4}?)\((e?s)\)/g, (_, count, words, s) => count + words + (count === "1" ? "" : s));
-    said = said.replace(/(?<![\d.,\/+-])1 (tile|charge|turn|unit|citie|site|sortie|member|hostile|placement|Settler)s\b/g, (_, what) => `1 ${what === "citie" ? "city" : what}`);
-    if (anywhere) said = said.replace(anywhere, (_, name, s) => all.get(name) + s);
+    said = said.replace(/(^|[^\d.,\/+-])1 (tile|charge|turn|unit|citie|site|sortie|member|hostile|placement|Settler)s\b/g, (_, before, what) => `${before}1 ${what === "citie" ? "city" : what}`);
+    if (anywhere) said = said.replace(anywhere, (_, before, name, s) => before + all.get(name) + s);
     // A unit by its number on the board.
     said = said.replace(/^([A-Z][^\d]*?) (\d+)(?= [a-z])/, (words, unit, number) => units.has(unit) ? `${unit} #${number}` : words)
       .replace(/\b(Settler|Builder|guard|unit) (\d+)\b(?! [a-z]+ (?:out|or) )/g, "$1 #$2")

@@ -357,7 +357,7 @@ impl Game {
                         && (amani_minor == Some(minor.id) || self.raw_envoys_at(pid, minor.id) >= 3)
                         && self.suzerain_of(minor.id) == Some(pid)
                 })
-                .map(|minor| self.connected_resource_count_unchecked(minor.id, res) as f64 * base)
+                .map(|minor| f64::from(self.connected_resources(minor.id).of(resource)) * base)
                 .sum::<f64>()
         } else {
             0.0
