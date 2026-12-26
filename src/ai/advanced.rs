@@ -12038,6 +12038,9 @@ impl AdvancedAi {
     /// `advanced/congress_leaves_for_culture.rs`,
     /// `advanced/culture_leaves_for_congress.rs`), and one assigned Domination
     /// leaves only at the live clock (`advanced/stalled_conquest_takes_science.rs`).
+    /// It also opens an unassigned seat as a live one and leaves out the wars on a
+    /// stronger founder or Culture leader, which no live seat has
+    /// (`AdvancedAi::plays_as_a_live_seat`).
     pub fn set_keeps_its_assignment(&mut self) {
         self.keeps_its_assignment = true;
     }
