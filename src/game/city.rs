@@ -90,10 +90,13 @@ struct BuilderCandsTlsKey {
     cs_sig: u64,
 }
 
+/// The improvements a Builder may build, each with its place in the ruleset.
+pub(in crate::game) type BuilderImprovements = std::sync::Arc<Vec<(Name, usize)>>;
+
 struct BuilderCandsTlsEntry {
     key: BuilderCandsTlsKey,
     rules_weak: std::sync::Weak<crate::rules::Rules>,
-    cands: std::sync::Arc<Vec<(Name, usize)>>,
+    cands: BuilderImprovements,
 }
 
 struct BuilderCandsTlsSet {
@@ -6077,7 +6080,7 @@ impl Game {
         pid: usize,
         water: bool,
         tables: &WorkedYieldTables,
-    ) -> Option<std::sync::Arc<Vec<(Name, usize)>>> {
+    ) -> Option<BuilderImprovements> {
         let kept = self.memo.builder_candidates.get(&(pid, water));
         kept.or_else(|| self.builder_improvement_candidates_memo_slow(pid, water, tables))
     }
@@ -6089,7 +6092,7 @@ impl Game {
         pid: usize,
         water: bool,
         tables: &WorkedYieldTables,
-    ) -> Option<std::sync::Arc<Vec<(Name, usize)>>> {
+    ) -> Option<BuilderImprovements> {
         let kept = &self.memo.builder_candidates;
         let tls_key = self.builder_cands_tls_key(pid, water);
         if let Some(key) = tls_key {

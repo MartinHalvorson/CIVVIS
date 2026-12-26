@@ -57,6 +57,9 @@ class TreeWords(unittest.TestCase):
         self.assertEqual(asks["flight"], "Build an Industrial era or later wonder")
         self.assertEqual(asks["conservation"], "Have a Neighborhood district with Breathtaking Appeal")
         self.assertEqual(asks["chemistry"], "Have a level 2 alliance")
+        # A government's tier, never the slots the shipped text counts.
+        self.assertEqual(asks["castles"], "Adopt Monarchy, Merchant Republic or Theocracy")
+        self.assertEqual(asks["computers"], "Adopt Communism, Democracy or Fascism")
 
     def test_the_boosts_are_english(self):
         asks = self.said["asks"]
