@@ -1406,11 +1406,12 @@ impl Game {
             _ => false,
         };
         if for_hire {
-            if self.congress_effect_active("mercenary_companies", "A", "production") {
-                cost *= 2.0;
-            } else if self.congress_effect_active("mercenary_companies", "B", "production") {
-                // A half is rounded up: 15 becomes 8, 45 becomes 23.
-                cost = (cost * 0.5).round();
+            if let Some(side) = self.congress_side("mercenary_companies", "production") {
+                cost *= 1.0 + side.soldier_cost_pct / 100.0;
+                if side.soldier_cost_pct % 100.0 != 0.0 {
+                    // A half is rounded up: 15 becomes 8, 45 becomes 23.
+                    cost = cost.round();
+                }
             }
         }
         if let Item::Building { building } = item {

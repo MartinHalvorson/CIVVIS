@@ -1,6 +1,7 @@
 //! The constants of the game a rules mod may change: rows of the shipped
-//! `GlobalParameters`, each under its own name, the `Happinesses` table, and
-//! the frequencies of the two random events `data/disasters.json` does not hold.
+//! `GlobalParameters`, each under its own name, the `Happinesses` table, the
+//! World Congress's resolutions, and the frequencies of the two random events
+//! `data/disasters.json` does not hold.
 //!
 //! Most of `GlobalParameters` is still a constant beside the code that reads
 //! it, and `tools/civ6_fidelity.py` holds those to the game's own. A row moves
@@ -46,6 +47,8 @@ pub struct Parameters {
     pub tech_cost_percent_change_after_game_era: f64,
     /// The most a paved way adds to a Trade Route's Gold, as a share.
     pub trade_route_transportation_efficiency_max_ratio: f64,
+    /// By the id `src/game/congress.rs` proposes them under.
+    pub world_congress: SpecMap<Resolution>,
 }
 
 /// One row of `Happinesses` and `Happinesses_XP1`.

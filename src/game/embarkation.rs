@@ -874,10 +874,18 @@ impl Game {
                 }
             }
         }
+        let Some(advisory) = self
+            .rules
+            .parameters
+            .world_congress
+            .get("military_advisory")
+        else {
+            return 0.0;
+        };
         if found_a {
-            5.0
+            advisory.a.combat_strength
         } else if found_b {
-            -5.0
+            advisory.b.combat_strength
         } else {
             0.0
         }

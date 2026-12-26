@@ -47,6 +47,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
+import civ6_congress as congress  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
 
 OUT = fidelity.REPO / "mods" / "better-balanced-game"
@@ -590,10 +591,15 @@ class Ours:
         put(self.file("parameters")["happiness"][band], field, value)
         return True
 
+    def _worldcongress(self, name: str, field: str, value) -> bool:
+        return congress.write(self.file("parameters")["world_congress"][name], field, value)
+
     def remove(self, table: str, entry: str) -> bool:
         """Drop a row the mod drops. False when CIVVIS has no such row."""
         if table == "Happinesses":
             rows = self.file("parameters")["happiness"]
+        elif table == "WorldCongress":
+            rows = self.file("parameters")["world_congress"]
         elif table in FILES:
             rows = self.file(FILES[table])
         else:

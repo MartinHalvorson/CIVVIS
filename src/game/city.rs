@@ -8102,11 +8102,8 @@ impl Game {
             if let Some(gov) = est_gov {
                 iys.gold += incoming_foreign_routes * gov.incoming_foreign_trade_gold;
             }
-            // World Congress Trade Policy A.
-            if !self.active_congress_effects.is_empty()
-                && self.congress_effect_active("trade_policy", "A", &city.owner.to_string())
-            {
-                iys.gold += 4.0 * incoming_foreign_routes;
+            if let Some(policy) = self.congress_side_on("trade_policy", city.owner) {
+                iys.gold += policy.host_route_gold * incoming_foreign_routes;
             }
         }
         ys.add(iys);
