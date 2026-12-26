@@ -236,6 +236,9 @@ impl Game {
         {
             let city = self.cities.get_mut(&cid).unwrap();
             city.owner = new_owner;
+            for held in &city.owned_tiles {
+                self.map.tiles.get_mut(held).unwrap().still_walked = false;
+            }
             // Its Palace went with the old owner; one that comes back is new.
             city.ruined.remove(&crate::name!("palace"));
             city.queue.clear();
@@ -723,7 +726,7 @@ impl Game {
         for position in &city.owned_tiles {
             if let Some(tile) = self.map.tiles.get_mut(position) {
                 if tile.owner_city == Some(cid) {
-                    tile.owner_city = None;
+                    tile.change_hands(None);
                 }
             }
         }
@@ -848,6 +851,9 @@ impl Game {
         {
             let city = self.cities.get_mut(&cid).unwrap();
             city.owner = original_owner;
+            for held in &city.owned_tiles {
+                self.map.tiles.get_mut(held).unwrap().still_walked = false;
+            }
             // Its Palace went with the old owner; one that comes back is new.
             city.ruined.remove(&crate::name!("palace"));
             city.captured_from = None;
