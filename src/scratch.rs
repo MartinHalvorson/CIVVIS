@@ -313,3 +313,13 @@ pub fn given(seed: u64, gift: usize, amount: f64) {
         all.entry(seed).or_default()[gift] += amount;
     }
 }
+
+/// `CIVVIS_WIDE=more:until`: our seat may have that many more Settlers in hand until that turn.
+pub fn wide() -> Option<(usize, u32)> {
+    static ON: std::sync::OnceLock<Option<(usize, u32)>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let set = std::env::var("CIVVIS_WIDE").ok()?;
+        let (more, until) = set.split_once(':')?;
+        Some((more.parse().ok()?, until.parse().ok()?))
+    })
+}

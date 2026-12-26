@@ -19838,9 +19838,20 @@ impl AdvancedAi {
         // `no-city-limit`: several Settlers at once, never more than the
         // seats still short. `None` with the gene off. See
         // `advanced/no_city_limit.rs`.
-        match self.no_city_limit_width(g, pid) {
+        let width = match self.no_city_limit_width(g, pid) {
             Some(wide) if city_count + settlers < desired_cities => {
                 width.max(wide.min(desired_cities - city_count))
+            }
+            _ => width,
+        };
+        // SCRATCH `CIVVIS_WIDE=more:until`: that many more Settlers at once.
+        match crate::scratch::wide() {
+            Some((more, until))
+                if g.turn < until
+                    && g.handicap_exempt.contains(&pid)
+                    && city_count + settlers < desired_cities =>
+            {
+                (width + more).min(desired_cities - city_count)
             }
             _ => width,
         }
