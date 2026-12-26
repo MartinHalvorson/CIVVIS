@@ -787,6 +787,10 @@ impl Game {
     /// earlier on this same turn (prior-turn contracts are already included in
     /// `players[pid].gold_per_turn` by `settle_gold_budget`).
     pub(crate) fn available_deal_gpt(&self, pid: usize) -> f64 {
+        // Both sides of an offer must be payable without instalments.
+        if self.league_trade_limits(self.current) {
+            return 0.0;
+        }
         let Some(player) = self.players.get(pid) else {
             return 0.0;
         };

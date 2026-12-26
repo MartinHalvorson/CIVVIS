@@ -2043,7 +2043,9 @@ impl Game {
         payer: usize,
         price: f64,
     ) -> Option<DealItems> {
-        if self.lump_quote_viewer == Some(viewer) && price.is_finite() && price > 0.0 {
+        let cash_only = self.league_trade_limits(viewer);
+        if (cash_only || self.lump_quote_viewer == Some(viewer)) && price.is_finite() && price > 0.0
+        {
             let lump = price.ceil();
             let reserve = (self.players[payer].gold * 0.30).min(40.0);
             if self.players[payer].gold - reserve >= lump {
@@ -2052,6 +2054,9 @@ impl Game {
                     ..DealItems::default()
                 });
             }
+        }
+        if cash_only {
+            return None;
         }
         self.quoted_payment(payer, price)
     }
