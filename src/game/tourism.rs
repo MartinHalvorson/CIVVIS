@@ -1030,7 +1030,6 @@ impl Game {
         let palace_cid = self.cities.palace_city_id(pid).unwrap_or(u32::MAX);
         let tiles = self.map.tiles.values().as_slice();
         let has_any_wonder = self.cities.player_has_any_wonder(pid);
-        let by_table = super::BuildingYieldTable::get(&self.rules);
         let mut sig = (pid as u64).key_mix()
             ^ u64::from(palace_cid)
             ^ ((self.leader_palace_slots(pid) as u64) << 40);
@@ -1069,7 +1068,7 @@ impl Game {
                             }
                             if has_non_cc_gw_building && !city.districts.is_empty() {
                                 for (d, pos) in city.districts.iter() {
-                                    let fam = by_table.district_family_of(*d);
+                                    let fam = self.rules.district_family_of(*d);
                                     if !tables.gw_host_district_families.contains(&fam) {
                                         continue;
                                     }
@@ -1165,7 +1164,6 @@ impl Game {
         let palace_cid = self.cities.palace_city_id(pid).unwrap_or(u32::MAX);
         let tiles = self.map.tiles.values().as_slice();
         let has_any_wonder = self.cities.player_has_any_wonder(pid);
-        let by_table = super::BuildingYieldTable::get(&self.rules);
         let check_relics = counts[3] > 0 || legacy_artists > 0;
         let mut slots_sig = (pid as u64).key_mix()
             ^ u64::from(palace_cid)
@@ -1222,7 +1220,7 @@ impl Game {
                         }
                         if (has_non_cc_gw_building || has_modern) && !city.districts.is_empty() {
                             for (d, pos) in city.districts.iter() {
-                                let fam = by_table.district_family_of(*d);
+                                let fam = self.rules.district_family_of(*d);
                                 let want_gw = has_non_cc_gw_building
                                     && tables.gw_host_district_families.contains(&fam);
                                 let want_modern = has_modern

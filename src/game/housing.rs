@@ -10,7 +10,8 @@
 
 use std::sync::OnceLock;
 
-use super::amenities::tables::{amenity_rule_tables, AmenityRuleTables, Seat, LATER_HOUSING};
+use super::amenities::tables::{amenity_rule_tables, AmenityRuleTables, LATER_HOUSING};
+use super::city::placed_districts::Seat;
 use super::*;
 
 #[cfg(test)]
