@@ -884,12 +884,15 @@ pub(super) fn apply_observed_city_economy(
     // What wars and debt take from our cities: the Luxuries go to whoever that
     // leaves short.
     let positive = |amenities: f64| (amenities > 0.0).then_some(amenities.round() as i64);
-    let weary = state
+    let weary: Vec<(u32, i64)> = state
         .cities
         .iter()
-        .filter_map(|city| positive(city.amenities_war_weariness))
-        .sum();
-    game.observe_war_weariness(0, weary);
+        .filter_map(|city| {
+            let cid = game.city_at(crate::hex::offset_to_axial(city.x, city.y))?;
+            Some((cid, positive(city.amenities_war_weariness)?))
+        })
+        .collect();
+    game.observe_war_weariness(0, &weary);
     game.players[0].bankruptcy_amenity_penalty = state
         .cities
         .iter()

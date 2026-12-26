@@ -10,6 +10,8 @@ use crate::rules::{
     ERA_NAMES,
 };
 
+mod places;
+
 /// "1 Envoy", "3 Envoys".
 fn count(amount: f64, one: &str) -> String {
     format!(
@@ -310,7 +312,7 @@ fn gifts(gifts: &GreatPersonGifts) -> Vec<String> {
     let mut said = Vec::new();
     match gifts.errand {
         Some(GreatPersonErrand::AdjacentBarbarians) => {
-            said.push("Every Barbarian unit beside one of your land units joins you".into());
+            said.push("Every Barbarian unit next to this person joins you".into());
         }
         Some(GreatPersonErrand::BecomeSuzerain) => {
             said.push(
@@ -374,6 +376,7 @@ pub fn great_person_words(spec: &GreatPersonSpec) -> Vec<String> {
         .filter_map(|(key, amount)| effect(key, *amount, spec))
         .collect();
     said.extend(spec.gifts.as_deref().map(gifts).unwrap_or_default());
+    said.extend(places::place(spec));
     if spec.charges > 1 {
         said.push(format!(
             "{} charges: each one does all of this",
@@ -383,43 +386,73 @@ pub fn great_person_words(spec: &GreatPersonSpec) -> Vec<String> {
     said
 }
 
-/// What each of Bolívar's Comandante Generals does when he retires. The game
-/// deals them out by era, so they stand in no list of people to recruit
-/// (`game/comandantes.rs`).
-pub const COMANDANTES: [(&str, &str); 10] = [
+/// What each of Bolívar's Comandante Generals does when he retires, and where
+/// he can. The game deals them out by era, so they stand in no list of people
+/// to recruit (`game/comandantes.rs`, whose `comandante_retires_at` is where).
+pub const COMANDANTES: [(&str, [&str; 2]); 10] = [
     (
         "antonio_jose_de_sucre",
-        "Raises the strongest land unit you can train, with a promotion. It never costs a strategic resource to keep",
+        [
+            "Raises the strongest land unit you can train, with a promotion. It never costs a strategic resource to keep",
+            "Retires on a tile with no military unit",
+        ],
     ),
-    ("antonio_narino", "1 Trade Route, and a Trader for it"),
-    ("francisco_de_paula_santander", "1 Governor Title"),
+    (
+        "antonio_narino",
+        ["1 Trade Route, and a Trader for it", "Retires anywhere"],
+    ),
+    (
+        "francisco_de_paula_santander",
+        ["1 Governor Title", "Retires anywhere"],
+    ),
     (
         "gregor_macgregor",
-        "A promotion for the unit on this tile, and half its price in Gold",
+        [
+            "A promotion for the unit on this tile, and half the Gold it costs to buy one",
+            "Retires on a tile with one of your military land units that can still earn a promotion",
+        ],
     ),
     (
         "jose_antonio_paez",
-        "+4 Combat Strength for your cavalry within 2 tiles, for good",
+        [
+            "+4 Combat Strength for your cavalry within 2 tiles, for good",
+            "Retires within 2 tiles of one of your cavalry units",
+        ],
     ),
     (
         "jose_felix_ribas",
-        "Enemy units within 2 tiles lose 30 health",
+        [
+            "Enemy units within 2 tiles lose 30 health",
+            "Retires within 2 tiles of an enemy's military unit",
+        ],
     ),
     (
         "manuel_piar",
-        "+7 Combat Strength for the unit on this tile, for good",
+        [
+            "+7 Combat Strength for the unit on this tile, for good",
+            "Retires on a tile with one of your military land units",
+        ],
     ),
     (
         "mariano_montilla",
-        "+4 Combat Strength against districts for your land units within 2 tiles, for good",
+        [
+            "+4 Combat Strength against districts for your land units within 2 tiles, for good",
+            "Retires within 2 tiles of one of your military land units",
+        ],
     ),
     (
         "rafael_urdaneta",
-        "Your land units within 2 tiles can move and attack again this turn",
+        [
+            "Your land units within 2 tiles can move and attack again this turn",
+            "Retires within 2 tiles of one of your military land units",
+        ],
     ),
     (
         "santiago_marino",
-        "+4 Combat Strength for your melee and anti-cavalry units within 2 tiles, for good",
+        [
+            "+4 Combat Strength for your melee and anti-cavalry units within 2 tiles, for good",
+            "Retires within 2 tiles of one of your melee or anti-cavalry units",
+        ],
     ),
 ];
 
@@ -441,6 +474,9 @@ mod tests {
                 );
             }
         }
+        for (id, [_, place]) in super::COMANDANTES {
+            assert!(place.starts_with("Retires "), "{id}");
+        }
         let says = |id: &str| great_person_words(&rules.great_people[id]).join(" · ");
         assert_eq!(says("homer"), "2 Great Works of Writing");
         assert_eq!(
@@ -451,7 +487,10 @@ mod tests {
             says("john_a_roebling"),
             "One of your cities gets 2 Housing and 1 Amenity · 2 charges: each one does all of this"
         );
-        assert_eq!(says("gustavus_adolphus"), "A free Bombard with a promotion");
+        assert_eq!(
+            says("gustavus_adolphus"),
+            "A free Bombard with a promotion · Retires on a tile with no military unit"
+        );
         assert_eq!(
             says("stamford_raffles"),
             "A city-state you are Suzerain of joins your empire, and gets 10 Loyalty a turn"

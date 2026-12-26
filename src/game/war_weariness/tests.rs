@@ -230,6 +230,57 @@ fn captured_cities_pay_first_then_the_most_populous_up_to_their_needs() {
     assert_eq!(losses(40_000.0), [3, 5, 5, 5]);
 }
 
+/// Amenities lost to weariness went from 16 to 0, 14 to 0 and 13 to 4 on the turns
+/// the last city of an enemy civilization fell, in 12 of 12 logged cases.
+#[test]
+fn an_enemy_that_is_gone_wearies_nobody() {
+    let (mut game, capitals) = board();
+    at_war(&mut game, 0, 1, "surprise_war");
+    at_war(&mut game, 0, 2, "surprise_war");
+    game.add_war_weariness(0, 1, 2_400.0);
+    game.add_war_weariness(0, 2, 2_800.0);
+    assert_eq!(game.war_weariness_amenity_loss(0), 13);
+    game.players[1].alive = false;
+    assert_eq!(game.war_weariness_amenity_loss(0), 7);
+    // Mohenjo-Daro lost one more than it needed, not three, though we had been at
+    // war with whoever founded it when it fell.
+    let cities = empire(&game, capitals[0], &[(11, 1)]);
+    let paid = game.war_weariness_losses(0, cities.iter());
+    assert_eq!(paid, [(100, 7)]);
+    game.add_war_weariness(0, 2, 400.0);
+    let paid = game.war_weariness_losses(0, cities.iter());
+    assert_eq!(paid, [(100, 7), (capitals[0], 1)]);
+}
+
+/// Adigrat, taken from an enemy, needed 8 Amenities and lost 3 while cities of our
+/// own lost the rest: the other war was with somebody else.
+#[test]
+fn a_captured_city_pays_first_for_the_war_with_its_first_owner() {
+    let (mut game, capitals) = board();
+    at_war(&mut game, 0, 1, "surprise_war");
+    at_war(&mut game, 0, 2, "surprise_war");
+    game.add_war_weariness(0, 1, 1_200.0);
+    game.add_war_weariness(0, 2, 2_800.0);
+    let cities = empire(&game, capitals[0], &[(10, 0), (16, 1)]);
+    let paid = game.war_weariness_losses(0, cities.iter());
+    assert_eq!(paid, [(101, 3), (100, 5), (capitals[0], 2)]);
+}
+
+#[test]
+fn a_live_games_report_is_paid_by_the_cities_it_names() {
+    let (mut game, capitals) = board();
+    at_war(&mut game, 0, 1, "surprise_war");
+    let city = capitals[0];
+    game.observe_war_weariness(0, &[(city, 2)]);
+    assert_eq!(held(&game, 0, 1), 1_000.0);
+    game.cities.get_mut(&city).unwrap().original_owner = 2;
+    game.observe_war_weariness(0, &[(city, 2)]);
+    assert_eq!([held(&game, 0, 1), held(&game, 0, 2)], [0.0, 1_000.0]);
+    assert_eq!(game.war_weariness_city_loss(&game.cities[&city]), 2);
+    game.observe_war_weariness(0, &[]);
+    assert_eq!(game.war_weariness_amenity_loss(0), 0);
+}
+
 #[test]
 fn a_city_reads_its_own_loss_and_a_new_one_pays_last() {
     let (mut game, capitals) = board();

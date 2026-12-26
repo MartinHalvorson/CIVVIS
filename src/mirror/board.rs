@@ -403,7 +403,11 @@ pub(crate) fn apply_rivers(game: &mut crate::game::Game, snapshot: &Snapshot, bl
                 tile.riverside = true;
             }
         }
-        if plot.rv == 0 {
+        // A river's last segment may run on between the land and the sea. The host
+        // lists that edge and still says neither plot is on a river: 26 of 26 plots
+        // of 200 logged games, one of them under a Commercial Hub that earned
+        // nothing from it.
+        if plot.rv == 0 || plot.w {
             continue;
         }
         // Bits 8/16/32 carry W/NW/NE edges read from the neighbouring Firaxis
@@ -416,6 +420,10 @@ pub(crate) fn apply_rivers(game: &mut crate::game::Game, snapshot: &Snapshot, bl
             }
             let delta = crate::hex::DIRS[direction];
             let neighbour = (pos.0 + delta.0, pos.1 + delta.1);
+            let across = crate::hex::axial_to_offset(neighbour.0, neighbour.1);
+            if snapshot.plot(across).is_some_and(|plot| plot.w) {
+                continue;
+            }
             if !game.map.set_river_edge(pos, neighbour, true) {
                 // A river edge on a revealed boundary tile is visible even when
                 // the tile across it is not. Preserve that one-sided boundary
