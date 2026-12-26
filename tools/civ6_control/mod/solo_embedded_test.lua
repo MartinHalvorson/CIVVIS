@@ -15,7 +15,7 @@ local function upvalue(fn, key)
     error("missing "..key)
 end
 
-local function game(mode)
+local function game(mode, quick)
     local h = {loaded=0, starts={}, inputs={}, log={}, now=0}
     local X = {CivvisSoloPlanner="old"}
     function X.CivvisSoloClose(seat, why)
@@ -30,7 +30,10 @@ local function game(mode)
         ExposedMembers=X, CivvisControlConfig={RequireHarness=true, SoloDeploymentLanes={moonshot="science",forward="civvis"}},
         GameConfiguration={
             IsAnyMultiplayer=function() return mode == "multiplayer" end,
-            GetValue=function() return mode end,
+            GetValue=function(key)
+                if key == "CIVVIS_QUICK_TURNS" then return quick end
+                return mode
+            end,
         },
         UI={GetElapsedTime=function() return h.now end},
         Automation={Log=function(s) table.insert(h.log, s) end},
@@ -285,6 +288,91 @@ do
     local first = h.ticks
     h.frame(0.05)
     assert(h.ticks-first < first and h.live())
+end
+
+-- A round is a long wait when all seats together think for long. The count
+-- covers every look at one turn and starts again with the next.
+do
+    local h = game(nil, true)
+    local one, two = h.agent(1), h.agent(2)
+    assert(h.scheduler.start({1,2}))
+    local port = one.CivvisSolo.channel
+    local function look(turn, frame, work)
+        if frame == 0 then h.open(1,turn) end
+        h.response, h.work = turn.."\t"..frame.."\t0\n", work
+        one.send("state", {turn=turn,frame=frame})
+        repeat h.frame() until one.CivvisOrdersReady(turn,frame)
+        return port.costly(turn)
+    end
+    assert(not look(4,0,30000) and not look(4,1,7500) and look(4,2,1))
+    assert(not two.CivvisSolo.channel.costly(4) and not port.costly(5))
+    assert(look(5,0,37501) and not port.costly(4))
+    assert(not look(6,0,37500) and h.live())
+end
+do
+    local h = game(nil, 1)
+    local only = h.agent(1)
+    assert(h.scheduler.start({1}))
+    h.open(1,4)
+    h.response, h.work = "4\t0\t0\n", 75000
+    only.send("state", {turn=4})
+    repeat h.frame() until only.CivvisOrdersReady(4)
+    assert(not only.CivvisSolo.channel.costly(4) and h.live())
+end
+
+-- One line a turn says where its seconds went, by the wall clock however fast
+-- the UI's runs. A slice is paid for in the frame after it, so that frame counts
+-- as thinking. The next seat's first frame still belongs to the turn before.
+do
+    local h = game()
+    local one, two = h.agent(1), h.agent(2)
+    assert(h.scheduler.start({1,2}))
+    h.X.CivvisTimeScale = 2
+    local function frames(...)
+        for _, dt in ipairs({...}) do h.frame(dt*2) end
+    end
+    local function lines()
+        local list = {}
+        for line in table.concat(h.log):gmatch("CIVVIS_SOLO time ([^\n]+)") do list[#list+1] = line end
+        return list
+    end
+    frames(8)
+    local open = h.open(1,9)
+    frames(4, 0.25, 0.5)
+    h.response, h.work = "9\t0\t0\n", 300
+    one.send("state", {turn=9})
+    frames(1, 0.0625, 0.125)
+    h.response, h.work = "9\t1\t0\n", 0
+    one.send("state", {turn=9,frame=1})
+    frames(0.25, 0.03125, 0.5, 0.75)
+    open.close = "agent"
+    frames(2, 1, 1)
+    assert(#lines() == 0)
+    h.open(2,9)
+    frames(3)
+    assert(lines()[1] == "seat=1 turn=9 looks=2 board=1.750 thinking=0.094 orders=0.375 last=3.250 closing=5.000 frames=13 work=300",
+        lines()[1])
+    -- A turn with no board has no engine work, and leaves its own line too.
+    frames(0.5)
+    h.X.CivvisSoloOpen = nil
+    frames(0.25, 1, 1)
+    assert(#lines() == 2 and h.live())
+    assert(lines()[2] == "seat=2 turn=9 looks=0 board=0.750 thinking=0.000 orders=0.000 last=0.000 closing=0.000 frames=2 work=0",
+        lines()[2])
+    assert(two.CivvisSolo.channel.live())
+end
+
+-- The same amount of work above the limit preserves every look on
+-- default settings and on saves from before the checkbox existed.
+for _, case in ipairs({{}, {false}, {0}, {true, true}, {1, true}}) do
+    local h = game(nil, case[1])
+    local only = h.agent(1)
+    assert(h.scheduler.start({1}))
+    h.open(1,4)
+    h.response, h.work = "4\t0\t0\n", 75001
+    only.send("state", {turn=4})
+    repeat h.frame() until only.CivvisOrdersReady(4)
+    assert(only.CivvisSolo.channel.costly(4) == (case[2] == true) and h.live())
 end
 
 -- Refuse malformed, stale, failed and timed-out decisions as a whole.

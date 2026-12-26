@@ -304,6 +304,11 @@ impl BuildSpeed<'_> {
         if let Some(side) = game.congress_side("urban_development_treaty", family.as_str()) {
             self.add(side.district_building_production_pct);
         }
+        // `WC_RES_BUILDING_PRODUCTION_BUFF`: faster work, at the old price on the menu
+        // and in Gold.
+        if game.congress_effect_active("global_energy_treaty", "B", &building) {
+            self.add(100.0);
+        }
         if is_wall {
             self.add_cards(crate::name!("wall_production_pct"));
         }

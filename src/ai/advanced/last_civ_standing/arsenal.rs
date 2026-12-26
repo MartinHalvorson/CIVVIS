@@ -15,6 +15,9 @@ pub(super) const FINAL_WAR_STOCKPILE: i64 = 5;
 /// Launchers a seat wants once it can build a device.
 pub(super) const FINAL_WAR_CARRIERS: usize = 3;
 
+/// What builds the Giant Death Robot and what gives it its jump.
+const ROBOT_TECHS: [&str; 2] = ["robotics", "cybernetics"];
+
 /// Where a seat's nuclear program stands.
 pub(super) struct Arsenal {
     manhattan: bool,
@@ -121,6 +124,14 @@ impl AdvancedAi {
                 .cloned()
         };
         let building = |name: &str| arsenal.queued.iter().any(|item| item.as_str() == name);
+        // See `sealed.rs`: the only soldier that gets into some cities.
+        if !building("giant_death_robot") {
+            if let Some(robot) = unit("giant_death_robot") {
+                if Self::final_war_wants_a_robot(g, pid) {
+                    return Some(robot);
+                }
+            }
+        }
         if !arsenal.manhattan {
             return (!building("manhattan_project"))
                 .then(|| project("manhattan_project"))
@@ -180,7 +191,8 @@ impl AdvancedAi {
 
     /// Research in a final war: the Bomber, the bomb, the plane no fighter
     /// stops, the submarine that launches from the sea, then the
-    /// thermonuclear bomb.
+    /// thermonuclear bomb. A city only a robot can jump to asks for the robot
+    /// and its jump.
     pub(in crate::ai::advanced) fn final_war_tech_bonus(
         &self,
         g: &Game,
@@ -198,7 +210,11 @@ impl AdvancedAi {
             "nuclear_fusion",
         ]
         .into_iter()
+        .chain(ROBOT_TECHS)
         .find(|goal| !g.players[pid].techs.contains(&Name::new(goal)))
+        .filter(|goal| {
+            !ROBOT_TECHS.contains(goal) || !Self::final_war_sealed_cities(g, pid).is_empty()
+        })
         .filter(|goal| self.tech_leads_to(g, tech, goal))
         .map_or(0.0, |_| 2_000.0)
     }
@@ -297,7 +313,11 @@ impl AdvancedAi {
                 _ => None,
             })
             .sum();
+        let paying = self.final_war_pays_its_way(g, pid);
         for cid in cities {
+            if paying.contains(&cid) {
+                continue;
+            }
             let arsenal = Self::final_war_arsenal(g, pid);
             let digs = builder_city == Some(cid);
             match g.cities[&cid].queue.first() {

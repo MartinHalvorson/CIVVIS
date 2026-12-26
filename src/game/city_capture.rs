@@ -22,6 +22,7 @@ impl Game {
     /// conqueror chooses the city's fate.
     pub(super) fn capture_city(&mut self, cid: u32, new_owner: usize) {
         let old = self.cities[&cid].owner;
+        self.tally_city_lost(old, new_owner);
         self.transfer_city(cid, new_owner, true);
         self.win_emergency_by_capture(cid, old, new_owner);
         // A battlefield puts no verdict to the captor. There is no reason to

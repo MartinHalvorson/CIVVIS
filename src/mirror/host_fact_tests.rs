@@ -17,6 +17,7 @@ fn host_grass(x: i32, y: i32) -> Plot {
         im: None,
         rv: 0,
         cf: 0,
+        fa: false,
         ri: false,
         ct: None,
         cl: -1,
@@ -2443,6 +2444,79 @@ fn host_amenity_deficit_calibrates_planning_without_freezing_arena_gain() {
             .contains_key(&cid),
         "a later unavailable host query must clear rather than preserve a stale deficit"
     );
+}
+
+#[test]
+fn city_calibration_sums_the_same_yields_a_later_caller_reads() {
+    use crate::rules::Yields;
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 84,
+        width: 20,
+        height: 16,
+        chunk: 1,
+        plots: (0..20)
+            .flat_map(|x| (0..16).map(move |y| host_grass(x, y)))
+            .collect(),
+    }]);
+    // More cities than one luxury can serve, in a different order from the sum.
+    let mut state = StateSnapshot {
+        turn: 84,
+        luxury_counts: Some([("RESOURCE_SILK".to_string(), 1.0)].into()),
+        cities: (0..6)
+            .map(|i| StateCity {
+                id: 65_536 + i64::from(i),
+                x: 3 + i % 3 * 6,
+                y: 4 + i / 3 * 6,
+                pop: 8,
+                amenities: f64::from(i),
+                amenities_needed: 4.0,
+                yields: Some(Yields {
+                    production: 12.3 + f64::from(i),
+                    gold: 0.275,
+                    science: 16.7,
+                    ..Yields::default()
+                }),
+                ..StateCity::default()
+            })
+            .collect(),
+        ..StateSnapshot::default()
+    };
+    let mut game = rebuild_from_state(&snapshot, &state, 2, 91_001, 250, 0).game;
+    let ids = game.player_city_ids(0);
+    assert_eq!(ids.len(), 6);
+    state.cities.reverse();
+    for complete in [true, false] {
+        if !complete {
+            state.cities[0].yields = None;
+            state.cities[1].yields.as_mut().unwrap().science = f64::NAN;
+            state.cities[2].amenities = -2.0;
+            state.cities[3].amenities = f64::NAN;
+            state.luxury_counts = Some(BTreeMap::new());
+        }
+        let total =
+            apply_observed_city_economy(&mut game, &state, Some(&snapshot), &mut Vec::new());
+        let mut fresh = Yields::default();
+        for &cid in &ids {
+            fresh.add(game.city_yields(cid));
+        }
+        assert_eq!(fresh, total);
+        for observed in &state.cities {
+            let at = crate::hex::offset_to_axial(observed.x, observed.y);
+            let cid = game.city_at(at).unwrap();
+            if let Some(surplus) = host_city_amenity_surplus(observed) {
+                assert_eq!(game.city_amenity_surplus(&game.cities[&cid]), surplus);
+            } else {
+                assert!(!game.observed_city_amenity_adjustments.contains_key(&cid));
+            }
+            if let Some(host) = observed.yields.filter(|y| y.science.is_finite()) {
+                let actual = game.city_yields(cid);
+                assert!((actual.gold - host.gold).abs() < 1e-9);
+                assert!((actual.production - host.production).abs() < 1e-9);
+            } else {
+                assert_eq!(game.city_yields(cid), game.city_yields_model(cid));
+            }
+        }
+    }
 }
 
 /// Silk grows on our own Plantation, Wine came by a deal, and the only copy of

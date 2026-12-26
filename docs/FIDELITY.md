@@ -1393,15 +1393,25 @@ Gold, envoys) are not repeated: the host's own readings already hold them.
 James Watt (+2 Production on every Factory), used in 4 of those 65 games, and
 the Coal of Yi Sun-sin and Franz von Hipper joined them in #8788.
 
+The Trade Routes of Zhang Qian, Marco Polo, Ibn Fadlan, Zheng He and Melitta Bentz
+joined them on 2026-12-26. In the longest game of each of the 74 leaders our own count
+of routes fell behind the host's for good 50 times: 44 times on the turn one of the
+five was used, once with Nariño, and 5 times as Mansa Musa entered a Golden Age. The
+last two are still not remembered. A live board takes the host's number, so only the
+comparison was off.
+
 **The row says an order was given, not that it was carried out** (2026-12-26). In 400
 logged games, after 2,623 of 10,022 such rows the person still stood on the map on the
 next turn with every charge. 1,037 people had such a row, and 444 of them have rows in
 more than one place. The board gave their bonus too early, or to a city that never had
 it: Jane Drew's Housing and Amenities went to (31, 15), and she was used in Ankara. A
-row counts now unless the state rows after it still show the person with as many
-charges as before. The first row of a later turn settles it; one of the same turn can
-be written before the person goes: of 1,880 rows of the same turn that still showed them
-unused, in 300 games, 495 were wrong by the next turn.
+row counts now unless the state rows after it still show the person with as many charges
+as before. She had both orders on that turn, 164. Of orders in several places on one
+turn the last counts, one for each charge gone: in 700 games 41 people had two, and in
+the 8 cases where the city that gained can be told it was the last one's. The first row
+of a later turn settles it; one of the same turn can be written before the person goes:
+of 1,880 rows of the same turn that still showed them unused, in 300 games, 495 were
+wrong by the next turn.
 
 ### A city taken later gets nothing from Newton (2026-12-25)
 
@@ -2621,6 +2631,9 @@ Nine rows, and neither group should be added as it stands.
   `earns_xp: false`, so all four would be unreachable the day they landed.
   They need a `granted_by_tech` surface first, and the GDR's `promotion_class`
   would have to move from `melee` to its own class.
+  *Since then:* the technologies grant them (`contextual_modifiers` in
+  `data/techs.json`), the Robot has its own class, and it jumps ("The Giant Death
+  Robot jumps").
 - **Five Nihang promotions.** These are already modelled, under CIVVIS' own
   Punjabi names: `tegh` is `NIHANG_FLANKED_BONUS`, `trehsool_mukh` is
   `_FAITH_FOR_VICTORIES`, `jangi_mojeh` is `_MOVEMENT_BONUS`, `sanjo` is
@@ -5373,10 +5386,9 @@ t102 for the same reason. Four things follow, all shipped:
   become seats, `RESOURCE_`/`DISTRICT_`/`BUILDING_`/`PROJECT_`/`FEATURE_`
   targets their CIVVIS node names, class-like targets the engine's own
   suffixes; Sovereignty targets are normalized to the six city-state types.
-  Its A outcome is intentionally a host-parity no-op: the installed Gathering
-  Storm host does not apply the shipped city-state `SEND_TRADE_ROUTE_BONUS`
-  rows to origin route yields, while its B outcome disables the matching
-  unique Suzerain bonus. Arms Control and the victory resolution are reported
+  Its A outcome pays each route to a city-state of the type (see "Sovereignty
+  wakes the city-states' own Trade Route rows"), while its B outcome disables the
+  matching unique Suzerain bonus. Arms Control and the victory resolution are reported
   as `congress:…` in the unmapped list) — and applies
   them BEFORE the host-to-model corrections, for the round-6 reason. An export
   without the field leaves the model's simulated Congress alone.
@@ -6275,9 +6287,12 @@ Two honest boundaries around it:
   citizen, and its HP stops at 0; neither limit was measured.
 - **A warm world ends it.** From the fourth sea-level rise floods and
   storms leave no fertility (`HaltsFloodFertility`,
-  `HaltsStormFertility`). Not modelled: from the fifth, storms and
-  droughts take earlier fertility away (`FertilityRemovalChance` 15, 30
-  and 45); the rows do not say how much of it.
+  `HaltsStormFertility`). From the fifth, storms and droughts take
+  earlier fertility away (`FertilityRemovalChance` 15, 30 and 45). The
+  library (`f8f5f0`) takes that share of each yield a struck tile holds,
+  whole points for certain and the rest by one roll: at 45%, 1 Food goes
+  45 times in 100, and of 4 Food one goes for certain and a second 80
+  times in 100. Floods and eruptions take none.
 - **Science and Culture from a volcano** (2026-12-25). A Catastrophic
   eruption also leaves Science on 10% of its plots and a Megacolossal one
   on 15%; Vesuvius leaves Science on 25% and Culture on 50%. See "Every
@@ -8091,11 +8106,29 @@ So pillage takes 1 and leaves what stands there its own.
 neighbours of an Angkor Wat finished on turn 105 gained their 1 on turn 115, and
 those of two other Wonders six and seven turns after. Ours gain it at once.
 
-**Old Woods gain nothing from Conservation.** Its text says that Woods "that have
-never been removed (old-growth) gain +1 Appeal". No row does it, and nor does the
-game: over the dozen turns after we learned it in 77 games, 2,280 of 2,409 of our
-tiles beside our own Woods and with nothing else new kept their Appeal, as 3,138
-of 3,316 beside none did.
+**Old Woods gain 1 from Conservation, on their own tile.** Its text says that Woods "that
+have never been removed (old-growth) gain +1 Appeal", and `Features.AddCivic` names the
+civic for `FEATURE_FOREST`. The tiles beside them gain nothing: over the dozen turns after
+we learned it in 77 games, 2,280 of 2,409 of our tiles beside our own Woods and with nothing
+else new kept their Appeal, as 3,138 of 3,316 beside none did. Until 2026-12-26 we took that
+to mean the text was empty. Appeal of our own tiles with the same feature, improvement and
+district before Conservation and 12 turns after, 300 games:
+
+| Tile | -1 or less | same | +1 | +2 or more |
+|---|---|---|---|---|
+| Woods | 19 | 92 | 561 | 143 |
+| another feature | 197 | 1,286 | 153 | 158 |
+| none | 547 | 6,696 | 520 | 420 |
+
+The Woods do what the bare tiles do, plus 1. Vietnam, whose Builders plant Woods from
+Medieval Faires, has it from then: the library asks for the same leave (`8e7a7c`).
+
+**Planted Woods are second growth.** Planting marks the tile for good (bit 5 of the plot's
+`+0x4d`, set in `bd4010` and nowhere else; `Plot:HasFeatureBeenAdded`). Conservation adds
+nothing there (`ace394`), and clearing them pays nothing (`bd6ef8`): "No yield from removing
+second-growth {1_Feature}". Woods that grow back after a fire are not planted. We paid a
+planted Forest in full, so a Builder could plant and clear for Production. The outside
+reader's list pointed at the payment. 🟡 No log has a planted Forest cleared.
 
 **National Parks.** All 62 seen whole are a tile, two below it and one below
 those, each of Appeal 2 or more; 19 of their tiles had a road and 35 a resource.
@@ -8117,6 +8150,19 @@ fire and 33 that took Volcanic Soil. So here too:
 | Eurekas and Inspirations that count improved tiles | not counted |
 | Antiquity Sites | can lie there: 36 came up on park tiles |
 | A pantheon that pays improved Floodplains | pays nothing |
+
+**The four cities a park pays besides its own** (2026-12-26).
+`NATIONAL_PARK_NUM_OTHER_AMENITY_CITIES` is 4, the nearest. The game measures from the
+first of the park's tiles (library, `63d090`), which is the southernmost. We measured
+from whichever tile was nearest. In 66 boards of the logs with one park and six cities
+or more:
+
+| Measured from | Boards where nobody farther was paid |
+|---|---:|
+| the southernmost tile | 66 |
+| the nearest tile (ours) | 51 |
+| the northernmost tile | 33 |
+| the host city | 46 |
 
 A park stays when its city changes hands (177 tiles) and goes when the city is
 razed (12 tiles, three parks). 🟡 No log has a park tile the sea took, so what
@@ -9485,6 +9531,30 @@ ordinary volcano, 40% for Eyjafjallajokull and 50% for the other two, in place o
 each kind of damage's own chance. 🟡 Nothing says whether that ring gains soil: the
 texts speak of "adjacent" tiles, so here it does not. No log has such a game.
 
+**What an eruption reaches** (2026-12-26). Beside a volcano the library (`f90d50`,
+`f915cc`) strikes and enriches bare ground, what a Builder can clear
+(`Features.Removable`: Woods, Rainforest, Marsh) and Volcanic Soil. It takes a Bonus
+resource off such a tile, every time. Water is struck and not enriched. Anything else
+that lies there is left alone. We buried Floodplains and oases, enriched and struck
+fissures, struck Floodplains, passed over water and kept the resources. In 1,200
+logged games, on the turns an eruption laid soil:
+
+| beside the volcano | logged |
+|---|---|
+| Bonus resource on bare ground, Woods, Rainforest or Marsh | gone, 235 of 235 |
+| Bonus resource on water | gone, 7 of 7 |
+| Bonus resource on Floodplains | kept, 10 of 10 |
+| Luxury, strategic resource, Artifact, on any ground | kept, 439 of 439 |
+| Floodplains | still there, 95 of 95, and their improvements whole, 19 of 19 |
+| Geothermal Fissure | still there, 34 of 34 |
+| improvement on water | pillaged or gone, 5 of 5 |
+| improvement whose Bonus resource goes | left standing, pillaged, 52 times; destroyed with it 29 times |
+
+Liang's Reinforced Materials keep the damage out and let the soil and the fertility
+in, from a storm too: the library asks for them inside each kind of damage. The
+second ring (above, Heavy and Hyperreal only) is every passable tile, whatever lies
+on it.
+
 **A later start.** `StartEras_XP2` opens a game with 4, 6, 10 or 14 Diplomatic
 Victory points from the Industrial era on. Nobody had them here.
 
@@ -9700,6 +9770,31 @@ some movement left, as before, and no zone of control stops it.
   exactly 4 and the other needed 5.5.
 - 🟡 An embarked Spec Ops does not drop here. Nothing shipped says either way.
 - No computer player uses either yet, and the live bridge has no verb for them.
+
+## The Giant Death Robot jumps (2026-12-26)
+
+Cybernetics gives the Robot Enhanced Mobility: "+3 Movement. Can perform a Jump action to
+cross over mountain terrain." We had the movement and not the jump. It is an order of its
+own now, `Action::Jump` in `src/game/airborne.rs`.
+
+| Rule | Shipped | Before |
+|---|---|---|
+| Who | `PROMOTION_GDR_BONUS_MOVEMENT`, `GDR_JUMP_ABILITY` | nobody |
+| Range | `Range` 5, counted straight across whatever lies between | |
+| What it needs | all its movement, and no enemy zone of control over the tile | |
+| Where it lands | a tile in sight that the Robot may enter, with no foreign unit, city or Encampment on it and its own place in the stack free | |
+| After it | no movement left | |
+
+The name, the text and the range are in the shipped files. The rest is read from the game's
+own library in the Steam install, which is older than the last patch, so take it with medium
+confidence 🟡: `Jump::CanStart` asks for less than the paradrop's test. It has no word on
+whose land the jump starts from, asks for no mountain between, and does not refuse water,
+which a Robot wades through.
+
+It matters where no soldier gets in. Of 100 worlds played on until one civilization owned
+every city, two came down to a city shut in by mountains and cliffs, one of them with an
+Encampment in its only pass. It was bombed to its last health every turn for hundreds of
+turns. Computer players jump there and only there. The live bridge has no verb for it.
 
 ## A city starts afresh with each owner (2026-12-26)
 
@@ -11162,9 +11257,9 @@ turn 142: 130.1 Culture from cities and 10 from Raj came to 182.137 at 30%.
 (`board_empire_*`), taking each city's figure from the game. Before, it compared only
 cities, so a rule of this kind could not show. In the 24 games of the 110 with the most
 such turns, city Culture that agrees to 0.05 went from 93.5% to 98.7% of 28,905
-city-turns, and Science from 95.3% to 96.2%. A mirrored board still misses Antananarivo's
-share: the game does not export how many Great People we have earned. The live seat plans
-on the game's own total, so its income is right.
+city-turns, and Science from 95.3% to 96.2%. The game does not export how many Great
+People we have earned. Since 2026-12-26 a mirrored board counts those the log says we
+used and those still on the map, for Antananarivo's share.
 
 **From the rows alone:** that two of the four add up and do not chain, and that they
 count a founder belief's Science and Culture as they count Raj's.
@@ -11464,6 +11559,10 @@ What is left is mostly in the reading:
   such as Isaac Newton with 2 Science on each University.
 - Kilwa Kisiwani's 15% toward the item in production is inside the game's
   Production figure. We apply it to the item.
+- A district project is paid on all the Production banked that turn, what the last
+  item left over included, and shows it a turn later. Solikamsk banked 20 of Holy Site
+  Prayers with 14 Production and was paid 2.9, then 2.0 a turn. We pay so too
+  (`Game::project_work_this_turn`).
 - **Not copied: Kilwa Kisiwani's bonus wears away in the game.** The library keeps
   the 15% in 256ths and cuts downward both when it gives the bonus (38) and when
   it takes it back (39), so each time the owner loses and regains the suzerainty
@@ -11475,10 +11574,6 @@ What is left is mostly in the reading:
   log ends. They can do nothing, and the game still charges their upkeep. We leave
   them off the board, so Hammurabi's unit upkeep reads 6 to 12 Gold low from turn
   227.
-- **Not modelled: overflow in a district project.** The game pays a project's rate
-  on all the Production banked that turn, what the last item left over included,
-  and shows it a turn later. Solikamsk banked 20 of Holy Site Prayers with 14
-  Production and was paid 2.9, then 2.0 a turn. We pay on the 14.
 
 ## Nothing new on a pillaged building (2026-12-26)
 
@@ -11689,6 +11784,15 @@ What changed in between:
   a Water Mill for 65 of 80.
 - **An upgraded Corps or Army counts with its 10 or 17** in the strongest unit that sets
   every city's Strength. Joining units does not count, and neither does training a Fleet.
+- **Elite Forces is a discount of -2 for every unit that costs Gold** (2026-12-26). The
+  library goes type by type (`a5504c`): it leaves out a type of less than 1 Gold, prices
+  a Corps or an Army, takes the discount off each unit and stops at zero. So a Spy and a
+  Battering Ram pay 2 more, a Scout and a Warrior stay free, and Conscription beside it
+  leaves 1. We charged every military unit, free ones too, and no other. In 900 logged
+  games that gives the bill on 178 of 210 turns with a discount below zero, where the
+  last turn without one was priced to the Gold; our rule gave 46. The 32 others are in
+  four games, and in three of them the gap is still there when the card is gone, so it
+  is not the card's. `Game::upkeep_after` is the one place that says so.
 - **Aircraft do not count toward a city's Strength.** On 367 city-turns in 4 games an
   aircraft was stronger than every other unit. Counting it matched none of them and
   leaving it out matches 163. Nearly all the others read 4 to 10 more than ours, as an
@@ -11781,6 +11885,44 @@ price of one step of the tree earlier.
 discount off the first district of a kind when it was bought. In 420 games the shop
 offered such a district 393 times, by the discounted price each time.
 
+**Vietnam's Thành is discounted too, and stays out of the average.** Its shipped row has
+the discount of the specialty districts, though it is not one: a city can build it at any
+size. CIVVIS never discounted it. In Vietnam's four games without a rule-changing mod,
+5,760 menu prices of a Thành are the full price or the discounted one, and the rule above
+with the Thành's own count against the average of the others picks the right one each
+time. With the Thành in the average as well, 624 of 21,567 prices of all kinds are wrong;
+without it none is.
+
+## Sovereignty wakes the city-states' own Trade Route rows (2026-12-26)
+
+Every city-state ships a row that gives each Trade Route sent to it 1 of its type's yield,
+or 2 Gold for a Trade city-state (`MINOR_CIV_*_SEND_TRADE_ROUTE_BONUS`). In play the rows
+pay nothing. The installed library shows why: it adds them only where the World Congress
+has a percentage on the type, and then with that percentage. So the first option of
+Sovereignty, +100%, pays 2 of the yield or 4 Gold on each route, and its end takes them
+away. CIVVIS took the rows for dead and the option for one without effect.
+
+Our running routes, on the turn the option began or ended, in 900 logged games:
+
+| Route to | Changed by |
+|---|---|
+| a Scientific city-state | Science by 2 on 171 of 172, by 1 on 1 |
+| a Trade city-state | Gold by 4 on 33 of 34, by 5 on 1 |
+| a Cultural city-state | Culture by 2 on 23 of 30 |
+| a Religious city-state | Faith by 2 on 12 of 12 |
+| an Industrial or Militaristic one | Production by 2 on 9 of 9 |
+| a city-state of another type | nothing on 533 of 600 |
+
+The seven others of the third row moved by 1.5 to 8 Culture, most with Gold, as routes to
+a city-state do for other reasons.
+
+**The Global Energy Treaty's second option speeds the work and keeps the price.** Its text
+promises half the cost, and its row (`WC_RES_BUILDING_PRODUCTION_BUFF`) adds 100% to the
+Production toward the power plant. CIVVIS halved the cost, and the Gold price with it. In
+the 250 newest games a favored plant was on the menu 119 times at its full Production
+(150, 180 or 240) and 12 times in the shop at its full Gold. Three turns of building one
+were logged, and each moved it by twice the city's Production.
+
 ## Whose luxuries, and in what order (2026-12-26)
 
 "Luxuries go down one queue" left 271 settled turns unexplained, and the World
@@ -11860,6 +12002,15 @@ land. When Market Economy came in or went out, in 62 readings where the counts d
 pays "+1 Science for every two", so an odd tile over adds nothing. We paid half a point
 for each tile the city owned. In the 3,792 readings where some of its coast lay farther
 out, the 3 tiles gave the printed "from Terrain" in 3,770 and all of it in 493.
+
+**The Grand Bazaar's Amenities come after the luxuries are dealt** (2026-12-26). They
+make its city no less needy. We counted them first, so the city was sent fewer. In 35
+Ottoman games, on settled turns with five cities or more where the two orders differ:
+
+| The Bazaar's Amenities | Boards it gives exactly, of 190 |
+|---|---:|
+| after the dealing | 187 |
+| before it (ours) | 0 |
 
 **The Grand Bazaar** gives no Amenity for a luxury under the City Center (we did). Its
 Strategic half is "1 extra Strategic resource for every different type of
@@ -11971,10 +12122,28 @@ one.
 The Strength and the Hills are from the rows alone: the log does not say what a
 unit has learned.
 
-**Not modelled:** the Bermuda Triangle moves whoever enters it to another part of
-the ocean, and gives a ship 1 Movement for good. None of our units entered it in
-the 14 games that had one, so where it sends a ship is not known. A live board
-knows only the units that stand beside a wonder now, not those that did before.
+**The Bermuda Triangle** (2026-12-26) moves whoever enters it to the other side of
+the world and gives a ship 1 Movement for good, once. None of our units entered it in
+the 14 games that had one, so this is read in the library (`ce2850`, `dafc4`):
+
+| | |
+|---|---|
+| Who | any unit on the water that steps on it, an escort with what it leads |
+| Where the search starts | half the map's width and half its height away |
+| How far it goes | ring by ring until 37 plots are found, or half the longer side of the map |
+| Which plots count | ocean, not coast or lake, without a feature, that the unit may enter and has room on |
+| Which one | one of those plots, each as likely |
+| None found | the unit stays |
+| Movement left | kept: nothing in the function changes it |
+| 1 Movement more | melee, ranged and raiding ships and carriers (`TypeTags`), not an embarked unit |
+
+`Feature_UnitMovements` lets a unit end a move there and not pass through, so no route
+leads over it, and only a step from beside it goes in. We crossed it like any ocean and
+nothing happened. A move ordered from farther away is refused, where the game would
+walk there. 🟡 Whether a trade route goes around it is not known.
+
+A live board knows only the units that stand beside a wonder now, not those that did
+before.
 
 ## What the sea spares, and what a Flood Barrier costs (2026-12-24)
 
