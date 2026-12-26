@@ -317,6 +317,7 @@ local function newCity(me)
     local id = #me.cities + 1
     local city = {id = id, districts = {}, buildings = {}, making = 0, left = 0, people = 1}
     city.GetID, city.GetX, city.GetY = constant(id), constant(10 + 5 * id), constant(10 * me.id + 10)
+    city.GetOwner = constant(me.id)
     local function has(list, name)
         for own in pairs(list) do if own == name or replaces[own] == name then return true end end
         return false
@@ -628,6 +629,14 @@ local game = setmetatable({
         problem("said: " .. table.concat(words, " "))
     end,
 }, {__index = _G})
+-- City IDs repeat across players. Only the interface can ask whether a
+-- city is an original capital. No city changes hands in these games.
+local function interfaceCity(owner, id)
+    local player = players[owner]
+    local city = player and player:GetCities():FindID(id)
+    if city then return {IsOriginalCapital = constant(city == player.cities[1])} end
+end
+
 -- Loading a saved game starts the scripts afresh. Only properties are kept.
 local function start(scripts)
     for name in pairs(shared) do shared[name] = nil end
@@ -637,6 +646,7 @@ local function start(scripts)
         local context = setmetatable({}, {__index = game})
         if name == "CivvisReport" then
             context.Events = uiEvents
+            context.CityManager = setmetatable({GetCity = interfaceCity}, {__index = game.CityManager})
             context.GameConfiguration = setmetatable({IsHotseat = constant(options.table == "hotseat")},
                 {__index = game.GameConfiguration})
             context.Locale = {Lookup = function(key) return (assert(key:match("^LOC_(.+)_NAME$"), "no such text: " .. key)) end}

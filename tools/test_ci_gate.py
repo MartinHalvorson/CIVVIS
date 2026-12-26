@@ -1864,14 +1864,21 @@ class OneBuildForTheSmallerTests(unittest.TestCase):
         self.assertNotIn("|| true", job)
 
     def run_the_check(self, said: str, status: int):
-        """The step's own lines, with a `cargo` that says this and exits so."""
+        """The step's own lines, with a `cargo` that says this and exits so.
+
+        In colour unless it is asked for none, as cargo does on a runner,
+        where `CARGO_TERM_COLOR` is `always`.
+        """
         import os
         import subprocess
         import tempfile
         script = step_script("rust-warnings", "The crate compiles without warnings")
         with tempfile.TemporaryDirectory() as folder:
             cargo = Path(folder) / "cargo"
-            cargo.write_text(f"#!/bin/sh\ncat <<'SAID'\n{said}\nSAID\nexit {status}\n", encoding="utf-8")
+            coloured = re.sub(r"\b(warning|error)\b", "\x1b[1m\x1b[33m\\1\x1b[0m", said)
+            cargo.write_text(
+                f"#!/bin/sh\ncase \"$*\" in *'--color never'*) cat <<'SAID'\n{said}\nSAID\n;;\n"
+                f"*) cat <<'SAID'\n{coloured}\nSAID\n;; esac\nexit {status}\n", encoding="utf-8")
             cargo.chmod(0o755)
             return subprocess.run(
                 ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],

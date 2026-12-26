@@ -465,7 +465,9 @@ def record_input_capture(run_dir: Path, binary: Path, turn: int,
 
 
 def plan_flags(plan: str) -> list[str]:
-    """ProdMaxxer chooses a victory after its opening. The other plans start with a lane."""
+    """Both the persistent worker and one-turn recovery need the same planner."""
+    if plan.startswith("workshop:"):
+        return ["--workshop-agent", plan.removeprefix("workshop:")]
     return ["--victory", "civvis", "--industry-first"] if plan == "production" else ["--victory", plan]
 
 
@@ -1457,6 +1459,8 @@ def main() -> int:
     # half the lanes. The names now come from `civ6_play.VICTORY_LANES`, which
     # `test_civ6_play.py` pins against the Rust enum.
     plan = ap.add_mutually_exclusive_group()
+    plan.add_argument("--workshop-agent", dest="victory", type=lambda name: "workshop:" + name,
+                      default=argparse.SUPPRESS, help="use a deployment planner from the civvis.ai roster")
     plan.add_argument("--industry-first", action="store_const", dest="victory", const="production",
                       default=argparse.SUPPRESS, help="play ProdMaxxer and choose a victory after the industrial opening")
     plan.add_argument("--victory", default=DEFAULT_VICTORY,
