@@ -134,6 +134,23 @@ fn v2_hunts_and_pursues_heretics_on_non_domination_lanes() {
     );
 }
 
+/// A siege gun is not sent after a spreader, nor a soldier to sea.
+#[test]
+fn v2_pursuit_leaves_the_guns_and_stays_ashore() {
+    for (kind, at_sea) in [("bombard", false), ("warrior", true)] {
+        let (mut g, mut ai, apostle) = setup_last_holdout(4, Some(VictoryTarget::Culture), false);
+        ai.enable_faith_war_at_match_point_2();
+        assert!(ai.faith_war_before_the_flip_opening(&mut g, 0));
+        if at_sea {
+            let at = g.units[&apostle].pos;
+            g.map.tiles.get_mut(&at).unwrap().terrain = crate::name!("coast");
+        }
+        g.spawn_test_unit(kind, 0, (11, 8));
+        let hunters = ai.plan_heretic_hunt(&mut g, 0, &BTreeSet::new());
+        assert!(hunters.is_empty(), "{kind}");
+    }
+}
+
 #[test]
 fn v2_recruits_emergency_condemner_when_undefended_at_match_point() {
     let (mut g, mut ai, _) = setup_last_holdout(2, Some(VictoryTarget::Science), false);
