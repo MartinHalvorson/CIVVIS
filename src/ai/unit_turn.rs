@@ -469,7 +469,7 @@ impl BasicAi {
                     .map(|city| city.owner);
                 let friendly_owner = claim_owner.is_some_and(is_friendly);
                 if !friendly_owner {
-                    // With a city here, healing_location returns District (20 != 10),
+                    // With a city here, healing_location is never neutral ground (10),
                     // so !friendly_owner always yields None.
                     return false;
                 }

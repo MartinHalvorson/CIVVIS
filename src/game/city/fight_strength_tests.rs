@@ -145,7 +145,7 @@ fn a_rival_seen_through_fog_is_not_counted_twice() {
 }
 
 #[test]
-fn a_city_strikes_with_its_wounds() {
+fn a_city_strikes_from_behind_what_is_left_of_its_walls() {
     let (mut game, city, pos) = rival_city("prince");
     Arc::make_mut(&mut game.observed_city_ranged_strength).insert(city, 40.0);
     let target = game
@@ -156,12 +156,19 @@ fn a_city_strikes_with_its_wounds() {
     let raider = game.spawn_test_unit("warrior", 0, target);
     let (whole, defense) = game.city_unit_strike_strengths(city, raider).unwrap();
     assert_eq!(whole, 40.0);
-    game.cities.get_mut(&city).unwrap().hp = 90;
-    assert_eq!(
-        game.city_unit_strike_strengths(city, raider).unwrap(),
-        (40.0 - 5.5, defense)
-    );
-    // Its Encampment has wounds of its own.
+    let home = game.cities.get_mut(&city).unwrap();
+    home.buildings.insert(crate::name!("walls"));
+    home.hp = 90;
+    let walls = game.city_max_wall_hp(&game.cities[&city]);
+    assert_eq!(walls, 100);
+    for (left, off) in [(walls, 0.0), (45, 5.5), (0, 10.0)] {
+        game.cities.get_mut(&city).unwrap().wall_hp = left;
+        assert_eq!(
+            game.city_unit_strike_strengths(city, raider).unwrap(),
+            (40.0 - off, defense)
+        );
+    }
+    // Its Encampment has walls of its own.
     assert_eq!(game.city_printed_ranged_strength(city), 40.0);
 }
 
@@ -183,10 +190,19 @@ fn a_city_strikes_a_ship_as_hard_as_a_soldier() {
 }
 
 #[test]
-fn bastions_is_added_to_the_strike_the_host_prints() {
+fn bastions_is_in_the_strike_a_city_prints_and_added_once_more() {
     let (mut game, city, _) = rival_city("prince");
+    let (printed, blow) = (
+        game.city_printed_ranged_strength(city),
+        game.city_ranged_strength(city),
+    );
+    game.players[1].policies.insert(crate::name!("bastions"));
+    assert_eq!(game.city_printed_ranged_strength(city), printed + 5.0);
+    assert_eq!(game.city_ranged_strength(city), blow + 10.0);
+    game.players[1].policies.clear();
     Arc::make_mut(&mut game.observed_city_ranged_strength).insert(city, 40.0);
     game.players[1].policies.insert(crate::name!("bastions"));
+    assert_eq!(game.city_printed_ranged_strength(city), 40.0);
     assert_eq!(game.city_ranged_strength(city), 45.0);
 }
 

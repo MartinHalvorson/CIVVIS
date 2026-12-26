@@ -217,14 +217,11 @@ fn a_clearing_is_paid_at_the_queue_items_production_bonus() {
             .map(|(_, amount)| amount)
             .sum()
     };
-    let scale = game.builder_harvest_scale(0);
+    let base = game.builder_harvest_base(0, 20.0);
 
     game.players[0].policies.remove(&Name::new("colonization"));
     let plain = game.item_prod_mult(0, city, Some(&settler));
-    assert_eq!(
-        production(&game, "chop_woods"),
-        (20.0 * scale * plain).floor()
-    );
+    assert_eq!(production(&game, "chop_woods"), (base * plain).floor());
 
     game.players[0].policies.insert(Name::new("colonization"));
     let carded = game.item_prod_mult(0, city, Some(&settler));
@@ -232,11 +229,8 @@ fn a_clearing_is_paid_at_the_queue_items_production_bonus() {
         (carded - plain - 0.5).abs() < 1e-9,
         "Colonization is +50% toward Settlers"
     );
-    assert_eq!(
-        production(&game, "chop_woods"),
-        (20.0 * scale * carded).floor()
-    );
-    assert!(production(&game, "chop_woods") > (20.0 * scale * plain).floor());
+    assert_eq!(production(&game, "chop_woods"), (base * carded).floor());
+    assert!(production(&game, "chop_woods") > (base * plain).floor());
 
     // The same card does nothing for a Monument in the queue.
     let monument = Item::Building {
@@ -244,10 +238,7 @@ fn a_clearing_is_paid_at_the_queue_items_production_bonus() {
     };
     let other = game.item_prod_mult(0, city, Some(&monument));
     game.cities.get_mut(&city).unwrap().queue = vec![monument];
-    assert_eq!(
-        production(&game, "chop_woods"),
-        (20.0 * scale * other).floor()
-    );
+    assert_eq!(production(&game, "chop_woods"), (base * other).floor());
 
     // Food is never multiplied: a Marsh pays its plain 20, scaled.
     game.cities.get_mut(&city).unwrap().queue = vec![settler];
@@ -257,5 +248,27 @@ fn a_clearing_is_paid_at_the_queue_items_production_bonus() {
         .into_iter()
         .map(|(_, amount)| amount)
         .sum();
-    assert_eq!(food, (20.0 * scale).floor());
+    assert_eq!(food, base);
+}
+
+/// A clearing grows with the farther advanced of the two trees, by whole percents.
+#[test]
+fn a_clearing_is_paid_by_the_farther_tree() {
+    let (mut game, ..) = fixture();
+    let techs: Vec<Name> = game.rules.techs.keys().copied().collect();
+    let civics: Vec<Name> = game.rules.civics.keys().copied().collect();
+    for (speed, known, wanted) in [
+        (GameSpeed::Online, (4, 3), 14.0),
+        (GameSpeed::Online, (5, 4), 15.0),
+        (GameSpeed::Online, (8, 6), 19.0),
+        (GameSpeed::Standard, (20, 30), 108.0),
+        (GameSpeed::Standard, (30, 0), 88.0),
+    ] {
+        game.game_speed = speed;
+        game.players[0].techs = techs[..known.0].iter().copied().collect();
+        game.players[0].civics = civics[..known.1].iter().copied().collect();
+        game.board_written();
+        let paid = game.builder_harvest_base(0, 20.0);
+        assert_eq!(paid, wanted, "{speed:?} {known:?}");
+    }
 }

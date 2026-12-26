@@ -2147,11 +2147,10 @@ fn liberation_restores_the_founder_and_awards_diplomatic_favor() {
 }
 
 /// A city captured by combat starts at `LOYALTY_AFTER_TRANSFERRED_BY_COMBAT`,
-/// 50, whatever Loyalty it had, and does not grow while occupied
-/// (`CITY_GROWTH_OCCUPATION_MULTIPLIER` is 0.0) until peace ends the
-/// occupation. A deficit still starves it.
+/// 50, whatever Loyalty it had, and grows as any city of its Loyalty does. The panel's
+/// "Occupied: no growth" is the panel's alone.
 #[test]
-fn a_captured_city_starts_at_half_loyalty_and_does_not_grow_while_occupied() {
+fn a_captured_city_starts_at_half_loyalty_and_grows_while_occupied() {
     let mut g = game_with_capitals(3, 423, 300);
     let position = g
         .map
@@ -2174,14 +2173,14 @@ fn a_captured_city_starts_at_half_loyalty_and_does_not_grow_while_occupied() {
     let pop = g.cities[&city].pop as f64;
     let feast = 2.0 * pop + 6.0;
     assert!(g.cities[&city].occupied_from.is_some());
-    assert_eq!(g.city_growth_surplus(0, city, feast, 20.0, 3), 0.0);
+    let occupied = g.city_growth_surplus(0, city, feast, 20.0, 3);
+    assert!(occupied > 0.0);
     assert_eq!(
         g.city_growth_surplus(0, city, 2.0 * pop - 3.0, 20.0, 3),
-        -3.0,
-        "occupation does not stop starvation"
+        -3.0
     );
     g.cities.get_mut(&city).unwrap().occupied_from = None;
-    assert!(g.city_growth_surplus(0, city, feast, 20.0, 3) > 0.0);
+    assert_eq!(g.city_growth_surplus(0, city, feast, 20.0, 3), occupied);
 }
 
 #[test]

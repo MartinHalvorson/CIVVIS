@@ -1358,30 +1358,16 @@ impl Game {
         operations
     }
 
-    /// How far a feature removal or a harvest has grown past its shipped base.
+    /// What a feature removal or a harvest of `base` pays before any bonus: ten times
+    /// as much with a whole tree known as with none, cut to a whole number before and
+    /// after the game speed.
     ///
-    /// Measured on the host (Deity, Online speed, 2026-11-09, the owning
-    /// city's production progress either side of 48 accepted Forest
-    /// clearings): the city received `base × game speed × (1 + 9 × progress)`,
-    /// where `progress` is the share of every technology and civic this
-    /// player has completed. A Forest paid 14 Production with 7 of them
-    /// done, 15 with 8 or 9 and 19 with 14 or 15. The world era is not part of
-    /// it, and neither is the farther-advanced single tree that district costs
-    /// read ([`Self::game_progress_ratio`]).
-    pub(crate) fn builder_harvest_scale(&self, pid: usize) -> f64 {
-        let player = &self.players[pid];
-        let completed = player
-            .techs
-            .iter()
-            .filter(|technology| self.rules.techs.contains_key(technology))
-            .count()
-            + player
-                .civics
-                .iter()
-                .filter(|civic| self.rules.civics.contains_key(civic))
-                .count();
-        let all = (self.rules.techs.len() + self.rules.civics.len()).max(1);
-        self.game_speed.scale(1.0) * (1.0 + 9.0 * completed as f64 / all as f64)
+    /// The tree is the farther advanced of the two, as for a district's price. Where the
+    /// two rules part, 27 of our logged clearings in 700 games fit this one and none
+    /// the combined share of both trees that stood here until 2026-12-26.
+    pub(crate) fn builder_harvest_base(&self, pid: usize, base: f64) -> f64 {
+        let grown = (base * (100.0 + 9.0 * self.game_progress_percent(pid)) / 100.0).floor();
+        self.game_speed.scale(grown).floor()
     }
 
     /// What [`Self::do_builder_operation`] would pay for `operation` on `pos`,
@@ -1394,7 +1380,7 @@ impl Game {
     ///
     /// Shipped bases: `Feature_Removes` (Forest 20 Production, Jungle 10
     /// Production + 10 Food, Marsh 20 Food) and `Resource_Harvests`, both read
-    /// out of `data/*.json`. They scale by [`Self::builder_harvest_scale`],
+    /// out of `data/*.json`. They grow by [`Self::builder_harvest_base`],
     /// Magnus' `harvest_pct` applies to removals and harvests alike, Production
     /// takes the production bonus of the item the owning city is building,
     /// and the host rounds the result down.
@@ -1410,8 +1396,7 @@ impl Game {
         let Some(cid) = tile.owner_city else {
             return Vec::new();
         };
-        let scale = self.builder_harvest_scale(pid)
-            * (1.0 + self.governor_effect(pid, cid, crate::name!("harvest_pct")) / 100.0);
+        let governor = 1.0 + self.governor_effect(pid, cid, crate::name!("harvest_pct")) / 100.0;
         // The host pays a clearing's Production at the production bonus of
         // whatever the owning city is building. Measured on live Deity games,
         // 2026-11-09/10: with no card a Forest paid exactly the plain rule (5
@@ -1431,7 +1416,7 @@ impl Game {
             } else {
                 1.0
             };
-            (base * scale * bonus).floor()
+            (self.builder_harvest_base(pid, base) * governor * bonus).floor()
         };
         match operation {
             "chop_woods" | "chop_rainforest" | "clear_marsh" => tile
@@ -4468,9 +4453,9 @@ impl Game {
             .get(&format!("emergency_city_strike_vs:{}", defender.owner))
             .copied()
             .unwrap_or(0) as f64;
-        // The Encampment strikes by its own wounds and not by the city's.
-        let wounds = super::city::district_wounds(district.hp, 100);
-        let attack = (self.city_printed_ranged_strength(cid) - wounds).max(0.0) + emergency_bonus;
+        // The Encampment strikes by its own walls and not by the city's.
+        let walls = self.city_max_wall_hp(&self.cities[&cid]);
+        let attack = self.strike_from_behind_walls(cid, district.wall_hp, walls) + emergency_bonus;
         let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
         self.units.get_mut(&defender_id).unwrap().hp -= dealt;
         let defender_dead = self.units[&defender_id].hp <= 0;

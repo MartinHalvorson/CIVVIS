@@ -1877,18 +1877,32 @@ the mod exports for the city:
 
 | What | Read | Was here |
 |---|---|---|
-| Wounds of the city | 1.15 points fewer (95% of resamples 0.69 to 1.59) for each point "Damaged district" takes off its defence | nothing |
+| Walls of the city | up to 10 points fewer as they go, see below | nothing |
 | A ship as the target | +0.4 points on 142 strikes in 29 games, none missing | 17 fewer |
-| Bastions | +5.1 points with the card in 214 strikes, +0.7 without | counted in the simulator, missing on a live board |
+| Bastions | +5.1 points with the card in 214 strikes, +0.7 without, on top of the printed figure | counted once in the simulator, missing on a live board |
 
-So a city strikes with its wounds, ten points at the most, strikes a ship as
-hard as a soldier, and has the 5 of Bastions on top of the figure the host
-prints. With those in, 745 strikes whose target could not have died sit 0.65
-points above the rule, half of which is the middle of the roll (30 against the
-mean of 29.5).
+So a city strikes a ship as hard as a soldier.
 
-An Encampment takes the same rule by its own wounds. The logs hold seven shots
-of a wounded one, and none was harder than its wounds allow.
+**Bastions counts twice.** The printed figure has it already: in 250 games it rose by 5 on
+693 of the 712 readings that moved as the card went in, and fell by 5 on 557 of 570 as it
+came out. The blow has the other 5. The simulator gave 5 in all.
+
+**Broken walls weaken the strike, and the city's own wounds do not.** Until 2026-12-26 this
+section had it the other way round. Walls and city are hurt together, and the first
+measurement looked at the city alone; an outside reader pointed it out. 8,582 strikes of ours
+in 500 games, as points above or below the rule without any wounds:
+
+| City | Its walls | Strikes | Off the rule |
+|---|---|---|---|
+| whole | whole | 5,781 | -0.1 |
+| whole | up to a quarter gone | 1,459 | -1.1 |
+| whole | a quarter to a half | 487 | -3.7 |
+| whole | a half to three quarters | 173 | -5.4 |
+| whole | more than that | 52 | -9.2 |
+| hurt, 10% to 30% | less than half gone | 74 | -1.6 |
+| hurt, 30% to 60% | less than half gone | 33 | 0.0 |
+
+A tenth of a point goes for each hundredth of the walls. An Encampment strikes by its own.
 
 ## What a unit brings under a city's fire (2026-12-26)
 
@@ -8972,7 +8986,8 @@ keeps one (`UPGRADE_REMAINDER_PCT`).
 
 Healing was measured over the same games and needed no change: 5, 10, 15 and 20
 in enemy, neutral, own and city ground, 20 for ships at home and none elsewhere,
-and nothing for a unit that moved.
+and nothing for a unit that moved. "City ground" is the City Center alone, see "Rest on a
+district, growth under occupation, a dominated partner's Gold, and clearings".
 
 Not measured: whether Kabul's double award joins the other bonuses or multiplies
 them, and how a rival's difficulty bonus rounds.
@@ -11817,6 +11832,41 @@ price of one step of the tree earlier.
 **A district bought with Gold or Faith costs the same price times 4 or 2.** CIVVIS took no
 discount off the first district of a kind when it was bought. In 420 games the shop
 offered such a district 393 times, by the discounted price each time.
+
+## Rest on a district, growth under occupation, a dominated partner's Gold, and clearings (2026-12-26)
+
+Four more leads from the reader's second list, each checked before anything changed.
+
+**Only a City Center heals 20.** Land units of ours that stood still for a turn with less
+than 70 HP, in 300 logged games, by what is on their tile in our land:
+
+| On the tile | Turns healed | By 15 | By 20 |
+|---|---|---|---|
+| City Center | 3,743 | 0 | 3,340 |
+| another district | 1,921 | 1,599 | 117 |
+| no district | 2,456 | 1,687 | 52 |
+
+What is left had a Medic, a Holy Site or a General's help, or was pillaging. CIVVIS healed 20
+on every district, in a rival's land too, where the game gives 5.
+
+**An occupied city grows.** The panel says "Occupied: no growth", and
+`CITY_GROWTH_OCCUPATION_MULTIPLIER` is 0, but the turn does not ask. In 250 games the Food
+box of a city whose founder we were still at war with filled by its whole surplus on 873
+turns, by nothing on 2 and by another amount on 19. CIVVIS stopped the growth until peace.
+
+**A Trade Route to a civilization we culturally dominate pays 4 more Gold**
+(`TRADE_ROUTE_GOLD_CULTURAL_DOMINANCE`). Read in the installed library (`b5d78c`), which adds
+it to a route's Gold when the sender dominates the owner of the destination. CIVVIS had no
+such rule. No logged route shows it alone.
+
+**A clearing or a harvest grows with the farther advanced tree.** It pays its base and up to
+nine times more, by the higher of two whole percentages: technologies known and civics known,
+as for a district's price. It is cut to a whole number before and after the game speed.
+CIVVIS took the share of both trees together. Both rules fit the 48 clearings that one was
+measured on. Of our clearings since, in 700 games, 27 fit the higher tree alone, 51 fit both
+and none the two together; the others had a bonus on the item in work, which hides the base,
+or were no clearing of ours. At 20 technologies and 30 civics on Standard, a Forest pays 108
+and not 85.
 
 ## Whose luxuries, and in what order (2026-12-26)
 
