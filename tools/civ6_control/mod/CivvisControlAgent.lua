@@ -16458,8 +16458,15 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 				or kVariants.ResponseType == DiplomacyResponseTypes.ACKNOWLEDGE);
 	end, false);
 	if opening or session.favor_quote_answered then return; end
-	local favor = trade.pending[other];
-	if favor and favor.market then
+	local pending = trade.pending[other];
+	-- Mac Deity t30, Open Borders for 14 Gold. Two rejections answered
+	-- the screen's automatic INSPECT, then ADJUSTED answered our EQUALIZE
+	-- in the same frame (DiplomacyDealView.lua:153-165). Once waiting for
+	-- the price, another inspection neither settles nor extends that wait.
+	if pending and pending.quote_awaited and session.action == "EQUALIZE"
+			and kVariants.RespondingToDealAction ~= nil
+			and kVariants.RespondingToDealAction == DealProposalAction.INSPECT then return; end
+	if pending and pending.market then
 		if kVariants.RespondingToDealAction ~= DealProposalAction.EQUALIZE then return; end
 		session.favor_quote_answered = true;
 		trade.unanswered = 0;
