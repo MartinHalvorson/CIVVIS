@@ -1,7 +1,7 @@
 name: exp-map-shapes
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): what moves while the simulator's other pages load
+# runner"): one shared slow line, with and without the unexplored ground's drawings
 
 on:
   pull_request:
@@ -26,37 +26,67 @@ jobs:
         shell: bash
         env:
           PYTHONUTF8: '1'
-          PAGES: 'C:/Program Files/Git/edge-of-tomorrow,/moneyball,/doctor-strange,/'
+          REFUSE: 'hidden-map-monsters'
+          JOBS: 'phone:moneyball,phone:edge-of-tomorrow,laptop:moneyball'
+          ROUNDS: '2'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
-          """What moves while a page loads: every layout shift with what moved from where to where, the size of the page's main parts over time, and pictures of it (artifact)."""
-          import base64, json, os, pathlib, shutil, subprocess, sys, tempfile, time, urllib.request
+          """First visits to pages through one shared slow line (every connection takes its share), a file let through or refused by turns: when the engine is there, and the first figure or turn after it."""
+          import collections, http.server, json, os, shutil, statistics, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
           sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
-          EDGE = next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p)); SITE = os.environ.get("SITE", "https://www.civvis.ai/test"); out = pathlib.Path("out"); out.mkdir(exist_ok=True)
-          KINDS = {"phone": dict(cpu=4, down=1.6e6, ms=150, w=412, h=823, dpr=1, mobile=True), "laptop": dict(cpu=2, down=10e6, ms=40, w=1366, h=720, dpr=1, mobile=False)}
-          WATCH = """(() => { const m = window.__j = {shifts: [], sizes: []}; const name = n => !n ? '?' : (n.nodeName || '').toLowerCase() + (n.id ? '#' + n.id : '') + (typeof n.className === 'string' && n.className ? '.' + n.className.split(' ')[0] : ''), r = q => [q.x, q.y, q.width, q.height].map(Math.round).join(' ');
-           new PerformanceObserver(l => l.getEntries().forEach(e => { if (!e.hadRecentInput) m.shifts.push([Math.round(e.startTime), +e.value.toFixed(3), e.sources.map(s => name(s.node) + ' ' + r(s.previousRect) + ' > ' + r(s.currentRect))]); })).observe({type: 'layout-shift', buffered: true});
-           const WATCHED = (PARTS).split(','); let last = ''; const look = () => { const now = WATCHED.map(s => { const e = document.querySelector(s); if (!e) return ''; const q = e.getBoundingClientRect(); return q.width ? s + ' ' + r(q) : ''; }).filter(Boolean).join('; ') + ' | ' + document.documentElement.className + ' | turn ' + (typeof state === 'object' && state ? state.turn : '-'); if (now !== last) { m.sizes.push([Math.round(performance.now()), now]); last = now; } if (performance.now() < 14000) requestAnimationFrame(look); }; requestAnimationFrame(look); })()"""
-          for kind in os.environ.get("KIND", "laptop,phone").split(","):
-              k = KINDS[kind]
-              for page_ in os.environ["PAGES"].split(","):
-                  prof = tempfile.mkdtemp(prefix="exp-"); run = subprocess.Popen([EDGE, "--headless=new", "--remote-debugging-port=9471", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", f"--window-size={k['w']},{k['h']}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+          EDGE = next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p)); SITE = "https://www.civvis.ai"
+          KINDS = {"phone": dict(cpu=4, down=1.6e6, ms=.15, w=412, h=823, mobile=True, wait=34), "laptop": dict(cpu=2, down=5e6, ms=.05, w=1366, h=720, mobile=False, wait=15)}
+          kept, lock, line, rate, sent = {}, threading.Lock(), threading.Lock(), [1e9, 0.0], []
+          class Site(http.server.BaseHTTPRequestHandler):
+              protocol_version = "HTTP/1.1"
+              def log_message(self, *_): pass
+              def do_POST(self): self.rfile.read(int(self.headers.get("Content-Length") or 0)); self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
+              def do_GET(self):
+                  with lock:
+                      if self.path not in kept:
+                          try: r = urllib.request.urlopen(urllib.request.Request(SITE + self.path, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "br, gzip"}), timeout=90); kept[self.path] = r.status, r.headers.get("Content-Type", ""), r.headers.get("Content-Encoding"), r.read()
+                          except urllib.error.HTTPError as e: kept[self.path] = e.code, "text/plain", None, b""
+                  status, kind, coded, body = kept[self.path]; began = time.time(); time.sleep(rate[1])
                   try:
-                      for _ in range(60):
-                          try: page = next(t for t in json.loads(urllib.request.urlopen("http://127.0.0.1:9471/json/list", timeout=5).read()) if t["type"] == "page"); break
-                          except (OSError, StopIteration): time.sleep(.3)
-                      dev = headless.Devtools(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Network.enable"); dev.call("Emulation.setDeviceMetricsOverride", {"width": k["w"], "height": k["h"], "deviceScaleFactor": k["dpr"], "mobile": k["mobile"]})
-                      if k["mobile"]: dev.call("Emulation.setTouchEmulationEnabled", {"enabled": True}); dev.call("Network.setUserAgentOverride", {"userAgent": "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36"})
-                      dev.call("Emulation.setCPUThrottlingRate", {"rate": k["cpu"]}); dev.call("Network.emulateNetworkConditions", {"offline": False, "latency": k["ms"], "downloadThroughput": k["down"] / 8, "uploadThroughput": k["down"] / 16}); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": WATCH.replace("PARTS", json.dumps(os.environ.get("PARTS", "header,#maparea,#map,#playerhud,#victoryhud,#side,main,.side-scroll,#bottom,#mb-how,#mb-table,#strange,#dbg-note")))})
-                      dev.call("Page.navigate", {"url": SITE + page_}); start = time.time(); n = 0
-                      while time.time() - start < (9 if kind == "laptop" else 12):
-                          try: got = dev.call("Page.captureScreenshot", {"format": "jpeg", "quality": 45})["data"]; (out / f"{kind}{page_.replace('/', '_').replace('?', '_')}_{int((time.time() - start) * 1000):05d}.jpg").write_bytes(base64.b64decode(got)); n += 1
-                          except RuntimeError: pass
-                          time.sleep(.22)
-                      m = dev.evaluate("window.__j"); print(f"\n== {kind} {page_}, {n} pictures; moved {sum(s[1] for s in m['shifts']):.3f}")
-                      for t, v, src in m["shifts"]: print(f"  {t} ms {v}: " + " || ".join(src[:5]))
-                      for t, s in m["sizes"][:26]: print(f"    {t} ms: {s}", flush=True)
-                  finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(.8); shutil.rmtree(prof, ignore_errors=True)
+                      self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
+                      if coded: self.send_header("Content-Encoding", coded)
+                      self.send_header("Cache-Control", "public, max-age=31536000, immutable" if "v=" in self.path else "no-cache"); self.end_headers()
+                      for i in range(0, len(body), 4096):
+                          piece = body[i:i + 4096]
+                          with line: time.sleep(max(0, len(piece) * 8 / rate[0] - .0002))
+                          self.wfile.write(piece)
+                      sent.append((self.path.split("?")[0].split("/")[-1], len(body), began, time.time()))
+                  except OSError: pass
+          class Server(http.server.ThreadingHTTPServer):
+              daemon_threads = True
+              def handle_error(self, *_): pass
+          # Windows sleeps in steps of about 15 ms unless asked for finer ones.
+          import ctypes; ctypes.windll.winmm.timeBeginPeriod(1)
+          site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); base = f"http://127.0.0.1:{site.server_address[1]}"
+          WATCH = """(() => { if (top !== window) return; const m = window.__m = {}, now = () => Math.round(performance.now()); const step = () => { const page = document.documentElement?.classList; if (!m.drawn && page?.contains('seat-known')) m.drawn = now(); if (window.CIVVIS_ENGINE_LOADING === true) m.waiting = 1; else if (m.waiting && !m.engine) m.engine = now();
+            if (!m.figure) { const cell = [...document.querySelectorAll('#mb-table tbody td')].find((c, i) => c.cellIndex > 1 && /\\d/.test(c.textContent)); if (cell) m.figure = now(); } try { if (!m.turn2 && state?.turn >= 2) m.turn2 = now(); } catch {} setTimeout(step, 30); }; step(); })()"""
+          rows = collections.defaultdict(list)
+          def visit(kind, page_, refuse, seconds):
+              k = KINDS[kind]; prof = tempfile.mkdtemp(prefix="exp-"); run = subprocess.Popen([EDGE, "--headless=new", "--remote-debugging-port=9471", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", f"--window-size={k['w']},{k['h']}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              try:
+                  for _ in range(60):
+                      try: page = next(t for t in json.loads(urllib.request.urlopen("http://127.0.0.1:9471/json/list", timeout=5).read()) if t["type"] == "page"); break
+                      except (OSError, StopIteration): time.sleep(.3)
+                  dev = headless.Devtools(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Network.enable"); dev.call("Emulation.setDeviceMetricsOverride", {"width": k["w"], "height": k["h"], "deviceScaleFactor": 1, "mobile": k["mobile"]})
+                  if refuse: dev.call("Network.setBlockedURLs", {"urls": [f"*{refuse}*"]})
+                  dev.call("Emulation.setCPUThrottlingRate", {"rate": k["cpu"]}); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": WATCH}); sent.clear(); start = time.time(); dev.call("Page.navigate", {"url": base + "/test" + page_}); time.sleep(max(0, seconds - (time.time() - start)))
+                  m = dev.evaluate("window.__m || {}"); m["files"] = [(n, s // 1024, round(a - start, 1), round(b - start, 1)) for n, s, a, b in sent if s > 60000]; return m
+              finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(.6); shutil.rmtree(prof, ignore_errors=True)
+          FILE = os.environ["REFUSE"]; JOBS = [(j.split(":")[0], "/" + j.split(":")[1]) for j in os.environ["JOBS"].split(",")]
+          for page_ in {p for _, p in JOBS}: visit("laptop", page_, "", 9)
+          for round_ in range(int(os.environ.get("ROUNDS", "2"))):
+              for kind, page_ in JOBS:
+                  rate[:] = [KINDS[kind]["down"], KINDS[kind]["ms"]]
+                  for refuse in (("", FILE) if round_ % 2 == 0 else (FILE, "")):
+                      m = visit(kind, page_, refuse, KINDS[kind]["wait"]); rows[kind, page_, bool(refuse)].append(m)
+                      print(f"  {kind} {page_} {'without' if refuse else 'with   '}: drawn {m.get('drawn')}, engine {m.get('engine')}, figure {m.get('figure')}, turn 2 {m.get('turn2')} | " + ", ".join(f"{n} {s} KB {a}-{b}" for n, s, a, b in m["files"]), flush=True)
+                  rate[:] = [1e9, 0]
+          for (kind, page_, refused), r in sorted(rows.items()): print(f"== {kind} {page_} {'without' if refused else 'with   '}: " + ", ".join(f"{k} {statistics.median(v):.0f}" for k in ("drawn", "engine", "figure", "turn2") if (v := [x[k] for x in r if x.get(k)])))
           EOF_PY
           python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 
       - uses: actions/upload-artifact@v4
