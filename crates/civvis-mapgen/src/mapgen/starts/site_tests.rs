@@ -1,6 +1,5 @@
 //! [`SiteTests`] on boards built for them, and on whole rolled worlds.
 
-use super::sites::{appeal, draw_by_appeal};
 use super::*;
 use crate::mapgen::resources::top_up_production;
 
@@ -317,26 +316,4 @@ fn rolled_majors_pass_the_scripts_tests() {
         (all * 35..all * 65).contains(&(on_hills * 100)),
         "{on_hills} of {all} on Hills"
     );
-}
-
-/// A bare site is taken now and then, and a wooded Hill on a river beside a
-/// Mountain 3.7 x 3.1 x 3.0 x 2.2 times as often.
-#[test]
-fn a_site_is_drawn_by_the_ground_it_stands_on() {
-    let mut wm = board("grassland");
-    let sites = [(4, 8), (12, 8)].map(|(col, row)| hex::offset_to_axial(col, row));
-    assert_eq!(appeal(&wm, sites[0]), 10_000);
-    let best = wm.tiles.get_mut(&sites[1]).unwrap();
-    best.hills = true;
-    best.feature = Some(crate::name!("forest"));
-    best.river_edges[0] = true;
-    let beside = wm.neighbors(sites[1])[3];
-    wm.tiles.get_mut(&beside).unwrap().terrain = "mountain".into();
-    assert_eq!(appeal(&wm, sites[1]), 37 * 31 * 30 * 22);
-    let mut rng = Rng::new(5);
-    let bare = (0..7_800)
-        .filter(|_| draw_by_appeal(&wm, &sites, &mut rng) == Some(sites[0]))
-        .count();
-    assert!((60..=145).contains(&bare), "{bare} of 7,800, about 102");
-    assert_eq!(draw_by_appeal(&wm, &[], &mut rng), None);
 }

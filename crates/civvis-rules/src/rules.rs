@@ -1713,6 +1713,9 @@ pub struct CivSpec {
     /// Shipped start bias, absent for the civilizations that have none.
     #[serde(default)]
     pub start_bias: Option<StartBias>,
+    /// `Leaders_XP2.OceanStart`: opens at sea, wherever the map has room.
+    #[serde(default)]
+    pub starts_at_sea: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

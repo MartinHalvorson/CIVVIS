@@ -678,9 +678,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // own cities'.
     // 2026-12-25: words only: Corporate Libertarianism pays a Commercial Hub and an
     // Encampment 10% each.
+    // 2026-12-25: Kupe opens at sea (`Leaders_XP2.OceanStart`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:7e30ae597186edab"
+        "fnv1a64:703f1e502e1b7475"
     );
 }
 

@@ -221,7 +221,7 @@ fn only_what_teaches_moves_with_learning() {
 /// charges in training already cover them.
 #[test]
 fn a_builder_is_trained_for_the_bare_tiles_citizens_work() {
-    let (mut game, ranked) = producer_empire("PRODUCTIONFIRST", 4, 1);
+    let (mut game, ranked) = producer_empire("PRODUCTIONFIRST", 5, 1);
     let ai = armed();
     let plan = ai.assess(&game, 0);
     assert!(
