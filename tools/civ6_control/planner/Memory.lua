@@ -1,69 +1,110 @@
--- Little-endian wasm32 memory indexed by four-byte word. Each seat
--- overlays its own changes on immutable initial data. Unwritten words are zero.
+-- Little-endian wasm32 memory. Use one table per 64 KiB page so Lua 5.1
+-- stores dense regions as arrays even when a seat first writes far above
+-- the stack. Each seat overlays the same initial pages. An unwritten word
+-- is zero. A stored zero masks a nonzero word in the shared image.
 do
     local floor, byte, char, concat = math.floor, string.byte, string.char, table.concat
     local base = { size=initial, limit=initial*65536 }
     local function trap() error("planner memory out of bounds") end
 
-    local defaults = {__index=base}
-    function M.new()
-        return setmetatable({size=initial, limit=initial*65536, fuel=1024},defaults)
+    local defaults = {}
+    for i=0,initial-1 do
+        base[i]={}
+        defaults[i]={__index=base[i]}
     end
-
+    function M.new()
+        local m={size=initial,limit=initial*65536,fuel=1024}
+        for i=0,initial-1 do m[i]=setmetatable({},defaults[i]) end
+        return m
+    end
     function M.grow(m,n)
-        local old = m.size
-        if n > maximum-old then return 4294967295 end
-        m.size, m.limit = old+n, (old+n)*65536
+        local old=m.size
+        if n>maximum-old then return 4294967295 end
+        for i=old,old+n-1 do m[i]={} end
+        m.size, m.limit=old+n,(old+n)*65536
         return old
     end
-
-    local shift = {[0]=1,256,65536,16777216}
+    local shift={[0]=1,256,65536,16777216}
     local function u8(m,a)
         if a>=m.limit then trap() end
-        return floor((m[floor(a/4)] or 0)/shift[a%4])%256
+        local rem=a%4
+        local word=m[floor(a/65536)][((a-rem)%65536)/4] or 0
+        return floor(word/shift[rem])%256
     end
     local function set8(m,a,v)
         if a>=m.limit then trap() end
-        local k, x = shift[a%4], (m[floor(a/4)] or 0)
-        m[floor(a/4)] = x + (v%256 - floor(x/k)%256)*k
+        local i=a%65536
+        local page=m[(a-i)/65536]
+        local rem=i%4
+        local key=(i-rem)/4
+        local k,x=shift[rem], page[key] or 0
+        page[key]=x+(v%256-floor(x/k)%256)*k
     end
     local function u16(m,a)
         if a+2>m.limit then trap() end
-        if a%4==3 then return u8(m,a)+256*u8(m,a+1) end
-        return floor((m[floor(a/4)] or 0)/shift[a%4])%65536
+        local i=a%65536
+        local rem=i%4
+        if rem==3 then return u8(m,a)+256*u8(m,a+1) end
+        local word=m[(a-i)/65536][(i-rem)/4] or 0
+        if rem==0 then return word%65536 end
+        return floor(word/shift[rem])%65536
     end
     local function set16(m,a,v)
         if a+2>m.limit then trap() end
-        if a%4==3 then
-            set8(m,a,v)
-            set8(m,a+1,floor(v/256))
-        else
-            local k, x = shift[a%4], (m[floor(a/4)] or 0)
-            m[floor(a/4)] = x + (v%65536 - floor(x/k)%65536)*k
-        end
+        local i=a%65536
+        local rem=i%4
+        if rem==3 then set8(m,a,v); set8(m,a+1,floor(v/256)); return end
+        local key=(i-rem)/4
+        local page=m[(a-i)/65536]
+        local k,x=shift[rem],page[key] or 0
+        page[key]=x+(v%65536-floor(x/k)%65536)*k
     end
+    -- Only an unaligned word can straddle two pages. In that case the
+    -- upper bytes come from word zero of the following page.
     local function u32(m,a)
         if a+4>m.limit then trap() end
-        local i = a/4
-        if i%1==0 then return m[i] or 0 end
-        i = floor(i)
-        local k = shift[a%4]
-        return floor((m[i] or 0)/k)+((m[i+1] or 0)%k)*(4294967296/k)
+        local off=a%65536
+        local p=(a-off)/65536
+        local page=m[p]
+        if off%4==0 then return page[off/4] or 0 end
+        local i=floor(off/4)
+        local k=shift[off%4]
+        local next_word=i==16383 and (m[p+1][0] or 0) or (page[i+1] or 0)
+        return floor((page[i] or 0)/k)+(next_word%k)*(4294967296/k)
     end
     local function set32(m,a,v)
         if a+4>m.limit then trap() end
-        if a%4==0 then m[a/4]=v; return end
-        local k, i = shift[a%4],floor(a/4)
-        local top = 4294967296/k
-        m[i] = (m[i] or 0)%k+(v%top)*k
-        local x = m[i+1] or 0
-        m[i+1] = x-x%k+floor(v/top)
+        local off=a%65536
+        local p=(a-off)/65536
+        local page=m[p]
+        if off%4==0 then page[off/4]=v; return end
+        local i=floor(off/4)
+        local k=shift[off%4]
+        local top=4294967296/k
+        page[i]=(page[i] or 0)%k+(v%top)*k
+        i=i+1
+        if i==16384 then page,i=m[p+1],0 end
+        local x=page[i] or 0
+        page[i]=x-x%k+floor(v/top)
     end
+    -- Keep the aligned path on a single page for wide loads and stores.
     local function u64(m,a)
+        if a+8>m.limit then trap() end
+        local i=(a%65536)/4
+        if i%1==0 and i<16383 then
+            local page=m[floor(a/65536)]
+            return N.i64(page[i] or 0,page[i+1] or 0)
+        end
         return N.i64(u32(m,a),u32(m,a+4))
     end
     local function set64(m,a,v)
         if a+8>m.limit then trap() end
+        local i=(a%65536)/4
+        if i%1==0 and i<16383 then
+            local page=m[floor(a/65536)]
+            page[i],page[i+1]=N.words(v)
+            return
+        end
         set32(m,a,N.lo(v))
         set32(m,a+4,N.hi(v))
     end
@@ -93,9 +134,10 @@ do
             n,a=n-1,a+1
         end
         while n>=4 do
-            local size = math.min(floor(n/4),1024)
-            local off = a/4
-            for i=off,off+size-1 do m[i]=x end
+            local off = (a%65536)/4
+            local size = math.min(floor(n/4),1024,16384-off)
+            local page=m[floor(a/65536)]
+            for i=off,off+size-1 do page[i]=x end
             n,a=n-4*size,a+4*size
             M.step(m,size)
         end
@@ -107,12 +149,29 @@ do
         if d==s or n==0 then return end
         -- Read a whole word before storing it, even for overlapping slices.
         if d%4==0 and s%4==0 and n%4==0 then
-            local a,b,step = 0,n/4-1,1
-            if d>s and d<s+n then a,b,step=b,a,-1 end
-            d,s=d/4,s/4
-            for i=a,b,step do
-                m[d+i]=m[s+i] or 0
-                if i%1024==1023 then M.step(m,1024) end
+            local backwards = d>s and d<s+n
+            d,s,n = d/4,s/4,n/4
+            if backwards then d,s = d+n-1,s+n-1 end
+            local copied=0
+            while n>0 do
+                local to,from = m[floor(d/16384)],m[floor(s/16384)]
+                local dst,src = d%16384,s%16384
+                local size
+                if backwards then
+                    size = math.min(n,1024,dst+1,src+1)
+                    for i=0,size-1 do to[dst-i]=from[src-i] or 0 end
+                    d,s = d-size,s-size
+                else
+                    size = math.min(n,1024,16384-dst,16384-src)
+                    for i=0,size-1 do to[dst+i]=from[src+i] or 0 end
+                    d,s = d+size,s+size
+                end
+                n=n-size
+                copied=copied+size
+                if copied>=1024 then
+                    M.step(m,1024)
+                    copied=copied-1024
+                end
             end
         elseif d>s and d<s+n then
             while n>=4 do
@@ -132,14 +191,26 @@ do
         end
     end
 
+    -- The input and the initial image arrive as strings. Convert aligned
+    -- words directly into one page at a time after any leading bytes.
     function M.write(m,a,s)
         if a+#s>m.limit then trap() end
         local i=1
+        while i<=#s and a%4~=0 do
+            set8(m,a,byte(s,i))
+            i,a=i+1,a+1
+        end
         while i+3<=#s do
-            local b,c,d,e=byte(s,i,i+3)
-            set32(m,a,b+c*256+d*65536+e*16777216)
-            a,i=a+4,i+4
-            if i%4096==1 and m~=base then M.step(m,1024) end
+            local page=m[floor(a/65536)]
+            local off=(a%65536)/4
+            local size=math.min(floor((#s-i+1)/4),1024,16384-off)
+            for j=off,off+size-1 do
+                local b,c,d,e=byte(s,i,i+3)
+                page[j]=b+c*256+d*65536+e*16777216
+                i=i+4
+            end
+            a=a+size*4
+            if m~=base then M.step(m,size) end
         end
         for j=i,#s do set8(m,a+j-i,byte(s,j)) end
     end
