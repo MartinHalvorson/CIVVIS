@@ -829,7 +829,7 @@ fn eruption_soil_obeys_replacement_and_built_site_rules() {
     assert_eq!(
         game.map.tiles[&ring[3]].feature.as_deref(),
         Some("geothermal_fissure"),
-        "a feature without ValidForReplacement survives the eruption"
+        "a feature no Builder can clear survives the eruption"
     );
 }
 
