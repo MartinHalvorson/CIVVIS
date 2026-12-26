@@ -126,7 +126,11 @@ impl Game {
                 ys.faith += self.hippodrome_farm_faith(city);
             }
             LeaderYields::Ethiopia => ys.faith += self.improved_resource_copies_squared(city),
-            LeaderYields::Gitarja if self.city_is_coastal(city) => ys.faith += 2.0,
+            LeaderYields::Gitarja
+                if city.keepsakes.water_came_late == 0 && self.city_is_coastal(city) =>
+            {
+                ys.faith += 2.0;
+            }
             LeaderYields::SwanKing => {
                 for &wonder in city.wonders.values() {
                     ys.culture += self.swan_king_culture(city.owner, wonder);

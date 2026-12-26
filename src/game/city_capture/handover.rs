@@ -120,6 +120,10 @@ impl Game {
         let city = self.cities.get_mut(&cid).unwrap();
         city.owner = owner;
         city.keepsakes.missed = missed;
+        // The new owner's bonuses and its Lighthouse's are handed out anew.
+        city.keepsakes.sea_came_late = 0;
+        city.keepsakes.water_came_late = 0;
+        city.keepsakes.lighthouse_came_first = 0;
         for held in &city.owned_tiles {
             self.map.tiles.get_mut(held).unwrap().still_walked = false;
         }

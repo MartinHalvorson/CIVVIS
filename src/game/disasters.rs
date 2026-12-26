@@ -1903,6 +1903,28 @@ impl Game {
         }
     }
 
+    /// The sea is about to take `position`. A City Center beside it that was
+    /// inland stays so for the bonuses it already has.
+    fn note_the_late_coast(&mut self, position: Pos) {
+        for beside in self.nbrs(position) {
+            let Some(id) = self.city_at(beside) else {
+                continue;
+            };
+            let city = &self.cities[&id];
+            let no_sea = !self.city_water(city).1;
+            let no_water = !self.city_is_coastal(city);
+            let lighthouse = no_water
+                && city.buildings.iter().any(|name| {
+                    let effects = &self.rules.buildings[name].effects;
+                    effects.contains_key("coastal_city_housing")
+                });
+            let kept = &mut self.cities.get_mut(&id).unwrap().keepsakes;
+            kept.sea_came_late |= i16::from(no_sea);
+            kept.water_came_late |= i16::from(no_water);
+            kept.lighthouse_came_first |= i16::from(lighthouse);
+        }
+    }
+
     fn submerge_lowland_band(&mut self, band: u8) {
         let positions: Vec<Pos> = self
             .map
@@ -1962,6 +1984,7 @@ impl Game {
                 self.drop_drowned_work(city_id, position, foundation);
             }
             self.free_wonder_ground(position);
+            self.note_the_late_coast(position);
             let tile = self.map.tiles.get_mut(&position).unwrap();
             tile.terrain = crate::name!("coast");
             tile.feature = None;
@@ -2065,6 +2088,8 @@ mod eruption_tests;
 #[cfg(test)]
 mod flood_fertility_tests;
 
+#[cfg(test)]
+mod late_coast_tests;
 #[cfg(test)]
 mod pillage_rolls_tests;
 #[cfg(test)]

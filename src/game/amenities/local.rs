@@ -102,21 +102,21 @@ impl<'g> EmpireAmenities<'g> {
         let specialties = districts.working().filter(specialty).count();
         let sources = [
             self.tables.free_amenities,
-            self.from_palace(city),
+            self.paid_by_palace(city),
             f64::from(city.keepsakes.amenities),
             game.leader_amenities(city),
             // `Projects.AmenitiesWhileActive`: Brazil's Carnival.
             game.city_active_project_effect(city, "amenity_while_active"),
-            self.from_districts(city, &districts),
-            self.from_buildings(city, &districts),
-            self.from_regional_buildings(city),
-            self.from_wonders(city),
-            self.from_far_wonders(city.pos),
-            self.from_grounds(city, grounds),
-            self.from_parks(city, parks),
-            self.from_beliefs(city, specialties),
-            self.from_government(specialties),
-            self.from_cards(city, specialties),
+            self.paid_by_districts(city, &districts),
+            self.paid_by_buildings(city, &districts),
+            self.paid_by_regional_buildings(city),
+            self.paid_by_wonders(city),
+            self.paid_by_far_wonders(city.pos),
+            self.paid_by_grounds(city, grounds),
+            self.paid_by_parks(city, parks),
+            self.paid_by_beliefs(city, specialties),
+            self.paid_by_government(specialties),
+            self.paid_by_cards(city, specialties),
         ];
         sources.iter().sum::<f64>().round() as i64
     }
@@ -129,10 +129,10 @@ impl<'g> EmpireAmenities<'g> {
         if garrisoned {
             paid += cards.of(names.garrison_amenity);
         }
-        paid + self.from_far_wonders(site)
+        paid + self.paid_by_far_wonders(site)
     }
 
-    fn from_palace(&self, city: &City) -> f64 {
+    fn paid_by_palace(&self, city: &City) -> f64 {
         if self.game.palace_works(city) {
             self.tables.palace_amenity
         } else {
@@ -140,7 +140,7 @@ impl<'g> EmpireAmenities<'g> {
         }
     }
 
-    fn from_districts(&self, city: &City, districts: &PlacedDistricts) -> f64 {
+    fn paid_by_districts(&self, city: &City, districts: &PlacedDistricts) -> f64 {
         let (game, names) = (self.game, self.names);
         let paid = districts.working().map(|it| {
             let mut paid = game.district_amenity_for_family(it.name, it.family, it.pos);
@@ -162,7 +162,7 @@ impl<'g> EmpireAmenities<'g> {
         })
     }
 
-    fn from_buildings(&self, city: &City, districts: &PlacedDistricts) -> f64 {
+    fn paid_by_buildings(&self, city: &City, districts: &PlacedDistricts) -> f64 {
         let (game, names) = (self.game, self.names);
         let (mut paid, mut governed, mut geothermal, mut per_luxury) = (0.0, 0.0, 0.0, 0.0);
         for building in &city.buildings {
@@ -200,7 +200,7 @@ impl<'g> EmpireAmenities<'g> {
         paid
     }
 
-    fn from_regional_buildings(&self, city: &City) -> f64 {
+    fn paid_by_regional_buildings(&self, city: &City) -> f64 {
         if self.pays_its_region {
             self.game.regional_building_effects(city).1
         } else {
@@ -209,7 +209,7 @@ impl<'g> EmpireAmenities<'g> {
     }
 
     /// Its own Wonders, for itself alone.
-    fn from_wonders(&self, city: &City) -> f64 {
+    fn paid_by_wonders(&self, city: &City) -> f64 {
         let paid = city.working_wonders().map(|(&wonder, &at)| {
             let row = &self.tables.wonders[wonder];
             if row.lake_amenity == 0.0 {
@@ -234,7 +234,7 @@ impl<'g> EmpireAmenities<'g> {
     }
 
     /// The empire's Wonders that reach `center`.
-    fn from_far_wonders(&self, center: Pos) -> f64 {
+    fn paid_by_far_wonders(&self, center: Pos) -> f64 {
         let game = self.game;
         let wonders = self.far_wonders.get_or_init(|| {
             if !game.cities.player_has_any_wonder(self.pid) {
@@ -293,18 +293,18 @@ impl<'g> EmpireAmenities<'g> {
         around.any(|at| (game.map.get(at)).is_some_and(|tile| game.rules.is_water(tile)))
     }
 
-    fn from_grounds(&self, city: &City, grounds: &Grounds) -> f64 {
-        let mut paid = grounds.improvements + self.from_mounds(grounds.mounds);
+    fn paid_by_grounds(&self, city: &City, grounds: &Grounds) -> f64 {
+        let mut paid = grounds.improvements + self.paid_by_mounds(grounds.mounds);
         if let Some(wonder) = grounds.wonder {
             paid += self.game.natural_wonder_amenities(city.pos, wonder);
         }
         if grounds.artemis_may_pay {
-            paid += self.from_artemis(city);
+            paid += self.paid_by_artemis(city);
         }
         paid
     }
 
-    fn from_mounds(&self, mounds: usize) -> f64 {
+    fn paid_by_mounds(&self, mounds: usize) -> f64 {
         if mounds == 0 {
             return 0.0;
         }
@@ -321,7 +321,7 @@ impl<'g> EmpireAmenities<'g> {
     /// An Amenity for each of the city's own Camps, Pastures and Plantations
     /// within reach of the Temple of Artemis, whoever built it. The rows sit
     /// on the improvement and name `SINGLE_CITY`: the city that owns it.
-    fn from_artemis(&self, city: &City) -> f64 {
+    fn paid_by_artemis(&self, city: &City) -> f64 {
         let game = self.game;
         let Some(temple) = game.cities.temple_of_artemis() else {
             return 0.0;
@@ -337,7 +337,7 @@ impl<'g> EmpireAmenities<'g> {
     }
 
     /// A National Park pays its own city, and the few others nearest to it.
-    fn from_parks(&self, city: &City, parks: &[Park]) -> f64 {
+    fn paid_by_parks(&self, city: &City, parks: &[Park]) -> f64 {
         if parks.is_empty() {
             return 0.0;
         }
@@ -365,7 +365,7 @@ impl<'g> EmpireAmenities<'g> {
         paid.sum()
     }
 
-    fn from_beliefs(&self, city: &City, specialties: usize) -> f64 {
+    fn paid_by_beliefs(&self, city: &City, specialties: usize) -> f64 {
         let (game, names) = (self.game, self.names);
         if !self.specialties_are_blessed {
             return 0.0;
@@ -380,7 +380,7 @@ impl<'g> EmpireAmenities<'g> {
         paid
     }
 
-    fn from_government(&self, specialties: usize) -> f64 {
+    fn paid_by_government(&self, specialties: usize) -> f64 {
         let mut paid = self.government.amenity;
         if specialties >= 1 {
             paid += self.government.district_city_amenity;
@@ -388,7 +388,7 @@ impl<'g> EmpireAmenities<'g> {
         paid
     }
 
-    fn from_cards(&self, city: &City, specialties: usize) -> f64 {
+    fn paid_by_cards(&self, city: &City, specialties: usize) -> f64 {
         let (game, names, cards) = (self.game, self.names, &self.cards);
         let mut paid = cards.of(names.city_amenities);
         for (least, card) in [
