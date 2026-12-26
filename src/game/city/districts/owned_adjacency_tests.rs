@@ -3,7 +3,7 @@
 use super::*;
 use crate::game::adjacency::PlanAssumption;
 
-fn border() -> (Game, Pos, u32, u32) {
+pub(super) fn border() -> (Game, Pos, u32, u32) {
     let mut g = Game::new_full(2, 28, 18, 91_779, 200, 0, false);
     let [home, other] = [0, 1].map(|pid| {
         g.players[pid].civ = "Rome".to_owned();

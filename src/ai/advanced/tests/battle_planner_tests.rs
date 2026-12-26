@@ -3770,8 +3770,7 @@ fn defensive_recovery_force_gap_outranks_rear_city_great_person_project() {
     let project = Item::Project {
         project: crate::name!("theater_square_festival"),
     };
-    let award =
-        game.project_completion_gpp_awards(0, rear_city, "theater_square_festival")["writer"];
+    let award = game.project_completion_gpp_awards(0, "theater_square_festival")["writer"];
     let cost = game.gp_cost(0, "writer");
     game.players[0]
         .gpp

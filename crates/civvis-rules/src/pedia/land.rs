@@ -394,7 +394,7 @@ const IMPROVEMENTS: Words = &[
 ];
 
 /// The yields a key can end in, in the order a page prints them.
-const YIELDS: [&str; 6] = ["food", "production", "gold", "science", "culture", "faith"];
+pub(super) const YIELDS: [&str; 6] = ["food", "production", "gold", "science", "culture", "faith"];
 
 /// The land a Builder can work, in the order the pages name it.
 const LAND: [&str; 5] = ["desert", "grassland", "plains", "tundra", "snow"];

@@ -773,8 +773,12 @@ fn the_maintenance_discount_scores_only_when_the_deck_sees_the_bill() {
 /// income prices it at the gold weight per Envoy.
 #[test]
 fn merchant_confederation_scores_its_envoys_only_when_player_income_reads() {
-    let mut game = Game::new_full(1, 20, 14, 91_483, 120, 0, false);
-    game.players[0].envoys = vec![(5, 7), (6, 5)];
+    // Envoys are counted in the city-states that have them, so there must be two.
+    let mut game = Game::new_full(1, 32, 20, 91_483, 120, 2, false);
+    let hosts: Vec<usize> = (1..game.players.len())
+        .filter(|&host| game.players[host].is_city_state())
+        .collect();
+    game.players[0].envoys = vec![(hosts[0], 7), (hosts[1], 5)];
     let card = crate::name!("merchant_confederation");
     let spec = &game.rules.policies[&card];
     let candidate = (0usize, spec.slot.clone(), card);

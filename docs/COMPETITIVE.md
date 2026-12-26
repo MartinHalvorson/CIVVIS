@@ -179,14 +179,14 @@ it on. The numbers are built in from `mods/better-balanced-game/`, which
 The overlay is written by `tools/civ6_bbg_overlay.py`. It runs the mod's 4,277
 SQL statements on a copy of the game's own database, in the order the mod's
 manifest gives, compares the result with the stock game table by table, and
-writes 983 changed numbers. It then reads the overlay back through the rules
+writes 1,100 changed numbers. It then reads the overlay back through the rules
 audit, which must agree with the modded database on every field it compares
 except the ones below.
 
 | In the overlay | Not in it yet |
 |---|---|
-| Unit Combat Strength, cost, Movement, range, sight, resources and prerequisites | A belief, a governor, a government with its legacy card, a leader or a Great Person that the mod rebuilds: 1,349 new rows of `Modifiers`, 174 removed and 127 with another value |
-| Every policy card: 38 that do something else than in the game, 14 new ones and one that is gone | Gold for a Neighborhood that replaces a Farm (Public Transport), which the engine does not have for the stock card either |
+| Unit Combat Strength, cost, Movement, range, sight, resources and prerequisites | A belief, a governor, a leader or a Great Person that the mod rebuilds: 1,271 new rows of `Modifiers`, 162 removed and 103 with another value |
+| Every government, and every policy card: 38 that do something else than in the game, 14 new ones and one that is gone | Gold for a Neighborhood that replaces a Farm (Public Transport), which the engine does not have for the stock card either |
 | The amounts of abilities the mod only re-values: beliefs, governors, Great People, promotions, unique units, leaders, city-states | |
 | Costs and prerequisites of technologies, districts, buildings, wonders and projects | |
 | Yields of buildings, improvements, resources, Natural Wonders and district adjacency | Adjacency from the Nubian Pyramid, an oasis and single Natural Wonders |
@@ -201,6 +201,20 @@ it, such as who counts as a target; the tool prints them with what is left out,
 and fails on one that is not on its list. The notes that the site shows beside a
 belief, a card or a civilization state the league's number.
 
+The combat traits of fifteen leaders are carried with their conditions: who has
+them, against whom, and which classes of unit. Ba Trieu, Lady Six Sky, Hojo, Philip
+II and Ambiorix have less Strength, Menelik II none, the Mapuche 3 against a Golden
+Age instead of 10; Tomyris has 3 and from the Medieval Era 5, Barbarossa his 7
+against unique units too, Cyrus 3 for every attack instead of Movement after a
+Surprise War. Genghis Khan's are for light cavalry and Keshigs, Montezuma's not for
+aircraft. Gilgamesh has 1 Strength and 2 Influence for each level of his strongest
+alliance in place of Adventures of Enkidu, and a kill pays Alexander Science and
+Tamar twice the Faith. Other parts of these leaders are still the game's: Philip's
+cheaper Missionaries, Tamar's Faith for Envoys, Lautaro's Loyalty and Appeal, Hojo's
+Commercial Hubs and Harbors, and the Culture of Cyrus's Trade Routes. The leaders
+only a live game shows (Gorgo, Nader Shah, the other Roosevelt and Suleiman) have no
+league numbers, as no league game has them.
+
 A policy card is carried whole. The tool lists every modifier that a card gains,
 loses or has under another condition, and fails when no number of ours says it.
 What the cards needed in the engine is in effects that only they have, such as
@@ -209,6 +223,28 @@ Campus) or `foreign_land_heal` (Battlefield Medicine). "Overseas" is a distance 
 the league: Colonial Offices and Colonial Taxes pay in a city 8 or more tiles from
 the Capital, on any continent. That is the mod's database. Its text for Colonial
 Taxes also promises Loyalty, which no modifier of the card gives.
+
+A government is carried whole too, with the card it leaves behind, and the tool
+fails the same way when a part of one is not said:
+
+| Government | What the league changes |
+|---|---|
+| Autocracy | Its +1 to every yield is for the Government Plaza and the Diplomatic Quarter, not for the Palace; a Monument pays +1 Food and +1 Production in a city with a specialty district |
+| Oligarchy | +1 Combat Strength for each promotion in place of +4 for melee units, +40% experience, and +1 Movement for civilians and support units that start at home |
+| Monarchy | Renaissance Walls pay +2 Culture in place of Diplomatic Favor |
+| Merchant Republic | +1 Movement for ships and embarked units |
+| Communism | +1 Production for each Citizen under a Governor; its Science needs a Campus |
+| Democracy | Its Trade Routes carry 5 Food, 2 Production and 4 Gold; no faster alliances; 4% more Gold, Culture and Faith in a city with 8 Amenities to spare |
+| Fascism | +5 Combat Strength for defenders and Giant Death Robots too, without the war weariness; its card pays outside its own territory |
+| Corporate Libertarianism | +5 Combat Strength, 5 Oil, Aluminum and Uranium a turn, +25% Gold with a Commercial Hub and +50% Production toward units with a Harbor, Encampment or Aerodrome |
+| Digital Democracy | +2 Tourism from each district, half the Tourism of others, and no loss of Strength |
+| Synthetic Technocracy | +100% Production toward the Campus, Harbor, Industrial Zone and Spaceport and their buildings, +50% toward the space race, 10 Power |
+
+That is the mod's database. Its text for Fascism also promises 15% less war
+weariness, and the one for Synthetic Technocracy asks a city for an Industrial Zone
+and a Campus: no modifier does either. How little a government tolerates others'
+Tourism is its own number now: 30% for Communism and Fascism, 40% for the first and
+last of the Future era, none for the two democracies.
 
 The computer players' plans name the cards they want, and the names are the stock
 game's. In a league game a card the plan does not name keeps its seat while it

@@ -33,7 +33,7 @@ struct TourismNames {
     wall_tourism: Name,
     flight: Name,
     coast: Name,
-    ocean: Name,
+    lake: Name,
     geothermal_fissure: Name,
     reef: Name,
     seaside_resort_tourism_pct: Name,
@@ -62,7 +62,7 @@ impl TourismNames {
             wall_tourism: crate::name!("wall_tourism"),
             flight: crate::name!("flight"),
             coast: crate::name!("coast"),
-            ocean: crate::name!("ocean"),
+            lake: crate::name!("lake"),
             geothermal_fissure: crate::name!("geothermal_fissure"),
             reef: crate::name!("reef"),
             seaside_resort_tourism_pct: crate::name!("seaside_resort_tourism_pct"),
@@ -815,17 +815,8 @@ impl Game {
     }
 
     fn government_tourism_intolerance(&self, pid: usize) -> f64 {
-        match self.players[pid].government.as_deref() {
-            Some(
-                "communism"
-                | "democracy"
-                | "fascism"
-                | "corporate_libertarianism"
-                | "digital_democracy"
-                | "synthetic_technocracy",
-            ) => 20.0,
-            _ => 0.0,
-        }
+        self.player_gov_spec(pid)
+            .map_or(0.0, |government| government.tourism_intolerance)
     }
 
     pub(super) fn tourism_open_borders(&self, source: usize, target: usize) -> bool {
@@ -872,7 +863,8 @@ impl Game {
         target: usize,
         religious: bool,
     ) -> f64 {
-        let mut percent = self.policy_effect(target, crate::name!("incoming_tourism_pct"));
+        let mut percent = self.policy_effect(target, crate::name!("incoming_tourism_pct"))
+            + self.government_sum(target, |effects| effects.incoming_tourism_pct);
         if self.tourism_open_borders(source, target) {
             percent += 25.0;
         }
@@ -1549,13 +1541,9 @@ impl Game {
         }
     }
 
-    /// Whether the Bank Giovanni de' Medici gave a city is open for his works.
+    /// Whether a city has the Bank Giovanni de' Medici's works hang in.
     pub(in crate::game) fn bank_holds_works(&self, city: &City) -> bool {
-        city.buildings.iter().any(|bank| {
-            self.building_is_family(*bank, crate::name!("bank"))
-                && !city.pillaged_buildings.contains(bank)
-                && self.building_district_is_active(city, bank)
-        })
+        (city.buildings.iter()).any(|bank| self.building_is_family(*bank, crate::name!("bank")))
     }
 
     fn great_work_slots_uncached(&self, pid: usize) -> Vec<(u32, String)> {
@@ -1588,19 +1576,13 @@ impl Game {
                             self.leader_palace_slots(pid),
                         ));
                     }
-                    // A building with no slots adds nothing however its district
-                    // stands, so it is passed over before its district is asked about:
-                    // most of a city's buildings hold no Great Work, and that question
-                    // walks the city's districts.
+                    // Pillage takes a building's own yields and leaves the works in
+                    // it theirs: the host's ledger of Great Works went on unchanged
+                    // on 254 of the 260 city-turns their hall fell or was repaired,
+                    // and rose on the other six.
                     if !city.buildings.is_empty() {
-                        let has_pillaged = !city.pillaged_buildings.is_empty();
                         for building in city.buildings.iter() {
                             if (tables.building_flags(*building) & BT_HAS_GW_SLOTS) == 0 {
-                                continue;
-                            }
-                            if (has_pillaged && city.pillaged_buildings.contains(building))
-                                || !self.building_district_is_active(city, building)
-                            {
                                 continue;
                             }
                             for (kind, count) in &self.rules.buildings[building].great_work_slots {
@@ -1610,11 +1592,7 @@ impl Game {
                                 ));
                             }
                         }
-                        if market_writing > 0
-                            && city.buildings.contains(&names.market)
-                            && (!has_pillaged || !city.pillaged_buildings.contains(&names.market))
-                            && self.building_district_is_active(city, names.market)
-                        {
+                        if market_writing > 0 && city.buildings.contains(&names.market) {
                             slots.extend(std::iter::repeat_n(
                                 (city.id, "writing".to_owned()),
                                 market_writing as usize,
@@ -2186,6 +2164,7 @@ impl Game {
             None
         };
         let is_gaul = self.owns_civ_unique(pid, "Gaul");
+        let per_district = self.government_sum(pid, |effects| effects.tourism_per_district);
         let counters = &player.counters;
         let (campus, industrial, venue) = if counters.is_empty() {
             (0, 0, 0)
@@ -2316,6 +2295,18 @@ impl Game {
                                 pos,
                                 amount as f64,
                             );
+                        }
+                    }
+                    if per_district != 0.0 {
+                        for (district, &pos) in city.districts.iter() {
+                            if self.district_family(*district) != crate::name!("city_center") {
+                                Self::add_tourism_source(
+                                    &mut tourism,
+                                    &mut by_tile,
+                                    pos,
+                                    per_district,
+                                );
+                            }
                         }
                     }
                     if city.keepsakes.adjacency_tourism != 0 {
@@ -2481,11 +2472,11 @@ impl Game {
                                         .filter(|&&position| {
                                             let tile = &self.map.tiles[&position];
                                             tile.terrain == names.coast
-                                                || tile.terrain == names.ocean
+                                                || tile.terrain == names.lake
                                                 || self.nbrs(position).iter().any(|neighbor| {
                                                     let nt = &self.map.tiles[neighbor];
                                                     nt.terrain == names.coast
-                                                        || nt.terrain == names.ocean
+                                                        || nt.terrain == names.lake
                                                 })
                                         })
                                         .count() as f64;

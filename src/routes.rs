@@ -81,6 +81,12 @@ pub fn rules(session: &Session, include_civ6: bool) -> Value {
         "congress_words": crate::game::CONGRESS_WORDS.iter()
             .map(|(id, a, b)| (*id, [*a, *b]))
             .collect::<std::collections::BTreeMap<_, _>>(),
+        // What a Governor, a city project, a city-state and a node of either
+        // tree does: the Civilopedia's own lines, for the screens that offer them.
+        "governor_words": crate::pedia::governor_words(r),
+        "project_words": crate::pedia::project_words(r),
+        "city_state_words": crate::pedia::city_state_words(r),
+        "tree_words": crate::pedia::tree_words(r),
         "map_sizes": CIV6_MAP_SIZES,
         "difficulties": r.difficulties, "speeds": r.speeds,
         "base_rulesets": BASE_RULESETS,

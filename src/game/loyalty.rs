@@ -928,12 +928,13 @@ impl Game {
                 cids.iter()
                     .map(|cid| &self.cities[cid])
                     .filter(|source| !source.wonders.is_empty())
-                    .flat_map(|source| source.wonders.keys().map(move |wonder| (source, wonder)))
-                    .map(|(source, wonder)| {
+                    // Measured from the wonder's own plot, as `regional_wonders` is.
+                    .flat_map(|source| source.wonders.iter())
+                    .map(|(wonder, &at)| {
                         let spec = &self.rules.wonders[wonder];
                         if spec.regional_loyalty > 0.0
                             && spec.regional_range > 0
-                            && self.wdist_capped(source.pos, cpos, spec.regional_range)
+                            && self.wdist_capped(at, cpos, spec.regional_range)
                                 <= spec.regional_range
                         {
                             spec.regional_loyalty
@@ -1431,7 +1432,7 @@ impl Game {
         if let Some(exact) = self.speculative_settlement_loyalty_clone_free(pid, site, ctx_ref) {
             if speculative_loyalty_audit_enabled() {
                 let mut forecast = self.speculative_clone();
-                let cid = forecast.found_city_for_loyalty_forecast(pid, site);
+                let cid = forecast.stand_city(pid, site);
                 let _memo = forecast.city_yields_query_memo();
                 let fresh = forecast
                     .settlement_loyalty_per_turn_with_ctx(&forecast.cities[&cid], Some(ctx_ref));
@@ -1449,7 +1450,7 @@ impl Game {
             return exact;
         }
         let mut forecast = self.speculative_clone();
-        let cid = forecast.found_city_for_loyalty_forecast(pid, site);
+        let cid = forecast.stand_city(pid, site);
         let _memo = forecast.city_yields_query_memo();
         forecast.settlement_loyalty_per_turn_with_ctx(&forecast.cities[&cid], Some(ctx_ref))
     }
@@ -1548,108 +1549,6 @@ impl Game {
             SpeculativeLoyaltyBounds::Range { base } => Some(base),
             SpeculativeLoyaltyBounds::Unknown => None,
         }
-    }
-
-    /// Minimal city founding used only by
-    /// [`Game::speculative_settlement_loyalty_per_turn`]. Produces the exact
-    /// same `City`, claimed tiles, and `city_by_pos` state as `found_city_for`
-    /// while skipping `reveal`, `note`, and historic-moment bookkeeping.
-    fn found_city_for_loyalty_forecast(&mut self, pid: usize, pos: Pos) -> u32 {
-        let is_minor = self.players[pid].is_minor;
-        let is_capital = !is_minor
-            && !self
-                .cities
-                .values()
-                .any(|c| c.original_owner == pid && c.is_capital);
-        let cid = self.next_id;
-        self.next_id += 1;
-        let mut city = City {
-            id: cid,
-            name: String::new(),
-            owner: pid,
-            pos,
-            pop: 1,
-            food: 0.0,
-            production: 0.0,
-            production_progress: BTreeMap::new(),
-            leftover_production: 0.0,
-            strategic_resource_commitments: BTreeMap::new(),
-            border_culture: 0.0,
-            border_tiles_grown: 0,
-            hp: 200,
-            buildings: Vec::new(),
-            products: Vec::new(),
-            building_eras: BTreeMap::new(),
-            pillaged_buildings: BTreeSet::new(),
-            ruined: Default::default(),
-            atheist_pressure: starting_atheist_pressure(),
-            districts: Districts::default(),
-            wonders: BTreeMap::new(),
-            owned_tiles: Vec::new(),
-            queue: Vec::new(),
-            original_owner: pid,
-            is_capital,
-            struck: false,
-            extra_strikes_used: 0,
-            wall_hp: 0,
-            encampment_hp: 0,
-            encampment_wall_hp: 0,
-            encampment_struck: false,
-            encampment_extra_strikes_used: 0,
-            encampment_last_attacked: 0,
-            encampment_pillaged: false,
-            center_pillaged: false,
-            defending_districts: Vec::new(),
-            last_attacked: 0,
-            pressure: BTreeMap::new(),
-            loyalty: 100.0,
-            free_city_pressure: BTreeMap::new(),
-            captured_from: None,
-            religion_next_seen: None,
-            palace: self.palace_passes_by_a_new_city(pid).then_some(false),
-            occupied_from: None,
-            occupation_grievance: None,
-            won_in_war: false,
-            held_before: None,
-            freed_by: None,
-            asks_to_join: false,
-            refused_by: BTreeSet::new(),
-            reactor_age: 0,
-            great_person_foreign_route_gold: 0.0,
-            keepsakes: Default::default(),
-        };
-        city.wall_hp = self.city_max_wall_hp(&city);
-        if !is_minor
-            && self.dedication_active(pid, "hic_sunt_dracones")
-            && self.on_foreign_continent(pid, pos)
-        {
-            city.pop = 3;
-        }
-        if let Some(religion) = self.players[pid].religion.clone() {
-            if self.religion_belief_effect(&religion, crate::name!("new_city_religion")) > 0.0 {
-                city.pressure.insert(religion, 1000.0);
-            }
-        }
-        Self::prepare_city_center(self.map.tiles.get_mut(&pos).unwrap());
-        let mut claim = Vec::with_capacity(7);
-        claim.push(pos);
-        claim.extend(self.nbrs(pos));
-        for tpos in claim {
-            if let Some(t) = self.map.tiles.get_mut(&tpos) {
-                if t.owner_city.is_none() {
-                    t.change_hands(Some(cid));
-                    city.owned_tiles.push(tpos);
-                }
-            }
-        }
-        if !is_minor && self.founds_with_a_monument(pid) {
-            city.buildings.push(crate::name!("monument"));
-            city.building_eras
-                .insert(crate::name!("monument"), self.world_era);
-        }
-        self.city_by_pos.insert(&self.map.tiles, pos, cid);
-        self.cities.insert(cid, city);
-        cid
     }
 
     /// Free Cities immediately field current, generic melee defenders, two for
