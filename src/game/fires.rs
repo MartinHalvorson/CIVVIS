@@ -41,6 +41,7 @@
 //! storms' and floods' own values are.
 
 use super::*;
+use crate::game::city::parks::is_unimproved;
 
 /// A burning tile turns burnt on its second turn (`Turn="2"`).
 const BURNING_TURNS: u32 = 2;
@@ -232,6 +233,7 @@ impl Game {
         }
         let pillage = self.map.get(position).is_some_and(|tile| {
             !tile.pillaged
+                && !is_unimproved(tile)
                 && tile.improvement.is_some_and(|improvement| {
                     self.rules
                         .improvements

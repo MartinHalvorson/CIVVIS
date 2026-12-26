@@ -14,6 +14,7 @@ use crate::small_list::SmallList;
 use std::cell::RefCell;
 use std::sync::{Arc, OnceLock, Weak};
 
+use super::city::parks::is_unimproved;
 use super::key_mix::KeyMix;
 use super::modifiers::CardEffects;
 use super::*;
@@ -1593,7 +1594,7 @@ impl Game {
             let Some(resource) = tile.resource else {
                 continue;
             };
-            if tile.improvement.is_none()
+            if is_unimproved(tile)
                 || tile.pillaged
                 || tile.district.is_some()
                 || self.wdist(city.pos, position) > CITY_WORK_RANGE

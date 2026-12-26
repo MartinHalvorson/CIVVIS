@@ -243,3 +243,64 @@ fn national_parks_use_four_tiles_live_appeal_and_exact_city_amenities() {
     );
     assert!((restored.tourism_per_turn(0) - game.tourism_per_turn(0)).abs() < 1e-9);
 }
+
+/// The logs hold 3,404 readings of the plots of National Parks, among them nine that
+/// burnt and three that were flooded: none had an improvement, and none was pillaged.
+#[test]
+fn a_disaster_finds_nothing_on_a_national_park() {
+    let (mut game, city, positions) = controlled_park_game();
+    for position in positions {
+        game.map.tiles.get_mut(&position).unwrap().improvement =
+            Some(crate::name!("national_park"));
+    }
+    let top = positions[0];
+    game.map.tiles.get_mut(&top).unwrap().feature = Some(crate::name!("forest"));
+    game.ignite(top, crate::game::fires::FireKind::Forest);
+    assert_ne!(
+        game.map.tiles[&top].feature,
+        Some(crate::name!("forest")),
+        "the forest itself burns"
+    );
+    let sure = crate::rules::DisasterDamage {
+        improvement_destroyed: 1.0,
+        improvement_pillaged: 1.0,
+        ..Default::default()
+    };
+    let mut rng = crate::rng::Rng::new(7);
+    game.strike_tile_by_rows(top, sure, &mut rng);
+    game.damage_tile_area(top, 0, None);
+    assert!(positions.iter().all(|position| {
+        let tile = &game.map.tiles[position];
+        tile.improvement == Some(crate::name!("national_park")) && !tile.pillaged
+    }));
+    game.board_written();
+    let parks = game.established_national_parks(0);
+    assert_eq!(parks.len(), 1);
+    assert_eq!(parks[0].0, city);
+}
+
+/// Portsmouth, `civvis-t12-20261222T181724Z`: England was Suzerain of Johannesburg,
+/// which pays for each kind of resource a city has improved. A National Park founded
+/// over its Copper on turn 137 added nothing.
+#[test]
+fn a_national_park_does_not_improve_the_resource_under_it() {
+    let (mut game, city, positions) = controlled_park_game();
+    let center = game.cities[&city].pos;
+    let near = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|at| *at != center && !positions.contains(at) && game.wdist(*at, center) == 1)
+        .unwrap();
+    for tech in game.rules.techs.keys().copied().collect::<Vec<_>>() {
+        game.players[0].techs.insert(tech);
+    }
+    let tile = game.map.tiles.get_mut(&near).unwrap();
+    (tile.district, tile.pillaged) = (None, false);
+    tile.resource = Some(crate::name!("copper"));
+    tile.improvement = Some(crate::name!("mine"));
+    let improved = |game: &Game| game.resources_improved_in(&game.cities[&city]).len();
+    let with_mine = improved(&game);
+    game.map.tiles.get_mut(&near).unwrap().improvement = Some(crate::name!("national_park"));
+    assert_eq!(improved(&game), with_mine - 1);
+}

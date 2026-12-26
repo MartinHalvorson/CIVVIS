@@ -3567,20 +3567,43 @@ most of the games that went to the tally. King, against 15 live duels:
 |---|---:|---:|---:|
 | The rival's wonders, turn 100 / 150 / 200 | 4.3 / 9.1 / 13.8 | 0.2 / 1.5 / 4.8 | 5.0 / 10.9 / 17.2 |
 | The rival's army, turn 50 / 100 / 150 | 220 / 583 / 901 | 316 / 785 / 1,197 | 239 / 669 / 1,042 |
-| Our wins | 5 of 15 (33%) | 189 of 300 (63%) | 54 of 150 (36%) |
+| Our wins | 5 of 15 (33%) | 189 of 300 (63%) | 380 of 900 (42%) |
 
-**Screen at King.** The seat won 0 of 60 at Emperor and 0 of 60 at Deity, as
-live (0 of 28 and 0 of 45). A game costs about 4.5 core-seconds. Growth moved
-the wins at once in the field before this one: on the same 100 maps, goal
-`civvis`, 61 as the seat is, 77 with one free Settler at turn 10, 92 with 20%
-more Production.
+**Screen at King.** The seat wins 19 of 300 at Emperor (6%) and 0 of 60 at
+Deity; live it won 0 of 28 and 0 of 45. A King game costs about 6 core-seconds.
+Production decides: with a free share added to every city for the whole game,
+the seat wins at Emperor
+
+| Free Production | Wins at Emperor |
+|---|---:|
+| none | 19 of 300 (6%) |
+| +25% | 15 of 60 (25%) |
+| +50% | 35 of 60 (58%) |
+| +100% | 55 of 60 (92%) |
+
+**Read a defence at Emperor, not at King.** The rival opens every war here, 2.2
+a game at King and 2.4 at Emperor. How the capital falls is right at Emperor:
+
+| Losses by Conquest, Emperor | Live, 22 | Screen, 264 |
+|---|---:|---:|
+| No other city lost before | 23% | 17% |
+| One or two lost before | 41% | 48% |
+| Three or more lost before | 36% | 35% |
+| Cities we still hold at the end, median | 6 | 6 |
+
+Saving the capital is not yet a win. On 300 King maps our cities trained
+soldiers from turn 110 until the rival's army was at most 0.9 of ours. That cut
+those losses from 121 to 82 (z -4.8) and left the wins at 125 against 128.
+The 52 saved games stood at 65% of the rival's Score, and 6 of them were won.
 
 ⚠ Still off:
 
 - At Prince the seat wins 50 of 60, live 9 of 15.
-- At King 69 of its 96 losses are conquests, live 2 of 10. The chair goes for
-  the capital, where the live RHAI takes the outer cities and leaves it. Do not
-  judge a rule that defends the capital here.
+- At King 367 of its 520 losses are conquests (71%), live 2 of 10. Do not judge
+  a rule that defends the capital at King.
+- At Emperor the rival holds 12 cities at turn 150, live 17, and its Score at
+  the turn limit is 1,198, live 1,922. So the seat wins 15 of the 32 games that
+  go to the tally, live 0 of 6.
 - Give the goal `domination`, as the live duels had. `civvis` and `science`
   turn into Score here, and a Score seat orders 2.2 Holy Sites by turn 60,
   where 105 live duels for Domination had 0.01.

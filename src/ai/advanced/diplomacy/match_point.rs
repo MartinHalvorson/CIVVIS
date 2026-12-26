@@ -11,11 +11,9 @@ impl AdvancedAi {
     /// archived Kongo loss had three resolutions and 15 rival points when
     /// Congress opened; treating the finish as four points away was too late.
     /// Reserve the opposition ballot before ordinary proposals spend Favor.
+    /// An assigned victory does not excuse a seat: the vote ends its game too.
     pub(super) fn cast_modeled_match_point_veto(&self, g: &mut Game, pid: usize) {
-        if !self.victory_planning
-            || self.victory_target.is_some()
-            || !g.victory_conditions.diplomatic
-            || !g.host_observed.is_empty()
+        if !self.victory_planning || !g.victory_conditions.diplomatic || !g.host_observed.is_empty()
         {
             return;
         }
@@ -121,23 +119,36 @@ mod tests {
         assert_eq!(g.players[0].diplomatic_favor, 592.0);
     }
 
+    /// A seat with an assigned victory loses the game to the same vote.
     #[test]
-    fn a_shorter_agenda_a_native_mirror_or_an_explicit_lane_keeps_existing_votes() {
-        for reason in [
-            "short",
-            "native",
-            "explicit",
-            "no_favor",
-            "no_penalty_choice",
+    fn a_seat_with_an_assigned_victory_votes_too() {
+        for lane in [
+            VictoryTarget::Science,
+            VictoryTarget::Culture,
+            VictoryTarget::Religion,
+            VictoryTarget::Domination,
         ] {
             let mut g = agenda();
-            let mut ai = AdvancedAi::new();
+            AdvancedAi::targeting(lane).cast_modeled_match_point_veto(&mut g, 0);
+            assert_eq!(
+                g.congress.as_ref().unwrap().resolutions[2].ballots[&0],
+                ("B:1".to_owned(), 6),
+                "{}",
+                lane.as_str()
+            );
+        }
+    }
+
+    #[test]
+    fn a_shorter_agenda_or_a_native_mirror_keeps_existing_votes() {
+        for reason in ["short", "native", "no_favor", "no_penalty_choice"] {
+            let mut g = agenda();
+            let ai = AdvancedAi::new();
             match reason {
                 "short" => {
                     g.congress.as_mut().unwrap().resolutions.remove(0);
                 }
                 "native" => g.host_observed = Arc::new(BTreeSet::from([(1, 1)])),
-                "explicit" => ai = AdvancedAi::targeting(VictoryTarget::Science),
                 "no_favor" => g.players[0].diplomatic_favor = 0.0,
                 "no_penalty_choice" => {
                     g.congress.as_mut().unwrap().resolutions[2].choices.pop();
