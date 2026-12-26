@@ -1050,7 +1050,7 @@ function debugStrategy() {
 }
 // A Civ AI by the name its picker shows. One aimed at a victory or with
 // genes switched (`strategies::build_named`: `jack@science+tag!tag`) is its
-// row's name with those after it: `JackOfAllTrades @Science +tag −tag`.
+// row's name with those after it: `JackOfAllTrades @Science with Tag without Tag`.
 function debugAgentName(id) {
   const roster = typeof RULES !== "undefined" && RULES && Array.isArray(RULES.strategies) ? RULES.strategies : [];
   const row = roster.find(entry => entry.name === id);
@@ -1058,7 +1058,7 @@ function debugAgentName(id) {
   const parts = debugNameParts(id);
   if (parts.target || parts.switches.length)
     return [debugAgentName(parts.base), parts.target ? `@${titleCase(parts.target)}` : "",
-      ...parts.switches.map(([tag, on]) => `${on ? "+" : "−"}${tag}`)].filter(Boolean).join(" ");
+      ...parts.switches.map(([tag, on]) => `${on ? "with" : "without"} ${geneTitle(tag)}`)].filter(Boolean).join(" ");
   return id || "another Civ AI";
 }
 // A Civ AI's name taken apart: the row, the victory it is aimed at, and each
@@ -1652,7 +1652,7 @@ function debugBuildBar() {
     <div class="dbg-deck">
       <div class="dbg-side dbg-left">
         <div class="dbg-cluster">
-          <select id="dbg-turns" title="How many turns Auto-play plays before it hands the seat back. Era is until a new era begins (in the last era, to the end of the game), and Indefinite is until it is stopped or the game ends" aria-label="Turns to auto-play">${
+          <select id="dbg-turns" title="How many turns Auto-play plays before it hands the game back to you. Era is until a new era begins (in the last era, to the end of the game), and Indefinite is until it is stopped or the game ends" aria-label="Turns to auto-play">${
             DEBUG_AUTOPLAY_CHOICES.map(([pick, word]) =>
               `<option value="${pick}"${pick === DEBUG_AUTOPLAY_PICK ? " selected" : ""}>${word}</option>`).join("")
           }</select>
@@ -1687,7 +1687,7 @@ function debugBuildBar() {
           <span class="dbg-group">
             <button data-dbg-pop="saves" title="Save points and saves: keep this world to come back to, or load one you kept" aria-label="Save points and saves"><i>⚑</i><span class="dbg-word">Save points</span><span class="dbg-count" id="dbg-point-count"></span></button>
             <button data-dbg="reveal" title="Reveal: show the whole map and every civilization, not only what yours can see" aria-label="Reveal the whole map"><i>◉</i><span class="dbg-word">Reveal</span></button>
-            <button data-dbg="solo-ui" aria-pressed="false" title="Single player: the Civilization VI screen for playing the seat by hand, with its yields, launch bar, notifications, unit panel and End Turn. Off, the Debugger view: standings, victory tracker, governors and policies" aria-label="Single player screen"><i>♟</i><span class="dbg-word">Single player</span></button>
+            <button data-dbg="solo-ui" aria-pressed="false" title="Single player: the Civilization VI screen for playing your civilization yourself, with its yields, launch bar, notifications, unit panel and End Turn. Off, the Debugger view: standings, victory tracker, governors and policies" aria-label="Single player screen"><i>♟</i><span class="dbg-word">Single player</span></button>
           </span>
         </div>
       </div>
@@ -1700,11 +1700,11 @@ function debugBuildBar() {
       <p id="dbg-search-about"></p>
       <div class="dbg-search-lists" id="dbg-search-lists" title="What a future is judged by: what your civilization Needs and Must Avoid, and what it Wants and Doesn't Want, with a weight. Each reads one of your own numbers, as your row of the standings shows it"></div>
       <div class="dbg-search-set">
-        <span>By</span><select id="dbg-search-turns" title="How far ahead the search plays: the number is read on that turn" aria-label="Turns to search ahead"></select>
-        <span>Cores</span><select id="dbg-search-cores" title="How much of this computer searches. Each core plays lines on a copy of the engine, walking back down the timeline and up it again, so each costs the engine's memory again" aria-label="Cores to search with"></select>
+        <span>By</span><select id="dbg-search-turns" title="How far ahead the search plays: the lists are judged on that turn" aria-label="Turns to search ahead"></select>
+        <span>Cores</span><select id="dbg-search-cores" title="How much of this computer searches. Each core plays futures on its own copy of the game, so each one needs that much memory again" aria-label="Cores to search with"></select>
         <span id="dbg-search-half-word">From</span><select id="dbg-search-half" title="Which branch the search begins from, as it stands on its open turn" aria-label="Branch to search from"></select>
-        <span>Also</span><label class="dbg-search-alpha" title="Hand the seat as well to the Civ AI seated, aimed at each victory in turn: six more Civ AIs to try"><input type="checkbox" id="dbg-search-targets"> your Civ AI, aimed at each victory in turn</label>
-        <span>Genes</span><input type="text" id="dbg-search-genes" placeholder="gene tags, a comma between" title="Hand the seat as well to the Civ AI seated with each of these genes switched on: one more Civ AI a gene" aria-label="Gene tags to try">
+        <span>Also</span><label class="dbg-search-alpha" title="Also try your Civ AI aimed at each victory in turn: six more to try"><input type="checkbox" id="dbg-search-targets"> your Civ AI, aimed at each victory in turn</label>
+        <span>Genes</span><input type="text" id="dbg-search-genes" placeholder="such as settle-sooner, a comma between" title="Also try your Civ AI with each of these genes switched on: one more to try for each. A gene is one rule it plays by; hover over one in Branch's list to see its tag" aria-label="Gene tags to try">
       </div>
       <div class="dbg-search-line"><button class="dbg-search-go" data-dbg-search="go"></button>
         <span class="dbg-search-status" id="dbg-search-status" role="status"></span></div>
@@ -2766,9 +2766,9 @@ function debugDrawAsk(bar) {
     const last = Math.max(timeline.last ?? state.turn, (timeline.beyond || {}).to ?? 0);
     anchor = branch;
     html = `<h4 id="dbg-ask-title">Flip a gene of ${of} on turn ${state.turn}</h4>` +
-      `<p>A second timeline begins on turn ${state.turn}, beside this one, played by ${of} with the gene picked switched the other way. ` +
-      `Nothing else differs, so what the two do differently, that gene did.` +
-      (last > state.turn ? ` Both are played on from turn ${state.turn} by agents that sit down there, so this timeline plays turns ${state.turn + 1} to ${last} again.` : "") +
+      `<p>A gene is one rule the Civ AI plays by, on or off. Pick one, and a second timeline begins on turn ${state.turn}, beside this one, ` +
+      `where ${of} plays with it switched. Nothing else differs, so whatever changes is that gene's doing.` +
+      (last > state.turn ? ` Both start afresh from turn ${state.turn}, so this timeline plays turns ${state.turn + 1} to ${last} again.` : "") +
       `</p><input type="text" data-dbg-gene-find placeholder="Find a gene by its name or what it does" aria-label="Find a gene" autocomplete="off" spellcheck="false">` +
       `<div class="dbg-genes" data-dbg-genes></div>` +
       `<div class="dbg-line"><button data-dbg-ask="civ-ais" title="Back to the Civ AIs a branch may be played by">‹ Civ AIs</button>` +
@@ -2892,7 +2892,7 @@ function debugGenesFound(ask) {
   const rank = gene => typeof gene.rank === "number" ? gene.rank : Infinity;
   return ask.list.genes
     .filter(gene => (ask.show === "all" || (ask.show === "on") === gene.on) &&
-      words.every(word => gene.tag.includes(word) || (gene.description || "").toLowerCase().includes(word)))
+      words.every(word => `${gene.tag} ${geneTitle(gene.tag)} ${gene.description || ""}`.toLowerCase().includes(word)))
     .map((gene, at) => [gene, at]).sort(([one, first], [other, second]) => rank(one) - rank(other) || first - second)
     .map(([gene]) => gene);
 }
@@ -2910,9 +2910,9 @@ function debugDrawGenes(box, busy) {
         `<button data-dbg-ask="show" value="${id}"${ask.show === id ? ' class="on"' : ""}>${words}</button>`).join("")}</div>` +
       `<div class="dbg-gene-list">${found.slice(0, DEBUG_GENES_SHOWN).map(gene =>
         `<button data-dbg-ask="flip" value="${escapeAttr(gene.tag)}"${busy ? " disabled" : ""} ` +
-        `title="A branch with ${escapeAttr(gene.tag)} switched ${gene.on ? "off" : "on"} (${escapeAttr(gene.kind)} gene)">` +
-        `<b class="${gene.on ? "dbg-gene-on" : "dbg-gene-off"}">${gene.on ? "On" : "Off"}</b><span>${escapeAttr(gene.tag)}</span>` +
-        `<i>switch ${gene.on ? "off" : "on"}</i>${gene.description ? `<small>${escapeAttr(gene.description)}</small>` : ""}</button>`).join("")}</div>` +
+        `title="Branch with ${escapeAttr(geneTitle(gene.tag))} switched ${gene.on ? "off" : "on"}. Its tag: ${escapeAttr(gene.tag)}">` +
+        `<b class="${gene.on ? "dbg-gene-on" : "dbg-gene-off"}">${gene.on ? "On" : "Off"}</b><span>${escapeAttr(geneTitle(gene.tag))}</span>` +
+        `<i>switch ${gene.on ? "off" : "on"}</i>${geneBlurb(gene.description) ? `<small>${escapeAttr(geneBlurb(gene.description))}</small>` : ""}</button>`).join("")}</div>` +
       (found.length > DEBUG_GENES_SHOWN ? `<p>${DEBUG_GENES_SHOWN} of ${found.length} shown: type more of a name to find the rest.</p>`
         : found.length ? "" : `<p>No gene ${ask.show === "all" ? "" : `${ask.show} `}matches “${escapeAttr(ask.find)}”.</p>`);
   }
@@ -3695,7 +3695,7 @@ function debugSplitParted() {
 // switch first changed a move.
 function debugSplitPartedWords() {
   const flips = debugNameFlips(debugSplit.panes.a.strategy, debugSplit.panes.b.strategy);
-  const gene = flips && flips.length ? flips.map(([tag, on]) => `${tag} ${on ? "on" : "off"}`).join(", ") : null;
+  const gene = flips && flips.length ? flips.map(([tag, on]) => `${geneTitle(tag)} ${on ? "on" : "off"}`).join(", ") : null;
   const what = gene ? (flips.length > 1 ? "the genes" : "the gene") : "B's Civ AI";
   const head = gene ? `<b>B: ${escapeAttr(gene)}</b>` : "";
   const found = debugSplitParted();
@@ -4719,8 +4719,8 @@ const DEBUG_SEARCH_KEYS = [
 const DEBUG_SEARCH_LISTS = [
   ["need", "Need", "What a future must reach. One that meets every Need ranks above any that does not"],
   ["avoid", "Must avoid", "What a future must keep clear of. One held always, ever or by a turn ends that future on the turn it is broken"],
-  ["want", "Want", "More is better: counted as percent over the Civ AI seated, playing alone, times its weight"],
-  ["dont_want", "Don't want", "Less is better: counted the same way, the other way round"],
+  ["want", "Want", "More is better: measured as percent above what your Civ AI reaches on its own, times its weight"],
+  ["dont_want", "Don't want", "Less is better: measured the same way, below what your Civ AI reaches"],
 ];
 const DEBUG_SEARCH_WHENS = [["end", "at the end"], ["always", "always"], ["ever", "ever"], ["by", "by turn"]];
 const DEBUG_SEARCH_TESTS = ["<", "<=", ">", ">=", "==", "!="];
@@ -5567,7 +5567,7 @@ function debugDrawSearch(bar) {
     : report.feasible ? `${report.feasible} of ${report.lines} lines meet every Need and break no Must Avoid; ${report.front_size} on the front.`
     : `No line of ${report.lines} meets every Need and breaks no Must Avoid: none of these Civ AIs does what is needed, which names a behaviour to write a gene for.`);
   debugDrawn(document.getElementById("dbg-search-plan"), debugPlanStretches(best.plan, best.last).map(stretch =>
-    `<span title="${escapeAttr(debugSearchAgent(stretch.name))} holds the seat from turn ${stretch.from} to turn ${stretch.to}"><b>${stretch.from}</b> ${escapeAttr(debugSearchAgent(stretch.name))}</span>`).join(""));
+    `<span title="${escapeAttr(debugSearchAgent(stretch.name))} plays from turn ${stretch.from} to turn ${stretch.to}"><b>${stretch.from}</b> ${escapeAttr(debugSearchAgent(stretch.name))}</span>`).join(""));
   const chart = document.getElementById("dbg-search-chart"), drawn = debugSearchChart(search);
   if (chart.dataset.drawn !== drawn) {
     chart.dataset.drawn = drawn;
@@ -9629,7 +9629,7 @@ function strangeDraw() {
     debugOfferAgents(picker, pane.strategy);
     picker.disabled = !idle;
     const series = strangeSeries(letter, tree), named = hud.querySelector(`[data-strange-name="${letter}"]`);
-    if (named.textContent !== series) { named.textContent = series; named.title = `Branch ${series}: the player strategies that played it, and the turn each took the seat on. ${STRANGE_SWAN} is a black swan, on the turn it struck`; }
+    if (named.textContent !== series) { named.textContent = series; named.title = `Branch ${series}: the player strategies that played it, and the turn each took over. ${STRANGE_SWAN} is a black swan, on the turn it struck`; }
     const exit = hud.querySelector(`[data-strange-world="${letter}"] [data-strange="close-${letter}"]`);
     exit.disabled = !strangeCanClose(letter);
     exit.title = many ? `Delete ${name}: its line goes from the tree and its box from the window` : "The last world stays open";
@@ -9740,7 +9740,7 @@ function strangeDraw() {
     const tag = over ? `<span class="strange-tag" data-how="${escapeAttr(over.how)}" title="${escapeAttr(`${name} · ${held}: ${strangeEndedSaid(over)}. Its numbers are the ones it ended on`)}">${strangeEndedTag(over)}</span>` : "";
     return `<div class="strange-world-row${strange.over === letter ? " strange-over" : ""}${over ? " strange-done" : ""}" data-key="${letter}" data-row-world="${letter}" data-rank="${place + 1}" data-tier="${tiers[letter]}"${over ? ` data-ended="${escapeAttr(over.how)}"` : ""} style="--strange-tint:${strange.tint[letter]}">` +
       `<b data-cell="elo"${eloLead(letter) ? ' class="lead"' : ""} title="${escapeAttr(elo ? `${held}'s Elo: ${elo.text}` : `${held} has no Elo yet`)}">${lit(eloLead(letter), elo ? escapeAttr(elo.text) : "–")}</b>` +
-      `<span class="strange-player" data-cell="player" title="${escapeAttr(`${name} · ${series}: ${held} holds the seat now`)}">` +
+      `<span class="strange-player" data-cell="player" title="${escapeAttr(`${name} · ${series}: ${held} plays it now`)}">` +
       `<button class="strange-row-exit" data-strange="close-${letter}"${can ? "" : " disabled"} ` +
       `title="${escapeAttr(many ? `Delete ${name}: its line goes from the climb and its box from the window` : "The last world stays open")}" ` +
       `aria-label="Delete ${escapeAttr(name)}"></button>` +
