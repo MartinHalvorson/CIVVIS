@@ -9705,6 +9705,12 @@ pub enum Action {
         unit: u32,
         to: Pos,
     },
+    /// A Giant Death Robot with Enhanced Mobility jumps to `to`, over whatever
+    /// lies between.
+    Jump {
+        unit: u32,
+        to: Pos,
+    },
     AirStrike {
         unit: u32,
         target: Pos,

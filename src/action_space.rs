@@ -28,6 +28,7 @@ pub fn kind_name(action: &Action) -> &'static str {
         Action::CoastalRaid { .. } => "coastal_raid",
         Action::AirRebase { .. } => "air_rebase",
         Action::Paradrop { .. } => "paradrop",
+        Action::Jump { .. } => "jump",
         Action::AirStrike { .. } => "air_strike",
         Action::AirPatrol { .. } => "air_patrol",
         Action::Produce { .. } => "produce",

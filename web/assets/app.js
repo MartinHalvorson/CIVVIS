@@ -859,6 +859,7 @@ const INTERFACE_MODE_NOTE = {
   attack: "ATTACK — click the unit or city to strike (Esc to cancel)",
   ranged: "RANGED ATTACK — click a target in range (Esc to cancel)",
   paradrop: "PARADROP — click a lit tile to come down on (Esc to cancel)",
+  jump: "JUMP — click a lit tile to land on, over mountains too (Esc to cancel)",
   airlift: "AIRLIFT — click a lit tile by another Airport or Airstrip (Esc to cancel)",
 };
 // The tiles across a tile's edges, by key: on a globe the next tile can be a
@@ -867,14 +868,14 @@ function besideKeys(pos) {
   const cell = planetMap() && PLANET?.cells?.get(key(pos));
   return cell ? cell.nbrs : DIRS.map(d => key(canonPos([pos[0] + d[0], pos[1] + d[1]])));
 }
-// The selected unit's orders to fly somewhere, for `mode` "paradrop" or
+// The selected unit's orders to fly somewhere, for `mode` "paradrop", "jump" or
 // "airlift"; null for every other mode. An airlift is a move past the next tile.
 function flightOrders(mode) {
-  if (!sel || !state || (mode !== "paradrop" && mode !== "airlift")) return null;
+  if (!sel || !state || !["paradrop", "jump", "airlift"].includes(mode)) return null;
   const beside = new Set(besideKeys(sel.pos));
   return (state.legal_actions || []).filter(action => action.unit === sel.id &&
-    (mode === "paradrop" ? action.type === "paradrop"
-      : action.type === "move" && !beside.has(key(action.to))));
+    (mode === "airlift" ? action.type === "move" && !beside.has(key(action.to))
+      : action.type === mode));
 }
 // The tiles the map lights for the selected unit: where it can walk this turn,
 // or where the flight that is armed can take it.
@@ -32483,6 +32484,8 @@ function drawUbar() {
   // One button each, and the map asks where to: a drop has hundreds of tiles.
   if (flightOrders("paradrop").length)
     h += `<button onclick='setInterfaceMode("paradrop")'>✈ Paradrop</button>`;
+  if (flightOrders("jump").length)
+    h += `<button onclick='setInterfaceMode("jump")'>⤴ Jump</button>`;
   if (flightOrders("airlift").length)
     h += `<button onclick='setInterfaceMode("airlift")'>✈ Airlift</button>`;
   for (const a of state.legal_actions) {

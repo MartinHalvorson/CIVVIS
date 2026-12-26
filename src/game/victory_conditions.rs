@@ -620,14 +620,17 @@ fn the_last_side_owns_every_city_and_can_be_a_team() {
     game.players[0].team = Some(1);
     game.players[1].team = Some(1);
     game.players[3].is_minor = true;
+    game.players[0].envoys.push((3, 9));
     assert!(game.set_winner(2, "culture"));
     assert!(game.play_on(PlayOnMode::LastCivStanding));
+    assert_eq!(game.suzerain_of(3), Some(0));
     assert!(!game.is_at_war(0, 1), "teammates stay on one side");
     assert!(game.is_at_war(0, 2));
 
     wipe_out(&mut game, 2);
     assert_eq!(game.winner, None, "a city-state still holds a city");
     assert_eq!(game.last_side_standing(), None);
+    assert_eq!(game.suzerain_of(3), None, "nobody's Envoys arm it");
     for civ in [0, 1] {
         assert!(game.is_at_war(civ, 3), "{civ} is at war for its city");
         assert!(game.at_war.contains(&(civ, 3)), "and the war is on record");

@@ -1132,10 +1132,9 @@ impl Game {
     }
 
     /// Whether these two are at war for good in a world played to its last
-    /// civilization: both are still in it, on different sides, and at least
-    /// one is a civilization. City-states join
-    /// them there, for the survivor needs their cities too. No treaty, deal or
-    /// Congress ends that war.
+    /// civilization: both are still in it, on different sides. No treaty, deal
+    /// or Congress ends that war. City-states join it when the last side of
+    /// civilizations has only their cities left to take.
     pub fn fight_to_the_last(&self, a: usize, b: usize) -> bool {
         if a == b || !self.plays_to_the_last_civ() || self.same_team(a, b) {
             return false;
@@ -1148,17 +1147,10 @@ impl Game {
         }
         match (first.is_major(), second.is_major()) {
             (true, true) => true,
-            (true, false) => second.is_city_state() && self.city_states_join_the_final_war(),
-            (false, true) => first.is_city_state() && self.city_states_join_the_final_war(),
+            (true, false) => second.is_city_state() && self.last_side_of_civs().is_some(),
+            (false, true) => first.is_city_state() && self.last_side_of_civs().is_some(),
             (false, false) => false,
         }
-    }
-
-    /// EXPERIMENT
-    fn city_states_join_the_final_war(&self) -> bool {
-        static FROM_THE_PRESS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *FROM_THE_PRESS.get_or_init(|| std::env::var("LAST_CIV_CS").as_deref() == Ok("press"))
-            || self.last_side_of_civs().is_some()
     }
 
     /// Put every civilization left at war with every other, and void the
@@ -1175,6 +1167,15 @@ impl Game {
             self.at_war.insert(pair(first, second));
             self.peace_treaties.remove(&pair(first, second));
             self.end_bilateral_relations_for_war(first, second);
+            // The Envoys go home, as after any declaration on a city-state.
+            // Left there they arm the city against us: it fights with one
+            // Strength for each its Suzerain has sent, and one last city-state
+            // held out against 73 cities for 300 turns (seed 7128).
+            for (civ, minor) in [(first, second), (second, first)] {
+                if self.players[minor].is_city_state() {
+                    self.set_envoys(civ, minor, 0);
+                }
+            }
         }
     }
 
@@ -1219,6 +1220,17 @@ impl Game {
         {
             self.open_the_final_war();
             self.sync_war_log();
+            for seat in self
+                .last_side_of_civs()
+                .map_or(Vec::new(), |last| self.team_members(last))
+            {
+                self.note(
+                    seat,
+                    "General",
+                    "has no rival left and fights on for the cities it does not own",
+                    None,
+                );
+            }
         }
     }
 

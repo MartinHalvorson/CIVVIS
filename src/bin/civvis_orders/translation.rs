@@ -326,7 +326,8 @@ pub(crate) fn translate_with_pos(
         | Action::ProposeJointWar { .. }
         | Action::RequestPromise { .. }
         | Action::Upgrade { .. }
-        | Action::Paradrop { .. } => None,
+        | Action::Paradrop { .. }
+        | Action::Jump { .. } => None,
     }
 }
 

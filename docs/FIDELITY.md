@@ -2539,6 +2539,9 @@ Nine rows, and neither group should be added as it stands.
   `earns_xp: false`, so all four would be unreachable the day they landed.
   They need a `granted_by_tech` surface first, and the GDR's `promotion_class`
   would have to move from `melee` to its own class.
+  *Since then:* the technologies grant them (`contextual_modifiers` in
+  `data/techs.json`), the Robot has its own class, and it jumps ("The Giant Death
+  Robot jumps").
 - **Five Nihang promotions.** These are already modelled, under CIVVIS' own
   Punjabi names: `tegh` is `NIHANG_FLANKED_BONUS`, `trehsool_mukh` is
   `_FAITH_FOR_VICTORIES`, `jangi_mojeh` is `_MOVEMENT_BONUS`, `sanjo` is
@@ -9564,6 +9567,31 @@ some movement left, as before, and no zone of control stops it.
   exactly 4 and the other needed 5.5.
 - 🟡 An embarked Spec Ops does not drop here. Nothing shipped says either way.
 - No computer player uses either yet, and the live bridge has no verb for them.
+
+## The Giant Death Robot jumps (2026-12-26)
+
+Cybernetics gives the Robot Enhanced Mobility: "+3 Movement. Can perform a Jump action to
+cross over mountain terrain." We had the movement and not the jump. It is an order of its
+own now, `Action::Jump` in `src/game/airborne.rs`.
+
+| Rule | Shipped | Before |
+|---|---|---|
+| Who | `PROMOTION_GDR_BONUS_MOVEMENT`, `GDR_JUMP_ABILITY` | nobody |
+| Range | `Range` 5, counted straight across whatever lies between | |
+| What it needs | all its movement, and no enemy zone of control over the tile | |
+| Where it lands | a tile in sight that the Robot may enter, with no foreign unit, city or Encampment on it and its own place in the stack free | |
+| After it | no movement left | |
+
+The name, the text and the range are in the shipped files. The rest is read from the game's
+own library in the Steam install, which is older than the last patch, so take it with medium
+confidence 🟡: `Jump::CanStart` asks for less than the paradrop's test. It has no word on
+whose land the jump starts from, asks for no mountain between, and does not refuse water,
+which a Robot wades through.
+
+It matters where no soldier gets in. Of 100 worlds played on until one civilization owned
+every city, two came down to a city shut in by mountains and cliffs, one of them with an
+Encampment in its only pass. It was bombed to its last health every turn for hundreds of
+turns. Computer players jump there and only there. The live bridge has no verb for it.
 
 ## A city starts afresh with each owner (2026-12-26)
 

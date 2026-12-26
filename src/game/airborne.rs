@@ -1,5 +1,6 @@
-//! The two ways a land unit flies: the paradrop of the Spec Ops and the airlift
-//! between Airports. `FIDELITY.md`, "Paradrops and airlifts", has the evidence.
+//! The three ways a land unit flies: the paradrop of the Spec Ops, the airlift
+//! between Airports and the jump of the Giant Death Robot. `FIDELITY.md`,
+//! "Paradrops and airlifts" and "The Giant Death Robot jumps", has the evidence.
 
 use super::*;
 
@@ -7,6 +8,9 @@ use super::*;
 const PARADROP_RANGE: i32 = 7;
 /// `GlobalParameters.PARADROP_LONG_RANGE`, from an airfield or beside one.
 const PARADROP_RANGE_FROM_AIRFIELD: i32 = 12;
+/// `GDR_JUMP_ABILITY` of `PROMOTION_GDR_BONUS_MOVEMENT`: how far a Giant Death
+/// Robot with Enhanced Mobility jumps.
+const JUMP_RANGE: i32 = 5;
 
 impl Game {
     /// Whether `pos` holds an Airstrip of `pid` that works.
@@ -72,6 +76,15 @@ impl Game {
             && self.fits_when_displaced(unit.id, pos, &BTreeSet::from([unit.id]))
     }
 
+    /// Whether an enemy zone of control covers the tile `unit` stands on.
+    fn held_by_a_zone(&self, pid: usize, unit: &Unit) -> bool {
+        let war_mask = self.war_mask_cached(pid);
+        let cities = self.zoc_enemy_has_cities_for_mask(war_mask);
+        self.map.tiles.index_of(unit.pos).is_some_and(|index| {
+            self.unit_in_enemy_zoc_with_war_mask(unit, index, war_mask, cities)
+        })
+    }
+
     /// How far `uid` may drop from where it stands, or why it may not.
     fn paradrop_range(&self, pid: usize, uid: u32) -> Result<i32, &'static str> {
         let unit = self
@@ -92,11 +105,7 @@ impl Game {
         if !airfield && !self.is_friendly_ground(pid, unit.pos) {
             return Err("a paradrop starts in friendly territory or beside an airfield");
         }
-        let war_mask = self.war_mask_cached(pid);
-        let cities = self.zoc_enemy_has_cities_for_mask(war_mask);
-        if self.map.tiles.index_of(unit.pos).is_some_and(|index| {
-            self.unit_in_enemy_zoc_with_war_mask(unit, index, war_mask, cities)
-        }) {
+        if self.held_by_a_zone(pid, unit) {
             return Err("in an enemy zone of control");
         }
         Ok(if airfield {
@@ -139,6 +148,65 @@ impl Game {
         self.paradrop_range(pid, uid)?;
         if !self.paradrop_destinations(pid, uid).contains(&to) {
             return Err("the unit cannot drop there".into());
+        }
+        self.come_down(uid, to);
+        self.maybe_clear_camp(uid);
+        self.maybe_goody_hut(uid);
+        Ok(())
+    }
+
+    /// How far `unit` can jump at all: a Giant Death Robot whose owner has
+    /// Enhanced Mobility, and nobody else.
+    pub(crate) fn jump_reach(&self, unit: &Unit) -> Option<i32> {
+        (unit.kind == crate::name!("giant_death_robot")
+            && self.unit_modifier_grants_promotion(unit, "gdr_bonus_movement"))
+        .then_some(JUMP_RANGE)
+    }
+
+    /// How far `uid` may jump from where it stands, or why it may not.
+    fn jump_range(&self, pid: usize, uid: u32) -> Result<i32, &'static str> {
+        let unit = self
+            .units
+            .get(&uid)
+            .filter(|unit| unit.owner == pid)
+            .ok_or("not your unit")?;
+        let range = self.jump_reach(unit).ok_or("this unit cannot jump")?;
+        if unit.moves_left <= 0.0 || unit.moves_left < self.unit_max_moves(uid) {
+            return Err("a jump takes full movement");
+        }
+        if self.held_by_a_zone(pid, unit) {
+            return Err("in an enemy zone of control");
+        }
+        Ok(range)
+    }
+
+    /// Every tile `uid` may jump to now: any it sees and may stand on, water
+    /// included, whatever lies between.
+    pub(crate) fn jump_destinations(&self, pid: usize, uid: u32) -> Vec<Pos> {
+        let Ok(range) = self.jump_range(pid, uid) else {
+            return Vec::new();
+        };
+        let unit = &self.units[&uid];
+        let visible = self.player_visibility_bits(pid);
+        self.wdisk(unit.pos, range)
+            .into_iter()
+            .filter(|pos| {
+                *pos != unit.pos && self.sees(&visible, *pos) && self.may_come_down_on(unit, *pos)
+            })
+            .collect()
+    }
+
+    pub(super) fn jump_actions(&self, pid: usize, uid: u32) -> Vec<Action> {
+        self.jump_destinations(pid, uid)
+            .into_iter()
+            .map(|to| Action::Jump { unit: uid, to })
+            .collect()
+    }
+
+    pub(super) fn do_jump(&mut self, pid: usize, uid: u32, to: Pos) -> Result<(), String> {
+        self.jump_range(pid, uid)?;
+        if !self.jump_destinations(pid, uid).contains(&to) {
+            return Err("the unit cannot jump there".into());
         }
         self.come_down(uid, to);
         self.maybe_clear_camp(uid);

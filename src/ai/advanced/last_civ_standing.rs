@@ -1,8 +1,10 @@
 //! A world played on to its last civilization leaves every seat one lane:
-//! conquest, fought as a total war. Nothing but the survivor can end the
-//! world, so no seat falls back to a defensive plan or chases a victory race
-//! that is already decided: each aims at the nearest rival city, and every
-//! idle city trains a soldier while the treasury carries the army.
+//! conquest, fought as a total war. Nothing but one civilization owning every
+//! city can end the world, so no seat falls back to a defensive plan or chases
+//! a victory race that is already decided: each aims at the nearest rival
+//! city, and every idle city trains a soldier while the treasury carries the
+//! army. The last civilization goes on to the city-states' cities and the Free
+//! Cities the same way.
 //!
 //! Walls are what stalled those wars. Every late city stands behind 400 of
 //! them at strength 120 to 140, and a siege read 0% for a 107-unit army for
@@ -12,7 +14,8 @@
 //! soldiers can follow (`last_civ_standing/strikes.rs`). And a wing of
 //! Bombers flown together at one city (`last_civ_standing/wing.rs`). The
 //! nearest soldiers walk into whatever stands open
-//! (`last_civ_standing/takers.rs`).
+//! (`last_civ_standing/takers.rs`). Where mountains and cliffs let no soldier
+//! in, a Giant Death Robot jumps (`last_civ_standing/sealed.rs`).
 //!
 //! Measured on the site's stock table of six, 300 turns past the first result.
 //! Three seats of each world playing this and three the doctrine of November:
@@ -23,7 +26,8 @@
 //!
 //! Tried and dropped, each worse than without it: turning Production into Gold
 //! before the treasury empties, city queues cleared of all peacetime
-//! buildings, and holding a device until four soldiers stand by.
+//! buildings, and holding a device until four soldiers stand by. A survivor
+//! with no rival left does turn to Gold (`last_civ_standing/purse.rs`).
 //!
 //! A war can also end up with nobody to fight: a seat acts on what it has
 //! seen, and a city taken out of its sight stays in its memory under the old
@@ -131,9 +135,10 @@ impl AdvancedAi {
     }
 
     /// The final war's objective: the nearest city of a living rival
-    /// civilization, one we can march to before one across water, and the
-    /// standing objective for as long as nothing is nearer by more than
-    /// [`FINAL_WAR_OBJECTIVE_SLACK`]. `None` outside a final war.
+    /// civilization, one we can march to before one across water and that
+    /// before one nobody can walk up to, and the standing objective for as
+    /// long as nothing is nearer by more than [`FINAL_WAR_OBJECTIVE_SLACK`].
+    /// `None` outside a final war.
     ///
     /// The planner otherwise keeps countering whoever leads a victory race,
     /// and the race that ended the game reads 100% for the rest of it.
@@ -175,7 +180,10 @@ impl AdvancedAi {
                         .is_some_and(|tile| tile.resource == Some(crate::name!("uranium")))
                 });
             let reach = if digs { reach - URANIUM_LEAN } else { reach };
-            ranked.push((u8::from(!land), reach, city.id, city.owner));
+            // The army waits for nothing at the foot of a cliff.
+            let sealed = Self::sealed_ground(g, pid, city.pos).is_some();
+            let way = if sealed { 2 } else { u8::from(!land) };
+            ranked.push((way, reach, city.id, city.owner));
         }
         let best = ranked.iter().copied().min()?;
         let kept = self
@@ -195,6 +203,8 @@ impl AdvancedAi {
 }
 
 mod arsenal;
+mod purse;
+mod sealed;
 mod strikes;
 mod takers;
 mod uranium;

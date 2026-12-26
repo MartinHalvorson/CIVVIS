@@ -654,7 +654,9 @@ result screen shows it with **Pause**, which keeps the result up until
   left behind march to the nearest rival.
   A civilization that loses its last city is out at once, even with a Settler
   left, and liberating a city does not bring it, or a city-state, back.
-  @@CS@@
+  City-states keep out of it, except beside a Suzerain, until the last rival
+  has fallen. Then every one left is at war with the survivor for good, and its
+  army goes on to their cities and to any Free City.
   A team left together counts as one civilization. **Restart sim** still ends
   it early. The button is not offered when one civilization already owns every
   city.

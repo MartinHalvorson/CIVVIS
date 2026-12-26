@@ -134,6 +134,91 @@ fn others(g: &Game) -> (usize, usize) {
     (of(false), of(true))
 }
 
+fn inspect(g: &Game) {
+    for p in g.players.iter().filter(|p| p.alive && p.is_major()) {
+        let (mut gross, mut dist, mut bld, mut prod, mut hubs, mut harbors, mut camps, mut hubprod, mut unhappy) = (0.0, 0.0, 0.0, 0.0, 0, 0, 0, 0.0, 0);
+        let mut by: std::collections::BTreeMap<String, (i32, f64)> = Default::default();
+        for cid in g.player_city_ids(p.id) {
+            let c = &g.cities[&cid];
+            let y = g.city_yields(cid);
+            gross += y.gold;
+            prod += y.production;
+            for b in c.buildings.iter() {
+                let m = g.rules.buildings[*b].maintenance;
+                bld += m;
+                let e = by.entry(b.as_str().to_string()).or_default();
+                e.0 += 1;
+                e.1 += m;
+            }
+            for (d, _at) in c.districts.iter() {
+                dist += g.rules.districts[*d].maintenance;
+                if d.as_str() == "commercial_hub" { hubs += 1; hubprod += y.production; }
+                if d.as_str() == "harbor" { harbors += 1; }
+                if d.as_str() == "encampment" { camps += 1; }
+            }
+            if g.city_amenity_surplus(c) < 0 { unhappy += 1; }
+        }
+        let units: f64 = g.player_unit_ids(p.id).iter().map(|u| g.rules.units[g.units[u].kind].maintenance).sum();
+        let mut kinds: std::collections::BTreeMap<&str, usize> = Default::default();
+        for u in g.player_unit_ids(p.id) { *kinds.entry(g.units[&u].kind.as_str()).or_default() += 1; }
+        let mut queues: std::collections::BTreeMap<String, usize> = Default::default();
+        for cid in g.player_city_ids(p.id) { *queues.entry(format!("{:?}", g.cities[&cid].queue.first())).or_default() += 1; }
+        eprintln!("== t{} p{} gold {:.0} gpt {:.1} gross {gross:.0} prod {prod:.0} districts {dist:.0} buildings {bld:.0} units {units:.0} {kinds:?} hubs {hubs} hubprod {hubprod:.0} harbors {harbors} camps {camps} unhappy {unhappy}", g.turn, p.id, p.gold, p.gold_per_turn);
+        let mut dmg = std::collections::BTreeMap::<String, (usize, usize)>::new();
+        let mut gold: Vec<(i64, i64, i64, String)> = Vec::new();
+        for cid in g.player_city_ids(p.id) {
+            let c = &g.cities[&cid];
+            gold.push((g.city_yields(cid).gold.round() as i64, c.pop as i64, g.city_amenity_surplus(c), c.name.clone()));
+            for (d, at) in c.districts.iter() {
+                let e = dmg.entry(d.as_str().to_string()).or_default();
+                e.0 += 1;
+                if g.map.tiles[at].pillaged { e.1 += 1; }
+            }
+            for b in c.pillaged_buildings.iter() { dmg.entry(format!("b:{}", b.as_str())).or_default().1 += 1; }
+        }
+        gold.sort();
+        eprintln!("   GOLD {gold:?}");
+        eprintln!("   DMG {dmg:?}");
+        eprintln!("   gov {:?} policies {:?}", p.government, p.policies);
+        let mut by: Vec<_> = by.into_iter().collect();
+        by.sort_by(|a, b| b.1.1.total_cmp(&a.1.1));
+        eprintln!("   {:?}", &by[..by.len().min(25)]);
+        eprintln!("   {queues:?}");
+    }
+    for city in g.cities.values().filter(|c| g.players[c.owner].is_minor) {
+        eprintln!("== t{} {} hp {} wall {} strength {} suzerain {:?}", g.turn, city.name, city.hp, city.wall_hp, g.city_strength(city.id), g.suzerain_of(city.owner));
+        for pos in g.wdisk(city.pos, 3) {
+            let Some(t) = g.map.get(pos) else { continue };
+            if g.wdist(pos, city.pos) <= 2 {
+                for near in g.nbrs(pos) {
+                    let inner = g.wdist(near, city.pos) == 1 && g.rules.is_passable(&g.map.tiles[&near]);
+                    if inner && g.rules.is_passable(t) {
+                        eprintln!("      edge {pos:?} -> {near:?} dir {:?} back {:?} cliff {} ", g.map.direction_to(pos, near), g.map.direction_to(near, pos), g.map.has_cliff_edge(pos, near));
+                        for id in g.unit_ids_at(pos) {
+                            let u = &g.units[id];
+                            let mut c = g.clone();
+                            c.current = u.owner;
+                            { let m = c.units.get_mut(id).unwrap(); m.moves_left = 4.0; m.attacks_left = 1; }
+                            eprintln!("        #{id} {} can_move {} apply {:?}", u.kind.as_str(), c.can_move(*id, near), c.apply(u.owner, &Action::Move { unit: *id, to: near }));
+                        }
+                    }
+                }
+            }
+            let units: Vec<String> = g.unit_ids_at(pos).iter().map(|id| { let u = &g.units[id]; format!("{}#{}/p{}/hp{}/m{}", u.kind.as_str(), id, u.owner, u.hp, u.moves_left) }).collect();
+            eprintln!("  gap {} {:?} {} hills {} {:?} improvement {:?} district {:?} cliffs {:?} fallout_until {} {:?}", g.wdist(pos, city.pos), pos, t.terrain.as_str(), t.hills, t.feature.map(|f| f.as_str()), t.improvement.map(|f| f.as_str()), t.district.map(|f| f.as_str()), t.cliff_edges, t.fallout_until, units);
+            for id in g.unit_ids_at(pos) {
+                let u = &g.units[id];
+                if g.players[u.owner].is_minor || g.wdist(pos, city.pos) > 1 { continue; }
+                let mut c = g.clone();
+                c.current = u.owner;
+                { let m = c.units.get_mut(id).unwrap(); m.moves_left = 4.0; m.attacks_left = 1; }
+                let r = c.apply(u.owner, &Action::Attack { unit: *id, target: city.pos });
+                eprintln!("      #{} attack -> {:?} strengths {:?} city now p{} hp {}", id, r, g.city_melee_exchange_strengths(*id, city.id), c.cities[&city.id].owner, c.cities[&city.id].hp);
+            }
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let flags = [
@@ -142,6 +227,7 @@ fn main() {
         "--start-seed",
         "--cs",
         "--city-states",
+        "--map",
         "--after",
         "--every",
         "--turn-limit",
@@ -165,6 +251,7 @@ fn main() {
     unsafe { std::env::set_var("LAST_CIV_CS", &cs) };
     let city_states: i64 = number(&args, "--city-states", "-1");
     let after: u32 = number(&args, "--after", "300");
+    let map = MapScript::from_id(&option(&args, "--map", "continents")).expect("unknown map");
     let every: u32 = number(&args, "--every", "10");
     let players: usize = number(&args, "--players", "6");
     let turn_limit: u32 = number(&args, "--turn-limit", "0");
@@ -196,7 +283,7 @@ fn main() {
             },
         );
         let mut game = Game::new_with(GameOptions {
-            map_script: MapScript::Continents,
+            map_script: map,
             map_topology: topology,
             map_poles: MapPoles::Poles,
             difficulty: "prince".to_string(),
@@ -284,6 +371,13 @@ fn main() {
                             "t": game.turn - from,
                             "s": majors.iter().map(|pid| seat_row(&game, *pid)).collect::<Vec<_>>(),
                         }));
+                    }
+                    if std::env::var("INSPECT")
+                        .ok()
+                        .and_then(|t| t.parse::<u32>().ok())
+                        .is_some_and(|t| (t..t + 3).contains(&(game.turn - from)))
+                    {
+                        inspect(&game);
                     }
                     if game.turn - from >= after {
                         break;
