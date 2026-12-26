@@ -29,6 +29,14 @@ fn is_anti_air(spec: &crate::rules::UnitSpec) -> bool {
     spec.anti_air_strength > 0.0 && spec.promotion_class != "giant_death_robot"
 }
 
+/// What an aircraft strikes with. It pays for its wounds twice: for those it
+/// took off with, and for those it has once anti-air guns and fighters have
+/// fired at it, which are the same wounds again when nobody did
+/// (`docs/FIDELITY.md`, "A wounded aircraft pays for its wounds twice").
+fn air_strike_strength(base: f64, took_off_with: i32, hp: i32) -> f64 {
+    effective_strength(base - wounded_penalty(took_off_with), hp)
+}
+
 impl Game {
     /// The two strengths `do_attack` resolves a melee blow with, `(attacker,
     /// defender)`, each already through [`effective_strength`]. `None` when
@@ -101,7 +109,7 @@ impl Game {
         let defender = self.units.get(&did)?;
         let spec = &self.rules.units[shooter.kind];
         if spec.domain.as_deref() == Some("air") {
-            return Some(self.air_strike_strengths(shooter, defender, target));
+            return Some(self.air_strike_strengths(shooter, defender, target, shooter.hp));
         }
         let defender_spec = &self.rules.units[defender.kind];
         let defender_is_sea = defender_spec.domain.as_deref() == Some("sea");
@@ -139,12 +147,19 @@ impl Game {
     /// A unit with Anti-Air Strength defends with that, and has nothing from
     /// its ground or its works (0 of 253 logged strikes). Promotions against
     /// `COMBAT_RANGED` (Tortoise, Barding, Reinforced Hull) are not for this.
-    fn air_strike_strengths(&self, aircraft: &Unit, defender: &Unit, target: Pos) -> (f64, f64) {
+    /// `took_off_with` is the aircraft's hit points before anyone fired at it.
+    fn air_strike_strengths(
+        &self,
+        aircraft: &Unit,
+        defender: &Unit,
+        target: Pos,
+        took_off_with: i32,
+    ) -> (f64, f64) {
         let attack = self.air_strike_unit_strength(aircraft, defender)
             + self.matchup_bonus(aircraft.id, defender, true)
             + self.ground_strength(aircraft, target)
             + self.vs_bonus(aircraft, defender.owner);
-        let attack = effective_strength(attack, aircraft.hp);
+        let attack = air_strike_strength(attack, took_off_with, aircraft.hp);
         if let Some(afloat) = self.struck_afloat(defender) {
             return (attack, afloat);
         }
@@ -164,6 +179,15 @@ impl Game {
             + self.vs_bonus(defender, aircraft.owner)
             + self.promotion_effect(defender, crate::name!("defend_air"));
         (attack, effective_strength(defense, defender.hp))
+    }
+
+    /// What `shooter` fires with, from `base`, as wounded as it is now.
+    pub(crate) fn shot_strength(&self, shooter: &Unit, base: f64) -> f64 {
+        if self.rules.units[shooter.kind].domain.as_deref() == Some("air") {
+            air_strike_strength(base, shooter.hp, shooter.hp)
+        } else {
+            effective_strength(base, shooter.hp)
+        }
     }
 
     /// `GDR_ARMOR_DEFENSES`: for a robot under attack, by anything but aircraft.
@@ -1657,13 +1681,14 @@ impl Game {
                     + self.matchup_bonus_against_player(aircraft.owner, owner)
                     + self.ground_strength(aircraft, target)
             });
-        let district_attack = effective_strength(
+        let district_attack = air_strike_strength(
             self.unit_ranged_attack_strength(&self.units[&uid]) + against_owner
                 - if spec.ranged_strength > 0.0 {
                     17.0
                 } else {
                     0.0
                 },
+            attacker.hp,
             self.units[&uid].hp,
         );
         if let Some(cid) = self.city_at(target) {
@@ -1709,7 +1734,8 @@ impl Game {
             let defender = self.units[&defender_id].clone();
             self.record_war_unit_participation(&attacker, defender.owner);
             self.record_war_unit_participation(&defender, attacker.owner);
-            let (attack, defense) = self.air_strike_strengths(&self.units[&uid], &defender, target);
+            let (attack, defense) =
+                self.air_strike_strengths(&self.units[&uid], &defender, target, attacker.hp);
             let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
             self.apply_unit_damage(uid, defender_id, dealt);
             let killed = self.units[&defender_id].hp <= 0;
@@ -2378,10 +2404,7 @@ impl Game {
             + self.vs_bonus(shooter, city.owner)
             + self.matchup_bonus_against_player(shooter.owner, city.owner)
             - self.ranged_district_penalty(shooter);
-        Some((
-            effective_strength(attack, shooter.hp),
-            self.city_strength(cid),
-        ))
+        Some((self.shot_strength(shooter, attack), self.city_strength(cid)))
     }
 
     /// City melee strengths shared by the resolver and capture estimates.
@@ -2488,5 +2511,15 @@ mod closed_border_and_stack_combat_tests {
             game.melee_order_is_legal(0, ironclad, rival_coast),
             "at war with plot owner, melee attack onto the plot is legal"
         );
+    }
+
+    /// The wounds it took off with and those it has over the target: 156 of 170
+    /// logged strikes with anti-air fire on the way.
+    #[test]
+    fn anti_air_fire_counts_once_and_older_wounds_twice() {
+        assert_eq!(air_strike_strength(100.0, 100, 100), 100.0);
+        assert_eq!(air_strike_strength(100.0, 100, 70), 97.0);
+        assert_eq!(air_strike_strength(100.0, 90, 50), 94.0);
+        assert_eq!(air_strike_strength(100.0, 80, 80), 96.0);
     }
 }

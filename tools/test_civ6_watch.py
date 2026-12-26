@@ -311,6 +311,17 @@ class RelayForTest(unittest.TestCase):
 class HotseatLogDemuxTest(unittest.TestCase):
     """Single-stat Automation.log demultiplexer with O(1) stamp splicing and wake hooks."""
 
+    def test_a_hot_seat_without_a_retry_loop_still_waits_for_a_busy_log(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        log = root / "Automation.log"
+        relay = watch.HotseatLogDemux({"p": root}, log_path=log)
+        self.addCleanup(relay.close)
+        log.write_text(line({"run": "p", "kind": "state", "turn": 7}))
+        for operation in ("stat", "open"):
+            with patch.object(Path, operation, side_effect=PermissionError("busy")):
+                self.assertEqual(relay.pump(), 0)
+        self.assertEqual(relay.pump(), 1)
+
     def test_a_stalled_write_yields_for_retry_instead_of_spinning(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         log = root / "Automation.log"
