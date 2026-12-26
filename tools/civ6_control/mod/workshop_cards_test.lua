@@ -47,9 +47,9 @@ local info = {
     Districts = named("DistrictType", {{DistrictType = "DISTRICT_CAMPUS"}, {DistrictType = "DISTRICT_SEOWON"},
         {DistrictType = "DISTRICT_THEATER"}, {DistrictType = "DISTRICT_INDUSTRIAL_ZONE"}, {DistrictType = "DISTRICT_HARBOR"}}),
     DistrictReplaces = list({{CivUniqueDistrictType = "DISTRICT_SEOWON", ReplacesDistrictType = "DISTRICT_CAMPUS"}}),
-    Buildings = named("BuildingType", {{BuildingType = "LIBRARY", PrereqDistrict = "DISTRICT_CAMPUS"},
+    Buildings = list(named("BuildingType", {{BuildingType = "LIBRARY", PrereqDistrict = "DISTRICT_CAMPUS"},
         {BuildingType = "UNIVERSITY", PrereqDistrict = "DISTRICT_CAMPUS"}, {BuildingType = "AMPHITHEATER", PrereqDistrict = "DISTRICT_THEATER"},
-        {BuildingType = "ORACLE", PrereqDistrict = "DISTRICT_CAMPUS", IsWonder = true}}),
+        {BuildingType = "ORACLE", PrereqDistrict = "DISTRICT_CAMPUS", IsWonder = true}})),
     Building_YieldChanges = list({{BuildingType = "LIBRARY", YieldType = "YIELD_SCIENCE", YieldChange = 2},
         {BuildingType = "UNIVERSITY", YieldType = "YIELD_SCIENCE", YieldChange = 4}, {BuildingType = "UNIVERSITY", YieldType = "YIELD_GOLD", YieldChange = 90},
         {BuildingType = "AMPHITHEATER", YieldType = "YIELD_CULTURE", YieldChange = 2}, {BuildingType = "ORACLE", YieldType = "YIELD_SCIENCE", YieldChange = 90}}),
@@ -73,8 +73,22 @@ local function city(spec)
         end
     end
     for _, name in ipairs(spec.has or {}) do built[info.Buildings[name].Index] = true end
+    local inventory = {HasBuilding = function(_, index) return built[index] == true end}
+    if spec.works then
+        local hall = info.Buildings.AMPHITHEATER.Index
+        built[hall] = true
+        function inventory:GetNumGreatWorkSlots(index) assert(index == hall) return #spec.works end
+        function inventory:GetGreatWorkInSlot(index, slot)
+            assert(index == hall and slot >= 0 and slot < #spec.works)
+            return spec.works[slot+1] == "EMPTY" and -1 or slot
+        end
+        function inventory:GetGreatWorkTypeFromIndex(work)
+            assert(work >= 0)
+            return spec.works[work+1]
+        end
+    end
     return {GetPopulation = constant(spec.pop or 5), GetDistricts = constant({Members = function() return ipairs(districts) end}),
-        GetBuildings = constant({HasBuilding = function(_, index) return built[index] == true end})}
+        GetBuildings = constant(inventory)}
 end
 
 -- `slots` holds {kind, card} pairs. Returns the cards asked for, by slot, or nil.
@@ -654,5 +668,24 @@ do
     same(choose({{WILD}}, quiet, saving), {early})
     same(choose({{WILD}, {WILD, music}}, quiet, saving), {early, supply})
     same(choose({{MIL, "LIMES"}, {WILD, art}}, quiet, saving), {early, supply})
+end
+do
+    info.GreatWorks = {}
+    for i, name in ipairs({"SCULPTURE", "RELIGIOUS", "ARTIFACT", "LANDSCAPE", "PORTRAIT", "WRITING", "RELIC", "MUSIC"}) do
+        info.GreatWorks[i] = {GreatWorkObjectType = "GREATWORKOBJECT_" .. name}
+    end
+    local card, slot = "HERITAGE_TOURISM", {{ECO, "LIBERALISM"}}
+    local tour = {job = "TOUR", known = {card}}
+    local eight = {{works = {1, "EMPTY", 3}}, {works = {3}}}
+    same(choose(slot, eight, tour), {card})
+    same(choose(slot, {{works = {1, 2, 4, 5}}}, {job = "STAGE", known = {card}}), {card})
+    same(choose(slot, {{works = {3, 3, 3}}}, tour), {card})
+    assert(not choose(slot, {{works = {1, 2, 3, 6, 7, 8, "EMPTY", 90}}}, tour))
+    assert(not choose(slot, eight, {job = "TOUR", known = {card}, banned = card}))
+    assert(not choose(slot, eight, {job = "LAUNCH", known = {card}}))
+    assert(not choose(slot, {{}}, tour))
+    assert(not choose({{ECO, card}}, {{CAMPUS = 25, works = {1, 2, 4, 5}}}, {job = "TOUR"}))
+    info.GreatWorks = nil
+    assert(not choose(slot, eight, tour))
 end
 print("ok: policy cards")

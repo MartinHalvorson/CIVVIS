@@ -278,6 +278,38 @@ local function equipContractors(slots, total, card, short)
 end
 
 -- The slots of the government screen's request, or nil when the rival's own choice stands.
+-- Heritage Tourism doubles the base Tourism of housed Art and Artifacts.
+-- Use the same cutoff as heritage_tourism_takes_the_held_art.rs. Read the
+-- rival's own occupied slots as GreatWorksOverview.lua:195-210 does.
+local heritageYield = {
+    GREATWORKOBJECT_SCULPTURE = 2, GREATWORKOBJECT_PORTRAIT = 2,
+    GREATWORKOBJECT_LANDSCAPE = 2, GREATWORKOBJECT_RELIGIOUS = 2,
+    GREATWORKOBJECT_ARTIFACT = 3,
+}
+local function holdsEnoughArt(player)
+    if not GameInfo.GreatWorks then return false end
+    local gain = 0
+    for _, city in player:GetCities():Members() do
+        local built = city:GetBuildings()
+        if built and built.GetNumGreatWorkSlots then
+            for row in GameInfo.Buildings() do
+                if built:HasBuilding(row.Index) then
+                    for slot = 0, read(built, "GetNumGreatWorkSlots", 0, row.Index) - 1 do
+                        local work = read(built, "GetGreatWorkInSlot", -1, row.Index, slot)
+                        if work >= 0 then
+                            local kind = read(built, "GetGreatWorkTypeFromIndex", -1, work)
+                            local info = kind >= 0 and GameInfo.GreatWorks[kind]
+                            gain = gain + (info and heritageYield[info.GreatWorkObjectType] or 0)
+                            if gain >= 8 then return true end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
 local function betterCards(player, culture, job)
     local slots, held, total = {}, {}, read(culture, "GetNumPolicySlots")
     if type(total) ~= "number" or total <= 0 then return nil end
@@ -292,6 +324,10 @@ local function betterCards(player, culture, job)
         if row then held[row.PolicyType] = true end
     end
     local worth, short = cardWorth(player, held), shortOfGold(player, held)
+    if (job == "TOUR" or job == "STAGE") and (held.POLICY_HERITAGE_TOURISM
+        or canSlot(culture, GameInfo.Policies.POLICY_HERITAGE_TOURISM)) and holdsEnoughArt(player) then
+        worth.POLICY_HERITAGE_TOURISM = math.huge
+    end
     local bastions = GameInfo.Policies.POLICY_BASTIONS
     local defend = not held.POLICY_BASTIONS and canSlot(culture, bastions)
         and bastions.GovernmentSlotType == "SLOT_MILITARY"
