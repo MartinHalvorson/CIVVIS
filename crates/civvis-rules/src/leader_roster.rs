@@ -296,6 +296,7 @@ pub fn install_neutral_identities(rules: &mut Rules, identities: &[String]) {
                     record.leader, record.civ
                 ),
                 start_bias: None,
+                starts_at_sea: false,
             },
         );
     }
