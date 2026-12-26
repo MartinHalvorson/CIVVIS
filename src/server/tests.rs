@@ -6950,6 +6950,19 @@ fn the_gene_program_route_reports_the_ledger_and_vouches_for_armed_tags() {
             gene["tag"]
         );
     }
+    // What a visitor is told a gene does is the sentence written for one, not
+    // the first line of its code's comment ("Opt-in gene `x`; see `Self::x`").
+    let words: Value = serde_json::from_str(include_str!("../../beta/rule_words.json")).unwrap();
+    let listed = crate::routes::gene_switches("jack").unwrap();
+    let mut said = 0;
+    for gene in listed["genes"].as_array().unwrap() {
+        let sentence = &words["words"][gene["tag"].as_str().unwrap()];
+        if gene["rank"].is_u64() && sentence.is_string() {
+            assert_eq!(&gene["description"], sentence, "{gene}");
+            said += 1;
+        }
+    }
+    assert!(said > 500, "only {said} genes are described in words");
     // Every deployed treatment reads as on, and an armed tag is on nowhere
     // else: armed means the ledger itself still holds it out of deployment.
     let on_tags: Vec<&str> = genes

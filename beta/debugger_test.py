@@ -3531,9 +3531,12 @@ def check_windows_move_by_their_titles(bar: Bar) -> None:
                   " at = document.getElementById('dbg-ask').getBoundingClientRect(); return Math.round(at.top - from.bottom); })()") == 6
     # Moved over the map, it is still asked, and is answered where it stands.
     before = bar.ev(f"{box}('dbg-ask')")
-    drag("dbg-ask", 300, 200)
+    # To the side that has room: Branch stands under the open turn's marker,
+    # which is far along a timeline that is nearly played out.
+    across = 300 if before[0] + before[2] + 300 <= bar.ev("innerWidth") else -300
+    drag("dbg-ask", across, 200)
     after = bar.ev(f"{box}('dbg-ask')")
-    assert near(after[:2], [before[0] + 300, before[1] + 200]), (before, after, bar.ev("[innerWidth, innerHeight, debugWindowPlace]"))
+    assert near(after[:2], [before[0] + across, before[1] + 200]), (before, after, bar.ev("[innerWidth, innerHeight, debugWindowPlace]"))
     assert bar.ev("debugAsk") == {"kind": "branch"}
     bar.click('#dbg-ask [data-dbg-ask="seat"][value="stock"]')
     bar.until("debugSplit && debugSplit.panes.b.frame.contentWindow.eval('engine.seat') === 'stock'", "the branch is made from the moved question")
