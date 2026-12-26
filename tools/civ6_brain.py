@@ -1487,6 +1487,8 @@ def main() -> int:
                     help="start the persistent decider eagerly before Turn 1's first board")
     ap.add_argument("--wake-stdin", action="store_true", default=False,
                     help="wait on stdin wake lines from the harness instead of polling while idle")
+    ap.add_argument("--exit-on-stdin-eof", action="store_true",
+                    help="with --wake-stdin, stop when the companion closes its pipe even before the first wake")
     ap.add_argument(
         "--replay-turn", action="append", type=int, default=[], metavar="TURN",
         help="serve this opening turn again even if the append-only game journal "
@@ -1602,12 +1604,15 @@ def main() -> int:
                 for _line in sys.stdin or ():
                     heard = True
                     wake_event.set()
+                # The companion provides a dedicated pipe. EOF proves it went
+                # away even if Windows refused its first write. A missing stdin
+                # or an error while reading is not evidence of EOF.
+                if args.exit_on_stdin_eof and sys.stdin is not None:
+                    stop_requested = True
             except (OSError, ValueError):
                 pass
-            # The pipe closes when the program at its other end is gone, however it went.
-            # Nobody is left to relay a board or stop this worker, which would otherwise
-            # sit there with its engine for `--seconds`, two weeks. A worker that never
-            # heard a wake line may have had no pipe to begin with: it polls on.
+            # Standalone --wake-stdin may have no pipe. Keep polling unless
+            # at least one line established that a sender was there.
             stop_requested = stop_requested or heard
             wake_event.set()
 
