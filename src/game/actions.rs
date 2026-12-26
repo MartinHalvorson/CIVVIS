@@ -526,6 +526,21 @@ impl Game {
 
     pub fn apply(&mut self, pid: usize, action: &Action) -> Result<(), String> {
         let result = self.apply_bracketed(pid, action);
+        if crate::scratch::actlog()
+            && self.planning_role == PlanningRole::Off
+            && self.handicap_exempt.contains(&pid)
+            && !matches!(action, Action::Move { .. } | Action::MoveTo { .. })
+        {
+            let mut word = format!("{action:?}");
+            word.truncate(150);
+            eprintln!(
+                "ACT {} {} {} {}",
+                self.seed,
+                self.turn,
+                if result.is_ok() { "ok" } else { "no" },
+                word.replace('\n', " ")
+            );
+        }
         if self.query_memo.audits_rival_yields.get() {
             self.audit_kept_after(action);
         }

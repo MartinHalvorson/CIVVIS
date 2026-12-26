@@ -217,3 +217,9 @@ pub fn nojoin(pid: usize, ours: bool, at_war: bool) -> bool {
         Some(_) => ours,
     }
 }
+
+/// `CIVVIS_ACTLOG`: print every order of our seat but its moves.
+pub fn actlog() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("CIVVIS_ACTLOG").is_ok())
+}
