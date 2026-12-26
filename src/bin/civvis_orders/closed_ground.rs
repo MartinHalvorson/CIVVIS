@@ -49,6 +49,16 @@ impl Ledger {
     /// Read the whole lines the log has gained since the last call. A shorter
     /// file is a new run and starts the ledger over.
     pub(super) fn refresh(&mut self, events: &Path) {
+        #[cfg(target_arch = "wasm32")]
+        if super::host_log::indexed_events(
+            self,
+            events,
+            &["_refused"],
+            |ledger| &mut ledger.offset,
+            Self::read,
+        ) {
+            return;
+        }
         use std::io::{BufRead, Seek, SeekFrom};
         let Ok((mut file, length)) = super::host_log::open_events(events) else {
             return;
@@ -74,14 +84,18 @@ impl Ledger {
             if !line.windows(8).any(|w| w == b"_refused") {
                 continue;
             }
-            if let Some((plot, turn)) = Self::refused_move(&line) {
-                self.refused.entry(plot).or_default().insert(turn);
-            } else if let Some(stop) = approach::stop(&line) {
-                self.stops
-                    .entry((stop.turn, stop.unit))
-                    .or_default()
-                    .push(stop);
-            }
+            self.read(&line);
+        }
+    }
+
+    fn read(&mut self, line: &[u8]) {
+        if let Some((plot, turn)) = Self::refused_move(line) {
+            self.refused.entry(plot).or_default().insert(turn);
+        } else if let Some(stop) = approach::stop(line) {
+            self.stops
+                .entry((stop.turn, stop.unit))
+                .or_default()
+                .push(stop);
         }
     }
 
