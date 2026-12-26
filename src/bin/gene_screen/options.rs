@@ -87,6 +87,10 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--no-host-join") {
         let _ = HOST_JOIN_OFF.set(());
     }
+    // Experiment only: see `Game::gift_far_city`.
+    if present(args, "--gift-far-city") {
+        let _ = civvis::game::FAR_CITY_GIFT.set(number(args, "--gift-far-city", 110) as u32);
+    }
     // See `ASSIGNED_LANES_STAY`.
     if present(args, "--assigned-lanes-stay") {
         let _ = ASSIGNED_LANES_STAY.set(());

@@ -1525,6 +1525,9 @@ fn pair(a: usize, b: usize) -> (usize, usize) {
     (a.min(b), a.max(b))
 }
 
+/// The turn of `Game::gift_far_city`. Experiment only.
+pub static FAR_CITY_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
 fn cube_round(q: f64, r: f64, s: f64) -> Pos {
     let mut rq = q.round();
     let mut rr = r.round();
@@ -12471,6 +12474,53 @@ impl Game {
     /// (`Game::handicap_exempt`). Read by every handicap the rung applies to
     /// a major, so one set covers yields, strength, XP, start units, era
     /// boosts and the below-Prince human bonuses alike.
+    /// Experiment only (`gene_screen --gift-far-city T`): on turn T a measured
+    /// seat gets one free city, as far from every rival major as free ground
+    /// within 25 tiles of its own cities goes.
+    pub(crate) fn gift_far_city(&mut self, pid: usize) {
+        if FAR_CITY_GIFT.get() != Some(&self.turn)
+            || !self.is_handicap_exempt(pid)
+            || !self.players[pid].alive
+        {
+            return;
+        }
+        let ours: Vec<Pos> = self.player_city_ids(pid).iter().map(|c| self.cities[c].pos).collect();
+        let every: Vec<Pos> = self.cities.values().map(|c| c.pos).collect();
+        let majors: Vec<Pos> = self
+            .cities
+            .values()
+            .filter(|c| c.owner != pid && !self.players[c.owner].is_minor)
+            .map(|c| c.pos)
+            .collect();
+        if ours.is_empty() || majors.is_empty() {
+            return;
+        }
+        let least = |from: &[Pos], at: Pos| from.iter().map(|&p| self.wdist(p, at)).min().unwrap_or(99);
+        let tiles: Vec<Pos> = self
+            .map
+            .tiles
+            .iter()
+            .filter(|(_, tile)| tile.owner_city.is_none() && self.terrain_allows_founding(tile))
+            .map(|(&pos, _)| pos)
+            .collect();
+        let best = tiles
+            .into_iter()
+            .filter(|&at| least(&every, at) >= 4)
+            .map(|at| {
+                let (home, rival) = (least(&ours, at), least(&majors, at));
+                let (fresh, coast) = self.city_site_water(pid, at);
+                ((rival.min(18), -home, i32::from(fresh) * 2 + i32::from(coast)), at, home, rival)
+            })
+            .filter(|(_, _, home, _)| *home <= 25)
+            .max_by_key(|(key, at, _, _)| (*key, std::cmp::Reverse(*at)));
+        if let Some((_, at, home, rival)) = best {
+            self.found_city_for(pid, at, None);
+            eprintln!("GIFT turn {} home {home} rival {rival} cities {}", self.turn, ours.len());
+        } else {
+            eprintln!("GIFT turn {} no ground, cities {}", self.turn, ours.len());
+        }
+    }
+
     pub fn is_handicap_exempt(&self, pid: usize) -> bool {
         self.handicap_exempt.contains(&pid)
     }

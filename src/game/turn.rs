@@ -430,6 +430,7 @@ impl Game {
     }
 
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.gift_far_city(pid);
         self.forget_districts_finished(pid);
         self.process_anarchy(pid);
         self.process_levies(pid);
