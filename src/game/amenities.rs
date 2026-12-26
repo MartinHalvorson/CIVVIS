@@ -1404,7 +1404,7 @@ impl Game {
                         amenity: f64::from(amenity),
                         at_home: if watt != 0.0 && self.building_is_family(*building, names.factory)
                         {
-                            watt
+                            watt - f64::from(keepsakes.missed.factory_production)
                         } else {
                             0.0
                         },
