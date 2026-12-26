@@ -93,7 +93,10 @@ fn a_stage_behind_enemy_soldiers_is_neither_first_nor_at_hand() {
     assert_eq!(first(&game, band), Some(far));
     let mut ai = BasicAi::new();
     ai.band_plays_the_stage_at_hand = true;
-    let taken = ai.rock_band_stage_at_hand(&mut game, 0, band, (12, 6));
+    let tour = ai.rock_band_tour(&game, 0, band);
+    let mut ordered = false;
+    let taken = ai.rock_band_stage_at_hand(&mut game, 0, band, (12, 6), &tour, &mut ordered);
     assert_eq!(taken, None, "{near:?} is not at hand");
+    assert!(!ordered, "the tour still stands");
     assert_eq!(game.units[&band].pos, (12, 6));
 }
