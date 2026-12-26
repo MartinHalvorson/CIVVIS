@@ -2,7 +2,7 @@ use super::*;
 use crate::game::{HostUnitFacts, HostUnitUpgrade, HostUnitUpgradeResource};
 
 fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32) {
-    let mut g = Game::new_full(2, 32, 20, 366_410, 250, 0, false);
+    let mut g = Game::new_full(2, 32, 20, 366_411, 250, 0, false);
     g.units.clear();
     g.barb_camps.clear();
     g.at_war.clear();

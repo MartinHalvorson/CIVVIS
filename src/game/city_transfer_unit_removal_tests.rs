@@ -111,7 +111,7 @@ fn city_transfer_handles_aircraft_before_the_carrier_without_double_accounting()
 /// A coastal city of player 0's on bare land, and the water beside it. Player 1
 /// is at war with player 0.
 fn port() -> (Game, u32, Pos) {
-    let mut game = Game::new_full(2, 26, 16, 914_358_100, 300, 0, false);
+    let mut game = Game::new_full(2, 26, 16, 914_358_101, 300, 0, false);
     for unit in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(unit);
     }

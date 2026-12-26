@@ -2331,7 +2331,7 @@ fn base_governor_abilities_arrive_with_the_appointment() {
 
 #[test]
 fn reyna_executes_routes_borders_adjacency_forestry_purchases_and_renewables() {
-    let mut game = Game::new_full(2, 26, 16, 91_785, 200, 0, false);
+    let mut game = Game::new_full(2, 26, 16, 91_786, 200, 0, false);
     let city = found_capital(&mut game, 0);
     let rival = found_capital(&mut game, 1);
     appoint_established(
