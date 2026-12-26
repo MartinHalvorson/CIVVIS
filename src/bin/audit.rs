@@ -93,6 +93,8 @@ use civvis::game::{
 use civvis::rules::Rules;
 use civvis::setup::{self, BaseRuleset, MapScript, MapSize, MapTopology, StartPosition, WorldAge};
 
+#[path = "audit/offers.rs"]
+mod offers;
 #[path = "audit/pieces.rs"]
 mod pieces;
 #[path = "audit/standing.rs"]
@@ -1479,6 +1481,8 @@ fn main() {
         while g.winner.is_none() && g.turn <= g.max_turns {
             let pid = g.current;
             let before = Before::read(&g, pid);
+            offers::audit_offers(&g, pid, &mut found);
+            offers::audit_save(&g, pid, &mut found);
             ais[pid].take_turn(&mut g, pid);
             if g.winner.is_none() && g.current == pid {
                 let _ = g.apply(pid, &Action::EndTurn);

@@ -1784,12 +1784,12 @@
      spent 13px per line restating the order. In a narrower victory rail that width
      is worth more as civilization name, which is what actually truncates. */
   .victory-line {
-    display: grid; grid-template-columns: var(--vt-dot, 6px) minmax(0, 1fr) auto; align-items: center;
+    display: flex; align-items: center;
     gap: var(--vt-dot-gap, 4px); min-width: 0; height: var(--vt-line, 15px);
   }
-  .victory-civ-dot { width: var(--vt-dot, 6px); height: var(--vt-dot, 6px); border-radius: 50%; background: var(--civ); box-shadow: 0 0 5px color-mix(in srgb, var(--civ) 70%, transparent); }
+  .victory-civ-dot { flex: none; width: var(--vt-dot, 6px); height: var(--vt-dot, 6px); border-radius: 50%; background: var(--civ); box-shadow: 0 0 5px color-mix(in srgb, var(--civ) 70%, transparent); }
   .victory-civ {
-    min-width: 0; overflow: hidden; margin: 0; padding: 0; border: 0; border-radius: 0;
+    flex: 1; min-width: 0; overflow: hidden; margin: 0; padding: 0; border: 0; border-radius: 0;
     color: #edf3f0; background: none; font-family: inherit;
     font-size: var(--vt-name, var(--type-secondary)); font-weight: 600; letter-spacing: .005em;
     line-height: var(--vt-line, 15px); text-align: left; text-overflow: ellipsis; white-space: nowrap;
@@ -1807,6 +1807,7 @@
     text-decoration: none;
   }
   .victory-value {
+    flex: none;
     color: #d3dfda; font-size: var(--vt-name, var(--type-small)); font-weight: 600;
     line-height: var(--vt-line, 15px); text-align: right;
     font-variant-numeric: tabular-nums; white-space: nowrap;
@@ -5354,7 +5355,8 @@
      2026-12-06: "the boxes are too small"). */
   #playerhud .ribbon-stat {
     position: relative; align-self: stretch;
-    min-width: 0; min-height: 0; display: grid; place-content: center;
+    /* The row owns the tracks. Each button only centers one number. */
+    min-width: 0; min-height: 0; display: flex; justify-content: center; align-items: center;
     margin: 0; padding: 0 3px; border: 0; border-radius: 0; box-shadow: none;
     color: inherit; background: none; font: inherit; text-align: center;
     cursor: pointer; transform: none; transition: none;
@@ -7678,6 +7680,13 @@
     // the deck's own width, before anything in it is drawn.
     (() => {
       const side = document.getElementById("side");
+      // At 18vw the default desktop deck stays below 330px through
+      // 1833px. Avoid laying out the map mid-parse just to learn that.
+      // Phones, floating decks and the breakpoint still use the real box.
+      if (!window.CIVVIS_PHONE && matchMedia("(min-width: 721px) and (max-width: 1833px)").matches) {
+        side.dataset.typeSize = "compact";
+        return;
+      }
       const width = side.getBoundingClientRect().width;
       if (width > 0) side.dataset.typeSize = width < 330 ? "compact" : width >= 370 ? "roomy" : "standard";
     })();

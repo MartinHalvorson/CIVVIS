@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
+import tempfile
 import sys
 import unittest
 from pathlib import Path
@@ -27,6 +29,28 @@ class ChooseAI(unittest.TestCase):
             return {}
         start.assert_called_once_with()
         return {seat: table.brains.lane(seat) for seat in seats}
+
+    def test_saved_goals_follow_the_seat_across_the_app_boundary(self):
+        saved = {"1": "siege", "2": "swing", "3": "moonshot", "4": "tourist", "5": "holy"}
+        for mode in ("mixed", "strong", "split"):
+            event = dict(open=list(solo.RACES), no_religion=[], saved_plans=saved)
+            self.assertEqual(self.goals(mode, **event), {1: "domination", 2: "diplomatic",
+                             3: "science", 4: "culture", 5: "religious"})
+            event.update(no_religion=[5], open=["technology", "religious"])
+            result = self.goals(mode, **event)
+            self.assertNotIn("diplomatic", result.values())
+            self.assertNotEqual(result[5], "religious")
+        self.assertEqual(self.goals("tourist", [1], saved_plans=saved), {1: "culture"})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "orders.sqlite"
+            brain.connect(db).close()
+            t = solo.Table(root, "test", db, Path("/b"), [], {}, mock.Mock())
+            with mock.patch.object(solo.hotseat.Brains, "start_all"):
+                t.seat(dict(lineup="mixed", seats=[1, 3], load_id="B" * 32, saved_plans=saved), mock.Mock())
+            with solo.contextlib.closing(sqlite3.connect(db)) as conn:
+                self.assertEqual(conn.execute("SELECT * FROM solo_plans ORDER BY seat").fetchall(),
+                                 [("B" * 32, 1, "siege"), ("B" * 32, 3, "moonshot")])
 
     def test_strongest_matches_the_mods_seed_and_original_computer_order(self):
         # Older games did not report the races. Keep Plan.lua's original deal.
@@ -103,6 +127,45 @@ class ChooseAI(unittest.TestCase):
             flags = brain.Decider(Path("/bin"), Path("/game"), plan).command()
             self.assertEqual(flags[flags.index("--victory") + 1], "civvis" if plan == "production" else plan)
             self.assertEqual("--industry-first" in flags, plan == "production")
+
+    def test_named_workers_keep_the_whole_planner_on_launch_restart_and_recovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            brain.connect(root / "db").close()
+            table = solo.Table(root, "t", root / "db", root / "bin", ["live-only"],
+                               {"science": ["lane-only"]}, mock.Mock(), named=True)
+            for key in (*solo.hotseat_options.AGENT_LANES, "forward", "foundry"):
+                with mock.patch.object(solo.hotseat.Brains, "start_all"):
+                    table.seat(dict(lineup=key, seats=[1, 3], no_religion=[3]), mock.Mock())
+                workers = table.brains
+                self.assertEqual(workers.workshop_agents, {1: key, 3: "jack" if key == "holy" else key})
+                self.assertEqual((workers.treatments, workers.lane_treatments), ([], {}))
+                with mock.patch.object(solo.subprocess, "Popen") as popen, \
+                        mock.patch.object(solo.hotseat, "stop_stale_worker"):
+                    popen.return_value.pid = 999
+                    workers.start(1)
+                    command = popen.call_args.args[0]
+                    workers.procs.clear()
+                self.assertEqual(command[command.index("--workshop-agent") + 1], key)
+                self.assertTrue({"--with", "--industry-first", "--victory"}.isdisjoint(command))
+                expected = ["--workshop-agent", key]
+                self.assertEqual(brain.plan_flags("workshop:" + key), expected)
+                self.assertEqual(brain.Decider(root / "bin", root, "workshop:" + key).command()[-2:], expected)
+                table.brains = None
+            with mock.patch.object(solo.hotseat.Brains, "start_all"):
+                table.seat(dict(lineup="moonshot", seats=[1], open=["culture"]), mock.Mock())
+                self.assertEqual(table.brains.workshop_agents, {1: "jack"})
+                table.brains = None
+                table.seat(dict(lineup="mixed", seats=[1, 3]), mock.Mock())
+                self.assertEqual(table.brains.workshop_agents, {})
+                self.assertEqual(table.brains.treatments, ["live-only"])
+                self.assertEqual(table.brains.lane_treatments, {"science": ["lane-only"]})
+
+    def test_named_planner_requires_its_own_readback(self):
+        for source, expected in (("AdvancedAi::new", False), ("strategies::planner_named", True)):
+            reply = json.dumps(dict(kind="genome", source=source, strategy="foundry", treatments=["no-city-limit"]))
+            with mock.patch.object(solo.subprocess, "run", return_value=mock.Mock(returncode=0, stderr=reply)):
+                self.assertEqual(solo.supports_roster(Path("/bin"), Path("/game"), [], named=True), expected)
 
     def test_an_old_binary_can_accept_the_flag_and_still_play_jack(self):
         for strategy, genes, expected in (("stock", ["no-city-limit"], False),

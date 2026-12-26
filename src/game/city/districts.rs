@@ -21,8 +21,9 @@ use crate::game::adjacency::{
     ResourceSight,
 };
 use crate::rules::AdjacencyCount;
+use leader_adjacency::improvements_beside;
 pub(in crate::game) use leader_adjacency::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 mod leader_adjacency;
 
@@ -102,9 +103,8 @@ pub(crate) struct CachedDistrictAdj {
     terrain_tag: Vec<u8>,
     policy_adj_pct: Vec<[f64; 6]>,
     policy_adj_mask: [u64; 6],
-    /// Indexed by `rules.beliefs.pantheon` position (`player_fast.pantheon_idx`):
-    /// amounts matching `PANTHEON_HOLY_SITE_ADJACENCY` order.
-    pantheon_holy_site_adj: Vec<Option<[f64; 3]>>,
+    /// Indexed by `rules.beliefs.pantheon` position (`player_fast.pantheon_idx`).
+    pantheon_holy_site_adj: Vec<Option<PantheonHolySite>>,
     /// Indexed by building `Name::id()`: `holy_site_woods_adj` effect amount.
     building_holy_site_woods_adj: Vec<f64>,
 }
@@ -342,21 +342,12 @@ impl CachedDistrictAdj {
                 policy_adj_pct[id] = row;
             }
         }
-        let mut pantheon_holy_site_adj: Vec<Option<[f64; 3]>> =
-            Vec::with_capacity(rules.beliefs.pantheon.len());
-        let hs_entries = pantheon_holy_site_entries();
-        for (_, spec) in &rules.beliefs.pantheon {
-            if spec.effects.is_empty() {
-                pantheon_holy_site_adj.push(None);
-                continue;
-            }
-            let row = [
-                spec.effects.get_name(hs_entries[0].1).unwrap_or(0.0),
-                spec.effects.get_name(hs_entries[1].1).unwrap_or(0.0),
-                spec.effects.get_name(hs_entries[2].1).unwrap_or(0.0),
-            ];
-            pantheon_holy_site_adj.push(row.iter().any(|&v| v != 0.0).then_some(row));
-        }
+        let pantheon_holy_site_adj = rules
+            .beliefs
+            .pantheon
+            .iter()
+            .map(|(_, spec)| PantheonHolySite::of(&spec.effects))
+            .collect();
         let mut building_holy_site_woods_adj: Vec<f64> = Vec::new();
         for (&bname, spec) in &rules.buildings {
             if spec.effects.is_empty() {
@@ -499,13 +490,68 @@ pub(in crate::game) fn with_district_adj_cache<R>(
     ))
 }
 
-#[inline]
-fn pantheon_holy_site_entries() -> &'static [(&'static str, Name, Name); 3] {
-    static ENTRIES: OnceLock<[(&'static str, Name, Name); 3]> = OnceLock::new();
-    ENTRIES.get_or_init(|| {
-        PANTHEON_HOLY_SITE_ADJACENCY
-            .map(|(effect, plot)| (plot, Name::new(effect), Name::new(plot)))
-    })
+/// What a pantheon adds to a Holy Site's adjacency.
+#[derive(Clone, Copy, PartialEq)]
+struct PantheonHolySite {
+    /// Faith a plot, in the order of `PANTHEON_HOLY_SITE_ADJACENCY`.
+    ground: [f64; PANTHEON_HOLY_SITE_ADJACENCY.len()],
+    /// `BBG_RIVER_GODDESS_HOLY_SITE_FAITH_MODIFIER`: Faith beside a River.
+    river: f64,
+}
+
+impl PantheonHolySite {
+    fn of(effects: &crate::effect_map::EffectMap) -> Option<Self> {
+        let adjacency = Self {
+            ground: PANTHEON_HOLY_SITE_ADJACENCY
+                .map(|(effect, _, _)| effects.get(effect).copied().unwrap_or(0.0)),
+            river: effects
+                .get_name(crate::name!("river_holy_site_faith"))
+                .unwrap_or(0.0),
+        };
+        let pays = adjacency.river != 0.0 || adjacency.ground.iter().any(|&faith| faith != 0.0);
+        pays.then_some(adjacency)
+    }
+
+    fn pay(
+        &self,
+        river: bool,
+        neighbors: &[Option<&crate::world::Tile>; 6],
+        mut detail: Option<&mut Vec<AdjacencySource>>,
+        adj: &mut Yields,
+    ) {
+        let mut pay = |plot: &str, count: usize, amount: f64| {
+            let paid = Yields {
+                faith: count as f64 * amount,
+                ..Yields::default()
+            };
+            adj.add(paid);
+            if let Some(detail) = detail.as_deref_mut().filter(|_| count > 0) {
+                detail.push(AdjacencySource {
+                    source: format!("pantheon_{plot}"),
+                    count,
+                    percent: 0.0,
+                    yields: paid,
+                    raw: paid,
+                });
+            }
+        };
+        for ((_, plot, hills), amount) in PANTHEON_HOLY_SITE_ADJACENCY.into_iter().zip(self.ground)
+        {
+            if amount == 0.0 {
+                continue;
+            }
+            let count = neighbors
+                .iter()
+                .flatten()
+                .filter(|tile| tile.terrain == plot || tile.feature.as_deref() == Some(plot))
+                .filter(|tile| hills.is_none_or(|hills| tile.hills == hills))
+                .count();
+            pay(plot, count, amount);
+        }
+        if river && self.river != 0.0 {
+            pay("river", 1, self.river);
+        }
+    }
 }
 
 impl Game {
@@ -651,6 +697,20 @@ impl Game {
             }
         }
         count
+    }
+
+    /// The specialty districts of the city that work: what the host counts in
+    /// "from having 3 districts" (`EFFECT_ADJUST_CITY_YIELD_PER_DISTRICT`).
+    pub(in crate::game) fn working_specialty_districts(&self, city: &City) -> usize {
+        let mut working = 0;
+        for (district, positions) in &city.districts.0 {
+            if self.rules.districts[district].specialty {
+                working += (positions.iter())
+                    .filter(|&&position| self.district_is_active(city, district, position))
+                    .count();
+            }
+        }
+        working
     }
 
     /// Whether a policy with REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS
@@ -1665,7 +1725,7 @@ impl Game {
         // judged for the player who would found there.
         if let Some(pid) = planner.filter(|_| tile.owner_city.is_none()) {
             let names = AdjacencyNames::get();
-            if let Some(rule) = LeaderAdjacency::of(&self.players[pid].civ, family, names) {
+            if let Some(rule) = self.leader_adjacency(pid, family, names) {
                 let summary = with_district_adj_cache(&self.rules, |cache| {
                     NeighborAdjacencySummary::from_neighbors_cached(
                         ResourceSight {
@@ -1859,10 +1919,12 @@ impl Game {
                 if (summary.improvement_mask & (1u64 << (improvement.id() & 63))) == 0 {
                     0
                 } else {
+                    // A pillaged one is not adjacent to anything either: 112
+                    // logged Industrial Zones to 15.
                     neighbors
                         .iter()
                         .flatten()
-                        .filter(|t| t.improvement == Some(improvement))
+                        .filter(|t| !t.pillaged && t.improvement == Some(improvement))
                         .count()
                 }
             }
@@ -2217,7 +2279,7 @@ impl Game {
                         neighbors
                             .iter()
                             .flatten()
-                            .filter(|t| t.improvement == Some(imp))
+                            .filter(|t| !t.pillaged && t.improvement == Some(imp))
                             .count()
                     }
                     _ => continue,
@@ -2274,26 +2336,9 @@ impl Game {
             if (meta.flags & (CachedAdjMeta::FLAG_GAUL | CachedAdjMeta::FLAG_SPECIALTY))
                 == (CachedAdjMeta::FLAG_GAUL | CachedAdjMeta::FLAG_SPECIALTY)
             {
-                let nearby = NeighborDistricts {
-                    general: usize::from(meta.nearby_general),
-                    has_named: (meta.flags & CachedAdjMeta::FLAG_HAS_NAMED) != 0,
-                };
-                self.add_gaul_mine_adjacency(
-                    tile,
-                    neighbors,
-                    summary,
-                    Some(pid),
-                    None,
-                    Some(nearby),
-                    Some(usize::from(meta.city_centers)),
-                    family,
-                    names,
-                    Some(cache),
-                    None,
-                    &mut adj,
-                );
+                Self::add_gaul_mine_adjacency(neighbors, family, names, None, &mut adj);
             }
-            if let Some(rule) = LeaderAdjacency::of(&self.players[pid].civ, family, names) {
+            if let Some(rule) = self.leader_adjacency(pid, family, names) {
                 self.add_leader_adjacency(
                     rule,
                     tile,
@@ -2335,6 +2380,7 @@ impl Game {
                 self.add_holy_site_extra_adjacency(
                     pid,
                     city,
+                    tile.has_river(),
                     neighbors,
                     summary.forests,
                     names,
@@ -2527,22 +2573,15 @@ impl Game {
                         .specialty
                 })
             {
-                self.add_gaul_mine_adjacency(
-                    tile,
+                Self::add_gaul_mine_adjacency(
                     neighbors,
-                    summary,
-                    owner,
-                    assume,
-                    nearby,
-                    city_centers,
                     family,
                     names,
-                    cache,
                     detail.as_deref_mut(),
                     &mut adj,
                 );
             }
-            if let Some(rule) = LeaderAdjacency::of(&self.players[pid].civ, family, names) {
+            if let Some(rule) = self.leader_adjacency(pid, family, names) {
                 self.add_leader_adjacency(
                     rule,
                     tile,
@@ -2581,6 +2620,7 @@ impl Game {
                 self.add_holy_site_extra_adjacency(
                     pid,
                     city,
+                    tile.has_river(),
                     neighbors,
                     summary.forests,
                     names,
@@ -2656,31 +2696,13 @@ impl Game {
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     fn add_gaul_mine_adjacency(
-        &self,
-        tile: &crate::world::Tile,
         neighbors: &[Option<&crate::world::Tile>; 6],
-        summary: &NeighborAdjacencySummary,
-        owner: Option<usize>,
-        assume: Option<&crate::game::adjacency::PlanAssumption>,
-        nearby: Option<NeighborDistricts>,
-        city_centers: Option<usize>,
         family: Name,
         names: &AdjacencyNames,
-        cache: Option<&CachedDistrictAdj>,
         detail: Option<&mut Vec<AdjacencySource>>,
         adj: &mut Yields,
     ) {
-        let mines = self.count_adjacency_kind(
-            tile,
-            neighbors,
-            summary,
-            owner,
-            assume,
-            nearby,
-            city_centers,
-            AdjacencyCount::Improvement(names.mine),
-            cache,
-        );
+        let mines = improvements_beside(neighbors, names.mine);
         let minor = (mines as f64 * 0.5).trunc();
         let mut paid = Yields::default();
         if family == names.campus {
@@ -2751,6 +2773,7 @@ impl Game {
         &self,
         pid: usize,
         city: &City,
+        river: bool,
         neighbors: &[Option<&crate::world::Tile>; 6],
         forests: u8,
         names: &AdjacencyNames,
@@ -2759,75 +2782,22 @@ impl Game {
         adj: &mut Yields,
     ) {
         // ★ Desert Folklore, Dance of the Aurora and Sacred Path are
-        // ONE modifier over three plot tests, so this is one predicate
-        // rather than three special cases.
+        // ONE modifier over a table of plot tests, so this is one predicate
+        // rather than a special case each.
         if self.players[pid].pantheon.is_some() {
-            let fast_amounts = cache.and_then(|c| {
+            let cached = cache.and_then(|c| {
                 self.player_civ_and_pantheon_idx(pid)
                     .and_then(|(_, p_idx)| p_idx)
                     .and_then(|idx| c.pantheon_holy_site_adj.get(idx).copied())
             });
-            if let Some(opt_row) = fast_amounts {
-                if let Some(row) = opt_row {
-                    for (&(plot, _, plot_name), &amount) in
-                        pantheon_holy_site_entries().iter().zip(row.iter())
-                    {
-                        if amount == 0.0 {
-                            continue;
-                        }
-                        let tiles = neighbors
-                            .iter()
-                            .flatten()
-                            .filter(|t| t.terrain == plot_name || t.feature == Some(plot_name))
-                            .count();
-                        let paid = Yields {
-                            faith: tiles as f64 * amount,
-                            ..Yields::default()
-                        };
-                        adj.add(paid);
-                        if let Some(detail) = detail.as_deref_mut() {
-                            if tiles > 0 {
-                                detail.push(AdjacencySource {
-                                    source: format!("pantheon_{plot}"),
-                                    count: tiles,
-                                    percent: 0.0,
-                                    yields: paid,
-                                    raw: paid,
-                                });
-                            }
-                        }
-                    }
-                }
-            } else if let Some(pantheon) = self.player_pantheon_spec(pid) {
-                if !pantheon.effects.is_empty() {
-                    for &(plot, effect_name, plot_name) in pantheon_holy_site_entries() {
-                        let amount = pantheon.effects.get_name(effect_name).unwrap_or(0.0);
-                        if amount == 0.0 {
-                            continue;
-                        }
-                        let tiles = neighbors
-                            .iter()
-                            .flatten()
-                            .filter(|t| t.terrain == plot_name || t.feature == Some(plot_name))
-                            .count();
-                        let paid = Yields {
-                            faith: tiles as f64 * amount,
-                            ..Yields::default()
-                        };
-                        adj.add(paid);
-                        if let Some(detail) = detail.as_deref_mut() {
-                            if tiles > 0 {
-                                detail.push(AdjacencySource {
-                                    source: format!("pantheon_{plot}"),
-                                    count: tiles,
-                                    percent: 0.0,
-                                    yields: paid,
-                                    raw: paid,
-                                });
-                            }
-                        }
-                    }
-                }
+            let pantheon = match cached {
+                Some(row) => row,
+                None => self
+                    .player_pantheon_spec(pid)
+                    .and_then(|pantheon| PantheonHolySite::of(&pantheon.effects)),
+            };
+            if let Some(pantheon) = pantheon {
+                pantheon.pay(river, neighbors, detail.as_deref_mut(), adj);
             }
         }
         if forests > 0 && !city.buildings.is_empty() {

@@ -743,7 +743,8 @@
     "unique_to": "Mali", "replaces": "knight", "cavalry": true,
     "promotion_class": "heavy_cavalry", "zone_of_control": true,
     "upgrade_to": "cuirassier", "obsolete_tech": "composites",
-    "effects": {"gold_on_kill_strength_pct": 100, "trader_guard_range": 4}
+    "effects": {"trader_guard_range": 4},
+    "modifiers": ["mandekalu_post_combat_gold"]
   },
   "cossack": {
     "class": "military", "cost": 340, "maintenance": 5, "moves": 5, "strength": 67,
@@ -758,7 +759,7 @@
     "tech": "ballistics", "unique_to": "America", "replaces": "cuirassier",
     "cavalry": true, "promotion_class": "heavy_cavalry", "zone_of_control": true,
     "upgrade_to": "tank", "obsolete_tech": "combustion",
-    "effects": {"culture_on_home_continent_kill_strength_pct": 50}
+    "modifiers": ["rough_rider_post_combat_culture"]
   },
   "voi_chien": {
     "class": "military", "cost": 200, "maintenance": 3, "moves": 3,
@@ -1158,8 +1159,7 @@
   "helicopter": {
     "class": "military", "cost": 600, "maintenance": 7, "moves": 4, "strength": 86,
     "sight": 3,
-    "ignores_river_movement_cost": true,
-    "modifiers": ["mod_ignore_terrain_cost"],
+    "modifiers": ["mod_ignore_crossing_rivers_cost", "mod_ignore_terrain_cost"],
     "tech": "synthetic_materials", "requires_resource": "aluminum", "resource_cost": 1, "resource_maintenance": 1, "cavalry": true,
     "promotion_class": "light_cavalry", "zone_of_control": true
   },

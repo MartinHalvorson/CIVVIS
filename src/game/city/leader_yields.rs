@@ -34,7 +34,8 @@ pub(super) enum LeaderYields {
     Suleiman,
     /// Yongle: a Science, a Culture and two Gold a citizen from 10 citizens.
     Yongle,
-    /// Theodora: a Holy Site's Faith adjacency is paid again as Culture.
+    /// Theodora: a Holy Site's Faith adjacency is paid again as Culture, and a
+    /// Farm pays the Holy Site or Hippodrome beside it a Faith.
     Theodora,
     /// Victoria, Age of Steam: +10% Production in a city for each of its
     /// Workshop, Factory and Power Plant.
@@ -115,7 +116,10 @@ impl Game {
                 }
                 ys.food += self.holy_site_faith_adjacency(city);
             }
-            LeaderYields::Theodora => ys.culture += self.holy_site_faith_adjacency(city),
+            LeaderYields::Theodora => {
+                ys.culture += self.holy_site_faith_adjacency(city);
+                ys.faith += self.hippodrome_farm_faith(city);
+            }
             LeaderYields::Ethiopia => ys.faith += self.improved_resource_copies_squared(city),
             LeaderYields::Gitarja if self.city_is_coastal(city) => ys.faith += 2.0,
             LeaderYields::SwanKing => {
@@ -264,11 +268,13 @@ impl Game {
     }
 
     /// The Culture Ludwig is paid for the Wonder at `at`. A City Center beside
-    /// it counts as a district, as it does for every other adjacency.
+    /// it counts as a district, as it does for every other adjacency, and so does
+    /// a pillaged district: the row is one of `leader_adjacency.rs`'s kind.
     fn swan_king_culture(&self, pid: usize, at: Pos) -> f64 {
         let (_, neighbors) = self.district_neighbors_at(at);
-        self.rules.abilities.ludwig_wonder_adjacency
-            * self.neighbor_districts(Some(pid), &neighbors, None).general as f64
+        let districts = self.neighbor_districts(Some(pid), &neighbors, None).general
+            + self.pillaged_districts_beside(Some(pid), &neighbors);
+        self.rules.abilities.ludwig_wonder_adjacency * districts as f64
     }
 
     /// `LUDWIG_CULTURE_TOURISM_DISTRICTS`: with Castles, a Wonder and a

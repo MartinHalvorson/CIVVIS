@@ -23,6 +23,7 @@ use crate::shown_names::shown_name;
 mod effects;
 mod land;
 mod people;
+mod policies;
 mod units;
 mod wonders_of_nature;
 mod work;
@@ -667,20 +668,32 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
         // most of them setup no longer offers: those have no page.
         if let Some(ours) = leader_roster::outside_civ6(id) {
             if ours.available {
-                let summary =
-                    "Not in Civilization VI. It plays with no special abilities, units or agenda";
-                let facts = vec![
-                    ("Leader".to_string(), ours.leader.clone()),
-                    (
-                        "To play it".to_string(),
-                        format!("Choose {} when you set up a game", ours.pool.name()),
-                    ),
-                ];
+                let summary = format!(
+                    "Not in Civilization VI. Led by {}, with no special abilities, units or agenda",
+                    ours.leader
+                );
+                let facts = vec![(
+                    "To play it".to_string(),
+                    format!("Choose {} when you set up a game", ours.pool.name()),
+                )];
                 b.push("civs", id, summary, facts, Vec::new());
             }
             continue;
         }
-        let mut facts = vec![("Leader".to_string(), spec.leader.clone())];
+        // One line an ability: its name, and what it does. The leader is in the
+        // summary, which is what the reader's search looks in. A mod's note may
+        // be a sentence instead.
+        let abilities: Option<Vec<_>> = (spec.note.lines())
+            .map(|line| line.split_once(": "))
+            .map(|line| line.map(|(name, does)| (name.to_string(), does.to_string())))
+            .collect();
+        let (summary, mut facts) = match abilities {
+            Some(lines) if lines.len() > 1 => (format!("Led by {}", spec.leader), lines),
+            _ => (
+                spec.note.clone(),
+                vec![("Leader".to_string(), spec.leader.clone())],
+            ),
+        };
         let mut links = Vec::new();
         if let Some(agenda) = &spec.agenda {
             let name = rules
@@ -736,7 +749,7 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
                 links.push(format!("governors/{governor}"));
             }
         }
-        b.push("civs", id, spec.note.clone(), facts, links);
+        b.push("civs", id, summary, facts, links);
     }
 
     for (id, spec) in &rules.agendas {
@@ -786,15 +799,20 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
     for (id, spec) in &rules.policies {
         let (mut facts, mut links) = gates(&None, &spec.civic);
         facts.insert(0, ("Slot".to_string(), title(&spec.slot)));
+        policies::terms(spec, &mut facts, &mut links);
         for replaced in &spec.replaces {
             facts.push(("Replaces".to_string(), title(replaced)));
             links.push(format!("policies/{replaced}"));
         }
+        policies::successors(rules, *id, &mut facts, &mut links);
         b.push("policies", id, spec.note.clone(), facts, links);
     }
 
     for (id, spec) in &rules.governments {
         let (mut facts, links) = gates(&None, &spec.civic);
+        if let Some(tier) = crate::rules::government_tier(id) {
+            facts.push(("Tier".to_string(), format!("{tier} of 4")));
+        }
         let slots = serde_json::to_value(spec.slots).unwrap_or_default();
         if let Some(map) = slots.as_object() {
             let mut listed: Vec<String> = map
@@ -886,9 +904,12 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
     }
 
     for (id, spec) in &rules.terrains {
-        let mut facts = vec![("Movement cost".to_string(), number(spec.move_cost))];
+        let mut facts = Vec::new();
         if let Some(yields) = yields_summary(spec.yields) {
-            facts.insert(0, ("Yields".to_string(), yields));
+            facts.push(("Yields".to_string(), yields));
+        }
+        if spec.passable {
+            facts.push(("Movement cost".to_string(), number(spec.move_cost)));
         }
         let summary = if spec.unknown {
             "Unknown terrain"
@@ -1050,7 +1071,7 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
             vec![
                 (
                     "Costs".to_string(),
-                    format!("{}% of standard", number(spec.cost_pct)),
+                    format!("{}% of those at Standard speed", number(spec.cost_pct)),
                 ),
                 ("Length".to_string(), format!("{} turns", spec.turns)),
             ],
@@ -1158,8 +1179,12 @@ mod tests {
     /// which is the whole reason to generate it.
     #[test]
     fn the_pedia_follows_a_mod() {
-        let mut rules = Rules::shipped();
-        rules.units.get_mut("warrior").unwrap().cost = 7.0;
+        let mut rules = Rules::shared();
+        Rules::edit(&mut rules)
+            .units
+            .get_mut("warrior")
+            .unwrap()
+            .cost = 7.0;
         let warrior = entries(&rules)
             .into_iter()
             .find(|entry| entry.key == "units/warrior")
@@ -1207,6 +1232,23 @@ mod tests {
             "Digital Democracy"
         );
         assert_eq!(entry("policies/gov_autocracy").name, "Autocratic Legacy");
+        // A Legacy card is earned by a building, not by leaving the government.
+        assert_eq!(
+            fact("policies/gov_monarchy", "Unlocked by"),
+            "Finishing a Government Plaza building that asks for a tier 2 \
+             government, with Monarchy your latest of that tier"
+        );
+        assert_eq!(fact("policies/gov_monarchy", "Never under"), "Monarchy");
+        assert_eq!(fact("governments/monarchy", "Tier"), "2 of 4");
+        assert_eq!(fact("policies/new_deal", "Only under"), "Democracy");
+        assert_eq!(
+            fact("policies/medina_quarter", "Replaced by"),
+            "New Deal, once you have Suffrage"
+        );
+        assert_eq!(
+            fact("policies/strategos", "Offered"),
+            "While a Great General is still to be earned"
+        );
         assert_eq!(
             entry("great_people/edgar_allen_poe").name,
             "Edgar Allan Poe"
@@ -1245,6 +1287,21 @@ mod tests {
         // No unit walks into Uluru, whatever its row's cost.
         assert_eq!(fact("features/uluru", "Movement"), "Units cannot enter");
         assert_eq!(fact("features/marsh", "Movement"), "+1 to enter");
+        // A civilization's page has its own ability and its leader's, each under
+        // its name. Until 2026-12-25 half of them told of one, or of leaders
+        // nobody can play here.
+        for (civ, spec) in &rules.civs {
+            if crate::leader_roster::outside_civ6(civ).is_some() {
+                continue;
+            }
+            let page = entry(&format!("civs/{civ}"));
+            assert_eq!(page.summary, format!("Led by {}", spec.leader));
+            assert_eq!(spec.note.lines().count(), 2, "{civ}");
+            for ((name, does), line) in page.facts.iter().zip(spec.note.lines()) {
+                assert_eq!(line, format!("{name}: {does}"), "{civ}");
+                assert!(does.ends_with('.') && does.len() < 480, "{civ}: {does}");
+            }
+        }
         // An agenda's page is its leader's, and what it says of this game is
         // its measure's one sentence: until 2026-12-25 each had a story of its
         // own, and over twenty had a name Civilization VI does not know.

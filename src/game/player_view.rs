@@ -1193,10 +1193,9 @@ fn tile_memory_reader<'a, T>(memory: &'a BTreeMap<Pos, T>) -> impl FnMut(&Pos) -
 impl Game {
     /// `rules` plus the synthetic unknown terrain the decision view needs.
     /// Every seat builds a view every turn, and adding that one terrain to a
-    /// private copy deep-cloned the whole ruleset each time. A replaced
-    /// ruleset is a different `Arc`, and the reference held here makes
-    /// `Arc::make_mut` copy the source rather than edit it in place, so a
-    /// changed ruleset can never be served from this cell.
+    /// private copy deep-cloned the whole ruleset each time. Changed rules are
+    /// another `Arc` ([`Rules::edit`]), and the reference held here keeps this
+    /// one's address from being used again.
     fn rules_with_unknown_terrain(&self) -> Arc<Rules> {
         {
             let cached = self.view_rules.borrow();
@@ -1206,9 +1205,8 @@ impl Game {
                 }
             }
         }
-        let mut derived = (*self.rules).clone();
-        derived.enable_unknown_terrain();
-        let derived = Arc::new(derived);
+        let mut derived = Arc::clone(&self.rules);
+        Rules::edit(&mut derived).enable_unknown_terrain();
         *self.view_rules.borrow_mut() = Some((Arc::clone(&self.rules), Arc::clone(&derived)));
         derived
     }

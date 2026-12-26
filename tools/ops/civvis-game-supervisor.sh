@@ -666,9 +666,11 @@ reserved_self_play_hold() {
 #     `CIVVIS_SCOREBOARD_CONDUCTOR_FILE`; contents `0`/`off`/`false` disable).
 # Runs strictly between games, enforces a fail-closed snapshot freshness guard
 # (`CIVVIS_SCOREBOARD_MAX_AGE_S`, default 86400s; `0` disables; optional
-# `CIVVIS_SCOREBOARD_REFRESH_CMD` hook), validates every returned directive
-# before atomically merging into the policy file (preserving unrelated host
-# keys), and leaves the existing policy untouched on any failure or staleness.
+# `CIVVIS_SCOREBOARD_REFRESH_CMD` hook, e.g.
+# `python3 tools/refresh_scoreboard_snapshot.py --output {scoreboard}`),
+# validates every returned directive before atomically merging into the policy
+# file (preserving unrelated host keys), and leaves the existing policy
+# untouched on any failure or staleness.
 SCOREBOARD_CONDUCTOR_AUTO_ENV=${CIVVIS_SCOREBOARD_CONDUCTOR_AUTO:-}
 SCOREBOARD_CONDUCTOR_FILE=${CIVVIS_SCOREBOARD_CONDUCTOR_FILE:-$HOME/.civvis-scoreboard-conductor-auto}
 SCOREBOARD_LIVE_FILE=${CIVVIS_SCOREBOARD_LIVE_FILE:-$HOME/.civvis-scoreboard-live.json}

@@ -127,17 +127,7 @@ impl Game {
     }
 
     pub(in crate::game) fn government_tier(&self, pid: usize) -> Option<u8> {
-        Self::tier_of_government(self.players.get(pid)?.government.as_deref()?)
-    }
-
-    fn tier_of_government(government: &str) -> Option<u8> {
-        match government {
-            "autocracy" | "oligarchy" | "classical_republic" => Some(1),
-            "monarchy" | "merchant_republic" | "theocracy" => Some(2),
-            "communism" | "democracy" | "fascism" => Some(3),
-            "corporate_libertarianism" | "digital_democracy" | "synthetic_technocracy" => Some(4),
-            _ => None,
-        }
+        crate::rules::government_tier(self.players.get(pid)?.government.as_deref()?)
     }
 
     /// The highest government tier `pid` has held, now or before; 0 for none.
@@ -145,7 +135,7 @@ impl Game {
         let past = &self.players[pid].past_governments;
         self.government_tier(pid)
             .into_iter()
-            .chain(past.iter().filter_map(|g| Self::tier_of_government(g)))
+            .chain(past.iter().filter_map(|g| crate::rules::government_tier(g)))
             .max()
             .unwrap_or(0)
     }
@@ -815,7 +805,7 @@ impl Game {
             || request_gold + request_gpt > self.players[other].gold
             || (request_gpt > 0.0 && request_gpt > self.available_deal_gpt(other) + 1e-9)
             || (peace && !self.is_at_war(pid, other))
-            || (peace && self.emergency_war_pair(pid, other))
+            || (peace && self.emergency_bars_peace(pid, other))
             || (peace && self.peace_available_at(pid, other).is_some())
             || ((friendship
                 || open_borders
@@ -823,18 +813,8 @@ impl Game {
                 || ((give_gpt > 0.0 || request_gpt > 0.0) && !peace))
                 && self.is_at_war(pid, other))
             || (open_borders && !self.can_open_borders(pid, other))
-            || ((friendship || alliance.is_some())
-                && self.seats_without_pacts.contains(&pid)
-                && self.seats_without_pacts.contains(&other))
-            || (friendship
-                && (self.players[pid]
-                    .denounced_until
-                    .get(&other)
-                    .is_some_and(|until| *until > self.turn)
-                    || self.players[other]
-                        .denounced_until
-                        .get(&pid)
-                        .is_some_and(|until| *until > self.turn)))
+            || (alliance.is_some() && !self.pacts_open(pid, other))
+            || (friendship && !self.friendship_open(pid, other))
         {
             return Err("invalid diplomatic deal".into());
         }
@@ -948,7 +928,7 @@ impl Game {
         if deal.demand && !self.demand_available(deal.from, deal.to) {
             return Err("that demand is no longer available".into());
         }
-        if deal.peace && self.emergency_war_pair(deal.from, deal.to) {
+        if deal.peace && self.emergency_bars_peace(deal.from, deal.to) {
             return Err("active Emergency members cannot make peace with its target".into());
         }
         // An offer outlives the war it was written for. The sides can settle,
@@ -1557,20 +1537,40 @@ impl Game {
         });
     }
 
+    /// Whether an Emergency holds the war between the two: a peace binds both teams whole, and
+    /// one of either side is still sworn to the other's defeat.
+    pub(in crate::game) fn emergency_bars_peace(&self, pid: usize, other: usize) -> bool {
+        let theirs = self.team_members(other);
+        self.team_members(pid).iter().any(|ours| {
+            theirs
+                .iter()
+                .any(|theirs| self.emergency_war_pair(*ours, *theirs))
+        })
+    }
+
+    /// Whether the game's setup lets the two sign a friendship or an alliance.
+    pub(in crate::game) fn pacts_open(&self, pid: usize, other: usize) -> bool {
+        let barred = |seat| self.seats_without_pacts.contains(&seat);
+        !(barred(pid) && barred(other))
+    }
+
+    /// Whether the two may declare friendship: neither has denounced the other.
+    pub(in crate::game) fn friendship_open(&self, pid: usize, other: usize) -> bool {
+        self.pacts_open(pid, other)
+            && !self.denounced_active(pid, other)
+            && !self.denounced_active(other, pid)
+    }
+
     pub(in crate::game) fn do_make_peace(
         &mut self,
         pid: usize,
         other: usize,
     ) -> Result<(), String> {
-        let first_side = self.team_members(pid);
-        let second_side = self.team_members(other);
-        if first_side.iter().any(|first| {
-            second_side
-                .iter()
-                .any(|second| self.emergency_war_pair(*first, *second))
-        }) {
+        if self.emergency_bars_peace(pid, other) {
             return Err("active Emergency members cannot make peace with its target".into());
         }
+        let first_side = self.team_members(pid);
+        let second_side = self.team_members(other);
         if !self.is_at_war(pid, other) {
             return Err("not at war".into());
         }

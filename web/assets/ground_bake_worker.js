@@ -246,6 +246,25 @@
     scope.postMessage({type: "worldReset", worldGen: msg.worldGen, memoryReleased: true});
   }
 
+  function handleBuildMiniLook(msg) {
+    const api = shared();
+    if (!world || world.worldGen !== msg.worldGen ||
+        !world.cells.length || world.cells.length > api.PLANET_MINI_LOOK_MOST) {
+      scope.postMessage({type: "miniLookStale", worldGen: msg.worldGen});
+      return;
+    }
+    const side = msg.side || api.PLANET_MINI_LOOK_SIDE;
+    const look = api.buildPlanetMiniLookMap(world.cells, world.corners, world.cellKeys, side);
+    scope.postMessage({
+      type: "miniLookReady",
+      worldGen: msg.worldGen,
+      seed: world.seed,
+      cellCount: world.cells.length,
+      side,
+      look,
+    }, [look.buffer]);
+  }
+
   function handleBakePatches(msg) {
     const api = shared();
     if (!world || world.worldGen !== msg.worldGen) {
@@ -422,6 +441,7 @@
         case "init": handleInit(msg); break;
         case "initWorld": handleInitWorld(msg); break;
         case "bakePatches": handleBakePatches(msg); break;
+        case "buildMiniLook": handleBuildMiniLook(msg); break;
         case "resetWorld": handleResetWorld(msg); break;
         case "dispose":
           world = null;

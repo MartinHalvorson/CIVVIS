@@ -11,10 +11,22 @@ VALUES
   ('CivvisOpenBook', 'CIVVIS open playbooks', 'See how rivals you have met change plans in Reports. Leave off to keep their decisions secret.',
    'bool', 0, 'Game', 'CIVVIS_OPEN_BOOK', 'GameOptions', 216, 0, 0, 0);
 
+-- Like GameSpeeds in SetupParameters.xml, two mutually exclusive rows
+-- write the same game setting. A network host opts in. In the staging
+-- room the regular GameOptions section is available on every platform.
+INSERT INTO Parameters
+  (ParameterId, Name, Description, Domain, DefaultValue, ConfigurationGroup,
+   ConfigurationId, GroupId, SortIndex, SupportsSinglePlayer, SupportsHotSeat)
+VALUES
+  ('CivvisNetworkLineup', 'Choose AI', 'Experimental multiplayer. Choose CIVVIS strategies for Computer slots, then set CIVVIS bonuses. Civ VI handles orders. The desktop app stays off.',
+   'CivvisLineups', 'firaxis', 'Game', 'CIVVIS_LINEUP', 'GameOptions', 45, 0, 0);
+
 INSERT INTO ParameterDependencies
   (ParameterId, ConfigurationGroup, ConfigurationId, Operator, ConfigurationValue)
 VALUES
   ('CivvisLineup',   'Game', 'WORLD_BUILDER', 'NotEquals', 1),
+  ('CivvisNetworkLineup', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
+  ('CivvisNetworkLineup', 'Game', 'RULESET', 'Exists', 'RULESET_STANDARD,RULESET_EXPANSION_1,RULESET_EXPANSION_2'),
   ('CivvisOpenBook', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
   ('CivvisOpenBook', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis');
 

@@ -267,9 +267,7 @@ fn install_selector_modifier(game: &mut Game) {
             "abilities": ["public_engineering"]
         }
     }));
-    let mut rules = (*game.rules).clone();
-    rules.modifiers = Rules::from_values(files).unwrap().modifiers;
-    game.rules = Arc::new(rules);
+    game.edit_rules().modifiers = Rules::from_values(files).unwrap().modifiers.clone();
 }
 
 fn add_product_host(game: &mut Game, city: u32) {
@@ -811,9 +809,7 @@ fn runtime_unit_wounded_sight_modifier_tracks_health_and_cache() {
             "requirements": {"all": [{"unit_wounded": true}]}
         }
     }));
-    let mut rules = (*game.rules).clone();
-    rules.modifiers = Rules::from_values(files).unwrap().modifiers;
-    game.rules = Arc::new(rules);
+    game.edit_rules().modifiers = Rules::from_values(files).unwrap().modifiers.clone();
 
     let warrior = game
         .player_unit_ids(0)
@@ -1238,4 +1234,257 @@ fn ignore_shores_modifiers_apply_to_amphibious_redcoat_norway_phoenicia_and_indo
     assert_eq!(game.unit_step_cost(warrior, land, coast), 1.0);
     assert_eq!(game.unit_step_cost(settler, land, coast), 1.0);
     assert_eq!(game.unit_step_cost(ram, land, coast), 1.0);
+}
+
+/// `ADJUST_UNIT_IGNORE_RIVERS` (`amphibious_bonus_ignore_rivers` on Amphibious,
+/// `mod_ignore_crossing_rivers_cost` on Helicopter, and runtime `ignore_rivers`
+/// attachments) waives both river-crossing movement cost and melee river penalty.
+#[test]
+fn ignore_rivers_modifiers_waive_movement_and_combat_river_penalties() {
+    let mut game = Game::new_full(2, 20, 14, 86_120, 100, 0, false);
+    game.map.clear_rivers();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.road = 0;
+        tile.district = None;
+        tile.wonder = None;
+    }
+    let from = *game
+        .map
+        .tiles
+        .keys()
+        .find(|pos| !game.nbrs(**pos).is_empty())
+        .unwrap();
+    let to = game.nbrs(from)[0];
+    let dir_fwd = game.map.direction_to(from, to).unwrap();
+    let dir_rev = game.map.direction_to(to, from).unwrap();
+    game.map.tiles.get_mut(&from).unwrap().river_edges[dir_fwd] = true;
+    game.map.tiles.get_mut(&to).unwrap().river_edges[dir_rev] = true;
+    assert!(game.crosses_river(from, to));
+
+    // Plain Swordsman pays the river crossing cost and faces +5 river defense.
+    let swordsman = game.spawn_unit("swordsman", 0, from);
+    let defender = game.spawn_unit("swordsman", 1, to);
+    assert!(game.unit_step_cost(swordsman, from, to) > 1.0);
+    let (_, def_with_river) = game.melee_exchange_strengths(swordsman, defender).unwrap();
+
+    // Helicopter inherits `mod_ignore_crossing_rivers_cost` from data/modifiers.json
+    // and crosses the river for flat 1.0 MP (without hardcoded unit flags).
+    let heli = game.spawn_unit("helicopter", 0, from);
+    assert_eq!(game.unit_step_cost(heli, from, to), 1.0);
+
+    // Runtime `ignore_rivers` bundle (without `amphibious`) waives BOTH the
+    // river movement cost and the +5 melee river combat defense penalty.
+    let files = Rules::shipped_values_with(json!({
+        "runtime_river_waiver": {
+            "collection": "player_units",
+            "effects": {"ignore_rivers": 1},
+            "requirements": {"all": [{"unit_kind": "swordsman"}]}
+        }
+    }));
+    game.edit_rules().modifiers = Rules::from_values(files).unwrap().modifiers.clone();
+    game.attach_modifier_to_player(0, "runtime_river_waiver")
+        .unwrap();
+    assert_eq!(game.unit_step_cost(swordsman, from, to), 1.0);
+    let (_, def_waived) = game.melee_exchange_strengths(swordsman, defender).unwrap();
+    assert!(
+        (def_with_river - def_waived - 5.0).abs() < 1e-6,
+        "runtime ignore_rivers must waive +5 river defense: {def_with_river} vs {def_waived}"
+    );
+    game.detach_modifier_from_player(0, "runtime_river_waiver");
+
+    // Amphibious promotion carries `amphibious_bonus_ignore_rivers` from catalog.
+    game.units
+        .get_mut(&swordsman)
+        .unwrap()
+        .promotions
+        .insert(crate::name!("amphibious"));
+    assert_eq!(game.unit_step_cost(swordsman, from, to), 1.0);
+    let (_, def_amphib) = game.melee_exchange_strengths(swordsman, defender).unwrap();
+    assert!((def_with_river - def_amphib - 5.0).abs() < 1e-6);
+}
+
+/// All six imported `ADJUST_UNIT_POST_COMBAT_YIELD` bundles fire accurately in
+/// combat resolution with exact game-speed scaling and zero double-counting:
+/// Mandekalu Cavalry (100% Gold), Rough Rider (50% Culture on home continent),
+/// Boarding (100% Gold vs sea only), Nihang Trehsool Mukh (50% Faith), Native
+/// Conquest (50% Gold vs earlier-era units), and Georgia/Tamar (50% Faith).
+#[test]
+fn post_combat_yield_modifiers_award_from_catalog_without_double_counting() {
+    let (mut game, cap) = game_with_city(86_121);
+    let home_pos = game.cities[&cap].pos;
+    let home_cont = game.map.tiles[&home_pos].continent;
+    let found_abroad = game
+        .map
+        .tiles
+        .iter()
+        .find(|(_, tile)| {
+            tile.continent != home_cont && tile.terrain != "coast" && tile.terrain != "ocean"
+        })
+        .map(|(&pos, _)| pos);
+    let abroad_pos = match found_abroad {
+        Some(pos) => pos,
+        None => {
+            let p = game.nbrs(home_pos)[0];
+            game.map.tiles.get_mut(&p).unwrap().continent =
+                Some(home_cont.unwrap_or(0).wrapping_add(1));
+            p
+        }
+    };
+
+    let victim_land_id = game.spawn_unit("warrior", 1, home_pos);
+    let victim_land = game.units[&victim_land_id].clone();
+    let victim_abroad_id = game.spawn_unit("warrior", 1, abroad_pos);
+    let victim_abroad = game.units[&victim_abroad_id].clone();
+    let victim_sea_id = game.spawn_unit("galley", 1, home_pos);
+    let victim_sea = game.units[&victim_sea_id].clone();
+
+    let land_str = game.strength_a_kill_pays_on(&victim_land);
+    let sea_str = game.strength_a_kill_pays_on(&victim_sea);
+
+    // 1. Mandekalu Cavalry: 100% of defeated CS as Gold (exact once, not 200%).
+    game.players[0].civ = "Mali".to_string();
+    let mandekalu_id = game.spawn_unit("mandekalu_cavalry", 0, home_pos);
+    let mandekalu = game.units[&mandekalu_id].clone();
+    let g0 = game.players[0].gold;
+    game.kill_rewards(&mandekalu, &victim_land);
+    assert_eq!(game.players[0].gold - g0, game.one_time_yield(land_str));
+
+    // 2. Rough Rider: 50% Culture on home continent, 0 abroad.
+    game.players[0].civ = "America".to_string();
+    let rr_id = game.spawn_unit("rough_rider", 0, home_pos);
+    let rr = game.units[&rr_id].clone();
+    let c0 = game.players[0].civic_overflow;
+    game.kill_rewards(&rr, &victim_land);
+    assert_eq!(
+        game.players[0].civic_overflow - c0,
+        game.one_time_yield(land_str * 0.5)
+    );
+    let c1 = game.players[0].civic_overflow;
+    game.kill_rewards(&rr, &victim_abroad);
+    assert_eq!(game.players[0].civic_overflow, c1);
+
+    // 3. Boarding promotion: 100% Gold vs DOMAIN_SEA only, 0 vs land.
+    let sub_id = game.spawn_unit("privateer", 0, home_pos);
+    game.units
+        .get_mut(&sub_id)
+        .unwrap()
+        .promotions
+        .insert(crate::name!("boarding"));
+    let sub = game.units[&sub_id].clone();
+    let g1 = game.players[0].gold;
+    game.kill_rewards(&sub, &victim_sea);
+    assert_eq!(game.players[0].gold - g1, game.one_time_yield(sea_str));
+    let g2 = game.players[0].gold;
+    game.kill_rewards(&sub, &victim_land);
+    assert_eq!(game.players[0].gold, g2);
+
+    // 4. Nihang Trehsool Mukh: 50% Faith.
+    let nihang_id = game.spawn_unit("nihang", 0, home_pos);
+    game.units
+        .get_mut(&nihang_id)
+        .unwrap()
+        .promotions
+        .insert(crate::name!("trehsool_mukh"));
+    let nihang = game.units[&nihang_id].clone();
+    let f0 = game.players[0].faith;
+    game.kill_rewards(&nihang, &victim_land);
+    assert_eq!(
+        game.players[0].faith - f0,
+        game.one_time_yield(land_str * 0.5)
+    );
+
+    // 5. Native Conquest policy: 50% Gold when attacker's era > defeated unit's era.
+    game.players[0].civ = "Rome".to_string();
+    game.players[0]
+        .policies
+        .insert(crate::name!("native_conquest"));
+    game.players[0].techs.insert(crate::name!("iron_working")); // Classical (> Ancient warrior)
+    let knight_id = game.spawn_unit("knight", 0, home_pos);
+    let knight = game.units[&knight_id].clone();
+    let g3 = game.players[0].gold;
+    game.kill_rewards(&knight, &victim_land);
+    assert_eq!(
+        game.players[0].gold - g3,
+        game.one_time_yield(land_str * 0.5)
+    );
+    game.players[0]
+        .policies
+        .remove(&crate::name!("native_conquest"));
+
+    // 6. Georgia / Tamar (`trait_leader_faith_kills`): exact 50% Faith, not 100%.
+    game.players[0].civ = "Georgia".to_string();
+    let f1 = game.players[0].faith;
+    game.kill_rewards(&knight, &victim_land);
+    assert_eq!(
+        game.players[0].faith - f1,
+        game.one_time_yield(land_str * 0.5)
+    );
+}
+
+/// Matterhorn (`ABILITY_ALPINE_TRAINING`) and Mount Everest (`ABILITY_ALTITUDE_TRAINING`)
+/// flow from `GameModifiers` -> `data/features.json` `contextual_modifiers` ->
+/// `data/modifiers.json`: stepping adjacent grants the persistent ability to the
+/// exact `TypeTags` classes, persists after moving away, waives hill movement cost,
+/// and applies Matterhorn's +3 hill combat strength from `alpine_training_combat_hills`.
+#[test]
+fn matterhorn_and_everest_catalog_modifiers_grant_persistent_training() {
+    let mut game = Game::new_full(2, 24, 16, 86_122, 100, 0, false);
+    game.map.clear_rivers();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.road = 0;
+        tile.district = None;
+        tile.wonder = None;
+    }
+    let matterhorn = (6, 6);
+    let everest = (16, 6);
+    game.map.tiles.get_mut(&matterhorn).unwrap().feature = Some(crate::name!("matterhorn"));
+    game.map.tiles.get_mut(&everest).unwrap().feature = Some(crate::name!("mount_everest"));
+    let far_flat = (11, 11);
+    let far_hill = game.nbrs(far_flat)[0];
+    game.map.tiles.get_mut(&far_hill).unwrap().hills = true;
+
+    let warrior = game.spawn_unit("warrior", 0, far_flat);
+    let missionary = game.spawn_unit("missionary", 0, far_flat);
+    assert_eq!(game.unit_step_cost(warrior, far_flat, far_hill), 2.0);
+    assert_eq!(game.unit_step_cost(missionary, far_flat, far_hill), 2.0);
+    assert_eq!(
+        game.wonder_ground_strength(&game.units[&warrior], far_hill),
+        0.0
+    );
+
+    // Step Warrior & Missionary beside Matterhorn, then move back far away.
+    let beside_m = game.nbrs(matterhorn)[0];
+    game.relocate(warrior, beside_m);
+    game.relocate(warrior, far_flat);
+    game.relocate(missionary, beside_m);
+    game.relocate(missionary, far_flat);
+
+    // Warrior persists ABILITY_ALPINE_TRAINING: 1 MP on Hills + +3 CS on Hills, 0 on flat.
+    assert_eq!(game.unit_step_cost(warrior, far_flat, far_hill), 1.0);
+    assert_eq!(
+        game.wonder_ground_strength(&game.units[&warrior], far_hill),
+        3.0
+    );
+    assert_eq!(
+        game.wonder_ground_strength(&game.units[&warrior], far_flat),
+        0.0
+    );
+    // Missionary is not in ABILITY_ALPINE_TRAINING's TypeTags: unaffected by Matterhorn.
+    assert_eq!(game.unit_step_cost(missionary, far_flat, far_hill), 2.0);
+
+    // Step Missionary beside Mount Everest, then move far away -> persists ABILITY_ALTITUDE_TRAINING.
+    let beside_e = game.nbrs(everest)[0];
+    game.relocate(missionary, beside_e);
+    game.relocate(missionary, far_flat);
+    assert_eq!(game.unit_step_cost(missionary, far_flat, far_hill), 1.0);
+    assert_eq!(
+        game.wonder_ground_strength(&game.units[&missionary], far_hill),
+        0.0
+    );
 }

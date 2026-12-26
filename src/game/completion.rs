@@ -411,9 +411,12 @@ impl Game {
         } else {
             0.0
         };
-        if science_pct > 0.0 || culture_pct > 0.0 {
+        // `BBG_INITIATION_RITES_FAITH_YIELD_MODIFIER`, a pantheon of the league's.
+        let faith_pct = self.pantheon_effect(pid, crate::name!("unit_production_faith_pct"));
+        if science_pct > 0.0 || culture_pct > 0.0 || faith_pct > 0.0 {
             let cost = self.item_cost(item);
             let player = &mut self.players[pid];
+            player.faith += cost * faith_pct / 100.0;
             player.research_overflow += cost * science_pct / 100.0;
             player.civic_overflow += cost * culture_pct / 100.0;
         }
@@ -569,32 +572,35 @@ impl Game {
         }
     }
 
+    /// The base a new aircraft of `owner`'s takes at `pos`: the city's Aerodrome, a tile beside
+    /// it that takes aircraft, and the City Center last.
+    pub(in crate::game) fn new_aircraft_base(&self, owner: usize, pos: Pos) -> Option<Pos> {
+        let mut bases = Vec::new();
+        if let Some(city_id) = self.city_at(pos) {
+            let city = &self.cities[&city_id];
+            bases.extend(city.districts.iter().filter_map(|(district, position)| {
+                (self.district_is_family(district, crate::name!("aerodrome"))
+                    && self.district_is_active(city, district, *position))
+                .then_some(*position)
+            }));
+        }
+        bases.push(pos);
+        bases.extend(self.nbrs(pos));
+        bases.sort();
+        bases.dedup();
+        bases.sort_by_key_shared(|base| usize::from(*base == pos));
+        bases
+            .into_iter()
+            .find(|base| self.can_air_base_at(owner, *base, None))
+    }
+
     /// Put a new unit at `pos`, or beside it if somebody is in its way. A ship given to a
     /// coastal or a Harbor city lies where that city launches its own.
     pub(super) fn place_new_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> Option<u32> {
         let spec = self.rules.units[kind].clone();
         if spec.domain.as_deref() == Some("air") {
-            let mut bases = Vec::new();
-            if let Some(city_id) = self.city_at(pos) {
-                let city = &self.cities[&city_id];
-                bases.extend(city.districts.iter().filter_map(|(district, position)| {
-                    (self.district_is_family(district, crate::name!("aerodrome"))
-                        && self.district_is_active(city, district, *position))
-                    .then_some(*position)
-                }));
-            }
-            bases.push(pos);
-            bases.extend(self.nbrs(pos));
-            bases.sort();
-            bases.dedup();
-            bases.sort_by_key_shared(|base| usize::from(*base == pos));
-            if let Some(base) = bases
-                .into_iter()
-                .find(|base| self.can_air_base_at(owner, *base, None))
-            {
-                return Some(self.spawn_unit(kind, owner, base));
-            }
-            return None;
+            let base = self.new_aircraft_base(owner, pos)?;
+            return Some(self.spawn_unit(kind, owner, base));
         }
         if spec.domain.as_deref() == Some("sea") {
             if let Some(city) = self

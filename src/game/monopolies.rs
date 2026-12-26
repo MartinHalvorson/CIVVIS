@@ -328,7 +328,7 @@ impl Game {
             return 0;
         }
         let tiles_state_id = self.map.tiles.state_id();
-        if tiles_state_id == 0 || Arc::strong_count(&self.rules) <= 1 {
+        if tiles_state_id == 0 {
             return self.connected_resource_count_for_name_uncached(pid, resource);
         }
         let owned_stamp = self.cities.with_vision_stamps(|stamps| stamps.owned(pid));

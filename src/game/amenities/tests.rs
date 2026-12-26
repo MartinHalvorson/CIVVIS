@@ -53,11 +53,7 @@ fn luxury_candidates_include_both_sides_of_current_deals() {
     let pos = game.units[&settler].pos;
     game.found_city_for(0, pos, None);
     game.map.tiles.get_mut(&pos).unwrap().resource = Some(crate::name!("silk"));
-    Arc::make_mut(&mut game.rules)
-        .resources
-        .get_mut("wine")
-        .unwrap()
-        .tech = Some(crate::name!("rocketry"));
+    game.edit_rules().resources.get_mut("wine").unwrap().tech = Some(crate::name!("rocketry"));
     assert!(!game.resource_visible_to(0, "wine"));
     let items = |names: &[&str]| DealItems {
         resources: names.iter().map(|&name| (name.to_owned(), 1)).collect(),

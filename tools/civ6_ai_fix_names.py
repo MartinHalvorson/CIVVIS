@@ -15,6 +15,14 @@ game (`civ6_control/rivals/play.lua`) supplied the function, so every test passe
     python3 tools/civ6_ai_fix_names.py            # check the scripts against the record
     python3 tools/civ6_ai_fix_names.py --record   # on a Mac with Civ VI: write the record anew
 
+That record does not say which of the two scripts can call a function of the engine. The
+engine gives a city, a unit or a player other functions in the game script than in the
+interface. SiegeTheDay was to open a war against an exposed capital (#10331), but its rule
+asked `read(city, "IsOriginalCapital", false)` in the game script, whose cities cannot say:
+the answer was always no, every test passed, and no such war was ever declared.
+`civ6_ai_fix_interface_only.json` lists all 511 functions the game script lacks everywhere.
+It must ask the interface for them, as it does for `ExposedMembers.CivvisRivalsOriginal`.
+
 A script may call a function some ruleset lacks only if it looks for it first: through
 `read(object, "Name", ...)`, or with a test such as `if object.Name then`. And `WITHOUT`
 below must say what a rival does then: a test that ends the script is worse than none,
@@ -28,6 +36,7 @@ import argparse
 import json
 import re
 import sys
+import textwrap
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -35,6 +44,11 @@ import civ6_env as env  # noqa: E402
 from civ6_control import rivals  # noqa: E402
 
 RECORD = Path(__file__).with_name("civ6_ai_fix_names.json")
+INTERFACE_ONLY = Path(__file__).with_name("civ6_ai_fix_interface_only.json")
+#: The game ships the symbols of its engine, the functions of each script object among them.
+SYMBOLS = "DLC/Expansion2/Binaries/Win64/GameCore_XP2_FinalRelease.map"
+#: The game script has these under another symbol. We saw them there in the running game.
+ELSEWHERE = {"GetMoveToPath", "GetNumPolicySlots"}
 PARTS = {"b": "GameCore_Base.dll", "r": "GameCore_XP1.dll", "g": "GameCore_XP2.dll", "a": "Civ6_Exe_Child"}
 RULESETS = {"b": "the standard rules", "r": "Rise and Fall", "g": "Gathering Storm"}
 GAMEPLAY, INTERFACE = "CivvisRivals.lua", "CivvisReport.lua"
@@ -59,6 +73,19 @@ WITHOUT = {
     "IsFullyPowered": "no power project is ordered",
     "IsFullyPoweredByActiveProject": "no power project is renewed",
     "IsHotseat": "the gameplay script reads the setting GAME_MODE instead",
+    "GetGovernors": "there are no Governors in the standard rules, so Governor steering is a no-op",
+    "GetGovernorPoints": "there are no Governors in the standard rules",
+    "GetGovernorPointsSpent": "there are no Governors in the standard rules",
+    "CanAppoint": "there are no Governors in the standard rules",
+    "CanAppointGovernor": "checked optionally when present; CanEverAppointGovernor and CanAppoint guard appointment",
+    "CanEverAppointGovernor": "there are no Governors in the standard rules",
+    "HasGovernor": "there are no Governors in the standard rules",
+    "GetGovernor": "there are no Governors in the standard rules",
+    "CanEarnPromotion": "there are no Governors in the standard rules",
+    "CanAssignGovernor": "there are no Governors in the standard rules",
+    "GetAssignedCity": "there are no Governors in the standard rules",
+    "GetAssignedGovernor": "there are no Governors in the standard rules",
+    "GetNeutralizedTurns": "there are no Governors in the standard rules",
 }
 #: Came to Civ VI together: a script that has looked for the second may call the first.
 TOGETHER = {"GetCoastalLowlandType": "IsProtected"}
@@ -102,7 +129,23 @@ def faults(files: dict[str, str], record: dict[str, str]) -> list[str]:
                              f"{', '.join(lacks)} does not have it{only}" if not looks else
                              f"{script} looks for {name} first, but WITHOUT does not say what a rival does under "
                              f"{', '.join(lacks)}, which does not have it{only}")
+    # Observe.lua is part of both scripts, and the game script has the interface's copy look.
+    observe = Path(rivals.__file__).with_name("Observe.lua").read_text().strip()
+    absent = set(json.loads(INTERFACE_ONLY.read_text()))
+    found += [f"{GAMEPLAY} calls {name}, which only the interface has: no object of the game script knows it, and "
+              "read() then gives its fallback every time. Ask through ExposedMembers"
+              for name in calls(files[GAMEPLAY].replace(observe, "")) if name in absent]
     return found
+
+
+def interface_only() -> list[str]:
+    """What the engine offers only to interface scripts: `?lIsOriginalCapital@ICity@Lua@Cache@GameCore@@…` is the
+    interface's, `?lGetOwner@ICity@Lua@GameCore@@…` the game script's."""
+    sides: dict[bool, set[str]] = {True: set(), False: set()}
+    text = (env.assets_dir() / SYMBOLS).read_text(errors="replace")
+    for name, cached in re.findall(r"\?l([A-Z]\w*)@I\w+@(?:XP[12]@)?Lua@(Cache@)?GameCore@@", text):
+        sides[bool(cached)].add(name)
+    return sorted(sides[True] - sides[False] - ELSEWHERE)
 
 
 def words(path: Path) -> set[str]:
@@ -124,6 +167,8 @@ def main() -> int:
     files = rivals.files()
     if options.record:
         RECORD.write_text(json.dumps(recorded(files), indent=0, sort_keys=True) + "\n")
+        lines = textwrap.wrap(", ".join(f'"{name}"' for name in interface_only()), 150)
+        INTERFACE_ONLY.write_text("[\n" + "\n".join(lines) + "\n]\n")
     found = faults(files, json.loads(RECORD.read_text()))
     print("\n".join(found) or f"CIVVIS AI fix: Civ VI has all {len(json.loads(RECORD.read_text()))} functions the scripts call.")
     return 1 if found else 0
