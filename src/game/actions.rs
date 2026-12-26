@@ -4054,6 +4054,7 @@ impl Game {
                 | Action::PlunderTradeRoute { unit }
                 | Action::AirRebase { unit, .. }
                 | Action::Paradrop { unit, .. }
+                | Action::Jump { unit, .. }
                 | Action::AirPatrol { unit, .. } => {
                     sim_moves.insert(*unit, 0.0);
                 }
