@@ -601,14 +601,7 @@ impl AdvancedAi {
             self.advanced_envoys(g, pid, plan.strategy, denied_rival);
             self.advanced_secret_society(g, pid, plan.strategy);
         }
-        // Spend Governor Titles against the same strategic plan before the
-        // baseline ancillary pass can dilute them across empty cities.
-        // A launch exchange must precede title operations: the native bridge
-        // retains a reciprocal assignment pair only before any title operation.
-        if !self.relocate_pingala_for_launch(g, pid, plan) {
-            self.strategic_governors(g, pid, plan);
-            self.relocate_governors_for_dividends(g, pid, plan);
-        }
+        self.plan_governors(g, pid, plan);
         // Keep the mature ancillary systems: governments, policies, beliefs,
         // religions, and envoys. Research is already selected.
         // Under the live bridge's envoy cap, what the bounded pass left

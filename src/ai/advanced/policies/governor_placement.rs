@@ -242,7 +242,7 @@ impl AdvancedAi {
             return;
         };
         if state.disabled_until > g.turn
-            || g.turn < state.assigned_turn.saturating_add(10)
+            || !self.governor_can_move_after(g, pid, "amani", 10)
             || !g.cities.get(&cur_city).is_some_and(|c| c.owner != pid)
         {
             return;
@@ -302,7 +302,7 @@ impl AdvancedAi {
             return;
         };
         if state.disabled_until > g.turn
-            || g.turn < state.assigned_turn.saturating_add(12)
+            || !self.governor_can_move_after(g, pid, "pingala", 12)
             || !state.promotions.contains("curator")
             || !g
                 .cities
@@ -354,7 +354,7 @@ impl AdvancedAi {
             return;
         };
         if state.disabled_until > g.turn
-            || g.turn < state.assigned_turn.saturating_add(12)
+            || !self.governor_can_move_after(g, pid, "magnus", 12)
             || !state.promotions.contains("vertical_integration")
             || !g.cities.get(&cur_city).is_some_and(|c| {
                 c.owner == pid
