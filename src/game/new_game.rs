@@ -343,6 +343,7 @@ impl GameOptions {
             droughts: Vec::new(),
             fires: Vec::new(),
             black_swans: Vec::new(),
+            lost_wonders: CowSet::new(),
             retired_great_people: CowSet::new(),
             great_person_offer_costs: CowMap::new(),
             pending_deals: Vec::new(),

@@ -1951,6 +1951,7 @@ impl Game {
                     self.restore_other_defending_districts(city_id);
                 }
                 if let Some(wonder) = wonder {
+                    self.lose_wonder(wonder);
                     self.cities
                         .get_mut(&city_id)
                         .unwrap()

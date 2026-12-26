@@ -2011,8 +2011,33 @@ fn razing_removes_the_city_and_triples_capture_grievances() {
         .unwrap();
     let city = g.found_city_for(1, position, Some("Outpost".to_string()));
     let claimed = g.cities[&city].owned_tiles.clone();
+    let site = *claimed.iter().find(|at| **at != position).unwrap();
+    let pyramids = crate::name!("pyramids");
+    let owned = g.cities.get_mut(&city).unwrap();
+    owned.wonders.insert(pyramids, site);
+    let ground = g.map.tiles.get_mut(&site).unwrap();
+    ground.wonder = Some(pyramids);
+    let farm = *claimed
+        .iter()
+        .find(|at| **at != position && **at != site)
+        .unwrap();
+    let field = g.map.tiles.get_mut(&farm).unwrap();
+    (field.improvement, field.improvement_owner) = (Some(crate::name!("farm")), Some(1));
+    field.road = 2;
     g.capture_city(city, 0);
+    assert_eq!(
+        g.map.tiles[&farm].improvement_owner,
+        Some(0),
+        "an improvement is whoever has the land's"
+    );
     g.do_raze_city(0, city).unwrap();
+    assert_eq!(g.map.tiles[&farm].improvement, None);
+    assert_eq!(g.map.tiles[&farm].road, 2, "the road stays");
+
+    // Bydgoszcz, `civvis-t12-20261211T181948Z`: its two Wonders were gone from
+    // their plots, and no city was offered either again.
+    assert_eq!(g.map.tiles[&site].wonder, None, "bare ground");
+    assert!(g.wonder_built("pyramids"), "and nobody builds it again");
 
     assert!(!g.cities.contains_key(&city));
     assert_eq!(g.city_at(position), None);

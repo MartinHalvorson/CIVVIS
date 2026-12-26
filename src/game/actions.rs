@@ -1643,6 +1643,9 @@ impl Game {
             if removes {
                 t.feature = None;
             }
+            if !excavates_artifact {
+                self.note_improved_abroad(pid, at);
+            }
             self.note_built_on_resource(pid, Name::new(imp), at);
         }
         let mu = self.units.get_mut(&uid).unwrap();
@@ -2921,6 +2924,7 @@ impl Game {
         }
         let position = self.units[&uid].pos;
         self.map.tiles.get_mut(&position).unwrap().pillaged = false;
+        self.forget_the_temple_of_artemis(position);
         let builder = self.units.get_mut(&uid).unwrap();
         builder.moves_left = 0.0;
         builder.acted = true;

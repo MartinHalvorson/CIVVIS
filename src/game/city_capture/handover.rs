@@ -121,7 +121,15 @@ impl Game {
         city.owner = owner;
         city.keepsakes.missed = missed;
         for held in &city.owned_tiles {
-            self.map.tiles.get_mut(held).unwrap().still_walked = false;
+            let tile = self.map.tiles.get_mut(held).unwrap();
+            tile.still_walked = false;
+            // An improvement is whoever has the land's.
+            tile.improvement_owner = tile.improvement.map(|_| owner);
+        }
+        for player in self.players.iter_mut() {
+            player
+                .artemis_outlived
+                .retain(|kept| !city.owned_tiles.contains(kept));
         }
         city.queue.clear();
         city.production_progress

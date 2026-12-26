@@ -48,6 +48,7 @@ impl Game {
             }
             let claimed = self.map.tiles.get_mut(&position).unwrap();
             claimed.change_hands(Some(cid));
+            claimed.improvement_owner = claimed.improvement.map(|_| owner);
             if !self.cities[&cid].owned_tiles.contains(&position) {
                 self.cities
                     .get_mut(&cid)

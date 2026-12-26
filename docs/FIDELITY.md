@@ -11999,6 +11999,61 @@ Not ported: teammates may also renew an alliance before it ends
 (`DIPLOACTION_RENEW_ALLIANCE`, `RequiresAllianceSoonToEnd`). How soon is in the
 game's code and not in its data, so here they sign again once it has run out.
 
+## A Mound on a city-state's land (2026-12-26)
+
+A Suzerain's Builders may improve its city-state's land. `MOUND_AMENITY_MAX_ONE`,
+`MOUND_AMENITY_MAX_TWO` and `SKI_RESORT_AMENITY` are the three rows of an
+improvement that pay a `COLLECTION_OWNER_CITY`, the city of the improvement's
+owner. On a city-state's plot the builder has no city, and the host pays the
+builder's Capital. The engine paid the city-state.
+
+Seven Capitals had such a Mound in the last 1,200 logged games. Between them they
+show 49 different stands of Mounds at home and abroad, and all 49 agree with this:
+
+- The Capital counts its own Mounds and those on city-states' land together, up to
+  one, or two with Natural History.
+- One goes on counting when the city-state gets another Suzerain, or none.
+- One that is pillaged does not count.
+
+Buda had no Mound and got its Amenity on the turn after one was made at (21, 27) in
+Granada (`civvis-20261223T050729Z`, turn 131). Angkor Thom lost its Amenity when the
+Mound in Jakarta was pillaged and had it again within the turn that another was made
+in Valletta (`civvis-20261223T060358Z`, turns 146 and 164).
+
+`Player::improved_abroad` lists the plots. No logged game has a Ski Resort on a
+city-state's land, so that rests on the row alone. The other improvements'
+Amenities are the improvement's own (`COLLECTION_OWNER`) and stay with the city
+that has the plot.
+
+## A Wonder razed or drowned (2026-12-26)
+
+A World Wonder goes when its city is razed or the sea covers its plot. The engine
+forgot one that drowned, so another city could build it again, and left the ruins
+of a razed one standing on its plot, where nothing else could go.
+
+The logs of 1,200 games hold 150 Wonders of ours that went, 75 razed and 75 drowned.
+All 150 left bare ground. None was in any city's list of builds again, on 5,168
+turns. `Game::lost_wonders` remembers them now, and the plot is free.
+
+**What else a razing takes.** The city's improvements go with it, 89 of 89 on the
+plots of the last 14 cities of ours that were razed with a Wonder. The engine left
+them. Resources (60), features (66) and roads (106) stay, and so they do here.
+
+**The Temple of Artemis leaves its Amenities.** Thirteen of the 150 were Temples of
+Artemis. A Camp, Pasture or Plantation that had the Temple's Amenity kept it in 17
+cities, and one made nearby afterwards had none in 5: 692 of 692 readings. The host
+asks whether the Temple is near when one of the two is built, and not when the Temple
+goes. It asks again on a repair: Évora's Camp paid for 25 turns after the Temple had
+drowned, was pillaged, and paid nothing once repaired, for 57 turns
+(`civvis-t12-20261215T174136Z`, turns 164, 189 and 195). No other Wonder's effect hangs on somebody else's improvement in
+this way: the rows of the Colosseum and the Statue of Liberty are their own.
+`Player::artemis_outlived` lists the plots.
+
+**An improvement is whoever has the land's.** The host names the new owner as its
+owner when the land passes: all 477 plots that came to us in 250 games, and no
+reading of anybody's went back. So a Mound in a city-state that somebody conquers
+stops paying its builder. `tile.improvement_owner` kept the builder.
+
 ## Whose Amenity the Temple of Artemis and Pamukkale give (2026-12-25)
 
 **Temple of Artemis.** The rows (`TEMPLE_ARTEMIS_CAMP_AMENITY` and its Pasture

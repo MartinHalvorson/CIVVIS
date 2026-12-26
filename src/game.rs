@@ -9827,6 +9827,17 @@ pub struct Player {
     /// razed has left empty, the last one last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub empty_roster_places: Vec<u16>,
+    /// The plots of other players' land this player's Builders have improved,
+    /// which a Suzerain may do in its city-state. The Amenity of a Mound or a
+    /// Ski Resort there goes to the builder's Capital
+    /// (`Game::amenities_built_abroad`). A plot stays listed; whether it still
+    /// counts is asked of the plot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub improved_abroad: Vec<Pos>,
+    /// The improved plots that had an Amenity of the Temple of Artemis when it
+    /// was razed or drowned. They keep it; an improvement made later has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artemis_outlived: Vec<Pos>,
     #[serde(default)]
     pub era_score: i64,
     #[serde(default)]
@@ -10097,6 +10108,8 @@ impl Player {
             underbuilt_districts: None,
             district_families_finished_now: Vec::new(),
             empty_roster_places: Vec::new(),
+            improved_abroad: Vec::new(),
+            artemis_outlived: Vec::new(),
             era_score: 0,
             era_score_baseline: 0,
             normal_age_threshold: 12,
@@ -12581,6 +12594,9 @@ pub struct Game {
     /// what of each is still going on (`game/black_swan.rs`). Empty in every
     /// game nobody struck one on.
     pub black_swans: Vec<BlackSwan>,
+    /// World Wonders razed with their city or drowned by the rising sea. Their
+    /// ground is bare and nobody may build them again.
+    pub lost_wonders: CowSet<Name>,
     /// Retired named Great People leave the global market permanently.
     pub retired_great_people: CowSet<String>,
     /// Recruitment price fixed when each named person enters the market.
@@ -15306,7 +15322,7 @@ impl Game {
         let mut cache = self.vision.borrow_mut();
         cache
             .wonders(stamp, || {
-                let mut built: BTreeSet<Name> = BTreeSet::new();
+                let mut built: BTreeSet<Name> = self.lost_wonders.iter().copied().collect();
                 for city in self.cities.values() {
                     built.extend(city.wonders.keys().cloned());
                 }
@@ -15325,7 +15341,7 @@ impl Game {
         let mut cache = self.vision.borrow_mut();
         cache
             .wonders(stamp, || {
-                let mut built: BTreeSet<Name> = BTreeSet::new();
+                let mut built: BTreeSet<Name> = self.lost_wonders.iter().copied().collect();
                 for city in self.cities.values() {
                     built.extend(city.wonders.keys().cloned());
                 }
