@@ -102,8 +102,7 @@ fn every_source_adds_its_copies() {
     assert_eq!(counts(&game), [1, 2, 4], "pillaged");
     game.turn += 5;
     assert_eq!(counts(&game), [1, 2, 3], "the deals ran out");
-    let own = game.luxuries_of_their_own(0);
-    assert_eq!(own.into_iter().collect::<Vec<_>>(), [(Name::new(SILK), 2)]);
+    assert_eq!(game.luxuries_of_their_own(0), [Name::new(SILK)]);
 }
 
 /// The kinds an empire enjoys were counted apart from its copies, and one from
@@ -154,6 +153,23 @@ fn amani_shares_one_copy_with_a_seat_that_has_none() {
     assert_eq!(copies(&game), (1, true), "no second one");
     sell(&mut game, 0, 1, SILK, 1);
     assert_eq!(copies(&game), (1, true), "their own is gone");
+}
+
+/// The host's count is the whole of it, also for a seat that has sold a copy
+/// it no longer has.
+#[test]
+fn the_host_counts_a_copy_owed_as_none() {
+    let (mut game, _) = board();
+    let silk = Name::new(SILK);
+    sell(&mut game, 0, 1, SILK, 1);
+    assert_eq!(game.resource_access_count(0, SILK), 0);
+    game.observe_luxuries(0, &BTreeMap::from([(silk, 2)]));
+    game.board_written();
+    assert_eq!(game.resource_access_count(0, SILK), 2);
+    assert!(enjoys(&game, 0, SILK));
+    game.observe_luxuries(0, &BTreeMap::new());
+    game.board_written();
+    assert_eq!(game.resource_access_count(0, SILK), 0);
 }
 
 /// What a seat has connected is kept by its tiles and cities, so a board that

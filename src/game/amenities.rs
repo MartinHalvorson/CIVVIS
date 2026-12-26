@@ -686,9 +686,9 @@ impl Game {
         names: &AmenityNames,
         kind: Name,
         copies: usize,
-        tlatoani: Option<&BTreeMap<Name, i32>>,
+        tlatoani: Option<&[Name]>,
     ) -> Helping {
-        let his = tlatoani.is_some_and(|own| own.contains_key(&kind));
+        let his = tlatoani.is_some_and(|own| own.contains(&kind));
         let more = if his { 2 } else { 0 };
         Helping {
             cities: self.cities_served(names, kind) * copies + more,
@@ -698,7 +698,7 @@ impl Game {
 
     /// Gifts for the Tlatoani: "Luxury resources in his territory provide an
     /// Amenity to 2 extra cities". `None` for anybody but Montezuma.
-    fn luxuries_for_the_tlatoani(&self, pid: usize) -> Option<BTreeMap<Name, i32>> {
+    fn luxuries_for_the_tlatoani(&self, pid: usize) -> Option<Vec<Name>> {
         self.has_ability(pid, "gifts_for_the_tlatoani")
             .then(|| self.luxuries_of_their_own(pid))
     }
@@ -840,7 +840,7 @@ impl Game {
                 } else {
                     1_usize
                 };
-            helpings.push(self.helping(names, luxury, copies, tlatoani.as_ref()));
+            helpings.push(self.helping(names, luxury, copies, tlatoani.as_deref()));
         }
         // Where every luxury reaches every city, no city's need matters.
         let mut all = helpings.iter();
@@ -945,7 +945,7 @@ impl Game {
                     && self.grants_city_state_unique_bonus(pid, "Buenos Aires");
             let new_kind = || !self.amenity_kinds(pid).contains(&resource);
             let own = self.luxuries_for_the_tlatoani(pid);
-            let newly_his = || own.is_some_and(|own| !own.contains_key(&resource));
+            let newly_his = || own.is_some_and(|own| !own.contains(&resource));
             if counts && (new_kind() || newly_his()) {
                 return None;
             }
@@ -1007,7 +1007,7 @@ impl Game {
         } else {
             let tlatoani = self.luxuries_for_the_tlatoani(pid);
             let kinds = self.amenity_kinds(pid);
-            let helping = |&luxury| self.helping(names, luxury, 1, tlatoani.as_ref());
+            let helping = |&luxury| self.helping(names, luxury, 1, tlatoani.as_deref());
             let helpings: Vec<_> = kinds.iter().map(helping).collect();
             if helpings.iter().all(|helping| helping.cities >= new_count) {
                 helpings.len() as i64

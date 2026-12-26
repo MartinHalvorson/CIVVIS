@@ -300,12 +300,12 @@ fn the_tlatoani_counts_the_luxuries_of_his_own() {
     game.players.push(Player::new(minor, "Zanzibar", true));
     game.players[0].envoys.push((minor, 3));
     game.board_written();
-    let own = |game: &Game| -> Vec<Name> { game.luxuries_of_their_own(0).into_keys().collect() };
+    let own = |game: &Game| game.luxuries_of_their_own(0);
     assert_eq!(game.empire_luxuries(0), 3, "Cinnamon and Cloves besides");
     assert_eq!(own(&game), [crate::name!("silk")]);
     let helping = |game: &Game, luxury: Name, copies: usize| {
         let own = game.luxuries_for_the_tlatoani(0);
-        let helping = game.helping(AmenityNames::get(), luxury, copies, own.as_ref());
+        let helping = game.helping(AmenityNames::get(), luxury, copies, own.as_deref());
         (helping.cities, helping.again)
     };
     assert_eq!(helping(&game, crate::name!("silk"), 1), (6, false));

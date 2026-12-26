@@ -101,7 +101,14 @@ impl Game {
         for (luxury, copies) in self.merchant_luxuries(seat) {
             besides.add(luxury, copies);
         }
-        self.each_traded_resource(seat, |resource, copies| besides.add(resource, copies));
+        for (given, got) in self.running_deals(seat) {
+            for (resource, copies) in &given.resources {
+                besides.add(Name::new(resource), -copies);
+            }
+            for (resource, copies) in &got.resources {
+                besides.add(Name::new(resource), *copies);
+            }
+        }
         Holdings {
             game: self,
             seat,
@@ -151,42 +158,38 @@ impl Game {
         self.connected_resources(seat).of(Name::new(resource))
     }
 
-    /// The luxuries the seat holds on land of its own or from a Great Merchant,
-    /// each with its copies less those traded away. What a city-state or a deal
+    /// The luxuries the seat still has a copy of from land of its own or from
+    /// a Great Merchant, after what it traded away. What a city-state or a deal
     /// brings is not among them.
-    pub(super) fn luxuries_of_their_own(&self, seat: usize) -> BTreeMap<Name, i32> {
-        let mut own = Copies::default();
-        for &(kind, copies) in &self.connected_resources(seat).0 {
-            own.add(kind, copies);
-        }
+    pub(super) fn luxuries_of_their_own(&self, seat: usize) -> Vec<Name> {
+        let land = self.connected_resources(seat);
+        let luxuries = land.0.iter().filter(|(kind, _)| self.is_luxury(*kind));
+        let mut own = Copies(luxuries.copied().collect());
         for (luxury, copies) in self.merchant_luxuries(seat) {
             own.add(luxury, copies);
         }
-        self.each_traded_resource(seat, |resource, copies| own.add(resource, copies.min(0)));
-        let mut own: BTreeMap<Name, i32> = own.0.into_iter().collect();
-        own.retain(|&kind, copies| *copies > 0 && self.is_luxury(kind));
-        own
-    }
-
-    /// Every resource a running deal brings the seat, and with a minus every
-    /// one it takes.
-    fn each_traded_resource(&self, seat: usize, mut found: impl FnMut(Name, i32)) {
-        for deal in &self.active_trade_deals {
-            let (given, got) = if deal.ends <= self.turn {
-                continue;
-            } else if deal.from == seat {
-                (&deal.offer, &deal.request)
-            } else if deal.to == seat {
-                (&deal.request, &deal.offer)
-            } else {
-                continue;
-            };
-            for (items, sign) in [(given, -1), (got, 1)] {
-                for (resource, copies) in &items.resources {
-                    found(Name::new(resource), sign * copies);
-                }
+        for (given, _) in self.running_deals(seat) {
+            for (resource, copies) in &given.resources {
+                own.add(Name::new(resource), -copies);
             }
         }
+        own.0.retain(|&(_, copies)| copies > 0);
+        own.kinds().collect()
+    }
+
+    /// What each running deal of the seat takes from it, and what it brings.
+    fn running_deals(&self, seat: usize) -> impl Iterator<Item = (&DealItems, &DealItems)> {
+        let running = self.active_trade_deals.iter();
+        let running = running.filter(|deal| deal.ends > self.turn);
+        running.filter_map(move |deal| {
+            if deal.from == seat {
+                Some((&deal.offer, &deal.request))
+            } else if deal.to == seat {
+                Some((&deal.request, &deal.offer))
+            } else {
+                None
+            }
+        })
     }
 
     /// What the seat's cities have connected, seen or not. Kept while the tiles
