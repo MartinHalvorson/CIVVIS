@@ -600,7 +600,7 @@ impl AdvancedAi {
                 Action::TheologicalAttack { unit, target } if *unit == uid => {
                     // `theology-fights-only-to-win`: a fight the mean roll loses
                     // is not taken (see `theology_fight_is_winnable`).
-                    let tf_on = self.theology_fights_only_to_win || self.victory_planning;
+                    let tf_on = self.theology_fights_only_to_win || self.plays_planning_rules();
                     if tf_on && !self.theology_fight_is_winnable(g, uid, *target) {
                         return None;
                     }
@@ -1144,7 +1144,7 @@ impl AdvancedAi {
                     g,
                     pid,
                     uid,
-                    self.base.band_plays_what_it_can_reach || self.victory_planning,
+                    self.base.band_plays_what_it_can_reach || self.plays_planning_rules(),
                 ),
                 _ if is_religious => self.advanced_religious_step(g, pid, uid, religious_offensive),
                 _ => self.credited_military_step(g, pid, uid, plan, decline_settlers),

@@ -26,8 +26,9 @@ do
     local wide = {}
     local function i64(lo, hi)
         if hi < 2097152 then return hi * W + lo end
-        -- Small odd multipliers mix both words without rounding in binary64.
-        local key = (lo * 17 + hi * 91) % 16384
+        -- The sum stays exact in binary64. A prime table size lets the high
+        -- bits affect the slot, including words differing by a power of two.
+        local key = (lo * 17 + hi * 91) % 16381
         local value = wide[key]
         if value and value[1] == lo and value[2] == hi then return value end
         value = {lo, hi}
@@ -43,7 +44,10 @@ do
         return v[2]
     end
     local function words(v)
-        if type(v) == "number" then return v % W, floor(v / W) end
+        if type(v) == "number" then
+            if v < W then return v, 0 end
+            return v % W, floor(v / W)
+        end
         return v[1], v[2]
     end
     N.i64, N.lo, N.hi, N.words = i64, low, high, words
@@ -174,6 +178,7 @@ do
         highMask[x] = band[lo * 256 + 128] + band[hi * 256 + 128] * 256
     end
     local function and32(x, y)
+        if y == 0 or x == 0 then return 0 end
         if y == 572662306 then
             local lo = x % 65536
             return quote[lo] + quote[(x-lo)/65536]*65536
@@ -198,6 +203,7 @@ do
     local function logic64(op, a, b)
         local al, ah = words(a)
         local bl, bh = words(b)
+        if ah == 0 and bh == 0 then return op(al, bl) end
         return i64(op(al, bl), op(ah, bh))
     end
     function N.i64_and(a, b) return logic64(and32, a, b) end
