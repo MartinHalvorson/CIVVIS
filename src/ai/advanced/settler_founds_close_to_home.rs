@@ -32,6 +32,30 @@
 //! set aside for a raider that has moved on.
 //!
 //! With the gene off nothing changes.
+//!
+//! ## `near-home-walk-keeps-its-settler`
+//!
+//! **The finding.** A Settler's turn can be asked for more than once, and on
+//! a turn the walk has no step it goes to the ordinary routine. That routine
+//! judges the walk's site by its own checks (the step's risk, the Settler
+//! lens, the sites it retired for this Settler), sets it aside, names
+//! another and marches there. On the next turn this rule names its own site
+//! again. In 26 Science-shape Deity games of 2026-12-26 (seeds 946000000 to
+//! 946000025) 131 of 253 Settlers changed destination 450 times; 33 of them,
+//! in 20 games, four times or more, over 766 turns between their first and
+//! last change. One (seed 946000022, Settler 354) stepped west for this rule
+//! and back east for the routine every turn from turn 82, and founded on
+//! turn 109, three tiles from where it had stood.
+//!
+//! **The rule.** On a turn the walk ran for a Settler and it does not stand
+//! on its site, the ordinary routine names it no other site. The flight and
+//! the shelter come first, as before; after them the Settler waits. When the
+//! walk has gone [`CLOSE_TO_HOME_STANDARD_TURNS`] in a row without a step,
+//! its site is set aside for this Settler for
+//! [`CLOSE_TO_HOME_IDLE_SITE_STANDARD_TURNS`] and the rule takes its next
+//! best. With no site left the Settler is the ordinary routine's again.
+//!
+//! With the gene off nothing changes.
 
 use super::settler_never_idles::STRANDED_SITE_MIN_HOLD_TURNS;
 use super::{AdvancedAi, SiteForecast};
@@ -39,7 +63,7 @@ use crate::game::{Action, Game};
 use crate::think;
 use crate::world::TileBits;
 use crate::Pos;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Standard turns after its first one before a Settler turns to the sites
 /// near home: three on Online speed.
@@ -57,6 +81,23 @@ pub(super) const CLOSE_TO_HOME_KEEPS_ITS_SITE: i32 = 3;
 
 /// Steps in one turn at the most: a bound for the loop, not a rule.
 const STEPS_IN_A_TURN: usize = 6;
+
+/// What `near-home-walk-keeps-its-settler` remembers of one Settler.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct HomeHold {
+    /// The turn the walk last ran for it.
+    asked_on: Option<u32>,
+    /// The turn the walk last took a step.
+    stepped_on: Option<u32>,
+    /// The first of the turns in a row on which the walk took no step.
+    idle_since: Option<u32>,
+    /// The sites set aside for it, and the turn each is open again.
+    set_aside: BTreeMap<Pos, u32>,
+}
+
+/// Standard turns a site stays set aside for a Settler whose walk made no
+/// step toward it: long enough for what stood in the way to have moved on.
+pub(super) const CLOSE_TO_HOME_IDLE_SITE_STANDARD_TURNS: u32 = 24;
 
 impl AdvancedAi {
     /// Whether a hostile soldier this seat can see stands beside `pos` or on it.
@@ -81,7 +122,9 @@ impl AdvancedAi {
         site: Pos,
         visible: &TileBits,
     ) -> bool {
-        self.base.valid_settle_site(g, pid, site)
+        let hold = self.settler_home_holds.get(&uid);
+        !hold.is_some_and(|hold| hold.set_aside.contains_key(&site))
+            && self.base.valid_settle_site(g, pid, site)
             && !Self::plot_is_unseen(g, site)
             && !g.blocked_city_sites.contains(&site)
             && !self.settler_target_reserved_by_other(g, pid, uid, site)
@@ -159,6 +202,12 @@ impl AdvancedAi {
         if g.turn.saturating_sub(began) < patience {
             return None;
         }
+        let keeps = self.near_home_walk_keeps_its_settler;
+        if keeps {
+            self.settler_home_holds
+                .retain(|other, _| g.units.contains_key(other));
+            self.close_to_home_hold_gives_up(g, uid, patience);
+        }
         let visible = self.battlefront_visibility(g, pid);
         let here = g.units[&uid].pos;
         let named = self.settler_targets.get(&uid).copied();
@@ -172,6 +221,9 @@ impl AdvancedAi {
             Some(site) => site,
             None => {
                 self.settler_home_sites.remove(&uid);
+                if let Some(hold) = self.settler_home_holds.get_mut(&uid) {
+                    hold.idle_since = None;
+                }
                 let (site, worth) = self.close_to_home_site(g, pid, uid, &visible)?;
                 think!(self.journal(), Expansion, Detail,
                        "Settler turns to {site:?} close to home";
@@ -186,13 +238,19 @@ impl AdvancedAi {
         self.settler_relaxed_targets.insert(uid, site);
         self.settler_stalls.remove(&uid);
         self.settler_closest.remove(&uid);
+        if keeps {
+            let hold = self.settler_home_holds.entry(uid).or_default();
+            hold.asked_on = Some(g.turn);
+        }
         let mut walked = false;
         for _ in 0..STEPS_IN_A_TURN {
             let Some(at) = g.units.get(&uid).map(|unit| unit.pos) else {
                 return Some(true);
             };
             if at == site {
-                return (self.founds_close_to_home(g, pid, uid, site) || walked).then_some(true);
+                let done = self.founds_close_to_home(g, pid, uid, site) || walked;
+                self.note_close_to_home_step(g, uid, done);
+                return done.then_some(true);
             }
             let visible = self.battlefront_visibility(g, pid);
             let Some(to) = Self::close_to_home_next_tile(g, pid, uid, site, &visible) else {
@@ -203,7 +261,79 @@ impl AdvancedAi {
             }
             walked = true;
         }
+        self.note_close_to_home_step(g, uid, walked);
         walked.then_some(true)
+    }
+
+    /// `near-home-walk-keeps-its-settler`: counts the turns in a row on which
+    /// the walk took no step. A turn it stepped on is no such turn, however
+    /// often the Settler's turn is asked for after the step.
+    fn note_close_to_home_step(&mut self, g: &Game, uid: u32, stepped: bool) {
+        let Some(hold) = self.settler_home_holds.get_mut(&uid) else {
+            return;
+        };
+        if stepped {
+            hold.stepped_on = Some(g.turn);
+            hold.idle_since = None;
+        } else if hold.stepped_on != Some(g.turn) && hold.idle_since.is_none() {
+            hold.idle_since = Some(g.turn);
+        }
+    }
+
+    /// `near-home-walk-keeps-its-settler`: sets the Settler's site aside once
+    /// its walk has gone `patience` turns in a row without a step.
+    fn close_to_home_hold_gives_up(&mut self, g: &Game, uid: u32, patience: u32) {
+        let Some(hold) = self.settler_home_holds.get_mut(&uid) else {
+            return;
+        };
+        hold.set_aside.retain(|_, until| *until > g.turn);
+        let held = self.settler_home_sites.get(&uid).copied();
+        let (Some(since), Some(site)) = (hold.idle_since, held) else {
+            return;
+        };
+        let turns = g.turn.saturating_sub(since);
+        if turns < patience {
+            return;
+        }
+        let rest = g.standard_duration(CLOSE_TO_HOME_IDLE_SITE_STANDARD_TURNS);
+        let until = g.turn + rest.max(1);
+        hold.idle_since = None;
+        hold.set_aside.insert(site, until);
+        self.settler_home_sites.remove(&uid);
+        if self.settler_targets.get(&uid) == Some(&site) {
+            self.settler_targets.remove(&uid);
+            self.settler_relaxed_targets.remove(&uid);
+        }
+        think!(self.journal(), Expansion, Decision,
+               "Settler sets aside its site {site:?} close to home";
+               "near-home-walk-keeps-its-settler: {turns} turns in a row without a step \
+                toward it; the rule takes its next best site, and this one is open again on \
+                turn {until}; settler {uid}"; site);
+    }
+
+    /// `near-home-walk-keeps-its-settler`: whether the ordinary routine leaves
+    /// this Settler where it stands. It does on a turn the walk ran for it,
+    /// unless the Settler stands on its site: the flight and the shelter have
+    /// had their say by then, and no other rule names it a site.
+    pub(super) fn near_home_walk_keeps_the_settler(&self, g: &Game, uid: u32) -> bool {
+        if !self.near_home_walk_keeps_its_settler {
+            return false;
+        }
+        let hold = self.settler_home_holds.get(&uid);
+        let asked = hold.and_then(|hold| hold.asked_on);
+        let site = self.settler_home_sites.get(&uid).copied();
+        let here = g.units.get(&uid).map(|unit| unit.pos);
+        let (Some(site), Some(here)) = (site, here) else {
+            return false;
+        };
+        if asked != Some(g.turn) || here == site {
+            return false;
+        }
+        think!(self.journal(), Expansion, Detail,
+               "Settler waits for its walk to {site:?} close to home";
+               "near-home-walk-keeps-its-settler: the walk has no step now; the ordinary \
+                routine names no other site for it"; site);
+        true
     }
 
     fn founds_close_to_home(&mut self, g: &mut Game, pid: usize, uid: u32, site: Pos) -> bool {

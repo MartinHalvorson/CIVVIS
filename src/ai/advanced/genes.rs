@@ -4735,6 +4735,15 @@ pub const GENES: &[Gene] = &[
     // Production +10%, alive at t80 .74 -> .77 (z 2.4). Deity only. Opt-in;
     // see `advanced/outgunned_seat_opens_armed.rs`.
     Gene { tag: "outgunned-seat-opens-armed", field: "outgunned_seat_opens_armed", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_seat_opens_armed, disable: AdvancedAi::disable_outgunned_seat_opens_armed },
+    // `settler-founds-close-to-home` and the ordinary routine each named
+    // their own site for the same Settler, turn after turn: in 26
+    // Science-shape Deity games of 2026-12-26, 33 Settlers in 20 games
+    // changed destination four times or more, and one took 27 turns to found
+    // three tiles away. Under this gene, on a turn the walk has no step the
+    // Settler may flee or shelter and otherwise waits, and a site it makes no
+    // step toward for three Online turns is set aside for the next best.
+    // Opt-in; see `advanced/settler_founds_close_to_home.rs`.
+    Gene { tag: "near-home-walk-keeps-its-settler", field: "near_home_walk_keeps_its_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_its_settler, disable: AdvancedAi::disable_near_home_walk_keeps_its_settler },
     // ---- append: p-r ------------------------------------------------
     // `royal-society-feeds-the-launch`: claims the Government Plaza chain
     // through Royal Society for Science-committed seats, reserves Builder

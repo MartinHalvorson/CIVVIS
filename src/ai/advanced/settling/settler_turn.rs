@@ -24,6 +24,9 @@ impl AdvancedAi {
         if let Some(acted) = self.settler_seeks_safety(g, pid, uid, current) {
             return acted;
         }
+        if self.near_home_walk_keeps_the_settler(g, uid) {
+            return false;
+        }
         if !g.cities.values().any(|city| city.owner == pid) {
             return self.first_settler_step(g, pid, uid, current);
         }

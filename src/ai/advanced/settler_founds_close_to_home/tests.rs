@@ -191,3 +191,106 @@ fn the_gene_is_opt_in() {
         ai.settler_founds_close_to_home
     });
 }
+
+/// A Settler with a site and a walk that ran this turn.
+fn held() -> (Game, AdvancedAi, u32, Pos) {
+    let (game, _, settler) = board();
+    let mut ai = waiting(&game, settler, patience(&game));
+    let site = site_of(&ai, &game, settler).unwrap();
+    assert_ne!(game.units[&settler].pos, site);
+    ai.settler_home_sites.insert(settler, site);
+    let asked = HomeHold {
+        asked_on: Some(game.turn),
+        ..HomeHold::default()
+    };
+    ai.settler_home_holds.insert(settler, asked);
+    (game, ai, settler, site)
+}
+
+#[test]
+fn the_routine_is_kept_off_on_a_turn_the_walk_ran_and_only_with_the_gene() {
+    let (game, mut ai, settler, site) = held();
+    assert!(!ai.near_home_walk_keeps_the_settler(&game, settler), "off");
+    ai.enable_near_home_walk_keeps_its_settler();
+    assert!(ai.near_home_walk_keeps_the_settler(&game, settler));
+
+    // Not on a turn the walk did not run, on its site, or with no site.
+    let mut later = game.clone();
+    later.turn += 1;
+    assert!(!ai.near_home_walk_keeps_the_settler(&later, settler));
+    let mut there = game.clone();
+    there.relocate(settler, site);
+    assert!(!ai.near_home_walk_keeps_the_settler(&there, settler));
+    ai.settler_home_sites.remove(&settler);
+    assert!(!ai.near_home_walk_keeps_the_settler(&game, settler));
+}
+
+#[test]
+fn a_site_the_walk_makes_no_step_toward_is_set_aside_for_a_time() {
+    let (game, mut ai, settler, site) = held();
+    ai.enable_near_home_walk_keeps_its_settler();
+    let due = patience(&game);
+    let idle = |since: u32| HomeHold {
+        idle_since: Some(since),
+        ..HomeHold::default()
+    };
+
+    // One turn short of the count the site is kept.
+    ai.settler_home_holds
+        .insert(settler, idle(game.turn - due + 1));
+    ai.close_to_home_hold_gives_up(&game, settler, due);
+    assert_eq!(ai.settler_home_sites.get(&settler), Some(&site));
+    assert_eq!(site_of(&ai, &game, settler), Some(site));
+
+    ai.settler_home_holds.insert(settler, idle(game.turn - due));
+    ai.settler_targets.insert(settler, site);
+    ai.close_to_home_hold_gives_up(&game, settler, due);
+    assert!(!ai.settler_home_sites.contains_key(&settler));
+    assert!(!ai.settler_targets.contains_key(&settler));
+    assert_ne!(site_of(&ai, &game, settler), Some(site));
+    assert_eq!(ai.settler_home_holds[&settler].idle_since, None);
+
+    // It is open again after the rest.
+    let mut later = game.clone();
+    later.turn += game.standard_duration(CLOSE_TO_HOME_IDLE_SITE_STANDARD_TURNS);
+    ai.close_to_home_hold_gives_up(&later, settler, due);
+    assert!(ai.settler_home_holds[&settler].set_aside.is_empty());
+}
+
+/// A turn the walk stepped on is not a turn without a step, however often
+/// the Settler's turn is asked for after it.
+#[test]
+fn a_turn_with_a_step_does_not_count_as_idle() {
+    let (mut game, mut ai, settler, _) = held();
+    ai.note_close_to_home_step(&game, settler, true);
+    ai.note_close_to_home_step(&game, settler, false);
+    assert_eq!(ai.settler_home_holds[&settler].idle_since, None);
+    game.turn += 1;
+    ai.note_close_to_home_step(&game, settler, false);
+    ai.note_close_to_home_step(&game, settler, false);
+    assert_eq!(ai.settler_home_holds[&settler].idle_since, Some(game.turn));
+    game.turn += 1;
+    ai.note_close_to_home_step(&game, settler, false);
+    assert_eq!(
+        ai.settler_home_holds[&settler].idle_since,
+        Some(game.turn - 1)
+    );
+    ai.note_close_to_home_step(&game, settler, true);
+    assert_eq!(ai.settler_home_holds[&settler].idle_since, None);
+}
+
+#[test]
+fn a_hold_follows_its_settler_to_a_new_number() {
+    let (_, mut ai, settler, _) = held();
+    let hold = ai.settler_home_holds[&settler].clone();
+    ai.remap_unit_memory(&std::collections::BTreeMap::from([(settler, 9_001)]));
+    assert_eq!(ai.settler_home_holds.get(&9_001), Some(&hold));
+    assert_eq!(ai.settler_home_holds.len(), 1);
+}
+
+#[test]
+fn the_keeps_its_settler_gene_is_opt_in() {
+    opt_in_off_in_both_controllers("near-home-walk-keeps-its-settler", |ai| {
+        ai.near_home_walk_keeps_its_settler
+    });
+}

@@ -7478,6 +7478,11 @@ pub struct AdvancedAi {
     neighbour_campaign_rests_until: u32,
     /// The neighbour it builds soldiers for, until it can attack it.
     neighbour_to_arm_for: Option<String>,
+    /// `near-home-walk-keeps-its-settler`: on a turn the walk of
+    /// `settler-founds-close-to-home` has no step, the ordinary routine
+    /// names no other site for the Settler. See
+    /// `advanced/settler_founds_close_to_home.rs`. Off by default.
+    near_home_walk_keeps_its_settler: bool,
     // ---- append: p-r ------------------------------------------------
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
@@ -8917,6 +8922,9 @@ pub struct AdvancedAi {
     settler_founds_close_to_home: bool,
     /// The site each Settler holds under `settler-founds-close-to-home`.
     settler_home_sites: BTreeMap<u32, Pos>,
+    /// What `near-home-walk-keeps-its-settler` remembers of each Settler's
+    /// walk.
+    settler_home_holds: BTreeMap<u32, settler_founds_close_to_home::HomeHold>,
     // ---- append: t-z ------------------------------------------------
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
@@ -11435,6 +11443,7 @@ impl AdvancedAi {
         self.stalled_settler_locks.clear();
         self.overdue_settler_sites.clear();
         self.settler_home_sites.clear();
+        self.settler_home_holds.clear();
         self.founding_raider_holds.clear();
         self.spy_orders_until.clear();
         self.spy_order_turns.clear();
@@ -11650,6 +11659,10 @@ impl AdvancedAi {
         self.settler_home_sites = std::mem::take(&mut self.settler_home_sites)
             .into_iter()
             .filter_map(|(uid, site)| map.get(&uid).map(|new| (*new, site)))
+            .collect();
+        self.settler_home_holds = std::mem::take(&mut self.settler_home_holds)
+            .into_iter()
+            .filter_map(|(uid, hold)| map.get(&uid).map(|new| (*new, hold)))
             .collect();
         self.founding_raider_holds = std::mem::take(&mut self.founding_raider_holds)
             .into_iter()
