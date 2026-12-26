@@ -75,13 +75,14 @@ Both pages carry the same empty slot,
     to the day of `to`, a day with none included.
   - **videos**: count of videos posted to the CIVVIS YouTube channel
     (`https://www.youtube.com/@civvis`) demonstrating that kind of game.
-  - **time**, on `self_play`, `firaxis` and `hotseat_testing` alone, and
-    only where it was measured: how long a game takes by the wall clock:
+  - **time**, on `self_play`, `firaxis_self_play`, `firaxis` and
+    `hotseat_testing` alone, and only where it was measured: how long a game takes by the wall clock:
     **p**, the p10, p50 and p90 in seconds, **games**, the games they are
     read off, and **from** and **to**, the days those were played. The first
     two are CIVVIS Performance's own (`times`): self-play's newest benchmark
     hour, and the last week games were played against the Firaxis AI. A Hot
-    Seat test's is `hotseat_time`.
+    Seat test's is `hotseat_time` and a Firaxis self-play game's
+    `firaxis_self_play_time`.
 
 `None` when no kind can be read. A game recorded after `to` (a test's `to`,
 or a clock that ran ahead) is not counted.
@@ -121,7 +122,7 @@ SPAN = 7
 TAG_STAMP = re.compile(r"(\d{8}T\d{6})Z?$")
 #: How far that may be from the game's own start in a game played in one go.
 ONE_RUN = datetime.timedelta(minutes=5)
-#: The fewest Hot Seat tests a time is read off.
+#: The fewest Hot Seat tests, or Firaxis self-play games, a time is read off.
 TIMED_TABLES = 5
 
 #: Ledger branch refs for automated hotseat testing and people's games.
@@ -289,6 +290,27 @@ def hotseat_time(hotseat_rows: list[dict] | None) -> dict | None:
             continue
         if abs(run - began) <= ONE_RUN and ended > began:
             timed.append(((ended - began).total_seconds(), ended))
+    return _spread(timed)
+
+
+def firaxis_self_play_time(hotseat_rows: list[dict] | None) -> dict | None:
+    """How long a Firaxis self-play game takes, from launching Civilization VI
+    to the game's ending, or `None` with fewer than `TIMED_TABLES` to read it
+    off. The harness's own run clock timed each (`seconds`, the clock the games
+    against the Firaxis AI are timed by). Home had "5.5–10 min" by hand until
+    2026-12-26, the only two games timed by then."""
+    clocked = {str(row.get("tag") or "").strip(): row.get("seconds") for row in hotseat_rows or () if isinstance(row, dict)}
+    timed = []
+    for tag, _, ended in _valid_hotseat_rows(hotseat_rows, self_play_only=True):
+        secs = clocked.get(tag)
+        if ended and isinstance(secs, (int, float)) and not isinstance(secs, bool) and secs > 0:
+            timed.append((secs, ended))
+    return _spread(timed)
+
+
+def _spread(timed: list[tuple[float, datetime.datetime]]) -> dict | None:
+    """The `time` record of games given as `(seconds, ended)`, or `None` with
+    fewer than `TIMED_TABLES` of them."""
     if len(timed) < TIMED_TABLES:
         return None
     took, days = sorted(secs for secs, _ in timed), sorted(ended.date().isoformat() for _, ended in timed)
@@ -591,7 +613,8 @@ def general(source: pathlib.Path, to: datetime.datetime | None = None) -> dict |
         print(f"general_page: the games could not be counted ({error!r}); no record", file=sys.stderr)
         return None
     try:
-        measured = {**times(source), "hotseat_testing": hotseat_time(hotseat_rows)} if data else {}
+        measured = {**times(source), "hotseat_testing": hotseat_time(hotseat_rows),
+                    "firaxis_self_play": firaxis_self_play_time(hotseat_rows)} if data else {}
         for key, took in measured.items():
             if data[key] and took:
                 data[key]["time"] = took
