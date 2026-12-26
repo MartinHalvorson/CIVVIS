@@ -7487,6 +7487,10 @@ pub struct AdvancedAi {
     neighbour_campaign_rests_until: u32,
     /// The neighbour it builds soldiers for, until it can attack it.
     neighbour_to_arm_for: Option<String>,
+    /// `near-home-walk-brings-its-guard`: the guard on a Settler's tile steps
+    /// ahead of it on the walk of `settler-founds-close-to-home`. See
+    /// `advanced/settler_founds_close_to_home.rs`. Off by default.
+    near_home_walk_brings_its_guard: bool,
     // ---- append: p-r ------------------------------------------------
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves

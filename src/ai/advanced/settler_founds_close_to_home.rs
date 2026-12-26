@@ -32,6 +32,27 @@
 //! set aside for a raider that has moved on.
 //!
 //! With the gene off nothing changes.
+//!
+//! ## `near-home-walk-brings-its-guard`
+//!
+//! **The finding.** The walk moves the Settler and nothing else, and a
+//! Settler's turn comes before its guard's. So a Settler that starts its turn
+//! with its guard on its tile walks out from under it, and stands alone until
+//! the guard has caught up. Traced on Deity seed 946000019 (2026-12-26,
+//! Settler 1282, guard Musketman 551, site (15, 37)): on turns 107 to 109 the
+//! guard stood on the Settler's tile with both its moves, the walk stepped the
+//! Settler one tile on, and the ordinary routine stepped it back to the guard.
+//! On turn 110 the walk took it two tiles onto the site with no movement left
+//! to found, the guard stayed behind, and barbarians took the Settler before
+//! its next turn. A unit that shares its tile with a soldier cannot be taken.
+//!
+//! **The rule.** Before each step of the walk, the Settler's guard steps to
+//! the same tile first when it stands on the Settler's tile and can make the
+//! step. The guard is the one the escort rules bound to this Settler, never
+//! another soldier that happens to stand there. When the guard cannot come
+//! the walk is as it merged.
+//!
+//! With the gene off nothing changes.
 
 use super::settler_never_idles::STRANDED_SITE_MIN_HOLD_TURNS;
 use super::{AdvancedAi, SiteForecast};
@@ -198,12 +219,46 @@ impl AdvancedAi {
             let Some(to) = Self::close_to_home_next_tile(g, pid, uid, site, &visible) else {
                 break;
             };
+            self.close_to_home_guard_steps_first(g, pid, uid, (at, to));
             if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
                 break;
             }
             walked = true;
         }
         walked.then_some(true)
+    }
+
+    /// `near-home-walk-brings-its-guard`: the Settler's bound guard, standing
+    /// on the Settler's tile `at`, steps to `to` ahead of it. Whether it did.
+    fn close_to_home_guard_steps_first(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        (at, to): (Pos, Pos),
+    ) -> bool {
+        if !self.near_home_walk_brings_its_guard {
+            return false;
+        }
+        let Some(guard) = self.settler_guards.get(&uid).copied() else {
+            return false;
+        };
+        let stands_here = g
+            .units
+            .get(&guard)
+            .is_some_and(|unit| unit.owner == pid && unit.pos == at && unit.moves_left > 0.0);
+        if !stands_here || !g.can_move(guard, to) {
+            return false;
+        }
+        if g.apply(pid, &Action::Move { unit: guard, to }).is_err() {
+            return false;
+        }
+        think!(self.journal(), Expansion, Detail,
+               "Guard steps ahead of its Settler";
+               "near-home-walk-brings-its-guard: the Settler walks to its site close to home, \
+                and a unit that shares its tile with a soldier cannot be taken; settler {uid}";
+               to);
+        true
     }
 
     fn founds_close_to_home(&mut self, g: &mut Game, pid: usize, uid: u32, site: Pos) -> bool {

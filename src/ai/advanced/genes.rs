@@ -4742,6 +4742,13 @@ pub const GENES: &[Gene] = &[
     // Production +10%, alive at t80 .74 -> .77 (z 2.4). Deity only. Opt-in;
     // see `advanced/outgunned_seat_opens_armed.rs`.
     Gene { tag: "outgunned-seat-opens-armed", field: "outgunned_seat_opens_armed", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_seat_opens_armed, disable: AdvancedAi::disable_outgunned_seat_opens_armed },
+    // The walk of `settler-founds-close-to-home` moved the Settler out from
+    // under the guard on its tile: traced on Deity seed 946000019
+    // (2026-12-26), a Settler reached its site alone with no movement left
+    // and barbarians took it, its guard two tiles behind with both its moves.
+    // Under this gene the bound guard steps to each tile first. Opt-in; see
+    // `advanced/settler_founds_close_to_home.rs`.
+    Gene { tag: "near-home-walk-brings-its-guard", field: "near_home_walk_brings_its_guard", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_brings_its_guard, disable: AdvancedAi::disable_near_home_walk_brings_its_guard },
     // ---- append: p-r ------------------------------------------------
     // `royal-society-feeds-the-launch`: claims the Government Plaza chain
     // through Royal Society for Science-committed seats, reserves Builder

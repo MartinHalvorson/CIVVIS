@@ -191,3 +191,100 @@ fn the_gene_is_opt_in() {
         ai.settler_founds_close_to_home
     });
 }
+
+/// The board's Settler with a guard bound to it on its tile, a site, and the
+/// tile the walk steps to first.
+fn guarded() -> (Game, AdvancedAi, u32, u32, Pos) {
+    let (mut game, _, settler) = board();
+    let mut ai = waiting(&game, settler, patience(&game));
+    let site = site_of(&ai, &game, settler).unwrap();
+    let start = game.units[&settler].pos;
+    assert!(game.wdist(start, site) >= 1);
+    let guard = game.spawn_test_unit("warrior", 0, start);
+    ai.settler_guards.insert(settler, guard);
+    ai.settler_home_sites.insert(settler, site);
+    (game, ai, settler, guard, start)
+}
+
+#[test]
+fn the_walk_as_merged_leaves_the_guard_behind() {
+    let (mut game, mut ai, settler, guard, start) = guarded();
+    assert_eq!(
+        ai.settler_founds_close_to_home_step(&mut game, 0, settler),
+        Some(true)
+    );
+    assert_eq!(game.units[&guard].pos, start);
+    assert!(game
+        .units
+        .get(&settler)
+        .is_none_or(|unit| unit.pos != start));
+}
+
+#[test]
+fn the_guard_on_the_settlers_tile_steps_ahead_of_it() {
+    let (mut game, mut ai, settler, guard, start) = guarded();
+    ai.enable_near_home_walk_brings_its_guard();
+    let site = ai.settler_home_sites[&settler];
+    let visible = ai.battlefront_visibility(&game, 0);
+    let first = AdvancedAi::close_to_home_next_tile(&game, 0, settler, site, &visible).unwrap();
+    assert!(ai.close_to_home_guard_steps_first(&mut game, 0, settler, (start, first)));
+    assert_eq!(game.units[&guard].pos, first);
+    assert_eq!(
+        game.units[&settler].pos, start,
+        "the Settler has not moved yet"
+    );
+}
+
+#[test]
+fn a_guarded_walk_ends_its_turn_with_the_guard() {
+    let (mut game, mut ai, settler, guard, start) = guarded();
+    ai.enable_near_home_walk_brings_its_guard();
+    assert_eq!(
+        ai.settler_founds_close_to_home_step(&mut game, 0, settler),
+        Some(true)
+    );
+    assert_ne!(game.units[&guard].pos, start);
+    // Founded where the guard stands, or still walking and on the guard's tile.
+    let together = game
+        .units
+        .get(&settler)
+        .is_none_or(|unit| unit.pos == game.units[&guard].pos);
+    assert!(together);
+}
+
+#[test]
+fn only_the_bound_guard_on_the_settlers_tile_is_moved() {
+    // A soldier that is not this Settler's guard stays.
+    let (mut game, mut ai, settler, guard, start) = guarded();
+    ai.enable_near_home_walk_brings_its_guard();
+    ai.settler_guards.remove(&settler);
+    ai.settler_founds_close_to_home_step(&mut game, 0, settler);
+    assert_eq!(game.units[&guard].pos, start);
+
+    // A bound guard on another tile stays, and so does one out of movement.
+    for spent in [false, true] {
+        let (mut game, mut ai, settler, guard, start) = guarded();
+        ai.enable_near_home_walk_brings_its_guard();
+        let post = if spent {
+            game.units.get_mut(&guard).unwrap().moves_left = 0.0;
+            start
+        } else {
+            let away = tile_near(&game, start, 1, ai.settler_home_sites[&settler]);
+            game.relocate(guard, away);
+            away
+        };
+        assert_eq!(
+            ai.settler_founds_close_to_home_step(&mut game, 0, settler),
+            Some(true),
+            "the walk is as it merged"
+        );
+        assert_eq!(game.units[&guard].pos, post);
+    }
+}
+
+#[test]
+fn the_brings_its_guard_gene_is_opt_in() {
+    opt_in_off_in_both_controllers("near-home-walk-brings-its-guard", |ai| {
+        ai.near_home_walk_brings_its_guard
+    });
+}
