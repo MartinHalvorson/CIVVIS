@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -295,6 +296,58 @@ class ACheckoutWithoutTheFiles(unittest.TestCase):
         # the working tree is made of.
         self.assertEqual(self.at_first["limit"], {self.small, self.old_source})
         self.assertEqual(self.at_first["none"], set())
+
+    def test_daily_release_uses_the_site_even_when_a_promotion_is_in_flight(self):
+        """Execute the real picker with a site that can change between requests."""
+        pick = textwrap.dedent(job("release-auto-daily.yml", "pick").split("        run: |\n", 1)[1])
+        at = self.scratch / "daily"
+        self.git("clone", "--filter=blob:none", "--no-checkout", (self.scratch / "source").as_uri(),
+                 str(at), at=self.scratch)
+        outgoing = self.merges[1]
+        outputs, waits = self.scratch / "outputs", self.scratch / "waits"
+        # No network or waiting. The fake site switches after two recorded
+        # sleeps. The file works across curl's command substitutions.
+        stubs = r"""
+            curl() {
+              local n
+              n=$(wc -l < "$WAITS")
+              if (( n < 2 )); then echo "$FIRST"; else echo "$LATER"; fi
+            }
+            sleep() { echo "$1" >> "$WAITS"; }
+        """
+
+        def run(first, later, event="schedule"):
+            for path in (outputs, waits):
+                path.write_text("")
+            env = dict(self.env, GITHUB_OUTPUT=str(outputs), GITHUB_STEP_SUMMARY=os.devnull,
+                       GIT_NO_LAZY_FETCH="1", GITHUB_EVENT_NAME=event, WAITS=str(waits),
+                       FIRST='{"commit":"' + first + '"}', LATER='{"commit":"' + later + '"}')
+            result = subprocess.run(["bash", "-c", stubs + pick], cwd=at, env=env,
+                                    capture_output=True, text=True, timeout=PATIENCE)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            decision = dict(line.split("=", 1) for line in outputs.read_text().splitlines())
+            return decision, [int(n) for n in waits.read_text().split()]
+
+        old = {"go": "true", "tag": "v0.7.1", "sha": outgoing}
+        new = dict(old, sha=self.front)
+        self.git("tag", "-f", "site-stable", self.front, at=at, lazy=False)
+        self.assertEqual(run(outgoing, self.front), (new, [30, 30]))
+        self.assertEqual(run(self.first, self.front), (new, [30, 30]))
+        self.assertEqual(run(outgoing, self.front, "workflow_dispatch"), (old, []))
+        self.assertEqual(run(self.front, outgoing), (new, []))
+        # A tag alone must never be the source. A slow deploy leaves us with
+        # the actual front page. An unreadable or unrelated page stops us.
+        self.assertEqual(run(outgoing, outgoing), (old, [30] * 10))
+        ledger = self.git("rev-parse", "origin/ledger", at=at)
+        for unavailable in ("", "0" * 40, ledger):
+            self.assertEqual(run(outgoing, unavailable)[0], {"go": "false"})
+        for other in (self.first, ledger):
+            self.git("tag", "-f", "site-stable", other, at=at)
+            self.assertEqual(run(outgoing, self.front), (old, []))
+        self.git("tag", "-d", "site-stable", at=at, lazy=False)
+        self.assertEqual(run(outgoing, self.front), (old, []))
+        self.assertEqual(run(self.first, outgoing), ({"go": "false"}, []))
+        self.assertEqual(list(at.iterdir()), [at / ".git"])
 
     def test_what_the_release_asks_is_answered_from_the_commits(self):
         """Select a release and move a tag against the local fixture with no file blobs."""

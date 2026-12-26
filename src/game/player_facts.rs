@@ -232,6 +232,13 @@ impl Game {
         })?
     }
 
+    /// The civilization of a player who [uses its content](Self::uses_civ6_content).
+    #[inline]
+    pub(super) fn civ6_name(&self, pid: usize) -> Option<Name> {
+        let place = self.civ6_place(pid)?;
+        self.rules.civs.keys().nth(place).copied()
+    }
+
     #[inline]
     pub(super) fn player_civ_place(&self, pid: usize) -> Option<usize> {
         self.player_facts(pid, |facts| facts.civilization.place)?

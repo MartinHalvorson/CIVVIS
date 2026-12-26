@@ -920,6 +920,25 @@ their texts say. CIVVIS counted from 0 and asked for a Medieval and a Modern Won
 300 logged games the first Classical Wonder brought Buttress its Eureka on the turn it was
 finished 11 times and the first Industrial one Flight's 11 times; none failed to.
 
+### What a boost counts (2026-12-26)
+
+Every trigger of `Boosts` was read against its handler in the installed library, and the
+logged games were asked where the two of ours and the host's differed.
+
+| Trigger | The host counts | CIVVIS counted | In the logged games |
+|---|---|---|---|
+| `OWN_X_UNITS_OF_TYPE` | the player's **own version** of the unit: Pítati for Nubia's Archers, Redcoats for Victoria's Line Infantry | the plain unit alone, so those civilizations never had the boost | 67 of 69 boosts came on the turn the last own unit did. The other two were Biremes, and Shipbuilding was learned that same turn. |
+| `HAVE_X_BUILDINGS`, `CONSTRUCT_BUILDING`, `HAVE_BUILDING_MOUNTAIN` | the own version of the building: a Sukiennice is a Market | the plain building alone | 41 of 42, and the last was learned that turn |
+| `KILL_WITH` | a kill by the unit, by its own version, in attack or in defence. **A city or Encampment it brings to 0 counts too.** | the plain unit's kills of units | own versions 13 of 13; 6 of 6 cities taken by a Knight or Musketman with no other kill that turn brought it, and none of 88 blows that left the city standing did |
+| `KILL_SPECIFIC_UNIT` | a Fighter or its own version, the P-51 | the plain Fighter | library alone |
+| `HAVE_GOVERNMENT_TIER`: Castles, Computers, Near Future Governance | a government of **that tier** adopted: 2, 3 and 4. `NumItems`, the 6 and 8 slots of the text, is never read. | policy slots, those of the Alhambra and the Forbidden City included | Of 15 times the slots came first, none brought the boost within a turn; 7 waited for the government. |
+| `HAVE_X_CORPS` | land units that are Corps now, neither Armies nor Fleets | anything in a formation | library alone |
+| `NUM_IMPROVED_TILES`: Craftsmanship | improvements that stand unpillaged on own land | improvements ever built | 100 of 110 boosts came with 3 or 4 of them standing, and a game with 3 built and 1 of them pillaged had none. The other 10 had fewer; villages give Inspirations too. |
+| `IMPROVE_SPECIFIC_RESOURCE`: Plastics | an Oil Well | an Offshore Oil Rig as well | 3 of 3 games whose first oil came from a rig had no boost for it, one of them for 52 turns |
+
+`HAVE_X_ARMIES` adds up Armies and Armadas, as here. The host judges a trigger when
+something happens (a unit appears, a building is finished) and CIVVIS at the start of a turn.
+
 ## A deposit nobody has found pays nothing beside it (2026-12-25)
 
 An Industrial Zone is paid for the strategic resources beside it, a Harbor for the
@@ -2540,7 +2559,9 @@ reported fifteen. Five are fixed here; the rest are triaged below.
   so the projection reads 0 against CIVVIS' ten Government slots. Those are
   exactly equivalent: `Government_SlotCounts` totals 2/4/6/8/10 for
   Chiefdom/Tier1/Tier2/Tier3/Tier4, so ten slots is reached by the Tier 4
-  governments and by nothing else. The 90% boost matches.
+  governments and by nothing else. The 90% boost matches. (A slot from a Wonder
+  or a leader broke that equality: since 2026-12-26 the trigger is the tier
+  itself. See "What a boost counts".)
 
 Still to triage, listed so they are not lost:
 

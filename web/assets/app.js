@@ -33058,23 +33058,24 @@ let GENE_PROGRAM = null;
 // The code calls a player a seat and the victory it aims for its lane.
 function geneTitle(tag) {
   return titleCase(String(tag).replace(/\bseat\b/g, "player").replace(/\blane\b/g, "victory_plan")
-    .replace(/\bdiplo\b/g, "diplomacy").replaceAll("-", "_"));
+    .replace(/\bdiplo\b/g, "diplomacy").replaceAll("-", "_")).replace(/ (\d)$/, " v$1");
 }
 
 const GENE_KIND_STORY = {
   "repair-war": "a repair to how the agent fights",
   "repair-economy": "a repair to how the agent runs its economy",
-  "host-only": "fixed behaviour built for the live Civilization VI bridge, outside the genome tournaments vary",
-  "production": "stock behaviour the agent carries unless the deployment genome withholds it",
-  "opt-in": "off unless the deployment genome or a live arm turns it on",
+  "host-only": "made for games of the real Civilization VI",
 };
 
-// A gene's description is its own doc comment's first sentence. Some of those
-// only point at the code, which tells a viewer nothing.
+// A gene's description is its own doc comment's first sentence: the gene's tag,
+// what it does, and where the code is. What it does is the reader's part; some
+// have only the other two, and those say nothing.
 function geneBlurb(text) {
-  const plain = String(text || "").replace(/^`[^`]+`:\s*/, "").trim();
-  if (!plain || /^(Opt-in gene|Enable)\b|;\s*see\s+`/.test(plain)) return "";
-  return plain.charAt(0).toUpperCase() + plain.slice(1);
+  const plain = String(text || "").replace(/^(?:Opt-in )?(?:gene )?`[^`]+`(?:, version \w+ of `[^`]+`)?[:;]\s*/, "")
+    .replace(/(?:^|;\s*)see\s+`.*$/s, "").replace(/^Version \w+: /i, "").trim();
+  if (!plain || /`|^(Opt-in|Enable)\b/.test(plain)) return "";
+  const said = plain.replace(/\bseat(s?)\b/g, "player$1").replace(/\blane\b/g, "victory plan").replace(/\bthe (?:live )?host('s)?\b/g, "the game$1");
+  return said.charAt(0).toUpperCase() + said.slice(1).replace(/\.$/, "");
 }
 
 // `on` lists the deployment genome's treatments. A production gene is outside
@@ -33093,16 +33094,13 @@ function geneChipHtml(gene) {
   const facts = [];
   const blurb = geneBlurb(gene.description);
   if (blurb) facts.push(blurb);
-  facts.push(GENE_KIND_STORY[gene.kind] || gene.kind);
+  if (GENE_KIND_STORY[gene.kind]) facts.push(GENE_KIND_STORY[gene.kind]);
   if (effect !== null) {
-    facts.push(`in Prince self-play, seats with it on won ${signed(effect)} points more often` +
+    facts.push(`in self-play at Prince, players with this rule won ${Math.abs(effect).toFixed(1)} percentage points ${effect < 0 ? "less" : "more"} often` +
       (typeof gene.p_helps === "number" ? ` · ${gene.p_helps}% likely to help` : "") +
       (typeof gene.rank === "number" ? ` · ranked #${gene.rank}` : ""));
   }
-  if (gene.verdict) facts.push(`ledger verdict: ${gene.verdict}`);
-  facts.push(gene.armed
-    ? "armed: held out of the default genome, forced on by the operator for live Civilization VI games"
-    : "on in the deployment genome");
+  if (gene.armed) facts.push("off by default; we turned it on for games of the real Civilization VI");
   const helps = typeof gene.p_helps === "number" ? gene.p_helps >= 90 : gene.verdict === "helps";
   const cls = gene.armed ? " armed" : helps ? " helps" : gene.verdict === "hurts" ? " hurts" : "";
   const figure = effect === null ? "" : `<small>${signed(effect)}</small>`;
@@ -33156,15 +33154,13 @@ function drawGeneProgram() {
   const seats = program.ranking?.seats || 0;
   const through = geneRankingDate(program.ranking?.newest_end);
   sum.textContent = `${inForce.length} on`;
-  sum.title = `${inForce.length} genes are steering ` +
-    (live ? "this live seat" : "every major civilization in this game") +
-    (program.policy ? ` under the ${program.policy} deployment policy` : "") + ".";
+  sum.title = `${inForce.length} genes are steering ` + (live ? "this player" : "every major civilization in this game") + ".";
   const story = live && armed.length
     ? `Each gene is one named rule. ${base.length} are the default set, most chosen by ` +
-      `Prince self-play results. The operator armed ${armed.length} more for live play.`
+      `Prince self-play results. We turned on ${armed.length} more for real Civ VI games.`
     : `Each gene is one named rule. ${base.length} are playing here, most chosen by Prince self-play results.`;
-  const unit = `Win-rate points: how much more often seats with the gene on won` +
-    (seats ? `, over ${seats.toLocaleString("en-US")} Prince self-play seats (six CIVVIS seats a game, no Firaxis AI)` : "") +
+  const unit = `Win-rate points: how much more often players with the gene on won` +
+    (seats ? `, over ${seats.toLocaleString("en-US")} players in self-play games at Prince (six CIVVIS players a game, no Firaxis AI)` : "") +
     (through ? ` through ${through}` : "") + ".";
   holder.innerHTML =
     `<div class="gene-story">${story}</div>` +
@@ -33177,9 +33173,9 @@ function drawGeneProgram() {
     (rest.length
       ? `<span title="${reasonEscape(names(rest))}">+${rest.length} more on</span>` : "") +
     (held.length
-      ? `<span title="${reasonEscape(`Held out of the default genome: ${names(held)}`)}">${held.length} held off</span>` : "") +
+      ? `<span title="${reasonEscape(`Off in this game: ${names(held)}`)}">${held.length} held off</span>` : "") +
     (!live && armed.length
-      ? `<span title="${reasonEscape(`Armed by the operator for live Civilization VI games only. None of them play in this game: ${names(armed)}`)}">${armed.length} armed for live Civ VI only</span>` : "") +
+      ? `<span title="${reasonEscape(`Turned on for games of the real Civilization VI only, and off in this game: ${names(armed)}`)}">${armed.length} on in real Civ VI only</span>` : "") +
     `</div>`;
 }
 
@@ -33487,6 +33483,9 @@ function reasonFilteredThoughts() {
     if ((REASON_LEVEL_RANK[thought.level] ?? 2) > depth) continue;
     if (thought.player !== player) continue;
     if (topic !== null && thought.topic !== topic) continue;
+    // A unit that steps twice in a turn logs the same words twice.
+    const next = kept[kept.length - 1];
+    if (next && next.turn === thought.turn && next.headline === thought.headline && next.detail === thought.detail) continue;
     kept.push(thought);
     if (kept.length > reasonRenderLimit) break;
   }
@@ -34784,7 +34783,8 @@ const BOOST_PHRASES = {
   coastal_city: n => `Found a coastal city`,
   corps: n => `Form ${n} Corps or Fleets`,
   discover_continent: n => `Discover a second continent`,
-  government_slots: n => `Have ${n} policy slots`,
+  government_tier: n => `Adopt ${{ 2: "Monarchy, Merchant Republic or Theocracy", 3: "Communism, Democracy or Fascism",
+    4: "Corporate Libertarianism, Digital Democracy or Synthetic Technocracy" }[n]}`,
   great_people: n => `Recruit ${n} Great People`,
   improvements: n => `Build ${boostCount(n, "improvement")}`,
   land_units: n => `Have ${n} land combat units`,

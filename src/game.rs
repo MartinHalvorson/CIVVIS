@@ -17487,26 +17487,9 @@ impl Game {
         self.tally_combat_removal(pid, victim.owner, victim.kind);
         if !self.visibility_suppressed {
             bump(&mut self.players[pid], "kills");
-            if let Some(kind) = weapon {
-                let mut key = String::with_capacity("kill_with:".len() + kind.len());
-                key.push_str("kill_with:");
-                key.push_str(kind);
-                if let Some(v) = self.players[pid].counters.get_mut(&key) {
-                    *v += 1;
-                } else {
-                    self.players[pid].counters.insert(key, 1);
-                }
-            }
-            {
-                let vkind = victim.kind.as_str();
-                let mut key = String::with_capacity("kill_kind:".len() + vkind.len());
-                key.push_str("kill_kind:");
-                key.push_str(vkind);
-                if let Some(v) = self.players[pid].counters.get_mut(&key) {
-                    *v += 1;
-                } else {
-                    self.players[pid].counters.insert(key, 1);
-                }
+            let fallen = victim.kind.as_str();
+            for name in std::iter::once(fallen).chain(self.replaced_unit(fallen)) {
+                bump(&mut self.players[pid], &format!("kill_kind:{name}"));
             }
             // The loss side of the same ledger. Only `kills` and `barbs_killed`
             // existed, so a game could say what an empire took from the
@@ -17521,40 +17504,9 @@ impl Game {
             // pure telemetry counters so hypothetical kills do not trigger
             // copy-on-write `Arc<Player>` / `Arc<BTreeMap>` clones; only keep
             // the kill triggers that can unlock a pending boost.
-            if let Some(kind) = weapon {
-                let pending = match kind {
-                    "slinger" => {
-                        let t = crate::name!("archery");
-                        !self.players[pid].techs.contains(&t)
-                            && !self.players[pid].boosted_techs.contains(&t)
-                    }
-                    "spearman" => {
-                        let t = crate::name!("military_tactics");
-                        !self.players[pid].techs.contains(&t)
-                            && !self.players[pid].boosted_techs.contains(&t)
-                    }
-                    "musketman" => {
-                        let t = crate::name!("square_rigging");
-                        !self.players[pid].techs.contains(&t)
-                            && !self.players[pid].boosted_techs.contains(&t)
-                    }
-                    "knight" => {
-                        let t = crate::name!("military_science");
-                        !self.players[pid].techs.contains(&t)
-                            && !self.players[pid].boosted_techs.contains(&t)
-                    }
-                    "quadrireme" => {
-                        let c = crate::name!("naval_tradition");
-                        !self.players[pid].civics.contains(&c)
-                            && !self.players[pid].boosted_civics.contains(&c)
-                    }
-                    _ => false,
-                };
-                if pending {
-                    bump(&mut self.players[pid], &format!("kill_with:{kind}"));
-                }
-            }
-            if victim.kind == crate::name!("fighter") {
+            if victim.kind == crate::name!("fighter")
+                || self.replaced_unit(victim.kind.as_str()) == Some("fighter")
+            {
                 let t = crate::name!("guidance_systems");
                 if !self.players[pid].techs.contains(&t)
                     && !self.players[pid].boosted_techs.contains(&t)
@@ -17562,6 +17514,9 @@ impl Game {
                     bump(&mut self.players[pid], "kill_kind:fighter");
                 }
             }
+        }
+        if let Some(kind) = weapon {
+            self.tally_kill_with(pid, kind);
         }
         if self.players[victim.owner].is_barbarian {
             let need_barbs = !self.visibility_suppressed || {

@@ -7165,32 +7165,12 @@ impl Game {
                 return base;
             }
         }
-        let owned = |name: &Name| {
-            self.rules.units[*name]
-                .unique_to
-                .as_deref()
-                .is_some_and(|owner| self.owns_civ_unique(pid, owner))
+        let is_theirs = |unique: &&Name| {
+            let owner = self.rules.units[**unique].unique_to.as_deref();
+            owner.is_some_and(|owner| self.owns_civ_unique(pid, owner))
         };
-        let replacement = self
-            .rules
-            .unit_replacements
-            .get_interned(unit)
-            .into_iter()
-            .flatten()
-            .find(|name| owned(name))
-            .copied()
-            .unwrap_or(unit);
-        debug_assert_eq!(
-            replacement,
-            self.rules
-                .units
-                .iter()
-                .find(|(name, spec)| spec.replaces == Some(unit) && owned(name))
-                .map(|(name, _)| *name)
-                .unwrap_or(unit),
-            "Rules::unit_replacements is built at load; a unit added after load is missing"
-        );
-        replacement
+        let replacements = self.rules.replacements_of(unit);
+        replacements.iter().find(is_theirs).copied().unwrap_or(unit)
     }
 
     /// Direct, currently unlocked successor for one unit kind. Upgrade
