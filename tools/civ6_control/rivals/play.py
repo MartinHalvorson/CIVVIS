@@ -162,7 +162,7 @@ def _met(criteria: ET.Element, ruleset: str, modes: tuple[str, ...] = ()) -> boo
         elif test.tag == "LeaderPlayable":
             tests.append(any("::" not in part or part.split("::")[0] == PLAYERS[ruleset] for part in wanted))
         elif test.tag == "ConfigurationValueMatches":
-            chosen = {"CIVVIS_LINEUP": "mixed", **dict.fromkeys(modes, "1")}
+            chosen = {"CIVVIS_LINEUP": install.AI_FIX_DEFAULT, **dict.fromkeys(modes, "1")}
             tests.append(chosen.get(test.findtext("ConfigurationId")) == test.findtext("Value"))
         else:
             tests.append(test.tag == "ModInUse")
