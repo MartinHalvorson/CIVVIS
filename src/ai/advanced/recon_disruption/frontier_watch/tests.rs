@@ -71,6 +71,54 @@ fn a_scout_covers_the_approach_before_a_rival_settler_is_in_sight() {
 }
 
 #[test]
+fn controlling_the_hill_changes_which_of_two_conflicting_cities_can_be_founded() {
+    use crate::game::Action;
+    for watch in [false, true] {
+        let mut r = race();
+        r.ai.pass_picket_2 = watch;
+        assert_eq!(r.step(), watch.then_some(true));
+        // The rival appears after the Scout has spent its opportunity to
+        // cover the hill. Both Settlers need their next turn to found.
+        let g = &mut r.g;
+        let rival = g.spawn_test_unit("settler", 1, (r.hill.0 + 1, r.hill.1 - 1));
+        fresh(g, rival);
+        g.current = 1;
+        let enter = Action::MoveTo {
+            unit: rival,
+            to: r.hill,
+        };
+        assert_eq!(g.apply(1, &enter).is_ok(), !watch);
+        g.turn += 1;
+        g.current = 0;
+        fresh(g, r.settler);
+        g.apply(
+            0,
+            &Action::MoveTo {
+                unit: r.settler,
+                to: r.site,
+            },
+        )
+        .unwrap();
+        assert_eq!(g.units[&r.settler].pos, r.site);
+        g.current = 1;
+        fresh(g, rival);
+        if !watch {
+            g.apply(1, &Action::FoundCity { unit: rival }).unwrap();
+        }
+        g.turn += 1;
+        g.current = 0;
+        fresh(g, r.settler);
+        assert_eq!(
+            g.apply(0, &Action::FoundCity { unit: r.settler }).is_ok(),
+            watch
+        );
+        assert_eq!(g.city_at(r.site).is_some(), watch);
+        assert_eq!(g.city_at(r.hill).is_some(), !watch);
+        assert!(!g.is_at_war(0, 1));
+    }
+}
+
+#[test]
 fn a_reported_border_is_needed_and_the_hill_must_still_be_free() {
     let mut r = race();
     r.g.unseen_major_borders.clear();
