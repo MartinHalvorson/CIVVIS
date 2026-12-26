@@ -179,15 +179,16 @@ it on. The numbers are built in from `mods/better-balanced-game/`, which
 The overlay is written by `tools/civ6_bbg_overlay.py`. It runs the mod's 4,277
 SQL statements on a copy of the game's own database, in the order the mod's
 manifest gives, compares the result with the stock game table by table, and
-writes 1,100 changed numbers. It then reads the overlay back through the rules
+writes 1,196 changed numbers. It then reads the overlay back through the rules
 audit, which must agree with the modded database on every field it compares
 except the ones below.
 
 | In the overlay | Not in it yet |
 |---|---|
-| Unit Combat Strength, cost, Movement, range, sight, resources and prerequisites | A belief, a governor, a leader or a Great Person that the mod rebuilds: 1,271 new rows of `Modifiers`, 162 removed and 103 with another value |
+| Unit Combat Strength, cost, Movement, range, sight, resources and prerequisites | A governor, a leader or a Great Person that the mod rebuilds: 1,227 new rows of `Modifiers`, 160 removed and 90 with another value |
 | Every government, and every policy card: 38 that do something else than in the game, 14 new ones and one that is gone | Gold for a Neighborhood that replaces a Farm (Public Transport), which the engine does not have for the stock card either |
-| The amounts of abilities the mod only re-values: beliefs, governors, Great People, promotions, unique units, leaders, city-states | |
+| Every belief: 36 that do something else than in the game | What two beliefs give one leader: Kongo's yields from a religion that is not his, and Philip II's cheaper Missionaries |
+| The amounts of abilities the mod only re-values: governors, Great People, promotions, unique units, leaders, city-states | |
 | Costs and prerequisites of technologies, districts, buildings, wonders and projects | |
 | Yields of buildings, improvements, resources, Natural Wonders and district adjacency | Adjacency from the Nubian Pyramid, an oasis and single Natural Wonders |
 | Eurekas and Inspirations, tribal villages, disasters at each setting (no droughts, tornadoes or meteor showers at any), government slots, what a raid pays | One Inspiration (Nationalism) with a trigger the engine does not have |
@@ -196,7 +197,7 @@ except the ones below.
 An ability is carried when the mod gives it another amount and leaves the rest of
 it alone, or takes it away. One that also gets a new part would be stronger or
 weaker here than in either game with only half of it, so it stays as shipped.
-Eleven are carried by the amount although the mod changed something small beside
+Eight are carried by the amount although the mod changed something small beside
 it, such as who counts as a target; the tool prints them with what is left out,
 and fails on one that is not on its list. The notes that the site shows beside a
 belief, a card or a civilization state the league's number.
@@ -245,6 +246,38 @@ weariness, and the one for Synthetic Technocracy asks a city for an Industrial Z
 and a Campus: no modifier does either. How little a government tolerates others'
 Tourism is its own number now: 30% for Communism and Fascism, 40% for the first and
 last of the Future era, none for the two democracies.
+
+A belief is carried whole as well, and checked the same way. Nine are the game's with
+another amount, and these do something else:
+
+| Belief | In the league |
+|---|---|
+| Fertility Rites | +1 Food from Wheat, Cattle, Rice and Maize; +2 Housing without fresh water. No Builder and no faster growth |
+| Religious Settlements | +20% Production toward Settlers, 2 more tiles for a new city, borders 50% faster. No Settler |
+| Divine Spark | The Scientist's point comes from the Campus itself, and a Workshop pays an Engineer's |
+| Goddess of the Hunt | +1 Food and +2 Gold from Camps |
+| Stone Circles | +1 Faith and +1 Production from Quarries |
+| Religious Idols | +3 Faith and +3 Gold from Mines over Luxury and Bonus resources |
+| God of Craftsmen | Each improved Strategic source also gives 1 more of the resource a turn |
+| Dance of the Aurora, Sacred Path | Tundra Hills no longer count; Woods and Marsh do |
+| God of War | A point toward a General, Admiral or Merchant for each of six military, harbor and trade buildings. Nothing for a kill |
+| God of Healing | +1 Culture from Fishing Boats. No healing |
+| River Goddess | 1 Amenity and 1 Faith. No Housing |
+| Initiation Rites | A Warrior, and Faith worth 25% of what each military or support unit cost. Nothing for a camp |
+| Lady of the Reeds and Marshes | +1 Production: Marsh, Oasis, three Natural Wonders, and any Floodplains that are improved or under the City Center |
+| Goddess of Fire | 3 Faith from a Geothermal Fissure, 1 from Volcanic Soil, 2 from any plot beside a volcano |
+| Earth Goddess | From Charming Appeal up, but not in the City Center |
+| Tithe, Pilgrimage | 2 a city, and 3 with Theology |
+| World Church, Cross-Cultural Dialogue | 1 for every 3 followers in other civilizations' cities. Followers at home pay nothing |
+| Work Ethic | +2 Production from a Shrine and +4 from a Temple, whatever the adjacency |
+| Religious Community | 5 Gold from a Shrine and 10 from a Temple. Nothing for a Trade Route |
+| Zen Meditation | Asks for one specialty district |
+| Jesuit Education | The Campus and Theater Square buildings cost 15% less to buy, in Gold too |
+| Warrior Monks | Any city of the religion sells them, whoever owns it, and a Shrine is enough |
+| Defender of the Faith | +3, for the unit that is attacked |
+| Holy Waters | 20 more healing for every unit of the founder on the land of a city of the religion |
+
+That is the mod's database. Its text for Initiation Rites says 30%.
 
 The World Congress is the league's too, 16 of its resolutions
 (`tools/civ6_congress.py` reads the mod's database, `data/parameters.json` has ours):

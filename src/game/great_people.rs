@@ -19,6 +19,7 @@ mod gifts;
 mod great_library;
 #[cfg(test)]
 mod market_price_tests;
+mod pantheon_points;
 #[cfg(test)]
 mod point_percent_tests;
 #[cfg(test)]
@@ -1532,43 +1533,30 @@ impl Game {
             add_total_slot(3, zhangye);
             add_total_slot(4, zhangye);
         }
-        let divine_spark = if player.pantheon.is_some() {
-            self.pantheon_effect(pid, crate::name!("district_gpp"))
-        } else {
-            0.0
-        };
-        if divine_spark > 0.0 {
-            let campus_name = crate::name!("campus");
-            let library_name = crate::name!("library");
-            let theater_name = crate::name!("theater_square");
-            let amphitheater_name = crate::name!("amphitheater");
+        for (row, amount) in self.pantheon_great_people(pid) {
             self.cities.with_ids_for_owner(pid, |cids| {
                 for &cid in cids {
                     let c = &self.cities[&cid];
-                    if c.districts.is_empty() {
+                    if c.districts.is_empty()
+                        || !self.city_has_active_district_family(c, row.district)
+                    {
                         continue;
                     }
-                    for (district, building, slot) in [
-                        (campus_name, Some(library_name), 7usize),
-                        (holy_site_name, None, 6),
-                        (theater_name, Some(amphitheater_name), 8),
-                    ] {
-                        if self.city_has_active_district_family(c, district)
-                            && building.is_none_or(|building| {
-                                self.city_has_active_building_family(c, building)
-                            })
-                        {
-                            // The Prophet's row is the Holy Site's, so the
-                            // Governor multiplies it; the other two are the
-                            // empire's.
-                            let city_multiplier = if building.is_none() {
-                                city_percent(c.id)
-                            } else {
-                                1.0
-                            };
-                            add_total_slot(slot, divine_spark * city_multiplier);
-                        }
+                    let mut buildings = row.buildings.iter();
+                    if buildings.len() > 0
+                        && !buildings
+                            .any(|&b| self.city_has_active_building_family(c, Name::new(b)))
+                    {
+                        continue;
                     }
+                    // A district's own row is multiplied by the Governor; a
+                    // building's is the empire's.
+                    let city_multiplier = if row.buildings.is_empty() {
+                        city_percent(c.id)
+                    } else {
+                        1.0
+                    };
+                    add_total_slot(row.slot, amount * city_multiplier);
                 }
             });
         }
