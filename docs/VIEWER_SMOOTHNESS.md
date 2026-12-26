@@ -5429,6 +5429,16 @@ Turn 20 comes sooner by about the same time (on the laptop 6.4 -> 5.3 s). None o
 visits in two parts wanted the second before it was in. The first is 2,889 KB in brotli and the second
 1,507 KB, together 6% more than the engine. The three visits after a first one were alike either way.
 
+The site's other pages fetch the engine ahead for a visitor who goes on to the simulator. They went on
+fetching it whole, which is no help to a visitor who goes on before it is in: the simulator asks for the
+first part. They fetch the two parts now (`ENGINE_PREFETCH`, `beta/cache_bust.py`). From `/test/home/`
+on a 5 Mbit/s phone, the real site over a line slowed in the kernel, the middle of three visits:
+
+| the world plays, after the press | the engine whole | nothing ahead | the two parts |
+|---|---:|---:|---:|
+| pressed 2 s after the fetch began | 7.3 s | 7.0 s | 6.1 s |
+| pressed 4 s after | 7.4 s | 7.2 s | 4.3 s |
+
 Three things were weighed:
 
 - What goes first. The functions of the openings' first ten turns alone were 2,372 KB, but a game to turn
