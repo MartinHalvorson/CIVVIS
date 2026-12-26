@@ -159,3 +159,51 @@ fn a_route_that_crosses_the_city_unseen_parts_the_two() {
         assert_eq!(takes(&game, &view, home), !crosses);
     }
 }
+
+/// A Mound of seat 0's on a plot of seat 1's: its Amenity is the Capital's.
+fn mound_abroad(game: &mut Game, city: u32) -> Pos {
+    let plot = plot_of(game, city);
+    let tile = game.map.tiles.get_mut(&plot).unwrap();
+    tile.improvement = Some(crate::name!("mound"));
+    tile.improvement_owner = Some(0);
+    game.players[0].improved_abroad.push(plot);
+    plot
+}
+
+#[test]
+fn a_mound_abroad_pillaged_unseen_parts_the_capital() {
+    let (mut game, home, abroad) = two_empires();
+    let mound = mound_abroad(&mut game, abroad);
+    let mut view = game.player_decision_view(0);
+    for (seen, takes_it) in [
+        (game.map.tiles[&mound], true),
+        (game.map.tiles[&mound], false),
+    ] {
+        let tile = view.map.tiles.get_mut(&mound).unwrap();
+        *tile = seen;
+        tile.pillaged = !takes_it;
+        assert_eq!(takes(&game, &view, home), takes_it);
+    }
+}
+
+#[test]
+fn a_reading_of_a_capital_follows_its_mound_abroad() {
+    let (mut game, home, abroad) = two_empires();
+    let mound = mound_abroad(&mut game, abroad);
+    let mut moved = false;
+    for pop in 1..12 {
+        game.cities.get_mut(&home).unwrap().pop = pop;
+        let mut seen = Vec::new();
+        for pillaged in [false, true] {
+            game.map.tiles.get_mut(&mound).unwrap().pillaged = pillaged;
+            let view = game.player_decision_view(1);
+            let (science, _) = game.public_science_and_culture(0);
+            let (modeled, _) = view.public_science_and_culture(0);
+            let adjustment = view.observed_yield_adjustments[&0].science;
+            assert_eq!(adjustment, science - modeled, "{pop} Citizens");
+            seen.push(science);
+        }
+        moved |= seen[0] != seen[1];
+    }
+    assert!(moved, "the Amenity never told");
+}

@@ -145,6 +145,15 @@ impl<'a> OwnCityBridge<'a> {
             }
             true
         };
+        // What the player built on others' land pays the Capital, and the view
+        // may remember it as it was.
+        let mut same_abroad = || {
+            let mut built = board.players[pid].improved_abroad.iter();
+            built.all(|at| board.map.tiles.index_of(*at).is_some_and(&mut same))
+        };
+        if board.city_has_palace(city) && !same_abroad() {
+            return false;
+        }
         let mut same_land = |at: &Pos| {
             board.map.tiles.index_of(*at).is_some_and(|index| {
                 same(index)

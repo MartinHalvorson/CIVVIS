@@ -1888,7 +1888,18 @@ impl Game {
                 }
             }
         }
+        self.stamp_works_abroad(&mut h, other);
         h.finish()
+    }
+
+    /// What `pid` built on others' land pays its Capital, and changes with a
+    /// tile that is neither `pid`'s nor near it.
+    fn stamp_works_abroad(&self, h: &mut StampMix, pid: usize) {
+        if !self.players[pid].improved_abroad.is_empty() {
+            let (mounds, resorts) = self.amenity_works_abroad(pid);
+            h.usize(mounds);
+            h.usize(resorts);
+        }
     }
 
     #[inline(never)]
@@ -1954,6 +1965,7 @@ impl Game {
             h.u64(player.mass_driver_shots as u64);
         }
         h.u64(0xdead_0005);
+        self.stamp_works_abroad(&mut h, other);
         h.u64(self.war_weariness_stamp(other));
         h.u64(player.bankruptcy_amenity_penalty as u64);
         h.u64(player.citizen_food_bias.to_bits());
