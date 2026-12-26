@@ -25,7 +25,7 @@ local floor=math.floor
 # with a number.
 _HELPERS = """N.bxor N.bor N.band N.f64 M.step M.copy M.load64 N.bits64 N.mul64
 M.load32 M.store64 N.mul N.shr_s M.store32 N.shr_u64 M.indirect N.ctz64 N.clz
-N.shl64 M.fill N.f32 M.tick N.i64_trunc_sat_f64_s N.i32_trunc_sat_f64_s N.clz64""".split()
+N.shl64 M.fill N.f32 M.tick N.i64_trunc_sat_f64_s N.i32_trunc_sat_f64_s M.trap""".split()
 _ALIASES = "ABCEGHIKQRSTUVXYZabcdefgh"
 _CALLS = {key + "(": alias + "(" for key, alias in zip(_HELPERS, _ALIASES, strict=True)}
 # Give the registers that take up most of the text the remaining single

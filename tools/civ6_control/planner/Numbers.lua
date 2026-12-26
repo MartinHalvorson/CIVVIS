@@ -43,9 +43,10 @@ do
             + O[(x - e) / 65536 + (y - f) / 16777216] * 16777216)
     end
     function N.bxor(x, y)
+        if x == 0 then return y end
         if x == y then return 0 end
-        if y < 256 then return x + y - 2 * O[x % 256 * 256 + y] end
         if x < 256 then return x + y - 2 * O[x * 256 + y % 256] end
+        if y < 256 then return x + y - 2 * O[x % 256 * 256 + y] end
         local a, b, c, d = x % 256, y % 256, x % 65536, y % 65536
         local e, f = x % 16777216, y % 16777216
         return x + y - (O[a * 256 + b] + O[c - a + (d - b) / 256] * 256

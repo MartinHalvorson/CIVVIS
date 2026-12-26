@@ -362,15 +362,11 @@ class Flow:
             then = blocks[i+1] if i + 1 < len(blocks) else after
             if b not in rest:
                 raise AssertionError("no path leads to a block")
-            if rest == {b}:
-                if i + 1 == len(blocks):
-                    return "".join(out), rest, b
-                text, rest = self.region(b, then, broken, loop, deep)
-                out.append(text)
-            else:
-                text, more = self.region(b, then, broken, loop, deep + 1)
-                out.append(f"if p<={self.number[b]} then\n{text}end\n")
-                rest = rest - {b} | more
+            if rest == {b} and i + 1 == len(blocks):
+                return "".join(out), rest, b
+            text, more = self.region(b, then, broken, loop, deep + 1)
+            out.append(f"if p<={self.number[b]} then\n{text}end\n")
+            rest = rest - {b} | more
         return "".join(out), rest, None
 
 

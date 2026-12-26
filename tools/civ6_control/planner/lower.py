@@ -1393,7 +1393,7 @@ class Function:
                 op = 0xfc00 + r.leb()
             if op == 0:
                 if self.here:
-                    self.emit('error("planner trapped")')
+                    self.emit("M.trap()")
                     self.here = None
             elif op == 1:
                 continue
