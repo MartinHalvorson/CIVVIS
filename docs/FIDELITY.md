@@ -3046,7 +3046,7 @@ the same.
 library. The order `table.sort` leaves equals in is read in its executable, and
 the rest in `AssignStartingPlots.lua`. CIVVIS grew one region a seat out of each
 landmass and drew a plot by odds taken from recorded starts. The code is
-`src/mapgen/starts/regions.rs`.
+`crates/civvis-mapgen/src/mapgen/starts/regions.rs`.
 
 **What a plot is worth.** Two for each point of its own yields and one for Gold,
 its resource's yield counted, seen or not. On top: 2 for fresh water, 1 for a river, 1
@@ -3110,7 +3110,7 @@ by worth.
 **Kupe opens at sea** (`Leaders_XP2.OceanStart`): all 9 of his recorded starts.
 Eight of them have open water three plots every way. The ninth map, a Pangaea, had
 no such place. CIVVIS dealt him land. Now he takes no part in the
-division, and is placed last (`PlaceOceanStartCivs`, `src/mapgen/starts/at_sea.rs`):
+division, and is placed last (`PlaceOceanStartCivs`, `crates/civvis-mapgen/src/mapgen/starts/at_sea.rs`):
 of the plots with open Ocean three plots every way, the one farthest from every
 other civilization. City-states are not asked after. A map with fewer than eight
 such stretches of Ocean gives him land, and so do CIVVIS's own Tenins Ball with
