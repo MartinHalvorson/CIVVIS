@@ -3725,6 +3725,53 @@ function drawLensCityText(text, x, y, scale) {
   const size = 8.2 * scale, type = Math.max(8, Math.ceil(size));
   drawCityStrokedText(cx, text, x, y, 850, size, "#fff5d9", "#07100e", 2.6 * type / 8.2, "top", "Inter,sans-serif");
 }
+// How many steps each tile within `reach` of `pos` is from it, by key, on a globe.
+// A tile's row and column say nothing there about what is near it, so it is walked
+// from neighbour to neighbour. A walk from a city is kept: the lenses ask on every
+// draw, and a world does not change its shape.
+const globeWalks = {globe: null, from: new Map()};
+function tilesWithin(pos, reach) {
+  if (globeWalks.globe !== PLANET) { globeWalks.globe = PLANET; globeWalks.from.clear(); }
+  const about = `${key(pos)}|${reach}`, kept = globeWalks.from.get(about);
+  if (kept) return kept;
+  const steps = new Map([[key(pos), 0]]);
+  let ring = [key(pos)];
+  for (let far = 1; far <= reach; far++) {
+    const next = [];
+    for (const at of ring) for (const beside of PLANET?.cells?.get(at)?.nbrs || []) {
+      if (steps.has(beside)) continue;
+      steps.set(beside, far); next.push(beside);
+    }
+    ring = next;
+  }
+  if (reach > 2) globeWalks.from.set(about, steps);
+  return steps;
+}
+// About how many steps apart two tiles of a globe are, by the angle between them:
+// exact to two, a step out now and then beyond. It is for "which is nearer"; where a
+// rule draws the line, `tilesWithin` walks it.
+function globeSteps(a, b) {
+  const from = PLANET?.cells?.get(key(a)), to = PLANET?.cells?.get(key(b));
+  if (!from || !to) return hexDist(a, b);
+  const angle = (one, two) => Math.acos(Math.max(-1, Math.min(1,
+    one.center[0] * two.center[0] + one.center[1] * two.center[1] + one.center[2] * two.center[2])));
+  if (from.step === undefined) {
+    const beside = from.nbrs.map(at => PLANET.cells.get(at)).filter(Boolean);
+    from.step = beside.reduce((sum, cell) => sum + angle(from, cell), 0) / (beside.length || 1) || 1;
+  }
+  return Math.ceil(angle(from, to) / from.step - .15);
+}
+// The tiles within two of a site, each with its distance from it.
+function settleDisk(pos) {
+  const disk = planetMap()
+    ? [...tilesWithin(pos, 2)].map(([at, distance]) => [TMAP.get(at), distance])
+    : SETTLE_DISK.map(d => [nbrTile(pos, d), Math.max(Math.abs(d[0]), Math.abs(d[1]), Math.abs(d[0] + d[1]))]);
+  return disk.filter(([tile]) => tile);
+}
+// How far a tile is from a city, as far as settling asks: past five is Infinity on a globe.
+function settleDistance(city, pos) {
+  return planetMap() ? tilesWithin(city, 5).get(key(pos)) ?? Infinity : whexDist(pos, city);
+}
 // Whether a tile is within three of a city. The cities' places decide it, not the
 // turn, and the Settler lens asks it of every free tile on every turn.
 const settleNear = {
@@ -3739,7 +3786,7 @@ function settleTooNearCity(pos) {
   }
   const tileKey = key(pos);
   let near = settleNear.tiles.get(tileKey);
-  if (near === undefined) settleNear.tiles.set(tileKey, near = state.cities.some(city => whexDist(pos, city.pos) < 4));
+  if (near === undefined) settleNear.tiles.set(tileKey, near = state.cities.some(city => settleDistance(city.pos, pos) < 4));
   return near;
 }
 // The cell a city stands on, out of the frame's own or, where the frame holds
