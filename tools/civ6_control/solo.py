@@ -9,8 +9,9 @@ Two halves that never touch each other's files:
   each seat's settings, in a small database at a fixed path the scripts read when
   the game loads (`workshop_loader.lua`).
 
-Without a running program the seats' scripts load no agent and mark no seat, so the
-game is Civ VI with whatever AI the mod otherwise gives it.
+The ordinary package waits for the app. A package with the verified embedded
+planner can use the same controller without it. Only one of them may reserve
+a seat, and neither may do so if the controller did not load.
 
 `build` writes the files as a mod of their own, for a computer whose copy of
 CIVVIS AI fix does not carry them yet.
@@ -147,23 +148,64 @@ def body_sha256(folder: Path) -> str | None:
     return hashlib.sha256(source.replace(b"\r\n", b"\n")).hexdigest() if source else None
 
 
-def payload() -> dict[str, str]:
-    """The files, by name, exactly as a player gets them."""
+def _embedded_settings() -> dict:
+    """Single Player's normal dispatcher, without a run directory or a supervisor.
+
+    Resolve the host's mod keys from this checkout only. A developer's local
+    overrides and the runtime's experimental arms must not enter a package.
+    """
+    import civ6_solo as app
+    import genes
+
+    settings = app.play.build_parser().parse_args([
+        "--tag", "embedded", "--civvis-decides", "--civvis-victory", "civvis"])
+    settings.civvis_with = (app.hotseat.force_tags(app.hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8"))
+                            + app.hotseat.hotseat_treatments())
+    settings.civvis_shipped_with = sorted(set(app.play.MOD_KEY_GENES) & genes.deployment_genome())
+    for arm in app.play.read_tree_mod_arms():
+        entry = app.play.TREE_MOD_ARMS.get(arm)
+        if entry is not None:
+            key, value = entry if isinstance(entry, tuple) else (entry, True)
+            setattr(settings, key, value)
+    own = app.persons_own(app.play.build_config(settings))
+    own.update(DebugTimeScale=None, DebugTimeScaleAB=None, VSyncABTurns=None, OrdersDb=None,
+               SoloEmbedded=True, SoloRoster=True, SoloNamed=True, SoloSeats=list(SEATS))
+    return own
+
+
+def payload(*, embedded: bool = False) -> dict[str, str]:
+    """The default item and helper use the app. Only the verified planner build opts in."""
+    planner = _source("CivvisSoloEmbedded.lua") if embedded else ""
+    settings = _embedded_settings() if embedded else None
     context = (install.MOD_SOURCE / f"{install.SOLO_MARK}.xml").read_text(encoding="utf-8")
     live, adapter = _source(f"{install.SOLO_LIVE}.lua"), _source(f"{install.SOLO_SEAT}.lua")
     files = {f"{install.SOLO_NOTIFICATIONS}.lua": _source(f"{install.SOLO_NOTIFICATIONS}.lua"),
              f"{install.SOLO_TURNS}.lua": _source(f"{install.SOLO_TURNS}.lua"),
              f"{install.SOLO_TURNS}.sql": (install.MOD_SOURCE / f"{install.SOLO_TURNS}.sql").read_text(encoding="utf-8"),
-             f"{install.SOLO_MARK}.lua": (workshop.loader(None, SETTINGS) + live
+             f"{install.SOLO_MARK}.lua": (workshop.loader(None, SETTINGS) + live + planner
                                           + _source(f"{install.SOLO_MARK}.lua")),
              f"{install.SOLO_MARK}.xml": context,
              f"{BODY}.lua": body()}
     for seat in SEATS:
         name = install.SOLO_AGENT.format(seat=seat)
-        files[f"{name}.lua"] = (
-            workshop.loader(seat, SETTINGS) + live
-            + f"if CivvisControlConfig.HarnessRun ~= nil and CivvisSoloLive() and CivvisSoloSeated({seat}) then\n"
-            + adapter + f'include("{BODY}");\nend\n')
+        script = workshop.loader(seat, SETTINGS) + live
+        if settings is None:
+            script += (f"if CivvisControlConfig.HarnessRun ~= nil and CivvisSoloLive() and CivvisSoloSeated({seat}) then\n"
+                       + adapter + f'include("{BODY}");\nend\n')
+        else:
+            # The Mark context picks exactly one transport before any seat
+            # starts. A missing body must never reserve a human slot.
+            config = install.solo_seat_config(settings, seat, {})
+            script += (f"if not CivvisSoloSeated({seat}) then return; end\n"
+                       "local planner = ExposedMembers.CivvisSoloPlanner;\n"
+                       "if planner then\n"
+                       f"    CivvisControlConfig = {install.lua_value(config)};\n"
+                       "elseif not CivvisControlConfig.HarnessRun or not CivvisSoloLive() then return; end\n"
+                       + adapter
+                       + f"if planner then CivvisSolo.channel = planner.connect({seat}, CivvisControlConfig); end\n"
+                       + f'include("{BODY}");\n'
+                       + 'if planner and type(CivvisSettleTurn) == "function" then CivvisSolo.channel.loaded(); end\n')
+        files[f"{name}.lua"] = script
         files[f"{name}.xml"] = context
     return files
 
