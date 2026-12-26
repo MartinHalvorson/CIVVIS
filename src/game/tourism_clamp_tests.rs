@@ -1,4 +1,14 @@
+use super::tourism::CityTourism;
 use super::*;
+
+/// A city paying `total`, `religious` of it from Relics and the Holy City.
+fn city(total: f64, religious: f64) -> [CityTourism; 1] {
+    [CityTourism {
+        secular: total - religious,
+        religious,
+        modern_pct: 0.0,
+    }]
+}
 
 fn two_majors() -> Game {
     Game::new_full(
@@ -20,8 +30,8 @@ fn a_rounding_negative_tourism_total_is_no_tourism() {
     let mut game = two_majors();
     game.record_contact(0, 1);
     let before = game.players[0].tourism_lifetime;
-    game.add_passive_tourism(0, -7.035e-5, 0.0, 0.0, 0.0);
-    game.add_passive_tourism(0, -7.035e-5, 0.5, -1.0e-6, 0.25);
+    game.add_passive_tourism(0, &city(-7.035e-5, 0.0), 0.0);
+    game.add_passive_tourism(0, &city(-7.035e-5, 0.5), 0.0);
     assert_eq!(game.players[0].tourism_lifetime, before);
     assert_eq!(game.players[0].tourism_pressure[&1], 0.0);
     assert!(game.players[0]
@@ -36,7 +46,7 @@ fn a_positive_tourism_total_still_counts() {
     let mut game = two_majors();
     game.record_contact(0, 1);
     let before = game.players[0].tourism_lifetime;
-    game.add_passive_tourism(0, 4.0, 1.0, 0.0, 0.0);
+    game.add_passive_tourism(0, &city(4.0, 1.0), 0.0);
     assert!(game.players[0].tourism_lifetime > before);
     assert_eq!(game.tourism_pressure_against(0, 1), 4.0);
 }
@@ -61,7 +71,7 @@ fn passive_tourism_cannot_send_visitors_or_win_before_contact() {
     game.players[1].met.clear();
     game.players[1].culture_lifetime = 100.0;
 
-    game.add_passive_tourism(0, 400.0, 200.0, 0.0, 0.0);
+    game.add_passive_tourism(0, &city(400.0, 200.0), 0.0);
     assert_eq!(game.players[0].tourism_lifetime, 400.0);
     assert_eq!(game.tourism_pressure_against(0, 1), 0.0);
     assert_eq!(game.foreign_tourists(0), 0);
@@ -76,7 +86,7 @@ fn passive_tourism_cannot_send_visitors_or_win_before_contact() {
     game.record_contact(1, 0);
     assert_eq!(game.tourism_pressure_against(0, 1), 0.0);
 
-    game.add_passive_tourism(0, 400.0, 200.0, 0.0, 0.0);
+    game.add_passive_tourism(0, &city(400.0, 200.0), 0.0);
     assert_eq!(game.tourism_pressure_against(0, 1), 400.0);
     assert_eq!(game.foreign_tourists(0), 1);
     assert_eq!(game.domestic_tourists(1), 0);
@@ -89,11 +99,12 @@ fn explicit_tourism_grants_can_reach_an_unmet_major_without_passive_tourism() {
     let mut game = two_majors();
     // A rival can send abroad only the tourists its Culture has made.
     game.players[1].culture_lifetime = 1_000.0;
+    game.players[0].government = Some("chiefdom".to_string());
     game.players[0].met.clear();
     game.players[1].met.clear();
-    game.add_passive_tourism(0, 800.0, 0.0, 0.0, 0.0);
+    game.add_passive_tourism(0, &city(800.0, 0.0), 0.0);
     game.add_targeted_tourism(0, 1, 400.0);
-    game.add_passive_tourism(0, 800.0, 0.0, 0.0, 0.0);
+    game.add_passive_tourism(0, &city(800.0, 0.0), 0.0);
     assert_eq!(game.tourism_pressure_against(0, 1), 400.0);
     assert_eq!(game.foreign_tourists(0), 1);
 
@@ -113,7 +124,7 @@ fn explicit_tourism_grants_can_reach_an_unmet_major_without_passive_tourism() {
     assert_eq!(game.tourism_pressure_against(0, 1), 320.0);
     game.record_contact(0, 1);
     assert_eq!(game.tourism_pressure_against(0, 1), 320.0);
-    game.add_passive_tourism(0, 400.0, 0.0, 0.0, 0.0);
+    game.add_passive_tourism(0, &city(400.0, 0.0), 0.0);
     assert_eq!(game.tourism_pressure_against(0, 1), 640.0);
 }
 
@@ -123,7 +134,7 @@ fn observed_pairwise_visitors_stay_authoritative_in_a_native_mirror() {
     game.players[0].met.clear();
     game.players[1].met.clear();
     game.players[1].culture_lifetime = 500.0;
-    game.add_passive_tourism(0, 800.0, 0.0, 0.0, 0.0);
+    game.add_passive_tourism(0, &city(800.0, 0.0), 0.0);
     assert_eq!(game.tourism_pressure_against(0, 1), 0.0);
     assert_eq!(game.foreign_tourists(0), 0);
     std::sync::Arc::make_mut(&mut game.observed_visiting_tourists).insert((0, 1), 2);
