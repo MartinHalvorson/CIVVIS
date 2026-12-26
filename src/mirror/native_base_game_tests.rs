@@ -10,7 +10,7 @@ fn uncached(players: usize, width: i32, height: i32, seed: u64, minors: usize) -
         500,
         minors,
     );
-    Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+    game.edit_rules().enable_unknown_terrain();
     game.rng = crate::rng::Rng::new(seed).with_mean_blows();
     game.native_competitions = false;
     game
@@ -105,9 +105,7 @@ fn mutated_returned_board_cannot_change_the_untouched_template() {
         observed.remove_unit(uid);
     }
     observed.clear_mirror_cities();
-    Arc::make_mut(&mut observed.rules)
-        .terrains
-        .remove("unknown");
+    observed.edit_rules().terrains.remove("unknown");
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 81,
         width: 20,
@@ -117,7 +115,7 @@ fn mutated_returned_board_cannot_change_the_untouched_template() {
     }]);
     // Restore the mirror marker only on this private rules snapshot before
     // applying observations, then verify the cached constructor is untouched.
-    Arc::make_mut(&mut observed.rules).enable_unknown_terrain();
+    observed.edit_rules().enable_unknown_terrain();
     apply_terrain(&mut observed, &snapshot);
     let warm = native_base_game(4, 20, 16, 74, 2);
     assert_same(&warm, &expected);

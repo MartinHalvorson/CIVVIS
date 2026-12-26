@@ -13,12 +13,10 @@ CIVVIS app runs beside the game.
 ## Playing
 
 The [CIVVIS AI fix public beta](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-installs entirely through Steam. We tested Single Player starts on macOS
-with Standard Rules, Rise and Fall, and Gathering Storm. Local Hot Seat is experimental. Internet,
-LAN and Play by Cloud games are outside this beta: opponents there keep the
-original AI. Civ VI still counts the mod as part of a game you host and asks
-everyone who joins to download it, so turn it off under **Additional Content →
-Mods** before hosting one, and on again before you continue a CIVVIS save.
+installs through Steam. These instructions cover **version 10**. Check your
+version in **Additional Content → Mods**. Version 9 has the original Prince
+bonuses and limits the picker to local Ancient starts. The standalone mod
+supports Standard Rules, Rise and Fall and Gathering Storm.
 
 1. Close Civ VI and choose **Subscribe** on the Workshop page. Let Steam finish the download.
 2. Launch Civ VI and open **Single Player → Create Game**.
@@ -52,30 +50,42 @@ change your lineup.
 
 ### Choosing an AI difficulty
 
-In a new Ancient Era game open **Advanced Setup → CIVVIS bonuses**. The
-default **Match game difficulty** uses the regular game rules and loads no
-bonus script. Select any level from **1 (Settler)** through **8 (Deity)**
-to set the difficulty of the CIVVIS opponents independently. **Lv 9**
-and **Lv 10** extend the [bonus scale](CHEAT_SCALE.md) one and two steps
-above Deity. A person, a city-state or an original Firaxis opponent keeps
-the normal rules for the game.
+In a new game, select a CIVVIS lineup under **Choose AI** and open
+**Advanced Setup → CIVVIS bonuses**. Pick **Lv 4 (Prince) - No bonuses**
+for the base AI or **Lv 8 (Deity)** for full Deity bonuses. You can go up
+or down independently of your own difficulty. **Match game difficulty**
+is the default and leaves Civ VI in charge of all difficulty bonuses.
 
-Try **CIVVIS + Firaxis**, set the game to Deity and choose **Lv 5 (King)**
-for CIVVIS. Each CIVVIS rival starts with two Warriors and receives a
-Builder at its first city. Its Firaxis neighbour starts with five Warriors
-and gets a Builder and a Settler at each of its first two cities.
-Civilizations with unique Warriors keep their replacements. The first
-three levels give computer opponents the same start. Prince gives the
-first yield and experience bonuses. In Standard Rules, Prince also gives
-one technology boost and one civic boost. Each level adds one of each,
-up to five of each on Deity. Rise and Fall and Gathering Storm omit those
-starting boosts.
+| CIVVIS setting | Science, Culture, Faith | Production, Gold | Unit XP | Combat Strength | Extra military units | Builders | Extra Settlers |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Lv 1 Settler, Lv 2 Chieftain, Lv 3 Warlord | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| **Lv 4 Prince, no bonuses** | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Prince with Firaxis bonuses | +8% | +20% | +10% | 0 | 0 | 0 | 0 |
+| Lv 5 King | +16% | +40% | +20% | +1 | 1 | 1 | 0 |
+| Lv 6 Emperor | +24% | +60% | +30% | +2 | 2 | 1 | 1 |
+| Lv 7 Immortal | +32% | +80% | +40% | +3 | 3 | 2 | 1 |
+| **Lv 8 Deity** | +40% | +100% | +50% | +4 | 4 | 2 | 2 |
 
-The setting applies both to the mod alone and to opponents the companion
-app plays. After a turn, hover over the confirmed level in **Reports →
-Global → CIVVIS AI fix** for its breakdown. Keep the mod enabled on reload.
-Old saves retain their starting choice. The setting is hidden for
-**Firaxis (original AI)**, non-Ancient starts and unsupported rulesets.
+These are bonuses on top of a civilization's ordinary abilities and start.
+The first three levels differ in the help Civ VI gives **people**. Set your
+own difficulty to Settler, Chieftain or Warlord to get that help. In Standard
+Rules, assisted Prince through Deity also give one through five technology
+and civic boosts each. Rise and Fall and Gathering Storm omit those boosts.
+**Lv 9** and **Lv 10** extend the [bonus scale](CHEAT_SCALE.md) past Deity.
+
+Try **CIVVIS + Firaxis** with the game on Deity and CIVVIS on **Lv 4**.
+In an Ancient start, a CIVVIS opponent gets its ordinary Warrior and Settler.
+Its Firaxis neighbour starts with five Warriors and gets a Builder and a
+Settler at each of its first two cities. Later starts through Information
+use the military units for that era. Unique replacements still apply.
+Human players and city-states keep their normal rules.
+
+After a turn, hover over the confirmed level in **Reports → Global →
+CIVVIS AI fix**. The display reads what opponents received. A version 9
+Prince save still shows **Prince / Firaxis bonuses**. Keep the mod enabled
+on reload. Start a new game to change levels. The picker stays hidden for
+**Firaxis (original AI)**, WorldBuilder and custom scenario rulesets.
+Single Player works with or without the companion app.
 
 **Still on the original Steam version 8?** Open **Single Player** in the
 companion before starting Civ VI. If the game is already open, quit to
@@ -88,9 +98,28 @@ fix while the companion is closed, the helper steps aside when the game
 loads. The companion removes its own helper on its next launch once it has
 checked the download. It never edits your subscription.
 
-For local play, choose **Multiplayer → Hot Seat** and leave at least one
-slot set to **Computer**. Use one major AI overhaul at a time and keep the
-mod enabled while continuing a save that uses it.
+Use one major AI overhaul at a time and keep the mod enabled while
+continuing a save that uses it.
+
+### Multiplayer
+
+For **Multiplayer → Hot Seat**, leave at least one slot set to **Computer**.
+The same **Choose AI** and **CIVVIS bonuses** settings apply to computer
+opponents. Pass the game between human players as usual.
+
+**Network play is experimental.** In a new LAN, Internet, cross-play or
+Play by Cloud game, the host opens game options and changes **Choose AI**
+from **Firaxis (original AI)** to a CIVVIS lineup. Then set **CIVVIS bonuses**.
+Everyone needs the same version of the mod. To host without that requirement,
+disable the mod before creating the game. Older network saves with no lineup
+keep their original AI.
+
+In network games CIVVIS sets the computer opponents' strategy priorities
+and bonuses. Civ VI issues the orders. Local UI orders, rival playbooks,
+extra warnings and the desktop engine stay off. A computer slot keeps its
+original place in the rotation across disconnects and reloads. Leave the
+same slots to the AI throughout the game. Changing who plays a seat cannot
+undo its starting units or bonuses.
 
 ### When a rival is close to winning
 
@@ -122,7 +151,7 @@ No logs or additional downloads are needed.
 
 | If the report shows | What to do |
 | --- | --- |
-| AI level unconfirmed | The game has no record of the chosen level. Check for a mod that changes starting units or difficulty and start a new Ancient Era game. |
+| AI level unconfirmed | The game has no record of the chosen level. Check for a mod that changes starting units or difficulty and start a new game. |
 | Mixed AI bonuses | The save has different bonuses among the CIVVIS seats. This can happen with an older save. |
 | Units pending | A CIVVIS opponent needs room for a bonus unit. Placement retries each turn, including after a reload. |
 | Waiting | Let the computer opponents play a turn and reopen the report. This can also happen right after loading a save. |
@@ -340,7 +369,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 10. Choose ProdMaxxer or ForwardSettle, face more focused victory specialists and defend exposed capitals against SiegeTheDay."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 10. Try ProdMaxxer or ForwardSettle, face more focused specialists or choose Lv 4 for no AI bonuses. Set bonuses in any regular start era. Network hosts can opt in."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
@@ -366,15 +395,20 @@ split lineup. When the controller set the defaults for that game, the report
 shows the loaded lineup and level in `bench_setup`. They must match the
 configuration database. A cache alone still checks the shipping defaults.
 
-`verify OUT --play` needs the game installed and `pip install lupa`. In about
-25 seconds it plays OUT through some 880 whole games outside Civ VI. It covers
+`verify OUT --play` needs the game installed and `pip install lupa`. It plays
+more than 900 simulated games outside Civ VI. It covers
 every civilization in the three rulesets, with and without the civilization
-packs, and each of the eight game modes alone and together. Half of the games
+packs, and each of the eight game modes alone and together. For each distinct
+rules database it also plays the nine exact settings in eight start eras
+in Single Player, Hot Seat and a simulated LAN game. It reloads after the first
+city to check that extra units and bonuses arrive just once. Half of the games
 are saved and loaded again on the way. A script error, a name a ruleset lacks,
 an order its rules refuse or a rival that forgets its opening stops the release.
-So does a CIVVIS rival without a strategy, or an order, a strategy or a note for a
-rival that belongs to the original AI: in an online game, in a game set to Firaxis
-and in every second slot of a mixed one. In every other game a city needs as long as
+The check requires CIVVIS strategies on the selected slots and rejects orders
+or strategy changes for Firaxis slots. It includes network hosts who opt in,
+older network games with no choice and the Firaxis default. The network checks
+reject all direct orders. They simulate peers locally and cannot establish
+whether two machines stay in sync. In every other game a city needs as long as
 its work costs. There, two rules that disagree show as a city sent back to what it was
 just taken off. In every third game the rival's own AI takes a city back the turn after
 an order, as Civ VI's does, and a district that was placed keeps its tile. The pace is

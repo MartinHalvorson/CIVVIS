@@ -24,6 +24,7 @@ const WORDS: &[(&str, &str)] = &[
     ("hills_move_cost", "Hills do not slow it"),
     ("ignore_terrain_cost", "No ground slows it"),
     ("ignore_shores", "Going to sea and landing cost it no extra Movement"),
+    ("ignore_rivers", "Crossing a river costs it no extra Movement"),
     ("escort_mobility", "A civilian or support unit that moves with it goes as far as it does"),
     ("force_retreat",
      "Pushes back a defender that survives its attack. One with nowhere to go takes more damage"),

@@ -122,7 +122,15 @@ impl Shop<'_, '_> {
                     && (unit != crate::name!("inquisitor")
                         || buyer.player.counters.get("inquisition").copied() > Some(0))
             }
-            FaithOnly::WarriorMonk => buyer.has_warrior_monks() && has_its_building(),
+            FaithOnly::WarriorMonk => {
+                let in_this_city = || {
+                    // `BBG_PLAYER_ALLOW_MONKS_IN_CITY`: the league gives the unit to every
+                    // city of the religion instead of to its founder.
+                    let effect = crate::name!("warrior_monks_in_city");
+                    game.city_religion_belief_effect(self.city, effect) > 0.0
+                };
+                (buyer.has_warrior_monks() || in_this_city()) && has_its_building()
+            }
             FaithOnly::Traveller => true,
         }
     }
