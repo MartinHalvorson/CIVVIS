@@ -234,7 +234,8 @@ FILE_PATTERN = re.compile(
     r"|Improvements|Policies|Governments|Beliefs|UnitPromotions|Projects|GreatWorks"
     r"|GoodyHuts|Eras|GreatPeople(?:_[A-Za-z]+)?|GlobalParameters|WMDs|Maps"
     r"|Happinesses|Happinesses_XP1|Routes|Alliances|Barbarians|Difficulties|Leaders|RandomEvents"
-    r"|Governors|UnitAbilities|Civilizations|CityStates|Moments|Emergencies)"
+    r"|Governors|UnitAbilities|Civilizations|CityStates|Moments|Emergencies"
+    r"|Congress|Modifiers)"
     r"(_Major)?\.xml$",
     re.IGNORECASE,
 )

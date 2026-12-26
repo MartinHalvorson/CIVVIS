@@ -124,7 +124,10 @@ def project(tables: dict) -> dict[str, dict]:
     """The same rows from the game's database."""
     arguments: dict[str, dict[str, str]] = {}
     for (modifier, name), row in tables["ModifierArguments"].items():
-        arguments.setdefault(modifier, {})[name] = str(row.get("Value"))
+        value = str(row.get("Value"))
+        # The compiled database has 1 and 0 where the shipped files say true and false.
+        value = {"true": "1", "false": "0"}.get(value.lower(), value)
+        arguments.setdefault(modifier, {})[name] = value
     names, rows = {}, {}
     for (kind,), row in tables["Resolutions"].items():
         name = kind.removeprefix("WC_RES_")

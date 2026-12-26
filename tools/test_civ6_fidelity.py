@@ -1031,6 +1031,10 @@ class RandomEventsAreAudited(unittest.TestCase):
     def test_the_random_events_file_is_loaded(self):
         self.assertIsNotNone(civ6_fidelity.FILE_PATTERN.match("Expansion2_RandomEvents.xml"))
 
+    def test_the_world_congress_and_its_modifiers_are_loaded(self):
+        for name in ("Expansion2_Congress.xml", "Expansion2_Modifiers.xml", "Modifiers.xml"):
+            self.assertIsNotNone(civ6_fidelity.FILE_PATTERN.match(name), name)
+
     def test_a_table_that_compared_nothing_is_named(self):
         ours, theirs = {"flood": {"chance": 1}}, {"flood": {"chance": 1}}
         met = civ6_fidelity.compare("Met", ours, theirs)
