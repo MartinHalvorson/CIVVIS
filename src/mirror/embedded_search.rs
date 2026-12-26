@@ -28,8 +28,11 @@ impl Recent {
     }
 
     pub(super) fn append(&mut self, raw: &str, from: usize) {
-        // Keep a turn's worth of typical mid-turn replans, reusing storage.
-        if self.frames.len() == 3 {
+        // The opening board also settles *every* frame of the preceding
+        // turn. Keep its opening sweep, up to six replans and the new frame
+        // together until retirement replaces the suffix. A longer sequence
+        // remains correct through the ordinary scan of an expired gap.
+        if self.frames.len() == 8 {
             self.frames.rotate_left(1);
         } else {
             self.frames.push_back(Frame::default());
@@ -44,9 +47,10 @@ impl Recent {
         needle: &str,
         out: &mut Vec<Range>,
     ) -> usize {
-        // Seven bytes always include a whole aligned four-byte word. A shorter
-        // marker or a query spanning multiple lines uses the original search.
-        if needle.len() < 7 || needle.as_bytes().contains(&b'\n') {
+        // Seven bytes always include a whole aligned four-byte word. We also
+        // index the two shorter literals repeatedly requested on every board.
+        let short = matches!(needle, "\"seat\"" | "\"gp\"");
+        if (needle.len() < 7 && !short) || needle.as_bytes().contains(&b'\n') {
             return line_hits(raw, from, needle, out);
         }
         for frame in &self.frames {
@@ -74,6 +78,7 @@ struct Frame {
     heads: Vec<u32>,
     previous: Vec<u32>,
     newlines: Vec<usize>,
+    short: Vec<usize>,
 }
 
 fn bucket(word: &[u8]) -> usize {
@@ -90,7 +95,13 @@ impl Frame {
         self.heads.resize(1 << 14, 0);
         self.previous.clear();
         self.previous.reserve(bytes.len() / 4);
+        self.short.clear();
         for (i, word) in bytes.as_chunks::<4>().0.iter().enumerate() {
+            // The journal ends in a newline. Even a final four-byte literal
+            // therefore has one of its first two pairs in a complete word.
+            let value = u32::from_le_bytes(*word);
+            self.short_pair(value as u16, 4 * i);
+            self.short_pair((value >> 16) as u16, 4 * i + 2);
             let head = &mut self.heads[bucket(word)];
             self.previous.push(*head);
             *head = i as u32 + 1;
@@ -100,8 +111,44 @@ impl Frame {
             .extend(memchr::memchr_iter(b'\n', bytes).map(|i| i + start));
     }
 
+    #[inline]
+    fn short_pair(&mut self, pair: u16, at: usize) {
+        if pair == u16::from_le_bytes(*b"\"g") || pair == u16::from_le_bytes(*b"\"s") {
+            self.short.push(at);
+        } else if at != 0
+            && (pair == u16::from_le_bytes(*b"gp") || pair == u16::from_le_bytes(*b"se"))
+        {
+            self.short.push(at - 1);
+        }
+    }
+
     fn hits(&self, raw: &[u8], needle: &[u8], out: &mut Vec<Range>) {
         let base = out.len();
+        let mut record = |hit: usize| {
+            // Only the entire literal, in the original bytes, is evidence.
+            if !raw[hit..self.end].starts_with(needle) {
+                return;
+            }
+            let line = self.newlines.partition_point(|&nl| nl < hit);
+            let start = if line == 0 {
+                self.start
+            } else {
+                self.newlines[line - 1] + 1
+            };
+            let mut end = self.newlines[line];
+            if raw[end - 1] == b'\r' {
+                end -= 1;
+            }
+            if hit + needle.len() <= end && out.last() != Some(&(start, end)) {
+                out.push((start, end));
+            }
+        };
+        if needle.len() < 7 {
+            for &at in &self.short {
+                record(self.start + at);
+            }
+            return;
+        }
         for skip in 0..4 {
             let mut word = self.heads[bucket(&needle[skip..])] as usize;
             while word != 0 {
@@ -110,25 +157,7 @@ impl Frame {
                 if at < skip {
                     continue;
                 }
-                let hit = self.start + (at - skip);
-                // Hash collisions are harmless. Only the entire literal,
-                // in the original bytes, can count as evidence.
-                if !raw[hit..self.end].starts_with(needle) {
-                    continue;
-                }
-                let line = self.newlines.partition_point(|&nl| nl < hit);
-                let start = if line == 0 {
-                    self.start
-                } else {
-                    self.newlines[line - 1] + 1
-                };
-                let mut end = self.newlines[line];
-                if raw[end - 1] == b'\r' {
-                    end -= 1;
-                }
-                if hit + needle.len() <= end && out.last() != Some(&(start, end)) {
-                    out.push((start, end));
-                }
+                record(self.start + at - skip);
             }
         }
         // Different byte alignments can name the same line. Earlier calls
@@ -150,20 +179,21 @@ fn recent_and_expired_frames_match_fresh_scans() {
     let mut index = Recent::default();
     let mut log = String::new();
     let mut starts = Vec::new();
-    for n in 0..9 {
+    for n in 0..19 {
         starts.push(log.len());
         // Rotate word alignment, include repeated hits on one line, and put
         // a UTF-8 character before the start of a match.
         log.push_str(&format!(
             "\n{}\"state\"\r\néorder_refused,\torder_refused\n\
              \"kind\": \"range_attack_refused\"\n\
-             \"state\" \"state\"\n\"gp\"\n\"combat\"\n",
+             \"state\" \"state\"\n\"seat\" \"seat\"\n\"combat\"\n\"gp\"\n",
             "x".repeat(n)
         ));
         index.append(&log, starts[n]);
         for needle in [
             "",
             "\"gp\"",
+            "\"seat\"",
             "\"state\"",
             "state\"\r",
             "order_refused",
