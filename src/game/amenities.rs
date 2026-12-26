@@ -786,6 +786,32 @@ impl Game {
         of_class.count()
     }
 
+    /// What `city`'s Grand Bazaar pays for the kinds of luxury it has improved.
+    /// The game adds this to the city's share once the luxuries are dealt, so it
+    /// makes the city no less needy: 187 of 190 logged boards of the Ottomans.
+    pub(crate) fn amenities_of_a_bazaar(&self, city: &City) -> i64 {
+        let paid_by_luxury = &amenity_rule_tables(&self.rules).paid_by_luxury;
+        let works = |building: &Name| {
+            city.buildings.contains(building)
+                && !city.pillaged_buildings.contains(building)
+                && self.building_district_is_active(city, *building)
+        };
+        let working = paid_by_luxury
+            .iter()
+            .filter(|(building, _)| works(building));
+        let each: f64 = working.map(|(_, each)| each).sum();
+        if each == 0.0 {
+            return 0;
+        }
+        (each * self.kinds_improved_in(city, "luxury") as f64).round() as i64
+    }
+
+    /// How needy `city`, which supplies itself with `local`, is when the
+    /// luxuries are dealt.
+    fn surplus_before_luxuries(&self, city: &City, local: i64) -> i64 {
+        local - self.amenities_of_a_bazaar(city) - Self::city_amenities_required(city)
+    }
+
     /// Each distinct luxury gives +1 Amenity to the four cities that need it
     /// most. Gifts for the Tlatoani raises that reach to six for the Aztecs.
     /// Allocating luxuries is an empire-wide decision, but every caller wants
@@ -855,7 +881,7 @@ impl Game {
         self.keep_local_amenities_batch(pid, &locals);
         // The queue starts in the order of the empire's own list of cities.
         let surpluses = locals.iter().zip(&cities).map(|(&(cid, local), city)| {
-            let surplus = local - Self::city_amenities_required(city);
+            let surplus = self.surplus_before_luxuries(city, local);
             (city.roster_place, (cid, surplus))
         });
         let mut queue: Vec<_> = surpluses.collect();
@@ -1023,7 +1049,7 @@ impl Game {
                 let locals = self.local_amenities_of(pid, &cities);
                 let surpluses = locals.iter().zip(&cities);
                 let mut queue: Vec<_> = surpluses
-                    .map(|(&(cid, local), city)| (cid, local - Self::city_amenities_required(city)))
+                    .map(|(&(cid, local), city)| (cid, self.surplus_before_luxuries(city, local)))
                     .collect();
                 // It takes the place left empty last, or the next one.
                 let place = self.players[pid].empty_roster_places.last().copied();

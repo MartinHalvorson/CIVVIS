@@ -583,7 +583,8 @@ impl GpActivationBlocker<'_> {
 
 /// What a Great Person leaves on the whole empire for good, and the counter
 /// that keeps it.
-const LASTING_EFFECTS: [(&str, &str); 28] = [
+const LASTING_EFFECTS: [(&str, &str); 29] = [
+    ("trade_capacity", "great_person_trade_capacity"),
     (
         "city_state_route_faith",
         "great_person:city_state_route_faith",
@@ -2130,12 +2131,6 @@ impl Game {
         }
         if let Some(amount) = spec.effects.get("envoys") {
             self.players[pid].envoys_free += *amount as i64;
-        }
-        if let Some(amount) = spec.effects.get("trade_capacity") {
-            *self.players[pid]
-                .counters
-                .entry("great_person_trade_capacity".to_string())
-                .or_insert(0) += *amount as i64;
         }
         if spec.effects.get("annex_tile").copied().unwrap_or(0.0) > 0.0 {
             if let Some(city) = self
