@@ -1247,6 +1247,7 @@ impl Game {
         }
         self.quote_trade_routes(pid, &mut view);
         view.concert_halls = self.revealed_concert_halls(pid, &view);
+        view.spy_menus = self.spy_menus_abroad(pid);
         let closed_to_bands = self.hosts_closed_to_bands(pid, &view);
         if !closed_to_bands.is_empty() {
             view.rock_band_barred_hosts = closed_to_bands;
@@ -1298,6 +1299,7 @@ impl Game {
             planning_role: self.planning_role,
             observed_by: Some(pid),
             concert_halls: BTreeMap::new(),
+            spy_menus: BTreeMap::new(),
             client_luxuries: None,
             deal_quotes: None,
             treaty_terms: None,
