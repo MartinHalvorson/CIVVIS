@@ -2623,15 +2623,17 @@ else
 			pcall(function() if type(ms_currentViewMode) == "number" then mode = ms_currentViewMode; end end);
 			local session = -1;
 			pcall(function() if type(ms_ActiveSessionID) == "number" then session = ms_ActiveSessionID; end end);
-			local fading = "nil";
+			-- A view may have neither control. Emit JSON null so its close
+			-- remains readable between a visit and the queued deal.
+			local fading = "null";
 			pcall(function()
-				if Controls ~= nil and Controls.BlackFadeAnim ~= nil then
-					fading = tostring(not Controls.BlackFadeAnim:IsStopped());
-				end
+				local stopped = Controls and Controls.BlackFadeAnim and Controls.BlackFadeAnim:IsStopped();
+				if type(stopped) == "boolean" then fading = tostring(not stopped); end
 			end);
-			local popup = "nil";
+			local popup = "null";
 			pcall(function()
-				if m_PopupDialog ~= nil then popup = tostring(m_PopupDialog:IsOpen()); end
+				local open = m_PopupDialog and m_PopupDialog:IsOpen();
+				if type(open) == "boolean" then popup = tostring(open); end
 			end);
 			detail = string.format(',"rung":%d,"mode":%d,"session":%d,"fading":%s,"popup":%s',
 			                       rung, mode, session, fading, popup);
