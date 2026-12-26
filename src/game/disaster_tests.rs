@@ -407,6 +407,39 @@ fn a_calibrated_rival_seat_answers_aid_requests_as_live_rivals_do() {
     assert_eq!(answers(&game, 60), 100.0);
 }
 
+/// Such a seat decides request by request. The menu that it had while it left
+/// one alone once stayed on for the next one, which it answers.
+#[test]
+fn a_calibrated_rivals_menu_follows_the_aid_request_that_is_open() {
+    let aid = Item::Project {
+        project: crate::name!("send_aid"),
+    };
+    let mut game = game_with_capitals();
+    game.record_contact(0, 1);
+    game.native_competitions = true;
+    game.world_era = 2;
+    let member_city = game.player_city_ids(1)[0];
+    let target_city = game.player_city_ids(0)[0];
+    game.cities.get_mut(&target_city).unwrap().pop = 9;
+    game.turn = 60;
+    game.one_disaster_kills(target_city, 4);
+    game.pass_every_request();
+    game.ai_leaves_the_statue = true;
+
+    let first = game.aid_requests[0].ends;
+    let mut menu_when_it_ends = |ends: u32| {
+        game.aid_requests[0].ends = ends;
+        game.query_memo.producible.borrow_mut().clear();
+        let on_menu = game.producible_items(1, member_city).contains(&aid);
+        assert_eq!(on_menu, game.can_produce(1, member_city, &aid), "{ends}");
+        on_menu
+    };
+    let answered = (first..first + 60)
+        .filter(|&ends| menu_when_it_ends(ends))
+        .count();
+    assert!((1..60).contains(&answered), "it answers some: {answered}");
+}
+
 #[test]
 fn an_eruption_damages_the_ring_and_leaves_volcanic_soil() {
     let mut game = quiet_game();
