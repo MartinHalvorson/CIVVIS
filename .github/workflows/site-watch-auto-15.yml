@@ -1,0 +1,41 @@
+name: site-watch-auto-15
+
+# Every 15 minutes, looks at the live site as a browser would: the front page
+# and its engine, the home page, the download page and the app's files
+# (`tools/site_watch.py` says how). When something is down it opens one issue
+# that names the owner, and closes it when everything answers again.
+#
+# The run itself stays green when the site is down: the issue is the word, and
+# a red run every 15 minutes would be the same word ninety times a day.
+#
+# To switch it off: `gh workflow disable site-watch-auto-15.yml`.
+
+on:
+  schedule:
+    - cron: "4,19,34,49 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: site-watch-auto-15
+  cancel-in-progress: false
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/site_watch.py
+            /tools/_common.py
+      - name: Look at civvis.ai
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/site_watch.py
