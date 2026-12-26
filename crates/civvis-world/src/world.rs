@@ -3687,19 +3687,6 @@ impl TileBits {
         true
     }
 
-    /// Whether a tile in the words `span` of both is in this set and in `other`.
-    #[inline]
-    pub fn meets_in_span(&self, other: &TileBits, (start, end): (usize, usize)) -> bool {
-        let end = end.min(self.words.len()).min(other.words.len());
-        // Every word is read, which a computer does several at a time.
-        start < end
-            && self.words[start..end]
-                .iter()
-                .zip(&other.words[start..end])
-                .fold(0, |both, (ours, theirs)| both | (ours & theirs))
-                != 0
-    }
-
     /// The set members in ascending index order.
     #[inline]
     pub fn iter(&self) -> impl Iterator<Item = usize> + '_ {

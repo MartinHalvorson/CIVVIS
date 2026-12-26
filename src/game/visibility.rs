@@ -16,7 +16,6 @@ use std::sync::OnceLock;
 use super::*;
 
 mod first_meeting;
-pub(super) mod strangers;
 use crate::shared_sort::SharedSort;
 
 type TurnVisStamp = (u64, u64, u64, u32, u8, bool);
@@ -184,6 +183,12 @@ fn extend_positions_except_span(
             push_diff(tail_start + offset, word);
         }
     }
+}
+
+enum ContactRosterSource<'a> {
+    None,
+    Shared(&'a ContactRoster),
+    Lazy(&'a mut Option<ContactRoster>, Option<u64>),
 }
 
 struct BitPositions<'a> {
@@ -636,6 +641,33 @@ fn format_continent_key(buf: &mut [u8; 48], continent: usize) -> &str {
     std::str::from_utf8(&buf[..PREFIX.len() + dlen]).expect("ascii key")
 }
 
+/// The index of every tile a meetable seat owns, and of every tile a unit of
+/// its stands on, grouped by owning seat id.
+struct ContactRoster {
+    land_tiles: Vec<u32>,
+    land_ranges: Vec<(u32, u32)>,
+    unit_tiles: Vec<u32>,
+    unit_ranges: Vec<(u32, u32)>,
+}
+
+impl ContactRoster {
+    #[inline]
+    fn land_of(&self, owner: usize) -> &[u32] {
+        let Some(&(start, end)) = self.land_ranges.get(owner) else {
+            return &[];
+        };
+        &self.land_tiles[start as usize..end as usize]
+    }
+
+    #[inline]
+    fn units_of(&self, owner: usize) -> &[u32] {
+        let Some(&(start, end)) = self.unit_ranges.get(owner) else {
+            return &[];
+        };
+        &self.unit_tiles[start as usize..end as usize]
+    }
+}
+
 impl Game {
     /// Introduce two seats to each other, permanently and in both directions.
     ///
@@ -922,7 +954,14 @@ impl Game {
         // unit's unchanged sight at every step merely duplicates the refresh
         // below. Recording contacts locally preserves the same mid-turn
         // diplomacy unlocks while an AI turn is being coalesced.
-        self.meet_everyone_in(pid, visible, span);
+        self.record_contacts_in_sight_bounded(
+            pid,
+            visible,
+            span,
+            None,
+            ContactRosterSource::None,
+            Some((pos, radius)),
+        );
         let mut memory_world = None;
         self.refresh_visibility_snapshot_span(pid, visible, span, &mut memory_world);
     }
@@ -3382,7 +3421,13 @@ impl Game {
     #[cfg(test)]
     pub(super) fn refresh_player_visibility(&mut self, pid: usize) {
         let mut memory_world = None;
-        self.refresh_player_visibility_via(pid, &mut memory_world, None);
+        self.refresh_player_visibility_via(
+            pid,
+            &mut memory_world,
+            ContactRosterSource::None,
+            None,
+            true,
+        );
     }
 
     /// Per-seat city memory world stamp keying only on global city structure
@@ -3428,17 +3473,28 @@ impl Game {
         &mut self,
         pid: usize,
         memory_world: &mut Option<u64>,
+        roster: ContactRosterSource<'_>,
         shared_key: Option<&mut Option<vision_memo::PrecomputedVisionKey>>,
+        check_contacts: bool,
     ) {
         if self.visibility_suppressed || pid >= self.players.len() {
             return;
         }
-        let (_, visible) = self.vision_frame_cached_with_shared_key(pid, shared_key);
+        let (frame_stamp, visible) = self.vision_frame_cached_with_shared_key(pid, shared_key);
         let span = (0, visible.words().len());
         // Ahead of the snapshot's early-out rather than inside it: that guard
         // is keyed on the seat's own memory and the world's cities, so a rival
         // unit walking into a standing scout's sight would not disturb it.
-        self.meet_everyone_in(pid, &visible, span);
+        if check_contacts {
+            self.record_contacts_in_sight_bounded(
+                pid,
+                &visible,
+                span,
+                Some(frame_stamp),
+                roster,
+                None,
+            );
+        }
         self.refresh_visibility_snapshot_span(pid, &visible, span, memory_world);
     }
 
@@ -4691,6 +4747,804 @@ impl Game {
         )
     }
 
+    /// Meet everyone standing in `pid`'s sight.
+    ///
+    /// A unit, a city or a tile of its land makes an empire meetable. In 222
+    /// live games to turn 60 our own move brought an unmet empire's land into
+    /// sight 96 times with no unit of theirs in sight, and every one of them
+    /// was met by the next frame the log holds. (Land that grows into sight
+    /// already held waits for the next look there: 7 of 8. Here it counts at
+    /// once.) The unmet list is built first and the whole
+    /// pass is skipped once it is empty, so a table that has already been
+    /// introduced pays one loop over the seats and nothing else — the common
+    /// case, since this runs behind every action a player takes.
+    fn record_contacts_in_sight_bounded(
+        &mut self,
+        pid: usize,
+        visible: &TileBits,
+        span: (usize, usize),
+        frame_stamp: Option<u64>,
+        roster: ContactRosterSource<'_>,
+        reveal_disk: Option<(Pos, i32)>,
+    ) {
+        if self.visibility_suppressed
+            || self
+                .players
+                .get(pid)
+                .is_none_or(|seat| seat.is_barbarian || seat.is_free_city)
+        {
+            return;
+        }
+        let seats = self.players.len();
+        let arena = self.is_arena();
+        if seats <= 64 {
+            let mut all_in_range = true;
+            let mut unmet_mask: u64 = 0;
+            for other in self.players.iter() {
+                if other.id >= seats {
+                    all_in_range = false;
+                    break;
+                }
+                if other.id != pid
+                    && !other.is_barbarian
+                    && !other.is_free_city
+                    && (other.alive || arena)
+                {
+                    unmet_mask |= 1u64 << other.id;
+                }
+            }
+            if all_in_range {
+                for &known in &self.players[pid].met {
+                    if known < seats {
+                        unmet_mask &= !(1u64 << known);
+                    }
+                }
+                if unmet_mask == 0 {
+                    return;
+                }
+                let tiles = &self.map.tiles;
+                let initial_unmet = unmet_mask;
+                // Fold only unmet seats' unit sight epochs so moves by
+                // barbarians or already-met civilizations never invalidate
+                // this seat's contact memo.
+                let mut unmet_units_epoch = 0xcbf2_9ce4_8422_2325u64;
+                {
+                    let mut rem = initial_unmet;
+                    while rem != 0 {
+                        let other = rem.trailing_zeros() as usize;
+                        rem &= rem - 1;
+                        unmet_units_epoch = unmet_units_epoch.wrapping_mul(0x1000_0000_01b3)
+                            ^ self.units.owner_sight_epoch(other);
+                    }
+                }
+                // Land contact checks read only which tiles each unmet seat's
+                // cities own, so key off that rather than `generation` to
+                // survive routine city ticks.
+                let land_gen = self.cities.with_vision_stamps(|stamps| {
+                    let mut key = 0xcbf2_9ce4_8422_2325u64;
+                    let mut rem = initial_unmet;
+                    while rem != 0 {
+                        let other = rem.trailing_zeros() as usize;
+                        rem &= rem - 1;
+                        key = key.wrapping_mul(0x1000_0000_01b3) ^ stamps.owned(other);
+                    }
+                    key
+                });
+                let map_len = tiles.len();
+                let slot_ptr = Arc::as_ptr(tiles.slot_arc()) as usize;
+                let memo_valid = {
+                    let contacts = self.vision_frames.contacts.borrow();
+                    if let Some(Some(memo)) = contacts.get(pid) {
+                        if memo.unmet_mask == initial_unmet
+                            && memo.unmet_units_epoch == unmet_units_epoch
+                            && memo.land_gen == land_gen
+                            && memo.map_len == map_len
+                            && memo.slot_ptr == slot_ptr
+                        {
+                            if frame_stamp.is_some() && memo.full_frame_stamp == frame_stamp {
+                                return;
+                            }
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                };
+                if memo_valid
+                    && self.record_contacts_delta_scan(
+                        pid,
+                        seats,
+                        initial_unmet,
+                        map_len,
+                        visible,
+                        span,
+                        frame_stamp,
+                    )
+                {
+                    return;
+                }
+                self.record_contacts_full_scan(
+                    pid,
+                    seats,
+                    initial_unmet,
+                    unmet_units_epoch,
+                    land_gen,
+                    map_len,
+                    slot_ptr,
+                    visible,
+                    span,
+                    frame_stamp,
+                    roster,
+                    reveal_disk,
+                );
+                return;
+            }
+        }
+        self.record_contacts_large_game(pid, seats, arena, visible, roster);
+    }
+
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn record_contacts_delta_scan(
+        &mut self,
+        pid: usize,
+        seats: usize,
+        initial_unmet: u64,
+        map_len: usize,
+        visible: &TileBits,
+        span: (usize, usize),
+        frame_stamp: Option<u64>,
+    ) -> bool {
+        let mut unmet_mask = initial_unmet;
+        let mut found_mask: u64 = 0;
+        let mut delta_indices = [0u32; 65];
+        let delta_len;
+        {
+            let contacts = self.vision_frames.contacts.borrow();
+            let Some(Some(memo)) = contacts.get(pid) else {
+                return false;
+            };
+            let vis_words = visible.words();
+            let chk_words = memo.checked_sight.words();
+            let start = span.0.min(vis_words.len());
+            let end = span.1.min(vis_words.len());
+            let mut n = 0usize;
+            'diff_words: for (offset, &w) in vis_words[start..end].iter().enumerate() {
+                let word_idx = start + offset;
+                if w == 0 {
+                    continue;
+                }
+                let mut bits = w & !chk_words.get(word_idx).copied().unwrap_or(0);
+                if bits == 0 {
+                    continue;
+                }
+                let base = word_idx << 6;
+                while bits != 0 {
+                    let idx = base + bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    if idx < map_len {
+                        if n < delta_indices.len() {
+                            delta_indices[n] = idx as u32;
+                        }
+                        n += 1;
+                        if n == delta_indices.len() {
+                            break 'diff_words;
+                        }
+                    }
+                }
+            }
+            if n == 0 {
+                drop(contacts);
+                if frame_stamp.is_some() {
+                    if let Some(Some(memo)) = self.vision_frames.contacts.borrow_mut().get_mut(pid)
+                    {
+                        memo.full_frame_stamp = frame_stamp;
+                    }
+                }
+                return true;
+            }
+            if n > 64 {
+                return false;
+            }
+            delta_len = n;
+            for &(owner, tile_idx) in &memo.unmet_land {
+                let bit = 1u64 << owner;
+                if (unmet_mask & bit) != 0 && visible.contains(tile_idx as usize) {
+                    found_mask |= bit;
+                    unmet_mask &= !bit;
+                    if unmet_mask == 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        if unmet_mask != 0 {
+            'delta: for &idx in &delta_indices[..delta_len] {
+                let occupants = self.occ.get_index(idx as usize);
+                if !occupants.is_empty() {
+                    for uid in occupants {
+                        if let Some(unit) = self.units.get(uid) {
+                            let owner = unit.owner;
+                            if owner < seats {
+                                let bit = 1u64 << owner;
+                                if (unmet_mask & bit) != 0 {
+                                    found_mask |= bit;
+                                    unmet_mask &= !bit;
+                                    if unmet_mask == 0 {
+                                        break 'delta;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        {
+            let mut contacts = self.vision_frames.contacts.borrow_mut();
+            if let Some(slot) = contacts.get_mut(pid) {
+                if found_mask != 0 {
+                    *slot = None;
+                } else if let Some(memo) = slot.as_mut() {
+                    for &idx in &delta_indices[..delta_len] {
+                        memo.checked_sight.insert(idx as usize);
+                    }
+                    if frame_stamp.is_some() {
+                        memo.full_frame_stamp = frame_stamp;
+                    }
+                }
+            }
+        }
+        while found_mask != 0 {
+            let other = found_mask.trailing_zeros() as usize;
+            found_mask &= found_mask - 1;
+            self.record_contact_in_sight(pid, other);
+        }
+        true
+    }
+
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn record_contacts_full_scan(
+        &mut self,
+        pid: usize,
+        seats: usize,
+        initial_unmet: u64,
+        unmet_units_epoch: u64,
+        land_gen: u64,
+        map_len: usize,
+        slot_ptr: usize,
+        visible: &TileBits,
+        span: (usize, usize),
+        frame_stamp: Option<u64>,
+        mut roster: ContactRosterSource<'_>,
+        reveal_disk: Option<(Pos, i32)>,
+    ) {
+        let mut unmet_mask = initial_unmet;
+        let mut found_mask: u64 = 0;
+        let tiles = &self.map.tiles;
+        let roster_ref: Option<&ContactRoster> = match &mut roster {
+            ContactRosterSource::None => None,
+            ContactRosterSource::Shared(r) => Some(*r),
+            ContactRosterSource::Lazy(slot, targets) => {
+                let targets = *targets;
+                Some(slot.get_or_insert_with(|| self.contact_roster(targets)))
+            }
+        };
+        match roster_ref {
+            Some(roster) => {
+                let vis_words = visible.words();
+                let tile_visible = |tile: u32| -> bool {
+                    let idx = tile as usize;
+                    let word = idx >> 6;
+                    word < vis_words.len() && (vis_words[word] & (1u64 << (idx & 63))) != 0
+                };
+                let mut rem = unmet_mask;
+                while rem != 0 {
+                    let other = rem.trailing_zeros() as usize;
+                    rem &= rem - 1;
+                    if roster.land_of(other).iter().copied().any(tile_visible)
+                        || roster.units_of(other).iter().copied().any(tile_visible)
+                    {
+                        found_mask |= 1u64 << other;
+                    }
+                }
+                let mut contacts = self.vision_frames.contacts.borrow_mut();
+                if found_mask != 0 {
+                    if let Some(slot) = contacts.get_mut(pid) {
+                        *slot = None;
+                    }
+                } else {
+                    if contacts.len() <= pid {
+                        contacts.resize_with(pid + 1, || None);
+                    }
+                    let memo = contacts[pid].get_or_insert_with(ContactsMemo::default);
+                    let same_world = memo.unmet_mask == initial_unmet
+                        && memo.unmet_units_epoch == unmet_units_epoch
+                        && memo.land_gen == land_gen
+                        && memo.map_len == map_len
+                        && memo.slot_ptr == slot_ptr;
+                    if same_world {
+                        memo.checked_sight.union_with_span(visible, span.0, span.1);
+                        if frame_stamp.is_some() {
+                            memo.full_frame_stamp = frame_stamp;
+                        }
+                    } else {
+                        memo.unmet_mask = initial_unmet;
+                        memo.unmet_units_epoch = unmet_units_epoch;
+                        memo.land_gen = land_gen;
+                        memo.map_len = map_len;
+                        memo.slot_ptr = slot_ptr;
+                        memo.full_frame_stamp = frame_stamp;
+                        memo.checked_sight.clone_from(visible);
+                        memo.unmet_land.clear();
+                        let mut rem_land = initial_unmet;
+                        while rem_land != 0 {
+                            let other = rem_land.trailing_zeros() as usize;
+                            rem_land &= rem_land - 1;
+                            for &tile in roster.land_of(other) {
+                                memo.unmet_land.push((other as u8, tile));
+                            }
+                        }
+                    }
+                }
+            }
+            None => {
+                let used_disk = if let Some((center, radius)) = reveal_disk {
+                    let width = self.map.width;
+                    let height = self.map.height;
+                    let slots = tiles.slot_slice();
+                    let in_disk_range = (0..=4).contains(&radius);
+                    let disk_tiles = if in_disk_range {
+                        1 + 3 * radius * (radius + 1)
+                    } else {
+                        i32::MAX
+                    };
+                    let dense_disk = in_disk_range
+                        && (unmet_mask.count_ones() as i32) * 20 > disk_tiles
+                        && self.map.topology.wraps_east_west()
+                        && self.map.sphere().is_none()
+                        && tiles.is_complete_dense()
+                        && height > 0
+                        && width > radius * 2
+                        && (0..width).contains(&(center.0 + (center.1 >> 1)))
+                        && slots.len() == (width * height) as usize;
+                    if dense_disk {
+                        let tile_slice = tiles.values().as_slice();
+                        let owners_mask = self.cities.owners_mask();
+                        let unmet_has_cities =
+                            (owners_mask & (1u64 << 63)) != 0 || (unmet_mask & owners_mask) != 0;
+                        let dr_min = (-radius).max(-center.1);
+                        let dr_max = radius.min(height - 1 - center.1);
+                        'disk: for dr in dr_min..=dr_max {
+                            let r = center.1 + dr;
+                            let row_base = (r * width) as usize;
+                            let col_base = center.0 + (r >> 1);
+                            let dq_min = (-radius).max(-radius - dr);
+                            let dq_max = radius.min(radius - dr);
+                            for dq in dq_min..=dq_max {
+                                let mut col = col_base + dq;
+                                if col < 0 {
+                                    col += width;
+                                } else if col >= width {
+                                    col -= width;
+                                }
+                                let idx = slots[row_base + col as usize] as usize;
+                                if !visible.contains(idx) {
+                                    continue;
+                                }
+                                if unmet_has_cities {
+                                    if let Some(cid) = tile_slice[idx].owner_city {
+                                        if let Some(city) = self.cities.get(&cid) {
+                                            let owner = city.owner;
+                                            if owner < seats {
+                                                let bit = 1u64 << owner;
+                                                if (unmet_mask & bit) != 0 {
+                                                    found_mask |= bit;
+                                                    unmet_mask &= !bit;
+                                                    if unmet_mask == 0 {
+                                                        break 'disk;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                let occupants = self.occ.get_index(idx);
+                                if !occupants.is_empty() {
+                                    for uid in occupants {
+                                        if let Some(unit) = self.units.get(uid) {
+                                            let owner = unit.owner;
+                                            if owner < seats {
+                                                let bit = 1u64 << owner;
+                                                if (unmet_mask & bit) != 0 {
+                                                    found_mask |= bit;
+                                                    unmet_mask &= !bit;
+                                                    if unmet_mask == 0 {
+                                                        break 'disk;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                if !used_disk {
+                    let width = self.map.width;
+                    let height = self.map.height;
+                    let slot_slice = tiles.slot_slice();
+                    let dense_flat = self.map.sphere().is_none()
+                        && matches!(
+                            self.map.topology,
+                            crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+                        )
+                        && tiles.is_complete_dense()
+                        && width > 0
+                        && height > 0
+                        && slot_slice.len() == (width * height) as usize;
+                    let wraps = self.map.topology == crate::world::Topology::Cylinder;
+                    let pos_index = |pos: Pos| -> Option<usize> {
+                        if dense_flat {
+                            if (pos.1 as u32) < (height as u32) {
+                                let mut col = pos.0 + (pos.1 >> 1);
+                                if (col as u32) < (width as u32) {
+                                    return Some(
+                                        slot_slice[(pos.1 * width + col) as usize] as usize,
+                                    );
+                                }
+                                if wraps {
+                                    col = col.rem_euclid(width);
+                                    return Some(
+                                        slot_slice[(pos.1 * width + col) as usize] as usize,
+                                    );
+                                }
+                            }
+                            None
+                        } else {
+                            tiles.index_of(pos)
+                        }
+                    };
+                    let vis_words = visible.words();
+                    let pos_visible = |pos: Pos| -> bool {
+                        let Some(idx) = pos_index(pos) else {
+                            return false;
+                        };
+                        let word = idx >> 6;
+                        word < vis_words.len() && (vis_words[word] & (1u64 << (idx & 63))) != 0
+                    };
+                    let owners_mask = self.cities.owners_mask();
+                    let unmet_city_owners = if (owners_mask & (1u64 << 63)) != 0 {
+                        unmet_mask
+                    } else {
+                        unmet_mask & owners_mask
+                    };
+                    let mut remaining = unmet_city_owners;
+                    while remaining != 0 {
+                        let other = remaining.trailing_zeros() as usize;
+                        remaining &= remaining - 1;
+                        let seen_land = self.cities.with_ids_for_owner(other, |cids| {
+                            cids.iter().any(|cid| {
+                                let land = &self.cities[cid].owned_tiles;
+                                land.iter().any(|pos| pos_visible(*pos))
+                            })
+                        });
+                        if seen_land {
+                            let bit = 1u64 << other;
+                            found_mask |= bit;
+                            unmet_mask &= !bit;
+                        }
+                    }
+                    if unmet_mask != 0 {
+                        let mut remaining = unmet_mask;
+                        while remaining != 0 {
+                            let other = remaining.trailing_zeros() as usize;
+                            remaining &= remaining - 1;
+                            let seen_unit = self.units.with_owner_ids(other, |uids| {
+                                uids.iter().any(|uid| {
+                                    self.units
+                                        .get(uid)
+                                        .is_some_and(|unit| pos_visible(unit.pos))
+                                })
+                            });
+                            if seen_unit {
+                                found_mask |= 1u64 << other;
+                            }
+                        }
+                    }
+                    let mut contacts = self.vision_frames.contacts.borrow_mut();
+                    if found_mask != 0 {
+                        if let Some(slot) = contacts.get_mut(pid) {
+                            *slot = None;
+                        }
+                    } else {
+                        if contacts.len() <= pid {
+                            contacts.resize_with(pid + 1, || None);
+                        }
+                        let memo = contacts[pid].get_or_insert_with(ContactsMemo::default);
+                        let same_world = memo.unmet_mask == initial_unmet
+                            && memo.unmet_units_epoch == unmet_units_epoch
+                            && memo.land_gen == land_gen
+                            && memo.map_len == map_len
+                            && memo.slot_ptr == slot_ptr;
+                        if same_world {
+                            memo.checked_sight.union_with_span(visible, span.0, span.1);
+                            if frame_stamp.is_some() {
+                                memo.full_frame_stamp = frame_stamp;
+                            }
+                        } else {
+                            memo.unmet_mask = initial_unmet;
+                            memo.unmet_units_epoch = unmet_units_epoch;
+                            memo.land_gen = land_gen;
+                            memo.map_len = map_len;
+                            memo.slot_ptr = slot_ptr;
+                            memo.full_frame_stamp = frame_stamp;
+                            memo.checked_sight.clone_from(visible);
+                            memo.unmet_land.clear();
+                            let mut rem_land = unmet_city_owners;
+                            while rem_land != 0 {
+                                let other = rem_land.trailing_zeros() as usize;
+                                rem_land &= rem_land - 1;
+                                self.cities.with_ids_for_owner(other, |cids| {
+                                    for pos in cids.iter().flat_map(|c| &self.cities[c].owned_tiles)
+                                    {
+                                        if let Some(idx) = pos_index(*pos) {
+                                            memo.unmet_land.push((other as u8, idx as u32));
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                    }
+                } else if found_mask != 0 {
+                    let mut contacts = self.vision_frames.contacts.borrow_mut();
+                    if let Some(slot) = contacts.get_mut(pid) {
+                        *slot = None;
+                    }
+                }
+            }
+        }
+        while found_mask != 0 {
+            let other = found_mask.trailing_zeros() as usize;
+            found_mask &= found_mask - 1;
+            self.record_contact_in_sight(pid, other);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn record_contacts_large_game(
+        &mut self,
+        pid: usize,
+        seats: usize,
+        arena: bool,
+        visible: &TileBits,
+        mut roster: ContactRosterSource<'_>,
+    ) {
+        let mut unmet = vec![false; seats];
+        for other in self.players.iter() {
+            unmet[other.id] = other.id != pid
+                && !other.is_barbarian
+                && !other.is_free_city
+                && (other.alive || arena);
+        }
+        for known in &self.players[pid].met {
+            if let Some(entry) = unmet.get_mut(*known) {
+                *entry = false;
+            }
+        }
+        let unmet_count = unmet.iter().filter(|wanted| **wanted).count();
+        if unmet_count == 0 {
+            return;
+        }
+        let mut found = vec![false; seats];
+        let mut found_count = 0;
+        let roster_ref: Option<&ContactRoster> = match &mut roster {
+            ContactRosterSource::None => None,
+            ContactRosterSource::Shared(r) => Some(*r),
+            ContactRosterSource::Lazy(slot, targets) => {
+                let targets = *targets;
+                Some(slot.get_or_insert_with(|| self.contact_roster(targets)))
+            }
+        };
+        match roster_ref {
+            Some(roster) => {
+                let vis_words = visible.words();
+                let tile_visible = |tile: u32| -> bool {
+                    let idx = tile as usize;
+                    let word = idx >> 6;
+                    word < vis_words.len() && (vis_words[word] & (1u64 << (idx & 63))) != 0
+                };
+                for (owner, &is_unmet) in unmet.iter().enumerate() {
+                    if !is_unmet {
+                        continue;
+                    }
+                    if roster.land_of(owner).iter().copied().any(tile_visible)
+                        || roster.units_of(owner).iter().copied().any(tile_visible)
+                    {
+                        found[owner] = true;
+                    }
+                }
+            }
+            None => {
+                let tiles = &self.map.tiles;
+                for city in self.cities.values() {
+                    if found_count == unmet_count {
+                        break;
+                    }
+                    let owner = city.owner;
+                    if unmet.get(owner).copied().unwrap_or(false)
+                        && !found[owner]
+                        && city.owned_tiles.iter().any(|pos| {
+                            tiles
+                                .index_of(*pos)
+                                .is_some_and(|tile| visible.contains(tile))
+                        })
+                    {
+                        found[owner] = true;
+                        found_count += 1;
+                    }
+                }
+                if found_count < unmet_count {
+                    for unit in self.units.values() {
+                        if found_count == unmet_count {
+                            break;
+                        }
+                        let owner = unit.owner;
+                        if unmet.get(owner).copied().unwrap_or(false)
+                            && !found[owner]
+                            && tiles
+                                .index_of(unit.pos)
+                                .is_some_and(|tile| visible.contains(tile))
+                        {
+                            found[owner] = true;
+                            found_count += 1;
+                        }
+                    }
+                }
+            }
+        }
+        for other in (0..seats).filter(|other| found[*other]) {
+            self.record_contact_in_sight(pid, other);
+        }
+    }
+
+    /// Bitmask of seats that at least one seat has not yet met (`Some(0)` when
+    /// every meetable pair has already met; `None` when seats exceed 64 or seat
+    /// ids are not compact).
+    fn unmet_contact_targets(&self) -> Option<u64> {
+        let seats = self.players.len();
+        if seats > 64 || !self.players.iter().all(|other| other.id < seats) {
+            return None;
+        }
+        let arena = self.is_arena();
+        let mut meetable: u64 = 0;
+        for other in self.players.iter() {
+            if !other.is_barbarian && !other.is_free_city && (other.alive || arena) {
+                meetable |= 1u64 << other.id;
+            }
+        }
+        let mut any_living_unmet = false;
+        let mut targets: u64 = 0;
+        for seat in self.players.iter() {
+            if seat.is_barbarian || seat.is_free_city {
+                continue;
+            }
+            let bit = 1u64 << seat.id;
+            let mut remaining = meetable & !bit;
+            for &known in &seat.met {
+                if known < seats {
+                    remaining &= !(1u64 << known);
+                }
+            }
+            if remaining != 0 {
+                targets |= remaining;
+                if (meetable & bit) != 0 {
+                    any_living_unmet = true;
+                }
+            }
+        }
+        if !any_living_unmet {
+            Some(0)
+        } else {
+            Some(targets)
+        }
+    }
+
+    /// Where every unmet meetable unit stands and land lies, grouped by owner so
+    /// each seat checks only the owners it has not met yet.
+    fn contact_roster(&self, targets_mask: Option<u64>) -> ContactRoster {
+        let tiles = &self.map.tiles;
+        let width = self.map.width;
+        let height = self.map.height;
+        let slot_slice = tiles.slot_slice();
+        let dense_flat = tiles.is_complete_dense()
+            && width > 0
+            && height > 0
+            && slot_slice.len() == (width * height) as usize;
+        let index_fast = |pos: Pos| -> Option<usize> {
+            if dense_flat {
+                let col = pos.0 + (pos.1 >> 1);
+                if (col as u32) < (width as u32) && (pos.1 as u32) < (height as u32) {
+                    Some(slot_slice[(pos.1 * width + col) as usize] as usize)
+                } else {
+                    None
+                }
+            } else {
+                tiles.index_of(pos)
+            }
+        };
+        let seats = self.players.len();
+        let owners_mask = self.cities.owners_mask();
+        let has_high_city_owner = (owners_mask & (1u64 << 63)) != 0;
+        let range_len = if targets_mask.is_some() {
+            seats
+        } else {
+            self.players
+                .iter()
+                .map(|p| p.id + 1)
+                .max()
+                .unwrap_or(0)
+                .max(seats)
+        };
+        let mut land_tiles = Vec::new();
+        let mut unit_tiles = Vec::new();
+        let mut land_ranges = vec![(0u32, 0u32); range_len];
+        let mut unit_ranges = vec![(0u32, 0u32); range_len];
+        let mut populate_owner = |owner: usize| {
+            if has_high_city_owner || (owner < 63 && (owners_mask & (1u64 << owner)) != 0) {
+                let c0 = land_tiles.len() as u32;
+                self.cities.with_ids_for_owner(owner, |cids| {
+                    for pos in cids.iter().flat_map(|cid| &self.cities[cid].owned_tiles) {
+                        if let Some(tile) = index_fast(*pos) {
+                            land_tiles.push(tile as u32);
+                        }
+                    }
+                });
+                land_ranges[owner] = (c0, land_tiles.len() as u32);
+            }
+            let u0 = unit_tiles.len() as u32;
+            self.units.with_owner_ids(owner, |uids| {
+                for uid in uids {
+                    if let Some(unit) = self.units.get(uid) {
+                        if let Some(tile) = index_fast(unit.pos) {
+                            unit_tiles.push(tile as u32);
+                        }
+                    }
+                }
+            });
+            unit_ranges[owner] = (u0, unit_tiles.len() as u32);
+        };
+        if let Some(mut mask) = targets_mask {
+            while mask != 0 {
+                let owner = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                populate_owner(owner);
+            }
+        } else {
+            for seat in self.players.iter() {
+                if !seat.is_barbarian && !seat.is_free_city {
+                    populate_owner(seat.id);
+                }
+            }
+        }
+        ContactRoster {
+            land_tiles,
+            land_ranges,
+            unit_tiles,
+            unit_ranges,
+        }
+    }
+
     /// `visible` is everything the seat can see; `fresh` is the part of it
     /// that still has to be reconciled with the world. They differ only when
     /// the caller has proved the rest was reconciled under the same stamp.
@@ -5295,9 +6149,22 @@ impl Game {
         }
         let mut memory_world = None;
         self.with_suzerain_memo(|game| {
+            let unmet_targets = game.unmet_contact_targets();
+            let check_contacts = unmet_targets != Some(0);
+            let mut lazy_roster: Option<ContactRoster> = None;
             let mut shared_key: Option<vision_memo::PrecomputedVisionKey> = None;
             for pid in 0..game.players.len() {
-                game.refresh_player_visibility_via(pid, &mut memory_world, Some(&mut shared_key));
+                game.refresh_player_visibility_via(
+                    pid,
+                    &mut memory_world,
+                    if check_contacts {
+                        ContactRosterSource::Lazy(&mut lazy_roster, unmet_targets)
+                    } else {
+                        ContactRosterSource::None
+                    },
+                    Some(&mut shared_key),
+                    check_contacts,
+                );
             }
         });
     }
@@ -5379,6 +6246,14 @@ impl Game {
         // Publish in the requested player order, exactly as the old all-worker
         // path did.  Contacts and fog memory are observer-visible state, so a
         // cached frame saves the ray work but not this serial publication.
+        let unmet_targets = if players.len() <= 1 {
+            None
+        } else {
+            self.unmet_contact_targets()
+        };
+        let check_contacts = players.len() <= 1 || unmet_targets != Some(0);
+        let roster =
+            (players.len() > 1 && check_contacts).then(|| self.contact_roster(unmet_targets));
         let mut memory_world_opt = Some(memory_world);
         for pid in players {
             let (input_stamp, visible) = if let Some((_, stamp, visible)) =
@@ -5395,7 +6270,19 @@ impl Game {
             };
             self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
             let span = (0, visible.words().len());
-            self.meet_everyone_in(pid, &visible, span);
+            if check_contacts {
+                self.record_contacts_in_sight_bounded(
+                    pid,
+                    &visible,
+                    span,
+                    Some(input_stamp),
+                    match roster.as_ref() {
+                        Some(r) => ContactRosterSource::Shared(r),
+                        None => ContactRosterSource::None,
+                    },
+                    None,
+                );
+            }
             self.refresh_visibility_snapshot_span(pid, &visible, span, &mut memory_world_opt);
         }
     }
@@ -5425,7 +6312,9 @@ impl Game {
                     game.refresh_player_visibility_via(
                         member,
                         &mut memory_world,
+                        ContactRosterSource::None,
                         Some(&mut shared_key),
+                        true,
                     );
                 }
             }
@@ -5471,7 +6360,14 @@ impl Game {
             bits.insert(index as usize);
         }
         let span = (0, bits.words().len());
-        self.meet_everyone_in(pid, &bits, span);
+        self.record_contacts_in_sight_bounded(
+            pid,
+            &bits,
+            span,
+            None,
+            ContactRosterSource::None,
+            None,
+        );
         let _ = self.refresh_visibility_snapshot_inner(pid, &bits, &fresh, false, None);
         self.forget_last_snapshots();
     }

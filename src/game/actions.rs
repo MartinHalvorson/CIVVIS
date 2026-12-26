@@ -574,7 +574,7 @@ impl Game {
         // * a garrison: city yields and amenities read the units on the city's
         //   own centre and its defending districts, and nothing else of any
         //   unit. So a move that starts or ends on one drops everything;
-        // * first contact (`meet_everyone_in`): a meeting can hand out
+        // * first contact (`record_contacts_in_sight`): a meeting can hand out
         //   an envoy and with it a suzerain's bonuses, so a move after which
         //   any seat has met anyone new drops everything;
         // * a capture (`resolve_entered_units`) or a unit leaving the board,

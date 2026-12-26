@@ -74,7 +74,7 @@ In 222 live games to turn 60, our own move brought an unmet empire's land into
 sight 96 times with none of its units there. We had met 73 of the owners in that
 same frame and the other 23 by the next frame in the log. A border that grows
 into ground already in sight is the exception: 7 of 8 waited, for up to five
-turns. Since 2026-12-23 `Game::meet_everyone_in` counts any
+turns. Since 2026-12-23 `Game::record_contacts_in_sight_bounded` counts any
 owned tile in sight, and does not model that exception.
 
 ## Congress calendar
