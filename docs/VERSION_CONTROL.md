@@ -1072,7 +1072,8 @@ the wait is cut off, `tools/hosted_games.py fetch` with the
 - Only the games are the same: the times on the rows are the runner's, and
   runners differ by a third. A question about speed goes to one machine.
 - Play a test there, not self-play for the ledger, which has its own hosts
-  and publisher.
+  and publisher. An Elo run may go there too (`tools/elo_run.py play --hosted`,
+  docs/ELO.md): it sends one batch at a time, each of what one runner plays.
 
 ### Quality and queue hygiene
 
