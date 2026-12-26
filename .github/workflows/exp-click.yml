@@ -1,17 +1,17 @@
-name: exp-live
+name: exp-click
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): first visits to the real front page and the real test page over a slowed line
+# runner"): a visitor who goes on from the home page before its engine is in
 
 on:
   pull_request:
-    paths: ['.github/workflows/exp-live.yml']
+    paths: ['.github/workflows/exp-click.yml']
 
 permissions:
   contents: read
 
 concurrency:
-  group: exp-live-${{ github.ref }}
+  group: exp-click-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,11 +26,13 @@ jobs:
         shell: bash
         env:
           PYTHONUTF8: '1'
+          KIND: 'phone'
+          PAGES: '2,4'
           ROUNDS: '3'
-          KIND: 'phone,laptop,slow phone'
+          SECONDS_: '30'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
-          """Linux runner only. First visits to the REAL site over the runner's own connection, slowed in the kernel (netem on a veth pair), so the server's own order of sending counts. By turns: as it is, and with the engine asked for only once the first world is drawn."""
+          """Linux runner only. The REAL site over a kernel-slowed line: a visitor on /test/home/ who goes on to the simulator some seconds after the page began to fetch the engine ahead. By turns: that fetch as it is (the whole engine), the two parts in its place (the first one first), and none."""
           import collections, json, os, pathlib, statistics, subprocess, sys, time
           sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
           SITE = os.environ.get("SITE", "https://www.civvis.ai/test"); KINDS = {"slow phone": dict(rate="1600kbit", delay="75ms", limit=60, cpu=4, w=412, h=823, mobile=True), "phone": dict(rate="5mbit", delay="40ms", limit=100, cpu=4, w=412, h=823, mobile=True), "laptop": dict(rate="10mbit", delay="20ms", limit=200, cpu=2, w=1366, h=720, mobile=False), "fast": dict(rate="50mbit", delay="10ms", limit=600, cpu=2, w=1366, h=720, mobile=False)}
@@ -47,6 +49,10 @@ jobs:
           def shape(k):
               sh("sudo tc qdisc del dev v0 root", True); sh("sudo ip netns exec slow tc qdisc del dev v1 root", True)
               sh(f"sudo tc qdisc add dev v0 root netem rate {k['rate']} delay {k['delay']} limit {k['limit']}"); sh(f"sudo ip netns exec slow tc qdisc add dev v1 root netem delay {k['delay']}")
+          AHEAD = """(() => { if (top !== window || !location.pathname.startsWith('/test/home')) return; const ARM = '%s', PARTS = %s, add = Node.prototype.appendChild;
+            Node.prototype.appendChild = function (n) { if (n?.rel !== 'prefetch' || !/civvis\\.wasm/.test(n.href || '')) return add.call(this, n); window.__ahead = performance.now(); if (ARM === 'none') return n; if (ARM === 'whole') return add.call(this, n);
+              const whole = n.href, up = whole.slice(0, whole.indexOf('civvis.wasm')), [first, second] = PARTS.map(p => up + p), next = document.createElement('link'); next.rel = 'prefetch'; next.as = 'fetch'; next.crossOrigin = 'anonymous'; next.href = second;
+              next.onload = () => localStorage.setItem('civvis-engine-parts', JSON.stringify({whole, first, second})); n.onload = () => add.call(this, next); n.href = first; return add.call(this, n); }; })()"""
           WATCH = """(() => { if (top !== window) return; const ARM = "%s", m = window.__m = {turns: {}}, now = () => Math.round(performance.now()), at = (k, yes) => { if (yes && !m[k]) m[k] = now(); };
             new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.name === 'first-contentful-paint') m.first = Math.round(e.startTime); })).observe({type: 'paint', buffered: true});
             const held = [], post = Worker.prototype.postMessage; let open = ARM !== 'ready'; const release = () => { if (open) return; open = true; m.released = now(); for (const [w, g] of held) post.apply(w, g); held.length = 0; };
@@ -92,24 +98,31 @@ jobs:
                       except Exception: time.sleep(.3)
                   else: print("  ! no browser:", pathlib.Path("/tmp/chrome.err").read_text()[-300:], flush=True); return
                   dev = headless.Devtools(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Emulation.setDeviceMetricsOverride", {"width": k["w"], "height": k["h"], "deviceScaleFactor": 1, "mobile": k["mobile"]}); dev.call("Emulation.setCPUThrottlingRate", {"rate": k["cpu"]}); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": WATCH % arm})
-                  start = time.time(); dev.call("Page.navigate", {"url": "https://www.civvis.ai" + ("/test" if arm == "test" else "") + page_}); m = {}
+                  dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": AHEAD % (arm, json.dumps(PARTS))}); dev.call("Page.navigate", {"url": "https://www.civvis.ai/test/home/"}); began = time.time()
+                  while time.time() - began < 40 and not dev.evaluate("window.__ahead"): time.sleep(.1)
+                  ahead = dev.evaluate("window.__ahead"); time.sleep(max(0, float(page_) - dev.evaluate("(performance.now() - window.__ahead) / 1000"))); had = dev.evaluate("performance.getEntriesByType('resource').filter(e => /wasm/.test(e.name)).map(e => [e.name.split('/').pop().slice(0, 12), Math.round(e.encodedBodySize / 1024)])")
+                  start = time.time(); dev.evaluate("setTimeout(() => { location.href = '/test/'; }, 0), 1"); time.sleep(1.5); m = {}
                   while time.time() - start < seconds:
                       time.sleep(1); m = dev.evaluate("window.__m || {}")
-                      if m.get("turns", {}).get("5"): break
+                      if m.get("turns", {}).get("5") and (m.get("rest") or arm != "parts"): break
+                  m["ahead"], m["had"] = round(ahead or 0), had
                   m["files"] = dev.evaluate(FILES); return m
               finally:
                   sh(f"sudo pkill -9 -f remote-debugging-port={port}", True); fwd.kill(); time.sleep(.5); sh(f"sudo rm -rf {prof}", True)
           KEYS = ("first", "scripts", "drawn", "settled", "engine", "turn 2", "turn 5", "rest", "wanted")
+          def _get(u): return urllib.request.urlopen(urllib.request.Request("https://www.civvis.ai" + u + f"&probe={time.time_ns()}" * ("?" in u), headers={"User-Agent": "Mozilla/5.0"}), timeout=60).read().decode()
+          import re
+          PARTS = re.search(r'ENGINE_HALVES=\{first:"([^"]+)",second:"([^"]+)"', _get("/test/" + re.search(r"shim\.js\?v=\w+", _get("/test/")).group(0))).groups(); print("parts", PARTS, flush=True)
           for lane in ("", "/test"): print("lane", lane or "/", json.loads(urllib.request.urlopen(urllib.request.Request(f"https://www.civvis.ai{lane}/build.json", headers={"User-Agent": "Mozilla/5.0"}), timeout=30).read())["short"], flush=True)
           for round_ in range(int(os.environ.get("ROUNDS", "3"))):
               for name in os.environ.get("KIND", "slow phone,phone,laptop").split(","):
-                  for page_ in ["/" + p for p in os.environ.get("PAGES", "").split(",")]:
-                      for arm in (("front", "test") if round_ % 2 == 0 else ("test", "front")):
+                  for page_ in os.environ.get("PAGES", "2,4").split(","):
+                      for arm in (("whole", "parts", "none") if round_ % 2 == 0 else ("none", "parts", "whole")):
                           m = visit(name, page_, arm, float(os.environ.get("SECONDS_", "45")))
                           if not m: continue
                           m.update({"turn 2": m["turns"].get("2"), "turn 5": m["turns"].get("5")}); rows[name, page_, arm].append(m)
-                          print(f"  {name} {page_} {arm:5}: " + ", ".join(f"{q} {m[q]}" for q in KEYS if m.get(q)) + f", engine in by then {m.get('before')} KB" + (" | " + ", ".join(f"{f[0]} {f[1]} KB {f[2]}-{f[3]} {f[4]}" for f in sorted(m["files"], key=lambda f: f[3])) if round_ == 0 else ""), flush=True)
-          for (name, page_, arm), r in sorted(rows.items()): print(f"== {name} {page_} {arm:5} ({len(r)}): " + ", ".join(f"{q} {statistics.median(v):.0f} ({min(v)}-{max(v)})" for q in KEYS if (v := [x[q] for x in r if x.get(q)])) + f"; engine in by the drawing {statistics.median(x.get('before') or 0 for x in r):.0f} KB", flush=True)
+                          print(f"  {name} {page_} {arm:5}: " + ", ".join(f"{q} {m[q]}" for q in KEYS if m.get(q)) + f", fetch ahead began {m['ahead']}, had {m['had']}" + (" | " + ", ".join(f"{f[0]} {f[1]} KB {f[2]}-{f[3]} {f[4]}" for f in sorted(m["files"], key=lambda f: f[3])) if round_ == 0 else " | " + ", ".join(f"{f[0]} {f[1]} KB {f[2]}-{f[3]}" for f in sorted(m["files"], key=lambda f: f[3]) if "wasm" in f[0])), flush=True)
+          for (name, page_, arm), r in sorted(rows.items()): print(f"== {name} {page_} {arm:5} ({len(r)}): " + ", ".join(f"{q} {statistics.median(v):.0f} ({min(v)}-{max(v)})" for q in KEYS if (v := [x[q] for x in r if x.get(q)])) + f"", flush=True)
           EOF_PY
           python "$RUNNER_TEMP/exp.py" 
       - uses: actions/upload-artifact@v4
