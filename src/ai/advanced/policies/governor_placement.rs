@@ -254,10 +254,30 @@ impl AdvancedAi {
         if (!suz_without && suz_with) || (suz_without && raw <= best_rival + 1) {
             return;
         }
+        // advanced_envoys has already spent on the disposable live board.
+        // The bridge may defer or withhold that order. Wait for a host read
+        // before relying on the lead at either end of Amani's move.
+        let mut pending = BTreeSet::new();
+        if self.live_governor_assignment_adapter {
+            for (seat, action) in g.log.iter().rev() {
+                match action {
+                    Action::EndTurn => break,
+                    Action::SendEnvoy { player } if *seat == pid => {
+                        pending.insert(*player);
+                    }
+                    _ => {}
+                }
+            }
+            if pending.contains(&cur_minor) {
+                return;
+            }
+        }
         let best_flip = g
             .players
             .iter()
-            .filter(|p| p.alive && p.is_city_state() && p.id != cur_minor)
+            .filter(|p| {
+                p.alive && p.is_city_state() && p.id != cur_minor && !pending.contains(&p.id)
+            })
             .flat_map(|p| g.player_city_ids(p.id))
             .filter(|cid| {
                 !occupied.contains(cid) && g.may_post_governor(pid, crate::name!("amani"), *cid)

@@ -125,6 +125,36 @@ fn amani_targets_contested_suzerain_flip_over_locked_lead_and_legacy_stays_uncha
         assessed_turn: 80,
     };
     check_live_move(&g, &plan, "amani", 10, flip_city);
+    // A planned Envoy may never cross the bridge. Without this one the
+    // destination would only tie 3-3, or we would leave a one-Envoy lead.
+    for player in [flip, locked] {
+        let mut pending = g.clone();
+        let mut live = AdvancedAi::targeting(VictoryTarget::Science);
+        live.live_governor_assignment_adapter = true;
+        if player == locked {
+            pending.players[1].envoys.push((locked, 5));
+        }
+        pending.players[0]
+            .envoys
+            .iter_mut()
+            .find(|e| e.0 == player)
+            .unwrap()
+            .1 -= 1;
+        pending.players[0].envoys_free = 1;
+        pending.apply(0, &Action::SendEnvoy { player }).unwrap();
+        let mut confirmed = g.clone();
+        confirmed.players[1].envoys = pending.players[1].envoys.clone();
+        live.plan_governors(&mut pending, 0, &plan);
+        assert_eq!(
+            pending.players[0].governor_roster["amani"].city,
+            Some(locked_city)
+        );
+        live.plan_governors(&mut confirmed, 0, &plan);
+        assert_eq!(
+            confirmed.players[0].governor_roster["amani"].city,
+            Some(flip_city)
+        );
+    }
     modern.relocate_governors_for_payoff(&mut g, 0, &plan);
     assert_eq!(
         g.players[0].governor_roster["amani"].city,
