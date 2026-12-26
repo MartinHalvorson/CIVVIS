@@ -369,7 +369,7 @@ impl AdvancedAi {
                     if remaining != 1 {
                         return None;
                     }
-                    let own_kind = g.player_unit_replacement(pid, kind);
+                    let own_kind = g.player_unit_replacement(pid, Name::new(kind));
                     Self::queue_turns_for(
                         g,
                         pid,

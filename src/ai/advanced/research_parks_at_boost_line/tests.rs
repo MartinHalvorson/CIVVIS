@@ -126,7 +126,7 @@ fn parks_in_progress_tech_at_boost_line_when_eureka_builder_is_active() {
         .take(2)
         .collect();
     for pos in owned {
-        if let Some(tile) = g.map.get_mut(pos) {
+        if let Some(tile) = g.map.tiles.get_mut(&pos) {
             tile.hills = true;
             tile.improvement = Some(crate::name!("mine"));
         }
