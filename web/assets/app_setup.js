@@ -7253,7 +7253,60 @@ function noteVote(side, target, resolution, votes) {
   }
   return `Voting on ${titleCase(id)}${cast}: ${congressWords(id, side, target.replaceAll(" ", "_"))}`;
 }
+const noteYes = said => said === "true" ? "yes" : "no";
+const noteSites = (cities, walking, wanted) =>
+  `${cities} ${cities === "1" ? "city" : "cities"} and ${walking} ${walking === "1" ? "Settler" : "Settlers"} on the way, ${wanted} wanted`;
+// Why a city keeps what it is building over what the rule asks for.
+const NOTE_HELD = {"queue finishes within one turn": "the city finishes this first, within a turn", "queue type or invested progress is not deferrable": "what the city builds now cannot wait",
+  "early settler floor": "more early Settlers come first", "military queue protected during a major war": "soldiers come first in a major war"};
 const NOTE_PHRASES = [
+  [/\bcity: (\d+)\b/, (words, id) => { const city = state?.cities?.find(city => city.id === +id); return city ? `city: ${city.name}` : words; }],
+  [/^the host's rows put (.+) at (\d+) of this unit's charges within the eligible campaigns$/, "cheapest city to convert next: $1, for $2 of this unit's charges"],
+  [/^No Settler: the walker would take no free seat from (.+)$/i, "No Settler: no good site is within reach of $1"],
+  [/\bno site the walker would accept lies within reach\b/, "no good site lies within reach"],
+  [/^(\d+) cities and (\d+) walking against (?:a (?:target|floor) of )?(\d+)(?: planned)?\b/, (_, cities, walking, wanted) => noteSites(cities, walking, wanted)],
+  [/\b(\d+) its queue keeps its item\b/, "$1 busy with another build"],
+  [/\b(\d+) no holdable seat\b/, "$1 with no site it could hold"],
+  [/\b(\d+) a raider in its ring\b/, "$1 with a raider beside it"],
+  [/\b(\d+) at the threatened city\b/, "$1 under threat"],
+  [/\b(\d+) sites?, (\d+) acceptable, (\d+) holdable\b/, (_, sites, good, held) => `sites in reach: ${sites}, good enough: ${good}, could be held: ${held}`],
+  [/\bbest holdable seat\b/, "best site it could hold"], [/\bholdable land\b/, "land it can hold"],
+  [/\bfree seat(s|\(s\))?(?![a-z])/g, "free site$1"], [/\bfounded sites on this rung\b/, "sites it settled at this stage"],
+  [/\bunder the (\d+) floor\b/, "under the $1 it asks for"],
+  [/ for the early city floor$/, ", to have enough cities early"], [/ trains no floor settler$/i, " trains no Settler"],
+  [/\bthe seat (?=is|has|holds|leads|plays)/g, "the civilization "],
+  [/^target (?:Some\()?(\w+)\)?; posture (\w+); governors /, (_, target, plan) =>
+    `${target === "None" ? "No victory assigned" : `Told to aim for ${target}`}; plan now: ${plan}; Governors: `],
+  [/^posture (\w+); age (\d+)\/(\d+); safe old (\w+); old Spaceport (\w+); disabled (\w+); promotion (\w+)$/, (_, plan, age, least, safe, port, off, skill) =>
+    `plan now: ${plan}; turns in this city: ${age} (at least ${least} before moving); city safe: ${noteYes(safe)}; Spaceport here: ${noteYes(port)}; ` +
+    `${off === "true" ? "neutralized; " : ""}Space Initiative earned: ${noteYes(skill)}`],
+  [/^Checking the earned launch policy$/, "Could Pingala speed up a launch from another city?"],
+  [/^Reviewing Pingala's committed launch post$/, "Should Pingala stay in this city for the launch?"],
+  [/^(\w+) \{ \w+: "([^"]+)"(?:, pos: (\([^)]*\)))? \} in (.+) ahead of a floor of [\d.]+ with (\d+) held$/, (_, kind, item, at, city, held) =>
+    `${noteName(item)} in ${city}${at ? ` at ${at}` : ""}: with ${held} military units there are enough for now`],
+  [/^Early peace gate for (.+)$/, "Checking for an early peace with $1"],
+  [/^first (.+); \d+ unit\(s\) of ours on the board$/, "the first order refused: $1"],
+  [/ for civic tempo$/, " to reach new civics sooner"],
+  [/ for the worked backlog$/, " for its unimproved tiles"], [/ answers the whole worked backlog$/, " can improve every tile still waiting"],
+  [/; held by (.+?); queue (.+)$/, (_, why, item) => {
+    const first = /^(?:producer |backlog )?(.+) claim$/.exec(why);
+    return `; not yet: ${NOTE_HELD[why] || (first ? `${noteName(first[1])} comes first` : why)}; building now: ${noteName(item)}`;
+  }],
+  [/^Assault forecast for (.+): (\d+)% by turn \+(\d+), ([\d.]+) units lost, short of: (.+)$/, (_, city, odds, turns, lost, need) =>
+    `Chance to take ${city} within ${turns} turns: ${odds}%, losing ${+lost} unit${+lost === 1 ? "" : "s"}${need === "nothing" ? "" : `; still needed: ${need.replace(/\bbreaker\b/, "a unit that breaks walls").replace(/\btaker\b/, "a unit that can enter the city").replace(/\bbodies\b/, "more units")}`}`],
+  [/; damage ready false with .+? endurance\b/, "; cannot keep up the damage yet"],
+  [/; damage ready true with ([\d.]+) turns \/ [\d.]+ endurance\b/, "; can keep up the damage for $1 turns"],
+  [/; ring (none|\[.*?\]); ready (none|\[.*?\]); marching (none|\[.*?\])$/, (_, ring, ready, marching) =>
+    [["around the city", ring], ["ready", ready], ["on the way", marching]].map(([lead, who]) => `; ${lead}: ${who === "[]" ? "none" : who.replace(/^\[|\]$/g, "")}`).join("")],
+  [/^no fall within two enemy turns, so no ring posts\b/, "the city cannot fall within two enemy turns, so nobody is posted around it"],
+  [/\b(a|no) capturer reaches the city next turn\b/, "$1 unit that could take it is a turn away"],
+  [/, (\d+) strength \(-?(\d+) near\) against a bill of (\d+)/, ", strength $1 ($2 near) of the $3 it needs"],
+  [/; [a-z]+(?:-[a-z0-9]+){2,}(?=$|:)/, ""],
+  [/^no package$/i, "no attack to prepare"], [/^No current eligible offensive siege for (.+)$/, (_, units) => `No siege under way needs ${units.replaceAll("unit:", "a ")}`],
+  [/^Clearing chop (\w+)/, (_, what) => `Clearing the ${noteName(what)}`],
+  [/(?:\bcity )?\bcaptured (true|false)$/, (_, said) => said === "true" ? "the city was taken" : "the city was not taken"],
+  [/\bthe ([a-z]+(?:-[a-z0-9]+)+) and ([a-z]+(?:-[a-z0-9]+)+) genes\b/, (_, one, other) => `the rules ${geneTitle(one)} and ${geneTitle(other)}`],
+  [/\bso the pad is elsewhere\b/, "so the Spaceport is elsewhere"],
   [/^The frame stepped past (\d+) refused order\(s\) and ran the rest$/, "The game refused $1 order(s); the rest went through"],
   [/ stands down; it is going nowhere$/, " stops here: it was getting nowhere"],
   [/ acts on the decision the unit pass left standing$/, " takes the step it had already decided on"],
@@ -7277,6 +7330,7 @@ const NOTE_PHRASES = [
   [/\bbest of 1 that fit this tile\b/, "the only one that fits this tile"],
   [/^(Free shot: )(\w+) (\d+)\b/, (_, lead, unit, id) => `${lead}${titleCase(unit)} #${id}`],
   [/ for ([a-z]+(?:-[a-z0-9]+){2,})$/, (_, tag) => ` for the rule ${geneTitle(tag)}`],
+  [/ \(([a-z]+(?:-[a-z0-9]+){2,})\)$/, (_, tag) => ` for the rule ${geneTitle(tag)}`],
   [/ -> /g, " to "],
   [/\bthe city is below settler_min_pop\b/i, "the city is too small for one"],
   [/\bpast settler_stop_turn\b/i, "it is too late in the game for another"],
@@ -7351,6 +7405,7 @@ function noteWords(text) {
       .replace(/(^|[^\w.])-0(?![.\d])/g, "$10")
       .replace(/(\d+\.\d)\d{2,}/g, "$1")
       .replace(/(\d+)((?: [\w'-]+){1,4}?)\((e?s)\)/g, (_, count, words, s) => count + words + (count === "1" ? "" : s));
+    said = said.replace(/(?<![\d.,\/+-])1 (tile|charge|turn|unit|citie|site|sortie|member|hostile|placement|Settler)s\b/g, (_, what) => `1 ${what === "citie" ? "city" : what}`);
     if (anywhere) said = said.replace(anywhere, (_, name, s) => all.get(name) + s);
     // A unit by its number on the board.
     said = said.replace(/^([A-Z][^\d]*?) (\d+)(?= [a-z])/, (words, unit, number) => units.has(unit) ? `${unit} #${number}` : words)
