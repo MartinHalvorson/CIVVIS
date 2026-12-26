@@ -3690,17 +3690,24 @@ def check_autosearch(bar: Bar, address: str) -> None:
     # seated, the two of them over the turns, and each Civ AI alone.
     said = bar.ev("document.getElementById('dbg-search-best').textContent")
     gain = bar.ev(f"debugSearchPercent(100 * 10 / Math.max(1, {score + 10}))")
-    assert said == (f"Best found: it meets 0 of 1 Need, breaks no Must Avoid; SCORE {score + 20} on turn {start + 10}, "
-                    f"{gain} on what is wanted against Jack alone (SCORE {score + 10})."), said
-    # Nobody wins in ten turns: no line meets the Need, which says so.
-    assert bar.ev("document.getElementById('dbg-search-front').textContent").startswith("No line of "), "the Need not met is not said"
+    assert said == (f"Best found: SCORE {score + 20} on turn {start + 10}, {gain} on your Wants compared with Jack alone "
+                    f"(SCORE {score + 10})."), said
+    # Nobody wins in ten turns, which is said as that; what any other Need
+    # that no future meets says is that none of these Civ AIs can do it.
+    front = "document.getElementById('dbg-search-front').textContent"
+    assert bar.ev(front) == f"No future wins the game by turn {start + 10}, so the best is picked by your Wants.", bar.ev(front)
+    assert bar.ev("""[["won", "cities"], ["won"], ["score"]].map(needs => debugSearchNoWin(
+        {need: needs.map(key => ({key, test: "==", value: 1})), avoid: [{key: "lost", test: "==", value: 1}]}, {verdict: {avoid: [true]}}))""") == [False, True, False]
+    assert bar.ev("""[[[true], [true]], [[true, false], [false]]].map(([need, avoid]) => debugSearchVerdict(
+        {objective: {need, avoid}}, {verdict: {need, avoid}}))""") == ["meets your Need and breaks no Must avoid", "meets 1 of your 2 Needs and breaks 1 of 1 Must avoid"]
+    assert bar.ev("document.getElementById('dbg-search-lone').textContent") == f"Each Civ AI playing alone, by Score on turn {start + 10} (yours in gold):"
     assert bar.ev("document.getElementById('dbg-search-status').textContent").startswith("Done in "), "the search does not say it is done"
-    assert bar.ev("[...document.querySelectorAll('#dbg-search-plan span')].map(held => held.textContent)") == [f"{start} Stock"]
+    assert bar.ev("[...document.querySelectorAll('#dbg-search-plan span')].map(held => held.textContent)") == [f"Turn {start} Stock"]
     drawn = bar.ev("(() => { const chart = document.querySelector('#dbg-search-chart svg');"
                    " return [chart.querySelectorAll('path').length, chart.querySelectorAll('circle').length,"
                    " [...chart.querySelectorAll('text.dbg-value')].map(held => held.textContent),"
                    " [...document.querySelectorAll('#dbg-search-key span')].map(held => held.textContent)]; })()")
-    assert drawn == [2, 2, [str(score + 10), str(score + 20)], ["Best line", "Jack alone"]], drawn
+    assert drawn == [2, 2, [str(score + 10), str(score + 20)], ["Best plan", "Jack alone"]], drawn
     table = bar.ev("[...document.querySelectorAll('#dbg-search-table span')].map(held => held.textContent)")
     assert table == ["Stock", str(score + 20), "Jack", str(score + 10)], table
     assert bar.ev("document.getElementById('dbg-search-count').textContent") == ""
@@ -3708,7 +3715,7 @@ def check_autosearch(bar: Bar, address: str) -> None:
     bar.ev("(() => { const chart = document.querySelector('#dbg-search-chart svg'); chart.focus();"
            " chart.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true})); return true; })()")
     tip = bar.ev("[...document.querySelectorAll('#dbg-search-chart .dbg-search-tip div')].map(held => held.textContent)")
-    assert tip == [f"Turn {start + 9}", f"{score + 18}Best line", f"{score + 9}Jack alone"], tip
+    assert tip == [f"Turn {start + 9}", f"{score + 18}Best plan", f"{score + 9}Jack alone"], tip
 
     # Played: this timeline walks back to the turn the search began on with
     # the line's Civ AI named, plays the line out, and says what the seat has
