@@ -695,7 +695,7 @@ const congressTarget = target => state.players[target] ? state.players[target].c
 // What a side of a resolution does (`congress_words` of /rules).
 function congressWords(resolution, side, target) {
   const sides = (RULES.congress_words || {})[resolution];
-  return sides ? sides[side === "B" ? 1 : 0].replaceAll("{}", congressTarget(target))
+  return sides ? sides[side === "B" ? 1 : 0].replaceAll("{}", congressTarget(target)).replace(/\b([Aa]) (?=[AEIO])/g, "$1n ")
     : `Option ${side}: ${congressTarget(target)}`;
 }
 // The ballot: a resolution each, with its target and how many votes to cast.
