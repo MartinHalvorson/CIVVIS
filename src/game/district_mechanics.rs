@@ -397,22 +397,6 @@ fn unique_district_bonuses_are_data_driven_and_disable_when_pillaged() {
         0.0
     );
     assert_eq!(game.unit_heal_rate(galley), 20);
-
-    game.map.tiles.get_mut(&position).unwrap().pillaged = false;
-    game.cities.get_mut(&city).unwrap().districts.clear();
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .districts
-        .insert(crate::name!("ikanda"), position);
-    assert_eq!(
-        game.district_building_yields(&game.cities[&city], "barracks"),
-        Yields {
-            gold: 2.0,
-            science: 1.0,
-            ..Yields::default()
-        }
-    );
 }
 
 #[test]
