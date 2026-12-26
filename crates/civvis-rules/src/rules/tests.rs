@@ -690,9 +690,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // the leader goes by, here and in the game; four beliefs' sentences.
     // 2026-12-26: `parameters.json` has the World Congress's resolutions: the eras
     // and the amounts that stood in code.
+    // 2026-12-26: two beliefs say in two numbers what was one: Divine Spark's
+    // Scientist (`library_gpp`) and Dance of the Aurora's Tundra Hills. Same rules.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:154505713f6b7de2"
+        "fnv1a64:1ccc596136dc048a"
     );
 }
 

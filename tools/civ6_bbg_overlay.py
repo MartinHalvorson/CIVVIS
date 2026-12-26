@@ -78,6 +78,8 @@ NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
                      "predictive_systems", "seasteads", "smart_materials")
     },
     ("Improvements", "seaside_resort", "tourism_from"): "Tourism from Gold is not modelled",
+    ("Units", "military_engineer", "requires_building"):
+        "a unit asks for one building here, not for either of two",
 }
 
 # Abilities carried by their amount alone: the mod changed something else about
@@ -90,10 +92,6 @@ STILL_DIFFERENT = {
     "abilities/trait_technology_boost_wonder_era":
         "the mod gives it to Qin, who has China's seat here",
     "abilities/spear_of_fionn_adjust_combat_strength": "the mod gives it only to an attacker",
-    "beliefs/enhancer/defender_of_the_faith/effects/friendly_city_combat_strength":
-        "the mod gives it only to a defender",
-    "beliefs/enhancer/holy_order/effects/religious_unit_faith_discount_pct":
-        "the mod gives Philip II the Missionaries' half as well",
     "civs/Zulu/effects/formation_combat_strength": "the mod asks for Mobilization",
     "promotions/battlecry/effects/attack_vs_melee_ranged":
         "the mod adds Recon units, Warrior Monks and Nihangs",
@@ -113,6 +111,52 @@ NOTES = {
     "beliefs/pantheon/god_of_the_forge":
         "+30% production toward ancient/classical military units",
     "beliefs/pantheon/monument_to_the_gods": "+20% Production toward wonders",
+    "beliefs/pantheon/dance_of_the_aurora":
+        "Holy Sites get +1 Faith from adjacent flat Tundra tiles",
+    "beliefs/pantheon/divine_spark":
+        "+1 Great Scientist point from Campuses, +1 Great Prophet point from Holy Sites, "
+        "+1 Great Writer point from Theater Squares with an Amphitheater, and +1 Great "
+        "Engineer point from Industrial Zones with a Workshop",
+    "beliefs/pantheon/earth_goddess":
+        "+1 Faith from tiles with Charming or better Appeal, except the City Center",
+    "beliefs/pantheon/fertility_rites":
+        "+1 Food from Wheat, Cattle, Rice, and Maize; +2 Housing in cities whose City Center "
+        "has no fresh water",
+    "beliefs/pantheon/god_of_craftsmen":
+        "+1 Production and +1 Faith from improved Strategic resources, and +1 of the resource "
+        "each turn from every improved source",
+    "beliefs/pantheon/god_of_healing": "+1 Culture from Fishing Boats",
+    "beliefs/pantheon/god_of_war":
+        "+1 Great General point from cities with a Barracks or Stable and +1 with a Military "
+        "Academy; +1 Great Admiral point with a Lighthouse and +1 with a Seaport; +1 Great "
+        "Merchant point with a Market and +1 with a Stock Exchange",
+    "beliefs/pantheon/goddess_of_fire":
+        "+3 Faith from Geothermal Fissures, +1 from Volcanic Soil, and +2 from every tile "
+        "next to a volcano",
+    "beliefs/pantheon/goddess_of_the_hunt": "+1 Food and +2 Gold from Camps",
+    "beliefs/pantheon/initiation_rites":
+        "A free Warrior in the Capital; training a military or support unit gives Faith worth "
+        "25% of its Production cost",
+    "beliefs/pantheon/lady_of_the_reeds_and_marshes":
+        "+1 Production from Marsh, Oasis, and wetland Natural Wonder tiles, and from "
+        "Floodplains that are improved or hold the City Center",
+    "beliefs/pantheon/religious_idols":
+        "+3 Faith and +3 Gold from Mines over Luxury and Bonus resources",
+    "beliefs/pantheon/religious_settlements":
+        "+20% Production toward Settlers; new cities start with 2 more tiles; border expansion "
+        "is 50% faster",
+    "beliefs/pantheon/river_goddess": "+1 Amenity and +1 Faith from Holy Sites beside a River",
+    "beliefs/pantheon/sacred_path":
+        "Holy Sites get +1 Faith from adjacent Rainforest, Woods, and Marsh tiles",
+    "beliefs/pantheon/stone_circles": "+1 Faith and +1 Production from Quarries",
+    "beliefs/founder/tithe":
+        "+2 Gold for each city following this religion, and +1 more with Theology",
+    "beliefs/founder/pilgrimage":
+        "+2 Faith for each city following this religion, and +1 more with Theology",
+    "beliefs/founder/world_church":
+        "+1 Culture for every 3 followers of this religion in other civilizations' cities",
+    "beliefs/founder/cross_cultural_dialogue":
+        "+1 Science for every 3 followers of this religion in other civilizations' cities",
     "beliefs/founder/lay_ministry":
         "+2 Faith for each Holy Site and +2 Culture for each Theater Square in cities "
         "following this religion",
@@ -122,7 +166,18 @@ NOTES = {
     "beliefs/follower/feed_the_world":
         "Shrines provide +2 Food and Temples +4, and each +1 Housing",
     "beliefs/enhancer/defender_of_the_faith":
-        "+3 Combat Strength near friendly cities following this religion",
+        "+3 Combat Strength when defending near friendly cities following this religion",
+    "beliefs/enhancer/holy_waters":
+        "+20 healing for the founder's units near any city following this religion",
+    "beliefs/follower/jesuit_education":
+        "Can purchase Campus and Theater Square buildings with Faith, and the ones every "
+        "civilization has cost 15% less to buy",
+    "beliefs/follower/religious_community": "Shrines provide +5 Gold and Temples +10",
+    "beliefs/follower/warrior_monks":
+        "Cities with a Shrine can purchase Warrior Monks with Faith, whoever owns the city; "
+        "completing a Holy Site triggers a Culture Bomb",
+    "beliefs/follower/work_ethic": "Shrines provide +2 Production and Temples +4",
+    "beliefs/follower/zen_meditation": "+1 Amenity in cities with at least 1 specialty district",
     "beliefs/enhancer/holy_order": "Missionary and Apostle purchases cost 25% less",
     "beliefs/enhancer/just_war":
         "+5 Combat Strength near foreign cities following this religion",

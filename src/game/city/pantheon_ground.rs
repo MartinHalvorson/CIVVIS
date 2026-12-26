@@ -16,11 +16,7 @@ const WETLANDS: [&str; 5] = [
     "fountain_of_youth",
     "pantanal",
 ];
-const FLOODPLAINS: [&str; 3] = [
-    "floodplains",
-    "grassland_floodplains",
-    "plains_floodplains",
-];
+const FLOODPLAINS: [&str; 3] = ["floodplains", "grassland_floodplains", "plains_floodplains"];
 /// `REQUIREMENT_PLOT_IS_APPEAL_BETWEEN`, `MinimumAppeal`.
 const CHARMING: i32 = 2;
 
@@ -54,6 +50,10 @@ impl PantheonGround {
     }
 }
 
+fn holds(names: &[&str], held: Option<Name>) -> bool {
+    held.is_some_and(|held| names.contains(&held.as_str()))
+}
+
 impl Game {
     /// Adds to `yields` what `ground` pays for the plot at `pos`, which the city
     /// at `center` owns.
@@ -65,39 +65,64 @@ impl Game {
         tile: &crate::world::Tile,
         yields: &mut Yields,
     ) {
-        if let Some(resource) = tile.resource {
-            if ground.staple_resource_food != 0.0 && STAPLES.contains(&resource.as_str()) {
-                yields.food += ground.staple_resource_food;
-            }
+        let mut paid = Yields::default();
+        if holds(&STAPLES, tile.resource) {
+            paid.food += ground.staple_resource_food;
         }
-        if let Some(feature) = tile.feature.as_deref() {
-            if WETLANDS.contains(&feature) {
-                yields.production += ground.wetland_production;
+        if tile.feature.is_some() {
+            if holds(&WETLANDS, tile.feature) {
+                paid.production += ground.wetland_production;
             }
             let settled = pos == center || tile.improvement.is_some() && !tile.pillaged;
-            if settled && FLOODPLAINS.contains(&feature) {
-                yields.production += ground.improved_floodplains_production;
+            if settled && holds(&FLOODPLAINS, tile.feature) {
+                paid.production += ground.improved_floodplains_production;
             }
-            if feature == "geothermal_fissure" {
-                yields.faith += ground.geothermal_faith;
+            if holds(&["geothermal_fissure"], tile.feature) {
+                paid.faith += ground.geothermal_faith;
             }
-            if feature == "volcanic_soil" {
-                yields.faith += ground.volcanic_soil_faith;
+            if holds(&["volcanic_soil"], tile.feature) {
+                paid.faith += ground.volcanic_soil_faith;
             }
         }
-        if ground.beside_volcano_faith != 0.0 {
-            let volcano = self
-                .nbrs(pos)
-                .into_iter()
-                .filter_map(|near| self.map.get(near))
-                .any(|near| self.rules.is_volcano(near));
-            if volcano {
-                yields.faith += ground.beside_volcano_faith;
-            }
+        if ground.beside_volcano_faith != 0.0 && self.is_beside_volcano(pos) {
+            paid.faith += ground.beside_volcano_faith;
         }
         if ground.charming_appeal_faith != 0.0 && pos != center && self.tile_appeal(pos) >= CHARMING
         {
-            yields.faith += ground.charming_appeal_faith;
+            paid.faith += ground.charming_appeal_faith;
         }
+        // On top of the City Center's minimum, as Russia's Tundra is
+        // (`add_mother_russia_plot`).
+        if pos == center && paid != Yields::default() {
+            yields.food = yields.food.max(2.0);
+            yields.production = yields.production.max(1.0);
+        }
+        yields.add(paid);
+    }
+
+    /// Whether the plot at `pos` is one `effect` pays, once it is improved.
+    pub(crate) fn pantheon_ground_reaches(&self, effect: &str, pos: Pos) -> bool {
+        let Some(tile) = self.map.get(pos) else {
+            return false;
+        };
+        match effect {
+            "staple_resource_food" => holds(&STAPLES, tile.resource),
+            "wetland_production" => holds(&WETLANDS, tile.feature),
+            "improved_floodplains_production" => holds(&FLOODPLAINS, tile.feature),
+            "geothermal_faith" => holds(&["geothermal_fissure"], tile.feature),
+            "volcanic_soil_faith" => holds(&["volcanic_soil"], tile.feature),
+            "beside_volcano_faith" => self.is_beside_volcano(pos),
+            "charming_appeal_faith" => self.tile_appeal(pos) >= CHARMING,
+            _ => false,
+        }
+    }
+
+    /// `BBG_TILE_ADJACENT_TO_VOLCANO_REQSET`: a Volcano, Mount Vesuvius, Mount
+    /// Kilimanjaro or Eyjafjallajökull next to the plot.
+    fn is_beside_volcano(&self, pos: Pos) -> bool {
+        self.nbrs(pos)
+            .into_iter()
+            .filter_map(|near| self.map.get(near))
+            .any(|near| self.rules.is_volcano(near))
     }
 }

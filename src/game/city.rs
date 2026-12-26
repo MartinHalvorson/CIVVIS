@@ -11,6 +11,7 @@
 
 use super::*;
 use crate::small_list::SmallList;
+use pantheon_ground::PantheonGround;
 
 type ImprovementFilter<'a> = &'a dyn Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool;
 
@@ -39,6 +40,7 @@ mod leader_land;
 mod mining_civilizations;
 mod mother_russia;
 mod natural_wonder_gifts;
+mod pantheon_ground;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
 /// Canals and the two Wonders that cut a ship passage. See
@@ -2055,7 +2057,7 @@ impl WorkedYieldTables {
     }
 
     #[inline]
-    fn belief_city_yield(&self, belief: Name) -> Option<&[f64; 5]> {
+    fn belief_city_yield(&self, belief: Name) -> Option<&[f64; 9]> {
         let slot = *self.belief_city_yield_slot.get(belief.id() as usize)?;
         (slot != u16::MAX).then(|| &self.belief_city_yield_entries[slot as usize])
     }
