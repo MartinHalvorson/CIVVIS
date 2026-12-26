@@ -528,7 +528,14 @@ for _, marked in ipairs({1,3,5}) do
     for id=1,5 do
         assert(not row:active(id,"WORKS"), "neither the app's turn nor a Firaxis turn belongs to the mod")
     end
+    -- One blocked handoff opens only that computer's priorities. Never
+    -- let it admit a human seat, a different rival or a Firaxis seat.
+    shared.CivvisAiFixRest = ",2,4,"..marked..","
+    assert(not row:active(marked,"WORKS"))
     row.players[marked].IsHuman = constant(false)
+    for id=0,5 do assert(row:active(id,"WORKS") == (id==marked)) end
+    shared.CivvisAiFixRest = ",2,4,"
+    assert(not row:active(marked,"WORKS"))
     row.turn = row.turn+1
     for id=1,5 do
         row:start(id)
@@ -2229,6 +2236,11 @@ local function appReport(mode, prefix)
         expect("CIVVIS "..state)
         assert(controls.Connection.tip:find(prefix,1,true) and controls.Connection.tip:find("built%-in"))
     end
+    shared.CivvisRivalsEngine = "missed turn"
+    hooks.PartialScreenHooks_OpenReportsList()
+    assert(controls.RivalsButton.text == "CIVVIS partial")
+    expect("CIVVIS partial")
+    assert(controls.Connection.tip:find("retry automatically") and controls.Connection.tip:find("Civ VI"))
     local rest = shared.CivvisAiFixRest
     shared.CivvisAiFixRest = nil
     for _, reason in ipairs({"unavailable", "time limit", "missing seat", "invalid decision", "wrong seat"}) do
