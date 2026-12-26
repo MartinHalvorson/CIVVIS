@@ -5059,6 +5059,25 @@ Not measured: a real game in a browser, or another graphics processor.
 `beta/minimap_look_test.py` holds the map of directions to a search of every cell and each
 pixel to the directions worked out afresh, on an uneven world.
 
+### Project two minimap pixels at once (2026-12-25)
+
+The globe minimap has to turn with the camera. Its vector fill in
+`tools/globe_fill.rs` projects two adjacent pixels at once, or two of the
+four samples on a colour boundary. It uses the same double precision and the
+same order of operations as `planetMiniLookPixels`, which still paints on a
+browser without vector WebAssembly. A separate instance of the small globe
+module keeps the directions, spans and palette across turns, including when
+the main globe uses the graphics processor. The rim is blended as before.
+
+In Chrome 159, five batches of 18 views of the 864-cell test world, alternating
+which ran first, took 1.93 → 0.93 ms per azimuthal minimap at 163 CSS pixels
+and display scale 2 (median batch). At fourfold CPU slowdown that was
+8.17 → 3.91 ms. The orthographic view took 1.48 → 0.73 ms and 6.29 → 3.10 ms.
+These times cover the ground of the minimap alone. In a 3,242-cell game at
+fourfold slowdown the two versions agreed on all 3,875,328 pixels over 128
+pictures. `beta/minimap_look_test.py` compares every channel across both
+projections, including a change of world and the script fallback.
+
 ### The minimap is painted in memory (2026-12-23)
 
 What stands on the minimap was still painted by the graphics process: the cities, shape by
