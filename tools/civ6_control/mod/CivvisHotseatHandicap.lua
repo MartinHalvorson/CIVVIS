@@ -101,7 +101,7 @@ end
 -- which it gives nothing: the whole of `level` is attached. Over a Firaxis row's
 -- own level only the steps from there are (0 is Prince, whose AI has one step
 -- of yields and experience already).
-local function apply(pid, player, level, base, stock, partial)
+local function apply(pid, player, level, base, stock, partial, newGame)
 	local whole = base == nil;
 	local prefix = "CIVVIS_HANDICAP_" .. (whole and tostring(level)
 		or ("RAISE_" .. tostring(base) .. "_TO_" .. tostring(level))) .. "_";
@@ -140,6 +140,9 @@ local function apply(pid, player, level, base, stock, partial)
 			if i > 1 then
 				player:SetProperty(partialKey, { level = level, prefix = prefix, next = i, nextId = id });
 			end
+			-- Setup has one more chance on the player's opening turn.
+			-- A failure receipt is permanent in the companion and controller.
+			if newGame then return false; end
 			error("modifier refused: " .. id);
 		end
 	end
@@ -447,7 +450,7 @@ local function turnStarted(pid, newGame)
 				return;
 			end
 		end
-		if not apply(pid, player, level, base, stock, partial) then return; end
+		if not apply(pid, player, level, base, stock, partial, newGame) then return; end
 	elseif saved ~= level then
 		reportOnce(pid, "kept", { { "saved", tonumber(saved) or -1 }, { "requested", level } });
 		return;

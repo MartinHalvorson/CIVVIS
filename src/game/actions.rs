@@ -5184,22 +5184,11 @@ impl Game {
         let item = Item::Building {
             building: Name::new(building),
         };
-        let spec = self
-            .rules
-            .buildings
-            .get(building)
-            .cloned()
-            .ok_or_else(|| "no such building".to_string())?;
-        let congress_district = spec
-            .district
-            .map(|district| self.district_family(district))
-            .unwrap_or(crate::name!("city_center"));
-        if self.congress_effect_active("urban_development_treaty", "B", congress_district.as_str())
-        {
-            return Err("World Congress prohibits buildings in that district".into());
+        if !self.rules.buildings.contains_key(building) {
+            return Err("no such building".into());
         }
-        if self.congress_effect_active("global_energy_treaty", "A", building) {
-            return Err("World Congress prohibits that power plant".into());
+        if self.congress_forbids_building(Name::new(building)) {
+            return Err("World Congress prohibits that building".into());
         }
         if self.cities[&cid]
             .buildings
@@ -8324,6 +8313,11 @@ impl Game {
         let mut influence = (base_influence
             + economic_alliance_influence
             + self.policy_effect(pid, crate::name!("influence_per_turn"))
+            + self
+                .rules
+                .abilities
+                .bbg_sumer_influence_point_per_alliance_level
+                * self.gilgamesh_alliance_level(pid)
             + building_effect("influence_points"))
             * (1.0 + self.gov_effects(pid).influence_pct / 100.0);
         // Rogue State: ROGUESTATE_DISABLE_INFLUENCE — no points, no Envoys.

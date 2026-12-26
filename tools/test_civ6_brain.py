@@ -435,6 +435,8 @@ class FakeProc:
     def __init__(self, lines: list[str]) -> None:
         self.stdout = io.StringIO("".join(lines))
         self.stdin = io.StringIO()
+        self.kill = mock.Mock()
+        self.wait = mock.Mock()
 
     def poll(self):
         return None
@@ -442,10 +444,8 @@ class FakeProc:
 
 class _Decider(civ6_brain.Decider):
     def __init__(self, lines: list[str]) -> None:
+        super().__init__(Path("/nonexistent"), Path("/nonexistent"), "domination")
         self.proc = FakeProc(lines)
-        self.binary = Path("/nonexistent")
-        self.run_dir = Path("/nonexistent")
-        self.victory = "domination"
 
     def start(self) -> None:  # pragma: no cover - must never be reached
         raise AssertionError("the canned process must not be replaced")
@@ -510,9 +510,132 @@ class DeciderProtocolTest(unittest.TestCase):
     def test_eof_after_a_notice_does_not_resend_the_request(self) -> None:
         decider = _Decider(['{"kind":"notice"}\n'])
         proc = decider.proc
+        proc.stdin = mock.Mock(wraps=proc.stdin)
         self.assertEqual(decider.ask(1), ([], "decider closed"))
         self.assertIsNone(decider.proc)
-        self.assertEqual(proc.stdin.getvalue(), "1\n")
+        proc.stdin.write.assert_called_once_with("1\n")
+        proc.stdin.close.assert_called_once()
+        proc.kill.assert_called_once()
+        proc.wait.assert_called_once()
+
+    def test_only_a_fresh_server_can_recover_a_pending_frame(self) -> None:
+        for bad in ["", "not json\n", "null\n", '{"turn":9,"orders":[{}]}\n',
+                    '{"turn":8,"orders":[{}],"decision":{"turn":8,"frame":1}}\n',
+                    '{"turn":8,"orders":null}\n']:
+            with self.subTest(bad=bad):
+                decider = _Decider([bad])
+                old = decider.proc
+                new = FakeProc(['{"turn":8,"orders":[{"kind":"unit","subject":7,"verb":"SKIP"}]}\n'])
+                needed = mock.Mock(return_value=True)
+                with mock.patch.object(decider, "start", side_effect=lambda: setattr(decider, "proc", new)) as start:
+                    rows, note = decider.ask(8, frame=0, still_needed=needed)
+                self.assertEqual(rows, [("unit", 7, "SKIP", None, None)])
+                self.assertIn("restarted", note)
+                old.wait.assert_called_once()
+                start.assert_called_once()
+                self.assertEqual(new.stdin.getvalue(), "8\n")
+                self.assertEqual(needed.call_count, 2)
+
+    def test_a_real_empty_decision_even_with_a_failure_sounding_note_is_final(self):
+        decider = _Decider(['{"turn":1,"orders":[],"note":"decider closed"}\n'])
+        needed = mock.Mock()
+        self.assertEqual(decider.ask(1, frame=0, still_needed=needed), ([], "decider closed"))
+        needed.assert_not_called()
+
+    def test_a_stale_frame_is_dropped_before_or_after_the_replacement_starts(self):
+        decider = _Decider([])
+        self.assertIsNone(decider.ask(6, frame=0, still_needed=lambda: False))
+        decider = _Decider([])
+        new = FakeProc(['{"turn":6,"orders":[{"kind":"unit","verb":"SKIP"}]}\n'])
+        with mock.patch.object(decider, "start", side_effect=lambda: setattr(decider, "proc", new)):
+            self.assertIsNone(decider.ask(6, frame=0, still_needed=mock.Mock(side_effect=[True, False])))
+
+    def test_two_broken_pipes_cost_at_most_one_restart(self):
+        decider = _Decider([])
+        old = decider.proc
+        old.stdin = mock.Mock()
+        old.stdin.flush.side_effect = old.stdin.close.side_effect = BrokenPipeError()
+        new = FakeProc([])
+        with mock.patch.object(decider, "start", side_effect=lambda: setattr(decider, "proc", new)) as start:
+            rows, note = decider.ask(6, frame=0, still_needed=lambda: True)
+        start.assert_called_once()
+        self.assertEqual(rows, [])
+        self.assertIn("decider died", note)
+        self.assertIn("decider closed", note)
+        old.wait.assert_called_once()
+        new.wait.assert_called_once()
+
+    def test_notices_and_a_restart_share_the_original_timeout(self):
+        decider = _Decider([])
+        decider.ask_timeout_s = 10
+        budgets = []
+        now = 0
+
+        def receive(timeout):
+            nonlocal now
+            now += 2
+            budgets.append(timeout)
+            return ['{"kind":"notice"}\n', None, '{"turn":6,"orders":[]}\n'][len(budgets) - 1]
+
+        def connect():
+            decider.proc = FakeProc([])
+            decider._lines_stream = decider.proc.stdout
+            decider._lines = mock.Mock()
+            decider._lines.get.side_effect = receive
+
+        connect()
+        with mock.patch.object(decider, "start", side_effect=connect), \
+                mock.patch.object(civ6_brain.time, "monotonic", side_effect=lambda: now):
+            decider.ask(6, frame=0, still_needed=lambda: True)
+        self.assertEqual(budgets, [10, 8, 6])
+
+    def test_live_worker_replaces_a_wrong_frame_only_before_host_timeout(self):
+        board = {"kind": "state", "run": "live", "turn": 6, "frame": 0}
+        timeout = dict(board, kind="combat_frame_timeout")
+        for stale in (False, True):
+            with self.subTest(stale=stale):
+                decider = _Decider(['{"turn":6,"orders":[],"decision":{"turn":6,"frame":1}}\n'])
+                new = FakeProc(['{"turn":6,"orders":[{"kind":"unit","verb":"SKIP"}]}\n'])
+                with mock.patch.object(civ6_brain, "Decider", return_value=decider), \
+                        mock.patch.object(decider, "start", side_effect=lambda: setattr(decider, "proc", new)), \
+                        mock.patch.object(civ6_brain, "record_note"):
+                    answers, _ = run_brain_over([[board], [timeout] if stale else [], []],
+                                                "--mode", "civvis", "--bin", sys.executable,
+                                                "--github-refresh-seconds", "0")
+                self.assertEqual(answers, [] if stale else [(6, 0, 1)])
+                self.assertEqual(new.stdin.getvalue(), "" if stale else "6\n")
+
+    def test_a_server_lost_during_or_between_replans_waits_for_next_turn(self):
+        for exited in (True, False):
+            with self.subTest(exited=exited):
+                decider = _Decider(['{"turn":6,"orders":[]}\n'])
+                self.assertEqual(decider.ask(6, frame=0), ([], ""))
+                if exited:
+                    decider.proc.poll = lambda: 1
+                for frame in (1, 2):
+                    rows, note = decider.ask(6, frame=frame, still_needed=lambda: True)
+                    self.assertEqual(rows, [])
+                    self.assertIn("decider", note)
+                new = FakeProc(['{"turn":7,"orders":[],"note":"fresh"}\n'])
+                with mock.patch.object(decider, "start", side_effect=lambda: setattr(decider, "proc", new)):
+                    self.assertEqual(decider.ask(7, frame=0, still_needed=lambda: True), ([], "fresh"))
+
+    def test_a_live_update_waits_for_the_next_opening_board(self):
+        calls = []
+        updater = mock.Mock()
+        updater.take_ready.side_effect = lambda: calls.append("check")
+        decider = mock.Mock()
+
+        def answer(turn, *, frame, still_needed):
+            calls.append((turn, frame))
+            return [], ""
+
+        decider.ask.side_effect = answer
+        boards = [[dict(kind="state", run="live", turn=t, frame=f)] for t, f in [(8, 0), (8, 1), (9, 0)]]
+        with mock.patch.object(civ6_brain, "Decider", return_value=decider), \
+                mock.patch.object(civ6_brain, "GitHubRuntimeUpdater", return_value=updater):
+            run_brain_over(boards, "--mode", "civvis", "--bin", sys.executable, "--github-refresh-seconds", "5")
+        self.assertEqual(calls, ["check", (8, 0), (8, 1), "check", (9, 0)])
 
 
 class _RuntimeCommandRunner:
