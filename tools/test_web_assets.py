@@ -1403,20 +1403,20 @@ const st = {turn:187, players:[
   {id:4, civ:"Geneva", score:999, is_minor:true}, {id:5, civ:"Barbarians", score:999, is_barbarian:true},
 ], cities:[capital(0, 0), capital(1, 1), capital(0, 2), capital(2, 3), {is_capital:false, owner:2, original_owner:2}]};
 
-// Two lines: the turn, bar, time; then how, which civilization, played by whom.
+// Two lines: the turn, bar, time; then which civilization, how, played by whom.
 const line = watchedResultHeadline(st, [0], "Science victory");
 const said = line.replace(/<[^>]+>/g, "");
-check(said === "Turn 187 | 9.86s Science - Rome played by Agent0", `the headline reads ${said}`);
+check(said === "Turn 187 | 9.86s Rome - Science played by Agent0", `the headline reads ${said}`);
 check(line.startsWith('<strong class="winner-title"><span class="winner-turn"><span>Turn 187</span> <span class="winner-bar" aria-hidden="true">|</span> <span>9.86s</span></span> '),
   "the turn, the bar and the time are the first line, each its own part");
-check(line.endsWith('<span class="winner-kind">Science -</span> <span class="winner-who">Rome <small>played by</small> Agent0</span></strong>'), "how it was won and who won it are the line under it");
+check(line.endsWith('<span class="winner-who">Rome -</span> <span class="winner-kind">Science</span> <span class="winner-by"><small>played by</small> Agent0</span></strong>'), "who won it and how are the line under it");
 check(!line.includes("✦"), "with a dash and no star");
 took = null;
-check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-kind">'),
+check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-who">'),
   "a game this page did not time says its turn, with no bar after it");
-check(watchedResultHeadline(st, [0, 1], "Science victory").includes("Rome <small>played by</small> Agent0 + Korea <small>played by</small> Agent1"), "a team is each civ with its player");
+check(watchedResultHeadline(st, [0, 1], "Science victory").replace(/<[^>]+>/g, "") === "Turn 187 Rome + Korea - Science played by Agent0 + Agent1", "a team is its civs, how, and its players in the same order");
 const unnamed = {turn:9, players:[{id:0, civ:"<Rome>"}]};
-check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 Mercy Rule - Science - &lt;Rome&gt;",
+check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 &lt;Rome&gt; - Mercy Rule - Science",
   "a table that names nobody says the civ, escaped, and a notation is kept whole");
 
 // The line under the title is the count alone; the menu under the table is what
@@ -1516,8 +1516,10 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     between game countdown dropdown", "we should have the "next action" be
     gold", "pause can always be gold", "move always on cleanly inside the one
     more turn box", "make the table text a tad larger and more readable", and
-    of the second line "victory type - Civ (small text: played by) Player". A
-    played game's card keeps its Victory or Defeat, its "wins" and its verdict.
+    of the second line "victory type - Civ (small text: played by) Player".
+    Operator 2026-12-26: "swap win screen order to civ - victory type (rather
+    than the reverse)". A played game's card keeps its Victory or Defeat, its
+    "wins" and its verdict.
     """
 
     def setUp(self):
@@ -1683,7 +1685,7 @@ console.log(JSON.stringify(out));
         band = "  #winner:has(.game-stats) .winner-turn:has(.winner-bar) { grid-template-columns: auto auto minmax(0, 1fr); }\n"
         for rule in (centred, band):
             self.assertEqual(self.page.count(rule), 1, rule)
-        self.assertIn("  .winner-who small { color: #cbd3ce; font-size: .58em; }\n", self.page)
+        self.assertIn("  .winner-by small { color: #cbd3ce; font-size: .58em; white-space: nowrap; }\n", self.page)
         # The count keeps its height when it reads Game paused, and Pause its
         # width when it reads Unpause, so nothing moves under the pointer.
         # Gold is a colour alone: the words are one size with it or without.
