@@ -141,6 +141,7 @@ fn engine_words(id: &str) -> &'static [&'static str] {
         "viking_longship" => &[
             "+1 Movement when it starts its turn on Coast or a Lake",
             "Enemy zones of control do not stop it",
+            "Can raid the coast from the water, pillaging land beside it, for 3 Movement",
         ],
         "domrey" => &["Enemy units have to stop when they come beside it, as they do not for other siege units"],
         "janissary" => &["Training it takes 1 Population from a city you founded, if the city has 3 or more"],
