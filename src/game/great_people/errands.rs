@@ -136,7 +136,11 @@ impl Game {
             .troop_positions(pid, at)
             .into_iter()
             .filter_map(|at| self.map.get(at)?.owner_city)
-            .filter(|city| self.is_at_war(pid, self.cities[city].owner))
+            // A view can keep a razed city's name on a tile: see `retires_at`.
+            .filter(|city| {
+                let owner = self.cities.get(city).map(|city| city.owner);
+                owner.is_some_and(|owner| self.is_at_war(pid, owner))
+            })
             .collect();
         let open = entered
             .into_iter()

@@ -127,6 +127,54 @@ fn tupac_amaru_raises_the_open_districts_of_an_enemy_city() {
     assert_eq!(game.units[&guard].owner, 1);
 }
 
+/// A seat plans on its own view, and the view keeps a city it remembers with
+/// its center alone. Razing the city there clears that tile and leaves the
+/// city's name on the others. A General standing on one of them asked for the
+/// city by that name and the game stopped: game 134 of the Science-shape
+/// batch from seed 945000000, on turn 150.
+#[test]
+fn tupac_amaru_has_no_errand_on_a_tile_naming_a_city_the_board_no_longer_holds() {
+    let game = Game::new_full(2, 32, 20, 95_019, 250, 0, false);
+    let (mut game, _) = offer_in(game, "tupac_amaru", &[]);
+    let settler = game
+        .player_unit_ids(1)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let theirs = game.found_city_for(1, game.units[&settler].pos, None);
+    clear_units(&mut game);
+    let campus = install_test_district(&mut game, theirs, "campus");
+    plain_land(&mut game, campus);
+    retire(&mut game, "tupac_amaru");
+    let center = game.cities[&theirs].pos;
+    let ground = game.cities[&theirs]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|at| *at != center && *at != campus)
+        .unwrap();
+    plain_land(&mut game, ground);
+    let tupac = commander(&game, "tupac_amaru").unwrap();
+    game.relocate(tupac, ground);
+    game.at_war.insert(pair(0, 1));
+    assert!(game.can_retire_commander(0, tupac));
+    assert!(game.commander_places(0, tupac).contains(&ground));
+
+    // What `do_raze_city` leaves of a city whose copy lists its center alone.
+    game.map.tiles.get_mut(&center).unwrap().change_hands(None);
+    game.city_by_pos.remove(&game.map.tiles, center);
+    game.cities.remove(&theirs);
+    assert_eq!(game.map.get(ground).unwrap().owner_city, Some(theirs));
+
+    assert!(!game.can_retire_commander(0, tupac));
+    assert!(!game.commander_places(0, tupac).contains(&ground));
+    assert!(game.do_retire_great_person(0, tupac).is_err());
+    assert!(
+        commander(&game, "tupac_amaru").is_some(),
+        "he keeps his charge"
+    );
+}
+
 /// A game with two city-states seat 0 has met.
 fn among_city_states(id: &str) -> (Game, Vec<usize>) {
     let game = Game::new_full(2, 32, 20, 95_020, 250, 2, false);
