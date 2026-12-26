@@ -1381,15 +1381,25 @@ Gold, envoys) are not repeated: the host's own readings already hold them.
 James Watt (+2 Production on every Factory), used in 4 of those 65 games, and
 the Coal of Yi Sun-sin and Franz von Hipper joined them in #8788.
 
+The Trade Routes of Zhang Qian, Marco Polo, Ibn Fadlan, Zheng He and Melitta Bentz
+joined them on 2026-12-26. In the longest game of each of the 74 leaders our own count
+of routes fell behind the host's for good 50 times: 44 times on the turn one of the
+five was used, once with Nariño, and 5 times as Mansa Musa entered a Golden Age. The
+last two are still not remembered. A live board takes the host's number, so only the
+comparison was off.
+
 **The row says an order was given, not that it was carried out** (2026-12-26). In 400
 logged games, after 2,623 of 10,022 such rows the person still stood on the map on the
 next turn with every charge. 1,037 people had such a row, and 444 of them have rows in
 more than one place. The board gave their bonus too early, or to a city that never had
 it: Jane Drew's Housing and Amenities went to (31, 15), and she was used in Ankara. A
-row counts now unless the state rows after it still show the person with as many
-charges as before. The first row of a later turn settles it; one of the same turn can
-be written before the person goes: of 1,880 rows of the same turn that still showed them
-unused, in 300 games, 495 were wrong by the next turn.
+row counts now unless the state rows after it still show the person with as many charges
+as before. She had both orders on that turn, 164. Of orders in several places on one
+turn the last counts, one for each charge gone: in 700 games 41 people had two, and in
+the 8 cases where the city that gained can be told it was the last one's. The first row
+of a later turn settles it; one of the same turn can be written before the person goes:
+of 1,880 rows of the same turn that still showed them unused, in 300 games, 495 were
+wrong by the next turn.
 
 ### A city taken later gets nothing from Newton (2026-12-25)
 
@@ -8106,6 +8116,19 @@ fire and 33 that took Volcanic Soil. So here too:
 | Antiquity Sites | can lie there: 36 came up on park tiles |
 | A pantheon that pays improved Floodplains | pays nothing |
 
+**The four cities a park pays besides its own** (2026-12-26).
+`NATIONAL_PARK_NUM_OTHER_AMENITY_CITIES` is 4, the nearest. The game measures from the
+first of the park's tiles (library, `63d090`), which is the southernmost. We measured
+from whichever tile was nearest. In 66 boards of the logs with one park and six cities
+or more:
+
+| Measured from | Boards where nobody farther was paid |
+|---|---:|
+| the southernmost tile | 66 |
+| the nearest tile (ours) | 51 |
+| the northernmost tile | 33 |
+| the host city | 46 |
+
 A park stays when its city changes hands (177 tiles) and goes when the city is
 razed (12 tiles, three parks). 🟡 No log has a park tile the sea took, so what
 becomes of the other three is not known. Ours are no park any more.
@@ -11150,9 +11173,9 @@ turn 142: 130.1 Culture from cities and 10 from Raj came to 182.137 at 30%.
 (`board_empire_*`), taking each city's figure from the game. Before, it compared only
 cities, so a rule of this kind could not show. In the 24 games of the 110 with the most
 such turns, city Culture that agrees to 0.05 went from 93.5% to 98.7% of 28,905
-city-turns, and Science from 95.3% to 96.2%. A mirrored board still misses Antananarivo's
-share: the game does not export how many Great People we have earned. The live seat plans
-on the game's own total, so its income is right.
+city-turns, and Science from 95.3% to 96.2%. The game does not export how many Great
+People we have earned. Since 2026-12-26 a mirrored board counts those the log says we
+used and those still on the map, for Antananarivo's share.
 
 **From the rows alone:** that two of the four add up and do not chain, and that they
 count a founder belief's Science and Culture as they count Raj's.
@@ -11837,6 +11860,15 @@ land. When Market Economy came in or went out, in 62 readings where the counts d
 pays "+1 Science for every two", so an odd tile over adds nothing. We paid half a point
 for each tile the city owned. In the 3,792 readings where some of its coast lay farther
 out, the 3 tiles gave the printed "from Terrain" in 3,770 and all of it in 493.
+
+**The Grand Bazaar's Amenities come after the luxuries are dealt** (2026-12-26). They
+make its city no less needy. We counted them first, so the city was sent fewer. In 35
+Ottoman games, on settled turns with five cities or more where the two orders differ:
+
+| The Bazaar's Amenities | Boards it gives exactly, of 190 |
+|---|---:|
+| after the dealing | 187 |
+| before it (ours) | 0 |
 
 **The Grand Bazaar** gives no Amenity for a luxury under the City Center (we did). Its
 Strategic half is "1 extra Strategic resource for every different type of

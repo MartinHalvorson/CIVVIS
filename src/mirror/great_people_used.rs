@@ -25,6 +25,10 @@
 //! out: after 2,623 of 10,022 rows in 400 games the person still stood there on
 //! the next turn, with every charge. Jane Drew was "used" at (31, 15) on turn 164
 //! and really used in Ankara. So the state rows after it have the last word.
+//!
+//! She had both orders on that one turn. A person who can be ordered again was
+//! not used by the order before: in all eight such cases where the city that
+//! gained can be told, it was the last one's.
 
 use super::{line_ranges_containing, HostStepCtx, StateSnapshot};
 use serde::Deserialize;
@@ -274,8 +278,28 @@ impl UsedGreatPeople {
         }
     }
 
-    /// Who of those just activated still stands there?
+    /// Who of those just activated still stands there? Of orders in several
+    /// places before one row, the last ones count, one for each charge gone.
     fn judge(&mut self, seen: &Seen) {
+        let mut later: BTreeMap<String, Vec<Option<(i32, i32)>>> = BTreeMap::new();
+        let mut overtaken = Vec::new();
+        for (n, used) in self.used.iter().enumerate().rev() {
+            let (true, Some(had)) = (used.open, used.charges) else {
+                continue;
+            };
+            let left = seen.people.get(&used.name).copied().unwrap_or(0);
+            let places = later.entry(used.name.clone()).or_default();
+            if !places.contains(&used.at) {
+                places.push(used.at);
+            }
+            if left < had && places.len() as i64 > (had - left).max(1) {
+                overtaken.push(n);
+            }
+        }
+        // Newest first, so the places before them stay as they are.
+        for n in overtaken {
+            self.used.remove(n);
+        }
         for used in self.used.iter_mut().filter(|used| used.open) {
             let left = seen.people.get(&used.name);
             used.stands = left.is_some_and(|&left| used.charges.is_none_or(|had| left >= had));
@@ -380,9 +404,25 @@ fn first_turn(raw: &str) -> Option<u32> {
         .map(|state| state.turn)
 }
 
+/// Everybody our seat has recruited: those used and those still on the map.
+/// Antananarivo pays for each, and so does the score.
+fn recruited(ctx: &HostStepCtx<'_>) -> Vec<String> {
+    let individuals = ctx.state.units.iter().filter_map(|unit| {
+        let individual = unit.great_person.as_ref()?.individual.as_deref()?;
+        let name = individual.strip_prefix("GREAT_PERSON_INDIVIDUAL_")?;
+        Some(name.to_ascii_lowercase())
+    });
+    let mut everybody = ctx.state.great_people_used.clone();
+    everybody.extend(individuals);
+    let ours = &ctx.game.rules.great_people;
+    everybody.retain(|name| ours.contains_key(name.as_str()));
+    everybody.into_iter().collect()
+}
+
 /// Before the strategic income and the city yields are compared with the
 /// host's: both corrections are what the model still misses after this.
 pub(super) fn apply(ctx: &mut HostStepCtx<'_>) {
+    ctx.game.players[0].great_people = recruited(ctx);
     ctx.game
         .set_used_great_people(0, &ctx.state.great_people_used);
     ctx.game
