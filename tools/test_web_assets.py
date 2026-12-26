@@ -1403,20 +1403,20 @@ const st = {turn:187, players:[
   {id:4, civ:"Geneva", score:999, is_minor:true}, {id:5, civ:"Barbarians", score:999, is_barbarian:true},
 ], cities:[capital(0, 0), capital(1, 1), capital(0, 2), capital(2, 3), {is_capital:false, owner:2, original_owner:2}]};
 
-// Two lines: the turn, bar, time; then how, which civilization, played by whom.
+// Two lines: the turn, bar, time; then which civilization, how, played by whom.
 const line = watchedResultHeadline(st, [0], "Science victory");
 const said = line.replace(/<[^>]+>/g, "");
-check(said === "Turn 187 | 9.86s Science - Rome played by Agent0", `the headline reads ${said}`);
+check(said === "Turn 187 | 9.86s Rome - Science played by Agent0", `the headline reads ${said}`);
 check(line.startsWith('<strong class="winner-title"><span class="winner-turn"><span>Turn 187</span> <span class="winner-bar" aria-hidden="true">|</span> <span>9.86s</span></span> '),
   "the turn, the bar and the time are the first line, each its own part");
-check(line.endsWith('<span class="winner-kind">Science -</span> <span class="winner-who">Rome <small>played by</small> Agent0</span></strong>'), "how it was won and who won it are the line under it");
+check(line.endsWith('<span class="winner-who">Rome -</span> <span class="winner-kind">Science</span> <span class="winner-by"><small>played by</small> Agent0</span></strong>'), "who won it and how are the line under it");
 check(!line.includes("✦"), "with a dash and no star");
 took = null;
-check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-kind">'),
+check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-who">'),
   "a game this page did not time says its turn, with no bar after it");
-check(watchedResultHeadline(st, [0, 1], "Science victory").includes("Rome <small>played by</small> Agent0 + Korea <small>played by</small> Agent1"), "a team is each civ with its player");
+check(watchedResultHeadline(st, [0, 1], "Science victory").replace(/<[^>]+>/g, "") === "Turn 187 Rome + Korea - Science played by Agent0 + Agent1", "a team is its civs, how, and its players in the same order");
 const unnamed = {turn:9, players:[{id:0, civ:"<Rome>"}]};
-check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 Mercy Rule - Science - &lt;Rome&gt;",
+check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 &lt;Rome&gt; - Mercy Rule - Science",
   "a table that names nobody says the civ, escaped, and a notation is kept whole");
 
 // The line under the title is the count alone; the menu under the table is what
@@ -1516,8 +1516,10 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     between game countdown dropdown", "we should have the "next action" be
     gold", "pause can always be gold", "move always on cleanly inside the one
     more turn box", "make the table text a tad larger and more readable", and
-    of the second line "victory type - Civ (small text: played by) Player". A
-    played game's card keeps its Victory or Defeat, its "wins" and its verdict.
+    of the second line "victory type - Civ (small text: played by) Player".
+    Operator 2026-12-26: "swap win screen order to civ - victory type (rather
+    than the reverse)". A played game's card keeps its Victory or Defeat, its
+    "wins" and its verdict.
     """
 
     def setUp(self):
@@ -1683,7 +1685,7 @@ console.log(JSON.stringify(out));
         band = "  #winner:has(.game-stats) .winner-turn:has(.winner-bar) { grid-template-columns: auto auto minmax(0, 1fr); }\n"
         for rule in (centred, band):
             self.assertEqual(self.page.count(rule), 1, rule)
-        self.assertIn("  .winner-who small { color: #cbd3ce; font-size: .58em; }\n", self.page)
+        self.assertIn("  .winner-by small { color: #cbd3ce; font-size: .58em; white-space: nowrap; }\n", self.page)
         # The count keeps its height when it reads Game paused, and Pause its
         # width when it reads Unpause, so nothing moves under the pointer.
         # Gold is a colour alone: the words are one size with it or without.
@@ -2818,6 +2820,91 @@ class TheWinnersClosestVictoryIsTheOneItWon(unittest.TestCase):
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("closest victory checks passed", done.stdout)
+
+
+EVENT_LOG_SCENARIOS = r"""
+const assert = require("node:assert/strict");
+let eventLogs = new Map(), nextEventId = 1, lastLeaderByView = new Map();
+let eventFilters = {player: "all", kind: "all"};
+const titleCase = text => String(text).charAt(0).toUpperCase() + String(text).slice(1), ERA_NAMES = [];
+__BLOCK__
+const seat = (id, civ, more = {}) => ({id, civ, alive: true, score: 10 - id, ai_strategy: "science", ...more});
+const world = more => ({seed: 7, spectate: true, view_player: null, player: 2, cities: [],
+  players: [seat(0, "Rome"), seat(1, "Egypt"), seat(2, "Kongo"), seat(3, "Geneva", {is_minor: true}),
+    seat(4, "Free Cities", {is_barbarian: true, is_free_city: true})], events: [], ...more});
+const lines = st => eventsFor(st).map(e => `${e.turn} ${e.text}`);
+const about = (st, words) => eventsFor(st).find(e => e.text.includes(words)).subjects;
+
+// The whole world: everybody's news, an era once, and what is no defeat is not called one.
+let before = world({turn: 30, cities: [{id: 1, owner: 0, name: "Ostia"}]});
+chronicle(null, before);
+let after = world({turn: 33, cities: [{id: 1, owner: 4, name: "Ostia"}, {id: 2, owner: 1, name: "Giza"}],
+  players: before.players.map(p => p.id >= 3 ? {...p, alive: false} : p.id ? p : {...p, ai_strategy: "culture"}),
+  events: [
+    {turn: 31, player: 0, category: "General", text: "Rome entered the Classical era"},
+    {turn: 31, player: 1, category: "General", text: "Egypt entered the Classical era"},
+    {turn: 32, player: 1, category: "Cities", text: "Egypt founded Giza"},
+    {turn: 32, player: 0, category: "War", text: "Rome declared war on Egypt"},
+    {turn: 33, player: 0, category: "War", text: "Rome lost Ostia to the Free Cities"}]});
+chronicle(before, after);
+assert.deepEqual(lines(after), [
+  "33 The city-state Geneva lost its independence.",
+  "33 Rome changed its plan from Science to Culture.",
+  "33 Rome lost Ostia to the Free Cities",
+  "32 Rome declared war on Egypt",
+  "32 Egypt founded Giza",
+  "31 The world entered the Classical era",
+  "1 A new world begins with seed 7."]);
+assert.deepEqual([...new Set(about(after, "declared war"))], [0, 1], "a war is about both sides");
+assert.deepEqual([...new Set(about(after, "The world entered"))].sort(), [0, 1, 2], "an era is everybody's");
+chronicle(after, {...after, turn: 34});
+assert.equal(lines(after).length, 7, "nothing is said twice");
+
+// Twenty turns in one go, in a game somebody plays. Ostia rebelled and Kongo took it
+// from the Free Cities: it was never captured from Rome.
+eventLogs = new Map();
+const mine = more => world({spectate: false, view_player: 0, player: 0, ...more});
+before = mine({turn: 40, cities: [{id: 1, owner: 0, name: "Ostia"}, {id: 3, owner: 0, name: "Pisa"}]});
+chronicle(null, before);
+after = mine({turn: 60, cities: [{id: 1, owner: 2, name: "Ostia"}, {id: 3, owner: 1, name: "Pisa"},
+    {id: 5, owner: 0, name: "Capua"}, {id: 6, owner: 0, name: "Nola"}],
+  events: [{turn: 44, player: 0, category: "Cities", text: "Rome founded Capua"},
+    {turn: 47, player: 0, category: "War", text: "Rome lost Ostia to the Free Cities"}]});
+chronicle(before, after);
+assert.deepEqual(lines(after), [
+  "60 Rome founded Nola",                  // no note holds it any more
+  "60 Egypt took over Pisa from Rome",     // nor this
+  "47 Rome lost Ostia to the Free Cities",
+  "44 Rome founded Capua",
+  "1 A new world begins with seed 7."]);
+
+// Whose opinion a row shows.
+let SPEC = false, state = {view_player: 0, players: before.players};
+assert.equal(opinionHolder(), "you");
+SPEC = true; assert.equal(opinionHolder(), "Rome");
+state.view_player = null; assert.equal(opinionHolder(), "", "the whole world holds no opinion");
+console.log("event log checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class TheEventLogSaysWhatHappenedAndWhen(unittest.TestCase):
+    """The whole world's log was the news of one civilization, a rebellion was
+    a city "captured", and a city founded during a run of turns was dated to
+    the picture after it."""
+
+    def test_the_log(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+        def end(name, start=0):
+            return source.index("\n}\n", source.index(f"function {name}(", start)) + 3
+
+        block = source[source.index("function eventViewKey("):end("chronicle")]
+        holder = source[source.index("function opinionHolder("):end("opinionHolder")]
+        done = subprocess.run([NODE, "-e", EVENT_LOG_SCENARIOS.replace("__BLOCK__", block + holder)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("event log checks passed", done.stdout)
 
 
 PLAYER_SCREEN_SCENARIOS = r"""

@@ -89,7 +89,14 @@ impl Game {
         }
         let verb = if conquest { "captured" } else { "took over" };
         let (taker, loser) = (self.civ_name(new_owner), self.civ_name(old));
-        let message = format!("{taker} {verb} {name} from {loser}");
+        // Nobody takes a city that rebels, and a city-state shares its city's name.
+        let message = if self.players[new_owner].is_free_city {
+            format!("{loser} lost {name} to the Free Cities")
+        } else if self.players[old].is_city_state() && loser == name {
+            format!("{taker} {verb} the city-state {name}")
+        } else {
+            format!("{taker} {verb} {name} from {loser}")
+        };
         self.note(new_owner, "War", message.clone(), Some(pos));
         self.note(old, "War", message, Some(pos));
         if conquest {

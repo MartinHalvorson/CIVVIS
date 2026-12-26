@@ -1040,7 +1040,7 @@ The Gathering Storm actions in `GreatPersonIndividualActionModifiers` and
 | Omar Khayyam | — | 2 Medieval–Renaissance and 1 Inspiration in those eras |
 | Émilie du Châtelet | — | 3 Renaissance–Industrial |
 | Dmitri Mendeleev | Chemistry | 1 Industrial |
-| James Young | — | 2 Industrial–Modern |
+| James Young | — (and shows Oil without Refining) | 2 Industrial–Modern |
 | Alan Turing | Computers | 1 Modern |
 | Erwin Schrödinger | — | 3 Atomic–Information |
 
@@ -1196,8 +1196,40 @@ fire at once here, where a player would carry the second to another Wonder.
 
 Simplified: Galileo and Janaki Ammal stand on the best tile their owner has
 seen; an Admiral's ship needs a Harbor; Hanno's ship is the newest naval melee
-unit its owner can train, without the +1 Movement; bonus-experience abilities
-are not modelled.
+unit its owner can train.
+
+### What ten people left out (2026-12-26)
+
+Every row of every Great Person was laid beside its entry here. Ten left
+something out:
+
+| person | row | here now |
+|---|---|---|
+| Ibn Fadlan | `GREATPERSON_CITY_STATE_TRADE_FAITH`, 2 | 2 Faith on each Trade Route his owner sends to a city-state |
+| James Young | `GREATPERSON_REVEAL_OIL` | his owner sees Oil without Refining |
+| Hanno the Navigator | `HANNO_FREE_UNIT_MOVEMENT_BUFF`, 2 | his ship has 2 more Movement |
+| Timur, Himerios | `*_BONUS_EXPERIENCE`, 25 | the unit promoted earns 25% more experience from then on |
+| Laskarina Bouboulina | the same, 50 | 50% more |
+| John Monash | the same, 75 | 75% more |
+| Sergey Gorshkov, Vijaya Wimalaratne | the same, 100 | twice as much |
+| Clancy Fernando | the same, 200 | three times as much |
+
+**In the logs** (games without the `rhai` mods, which change Ibn Fadlan's
+amount): routes to city-states paid no Faith on 274 of 277 readings before Ibn
+Fadlan was used, and at least 2 on all 4,893 after; routes to other
+civilizations did not change. Hanno's Caravels had 7 and 8 Movement where the
+seat's other Caravels had 5 and 6.
+
+**Oil** rests on the library. `IsResourceVisible` answers true for a resource
+whose technology and civic the player has, and for one a separate list names;
+only `EFFECT_GRANT_FREE_RESOURCE_VISIBILITY` writes that list, and only James
+Young's row has the effect. The live mod asked for Refining as well as the
+game's own answer, after a game of August 2026 showed seven Oil plots without
+it, so no log since could show him at work. For Oil it now takes the game's
+answer. The board still hides Oil from a seat with neither him nor Refining.
+
+🟡 The experience is the rows' own. In 400 logged games the ships these Admirals
+promoted fought too seldom afterwards to measure it.
 
 ### What a Great Person costs ahead of the era (2026-12-24)
 
@@ -1831,8 +1863,47 @@ prints. With those in, 745 strikes whose target could not have died sit 0.65
 points above the rule, half of which is the middle of the roll (30 against the
 mean of 29.5).
 
-An Encampment takes the same rule by its own wounds. That is by likeness: the
-logs hold too few of its strikes to read.
+An Encampment takes the same rule by its own wounds. The logs hold seven shots
+of a wounded one, and none was harder than its wounds allow.
+
+## What a unit brings under a city's fire (2026-12-26)
+
+The unit's side of the same shot. 9,737 shots of ours in 503 logged games, each
+at a unit whose defence one of our own units had previewed that turn, are read
+against what the preview names. A bonus that counts leaves the damage on the
+rule; one that does not leaves its own size.
+
+| The preview names for the target | Shots | Off the rule | So it |
+|---|---|---|---|
+| "+3 Intel on opponent's movements" | 3,756 | +0.1 | counts |
+| Wars of Religion, +4 | 534 | +0.3 | counts |
+| Crusade | 1,041 | +0.2 | counts |
+| Tortoise, +10 | 106 | +0.4 | counts |
+| Support, +2 and more | 306 | +2.9 | does not |
+| River Defense, +5 | 150 | +5.4 | does not |
+| Grape Shot, +7, for land units | 60 | +5.6 | does not |
+
+Ours left out the first two, and with them all that `vs_bonus` and
+`matchup_bonus_against_player` pay by whose the enemy is. The city has nothing
+of the kind for its shot: 527 shots at a civilization that our own Intel was 3
+ahead of are 0.2 under the rule, not 3 over.
+
+**`OPPONENT_IS_DISTRICT` names no side**, and the rows that ask for that alone
+pay the unit while the district shoots: Shells 10, the robot's siege cannon 30,
+the Ottomans' siege units 5, Gaesatae and Hypaspists 5, De Zeven Provinciën 7,
+Mariano Montilla's units 4. Ours had them for the attack only.
+
+- A Bombard of a rival's was hit by one of our cities for 8 and 10 (turns 103 and
+  108, at 100 and 60 hit points). It took Shells on turn 109 and was hit for 5
+  and 5, at 65 and 26 hit points.
+- The 196 shots at Giant Death Robots fall in two heaps, about 30 points apart.
+
+The other promotions against districts (Incendiaries, Bombardment, Rolling
+Barrage) ask for an attacker and stay as they were.
+
+**An Encampment's shot is the same.** 254 of ours in 60 games sit 0.8 under the
+rule: 0.5 with "+3 Intel" or more on the target (76), 0.9 without. The one row
+that asks for a City Center is Emplacement's.
 
 ## Flanking and Support (2026-12-23)
 
@@ -10256,9 +10327,9 @@ The Robot's one tag is `CLASS_GIANT_DEATH_ROBOT` and its class
 Two more things the previews say were right: a shot at a ship keeps the 17 with every
 upgrade, and a Robot with none of its 3 Uranium a turn paid fights with 20 less.
 
-🟡 The row of the 30 names no side, so by the letter a Robot would have it in melee and
-under a city's fire. The text says "ranged attacks", and no log shows either; ours has it
-for shots. `MajorCivOnly` keeps the Robot from city-states ("Shipped columns nobody
+The row of the 30 names no side, and a Robot has it under a city's fire too ("What a unit
+brings under a city's fire"). 🟡 By the letter it would have it in melee as well. The text
+says "ranged attacks" and no log shows it; ours has it for shots. `MajorCivOnly` keeps the Robot from city-states ("Shipped columns nobody
 read", below).
 
 **Levels.** `EXPERIENCE_MAX_LEVEL` is 6, so a unit takes five of its class's seven

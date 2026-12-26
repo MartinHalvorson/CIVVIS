@@ -100,14 +100,6 @@ pub(super) struct RegionalBuilding {
 }
 
 #[derive(Clone, Copy)]
-pub(in crate::game) struct DistrictEntry {
-    pub(in crate::game) family: Name,
-    pub(in crate::game) specialty: bool,
-    pub(in crate::game) has_appeal_housing: bool,
-    pub(in crate::game) base_housing: f64,
-}
-
-#[derive(Clone, Copy)]
 pub(in crate::game) struct WonderEntry {
     /// To its own city.
     pub(super) local_amenity: f64,
@@ -135,8 +127,9 @@ pub(in crate::game) struct AmenityRuleTables {
     pub(in crate::game) improvement_housing: SpecMap<ImprovementHousing>,
     pub(super) buildings: SpecMap<BuildingAmenities>,
     pub(in crate::game) building_housing: SpecMap<BuildingHousing>,
+    /// What brings each of [`LATER_HOUSING`], and whether it is a technology.
+    pub(in crate::game) later_housing_by: [(Name, bool); LATER_HOUSING.len()],
     pub(super) regional_buildings: SpecMap<RegionalBuilding>,
-    pub(in crate::game) districts: SpecMap<DistrictEntry>,
     pub(in crate::game) wonders: SpecMap<WonderEntry>,
     pub(super) card_amenities: EffectRows<8>,
     pub(in crate::game) card_housing: EffectRows<6>,
@@ -209,8 +202,8 @@ impl AmenityRuleTables {
             improvement_housing: improvement_housing(rules),
             buildings: buildings(rules),
             building_housing: building_housing(rules),
+            later_housing_by: LATER_HOUSING.map(|(_, by, is_tech)| (Name::new(by), is_tech)),
             regional_buildings: regional_buildings(rules),
-            districts: districts(rules),
             wonders: wonders(rules),
             card_amenities: EffectRows::of(card_amenities, cards()),
             card_housing: EffectRows::of(card_housing, cards()),
@@ -366,19 +359,6 @@ fn regional_buildings(rules: &Rules) -> SpecMap<RegionalBuilding> {
             uses_power: powered_yields != spec.yields || powered_amenity != spec.amenity,
         };
         (building, row)
-    });
-    rows.collect()
-}
-
-fn districts(rules: &Rules) -> SpecMap<DistrictEntry> {
-    let rows = rules.districts.iter().map(|(&district, spec)| {
-        let row = DistrictEntry {
-            family: rules.district_family_of(district),
-            specialty: spec.specialty,
-            has_appeal_housing: spec.effects.contains_key("appeal_housing_max"),
-            base_housing: spec.housing,
-        };
-        (district, row)
     });
     rows.collect()
 }

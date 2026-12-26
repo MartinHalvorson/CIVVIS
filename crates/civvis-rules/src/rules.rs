@@ -1215,6 +1215,8 @@ pub struct GreatPersonGifts {
     pub unit_class: Option<String>,
     /// Whether that unit has its first promotion earned.
     pub unit_promoted: bool,
+    /// Movement that unit has beyond others of its kind.
+    pub unit_movement: f64,
     /// Building families one city gets, where it lacks them.
     pub buildings: Vec<Name>,
     /// What stays for good with the city, or the district, they retire in.
