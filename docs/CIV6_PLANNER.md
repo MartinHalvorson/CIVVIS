@@ -226,3 +226,12 @@ the board, yielding between updates and executing moves. Verify the full
 game separately with the [Single Player trial](#isolated-game-check-on-macos).
 A replay measures one strategy on recorded boards. It cannot measure a
 change in win rate.
+
+The trial's `pace` shows both parts for every twenty turns, as the mean
+seconds of one rival's turn: `board_s` up to its first board, `thinking_s`
+in the planner, `orders_s` from an answer to the next board, `last_s` after
+the last answer and `closing_s` from its end turn to the next player.
+`work_per_s` is the planner's speed inside the game. It counts the same
+work for the same turn on every computer. Trials run Civ VI's own clock at
+three times its speed, and some waits end with that clock. Use `--clock 1`
+for the waits of a person's game.

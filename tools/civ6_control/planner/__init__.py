@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .emit import Output
 from .lower import I32, LIMIT, closing, lower, real
+from .templates import share_bodies
 from .wasm import Module
 
 HERE = Path(__file__).resolve().parent
@@ -141,7 +142,7 @@ def _chunks(m: Module):
 def _pages(m: Module):
     footer = "D.pages=D.pages+1\n"
     current, size = [BIND], len(BIND) + len(footer)
-    for chunk in _chunks(m):
+    for chunk in share_bodies(_chunks(m), MAX_SOURCE - size):
         if len(chunk) + len(BIND) + len(footer) > MAX_SOURCE:
             raise ValueError(f"single fragment exceeds Lua page size: {chunk[:64]!r}")
         if size + len(chunk) > MAX_SOURCE:
