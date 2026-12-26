@@ -288,6 +288,7 @@ impl AdvancedAi {
                     && !asked_recently(*partner)
                     // `alliance-remembers-the-refusal`. Never off.
                     && !self.alliance_refusal_barred(g, pid, *partner)
+                    && !self.only_opposing_team(g, pid, *partner)
                     && grievance(pid, *partner) < COALITION_GRIEVANCE_CEILING
                     && self.rival_victory_pressure(g, *partner).progress < 82
                     && (!self.coalition_before_war_2

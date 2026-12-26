@@ -3951,7 +3951,8 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     # turn is written on the line of the open turn, not at the foot of the window.
     names = "strange.order.map(letter => document.querySelector(`#strange-hud [data-strange-name=\"${letter}\"]`).textContent)"
     assert bar.ev(names) == ["Stock", "Jack"]
-    # Home, Charts/ and CIVVIS stand over the title in a strip of their own
+    # Home, Other (Charts/ until 2026-12-25) and CIVVIS stand over the title
+    # in a strip of their own
     # (operator 2026-11-27: "make the top buttons Home, Charts/, and CIVVIS
     # and color code them appropriately ... maybe make the buttons above it a
     # bit different section"), in the site list's colours: Home and Charts/
@@ -3962,7 +3963,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
                  " row.getBoundingClientRect().bottom <= title.getBoundingClientRect().top, seen(row).borderBottomStyle,"
                  " [...row.children].map(held => seen(held).color),"
                  " seen(row.children[2]).backgroundImage.startsWith('linear-gradient')]; })()")
-    assert top == [[["A", "Home", "home", "_top"], ["A", "Charts/", "charts/general/", "_top"], ["A", "CIVVIS", "./", "_top"]], True, "solid",
+    assert top == [[["A", "Home", "home", "_top"], ["A", "Other", "charts/general/", "_top"], ["A", "CIVVIS", "./", "_top"]], True, "solid",
                    ["rgb(168, 216, 245)", "rgb(168, 216, 245)", "rgb(23, 19, 12)"], True], top
     # The title a size up again (operator 2026-11-26: "title can be a bit
     # bigger"; 2026-11-27: "Make the title line a bit bigger. and more
@@ -6682,7 +6683,7 @@ def main() -> int:
               "the line across the window, which is the divide between the tree and the boxes and has the turn "
               "written on it; a branch is named by the player strategies that played it, its box is in its colour, "
               "and Create Branch is a picker that makes one in a step, a third world in a third box, from the timeline Following picks over it; "
-              "Home and Charts/ in blue and CIVVIS in gold stand over the title in a strip of their own, 2P Pangaea New Game and 6P Continents New Game under it; the worlds' table is a row a world (Elo, Player, Score and the yields), "
+              "Home and Other in blue and CIVVIS in gold stand over the title in a strip of their own, 2P Pangaea New Game and 6P Continents New Game under it; the worlds' table is a row a world (Elo, Player, Score and the yields), "
               "sorted by Score, the most first, a head sorting by its column, the first two bold and past the sixth faint, a world the same as one "
               "above it saying so; the climb under it is each world's line, turn by sorted column; Log scale beside its name puts the numbers up its side on a log scale, and pressed again on an even one; the boxes go by the table, 1 | 2 | 3 over 4, "
               "the first two with their standings and victory tracker, past four headless and counted at the foot of the right third, "

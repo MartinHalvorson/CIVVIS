@@ -1697,6 +1697,7 @@ fn preslav_pays_loyalty_for_each_line_of_encampment_building() {
     let (mut game, cities) = game_with_capitals(2, 89_011);
     let city = cities[0];
     let preslav = add_city_state(&mut game, "Preslav");
+    install_district(&mut game, city, "encampment");
     let build = |game: &mut Game, building: Name| {
         game.cities.get_mut(&city).unwrap().buildings.push(building);
     };
