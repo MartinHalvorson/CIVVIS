@@ -7860,7 +7860,8 @@ allow it 23 times too often.
 **Reconquest and Holy War.** `DIPLOACTION_DECLARE_RECONQUEST_WAR` has 0 for
 capturing and razing too, and `DIPLOACTION_DECLARE_HOLY_WAR` has
 `RazeWarmongerPercent` 50 against the Formal War's 300. CIVVIS charged the Formal
-War's 100 and 300, and 150.
+War's 100 and 300, and 150. The Reconquest row holds for the cities the declarer
+founded ("What a taken city costs").
 
 **How long things last.**
 
@@ -9105,6 +9106,47 @@ and each war that followed was one we or a rival declared for its own reasons.
 clear it. A captured city that leaves its captor any way but razing leaves its
 charge on the war's record, and the peace gives it back to the captor alone, not
 to the friends and allies it was shared with: the rows do not say.
+
+**What a taken city costs** (2026-12-26). Read in the shipped library (`927c00`), which
+the city's menu and the ledger both ask:
+
+| The war between the two | Charged for the city |
+|---|---|
+| Reconquest | nothing for a city the taker founded, a Formal War's 50 or 150 for any other |
+| Liberation | a Formal War's 50, and 150 for razing. Its own row says 600 percent for razing, and is read only while the city is still its founder's, which a taken one no longer is |
+| a Defensive Pact, a Suzerain's, an Emergency's | a Formal War's, and nothing for a city the taker founded and keeps |
+| every other | its own row, also for a city the taker founded |
+
+CIVVIS let every founder take a city back for nothing, charged nothing for any
+city in a Reconquest War and 300 for razing in a Liberation War. The charge falls short
+of the full one by the city's share below the average population, in whole numbers. The
+average runs over the cities of the civilizations still in the game; ours counted the
+city-states' too.
+
+One logged city shows it. We founded Birmingham, lost it and took it back in the war
+(`civvis-t11-20261213T130646Z`, t165, 5 Citizens): the balance moved 35 against us, which
+is a Surprise War's 75 less 40 for a city of 5 where the average is 11.
+
+**Friends and allies feel a quarter of their share** (`SHARE_WAR_GRIEVANCES_DEFENSIVE_PERCENT`
+25) when the one who takes or razes a city holds Grievances against its loser, and when
+war is declared on somebody who holds Grievances against the declarer (`9190b0`,
+`919c18`, `92a4e0`). The game asks one player after the other and books each charge at
+once. A friend who comes after the victim in that order therefore finds the victim's own
+charge for the war there already, and feels a quarter whatever stood before.
+
+What the other civilizations gained against us on turns we declared a Surprise War on one
+that held nothing against us (150 for the victim, a turn's fading of 4 or 5 included):
+
+| Comes | Gained 70 or 32 to 34 (all of an ally's or a friend's share) | 12 to 15 (a quarter of an ally's) | 19 or 20 |
+|---|---:|---:|---:|
+| before the victim | 4 | 0 | 2 |
+| after the victim | 0 | 7 | 2 |
+
+One gain of 96 fits neither. Gains of 5 to 8 came as often before the victim as after it
+(12 and 10) and have another cause.
+
+CIVVIS did not read the row, and gave everybody the whole share. The shares are cut to
+whole numbers.
 
 Not modelled: Alexander's and Gorgo's Grievances fade twice as fast
 (`TRAIT_SHORT_LIFE_GRIEVANCE_DECAY`, `TRAIT_WITH_SHIELD_GRIEVANCE_DECAY`). The two

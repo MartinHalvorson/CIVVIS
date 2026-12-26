@@ -1218,6 +1218,9 @@ const MILITARY_AID_REQUEST_GRIEVANCES_MIN: f64 = 200.0;
 /// the event boundary rather than recursively through `add_grievances`.
 const ALLIED_GRIEVANCE_SHARE: f64 = 0.50;
 const FRIEND_GRIEVANCE_SHARE: f64 = 0.25;
+/// `SHARE_WAR_GRIEVANCES_DEFENSIVE_PERCENT` 25: what is left of the two shares when
+/// Grievances stand between the two sides already.
+const PROVOKED_GRIEVANCE_PART: f64 = 0.25;
 
 /// One named declaration framework.  Values are expressed against the
 /// ordinary Formal War declaration, capture, and raze bases above.  Razing
@@ -1289,7 +1292,8 @@ fn casus_belli_profile(id: &str) -> Option<CasusBelliProfile> {
         "reconquest_war" | "reconquest" => CasusBelliProfile {
             id: "reconquest_war",
             declaration_multiplier: 0.0,
-            // `CaptureWarmongerPercent` and `RazeWarmongerPercent` are 0 too.
+            // `CaptureWarmongerPercent` and `RazeWarmongerPercent` are 0 too, for the
+            // cities that were ours.
             capture_multiplier: 0.0,
             raze_multiplier: 0.0,
         },
@@ -1303,6 +1307,8 @@ fn casus_belli_profile(id: &str) -> Option<CasusBelliProfile> {
             id: "liberation_war",
             declaration_multiplier: 0.0,
             capture_multiplier: 1.0,
+            // `RazeWarmongerPercent` 600, which no razed city is charged by: see
+            // `Game::war_profile_for`.
             raze_multiplier: 2.0,
         },
         "colonial_war" | "colonial" => CasusBelliProfile {
