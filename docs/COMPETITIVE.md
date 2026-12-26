@@ -201,6 +201,20 @@ it, such as who counts as a target; the tool prints them with what is left out,
 and fails on one that is not on its list. The notes that the site shows beside a
 belief, a card or a civilization state the league's number.
 
+The combat traits of fourteen leaders are carried with their conditions: who has
+them, against whom, and which classes of unit. Ba Trieu, Lady Six Sky, Hojo, Philip
+II and Ambiorix have less Strength, Menelik II none, the Mapuche 3 against a Golden
+Age instead of 10; Tomyris has 3 and from the Medieval Era 5, Barbarossa his 7
+against unique units too, Cyrus 3 for every attack instead of Movement after a
+Surprise War. Genghis Khan's are for light cavalry and Keshigs, Montezuma's not for
+aircraft. Gilgamesh has 1 Strength and 2 Influence for each level of his strongest
+alliance in place of Adventures of Enkidu, and a kill pays Alexander Science and
+Tamar twice the Faith. Other parts of these leaders are still the game's: Philip's
+cheaper Missionaries, Tamar's Faith for Envoys, Lautaro's Loyalty and Appeal, Hojo's
+Commercial Hubs and Harbors, and the Culture of Cyrus's Trade Routes. The leaders
+only a live game shows (Gorgo, Nader Shah, the other Roosevelt and Suleiman) have no
+league numbers, as no league game has them.
+
 A policy card is carried whole. The tool lists every modifier that a card gains,
 loses or has under another condition, and fails when no number of ours says it.
 What the cards needed in the engine is in effects that only they have, such as
@@ -209,6 +223,13 @@ Campus) or `foreign_land_heal` (Battlefield Medicine). "Overseas" is a distance 
 the league: Colonial Offices and Colonial Taxes pay in a city 8 or more tiles from
 the Capital, on any continent. That is the mod's database. Its text for Colonial
 Taxes also promises Loyalty, which no modifier of the card gives.
+
+The computer players' plans name the cards they want, and the names are the stock
+game's. In a league game a card the plan does not name keeps its seat while it
+measures better than the one that asks for it
+(`src/ai/advanced/policies/measured.rs`). On 72 maps, each played from both sides, a
+team with this has 4% more Science, 11% more Culture, 5% more Production and 14%
+more Gold at turn 180. It wins half of the games, as before.
 
 The mod's options (victory speed, City Center yields, settler capture) are at
 their defaults. The computer players still weigh a fight by the game's own die,

@@ -212,6 +212,12 @@ NOTES = {
     "policies/bastions": "+6 City Defense.",
     "policies/defense_of_motherland": "+50% late support-unit Production.",
     "policies/free_market": HALVES.format(100, "Gold", "Commercial Hub", 4),
+    "governments/communism":
+        "+1 Production for each Citizen in cities with a Governor. +10% Science.",
+    "promotions/ambush": "+15 Combat Strength.",
+    "promotions/battlecry": "+5 Combat Strength when attacking melee and ranged units.",
+    "promotions/embolon": "+5 Combat Strength against naval units.",
+    "promotions/garrison": "+7 Combat Strength while in a district or a Fort.",
     "policies/gov_communism":
         "Communist Legacy gives +1 Production per citizen in cities with a Governor, after "
         "leaving Communism.",
@@ -238,13 +244,40 @@ NOTES = {
         "+20% production toward Industrial Zone buildings, powered buildings pay 4 more",
         "powered buildings pay 3 more",
     ),
+    "civs/Ethiopia": (
+        "Council of Ministers: +4 combat strength on Hills",
+        "Council of Ministers: a city on Hills or on a resource turns 10% of its Faith into "
+        "Science and into Culture as well",
+    ),
+    "civs/Gaul": ("cost as Culture.", "cost as Culture once he has Bronze Working."),
+    "civs/Georgia": ("Faith worth 50%", "Faith worth 100%"),
     "civs/Hungary": (
         "+2 movement and +5 combat strength and cost 75% less to upgrade, and a levy brings 2 "
         "Envoys",
         "+1 movement and cost 75% less to upgrade, and a levy brings an Envoy",
     ),
+    "civs/Japan": ("+5 combat strength on the coast", "+3 combat strength on the coast"),
     "civs/Khmer": ("+1 Amenity and a Faith a citizen", "+1 Amenity"),
+    "civs/Macedon": (
+        "when he takes a city with a World Wonder",
+        "when he takes a city with a World Wonder; a unit's kill pays Science worth 40% of the "
+        "dead unit's strength",
+    ),
+    "civs/Mapuche": (
+        "+10 combat strength against Free Cities and civilizations in a Golden Age",
+        "+3 combat strength against civilizations in a Golden Age",
+    ),
+    "civs/Mongolia": ("for light and heavy cavalry and Keshigs", "for light cavalry and Keshigs"),
     "civs/Ottomans": ("+5 combat strength against districts", "+3 combat strength against districts"),
+    "civs/Persia": (
+        "2 more Movement for 10 turns after he declares a Surprise War",
+        "+3 combat strength for units that attack",
+    ),
+    "civs/Sumeria": (
+        "levying city-state units costs half",
+        "levying city-state units costs half. Gilgamesh: +1 combat strength and +2 Influence a "
+        "turn for each level of his strongest alliance",
+    ),
 }
 
 

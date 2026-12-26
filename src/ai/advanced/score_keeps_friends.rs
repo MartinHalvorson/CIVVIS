@@ -165,6 +165,7 @@ impl AdvancedAi {
                 .filter(|other| {
                     self.score_friends_spare_the_converter(g, pid, other.id)
                         || self.faith_war_v2_bars_pact(g, pid, other.id)
+                        || self.culture_leader_bars_pact(g, pid, other.id)
                         || self.edge_rush_spares_friendship(g, other.id)
                 })
                 .map(|other| other.id)

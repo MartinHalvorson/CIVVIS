@@ -177,8 +177,11 @@ A free policy change needs a complete set of legal cards. The rival can
 weigh its districts, buildings, population and city-state bonuses. With
 paid units and at most eight turns of gold left at the current deficit,
 it can take Conscription or Levée en Masse. It can give up Limes for
-the discount when it sees no siege or wall construction. During a siege
-it keeps Bastions and can add it in a vacant military or wildcard slot.
+the discount when it sees no siege or wall construction. A wall already
+queued counts even before production starts. Between wars with major
+players, a rival with intact cities can also trade idle Limes for upkeep
+relief if its bill and the estimated saving both exceed five gold per turn.
+During a siege it keeps Bastions and can add it in a vacant military or wildcard slot.
 If a yield bonus would take the last vacancy, urgent upkeep comes first,
 then Bastions.
 
@@ -355,6 +358,10 @@ on which tile. It reads the scripts only. `not_compared` names the other files t
    "Version N. " and the page must say what changed in that version.
    `~/AI-fix-stage/upload-BUILD.json` records the upload. If it ends without an answer,
    run `check` before anything else: a second upload is a second update for every player.
+
+   An upload leaves the page's picture alone. `check` says whether there is one
+   (`"picture"`), and `workshop_upload.py cover` sends `rivals/preview.jpg` when there
+   is none. That makes no new version, so no player downloads anything.
    Elsewhere, `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`
    does the same from the publishing account. Check the item ID, visibility and
    description while signed out.

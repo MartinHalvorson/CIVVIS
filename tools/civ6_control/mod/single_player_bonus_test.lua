@@ -14,7 +14,8 @@ local function seat(isHuman)
 	function player:GetStartingPlot() return start end
 	function player:GetCities()
 		return { GetCapitalCity = function() return start end,
-			FindID = function(_, id) return { GetOriginalOwner = function() return self.founder or self.id end } end };
+			FindID = function(_, id) return { GetOriginalOwner = function() return self.founder or self.id end,
+				GetX = start.GetX, GetY = start.GetY } end };
 	end
 	function player:GetUnits() return { GetCount = function() return self.count end }; end
 	return player;
@@ -157,6 +158,77 @@ activate(0);
 eq(heard(0, "city_units"), 1);
 eq(heard(0, "failed"), 0);
 eq(table.concat(placed, " "), "0:BUILDER");
+
+-- A placement can throw before or after Civ VI changes the unit count.
+-- In a new game and on reload, only the unpaid part is still due.
+for _, after in ipairs({ false, true }) do
+	local game = { HandicapSinglePlayer = true, HotseatAgentCheatNewGame = true,
+		HotseatAgentCheatLevels = { ["0"] = 4 } };
+	turn, placed = 1, {};
+	load(game);
+	local function interrupt(kind)
+		UnitManager.InitUnitValidAdjacentHex = function(pid, unit, ...)
+			if unit ~= kind or after then original(pid, unit, ...); end
+			if unit == kind then error("placement interrupted"); end
+		end
+	end
+	interrupt("UNIT_WARRIOR");
+	begin();
+	local p = Players[0];
+	eq(p:GetProperty("CivvisHandicapOpeningWarriors"), 6 - p.count);
+	UnitManager.InitUnitValidAdjacentHex = original;
+	activate(0);
+	eq(p.count, 6);
+	interrupt("UNIT_BUILDER");
+	founds(0, 1);
+	eq(heard(0, after and "city_units" or "city_pending"), 1);
+	UnitManager.InitUnitValidAdjacentHex = original;
+	turn, game.HotseatAgentCheatNewGame = 2, false;
+	load(game, { [0] = p });
+	activate(0);
+	activate(0);
+	built(0, 1, 21, 18);
+	eq(table.concat(placed, " "), "0:SETTLER 0:BUILDER");
+	eq(p.count, 8);
+	eq(p:GetProperty("CivvisHandicapWaitingCities"), nil);
+end
+
+-- The app and controller remember any failure in the session. A refusal
+-- during setup is provisional until the first turn hook tries again.
+for _, failure in ipairs({ "once", "always", "throws" }) do
+	turn = 1;
+	load({ HandicapSinglePlayer = true, HotseatAgentCheatNewGame = true,
+		HotseatAgentCheatLevels = { ["0"] = 4 } });
+	local p = Players[0];
+	local attach, attempts = p.AttachModifierByID, 0;
+	function p:AttachModifierByID(id)
+		attempts = attempts + 1;
+		if #self.mods == 3 then
+			if failure == "throws" then error("interrupted"); end
+			if failure == "always" or attempts == 4 then return false; end
+		end
+		attach(self, id);
+	end
+	begin();
+	eq(#p.mods, 3);
+	eq(heard(0, "applied"), 0);
+	eq(heard(0, "failed"), failure == "throws" and 1 or 0);
+	activate(0);
+	eq(heard(0, "failed"), failure == "once" and 0 or 1);
+	eq(heard(0, "applied"), failure == "once" and 1 or 0);
+	eq(#p.mods, failure == "once" and 7 or 3);
+	eq(p.count, failure == "once" and 6 or 2);
+end
+
+-- A no-bonus choice cannot validate a partial higher grant.
+turn = 1;
+local partial = seat(true);
+partial.properties.CivvisHandicapPartial = { level = 4, next = 2 };
+load({ HandicapSinglePlayer = true, HandicapHumanDifficulty = 1,
+	HotseatAgentCheatNewGame = true, HotseatAgentCheatLevels = { ["0"] = -3 } }, { [0] = partial });
+begin();
+eq(heard(0, "refused"), 1);
+eq(partial:GetProperty("CivvisHandicapDifficulty"), nil);
 
 -- A save keeps what it has, and one without bonuses is given none.
 local kept = seat(true);
