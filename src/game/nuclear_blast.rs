@@ -129,18 +129,20 @@ impl Game {
         }
     }
 
-    /// Cities drop the work that contamination of `ground` stops. What was paid
-    /// into it is kept for when they take it up again.
+    /// Cities drop the work that contamination of `ground` stops, and a city whose
+    /// center was struck drops its whole list. What was paid into it is kept for when
+    /// they take it up again.
     pub(super) fn leave_contaminated_work(&mut self, ground: &[Pos]) {
         for cid in self.cities_owning(ground) {
             let city = &self.cities[&cid];
             let Some(head) = city.queue.first().cloned() else {
                 continue;
             };
+            let center = ground.contains(&city.pos);
             let stopped: Vec<bool> = city
                 .queue
                 .iter()
-                .map(|item| self.contamination_stops(city, item))
+                .map(|item| center || self.contamination_stops(city, item))
                 .collect();
             let city = self.cities.get_mut(&cid).unwrap();
             let mut stops = stopped.iter();
@@ -167,6 +169,7 @@ impl Game {
         self.damage_tile_area_by(position, culprit, false, |game, unit| {
             game.blast_damage(unit)
         });
+        self.lose_the_work_on_buildings_at(position);
         self.ruin_wonder_at(position);
         if let Some(struck) = self.city_at(position) {
             let turn = self.turn;
@@ -181,6 +184,7 @@ impl Game {
                 })
                 .collect();
             let city = self.cities.get_mut(&struck).unwrap();
+            city.repaid_buildings.extend(broken.iter().copied());
             city.pillaged_buildings.extend(broken);
             if palace {
                 city.ruined.insert(crate::name!("palace"));
@@ -192,6 +196,29 @@ impl Game {
             city.center_pillaged = true;
             city.last_attacked = turn;
         }
+    }
+
+    /// A strike pillages each building of a district and then cancels the city's work
+    /// on it, so nothing of the repair is done (`2b9b54` in the shipped library).
+    fn lose_the_work_on_buildings_at(&mut self, position: Pos) {
+        let Some((owner, district)) = self
+            .map
+            .get(position)
+            .and_then(|tile| Some((tile.owner_city?, tile.district?)))
+        else {
+            return;
+        };
+        let Some(city) = self.cities.get(&owner) else {
+            return;
+        };
+        let struck: Vec<Name> = (city.pillaged_buildings.iter().copied())
+            .filter(|building| {
+                let home = self.rules.buildings[*building].district;
+                home.is_some_and(|family| self.district_is_family(district, family))
+            })
+            .collect();
+        let city = self.cities.get_mut(&owner).unwrap();
+        city.repaid_buildings.extend(struck);
     }
 
     fn ruin_wonder_at(&mut self, position: Pos) {

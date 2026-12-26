@@ -1836,10 +1836,14 @@ improvement). Four things were wrong here.
 The river rows count a unit with all its Movement that steps onto flat, open
 ground. One with 2 Movement shows only that the step took both.
 
-- **A road replaces the ground's cost, not the river's.** `ROUTE_ANCIENT_ROAD`
-  has `SupportsBridges` 0 and every later route has 1. The engine added the
-  river's 2 (`MOVEMENT_RIVER_COST`) and then took the road's cost in place of
-  the sum.
+- **An Ancient Road is no road over a river.** `ROUTE_ANCIENT_ROAD` has
+  `SupportsBridges` 0 and every later route has 1. The engine added the river's 2
+  (`MOVEMENT_RIVER_COST`) and then took the road's cost in place of the sum. From
+  2026-12-24 it charged the road's 1 and the river's 2; since 2026-12-26 it
+  charges the whole ground, because the shipped library looks at the bridge before
+  it looks at the road (`aec2ec`). The 34 steps above went onto open ground, where
+  the two agree. The one step that tells them apart took a Horseman's 4 Movement
+  for Rainforest over a river, and not 3 (`civvis-t12-20261222T152134Z`, turn 88).
 - **A City Center waives the crossing at its own edge**, with or without a road,
   and costs 1 on any ground (`CITY_MOVEMENT_COST`).
 - **A promotion lifts one penalty.** `RANGER_IGNORE_FOREST_MOVEMENT_PENALTY` has
@@ -11556,6 +11560,37 @@ What is left is mostly in the reading:
   log ends. They can do nothing, and the game still charges their upkeep. We leave
   them off the board, so Hammurabi's unit upkeep reads 6 to 12 Gold low from turn
   227.
+
+## What a repair costs (2026-12-26)
+
+The city menu lists what is pillaged at its whole price with three quarters of the work
+done (`PILLAGE_BUILDING_REPAIR_PERCENT` is 25). First sight of each repair in 500 logged
+games:
+
+| | A quarter left, rounded up | Partly done by then | The whole price |
+|---|---:|---:|---:|
+| a building, in a city whose center no nuclear strike had hit | 5,281 | 63 | 6 |
+| a building, in a city whose center one had hit | 59 | 56 | 348 |
+| a district, either way | 3,689 | 150 | 3 |
+
+**A nuclear strike takes the three quarters away.** The shipped library pillages each
+building of a struck tile as anybody would and then cancels the city's work on it
+(`2b9b54`, called from `37bccc`), and three quarters of a repair is such work. Of the
+buildings that broke on the turn the center was hit, 187 asked the whole price and 6 a
+quarter; we did not see where those six stood in the blast. A building that was already
+pillaged loses its share as well: 19 readings. Five of the six in the first row stood in
+a district that was hit on its own, in Bangalore and Pasargadae; the sixth, a Shrine in
+Tyre, we cannot explain. A ruined Wonder at its full price is the same rule. The strike
+also empties the whole production list of a city whose center it hits (`2a90c4`). In a
+city that changes hands every pillaged building is three quarters done again (361 of
+362).
+
+**A district's price is the one it was placed at**, not what a new one would cost: in all
+2,736 repairs of districts that we had seen under construction, 37 of them in cities we
+had taken.
+
+CIVVIS asked a quarter of the price on the first turn for every repair and cut it down:
+7 for a Monument on Online, and not 8.
 
 ## Nothing new on a pillaged building (2026-12-26)
 

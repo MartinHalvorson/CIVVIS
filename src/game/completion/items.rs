@@ -231,12 +231,17 @@ impl Game {
         let spec = self.rules.districts[district].clone();
         let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
         let kept = self.players[pid].civ == "Vietnam" && spec.specialty;
+        // Its foundation's price, or today's where it never had one.
+        let item = Item::District { district, pos };
+        let price = self.item_cost_for_city(pid, cid, &item);
         self.clear_for_building(pos, kept);
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district = Some(district);
         tile.district_foundation = None;
         let city = self.cities.get_mut(&cid).unwrap();
         city.districts.insert(district, pos);
+        city.district_prices.retain(|(name, _)| *name != district);
+        city.district_prices.push((district, price));
         if self.district_is_family(district, crate::name!("dam")) {
             self.clear_dams_that_lost_the_river(pos);
         }
@@ -351,6 +356,7 @@ impl Game {
         if repair != "district" {
             if !city.ruined.remove(&repair) {
                 city.pillaged_buildings.remove(&repair);
+                city.repaid_buildings.remove(&repair);
                 city.building_eras.insert(repair, self.world_era);
             }
             return true;
