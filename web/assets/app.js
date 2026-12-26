@@ -35140,16 +35140,16 @@ const GOVERNMENT_LENS_COLORS = {
   digital_democracy:"#5a9faf", synthetic_technocracy:"#6676b9",
 };
 const MAP_LENS_INFO = {
-  religion:"RELIGION LENS — territory follows its majority faith · city rings show pressure distribution",
-  continent:"CONTINENT LENS — each geographic continent has one color · water remains blue",
+  religion:"RELIGION LENS — land has the color of its city's main religion · the ring on a city shows each religion's share of the pressure there",
+  continent:"CONTINENT LENS — each continent has its own color",
   appeal:"APPEAL LENS — dark green Breathtaking · green Charming · gray Average · orange Uninviting · red Disgusting",
-  settler:"SETTLER — dark green fresh +3 Housing · light green coast +1 · gray dry +0 · red unavailable",
-  government:"GOVERNMENT LENS — territory is grouped by its civilization's current government",
-  political:"POLITICAL LENS — territory uses civilization colors · city-states are dark",
-  tourism:"TOURISM LENS — highlighted tiles show exact current Tourism per turn",
-  empire:"EMPIRE LENS — city borders · districts and adjacency · wonders",
-  loyalty:"LOYALTY LENS — population-pressure arrows · city Loyalty and change per turn",
-  power:"POWER LENS — city generation, demand, and powered status",
+  settler:"SETTLER LENS — tile edges show the water: dark green fresh, +3 Housing · light green coast, +1 · gray none · dashed red: you cannot settle · a dot: a recommended site",
+  government:"GOVERNMENT LENS — land has the color of its owner's government · point at a tile to read which",
+  political:"POLITICAL LENS — land has its civilization's color · city-states are dark",
+  tourism:"TOURISM LENS — the number is the Tourism a tile makes each turn · purple is little, gold the most",
+  empire:"EMPIRE LENS — each civilization's land, with dashed lines between its cities · squares are districts, with their adjacency bonus · wonders",
+  loyalty:"LOYALTY LENS — under a city: its Loyalty and the change each turn · green holds, orange falls, red is in danger · arrows: rival cities pulling on it",
+  power:"POWER LENS — under a city: the Power it gets / the Power it needs · red is short of Power, blue and green have enough",
 };
 
 // District planning is deliberately a client-side reading of the current
@@ -35246,20 +35246,21 @@ function districtLensLabel(yields, includeZero = false) {
 // Civilization VI — so their lenses show legal sites and say so, rather than
 // looking broken.
 function districtLensFamilyHasAdjacency(district) {
-  const family = districtLensFamily(district);
+  // One civilization's list holds the district it builds. Vietnam's Thành has
+  // adjacency, which says nothing of anybody else's Encampment.
+  const family = districtLensFamily(district), all = districtLensOmniscient();
   return Object.keys(RULES?.districts || {}).some(name =>
-    districtLensFamily(name) === family &&
+    (all ? districtLensFamily(name) === family : name === district) &&
     Object.keys(RULES.districts[name]?.adjacency || {}).length > 0);
 }
 function districtLensInfo(district) {
-  const none = districtLensFamilyHasAdjacency(district)
-    ? "" : " · no adjacency bonuses in Civ VI — showing legal sites";
-  if (districtLensOmniscient())
-    return `${titleCase(district)} ADJACENCY — every empire, omniscient view${none}`;
+  const said = `${titleCase(district).toUpperCase()} LENS — ` + (districtLensFamilyHasAdjacency(district)
+    ? "the number is what one would earn from the tiles beside it"
+    : "the lit tiles can take one · it earns nothing from the tiles beside it");
+  if (districtLensOmniscient()) return `${said} · for every civilization`;
   const viewer = districtLensViewer();
   const civ = state?.players?.[viewer]?.civ;
-  return `${titleCase(district)} ADJACENCY — visible map information only` +
-    (civ ? ` · ${civ} perspective` : "") + none;
+  return said + (civ ? ` · counts only the tiles ${civ} knows` : "");
 }
 const SETTLE_DISK = [];
 for (let q = -2; q <= 2; q++) for (let r = -2; r <= 2; r++)
@@ -35926,7 +35927,7 @@ function syncDistrictLensList() {
     button.type = "button";
     button.dataset.districtLens = district;
     button.setAttribute("aria-pressed", "false");
-    button.title = `${titleCase(district)} adjacency lens — visible map information only`;
+    button.title = `${titleCase(district)} lens — what one would earn on each tile, from the tiles beside it`;
     button.style.setProperty("--district-lens-color", districtColor(district));
     const icon = document.createElement("span");
     icon.className = "map-lens-icon";
@@ -36045,7 +36046,7 @@ function modeline() {
   if (district) m.push(districtLensInfo(district));
   else if (mapLens && MAP_LENS_INFO[mapLens]) m.push(MAP_LENS_INFO[mapLens]);
   if (unitIntel) m.push(unitIntelNote());
-  if (tackMode) m.push("TACK MODE — click to place/remove a 📍 (3 to exit)");
+  if (tackMode) m.push("MAP TACK — click a tile to put a 📍 there or take it away (Shift+A or Esc to stop)");
   if (interfaceMode && INTERFACE_MODE_NOTE[interfaceMode]) m.push(INTERFACE_MODE_NOTE[interfaceMode]);
   const el = document.getElementById("modeline");
   setTextIfChanged(el, m.join("   "));
@@ -37610,15 +37611,14 @@ function tileTipLines(t, pos, tileKey) {
       lines.push(`${water.label} · +${water.housing} Housing from water` +
         (settleSiteIsRecommended(site, lens) ? " · recommended site" : ""));
     }
-    else lines.push("Settlement unavailable");
+    else lines.push("No city can be founded here");
   }
   const selectedDistrict = districtLensDistrict();
   if (selectedDistrict) {
     const reading = districtLensData().values.get(tileKey);
     if (reading) {
-      const kind = reading.kind === "candidate" ? "candidate" : "existing district";
-      lines.push(`${titleCase(selectedDistrict)} ${kind}: ` +
-        `${tileDetailYieldWords(reading.yields, true) || "+0"} visible adjacency`);
+      lines.push(`${titleCase(selectedDistrict)}${reading.kind === "candidate" ? " here" : ""}: ` +
+        `${tileDetailYieldWords(reading.yields, true) || "+0"} from the tiles beside it`);
     }
   }
 

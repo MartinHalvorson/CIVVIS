@@ -6532,7 +6532,7 @@ fn browser_district_lens_holds_still_above_the_world() {
     // friends, exactly as in Civilization VI — say so in the modeline
     // rather than reading as a broken lens.
     assert!(EMBEDDED_INDEX.contains("function districtLensFamilyHasAdjacency(district) {"));
-    assert!(EMBEDDED_INDEX.contains("no adjacency bonuses in Civ VI — showing legal sites"));
+    assert!(EMBEDDED_INDEX.contains("it earns nothing from the tiles beside it"));
 }
 
 /// Every lobby setting is answered before a game starts: each select
