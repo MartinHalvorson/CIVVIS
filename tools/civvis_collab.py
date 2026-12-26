@@ -279,6 +279,7 @@ HELD_WHERE_STARTED = {
     # The targeted planner and release PRs must pass the real native,
     # WebAssembly, packaged Lua and browser replay. Other PRs never start it.
     "wasm-qualify": "wasm-qualify",
+    "archive-parity": "archive-parity",
 }
 
 
@@ -286,6 +287,10 @@ def checks_held_to(rows: Sequence[Dict[str, Any]]) -> Tuple[str, ...]:
     """The checks this pull request has to pass: the required ones, and those
     of `HELD_WHERE_STARTED` that were started for it."""
     names = {str(row.get("name") or row.get("context") or "").split(" / ")[0] for row in rows}
+    # GitHub adds the comparison only after the platform matrix finishes.
+    # A faster Rust gate must not let a packaging PR merge in that interval.
+    if any(name.startswith("hotseat-bundle (") for name in names):
+        names.add("archive-parity")
     return (*REQUIRED_CHECKS, *(check for job, check in HELD_WHERE_STARTED.items() if job in names))
 
 
@@ -311,11 +316,9 @@ ADVISORY_CHECKS = {
         "success is a prerequisite for hotseat-release. Pull requests skip "
         "it and run wasm-qualify for changes to the planner boundary.",
     "hotseat-bundle":
-        "Builds and runs the hotseat companion download on macOS and Windows "
-        "runners (docs/CIV6_HOTSEAT_RELEASE.md). It runs only when the "
-        "packaging files change, so it cannot be required on every PR; a PR "
-        "that changes them records its passing run before shipping. Its "
-        "Windows job is evidence about the bundle, never about the game.",
+        "The platform jobs feed archive-parity, which requires the Mac and "
+        "Windows x64 builds and checks every available download. The optional "
+        "ARM64 job cannot block a packaging PR by itself.",
     "hotseat-release":
         "A job of the `hotseat-bundle` workflow that only a manual run with "
         "its `release` input set can start (it puts the archives on the "
@@ -326,6 +329,11 @@ ADVISORY_CHECKS = {
         "after the merge, because a moved order is no fault. On a pull request "
         "it runs only when the check itself changes; record that run before "
         "shipping.",
+    "cloudflare-usage":
+        "Reads how many of the day's free Worker requests Cloudflare has "
+        "counted (tools/cloudflare_usage.py). On a pull request it runs only "
+        "when the tool or its workflow changes, touches no issue and is green "
+        "whatever the count: a reading, with nothing in it to pass.",
     "wasm-paired-cost":
         "A manual full-game comparison of pinned qualified engine artifacts, "
         "which can intentionally include an unsuccessful experiment. Its PR "

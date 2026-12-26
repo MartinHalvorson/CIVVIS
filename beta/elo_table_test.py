@@ -499,8 +499,8 @@ class Drawn(unittest.TestCase):
             self.pages[page, "four"] = path.as_uri()
             self.scored("four", 1280, page)
             for column, says in (
-                    ("continents6_no_diplo", "With the Diplomatic victory off, JackOfAllTrades is clearly ahead of MoonshotMaven; SiegeTheDay and HolyRoller are too close to call."),
-                    ("continents6", "With every victory on, JackOfAllTrades leads the CIVVIS strategies, but the other three are too close to call."),
+                    ("continents6_no_diplo", "With the Diplomatic victory off, JackOfAllTrades is clearly ahead of MoonshotMaven; SiegeTheDay and HolyRoller could be as strong."),
+                    ("continents6", "With every victory on, JackOfAllTrades is rated highest of the CIVVIS strategies, but the other three could each be as strong."),
                     ("pangaea2_domination", "In the two-player duel, JackOfAllTrades is clearly ahead of every other CIVVIS strategy.")):
                 self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
                 self.assertEqual(self.dev.evaluate("document.querySelector('[data-fair-sub] b').textContent"), says, page)
@@ -623,7 +623,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual(self.dev.evaluate(lead), "With the Diplomatic victory off, HolyRoller is clearly ahead of MoonshotMaven.")
         self.assertTrue(read["titles"][1][4].endswith("\n170 behind HolyRoller: over the 150 that luck could make"), read["titles"][1][4])
         self.assertNotIn("behind", read["titles"][0][4])
-        for column, says in (("continents6", "With every victory on, MoonshotMaven leads the CIVVIS strategies, but HolyRoller is too close to call."),
+        for column, says in (("continents6", "With every victory on, MoonshotMaven is rated highest of the CIVVIS strategies, but HolyRoller could be as strong."),
                              ("pangaea2_domination", None), ("continents6_no_diplo", "With the Diplomatic victory off, HolyRoller is clearly ahead of MoonshotMaven.")):
             self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
             self.assertEqual(self.dev.evaluate(lead), says, column)

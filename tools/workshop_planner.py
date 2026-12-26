@@ -127,13 +127,21 @@ def checksums(pages: dict[str, str]) -> dict[str, str]:
     return hashes
 
 
+def search_helpers(pages: dict[str, str]) -> list[str]:
+    """Report the bindings actually emitted, including a build with no matches."""
+    return sorted({name for page in pages.values() if "]=D.X." in page
+                   for name in re.findall(r"^F\[\d+\]=D\.X\.(\w+)$", page, re.MULTILINE)})
+
+
 def compile_and_test(jobs: int, directory: Path) -> tuple[dict, dict]:
     for name in ("cargo", "node", "lua5.1"):
         if not shutil.which(name):
             raise ValueError(f"Workshop build requires {name}. See docs/CIV6_PLANNER.md.")
     wasm = directory / "orders.wasm"
     with redirect_stdout(sys.stderr):
-        worker.build(wasm, jobs)
+        # The translator needs the Rust names and signatures to recognize
+        # library searches. The named module stays in this temporary directory.
+        worker.build(wasm, jobs, symbols=True)
     subprocess.run(["cargo", "build", "--locked", "--release", "--bin", worker.BINARY, "--jobs", str(jobs),
                     "--target-dir", str(ROOT / "target")], cwd=ROOT, check=True)
     with worker.Instance(wasm) as instance:
@@ -143,7 +151,8 @@ def compile_and_test(jobs: int, directory: Path) -> tuple[dict, dict]:
     pages = planner.render(wasm.read_bytes())
     shared = workshop_sources.local()
     pages["CivvisPlanner.lua"] += f'CivvisPlanner.shared="{shared}"\n'
-    receipt = {"sha256": checksums(pages), "roster": roster, "replay": {}, "shared_sha256": shared}
+    receipt = {"sha256": checksums(pages), "roster": roster, "replay": {}, "shared_sha256": shared,
+               "search_helpers": search_helpers(pages)}
     for name, source in pages.items():
         (directory / name).write_bytes(source.encode())
     # Separate Lua processes have separate heaps. Limit parallelism even
@@ -157,13 +166,22 @@ def compile_and_test(jobs: int, directory: Path) -> tuple[dict, dict]:
     return pages, receipt
 
 
+def has_actions(row: dict) -> bool:
+    # Both recordings exercise movement and production. Verification receipts
+    # and combat policies also occupy TSV rows, even when the AI does nothing.
+    counts = row.get("by_kind")
+    return (isinstance(counts, dict) and "unit" in counts and "produce" in counts
+            and all(type(n) is int and n > 0 for n in counts.values())
+            and sum(counts.values()) == row["orders"])
+
+
 def validate_replay(report: dict, agents: list[str]) -> None:
     for event in EVENTS:
         stats = report["replay"][event.name]
         stamps = [h for h, _ in worker.frames(event, 0)]
         frames, replans = len(stamps), sum(h["frame"] > 0 for h in stamps)
         if (not agents or set(stats) != set(agents) or not replans
-                or any(row["frames"] != frames or row["replans"] != replans or row["orders"] < 1
+                or any(row["frames"] != frames or row["replans"] != replans or not has_actions(row)
                        for row in stats.values())):
             raise ValueError(f"incomplete planner coverage for {event.name}")
 

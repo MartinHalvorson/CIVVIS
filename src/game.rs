@@ -427,6 +427,8 @@ mod league_abilities_tests;
 mod league_cards_tests;
 #[cfg(test)]
 mod league_constants_tests;
+#[cfg(test)]
+mod orders_on_offer_tests;
 
 #[cfg(test)]
 mod seating_tests;
@@ -577,6 +579,7 @@ mod border_price;
 /// Borders: border growth, its culture cost, and culture bombs. See
 /// `game/borders.rs`.
 mod borders;
+mod borrowed_beliefs;
 /// City capture: capturing, transferring, keeping, razing and liberating a
 /// city, and the grievances each fate incurs. See `game/city_capture.rs`.
 mod city_capture;
@@ -594,7 +597,7 @@ mod combat_forecast;
 mod friendly_ground;
 /// Combat Strength lost to an unpaid fuel bill. See `game/fuel_shortage.rs`.
 mod fuel_shortage;
-/// The generals and admirals of a live board. See `game/great_commanders.rs`.
+/// The generals and admirals on the map. See `game/great_commanders.rs`.
 mod great_commanders;
 /// What an Envoy costs in Influence. See `game/influence.rs`.
 mod influence;
@@ -754,6 +757,7 @@ use player_facts::PlayerFacts;
 /// What a city's religion presses on its neighbours each turn. See
 /// `game/passive_pressure.rs`.
 mod passive_pressure;
+mod pillaged_buildings;
 /// What a saved game holds, and loading one. See `game/save.rs`.
 mod save;
 use save::GameSer;
@@ -4934,6 +4938,10 @@ pub struct Unit {
     pub levied_from: Option<usize>,
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub levied_until: u32,
+    /// Combat beliefs of a religion its owner did not found
+    /// (`game/borrowed_beliefs.rs`).
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
+    pub shared_beliefs: Vec<Name>,
 }
 
 const OWNER_SIGHT_EPOCH_SLOTS: usize = 32;
@@ -9241,6 +9249,10 @@ pub struct Player {
     pub holy_city: Option<u32>,
     #[serde(default)]
     pub religion_beliefs: Vec<Name>,
+    /// Beliefs of other founders' religions that Mvemba a Nzinga has a founder's
+    /// share in (`game/borrowed_beliefs.rs`).
+    #[serde(default)]
+    pub borrowed_beliefs: Vec<Name>,
     /// Optional Secret Societies game-mode membership. The three society
     /// replacement buildings in this ruleset are gated by this choice.
     #[serde(default)]
@@ -9262,8 +9274,8 @@ pub struct Player {
     pub empty_roster_places: Vec<u16>,
     /// The plots of other players' land this player's Builders have improved,
     /// which a Suzerain may do in its city-state. The Amenity of a Mound or a
-    /// Ski Resort there goes to the builder's Capital
-    /// (`Game::amenities_built_abroad`). A plot stays listed; whether it still
+    /// Ski Resort there goes to the builder's Capital, and so does the Housing
+    /// an improvement gained later (`Game::works_abroad`). A plot stays listed; whether it still
     /// counts is asked of the plot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub improved_abroad: Vec<Pos>,
@@ -9536,6 +9548,7 @@ impl Player {
             religion: None,
             holy_city: None,
             religion_beliefs: Vec::new(),
+            borrowed_beliefs: Vec::new(),
             secret_society: None,
             prophet_pending: false,
             underbuilt_districts: None,
@@ -9669,6 +9682,11 @@ pub enum Action {
         city: u32,
     },
     PerformConcert {
+        unit: u32,
+    },
+    /// Use a Great General or a Great Admiral where they stand. See
+    /// `game/great_commanders/field.rs`.
+    RetireGreatPerson {
         unit: u32,
     },
     /// Pay Gold to turn an obsolete unit into its successor, keeping its
@@ -11055,9 +11073,10 @@ pub struct HostMirror {
     /// the host type separate preserves identity without claiming their rules
     /// have been folded into the modeled civilization.
     pub observed_leader_types: Arc<BTreeMap<usize, String>>,
-    /// The Great Generals, Great Admirals and Comandante Generals the host
-    /// shows this seat, which help the units beside them. Empty in native
-    /// games, where a Great Person is used the turn it is recruited.
+    /// The Great Generals, Great Admirals and Comandante Generals on the map,
+    /// which help the units beside them. The host shows them to a live board;
+    /// a simulated game keeps the list in step with its units
+    /// (`game/great_commanders/field.rs`).
     pub great_commanders: Arc<Vec<GreatCommander>>,
     /// Host-to-model yield corrections for mirrored empires. Native games leave
     /// this empty. A correction, rather than an absolute replacement, preserves
@@ -11517,10 +11536,6 @@ pub struct HostMirror {
     /// the full simulation, and reading it the same way would hand every AI player
     /// perfect vision of the entire world.
     pub host_observed: Arc<BTreeSet<Pos>>,
-    /// The host's own seats play RHAI v5, by the mod id the game reported at
-    /// launch (`mirror::Seat::rival_mods`). False on every board that is not a
-    /// reconstruction. Not carried in a save: the run's seat event has it.
-    pub rivals_play_rhai_5: bool,
     /// Civ VI pays computer players Prince yields and combat XP even when
     /// the mirrored seat has yet to meet a human. Self-play leaves this off.
     pub(crate) host_prince_bonuses: bool,

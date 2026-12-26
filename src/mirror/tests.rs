@@ -1204,6 +1204,37 @@ fn a_known_river_edge_survives_when_its_firaxis_holder_is_hidden() {
     assert!(game.map.tiles[&pos].has_river());
 }
 
+/// The host lists an edge between land and sea where a river ends, and says the
+/// plot is not on a river: Kabasa's Commercial Hub at (23, 14) of
+/// `civvis-t12-20261214T045811Z` earned no Gold from it.
+#[test]
+fn a_river_edge_along_the_sea_is_no_river() {
+    let mut hub = plot(5, 6, "TERRAIN_PLAINS_HILLS");
+    hub.rv = 8 | 1;
+    let mut sea = plot(4, 6, "TERRAIN_COAST");
+    sea.w = true;
+    sea.rv = 1;
+    let inland = plot(6, 6, "TERRAIN_GRASS");
+    let board = |plots: Vec<_>| {
+        let chunk = TilesChunk {
+            turn: 8,
+            width: 20,
+            height: 20,
+            chunk: 1,
+            plots,
+        };
+        rebuild_game(&Snapshot::from_chunks(&[chunk]), 4, 7)
+    };
+    let at = |x, y| crate::hex::offset_to_axial(x, y);
+    let game = board(vec![hub.clone(), sea.clone(), inland.clone()]);
+    assert!(!game.map.has_river_edge(at(5, 6), at(4, 6)));
+    assert!(!game.map.tiles[&at(4, 6)].has_river());
+    assert!(game.map.has_river_edge(at(5, 6), at(6, 6)));
+    hub.rv = 8;
+    let game = board(vec![hub, sea, inland]);
+    assert!(!game.map.tiles[&at(5, 6)].has_river());
+}
+
 /// ★★★★ A card the host has retired must stop being offered.
 ///
 /// `POLICY_ILKUM` was chosen and refused **105 times** on live run
@@ -4380,31 +4411,6 @@ fn the_seat_victory_checkboxes_reach_the_mirrored_game() {
     let mut untouched = crate::game::Game::new(2, 8, 8, 42, 250, 0);
     apply_seat_rules(&mut untouched, &Seat::default());
     assert!(untouched.victory_conditions.domination);
-}
-
-#[test]
-fn the_board_knows_when_its_rivals_play_rhai_5() {
-    for (raw, expected) in [
-        (
-            r#"{"rival_mods":["7c2356d0-dec0-476d-9e7b-02d697dde6b2"]}"#,
-            true,
-        ),
-        (
-            r#"{"rival_mods":["FCB99437-A1B3-4F9A-9681-832CF5D66E5E"]}"#,
-            true,
-        ),
-        // RHAI v3.
-        (
-            r#"{"rival_mods":["2501be3e-9780-4e9f-9506-4ff71cf076cb"]}"#,
-            false,
-        ),
-        (r#"{"rival_mods":[]}"#, false),
-        ("{}", false),
-    ] {
-        let mut game = crate::game::Game::new(2, 8, 8, 42, 250, 0);
-        apply_seat_rules(&mut game, &serde_json::from_str(raw).unwrap());
-        assert_eq!(game.rivals_play_rhai_5, expected, "{raw}");
-    }
 }
 
 #[test]
@@ -12695,6 +12701,87 @@ fn prince_computers_keep_their_experience_before_first_contact() {
     assert_eq!(bonuses(&field, 0), none);
     field.ai_yield_rung = Some("prince".to_string());
     assert_eq!(bonuses(&field, 0), (20.0, 8.0, 0.0));
+}
+
+/// A Hot Seat table with the CIVVIS seats at Prince and the computer players at
+/// Emperor (`civ6_hotseat.py --rival-difficulty`), from `player_difficulties` as
+/// the running game of 2026-12-26 reported them.
+#[test]
+fn each_player_of_a_mixed_table_is_paid_at_its_own_difficulty() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 10,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![plot(5, 5, "TERRAIN_GRASS")],
+    }]);
+    let state = |rows: &[&str]| {
+        let mut state = StateSnapshot {
+            turn: 10,
+            ..StateSnapshot::default()
+        };
+        // The game's one value reads Prince whatever the rows say.
+        state.seat = serde_json::from_value(serde_json::json!({
+            "local_player": 1, "players": 6, "difficulty": "DIFFICULTY_PRINCE",
+            "player_difficulties": rows,
+        }))
+        .unwrap();
+        state.cities.push(StateCity {
+            id: 1,
+            name: "Roma".to_string(),
+            x: 5,
+            y: 5,
+            pop: 2,
+            ..StateCity::default()
+        });
+        for player in [2, 4] {
+            state.rivals.push(StateRival {
+                player,
+                ..StateRival::default()
+            });
+        }
+        state
+    };
+    // We are player 1, so players 2 and 4 keep their own ids as seats.
+    let paid = |game: &crate::game::Game| {
+        [0, 2, 4].map(|seat| {
+            let pct = game.handicap_yield_pct(seat);
+            (
+                pct.production,
+                pct.science,
+                game.handicap_combat_strength(seat),
+                crate::strategies::seat_level(game, seat),
+            )
+        })
+    };
+    let (prince, emperor) = ("DIFFICULTY_PRINCE", "DIFFICULTY_EMPEROR");
+    let (fair, rival) = ((0.0, 0.0, 0.0, Some(4)), (60.0, 24.0, 2.0, Some(6)));
+    let mixed = state(&[prince, prince, prince, emperor, emperor, emperor]);
+    let mut live = LiveMirror::new(&snapshot, &mixed, 6, 1, 250, 0);
+    // Us, the other CIVVIS seat we met (player 2) and the computer player (4).
+    assert_eq!(paid(&live.game), [fair, fair, rival]);
+    assert_eq!(live.game.difficulty, "emperor");
+    let mut later = mixed.clone();
+    later.turn += 1;
+    live.sync(&snapshot, &later, 0);
+    assert_eq!(
+        paid(&live.game),
+        [fair, fair, rival],
+        "and on a later board"
+    );
+
+    // One difficulty for everyone, or a row that was not read: the board as before.
+    let build = |rows: &[&str]| rebuild_from_state(&snapshot, &state(rows), 6, 1, 250, 0).game;
+    let before = build(&[]);
+    for rows in [
+        vec![prince; 6],
+        vec![prince, prince, prince, emperor, "?", emperor],
+    ] {
+        let game = build(&rows);
+        assert_eq!(game.difficulty, "prince");
+        assert_eq!(paid(&game), paid(&before));
+        assert!(game.handicap_exempt.is_empty() && game.seat_cheat_levels.is_empty());
+    }
 }
 
 /// `--cheat-level` and `--rival-cheat-level`: the bonuses the control mod gives a seat

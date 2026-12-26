@@ -2,8 +2,6 @@
 -- compare a machine word at a time with carries and masks, which is the one
 -- thing Lua is worst at. Each keeps the original's arguments and results.
 do
-    local W = 4294967296
-
     -- memchr::memchr(out: *mut Option<usize>, needle, haystack, length)
     function X.memchr(m,out,needle,a,n)
         needle = needle%256
@@ -47,42 +45,19 @@ do
         m[out/4] = 0
     end
 
-    -- memcmp and bcmp: the difference of the first two bytes that differ.
+    -- The wasm32 memcmp returns the difference of the first unequal
+    -- bytes, including its magnitude. Skip whole matching words, then
+    -- compare in address order even when the mismatch is in the tail.
     function X.memcmp(m,a,b,n)
         if a%4==0 and b%4==0 then
-            local i, j = a/4, b/4
-            while n>=4 do
-                local u, v = m[i], m[j]
-                if u~=v then
-                    local x, y = u%256, v%256
-                    if x==y then
-                        x, y = u%65536, v%65536
-                        if x==y then
-                            x, y = u%16777216, v%16777216
-                            if x==y then x, y = u, v end
-                        end
-                    end
-                    -- The bytes below are equal, so the difference is a multiple.
-                    return x<y and W-1 or 1
-                end
-                i, j, n = i+1, j+1, n-4
+            while n>=4 and m[a/4]==m[b/4] do
+                a, b, n = a+4, b+4, n-4
             end
-            if n>0 then
-                local u, v = (m[i])%P[8*n], (m[j])%P[8*n]
-                if u==v then return 0 end
-                local x, y = u%256, v%256
-                if x==y then
-                    x, y = u%65536, v%65536
-                    if x==y then x, y = u, v end
-                end
-                return x<y and W-1 or 1
-            end
-            return 0
         end
         local load8 = M.load8
         for i=0,n-1 do
             local x, y = load8(m,a+i), load8(m,b+i)
-            if x~=y then return x<y and W-1 or 1 end
+            if x~=y then return (x-y)%4294967296 end
         end
         return 0
     end

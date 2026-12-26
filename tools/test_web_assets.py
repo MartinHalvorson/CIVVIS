@@ -5642,6 +5642,50 @@ expect(looked({t0:0, duration:3000, rate:4}) === "0,2000,2700,6700",
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
 
 
+class AMapLensSaysItsKey(unittest.TestCase):
+    def test_every_map_lens_names_the_key_that_opens_it(self):
+        """Settler alone wore a "4", which on a phone read as a count."""
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        keys = dict(re.findall(r'key: "(\d)", spectator: true, run: \(\) => setMapLens\("(\w+)"\)', app))
+        self.assertEqual(len(keys), 9)
+        for key, lens in keys.items():
+            title = re.search(rf'data-map-lens="{lens}"[^>]*title="([^"]*)"', page)[1]
+            self.assertTrue(title.endswith(f" ({key})"), title)
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class AGreatGeneralSaysWhereToRetire(unittest.TestCase):
+    def test_the_unit_panel_names_the_tile_and_shows_no_health(self):
+        """The Retire button is there only on the right tile, and nothing said
+        which. He read as a unit on 100 health too, and nobody can hurt him."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        code = """
+const assert = require("node:assert/strict");
+const RULES = {units:{great_general:{moves:4}, builder:{moves:2}, warrior:{moves:2, strength:20}},
+  great_people:{gustavus_adolphus:{name:"Gustavus Adolphus"}},
+  great_people_words:{gustavus_adolphus:["A free Bombard", "Retires on a tile with no military unit"]}};
+const titleCase = s => s.replace(/_/g, " ").replace(/\\b\\w/g, c => c.toUpperCase());
+const escapeAttr = s => String(s);
+"""
+        code += app[app.index("const CAPTURE_ONLY_CIVILIAN_UNITS"):app.index("// The command map uses")]
+        code += app[app.index("const greatPersonWords ="):app.index("function empireGreatPeople(")]
+        code += app[app.index("function unitPlaque("):app.index("function drawUbar(")]
+        code += """
+const plaque = unit => unitPlaque({hp:100, moves_left:4, ...unit}, {});
+const his = plaque({type:"great_general", person:"gustavus_adolphus"});
+assert.match(his, /Gustavus Adolphus/);
+assert.match(his, />Great General<.*>A free Bombard<br>Retires on a tile with no military unit</);
+assert.doesNotMatch(his, /health|capturable/);
+assert.match(plaque({type:"warrior"}), /100 of 100 health/);
+assert.match(plaque({type:"warrior", moves_left:3, max_moves:3}), /<b>3\\/3<\\/b>/);
+assert.match(plaque({type:"warrior", moves_left:1, max_moves:3}), /<b>1\\/3<\\/b>/);
+assert.match(plaque({type:"builder"}), /capturable/);
+"""
+        done = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
+
+
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class TheSolarSystemIsUnderTheRealEarthOnly(unittest.TestCase):
     """The Moon, Mars, the Sun's planets and the real stars stand over the real Earth.

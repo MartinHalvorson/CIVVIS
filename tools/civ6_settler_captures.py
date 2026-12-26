@@ -31,8 +31,27 @@ Usage:
         [--ledger <jsonl>]
     python3 tools/civ6_settler_captures.py --all <control-dir> [--match GLOB]
 
+    python3 tools/civ6_settler_captures.py --all ~/.cache/civvis/ledger/runs \
+        --match 'civvis-t12-202612*' --fates
+
 `--ledger` appends one JSON line per capture, idempotently (a row already
 present for that run and unit is skipped). `--all` prints a per-run census.
+
+A run directory holds `events.jsonl`, or `events.jsonl.gz` as
+`tools/live_ledger.py pull` copies it: until 2026-12-26 this tool read only
+the first, so a census of the ledger's games read "0 runs".
+
+`--rows FILE...` prints the `--fates` table of simulated games, from the
+`settler_fates` column of gene-screen rows, so the two can be laid side by side.
+
+`--fates` says what became of every Settler after the founder, not only the
+captured ones ([`settler_fates`]). The 37 six-player Deity games against
+RHAI v5 that the ledger held on 2026-12-26 (played 2026-12-20..24) had 210:
+157 founded a city, a median 7 turns after they were first on the board (56
+of them 10 turns or more); 32 were taken by a rival, a median 24 turns after,
+18 of those with the city they stood in; 7 by barbarians; 14 were lost or
+never founded. One Settler in four built no city, and those held 1,282 of
+the 2,883 turns Settlers spent on the board.
 `civ6_civvis_climb.py` imports `detect_captures` for the ladder row's
 `settlers_captured` column and `render_markdown` for the per-run dossier file.
 """
@@ -40,6 +59,7 @@ present for that run and unit is skipped). `--all` prints a per-run census.
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import re
 import sys
@@ -106,6 +126,10 @@ class RunData:
     camp_history: dict[tuple[int, int], list[tuple[int, bool]]] = field(default_factory=dict)
     why: dict[int, list[str]] = field(default_factory=dict)
     has_events: bool = False
+    # Every turn a state frame listed each of our Settlers, in order.
+    settler_turns: dict = field(default_factory=dict)
+    found_turn_of: dict = field(default_factory=dict)
+    city_lost_turns: list[int] = field(default_factory=list)
 
     def state_at(self, turn: int) -> dict | None:
         return self.states.get(turn)
@@ -128,18 +152,33 @@ def _int(value, default=None):
         return default
 
 
+def events_file(run_dir: Path) -> Path | None:
+    """The run's event log: `events.jsonl`, or the ledger's `events.jsonl.gz`."""
+    for name in ("events.jsonl", "events.jsonl.gz"):
+        if (Path(run_dir) / name).is_file():
+            return Path(run_dir) / name
+    return None
+
+
+def _event_lines(events: Path) -> list[str]:
+    """Every line of the log, or none if it cannot be read to its end."""
+    try:
+        if events.suffix == ".gz":
+            with gzip.open(events, "rt", errors="replace") as handle:
+                return handle.read().splitlines()
+        return events.read_text(errors="replace").splitlines()
+    except (OSError, EOFError):
+        return []
+
+
 def load_run(run_dir: Path) -> RunData:
     run_dir = Path(run_dir)
     data = RunData(name=run_dir.name)
-    events = run_dir / "events.jsonl"
-    if not events.is_file():
+    events = events_file(run_dir)
+    if events is None:
         return data
     data.has_events = True
-    try:
-        lines = events.read_text(errors="replace").splitlines()
-    except OSError:
-        return data
-    for line in lines:
+    for line in _event_lines(events):
         try:
             event = json.loads(line)
         except ValueError:
@@ -153,6 +192,11 @@ def load_run(run_dir: Path) -> RunData:
         if kind == "state":
             if turn is not None:
                 data.states[turn] = event
+                for unit in event.get("units") or []:
+                    if isinstance(unit, dict) and _unit_kind(unit) == "UNIT_SETTLER":
+                        seen = data.settler_turns.setdefault(unit.get("id"), [])
+                        if not seen or seen[-1] != turn:
+                            seen.append(turn)
         elif kind == "unit_lost":
             if event.get("unit_kind") == "UNIT_SETTLER":
                 data.settler_lost.append(event)
@@ -161,8 +205,13 @@ def load_run(run_dir: Path) -> RunData:
         elif kind == "found":
             if event.get("unit") is not None:
                 data.founded_units.add(event.get("unit"))
+                if turn is not None:
+                    data.found_turn_of.setdefault(event.get("unit"), turn)
             if turn is not None:
                 data.found_turns.append(turn)
+        elif kind == "city_lost":
+            if turn is not None:
+                data.city_lost_turns.append(turn)
         elif kind in ESCORT_KINDS:
             data.escort.append(event)
         elif kind in ORDER_KINDS:
@@ -528,6 +577,153 @@ def detect_captures(run_dir: Path) -> list[dict]:
     return captures
 
 
+#: What became of a Settler, in the order the table prints them.
+FATES = ("founded", "taken by a rival", "taken by barbarians", "lost", "never founded")
+
+
+def settler_fates(run_dir: Path) -> list[dict]:
+    """What became of every Settler of the run after the founder.
+
+    A Settler is on the board from the first turn a state frame lists it
+    (`first_seen`) to the turn it founds, is taken or is lost (`end`);
+    `turns` is the difference. `fate` is one of [`FATES`]:
+
+    - `founded`: a `found` event names it.
+    - `taken by a rival` / `taken by barbarians`: a `unit_captured` event
+      names it. `with_city` says one of our cities fell that turn or the
+      turn beside it: the Settler stood in a city that was taken.
+    - `lost`: a `unit_lost` with neither, before the game's end.
+    - `never founded`: still on the board when the log ends, or gone with
+      the empire at the end screen.
+
+    The founder, on the board on the first turn the log has, is left out.
+    """
+    data = load_run(Path(run_dir))
+    if not data.has_events or not data.settler_turns:
+        return []
+    opening = min(turns[0] for turns in data.settler_turns.values())
+    captured = {event.get("unit"): event for event in data.captured
+                if event.get("unit_kind") == "UNIT_SETTLER"}
+    lost = {event.get("unit"): _int(event.get("turn")) for event in data.settler_lost}
+    fates = []
+    in_order = sorted(data.settler_turns.items(), key=lambda item: (item[1][0], str(item[0])))
+    for uid, turns in in_order:
+        first = turns[0]
+        if first == opening and first <= 1:
+            continue
+        record = {"run": data.name, "unit": uid, "first_seen": first, "with_city": False}
+        if uid in data.found_turn_of:
+            fate, end = "founded", data.found_turn_of[uid]
+        elif uid in captured:
+            end = _int(captured[uid].get("turn"), turns[-1])
+            fate = ("taken by barbarians" if captured[uid].get("captor_is_barbarian")
+                    else "taken by a rival")
+            record["with_city"] = any(abs(end - fell) <= 1 for fell in data.city_lost_turns)
+        elif (lost.get(uid) is not None
+              and (data.terminal_turn is None or lost[uid] < data.terminal_turn)):
+            fate, end = "lost", lost[uid]
+        else:
+            fate, end = "never founded", max(turns[-1], data.last_turn)
+        record.update(fate=fate, end=end, turns=max(end - first, 0))
+        fates.append(record)
+    return fates
+
+
+def fates_census(control_dir: Path, match: str = "civvis-*") -> list[dict]:
+    """[`settler_fates`] of every run directory under `control_dir`."""
+    fates = []
+    for run_dir in sorted(Path(control_dir).glob(match)):
+        if run_dir.is_dir():
+            fates.extend(settler_fates(run_dir))
+    return fates
+
+
+def _quartiles(values: list[int]) -> str:
+    ordered = sorted(values)
+    if not ordered:
+        return "-"
+    at = lambda share: ordered[min(int(len(ordered) * share), len(ordered) - 1)]  # noqa: E731
+    return f"{at(.25)} / {at(.5)} / {at(.75)} / {at(.9)}"
+
+
+#: The lists of a simulated row's `settler_fates` column, and the fate each is.
+ROW_FATES = (("founded", "founded"), ("taken_by_rivals", "taken by a rival"),
+             ("taken_by_barbarians", "taken by barbarians"), ("lost", "lost"),
+             ("never_founded", "never founded"))
+
+
+def row_fates(paths: list[Path]) -> tuple[list[dict], int]:
+    """The same records from simulated games, and how many rows gave them.
+
+    A gene-screen row carries `settler_fates`: for each fate, the turns each
+    Settler of the seat was on the board (`src/bin/gene_screen/settler_fates.rs`,
+    which keeps this tool's definitions). Only the measured seat's rows are
+    read (`kind` is `game`; a rival chair's is `rival`), and a row written
+    before the column existed is skipped. A record has no unit and no end turn.
+    """
+    fates, rows = [], 0
+    for path in paths:
+        path = Path(path)
+        opener = gzip.open if path.suffix == ".gz" else open
+        with opener(path, "rt", errors="replace") as handle:
+            for line in handle:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                column = row.get("settler_fates") if isinstance(row, dict) else None
+                if not isinstance(column, dict) or row.get("kind") != "game":
+                    continue
+                rows += 1
+                run = f"{path.name}:{row.get('seed')}"
+                with_city = _int(column.get("taken_with_city"), 0)
+                for key, name in ROW_FATES:
+                    for turns in column.get(key) or []:
+                        went_with_city = key == "taken_by_rivals" and with_city > 0
+                        with_city -= went_with_city
+                        fates.append({"run": run, "fate": name, "turns": _int(turns, 0),
+                                      "with_city": went_with_city})
+    return fates, rows
+
+
+def format_fates(fates: list[dict], runs: int | None = None, of: str = "runs") -> str:
+    """The table of [`FATES`]: how many, and the turns each Settler was on the board.
+
+    `runs` is how many games were read, when some of them had no Settler to
+    list; left out, it is the number of runs the records name.
+    """
+    if runs is None:
+        runs = len({fate["run"] for fate in fates})
+    total = len(fates)
+    head = ["what became of it", "Settlers", "share", "turns on the board: p25 / p50 / p75 / p90"]
+    lines = ["| " + " | ".join(head) + " |", "|" + "|".join("---" for _ in head) + "|"]
+    for name in FATES:
+        rows = [fate for fate in fates if fate["fate"] == name]
+        if name == "taken by a rival" and rows:
+            inside = sum(1 for fate in rows if fate["with_city"])
+            name = f"taken by a rival ({inside} with the city it stood in)"
+        share = f"{100 * len(rows) / total:.0f}%" if total else "-"
+        lines.append(f"| {name} | {len(rows)} | {share} | "
+                     f"{_quartiles([fate['turns'] for fate in rows])} |")
+    lines.append(f"| **total** | **{total}** | | {runs} {of} |")
+    slow = sum(1 for fate in fates if fate["fate"] == "founded" and fate["turns"] >= 10)
+    unfounded = sum(1 for fate in fates if fate["fate"] != "founded")
+    waited = sum(fate["turns"] for fate in fates)
+    wasted = sum(fate["turns"] for fate in fates if fate["fate"] != "founded")
+    lines.append("")
+    lines.append(f"{unfounded} of {total} Settlers built no city. "
+                 f"{slow} of the founders took 10 turns or more. "
+                 f"Settler-turns on the board: {waited}, of which {wasted} by Settlers "
+                 f"that built no city.")
+    longest = sorted((fate for fate in fates
+                      if fate["fate"] != "founded" and fate.get("end") is not None),
+                     key=lambda fate: -fate["turns"])[:8]
+    for fate in longest:
+        lines.append(f"- {fate['run']} unit {fate['unit']}: {fate['fate']} at turn "
+                     f"{fate['end']} after {fate['turns']} turns")
+    return "\n".join(lines)
+
+
 def census_row(run_dir: Path) -> dict | None:
     data = load_run(Path(run_dir))
     if not data.has_events:
@@ -695,7 +891,8 @@ def append_ledger(path: Path, captures: list[dict]) -> int:
 # ----------------------------------------------------------------------- CLI
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("run_dir", nargs="?", help="a run directory holding events.jsonl")
+    parser.add_argument("run_dir", nargs="?",
+                        help="a run directory holding events.jsonl or events.jsonl.gz")
     parser.add_argument("--json", action="store_true", help="print the dossiers as JSON")
     parser.add_argument("--markdown", action="store_true", help="print the dossiers as Markdown")
     parser.add_argument("--ledger", type=Path, help="append one JSON line per capture here")
@@ -703,8 +900,26 @@ def main(argv: list[str] | None = None) -> int:
                         help="census every run directory under this control directory")
     parser.add_argument("--match", default="civvis-*",
                         help="glob for run directories under --all (default: civvis-*)")
+    parser.add_argument("--fates", action="store_true",
+                        help="what became of every Settler, not only the captured ones")
+    parser.add_argument("--rows", nargs="+", metavar="FILE", type=Path,
+                        help="the --fates table of simulated games: gene-screen row files")
     args = parser.parse_args(argv)
 
+    if args.rows:
+        fates, rows = row_fates(args.rows)
+        print(json.dumps(fates, indent=1, sort_keys=True) if args.json
+              else format_fates(fates, runs=rows, of="rows"))
+        return 0
+    if args.fates:
+        if args.all is not None:
+            fates = fates_census(args.all, args.match)
+        elif args.run_dir:
+            fates = settler_fates(Path(args.run_dir))
+        else:
+            parser.error("a run directory or --all <control-dir> is required")
+        print(json.dumps(fates, indent=1, sort_keys=True) if args.json else format_fates(fates))
+        return 0
     if args.all is not None:
         rows = census(args.all, args.match)
         if args.json:
@@ -715,7 +930,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.run_dir:
         parser.error("a run directory or --all <control-dir> is required")
     run_dir = Path(args.run_dir)
-    if not (run_dir / "events.jsonl").is_file():
+    if events_file(run_dir) is None:
         print(f"no events.jsonl under {run_dir}", file=sys.stderr)
         return 2
     captures = detect_captures(run_dir)

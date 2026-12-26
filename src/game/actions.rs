@@ -997,7 +997,15 @@ impl Game {
     /// than being captured or destroyed when a hostile military unit enters
     /// their tile.
     fn unit_retreats_when_captured(kind: &str) -> bool {
-        matches!(kind, "rock_band" | "archaeologist" | "naturalist")
+        matches!(
+            kind,
+            "rock_band"
+                | "archaeologist"
+                | "naturalist"
+                | "great_general"
+                | "great_admiral"
+                | "comandante_general"
+        )
     }
 
     /// Nearest friendly city center (or open adjacent plot around a friendly
@@ -2869,11 +2877,7 @@ impl Game {
                 })
                 .cloned();
             if let Some(building) = building {
-                self.cities
-                    .get_mut(&cid)
-                    .unwrap()
-                    .pillaged_buildings
-                    .insert(building);
+                self.pillage_buildings(cid, [building]);
                 (district, false)
             } else if !self.map.tiles[&pos].pillaged {
                 self.map.tiles.get_mut(&pos).unwrap().pillaged = true;

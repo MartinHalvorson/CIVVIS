@@ -32,6 +32,14 @@ in Gathering Storm with five computer opponents and all victories enabled. If a 
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead.
 
+In Single Player or Hot Seat, check **Show CIVVIS strategies** below
+**Choose AI** to identify opponents as you meet them. Hover over a leader
+portrait at the top right. Below the usual name you’ll see a line like
+**Lv 8 (Deity) CIVVIS HolyRoller 20261224**. The date identifies the mod
+build. The name identifies the assigned strategy even if the rival changes
+its immediate goal. **CIVVIS open playbooks** controls recent decisions
+separately. Leave the box unchecked for the usual tooltips.
+
 Use **Reports → Global → CIVVIS AI fix** after a rival plays. In version 13
 Single Player, **CIVVIS active** confirms the built-in planner answered.
 The mod plans units, cities and deals on your computer. Large empires
@@ -544,6 +552,14 @@ Compare their contents with the shared source ID in the Lua loader. A
 change to tactics, production, common rules or data can leave every
 enabled setting unchanged. A change only to the real-game adapter or the
 website's presentation can leave the shared ID unchanged.
+
+When you provide a companion with `--release`, the check also runs that
+executable and the staged Lua pages on both the opening and midgame
+recordings. Each deployment strategy starts fresh on each recording.
+The check compares every ordered action and replan, including unit IDs,
+city IDs and destinations. The report’s `app_replay` section gives counts
+by strategy and recording. This can take several minutes. It covers
+these recorded decisions only. The browser-only command omits this step.
 
 Use `--release` before publishing. It requires both source identities
 and stops on a missing revision, a different fingerprint, a missing

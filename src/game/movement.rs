@@ -2199,10 +2199,22 @@ impl Game {
     #[cold]
     #[inline(never)]
     pub(super) fn unit_can_cross_cliff_between(&self, uid: u32, from: &Tile, to: &Tile) -> bool {
+        !self.cliff_stands_between(from, to) || self.climbs_cliffs(&self.units[&uid])
+    }
+
+    /// Whether this unit's promotions take it up a cliff.
+    #[inline]
+    pub(super) fn climbs_cliffs(&self, unit: &Unit) -> bool {
+        let tables = movement_tables(&self.rules);
+        MovementTables::promo_sum(&tables.promo_scale_cliffs, &unit.promotions) > 0.0
+    }
+
+    /// Whether a cliff closes the way between two neighbours to every unit
+    /// that cannot climb one.
+    pub(crate) fn cliff_stands_between(&self, from: &Tile, to: &Tile) -> bool {
         if !self.crosses_cliff(from, to) {
-            return true;
+            return false;
         }
-        let unit = &self.units[&uid];
         let tables = movement_tables(&self.rules);
         // A City Center on the land side opens its own cliffs; a Harbor on the
         // water side opens none. Host moves, 2026-12-22: 169 of 188 ordered
@@ -2214,10 +2226,7 @@ impl Game {
             from.pos
         };
         let ggb = Some(tables.golden_gate_bridge);
-        from.wonder == ggb
-            || to.wonder == ggb
-            || MovementTables::promo_sum(&tables.promo_scale_cliffs, &unit.promotions) > 0.0
-            || self.city_at(land_side).is_some()
+        from.wonder != ggb && to.wonder != ggb && self.city_at(land_side).is_none()
     }
 
     #[cold]
@@ -2400,7 +2409,7 @@ impl Game {
         };
         moves += terms.promotion_movement + u.bonus_moves;
         moves += terms.civilization_movement;
-        moves += self.leader_war_movement(u.owner);
+        moves += self.leader_war_movement(u.owner) + self.commander_movement(u);
         // Ships and embarked land units have separate unlocks. Mathematics is
         // a ship's only (`MATHEMATICS_ADJUST_SEA_MOVEMENT`): in 600 live games
         // embarked units with it moved 2, then 3 at Square Rigging, 5 at Steam

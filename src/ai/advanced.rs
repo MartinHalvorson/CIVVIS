@@ -4766,6 +4766,9 @@ pub struct AdvancedAi {
     /// partner was a declared friend then. Written only while
     /// `alliance_remembers_the_refusal` is on.
     alliance_ask_turns: BTreeMap<usize, (u32, bool)>,
+    /// The live orders binary holds back the alliances of a lane that does not send
+    /// them. See [`Self::hold_lane_alliances`]. False on a native board.
+    alliances_held_by_lane: bool,
     /// `anvil-spares-the-one-blow`: the Anvil never leaves the City Center
     /// empty while it has a land soldier, and never posts one off the city
     /// where one blow at the top of its roll removes it. See
@@ -20246,6 +20249,7 @@ impl AdvancedAi {
                 let from_idx = s.queue[cursor];
                 cursor += 1;
                 let next_distance = s.dist[from_idx] + 1;
+                let from_tile = &tiles[from_idx];
                 for &nb_u32 in g.map.neighbor_indices(from_idx).as_slice() {
                     let nb_idx = nb_u32 as usize;
                     if s.seen_gen[nb_idx] == cur_gen {
@@ -20261,7 +20265,7 @@ impl AdvancedAi {
                     } else {
                         true
                     };
-                    if !traversable {
+                    if !traversable || g.cliff_stands_between(from_tile, tile) {
                         continue;
                     }
                     if let Some(owner) = tile
@@ -20287,7 +20291,7 @@ impl AdvancedAi {
     }
 
     /// Static future-route distances for a land Settler leaving `origin`.
-    /// Occupancy is deliberately ignored — units move — while terrain,
+    /// Occupancy is deliberately ignored — units move — while terrain, cliffs,
     /// embarkation, Ocean access, city centers, wars and borders are facts the
     /// eventual walker cannot wish away.
     fn future_settler_routes(&self, g: &Game, pid: usize, origin: Pos) -> BTreeMap<Pos, usize> {

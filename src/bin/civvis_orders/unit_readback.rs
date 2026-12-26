@@ -77,7 +77,28 @@ impl<'a> UnitReadback<'a> {
                 Verdict::of(founded, "no_city")
             }
 
-            "ATTACK" | "RANGE_ATTACK" | "AIR_ATTACK" => self.strike(),
+            "ATTACK" | "RANGE_ATTACK" | "AIR_ATTACK" | "PRIORITY_TARGET" => self.strike(),
+            "PARADROP" => match order.pos {
+                Some(at) => self.still_ours(|unit| Verdict::of(hex(unit) == at, "not_paradropped")),
+                None => Verdict::failed("no_destination"),
+            },
+            "BUILD_RAILROAD" => {
+                let Some(site) = order.pos else {
+                    return Verdict::failed("no_railroad_site");
+                };
+                // A route from the opening sweep predates the order. The
+                // Engineer spends no charge on rail, so only a later plot
+                // observation can tell us what was actually built.
+                let plot = tiles
+                    .plot_later_in_turn(site, turn, before.frame)
+                    .or_else(|| tiles.plot_observed_since(site, turn.saturating_add(1)));
+                plot.map_or(Verdict::Unverifiable, |p| {
+                    Verdict::of(
+                        p.rt.as_deref() == Some("ROUTE_RAILROAD") && !p.rp,
+                        "no_railroad",
+                    )
+                })
+            }
             "COASTAL_RAID" => {
                 // The raider stays at sea. The proof is the shore tile it named.
                 let shore = order.pos.and_then(|pos| tiles.plot(pos));

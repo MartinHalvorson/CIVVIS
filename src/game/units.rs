@@ -253,6 +253,7 @@ impl Game {
             xp_bonus_pct: 0.0,
             levied_from: None,
             levied_until: 0,
+            shared_beliefs: Vec::new(),
         };
         if matches!(kind, "apostle" | "rock_band") {
             // Apostles and Rock Bands choose one promotion immediately after
@@ -276,6 +277,7 @@ impl Game {
         let sight = spec.sight;
         self.occ.push(&self.map.tiles, pos, id);
         self.units.insert(id, u);
+        self.share_beliefs_with_new_unit(id);
         self.visit_wonders(id);
         self.reveal(owner, pos, sight);
         self.note_unit_created_moments(owner, kind);
@@ -387,6 +389,9 @@ impl Game {
                 }
             }
             self.occ.remove(&self.map.tiles, u.pos, uid);
+            if !self.great_commanders.is_empty() {
+                self.commander_stands_at(uid, None);
+            }
         }
         for aircraft in carried_aircraft {
             self.remove_unit(aircraft);
@@ -526,6 +531,9 @@ impl Game {
             .unwrap();
         self.occ.remove(&self.map.tiles, old, uid);
         self.occ.push(&self.map.tiles, pos, uid);
+        if !self.great_commanders.is_empty() {
+            self.commander_stands_at(uid, Some(pos));
+        }
         self.visit_wonders(uid);
         if !self.visibility_suppressed {
             let sight = self.unit_sight(uid);

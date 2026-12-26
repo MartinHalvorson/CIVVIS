@@ -506,6 +506,59 @@ do
 	assert(a.Game.GetLocalPlayer() ~= 1 and not a.UI.CanEndTurn())
 end
 
+-- View state and screen close can disagree briefly on a fresh map.
+-- A missing roster entry is as inconclusive as a missing local ID.
+for _, setup in ipairs({ {age=1, lineup="split"}, {embedded=true, lineup="mixed"} }) do
+	local h = game(0, setup)
+	local roster = h.shared.PlayerManager.GetWasEverAliveMajors
+	if setup.embedded then
+		h.localPlayer = nil
+	else
+		h.shared.PlayerManager.GetWasEverAliveMajors = function()
+			local rows = roster()
+			table.remove(rows, 1)
+			return rows
+		end
+	end
+	h.hooks.loaded[1]()
+	assert(not h.told and h.slot[0] == 3 and not next(h.X.CivvisSoloSeats))
+	h.localPlayer, h.shared.PlayerManager.GetWasEverAliveMajors = 0, roster
+	h.open(0); h.close(0)
+	h.hooks.loaded[2]()
+	assert(h.slot[0] == 3 and h.slot[1] == 3 and not h.X.CivvisSoloSeats[0],
+		"keep the person's end-turn notification while waiting for the roster")
+	h.open(1)
+	assert(h.X.CivvisSoloOpen.seat == 1 and h.agent.CivvisSolo.open())
+end
+
+-- A load callback can precede the local player. A saved rival can
+-- still carry its temporary human mark. Wait before touching either
+-- slot, even with the companion ready or an earlier game's state.
+for _, set in ipairs({ {age=1, lineup="mixed"}, {embedded=true, lineup="split"} }) do
+	local old = game(0, set)
+	fire(old.hooks.loaded)
+	old.toFirst()
+	local h = game(0, set, old.X)
+	h.turn, h.slot[3] = 68, 3
+	for _, id in ipairs({-1, 99, 2}) do
+		h.localPlayer = id -- missing, outside the roster, or a computer
+		fire(h.hooks.loaded)
+		assert(h.slot[0] == 3 and h.slot[3] == 3 and not h.told, "unconfirmed player changed a slot")
+		assert(not h.X.CivvisSoloOpen and not next(h.X.CivvisSoloSeats), "no inherited or guessed assignment")
+	end
+	h.localPlayer, h.observer = 3, 0 -- a borrowed rival while the person still owns the view
+	fire(h.hooks.loaded)
+	assert(h.slot[0] == 3 and h.slot[3] == 3 and not h.told)
+	h.localPlayer = 0
+	h.open(0) -- both load events have passed, retry on LocalPlayerTurnBegin
+	assert(h.slot[0] == 3 and h.slot[3] == 1 and h.told == 3, "clear only the saved rival's mark")
+	assert(not h.X.CivvisSoloSeats[0] and h.X.CivvisSoloSeats[1])
+	if set.embedded then assert(not h.X.CivvisSoloSeats[2]) end
+	assert(not h.X.CivvisSoloOpen and not h.agent.CivvisSolo.open(), "person retains turn after reload")
+	h.close(0); h.open(1)
+	assert(h.X.CivvisSoloOpen.seat == 1 and h.agent.CivvisSolo.open(), "rival receives its own turn")
+end
+
 -- A local human can have the same number as an installed agent. Only a turn
 -- opened for that agent should reach its LocalPlayerTurnEnd handler.
 do
@@ -1256,6 +1309,15 @@ do
 		local h = game(0, { age = 1, lineup = mode })
 		local cfg = h.shared.CivvisControlConfig
 		cfg.SoloNamed, cfg.SoloRoster, cfg.SoloSharedDeal = true, true, shared
+		cfg.SoloSplitInvite = true
+		local calls = 0
+		h.shared.LuaEvents.CivvisSoloPlannerReady = function()
+			calls = calls + 1
+			local wanted = h.X.CivvisSoloSplitWanted
+			assert(not next(h.X.CivvisSoloSeats) and wanted[1] and wanted[3] and wanted[5])
+			wanted[1], wanted[3], wanted[5] = nil, nil, nil
+			assert(not next(wanted), "the Firaxis half never loads an agent")
+		end
 		cfg.SoloDeploymentLanes = { moonshot = "science", siege = "domination", holy = "religious",
 			swing = "diplomatic", jack = "civvis" }
 		h.X.CivvisRivalsAgent = function(id, order)
@@ -1267,6 +1329,7 @@ do
 		h.shared.Players[1].GetProperty = function(_, k) if k == "CivvisRivalsMemory1" then return h.saved end end
 		h.shared.Players[1].SetProperty = function(_, k, v) if k == "CivvisRivalsMemory1" then h.saved = v end end
 		fire(h.hooks.loaded)
+		assert(calls == (mode == "split" and names[5] and 1 or 0) and not h.X.CivvisSoloSplitWanted)
 		return h, table.concat(h.log)
 	end
 	for _, version in ipairs({ "legacy", "current" }) do

@@ -331,8 +331,8 @@ const IMPROVEMENTS: Words = &[
         "+{} Production while Liang governs the city and has Aquaculture",
     ),
     (
-        "liang_total_culture",
-        "{} Culture in all while Liang governs the city and has Parks and Recreation",
+        "liang_culture",
+        "+{} Culture while Liang governs the city and has Parks and Recreation",
     ),
     ("amenity", ""),
     (
@@ -1039,7 +1039,7 @@ pub(super) fn improvement_facts(rules: &Rules, id: &str, spec: &ImprovementSpec)
             if let Some(node) = node_title(rules, node) {
                 say(
                     "Effect",
-                    format!("Tourism equal to any Culture it makes, once you have {node}"),
+                    format!("Tourism equal to the Culture of its tile beyond what the bare land gives, once you have {node}"),
                 );
             }
         }
@@ -1145,7 +1145,7 @@ mod tests {
             [
                 "+1 Food once you have Stirrups, +1 more with Robotics",
                 "+1 Production once you have Replaceable Parts",
-                "Tourism equal to any Culture it makes, once you have Flight",
+                "Tourism equal to the Culture of its tile beyond what the bare land gives, once you have Flight",
             ]
         );
         assert_eq!(
