@@ -519,6 +519,7 @@ pub(crate) use city::{BuildingYieldTable, CITY_WORK_RANGE};
 /// The World Congress: resolutions, emergencies, votes and favor. See
 /// `game/congress.rs`.
 mod congress;
+pub use congress::CONGRESS_WORDS;
 mod defending_district;
 mod pos_map;
 pub use defending_district::DefendingDistrict;
