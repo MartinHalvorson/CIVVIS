@@ -26,6 +26,9 @@ impl AdvancedAi {
         {
             return false;
         }
+        let Some(shore) = g.map.get(position) else {
+            return false;
+        };
         g.nbrs(position).into_iter().any(|landing| {
             let Some(tile) = g.map.get(landing) else {
                 return false;
@@ -33,6 +36,7 @@ impl AdvancedAi {
             !g.rules.is_water(tile)
                 && g.rules.is_passable(tile)
                 && g.city_at(landing).is_none()
+                && !g.cliff_stands_between(shore, tile)
                 && g.unit_ids_at(landing).is_empty()
                 && g.wdist(landing, objective) <= 5
                 && tile

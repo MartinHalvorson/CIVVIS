@@ -179,9 +179,11 @@ g.frame()
 assert(not a.CivvisOrdersReady(10) and a.CivvisOrdersReady(10,1)==2)
 rows = a.CivvisFetchOrders(10,1)
 assert(rows[1].seq == 10000 and rows[1].verb == "C" and rows[2].y == -1)
-assert(g.inputs[2].n == 2 and g.inputs[2].input:match('"kind":"order".-"kind":"tiles_delta".-"kind":"state"'))
+assert(g.inputs[2].n == 2 and g.inputs[2].input:match('"kind":"order".-"kind":"state"'))
 assert(not g.inputs[2].input:match("Dido"))
-assert(g.inputs[2].input:match('"queued":2') and g.inputs[2].input:match('"kind":"orders_queue"'))
+-- The dispatcher's own counts and the size of a tile update stay outside:
+-- the planner never reads them and would keep them all game.
+assert(not g.inputs[2].input:match('"kind":"orders') and not g.inputs[2].input:match('"kind":"tiles_delta"'))
 first.close = "agent"
 assert(not a.CivvisOrdersReady(10,1))
 -- An empty production prompt can arrive after this very seat
