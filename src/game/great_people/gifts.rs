@@ -13,7 +13,7 @@ use crate::rules::{CityKeepsakes, GreatPersonBuildingYields, GreatPersonGifts, G
 #[cfg(test)]
 mod late_cities_tests;
 #[cfg(test)]
-pub(super) mod tests;
+pub(in crate::game) mod tests;
 
 impl Game {
     /// A lasting bonus Great People left this empire, or 0.
@@ -41,7 +41,12 @@ impl Game {
         }
     }
 
-    pub(super) fn grant_great_person_gifts(&mut self, pid: usize, spec: &GreatPersonSpec) {
+    pub(super) fn grant_great_person_gifts(
+        &mut self,
+        pid: usize,
+        spec: &GreatPersonSpec,
+        at: Option<Pos>,
+    ) {
         let effect = |key: &str| spec.effects.get(key).copied().unwrap_or(0.0);
         for (key, kind) in [
             ("faith", None),
@@ -71,7 +76,7 @@ impl Game {
                 .or_insert(0) += titles;
         }
         self.complete_random_nodes(pid, effect("free_technologies") as usize, true);
-        self.promote_for_a_great_person(pid, spec, true);
+        self.promote_for_a_great_person(pid, spec, true, at);
         if effect("space_race_production") > 0.0 {
             if let Some(city) = self.space_race_city(pid) {
                 self.hurry_production(pid, city, effect("space_race_production"));
@@ -79,11 +84,17 @@ impl Game {
         }
         // One who had to go somewhere has left there what they give.
         if let Some(gifts) = spec.gifts.as_deref().filter(|gifts| gifts.errand.is_none()) {
-            self.grant_named_gifts(pid, &spec.kind, gifts);
+            self.grant_named_gifts(pid, &spec.kind, gifts, at);
         }
     }
 
-    fn grant_named_gifts(&mut self, pid: usize, kind: &str, gifts: &GreatPersonGifts) {
+    fn grant_named_gifts(
+        &mut self,
+        pid: usize,
+        kind: &str,
+        gifts: &GreatPersonGifts,
+        at: Option<Pos>,
+    ) {
         let mut raised = None;
         if !gifts.buildings.is_empty() {
             raised = self.city_for_buildings(pid, gifts);
@@ -99,7 +110,7 @@ impl Game {
         }
         if !gifts.keeps.is_empty() {
             // Medici's Bank is the one that keeps his Great Works.
-            let city = raised.or_else(|| self.city_for_keepsakes(pid, gifts));
+            let city = raised.or_else(|| self.city_for_keepsakes(pid, gifts, at));
             if let Some(city) = city {
                 self.leave_keepsakes(city, gifts);
             }
@@ -115,10 +126,13 @@ impl Game {
             .or_else(|| self.newest_unit_of_class(pid, gifts.unit_class.as_deref()?));
         if let Some(unit) = unit {
             let unit = self.player_unit_replacement(pid, unit);
-            let placed = self
-                .cities_to_muster_in(pid, kind)
-                .into_iter()
-                .find_map(|city| self.place_new_unit(&unit, pid, self.cities[&city].pos));
+            let placed = match at {
+                Some(at) => self.start_near(Name::new(&unit), pid, &[at]),
+                None => self
+                    .cities_to_muster_in(pid, kind)
+                    .into_iter()
+                    .find_map(|city| self.place_new_unit(&unit, pid, self.cities[&city].pos)),
+            };
             if let Some(placed) = placed.filter(|_| gifts.unit_promoted) {
                 self.earn_next_promotion(placed);
             }
@@ -186,7 +200,15 @@ impl Game {
     /// Where a person whose gift stays in one city retires: the city shortest
     /// of it, then the largest. For a bonus on regional buildings that is the
     /// district with the most of the empire's cities in reach.
-    pub(super) fn city_for_keepsakes(&self, pid: usize, gifts: &GreatPersonGifts) -> Option<u32> {
+    pub(in crate::game) fn city_for_keepsakes(
+        &self,
+        pid: usize,
+        gifts: &GreatPersonGifts,
+        at: Option<Pos>,
+    ) -> Option<u32> {
+        if let Some(at) = at {
+            return self.own_city_of_tile(pid, at);
+        }
         let keeps = &gifts.keeps;
         let cities = self.player_city_ids(pid);
         let need = |id: u32| -> i64 {
@@ -277,6 +299,14 @@ impl Game {
             })
             .min_by_key(|&(held, away, pos, _)| (held, away, pos))
             .map(|(_, _, _, luxury)| luxury)
+    }
+
+    /// `ActionRequiresVisibleLuxury`.
+    pub(in crate::game) fn luxury_seen_on(&self, pid: usize, at: Pos) -> Option<Name> {
+        let resource = self.map.get(at)?.resource?;
+        (self.rules.resources[resource].class == "luxury"
+            && self.resource_visible_to(pid, resource))
+        .then_some(resource)
     }
 
     pub(in crate::game) fn keep_luxury_at_the_capital(&mut self, pid: usize, luxury: Name) {

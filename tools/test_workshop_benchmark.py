@@ -57,6 +57,7 @@ class Benchmark(unittest.TestCase):
         for pair in data["pairs"]:
             for row in pair.values():
                 self.assertEqual((row["orders"], row["checkpoints"]), (3, 3))
+                self.assertEqual(row["by_kind"], {"unit": 3})
                 self.assertEqual(row["mean_turn_cpu_s"] * 2, row["decision_cpu_s"])
                 self.assertEqual(row["max_turn_cpu_s"], row["p95_turn_cpu_s"])
 
@@ -71,6 +72,12 @@ class Benchmark(unittest.TestCase):
         (self.new / "CivvisPlanner.lua").unlink()
         with self.assertRaisesRegex(ValueError, "missing"):
             self.run_pair()
+
+    def test_receipts_and_policies_alone_are_not_a_speed_win(self):
+        for kind in ("order_verified", "order_failed", "turn_verified", "combat_policy"):
+            (self.old / "CivvisPlanner.lua").write_text(FAKE.replace("unit", kind))
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "no orders"):
+                self.run_pair()
 
     def test_no_order_is_not_a_speed_win(self):
         (self.old / "CivvisPlanner.lua").write_text(FAKE.replace(r'\t1\nunit\t5\t"..order.."\t1\t0\n', r'\t0\n'))

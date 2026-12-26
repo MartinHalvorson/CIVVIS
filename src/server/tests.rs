@@ -2423,6 +2423,10 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
         "#buildmark {\n    /* The build tag holds the lower-right corner of the screen, under the\n       World minimap"
     ));
     assert!(EMBEDDED_INDEX.contains("position: fixed; z-index: 16;\n    right:"));
+    // It never lies on the map controls, which reach its corner in a narrow window.
+    assert!(EMBEDDED_INDEX
+        .contains("@media (max-width: 880px) { #buildmark-details { display: none; } }"));
+    assert!(EMBEDDED_INDEX.contains("@media (max-width: 720px) { #buildmark { display: none; } }"));
     // Lower right of the screen, under the minimap (operator, 2026-12-03:
     // "build tag stuff to lower right of screen, below minimap now"). The tag
     // publishes its height, and the minimap's default place and the
@@ -2539,7 +2543,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         // tournaments under charts/").
         "        <div class=\"home-folder\" id=\"otherfolder\">\n",
         "          <a class=\"home-link\" id=\"otherlink\" href=\"/charts/general\" target=\"_top\" ",
-        "title=\"Charts read off the CIVVIS AI agents' games, and the thought exercises played on the simulator.\">Other</a>\n",
+        "title=\"Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.\">Other</a>\n",
         "          <div class=\"home-menu\">\n",
         "            <a class=\"home-link\" href=\"/charts/general\" target=\"_top\">General</a>\n",
         "            <a class=\"home-link\" href=\"/charts/elo-rankings\" target=\"_top\">ELO Rankings</a>\n",
@@ -4601,7 +4605,7 @@ fn the_reasoning_written_as_text_is_the_same_document() {
 /// What a browser's frame leaves out of its units and cities. The pages are held
 /// to this list by the site's own `unsent_fields_test.py`, which runs for a change
 /// to a page as well.
-const UNSENT: [&str; 27] = [
+const UNSENT: [&str; 28] = [
     "air_patrol_pos",
     "album_sales",
     "attacks_left",
@@ -4625,6 +4629,7 @@ const UNSENT: [&str; 27] = [
     "production_cost",
     "reactor_accident_risk",
     "reactor_age",
+    "shared_beliefs",
     "started_turn_in_zoc",
     "wonder_lore",
     "xp_bonus_pct",
@@ -7779,7 +7784,9 @@ fn browser_key_bindings_match_the_requested_set() {
     assert_eq!(legend.matches("<kbd>").count(), 48);
     assert_eq!(EMBEDDED_INDEX.matches("<kbd>").count(), 48);
     assert!(legend.contains("<span><kbd>Shift</kbd><kbd>A</kbd>Add a map tack</span>"));
-    assert!(legend.contains("<span><kbd>Enter</kbd><kbd>1</kbd>End turn · next blocker</span>"));
+    assert!(legend.contains(
+        "<span><kbd>Enter</kbd><kbd>1</kbd>End turn, or go to what still needs you</span>"
+    ));
     assert!(legend.contains("<span><kbd>Shift</kbd><kbd>Enter</kbd>End turn anyway</span>"));
     assert!(EMBEDDED_INDEX.contains(
         "return myCities().slice().sort((left, right) => Number(left.id) - Number(right.id));"

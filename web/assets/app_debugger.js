@@ -9654,7 +9654,7 @@ function strangeDraw() {
         .filter(([key]) => typeof numbers[key] === "number")
         .map(([key, label]) => `${label} ${debugVersusNumber(numbers[key])}`)].join(" · ");
     const held = hud.querySelector(`[data-strange-line="${letter}"]`);
-    if (held.textContent !== line) held.textContent = line;
+    if (held.textContent !== line) held.textContent = held.title = line;
     const button = hud.querySelector(`[data-strange="follow-${letter}"]`);
     const on = follow === letter;
     button.hidden = !many;
@@ -10776,7 +10776,7 @@ const TOMORROW_STYLE = `
     color: #1a1206; background: #f5a742; border: 1px solid #ffd9a0; border-radius: 11px;
     font: 800 12px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px #000a;
   }
-  #tomorrowbar .tmr-said { min-height: 14px; color: #9fb0bf; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #tomorrowbar .tmr-said { min-height: 14px; color: #9fb0bf; font-size: 11px; line-height: 14px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   #tomorrowbar .tmr-said b { color: #dfe6ec; font-weight: 700; }
   /* Operator 2026-11-26: "on the right, the biuttons shold be: (top row):
      turns, civ ai (bottom row): jump back, auto-play N turns, wake here. new
@@ -10867,7 +10867,7 @@ const TOMORROW_STYLE = `
       height: 42px; margin: 0; padding: 0 5px; white-space: normal; line-height: 1.2;
     }
     #tmr-jump span { letter-spacing: 0; }
-    #tomorrowbar .tmr-said { min-height: 28px; line-height: 14px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+    #tomorrowbar .tmr-said { min-height: 28px; }
   }
   /* A phone held sideways has the width and not the height: the loop, the
      pickers and the buttons are one row, over a lower line. The bar took 161
@@ -10882,7 +10882,7 @@ const TOMORROW_STYLE = `
     html.phone #tomorrowbar .autoplay-field select { padding: 0 4px; }
     html.phone #tomorrowbar .tmr-track { grid-column: 1 / -1; grid-row: 2; gap: 2px; }
     html.phone #tomorrowbar .tmr-rail { height: 28px; }
-    html.phone #tomorrowbar .tmr-said { display: block; min-height: 14px; white-space: nowrap; }
+    html.phone #tomorrowbar .tmr-said { display: block; min-height: 14px; white-space: nowrap; text-overflow: ellipsis; }
   }
   /* The card of a lost loop: the result card's own shape, with the jump
      where a new game was offered. */

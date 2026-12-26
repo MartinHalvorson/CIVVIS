@@ -1187,6 +1187,27 @@ pub struct GreatPersonSpec {
     pub boost_targets: Option<Box<GreatPersonBoostTargets>>,
     #[serde(default)]
     pub gifts: Option<Box<GreatPersonGifts>>,
+    /// A Great General's or Admiral's place, when not every tile will do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retires: Option<Box<RetirePlace>>,
+}
+
+/// Where a Great General or Admiral has to stand to retire, by the shipped
+/// `ActionRequires*` columns. A place of [`GreatPersonErrand`] is not here.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RetirePlace {
+    /// `MilitaryUnitDomain`, "land" or "sea": with a unit of the owner's.
+    pub with: Option<String>,
+    /// `UnitCanGainExperience`: one that has a promotion to earn.
+    pub promotable: bool,
+    /// `UnitMilitaryFormation` STANDARD: one that is no Corps, Fleet, Army or
+    /// Armada.
+    pub single: bool,
+    /// `NoMilitaryUnit`: the unit they bring stands there.
+    pub alone: bool,
+    /// `CompletedDistrictType`.
+    pub district: Option<Name>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

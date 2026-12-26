@@ -351,7 +351,7 @@
   "Kongo": {
     "leader": "Mvemba a Nzinga",
     "ability": "nkisi",
-    "note": "Nkisi: Each Relic, Artifact and Sculpture pays +2 Food, +2 Production, +4 Gold and +1 Faith. The Palace has four more slots for Great Works. Great Artist, Merchant and Musician points come 50% faster.\nReligious Convert: Kongo cannot build Holy Sites or have a Great Prophet. Each Mbanza and Theater Square brings an Apostle of its city's religion.",
+    "note": "Nkisi: Each Relic, Artifact and Sculpture pays +2 Food, +2 Production, +4 Gold and +1 Faith. The Palace has four more slots for Great Works. Great Artist, Merchant and Musician points come 50% faster.\nReligious Convert: Kongo cannot build Holy Sites or have a Great Prophet. Each Mbanza and Theater Square brings an Apostle of its city's religion. When a religion that most of its cities follow takes on a belief, Kongo gets what the belief gives the founder.",
     "agenda": "enthusiastic_disciple",
     "traits": [
       "cultural_major_civ",

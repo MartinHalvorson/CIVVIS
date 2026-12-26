@@ -14,6 +14,8 @@ Face computer opponents that change priorities as the game unfolds. Race a rival
 [/list]
 In Gathering Storm, look for Choose AI below Game Modes. In Advanced Setup, it appears above Game Difficulty.
 
+In Single Player or Hot Seat, check [b]Show CIVVIS strategies[/b] below Choose AI. After you meet a CIVVIS rival, hover over their portrait at the top right to see their strategy. Leave it unchecked for the usual tooltips.
+
 [h2]Choose how much help CIVVIS gets[/h2]
 For the base AI, choose [b]Advanced Setup → CIVVIS bonuses → Lv 4 (Prince) - No bonuses[/b] when starting a game. Choose [b]Lv 8 (Deity)[/b] for the full Deity challenge, even if you play on Prince. No app is needed.
 

@@ -65,6 +65,21 @@ uses the same gate for `vdf`. The build itself never uploads anything.
 5. Assemble the controller, picker, gameplay scripts, SQL, bonuses and planner.
    The in-game build ID covers the complete package. The upload checker
    compares the stage byte for byte against the checked release.
+6. Before it connects to Steam, `workshop_upload.py upload` compares the staged
+   scripts with the public [browser module](https://www.civvis.ai/civvis.wasm).
+   It runs `workshop_parity.mjs --release` and records the site revision, browser
+   checksum, source match, roster, settings and deal results in the upload receipt.
+   A missing source revision, failed download or mismatch stops the upload.
+   The ordinary Steam `check` command only inspects the listing.
+
+To run that comparison without opening Steam, use
+`python3 tools/civ6_control/workshop_upload.py site OUT`. For a coordinated
+release before the website changes, both `site` and `upload` accept
+`--site-wasm PATH` for the trusted stamped browser artifact. That receipt
+identifies the supplied file by checksum. It makes no claim about the live
+website. Repeat `site OUT` without the flag after deployment. A manual
+SteamCMD upload cannot enforce this check. Run it first on that host.
+Subscribers need no website connection, compiler or desktop app to play.
 
 Run the focused regressions with the game's Lua version. The controller
 integration tests also use `lupa.lua51` when installed.
@@ -75,6 +90,48 @@ python3 -m unittest discover -s tools -p 'test_civ6_planner*.py'
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 python3 -m unittest discover -s tools -p 'test_civ6_solo_embedded.py'
 ```
+
+### Changing the translator
+
+`tools/civ6_control/planner/` turns WebAssembly into Lua 5.1, which has no
+integers, no bit operators and no `goto`. Five rules keep the result fast:
+
+* A register is one Lua local for an i32 and two for an i64. Nothing is boxed.
+  `lower.py` keeps track of how large each value can be and which low bits
+  are zero, so most sums, shifts and masks need no `% 4294967296`. It learns
+  from what a branch has just tested and from addresses that were just used.
+* A seat's memory is one array with a number for every four bytes. An aligned
+  word is read in place as `m[a/4]`, a byte or half word as a part of it. Only
+  accesses that may cross a word call the functions in `Memory.lua`.
+* `reuse.py` keeps `a/4` in a local of its own while the pointer `a` does not
+  change, and computes it in front of a loop that never changes it.
+* `emit.py` writes nested `if` and `while` blocks, with a small number that
+  tells a path what to pass over. A function that would be too long for one
+  chunk or nest too deeply gets a dispatch over its blocks instead.
+* The release build keeps Wasm function names on the build machine so the
+  translator can select the `memchr`, `memcmp` and `skip_to_escape` routines
+  in `Natives.lua`. A missing name or a changed signature leaves that search
+  in ordinary translated Lua. Check `search_helpers` in the build receipt to
+  see which routines were selected. Only the generated scripts go into the mod.
+
+Time follows the number of instructions Lua executes: a table read costs only
+a little more than an addition, a call about as much as ten of them. Compare
+two builds as described in [Timing the packaged planner](#timing-the-packaged-planner).
+
+Each rule rests on an argument about values, and a wrong one shows up only for
+rare numbers. `tools/test_workshop_planner.py` therefore writes random
+programs, runs them in Node and as generated Lua, and compares every answer and
+the memory left behind. CI runs 40 of them. After a change, run a few thousand:
+
+```sh
+python3 tools/test_workshop_planner.py 1 4000
+```
+
+`tools/test_civ6_planner_numbers.py` and `tools/test_civ6_planner_memory.py`
+cover every numeric and memory instruction one by one. Together they take
+a few seconds, and they find a fault long before the recorded games do.
+
+### Checking a build in the game
 
 The recorded frames check translation and decision output on fixed boards.
 Also run a fresh in-game trial without the app. Confirm the ruleset, opened

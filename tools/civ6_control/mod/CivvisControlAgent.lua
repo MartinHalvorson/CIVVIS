@@ -306,6 +306,26 @@ function CivvisWarDeclarations.permissions(diplomacy, target)
     return facts;
 end
 
+-- Read the choices the acting seat sees, even while the camera still
+-- belongs to the person (Solo). DiplomacyStatementSupport.lua:167 checks
+-- each action separately. Only the expansions have typed alliances
+-- (Expansion1_Alliances.xml:32-36,49-53). A disabled choice can still
+-- have a tooltip, so only a positive answer counts.
+function CivvisK.allianceOffers(diplomacy, target, state)
+	local offers = {};
+	if state ~= "DIPLO_STATE_DECLARED_FRIEND" then return offers; end
+	for _, kind in ipairs({ "ALLIANCE_RESEARCH", "ALLIANCE_CULTURAL", "ALLIANCE_RELIGIOUS",
+			"ALLIANCE_MILITARY", "ALLIANCE_ECONOMIC" }) do
+		local ok, valid = pcall(function()
+			local action = "DIPLOACTION_" .. kind;
+			if not GameInfo.DiplomaticActions[action] then return false; end
+			return diplomacy:IsDiplomaticActionValid(action, target, true);
+		end);
+		if ok and valid == true then offers[#offers + 1] = kind; end
+	end
+	return offers;
+end
+
 -- ★★ `peace-asks-a-city`: A PEACE MADE FROM STRENGTH ASKS FOR A TOWN.
 -- The planner offers peace to rivals it outguns three times over to free the
 -- army ("one war at a time", "the required capital is secure"): 239 such
@@ -877,7 +897,10 @@ local function emit(kind, payload)
 	-- Hand the very same observations and receipts straight to the planner.
 	-- No board, especially a rival's fogged view, belongs in the user's log.
 	if cfg.SoloEmbedded == true then
-		CivvisSolo.channel.emit(kind, payload, encode(payload, memo));
+		-- pendingCount also includes watches. Only pushes represent real
+		-- queued requests. Keep the counter out of the worker's journal.
+		local queued = kind == "orders" and CivvisQueue.stats.queued or nil;
+		CivvisSolo.channel.emit(kind, payload, encode(payload, memo), queued);
 		return;
 	end
 	local line = CivvisK.PREFIX .. encode(payload, memo);
@@ -1070,21 +1093,23 @@ function CivvisK.diplomaticPoints(player)
 end
 
 -- BEGIN single rival research walk
--- A rival's count and names come from the same host ownership reads.
+-- A rival's public tech and civic counts come from one guarded walk per tree;
+-- exact foreign tech/civic names are not exposed on Civ VI's UI
+-- (WorldRankings.lua:55 shows GetNumTechsResearched, and HasCivic is queried
+-- only for the local player) and are omitted to match player_view/rival_seats.
 -- Keep the two trees independently guarded and do not cache across frames.
-CivvisK.readRivalTree = function(subject, getter, rows, predicate, field)
+CivvisK.readRivalTree = function(subject, getter, rows, predicate)
 	return try(function()
 		local tree = subject[getter](subject);
 		if tree == nil then return nil; end
 		local hasNode = tree[predicate];
-		local names, count = {}, 0;
+		local count = 0;
 		for row in rows() do
 			if hasNode(tree, row.Index) then
 				count = count + 1;
-				names[#names + 1] = row[field];
 			end
 		end
-		return { names = names, count = count };
+		return { count = count };
 	end, nil);
 end;
 -- END single rival research walk
@@ -1463,6 +1488,7 @@ local function resolveActions()
 		-- light cavalry's pillage-before-combat could not happen on the live
 		-- seat. Parameterless, like FORTIFY: the unit pillages the tile it is on.
 		"UNITOPERATION_PILLAGE", "UNITOPERATION_COASTAL_RAID", "UNITOPERATION_WMD_STRIKE",
+		"UNITOPERATION_BUILD_ROUTE",
 		"UNITOPERATION_HARVEST_RESOURCE", "UNITOPERATION_REST_REPAIR",
 		-- A chop (`chop_woods`, `chop_rainforest`, `clear_marsh`) and a forest
 		-- planting cross as these, parameterless like HARVEST_RESOURCE:
@@ -1516,6 +1542,7 @@ local function resolveActions()
 	for _, name in ipairs({
 		"UNITCOMMAND_AUTOMATE", "UNITCOMMAND_PROMOTE", "UNITCOMMAND_WAKE",
 		"UNITCOMMAND_UPGRADE", "UNITCOMMAND_DELETE",
+		"UNITCOMMAND_PRIORITY_TARGET", "UNITCOMMAND_PARADROP", "UNITCOMMAND_PLUNDER_TRADE_ROUTE",
 		"UNITCOMMAND_ACTIVATE_GREAT_PERSON", "UNITCOMMAND_ENTER_FORMATION",
 		"UNITCOMMAND_EXIT_FORMATION",
 		-- ★★★ CORPS AND ARMY, THE OTHER CONSOLIDATION AND THE ONLY ONE NEVER
@@ -1698,6 +1725,16 @@ local function survey()
 				ids[#ids + 1] = try(function() return Players[id]:GetTeam(); end, -1);
 			end
 			return ids;
+		end)() or nil,
+		-- Hotseat difficulty is per player (`GetHandicapTypeID`, the staging room's
+		-- column); `difficulty` below is the game's one value and cannot say it.
+		player_difficulties = tonumber(cfg.HotseatPlayers) ~= nil and (function()
+			local rows = {};
+			for id = 0, tonumber(cfg.HotseatPlayers) - 1 do
+				rows[#rows + 1] = typeName(GameInfo.Difficulties,
+					try(function() return PlayerConfigurations[id]:GetHandicapTypeID(); end)) or "?";
+			end
+			return rows;
 		end)() or nil,
 		local_player = pid,
 		is_human = player and try(function() return player:IsHuman(); end, false) or false,
@@ -11094,6 +11131,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 		if otherId ~= pid and diplomacy ~= nil
 				and try(function() return diplomacy:HasMet(otherId); end, false) then
 			local other = Players[otherId];
+			local relationship = try(function()
+				local index = other:GetDiplomaticAI():GetDiplomaticStateIndex(pid);
+				local row = GameInfo.DiplomaticStates[index];
+				return row ~= nil and row.StateType or nil;
+			end, nil);
 			local otherPublicStats = publicEmpireStats(other, suzerainCounts);
 			otherPublicStats.religious_conversion = religionVictory ~= nil and religionVictory[otherId] or nil;
 			local theirCities = {};
@@ -11214,9 +11256,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 				end
 			end);
 			local theirTechs = CivvisK.readRivalTree(
-				other, "GetTechs", GameInfo.Technologies, "HasTech", "TechnologyType");
+				other, "GetTechs", GameInfo.Technologies, "HasTech");
 			local theirCivics = CivvisK.readRivalTree(
-				other, "GetCulture", GameInfo.Civics, "HasCivic", "CivicType");
+				other, "GetCulture", GameInfo.Civics, "HasCivic");
 			local theirLuxuries = try(function()
 				return CivvisTradeableLuxuries(player, pid, otherId);
 			end, nil);
@@ -11332,11 +11374,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 				--   DiplomacyActionView_AllianceRow.lua:61-70 IsPromiseMade(other, PromiseTypes.*)
 				-- `nil` wherever the host cannot be asked; the mirror keeps its
 				-- `can_declare` fallback whenever `diplomatic_state` is absent.
-				diplomatic_state = try(function()
-					local index = other:GetDiplomaticAI():GetDiplomaticStateIndex(pid);
-					local row = GameInfo.DiplomaticStates[index];
-					return row ~= nil and row.StateType or nil;
-				end, nil),
+				diplomatic_state = relationship,
+				alliance_offers = CivvisK.allianceOffers(diplomacy, otherId, relationship),
 				our_grievances_against_them = try(function()
 					if not diplomacy.GetGrievancesAgainst then return nil; end
 					local balance = diplomacy:GetGrievancesAgainst(otherId);
@@ -11461,20 +11500,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- quarter BECAUSE X".
 				--
 				-- Counts are retained for readers that need just a total. An
-				-- unavailable tree is still -1, not a counted zero.
+				-- unavailable tree is still -1, not a counted zero. Exact
+				-- foreign tech and civic names are private in Civ VI's UI
+				-- (`WorldRankings.lua:55,1104` show counts/category scores) and
+				-- are intentionally omitted here, matching `player_view/rival_seats.rs`.
 				techs = theirTechs ~= nil and theirTechs.count or -1,
 				civics = theirCivics ~= nil and theirCivics.count or -1,
-				-- ★★★★ THE RIVAL'S TREE BY NAME, NOT ONLY BY COUNT. The counts say
-				-- how far ahead a rival is; the names say WHAT it holds, which is
-				-- what the board needs to derive its era (`player_era` reads the
-				-- seat's own tech and civic sets), the units it can field, and
-				-- whether its border is enforced at all (Early Empire —
-				-- `enforces_borders` above exports that one civic as one bit; with
-				-- the tree on the seat the board derives it natively and keeps the
-				-- bit as the override). Collect both outputs from that one walk.
-				-- nil is unreadable; an empty list means nothing was researched.
-				tech_names = theirTechs ~= nil and theirTechs.names or nil,
-				civic_names = theirCivics ~= nil and theirCivics.names or nil,
 				-- The shipped World Rankings overview's own lane numbers for this
 				-- rival (`g_victoryData`, WorldRankings.lua:27,44,55): the science
 				-- lane's `GetNumTechsResearched`, the domination lane's
@@ -11525,52 +11556,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 					text = text:gsub("%[NEWLINE%]", "\n"):gsub("[ \t]+", " ");
 					return (text:gsub("^%s+", ""):gsub("%s+$", "")):sub(1, 800);
 				end, nil),
-				-- The rival's Era Score, from the same `GetPlayerCurrentScore` the
-				-- top-level `era_score` reads for us: the age flags above say
-				-- which age it is in, this says how close the next one is.
-				era_score = CivvisK.readEra(function()
-					return Game.GetEras():GetPlayerCurrentScore(otherId);
-				end, nil),
-				-- The rival's outgoing trade routes, by endpoint. The same
-				-- `city:GetTrade():GetOutgoingRoutes()` walk `incomingRoutes` makes
-				-- for routes INTO our cities (TradeOverview.lua:60-78 reads the
-				-- same rows), kept only when BOTH ends stand on ground revealed
-				-- to us — the reading a player at the keyboard has, since a
-				-- Trader's path is drawn on the map it walks and a route between
-				-- two cities never seen is not. The mirror seats each as a route
-				-- the rival's seat owns (`restore_rival_outgoing_routes`), so the
-				-- rival's own route income stops being a guess from a bare city.
-				trade_routes = try(function()
-					local routes = {};
-					for _, city in other:GetCities():Members() do
-						local cx, cy = city:GetX(), city:GetY();
-						if plotRevealed(pid, cx, cy) then
-							for _, route in ipairs(try(function()
-								return city:GetTrade():GetOutgoingRoutes();
-							end, {}) or {}) do
-								local destinationPlayer = try(function()
-									return route.DestinationCityPlayer;
-								end, -1);
-								local destination = try(function()
-									return Players[destinationPlayer]:GetCities():FindID(route.DestinationCityID);
-								end);
-								if destination ~= nil then
-									local dx, dy = destination:GetX(), destination:GetY();
-									if plotRevealed(pid, dx, dy) then
-										routes[#routes + 1] = {
-											origin_x = cx,
-											origin_y = cy,
-											destination_x = dx,
-											destination_y = dy,
-											destination_player = destinationPlayer,
-										};
-									end
-								end
-							end
-						end
-					end
-					return routes;
-				end, nil),
+				-- The rival's Era Score and foreign-to-foreign outgoing trade
+				-- routes are intentionally omitted: Civ VI's UI only reads
+				-- `GetPlayerCurrentScore` for the local player
+				-- (`ActionPanel_Expansion1.lua:45`, `EraReviewPopup.lua:66`,
+				-- `EraProgressPanel.lua:69`), showing only age icons for rivals
+				-- (`dark_age`, `golden_age`, `heroic_golden_age` above), and
+				-- `TradeOverview.lua:70,157-160` only lists our own routes plus
+				-- foreign routes arriving at our cities (`incomingRoutes` above).
 				-- The same resource catalogue the shipped diplomacy deal screen
 				-- shows on the rival's side, narrowed to luxury TYPES the seat
 				-- actually lacks. This is deliberately not a hidden map location
@@ -16084,7 +16077,7 @@ CivvisAllianceStep = function(player, pid, subject, verb, turn, config)
 	if state == "DIPLO_STATE_DECLARED_FRIEND" then
 		if try(function()
 			return diplomacy:IsDiplomaticActionValid("DIPLOACTION_" .. verb, subject, true);
-		end) == false then
+		end) ~= true then
 			return nil, "alliance_not_offered";
 		end
 		CivvisTrade.noteAskMarker("alliance", subject, asked);
@@ -24076,6 +24069,51 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return CivvisWmd.fromUnit(unit, subject, verb, x, y, turn);
 		end
 		if verb == "COASTAL_RAID" then return CivvisWmd.coastalRaid(unit, subject, x, y, turn); end
+		if verb == "BUILD_RAILROAD" then
+			-- UnitPanel_Expansion2.lua:161 identifies the railroad among the
+			-- routes the Engineer can build. An ordinary road costs a charge.
+			if x == nil or y == nil or unit:GetX() ~= x or unit:GetY() ~= y then
+				return false, "railroad_position_changed";
+			end
+			local hash = OP["UNITOPERATION_BUILD_ROUTE"];
+			local route = UnitOperationResults and UnitOperationResults.ROUTE_TYPE;
+			if hash == nil or route == nil then return false, "no_railroad_operation"; end
+			local ok, can, results = pcall(function()
+				return UnitManager.CanStartOperation(unit, hash, nil, true);
+			end);
+			if not ok or can ~= true or type(results) ~= "table" or results[route] ~= "ROUTE_RAILROAD" then
+				return false, "no_railroad_offered";
+			end
+			local sent = operate(unit, hash);
+			return sent, sent and verb or "cannot_" .. verb;
+		end
+		-- WorldInput_Expansion1.lua:36-42,100-106. These are commands
+		-- with plot parameters. An ordinary shot hits the escort instead.
+		-- Plunder is the parameterless UnitPanel.lua:471,2513 command.
+		if verb == "PRIORITY_TARGET" or verb == "PARADROP" or verb == "PLUNDER_TRADE_ROUTE" then
+			local hash = CMD["UNITCOMMAND_" .. verb];
+			if hash == nil then return false, "unknown_cmd_" .. verb; end
+			if x == nil or y == nil then return false, "no_plot_" .. verb; end
+			if verb == "PLUNDER_TRADE_ROUTE" and (unit:GetX() ~= x or unit:GetY() ~= y) then
+				return false, "plunder_position_changed";
+			end
+			if verb ~= "PARADROP" then
+				local refusal = CivvisLedger.refuseWarStarter(unit, subject, verb, x, y, turn);
+				if refusal then return false, refusal; end
+			end
+			if verb == "PLUNDER_TRADE_ROUTE" then
+				local sent = commandUnit(unit, hash);
+				return sent, sent and verb or "cannot_" .. verb;
+			end
+			if CivvisSeat.diagHolds ~= nil and CivvisSeat.diagHolds(unit) then return false, "held"; end
+			local params = {};
+			params[UnitCommandTypes.PARAM_X] = x;
+			params[UnitCommandTypes.PARAM_Y] = y;
+			local ok, can = pcall(function() return UnitManager.CanStartCommand(unit, hash, params); end);
+			if not ok or can ~= true then return false, "cannot_" .. verb; end
+			local sent = CivvisK.attempt(function() UnitManager.RequestCommand(unit, hash, params); end);
+			return sent, sent and verb or "throw_" .. verb;
+		end
 		if verb == "AIR_ATTACK" or verb == "REBASE" or verb == "PATROL" then
 			if x == nil or y == nil then return false, "no_dest"; end
 			local opName = "UNITOPERATION_AIR_ATTACK";
@@ -25569,30 +25607,10 @@ end
 -- buys the votes it has instead of none: the count is the 98%, not the
 -- threshold. civvis-20261118T055703Z t148 had 16 Favor after the claim and
 -- cast the free vote on a count of four; three votes were 12.
---
--- ★ A HOT SEAT TABLE AGAINST RHAI v5 HAS ITS OWN COUNTS (`hotseat`), for the
--- Diplomatic seat. RHAI casts a median three votes and up to eight, not one,
--- and `CivvisHotseatForecast` names another choice. Read from the 370 other
--- resolutions of 38 finished Prince games (2026-12-17 to 12-25), the other
--- seats' votes held fixed: the count whose next vote no longer wins a point
--- for about 180 Favor. In Game 6 of the filmed series this seat held 208, 331
--- and 361 Favor at t101, t121 and t141, spent 12, 84 and 12 of them, and
--- matched 6 of 13. Replayed over the 38 games on that income, this table and
--- the Public Relations choice take a seat from 3.9 to 5.5 matches a game.
--- Here a short bank buys the votes it has, whatever the count.
 CivvisRacerResolutionVotes = function(rtype, favor, costs, config, cap)
 	config = type(config) == "table" and config or {};
 	if type(costs) ~= "table" then return 1, 0; end
-	local hotseat = config.Hotseat == true and config.HotseatForecastBallot == true
-		and CivvisDiploRacer(config) and ({
-			WC_RES_MERCENARY_COMPANIES = 3, WC_RES_PUBLIC_RELATIONS = 3,
-			WC_RES_HERITAGE_ORG = 3, WC_RES_GLOBAL_ENERGY_TREATY = 3,
-			WC_RES_MILITARY_ADVISORY = 4, WC_RES_LUXURY = 4,
-			WC_RES_PATRONAGE = 4, WC_RES_MIGRATION_TREATY = 4,
-			WC_RES_WORLD_RELIGION = 5, WC_RES_WORLD_IDEOLOGY = 5,
-			WC_RES_BORDER_CONTROL = 6,
-		})[tostring(rtype)] or nil;
-	local need = hotseat or ({
+	local need = ({
 		WC_RES_MERCENARY_COMPANIES = 2, WC_RES_WORLD_RELIGION = 2,
 		WC_RES_BORDER_CONTROL = 2, WC_RES_PUBLIC_RELATIONS = 3,
 		WC_RES_SOVEREIGNTY = 4, WC_RES_URBAN_DEVELOPMENT = 4,
@@ -25605,8 +25623,7 @@ CivvisRacerResolutionVotes = function(rtype, favor, costs, config, cap)
 	})[tostring(rtype)] or 4;
 	-- See `CivvisHeritageDenial`: a racer's tourism is worth nothing, so it
 	-- buys no Heritage votes on its own; the denial buys them on B.
-	if rtype == "WC_RES_HERITAGE_ORG" and config.HeritageDenial ~= false
-			and hotseat == nil then
+	if rtype == "WC_RES_HERITAGE_ORG" and config.HeritageDenial ~= false then
 		return 1, 0;
 	end
 	need = need + (tonumber(config.DiploRacerExtraVotes) or 0);
@@ -25614,7 +25631,7 @@ CivvisRacerResolutionVotes = function(rtype, favor, costs, config, cap)
 	if need > maxVotes then need = maxVotes; end
 	local price = tonumber(costs[need - 1]);
 	cap = tonumber(cap) or tonumber(config.DiploRacerResolutionCap) or 60;
-	while need > 2 and (need <= 4 or hotseat ~= nil) and price ~= nil
+	while need > 2 and need <= 4 and price ~= nil
 			and (price > cap or price > (tonumber(favor) or 0)) do
 		need = need - 1;
 		price = tonumber(costs[need - 1]);
@@ -25796,74 +25813,6 @@ CivvisRacerUsualWinner = function(rtype, targets, config, option, selection, lan
 		return 1, selection;
 	end
 	return option, selection;
-end
-
--- ★★ IN HOT SEAT THE BALLOT NAMES WHAT RHAI v5 USUALLY VOTES FOR.
---
--- A Hot Seat ballot is cast blind: no rival's vote is read, in this session or
--- to choose this vote. A resolution pays its Diplomatic Victory point only for
--- the winning option AND target. Over 177 sessions of 37 Prince games against
--- RHAI v5 (2026-12-17 to 12-24) our seats matched 24% of their ballots, RHAI's
--- 42%: we cast choices it hardly ever casts. Border Control A on ourselves on
--- every ballot, and B won 29 of 33; Sovereignty A on Scientific, and B won 19
--- of 22; Mercenary Companies B on Production, and A on Faith won 17 of 29.
--- So these six take RHAI's usual vote, learned from finished games.
--- Replayed with RHAI's recorded votes held fixed, each game on the votes of
--- the others: the points a seat won from the six went from 0.77 to 1.90 a
--- game with one seat voting so on its free votes, and to 2.42 with all three.
---   * Border Control: B on `leader`, the rival with the most Diplomatic
---     Victory points, unless the ballot already takes B on a culture threat.
---   * Heritage Organization: not a Culture seat, whose Tourism the winning B
---     would cut; it has `CivvisHeritageCultureSeat`.
---   * Public Relations: each RHAI seat votes B on itself (49 of 50 votes), so
---     A on ourselves matched 1 of 51. B on the RHAI seat that entered with the
---     most Favor wins 82% of 50 replayed ballots on the free vote and all of
---     them with three. That Favor is on every player's own Congress screen
---     (WorldCongressPopup.lua, `GetFavorEnteringCongress`); what a seat has
---     left after voting is not read, for it would tell its vote. The RHAI
---     seats are those that neither CIVVIS nor a person plays.
--- Left alone: Patronage and Urban Development, where one seat on its own won
--- nothing by it (B on the Holy Site also bans its buildings), and the kinds
--- whose target RHAI spreads. The vote count is `CivvisRacerResolutionVotes`.
--- `HotseatForecastBallot` is set by `civ6_hotseat.hotseat_config` at a table
--- against RHAI v5. Returns `option, selection`, or nil to leave the ballot.
--- Bare global: the main chunk is at the register cap.
-CivvisHotseatForecast = function(rtype, targets, config, option, leader, candidates)
-	if type(config) ~= "table" or config.Hotseat ~= true
-			or config.HotseatForecastBallot ~= true then
-		return nil;
-	end
-	if rtype == "WC_RES_BORDER_CONTROL" then
-		local on = option ~= 2 and CivvisCongressTargetIndex(targets, leader) or nil;
-		if on == nil then return nil; end
-		return 2, on;
-	end
-	if rtype == "WC_RES_PUBLIC_RELATIONS" then
-		local ours, on, most = {}, nil, nil;
-		for _, list in ipairs({ config.HotseatSeats or {}, config.HotseatHumanSeats or {} }) do
-			for _, seat in ipairs(list) do ours[tonumber(seat) or -1] = true; end
-		end
-		for _, c in ipairs(candidates or {}) do
-			local held = tonumber(c.favor_entering);
-			local idx = held ~= nil and not ours[c.id] and CivvisCongressTargetIndex(targets, c.id);
-			if idx and (most == nil or held > most) then on, most = idx, held; end
-		end
-		if on == nil then return nil; end
-		return 2, on;
-	end
-	if rtype == "WC_RES_HERITAGE_ORG" and config.VictoryLane == "culture" then return nil; end
-	local usual = ({
-		WC_RES_MERCENARY_COMPANIES = { 1, "LOC_YIELD_FAITH_NAME" },
-		WC_RES_MILITARY_ADVISORY = { 1, "LOC_PROMOTION_CLASS_MELEE_NAME" },
-		WC_RES_SOVEREIGNTY = { 2, "LOC_MINOR_CIV_SCIENTIFIC_TRAIT_NAME" },
-		WC_RES_HERITAGE_ORG = { 2, "LOC_GREAT_WORK_OBJECT_SCULPTURE_NAME" },
-		WC_RES_GLOBAL_ENERGY_TREATY = { 2, "LOC_BUILDING_COAL_POWER_PLANT_NAME" },
-	})[tostring(rtype)];
-	if usual == nil then return nil; end
-	for idx, target in pairs(type(targets) == "table" and targets or {}) do
-		if type(idx) == "number" and target == usual[2] then return usual[1], idx; end
-	end
-	return nil;
 end
 
 -- The government more rivals hold than any other, as the World Ideology
@@ -28542,7 +28491,7 @@ end;
 -- keep the latter's immediate refusal, and recheck the same native gate
 -- used at issue time (`WorldInput.lua:2067`) even if diplomacy reads ahead.
 CivvisQueue.WAR_ACK_VERBS = { MOVE_TO = true, ATTACK = true, CAPTURE = true, RANGE_ATTACK = true,
-	AIR_ATTACK = true };
+	AIR_ATTACK = true, PRIORITY_TARGET = true, PLUNDER_TRADE_ROUTE = true };
 CivvisQueue.strikeWarPending = function(player, pid, row, turn)
 	local verb = tostring(row.verb or "");
 	if tostring(row.kind or "") ~= "unit" or not CivvisQueue.WAR_ACK_VERBS[verb] then return nil; end
@@ -28553,7 +28502,7 @@ CivvisQueue.strikeWarPending = function(player, pid, row, turn)
 		if requestTurn == turn then requested = true; break; end
 	end
 	if not requested then return nil; end
-	if verb == "AIR_ATTACK" then
+	if verb == "AIR_ATTACK" or verb == "PRIORITY_TARGET" or verb == "PLUNDER_TRADE_ROUTE" then
 		local actor = liveUnit(pid, tonumber(row.subject) or -1);
 		local players = CivvisLedger.warStarters(actor, x, y);
 		if players == nil then return nil; end
@@ -28964,10 +28913,9 @@ end;
 CivvisQueue.expectFor = function(row)
 	local verb = tostring(row.verb or "");
 	local x, y = tonumber(row.x), tonumber(row.y);
-	-- A SWAP lands the unit on the partner's plot, the same expectation a
-	-- MOVE_TO carries for its destination; a REBASE lands the aircraft on
-	-- its new base plot.
-	if (verb == "MOVE_TO" or verb == "SWAP" or verb == "REBASE") and x ~= nil and y ~= nil then
+	-- Wait for the unit to reach its destination before acting there.
+	if (verb == "MOVE_TO" or verb == "SWAP" or verb == "REBASE" or verb == "PARADROP")
+			and x ~= nil and y ~= nil then
 		local expected = { x = x, y = y };
 		local requested = row._civvis_move_want;
 		if verb == "MOVE_TO" and requested ~= nil and (requested[1] ~= x or requested[2] ~= y) then
@@ -28980,7 +28928,7 @@ end;
 
 CivvisQueue.isStrike = function(row)
 	local verb = tostring(row.verb or "");
-	return verb == "ATTACK" or verb == "RANGE_ATTACK" or verb == "AIR_ATTACK";
+	return verb == "ATTACK" or verb == "RANGE_ATTACK" or verb == "AIR_ATTACK" or verb == "PRIORITY_TARGET";
 end;
 
 -- The stock UI reads the live stack with Units.GetUnitsInPlotLayerID
@@ -29375,7 +29323,7 @@ CivvisQueue.aroundStationaryStack = function(player, pid, turn, rows, index, sub
 				for _, planned in ipairs(rows) do
 					if planned.kind == "unit" and tonumber(planned.subject) == holder.id
 							and (planned.verb == "MOVE_TO" or planned.verb == "SWAP" or planned.verb == "REBASE"
-								or planned.verb == "ATTACK" or planned.verb == "CAPTURE"
+								or planned.verb == "PARADROP" or planned.verb == "ATTACK" or planned.verb == "CAPTURE"
 								or planned.verb == "DELETE" or planned.verb == "FORM_CORPS"
 								or planned.verb == "FORM_ARMY") then return nil; end
 				end
@@ -30241,7 +30189,7 @@ CivvisQueue.drain = function(player, pid, turn)
 						local row = entry.rows[entry.next];
 						local verb = tostring(row.verb or "");
 						if spent and (verb == "MOVE_TO" or verb == "CAPTURE" or verb == "SWAP"
-								or verb == "REBASE" or verb == "PATROL"
+								or verb == "REBASE" or verb == "PATROL" or verb == "PARADROP" or verb == "PLUNDER_TRADE_ROUTE"
 								or CivvisQueue.isStrike(row)) then
 							-- Nothing that needs movement can run; say why, don't ask.
 							CivvisQueue.refuseRest(subject, entry, "queue_no_moves");
@@ -30288,7 +30236,7 @@ CivvisQueue.drain = function(player, pid, turn)
 								end
 								-- A move issued from the queue is under way with no
 								-- entry left to say so; the unit behind it reads this.
-								if verb == "MOVE_TO" or verb == "REBASE" then
+								if verb == "MOVE_TO" or verb == "REBASE" or verb == "PARADROP" then
 									q.departing = q.departing or {};
 									q.departing[subject] = true;
 								end
@@ -30700,7 +30648,7 @@ CivvisPace.holds = function(pid, subject, row, ux, uy)
 	local floor = tonumber(cfg.HotseatWatchMinPace) or 0.35;
 	if quiet then
 		p.nextAt = now + floor * 0.5;
-	elseif verb == "RANGE_ATTACK" or verb == "AIR_ATTACK" or verb == "WMD_STRIKE" then
+	elseif verb == "RANGE_ATTACK" or verb == "AIR_ATTACK" or verb == "PRIORITY_TARGET" or verb == "WMD_STRIKE" then
 		p.nextAt = now + math.max(p.step() - p.lead(), math.min(1.2, p.step()));
 	else
 		p.nextAt = now + math.max(0, p.step() - p.lead());
@@ -30715,7 +30663,7 @@ end;
 -- UnitOperationDeactivated, and orders a person would barely look at: shown
 -- in passing, a short lead and half the floor's dwell.
 CivvisPace.WALKS = { MOVE_TO = true, SWAP = true, REBASE = true, PATROL = true, ATTACK = true,
-	CAPTURE = true };
+	CAPTURE = true, PARADROP = true };
 CivvisPace.QUIET = { FORTIFY = true, SKIP_TURN = true, SKIP = true, SLEEP = true, ALERT = true,
 	HEAL = true, WAKE = true };
 -- `settleTurn`: whether this tick is the watch's (not counted against the
@@ -34119,7 +34067,7 @@ local function applyOrders(player, pid, turn, rows)
 						transfer = ok and why == "gp_transfer_requested",
 						activates = ok and row.verb == "ACTIVATE_GREAT_PERSON" };
 					if not ok then firstRefused[subject] = true; end
-					if ok and (row.verb == "MOVE_TO" or row.verb == "REBASE") then
+					if ok and (row.verb == "MOVE_TO" or row.verb == "REBASE" or row.verb == "PARADROP") then
 						CivvisQueue.departing[subject] = true;
 					end
 					-- Hold the turn until this walk lands (see CivvisQueue.watch);
@@ -37354,18 +37302,6 @@ local function tick()
 						option, selection = CivvisRacerUsualWinner(rtype, targets, cfg, option, selection,
 							CivvisRivalsGovernment(rtype, candidates, pid, cfg));
 					end
-					-- See `CivvisHotseatForecast`: RHAI's usual vote, at a Hot
-					-- Seat table against it. A choice already bought (the
-					-- Heritage denial) stands.
-					envoyTally.wc_forecast = nil;
-					if not racerSlowed and votes == 1 then
-						local fo, fs = CivvisHotseatForecast(rtype, targets, cfg, option, leader,
-							candidates);
-						if fo ~= nil then
-							option, selection = fo, fs;
-							envoyTally.wc_forecast = true;
-						end
-					end
 					-- See `CivvisParticipationDenialOption`: against a leader on
 					-- the denial floor, the option its own vote is predicted
 					-- not to take, with three votes when Favor allows. On a
@@ -37383,7 +37319,6 @@ local function tick()
 					end
 					if deny ~= nil and votes == 1 then
 						option = deny;
-						envoyTally.wc_forecast = nil;
 						if r.TargetType == "PlayerType" then
 							for idx, t in pairs(targets) do
 								if tonumber(t) == ((deny == 2) and leader or pid) then selection = idx; end
@@ -37396,10 +37331,7 @@ local function tick()
 							favor = favor - price;
 							spent = spent + price;
 						end
-					elseif option == 2 and tonumber(targets[selection]) == threat
-							and not (envoyTally.wc_forecast and CivvisCongressRacer(cfg)) then
-						-- See `CivvisCultureEmbargoVotes`. A racer's forecast
-						-- buys its own count below.
+					elseif option == 2 and tonumber(targets[selection]) == threat then
 						local want, price = CivvisCultureEmbargoVotes(rtype, threat, candidates,
 							favor, costs, reservePoints, envoyTally.wc_last_a, cfg);
 						if want > 1 then
@@ -37513,7 +37445,6 @@ local function tick()
 								and envoyTally.dv_prediction or nil,
 							wc_prediction = envoyTally.wc_prediction,
 							wc_cast_join = envoyTally.wc_cast_join,
-							hotseat_forecast = envoyTally.wc_forecast,
 						}));
 					end);
 					if not contextOK then

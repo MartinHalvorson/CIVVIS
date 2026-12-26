@@ -269,7 +269,7 @@ impl BasicAi {
         // currently activatable person before founding a Religion or valuing
         // paid patronage later in the turn.
         Self::claim_free_great_people(g, pid);
-        if choose_government {
+        if choose_government && g.government_is_free_to_change(pid) {
             for gname in GOV_PRIORITY {
                 if let Some(spec) = g.rules.governments.get(gname) {
                     let ok = spec
