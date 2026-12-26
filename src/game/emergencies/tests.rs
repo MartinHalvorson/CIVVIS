@@ -239,6 +239,16 @@ fn war_on_a_close_ally_of_old_calls_on_everyone() {
     // Between two members, not with the target.
     assert_eq!(game.emergency_route_production(1, 2), 2.0);
     assert_eq!(game.emergency_route_production(1, 0), 0.0);
+    let route = TradeRoute {
+        origin: game.player_city_ids(1)[0],
+        dest: game.player_city_ids(2)[0],
+        owner: 1,
+        ends: game.turn + 20,
+    };
+    let mut at_peace = game.clone();
+    at_peace.active_emergencies.clear();
+    let paid = |game: &Game| game.whole_route_yields(&route).production;
+    assert_eq!(paid(&game), paid(&at_peace) + 2.0);
 
     // Taken: the betrayer fights the members who fought at -3 from now on.
     let mut taken = game.clone();
