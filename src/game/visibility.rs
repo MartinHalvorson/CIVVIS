@@ -6068,7 +6068,7 @@ impl Game {
         self.note_important(
             pid,
             "World",
-            "have been the whole way around the world: the two ends of the chart are the same ground",
+            "went the whole way around the world: the east and west ends of the map are the same place",
             None,
         );
     }

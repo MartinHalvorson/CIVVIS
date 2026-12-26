@@ -839,7 +839,7 @@
         <a class="site-link" href="../general/" title="Charts read off the CIVVIS AI agents&#8217; games, and the thought exercises played on the simulator.">Other</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>
-          <a class="site-link sub-link" href="../elo-rankings/" title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>
+          <a class="site-link sub-link" href="../elo-rankings/" title="Compare AI ratings by game setup and track changes over time.">ELO Rankings</a>
           <a class="site-link sub-link" href="../tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
           <a class="site-link sub-link" href="../win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
           <a class="site-link sub-link" href="./" aria-current="page">Civ Analytics</a>
@@ -928,7 +928,7 @@
          what the figures count is under "How it is counted", closed until
          it is pressed. -->
     <p class="intro">
-      The big decisions of a game of <cite>Civilization VI</cite>, first turn to last, and CIVVIS&#8217;s win rate by what it did at each.
+      Which decisions go with more wins? Compare CIVVIS games in <cite>Civilization VI</cite>, from where the first city goes to which victory the AI pursues.
     </p>
     <span id="intro-read" hidden></span>
 
@@ -939,16 +939,16 @@
          says so. -->
     <section class="civ-steps civ-levers" id="civ-levers" aria-labelledby="civ-levers-title" hidden>
       <h2 class="civ-steps-title" id="civ-levers-title">Biggest levers</h2>
-      <p class="rank-sub"><b class="civ-says" id="civ-levers-say"></b> <span><span id="civ-levers-level"></span> games. Points over like ones, with 95% ranges. A lead is not proof of cause, but self-play is a test: <a href="../unreviewed-gen-ai-charts/#civ-adding">what is worth adding?</a></span></p>
-      <div class="civ-lever is-head" aria-hidden="true"><span></span><span class="civ-lever-axis" id="civ-levers-axis"></span><span>Points</span><span>Had it lately</span></div>
+      <p class="rank-sub"><b class="civ-says" id="civ-levers-say"></b> <span><span id="civ-levers-level"></span> games. Bars show the 95% range for the difference in win rate between similar games. Other factors may explain the gap. <a href="../unreviewed-gen-ai-charts/#civ-adding">See how we test this in self-play.</a></span></p>
+      <div class="civ-lever is-head" aria-hidden="true"><span></span><span class="civ-lever-axis" id="civ-levers-axis"></span><span>Points</span><span>Last 2 weeks</span></div>
       <ol class="civ-steps-list" id="civ-levers-list"></ol>
       <details class="fine">
         <summary>How it is counted</summary>
-        <p class="rank-note"><b>A lead.</b> How much more often the games with it won than the others begun the same week, against the same AI, with the same victories on and the same one aimed for. It is over finished games against <span id="civ-levers-games"></span>.</p>
-        <p class="rank-note"><b>The four</b> have the highest low end of their 95% range, of <span id="civ-levers-of"></span> marks compared. Techs, policy cards, beliefs and openings are judged on their own charts below.</p>
-        <p class="rank-note"><b>The marks.</b> Districts are finished ones, City Centers and wonders not counted. A lead at the same number of cities compares only games that held as many at turn 100.</p>
-        <p class="rank-note"><b>Lately</b> is the two weeks to the newest game, against the games before them; the line is week by week, one scale for all.</p>
-        <p class="rank-note"><b>Self-play</b> deals every rule of the AI on or off at random, so its rules test a lead: those that add districts, say, against those that do not. One wins more when its 95% range is clear of no change, with the Diplomatic victory off.</p>
+        <p class="rank-note"><b>Win rate gap.</b> We compare games where CIVVIS reached each milestone with games where it didn’t. We match the week, opposing AI, allowed victories and CIVVIS’s target victory. We count finished games against <span id="civ-levers-games"></span>.</p>
+        <p class="rank-note">Of <span id="civ-levers-of"></span> milestones tested, we show up to four with a clear positive gap, ranked by the lower end of the 95% range. Technologies, policy cards, beliefs and openings have separate charts below.</p>
+        <p class="rank-note">We count completed districts, excluding City Centers and wonders. For some milestones we also compare games with the same number of cities at turn 100.</p>
+        <p class="rank-note"><b>Last 2 weeks</b> shows how often CIVVIS reached the milestone in the 14 days ending with the latest game. The line shows the weekly trend.</p>
+        <p class="rank-note">In <b>self-play</b>, we randomly switch AI rules on and off. For example, do rules that lead to more districts also help CIVVIS win? Here we count a rule as helpful if its 95% range stays above zero with Diplomatic victory disabled.</p>
       </details>
     </section>
 
@@ -965,7 +965,7 @@
          the game's setup and not by CIVVIS, so its record closes the page,
          where the operator put it ("move winngest civs to the bottom"). -->
     <nav class="civ-steps" aria-labelledby="civ-steps-title">
-      <h2 class="civ-steps-title" id="civ-steps-title">The decisions of a game, in the order it asks them</h2>
+      <h2 class="civ-steps-title" id="civ-steps-title">Key decisions from the first turn to victory</h2>
       <ol class="civ-steps-list">
         <li><a href="#civ-capital-settlement" style="--from: 1; --to: 5"><span class="civ-step-n">1</span><span class="civ-step-name">When to settle the capital</span><span class="civ-step-turns">Turns 1&#8211;5</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
         <li><a href="#res-side-builds" style="--from: 1; --to: 30"><span class="civ-step-n">2</span><span class="civ-step-name">Capital Build Order</span><span class="civ-step-turns">Turns 1&#8211;30</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
@@ -1737,7 +1737,7 @@
         document.getElementById("civ-levers").hidden = false;
         document.querySelector("#civ-levers .is-head").hidden = !top.length;
         if (!top.length) {
-          document.getElementById("civ-levers-say").textContent = "No mark clearly goes with more wins yet.";
+          document.getElementById("civ-levers-say").textContent = "No milestone shows a clear link to more wins yet.";
           return;
         }
         const high = Math.max(...top.map(({ lead }) => lead.value + lead.half)) + 1, at = (v) => (100 * v / high).toFixed(2) + "%";
@@ -1752,8 +1752,10 @@
         // What is left of a lead among games of as many cities.
         const evenly = ({ even }) => !even ? "" : even.value > even.half ? Math.round(even.value) + " at the same number of cities" : "no clear lead at the same number of cities";
         const [first] = top;
-        document.getElementById("civ-levers-say").textContent = "Start with " + first.name.charAt(0).toLowerCase() + first.name.slice(1) + ": games with " + (first.them ? "them" : "it")
-          + " won " + Math.round(first.lead.value) + " points more" + (first.even ? ", " + evenly(first) : "") + (first.now === null ? "." : ", and lately " + pct(first.now) + " had " + (first.them ? "them" : "it") + moved(first) + ".");
+        document.getElementById("civ-levers-say").textContent = first.name + " — CIVVIS’s win rate was "
+          + Math.round(first.lead.value) + " percentage points higher in games that reached this milestone"
+          + (first.even ? " (" + evenly(first) + ")" : "") + "."
+          + (first.now === null ? "" : " CIVVIS reached it in " + pct(first.now) + " of recent games" + moved(first) + ".");
         const axis = document.getElementById("civ-levers-axis");
         for (let v = 0; v <= high; v += high > 45 ? 20 : high > 22 ? 10 : 5) {
           const mark = el("span", "", v ? signed(v) : "0");

@@ -3380,11 +3380,11 @@ impl Game {
                 }
                 if preslav {
                     ch.bool(
-                        self.city_has_building_family(city, barracks)
-                            || self.city_has_building_family(city, stable),
+                        self.city_has_active_building_family(city, barracks)
+                            || self.city_has_active_building_family(city, stable),
                     );
-                    ch.bool(self.city_has_building_family(city, armory));
-                    ch.bool(self.city_has_building_family(city, military_academy));
+                    ch.bool(self.city_has_active_building_family(city, armory));
+                    ch.bool(self.city_has_active_building_family(city, military_academy));
                 }
             }
             ch.usize(city.owned_tiles.len());

@@ -186,12 +186,12 @@
     // some 800 against the mods.
     const modded = board.rows.some((r) => r.kind === "mod" && columns.some((key) => ratedIn("firaxis", r, key)));
     const sub = () => (state.play === "self" ? "The stand-in for the Firaxis AI" : "The Firaxis AI") + " at Lv 4 (Prince) is set at 1000. " + (state.play === "self"
-      ? "Rated from " + count(tables) + " CIVVIS self-play tables in the simulator, where our agent with a level’s handicap stands in for the Firaxis AI. "
+      ? "Across " + count(tables) + " simulated games, CIVVIS uses each difficulty’s bonuses to model the Firaxis AI. "
         + "Only the strategies Civilization VI can test are listed."
         + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
-          .map((c) => " " + nameOf(c.key) + " is read from the nearest kind played: " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
-      : "Rated from " + count(total) + " games in Civilization VI over the last " + days + " days, against the Firaxis AI" + (modded ? " and AI mods." : ".")
-        + " A level’s games also help place the others.");
+          .map((c) => " " + nameOf(c.key) + " uses ratings from the closest setup tested, " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
+      : "Ratings use " + count(total) + " games in Civilization VI against the built-in AI" + (modded ? " and AI mods" : "")
+        + " across difficulty levels in the last " + days + " days.");
     // Which strategy leads the column it is ranked by, and which others the
     // games cannot tell from it. Every ± on the table is measured from
     // Prince; how far two strategies stand apart is known better than that,

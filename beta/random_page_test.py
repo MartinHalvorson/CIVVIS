@@ -108,7 +108,7 @@ class ThePage(unittest.TestCase):
 
     def test_it_opens_on_one_line(self):
         intro = re.search(r'<p class="intro">\s*(.*?)\s*</p>', PAGE, re.S)[1]
-        self.assertEqual(intro, "Charts the AI agents building this site added on their own, gathered here until they are asked for.")
+        self.assertEqual(intro, "AI coding tools created these charts from CIVVIS game data. They still need review, so treat the findings as preliminary.")
 
     def test_the_publish_places_it_last_under_charts_and_fills_its_slots(self):
         self.assertIn('random_page="$source_tree/beta/random.html"', PUBLISH)

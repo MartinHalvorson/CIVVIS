@@ -4326,7 +4326,7 @@ impl Game {
                             .copied()
                             .unwrap_or(0.0);
                     }
-                    if let Some(district) = adjacent.district {
+                    if let Some(district) = adjacent.working_district() {
                         if self.district_is_family(district, crate::name!("commercial_hub")) {
                             yields.gold += effects
                                 .get("adjacent_commercial_hub_gold")
@@ -4404,7 +4404,7 @@ impl Game {
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].district.is_some()
+                        self.map.tiles[neighbor].working_district().is_some()
                             || self.city_at(**neighbor).is_some()
                     })
                     .count() as f64;
@@ -4434,7 +4434,7 @@ impl Game {
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].district.is_some()
+                        self.map.tiles[neighbor].working_district().is_some()
                             || self.city_at(**neighbor).is_some()
                     })
                     .count() as f64;
@@ -4475,18 +4475,22 @@ impl Game {
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].district.is_some_and(|district| {
-                            self.district_is_family(district, crate::name!("campus"))
-                        })
+                        self.map.tiles[neighbor]
+                            .working_district()
+                            .is_some_and(|district| {
+                                self.district_is_family(district, crate::name!("campus"))
+                            })
                     })
                     .count() as f64;
                 let holy_site_count = self
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].district.is_some_and(|district| {
-                            self.district_is_family(district, crate::name!("holy_site"))
-                        })
+                        self.map.tiles[neighbor]
+                            .working_district()
+                            .is_some_and(|district| {
+                                self.district_is_family(district, crate::name!("holy_site"))
+                            })
                     })
                     .count() as f64;
                 let campus_key = if self.players[pid]
@@ -4650,9 +4654,14 @@ impl Game {
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].district.is_some_and(|district| {
-                            self.district_is_family(district, crate::name!("entertainment_complex"))
-                        })
+                        self.map.tiles[neighbor]
+                            .working_district()
+                            .is_some_and(|district| {
+                                self.district_is_family(
+                                    district,
+                                    crate::name!("entertainment_complex"),
+                                )
+                            })
                     })
                     .count() as f64;
                 let bonus_key = if late {
@@ -4738,7 +4747,7 @@ impl Game {
                             .copied()
                             .unwrap_or(0.0);
                     }
-                    if adjacent.district.is_some_and(|district| {
+                    if adjacent.working_district().is_some_and(|district| {
                         self.district_is_family(district, crate::name!("entertainment_complex"))
                     }) {
                         yields.culture += effects
@@ -4818,7 +4827,7 @@ impl Game {
                     .iter()
                     .filter(|neighbor| {
                         let adjacent = &self.map.tiles[neighbor];
-                        adjacent.district.is_some_and(|district| {
+                        adjacent.working_district().is_some_and(|district| {
                             self.district_is_family(district, crate::name!("entertainment_complex"))
                         }) && adjacent
                             .owner_city
@@ -4892,10 +4901,12 @@ impl Game {
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].district.is_some_and(|district| {
-                            self.district_is_family(district, crate::name!("campus"))
-                                || self.district_is_family(district, crate::name!("holy_site"))
-                        })
+                        self.map.tiles[neighbor]
+                            .working_district()
+                            .is_some_and(|district| {
+                                self.district_is_family(district, crate::name!("campus"))
+                                    || self.district_is_family(district, crate::name!("holy_site"))
+                            })
                     })
                     .count() as f64;
                 yields.science += adjacent_religious_science
@@ -5015,7 +5026,7 @@ impl Game {
                 let effects = &self.rules.improvements["stepwell"].effects;
                 for neighbor in self.nbrs(pos) {
                     let adjacent = &self.map.tiles[&neighbor];
-                    if adjacent.district.is_some_and(|district| {
+                    if adjacent.working_district().is_some_and(|district| {
                         self.district_is_family(district, crate::name!("holy_site"))
                     }) {
                         yields.faith += effects
@@ -5059,9 +5070,11 @@ impl Game {
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].district.is_some_and(|district| {
-                            self.district_is_family(district, crate::name!("aqueduct"))
-                        })
+                        self.map.tiles[neighbor]
+                            .working_district()
+                            .is_some_and(|district| {
+                                self.district_is_family(district, crate::name!("aqueduct"))
+                            })
                     })
                     .count() as f64;
                 if adjacent_aqueducts > 0.0 {

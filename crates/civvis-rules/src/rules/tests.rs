@@ -667,10 +667,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // civilizations lose their code names, which move to `source`.
     // 2026-12-25: Tegh, a Nihang's promotion, is for a Nihang that is flanked and
     // not for one that flanks.
+    // 2026-12-25: words only: 53 promotions and the 13 governments get their
+    // description, and the beliefs' begin with a capital.
     // 2026-12-25: Phoenicia's Move Capital, which had no row.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b7dd65f0369e9b16"
+        "fnv1a64:ec4689cadf902d4e"
     );
 }
 

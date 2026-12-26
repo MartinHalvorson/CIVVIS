@@ -13,6 +13,8 @@
 
 use super::*;
 
+mod league;
+
 impl Game {
     /// Begin a military conquest. Ownership changes immediately so the melee
     /// unit can enter, but victory and elimination are deferred until the
@@ -230,6 +232,9 @@ impl Game {
         {
             let city = self.cities.get_mut(&cid).unwrap();
             city.owner = new_owner;
+            for held in &city.owned_tiles {
+                self.map.tiles.get_mut(held).unwrap().still_walked = false;
+            }
             // Its Palace went with the old owner; one that comes back is new.
             city.ruined.remove(&crate::name!("palace"));
             city.queue.clear();
@@ -687,6 +692,7 @@ impl Game {
         if self.players[pid].is_minor && self.city_can_be_razed_by(pid, &self.cities[&cid]) {
             return Err("city-states must raze captured cities when possible".into());
         }
+        self.note_league_city_state_keep(pid, cid, defeated);
         let city = self.cities.get_mut(&cid).unwrap();
         city.captured_from = None;
         city.held_before = None;
@@ -719,7 +725,7 @@ impl Game {
         for position in &city.owned_tiles {
             if let Some(tile) = self.map.tiles.get_mut(position) {
                 if tile.owner_city == Some(cid) {
-                    tile.owner_city = None;
+                    tile.change_hands(None);
                 }
             }
         }
@@ -844,6 +850,9 @@ impl Game {
         {
             let city = self.cities.get_mut(&cid).unwrap();
             city.owner = original_owner;
+            for held in &city.owned_tiles {
+                self.map.tiles.get_mut(held).unwrap().still_walked = false;
+            }
             // Its Palace went with the old owner; one that comes back is new.
             city.ruined.remove(&crate::name!("palace"));
             city.captured_from = None;
