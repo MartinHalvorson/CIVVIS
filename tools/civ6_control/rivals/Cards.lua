@@ -349,7 +349,7 @@ local function betterCards(player, culture, job)
     return clear, add
 end
 
-local function chooseCards(id, job)
+local function cardWindow(id)
     local player = Players[id]
     if not eligible(player) then return end
     local culture = player:GetCulture()
@@ -368,6 +368,49 @@ local function chooseCards(id, job)
     if read(culture, "CivicCompletedThisTurn") ~= true then
         local open = read(culture, "GetNumPolicySlotsOpen")
         if type(open) ~= "number" or open <= 0 then return end
+    end
+    return player, culture
+end
+
+-- The gameplay callback can see the previous turn's deck. In Single Player
+-- the rival's own policy changes reach the UI before PlayerTurnActivated
+-- (UnitFlagManager.lua:2044). By deactivation a request is already too late.
+-- Carry only the seat's intent across that gap. A card can have changed
+-- slots, so even a partial update of the old deck can leave an empty slot.
+local pendingCards, activatedCards = {}, {}
+local function onCardTurn(id)
+    if type(id) ~= "number" then return end
+    local turn = Game.GetCurrentGameTurn()
+    local pending = pendingCards[id]
+    pendingCards[id], activatedCards[id] = nil, turn
+    if not pending or pending.turn ~= turn then return end
+    local player, culture = cardWindow(id)
+    if not player or read(player, "IsTurnActive") ~= true then return end
+    local clear, add = betterCards(player, culture, pending.job)
+    if clear then culture:RequestPolicyChanges(clear, add) end
+end
+
+local waitForCards = false
+if civvisGame and not GameConfiguration.IsAnyMultiplayer() and Events and Events.PlayerTurnActivated then
+    waitForCards = pcall(function()
+        Events.PlayerTurnActivated.Add(function(id)
+            local ok, why = pcall(onCardTurn, id)
+            if not ok then print("CIVVIS AI fix could not choose cards", id, tostring(why)) end
+        end)
+    end)
+end
+
+local function chooseCards(id, job, turn)
+    pendingCards[id] = nil
+    local player, culture = cardWindow(id)
+    if not player then return end
+    -- Even a deck we would keep can change before activation. Score it
+    -- just once, when we can act. At the first seat the UI turn can still
+    -- be one behind, so use the turn passed by gameplay for the hand-off.
+    if waitForCards and type(turn) == "number" and activatedCards[id] ~= turn
+        and player.IsTurnActive and read(culture, "GetNumPolicySlotsOpen") == 0 then
+        pendingCards[id] = {turn = turn, job = job}
+        return
     end
     local clear, add = betterCards(player, culture, job)
     if clear then culture:RequestPolicyChanges(clear, add) end
