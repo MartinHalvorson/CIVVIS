@@ -62,6 +62,37 @@ local function buildOrder(row, kind)
         [CityOperationTypes.PARAM_QUEUE_DESTINATION_LOCATION] = 0}
 end
 
+-- A completed Terrestrial Laser Station adds five Power demand. Its speed
+-- bonus lasts only while this city is powered. Industrial Zone Logistics
+-- supplies all the Power while active (Expansion2_Projects.xml:59,127-133,
+-- 193-201). Keep it running if it is the only reason the lights are on.
+local function powerLasers(city, queue, current, zone)
+    local power = read(city, "GetPower")
+    if not (zone and power and GameInfo.Buildings_XP2) then return false end
+    local active = current == zone.Hash
+    local full = read(power, "IsFullyPowered")
+    local project = read(power, "IsFullyPoweredByActiveProject")
+    if not (full == false and project == false or active and full == true and project == true) then return false end
+    local required = read(power, "GetRequiredPower")
+    local free = read(power, "GetFreePower")
+    local temporary = read(power, "GetTemporaryPower")
+    if not (required and free and temporary) then return false end
+    if required < 5 or free < 0 or temporary < 0 or free + temporary >= required then return false end
+
+    -- Count even pillaged buildings against the demand. Only an extra five
+    -- beyond that upper bound is evidence for a station in this city.
+    local buildings, load, known = city:GetBuildings(), 0, false
+    for row in GameInfo.Buildings_XP2() do
+        if (row.RequiredPower or 0) > 0 then
+            local info = GameInfo.Buildings[row.BuildingType]
+            if not info then return false end
+            known = true
+            if buildings:HasBuilding(info.Index) then load = load + row.RequiredPower end
+        end
+    end
+    return known and required >= load + 5 and (active or canMake(queue, zone))
+end
+
 -- Gathering Storm's coastal warning, available on a player's own plots
 -- (SettlerWarningIconManager.lua:65-72). A higher band floods later. A dry
 -- or protected site is preferable to any of them for a Spaceport.
@@ -708,8 +739,13 @@ local function directCities(id, lane, job, support)
         if job == "LASER" then
             for _, name in ipairs(laserStations) do
                 local row = GameInfo.Projects[name]
-                if row and current == row.Hash then break end
-                if row and canMake(queue, row) then order = buildOrder(row, "PROJECT") break end
+                if row and (current == row.Hash or canMake(queue, row)) then
+                    if name == "PROJECT_TERRESTRIAL_LASER" and powerLasers(city, queue, current, zone)
+                        and (current ~= row.Hash or canMake(queue, row)) then row = zone end
+                    taken[city:GetID()] = true
+                    if current ~= row.Hash then order = buildOrder(row, "PROJECT") end
+                    break
+                end
             end
         end
         local here = city:GetID() == site
