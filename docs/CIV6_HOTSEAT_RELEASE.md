@@ -95,7 +95,7 @@ Each new item still needs a subscribed play test of its own.
    - **Windows** SmartScreen says "Windows protected your PC": choose
      *More info* then *Run anyway*. Expected, not measured.
      **Microsoft Defender** finds nothing in the app. Measured on 2026-12-26 on
-     GitHub's Windows runners, x86-64 and ARM, on the published `4f76a9fa0`
+     GitHub's Windows runners, x86-64 and ARM, on the published `3c08742a9`
      with that day's signatures and the cloud check on: the zip and the
      unpacked folder are clean, and with live protection on a fresh copy
      passes 12 of 12 and keeps every file. Each build is scanned the same way
