@@ -132,15 +132,16 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
     steps:
-      # Without the evidence archives, 1.8 GB that nothing here opens: 40 to
-      # 56 s of a job on these machines.
+      # The app ships its guide. Leave out the website and the rest of
+      # the reports and archives on all three builders.
       - uses: actions/checkout@v4
         with:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
-            !/docs/eval/
-            !/docs/gene_screens/
+            !/beta/
+            !/docs/
+            /docs/CIV6_HOTSEAT_RELEASE.md
       # The decider for a bundle check is the release profile without its
       # single-unit LTO pass, minutes instead of tens. One that is released is
       # built with the full profile, as Cargo.toml says it.
@@ -480,9 +481,11 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+      # The verified archives are all this job reads. Give gh the repository
+      # directly so it can publish without checking out the source again.
+      GH_REPO: ${{ github.repository }}
       TAG: hotseat
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: civvis-hotseat-*
