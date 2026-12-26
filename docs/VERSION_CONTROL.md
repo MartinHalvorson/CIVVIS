@@ -1110,6 +1110,12 @@ the clock. Ship useful work through `ship` and review obsolete work for
 closure. The timer never merges, closes or edits a PR. It closes its own issue
 when the queue clears and reopens it when the next PR needs review.
 
+The same issue lists the open reports from people, by number: those from the
+site's form (`from-site`) and those written with somebody's own account. The
+form files through the owner's account, and GitHub tells nobody of what they
+did themselves, so the workflow answers each new one once; that comment is how
+the owner hears of it.
+
 Both `cargo-test` and `collaboration-policy` are required checks. The latter
 rejects ambiguous branch names, missing or mismatched machine/agent identity,
 changes outside claimed paths, undeclared file overlap with another open PR,

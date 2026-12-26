@@ -7023,7 +7023,7 @@ impl Game {
         let Some(spec) = self.rules.projects.get(project) else {
             return BTreeMap::new();
         };
-        let progress = self.game_progress_ratio(pid);
+        let percent = self.game_progress_percent(pid);
         spec.completion_gpp
             .iter()
             .map(|(kind, base_points)| {
@@ -7033,7 +7033,7 @@ impl Game {
                 let points = if self.congress_effect_active("patronage", "B", kind) {
                     0.0
                 } else {
-                    (base_points * (1.0 + 7.0 * progress)).floor()
+                    (base_points * (100.0 + 7.0 * percent) / 100.0).floor()
                 };
                 (kind.clone(), points)
             })

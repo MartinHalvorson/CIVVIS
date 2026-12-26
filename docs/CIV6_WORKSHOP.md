@@ -33,9 +33,11 @@ religion opening instead.
 
 The [full CIVVIS engine](#the-full-engine-in-single-player) can play
 these opponents when the free CIVVIS app is open beside Gathering Storm.
-With the app, the default lineup and named strategies use the site's
-Rust planners. Without it, Civ VI runs the mod's Lua playbooks and
-handles combat. Start a new game to change your lineup.
+The current app uses the site's Rust planners for every CIVVIS lineup.
+If Steam still shows version 9, leave **Choose AI** on **CIVVIS - Mixed
+AI Strategies** to play against the site's specialists. With just the
+mod, Civ VI runs the Lua playbooks and handles combat. Start a new game
+to change your lineup.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -930,9 +932,16 @@ The worker writes its name and deployment settings to the seat's
 `planner.log` when starting in quiet mode. Check for the source
 `strategies::planner_named` and the requested ID. A binary that cannot
 confirm this interface leaves the civvis.ai lineup to the mod. Earlier
-choices retain their fallback for older binaries. Mixed, Strongest
-and split tables retain the live engine's additional settings for each
-victory. The standalone scripts work without the app.
+choices retain their fallback for older binaries. The standalone scripts
+work without the app.
+
+**Mixed, Strongest and CIVVIS + Firaxis.** The app keeps each mode's
+assignment rules and honors saved goals when the mod supplies them.
+For each CIVVIS opponent it runs the matching site strategy. For example,
+a Science opponent gets MoonshotMaven and a Culture opponent gets TouristTrap.
+An adaptive opponent gets JackOfAllTrades. This also works with version 9,
+which sends the game seed and lineup but has no saved-goal handoff.
+Firaxis keeps its own seats.
 
 **Strongest with the app.** With five computer opponents and all five specialist
 victories open, the app gives one rival Culture, one Religion and three Science.

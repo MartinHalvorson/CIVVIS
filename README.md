@@ -14,7 +14,7 @@ CIVVIS has won on Deity (Lv 8) across all six victory types ([Lv 8 Wins Playlist
 [**CIVVIS AI fix on the Steam Workshop**](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) ([docs](docs/CIV6_WORKSHOP.md)) packages five
 CIVVIS strategies as normal single-player computer opponents inside Civ VI (public beta).
 
-**Desktop Hot Seat** runs the full CIVVIS engine and plays individual turns.
+**The CIVVIS app** for Mac and Windows runs the full CIVVIS engine beside Civ 6 and plays every turn itself. Choose **Single Player** to have it play your computer opponents in a normal game, or play against it in **Hot Seat**. It has played whole games on a Mac. Windows support is newer: the longest game so far ran to turn 57.
 
 It's not a polished process yet but roughly:
 1. Buy or make sure you already own Civ 6 with Gathering Storm (to support the original team).

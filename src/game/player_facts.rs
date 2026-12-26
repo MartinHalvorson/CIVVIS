@@ -97,7 +97,7 @@ struct Learning {
     civics: NameSet,
     /// The latest era of any of them.
     era: usize,
-    /// [`Game::game_progress_ratio`].
+    /// [`Game::game_progress_percent`].
     progress: f64,
     /// [`Game::knowledge_key`].
     key: u64,
@@ -121,7 +121,7 @@ impl Learning {
             techs: techs.clone(),
             civics: civics.clone(),
             era: tech_eras.chain(civic_eras).max().unwrap_or(0),
-            progress: (100.0 * progress).floor() / 100.0,
+            progress: (100.0 * progress).floor(),
             key: [techs, civics].into_iter().fold(0, |key, known| {
                 let key = (key ^ known.len() as u64).key_mix();
                 let ids = known.iter().map(|name| u64::from(name.id()));
@@ -270,6 +270,14 @@ impl Game {
     /// civilization's farther-advanced tree, truncated to a whole percent.
     #[inline]
     pub(super) fn game_progress_ratio(&self, pid: usize) -> f64 {
+        self.game_progress_percent(pid) / 100.0
+    }
+
+    /// [`Self::game_progress_ratio`] as the whole percent it is. A price that is cut to a
+    /// whole number multiplies by this one: 58 times 14 is exact and 0.58 times 14 is a
+    /// little under, which took 1 off the project that costs 114 there.
+    #[inline]
+    pub(super) fn game_progress_percent(&self, pid: usize) -> f64 {
         self.player_facts(pid, |facts| facts.learning.progress)
             .unwrap_or(0.0)
     }
