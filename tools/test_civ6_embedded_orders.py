@@ -47,6 +47,16 @@ class Transport(unittest.TestCase):
             with self.assertRaises(ValueError):
                 worker.tsv_orders(invalid, stamp)
 
+    def test_count_actions_with_subject_zero_and_reject_incomplete_orders(self):
+        unit = dict(kind="unit", subject=0, verb="MOVE_TO")
+        city = dict(kind="produce", subject=0, verb="UNIT_BUILDER")
+        self.assertEqual(worker.order_counts([unit, city, unit, {"kind": "order_failed"}]),
+                         {"unit": 2, "produce": 1, "order_failed": 1})
+        for order in (unit, city):
+            for field in ("subject", "verb"):
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    worker.order_counts([dict(order, **{field: None})])
+
     def test_build_tracks_the_decider_and_genome_sources(self):
         sources = worker.inputs()
         self.assertEqual(sources, sorted(set(sources)))
@@ -126,7 +136,10 @@ class RealWorker(unittest.TestCase):
         native = Path(os.environ.get("CIVVIS_NATIVE_ORDERS", worker.NATIVE))
         compared = worker.verify(self.wasm, native, worker.FIXTURE, [], 0, "tsv")
         self.assertGreaterEqual(len(compared), 8)
-        self.assertTrue(all(stats["replans"] and stats["orders"] for stats in compared.values()))
+        for stats in compared.values():
+            self.assertTrue(stats["replans"])
+            self.assertEqual(stats["orders"], sum(stats["by_kind"].values()))
+            self.assertTrue({"unit", "produce"} <= stats["by_kind"].keys())
 
     def test_duplicate_and_wrong_seat_rejected_and_reset_matches_fresh_instance(self):
         ((q, data), (q2, more)) = worker.frames(worker.FIXTURE, 2)

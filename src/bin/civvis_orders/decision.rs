@@ -239,6 +239,7 @@ impl<'a> Turn<'a> {
         // of sight of it. See `Game::rival_unit_sight`.
         planned.mark_observed_by(0);
         let friend_gift = set_the_gift_aside(ai, mirror, state, &mut planned);
+        ai.hold_lane_alliances(!state.seat.computer);
         ai.native_plan_for_space_people(&mut planned, state);
         if let Some((deadline, late)) = &late_pads {
             ai.native_plan_skips_late_first_pads(&mut planned, *deadline, late);
@@ -567,7 +568,7 @@ impl Turn<'_> {
     /// in the batch. Returns whether the army's upgrade material was asked for.
     fn bargain(&mut self, plan: Option<&PlanReport>) -> bool {
         let facts = plan_facts(plan);
-        self.hold_alliances(facts);
+        self.hold_alliances();
         let (mirror, state) = (self.mirror, self.state);
         let ai = &*self.ai;
         let (orders, notes) = (&mut self.orders, &mut self.notes);
@@ -599,7 +600,7 @@ impl Turn<'_> {
         material
     }
 
-    fn hold_alliances(&mut self, facts: Option<(&str, Option<&str>)>) {
+    fn hold_alliances(&mut self) {
         // `military-alliance-shield-2`: the host player and the type its ask went to.
         let ask = self.ai.military_alliance_shield_ask();
         let shield = ask.and_then(|(partner, kind)| {
@@ -611,8 +612,8 @@ impl Turn<'_> {
         let held = if self.state.seat.computer {
             0
         } else {
-            let allies = self.ai.seat_allies_armed();
-            drop_off_lane_alliances(facts, allies, shield, &mut self.orders)
+            let crosses = self.ai.lane_alliances_cross(&self.mirror.game);
+            drop_off_lane_alliances(crosses, shield, &mut self.orders)
         };
         self.note("alliance_hold:off_lane", held);
     }

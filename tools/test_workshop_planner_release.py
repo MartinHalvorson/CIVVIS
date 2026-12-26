@@ -69,7 +69,8 @@ class Package(unittest.TestCase):
             scores = {}
             for e in release.EVENTS:
                 stamps = [h for h, _ in release.worker.frames(e, 0)]
-                scores[e.name] = {name: dict(frames=len(stamps), orders=3, replans=sum(h["frame"] > 0 for h in stamps))
+                scores[e.name] = {name: dict(frames=len(stamps), orders=3, replans=sum(h["frame"] > 0 for h in stamps),
+                                             by_kind={"unit": 1, "produce": 1, "order_verified": 1})
                                   for name in release.plans(roster, sql, solo.planner_lanes())}
             return PAGES, {"roster": roster, "sha256": release.checksums(PAGES), "replay": scores}
 
@@ -77,7 +78,14 @@ class Package(unittest.TestCase):
             a = release.certified()
             self.assertEqual(a, release.certified())
             coverage = a[1]["replay"][release.EVENTS[0].name]
-            coverage[next(iter(coverage))]["frames"] -= 1
+            row = coverage[next(iter(coverage))]
+            for bad in (None, {"order_verified": 3}, {"unit": 3}, {"produce": 3},
+                        {"unit": 1, "produce": 2, "combat_policy": 1}, {"unit": 3, "produce": 0},
+                        {"unit": -1, "produce": 4}, {"unit": True, "produce": 2}):
+                with self.subTest(bad=bad), patch.dict(row, by_kind=bad):
+                    with self.assertRaisesRegex(ValueError, "coverage"):
+                        release.validate_replay(a[1], list(coverage))
+            row["frames"] -= 1
             with self.assertRaisesRegex(ValueError, "coverage"):
                 release.validate_replay(a[1], list(coverage))
             self.assertEqual(build.call_count, 1)
@@ -101,6 +109,14 @@ class Package(unittest.TestCase):
             self.assertEqual(release.CACHE.read_bytes(), old)
 
             key.write_text("two")
+            last = b[1]["replay"][release.EVENTS[-1].name]
+            with patch.dict(last[next(iter(last))], by_kind={"combat_policy": 3}):
+                with zipfile.ZipFile(release.CACHE, "w") as z:
+                    z.writestr("receipt.json", json.dumps(b[1]))
+                    for name, body in PAGES.items():
+                        z.writestr(name, body)
+                with self.assertRaisesRegex(ValueError, "coverage"):
+                    release.certified()
             with zipfile.ZipFile(release.CACHE, "w") as z:
                 z.writestr("receipt.json", json.dumps(b[1]))
                 for name, body in PAGES.items():

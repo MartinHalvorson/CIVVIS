@@ -75,6 +75,24 @@ HOTSEAT_RELEVANT_PATHS: tuple[str, ...] = (
     "tools/fixtures/hotseat_selfcheck_events.jsonl",
     "tools/civ6_control",
     ".github/workflows/hotseat-bundle.yml",
+    # The frozen harness carries these lists and the native civvis_orders
+    # executable. A tactics-only change need not change the picker or genome.
+    *(path.relative_to(pack.REPO).as_posix() for path in pack.DEPLOY),
+    ":(glob)deploy/lane-force-on/*.txt",
+    "Cargo.toml", "Cargo.lock", "build.rs",
+    "src/strategies.rs",
+    *(path for module in (
+        "ai", "trade_decider", "mirror", "bin/civvis_orders",
+        "game/combat", "game/combat_forecast", "game/movement", "game/pathfinding",
+        "game/strength_reach", "game/leader_combat", "game/leader_reach",
+    ) for path in (f"src/{module}.rs", f":(glob)src/{module}/**/*.rs")),
+    # Keep test fixtures, simulated rivals, unrelated programs and the
+    # WebAssembly-only worker out of the desktop release count.
+    ":(exclude,glob)src/**/tests/**", ":(exclude,glob)src/**/tests.rs",
+    ":(exclude,glob)src/**/*_tests.rs", ":(exclude,glob)src/**/test_*.rs",
+    ":(exclude)src/bin/civvis_orders/embedded.rs",
+    ":(exclude)src/mirror/embedded_history.rs", ":(exclude)src/mirror/embedded_history",
+    ":(exclude)src/mirror/embedded_search.rs",
 )
 
 _SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -649,7 +667,7 @@ def _git_output(
     run: Callable[..., Any],
 ) -> subprocess.CompletedProcess[str]:
     try:
-        return run(["git", "-C", str(cwd), *args], capture_output=True, text=True, timeout=30)
+        return run(["git", "-C", str(cwd), *args], capture_output=True, encoding="utf-8", timeout=30)
     except (OSError, subprocess.SubprocessError) as err:
         raise GateError(f"git {' '.join(args)} failed: {err}") from err
 
@@ -916,6 +934,29 @@ def check_workflow_parity(
     }
 
 
+def _drift_paths(published: str, head: str, repo_root: Path, run: Callable) -> tuple[str, ...]:
+    """Ignore report-only screen rotations in an otherwise identical Rust registry."""
+    registry = "src/ai/advanced/genes.rs"
+    # The registry and DEPLOYMENT_GENOME, including all operator settings,
+    # are compiled into the worker. Only the two measurement arrays are
+    # reporting data. Unknown formats and file additions/deletions count.
+    bodies = []
+    for revision in (published, head):
+        result = _git_output(["show", f"{revision}:{registry}"], cwd=repo_root, run=run)
+        if result.returncode:
+            return HOTSEAT_RELEVANT_PATHS
+        body, count = re.subn(
+            r"(?ms)^(pub\(super\) const (?:BATCH_COLUMNS|VERDICTS): [^\n]+ = &\[\n).*?^\];$",
+            r"\1];", result.stdout,
+        )
+        if count != 2:
+            return HOTSEAT_RELEVANT_PATHS
+        bodies.append(body)
+    if bodies[0] == bodies[1]:
+        return (*HOTSEAT_RELEVANT_PATHS, f":(exclude){registry}")
+    return HOTSEAT_RELEVANT_PATHS
+
+
 def audit_revision_freshness(
     published_sha: str | None,
     *,
@@ -1017,13 +1058,15 @@ def audit_revision_freshness(
     if ahead_res.returncode == 0 and (ahead_res.stdout or "").strip().isdigit():
         commits_ahead = int(ahead_res.stdout.strip())
 
+    paths = _drift_paths(full_published, head_sha, repo_root, run)
     hs_res = _git_output(
-        ["rev-list", "--count", f"{full_published}..{head_sha}", "--", *HOTSEAT_RELEVANT_PATHS],
+        ["rev-list", "--count", f"{full_published}..{head_sha}", "--", *paths],
         cwd=repo_root,
         run=run,
     )
-    if hs_res.returncode == 0 and (hs_res.stdout or "").strip().isdigit():
-        hotseat_behind = int(hs_res.stdout.strip())
+    if hs_res.returncode != 0 or not (hs_res.stdout or "").strip().isdigit():
+        raise GateError("could not count unshipped companion changes")
+    hotseat_behind = int(hs_res.stdout.strip())
 
     limit = max(1, int(max_commits))
     log_res = _git_output(
@@ -1034,7 +1077,7 @@ def audit_revision_freshness(
             "--format=%H%x1f%cI%x1f%s",
             f"{full_published}..{head_sha}",
             "--",
-            *HOTSEAT_RELEVANT_PATHS,
+            *paths,
         ],
         cwd=repo_root,
         run=run,
@@ -1125,7 +1168,7 @@ def audit_revision_freshness(
     if hotseat_behind and hotseat_behind > 0:
         errors.append(
             f"published release {full_published[:10]} lags {resolved_ref} ({head_sha[:10]}) by "
-            f"{commits_behind} total commits ({hotseat_behind} touching Hot Seat bundle/harness/mod paths)"
+            f"{commits_behind} total commits ({hotseat_behind} touching Hot Seat planner, bundle, harness or mod paths)"
         )
 
     if not is_ancestor:
