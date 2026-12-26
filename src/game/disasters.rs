@@ -915,6 +915,9 @@ impl Game {
         let setting = self.disaster_intensity() as usize;
         let degrees = self.degrees_of_warming();
         let map_size = self.map.tiles.len() as f64 / STANDARD_MAP_TILES;
+        // Whole tenths, cut before the warming and after it. 1e-9 keeps
+        // 25.999… from losing one.
+        let cut = |tenths: f64| (tenths + 1e-9).floor();
         for (class, spec) in self.rules.disasters.iter() {
             if !Self::script_disaster_allowed(self.map_script, class) {
                 continue;
@@ -930,9 +933,6 @@ impl Game {
                             FIRST_STRIKE_BOOST
                         }
                     });
-                    // Whole tenths, cut before the warming and after it. 1e-9
-                    // keeps 25.999… from losing one.
-                    let cut = |tenths: f64| (tenths + 1e-9).floor();
                     let cool = cut(10.0 * occurrences * count);
                     let warming = cool * spec.warming(severity) * degrees;
                     let per_game = (cool + cut(warming.abs()).copysign(warming)) / 10.0;
@@ -960,6 +960,17 @@ impl Game {
                 slice(Some(&place), row.unwrap_or(&shipped));
             }
         }
+        // Meteors fall no oftener in a warm world.
+        let meteors = cut(10.0 * f64::from(self.meteor_showers_per_game()) * map_size);
+        if meteors > 0.0 {
+            wheel.push(DisasterSlice {
+                class: crate::name!("meteor_shower"),
+                severity: 1,
+                place: None,
+                plant: None,
+                per_game: meteors / 10.0,
+            });
+        }
         wheel
     }
 
@@ -984,8 +995,7 @@ impl Game {
     }
 
     /// Disasters draw from a turn-keyed stream of their own so that adding or
-    /// removing one never shifts the main RNG sequence — the same discipline
-    /// the meteor shower uses.
+    /// removing one never shifts the main RNG sequence.
     pub(super) fn disaster_rng(&self, class: &str, salt: u64) -> Rng {
         let mut key = 0xD15A_5732_0000_0000u64;
         for byte in class.as_bytes() {
@@ -1270,31 +1280,23 @@ impl Game {
         let Some(spec) = self.rules.disasters.get("drought").cloned() else {
             return;
         };
-        // The shipped drought targets open Grassland and Plains: no feature.
-        let sources: Vec<Pos> = self
-            .map
-            .tiles
-            .iter()
-            .filter(|(_, tile)| {
-                spec.terrains.contains(&tile.terrain) && tile.feature.is_none() && !tile.drought
+        // "Pick Drought Start Plot" (`5791e4` in the game's library) keeps the plots that
+        // could dry up with every plot around them, and draws one of those.
+        let radius = spec.radius(severity);
+        let whole = 1 + 3 * radius as usize * (radius as usize + 1);
+        let dries = |position: &Pos| self.a_drought_may_hold(&spec.terrains, *position);
+        let sources: Vec<Pos> = (self.map.tiles.keys().copied())
+            .filter(|source| dries(source))
+            .filter(|source| {
+                let ground = self.wdisk(*source, radius);
+                ground.len() == whole && ground.iter().all(dries)
             })
-            .map(|(position, _)| *position)
             .collect();
         if sources.is_empty() {
             return;
         }
         let source = sources[rng.below(sources.len())];
-        let tiles: Vec<Pos> = self
-            .wdisk(source, spec.radius(severity))
-            .into_iter()
-            .filter(|position| {
-                let tile = &self.map.tiles[position];
-                !self.rules.is_water(tile) && tile.feature.is_none()
-            })
-            .collect();
-        if tiles.is_empty() {
-            return;
-        }
+        let tiles = self.wdisk(source, radius);
         self.resolve_drought(&tiles, severity, rng);
         self.droughts.push(Drought {
             tiles,
@@ -1303,6 +1305,23 @@ impl Game {
         });
         self.tally_disaster("drought");
         self.note_disaster(source, "a drought set in".to_string());
+    }
+
+    /// Whether a drought may lie on `position` (`579108`): its own terrain, flat or Hills,
+    /// with no feature, no river along it, and no sea beside it.
+    fn a_drought_may_hold(&self, terrains: &[Name], position: Pos) -> bool {
+        self.map.get(position).is_some_and(|tile| {
+            terrains.contains(&tile.terrain)
+                && tile.feature.is_none()
+                && !tile.has_river()
+                && !self.plot_borders(position, |beside| self.makes_a_coast(beside))
+        })
+    }
+
+    /// The improvements a drought plunders, which nobody can build or repair while it lasts
+    /// (`573934`, asked by both orders).
+    pub(super) fn what_a_drought_plunders(&self) -> Option<&[Name]> {
+        Some(&self.rules.disasters.get("drought")?.improvements)
     }
 
     /// `RandomEvents.Duration`, which only a drought runs by the cost scale:
@@ -1322,6 +1341,13 @@ impl Game {
         self.droughts.retain(|drought| drought.ends > self.turn);
         for drought in expired {
             self.clear_drought(&drought.tiles);
+            // Another may still hold some of the same ground.
+            let lasting = self.droughts.iter().flat_map(|drought| &drought.tiles);
+            for position in lasting.filter(|position| drought.tiles.contains(position)) {
+                if let Some(tile) = self.map.tiles.get_mut(position) {
+                    tile.drought = true;
+                }
+            }
             if let Some(position) = drought.tiles.first().copied() {
                 self.note_disaster(position, "a drought ended".to_string());
             }
@@ -1330,8 +1356,10 @@ impl Game {
 
     /// Spawn one of the four terrain-bound storm systems.
     fn trigger_storm(&mut self, class: &str, severity: u8, rng: &mut Rng) {
-        // The game rolls its mild tornado and then makes none: not one in
-        // eleven recorded games, where its row asks for forty.
+        // The game rolls its mild tornado and then makes none: a storm of one
+        // plot asks for a start of no plots at all, which no plot is (library,
+        // `577cf8`). Not one in eleven recorded games, where its row asks for
+        // forty.
         if class == "tornado" && severity == 1 {
             return;
         }
@@ -1342,7 +1370,10 @@ impl Game {
             .map
             .tiles
             .iter()
-            .filter(|(_, tile)| spec.terrains.contains(&tile.terrain))
+            .filter(|(position, tile)| {
+                spec.terrains.contains(&tile.terrain)
+                    && (spec.hexes(severity) < 19 || self.a_great_storm_may_form(&spec, **position))
+            })
             .map(|(position, _)| *position)
             .collect();
         if sources.is_empty() {
@@ -1362,6 +1393,17 @@ impl Game {
         self.strike_storm(&storm, &spec);
         self.mark_storm(&storm, &spec);
         self.storms.push(storm);
+    }
+
+    /// Whether a storm of nineteen plots may start at `position`, ground of its
+    /// own: it asks for two such plots together, away from the map's edge. The
+    /// others ask for the one (library, `577cf8` and `57c4f4`).
+    fn a_great_storm_may_form(&self, spec: &DisasterSpec, position: Pos) -> bool {
+        let beside = self.map.neighbors(position);
+        beside.len() == 6
+            && beside
+                .iter()
+                .any(|at| spec.terrains.contains(&self.map.tiles[at].terrain))
     }
 
     /// The tiles a storm covers where it stands. The three of the small ones
@@ -1670,6 +1712,7 @@ impl Game {
         match slice.class.as_str() {
             "drought" => self.trigger_drought(severity, rng),
             "forest_fire" | "jungle_fire" => self.trigger_fire(&slice.class, rng),
+            "meteor_shower" => self.meteor_falls(rng),
             class => self.trigger_storm(class, severity, rng),
         }
     }

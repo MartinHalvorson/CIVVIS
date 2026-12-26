@@ -1762,7 +1762,7 @@ impl Game {
                     Some(idx) => &self.map.tiles.values().as_slice()[idx],
                     None => &self.map.tiles[&city.pos],
                 };
-                let mut c = self.workable_tile_yields_for_city_with_memo(
+                self.workable_tile_yields_for_city_with_memo(
                     city,
                     city.pos,
                     center_idx,
@@ -1772,10 +1772,7 @@ impl Game {
                     tile_memo_guard.as_mut(),
                     has_tile_adj,
                     cs_mask,
-                );
-                c.food = c.food.max(2.0);
-                c.production = c.production.max(1.0);
-                c
+                )
             }
         };
 

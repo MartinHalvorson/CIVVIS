@@ -545,6 +545,13 @@ impl Game {
             .unwrap_or(0)
     }
 
+    /// The era of `wonder` as `BOOST_TRIGGER_HAVE_WONDER_PAST_X_ERA` counts it, from 1 for
+    /// the Ancient era: Buttress's row says 2 and asks for a Classical Wonder, and Flight's
+    /// 5 for an Industrial one.
+    pub(super) fn wonder_boost_era(&self, wonder: &str) -> i64 {
+        self.wonder_era(wonder) as i64 + 1
+    }
+
     pub(super) fn repeatable_world_first_moment(
         &mut self,
         pid: usize,

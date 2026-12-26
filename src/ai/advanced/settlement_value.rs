@@ -555,14 +555,19 @@ impl AdvancedAi {
 
     /// Only the free center changes on founding. Keep the caller's tile
     /// reader so the full forecast still sees nearby natural wonders.
+    ///
+    /// The least a City Center has is of its own ground, so what `read` finds
+    /// beside it comes on top.
     fn founding_yields(
+        g: &Game,
         mut tile: crate::world::Tile,
         read: impl FnOnce(&crate::world::Tile) -> Yields,
     ) -> Yields {
         Game::prepare_city_center(&mut tile);
+        let ground = g.rules.tile_yields(&tile);
         let mut center = read(&tile);
-        center.food = center.food.max(2.0);
-        center.production = center.production.max(1.0);
+        center.food += (2.0 - ground.food).max(0.0);
+        center.production += (1.0 - ground.production).max(0.0);
         center
     }
 
@@ -706,7 +711,7 @@ impl AdvancedAi {
             Some(idx) => &map_tiles[idx],
             None => &g.map.tiles[&pos],
         };
-        let mut center = Self::founding_yields(*tile, |t| match center_idx {
+        let mut center = Self::founding_yields(g, *tile, |t| match center_idx {
             Some(idx) => {
                 self.site_work_yields_indexed(g, idx, t, map_tiles, rules_tbl, wonder_prox)
             }
@@ -1285,7 +1290,7 @@ impl AdvancedAi {
         };
         let tiles = g.map.tiles.values().as_slice();
         let tile = &tiles[index];
-        let mut center = Self::founding_yields(*tile, |t| g.rules.tile_yields(t));
+        let mut center = Self::founding_yields(g, *tile, |t| g.rules.tile_yields(t));
         center.add(g.desert_center_yields(pid, pos));
         let mut value = Self::PREFILTER_CENTER_WEIGHT * value_of(tile, center);
         let (fresh, coastal) = g.city_site_water(pid, pos);

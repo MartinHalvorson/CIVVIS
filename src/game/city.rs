@@ -421,6 +421,11 @@ impl CityYieldNames {
 /// rules add over Ecstatic. Its yields are Ecstatic's.
 const EUPHORIC_AMENITIES: i64 = 8;
 
+/// `YIELD_FOOD_CITY_TERRAIN_REPLACE` and `YIELD_PRODUCTION_CITY_TERRAIN_REPLACE`: the
+/// least the ground under a City Center pays.
+const CITY_CENTER_FOOD: f64 = 2.0;
+const CITY_CENTER_PRODUCTION: f64 = 1.0;
+
 const WYT_T_WATER: u8 = 1;
 const WYT_T_PASSABLE: u8 = 2;
 const WYT_T_COAST_OR_LAKE: u8 = 4;
@@ -1588,6 +1593,7 @@ struct AdjYieldMaskData {
     has_any_hacienda: bool,
     has_any_outback: bool,
     has_any_seastead: bool,
+    has_any_preserve: bool,
     bits: Vec<u64>,
     triggers: Vec<u32>,
 }
@@ -1655,6 +1661,11 @@ impl AdjYieldNeighborMask {
     #[inline]
     fn has_any_seastead(&self) -> bool {
         self.data.has_any_seastead
+    }
+
+    #[inline]
+    fn has_any_preserve(&self) -> bool {
+        self.data.has_any_preserve
     }
 }
 
@@ -1996,7 +2007,20 @@ impl Game {
             return Yields::default();
         }
         with_worked_yield_tables(&self.rules, |tables| {
-            self.paying_tile_yields_with_tables(tables, pos, None, tile, false, None, |_| {})
+            let mut yields = self.paying_tile_yields_with_tables(
+                tables,
+                pos,
+                None,
+                tile,
+                false,
+                false,
+                None,
+                |_| {},
+            );
+            if tile.drought {
+                self.apply_drought_food_penalty(tile, &mut yields);
+            }
+            yields
         })
     }
 
@@ -2013,6 +2037,12 @@ impl Game {
                 .copied()
                 .unwrap_or(false)
         })) || tile.improvement == Some(nazca_line)
+    }
+
+    #[inline]
+    fn is_a_preserve(&self, tile: &crate::world::Tile, names: &CityYieldNames) -> bool {
+        tile.district
+            .is_some_and(|district| self.district_is_family(district, names.preserve))
     }
 
     fn adj_yield_neighbor_mask(&self, tables: &WorkedYieldTables) -> Arc<AdjYieldNeighborMask> {
@@ -2041,6 +2071,7 @@ impl Game {
                         || (!data.has_any_hacienda && imp == Some(hacienda))
                         || (!data.has_any_outback && imp == Some(outback))
                         || (!data.has_any_seastead && imp == Some(seastead))
+                        || (!data.has_any_preserve && self.is_a_preserve(tile, names))
                     {
                         return false;
                     }
@@ -2059,8 +2090,8 @@ impl Game {
                     }
                     // When only a small set of tiles was written since `cached`,
                     // inspect only those tiles; if none toggled `feature_has_adj`,
-                    // `nazca_line`, `hacienda`, `outback_station`, or `seastead`,
-                    // reuse the existing bitset without scanning the whole map.
+                    // `nazca_line`, `hacienda`, `outback_station`, `seastead` or a
+                    // Preserve, reuse the existing bitset without scanning the whole map.
                     if let Some(written) =
                         self.map.tiles.single_writes_since_chain(cached.write_chain)
                     {
@@ -2173,6 +2204,7 @@ impl Game {
         let mut has_any_hacienda = false;
         let mut has_any_outback = false;
         let mut has_any_seastead = false;
+        let mut has_any_preserve = false;
         for (idx, tile) in tiles.iter().enumerate() {
             if let Some(imp) = tile.improvement {
                 if imp == names.hacienda {
@@ -2183,6 +2215,7 @@ impl Game {
                     has_any_seastead = true;
                 }
             }
+            has_any_preserve |= self.is_a_preserve(tile, names);
             let is_trigger = match tile.feature {
                 Some(f) if has_adj.get(f.id() as usize).copied().unwrap_or(false) => true,
                 _ => tile.improvement == Some(names.nazca_line),
@@ -2216,6 +2249,7 @@ impl Game {
             has_any_hacienda,
             has_any_outback,
             has_any_seastead,
+            has_any_preserve,
             bits,
             triggers,
         })
@@ -2230,6 +2264,11 @@ impl Game {
         }
     }
 
+    /// What the plot pays anybody but for a drought, which comes last
+    /// ([`Self::apply_drought_food_penalty`]). In the game's order (`af53b4` in its
+    /// library): the plot's own ground, feature, silt, resource and improvement, then the
+    /// least a City Center has, and only then what its neighbours and its owner add. So a
+    /// city in the Desert beside Yosemite has 3 Food, and one with Petra 4.
     #[allow(clippy::too_many_arguments)]
     #[inline]
     fn paying_tile_yields_with_tables(
@@ -2238,6 +2277,7 @@ impl Game {
         pos: Pos,
         tile_index: Option<usize>,
         tile: &crate::world::Tile,
+        city_center: bool,
         need_visit: bool,
         adj_mask: Option<&AdjYieldNeighborMask>,
         mut visit: impl FnMut(&crate::world::Tile),
@@ -2245,12 +2285,13 @@ impl Game {
         let mut yields = tables.worked_tile_yields(&self.rules, tile);
         self.add_age_wonder_yields(tile, &mut yields);
         let mut ground_doubled = false;
+        let mut from_neighbors = Yields::default();
         let mut adjacent = |neighbor: &crate::world::Tile| {
             if let Some(feature) = neighbor.feature {
                 let id = feature.id() as usize;
                 if tables.feature_has_adj.get(id).copied().unwrap_or(false) {
                     if let Some(info) = tables.feature_info_ref(feature) {
-                        yields.add(info.adjacent_yields);
+                        from_neighbors.add(info.adjacent_yields);
                         ground_doubled |= info.doubles_adjacent_ground;
                     }
                 }
@@ -2293,9 +2334,11 @@ impl Game {
         yields.production += tile.disaster_production;
         yields.science += f64::from(tile.disaster_science);
         yields.culture += f64::from(tile.disaster_culture);
-        if tile.drought {
-            self.apply_drought_food_penalty(tile, &mut yields);
+        if city_center {
+            yields.food = yields.food.max(CITY_CENTER_FOOD);
+            yields.production = yields.production.max(CITY_CENTER_PRODUCTION);
         }
+        yields.add(from_neighbors);
         yields
     }
 
@@ -4323,9 +4366,7 @@ impl Game {
     pub fn city_yield_ledger(&self, cid: u32) -> CityYieldLedger {
         let city = &self.cities[&cid];
         let _memo = self.query_memo();
-        let mut center = self.modeled_tile_yields(city.pos);
-        center.food = center.food.max(2.0);
-        center.production = center.production.max(1.0);
+        let center = self.modeled_tile_yields(city.pos);
         let plan = self.city_citizen_plan(cid);
         let tiles = plan
             .worked_tiles
@@ -4456,7 +4497,7 @@ impl Game {
             Some(idx) => &self.map.tiles.values().as_slice()[idx],
             None => &self.map.tiles[&city.pos],
         };
-        let mut center = {
+        let center = {
             let mut memo_guard = self.query_memo.tile_yields.borrow_mut();
             self.workable_tile_yields_for_city_with_memo(
                 city,
@@ -4470,8 +4511,6 @@ impl Game {
                 cs_mask,
             )
         };
-        center.food = center.food.max(2.0);
-        center.production = center.production.max(1.0);
         ys.add(center);
         if is_major {
             ys.add(self.desert_center_yields(city.owner, city.pos));
@@ -6518,7 +6557,13 @@ impl Game {
         let refused = (!self.blocked_improvements.is_empty())
             .then(|| self.blocked_improvements.get(&pos))
             .flatten();
-        let host_refused = |name: &Name| refused.is_some_and(|names| names.contains(name));
+        // "This improvement cannot be built while a drought is in progress": those a
+        // drought plunders, and they alone.
+        let parched = t.drought.then(|| self.what_a_drought_plunders()).flatten();
+        let host_refused = |name: &Name| {
+            refused.is_some_and(|names| names.contains(name))
+                || parched.is_some_and(|names| names.contains(name))
+        };
         if !natural_wonder
             && t.resource
                 .is_some_and(|r| r == names.antiquity_site || r == names.shipwreck)
