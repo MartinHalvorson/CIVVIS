@@ -2146,6 +2146,10 @@ fn mitla_grows_campus_cities_and_taruga_counts_resource_kinds_not_tiles() {
     // fresh Mine is enough to move one — off the Campus, onto the ore — which
     // changes the Science being multiplied and swamps the step.
     game.cities.get_mut(&city).unwrap().pop = 0;
+    for resource in ["iron", "niter"] {
+        let tech = Name::new(&game.rules.resources[resource].tech);
+        game.players[0].techs.insert(tech);
+    }
     let base = game.city_yields(city).science;
 
     // Two mined Iron is one kind, so one 5% step.
@@ -2168,6 +2172,83 @@ fn mitla_grows_campus_cities_and_taruga_counts_resource_kinds_not_tiles() {
     );
     // The second step is the same size as the first: 5% of the pre-bonus total.
     assert_close(two_kinds - one_kind, one_kind - base);
+    // Any improvement will do, but not a pillaged one, and not on a resource its
+    // player cannot see.
+    let science = |edit: &dyn Fn(&mut Game)| {
+        let mut game = game.clone();
+        edit(&mut game);
+        game.city_yields(city).science
+    };
+    let tile = |game: &mut Game, edit: &dyn Fn(&mut Tile)| {
+        edit(game.map.tiles.get_mut(&third).unwrap());
+    };
+    let farm = crate::name!("farm");
+    let farmed = science(&|game| tile(game, &|tile| tile.improvement = Some(farm)));
+    assert_close(farmed, two_kinds);
+    let pillaged = science(&|game| tile(game, &|tile| tile.pillaged = true));
+    assert_close(pillaged, one_kind);
+    let unseen = science(&|game| {
+        let tech = Name::new(&game.rules.resources["niter"].tech);
+        game.players[0].techs.remove(&tech);
+    });
+    assert_close(unseen, one_kind);
+}
+
+/// Hattusa pays for a resource its Suzerain has none *improved* of. A City Center
+/// and a district leave it standing, and so does a pillaged improvement.
+#[test]
+fn hattusa_pays_until_an_improvement_stands_on_the_resource() {
+    let (mut game, cities) = game_with_capitals(1, 89_004);
+    let city = cities[0];
+    let minor = add_city_state(&mut game, "Hattusa");
+    make_suzerain(&mut game, 0, minor);
+    game.players[0].techs.insert(crate::name!("bronze_working"));
+    for position in game.cities[&city].owned_tiles.clone() {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        (tile.resource, tile.improvement) = (None, None);
+    }
+    let center = game.cities[&city].pos;
+    let site = owned_non_center_site(&game, city);
+    let iron = |at: Pos, improvement: Option<&str>, pillaged: bool| {
+        let mut game = game.clone();
+        let tile = game.map.tiles.get_mut(&at).unwrap();
+        tile.resource = Some(crate::name!("iron"));
+        tile.improvement = improvement.map(Name::new);
+        tile.pillaged = pillaged;
+        game.strategic_resource_rate(0, "iron")
+    };
+    assert_close(iron(site, None, false), 2.0);
+    // Two for the source the city stands on, and two from Hattusa.
+    assert_close(iron(center, None, false), 4.0);
+    assert_close(iron(site, Some("mine"), false), 2.0);
+    assert_close(iron(site, Some("mine"), true), 2.0);
+    assert_close(iron(site, Some("farm"), false), 0.0);
+}
+
+/// `REQUIREMENT_PLOT_ADJACENT_TO_WONDER` asks for a wonder of the Sphinx's own
+/// player.
+#[test]
+fn a_sphinx_has_its_faith_from_its_own_players_wonder() {
+    let (mut game, cities) = game_with_capitals(2, 89_004);
+    let site = owned_non_center_site(&game, cities[0]);
+    prepare_improvement_site(&mut game, site, "desert", false);
+    game.map.tiles.get_mut(&site).unwrap().improvement = Some(crate::name!("sphinx"));
+    let beside = game.nbrs(site);
+    let beside = beside
+        .into_iter()
+        .find(|pos| *pos != game.cities[&cities[0]].pos);
+    let beside = beside.unwrap();
+    let faith = |wonder: bool, holder: u32| {
+        let mut game = game.clone();
+        let tile = game.map.tiles.get_mut(&beside).unwrap();
+        tile.wonder = wonder.then(|| crate::name!("pyramids"));
+        tile.owner_city = Some(holder);
+        let tile = &game.map.tiles[&site];
+        game.player_tile_yields(0, site, tile).faith
+    };
+    let bare = faith(false, cities[0]);
+    assert_close(faith(true, cities[0]), bare + 2.0);
+    assert_close(faith(true, cities[1]), bare);
 }
 
 /// Nan Madol's `MODIFIER_PLAYER_DISTRICTS_ADJUST_YIELD_CHANGE` reaches every

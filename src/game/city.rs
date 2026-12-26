@@ -4363,11 +4363,13 @@ impl Game {
                 if (tables.feature_flag(tile.feature) & WYT_F_FLOODPLAIN) != 0 {
                     yields.culture += effects.get("floodplains_culture").copied().unwrap_or(0.0);
                 }
-                if self
-                    .nbrs(pos)
-                    .iter()
-                    .any(|neighbor| self.map.tiles[neighbor].wonder.is_some())
-                {
+                // `REQUIREMENT_PLOT_ADJACENT_TO_WONDER`: one its own player holds.
+                let holder = |tile: &Tile| self.cities.get(&tile.owner_city?).map(|c| c.owner);
+                let ours = holder(tile);
+                if self.nbrs(pos).iter().any(|neighbor| {
+                    let beside = &self.map.tiles[neighbor];
+                    beside.wonder.is_some() && holder(beside) == ours
+                }) {
                     yields.faith += effects.get("adjacent_wonder_faith").copied().unwrap_or(0.0);
                 }
             }
@@ -7780,7 +7782,10 @@ impl Game {
         }
         if (cs_mask & CS_BONUS_TARUGA) != 0 {
             // +5% Science per *different* improved Strategic resource the
-            // city has, so two Iron mines are one resource, not two.
+            // city has, so two Iron mines are one resource, not two. Any
+            // improvement will do, as for Hattusa
+            // (`REQUIREMENT_CITY_HAS_RESOURCE_TYPE_IMPROVED`), on a resource its
+            // player can see.
             let mut seen = SmallList::<Name, 8>::new(names.mine);
             let map_tiles = self.map.tiles.values().as_slice();
             let res_classes = &tables.resource_class;
@@ -7789,7 +7794,7 @@ impl Game {
                     continue;
                 };
                 let tile = &map_tiles[idx];
-                if tile.pillaged {
+                if tile.improvement.is_none() || tile.pillaged {
                     continue;
                 }
                 let Some(resource) = tile.resource else {
@@ -7803,25 +7808,7 @@ impl Game {
                 {
                     continue;
                 }
-                if seen.contains(&resource) {
-                    continue;
-                }
-                let Some(spec) = self.rules.resources.get_interned(resource) else {
-                    continue;
-                };
-                let improved = tile.improvement.is_some_and(|improvement| {
-                    spec.improvement == improvement.as_str()
-                        || self
-                            .rules
-                            .improvements
-                            .get_interned(improvement)
-                            .is_some_and(|have| {
-                                have.resources
-                                    .iter()
-                                    .any(|listed| listed == resource.as_str())
-                            })
-                });
-                if improved {
+                if !seen.contains(&resource) && self.resource_visible_to(city.owner, resource) {
                     seen.push(resource);
                 }
             }
