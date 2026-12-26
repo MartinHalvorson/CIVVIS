@@ -1286,7 +1286,7 @@ fn ignore_rivers_modifiers_waive_movement_and_combat_river_penalties() {
     }));
     let mut rules = (*game.rules).clone();
     rules.modifiers = Rules::from_values(files).unwrap().modifiers;
-    game.rules = Arc::new(rules);
+    game.rules = Arc::new(rules.into());
     game.attach_modifier_to_player(0, "runtime_river_waiver")
         .unwrap();
     assert_eq!(game.unit_step_cost(swordsman, from, to), 1.0);
