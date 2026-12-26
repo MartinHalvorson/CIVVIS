@@ -108,3 +108,57 @@ fn a_scout_more_than_half_gone_stays_where_it_is() {
     game.barbarian_scout_explores(scout, &mut Vec::new());
     assert_eq!(game.units[&scout].pos, at(20, 15));
 }
+
+/// Most stops are passed over without a line of sight drawn. Drawing them all
+/// comes to the same tile.
+#[test]
+fn no_stop_passed_over_would_have_won() {
+    for seed in 0..12 {
+        let (mut game, scout) = plain(at(20, 15));
+        let mut rng = crate::rng::Rng::new(seed);
+        let barbarian = game.barb_pid.unwrap();
+        for tile in game.map.tiles.values_mut() {
+            tile.hills = rng.below(4) == 0;
+            tile.feature = (rng.below(4) == 0).then(|| crate::name!("forest"));
+            if rng.below(12) == 0 {
+                tile.road = 1;
+            }
+        }
+        let known = game.map.tiles.keys().copied();
+        let known: Vec<Pos> = known.filter(|_| rng.below(5) > 0).collect();
+        game.players[barbarian].explored.extend(known);
+
+        let known = &game.players[barbarian].explored;
+        let sight = game.unit_sight(scout);
+        let (mut best, mut most, mut by_a_road) = (None, 0, false);
+        for stop in game.reachable(scout) {
+            if !known.contains(&stop) || stop == game.units[&scout].pos {
+                continue;
+            }
+            let height = game.see_from_level(stop);
+            let seen = game.with_tls_height_field(None, |heights| {
+                game.visible_tiles_from(heights, stop, sight, height, false, false)
+            });
+            let seen: Vec<&Tile> = game
+                .map
+                .tiles
+                .positions(&seen)
+                .map(|place| &game.map.tiles[&place])
+                .collect();
+            let new = seen.iter().filter(|tile| !known.contains(&tile.pos));
+            let new = new.count();
+            let mut roads = seen.iter().filter(|tile| tile.road > 0);
+            let road = roads.any(|tile| known.contains(&tile.pos));
+            if new > most || (new > 0 && road && !by_a_road) {
+                (best, most) = (Some(stop), new);
+                by_a_road |= road;
+            }
+        }
+        assert!(best.is_some(), "seed {seed}");
+        assert_eq!(
+            game.tile_that_uncovers_most(scout, &[]),
+            best,
+            "seed {seed}"
+        );
+    }
+}
