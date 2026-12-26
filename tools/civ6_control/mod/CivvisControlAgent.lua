@@ -1466,6 +1466,7 @@ local function resolveActions()
 		-- light cavalry's pillage-before-combat could not happen on the live
 		-- seat. Parameterless, like FORTIFY: the unit pillages the tile it is on.
 		"UNITOPERATION_PILLAGE", "UNITOPERATION_COASTAL_RAID", "UNITOPERATION_WMD_STRIKE",
+		"UNITOPERATION_BUILD_ROUTE",
 		"UNITOPERATION_HARVEST_RESOURCE", "UNITOPERATION_REST_REPAIR",
 		-- A chop (`chop_woods`, `chop_rainforest`, `clear_marsh`) and a forest
 		-- planting cross as these, parameterless like HARVEST_RESOURCE:
@@ -1519,6 +1520,7 @@ local function resolveActions()
 	for _, name in ipairs({
 		"UNITCOMMAND_AUTOMATE", "UNITCOMMAND_PROMOTE", "UNITCOMMAND_WAKE",
 		"UNITCOMMAND_UPGRADE", "UNITCOMMAND_DELETE",
+		"UNITCOMMAND_PRIORITY_TARGET", "UNITCOMMAND_PARADROP", "UNITCOMMAND_PLUNDER_TRADE_ROUTE",
 		"UNITCOMMAND_ACTIVATE_GREAT_PERSON", "UNITCOMMAND_ENTER_FORMATION",
 		"UNITCOMMAND_EXIT_FORMATION",
 		-- ★★★ CORPS AND ARMY, THE OTHER CONSOLIDATION AND THE ONLY ONE NEVER
@@ -24089,6 +24091,51 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return CivvisWmd.fromUnit(unit, subject, verb, x, y, turn);
 		end
 		if verb == "COASTAL_RAID" then return CivvisWmd.coastalRaid(unit, subject, x, y, turn); end
+		if verb == "BUILD_RAILROAD" then
+			-- UnitPanel_Expansion2.lua:161 identifies the railroad among the
+			-- routes the Engineer can build. An ordinary road costs a charge.
+			if x == nil or y == nil or unit:GetX() ~= x or unit:GetY() ~= y then
+				return false, "railroad_position_changed";
+			end
+			local hash = OP["UNITOPERATION_BUILD_ROUTE"];
+			local route = UnitOperationResults and UnitOperationResults.ROUTE_TYPE;
+			if hash == nil or route == nil then return false, "no_railroad_operation"; end
+			local ok, can, results = pcall(function()
+				return UnitManager.CanStartOperation(unit, hash, nil, true);
+			end);
+			if not ok or can ~= true or type(results) ~= "table" or results[route] ~= "ROUTE_RAILROAD" then
+				return false, "no_railroad_offered";
+			end
+			local sent = operate(unit, hash);
+			return sent, sent and verb or "cannot_" .. verb;
+		end
+		-- WorldInput_Expansion1.lua:36-42,100-106. These are commands
+		-- with plot parameters. An ordinary shot hits the escort instead.
+		-- Plunder is the parameterless UnitPanel.lua:471,2513 command.
+		if verb == "PRIORITY_TARGET" or verb == "PARADROP" or verb == "PLUNDER_TRADE_ROUTE" then
+			local hash = CMD["UNITCOMMAND_" .. verb];
+			if hash == nil then return false, "unknown_cmd_" .. verb; end
+			if x == nil or y == nil then return false, "no_plot_" .. verb; end
+			if verb == "PLUNDER_TRADE_ROUTE" and (unit:GetX() ~= x or unit:GetY() ~= y) then
+				return false, "plunder_position_changed";
+			end
+			if verb ~= "PARADROP" then
+				local refusal = CivvisLedger.refuseWarStarter(unit, subject, verb, x, y, turn);
+				if refusal then return false, refusal; end
+			end
+			if verb == "PLUNDER_TRADE_ROUTE" then
+				local sent = commandUnit(unit, hash);
+				return sent, sent and verb or "cannot_" .. verb;
+			end
+			if CivvisSeat.diagHolds ~= nil and CivvisSeat.diagHolds(unit) then return false, "held"; end
+			local params = {};
+			params[UnitCommandTypes.PARAM_X] = x;
+			params[UnitCommandTypes.PARAM_Y] = y;
+			local ok, can = pcall(function() return UnitManager.CanStartCommand(unit, hash, params); end);
+			if not ok or can ~= true then return false, "cannot_" .. verb; end
+			local sent = CivvisK.attempt(function() UnitManager.RequestCommand(unit, hash, params); end);
+			return sent, sent and verb or "throw_" .. verb;
+		end
 		if verb == "AIR_ATTACK" or verb == "REBASE" or verb == "PATROL" then
 			if x == nil or y == nil then return false, "no_dest"; end
 			local opName = "UNITOPERATION_AIR_ATTACK";
@@ -28555,7 +28602,7 @@ end;
 -- keep the latter's immediate refusal, and recheck the same native gate
 -- used at issue time (`WorldInput.lua:2067`) even if diplomacy reads ahead.
 CivvisQueue.WAR_ACK_VERBS = { MOVE_TO = true, ATTACK = true, CAPTURE = true, RANGE_ATTACK = true,
-	AIR_ATTACK = true };
+	AIR_ATTACK = true, PRIORITY_TARGET = true, PLUNDER_TRADE_ROUTE = true };
 CivvisQueue.strikeWarPending = function(player, pid, row, turn)
 	local verb = tostring(row.verb or "");
 	if tostring(row.kind or "") ~= "unit" or not CivvisQueue.WAR_ACK_VERBS[verb] then return nil; end
@@ -28566,7 +28613,7 @@ CivvisQueue.strikeWarPending = function(player, pid, row, turn)
 		if requestTurn == turn then requested = true; break; end
 	end
 	if not requested then return nil; end
-	if verb == "AIR_ATTACK" then
+	if verb == "AIR_ATTACK" or verb == "PRIORITY_TARGET" or verb == "PLUNDER_TRADE_ROUTE" then
 		local actor = liveUnit(pid, tonumber(row.subject) or -1);
 		local players = CivvisLedger.warStarters(actor, x, y);
 		if players == nil then return nil; end
@@ -28977,10 +29024,9 @@ end;
 CivvisQueue.expectFor = function(row)
 	local verb = tostring(row.verb or "");
 	local x, y = tonumber(row.x), tonumber(row.y);
-	-- A SWAP lands the unit on the partner's plot, the same expectation a
-	-- MOVE_TO carries for its destination; a REBASE lands the aircraft on
-	-- its new base plot.
-	if (verb == "MOVE_TO" or verb == "SWAP" or verb == "REBASE") and x ~= nil and y ~= nil then
+	-- Wait for the unit to reach its destination before acting there.
+	if (verb == "MOVE_TO" or verb == "SWAP" or verb == "REBASE" or verb == "PARADROP")
+			and x ~= nil and y ~= nil then
 		local expected = { x = x, y = y };
 		local requested = row._civvis_move_want;
 		if verb == "MOVE_TO" and requested ~= nil and (requested[1] ~= x or requested[2] ~= y) then
@@ -28993,7 +29039,7 @@ end;
 
 CivvisQueue.isStrike = function(row)
 	local verb = tostring(row.verb or "");
-	return verb == "ATTACK" or verb == "RANGE_ATTACK" or verb == "AIR_ATTACK";
+	return verb == "ATTACK" or verb == "RANGE_ATTACK" or verb == "AIR_ATTACK" or verb == "PRIORITY_TARGET";
 end;
 
 -- The stock UI reads the live stack with Units.GetUnitsInPlotLayerID
@@ -29388,7 +29434,7 @@ CivvisQueue.aroundStationaryStack = function(player, pid, turn, rows, index, sub
 				for _, planned in ipairs(rows) do
 					if planned.kind == "unit" and tonumber(planned.subject) == holder.id
 							and (planned.verb == "MOVE_TO" or planned.verb == "SWAP" or planned.verb == "REBASE"
-								or planned.verb == "ATTACK" or planned.verb == "CAPTURE"
+								or planned.verb == "PARADROP" or planned.verb == "ATTACK" or planned.verb == "CAPTURE"
 								or planned.verb == "DELETE" or planned.verb == "FORM_CORPS"
 								or planned.verb == "FORM_ARMY") then return nil; end
 				end
@@ -30254,7 +30300,7 @@ CivvisQueue.drain = function(player, pid, turn)
 						local row = entry.rows[entry.next];
 						local verb = tostring(row.verb or "");
 						if spent and (verb == "MOVE_TO" or verb == "CAPTURE" or verb == "SWAP"
-								or verb == "REBASE" or verb == "PATROL"
+								or verb == "REBASE" or verb == "PATROL" or verb == "PARADROP" or verb == "PLUNDER_TRADE_ROUTE"
 								or CivvisQueue.isStrike(row)) then
 							-- Nothing that needs movement can run; say why, don't ask.
 							CivvisQueue.refuseRest(subject, entry, "queue_no_moves");
@@ -30301,7 +30347,7 @@ CivvisQueue.drain = function(player, pid, turn)
 								end
 								-- A move issued from the queue is under way with no
 								-- entry left to say so; the unit behind it reads this.
-								if verb == "MOVE_TO" or verb == "REBASE" then
+								if verb == "MOVE_TO" or verb == "REBASE" or verb == "PARADROP" then
 									q.departing = q.departing or {};
 									q.departing[subject] = true;
 								end
@@ -30713,7 +30759,7 @@ CivvisPace.holds = function(pid, subject, row, ux, uy)
 	local floor = tonumber(cfg.HotseatWatchMinPace) or 0.35;
 	if quiet then
 		p.nextAt = now + floor * 0.5;
-	elseif verb == "RANGE_ATTACK" or verb == "AIR_ATTACK" or verb == "WMD_STRIKE" then
+	elseif verb == "RANGE_ATTACK" or verb == "AIR_ATTACK" or verb == "PRIORITY_TARGET" or verb == "WMD_STRIKE" then
 		p.nextAt = now + math.max(p.step() - p.lead(), math.min(1.2, p.step()));
 	else
 		p.nextAt = now + math.max(0, p.step() - p.lead());
@@ -30728,7 +30774,7 @@ end;
 -- UnitOperationDeactivated, and orders a person would barely look at: shown
 -- in passing, a short lead and half the floor's dwell.
 CivvisPace.WALKS = { MOVE_TO = true, SWAP = true, REBASE = true, PATROL = true, ATTACK = true,
-	CAPTURE = true };
+	CAPTURE = true, PARADROP = true };
 CivvisPace.QUIET = { FORTIFY = true, SKIP_TURN = true, SKIP = true, SLEEP = true, ALERT = true,
 	HEAL = true, WAKE = true };
 -- `settleTurn`: whether this tick is the watch's (not counted against the
@@ -34132,7 +34178,7 @@ local function applyOrders(player, pid, turn, rows)
 						transfer = ok and why == "gp_transfer_requested",
 						activates = ok and row.verb == "ACTIVATE_GREAT_PERSON" };
 					if not ok then firstRefused[subject] = true; end
-					if ok and (row.verb == "MOVE_TO" or row.verb == "REBASE") then
+					if ok and (row.verb == "MOVE_TO" or row.verb == "REBASE" or row.verb == "PARADROP") then
 						CivvisQueue.departing[subject] = true;
 					end
 					-- Hold the turn until this walk lands (see CivvisQueue.watch);
