@@ -3921,7 +3921,7 @@ civilization in turn. The rules are in `FIDELITY.md`, "How the land is dealt amo
 starts".
 
 The engine before this change measures **15,838 decisions /
-`0x5c9a_7baa_63e6_8ceb`**. The corrected engine measures **15,816 decisions /
-`0x1f69_bcef_8a70_fe6d`**. The legacy
+`0x5c9a_7baa_63e6_8ceb`**. The corrected engine measures **15,814 decisions /
+`0x5c55_4d92_9025_c534`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
