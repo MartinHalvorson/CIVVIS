@@ -182,7 +182,7 @@ if ContextPtr.SetShutdown then
 	ContextPtr:SetShutdown(function()
 		endView();
 		if X.CivvisSoloMark == thisMark then
-			if cfg.SoloEmbedded then CivvisEmbedded.shutdown(); end
+			if cfg.SoloEmbedded == true then CivvisEmbedded.shutdown(); end
 			X.CivvisHandicapReports, X.CivvisHandicapRelayed = nil, nil;
 		end
 	end);
@@ -726,7 +726,7 @@ ContextPtr:SetUpdate(function(dt)
 	end
 	if told ~= nil and told ~= open then told = nil; Controls.Notice:SetHide(true); end
 	if type(open) ~= "table" then
-		if cfg.SoloEmbedded then CivvisEmbedded.advance(nil, dt); end
+		if cfg.SoloEmbedded == true then CivvisEmbedded.advance(nil, dt); end
 		since, seat = nil, nil;
 		if home() == nil then return; end
 		pcall(unheard, dt);
@@ -737,7 +737,7 @@ ContextPtr:SetUpdate(function(dt)
 	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,
 	-- until the person leaves or plays on (single-20261224T124449Z t140).
 	if shows("EndGameMenu") then return; end
-	if cfg.SoloEmbedded and CivvisEmbedded.advance(open, dt) then since = clock(); end
+	if cfg.SoloEmbedded == true and CivvisEmbedded.advance(open, dt) then since = clock(); end
 	-- Whatever goes wrong in a talk, the turn is still ended.
 	busy = hold(open, dt) or busy;
 	if not busy then
@@ -950,7 +950,7 @@ local function start()
 	-- Only reserve seats for a working controller. Without one, the
 	-- game's own AI and the mod play them until the next load.
 	if not CivvisSoloLive() then return; end
-	if cfg.SoloEmbedded then
+	if cfg.SoloEmbedded == true then
 		if #list == 0 or not CivvisEmbedded.start(list) then return; end
 		X.CivvisSoloSeats, rest = found, others;
 		standIn();

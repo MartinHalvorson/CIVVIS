@@ -809,7 +809,7 @@ local function emit(kind, payload)
 	local memo = (kind == "state" or kind == "tiles") and {} or nil;
 	-- Hand the very same observations and receipts straight to the planner.
 	-- No board, especially a rival's fogged view, belongs in the user's log.
-	if cfg.SoloEmbedded then
+	if cfg.SoloEmbedded == true then
 		CivvisSolo.channel.emit(kind, payload, encode(payload, memo));
 		return;
 	end
@@ -14630,7 +14630,7 @@ end
 -- 0, instead of a query naming a column the table lacks and failing inside
 -- the pcall forever.
 local function ordersReady(turn, frame)
-	if cfg.SoloEmbedded then return CivvisSolo.channel.ready(turn, frame or 0); end
+	if cfg.SoloEmbedded == true then return CivvisSolo.channel.ready(turn, frame or 0); end
 	if not attachOrders() or not CivvisHarness.currentLoad() then return nil; end
 	frame = frame or 0;
 	local count = nil;
@@ -14646,7 +14646,7 @@ local function ordersReady(turn, frame)
 end
 
 local function fetchOrders(turn, frame)
-	if cfg.SoloEmbedded then return CivvisSolo.channel.rows(turn, frame or 0); end
+	if cfg.SoloEmbedded == true then return CivvisSolo.channel.rows(turn, frame or 0); end
 	if not CivvisHarness.currentLoad() then return {}; end
 	frame = frame or 0;
 	local out = {};
@@ -14670,7 +14670,7 @@ end
 -- A unit told to walk somewhere it already stands is refused harmlessly and
 -- counted; a wrong doctrine is not.
 local function newestAnsweredTurn(turn)
-	if cfg.SoloEmbedded then return nil; end
+	if cfg.SoloEmbedded == true then return nil; end
 	if not CivvisHarness.currentLoad() then return nil; end
 	local best = nil;
 	CivvisK.guard(function()
@@ -35055,7 +35055,7 @@ local function settleTurn(player, pid, turn, playFallback)
 	-- The in-process engine resumes on UI frames. A burst of core
 	-- events cannot count down its time limit. The Mark context owns
 	-- the watchdog and releases the seat on failure or timeout.
-	if cfg.SoloEmbedded then return false; end
+	if cfg.SoloEmbedded == true then return false; end
 
 	-- A combat frame has its own short budget and no fallback: past it the
 	-- frame is abandoned by name and the turn ends as it always did. The
