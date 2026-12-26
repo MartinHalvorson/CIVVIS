@@ -4054,6 +4054,7 @@ impl Game {
                 | Action::PlunderTradeRoute { unit }
                 | Action::AirRebase { unit, .. }
                 | Action::Paradrop { unit, .. }
+                | Action::Jump { unit, .. }
                 | Action::AirPatrol { unit, .. } => {
                     sim_moves.insert(*unit, 0.0);
                 }
@@ -5156,13 +5157,17 @@ impl Game {
             && second != target
             && self.major_diplomatic_counterpart(first, second)
             && self.major_diplomatic_counterpart(first, target)
-            && self.major_diplomatic_counterpart(second, target)
             && self.players[first]
                 .civics
                 .contains(&crate::name!("foreign_trade"))
-            && self.players[second]
-                .civics
-                .contains(&crate::name!("foreign_trade"))
+            && self
+                .host_joint_war(first, second, target)
+                .unwrap_or_else(|| {
+                    self.major_diplomatic_counterpart(second, target)
+                        && self.players[second]
+                            .civics
+                            .contains(&crate::name!("foreign_trade"))
+                })
             && !self.is_at_war(first, second)
             && !self.denounced_active(first, second)
             && !self.denounced_active(second, first)
@@ -5348,13 +5353,8 @@ impl Game {
             return 0.0;
         }
         let spec = &self.rules.units[unit.kind];
-        let military_surcharge = if spec.class == "military" {
-            self.policy_effect(pid, crate::name!("unit_maintenance_surcharge"))
-        } else {
-            0.0
-        };
         let discount = self.unit_maintenance_discount(pid);
-        self.unit_gold_maintenance_cost_with_policies(unit, spec, discount, military_surcharge)
+        self.unit_gold_maintenance_cost_with_policies(unit, spec, discount)
     }
 
     /// The Gold a unit of `spec` costs a turn in this formation, before any
@@ -5375,21 +5375,15 @@ impl Game {
         unit: &Unit,
         spec: &crate::rules::UnitSpec,
         discount: f64,
-        military_surcharge: f64,
     ) -> f64 {
         if unit.levied_from.is_some() {
             return 0.0;
         }
-        let surcharge = if spec.class == "military" {
-            military_surcharge
-        } else {
-            0.0
-        };
         // The host's own per-type bill for this unit (`GetUnitMaintenance`
         // by formation, `ReportScreen.lua:314-334`) in place of the ruleset's
-        // `maintenance × formation`; the discount and surcharge stay the
-        // board's, exactly as that screen subtracts `GetMaintDiscountPerUnit`
-        // afterwards. Absent in a native game and on an older mod.
+        // `maintenance × formation`; the discount stays the board's, exactly
+        // as that screen subtracts `GetMaintDiscountPerUnit` afterwards.
+        // Absent in a native game and on an older mod.
         let base = match self
             .host_unit_facts
             .get(&unit.id)
@@ -5398,7 +5392,7 @@ impl Game {
             Some(bill) => bill.max(0.0),
             None => Self::formation_upkeep(spec, unit.formation),
         };
-        (base - discount).max(0.0) + surcharge
+        Self::upkeep_after(base, discount)
     }
 
     pub(crate) fn unit_gold_maintenance(&self, pid: usize) -> f64 {
@@ -5428,11 +5422,6 @@ impl Game {
             return 0.0;
         }
         let discount = self.unit_maintenance_discount(pid);
-        let military_surcharge = if uids.is_empty() {
-            0.0
-        } else {
-            self.policy_effect(pid, crate::name!("unit_maintenance_surcharge"))
-        };
         let units = uids
             .iter()
             .map(|uid| {
@@ -5441,12 +5430,7 @@ impl Game {
                     return 0.0;
                 }
                 let spec = &self.rules.units[unit.kind];
-                self.unit_gold_maintenance_cost_with_policies(
-                    unit,
-                    spec,
-                    discount,
-                    military_surcharge,
-                )
+                self.unit_gold_maintenance_cost_with_policies(unit, spec, discount)
             })
             .sum::<f64>();
         if agents == 0 {
@@ -5454,7 +5438,7 @@ impl Game {
         }
         units
             + agents as f64
-                * (self.rules.units[crate::name!("spy")].maintenance - discount).max(0.0)
+                * Self::upkeep_after(self.rules.units[crate::name!("spy")].maintenance, discount)
     }
 
     // A trained Spy has only a mission record. The live mirror also has

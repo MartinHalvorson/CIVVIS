@@ -27,7 +27,10 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGET = "wasm32-unknown-unknown"
 BINARY = "civvis_orders"
 FIXTURE = ROOT / "tests/fixtures/differential/live_mirror_events.jsonl"
-NATIVE = ROOT / "target/release" / (BINARY + (".exe" if os.name == "nt" else ""))
+# CI can build the published site at the same time as the two decision
+# workers. Keep the workers' build and replay paths together.
+CARGO_DIR = ROOT / (os.environ.get("CIVVIS_WORKSHOP_CARGO_DIR") or "target")
+NATIVE = CARGO_DIR / "release" / (BINARY + (".exe" if os.name == "nt" else ""))
 
 
 def inputs() -> list[str]:
@@ -175,10 +178,10 @@ def build(output: Path, jobs: int, *, symbols: bool = False) -> None:
                CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags))
     subprocess.run(["cargo", "rustc", "--locked", "--release", "--bin", BINARY,
                     "--features", "embedded-orders", "--target", TARGET, "--jobs", str(jobs),
-                    "--target-dir", str(ROOT / "target"),
+                    "--target-dir", str(CARGO_DIR),
                     "--", "-Cstrip=none" if symbols else "-Cstrip=symbols"],
                    cwd=ROOT, env=env, check=True)
-    built = ROOT / "target" / TARGET / "release" / (BINARY + ".wasm")
+    built = CARGO_DIR / TARGET / "release" / (BINARY + ".wasm")
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.resolve() == built.resolve():

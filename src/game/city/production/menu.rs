@@ -424,6 +424,12 @@ impl<'a> Menu<'a> {
         self.unlocked(&unit.spec.tech, &unit.spec.civic) && self.has_a_place_for(unit)
     }
 
+    /// Can any unit in this city be sold as a pair or a three?
+    pub(in crate::game) fn allows_formations(&self) -> bool {
+        let formations = self.formations.get_or_init(|| self.formations());
+        formations.land.contains(&true) || formations.sea.contains(&true)
+    }
+
     /// Whether the city can train this unit as a pair, and as a three.
     fn formations_of(&self, unit: &Unit) -> [bool; 2] {
         if !unit.row.joins_formations {
