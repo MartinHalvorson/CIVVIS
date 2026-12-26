@@ -90,6 +90,24 @@
 //!
 //! Grep the journal for `campus-and-library-before-the-claims:` (the lines
 //! the shared rules write).
+//!
+//! **2026-12-22: off the live list.** Whole games say the wait was worth
+//! having. One Science seat against five computer rivals at Deity, 120 paired
+//! maps: the live list won 20 with this gene and 28 without it (score +95,
+//! z 4.4); added alone to the published defaults it took wins from 29 to 16
+//! (z -4.3). Science is 28% up at turn 60, but the seat has 0.8 fewer cities
+//! and 5 fewer citizens at turn 100, and by then its Science is behind. A
+//! version that never passes a Settler, a Builder, a Granary or an Aqueduct
+//! lost as much, so the cost is the early Campus and Library in every city,
+//! not what they pass.
+//!
+//! **2026-12-25: against RHAI as well.** 800 paired Deity maps against five
+//! `rhai-5-live` rivals, 120 turns: without the gene 65.5% are alive at turn
+//! 100 and with it 65.4%, cities lost are level at 1.96, and Production at
+//! turn 100 is 54.7 without it and 50.1 with it (z 4.1). An earlier 130 maps
+//! at a higher war rate had lost 0.7 more cities a game without it. On 512
+//! maps without early wars the seat won 41.4% without it and 37.7% with it
+//! (z 1.6). See #8587.
 
 use super::*;
 
