@@ -1109,6 +1109,8 @@
   /* "Keyboard shortcuts" is the longest, and on a 1280px window it was cut
      off for the sake of a hairline. */
   #side[data-type-size="compact"] .section-title > :last-child { letter-spacing: .02em; }
+  /* Open, it has the arrow back beside it as well: it takes a second line. */
+  #side[data-type-size="compact"] .sidebar-section[open] .section-title > :last-child { line-height: 1.2; white-space: normal; }
   #side[data-type-size="compact"] .section-label .rule { display: none; }
   #side[data-type-size="compact"] .section-label { gap: 5px; }
   #side[data-type-size="compact"] .section-title { gap: 6px; }
@@ -1220,7 +1222,7 @@
   }
   .strategy-heading > span:first-child::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 9px #76cde477; }
   .strategy-track.culture .strategy-heading span::before { background: var(--violet); box-shadow: 0 0 9px #c49be877; }
-  .progress-slot { height: 55px; min-height: 55px; display: flex; align-items: center; }
+  .progress-slot { min-height: 55px; display: flex; align-items: center; }
   .progress-slot > * { width: 100%; }
   #govsec > .sec { min-height: 70px; }
   .settings-sec { padding: 11px 13px; }
@@ -1292,11 +1294,6 @@
   #map-lenses button[data-map-lens="empire"] .map-lens-icon { color: #9ed8ca; }
   #map-lenses button[data-map-lens="loyalty"] .map-lens-icon { color: #f1a59a; }
   #map-lenses button[data-map-lens="power"] .map-lens-icon { color: #8ed7e6; }
-  #map-lenses kbd {
-    min-width: 14px; height: 14px; margin: 0; padding: 0;
-    border-color: #ffffff16; color: #899b94; font-size: var(--type-micro);
-  }
-  #map-lenses button.active kbd { color: #fff0c5; border-color: #d7b66a55; }
   #map-lenses .map-lens-label {
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
@@ -3095,6 +3092,12 @@
      hash sat on top of the End Turn panel, so it stands down (the text stays
      in the document for the build checks that read it). */
   body.civ6-frame #buildmark { visibility: hidden; }
+  /* The whole line reaches the map controls in a window under 880 pixels, an
+     upright iPad for one, and took the clicks meant for them. There the
+     commit stands alone. Narrower still, the controls fill the corner
+     themselves and the tag stands down, as it does on a phone. */
+  @media (max-width: 880px) { #buildmark-details { display: none; } }
+  @media (max-width: 720px) { #buildmark { display: none; } }
   #buildmark-commit {
     color: #c6d9d1; cursor: pointer; pointer-events: auto; text-decoration-color: transparent;
     text-underline-offset: 2px;
@@ -3622,10 +3625,10 @@
   }
 
   /* Rich panel content */
-  .research-card { width: 100%; height: 55px; min-height: 55px; display: grid; grid-template-columns: 32px minmax(0, 1fr) 36px; align-items: center; gap: 10px; }
+  .research-card { width: 100%; min-height: 55px; display: grid; grid-template-columns: 32px minmax(0, 1fr) 36px; align-items: center; gap: 10px; }
   .research-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: #76cde412; border: 1px solid #76cde42c; font-size: 15px; }
   .research-card.culture .research-icon { background: #c49be812; border-color: #c49be82c; }
-  .research-title { overflow: hidden; font-weight: 750; text-transform: capitalize; text-overflow: ellipsis; white-space: nowrap; }
+  .research-title { font-weight: 750; line-height: 1.15; text-transform: capitalize; }
   .research-turns { width: 40px; text-align: right; color: var(--gold-bright); font: 600 var(--type-body)/1.2 var(--font-display); font-variant-numeric: tabular-nums; }
   .city-hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
   .city-name { color: var(--gold-bright); font: 600 20px/1.1 Georgia, serif; }
@@ -4216,8 +4219,8 @@
   .advanced-settings[open] > summary::after { content: "−"; }
   .advanced-settings-summary { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .advanced-settings-summary small {
-    overflow: hidden; color: var(--faint); font-size: var(--type-label); font-weight: 650;
-    letter-spacing: .02em; text-overflow: ellipsis; text-transform: none; white-space: nowrap;
+    color: var(--faint); font-size: var(--type-label); font-weight: 650;
+    letter-spacing: .02em; text-transform: none;
   }
   .era-mods-body {
     display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px;
@@ -4556,7 +4559,7 @@
   .trade-filter { width: auto; margin: 0; padding: 7px 12px; border-radius: 999px; background: #12221e; border-color: #344c43; font-size: var(--type-small); }
   .trade-filter.active { color: #201b0e; background: var(--gold-bright); border-color: var(--gold-bright); }
   #tradecount { margin-left: auto; color: var(--faint); font-size: var(--type-small); letter-spacing: .07em; text-transform: uppercase; }
-  #tradelist { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; padding: 14px 20px 24px; overflow-y: auto; }
+  #tradelist { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); grid-auto-rows: max-content; gap: 10px; padding: 14px 20px 24px; overflow-y: auto; }
   .quick-deal { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 11px; align-items: center; min-height: 92px; padding: 12px; border: 1px solid #344d43; border-radius: 14px; background: linear-gradient(135deg, #12241f, #0c1714); box-shadow: inset 0 1px #ffffff08; }
   .quick-deal:hover { border-color: #7b8263; background: linear-gradient(135deg, #182d26, #101d19); }
   .deal-icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: #d7b66a12; border: 1px solid #d7b66a35; font-size: 22px; }
@@ -4570,7 +4573,7 @@
   .term-arrow { color: var(--gold); font-size: var(--type-control); }
   .deal-action { min-width: 90px; text-align: right; }
   .deal-action button { width: 100%; margin: 0; padding: 8px 10px; }
-  .mutual-gain { margin-top: 6px; color: #86b997; font-size: var(--type-label); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mutual-gain { color: #86b997; font-variant-numeric: tabular-nums; }
   .trade-empty { grid-column: 1 / -1; padding: 54px 20px; color: var(--muted); text-align: center; border: 1px dashed #34493f; border-radius: 14px; }
   /* What is left in the deck is the turn itself: end it, or hand the seat to a
      strategy. Diplomacy and Quick Deals moved to the launch bar on the map,
@@ -6456,7 +6459,9 @@
   .civtop-yield .civtop-rate[data-negative] { color: var(--danger); }
   body.civ6-frame .civtop-resources {
     display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden;
-    padding-left: 6px; margin-left: 2px; border-left: 1px solid #ffffff14;
+    padding: 0 14px 0 6px; margin-left: 2px; border-left: 1px solid #ffffff14;
+    /* What does not fit fades out, and its title lists everything. */
+    mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
   }
   .civtop-res {
     flex: none; display: inline-flex; align-items: baseline; gap: 4px;
@@ -7329,6 +7334,10 @@
   html.phone-stage .winner-content > .final-standings { max-height: none; }
   /* The bar under the map shows and hides these, one at a time. */
   html.phone-stage .overlay-menu > summary > input:not([data-overlay="lenses"]) { display: none; }
+  /* The deck's own arrow leaves the lenses. Beside it this ✕ read as "close"
+     and took Map lenses out of the menu; Display Settings still does that. */
+  html.phone-stage #map-lenses .overlay-close,
+  html.phone-stage .map-lens-head:has(> #map-lens-exit[hidden]) { display: none; }
 
   /* On its side a phone is wide and short: neither bar needs all of it. */
   @media (orientation: landscape) {
@@ -8649,22 +8658,22 @@
           </div>
           <div id="map-lens-strip" role="none">
             <button type="button" data-map-lens="continent" aria-pressed="false"
-              title="Continent lens — geographic continent regions">
+              title="Continent lens — geographic continent regions (2)">
               <span class="map-lens-icon" aria-hidden="true">◒</span>
               <span class="map-lens-label">Continent</span>
             </button>
             <button type="button" data-map-lens="political" aria-pressed="false"
-              title="Political lens — territory grouped by civilization">
+              title="Political lens — territory grouped by civilization (6)">
               <span class="map-lens-icon" aria-hidden="true">◩</span>
               <span class="map-lens-label">Political</span>
             </button>
             <button type="button" data-map-lens="settler" aria-pressed="false"
               title="Settler map — legal sites, quality, and water access (4)">
               <span class="map-lens-icon" aria-hidden="true">⌂</span>
-              <span class="map-lens-label">Settler</span><kbd aria-hidden="true">4</kbd>
+              <span class="map-lens-label">Settler</span>
             </button>
             <button type="button" data-map-lens="empire" aria-pressed="false"
-              title="Empire lens — city borders, districts, adjacency, and wonders">
+              title="Empire lens — city borders, districts, adjacency, and wonders (9)">
               <span class="map-lens-icon" aria-hidden="true">◈</span>
               <span class="map-lens-label">Empire</span>
             </button>
@@ -8674,27 +8683,27 @@
               <span class="map-lens-label">Religion</span>
             </button>
             <button type="button" data-map-lens="government" aria-pressed="false"
-              title="Government lens — territory grouped by form of government">
+              title="Government lens — territory grouped by form of government (5)">
               <span class="map-lens-icon" aria-hidden="true">♜</span>
               <span class="map-lens-label">Government</span>
             </button>
             <button type="button" data-map-lens="appeal" aria-pressed="false"
-              title="Appeal lens — Breathtaking through Disgusting tiles">
+              title="Appeal lens — Breathtaking through Disgusting tiles (3)">
               <span class="map-lens-icon" aria-hidden="true">❀</span>
               <span class="map-lens-label">Appeal</span>
             </button>
             <button type="button" data-map-lens="tourism" aria-pressed="false"
-              title="Tourism lens — exact Tourism generated by each tile">
+              title="Tourism lens — exact Tourism generated by each tile (7)">
               <span class="map-lens-icon" aria-hidden="true">♪</span>
               <span class="map-lens-label">Tourism</span>
             </button>
             <button type="button" data-map-lens="loyalty" aria-pressed="false"
-              title="Loyalty lens — population pressure and city loyalty">
+              title="Loyalty lens — population pressure and city loyalty (8)">
               <span class="map-lens-icon" aria-hidden="true">⚑</span>
               <span class="map-lens-label">Loyalty</span>
             </button>
             <button type="button" data-map-lens="power" aria-pressed="false"
-              title="Power lens — city generation, demand, and status">
+              title="Power lens — city generation, demand, and status (0)">
               <span class="map-lens-icon" aria-hidden="true">⚡</span>
               <span class="map-lens-label">Power</span>
             </button>
@@ -8725,7 +8734,7 @@
            InputSettings.json — see docs/CIV6_KEYBINDINGS.md for the whole table
            and for the four places this map cannot be that game's. -->
       <div class="sec shortcut-grid">
-        <span><kbd>Enter</kbd><kbd>1</kbd>End turn · next blocker</span><span><kbd>Shift</kbd><kbd>Enter</kbd>End turn anyway</span>
+        <span><kbd>Enter</kbd><kbd>1</kbd>End turn, or go to what still needs you</span><span><kbd>Shift</kbd><kbd>Enter</kbd>End turn anyway</span>
         <span><kbd>Space</kbd>Skip unit</span><span><kbd>Z</kbd>Sleep</span>
         <span><kbd>F</kbd>Fortify</span><span><kbd>H</kbd>Fortify and heal</span>
         <span><kbd>V</kbd>Alert</span><span><kbd>E</kbd>Explore</span>

@@ -877,7 +877,10 @@ local function emit(kind, payload)
 	-- Hand the very same observations and receipts straight to the planner.
 	-- No board, especially a rival's fogged view, belongs in the user's log.
 	if cfg.SoloEmbedded == true then
-		CivvisSolo.channel.emit(kind, payload, encode(payload, memo));
+		-- pendingCount also includes watches. Only pushes represent real
+		-- queued requests. Keep the counter out of the worker's journal.
+		local queued = kind == "orders" and CivvisQueue.stats.queued or nil;
+		CivvisSolo.channel.emit(kind, payload, encode(payload, memo), queued);
 		return;
 	end
 	local line = CivvisK.PREFIX .. encode(payload, memo);
@@ -1698,6 +1701,16 @@ local function survey()
 				ids[#ids + 1] = try(function() return Players[id]:GetTeam(); end, -1);
 			end
 			return ids;
+		end)() or nil,
+		-- Hotseat difficulty is per player (`GetHandicapTypeID`, the staging room's
+		-- column); `difficulty` below is the game's one value and cannot say it.
+		player_difficulties = tonumber(cfg.HotseatPlayers) ~= nil and (function()
+			local rows = {};
+			for id = 0, tonumber(cfg.HotseatPlayers) - 1 do
+				rows[#rows + 1] = typeName(GameInfo.Difficulties,
+					try(function() return PlayerConfigurations[id]:GetHandicapTypeID(); end)) or "?";
+			end
+			return rows;
 		end)() or nil,
 		local_player = pid,
 		is_human = player and try(function() return player:IsHuman(); end, false) or false,

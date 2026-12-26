@@ -631,6 +631,76 @@ class WindowsChecklistTest(unittest.TestCase):
 
 
 class CheckDriftTest(unittest.TestCase):
+    def test_strategy_and_tactics_edits_count_without_simulator_or_report_noise(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            repo = Path(scratch)
+            _make_git_repo(repo)
+
+            def commit(paths, content):
+                for rel in paths:
+                    path = repo / rel
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(content, encoding="utf-8")
+                subprocess.run(["git", "add", "--", *paths], cwd=repo, check=True)
+                subprocess.run(["git", "commit", "-qm", "Fixture update"], cwd=repo, check=True)
+                return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+
+            def drift(base):
+                return gate.check_release_drift(repo_root=repo, published_sha=base, critical_fixes=())
+
+            registry = "src/ai/advanced/genes.rs"
+            genes = """pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
+    "first",
+];
+pub(super) const BATCH_COLUMNS: &[i32] = &[
+    1,
+];
+pub(super) const VERDICTS: &[i32] = &[
+    2,
+];
+"""
+            published = commit([registry], genes)
+            report = genes.replace("1,", "7,").replace("2,", "3,")
+            commit([registry], report)
+            commit(["src/ai/advanced/battle_planner/tests.rs", "src/bin/civvis_orders/unit_tests.rs",
+                    "src/ai/advanced/tests/tactics.rs", "src/host_tactics.rs", "src/bin/gene_screen.rs",
+                    "src/bin/civvis_orders/embedded.rs", "data/strategy_elo.json", "docs/gene_ledger.json",
+                    "deploy/live-screen-rules.txt"], "unrelated")
+            clean = drift(published)
+            self.assertTrue(clean["ok"], clean["blockers"])
+            self.assertEqual(clean["hotseat_commits_behind"], 0)
+
+            tactic = commit(["src/bin/civvis_orders/city_fire.rs"], "changed move")
+            stale = drift(published)
+            self.assertFalse(stale["ok"])
+            self.assertEqual(stale["hotseat_commits_behind"], 1)
+            self.assertEqual(stale["unshipped_hotseat_commits"][0]["sha"], tactic)
+
+            changed = [commit([rel], "changed") for rel in (
+                "src/ai/advanced/battle_planner/native_capital_relief.rs", "src/strategies.rs",
+                "src/mirror/board.rs", "src/game/pathfinding/hidden_routes.rs",
+                "deploy/live-force-on.txt", "deploy/hotseat-force-on.txt",
+                "deploy/lane-force-on/science.txt")]
+            changed.append(commit([registry], report.replace('"first"', '"second"')))
+            report = drift(tactic)
+            self.assertEqual(report["hotseat_commits_behind"], len(changed))
+            self.assertEqual([c["sha"] for c in report["unshipped_hotseat_commits"]], changed[::-1])
+
+    def test_drift_fails_closed_if_git_cannot_count_planner_changes(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            repo = Path(scratch)
+            published = _make_git_repo(repo)["unrelated"]
+
+            def fail_count(args, **kwargs):
+                if "rev-list" in args and "--" in args:
+                    return _proc(returncode=1)
+                return subprocess.run(args, **kwargs)
+
+            with self.assertRaisesRegex(gate.GateError, "could not count"):
+                gate.check_release_drift(repo_root=repo, published_sha=published,
+                                         run=fail_count, critical_fixes=())
+
+
     def test_check_drift_up_to_date_ignores_non_hotseat_commits(self):
         with tempfile.TemporaryDirectory() as scratch:
             repo = Path(scratch)
@@ -766,6 +836,16 @@ class WorkflowParityTest(unittest.TestCase):
         self.assertTrue(report["pr_paths"]["ok"])
         self.assertEqual(report["pr_paths"]["uncovered_runtime_paths"], [])
         self.assertEqual(list(no_pii.findings(json.dumps(report).encode("utf-8"))), [])
+
+    def test_release_checks_cannot_skip_an_archive_replay_or_its_checksum(self):
+        orig = (pack.REPO / gate.WORKFLOW_REL_PATH).read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "bundle.yml"
+            for step in ("capture", "reference", "compare", "needs: archive-parity", "sha256sum -c -"):
+                with self.subTest(step=step):
+                    path.write_text(orig.replace(step, "omitted"), encoding="utf-8")
+                    report = gate.check_workflow_parity(workflow_path=path, repo_root=Path(scratch))
+                    self.assertFalse(report["permissions_and_guards"]["ok"])
 
     def test_workflow_parity_catches_secret_asset_permission_and_path_drift(self):
         orig = (pack.REPO / gate.WORKFLOW_REL_PATH).read_text(encoding="utf-8")

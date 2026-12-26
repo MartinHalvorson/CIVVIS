@@ -331,6 +331,15 @@ impl Game {
                 }
             }
         }
+        // A rival's General helps the soldiers `pid` sees only while `pid` sees
+        // him. The host's have no unit here and are what it shows already.
+        let seen = |commander: &GreatCommander| {
+            commander.unit.is_none_or(|unit| shown.contains_key(&unit))
+        };
+        if !view.great_commanders.iter().all(seen) {
+            let kept = view.great_commanders.iter().copied().filter(seen).collect();
+            view.great_commanders = Arc::new(kept);
+        }
         view.units = Units::from_shared_map(shown);
         hidden_unit_at_home
     }

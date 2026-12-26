@@ -577,6 +577,7 @@ mod border_price;
 /// Borders: border growth, its culture cost, and culture bombs. See
 /// `game/borders.rs`.
 mod borders;
+mod borrowed_beliefs;
 /// City capture: capturing, transferring, keeping, razing and liberating a
 /// city, and the grievances each fate incurs. See `game/city_capture.rs`.
 mod city_capture;
@@ -594,7 +595,7 @@ mod combat_forecast;
 mod friendly_ground;
 /// Combat Strength lost to an unpaid fuel bill. See `game/fuel_shortage.rs`.
 mod fuel_shortage;
-/// The generals and admirals of a live board. See `game/great_commanders.rs`.
+/// The generals and admirals on the map. See `game/great_commanders.rs`.
 mod great_commanders;
 /// What an Envoy costs in Influence. See `game/influence.rs`.
 mod influence;
@@ -4934,6 +4935,10 @@ pub struct Unit {
     pub levied_from: Option<usize>,
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub levied_until: u32,
+    /// Combat beliefs of a religion its owner did not found
+    /// (`game/borrowed_beliefs.rs`).
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
+    pub shared_beliefs: Vec<Name>,
 }
 
 const OWNER_SIGHT_EPOCH_SLOTS: usize = 32;
@@ -9241,6 +9246,10 @@ pub struct Player {
     pub holy_city: Option<u32>,
     #[serde(default)]
     pub religion_beliefs: Vec<Name>,
+    /// Beliefs of other founders' religions that Mvemba a Nzinga has a founder's
+    /// share in (`game/borrowed_beliefs.rs`).
+    #[serde(default)]
+    pub borrowed_beliefs: Vec<Name>,
     /// Optional Secret Societies game-mode membership. The three society
     /// replacement buildings in this ruleset are gated by this choice.
     #[serde(default)]
@@ -9536,6 +9545,7 @@ impl Player {
             religion: None,
             holy_city: None,
             religion_beliefs: Vec::new(),
+            borrowed_beliefs: Vec::new(),
             secret_society: None,
             prophet_pending: false,
             underbuilt_districts: None,
@@ -9669,6 +9679,11 @@ pub enum Action {
         city: u32,
     },
     PerformConcert {
+        unit: u32,
+    },
+    /// Use a Great General or a Great Admiral where they stand. See
+    /// `game/great_commanders/field.rs`.
+    RetireGreatPerson {
         unit: u32,
     },
     /// Pay Gold to turn an obsolete unit into its successor, keeping its
@@ -11062,9 +11077,10 @@ pub struct HostMirror {
     /// the host type separate preserves identity without claiming their rules
     /// have been folded into the modeled civilization.
     pub observed_leader_types: Arc<BTreeMap<usize, String>>,
-    /// The Great Generals, Great Admirals and Comandante Generals the host
-    /// shows this seat, which help the units beside them. Empty in native
-    /// games, where a Great Person is used the turn it is recruited.
+    /// The Great Generals, Great Admirals and Comandante Generals on the map,
+    /// which help the units beside them. The host shows them to a live board;
+    /// a simulated game keeps the list in step with its units
+    /// (`game/great_commanders/field.rs`).
     pub great_commanders: Arc<Vec<GreatCommander>>,
     /// Host-to-model yield corrections for mirrored empires. Native games leave
     /// this empty. A correction, rather than an absolute replacement, preserves
@@ -11782,6 +11798,12 @@ pub struct Game {
     /// The view's rival cities carry no buildings. Empty on the committed
     /// board. See `player_view/concert_halls.rs`.
     concert_halls: BTreeMap<Pos, f64>,
+    /// On a seat's decision view, the city each idle Spy abroad stands in and
+    /// what it may start there. The view's rival cities carry no districts,
+    /// works or technologies, and the game lists its operations to the player
+    /// all the same. Empty on the committed board. See
+    /// [`Game::spy_menus_abroad`].
+    spy_menus: BTreeMap<u32, (u32, Vec<Action>)>,
     /// On a seat's decision view, the seat and the Luxuries it enjoys that
     /// the view's own tiles do not show: its client city-states'. `None` on
     /// the committed board. See `player_view/client_luxuries.rs`.
@@ -16982,6 +17004,8 @@ mod visibility_tests;
 
 #[cfg(test)]
 mod combat_scenarios;
+#[cfg(test)]
+mod fortify_order_tests;
 
 #[cfg(test)]
 mod combat_row_rules_tests;

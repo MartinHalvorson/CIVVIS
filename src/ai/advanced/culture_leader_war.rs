@@ -114,7 +114,7 @@ impl AdvancedAi {
 
     /// Whether `rival` knows more than anybody else, ours included: with the lead
     /// in the Culture race, that is running away with it.
-    fn knows_most(g: &Game, rival: usize) -> bool {
+    pub(super) fn knows_most(g: &Game, rival: usize) -> bool {
         Self::other_majors(g, rival).all(|other| {
             100 * Self::knows(g, rival) >= RUNAWAY_KNOWS_PERCENT * Self::knows(g, other)
         })

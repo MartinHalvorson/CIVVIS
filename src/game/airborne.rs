@@ -260,7 +260,6 @@ impl Game {
                 other.linked_to = None;
             }
         }
-        self.relocate(uid, to);
         self.units.update_in_place(&uid, |unit| {
             unit.moves_left = 0.0;
             unit.acted = true;
@@ -268,6 +267,7 @@ impl Game {
             unit.fortified = false;
             unit.fortify_turns = 0;
         });
+        self.relocate(uid, to);
     }
 }
 

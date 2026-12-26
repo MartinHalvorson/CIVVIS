@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 from .emit import Output
-from .lower import Function, literal
+from .lower import I32, LIMIT, lower, real
 from .wasm import Module
 
 HERE = Path(__file__).resolve().parent
@@ -15,39 +15,80 @@ ROOT = "CivvisPlanner"
 # Allow room for CRLF and keep below Civ VI's measured 1 MiB script limit.
 MAX_SOURCE = 900_000
 BIND = """local D=CivvisPlannerImage
-local F,J,L,M,N=D.F,D.J,D.L,D.M,D.N
-local W,floor=4294967296,math.floor
+local F,J,L,M,N,P,W,O=D.F,D.J,D.L,D.M,D.N,D.P,D.W,D.O
+local floor=math.floor
 """
 # Keep the most frequent immutable helpers in page locals. Each translated
 # function closes over just the ones it uses. Leave room under Lua 5.1's 60
 # upvalues for the page's existing bindings and for changes in the emitter.
-# The generator reserves D,F,J,L,M,N,W and uses i,m,p,r,s<n> and v<n>.
-_HELPERS = """M.i32_load M.i32_store M.i64_load M.step M.i64_store M.i32_load8_u
-M.i32_load16_u N.i64_xor M.i32_store8 N.i64 N.i32_and N.i32_xor M.f64_load
-M.i32_store16 M.copy N.i64_shr_u N.i64_sub N.i32_lt_s N.i32_wrap_i64 N.i64_add
-N.i32_gt_s N.i64_or N.i32_or N.i32_shr_s M.f64_store N.i64_and N.i64_shr_s
-N.i64_extend_i32_s N.i32_ge_s N.i32_le_s M.i64_load32_u""".split()
-_ALIASES = "ABCEGHIKOPQRSTUVXYZabcdeghojkln"
+# The emitter itself uses D,F,J,L,M,N,O,P,W,m,n,p,r,x,y,z and q,s,t,u,v,w
+# with a number.
+_HELPERS = """N.bxor N.bor N.band N.f64 M.step M.copy M.load64 N.bits64 N.mul64
+M.load32 M.store64 N.mul N.shr_s M.store32 N.shr_u64 M.indirect N.ctz64 N.clz
+N.shl64 M.fill N.f32 M.tick N.i64_trunc_sat_f64_s N.i32_trunc_sat_f64_s M.trap""".split()
+_ALIASES = "ABCEGHIKQRSTUVXYZabcdefgh"
 _CALLS = {key + "(": alias + "(" for key, alias in zip(_HELPERS, _ALIASES, strict=True)}
-_CALL = re.compile(r"\b[MN]\.\w+\(")
+# Give the registers that take up most of the text the remaining single
+# letters. Do this after lowering and spilling so the compiler can still
+# reason about register numbers. These are function locals, never upvalues.
+_REGISTERS = dict(zip("v2 v1 v3 s0 v4 q0 v0 v10 v5 v6 s1 q2".split(), "loqstuvw_ijk", strict=True))
+_SHORT = _CALLS | _REGISTERS
+_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qsv]\d+\b)")
 BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
 ESCAPES = tuple(chr(i) if 32 <= i < 127 and i not in (34, 92)
                 else f"\\{i:03d}" for i in range(256))
 
 
+# Functions with a hand-written form in Natives.lua, by the end of the symbol
+# in the module's name section and their signature. A build without names, or a
+# library that changed its mind, simply keeps the compiled form.
+I = b"\x7f"
+NATIVE = {
+    "memchr": (re.compile(r"6memchr6memchr6memchr$"), (I * 4, b"")),
+    "memcmp": (re.compile(r"^memcmp$"), (I * 3, I)),
+    "skip_to_escape": (re.compile(r"9SliceRead14skip_to_escape$"), (I * 2, b"")),
+}
+
+
+def natives(m: Module) -> dict[int, str]:
+    found = {}
+    for i, name in m.names.items():
+        if i < len(m.signatures):
+            for key, (pattern, signature) in NATIVE.items():
+                if pattern.search(name) and m.types[m.signatures[i]] == signature:
+                    found[i] = key
+    return found
+
+
+def _shorten(code: str) -> str:
+    return _TOKEN.sub(lambda match: _SHORT.get(match[0], match[0]), code)
+
+
 def _chunks(m: Module):
+    own = natives(m)
     for pos, data in m.data:
         for i in range(0, len(data), 8192):
             s = "".join(ESCAPES[b] for b in data[i:i+8192])
             yield f'M.init({pos+i},"{s}")\n'
     for i, j in m.table.items():
         yield f"D.targets[{i}]={j}\nD.signatures[{i}]={m.type_ids[m.signatures[j]]}\n"
-    for i in range(len(m.code)):
+    # Rust emits many identical helpers. A body refers to functions by
+    # absolute index and receives the seat's memory as its first argument.
+    # Share its Lua closure while retaining every index for indirect calls.
+    definitions = {}
+    for i, body in enumerate(m.code):
+        if i in own:
+            yield f"F[{i}]=D.X.{own[i]}\n"
+            continue
+        first = definitions.setdefault((m.type_ids[m.signatures[i]], body), i)
+        if first != i:
+            yield f"F[{i}]=F[{first}]\n"
+            continue
         try:
             # Only rewrite emitted code. The initialized heap can contain
             # arbitrary strings, including exact copies of helper calls.
-            for chunk in Output(Function(m, i)).chunks():
-                yield _CALL.sub(lambda match: _CALLS.get(match[0], match[0]), chunk)
+            for chunk in Output(lower(m, i)).chunks():
+                yield _shorten(chunk)
         except Exception as exc:
             raise ValueError(f"planner function {i} failed to compile: {exc}") from exc
 
@@ -72,22 +113,22 @@ def render(binary: bytes) -> dict[str, str]:
     subprocess.run(["node", "-e", 'new WebAssembly.Module(require("fs").readFileSync(0))'],
                    input=binary, check=True)
     m = Module.read(binary)
-    abi = {"input": (1, 1), "decide": (1, 1), "output_len": (0, 1)}
+    abi = {"input": (b"\x7f", b"\x7f"), "decide": (b"\x7f", b"\x7f"), "output_len": (b"", b"\x7f")}
     for name, sig in abi.items():
         ty = m.signatures[m.exports[name]] if name in m.exports else None
         if ty not in m.words_only or m.types[ty] != sig:
             raise ValueError(f"missing planner ABI or wrong signature: {name}")
     initial, maximum = m.memory
     exports = ",".join(f"{name}={m.exports[name]}" for name in abi)
-    globals_ = "\n".join(f"m.g{i}={literal(value)}" for i, (_, value) in enumerate(m.globals))
+    globals_ = "\n".join(f"m.g{i}={value if ty == I32 else real(value)}" for i, (ty, value) in enumerate(m.globals))
     digest = hashlib.sha256(binary).hexdigest()
     payload = {f"{ROOT}{i:04d}.lua": page for i, page in enumerate(_pages(m))}
     includes = "\n".join(f'include("{name[:-4]}")' for name in payload)
     main = f"""-- Generated from the same planner used by the native decision worker.
 CivvisPlanner=nil
 local image={{module="{digest}"}}
-local F,J,L,M,N,targets,signatures={{}},{{}},{{}},{{}},{{}},{{}},{{}}
-local initial,maximum={initial},{maximum or 65536}
+local F,J,L,M,N,P,W,O,X,targets,signatures={{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}}
+local initial,maximum={initial},{min(maximum or 65536, LIMIT // 65536)}
 local exports={{{exports}}}
 local function globals(m)
 {globals_}
@@ -95,7 +136,8 @@ end
 {(HERE / "Numbers.lua").read_text(encoding="utf-8")}
 {(HERE / "Memory.lua").read_text(encoding="utf-8")}
 {(HERE / "Runtime.lua").read_text(encoding="utf-8")}
-CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,targets=targets,signatures=signatures,pages=0}}
+{(HERE / "Natives.lua").read_text(encoding="utf-8")}
+CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,targets=targets,signatures=signatures,pages=0}}
 {includes}
 local loaded=CivvisPlannerImage.pages
 CivvisPlannerImage=nil

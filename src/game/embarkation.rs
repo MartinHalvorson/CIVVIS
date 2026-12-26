@@ -1147,6 +1147,7 @@ impl Game {
             {
                 match owner.religion.as_deref() {
                     Some(rel) => self.unit_religious_combat_belief_bonus(u, owner, rel, tables),
+                    None if !u.shared_beliefs.is_empty() => self.religious_combat_belief_bonus(u),
                     None => 0.0,
                 }
             } else {

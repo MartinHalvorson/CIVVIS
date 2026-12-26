@@ -374,8 +374,8 @@ const ARTIFACT_RESOURCES = new Set(["antiquity_site", "shipwreck"]);
 // army from what it is protecting. Religious civilians still use theological
 // health; the two capture-only civilian types are named separately below.
 const CIVILIAN_UNITS = new Set(["settler", "builder", "trader", "naturalist",
-  "archaeologist", "rock_band", "spy", "missionary", "apostle", "guru",
-  "inquisitor"]);
+  "archaeologist", "rock_band", "great_general", "great_admiral", "comandante_general", "spy",
+  "missionary", "apostle", "guru", "inquisitor"]);
 // A hostile melee unit captures these by entering their tile. They never take
 // combat damage, so presenting an HP total would imply a fight that cannot
 // occur.
@@ -400,11 +400,11 @@ const CIV6_UNIT_ICON_TYPES = [
   "artillery", "at_crew", "barbarian_horse_archer", "barbarian_horseman",
   "barbary_corsair", "battering_ram", "battleship", "berserker", "biplane",
   "bireme", "black_army", "bombard", "bomber", "builder", "caravel", "carolean",
-  "catapult", "cavalry", "conquistador", "cossack", "courser", "crossbowman",
+  "catapult", "cavalry", "comandante_general", "conquistador", "cossack", "courser", "crossbowman",
   "crouching_tiger", "cuirassier", "de_zeven_provincien", "destroyer", "digger",
   "domrey", "dromon", "drone", "eagle_warrior", "field_cannon", "fighter",
   "frigate", "gaesatae", "galley", "garde_imperiale", "giant_death_robot",
-  "guru", "heavy_chariot", "helicopter", "hetairoi", "highlander", "hoplite",
+  "great_admiral", "great_general", "guru", "heavy_chariot", "helicopter", "hetairoi", "highlander", "hoplite",
   "horseman", "hulche", "huszar", "hwacha", "hypaspist", "immortal", "impi",
   "infantry", "inquisitor", "ironclad", "janissary", "jet_bomber", "jet_fighter",
   "jong", "keshig", "khevsureti", "knight", "kongo_shield_bearer", "legion",
@@ -577,6 +577,7 @@ const UNIT_PICTOGRAM = {
   // civilians & specialists
   settler:"camp", builder:"hammer", trader:"caravan", naturalist:"leaf",
   archaeologist:"trowel", rock_band:"guitar", spy:"keyhole",
+  great_general:"medal", great_admiral:"medal", comandante_general:"medal",
   // religious
   missionary:"pilgrim_staff", apostle:"sun_staff", guru:"lotus",
   inquisitor:"flame", warrior_monk:"fist",
@@ -2918,7 +2919,7 @@ const PLAYER_HUD_HEAD_LABELS = {
 // One heading cell per visible column. Every head carries the key of the
 // column it stands for; the seam bars, the reorder gesture and the content
 // fit all find a column through that one attribute.
-function playerHudColumnHead(column) {
+function playerHudColumnHead(column, _at, shown) {
   const attrs = `data-hud-col="${column.key}"`;
   // The row lock's heading is the panel's own drag handle, exactly where the
   // old fixed lock track kept it. It moves the whole standings panel, so it
@@ -2939,10 +2940,12 @@ function playerHudColumnHead(column) {
       `title="Global view · see everyone with full map visibility" ` +
       `aria-label="Global view: see everyone with full map visibility">Global</button></span>`;
   }
-  const [label, title, extra] = PLAYER_HUD_HEAD_LABELS[column.key];
+  let [label, title, extra] = PLAYER_HUD_HEAD_LABELS[column.key];
   const classes = column.block === "stats"
     ? `hud-head-cell hud-head-stat ${column.key}`
     : `hud-head-cell hud-head-identity${extra ? ` ${extra}` : ""}`;
+  // "Now" is read against "Start": with that column away, it names what it counts.
+  if (column.key === "win" && !shown.some(other => other.key === "win_start")) label = "WIN %";
   return playerHudSortHead(column.key, label, title, classes, attrs);
 }
 
@@ -15340,6 +15343,9 @@ function drawUnitPictogram(type, x, y, size, color = "#f0ead8") {
     case "guitar":
       cx.beginPath(); cx.ellipse(-3,4,5,6,-.35,0,7); cx.stroke();
       cx.beginPath(); cx.moveTo(0,0); cx.lineTo(8,-9); cx.stroke(); cx.beginPath(); cx.arc(-3,4,1.4,0,7); cx.fill(); break;
+    case "medal":
+      cx.beginPath(); cx.moveTo(-6,-10); cx.lineTo(-1,-1); cx.moveTo(6,-10); cx.lineTo(1,-1); cx.stroke();
+      cx.beginPath(); cx.arc(0,4,5.5,0,7); cx.stroke(); cx.beginPath(); cx.arc(0,4,2,0,7); cx.fill(); break;
     case "keyhole":
       cx.beginPath(); cx.arc(0,-4,4,0,7); cx.fill();
       cx.beginPath(); cx.moveTo(-2,-1); cx.lineTo(-4,8); cx.lineTo(4,8); cx.lineTo(2,-1); cx.closePath(); cx.fill(); break;
@@ -29967,11 +29973,11 @@ function drawQuickDeals() {
     tradeFilter === "all" || deal.direction === tradeFilter || deal.category === tradeFilter);
   document.querySelectorAll(".trade-filter").forEach(button =>
     button.classList.toggle("active", button.dataset.filter === tradeFilter));
-  document.getElementById("tradecount").textContent = `${visible.length} mutually favorable ${visible.length === 1 ? "offer" : "offers"}`;
+  document.getElementById("tradecount").textContent = `${visible.length} ${visible.length === 1 ? "offer" : "offers, the best for you first"}`;
   balance.innerHTML = `<span>🪙 ${compactStat(state.me.gold)} Gold</span>` +
     `<span>⚜ ${compactStat(state.me.diplomatic_favor || 0)} Favor</span>`;
   if (!visible.length) {
-    list.innerHTML = `<div class="trade-empty"><b>No mutually favorable ${tradeFilter === "all" ? "deals" : tradeFilter + " deals"} right now.</b><br><span class="small">Connect surplus resources, meet more civilizations, or let their treasuries recover.</span></div>`;
+    list.innerHTML = `<div class="trade-empty"><b>No ${tradeFilter === "all" ? "" : tradeFilter.replace("_", " ") + " "}deal that both sides would accept right now.</b><br><span class="small">Connect surplus resources, meet more civilizations, or let their treasuries recover.</span></div>`;
     return;
   }
   list.innerHTML = visible.map(({deal, index}) => {
@@ -29982,10 +29988,9 @@ function drawQuickDeals() {
     return `<article class="quick-deal">
       <div class="deal-icon">${tradeItemIcon(deal.item)}</div>
       <div class="deal-main"><div class="deal-name">${direction} ${titleCase(deal.item)}</div>
-        <div class="deal-partner">${partner.civ} · ${titleCase(deal.category)} · sorted by your net value</div>
+        <div class="deal-partner">${partner.civ} · ${titleCase(deal.category)} · <span class="mutual-gain" title="How much more, in Gold, each side values what it gets than what it gives">gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}</span></div>
         <div class="deal-terms">${give.join("")}<span class="term-arrow">→</span>${get.join("")}</div></div>
-      <div class="deal-action"><button class="primary" onclick="acceptQuickDeal(${index})" ${tradeBusy ? "disabled" : ""}>Accept deal</button>
-        <div class="mutual-gain">You +${compactStat(deal.my_value)} · AI +${compactStat(deal.partner_value)}</div></div>
+      <div class="deal-action"><button class="primary" onclick="acceptQuickDeal(${index})" ${tradeBusy ? "disabled" : ""}>Accept deal</button></div>
     </article>`;
   }).join("");
 }
@@ -30364,7 +30369,7 @@ function soloResourceChips(me) {
     return `<span class="civtop-res civtop-res-${r.class || "other"}" title="${escapeAttr(detail)}">` +
       `${escapeAttr(titleCase(r.id))}<b>${Math.round(count)}</b></span>`;
   };
-  return `<div class="civtop-resources" title="Resources this empire controls">` +
+  return `<div class="civtop-resources" title="Your resources: ${escapeAttr(held.map(r => titleCase(r.id)).join(", "))}">` +
     held.slice(0, 12).map(chip).join("") +
     (held.length > 12 ? `<span class="civtop-res civtop-res-more">+${held.length - 12}</span>` : "") +
     `</div>`;
@@ -30816,6 +30821,10 @@ function empireGovernment() {
     ? `Anarchy — ${titleCase(me.pending_government || "")} takes power in ${anarchy} turn${anarchy === 1 ? "" : "s"}`
     : [titleCase(me.government || "No government yet"), ((RULES.governments || {})[me.government] || {}).note]
       .filter(Boolean).join(" · ");
+  // Free on the turn a civic is finished; at other times the price of opening
+  // the deck, which opens the government with it.
+  const govPrice = me.government_change_cost
+    ? ` · ${Math.round(me.government_change_cost)} Gold` : "";
   const govs = legalFor("government").map(a => {
     const spec = (RULES.governments || {})[a.government] || {};
     const slots = spec.slots
@@ -30826,7 +30835,7 @@ function empireGovernment() {
       note: [spec.note, slots, tried.has(a.government)
         ? "You have held it before, so taking it up again brings 2 turns of Anarchy."
         : "New to you: no Anarchy."].filter(Boolean).join("<br>"),
-      actions: [empireAct(a, tried.has(a.government) ? "Adopt ⚠ Anarchy" : "Adopt",
+      actions: [empireAct(a, (tried.has(a.government) ? "Adopt ⚠ Anarchy" : "Adopt") + govPrice,
         tried.has(a.government) ? "" : "primary")],
     });
   });
@@ -30889,7 +30898,7 @@ function empireGovernment() {
     .filter(([id, spec]) => id !== me.government && spec.civic && known.has(spec.civic)).length;
   const inHand = (me.available_policies || []).filter(id => !(me.policies || []).includes(id)).length;
   return empireGroup("Government", current, empireGrid(govs, over ||
-      (others ? "The government cannot be changed right now." : "No other government is unlocked yet."))) +
+      (others ? "You can change government on a turn you finish a civic." : "No other government is unlocked yet."))) +
     empireGroup("Policy slots", `${emptyPolicySlots()} empty of ${frames.length}` +
         (ledger && (me.policies || []).length
           ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "nothing measurable"}` : "") + deckNote,
@@ -30934,6 +30943,9 @@ function empireReligion() {
   const held = (me.religion_beliefs || []).map(belief => empireCard({
     title: titleCase(belief), kind: "Held belief", note: noteFor(belief), cls: "filled",
   }));
+  const shared = (me.borrowed_beliefs || []).map(belief => empireCard({
+    title: titleCase(belief), kind: "Shared belief", note: noteFor(belief), cls: "filled",
+  }));
   const faith = `${Math.round(me.faith)} Faith · +${Math.round(me.yields.faith)} per turn`;
   let out = empireGroup("Faith", faith, empireGrid(
     (me.pantheon ? [empireCard({title: titleCase(me.pantheon), kind: "Pantheon",
@@ -30945,11 +30957,14 @@ function empireReligion() {
   if (found.length) out += empireGroup("Found a religion", "a Great Prophet is waiting", empireGrid(found, ""));
   if (evangelise.length) out += empireGroup("Evangelise a belief", "an Apostle's promotion", empireGrid(evangelise, ""));
   if (held.length) out += empireGroup("Beliefs", `${held.length} of 4`, empireGrid(held, ""));
+  if (shared.length) out += empireGroup("Shared beliefs",
+    "They pay you as a founder while most of your cities follow one religion", empireGrid(shared, ""));
   return out;
 }
 
 // What a Great Person does, a line for each thing (src/great_person_words.rs).
 const greatPersonWords = id => (RULES.great_people_words || {})[id] || [];
+const greatPersonName = id => ((RULES.great_people || {})[id] || {}).name || titleCase(id || "");
 function empireGreatPeople() {
   const me = state.me, specs = RULES.great_people || {};
   const recruit = new Map(legalFor("recruit_great_person").map(a => [a.kind, a]));
@@ -32436,6 +32451,7 @@ function unitPlaque(u, {linked, escortName}) {
       `<span class="ubar-stat ubar-hp" title="${escapeAttr(`${u.hp} of 100 health`)}">♥<b>${u.hp}</b></span>`
     : `<span class="ubar-stat ubar-warn" title="A civilian this side of a defender is taken, not killed">⚑<b>capturable</b></span>`;
   const notes = [
+    u.person ? titleCase(u.type) : "",
     u.fortified ? "⛨ Fortified" : "",
     u.formation ? formationName(u.type, u.formation) : "",
     linked ? `🔗 Escort with ${escortName || `#${u.linked_to}`}` : "",
@@ -32444,7 +32460,7 @@ function unitPlaque(u, {linked, escortName}) {
     u.obsolete ? `<span class="obsolete" title="A newer unit has taken its place, so no more can be built">Obsolete</span>` : "",
   ].filter(Boolean);
   return `<div class="ubar-head">` +
-    `<span class="ubar-name">${escapeAttr(titleCase(u.type))}` +
+    `<span class="ubar-name">${escapeAttr(u.person ? greatPersonName(u.person) : titleCase(u.type))}` +
       (u.level > 1 ? `<i class="ubar-level" title="${escapeAttr(`Promotion level ${u.level}`)}">★${u.level}</i>` : "") +
     `</span>` +
     `<span class="ubar-stats">` +
@@ -32502,6 +32518,8 @@ function drawUbar() {
     }
     if (a.type === "perform_concert")
       h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>♫ Perform concert</button>`;
+    if (a.type === "retire_great_person")
+      h += `<button class="primary" title="${escapeAttr(greatPersonWords(u.person).join("\n"))}" onclick='send(${JSON.stringify(a)})'>★ Retire ${escapeAttr(greatPersonName(u.person))} here</button>`;
     if (a.type === "pillage")
       h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>🔥 Pillage</button>`;
     if (a.type === "repair_improvement")

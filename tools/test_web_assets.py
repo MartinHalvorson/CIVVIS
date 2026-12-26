@@ -2894,6 +2894,27 @@ class ThePlayScreenSaysWhatIsSo(unittest.TestCase):
         page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
         self.assertIn("#livetracker .lt-net .lt-worth { flex: 1 1 auto; min-width: 0; }", page)
 
+    def test_nothing_that_names_a_thing_is_cut_off(self):
+        """Read at 1280 wide: "Political Philo…", "Keyboard sho…", and deal cards shorter than their text."""
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+
+        def rule(selector):
+            at = page.index(f"  {selector} {{")
+            return page[at:page.index("}", at)]
+
+        for selector in (".research-title", ".advanced-settings-summary small"):
+            self.assertNotIn("nowrap", rule(selector), selector)
+        self.assertIn("white-space: normal",
+                      rule('#side[data-type-size="compact"] .sidebar-section[open] .section-title > :last-child'))
+        self.assertIn("grid-auto-rows: max-content", rule("#tradelist"))
+
+    def test_a_deal_says_what_its_numbers_are(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        deals = app[app.index("function drawQuickDeals()"):]
+        deals = deals[:deals.index("\n}\n")]
+        self.assertIn("gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}", deals)
+        self.assertEqual(deals.count("the best for you first"), 1)
+
     def test_the_words(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         moments = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
@@ -3040,7 +3061,7 @@ Object.assign(state.me, {government: "chiefdom", civics: ["code_of_laws"], polic
   policies: ["discipline"], available_policies: ["discipline", "survey"]});
 assert.match(empireGovernment(), /No other government is unlocked yet[^]*1 unlocked[^]*Every slot that could take one is full/);
 state.me.civics.push("political_philosophy");
-assert.match(empireGovernment(), /cannot be changed right now/);
+assert.match(empireGovernment(), /on a turn you finish a civic/);
 over = true;
 assert.match(empireGovernment(), /The game is over/);
 console.log("player screen checks passed");
@@ -5619,6 +5640,18 @@ expect(looked({t0:0, duration:3000, rate:4}) === "0,2000,2700,6700",
 """
         done = subprocess.run([NODE, "-e", code + scenarios], capture_output=True, text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
+
+
+class AMapLensSaysItsKey(unittest.TestCase):
+    def test_every_map_lens_names_the_key_that_opens_it(self):
+        """Settler alone wore a "4", which on a phone read as a count."""
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        keys = dict(re.findall(r'key: "(\d)", spectator: true, run: \(\) => setMapLens\("(\w+)"\)', app))
+        self.assertEqual(len(keys), 9)
+        for key, lens in keys.items():
+            title = re.search(rf'data-map-lens="{lens}"[^>]*title="([^"]*)"', page)[1]
+            self.assertTrue(title.endswith(f" ({key})"), title)
 
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")

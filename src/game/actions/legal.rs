@@ -1173,6 +1173,9 @@ impl Game {
             if self.rock_concert_tourism(pid, uid).is_some() {
                 acts.push(Action::PerformConcert { unit: uid });
             }
+            if self.can_retire_commander(pid, uid) {
+                acts.push(Action::RetireGreatPerson { unit: uid });
+            }
             if self.can_repair_improvement(pid, uid) {
                 acts.push(Action::RepairImprovement { unit: uid });
             }
@@ -1408,7 +1411,13 @@ impl Game {
     /// nuclear strikes, the Moon, Great People, governors and the rest of
     /// `EMPIRE`.
     fn push_empire_actions(&self, pid: usize, p: &Player, acts: &mut Vec<Action>) {
+        let may_change_government = self
+            .government_change_cost(pid)
+            .is_some_and(|price| price <= p.gold);
         for (g, spec) in &self.rules.governments {
+            if !may_change_government {
+                break;
+            }
             let ok = spec
                 .civic
                 .as_ref()

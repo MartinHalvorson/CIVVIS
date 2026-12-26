@@ -200,6 +200,15 @@ export function check(content, ask, probe) {
     setup_sha256: digest(sql), rivals_sha256: digest(readFileSync(rivals))};
 }
 
+// The desktop revision is a launch-time label. Matching settings can
+// therefore accompany different orders. Replay the supplied binaries.
+export function releaseReplay(strict, binary, content, agents) {
+  if (!strict || !binary) return undefined;
+  const worker = fileURLToPath(new URL('civ6_embedded_orders.py', import.meta.url));
+  const args = [worker, 'replay-packaged', content, binary, ...agents.map(row => row.name)];
+  return JSON.parse(run('python3', args, '', 3600000).stdout);
+}
+
 if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
   const paths = process.argv.slice(2);
   const strict = paths[0] === '--release';
@@ -217,7 +226,8 @@ if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === imp
     const ask = website(bytes);
     const result = check(content, ask, binary && (name => companion(binary, mirror, name)));
     const sources = compareSources(ask('/status').commit, result.shared_sha256, strict);
-    console.log(JSON.stringify({...result, ...sources, wasm_sha256: digest(bytes),
+    const app_replay = releaseReplay(strict, binary, content, result.agents);
+    console.log(JSON.stringify({...result, ...sources, app_replay, wasm_sha256: digest(bytes),
       orders_sha256: binary && digest(readFileSync(binary))}, null, 2));
   } finally {
     rmSync(mirror, {recursive: true, force: true});
