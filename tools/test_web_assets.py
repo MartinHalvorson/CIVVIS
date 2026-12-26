@@ -87,7 +87,9 @@ def embedded_scripts() -> set[str]:
 
 def served_scripts() -> set[str]:
     text = FILES.read_text(encoding="utf-8")
-    return set(re.findall(r'^ +\(?"/assets/([A-Za-z0-9_.-]+\.js)",', text, re.M))
+    # Only text! rows inside FILES register scripts, in either build mode.
+    rows = text.partition("const FILES:")[2].partition("\n];")[0]
+    return set(re.findall(r'^ +text!\("/assets/([A-Za-z0-9_.-]+\.js)",', rows, re.M))
 
 
 def declarations(path: Path, pattern: re.Pattern) -> dict[str, int]:
@@ -121,7 +123,8 @@ class TheScriptChainAgrees(unittest.TestCase):
         )
 
     def test_every_script_the_page_loads_has_a_route(self):
-        missing = [n for n in all_client_scripts() if n not in served_scripts()]
+        routes = served_scripts()
+        missing = [n for n in all_client_scripts() if n not in routes]
         self.assertEqual(
             missing,
             [],
