@@ -577,6 +577,33 @@ class LaneTests(unittest.TestCase):
         self.assertEqual(self.refused(verify.check_openings, left),
                          ("the lane carries baked openings its shim does not name",))
 
+    def test_an_engine_in_two_parts_is_the_two_files_the_shim_names(self):
+        parts = {name: b"\0asm\1\0\0\0" + name.encode() for name in ("first", "second")}
+        table = {name: "assets/engine-halves/{0:.16}.wasm?v={0}".format(hashlib.sha256(module).hexdigest())
+                 for name, module in parts.items()}
+
+        def lane(shim_table, *names):
+            made = self.lane(shim=f"const ENGINE_HALVES = {json.dumps(shim_table)};")
+            for name in names:
+                file = made.folder / table[name].split("?")[0]
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(parts[name])
+            return made
+
+        whole = {**table, "bytes": [len(parts["first"]), len(parts["second"])]}
+        verify.check_engine_halves(lane(whole, "first", "second"))
+        # The step failed, or the shim is from before it.
+        verify.check_engine_halves(lane(None))
+        verify.check_engine_halves(self.lane(shim="const ENGINE_DELTAS = null;"))
+        for shim_table, names, said in (
+                (whole, ("first",), "the engine's second part is not where the shim says"),
+                ({**whole, "bytes": [1, 2]}, ("first", "second"), "the engine's first part is not the file its address names"),
+                ({**whole, "first": whole["second"].replace("?v=", "?v=0")}, ("first", "second"),
+                 "the engine's first part is not where the shim says"),
+                (None, ("first",), "the lane carries parts of an engine its shim does not name"),
+                (table, ("first", "second"), "the lane carries parts of an engine its shim does not name")):
+            self.assertEqual(self.refused(verify.check_engine_halves, lane(shim_table, *names)), (said,))
+
     def test_every_download_the_page_links_that_no_job_builds_is_named(self):
         links = lambda *names: {"download/index.html": "".join(f'"releases/latest/download/{name}"' for name in names)}
         lane = self.lane(pages=["download"], files=links("toaster.zip", "kettle.zip"))

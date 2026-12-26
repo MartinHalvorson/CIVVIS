@@ -191,6 +191,36 @@ fn what_a_person_left_in_a_city_is_on_the_board_and_stays_one_gift() {
     assert!(keeps(&mirror).is_empty());
 }
 
+/// `civvis-t12-20261220T220542Z`: Zhang Qian retired in Cairo's Commercial Hub on
+/// turn 71, and its ledger had 8 Gold "from Incoming Trade Routes" with four
+/// foreign ones on turn 112. The board counts those it cannot place as well.
+#[test]
+fn zhang_qians_gold_is_paid_for_every_foreign_route_the_host_counts() {
+    let gold = |turn: u32, used: &[(&str, i32, i32)], foreign: i64| {
+        let mut told = state(turn, &[]);
+        told.great_people_used_at = used
+            .iter()
+            .map(|(name, x, y)| (name.to_string(), crate::hex::offset_to_axial(*x, *y)))
+            .collect();
+        let mut mirror = LiveMirror::new(&ground(turn), &told, 2, 0, 250, 0);
+        let city = mirror
+            .game
+            .city_at(crate::hex::offset_to_axial(1, 1))
+            .unwrap();
+        std::sync::Arc::make_mut(&mut mirror.game.observed_incoming_route_deltas)
+            .insert(city, (foreign, 0));
+        mirror.game.city_yields(city).gold
+    };
+    let zhang = [("zhang_qian", 1, 1)];
+    assert_eq!(gold(112, &zhang, 0), gold(112, &[], 0));
+    for foreign in [2, 3, 4] {
+        assert_eq!(
+            gold(112, &zhang, foreign) - gold(112, &[], foreign),
+            2.0 * foreign as f64
+        );
+    }
+}
+
 /// Turns as in civvis-t12-20261222T123730Z: the first run went on to turn 122
 /// and used da Vinci on 118, and the second took the game up from turn 116.
 #[test]

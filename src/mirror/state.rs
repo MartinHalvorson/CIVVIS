@@ -225,6 +225,10 @@ pub struct StateClimate {
     /// exported: `climate_history` reads it off two boards.
     #[serde(skip)]
     pub co2_rivals_per_turn: Option<f64>,
+    /// The highest `level` of the game so far, read off the same log. The level
+    /// falls again when carbon is recaptured, and the sea does not.
+    #[serde(skip)]
+    pub peak_level: Option<i64>,
     #[serde(default)]
     pub sea_level_turns: Option<i64>,
     #[serde(default)]

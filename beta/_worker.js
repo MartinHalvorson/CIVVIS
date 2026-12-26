@@ -277,7 +277,7 @@ async function fileReport(request, env, url, lane) {
 // Cloudflare's own on-the-fly compression favours speed and comes out about
 // 30% larger on the engine.
 const PRECOMPRESSED =
-  /^(?:\/test)?\/(?:civvis\.wasm|shim\.js|worker\.js|assets\/[^/]+\.(?:js|json|css))$/;
+  /^(?:\/test)?\/(?:civvis\.wasm|shim\.js|worker\.js|assets\/[^/]+\.(?:js|json|css)|assets\/engine-halves\/[^/]+\.wasm)$/;
 // And the bank a first visit's world comes from
 // (beta/bake_openings.mjs). Its files are gzip the page decodes itself, so
 // that any static host can serve them, and each has its text again in brotli

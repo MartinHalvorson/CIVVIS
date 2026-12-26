@@ -284,7 +284,7 @@ const packedEnv = (packed) => ({
 // answered ahead of whatever the stand-in would have said of its address,
 // and counted: a deployment's list is read once, not once a request.
 const heldByDefault = Object.fromEntries([
-  "civvis.wasm", "shim.js", "worker.js", "assets/app.js", "assets/app_setup.js",
+  "civvis.wasm", "shim.js", "worker.js", "assets/app.js", "assets/app_setup.js", "assets/engine-halves/0123456789abcdef.wasm",
   "assets/feature-atlas.webp", "home/assets/civvis-sim.webp", "assets/openings/123.json.gz",
   "assets/openings/0123456789ab-77.json.gz",
 ].map((name) => [name, "__HELD__"]));
@@ -650,6 +650,17 @@ def brotli_copies(hit: Hit, check) -> None:
     check("and its renderer",
           renderer["body"] == "asset:/assets/app.js.br" and renderer["contentEncoding"] == "br",
           f"got {renderer['body']!r} {renderer['contentEncoding']!r}")
+    # Its two parts (beta/engine_halves.mjs), by names of their own.
+    for part in ("/assets/engine-halves/0123456789abcdef.wasm", "/test/assets/engine-halves/0123456789abcdef.wasm"):
+        packed = hit(path=part + V, accepts="gzip, br", compressed=True)
+        check(f"{part} is served from its brotli copy",
+              packed["body"] == f"asset:{part}.br" and packed["contentEncoding"] == "br"
+              and packed["contentType"] == "application/wasm" and "immutable" in (packed["cacheControl"] or ""),
+              f"got {packed['body']!r} {packed['contentEncoding']!r} {packed['contentType']!r} {packed['cacheControl']!r}")
+        itself = hit(path=part + V, accepts="gzip", compressed=True)
+        check(f"a browser without brotli gets {part} itself",
+              itself["body"] == "asset:" + part and itself["contentEncoding"] is None,
+              f"got {itself['body']!r} {itself['contentEncoding']!r}")
     nested = hit(path="/home/civvis.wasm", accepts="br", compressed=True)
     check("a like-named file elsewhere looks for no copy",
           nested["body"] == "asset:/home/civvis.wasm" and nested["contentEncoding"] is None,

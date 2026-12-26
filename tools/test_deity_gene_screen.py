@@ -155,6 +155,9 @@ class TestProfilesAndCliArgs(unittest.TestCase):
         self.assertIn("--rival-host-tactics", rhai.gene_screen_args)
         args = rhai.gene_screen_args
         self.assertEqual(args[args.index("--rival-war-pace") + 1], "560")
+        self.assertEqual(args[args.index("--rival-luxury-sales") + 1], "60")
+        self.assertIn("--rival-live-yields", args)
+        self.assertEqual(args[args.index("--rival-peace-rate") + 1], "65")
         self.assertIn("120", rhai.gene_screen_args)
         self.assertIn("--trace", rhai.gene_screen_args)
 
