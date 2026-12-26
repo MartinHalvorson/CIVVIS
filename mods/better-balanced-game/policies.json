@@ -54,9 +54,9 @@
   },
   "communications_office": {
     "effects": {
-      "governor_loyalty": 2
+      "governor_loyalty_per_title": 2
     },
-    "note": "+2 Loyalty a turn in each city with a Governor."
+    "note": "In each city with a Governor, +2 Loyalty a turn for each title spent on them: the appointment and each promotion."
   },
   "craftsmen": {
     "effects": {
