@@ -15444,11 +15444,19 @@ end;
 -- DiplomacyDealView.lua:1356-1421,1431-1476,1782-1797. The seat sees
 -- an available agreement, then specific targets and war types. No rival
 -- research or private contacts are needed. Never clear a working deal here.
+--
+-- At a free-for-all table (`HotseatFreeForAll`) every civilization plays for
+-- itself: two CIVVIS seats think alike and would take each other's invitation,
+-- which is a team. They may ask a player of another mod.
+CivvisTrade.playsApart = function(other)
+	return cfg.HotseatFreeForAll == true and CivvisTrade.seatKind(other) == "civvis";
+end;
 CivvisTrade.jointOptions = function(pid, other)
 	local war = DealAgreementTypes and DealAgreementTypes.JOINT_WAR;
 	if not war or not other or pid == other or not Players[other]:IsAlive()
 			or not Players[other]:IsMajor() then return; end
 	if cfg.SoloSeat == true and other ~= CivvisSolo.person() and not CivvisSolo.fellow(other) then return; end
+	if CivvisTrade.playsApart(other) then return; end
 	local player = Players[pid];
 	local foreign = GameInfo.Civics["CIVIC_FOREIGN_TRADE"];
 	if not foreign or not player:GetCulture():HasCivic(foreign.Index) then return; end
@@ -17555,7 +17563,8 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 			for _, side in ipairs({ giveNow, getNow }) do
 				for _, term in ipairs(side) do
 					if term.type == "AGREEMENT" and term.name == "JOINT_WAR" then
-						if count ~= 1 or side ~= getNow or x == nil or type(term.war_type) ~= "number"
+						if CivvisTrade.playsApart(other)
+								or count ~= 1 or side ~= getNow or x == nil or type(term.war_type) ~= "number"
 								or type(term.target) ~= "number" or term.target == pid or term.target == other
 								or CivvisHotseatTeammate(pid, term.target) or CivvisHotseatTeammate(other, term.target)
 								or try(function() return diplomacy:HasMet(term.target)
