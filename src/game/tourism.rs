@@ -556,8 +556,7 @@ struct HousedGwBoardKey {
     owner_cities_gen: u64,
     counts: [usize; 6],
     legacy_artists: i64,
-    tech_bits: u128,
-    civic_bits: u128,
+    knowledge: u64,
     world_era_modern: bool,
     extra_sig: u64,
 }
@@ -1127,7 +1126,6 @@ impl Game {
         if !player.attached_modifiers.is_empty() {
             return None;
         }
-        let (tech_bits, civic_bits) = self.player_tech_civic_bits(pid)?;
         let world_era_modern = self.world_era >= 5;
         let names = TourismNames::get();
         let mut extra_sig =
@@ -1294,8 +1292,7 @@ impl Game {
             owner_cities_gen: self.cities.owner_generation(pid),
             counts,
             legacy_artists,
-            tech_bits,
-            civic_bits,
+            knowledge: self.knowledge_key(pid),
             world_era_modern,
             extra_sig,
         })

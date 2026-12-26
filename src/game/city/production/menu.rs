@@ -134,11 +134,6 @@ pub(in crate::game) struct Menu<'a> {
     /// Whether Traders in training elsewhere take up Trade Routes.
     traders_in_training: TradersInTraining,
     host: HostGate<'a>,
-    /// The player's technologies and civics as bits, where they fit.
-    bits: Option<(u128, u128)>,
-    /// The same with `NO_BIT` set, so that one shift answers for an item. `None` for
-    /// a ruleset with more technologies or civics than there are bits.
-    unlock_bits: Option<(u128, u128)>,
     /// `None` for a city-state, the barbarians and a civilization the ruleset does not
     /// list: they have nothing of their own.
     civ: Option<Name>,
@@ -191,11 +186,7 @@ impl<'a> Menu<'a> {
         let names = ProductionNames::get();
         let (city, player) = (&game.cities[&cid], &game.players[pid]);
         let minor_or_barb = !player.is_major();
-        let facts = game.player_fast_prod_ctx(pid);
-        let bits = facts.map(|(techs, civics, ..)| (techs, civics));
-        let civ_idx = facts
-            .filter(|_| !minor_or_barb)
-            .and_then(|(_, _, civ_idx, _)| civ_idx);
+        let civ_idx = game.player_civ_place(pid).filter(|_| !minor_or_barb);
         Self {
             game,
             pid,
@@ -214,13 +205,9 @@ impl<'a> Menu<'a> {
                 offered: game.host_buildable.get(&cid),
                 plots: game.host_district_plots.get(&cid),
             },
-            bits,
-            unlock_bits: bits
-                .filter(|_| tables.all_fit_bits)
-                .map(|(techs, civics)| (techs | 1u128 << NO_BIT, civics | 1u128 << NO_BIT)),
             civ: civ_idx.map(|idx| tables.civ_names[idx]),
             civ_idx,
-            uses_civ6: facts.is_some_and(|(.., uses_civ6)| uses_civ6),
+            uses_civ6: game.uses_civ6_content(pid),
             society: player.secret_society.as_deref(),
             launches_ships: OnceCell::new(),
             built: OnceCell::new(),
@@ -377,25 +364,6 @@ impl<'a> Menu<'a> {
             .unwrap_or_else(|| self.game.district_family(district))
     }
 
-    /// Whether the player has the technology and the civic with these bits. `needs`
-    /// names them, for a ruleset whose technologies outnumber the bits.
-    #[inline]
-    fn unlocked(
-        &self,
-        tech_bit: u8,
-        civic_bit: u8,
-        needs: impl FnOnce() -> (Option<Name>, Option<Name>),
-    ) -> bool {
-        if let Some((techs, civics)) = self.unlock_bits {
-            return ((techs >> tech_bit) & (civics >> civic_bit)) & 1 != 0;
-        }
-        bit_unlocked(self.bits, tech_bit, civic_bit).unwrap_or_else(|| {
-            let (tech, civic) = needs();
-            self.game
-                .unlocked_with_bits(self.pid, self.bits, &tech, &civic)
-        })
-    }
-
     /// Whether an item kept for one civilization, or for none, is open to this one.
     #[inline]
     fn is_ours(&self, unique_to: Option<Name>) -> bool {
@@ -496,10 +464,7 @@ impl<'a> Menu<'a> {
     /// Without both it is offered in no form, whatever has been paid.
     #[inline]
     fn is_open(&self, unit: &UnitFastMeta) -> bool {
-        self.unlocked(unit.tech_bit, unit.civic_bit, || {
-            let spec = &self.game.rules.units[unit.name];
-            (spec.tech, spec.civic)
-        }) && self.has_a_place_for(unit)
+        self.game.unlocked(self.pid, &unit.tech, &unit.civic) && self.has_a_place_for(unit)
     }
 
     /// Whether the city can train this unit as a pair, and as a three.
@@ -591,10 +556,11 @@ impl<'a> Menu<'a> {
     }
 
     fn is_obsolete(&self, unit: &UnitFastMeta) -> bool {
-        bit_has_tech(self.bits, unit.obsolete_tech_bit).unwrap_or_else(|| {
-            let tech = self.game.rules.units[unit.name].obsolete_tech;
-            tech.is_some_and(|tech| self.game.has_tech_with_bits(self.pid, self.bits, tech))
-        }) || self.game.civic_retires(self.pid, self.bits, unit)
+        let (techs, civics) = (&self.player.techs, &self.player.civics);
+        unit.obsolete_tech.is_some_and(|tech| techs.contains(&tech))
+            || unit
+                .obsolete_civic
+                .is_some_and(|civic| civics.contains(&civic))
     }
 
     fn settling_is_forbidden(&self) -> bool {
@@ -613,10 +579,7 @@ impl<'a> Menu<'a> {
         let successor = self.replacement_of(base);
         self.tables.unit_meta(successor).is_some_and(|next| {
             next.flags & U_BUILDABLE != 0
-                && self.unlocked(next.tech_bit, next.civic_bit, || {
-                    let spec = &self.game.rules.units[successor];
-                    (spec.tech, spec.civic)
-                })
+                && self.game.unlocked(self.pid, &next.tech, &next.civic)
                 && next.requires_resource.is_none_or(|resource| {
                     self.game.city_affords_unit(self.cid, successor, resource)
                 })
@@ -720,10 +683,9 @@ impl<'a> Menu<'a> {
         if !has_its_district {
             return false;
         }
-        let unlocked = self.unlocked(building.tech_bit, building.civic_bit, || {
-            let spec = &game.rules.buildings[name];
-            (spec.tech, spec.civic)
-        });
+        let unlocked = self
+            .game
+            .unlocked(self.pid, &building.tech, &building.civic);
         if !unlocked
             || (self.built().may_hold(name) && city.buildings.contains(&name))
             || self.building_is_replaced(name)
@@ -786,14 +748,8 @@ impl<'a> Menu<'a> {
     /// The city's sites for wonders and districts, looked for in one pass over its
     /// tiles and their neighbours, when the first of either asks.
     fn site_scan(&self) -> &CitySiteScan {
-        self.site_scan.get_or_init(|| {
-            let bits = if self.city_owned {
-                self.bits
-            } else {
-                self.game.player_tech_civic_bits(self.city.owner)
-            };
-            self.game.build_city_site_scan(self.city, bits)
-        })
+        self.site_scan
+            .get_or_init(|| self.game.build_city_site_scan(self.city))
     }
 
     fn add_wonders(&self, items: &mut Vec<Item>) {
@@ -852,10 +808,7 @@ impl<'a> Menu<'a> {
 
     #[inline]
     fn wonder_is_unlocked(&self, wonder: &WonderMeta) -> bool {
-        self.unlocked(wonder.tech_bit, wonder.civic_bit, || {
-            let spec = &self.game.rules.wonders[wonder.name];
-            (spec.tech, spec.civic)
-        })
+        self.game.unlocked(self.pid, &wonder.tech, &wonder.civic)
     }
 
     // Projects and products.
@@ -917,10 +870,7 @@ impl<'a> Menu<'a> {
                 return false;
             }
         }
-        let unlocked = self.unlocked(project.tech_bit, project.civic_bit, || {
-            let spec = &game.rules.projects[name];
-            (spec.tech, spec.civic)
-        });
+        let unlocked = self.game.unlocked(self.pid, &project.tech, &project.civic);
         let done = &self.player.science_projects;
         if !unlocked || (flags & P_REPEATABLE == 0 && done.contains(name.as_str())) {
             return false;
@@ -1073,10 +1023,10 @@ impl<'a> Menu<'a> {
 
     /// Whether the player builds this district anywhere.
     fn may_have(&self, district: &BuildableDistrictMeta) -> bool {
-        (self.unlocked(district.tech_bit, district.civic_bit, || {
-            let spec = &self.game.rules.districts[district.name];
-            (spec.tech, spec.civic)
-        }) || self.game.digs_early(self.pid, district.name))
+        (self
+            .game
+            .unlocked(self.pid, &district.tech, &district.civic)
+            || self.game.digs_early(self.pid, district.name))
             && !self.district_is_replaced(district.name)
             && self.is_ours(district.unique_to)
     }

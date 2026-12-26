@@ -197,8 +197,7 @@ impl Game {
         let Some(resource_spec) = self.rules.resources.get_interned(resource) else {
             return 0.0;
         };
-        let bits = self.player_tech_civic_bits(pid);
-        if !self.unlocked_with_bits(pid, bits, &resource_spec.tech, &resource_spec.civic) {
+        if !self.unlocked(pid, &resource_spec.tech, &resource_spec.civic) {
             return 0.0;
         }
         let player = &self.players[pid];
@@ -464,7 +463,6 @@ impl Game {
     ) {
         let n = resources.len();
         let names = StrategicNames::get();
-        let bits = self.player_tech_civic_bits(pid);
         let mut unlocked = [false; 8];
         let mut req_imp = [None; 8];
         let mut base = [0.0f64; 8];
@@ -474,7 +472,7 @@ impl Game {
             let Some(spec) = self.rules.resources.get_interned(res) else {
                 continue;
             };
-            if !self.unlocked_with_bits(pid, bits, &spec.tech, &spec.civic) {
+            if !self.unlocked(pid, &spec.tech, &spec.civic) {
                 continue;
             }
             unlocked[i] = true;

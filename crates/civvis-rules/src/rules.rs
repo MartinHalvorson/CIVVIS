@@ -2720,7 +2720,6 @@ pub struct Rules {
     pub embark_tables: DerivedAnyCache,
     pub worked_yield_tables: DerivedAnyCache,
     pub adjacency_tables: DerivedAnyCache,
-    pub tech_civic_era_table: DerivedAnyCache,
     pub amenity_rule_tables: DerivedAnyCache,
     pub cs_type_cache: DerivedAnyCache,
     pub terrain_flags_table: DerivedAnyCache,
@@ -3351,53 +3350,41 @@ pub fn ancestry(nodes: &SpecMap<TechSpec>) -> SpecMap<BTreeSet<String>> {
     SpecMap::from(ancestry)
 }
 
-/// Ordered contributors to one global technology/civic effect.
+/// The technologies and civics that give one effect, and how much each gives.
 #[derive(Clone, Default)]
 pub struct TreeEffectSources {
     pub techs: Vec<(Name, f64)>,
     pub civics: Vec<(Name, f64)>,
-    /// Bitmasks indexed by `Rules::techs` / `Rules::civics` positions (`< 128`)
-    /// for fast 2-cycle rejection when a player has none of the contributing nodes.
-    pub tech_mask: u128,
-    pub civic_mask: u128,
-    pub tech_bits: Vec<(u8, f64)>,
-    pub civic_bits: Vec<(u8, f64)>,
-    pub all_in_mask: bool,
 }
 
-/// Invert both trees while retaining their separate node orders.
+impl TreeEffectSources {
+    /// What the effect comes to for a player with these technologies and civics:
+    /// one running total, technologies first.
+    #[inline]
+    pub fn worth(&self, techs: &NameSet, civics: &NameSet) -> f64 {
+        let techs = self.techs.iter().filter(|(tech, _)| techs.contains(tech));
+        let civics = (self.civics.iter()).filter(|(civic, _)| civics.contains(civic));
+        let amounts = techs.chain(civics).map(|(_, amount)| amount);
+        amounts.fold(0.0, |total, amount| total + amount)
+    }
+}
+
+/// Both trees turned round: from an effect to what gives it, in the order of the trees.
 fn effect_sources(
     techs: &SpecMap<TechSpec>,
     civics: &SpecMap<TechSpec>,
 ) -> SpecMap<TreeEffectSources> {
     let mut sources: BTreeMap<String, TreeEffectSources> = BTreeMap::new();
-    for (nodes, technology) in [(techs, true), (civics, false)] {
-        for (idx, (name, spec)) in nodes.iter().enumerate() {
-            for (effect, value) in &spec.effects {
-                let entry = sources
-                    .entry(effect.clone())
-                    .or_insert_with(|| TreeEffectSources {
-                        all_in_mask: true,
-                        ..TreeEffectSources::default()
-                    });
-                if technology {
-                    entry.techs.push((*name, *value));
-                    if idx < 128 {
-                        entry.tech_mask |= 1u128 << idx;
-                        entry.tech_bits.push((idx as u8, *value));
-                    } else {
-                        entry.all_in_mask = false;
-                    }
-                } else {
-                    entry.civics.push((*name, *value));
-                    if idx < 128 {
-                        entry.civic_mask |= 1u128 << idx;
-                        entry.civic_bits.push((idx as u8, *value));
-                    } else {
-                        entry.all_in_mask = false;
-                    }
-                }
-            }
+    for (tech, spec) in techs {
+        for (effect, amount) in &spec.effects {
+            let effect = sources.entry(effect.clone()).or_default();
+            effect.techs.push((*tech, *amount));
+        }
+    }
+    for (civic, spec) in civics {
+        for (effect, amount) in &spec.effects {
+            let effect = sources.entry(effect.clone()).or_default();
+            effect.civics.push((*civic, *amount));
         }
     }
     SpecMap::from(sources)
@@ -4344,7 +4331,6 @@ impl From<RuleSheet> for Rules {
             embark_tables: DerivedAnyCache::default(),
             worked_yield_tables: DerivedAnyCache::default(),
             adjacency_tables: DerivedAnyCache::default(),
-            tech_civic_era_table: DerivedAnyCache::default(),
             amenity_rule_tables: DerivedAnyCache::default(),
             cs_type_cache: DerivedAnyCache::default(),
             terrain_flags_table: DerivedAnyCache::default(),

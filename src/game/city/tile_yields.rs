@@ -503,7 +503,11 @@ impl Game {
                 self.add_pasture_research(pid, yields);
                 // `Pasture_Outback_Production` asks who owns the Pasture
                 // for Steam Power and nobody for the Outback Station.
-                if partners > 0.0 && self.has_tech(pid, crate::name!("steam_power")) {
+                if partners > 0.0
+                    && self.players[pid]
+                        .techs
+                        .contains(&crate::name!("steam_power"))
+                {
                     yields.production += partners
                         * partner_pays(
                             names.outback_station,
@@ -516,16 +520,17 @@ impl Game {
                 yields.food += research(names.plantation_food);
                 yields.gold += research(names.plantation_gold);
                 if partners > 0.0 {
-                    yields.production += if self.has_civic(pid, names.rapid_deployment) {
-                        partners
-                            * partner_pays(
-                                names.hacienda,
-                                "adjacent_hacienda_production_after_rapid_deployment",
-                            )
-                    } else {
-                        (partners / 2.0).floor()
-                            * partner_pays(names.hacienda, "adjacent_hacienda_pair_production")
-                    };
+                    yields.production +=
+                        if self.players[pid].civics.contains(&names.rapid_deployment) {
+                            partners
+                                * partner_pays(
+                                    names.hacienda,
+                                    "adjacent_hacienda_production_after_rapid_deployment",
+                                )
+                        } else {
+                            (partners / 2.0).floor()
+                                * partner_pays(names.hacienda, "adjacent_hacienda_pair_production")
+                        };
                 }
             }
             ImpYieldKind::Camp => {
@@ -583,12 +588,18 @@ impl Game {
             yields.faith += each("adjacent_resource_faith");
         }
         if tile.terrain == crate::name!("desert")
-            && self.has_civic(pid, crate::name!("civil_service"))
+            && self.players[pid]
+                .civics
+                .contains(&crate::name!("civil_service"))
         {
             yields.food += each("adjacent_desert_food_after_civil_service");
         }
         let is_flat_land = tables.terrain_flag(tile.terrain) & WYT_T_WATER == 0 && !tile.hills;
-        if is_flat_land && self.has_tech(pid, crate::name!("mass_production")) {
+        if is_flat_land
+            && self.players[pid]
+                .techs
+                .contains(&crate::name!("mass_production"))
+        {
             yields.production += each("adjacent_flat_production_after_mass_production");
         }
     }
