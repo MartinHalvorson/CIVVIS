@@ -198,7 +198,7 @@ impl AdvancedAi {
             return;
         };
         if g.turn < PADS_FROM_TURN
-            || (g.turn - PADS_FROM_TURN) % every != 0
+            || !(g.turn - PADS_FROM_TURN).is_multiple_of(every)
             || self.priced_levers.pads_pulled_on == Some(g.turn)
         {
             return;
