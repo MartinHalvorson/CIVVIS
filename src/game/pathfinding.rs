@@ -201,7 +201,7 @@ impl TravRuleFlags {
             if common == TRAV_T_PASSABLE && tile.district.is_none() {
                 return 0x4F;
             }
-            if common == (TRAV_T_WATER | TRAV_T_PASSABLE) {
+            if common == (TRAV_T_WATER | TRAV_T_PASSABLE) && !tile.still_walked {
                 return if (tf & TRAV_T_OCEAN) != 0 { 0x28 } else { 0x3C };
             }
             if common == 0 {
@@ -7836,6 +7836,9 @@ mod kept_zones_tests;
 
 #[cfg(test)]
 mod reverse_field_tests;
+
+#[cfg(test)]
+mod tile_mask_tests;
 
 #[cfg(test)]
 mod threat_reach_tests;
