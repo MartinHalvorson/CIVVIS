@@ -1612,6 +1612,34 @@ not taken, because it leaves no strategy that plays Diplomacy there.
 With Religion open, at larger tables, in teams and on a live Civilization VI board
 nothing changes.
 
+### A Culture seat that trails leaves a duel for Diplomacy (2026-12-25)
+
+At Prince, with every victory open, a rival's Diplomacy victory is what beats an
+assigned Culture seat in most duels. Such a seat now leaves for Diplomacy from turn 75
+to turn 125 of an Online game, on the first turn it does not make more culture than
+the rival (`culture_leaves_for_congress.rs`). Ahead, it plays for Culture to the end.
+
+Duels on Pangaea at Prince, every victory open, wins of assigned Culture seats against
+other strategies. Each seat drew one of the three at random:
+
+| Culture a turn at turn 75 | Stays | Leaves unless it makes more | Leaves at turn 75 | z, second against first |
+|---|---:|---:|---:|---:|
+| No more than the rival | @@BSTAY@@ | **@@BRULE@@** | @@BALWAYS@@ | @@BZ@@ |
+| More than the rival | @@ASTAY@@ | @@ARULE@@ | @@AALWAYS@@ | @@AZ@@ |
+| All duels | @@STAY@@ | @@RULE@@ | @@ALWAYS@@ | @@Z@@ |
+
+The gain is in the duels where the seat is behind, which are the ones the rule changes
+at turn 75. It held on the first maps (@@B1@@) and again on new ones (@@B2@@). Over all
+duels it is smaller and, by itself, not proven.
+
+A seat plans on what it can see, and a rival's unseen cities are missing from a plain
+sum over its cities. The first trial made that mistake and never saw itself behind.
+What they make is in `observed_yield_adjustments`, which has to be added.
+
+With Religion or Diplomacy closed, above Prince, at larger tables, in teams and on a
+live Civilization VI board an assigned Culture seat keeps playing for Culture. Only
+these duels were measured.
+
 ### The same rules, counted against other strategies only (2026-12-25)
 
 **The tables of duels and of three civilizations above make most of these rules look
