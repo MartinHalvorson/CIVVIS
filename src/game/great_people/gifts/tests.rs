@@ -28,7 +28,10 @@ pub(in crate::game) fn offer_in(mut game: Game, id: &str, districts: &[&str]) ->
         // They come to a city on the coast.
         let beside = game.nbrs(game.cities[&city].pos);
         let bare = |at: &Pos| game.map.tiles[at].district.is_none();
-        let harbor = game.cities[&city].districts.get("harbor").copied();
+        let harbor = game.cities[&city]
+            .districts
+            .get(&crate::name!("harbor"))
+            .copied();
         let shore = harbor.or_else(|| beside.into_iter().find(bare)).unwrap();
         let tile = game.map.tiles.get_mut(&shore).unwrap();
         tile.terrain = crate::name!("coast");
