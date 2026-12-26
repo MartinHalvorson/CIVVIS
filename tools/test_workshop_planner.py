@@ -188,6 +188,12 @@ class PlannerDifferential(unittest.TestCase):
         step = bytes.fromhex("20 01 41 25 6c 20 02 73 21 01")
         self.check(step * 8000 + bytes.fromhex("20 01 22 7f"), slots=230, pages=True)
 
+    def test_signed_zero_survives_constant_folding(self):
+        # f64 -1 * 0, interpreted as bits, shifted to return its sign word.
+        # The chunk already interned +0 during local initialization.
+        self.check(bytes.fromhex("44 00 00 00 00 00 00 f0 bf 44 00 00 00 00 00 00 00 00 "
+                                 "a2 bd 42 20 88 a7"))
+
     def test_wrapped_shift_and_select(self):
         self.check(bytes.fromhex("""
             20 01 20 02 74 20 01 20 02 76

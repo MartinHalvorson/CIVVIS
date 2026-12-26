@@ -64,8 +64,8 @@ def numeric(name: str, args: list[str]) -> str:
             return f"floor({a}/{1 << (b % 32)})"
     if name in ("f64_convert_i32_u", "i64_extend_i32_u", "f64_promote_f32"):
         return a
-    if ty == "f64" and op in ("add", "sub", "mul", "div"):
-        return f"({a}{dict(add='+', sub='-', mul='*', div='/')[op]}{args[1]})"
+    # Keep floating arithmetic behind the numeric helpers. Lua 5.1 folds
+    # constant expressions into an interned number, losing the sign of -0.
     return f"N.{name}({','.join(args)})"
 
 
