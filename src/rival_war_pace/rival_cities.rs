@@ -1,0 +1,348 @@
+//! ⭐ `--rival-mod rhai-5-live` (2026-12-26): the rival chairs settle as wide
+//! as live RHAI v5 does.
+//!
+//! **Why.** The chairs make what a live rival's citizen makes
+//! (`--rival-live-yields`), so their size decides the rest: their Science and
+//! Culture, when the world's eras turn and the World Congress sits, and how
+//! much land is left for our seat. They play our deployment genome, which
+//! stops settling when a new city no longer pays for itself, and
+//! [`super::rival_army`] turns their builds into soldiers. RHAI keeps
+//! settling. In 46 live six-player Deity games of 2026-12-16 to 12-24 a rival
+//! our seat had met held 8.3 cities at turn 50, 12.2 at turn 100 and 13.5 at
+//! turn 150. The chairs held 7.7, 9.5 and 10.6, with 14% fewer citizens at
+//! turn 100, 13% less Science and 15% less Culture. So the world's eras ran
+//! late: live every era lasts its shortest (Medieval from turn 51, Modern
+//! from 111), and the Diplomatic Victory vote opens a session sooner than it
+//! did here. `python3 tools/rhai_rival_size.py --rows FILE` prints both.
+//!
+//! **What it does.** At the start of its turn a chair with fewer cities than
+//! [`live_cities`] says it should have [`LEAD`] turns from now starts a
+//! Settler in the city that makes the most Production and may train one. It
+//! goes ahead of the army: [`super::rival_army`] leaves a city alone that
+//! trains a unit. A city that trains a siege unit keeps it: the siege train of
+//! `host_tactics` has played by then. The Settler is then the chair's own to
+//! walk and found.
+//!
+//! **One at a time, and only with room.** A chair with a Settler on the board
+//! or in a queue starts no other, and a chair whose landmasses hold no tile a
+//! city may stand on ([`has_room`]) starts none. Without the two a chair kept
+//! 1.8 Settlers standing from turn 50 on and ended with 1.8 that never founded
+//! (60 games to turn 150): by turn 100 the land a chair can walk to is full.
+//!
+//! **What it is not.** It gives nothing away: the Settler costs the city its
+//! Production and a citizen, as it costs RHAI. It does not hold a chair back
+//! that is ahead of the curve, and it takes no part in what a chair conquers.
+//!
+//! **What is left.** The chairs still hold two cities fewer at turn 100
+//! (10.0 against 12.2). The map is not the reason: a simulated map has as much
+//! land as a live one (a mean 1,054 tiles without mountains; the two live maps
+//! our seat saw whole had 876 and 1,076), and the chairs pack their cities as
+//! tightly as RHAI does, four tiles from the nearest in 96% of their cities.
+//! Live rivals have the land full by turn 100, the chairs by turn 150. What
+//! holds a chair is a Settler that does not arrive: half of them have one out
+//! for forty turns or more beyond its twelfth, and no other starts meanwhile.
+//! The chairs with no such Settler hold 14.0 cities at turn 150, live 13.5;
+//! the others 10.6. About a tenth of the live rivals' cities our seat saw
+//! stand off their capital's landmass, where this pace sends no Settler.
+use crate::game::{Action, Game, Item};
+use crate::shared_sort::SharedSort;
+
+/// The mean city count of a live RHAI v5 rival at Deity, by raw turn: every
+/// rival our seat had met in 46 six-player games of 2026-12-16 to 12-24 (46
+/// rivals at turn 30, 138 at turn 100, 93 at turn 150, 15 at turn 175). The
+/// first two points are what Deity hands a rival and its first Settler.
+pub const LIVE_CITIES: [(u32, f64); 14] = [
+    (1, 3.0),
+    (20, 3.7),
+    (30, 4.87),
+    (40, 6.76),
+    (50, 8.26),
+    (60, 9.35),
+    (70, 10.25),
+    (80, 10.85),
+    (90, 11.72),
+    (100, 12.23),
+    (110, 12.68),
+    (120, 13.02),
+    (150, 13.51),
+    (175, 13.73),
+];
+
+/// A Settler started today stands as a city this many turns on: the turns to
+/// train it, walk it and found.
+pub const LEAD: u32 = 12;
+
+/// [`LIVE_CITIES`] on a straight line between its points, flat outside them.
+pub fn live_cities(turn: u32) -> f64 {
+    let Some(after) = LIVE_CITIES.iter().position(|&(mark, _)| mark >= turn) else {
+        return LIVE_CITIES[LIVE_CITIES.len() - 1].1;
+    };
+    let (to, high) = LIVE_CITIES[after];
+    if after == 0 {
+        return high;
+    }
+    let (from, low) = LIVE_CITIES[after - 1];
+    low + (high - low) * f64::from(turn - from) / f64::from(to - from)
+}
+
+/// The curve was read at Deity among six players, in the turns of Online
+/// speed: only such a game follows it. A duel keeps the pace of its one rival,
+/// other rungs their own, and at another speed neither the curve's turns nor
+/// the era clock of [`super::rival_eras`] are the game's.
+pub fn follows(g: &Game) -> bool {
+    g.difficulty == "deity"
+        && g.speed == "online"
+        && g.players.iter().filter(|p| p.is_major()).count() >= 4
+}
+
+/// Whether `item` is a Settler.
+fn is_settler(item: &Item) -> bool {
+    matches!(item, Item::Unit { unit } if unit.as_str() == "settler")
+}
+
+/// Whether city `city` has a siege unit at the head of its queue.
+fn trains_siege(g: &Game, city: u32) -> bool {
+    matches!(g.cities[&city].queue.first(), Some(Item::Unit { unit }) if g.rules.units[unit].siege)
+}
+
+/// The Settlers chair `pid` has on the board and at the head of its queues.
+pub fn settlers_out(g: &Game, pid: usize) -> usize {
+    let walking = g
+        .player_unit_ids(pid)
+        .into_iter()
+        .filter(|uid| g.units.get(uid).is_some_and(|unit| unit.kind == "settler"))
+        .count();
+    let training = g
+        .player_city_ids(pid)
+        .iter()
+        .filter(|city| g.cities[city].queue.first().is_some_and(is_settler))
+        .count();
+    walking + training
+}
+
+/// Whether a landmass chair `pid` has a city on still holds a tile a city may
+/// stand on: land the rules allow, out of every city's range and inside no
+/// other player's borders.
+pub fn has_room(g: &Game, pid: usize) -> bool {
+    let areas = g.founding_land_areas();
+    let grid = &g.map.tiles;
+    let area_of = |pos| grid.index_of(pos).map_or(0, |slot| areas[slot]);
+    let home: Vec<u32> = g
+        .player_city_ids(pid)
+        .iter()
+        .map(|city| area_of(g.cities[city].pos))
+        .filter(|&area| area != 0)
+        .collect();
+    grid.iter().any(|(pos, tile)| {
+        home.contains(&area_of(*pos))
+            && g.terrain_allows_founding(tile)
+            && tile
+                .owner_city
+                .and_then(|city| g.cities.get(&city))
+                .is_none_or(|city| city.owner == pid)
+            && !g.within_city_range(*pos)
+    })
+}
+
+/// Start a Settler for chair `pid` when it is short of the live curve
+/// [`LEAD`] turns ahead, has none out and has room. Whether it did. See the
+/// module.
+pub fn keep(g: &mut Game, pid: usize) -> bool {
+    let want = live_cities(g.turn + LEAD).round() as usize;
+    if g.player_city_ids(pid).len() >= want || settlers_out(g, pid) > 0 || !has_room(g, pid) {
+        return false;
+    }
+    let item = Item::Unit {
+        unit: crate::name!("settler"),
+    };
+    let mut cities: Vec<(f64, u32)> = g
+        .player_city_ids(pid)
+        .into_iter()
+        .filter(|&city| g.can_produce(pid, city, &item))
+        // The siege train (`host_tactics`) plays ahead of this hook and looks
+        // for its unit at the head of a queue: taking that queue would have
+        // the two swap it every turn.
+        .filter(|&city| !trains_siege(g, city))
+        .map(|city| (g.city_yields(city).production, city))
+        .collect();
+    cities.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    cities.into_iter().any(|(_, city)| {
+        g.apply(
+            pid,
+            &Action::Produce {
+                city,
+                item: item.clone(),
+            },
+        )
+        .is_ok()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two majors; seat 1 is the chair, with its capital founded.
+    fn chair(turn: u32) -> Game {
+        let mut g = Game::new_full(2, 40, 30, 44_800_100, 250, 0, false);
+        g.difficulty = "deity".into();
+        g.current = 1;
+        let settler = g
+            .player_unit_ids(1)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .expect("fixture: a settler");
+        g.apply(1, &Action::FoundCity { unit: settler })
+            .expect("fixture: a city");
+        let city = g.player_city_ids(1)[0];
+        g.cities.get_mut(&city).unwrap().pop = 6;
+        g.turn = turn;
+        g
+    }
+
+    #[test]
+    fn the_curve_passes_through_the_live_points() {
+        assert_eq!(live_cities(0), 3.0);
+        assert_eq!(live_cities(1), 3.0);
+        assert_eq!(live_cities(50), 8.26);
+        assert_eq!(live_cities(100), 12.23);
+        assert!(
+            (live_cities(75) - 10.55).abs() < 1e-9,
+            "halfway from 70 to 80"
+        );
+        assert_eq!(live_cities(175), 13.73);
+        assert_eq!(live_cities(400), 13.73);
+        let rising = (1..250).all(|turn| live_cities(turn + 1) >= live_cities(turn));
+        assert!(rising, "a live rival never plans for fewer cities");
+    }
+
+    #[test]
+    fn a_chair_short_of_the_curve_trains_one_settler() {
+        let mut g = chair(60);
+        let city = g.player_city_ids(1)[0];
+        assert_eq!(settlers_out(&g, 1), 0);
+        assert!(has_room(&g, 1), "fixture: a second city fits on this land");
+        assert!(keep(&mut g, 1), "one city where live RHAI has ten");
+        assert!(g.cities[&city].queue.first().is_some_and(is_settler));
+        assert_eq!(settlers_out(&g, 1), 1, "the Settler in the queue counts");
+        assert!(!keep(&mut g, 1), "one at a time");
+    }
+
+    #[test]
+    fn a_chair_with_a_settler_on_the_board_trains_no_other() {
+        let mut g = chair(60);
+        let city = g.player_city_ids(1)[0];
+        let before = g.cities[&city].queue.clone();
+        let home = g.cities[&city].pos;
+        g.spawn_unit("settler", 1, home);
+        assert_eq!(settlers_out(&g, 1), 1);
+        assert!(!keep(&mut g, 1));
+        assert_eq!(g.cities[&city].queue, before);
+    }
+
+    #[test]
+    fn a_chair_with_no_room_trains_none() {
+        let mut g = chair(60);
+        let city = g.player_city_ids(1)[0];
+        // Every free tile goes inside the borders of seat 0's city.
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .expect("fixture: seat 0's settler");
+        g.current = 0;
+        g.apply(0, &Action::FoundCity { unit: settler })
+            .expect("fixture: seat 0's city");
+        g.current = 1;
+        let theirs = g.player_city_ids(0)[0];
+        let free: Vec<crate::Pos> = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(_, tile)| tile.owner_city.is_none())
+            .map(|(pos, _)| *pos)
+            .collect();
+        for pos in free {
+            g.map.tiles.get_mut(&pos).unwrap().owner_city = Some(theirs);
+        }
+        assert!(!has_room(&g, 1));
+        assert!(!keep(&mut g, 1));
+        assert!(!g.cities[&city].queue.first().is_some_and(is_settler));
+    }
+
+    #[test]
+    fn a_chair_at_the_curve_is_left_alone() {
+        let mut g = chair(1);
+        let city = g.player_city_ids(1)[0];
+        let before = g.cities[&city].queue.clone();
+        // Live RHAI has three by turn 13; give the chair two more.
+        let mut sites: Vec<crate::Pos> = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(_, tile)| g.terrain_allows_founding(tile))
+            .map(|(pos, _)| *pos)
+            .collect();
+        sites.sort_unstable();
+        for _ in 0..2 {
+            let site = sites
+                .iter()
+                .copied()
+                .find(|&pos| !g.within_city_range(pos))
+                .expect("fixture: room for three cities");
+            let settler = g.spawn_unit("settler", 1, site);
+            g.apply(1, &Action::FoundCity { unit: settler })
+                .expect("fixture: a city");
+        }
+        assert_eq!(g.player_city_ids(1).len(), 3);
+        assert!(!keep(&mut g, 1));
+        assert_eq!(g.cities[&city].queue, before);
+    }
+
+    #[test]
+    fn a_city_that_trains_a_siege_unit_keeps_it() {
+        let mut g = chair(60);
+        let city = g.player_city_ids(1)[0];
+        let gun = Item::Unit {
+            unit: crate::name!("catapult"),
+        };
+        g.cities.get_mut(&city).unwrap().queue = vec![gun.clone()];
+        assert!(!keep(&mut g, 1), "the siege train queued it this turn");
+        assert_eq!(g.cities[&city].queue, vec![gun]);
+        // Any other unit gives way: the army comes after the Settler.
+        g.cities.get_mut(&city).unwrap().queue = vec![Item::Unit {
+            unit: crate::name!("warrior"),
+        }];
+        assert!(keep(&mut g, 1));
+        assert!(g.cities[&city].queue.first().is_some_and(is_settler));
+    }
+
+    #[test]
+    fn only_a_deity_game_of_four_or_more_at_online_speed_follows() {
+        let mut g = Game::new_full(4, 40, 30, 44_800_101, 250, 0, false);
+        g.difficulty = "deity".into();
+        g.speed = "online".into();
+        assert!(follows(&g));
+        g.speed = "standard".into();
+        assert!(
+            !follows(&g),
+            "the curve and the era clock are in Online turns"
+        );
+        g.speed = "online".into();
+        g.difficulty = "immortal".into();
+        assert!(!follows(&g), "read at Deity");
+        let mut duel = Game::new_full(2, 40, 30, 44_800_101, 250, 0, false);
+        duel.difficulty = "deity".into();
+        duel.speed = "online".into();
+        assert!(!follows(&duel), "a duel keeps its own pace");
+    }
+
+    #[test]
+    fn a_city_too_small_for_a_settler_trains_none() {
+        let mut g = chair(60);
+        let city = g.player_city_ids(1)[0];
+        g.cities.get_mut(&city).unwrap().pop = 1;
+        assert!(!keep(&mut g, 1));
+        assert!(!g.cities[&city].queue.first().is_some_and(is_settler));
+    }
+}
