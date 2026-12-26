@@ -19,6 +19,7 @@ use super::*;
 use std::cell::RefCell;
 
 mod exploration;
+mod opening_lookout;
 
 struct BoardVillageCache {
     tiles: crate::world::TileGridWeak,
@@ -2939,6 +2940,15 @@ impl BasicAi {
             }
         }
         if let Some(target) = goal {
+            if let Some(at) = self.opening_lookout(g, pid, uid, target) {
+                if self.path_move(g, pid, uid, at) {
+                    think!(self.journal, Military, Detail,
+                        "The opening Warrior scouts from {at:?}";
+                        "the way to {target:?} leads back over familiar ground and this safe step can reveal new tiles";
+                        at);
+                    return true;
+                }
+            }
             if self.step_toward(g, pid, uid, target) {
                 return true;
             }
