@@ -400,8 +400,20 @@ venues, Wonders, Great Works and known empire multipliers. The predicted
 change matched 35 times. Mean absolute error was 1.21 Tourism, compared
 with 9.63 for zero change. Other sources can change on the same turn.
 Only one qualifying lower-tier result had a venue. The venue rates come
-from the database. For repeated medals the simulation keeps the strongest
-award. These observations do not establish whether repeated prizes stack.
+from the database.
+
+**A second prize pays again** (2026-12-26). The library adds the `Amount` to what the
+district draws already (`c98788`), and the Space Station's to every space project's
+Production (`cac998`). Of 857 logged games of 225 turns and more one won the World Games
+twice: 4 Campuses took its Tourism from 8 to 16 on turn 153, and 6 took it from 20 to 32
+on turn 233. CIVVIS kept the best prize of each kind. 🟡 For the Space Station this rests on
+the library alone.
+
+**A live board remembers them.** The host shows a competition for one more turn after its
+end. `mirror::competition_prizes` finds that row in the log, with everybody's score, and
+the board has the World Games' Tourism and the Station's Production and speed from then
+on. The bands that decide who is paid what agree with the medals the host shows for every
+member in all 373 competitions that ended in 300 logged games.
 
 ### Regular ballots in tournament games
 
@@ -11425,6 +11437,15 @@ opened its edge, and a ship built in a Hills city could not cross its cliff.
 Commando units and the Golden Gate Bridge still cross, as before.
 `embarkation_facility_at`, the shore's Movement cost, is unchanged.
 
+**A planned road stops at a cliff too (2026-12-26).** Every route search of ours
+asked about cliffs on a unit's next step and on no later one, so a Settler or an
+army was sent to a shore it could not climb, was turned down there, asked again
+and was led to the same shore: in logged games of our own, Settlers moved between
+two plots of water for 4 to 9 turns beside the site they were sent to. The
+searches in `pathfinding.rs` and `route_avoidance.rs` ask on every step now
+(`cliff_ends_road`), and so do the choice of a new city's site, the count of
+ground left to settle and the choice of a landing shore.
+
 ## City yields read on the same turn (2026-12-24)
 
 `live_divergence` had compared a city's yields one turn on, with growth and moved
@@ -11470,6 +11491,17 @@ What is left is mostly in the reading:
   such as Isaac Newton with 2 Science on each University.
 - Kilwa Kisiwani's 15% toward the item in production is inside the game's
   Production figure. We apply it to the item.
+- **Not copied: Kilwa Kisiwani's bonus wears away in the game.** The library keeps
+  the 15% in 256ths and cuts downward both when it gives the bonus (38) and when
+  it takes it back (39), so each time the owner loses and regains the suzerainty
+  one 256th stays missing. In nine of 330 logged games the city's text shows it: 15
+  at first, later 14, 13 or 11 while the bonus is held, and -1 to -5 while it is
+  not. We give 15% and nothing.
+- **Not copied: a ship on no plot.** In 350 logged games three new ships (two
+  Missile Cruisers, one Aircraft Carrier) are listed at (-9999, -9999) until the
+  log ends. They can do nothing, and the game still charges their upkeep. We leave
+  them off the board, so Hammurabi's unit upkeep reads 6 to 12 Gold low from turn
+  227.
 - **Not modelled: overflow in a district project.** The game pays a project's rate
   on all the Production banked that turn, what the last item left over included,
   and shows it a turn later. Solikamsk banked 20 of Holy Site Prayers with 14

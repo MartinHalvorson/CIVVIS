@@ -13,6 +13,8 @@ use std::cell::OnceCell;
 
 mod buildings;
 mod districts;
+#[cfg(test)]
+mod host_tests;
 mod units;
 
 /// What one player brings to every purchase, each worked out when a price first needs it.
@@ -194,6 +196,14 @@ impl<'a> Buyer<'a> {
 }
 
 impl<'a, 'b> Shop<'a, 'b> {
+    /// Host purchase keys are sorted by their full spelling. Within one
+    /// prefix that is the same order as the ruleset. An empty menu is an
+    /// answer too, distinct from a city without a host menu.
+    fn host_offers(&self, prefix: &'static str) -> Option<impl Iterator<Item = &str>> {
+        let menu = self.buyer.game.host_purchasable.get(&self.cid)?;
+        Some(menu.keys().filter_map(move |key| key.strip_prefix(prefix)))
+    }
+
     /// `None` where the buyer does not own the city.
     pub(super) fn of(buyer: &'b Buyer<'a>, cid: u32) -> Option<Self> {
         let city = buyer.game.cities.get(&cid)?;
