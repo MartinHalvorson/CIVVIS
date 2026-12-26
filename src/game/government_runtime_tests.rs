@@ -471,6 +471,59 @@ fn classical_republic_housing_requires_a_working_specialty_district() {
     );
 }
 
+/// "from having 3 districts": Hariharalaya, t73 of civvis-t12-20261225T083604Z,
+/// had an Aqueduct beside its Industrial Zone, Campus and Diplomatic Quarter,
+/// and 2 on t72, the turn after its Campus was pillaged.
+#[test]
+fn a_bonus_a_district_counts_the_specialty_districts_that_work() {
+    let (mut game, city) = one_city(774_513);
+    let campus = install_test_district(&mut game, city, "campus");
+    for district in ["industrial_zone", "aerodrome", "aqueduct", "neighborhood"] {
+        install_test_district(&mut game, city, district);
+    }
+    game.players[0].age = "golden".to_string();
+    let moksha = |game: &mut Game| {
+        let state = GovernorState {
+            city: Some(city),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: Default::default(),
+        };
+        (game.players[0].governor_roster).insert(crate::name!("moksha"), state);
+        game.turn = 10;
+        game.sync_governor_cities(0);
+    };
+    let read = |game: &Game| {
+        let yields = game.city_yields(city);
+        (yields.culture, yields.faith)
+    };
+    let gain = |game: &Game, change: &dyn Fn(&mut Game)| {
+        let mut changed = game.clone();
+        changed.turn = 10;
+        let before = read(&changed);
+        change(&mut changed);
+        let after = read(&changed);
+        (after.0 - before.0, after.1 - before.1)
+    };
+    let pen = |game: &mut Game| {
+        let dedication = "pen_brush_and_voice".to_string();
+        game.players[0].dedications.insert(dedication);
+    };
+    for working in [3.0, 2.0] {
+        game.map.tiles.get_mut(&campus).unwrap().pillaged = working < 3.0;
+        assert_eq!(gain(&game, &pen), (working, 0.0));
+        assert_eq!(gain(&game, &moksha), (0.0, 2.0 * working));
+        let pillaged = &game.cities[&city];
+        assert_eq!(game.working_specialty_districts(pillaged) as f64, working);
+        assert_eq!(game.city_specialty_district_count(pillaged), 3);
+    }
+    // Digital Democracy: 2 Culture each, beside 2 Amenities.
+    game.players[0].government = Some("digital_democracy".to_string());
+    let pillaged = read(&game).0;
+    game.map.tiles.get_mut(&campus).unwrap().pillaged = false;
+    assert_eq!(read(&game).0, pillaged + 2.0);
+}
+
 #[test]
 fn housing_cards_lose_and_regain_their_bonus_at_the_working_district_threshold() {
     let (mut game, city) = one_city(774_512);

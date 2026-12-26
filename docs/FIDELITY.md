@@ -554,6 +554,26 @@ The Tourism share of a Cultural Alliance (`925a28`) is 20% of the ally's cities'
 CIVVIS multiplied it by the percentages toward each rival; it is added whole after them
 ("Tourism, city by city").
 
+## A bonus for each district is for the specialty districts that work (2026-12-25)
+
+Three rows share `EFFECT_ADJUST_CITY_YIELD_PER_DISTRICT`: Pen, Brush, and Voice in a Golden
+Age (1 Culture), Moksha (2 Faith) and Digital Democracy (2 Culture). The host's yield panel
+says "from having 3 districts". In the newest 450 games of 60 turns or more, that number
+was, for a city whose districts were the same the turn before:
+
+| The number is | City-turns |
+|---|---:|
+| the specialty districts, the pillaged left out | 11,929 of 12,060 |
+| of these, with an Aqueduct, Bath, Canal, Mbanza, Neighborhood or Spaceport beside them | 2,287 |
+| the same, where a specialty district is pillaged | 478 of 478 |
+
+The other 131 fit the rows as well: an Aerodrome counts, as its `RequiresPopulation` says (35),
+and a Thành does not (96).
+
+CIVVIS had Moksha right. Pen, Brush, and Voice paid for every district but the City Center,
+so a city with an Aqueduct had 1 Culture too many, and Digital Democracy paid for pillaged
+districts. The three now ask `working_specialty_districts`.
+
 ## Online Space Race production
 
 The installed Gathering Storm database sets `GameSpeeds.CostMultiplier` to
