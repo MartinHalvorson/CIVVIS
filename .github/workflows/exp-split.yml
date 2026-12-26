@@ -1,7 +1,7 @@
 name: exp-split
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): can the engine be sent in two halves
+# runner"): can the engine be sent in two halves, and do they play the same game
 
 on:
   pull_request:
@@ -30,7 +30,7 @@ jobs:
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
           """Linux runner. Can the engine be sent in two halves? Counts which functions watched games call (wasm-split --instrument), splits the published engine on that, packs both halves as the site does, and plays games neither record knew with the halves and with the whole, by turns: same game? same time? how often is the second half wanted, and when first?"""
           import concurrent.futures, json, os, pathlib, re, statistics, struct, subprocess, sys, tarfile, time, urllib.request
-          SITE = os.environ.get("SITE", "https://www.civvis.ai/test/"); W = pathlib.Path("w"); W.mkdir(exist_ok=True); os.chdir(W)
+          SITE = os.environ.get("SITE", "https://www.civvis.ai/test/"); FEATURES = ["--enable-" + f for f in ("bulk-memory", "bulk-memory-opt", "simd", "sign-ext", "nontrapping-float-to-int", "mutable-globals", "reference-types", "multivalue", "branch-hinting")]; W = pathlib.Path("w"); W.mkdir(exist_ok=True); os.chdir(W)
           def get(u, enc="identity"): return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": enc}), timeout=120)
           def sh(*a, **k):
               r = subprocess.run([str(x) for x in a], capture_output=True, text=True, **k)
@@ -61,14 +61,15 @@ jobs:
           while (!s.finished && s.turn < +last) { const n = ask('GET', `/state?painted=&viewer=h&have=${s.seed}:${s.turn}:${s.finished ? 1 : 0}:${s.frame_sequence}&think=${cursor}`); if (n.turn === s.turn && n.frame_sequence === s.frame_sequence && !n.finished) throw new Error('stuck'); cursor = n.ai_reasoning?.cursor ?? cursor; s = n; turn = s.turn; digest.update(JSON.stringify(clean(s))); while (goals.length && turn >= goals[0]) { const g = goals.shift(); marks[g] = Math.round(busy); note('t' + g); } }
           note('end'); console.log(JSON.stringify({how, seed, roster, turn: s.turn, busy: Math.round(busy), marks, digest: digest.digest('hex').slice(0, 16), first, wanted, secondMs: Math.round(secondMs)}));
           ''')
-          r = sh(SPLIT, "--instrument", "engine.wasm", "-all", "-o", "count.wasm", "--profile-export=__write_profile"); print("counting copy", os.path.exists("count.wasm") and os.path.getsize("count.wasm"), flush=True)
+          r = sh(SPLIT, "--instrument", "engine.wasm", *FEATURES, "-o", "count.wasm", "--profile-export=__write_profile"); print("counting copy", os.path.exists("count.wasm") and os.path.getsize("count.wasm"), flush=True)
           def play(how, seed, roster, last="251"):
               t = time.time(); r = subprocess.run(["node", "--max-old-space-size=4000", "play.mjs", how, str(seed), roster, f"p{seed}", last], capture_output=True, text=True)
               try: return json.loads(r.stdout.strip().splitlines()[-1])
               except (IndexError, ValueError): print("  !", how, seed, roster, (r.stderr or r.stdout)[-700:], flush=True); return None
-          TRAIN = [(11, "default"), (12, "six"), (13, "six"), (14, "default")]
+          TRAIN = [(11, "default"), (12, "six")]; EARLY = [(s, ("default", "six")[s % 2]) for s in range(30, 42)]; OTHER = [(s, ("default", "six")[s % 2]) for s in range(50, 58)]
           with concurrent.futures.ThreadPoolExecutor(4) as pool: 
               for r in pool.map(lambda a: play("count", *a), TRAIN): print("  counted", r, flush=True)
+              list(pool.map(lambda a: play("count", *a, "11"), EARLY + OTHER))
           def read(name): b = pathlib.Path(name).read_bytes(); return b[:8], list(struct.unpack(f"<{(len(b) - 8) // 4}I", b[8:]))
           def union(names):
               head, all_ = None, None
@@ -81,15 +82,18 @@ jobs:
           whole = pack("engine.wasm"); print(f"whole engine: {size / 1e6:.2f} MB, packed {whole / 1e3:.0f} KB", flush=True)
           def split(tag, names):
               head, v = union(names); pathlib.Path(f"{tag}.prof").write_bytes(head + struct.pack(f"<{len(v)}I", *v))
-              r = sh(SPLIT, "--split", "engine.wasm", "-all", f"--profile={tag}.prof", "-o1", f"{tag}.1.wasm", "-o2", f"{tag}.2.wasm", "--import-namespace=primary", "--placeholder-namespace=placeholder", "--export-prefix=%")
+              r = sh(SPLIT, "--split", "engine.wasm", *FEATURES, f"--profile={tag}.prof", "-o1", f"{tag}.1.wasm", "-o2", f"{tag}.2.wasm", "--import-namespace=primary", "--placeholder-namespace=placeholder", "--export-prefix=%")
               if r.returncode: return
               with concurrent.futures.ThreadPoolExecutor(2) as pool: a, b = pool.map(pack, (f"{tag}.1.wasm", f"{tag}.2.wasm"))
               print(f"== {tag}: {sum(1 for x in v if x)} of {len(v)} functions called; first {os.path.getsize(tag + '.1.wasm') / 1e6:.2f} MB, packed {a / 1e3:.0f} KB ({a / whole - 1:+.0%}); second {os.path.getsize(tag + '.2.wasm') / 1e6:.2f} MB, packed {b / 1e3:.0f} KB", flush=True)
-          split("opening", [f"p{s}.opening.prof" for s, _ in TRAIN]); split("ten", [f"p{s}.t10.prof" for s, _ in TRAIN]); split("fifty", [f"p{s}.t50.prof" for s, _ in TRAIN]); split("games", [f"p{s}.end.prof" for s, _ in TRAIN])
+          E10 = [f"p{s}.t10.prof" for s, _ in EARLY + TRAIN]
+          for n in (2, 4, 8, 14):
+              _, known = union(E10[:n]); miss = [sum(1 for a, b in zip(known, read(f"p{s}.t10.prof")[1]) if b and not a) for s, _ in OTHER]; print(f"  a record of {n} games' first ten turns: {sum(1 for x in known if x)} functions; eight other games call {miss} it does not know", flush=True)
+          split("ten", E10); split("games", E10 + [f"p{s}.end.prof" for s, _ in TRAIN])
           for tag, last in (("ten", "60"), ("games", "251")):
               if not os.path.exists(f"{tag}.1.wasm"): continue
               os.replace(f"{tag}.1.wasm", "first.wasm"); os.replace(f"{tag}.2.wasm", "second.wasm")
-              for seed, roster in ((7, "default"), (21, "six")):
+              for seed, roster in ((7, "default"), (21, "six"), (22, "six")):
                   got = [play(h, seed, roster, last) for h in ("whole", "halves", "halves", "whole")]
                   if all(got): print(f"== {tag}, seed {seed} {roster} to turn {got[0]['turn']}: same game {len({g['digest'] for g in got}) == 1}; whole {[got[0]['busy'], got[3]['busy']]} ms, halves {[got[1]['busy'], got[2]['busy']]} ms; to turn 10: {[g['marks'].get('10') for g in got]}; second half first wanted {got[1]['first']}, {got[1]['wanted']} times, ready in {got[1]['secondMs']} ms", flush=True)
           EOF_PY
