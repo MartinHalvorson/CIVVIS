@@ -14600,6 +14600,22 @@ local function attachOrders()
 	return ordersAttached;
 end
 
+-- A save loaded in the same companion session can ask for a turn and
+-- frame already answered. Wait until the relay has cleared that game.
+-- Both the app setting and the UI script are new. Older apps omit it.
+function CivvisHarness.currentLoad()
+	if cfg.SoloSeat ~= true or cfg.SoloLoadCheck ~= true then return true; end
+	local id = ExposedMembers.CivvisSoloLoad;
+	if type(id) ~= "string" or #id ~= 32 then return false; end
+	if CivvisHarness.loadId == id then return true; end
+	local ok, rows = pcall(function()
+		return DB.Query("SELECT load_id FROM civvis.solo_load WHERE run = '" .. sqlSafe(cfg.HarnessRun) .. "'");
+	end);
+	if not ok or type(rows) ~= "table" or type(rows[1]) ~= "table" or rows[1].load_id ~= id then return false; end
+	CivvisHarness.loadId = id;
+	return true;
+end
+
 -- Has the brain finished writing this turn? `ready` is written last, so a
 -- partially written turn is never actuated.
 -- `frame` selects a mid-turn combat frame's answer (CivvisFrames); 0 or nil
@@ -14608,7 +14624,7 @@ end
 -- 0, instead of a query naming a column the table lacks and failing inside
 -- the pcall forever.
 local function ordersReady(turn, frame)
-	if not attachOrders() then return nil; end
+	if not attachOrders() or not CivvisHarness.currentLoad() then return nil; end
 	frame = frame or 0;
 	local count = nil;
 	CivvisK.guard(function()
@@ -14623,6 +14639,7 @@ local function ordersReady(turn, frame)
 end
 
 local function fetchOrders(turn, frame)
+	if not CivvisHarness.currentLoad() then return {}; end
 	frame = frame or 0;
 	local out = {};
 	CivvisK.guard(function()
@@ -14645,6 +14662,7 @@ end
 -- A unit told to walk somewhere it already stands is refused harmlessly and
 -- counted; a wrong doctrine is not.
 local function newestAnsweredTurn(turn)
+	if not CivvisHarness.currentLoad() then return nil; end
 	local best = nil;
 	CivvisK.guard(function()
 		local rows = DB.Query(string.format(

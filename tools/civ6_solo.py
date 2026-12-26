@@ -37,6 +37,7 @@ import random
 import re
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -496,6 +497,18 @@ class Table:
             self.log("this game has no computer player for CIVVIS (Choose AI: "
                      f"{event.get('lineup') or 'not set'})")
             return seats
+        # The game can ask for the very same seat, turn and frame while
+        # we are still stopping the previous workers. Acknowledge only
+        # after the reset. Older items omit the identifier altogether.
+        load_id = event.get("load_id")
+        if isinstance(load_id, str) and re.fullmatch(r"[0-9A-F]{32}", load_id):
+            with contextlib.closing(sqlite3.connect(self.orders_db)) as db, db:
+                db.execute("CREATE TABLE IF NOT EXISTS solo_load (run TEXT PRIMARY KEY, load_id TEXT NOT NULL)")
+                if self.games == 1:
+                    # An explicit --tag can reuse a previous session's database.
+                    db.execute("DELETE FROM ready")
+                    db.execute("DELETE FROM orders WHERE frame < 990")
+                db.execute("INSERT OR REPLACE INTO solo_load VALUES (?, ?)", (self.tag, load_id))
         goals = self.goals(seats, event)
         self.brains = hotseat.Brains(self.run_dir, self.tag, seats, self.orders_db, self.binary,
                                      goals, self.log, self.genes, 0.01, wake_stdin=True,
