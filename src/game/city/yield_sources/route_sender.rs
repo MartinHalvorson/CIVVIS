@@ -198,7 +198,7 @@ impl<'a> RouteSender<'a> {
             .get_or_init(|| game.trading_post_route_ctx(owner));
         route.gold += game.trading_post_route_gold_with_ctx(owner, self.city, dest, *posts);
         if self.suzerain_of & CS_BONUS_HUNZA != 0 {
-            route.gold += (game.wdist(self.city.pos, dest.pos) / 5) as f64;
+            route.gold += (game.route_length(owner, self.city, dest) / 5) as f64;
         }
         route.add(*self.everywhere.get_or_init(|| self.adds_everywhere()));
         if domestic {
@@ -252,8 +252,10 @@ impl<'a> RouteSender<'a> {
             ..Yields::default()
         };
         if self.suzerain_of & CS_BONUS_CHINGUETTI != 0 {
+            // The religion founded, or else the one of most of the empire's cities
+            // (`GameCore_XP2.dll` 0xa4e9c4), whatever this city itself follows.
             let founded = game.players[self.owner].religion.as_deref();
-            if let Some(religion) = founded.or_else(|| game.city_religion(city)) {
+            if let Some(religion) = founded.or_else(|| game.majority_religion_of(self.owner)) {
                 adds.faith += game.religious_followers_in_city(city, religion);
             }
         }
