@@ -1140,7 +1140,12 @@ impl AdvancedAi {
                     self.advanced_missionary_step(g, pid, uid, religious_offensive)
                 }
                 "missionary" => self.base.missionary_step(g, pid, uid),
-                "rock_band" => self.base.rock_band_step(g, pid, uid),
+                "rock_band" => self.base.rock_band_step_with_reachable(
+                    g,
+                    pid,
+                    uid,
+                    self.base.band_plays_what_it_can_reach || self.victory_planning,
+                ),
                 _ if is_religious => self.advanced_religious_step(g, pid, uid, religious_offensive),
                 _ => self.credited_military_step(g, pid, uid, plan, decline_settlers),
             };
