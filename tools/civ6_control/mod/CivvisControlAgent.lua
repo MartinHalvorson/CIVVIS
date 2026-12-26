@@ -1073,21 +1073,23 @@ function CivvisK.diplomaticPoints(player)
 end
 
 -- BEGIN single rival research walk
--- A rival's count and names come from the same host ownership reads.
+-- A rival's public tech and civic counts come from one guarded walk per tree;
+-- exact foreign tech/civic names are not exposed on Civ VI's UI
+-- (WorldRankings.lua:55 shows GetNumTechsResearched, and HasCivic is queried
+-- only for the local player) and are omitted to match player_view/rival_seats.
 -- Keep the two trees independently guarded and do not cache across frames.
-CivvisK.readRivalTree = function(subject, getter, rows, predicate, field)
+CivvisK.readRivalTree = function(subject, getter, rows, predicate)
 	return try(function()
 		local tree = subject[getter](subject);
 		if tree == nil then return nil; end
 		local hasNode = tree[predicate];
-		local names, count = {}, 0;
+		local count = 0;
 		for row in rows() do
 			if hasNode(tree, row.Index) then
 				count = count + 1;
-				names[#names + 1] = row[field];
 			end
 		end
-		return { names = names, count = count };
+		return { count = count };
 	end, nil);
 end;
 -- END single rival research walk
@@ -11227,9 +11229,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 				end
 			end);
 			local theirTechs = CivvisK.readRivalTree(
-				other, "GetTechs", GameInfo.Technologies, "HasTech", "TechnologyType");
+				other, "GetTechs", GameInfo.Technologies, "HasTech");
 			local theirCivics = CivvisK.readRivalTree(
-				other, "GetCulture", GameInfo.Civics, "HasCivic", "CivicType");
+				other, "GetCulture", GameInfo.Civics, "HasCivic");
 			local theirLuxuries = try(function()
 				return CivvisTradeableLuxuries(player, pid, otherId);
 			end, nil);
@@ -11474,20 +11476,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- quarter BECAUSE X".
 				--
 				-- Counts are retained for readers that need just a total. An
-				-- unavailable tree is still -1, not a counted zero.
+				-- unavailable tree is still -1, not a counted zero. Exact
+				-- foreign tech and civic names are private in Civ VI's UI
+				-- (`WorldRankings.lua:55,1104` show counts/category scores) and
+				-- are intentionally omitted here, matching `player_view/rival_seats.rs`.
 				techs = theirTechs ~= nil and theirTechs.count or -1,
 				civics = theirCivics ~= nil and theirCivics.count or -1,
-				-- ★★★★ THE RIVAL'S TREE BY NAME, NOT ONLY BY COUNT. The counts say
-				-- how far ahead a rival is; the names say WHAT it holds, which is
-				-- what the board needs to derive its era (`player_era` reads the
-				-- seat's own tech and civic sets), the units it can field, and
-				-- whether its border is enforced at all (Early Empire —
-				-- `enforces_borders` above exports that one civic as one bit; with
-				-- the tree on the seat the board derives it natively and keeps the
-				-- bit as the override). Collect both outputs from that one walk.
-				-- nil is unreadable; an empty list means nothing was researched.
-				tech_names = theirTechs ~= nil and theirTechs.names or nil,
-				civic_names = theirCivics ~= nil and theirCivics.names or nil,
 				-- The shipped World Rankings overview's own lane numbers for this
 				-- rival (`g_victoryData`, WorldRankings.lua:27,44,55): the science
 				-- lane's `GetNumTechsResearched`, the domination lane's
@@ -11538,52 +11532,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 					text = text:gsub("%[NEWLINE%]", "\n"):gsub("[ \t]+", " ");
 					return (text:gsub("^%s+", ""):gsub("%s+$", "")):sub(1, 800);
 				end, nil),
-				-- The rival's Era Score, from the same `GetPlayerCurrentScore` the
-				-- top-level `era_score` reads for us: the age flags above say
-				-- which age it is in, this says how close the next one is.
-				era_score = CivvisK.readEra(function()
-					return Game.GetEras():GetPlayerCurrentScore(otherId);
-				end, nil),
-				-- The rival's outgoing trade routes, by endpoint. The same
-				-- `city:GetTrade():GetOutgoingRoutes()` walk `incomingRoutes` makes
-				-- for routes INTO our cities (TradeOverview.lua:60-78 reads the
-				-- same rows), kept only when BOTH ends stand on ground revealed
-				-- to us — the reading a player at the keyboard has, since a
-				-- Trader's path is drawn on the map it walks and a route between
-				-- two cities never seen is not. The mirror seats each as a route
-				-- the rival's seat owns (`restore_rival_outgoing_routes`), so the
-				-- rival's own route income stops being a guess from a bare city.
-				trade_routes = try(function()
-					local routes = {};
-					for _, city in other:GetCities():Members() do
-						local cx, cy = city:GetX(), city:GetY();
-						if plotRevealed(pid, cx, cy) then
-							for _, route in ipairs(try(function()
-								return city:GetTrade():GetOutgoingRoutes();
-							end, {}) or {}) do
-								local destinationPlayer = try(function()
-									return route.DestinationCityPlayer;
-								end, -1);
-								local destination = try(function()
-									return Players[destinationPlayer]:GetCities():FindID(route.DestinationCityID);
-								end);
-								if destination ~= nil then
-									local dx, dy = destination:GetX(), destination:GetY();
-									if plotRevealed(pid, dx, dy) then
-										routes[#routes + 1] = {
-											origin_x = cx,
-											origin_y = cy,
-											destination_x = dx,
-											destination_y = dy,
-											destination_player = destinationPlayer,
-										};
-									end
-								end
-							end
-						end
-					end
-					return routes;
-				end, nil),
+				-- The rival's Era Score and foreign-to-foreign outgoing trade
+				-- routes are intentionally omitted: Civ VI's UI only reads
+				-- `GetPlayerCurrentScore` for the local player
+				-- (`ActionPanel_Expansion1.lua:45`, `EraReviewPopup.lua:66`,
+				-- `EraProgressPanel.lua:69`), showing only age icons for rivals
+				-- (`dark_age`, `golden_age`, `heroic_golden_age` above), and
+				-- `TradeOverview.lua:70,157-160` only lists our own routes plus
+				-- foreign routes arriving at our cities (`incomingRoutes` above).
 				-- The same resource catalogue the shipped diplomacy deal screen
 				-- shows on the rival's side, narrowed to luxury TYPES the seat
 				-- actually lacks. This is deliberately not a hidden map location
