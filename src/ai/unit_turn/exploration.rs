@@ -141,6 +141,9 @@ struct Fog<'a> {
     threats: &'a [Ruler<'a>],
     /// The goals of our other explorers.
     reserved: &'a [Ruler<'a>],
+    /// The Palace that `price-explorers-keep-near-home` keeps this unit's
+    /// goals within [`KEEP_NEAR_HOME_TILES`] of. `None` without the lever.
+    leash: Option<Ruler<'a>>,
 }
 
 impl Fog<'_> {
@@ -161,6 +164,10 @@ impl Fog<'_> {
             && (!self.dry_only || !self.tables.is_water(tile))
             && !near(self.reserved, EXPLORE_COMMIT_SEPARATION)
             && !near(self.threats, EXPLORE_COMMIT_THREAT_RADIUS)
+            && self
+                .leash
+                .as_ref()
+                .is_none_or(|home| home.reaches(pos, KEEP_NEAR_HOME_TILES))
     }
 
     #[inline]
@@ -486,8 +493,16 @@ impl BasicAi {
             }
         }
         let threats = rulers(g, &threats);
+        // `price-explorers-keep-near-home`: see `BasicAi::explorers_keep_near_home`.
+        let leash = home.filter(|_| {
+            self.explorers_keep_near_home
+                && g.turn < KEEP_NEAR_HOME_UNTIL
+                && g.is_handicap_exempt(pid)
+        });
         let spoiled = |goal: Pos| {
-            dead.contains(&goal) || any_within(&threats, goal, EXPLORE_COMMIT_THREAT_RADIUS)
+            dead.contains(&goal)
+                || any_within(&threats, goal, EXPLORE_COMMIT_THREAT_RADIUS)
+                || leash.is_some_and(|home| g.wdist(home, goal) > KEEP_NEAR_HOME_TILES)
         };
         if let Some(goal) = self.held_explore_goal(g, pid, uid, dry_only, spoiled) {
             return Some(goal);
@@ -509,6 +524,7 @@ impl BasicAi {
             dead: &dead,
             threats: &threats,
             reserved: &reserved,
+            leash: leash.map(|home| g.map.ruler(home)),
         };
         // Only the live game reports the goals that it does not walk to, and so can send a
         // Scout across a continent while there are city-states to meet.
@@ -738,6 +754,7 @@ mod tests {
                 dead: &nothing,
                 threats: &[],
                 reserved: &[],
+                leash: None,
             };
             let rows = fog.rows.map(|rows| rows.bits);
             let ai = BasicAi::new();

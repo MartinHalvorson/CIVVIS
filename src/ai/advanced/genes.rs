@@ -3554,6 +3554,7 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "price-neighbour-founds-nothing", field: "price_neighbour_founds_nothing", kind: Kind::OptIn, enable: AdvancedAi::enable_price_neighbour_founds_nothing, disable: AdvancedAi::disable_price_neighbour_founds_nothing },
     Gene { tag: "price-free-builder", field: "price_free_builder", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_builder, disable: AdvancedAi::disable_price_free_builder },
     Gene { tag: "price-meets-every-rival", field: "price_meets_every_rival", kind: Kind::OptIn, enable: AdvancedAi::enable_price_meets_every_rival, disable: AdvancedAi::disable_price_meets_every_rival },
+    Gene { tag: "price-explorers-keep-near-home", field: "explorers_keep_near_home", kind: Kind::OptIn, enable: AdvancedAi::enable_price_explorers_keep_near_home, disable: AdvancedAi::disable_price_explorers_keep_near_home },
     // `advanced/spies_price_the_science_head.rs`: coordinate both Spy claims.
     Gene { tag: "spies-price-the-science-head", field: "spies_price_the_science_head", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_price_the_science_head, disable: AdvancedAi::disable_spies_price_the_science_head },
     // `science-seat-builds-the-statue`: a seat aiming at Science claims a Harbor

@@ -32,6 +32,12 @@
 //!   living major have met. What finding every rival early is worth, with
 //!   the wars that a rival who knows us may then declare.
 //!
+//! - `price-explorers-keep-near-home`: before turn 50 our explorers aim at
+//!   no fog farther than eight tiles from the Palace. This one is an order
+//!   the seat could give. It prices our own early exploring: the villages
+//!   and sites it finds against the rivals it meets, each of whom can
+//!   declare war from the turn it knows us.
+//!
 //! The nearest rival is the living major whose capital is nearest ours when
 //! a lever is first pulled, and stays the same one.
 //!
@@ -76,6 +82,16 @@ pub(super) struct Pulled {
 }
 
 impl AdvancedAi {
+    /// `price-explorers-keep-near-home`: an order the seat could give, not a
+    /// reach into the board. See `BasicAi::explorers_keep_near_home`.
+    pub fn enable_price_explorers_keep_near_home(&mut self) {
+        self.base.explorers_keep_near_home = true;
+    }
+
+    pub fn disable_price_explorers_keep_near_home(&mut self) {
+        self.base.explorers_keep_near_home = false;
+    }
+
     /// Pull whichever levers are on, once a turn, before the seat plans.
     pub(super) fn pull_the_priced_levers(&mut self, g: &mut Game, pid: usize) {
         if !(self.price_free_settler

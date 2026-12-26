@@ -175,3 +175,64 @@ fn every_rival_is_met_on_turn_thirty() {
     }
     assert_eq!(g.has_met(1, 2), strangers);
 }
+
+/// Before turn 50 an explorer's goal lies within eight tiles of the Palace,
+/// and from turn 50 it may lie anywhere. Without the lever the same Scout
+/// aims past the leash.
+#[test]
+fn explorers_keep_near_home_until_turn_fifty() {
+    use crate::ai::{KEEP_NEAR_HOME_TILES, KEEP_NEAR_HOME_UNTIL};
+    let mut g = board();
+    // The Scout stands seven tiles from the Palace, away from both rivals,
+    // and has seen everything within nine tiles of it: the only fog left is
+    // past the leash.
+    let scout = g.spawn_unit("scout", 0, (OUR_CITY.0, OUR_CITY.1 - 7));
+    g.players[0].explored.clear();
+    let seen = g.wdisk(OUR_CITY, KEEP_NEAR_HOME_TILES + 1);
+    g.players[0].explored.extend(seen);
+    g.turn = 10;
+    let with_the_lever = || {
+        let mut ai = AdvancedAi::new();
+        ai.enable_price_explorers_keep_near_home();
+        ai
+    };
+
+    let goal = AdvancedAi::new()
+        .base
+        .exploration_goal(&g, 0, scout, false)
+        .expect("fixture: fog remains past the leash");
+    assert!(g.wdist(OUR_CITY, goal) > KEEP_NEAR_HOME_TILES);
+    assert_eq!(
+        with_the_lever().base.exploration_goal(&g, 0, scout, false),
+        None
+    );
+
+    // Fog inside the leash is still a goal.
+    let inside = g.wdisk((OUR_CITY.0 - 3, OUR_CITY.1), 1);
+    for pos in &inside {
+        g.players[0].explored.remove(pos);
+    }
+    let near = with_the_lever()
+        .base
+        .exploration_goal(&g, 0, scout, false)
+        .expect("fog inside the leash");
+    assert!(g.wdist(OUR_CITY, near) <= KEEP_NEAR_HOME_TILES);
+    g.players[0].explored.extend(inside);
+
+    // From turn 50 the lever changes nothing.
+    g.turn = KEEP_NEAR_HOME_UNTIL;
+    let late = AdvancedAi::new().base.exploration_goal(&g, 0, scout, false);
+    assert!(late.is_some());
+    assert_eq!(
+        with_the_lever().base.exploration_goal(&g, 0, scout, false),
+        late
+    );
+
+    // A seat the screen does not measure explores as it did.
+    g.turn = 10;
+    g.handicap_exempt.remove(&0);
+    assert!(with_the_lever()
+        .base
+        .exploration_goal(&g, 0, scout, false)
+        .is_some());
+}
