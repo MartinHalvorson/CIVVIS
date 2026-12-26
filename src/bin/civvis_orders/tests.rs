@@ -4044,10 +4044,126 @@ fn a_capture_is_verified_by_arrival_or_by_the_civilian_gone() {
     ));
 }
 
-/// `Action::Swap` crosses as `SWAP` aimed at the PARTNER'S tile — the
-/// positional pair the shipped `Civ6Common.lua:160-161` hands
-/// `UNITOPERATION_SWAP_UNITS` — instead of falling through to
-/// `unit_action_untranslated`.
+#[test]
+fn tactical_commands_keep_the_host_id_and_the_planned_plot() {
+    let (snapshot, state) = local_barbarian_defense_board();
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let (&unit, &host) = mirror.civ6_of.iter().find(|(_, h)| **h == 101).unwrap();
+    let to = civvis::hex::offset_to_axial(7, 5);
+    let target = civvis::hex::offset_to_axial(8, 6);
+    for (action, command, at) in [
+        (
+            Action::PriorityTarget { unit, target },
+            "PRIORITY_TARGET",
+            (8, 6),
+        ),
+        (Action::Paradrop { unit, to }, "PARADROP", (7, 5)),
+        (Action::BuildRailroad { unit }, "BUILD_RAILROAD", (5, 5)),
+        (
+            Action::PlunderTradeRoute { unit },
+            "PLUNDER_TRADE_ROUTE",
+            (5, 5),
+        ),
+    ] {
+        let order = translate(&action, &mirror, &state).expect("the command crosses");
+        assert_eq!(order.kind, "unit");
+        assert_eq!(order.subject, Some(host));
+        assert_eq!(order.verb.as_deref(), Some(command));
+        assert_eq!(order.pos, Some(at));
+        let mut batch = vec![
+            order,
+            Order {
+                kind: "unit",
+                subject: Some(host),
+                verb: Some("FORTIFY".into()),
+                pos: None,
+            },
+        ];
+        assert_eq!(
+            filter_live_fortify_orders(&mut batch, &mirror, &mirror.game, 0, &state),
+            1
+        );
+        assert_eq!(batch[0].verb.as_deref(), Some(command));
+    }
+
+    // A raid after a walk is bound to the intended destination. Dropping
+    // onto another tile also changes the start of any subsequent move.
+    let mut positions = std::collections::BTreeMap::new();
+    let mut send = |action| translate_with_pos(&action, &mirror, &state, &mut positions);
+    send(Action::Move { unit, to }).unwrap();
+    assert_eq!(
+        send(Action::PlunderTradeRoute { unit }).unwrap().pos,
+        Some((7, 5))
+    );
+    send(Action::Paradrop { unit, to: target }).unwrap();
+    assert!(send(Action::Move { unit, to: target }).is_none());
+    for missing in [
+        Action::PriorityTarget {
+            unit: u32::MAX,
+            target,
+        },
+        Action::Paradrop { unit: u32::MAX, to },
+        Action::BuildRailroad { unit: u32::MAX },
+        Action::PlunderTradeRoute { unit: u32::MAX },
+    ] {
+        assert!(send(missing).is_none());
+    }
+}
+
+#[test]
+fn tactical_commands_need_actual_receipts() {
+    let (tiles, before) = local_barbarian_defense_board();
+    let mut after = before.clone();
+    after
+        .units
+        .iter_mut()
+        .find(|unit| unit.id == 101)
+        .unwrap()
+        .x = 7;
+    let check = |verb: &str, state, evidence: &[serde_json::Value]| {
+        let order = IssuedOrder {
+            kind: "unit".into(),
+            subject: Some(101),
+            verb: Some(verb.into()),
+            pos: Some((7, 5)),
+        };
+        verify_order_later(
+            &order,
+            30,
+            &before,
+            state,
+            &tiles,
+            evidence,
+            Later::default(),
+        )
+    };
+    assert!(matches!(check("PARADROP", &after, &[]), Verdict::Verified));
+    assert!(
+        matches!(check("PARADROP", &before, &[]), Verdict::Failed(reason) if reason == "not_paradropped")
+    );
+    assert!(matches!(
+        check("PLUNDER_TRADE_ROUTE", &after, &[]),
+        Verdict::Unverifiable
+    ));
+    let strike = |id, x| {
+        serde_json::json!({
+            "kind": "combat", "turn": 30, "attacker": {"id": id}, "defender": {"x": x, "y": 5}
+        })
+    };
+    assert!(matches!(
+        check("PRIORITY_TARGET", &before, &[strike(101, 7)]),
+        Verdict::Verified
+    ));
+    assert!(!matches!(
+        check(
+            "PRIORITY_TARGET",
+            &before,
+            &[strike(102, 7), strike(101, 6)]
+        ),
+        Verdict::Verified
+    ));
+}
+
 #[test]
 fn a_coastal_raid_crosses_as_its_verb_aimed_at_the_shore() {
     let (snapshot, state) = local_barbarian_defense_board();

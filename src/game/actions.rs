@@ -999,7 +999,12 @@ impl Game {
     fn unit_retreats_when_captured(kind: &str) -> bool {
         matches!(
             kind,
-            "rock_band" | "archaeologist" | "naturalist" | "great_general" | "great_admiral"
+            "rock_band"
+                | "archaeologist"
+                | "naturalist"
+                | "great_general"
+                | "great_admiral"
+                | "comandante_general"
         )
     }
 

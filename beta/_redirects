@@ -1,3 +1,73 @@
+# The rest is for the hours the day's Worker requests are gone (100,000 on the
+# free plan): Pages then answers every address by itself, and these have no
+# file. While the Worker runs it answers them first (`simulatorAnswer` and
+# `pageAnswer` in _worker.js), with the same page or the same forward.
+# beta/routes_test.py holds this list to the Worker's. They stand over the
+# rules with a `*`, which is where Pages reads them fastest.
+/debugger / 200
+/debugger/ /debugger 301
+/doctor-strange / 200
+/doctor-strange/ /doctor-strange 301
+/doctor-strange-debugger / 200
+/doctor-strange-debugger/ /doctor-strange-debugger 301
+/edge-of-tomorrow / 200
+/edge-of-tomorrow/ /edge-of-tomorrow 301
+/moneyball / 200
+/moneyball/ /moneyball 301
+/three-fronts / 200
+/three-fronts/ /three-fronts 301
+/at-worlds-end / 200
+/at-worlds-end/ /at-worlds-end 301
+/charts /charts/general/ 302
+/charts/ /charts/general/ 302
+/research /charts/win-analytics/ 302
+/research/ /charts/win-analytics/ 302
+/performance /charts/civvis-performance/ 302
+/performance/ /charts/civvis-performance/ 302
+/interpretability /charts/civ-ai-interpretability/ 302
+/interpretability/ /charts/civ-ai-interpretability/ 302
+/charts/ai-interpretability /charts/civ-ai-interpretability/ 302
+/charts/ai-interpretability/ /charts/civ-ai-interpretability/ 302
+/experiments /charts/tournaments/ 302
+/experiments/ /charts/tournaments/ 302
+/auto-tourneys /charts/tournaments/ 302
+/auto-tourneys/ /charts/tournaments/ 302
+/tournaments /charts/tournaments/ 302
+/tournaments/ /charts/tournaments/ 302
+/charts/random-ai-charts /charts/unreviewed-gen-ai-charts/ 302
+/charts/random-ai-charts/ /charts/unreviewed-gen-ai-charts/ 302
+/test/debugger /test/ 200
+/test/debugger/ /test/debugger 301
+/test/doctor-strange /test/ 200
+/test/doctor-strange/ /test/doctor-strange 301
+/test/doctor-strange-debugger /test/ 200
+/test/doctor-strange-debugger/ /test/doctor-strange-debugger 301
+/test/edge-of-tomorrow /test/ 200
+/test/edge-of-tomorrow/ /test/edge-of-tomorrow 301
+/test/moneyball /test/ 200
+/test/moneyball/ /test/moneyball 301
+/test/three-fronts /test/ 200
+/test/three-fronts/ /test/three-fronts 301
+/test/at-worlds-end /test/ 200
+/test/at-worlds-end/ /test/at-worlds-end 301
+/test/charts /test/charts/general/ 302
+/test/charts/ /test/charts/general/ 302
+/test/research /test/charts/win-analytics/ 302
+/test/research/ /test/charts/win-analytics/ 302
+/test/performance /test/charts/civvis-performance/ 302
+/test/performance/ /test/charts/civvis-performance/ 302
+/test/interpretability /test/charts/civ-ai-interpretability/ 302
+/test/interpretability/ /test/charts/civ-ai-interpretability/ 302
+/test/charts/ai-interpretability /test/charts/civ-ai-interpretability/ 302
+/test/charts/ai-interpretability/ /test/charts/civ-ai-interpretability/ 302
+/test/experiments /test/charts/tournaments/ 302
+/test/experiments/ /test/charts/tournaments/ 302
+/test/auto-tourneys /test/charts/tournaments/ 302
+/test/auto-tourneys/ /test/charts/tournaments/ 302
+/test/tournaments /test/charts/tournaments/ 302
+/test/tournaments/ /test/charts/tournaments/ 302
+/test/charts/random-ai-charts /test/charts/unreviewed-gen-ai-charts/ 302
+/test/charts/random-ai-charts/ /test/charts/unreviewed-gen-ai-charts/ 302
 # The source, its issues, its releases: `sourceAnswer` in _worker.js, answered
 # here because _routes.json keeps these addresses from the Worker. publish.sh
 # writes the repository's owner/name over the placeholder.

@@ -4732,23 +4732,21 @@ fn filter_live_fortify_orders(
         let (Some(unit), Some(verb)) = (order.subject, order.verb.as_deref()) else {
             return true;
         };
-        if matches!(
-            verb,
-            "MOVE_TO"
-                | "SWAP"
-                | "CAPTURE"
-                | "UPGRADE"
-                | "DELETE"
-                | "FORM_CORPS"
-                | "FORM_ARMY"
-                | "CONDEMN_HERETIC"
-                | "REBASE"
-                | "PATROL"
-                | "ATTACK"
-                | "RANGE_ATTACK"
-                | "AIR_ATTACK"
-                | "PILLAGE"
-        ) {
+        if spends_unit_action(verb)
+            || matches!(
+                verb,
+                "MOVE_TO"
+                    | "SWAP"
+                    | "CAPTURE"
+                    | "UPGRADE"
+                    | "DELETE"
+                    | "FORM_CORPS"
+                    | "FORM_ARMY"
+                    | "CONDEMN_HERETIC"
+                    | "REBASE"
+                    | "PATROL"
+            )
+        {
             prior_moved_or_acted.insert(unit);
             return true;
         }
@@ -4783,6 +4781,22 @@ fn filter_live_fortify_orders(
         true
     });
     before - orders.len()
+}
+
+/// Combat, raids and a drop spend the unit's opportunity to fortify.
+/// Remember them both in the current batch and on later boards this turn.
+fn spends_unit_action(verb: &str) -> bool {
+    matches!(
+        verb,
+        "ATTACK"
+            | "RANGE_ATTACK"
+            | "AIR_ATTACK"
+            | "PILLAGE"
+            | "PRIORITY_TARGET"
+            | "PARADROP"
+            | "PLUNDER_TRADE_ROUTE"
+            | "BUILD_RAILROAD"
+    )
 }
 
 /// Defer stationary `RANGE_ATTACK` orders for a unit that is currently stacked

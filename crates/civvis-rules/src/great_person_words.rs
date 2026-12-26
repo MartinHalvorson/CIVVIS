@@ -383,6 +383,46 @@ pub fn great_person_words(spec: &GreatPersonSpec) -> Vec<String> {
     said
 }
 
+/// What each of Bolívar's Comandante Generals does when he retires. The game
+/// deals them out by era, so they stand in no list of people to recruit
+/// (`game/comandantes.rs`).
+pub const COMANDANTES: [(&str, &str); 10] = [
+    (
+        "antonio_jose_de_sucre",
+        "Raises the strongest land unit you can train, with a promotion. It never costs a strategic resource to keep",
+    ),
+    ("antonio_narino", "1 Trade Route, and a Trader for it"),
+    ("francisco_de_paula_santander", "1 Governor Title"),
+    (
+        "gregor_macgregor",
+        "A promotion for the unit on this tile, and half its price in Gold",
+    ),
+    (
+        "jose_antonio_paez",
+        "+4 Combat Strength for your cavalry within 2 tiles, for good",
+    ),
+    (
+        "jose_felix_ribas",
+        "Enemy units within 2 tiles lose 30 health",
+    ),
+    (
+        "manuel_piar",
+        "+7 Combat Strength for the unit on this tile, for good",
+    ),
+    (
+        "mariano_montilla",
+        "+4 Combat Strength against districts for your land units within 2 tiles, for good",
+    ),
+    (
+        "rafael_urdaneta",
+        "Your land units within 2 tiles can move and attack again this turn",
+    ),
+    (
+        "santiago_marino",
+        "+4 Combat Strength for your melee and anti-cavalry units within 2 tiles, for good",
+    ),
+];
+
 #[cfg(test)]
 mod tests {
     use super::{effect, great_person_words};
