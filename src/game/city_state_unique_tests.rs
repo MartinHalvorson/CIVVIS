@@ -955,6 +955,7 @@ fn suzerains_improve_repair_and_accumulate_city_state_resources() {
     )
     .unwrap();
     assert_close(game.strategic_resource_rate(0, "iron"), 2.0);
+    assert_eq!(game.players[0].improved_abroad, vec![resource]);
 
     game.map.tiles.get_mut(&resource).unwrap().pillaged = true;
     game.units.get_mut(&builder).unwrap().moves_left = 2.0;

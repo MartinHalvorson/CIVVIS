@@ -5,7 +5,21 @@ use std::path::Path;
 /// Extract only the header sample counts and the five columns `src/routes.rs`
 /// reads from `GENE_HEURISTIC_RANKING.md` into a compact TSV so the browser
 /// bundle does not carry ~190 KB of redundant markdown columns and prose.
-fn build_compact_gene_ranking(markdown: &str) -> String {
+///
+/// A gene's sentence is the one `beta/rule_words.json` has for it, written for
+/// a visitor, and the ranking's own only where that file has none: most of the
+/// ranking's say where the code is and not what it does.
+fn build_compact_gene_ranking(markdown: &str, words: &str) -> String {
+    // One `"tag": "sentence"` a line, with nothing escaped, which
+    // `the_gene_program_route_reports_the_ledger_and_vouches_for_armed_tags` holds it to.
+    let words: std::collections::HashMap<&str, &str> = words
+        .lines()
+        .filter_map(|line| {
+            let (tag, sentence) = line.trim().trim_end_matches(',').split_once("\": \"")?;
+            Some((tag.strip_prefix('"')?, sentence.strip_suffix('"')?))
+        })
+        .collect();
+
     let header = markdown
         .lines()
         .find(|line| line.starts_with("| Rank |"))
@@ -56,7 +70,10 @@ fn build_compact_gene_ranking(markdown: &str) -> String {
         let rank = cells[1].trim();
         let p_helps = strip_pct(cells.get(6));
         let diff_points = strip_pct(cells.get(12));
-        let desc = cells[3].replace(['\t', '\n', '\r'], " ");
+        let desc = words.get(tag).map_or_else(
+            || cells[3].replace(['\t', '\n', '\r'], " "),
+            |sentence| (*sentence).to_string(),
+        );
         out.push_str(tag);
         out.push('\t');
         out.push_str(rank);
@@ -118,7 +135,9 @@ fn main() {
         println!("cargo:rerun-if-changed=GENE_HEURISTIC_RANKING.md");
         let ranking_md = fs::read_to_string("GENE_HEURISTIC_RANKING.md")
             .expect("GENE_HEURISTIC_RANKING.md is readable");
-        let compact = build_compact_gene_ranking(&ranking_md);
+        println!("cargo:rerun-if-changed=beta/rule_words.json");
+        let words = fs::read_to_string("beta/rule_words.json").unwrap_or_default();
+        let compact = build_compact_gene_ranking(&ranking_md, &words);
         fs::write(out_path.join("gene_ranking_compact.tsv"), compact)
             .expect("write gene_ranking_compact.tsv");
     }
