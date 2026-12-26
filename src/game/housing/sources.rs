@@ -12,7 +12,7 @@ struct CityHousing<'g> {
     city: &'g City,
     tables: &'g AmenityRuleTables,
     government: GovEffects,
-    districts: PlacedDistricts,
+    districts: &'g PlacedDistricts,
     /// Its specialty districts that work.
     specialties: usize,
     has_aqueduct: bool,
@@ -31,14 +31,13 @@ struct WorkingBuildings {
 
 impl Game {
     pub(in crate::game) fn city_housing_sources_uncached(&self, city: &City) -> HousingSources {
-        CityHousing::of(self, city).sources()
+        CityHousing::of(self, city, &self.placed_districts(city)).sources()
     }
 }
 
 impl<'g> CityHousing<'g> {
-    fn of(game: &'g Game, city: &'g City) -> Self {
+    fn of(game: &'g Game, city: &'g City, districts: &'g PlacedDistricts) -> Self {
         let tables = amenity_rule_tables(&game.rules);
-        let districts = game.placed_districts(city);
         Self {
             game,
             city,
