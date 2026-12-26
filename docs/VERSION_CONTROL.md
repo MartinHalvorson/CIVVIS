@@ -1047,8 +1047,8 @@ the wait is cut off, `tools/hosted_games.py fetch` with the
   for as few as the games need, ten at most, and lets three batches go at a
   time. When its build is done a batch gets what is free beyond ten runners
   for the gate. In a busy hour that is nothing, and it gets the fewest that
-  finish within 40 minutes: one, for up to that much play. The batches under
-  way may need ten between them; one that needs more waits, an hour at most.
+  finish within 100 minutes: one, for up to that much play. The batches under
+  way may need five between them; one that needs more waits, two hours at most.
   The workflow asks the same again before it hands out runners, so a batch
   started by an older copy of the tool waits there, forty minutes at most.
   Do not start the workflow (`games-manual-only.yml`) around it.

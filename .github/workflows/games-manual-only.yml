@@ -135,7 +135,8 @@ jobs:
   play:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # A batch of a busy hour plays for a hundred minutes on a usual runner.
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
