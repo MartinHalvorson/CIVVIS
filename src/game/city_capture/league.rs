@@ -1,4 +1,4 @@
-//! City-state discipline for a simultaneous BBG team game.
+//! City-state and Special Session restrictions for a simultaneous BBG team game.
 //!
 //! The CPL Premier League lets each player keep one conquered city-state
 //! for the entire match. Extra conquests must be razed, which the native
@@ -16,6 +16,13 @@ impl Game {
             && self.turn_structure == TurnStructure::Simultaneous
             && self.players[pid].team.is_some()
             && self.players[pid].is_major()
+    }
+
+    /// CPL Premier League bars aid and emergency missions. A vote for a
+    /// proposal can enroll its voter even if another player called it.
+    /// Leave regular Congress ballots and human orders alone.
+    pub(in crate::game) fn league_skips_special_session(&self, pid: usize) -> bool {
+        self.planning_role == PlanningRole::Seat && self.league_team_seat(pid)
     }
 
     /// The league bars reviving a dead civilization. Requiring a known
