@@ -558,7 +558,6 @@ mod policy_ledger;
 pub(crate) use hidden_future_tree::SeatResearchBelief;
 mod research_quotes;
 mod route_avoidance;
-mod route_frontier;
 pub(crate) use route_avoidance::RouteReach;
 
 /// Amenities: luxuries, required and local amenities, war weariness. See
@@ -3873,13 +3872,9 @@ struct ZocMover<'a> {
 
 #[derive(Default)]
 struct RouteScratch {
-    astar_frontier: route_frontier::RouteFrontier,
     bfs_frontier: VecDeque<(Pos, usize)>,
-    path: Vec<Pos>,
     parent: Vec<u32>,
     seen: Vec<bool>,
-    distance: Vec<i32>,
-    astar_touched: Vec<usize>,
     bfs_touched: Vec<usize>,
     /// Dense movement-flood state. The old flood used a `BTreeMap<Pos, V>`
     /// for every relaxation; these vectors keep the same strict-improvement

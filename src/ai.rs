@@ -7349,6 +7349,18 @@ impl BasicAi {
         let march = self.spreading_abroad(g, pid, uid, target, stop_range);
         let turn = g.turn;
         let fresh = |to| !march || !self.revisits_this_turn(turn, uid, to, true);
+        // The road first: it is the one of fewest turns, over water or around it. Where its
+        // next step costs more than is left today, the unit waits for tomorrow: another tile
+        // would only be nearer in a straight line. What follows is for a road that is shut
+        // just now, or that there is not.
+        if let Some(next) = g.route_step(uid, target, stop_range) {
+            if g.step_movement_shortfall(uid, next).is_some() {
+                return false;
+            }
+            if fresh(next) && g.can_move(uid, next) && self.path_move(g, pid, uid, next) {
+                return true;
+            }
+        }
         let mut local: Vec<Pos> = g
             .nbrs(cur)
             .into_iter()
@@ -7365,9 +7377,7 @@ impl BasicAi {
         // non-improving neighbours are dropped here rather than re-sorted
         // behind the dry ones — otherwise a dry tile that moves away from the
         // target would cut off the improving water tiles behind it and the
-        // unit would simply stop. A water step is still reachable: it sorts
-        // last, and the A* fallback below is untouched, so a genuine ocean
-        // crossing still happens when no dry neighbour makes progress.
+        // unit would simply stop. A water step is still reachable: it sorts last.
         let prefer_dry =
             self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
         if prefer_dry {
@@ -7382,23 +7392,16 @@ impl BasicAi {
             if g.wdist(next, target) >= g.wdist(cur, target) {
                 break; // sorted: no remaining neighbor makes progress
             }
-            // A neighbor can still be refused (stacking, ZOC); try the next
-            // improving tile before paying for A*.
+            // A neighbor can still be refused (stacking, ZOC); try the next.
             if fresh(next) && self.path_move(g, pid, uid, next) {
                 return true;
             }
         }
 
-        // The common case above stays as cheap as the original greedy AI;
-        // invoke A* only when no legal neighbor makes geometric progress.
-        if let Some(next) = g
-            .route_step(uid, target, stop_range)
-            .filter(|p| g.can_move(uid, *p))
+        if g.route_step(uid, target, stop_range)
+            .is_some_and(|next| g.can_move(uid, next))
         {
-            if fresh(next) && self.path_move(g, pid, uid, next) {
-                return true;
-            }
-            // A peer can take the A* tile first; sidestep at equal distance so
+            // A peer can take the road's tile first; sidestep at equal distance so
             // a marching column keeps flowing around the blockage.
             for p in g.nbrs(cur) {
                 if g.wdist(p, target) == g.wdist(cur, target)
