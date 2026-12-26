@@ -1,4 +1,5 @@
 use super::*;
+use crate::ai::advanced::VictoryTarget;
 
 fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32) {
     let mut g = Game::new_full(2, 40, 24, 370500, 300, 0, false);

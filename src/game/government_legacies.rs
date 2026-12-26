@@ -120,8 +120,10 @@ impl Game {
     /// Fascism's card, `FASCISM_LEGACY_ATTACK_BUFF`: like the government's own
     /// bonus, for the attacker only.
     #[inline]
-    pub(super) fn fascist_legacy_strength(&self, owner: usize) -> f64 {
-        if self.holds_legacy_card(owner, crate::name!("gov_fascism")) {
+    pub(super) fn fascist_legacy_strength(&self, u: &Unit) -> f64 {
+        if self.holds_legacy_card(u.owner, crate::name!("gov_fascism"))
+            && self.reaches(strength_reach::Reach::Card, u)
+        {
             self.rules.governments["fascism"].effects.combat_strength
         } else {
             0.0

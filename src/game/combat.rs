@@ -21,6 +21,7 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::experience::MAX_LEVEL;
+use super::strength_reach::Reach;
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
@@ -312,7 +313,7 @@ impl Game {
     ) -> f64 {
         self.unit_unembarked_strength(unit)
             + self.ground_strength(unit, ground)
-            + self.vs_bonus(unit.owner, owner)
+            + self.vs_bonus(unit, owner)
             + self.matchup_bonus_against_player(unit.owner, owner)
             + self.ability_against_district(unit)
             - self.enemy_beside_penalty(unit)
@@ -400,12 +401,13 @@ impl Game {
         let government = match self.players[u.owner].government.as_deref() {
             Some("oligarchy") if !Self::oligarchy_applies(&self.rules.units[u.kind]) => 0.0,
             Some("fascism") if !attacking => 0.0,
+            Some("fascism" | "digital_democracy") if !self.reaches(Reach::Card, u) => 0.0,
             _ => bonus,
         };
         government
             + self.oligarchic_legacy_strength(u)
             + if attacking {
-                self.fascist_legacy_strength(u.owner)
+                self.fascist_legacy_strength(u)
             } else {
                 0.0
             }
@@ -438,6 +440,19 @@ impl Game {
             })
     }
 
+    /// [`Game::ranged_defense_bonus`] under a shot of `shooter`'s. Tortoise,
+    /// Barding, Reinforced Hull and the Ngao Mbeba's shield are all for
+    /// `COMBAT_RANGED`, and a siege gun's shot is `COMBAT_BOMBARD`: a unit that
+    /// had shown one to a ranged attacker that very turn had it against siege
+    /// units in 0 of 12 logged shots.
+    pub(super) fn shot_defense_bonus(&self, unit: &Unit, shooter: &Unit) -> f64 {
+        if self.rules.units[shooter.kind].bombard_strength > 0.0 {
+            0.0
+        } else {
+            self.ranged_defense_bonus(unit, false)
+        }
+    }
+
     pub(super) fn ranged_defense_bonus(&self, unit: &Unit, city_attack: bool) -> f64 {
         self.unit_effect(unit, "defend_ranged")
             + if city_attack {
@@ -450,7 +465,7 @@ impl Game {
     /// Gathering Storm's ABILITY_THE_RAVEN_KING adjusts the strength of
     /// levied units in all land combat, not just when they attack in melee.
     pub(super) fn levied_unit_combat_strength(&self, u: &Unit) -> f64 {
-        if u.levied_from.is_some() {
+        if u.levied_from.is_some() && self.reaches(Reach::Card, u) {
             self.civ_effect(u.owner, crate::name!("levied_unit_combat_strength"))
         } else {
             0.0
@@ -513,11 +528,9 @@ impl Game {
             + wounded_penalty(u.hp)
                 * self.policy_effect(u.owner, crate::name!("wounded_penalty_reduction_pct"))
                 / 100.0
-            + if self.has_ability(u.owner, "gifts_for_the_tlatoani") {
-                self.empire_luxuries(u.owner) as f64
-            } else {
-                0.0
-            }
+            + self.taxis_strength(u)
+            + self.tlatoani_strength(u)
+            + self.unpaid_fuel_strength(u)
     }
 
     pub fn unit_bombard_strength(&self, u: &Unit) -> f64 {
@@ -543,11 +556,9 @@ impl Game {
             + wounded_penalty(u.hp)
                 * self.policy_effect(u.owner, crate::name!("wounded_penalty_reduction_pct"))
                 / 100.0
-            + if self.has_ability(u.owner, "gifts_for_the_tlatoani") {
-                self.empire_luxuries(u.owner) as f64
-            } else {
-                0.0
-            }
+            + self.taxis_strength(u)
+            + self.tlatoani_strength(u)
+            + self.unpaid_fuel_strength(u)
     }
 
     pub fn unit_ranged_attack_strength(&self, u: &Unit) -> f64 {
@@ -1951,8 +1962,8 @@ impl Game {
     /// What a player's units have against another player: Discipline's +5
     /// against barbarians, a Military Alliance's +5 against a common enemy, and
     /// a leader's own trait.
-    pub(super) fn vs_bonus(&self, owner: usize, opponent: usize) -> f64 {
-        self.leader_strength_against(owner, opponent) + self.common_vs_bonus(owner, opponent)
+    pub(super) fn vs_bonus(&self, u: &Unit, opponent: usize) -> f64 {
+        self.leader_strength_against(u, opponent) + self.common_vs_bonus(u.owner, opponent)
     }
 
     /// `REQUIREMENT_ALLIANCE_AT_WAR_WITH_COMBAT_TARGET` counts a civilization or a
