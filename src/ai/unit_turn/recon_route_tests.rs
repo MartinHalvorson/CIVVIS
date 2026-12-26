@@ -35,10 +35,11 @@ fn pass() -> (Game, u32, u32, Pos, Pos) {
     g.at_war.insert((0, 1));
     let scout = g.spawn_test_unit("scout", 0, start);
     let warrior = g.spawn_test_unit("warrior", 1, enemy);
+    // A second unit spots the Warrior beyond the Scout's own sight.
+    g.spawn_test_unit("slinger", 0, (enemy.0, enemy.1 - 1));
     g.units.get_mut(&scout).unwrap().hp = 18;
     g.players[0].explored.extend(g.map.tiles.keys().copied());
     g.players[0].explored.remove(&fog);
-    g.players[0].turn_visible.insert(enemy);
     assert!(g.player_can_see(0, enemy));
     assert!(g.can_move(scout, step));
     assert_eq!(g.route_step_to_hidden(scout, 0, true), Some(step));
