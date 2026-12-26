@@ -323,3 +323,59 @@ pub fn wide() -> Option<(usize, u32)> {
         Some((more.parse().ok()?, until.parse().ok()?))
     })
 }
+
+/// `CIVVIS_DENY=building:walls@1-60,army4@1-60`: builds and purchases our seat may not start in
+/// those turns; `armyN` = no soldier while N stand.
+fn deny_rules() -> &'static [(String, u32, u32)] {
+    static ON: std::sync::OnceLock<Vec<(String, u32, u32)>> = std::sync::OnceLock::new();
+    ON.get_or_init(|| {
+        std::env::var("CIVVIS_DENY")
+            .unwrap_or_default()
+            .split(',')
+            .filter_map(|p| {
+                let (key, span) = p.split_once('@')?;
+                let (from, to) = span.split_once('-')?;
+                Some((key.to_string(), from.parse().ok()?, to.parse().ok()?))
+            })
+            .collect()
+    })
+}
+
+/// Writes the seat's blocked builds and purchases for this turn.
+pub fn deny(g: &mut crate::game::Game, pid: usize) {
+    if deny_rules().is_empty() || !g.handicap_exempt.contains(&pid) {
+        return;
+    }
+    let army = g
+        .units
+        .values()
+        .filter(|u| u.owner == pid && g.rules.units[u.kind.as_str()].class == "military")
+        .count() as u32;
+    let mut keys: std::collections::BTreeSet<String> = deny_rules()
+        .iter()
+        .filter(|(_, from, to)| (*from..=*to).contains(&g.turn))
+        .map(|(key, _, _)| key.clone())
+        .collect();
+    let full = keys
+        .iter()
+        .filter_map(|k| k.strip_prefix("army")?.parse::<u32>().ok())
+        .any(|cap| army >= cap);
+    if full {
+        for (name, unit) in &g.rules.units {
+            if unit.class == "military" {
+                keys.insert(format!("unit:{name}"));
+            }
+        }
+    }
+    let blocked: std::collections::BTreeMap<u32, std::collections::BTreeSet<String>> =
+        if keys.is_empty() {
+            Default::default()
+        } else {
+            g.player_city_ids(pid)
+                .into_iter()
+                .map(|c| (c, keys.clone()))
+                .collect()
+        };
+    g.replace_blocked_purchases(blocked.clone());
+    g.replace_blocked_production(blocked);
+}
