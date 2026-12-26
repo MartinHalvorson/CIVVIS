@@ -1398,8 +1398,13 @@ do
     -- A wonder, a school and a launch go on, soldiers only while there is one for every city; an idle city is free.
     earns({works({now = "BUILDING_COLOSSEUM"}), works({now = "BUILDING_LIBRARY"}), works({now = "PROJECT_LAUNCH_EARTH_SATELLITE"}), works({now = false}), works()}, {}, {nil, nil, nil, DRONE, DRONE}, {[LASERS] = true})
     earns({works({now = "UNIT_WARRIOR"}), works({now = "UNIT_WARRIOR"})}, {}, {DRONE, DRONE}, {[LASERS] = true})
-    -- On the defensive nothing of it.
+    -- On the defensive nothing of it, and a technology that waited for its boost waits no longer.
     earns({works(), works()}, {support = "GUARD"}, {})
+    local same = {}
+    earns({works(), works(), works()}, {match = same}, {DRONE, DRONE}, {[LASERS] = true})
+    earns({works(), works(), works()}, {match = same, support = "GUARD"}, {})
+    earns({works(), works(), works()}, {match = same}, {DRONE, DRONE}, {[LASERS] = true})
+    earns({works(), works(), works()}, {match = same, job = "LASER"}, {})
     -- An Ironclad counts with a Mine on coal alone.
     local function harbor(tile)
         local all = {}

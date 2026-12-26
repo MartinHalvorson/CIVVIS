@@ -155,13 +155,13 @@ function peril(player, plot, guarded)
 end
 
 -- Where one of our people in danger goes this turn: the safest tile it reaches, of several the one nearest to `goal`. nil: it is
--- no safer anywhere.
+-- no safer anywhere. Only one that is at sea looks for a tile there too.
 function refuge(player, unit, busy, goal)
     local here, to = Map.GetPlot(unit:GetX(), unit:GetY()), goal and Map.GetPlotByIndex(goal)
     local best, least, near = nil, peril(player, here) - 0.05, 99
     for _, index in ipairs(UnitManager.GetReachableMovement(unit) or {}) do
         local plot = Map.GetPlotByIndex(index)
-        if not busy[index] and not plot:IsWater() and not occupied(player:GetID(), plot) then
+        if not busy[index] and (here:IsWater() or not plot:IsWater()) and not occupied(player:GetID(), plot) then
             local chance, far = peril(player, plot), Map.GetPlotDistance(plot:GetX(), plot:GetY(), (to or here):GetX(), (to or here):GetY())
             if chance < least or chance == least and (far < near or best and far == near and index < best) then best, least, near = index, chance, far end
         end
@@ -229,14 +229,16 @@ local function madeOf(player, plot)
 end
 
 -- `ready` are the Builders that still have moves this turn. Returns what each is to do: leave for a safer tile or walk toward
--- the best one that is near (`steps`), improve a tile (`plot`, `build`), or both.
-local refused, begun, aims = {}, {}, {}
-local function crewOrders(id, ready)
+-- the best one that is near (`steps`), improve a tile (`plot`, `build`), or both. `denied` are the tiles that the game did not
+-- let them improve a turn ago (Work.lua): nobody goes there for ten turns.
+local refused, aims = {}, {}
+local function crewOrders(id, ready, denied)
     local player, turn, orders, crew, sites, ways = Players[id], Game.GetCurrentGameTurn(), {}, {}, {}, {}
     if not eligible(player) then return orders end
-    local closed, last, aimed, aim = refused[id] or {}, begun[id] or {}, aims[id] or {}, {}
+    local closed, aimed, aim = refused[id] or {}, aims[id] or {}, {}
     local fled, flee = {}, behind(player)
-    refused[id], begun[id], aims[id] = closed, {}, aim
+    refused[id], aims[id] = closed, aim
+    for _, index in ipairs(denied or {}) do closed[index] = turn + 10 end
     local function open(index) return turn >= (closed[index] or 0) end
     for _, unit in player:GetUnits():Members() do
         local uid = unit:GetID()
@@ -247,12 +249,9 @@ local function crewOrders(id, ready)
             fled[away[#away]] = true
             orders[#orders+1] = {unit = uid, steps = away}
         elseif plot and ready[uid] then
-            local index, work = plot:GetIndex(), siteWorth(player, plot) > 0
-            -- It was told to improve this very tile a turn ago, and the game did not take it.
-            if work and last[uid] == index then closed[index] = turn + 10 end
-            if work and open(index) then
-                begun[id][uid] = index
-                orders[#orders+1] = {unit = uid, plot = index, build = offered(unit) or madeOf(player, plot)}
+            local index = plot:GetIndex()
+            local build = open(index) and siteWorth(player, plot) > 0 and (offered(unit) or madeOf(player, plot))
+            if build then orders[#orders+1] = {unit = uid, plot = index, build = build}
             else crew[#crew+1] = unit end
         end
     end

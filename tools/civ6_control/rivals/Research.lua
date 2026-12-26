@@ -148,7 +148,6 @@ local function pastSeasteads(id, techs)
     if not goal or techs:HasTech(goal.Index) then return {} end
     if techs:CanResearch(goal.Index) then return {[goal.Index] = goal} end
     local shown = pastMars(id)
-    if next(shown) == nil then return {} end
     if shown[goal.Index] then
         local found = {}
         for index, info in pairs(shown) do
@@ -172,6 +171,8 @@ local function pastSeasteads(id, techs)
             need(row.TechnologyType)
         end
     end
+    -- Nothing shown while the Information Era still has something to research: no answer, or nothing to look for.
+    if next(shown) == nil and next(infoEra) ~= nil then return {} end
     if next(ready) ~= nil then return ready end
     if next(infoEra) ~= nil then return infoEra end
     local future = {}
@@ -393,11 +394,13 @@ end
 
 -- A coastal diplomat or founder still missing a civilization needs ocean
 -- passage. Use only this player's cities and contacts, never a rival's map.
+-- One that is behind learns Education first (nextGoal), unless its land is full.
 local function chartOcean(player, lane, choice)
     if lane ~= "swing" and lane ~= "holy" then return false end
     if choice.support == "GUARD" or choice.lastPoint or choice.job == "FOUND"
         or not trained(player, "TECH_SHIPBUILDING") or trained(player, "TECH_CARTOGRAPHY")
-        or not GameInfo.Technologies.TECH_CARTOGRAPHY then return false end
+        or not GameInfo.Technologies.TECH_CARTOGRAPHY
+        or behind(player) and not choice.full and not trained(player, "TECH_EDUCATION") then return false end
     local diplomacy = player:GetDiplomacy()
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         if other:GetID() ~= player:GetID() and not diplomacy:HasMet(other:GetID()) then

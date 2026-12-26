@@ -183,7 +183,8 @@ local function forces(s, player)
                     s.navy = s.navy + 1
                 elseif info.Domain == "DOMAIN_LAND" and info.PromotionClass ~= "PROMOTION_CLASS_RECON" then
                     s.troops = s.troops + 1
-                    if (info.Combat or 0) > 0 and (info.RangedCombat or 0) == 0 then s.melee = true end
+                    -- A Catapult fights from afar too, by a number of its own.
+                    if (info.Combat or 0) > 0 and (info.RangedCombat or 0) == 0 and (info.Bombard or 0) == 0 then s.melee = true end
                 end
             end
         end
@@ -464,8 +465,9 @@ local function cultureRace(s, teams)
 end
 
 -- The strongest of those who live near, as far as it has seen: a city within twelve tiles of one of ours. A friend or an ally
--- cannot attack.
+-- cannot attack. A network game does not tell the strength of anybody: nobody is known to be weak then.
 local function neighbours(s, player)
+    if s.strength <= 0 then return end
     local sight, council = PlayersVisibility and PlayersVisibility[player:GetID()], read(player, "GetDiplomaticAI")
     s.neighbour = 0
     for id, strength in pairs(s.rivals) do

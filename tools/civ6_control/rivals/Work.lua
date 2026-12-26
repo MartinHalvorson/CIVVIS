@@ -55,8 +55,9 @@ end
 
 -- Builders. Crew.lua says what each one is to do this turn and this does it, because Civ VI ignores a player's own orders
 -- to a rival's Builder. An improvement costs the Builder one of its charges and the rest of its turn. The game has no call
--- that takes a charge, so the unit keeps count of them and leaves with the last one.
-local workKey = "CivvisRivalsWork1"
+-- that takes a charge, so the unit keeps count of them and leaves with the last one. What the game refuses is told to Crew.lua
+-- the next turn, wherever Civ VI's AI has taken the Builder by then.
+local workKey, denied = "CivvisRivalsWork1", {}
 local function putToWork(player)
     local ask, builder = ExposedMembers and ExposedMembers.CivvisRivalsCrew, GameInfo.Units.UNIT_BUILDER
     if not ask or not builder then return end
@@ -69,7 +70,9 @@ local function putToWork(player)
         end
     end
     for _, unit in ipairs(spent) do UnitManager.Kill(unit) end
-    for _, job in ipairs(any and ask(id, ready) or {}) do
+    local before, now = denied[id], {}
+    denied[id] = now
+    for _, job in ipairs(any and ask(id, ready, before) or {}) do
         local unit = player:GetUnits():FindID(job.unit)
         -- One that has just left stays in the lists until the end of the turn, on no tile.
         if unit and not Map.GetPlot(unit:GetX(), unit:GetY()) then unit = nil end
@@ -80,13 +83,13 @@ local function putToWork(player)
             if plot and (unit:GetX() ~= plot:GetX() or unit:GetY() ~= plot:GetY() or unit:GetMovesRemaining() <= 0) then plot = nil end
             if not plot and unit:GetMovesRemaining() > 0 then UnitManager.FinishMoves(unit) end
         end
-        if plot and ImprovementBuilder.CanHaveImprovement(plot, job.build, player:GetTeam()) then
-            ImprovementBuilder.SetImprovementType(plot, job.build, id)
+        if plot then
+            if ImprovementBuilder.CanHaveImprovement(plot, job.build, player:GetTeam()) then ImprovementBuilder.SetImprovementType(plot, job.build, id) end
             if plot:GetImprovementType() == job.build then
                 local used = (unit:GetProperty(workKey) or 0) + 1
                 unit:SetProperty(workKey, used)
                 if unit:GetBuildCharges() > used then UnitManager.FinishMoves(unit) else UnitManager.Kill(unit) end
-            end
+            else now[#now+1] = job.plot end
         end
     end
 end

@@ -1388,6 +1388,8 @@ function directCities(id, lane, job, support, picked)
     local safe = (science or engineer) and soldiers(player) >= player:GetCities():GetCount()
     -- With a soldier for every city the next one can wait too.
     local plenty = soldiers(player) >= player:GetCities():GetCount()
+    -- No city works for a boost on the defensive, and then no technology waits for one.
+    earning[id] = nil
     local boosts = not guard and job ~= "LASER" and boostJobs(player, taken, lane, atWar) or {}
     for _, city in player:GetCities():Members() do
         local queue = city:GetBuildQueue()

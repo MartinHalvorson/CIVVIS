@@ -35,7 +35,8 @@ local info = {
     Terrains = rows("TerrainType", {{TerrainType = "TERRAIN_PLAINS"}, {TerrainType = "TERRAIN_PLAINS_HILLS", Hills = true}, {TerrainType = "TERRAIN_DESERT"},
         {TerrainType = "TERRAIN_COAST"}, {TerrainType = "TERRAIN_OCEAN"}, {TerrainType = "TERRAIN_PLAINS_MOUNTAIN"}}),
     Technologies = rows("TechnologyType", {{TechnologyType = "TECH_SHIPBUILDING"}, {TechnologyType = "TECH_CARTOGRAPHY"}}),
-    Features = rows("FeatureType", {{FeatureType = "FEATURE_JUNGLE"}, {FeatureType = "FEATURE_GEOTHERMAL_FISSURE"}}),
+    Features = rows("FeatureType", {{FeatureType = "FEATURE_JUNGLE", Settlement = true}, {FeatureType = "FEATURE_GEOTHERMAL_FISSURE", Settlement = true},
+        {FeatureType = "FEATURE_OASIS", Settlement = false}}),
     -- What a Campus gets from the land beside it, some of Civ VI's own rows.
     Adjacency_YieldChanges = rows("ID", {{ID = "Mountains_Science", YieldType = "YIELD_SCIENCE", YieldChange = 1, TilesRequired = 1, AdjacentTerrain = "TERRAIN_PLAINS_MOUNTAIN"},
         {ID = "Jungle_Science", YieldType = "YIELD_SCIENCE", YieldChange = 1, TilesRequired = 2, AdjacentFeature = "FEATURE_JUNGLE"},
@@ -99,6 +100,19 @@ local function world(lines, more)
         end
         return list
     end
+    -- Land that hangs together has one number, and so has each sea.
+    local areas = 0
+    for index = 0, h.wide * #lines - 1 do
+        local list, first = {h.plots[index]}, 1
+        if not h.plots[index].area then areas = areas + 1 h.plots[index].area = areas end
+        while list[first] do
+            for _, other in ipairs(near(list[first])) do
+                if not other.area and other:IsWater() == list[first]:IsWater() then other.area, list[#list+1] = list[first].area, other end
+            end
+            first = first + 1
+        end
+    end
+    for _, plot in pairs(h.plots) do plot.GetAreaID = constant(plot.area) end
     for _, plot in pairs(h.plots) do
         local coastal = false
         for _, other in ipairs(near(plot)) do coastal = coastal or other:IsWater() end
@@ -462,6 +476,79 @@ assert(other.goal ~= first and #other.steps > 0, "somewhere else")
 h = world(put(plain(16, 11), 7, 5, "P"), {cities = {{1, 3, 5}}, units = {{1, SETTLER, 3, 5}}, refuses = {["7,5"] = true}})
 h:go(8)
 assert(h.founded and not (h.founded.x == 7 and h.founded.y == 5))
+-- Civ VI's own AI has its turn after the script: a Settler that still has moves is led away by the time the rival's next turn
+-- comes. In one game of three a Settler walked to and fro like that to the end, beside a city-state it had not seen.
+local function restless(w)
+    for _, unit in pairs(w.units) do
+        if unit.owner == 1 and unit.kind == SETTLER and unit.moves > 0 then unit.x, unit.moves = unit.x + (unit.x >= 7 and -2 or 2), 0 end
+    end
+end
+for _, science in ipairs({0, 99}) do
+    h = world(put(plain(16, 11), 7, 5, "P"), {cities = {{1, 3, 5}}, units = {{1, SETTLER, 3, 5}}, refuses = {["7,5"] = true}})
+    h.science = science
+    h:go(12, restless)
+    assert(h.founded and not (h.founded.x == 7 and h.founded.y == 5), "a city elsewhere")
+end
+
+-- An oasis, a natural wonder that one can walk on or burnt forest: the game has no city there, so nobody goes.
+h = world(put(plain(16, 11), 7, 5, "P"), {cities = {{1, 3, 5}}, units = {{1, SETTLER, 3, 5}}, feature = {["7,5"] = 2}})
+assert(info.Features[2].Settlement == false and h.settle(1)[1].goal ~= h.at(7, 5).index)
+h = world(put(plain(16, 11), 7, 5, "P"), {cities = {{1, 3, 5}}, units = {{1, SETTLER, 3, 5}}, feature = {["7,5"] = 0}})
+assert(h.settle(1)[1].goal == h.at(7, 5).index, "in a jungle it may stand")
+
+-- Good land in sight over a strait does not hide the one place that it can reach.
+local shores = {}
+for y = 1, 4 do shores[y] = ("p"):rep(26) end
+for y = 5, 7 do shores[y] = ("c"):rep(26) end
+for y = 8, 12 do shores[y] = ("P"):rep(26) end
+h = world(shores, {cities = {{1, 13, 1}}, units = {{1, SETTLER, 13, 1}}})
+assert(h.settle(1)[1] and h.plots[h.settle(1)[1].goal].y < 4, "on its own island")
+h = world(shores, {cities = {{1, 13, 1}}, units = {{1, SETTLER, 13, 3}}, techs = {TECH_SHIPBUILDING = true}})
+assert(h.plots[h.settle(1)[1].goal].y > 6, "over the strait once its people go to sea")
+
+-- At sea it keeps out of an enemy ship's reach on the water too. It used to wait beside the ship until it was taken, for only
+-- land counted as safe, and that of a rival that is not behind did not look at ships at all.
+local sound = {}
+for y = 1, 2 do sound[y] = ("d"):rep(20) end
+for y = 3, 11 do sound[y] = ("c"):rep(20) end
+for y = 12, 14 do sound[y] = ("P"):rep(20) end
+for _, science in ipairs({0, 99}) do
+    h = world(sound, {cities = {{1, 3, 0}}, units = {{1, SETTLER, 6, 6}, {6, 3, 6, 9}}, techs = {TECH_SHIPBUILDING = true}})
+    h.science = science
+    h:go(8, function(w)
+        local settler, ship = w.units[1], w.units[2]
+        if not settler then return end
+        assert(not w.at(settler.x, settler.y):IsWater() or apart(settler.x, settler.y, ship.x, ship.y) > 2, "out of its reach")
+        local x, y, far
+        for _, plot in pairs(w.plots) do -- the galley comes after it, three tiles a turn
+            local rest = apart(plot.x, plot.y, settler.x, settler.y)
+            if plot:IsWater() and apart(plot.x, plot.y, ship.x, ship.y) <= 3 and rest > 0 and (not far or rest < far) then x, y, far = plot.x, plot.y, rest end
+        end
+        ship.x, ship.y = x, y
+    end)
+    assert(h.founded and h.founded.y > 10, "and it lands")
+end
+h = world(sound, {cities = {{1, 3, 0}}, units = {{1, SETTLER, 6, 6}, {6, 3, 5, 7}}, techs = {TECH_SHIPBUILDING = true}})
+order = h.settle(1)[1]
+assert(order.steps[1] and apart(h.plots[order.steps[#order.steps]].x, h.plots[order.steps[#order.steps]].y, 5, 7) > 2, "away from a ship beside it")
+
+-- A barbarian in his camp guards the only way round the mountains. Every other turn the Settler stepped to the tile nearest to
+-- its goal, a dead end, and back, to the end of the game. Now it gives that land up and founds its city on this side.
+local ridge = plain(16, 12, "d")
+for y = 0, 8 do put(ridge, 8, y, "m") end
+for y = 3, 7 do for x = 9, 13 do put(ridge, x, y, "p") end end
+put(ridge, 10, 5, "P")
+for y = 9, 11 do for x = 0, 3 do put(ridge, x, y, "p") end end
+for _, science in ipairs({0, 99}) do
+    h = world(ridge, {cities = {{1, 3, 5}}, units = {{1, SETTLER, 6, 5}, {6, WARRIOR, 8, 10}}})
+    h.science = science
+    h:go(14)
+    assert(h.founded and h.founded.x < 8, "a city on this side of the mountains")
+    h = world(ridge, {cities = {{1, 3, 5}}, units = {{1, SETTLER, 6, 5}}})
+    h.science = science
+    h:go(8)
+    assert(h.founded and h.founded.x == 10 and h.founded.y == 5, "with the way open it goes there")
+end
 
 -- No good place: two looks later a poor one will do, and it does not look every turn.
 h = world(plain(9, 5, "d"), {cities = {{1, 0, 2}}, units = {{1, SETTLER, 1, 2}}})
