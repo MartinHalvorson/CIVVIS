@@ -831,10 +831,12 @@ impl Game {
             })
             .unwrap_or(0);
         // Tamar: `ADJUST_DUPLICATE_INFLUENCE_TOKEN_WHEN_SAME_RELIGION` 1. An
-        // Envoy counts double at a city-state following your religion.
-        let same_religion_bonus = self.players[pid]
-            .religion
-            .as_deref()
+        // Envoy counts double at a city-state that follows the religion of more
+        // than half of Tamar's cities, whoever founded it: all 29 logged Envoys
+        // where it did, 12 of them with that religion not Tamar's own, and none
+        // of the 26 where it did not.
+        let same_religion_bonus = self
+            .majority_religion_of(pid)
             .filter(|religion| {
                 self.player_city_ids(minor)
                     .first()

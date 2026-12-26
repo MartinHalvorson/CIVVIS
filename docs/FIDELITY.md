@@ -4510,9 +4510,6 @@ Read against the shipped rows on 2026-11-09.
 | Preslav | the expansions' `RemoveData` deletes `MINOR_CIV_PRESLAV_UNIQUE_INFLUENCE_BONUS`. Its Suzerain gets +2 Loyalty per turn in a city with a Barracks or Stable, +2 for an Armory and +2 for a Military Academy | the deleted Base kit, cavalry +5 on hills |
 | Foreign Ministry | "City State units gain +4 Combat Strength if you are the City State's Suzerain (including Leveraged Units)", two rows | levied units only |
 
-Still to verify from this audit: Jerusalem's Holy Sites, Tamar's and Hammurabi's
-Envoys, and Cardiff's Power.
-
 ## What a Suzerain is paid, measured (2026-12-26)
 
 Every shipped row of every city-state was set beside CIVVIS, 197 in all. Those that
@@ -4539,6 +4536,18 @@ before and the turn after our seat gained or lost the city-state.
   quotes where that shows). CIVVIS added the discounts, so Sumeria or the Varangian
   Harald with a Foreign Ministry levied an army for nothing. They pay a quarter and an
   eighth.
+- **Tamar's Envoys.** One counts for two where the city-state follows the religion of
+  more than half of Tamar's cities, whoever founded it: 29 of 29 single Envoys, 12 of
+  them with a religion that was not Tamar's own, and 0 of 26 elsewhere. CIVVIS asked
+  for the religion Tamar founded.
+- **Hammurabi**, right as it was. In 17 games the first Campus, Theater Square, Holy
+  Site, Commercial Hub, Harbor, Industrial Zone, Entertainment Complex, Encampment,
+  Aerodrome and Diplomatic Quarter brought their cheapest building, and the first
+  Government Plaza, Aqueduct, Dam, Neighborhood and Spaceport an Envoy.
+- **Cardiff**, right as it was: 2 Power for each Harbor building that is not pillaged,
+  in all 367 cities that had one, two or three and nothing else changing.
+- **Jerusalem**, right as it was: a Holy Site city presses with 4 a turn more on Online,
+  on every city in reach but itself, and the Holy City with no more than before.
 - The rest of the Bandar Brunei and Kumasi rows fall on turns when something else
   about the route changed too.
 - 🟡 A Great Person has no place on the map in a simulated game, so the largest city

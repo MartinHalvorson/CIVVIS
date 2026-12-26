@@ -2051,8 +2051,8 @@ fn raven_king_movement_and_strength_follow_only_active_hungarian_levies() {
 }
 
 #[test]
-fn tamars_envoys_count_double_at_a_city_state_of_her_faith() {
-    let (mut game, _) = game_with_capitals(2, 89_054);
+fn tamars_envoys_count_double_for_the_faith_of_most_of_the_empire() {
+    let (mut game, cities) = game_with_capitals(2, 89_054);
     let minor = add_city_state(&mut game, "Geneva");
     let site = game
         .map
@@ -2071,20 +2071,25 @@ fn tamars_envoys_count_double_at_a_city_state_of_her_faith() {
     // Meeting a city-state grants the first-discovery Envoy; this test counts
     // only the ones sent below.
     game.players[0].envoys.clear();
-    let faith = "test_faith".to_string();
     game.players[0].civ = "Georgia".to_string();
-    game.players[0].religion = Some(faith.clone());
-    game.players[0].envoys_free = 2;
-
-    game.do_send_envoy(0, minor).unwrap();
-    assert_eq!(game.raw_envoys_at(0, minor), 1);
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .pressure
-        .insert(faith, 100.0);
-    game.do_send_envoy(0, minor).unwrap();
-    assert_eq!(game.raw_envoys_at(0, minor), 3);
+    game.players[0].religion = Some("founded".to_string());
+    let mut landed = |ours: &str, theirs: &str| {
+        for (city, religion) in [(cities[0], ours), (city, theirs)] {
+            let city = game.cities.get_mut(&city).unwrap();
+            city.pressure = BTreeMap::from([(religion.to_string(), 1_000.0)]);
+        }
+        game.players[0].envoys.clear();
+        game.players[0].envoys_free = 1;
+        game.do_send_envoy(0, minor).unwrap();
+        game.raw_envoys_at(0, minor)
+    };
+    assert_eq!(landed("founded", "founded"), 2);
+    assert_eq!(landed("followed", "followed"), 2);
+    assert_eq!(
+        landed("followed", "founded"),
+        1,
+        "founding it is not enough"
+    );
 }
 
 #[test]
