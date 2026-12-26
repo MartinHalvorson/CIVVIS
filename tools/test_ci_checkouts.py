@@ -201,6 +201,21 @@ sys.exit(policy.check_pr_action(event, "token", "o/r"))
                                     cwd=Path(tmp) / "tools", capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_companion_keeps_its_guide_and_windows_installer_and_publishes_from_archives(self):
+        jobs = workflow_jobs(WORKFLOWS / "hotseat-bundle.yml")
+        build = jobs["hotseat-bundle"]
+        self.assertIn("          sparse-checkout-cone-mode: false", build)
+        self.assertEqual(sparse_patterns(build), [
+            # Windows exercises the actual install command from this page.
+            "/*", "!/beta/", "/beta/battle.html", "!/docs/", "/docs/CIV6_HOTSEAT_RELEASE.md",
+        ])
+        # Without a checkout, gh needs the repository to be explicit.
+        publish = jobs["hotseat-release"]
+        self.assertNotIn("uses: actions/checkout@", publish)
+        self.assertIn("      GH_REPO: ${{ github.repository }}\n", publish)
+        self.assertIn("uses: actions/download-artifact@", publish)
+        self.assertIn("sha256sum -c SHA256SUMS.txt", publish)
+
     def test_the_tooling_suite_has_every_report_when_it_answers_for_the_tree(self):
         """`CIVVIS_CHANGED_FILES` is what narrows the personal-information
         check. The step comes after it is set, and without it asks for all."""

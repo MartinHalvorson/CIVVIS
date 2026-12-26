@@ -524,7 +524,7 @@ use actions::Currency;
 mod build_speed;
 mod built_from_beside;
 mod city;
-pub(crate) use city::{BuildingYieldTable, CITY_WORK_RANGE};
+pub(crate) use city::CITY_WORK_RANGE;
 /// The World Congress: resolutions, emergencies, votes and favor. See
 /// `game/congress.rs`.
 mod congress;
@@ -557,7 +557,6 @@ pub(crate) use route_avoidance::RouteReach;
 /// Amenities: luxuries, required and local amenities, war weariness. See
 /// `game/amenities.rs`.
 mod amenities;
-pub(crate) use amenities::AmenityRuleTables;
 /// Barbarians: camps, raids, scouts, and clearing a camp. See
 /// `game/barbarians.rs`.
 mod barbarians;
@@ -630,6 +629,9 @@ mod leader_spoils;
 mod leader_wars;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
+/// What a project turns into yields, Catherine's Court Festival and Yongle's
+/// Lijia. See `game/project_work.rs`.
+mod project_work;
 pub use combat_forecast::CombatForecast;
 pub use previewed_cards::PreviewedCard;
 /// Combat ledger: units each player killed and lost in combat, civilians it
@@ -7194,19 +7196,6 @@ pub struct Spy {
     pub captured_by: Option<usize>,
 }
 
-/// A player's completed districts as the district discount counts them.
-#[derive(Clone, Serialize, Deserialize, PartialEq, Debug, Default)]
-pub struct DistrictTally {
-    /// Completed districts of the specialty families unlocked at the time.
-    pub completed: u16,
-    /// Completed districts by family.
-    pub families: Vec<(Name, u16)>,
-}
-
-fn is_zero_u16(count: &u16) -> bool {
-    *count == 0
-}
-
 /// The host's own verdict on a mirrored unit's upgrade — the loose and strict
 /// `UnitManager.CanStartCommand(unit, UNITCOMMAND_UPGRADE, …)` reads the
 /// shipped `Base/Assets/UI/Panels/UnitPanel.lua:468-483` makes, with
@@ -9928,13 +9917,15 @@ pub struct Player {
     pub secret_society: Option<String>,
     #[serde(default)]
     pub prophet_pending: bool,
-    /// What the district discount counts, as of the last technology or civic.
-    /// `None` on a board that has completed neither since it was set up.
+    /// The district families whose next district is discounted, as last compared
+    /// (`Game::district_underbuilt_discount_name`). `None` on a board that has
+    /// completed no technology or civic since it was set up: it compares afresh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub district_tally: Option<DistrictTally>,
-    /// Districts finished in the turn processing under way.
-    #[serde(default, skip_serializing_if = "is_zero_u16")]
-    pub districts_finished_now: u16,
+    pub underbuilt_districts: Option<Vec<Name>>,
+    /// The families of the districts finished in the turn processing under way,
+    /// in the order they finished.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub district_families_finished_now: Vec<Name>,
     #[serde(default)]
     pub era_score: i64,
     #[serde(default)]
@@ -10202,8 +10193,8 @@ impl Player {
             religion_beliefs: Vec::new(),
             secret_society: None,
             prophet_pending: false,
-            district_tally: None,
-            districts_finished_now: 0,
+            underbuilt_districts: None,
+            district_families_finished_now: Vec::new(),
             era_score: 0,
             era_score_baseline: 0,
             normal_age_threshold: 12,

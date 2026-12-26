@@ -382,7 +382,6 @@ impl BoostTurnCache {
         self.has_museum = false;
         let art_museum = crate::name!("art_museum");
         let arch_museum = crate::name!("archaeological_museum");
-        let by_table = super::BuildingYieldTable::get(&g.rules);
         let mut specialty = SmallList::<Name, 16>::new(crate::name!(""));
         g.cities.with_ids_for_owner(pid, |cids| {
             self.city_count = cids.len() as i64;
@@ -395,7 +394,7 @@ impl BoostTurnCache {
                 self.total_pop += pop;
                 self.district_count += c.districts.len() as i64;
                 for &d in c.districts.keys() {
-                    let fam = by_table.district_family_of(d);
+                    let fam = g.rules.district_family_of(d);
                     bump_name_count(&mut self.district_family_counts, fam);
                     if !specialty.contains(&fam)
                         && g.rules
@@ -796,7 +795,7 @@ impl Game {
         node: &str,
         first: bool,
     ) {
-        self.refresh_district_tally(pid);
+        self.compare_every_district_family(pid);
         let effects = if technology {
             // A free technology can skip selection altogether.
             self.players[pid].banked_eurekas.remove(&Name::new(node));
@@ -1211,13 +1210,9 @@ impl Game {
     /// games that had water beside them, 117 of 117 by the sea brought the
     /// Eureka and 2 of 49 by a lake did.
     fn boost_has_coastal_city(&self, pid: usize) -> bool {
-        let sea = [crate::name!("coast"), crate::name!("ocean")];
         self.cities.with_ids_for_owner(pid, |cids| {
-            cids.iter().any(|cid| {
-                self.nbrs(self.cities[cid].pos)
-                    .into_iter()
-                    .any(|beside| (self.map.get(beside)).is_some_and(|t| sea.contains(&t.terrain)))
-            })
+            (cids.iter())
+                .any(|cid| self.plot_borders(self.cities[cid].pos, |t| self.makes_a_coast(t)))
         })
     }
 

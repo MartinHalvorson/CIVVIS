@@ -595,6 +595,17 @@ all 403 city-turns and a cultural ally's 3 Culture in all 58. Zhang Qian's 2 Gol
 there and 1.5 at Tokugawa's Nagano. Reyna's 3 Gold stand on a line of their own, "Foreign
 Routes Passing Through", and no percent touches them.
 
+**Reyna's 3 Gold are for every foreign route that crosses her city** (2026-12-25), as her
+text says: "passing through the city". When a route starts, `b59834` adds one to
+`m_iNumForeignRoutesPassingThrough` of each City Center on its way that is not its owner's,
+the last one too, and takes it off when it ends. CIVVIS counted the routes that end there.
+In the newest 260 games of 80 turns or more, an established Reyna's line was never below 3
+for each foreign route to her city in 3,464 city-turns, and in 362 of them it was above, as
+at Cherson, which no route reached. Here it goes by the way each Trader walks
+(`foreign_routes_through`). Two things differ. A city that changes hands under a route is
+counted anew, where the host keeps its old count. And a mirrored board knows the ways of no
+rival's Traders, so there it still counts the routes that end in the city.
+
 **Poundmaker's Gold is for his own cities.** `a4e4b4` asks the owner of the city a route
 reaches. CIVVIS asked who sent it, so his routes paid foreign cities and foreign routes did
 not pay his. The Gold, against the Camps and Pastures times the routes, in 24 of his games:
@@ -2422,24 +2433,10 @@ Nine rows, and neither group should be added as it stands.
 
 ### Projects
 
-Eight rows, all of them unique-district or unique-civilization projects.
-
-- `water_bread_and_circuses` is **already modelled**. CIVVIS represents the two
-  shipped rows — one for the Entertainment Complex, one for the Water Park — as
-  a single `bread_and_circuses` with `alternate_districts: ["water_park"]`. The
-  audit cannot see a two-rows-to-one-row merge, so it will keep reporting this
-  one; that is the audit's limit, not a gap.
-- `carnival` and `water_carnival` are the genuine gap of the eight, and the
-  cheapest: CIVVIS already has both the `street_carnival` and `copacabana`
-  districts, so only the project is missing. Each grants `AmenitiesWhileActive
-  = 1`, and no project effect key carries an amenity today — `ProjectSpec` has
-  `ongoing_yields`, `completion_gpp`, `full_power_while_active` and a small
-  `effects` map, none of which reaches the amenity balance. One new effect key
-  wired into the city amenity sum closes both rows.
-- `court_festival` and the three `lijia_*` projects carry
-  `UnlocksFromEffect="true"` — they become available through a civilization's
-  own modifier rather than a tech or civic gate, which is a project-availability
-  surface CIVVIS does not have.
+No project is missing. The game has two rows where CIVVIS has one, for a project
+of two districts: `water_bread_and_circuses` is in `bread_and_circuses`
+(`alternate_districts: ["water_park"]`), and `water_carnival` in `carnival`
+(`["copacabana"]`). The audit cannot see such a merge and may report either.
 
 ### Policies
 
@@ -9333,17 +9330,38 @@ Neighborhood and 2 for an Aqueduct, or with a Dam, 3 more.
 ## What a lake counts for (2026-12-25)
 
 A lake's tiles are Coast in the game, and `Plot:IsLake` tells them apart. The library has
-two tests, and a lake passes one of them.
+three tests, and a lake passes two of them.
 
 | Test | Asks for | Who uses it |
 |---|---|---|
 | `REQUIREMENT_PLOT_ADJACENT_TO_COAST` (`d0838c`, `a8ea78`) | a neighbour whose terrain is shallow water, so a lake counts | the Lighthouse's 2 more Housing, the City Park's Amenity, the Moai, Nan Madol, Gitarja's Faith and her Entertainment Complexes, the Aquatics Center's Wonders |
-| Coastal land (`a8e338`) | a passable water neighbour in a body of water of a least size, so a lake does not | Australia's coastal Housing |
+| Coastal land (`a8e338`, size `-1`) | a neighbour of water a ship can enter, in a body of `OCEAN_MIN_WATER_SIZE` (10) plots or more, so neither a lake nor the sea under Ice counts | the Housing of the site, Australia's coastal Housing, Sailing's Eureka, the Seaside Resort, Kilwa Kisiwani, fighting on the coast |
+| A port (`82450c`: the same test, size `1`) | the same neighbour in a body of any size, so a lake counts and Ice does not | whether a City Center trains and holds ships without a Harbor |
 
 CIVVIS asked for the sea in three of the first row: the Lighthouse, Gitarja's Entertainment
 Complexes and the Aquatics Center. In 240 logged games a Lighthouse finished beside a lake
 and no sea raised its city's Housing by 3 in 43 of 46 cities, and beside the sea in 272 of
 285 (other sources of Housing can change on the same turn).
+
+**Ice makes no coast, and a wonder that is a lake does** (2026-12-25). In the newest 420
+logged games of 60 turns or more, by the best water beside the plot:
+
+| Beside | Housing from water of a dry city | Ships on the menu, no Harbor | Kilwa offered to a city with such a plot | Seaside Resorts standing |
+|---|---|---|---|---:|
+| the open sea | 3 | yes | 1,044 of 1,398 | 480 |
+| nothing but Ice | 2, in 8 of 8 cities | in none of 1,541 readings | 0 of 5 | 0 |
+| an ordinary lake | 5, being fresh | yes | 2 of 163 | 0 |
+| Crater Lake, the Dead Sea or Lake Retba | 3, in 4 of 4 | | 13 of 16 | 21 |
+
+The Mayans' 2 is left out of the last row, as their cities get nothing from any water. Those
+three wonders are one or two plots of water, so they should fail the test for size. But none
+of the 14 Gathering Storm map scripts calls `AreaBuilder.Recalculate` after it lays the
+wonders, as the base game's do, so their plots keep the size of the land they were laid on.
+
+CIVVIS took Ice for the sea in all of these but the resort, which it allowed by any water,
+and it took the three wonders for lakes. A city between Ice and dry land had 3 Housing for 2
+and trained ships that had nowhere to go. The Lighthouse, Gitarja's Faith and the others of
+the first row ask for the terrain alone, so for them Ice and lakes still count.
 
 **Sailing's Eureka** ("Found a city on the Coast") asks for the sea. In the same games the
 first city with water beside it brought the Eureka 117 times of 117 by the sea and 2 times
@@ -10728,6 +10746,54 @@ and the Wonder not ours. The treasury then moved by its own income, within 5
 Gold, 34 times, fell further 12 times (purchases) and rose further 8 times, by 27
 at most. The two largest, about 780 and 580 Production in, brought 0.3 and 5.8.
 
+## What a project turns into yields (2026-12-25)
+
+A district project pays its city a share of Production every turn it runs. The
+engine took the share of what the city makes. The game takes it of the work that
+goes in: "equal to {3_ConversionPercent}% of any Production contributed to this
+project" (`LOC_PROJECT_YIELD_CONVERSIONS`). In the library (`GameCore_XP2.dll`,
+arm64 `2ac6dc`) that is the city's Production and what its last build left over,
+and no more than the project costs. A bonus to building projects adds none.
+
+In the newest 160 logged games of 120 turns or more, 86 ran such projects, for
+1,932 turns with the project's own line in the city's ledger. Where the project
+was still running the turn after, its progress says how much work went in:
+
+| | Turns | The line is the share of the work | The line is the share of the city's Production |
+|---|---|---|---|
+| First turn of a project | 619 | 581 | 130 |
+| Later turns | 686 | 660 | 568 |
+
+Rome's Commercial Hub Investment paid 7.5 Gold on its first turn and 4.5 on the
+second, on 15.3 Production both times. First turns paid 7,426 in all, where the
+share of Production alone comes to 5,517.
+
+Most of these games had RHAI in them, a mod that rewrites some rules for every
+player (`docs/CHEAT_SCALE.md`). The 24 without it say the same: of the first turns
+that fit one reading alone, 51 fit the work and 3 the city's Production.
+
+**No more than the cost.** Of 53 projects begun and finished in one turn, 38 paid
+the share of exactly their cost, 11 of less and 4 of up to 2 Production more. In
+22 of the 38 the city made more than that on its own.
+
+**Four projects belong to a leader** (`UnlocksFromEffect`), and we had none of them:
+
+| Project | Whose | Cost | Pays |
+|---|---|---|---|
+| Lijia (Food), Lijia (Faith), Lijia (Gold) | Yongle, in every city from the first turn | 1,000, growing to 15 times that | 50%, 50% and 100% of the work each turn |
+| Court Festival | the Magnificence Catherine de Medici, with a Theater Square | 65, growing to 15 times that | once done, 50 Culture for each spare Luxury, and as much Tourism toward every other major civilization |
+
+In the newest 420 logged games of 60 turns or more, only these two leaders were
+offered them. Taiyuan, on 37.8 Production, was paid "+18.8 from Lijia (Food)". A
+spare Luxury is a copy past the first: a copy bought counts and a copy sold does
+not (`a16430`). Both rewards follow the speed of the game, so Online pays 25.
+
+🟡 Nobody finished a Court Festival in a logged game, so its reward rests on the
+library and the shipped rows. A Luxury the World Congress has banned counts here;
+the library asks about one only when every copy of it was bought.
+
+The computer players leave all four alone: nobody has priced them yet.
+
 ## What is in sight (2026-12-24)
 
 Sight was set from the shipped `SightModifier` and `SightThroughModifier` values
@@ -10808,13 +10874,11 @@ What changed in between:
   aircraft was stronger than every other unit. Counting it matched none of them and
   leaving it out matches 163. Nearly all the others read 4 to 10 more than ours, as an
   upgraded Corps would give. A Bomber parked in a city is no garrison (13 city-turns).
-- **The district discount counts finished districts at a technology or civic.** The
-  total and each family's count are taken when one completes, and districts under
-  construction count at once. So a district that finishes makes the next one of its
-  family cheap again until then. A district finished in the turn processing that also
-  completes the technology joins its family's count and not the total. Of 10,953 offers
-  in 14 games, 169 differed before and 59 differ now. Founding a city counts
-  them again too: see "Three rules from a reader's list".
+- **The district discount is kept per kind of district.** The game compares every kind
+  with the average at a technology, a civic and a new city, and one kind alone when a
+  district of it is placed or finished. So a district that finishes can make the next one
+  of its kind cheap at once, while the others wait. See "When a district's price is
+  compared again".
 
 What is left is in the reading, or known:
 
@@ -10846,6 +10910,33 @@ them, each checked here on 330 of our own logged games before anything changed:
 The first state after a founding often still shows the old prices (82 of 138), so
 those are left out of the last row. The other rules on the list: aircraft and robots
 in a city's Strength are done (#9952), and the rest is being checked.
+
+## When a district's price is compared again (2026-12-26)
+
+A specialty district is 40% cheaper (the Government Plaza and Diplomatic Quarter 25%)
+while a player has fewer of that kind than the average kind they have unlocked. The
+installed game's own library keeps one price per kind for each player, and works it out
+again only at these moments:
+
+| Moment | What is compared again |
+|---|---|
+| a technology or a civic completes | every kind |
+| a city is founded or taken | every kind, before a taken city's districts join |
+| a district is placed, or finishes | that kind alone, with all that stand by then |
+
+Losing a city changes no price until the next of these. Districts under construction
+count for their own kind and not for the average, and pillaged ones count.
+
+CIVVIS kept one total for all kinds, taken at a technology, a civic or a founding. On the
+first menu of each turn in the 150 newest suitable games without a rule-changing mod,
+517,778 prices are the full one or the discounted one of that turn. The old rule picked the
+wrong one of the two 1,097 times and this one does 127 times, 79 of them prices the log
+repeats from the turn before. Another 2,334 prices are neither: 2,267 of them are the
+price of one step of the tree earlier.
+
+**A district bought with Gold or Faith costs the same price times 4 or 2.** CIVVIS took no
+discount off the first district of a kind when it was bought. In 420 games the shop
+offered such a district 393 times, by the discounted price each time.
 
 ## The first ten turns of a leader's war (2026-12-24)
 
@@ -12004,6 +12095,14 @@ one-turn jump shows it. Jumps with one project of the class running:
 
 What a player holds steps by the same amount in 128,802 of 129,899 readings. Not known: a
 project finished while Patronage stops the class. None is logged, and it still pays none.
+
+**A district project's price is cut from the exact number** (2026-12-25). It costs 25 at the
+start of the tree and 15 times that at the end, by the whole percent of the leading tree, and
+half of it on Online. At 58% that is 114 exactly. CIVVIS multiplied by 0.58, got a hair less
+and asked 113. In 16 logged games without RHAI the menu said 114 there on all 130 readings, in
+9 games. At every other step it agreed with CIVVIS, but for 10 turns on which a technology came
+in after the menu was read. Prices of this kind, and the Great Person points a project pays,
+now go by the whole percent (`game_progress_percent`), as districts and Traders did.
 
 **Brazil's Carnival** (`PROJECT_CARNIVAL`, and `PROJECT_WATER_CARNIVAL` in the
 Copacabana) was missing. It costs what a district project costs, gives the city an Amenity

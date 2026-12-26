@@ -48,11 +48,9 @@ struct CachedDistrictInfo {
     present: bool,
     has_adjacency: bool,
     specialty: bool,
-    has_building_yields: bool,
     policy_slot: u8,
     yields: Yields,
     foreign_continent_gold: f64,
-    building_yields: Yields,
 }
 
 #[derive(Clone, Copy)]
@@ -93,7 +91,6 @@ pub(crate) struct CachedDistrictAdj {
     names: &'static AdjacencyNames,
     district_family: Vec<Option<Name>>,
     district_info: Vec<CachedDistrictInfo>,
-    any_district_has_building_yields: bool,
     rules_by_district: Vec<Option<Box<[CompactAdjacencyRule]>>>,
     multi_yields: Vec<Yields>,
     feature_natural_wonder: Vec<bool>,
@@ -133,7 +130,6 @@ impl CachedDistrictAdj {
         let adj_names = AdjacencyNames::get();
         let mut district_family: Vec<Option<Name>> = Vec::new();
         let mut district_info: Vec<CachedDistrictInfo> = Vec::new();
-        let mut any_district_has_building_yields = false;
         let mut rules_by_district: Vec<Option<Box<[CompactAdjacencyRule]>>> = Vec::new();
         let mut multi_yields: Vec<Yields> = Vec::new();
         for (&dname, spec) in &rules.districts {
@@ -162,24 +158,6 @@ impl CachedDistrictAdj {
                     .copied()
                     .unwrap_or(0.0)
             };
-            let building_yields = if spec.effects.is_empty() {
-                Yields::default()
-            } else {
-                Yields {
-                    food: spec.effects.get("building_food").copied().unwrap_or(0.0),
-                    production: spec
-                        .effects
-                        .get("building_production")
-                        .copied()
-                        .unwrap_or(0.0),
-                    gold: spec.effects.get("building_gold").copied().unwrap_or(0.0),
-                    science: spec.effects.get("building_science").copied().unwrap_or(0.0),
-                    culture: spec.effects.get("building_culture").copied().unwrap_or(0.0),
-                    faith: spec.effects.get("building_faith").copied().unwrap_or(0.0),
-                }
-            };
-            let has_building_yields = building_yields != Yields::default();
-            any_district_has_building_yields |= has_building_yields;
             let policy_slot = if cur == adj_names.campus {
                 0
             } else if cur == adj_names.holy_site {
@@ -199,11 +177,9 @@ impl CachedDistrictAdj {
                 present: true,
                 has_adjacency: !spec.adjacency.is_empty(),
                 specialty: spec.specialty,
-                has_building_yields,
                 policy_slot,
                 yields: spec.yields,
                 foreign_continent_gold,
-                building_yields,
             };
 
             if !spec.adjacency.is_empty() {
@@ -367,7 +343,6 @@ impl CachedDistrictAdj {
             names: adj_names,
             district_family,
             district_info,
-            any_district_has_building_yields,
             rules_by_district,
             multi_yields,
             feature_natural_wonder,
@@ -865,78 +840,6 @@ impl Game {
             }
         }
         sum
-    }
-
-    #[cfg(test)]
-    pub(in crate::game) fn district_building_yields(&self, city: &City, building: &str) -> Yields {
-        self.district_building_yields_for_spec(city, &self.rules.buildings[building])
-    }
-
-    pub(in crate::game) fn district_building_yields_for_family(
-        &self,
-        city: &City,
-        family: Name,
-    ) -> Yields {
-        if family == crate::name!("city_center") || city.districts.0.is_empty() {
-            return Yields::default();
-        }
-        with_district_adj_cache(&self.rules, |cache| {
-            if let Some(c) = cache {
-                if !c.any_district_has_building_yields {
-                    return Yields::default();
-                }
-                let wanted = c.family(family);
-                let Some((district, position)) = city.districts.0.iter().find_map(|(d, ps)| {
-                    ps.first()
-                        .filter(|_| c.family(*d) == wanted)
-                        .map(|p| (d, p))
-                }) else {
-                    return Yields::default();
-                };
-                if let Some(info) = c.info(*district) {
-                    if !info.has_building_yields {
-                        return Yields::default();
-                    }
-                    if !self.district_is_active(city, *district, *position) {
-                        return Yields::default();
-                    }
-                    return info.building_yields;
-                }
-            }
-            let Some((district, position)) = city.districts.0.iter().find_map(|(d, ps)| {
-                ps.first()
-                    .filter(|_| self.district_is_family(*d, family))
-                    .map(|p| (d, p))
-            }) else {
-                return Yields::default();
-            };
-            if !self.district_is_active(city, *district, *position) {
-                return Yields::default();
-            }
-            let effects = &self.rules.districts[*district].effects;
-            if effects.is_empty() {
-                return Yields::default();
-            }
-            Yields {
-                food: effects.get("building_food").copied().unwrap_or(0.0),
-                production: effects.get("building_production").copied().unwrap_or(0.0),
-                gold: effects.get("building_gold").copied().unwrap_or(0.0),
-                science: effects.get("building_science").copied().unwrap_or(0.0),
-                culture: effects.get("building_culture").copied().unwrap_or(0.0),
-                faith: effects.get("building_faith").copied().unwrap_or(0.0),
-            }
-        })
-    }
-
-    pub(in crate::game) fn district_building_yields_for_spec(
-        &self,
-        city: &City,
-        building: &crate::rules::BuildingSpec,
-    ) -> Yields {
-        let Some(family) = building.district else {
-            return Yields::default();
-        };
-        self.district_building_yields_for_family(city, family)
     }
 
     pub(crate) fn city_district_family_position(

@@ -803,3 +803,36 @@ function cityStateGains(player, mine) {
     return `<div class="cs-gain${has ? " has" : ""}"><b>${has ? "✓ " : ""}${label}:</b> ${escapeAttr(words)}</div>`;
   }).join("");
 }
+
+// The Civilopedia's list follows the page that is open: a link from a unit or a
+// tile opened its page and left the list at the first of 1,400 names.
+function pediaListTo(list) {
+  const on = list.querySelector("button.on");
+  if (!on) { list.scrollTop = 0; return; }
+  // Places in the layout: on screen the opening panel is drawn at 99% for a
+  // moment, and 1% of this list is a panel's height.
+  const at = on.offsetTop - list.offsetTop, high = list.clientHeight;
+  if (at < list.scrollTop || at + on.offsetHeight > list.scrollTop + high) list.scrollTop = at - high / 3;
+}
+
+// The Civilopedia's search: the pages a word names (`named`), those that only
+// say it in their lines (`mentioned`), and the one to open. Accents do not
+// count, so "Schrodinger" finds Schrödinger.
+const pediaPlain = text => String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .toLowerCase().replace(/æ/g, "ae");
+function pediaFind(query) {
+  const entries = PEDIA || [], needle = pediaPlain(query || "").trim();
+  if (!needle) return {named: entries, mentioned: [], best: entries[0]};
+  const named = [], mentioned = [];
+  let best = null, bestRank = 9;
+  for (const entry of entries) {
+    const name = pediaPlain(entry.name);
+    const rank = name === needle ? 0 : name.startsWith(needle) ? 1 : name.includes(needle) ? 2
+      : pediaPlain(titleCase(entry.category) + "\n" + entry.summary).includes(needle) ? 3
+      : entry.facts.some(([, value]) => pediaPlain(value).includes(needle)) ? 4 : 9;
+    if (rank === 9) continue;
+    (rank === 4 ? mentioned : named).push(entry);
+    if (rank < bestRank) { best = entry; bestRank = rank; }
+  }
+  return {named, mentioned, best};
+}

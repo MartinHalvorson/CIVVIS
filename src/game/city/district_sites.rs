@@ -51,6 +51,39 @@ impl ExcavationNames {
     }
 }
 
+/// A player's districts as the discount counts them.
+struct DistrictStanding {
+    /// The specialty families unlocked.
+    available: Vec<Name>,
+    /// Finished districts of those families.
+    completed: usize,
+    /// Districts of each family, finished or under construction.
+    placed: Vec<(Name, usize)>,
+}
+
+impl DistrictStanding {
+    fn place(&mut self, family: Name) {
+        match self.placed.iter_mut().find(|(known, _)| *known == family) {
+            Some((_, count)) => *count += 1,
+            None => self.placed.push((family, 1)),
+        }
+    }
+
+    /// Whether `family` has fewer districts than the families average, with
+    /// `uncounted` of the finished ones left out. An average below one
+    /// discounts nothing.
+    fn is_underbuilt(&self, family: Name, uncounted: usize) -> bool {
+        let families = self.available.len();
+        let completed = self.completed.saturating_sub(uncounted);
+        let placed = self
+            .placed
+            .iter()
+            .find(|(known, _)| *known == family)
+            .map_or(0, |(_, count)| *count);
+        families > 0 && completed >= families && placed * families < completed
+    }
+}
+
 struct DistrictSiteNames {
     mining: Name,
     bronze_working: Name,
@@ -222,9 +255,6 @@ impl SiteRuleTables {
             let mut flags = 0u16;
             if !spec.water {
                 flags |= SITE_ADJ_LAND;
-            }
-            if t == names.coast {
-                flags |= SITE_ADJ_COAST;
             }
             if t == names.mountain {
                 flags |= SITE_ADJ_MOUNTAIN | SITE_ADJ_AQUEDUCT_FRESH;
@@ -948,6 +978,9 @@ impl Game {
                                 0
                             }
                         });
+                    if self.makes_a_coast(nt) {
+                        flags |= SITE_ADJ_COAST;
+                    }
                     if nt.feature == Some(names.oasis) {
                         flags |= SITE_ADJ_AQUEDUCT_FRESH;
                     }
@@ -2035,7 +2068,7 @@ impl Game {
                     } else {
                         nbrs_slice
                             .iter()
-                            .any(|&ni| tiles_slice[ni as usize].terrain == coast)
+                            .any(|&ni| self.makes_a_coast(&tiles_slice[ni as usize]))
                     };
                     if !valid_coast {
                         continue;
@@ -2115,11 +2148,7 @@ impl Game {
                                 .is_some_and(|candidate| !self.rules.is_water(candidate))
                         })
                 } else {
-                    neighbors.iter().any(|neighbor| {
-                        self.map
-                            .get(*neighbor)
-                            .is_some_and(|candidate| candidate.terrain == coast)
-                    })
+                    self.plot_borders(pos, |beside| self.makes_a_coast(beside))
                 };
                 if !valid_coast {
                     continue;
@@ -2242,66 +2271,34 @@ impl Game {
     /// specialty districts (B) with the number of unlocked district families
     /// (A), then discounts an underbuilt family T when C(T) < B / A.
     ///
-    /// Completed districts are counted when a technology or a civic completes
-    /// (`refresh_district_tally`) and when a city is founded
-    /// (`recount_districts_at_a_founding`), and districts under construction at once.
-    /// So a Harbor that finishes makes the next one cheap again until the
-    /// next technology. Of 10,953 prices offered in 14 logged games
-    /// (2026-12-24), 169 disagreed when every district counted on the turn it
-    /// finished, and 59 disagree this way.
+    /// The game keeps a price per family and compares again only at certain
+    /// moments: every family at a technology, a civic or a new city
+    /// (`compare_every_district_family`), and one family alone when a district
+    /// of it is placed or finished (`compare_district_family`). Gold and Faith
+    /// pay the same price.
     #[cfg(test)]
-    pub(in crate::game) fn district_underbuilt_discount(
-        &self,
-        pid: usize,
-        district: &str,
-        purchased: bool,
-    ) -> f64 {
-        self.district_underbuilt_discount_name(pid, Name::new(district), purchased)
+    pub(in crate::game) fn district_underbuilt_discount(&self, pid: usize, district: &str) -> f64 {
+        self.district_underbuilt_discount_name(pid, Name::new(district))
     }
 
     pub(in crate::game) fn district_underbuilt_discount_name(
         &self,
         pid: usize,
         district: Name,
-        purchased: bool,
     ) -> f64 {
         let names = DistrictSiteNames::get();
         let spec = &self.rules.districts[district];
         if !spec.specialty || district == names.preserve || district == names.thanh {
             return 0.0;
         }
-        let available = self.available_district_families(pid);
-        let a = available.len();
-        if a == 0 {
-            return 0.0;
-        }
-        let target_family = self.district_family(district);
-        let counted;
-        let tally = match &self.players[pid].district_tally {
-            Some(tally) => tally,
-            None => {
-                counted = self.count_districts(pid, &available);
-                &counted
-            }
+        let family = self.district_family(district);
+        let underbuilt = match &self.players[pid].underbuilt_districts {
+            Some(families) => families.contains(&family),
+            None => self.district_standing(pid).is_underbuilt(family, 0),
         };
-        let completed = usize::from(tally.completed);
-        let mut target_placed = tally
-            .families
-            .iter()
-            .find(|(family, _)| *family == target_family)
-            .map_or(0, |(_, count)| usize::from(*count));
-        self.cities.with_ids_for_owner(pid, |cids| {
-            for cid in cids {
-                target_placed += self.city_foundation_count(&self.cities[cid], Some(target_family));
-            }
-        });
-        if completed < a
-            || target_placed as f64 + f64::EPSILON >= completed as f64 / a as f64
-            || (purchased && target_placed == 0)
-        {
-            return 0.0;
-        }
-        if target_family == names.government_plaza || target_family == names.diplomatic_quarter {
+        if !underbuilt {
+            0.0
+        } else if family == names.government_plaza || family == names.diplomatic_quarter {
             0.25
         } else {
             0.40
@@ -2343,62 +2340,90 @@ impl Game {
         available
     }
 
-    /// This player's districts as they stand: how many of each family, and how
-    /// many belong to an `available` one.
-    fn count_districts(&self, pid: usize, available: &[Name]) -> DistrictTally {
+    /// This player's districts as they stand.
+    fn district_standing(&self, pid: usize) -> DistrictStanding {
         let thanh = DistrictSiteNames::get().thanh;
-        let mut tally = DistrictTally::default();
+        let mut standing = DistrictStanding {
+            available: self.available_district_families(pid),
+            completed: 0,
+            placed: Vec::new(),
+        };
         self.cities.with_ids_for_owner(pid, |cids| {
             for cid in cids {
-                for &built in self.cities[cid].districts.keys() {
+                let city = &self.cities[cid];
+                for &built in city.districts.keys() {
                     let family = self.district_family(built);
-                    if built != thanh && available.contains(&family) {
-                        tally.completed += 1;
+                    if built != thanh && standing.available.contains(&family) {
+                        standing.completed += 1;
                     }
-                    match tally
-                        .families
-                        .iter_mut()
-                        .find(|(known, _)| *known == family)
-                    {
-                        Some((_, count)) => *count += 1,
-                        None => tally.families.push((family, 1)),
+                    standing.place(family);
+                }
+                for pos in &city.owned_tiles {
+                    let foundation = self.map.tiles[pos].district_foundation.as_ref();
+                    if let Some(foundation) = foundation {
+                        standing.place(self.district_family(foundation.district));
                     }
                 }
             }
         });
-        tally
+        standing
     }
 
-    /// Count this player's districts again for the discount, on a completed
-    /// technology or civic. The host completes those before its cities work,
-    /// so a district finished in the same turn joins its own family's count
-    /// and not the total.
-    pub(in crate::game) fn refresh_district_tally(&mut self, pid: usize) {
-        let available = self.available_district_families(pid);
-        let mut tally = self.count_districts(pid, &available);
-        tally.completed = tally
-            .completed
-            .saturating_sub(self.players[pid].districts_finished_now);
-        self.players[pid].district_tally = Some(tally);
+    /// Compare every family again: at a completed technology or civic, and
+    /// when a city is founded or taken, before its districts join.
+    ///
+    /// The host completes a technology before its cities work and CIVVIS after,
+    /// so a district finished in the same turn is left out of the total, except
+    /// for its own family, which the host compares again as it finishes.
+    pub(in crate::game) fn compare_every_district_family(&mut self, pid: usize) {
+        let standing = self.district_standing(pid);
+        let finished = &self.players[pid].district_families_finished_now;
+        let mut families: Vec<Name> = Vec::new();
+        for (&district, spec) in &self.rules.districts {
+            let family = self.district_family(district);
+            if !spec.specialty || families.contains(&family) {
+                continue;
+            }
+            let finished_later = finished
+                .iter()
+                .rev()
+                .take_while(|later| **later != family)
+                .filter(|later| standing.available.contains(later))
+                .count();
+            if standing.is_underbuilt(family, finished_later) {
+                families.push(family);
+            }
+        }
+        self.players[pid].underbuilt_districts = Some(families);
     }
 
-    /// The founding of a city counts the districts again too, those finished
-    /// this turn with them. Where that and the count before it priced a district
-    /// differently, the logged menus followed the new count 370 times of 418
-    /// (2026-12-25).
-    pub(in crate::game) fn recount_districts_at_a_founding(&mut self, pid: usize) {
-        if self.players[pid].district_tally.is_some() {
-            let available = self.available_district_families(pid);
-            self.players[pid].district_tally = Some(self.count_districts(pid, &available));
+    /// A new city makes a player compare again, once they have at all.
+    pub(in crate::game) fn compare_district_families_for_a_new_city(&mut self, pid: usize) {
+        if self.players[pid].underbuilt_districts.is_some() {
+            self.compare_every_district_family(pid);
         }
     }
 
-    pub(in crate::game) fn district_cost_for_placement(
-        &self,
-        pid: usize,
-        district: &str,
-        purchased: bool,
-    ) -> f64 {
+    /// Compare one family again, as a district of it is placed or finished.
+    pub(in crate::game) fn compare_district_family(&mut self, pid: usize, family: Name) {
+        let Some(families) = &self.players[pid].underbuilt_districts else {
+            return;
+        };
+        let known = families.iter().position(|known| *known == family);
+        let underbuilt = self.district_standing(pid).is_underbuilt(family, 0);
+        if underbuilt == known.is_some() {
+            return;
+        }
+        let families = self.players[pid].underbuilt_districts.as_mut().unwrap();
+        match known {
+            Some(index) => {
+                families.remove(index);
+            }
+            None => families.push(family),
+        }
+    }
+
+    pub(in crate::game) fn district_cost_for_placement(&self, pid: usize, district: &str) -> f64 {
         let dname = Name::new(district);
         let spec = &self.rules.districts[dname];
         let names = DistrictSiteNames::get();
@@ -2409,12 +2434,9 @@ impl Game {
         // to whole Production. At 40% tree progress a discounted Holy Site
         // starts at 32, scales to 147 and costs 73 Online (host menu in
         // civvis-t11-20261212T012206Z, turn 118). Scaling 54 first gives 74.
-        let discount = self.district_underbuilt_discount_name(pid, dname, purchased);
+        let discount = self.district_underbuilt_discount_name(pid, dname);
         let base = (spec.cost * (1.0 - discount)).floor();
-        // game_progress_ratio already truncated the leading tree to a
-        // whole percent. Recover that integer before multiplying so a
-        // floating point approximation cannot drop a whole Production.
-        let percent = (100.0 * self.game_progress_ratio(pid)).round();
+        let percent = self.game_progress_percent(pid);
         (base * (100.0 + 9.0 * percent) / 100.0).floor()
     }
 

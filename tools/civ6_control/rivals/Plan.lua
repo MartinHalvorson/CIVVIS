@@ -84,6 +84,46 @@ local function finishing(s, lane)
     return lane == "holy" and s.majors ~= nil and 3 * (s.faithOwn or 0) >= 2 * s.majors
 end
 
+-- adaptive_early_victory.rs, split_opening. Only the public roster
+-- determines the scarce races. Count from the last computer seat so
+-- two Jacks do not both spend the opening chasing the same Prophet.
+local function adaptiveOpening(s)
+    if s.mode ~= "jack" or s.age >= 50 or s.turnLimit < 400 then return end
+    local open, majors = s.enabled, s.originalMajors
+    if majors < 2 or (majors >= 4 and s.era > 2 and not open.swing) then return end
+    if open.moonshot and not (open.swing or open.tourist or open.holy) then return "moonshot" end
+    if majors == 2 then
+        if open.swing and (s.era >= 4 or open.holy) then return "swing" end
+        if available(s, "holy") then return "holy" end
+        if open.tourist then return "tourist" end
+        return
+    end
+    local scarce
+    if s.era >= 2 then
+        scarce = {"swing", "holy", "swing"}
+    elseif majors <= 4 and open.tourist and s.difficulty >= majors + 2 then
+        scarce = {"holy"}
+    elseif majors <= 4 then
+        scarce = {"holy", "swing"}
+    else
+        scarce = {"swing", "holy"}
+    end
+    local after = s.seats - s.seat - 1
+    for _, key in ipairs(scarce) do
+        if open[key] then
+            if after == 0 then
+                if available(s, key) then return key end
+                break
+            end
+            after = after - 1
+        end
+    end
+    if open.tourist then return "tourist" end
+    if open.moonshot and majors >= 4 and s.scoreEnabled then return "moonshot" end
+    if open.swing then return "swing" end
+    if available(s, "holy") then return "holy" end
+end
+
 -- JackOfAllTrades compares the opening prior to investments that can still
 -- pay. A faith bank is no longer evidence for religion once founding closes.
 local function choose(s, old)
@@ -106,8 +146,15 @@ local function choose(s, old)
             opening = culture and "tourist" or "moonshot"
         else
             opening = (s.mode == "mixed" or s.mode == "split" or s.mode == "strong") and draft(s, elo) or s.mode
+            -- Between two players a religion needs only the other one's cities. In our Deity test duels it won five games of
+            -- eight, the first on turn 58 (Online), and the simulator's ratings do not know that.
+            if s.duel and opening ~= s.mode and available(s, "holy") then opening = "holy" end
         end
     end
+    -- Remember the identity separately from its current target. Keep
+    -- an opening already written into a save while it remains possible.
+    local adaptive = adaptiveOpening(s)
+    if adaptive and old.lane and available(s, old.lane) then adaptive = old.lane end
     local pressure = {
         holy = (s.founded and 42 or 0) + (s.prophet and 30 or 0) + math.min(s.sites * 7, 21),
         tourist = math.min(s.theaters * 9, 36) + math.min(35, s.tourism / 4)
@@ -136,6 +183,7 @@ local function choose(s, old)
     -- higher score. Keep the two immediate finishes above, and adapt if
     -- the chosen victory is disabled or the Prophet race has closed.
     if score[s.mode] then return s.mode, opening end
+    if adaptive and score[adaptive] and not s.rocketry then return adaptive, opening end
     -- Every win of these rivals in our recorded Deity games was a space win. The
     -- game's own AI orders a Spaceport one to three turns after Rocketry whatever
     -- the plan, but under another plan nothing hurries it: the seat with the most
@@ -249,11 +297,13 @@ local function response(s, lane, job, guardUntil, screen)
     if s.coast > 0 and s.coast * 2 >= s.cities and s.atWar and s.navy < 2 then return "FLEET" end
     if s.cities == 0 then return nil end
     -- early_settler_floor.rs and culture_core_ends_expansion.rs. A walker
-    -- counts toward the target. Leave a paid first Campus and a Prophet race
-    -- alone. Civ VI still evaluates sites and decides where to send the unit.
-    local reserved = (lane == "moonshot" and s.cities >= 2 and s.campuses == 0)
+    -- counts toward the target. Leave a first Campus that is being built and a
+    -- Prophet race alone. Civ VI still evaluates sites and decides where to send
+    -- the unit. Before that Campus is placed there is nothing to wait for: a rival
+    -- has two cities long before it can write.
+    local reserved = (lane == "moonshot" and s.cities >= 2 and s.campusStarted)
         or job == "FOUND" or (lane == "siege" and s.troops < 3)
-    local ready = not reserved and canTravel(s) and s.canSettle and not s.queuedSettler
+    local ready = not reserved and canTravel(s) and s.canSettle and not s.queuedSettler and s.places ~= 0
     local another = ready and wantsCity(s, lane) and s.walkers <= 1
     if another and s.age < 90 then return "EXPAND" end
     if ready and lane ~= "tourist" and canRepay(s, lane) then return "EXPAND" end
@@ -326,11 +376,16 @@ local function plan(s, old)
     -- A settling party that starts while the only city has one citizen never asks
     -- for its Settler: Civ VI waits 11 turns, gives it up and starts another. So
     -- the second party waits for the second citizen and gets the first Settler.
-    local settling = support ~= "GUARD" and canTravel(s) and (s.walkers > 0 or s.queuedSettler
+    local settling = support ~= "GUARD" and canTravel(s) and s.places ~= 0 and (s.walkers > 0 or s.queuedSettler
         or ((s.cities > 1 or s.canSettle) and wantsCity(s, lane)))
     local rival, now = leader(s)
+    -- With no enemy near, a soldier for every city is enough, unless a neighbor is much stronger.
+    local calm = lane ~= "siege" and support ~= "GUARD" and support ~= "SCREEN" and support ~= "FLEET" and not screen
+        and s.troops >= math.max(3, s.cities) and s.neighbour ~= nil and 4 * s.strength >= 3 * s.neighbour
     return {
+        calm = calm,
         fears = rival, urgent = now, attacks = now and attacks(s, rival, support) and rival or nil,
+        full = s.places == 0,
         -- A separate offensive must never divert a counter-war or a home defence.
         campaign = lane == "siege" and not now and not s.launched and not s.atWar
             and not s.bankrupt and not s.attacked and s.nearby == 0 and support ~= "GUARD"

@@ -111,7 +111,7 @@ const WORDS: &[(&str, &str)] = &[
     ("uranium_per_power",
      "1 Uranium makes {power_generated} Power for cities within {regional_range} tiles that need it"),
     ("power_generated", ""),
-    ("co2_per_power", "{} CO2 for each Power it makes"),
+    ("co2_per_power", "{} CO₂ for each Power it makes"),
     ("reactor_accident_risk", "An aging reactor can have a nuclear accident"),
     ("renewable_power_generated", "+{} Power for this city, from water"),
     ("renewable_power_pct", "+{}% Power from your solar, wind, geothermal and hydroelectric plants"),
@@ -171,7 +171,7 @@ const WORDS: &[(&str, &str)] = &[
      "Enemy Spies work as if {} level{s} lower here and in your cities with an Encampment"),
     ("spy_capture_or_kill_science_per_level", "{} Science for each level of an enemy Spy you capture or kill"),
     // Disasters.
-    ("flood_immunity", "Floods on this river do no damage"),
+    ("flood_immunity", "Floods on this river do no damage, but enrich the land half as often"),
     ("protect_coastal_lowlands", "Keeps the rising sea off this city's low coast"),
     ("cost_per_coastal_lowland", "Costs more for each low coastal tile and as the sea rises"),
     ("not_pillaged", "Cannot be pillaged"),
