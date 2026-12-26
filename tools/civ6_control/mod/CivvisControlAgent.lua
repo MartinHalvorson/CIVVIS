@@ -33168,6 +33168,7 @@ CivvisFrames.reset = function()
 	CivvisFrames.strikes = 0;
 	CivvisFrames.revealed = 0;
 	CivvisFrames.movers = 0;
+	CivvisFrames.costly = false;
 	CivvisFrames.reason = nil;
 	CivvisFrames.requested = false;
 	CivvisFrames.contact = nil;
@@ -33383,6 +33384,13 @@ CivvisFrames.observe = function(player, pid, turn)
 		if moves > 0 then movers = movers + 1; end
 	end);
 	CivvisFrames.movers = movers;
+	-- The planner inside the game thinks while the player waits. In a recorded
+	-- Deity game the third look at a turn took a fifth of all its thinking to
+	-- turn 142, and in eight such games it gave 3% of the orders. The second
+	-- look always stays, and so does a third one while thinking is short,
+	-- which with five rivals it is for about the first 40 turns.
+	CivvisFrames.costly = cfg.SoloEmbedded == true and CivvisFrames.current > 0
+		and CivvisSolo.channel.costly(turn);
 end;
 
 -- Why another frame should open now, or nil: frames are enabled, the cap is
@@ -33394,7 +33402,7 @@ CivvisFrames.why = function()
 	if CivvisFrames.strikes > 0 and current < CivvisFrames.max() then
 		return "strike";
 	end
-	if current < CivvisFrames.replanMax()
+	if current < CivvisFrames.replanMax() and not CivvisFrames.costly
 			and CivvisFrames.revealed > 0 and CivvisFrames.movers > 0 then
 		return "revealed";
 	end
