@@ -3552,6 +3552,12 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "price-free-settler", field: "price_free_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_settler, disable: AdvancedAi::disable_price_free_settler },
     Gene { tag: "price-neighbour-loses-a-settler", field: "price_neighbour_loses_a_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_price_neighbour_loses_a_settler, disable: AdvancedAi::disable_price_neighbour_loses_a_settler },
     Gene { tag: "price-neighbour-founds-nothing", field: "price_neighbour_founds_nothing", kind: Kind::OptIn, enable: AdvancedAi::enable_price_neighbour_founds_nothing, disable: AdvancedAi::disable_price_neighbour_founds_nothing },
+    // `raid-takes-the-lone-settler`: the raid's surprise war for one unguarded
+    // Settler a soldier takes on the turn of the declaration, whatever the
+    // army ratio and the lane (the stock raid opened in none of 611 live Deity
+    // games). Priced first on #10664: a free Settler on turn 20 won 56 of 100
+    // against 47. See `advanced/opportunistic_war/lone_settler.rs`.
+    Gene { tag: "raid-takes-the-lone-settler", field: "raid_takes_the_lone_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_raid_takes_the_lone_settler, disable: AdvancedAi::disable_raid_takes_the_lone_settler },
     Gene { tag: "price-free-builder", field: "price_free_builder", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_builder, disable: AdvancedAi::disable_price_free_builder },
     Gene { tag: "price-meets-every-rival", field: "price_meets_every_rival", kind: Kind::OptIn, enable: AdvancedAi::enable_price_meets_every_rival, disable: AdvancedAi::disable_price_meets_every_rival },
     Gene { tag: "price-explorers-keep-near-home", field: "explorers_keep_near_home", kind: Kind::OptIn, enable: AdvancedAi::enable_price_explorers_keep_near_home, disable: AdvancedAi::disable_price_explorers_keep_near_home },

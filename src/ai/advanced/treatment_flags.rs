@@ -1224,6 +1224,10 @@ impl AdvancedAi {
         /// [`AdvancedAi::raid_pillage_prizes`]. Opt-in gene; inert unless
         /// `opportunistic_war` is on.
         raid_pillage_prizes => enable_raid_pillage_prizes, disable_raid_pillage_prizes;
+        /// The raid opens for one unguarded Settler taken on the turn of the
+        /// declaration, whatever the army ratio. See
+        /// [`AdvancedAi::raid_takes_the_lone_settler`]. Opt-in gene.
+        raid_takes_the_lone_settler => enable_raid_takes_the_lone_settler, disable_raid_takes_the_lone_settler;
         /// Price the city ceiling off the passable land actually visible, at one
         /// city per 45 tiles, capped at twelve. Native tournament games leave this
         /// off so recorded ladders stay comparable; see `wide_map_capacity` for the

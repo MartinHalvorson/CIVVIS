@@ -542,7 +542,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        if !(self.opportunistic_war || self.opportunistic_war_2) {
+        if !self.raid_rules_on() {
             self.raid_war = None;
             return false;
         }
@@ -577,10 +577,23 @@ impl AdvancedAi {
             self.close_raid_when_paid(g, pid, plan, &raid);
             return false;
         }
-        let Some(opportunity) = self.raid_opportunity(g, pid) else {
-            return false;
+        // `raid-takes-the-lone-settler`: with nothing for the stock raid, one
+        // unguarded Settler a soldier takes this turn opens it, whatever the
+        // army ratio. `None` with the gene off. See
+        // `opportunistic_war/lone_settler.rs`.
+        let (opportunity, lone_settler) = match self.raid_opportunity(g, pid) {
+            Some(opportunity) => (opportunity, false),
+            None => match self.lone_settler_raid(g, pid) {
+                Some(opportunity) => (opportunity, true),
+                None => return false,
+            },
         };
-        let Some(action) = self.raid_opening_for(g, pid, opportunity.target) else {
+        let opening = if lone_settler {
+            self.lone_settler_opening(g, pid, opportunity.target)
+        } else {
+            self.raid_opening_for(g, pid, opportunity.target)
+        };
+        let Some(action) = opening else {
             return false;
         };
         let edge = self.raid_edge_over(g, pid, opportunity.target);
@@ -633,6 +646,12 @@ impl AdvancedAi {
             ("raid_prize:pillage", pillage_tiles),
         ] {
             *g.players[pid].counters.entry(key.to_string()).or_insert(0) += count as i64;
+        }
+        if lone_settler {
+            *g.players[pid]
+                .counters
+                .entry("lone_settler_raids".to_string())
+                .or_insert(0) += 1;
         }
         if edge {
             *g.players[pid]
@@ -791,7 +810,7 @@ impl AdvancedAi {
         decline_settlers: bool,
     ) -> Option<bool> {
         let raid = self.raid_war.clone()?;
-        if !(self.opportunistic_war || self.opportunistic_war_2) || !g.is_at_war(pid, raid.target) {
+        if !self.raid_rules_on() || !g.is_at_war(pid, raid.target) {
             return None;
         }
         let unit = g.units.get(&uid)?.clone();
@@ -944,6 +963,8 @@ fn first_safe_prize(
     }
     Err(lethal)
 }
+
+mod lone_settler;
 
 #[cfg(test)]
 mod tests;

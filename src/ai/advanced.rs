@@ -3939,6 +3939,11 @@ pub struct AdvancedAi {
     /// screen pricing the tiles apart from the Settlers; it is inert unless
     /// `opportunistic_war` is on.
     pub raid_pillage_prizes: bool,
+    /// `raid-takes-the-lone-settler`: the raid opens for one unguarded
+    /// Settler a soldier of ours takes on the turn of the declaration,
+    /// whatever the army ratio and the seat's lane. Opt-in, off. See
+    /// `advanced/opportunistic_war/lone_settler.rs`.
+    pub raid_takes_the_lone_settler: bool,
     /// The raid `opportunistic_war` opened and has not yet closed.
     raid_war: Option<opportunistic_war::RaidWar>,
 
