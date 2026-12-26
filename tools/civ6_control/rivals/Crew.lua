@@ -203,6 +203,10 @@ function refuge(player, unit, busy, goal)
 end
 end
 
+-- Only the entry point is needed by the rest of the report. Let the
+-- builder's private helpers and tables leave the main chunk's registers.
+local crewOrders
+do
 -- The tiles of the way there that the unit enters this turn, up to the last one where it may stop. It passes our own
 -- people, but does not stop where another civilian stands or will stand, and goes no farther than the first tile where
 -- it should not be. nil: there is no such tile.
@@ -262,7 +266,7 @@ end
 -- `ready` are the Builders that still have moves this turn. Returns what each is to do: leave for a safer tile or walk toward
 -- the best one that is near (`steps`), improve a tile (`plot`, `build`), or both.
 local refused, begun, aims = {}, {}, {}
-local function crewOrders(id, ready)
+function crewOrders(id, ready)
     local player, turn, orders, crew, sites, ways = Players[id], Game.GetCurrentGameTurn(), {}, {}, {}, {}
     if not eligible(player) then return orders end
     local closed, last, aimed, aim = refused[id] or {}, begun[id] or {}, aims[id] or {}, {}
@@ -320,4 +324,5 @@ local function crewOrders(id, ready)
         end
     end
     return orders
+end
 end
