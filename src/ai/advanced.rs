@@ -23960,6 +23960,174 @@ impl Ai for AdvancedAi {
 }
 
 impl AdvancedAi {
+    /// SCRATCH: `CIVVIS_COLO=from:most`: from turn `from` one city of our seat builds
+    /// Entertainment Complex, Arena and Colosseum in place of what it was building (a Settler,
+    /// or a build done in two turns, is finished first). The city is the one whose Colosseum
+    /// would reach the most of our cities, among those that make the whole chain in `most`
+    /// turns. Paid in full; nothing once anybody has the Colosseum.
+    pub(super) fn scratch_colosseum(&self, g: &mut Game, pid: usize) {
+        static COLO: std::sync::OnceLock<Option<(u32, f64)>> = std::sync::OnceLock::new();
+        let set = COLO.get_or_init(|| {
+            let word = std::env::var("CIVVIS_COLO").ok()?;
+            let (from, most) = word.split_once(':')?;
+            Some((from.parse().ok()?, most.parse().ok()?))
+        });
+        let Some((from, most)) = *set else { return };
+        if !g.handicap_exempt.contains(&pid) || g.turn < from {
+            return;
+        }
+        let colosseum = crate::name!("colosseum");
+        if let Some(tile) = g
+            .map
+            .tiles
+            .values()
+            .find(|tile| tile.wonder == Some(colosseum))
+        {
+            if g.turn % 25 == 0 {
+                let ours = tile
+                    .owner_city
+                    .is_some_and(|cid| g.cities[&cid].owner == pid);
+                eprintln!(
+                    "COLO t={} stands {}",
+                    g.turn,
+                    if ours { "ours" } else { "theirs" }
+                );
+            }
+            return;
+        }
+        let complex = crate::name!("entertainment_complex");
+        let arena = Item::Building {
+            building: crate::name!("arena"),
+        };
+        let cities = g.player_city_ids(pid);
+        let centers: Vec<Pos> = cities.iter().map(|cid| g.cities[cid].pos).collect();
+        let reach = |pos: Pos| centers.iter().filter(|c| g.wdist(pos, **c) <= 6).count();
+        let quiet = |cid: u32| {
+            let city = &g.cities[&cid];
+            self.plan.as_ref().and_then(|p| p.threatened_city) != Some(cid)
+                && !(city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+        };
+        let speed = |cid: u32| g.city_yields(cid).production.max(0.1);
+        let wonder_ground = |cid: u32, by: Pos| {
+            g.map
+                .neighbors(by)
+                .into_iter()
+                .filter(|pos| {
+                    g.map.get(*pos).is_some_and(|tile| {
+                        tile.owner_city == Some(cid)
+                            && !tile.hills
+                            && tile.resource.is_none()
+                            && tile.district.is_none()
+                            && tile.wonder.is_none()
+                            && g.rules.is_passable(tile)
+                            && !g.rules.is_water(tile)
+                    }) && g.wdist(*pos, g.cities[&cid].pos) <= 3
+                        && *pos != g.cities[&cid].pos
+                })
+                .max_by_key(|pos| (reach(*pos), std::cmp::Reverse(*pos)))
+        };
+        // A city that has begun goes on; otherwise the best place for the whole chain.
+        let begun = cities
+            .iter()
+            .copied()
+            .filter(|cid| {
+                g.city_district_family_position(&g.cities[cid], complex)
+                    .is_some()
+                    || matches!(g.cities[cid].queue.first(), Some(Item::District { district, .. })
+                        if g.district_family(*district) == "entertainment_complex")
+            })
+            .max_by_key(|cid| {
+                let by = g.city_district_family_position(&g.cities[cid], complex);
+                (
+                    by.and_then(|by| wonder_ground(*cid, by)).map_or(0, reach),
+                    std::cmp::Reverse(*cid),
+                )
+            });
+        let next = match begun {
+            Some(cid) => {
+                let site = g
+                    .wonder_sites(cid, "colosseum")
+                    .into_iter()
+                    .max_by_key(|pos| (reach(*pos), std::cmp::Reverse(*pos)))
+                    .map(|pos| Item::Wonder {
+                        wonder: colosseum,
+                        pos,
+                    });
+                site.filter(|item| g.can_produce(pid, cid, item))
+                    .or_else(|| g.can_produce(pid, cid, &arena).then(|| arena.clone()))
+                    .map(|item| (cid, item))
+            }
+            None => cities
+                .iter()
+                .copied()
+                .filter(|cid| quiet(*cid))
+                .flat_map(|cid| {
+                    g.producible_items(pid, cid)
+                        .into_iter()
+                        .map(move |item| (cid, item))
+                })
+                .filter_map(|(cid, item)| {
+                    let Item::District { district, pos } = &item else {
+                        return None;
+                    };
+                    if g.district_family(*district) != "entertainment_complex" {
+                        return None;
+                    }
+                    let ground = wonder_ground(cid, *pos)?;
+                    let chain = g.item_cost_for_city(pid, cid, &item)
+                        + g.item_cost_for_city(pid, cid, &arena)
+                        + g.item_cost_for_city(
+                            pid,
+                            cid,
+                            &Item::Wonder {
+                                wonder: colosseum,
+                                pos: ground,
+                            },
+                        );
+                    let turns = chain / speed(cid);
+                    (turns <= most).then(|| (reach(ground), turns, cid, item.clone()))
+                })
+                .max_by(|a, b| {
+                    // One more city reached is worth four turns.
+                    let worth = |x: &(usize, f64, u32, Item)| x.0 as f64 * 4.0 - x.1;
+                    worth(a).total_cmp(&worth(b)).then(b.2.cmp(&a.2))
+                })
+                .map(|(_, _, cid, item)| (cid, item)),
+        };
+        let Some((city, item)) = next else { return };
+        if !quiet(city) {
+            return;
+        }
+        let busy = match g.cities[&city].queue.first() {
+            None => false,
+            Some(head) if *head == item => return,
+            Some(Item::Unit { unit }) if *unit == "settler" => true,
+            Some(head) => {
+                let left = g.item_cost_for_city(pid, city, head) - g.cities[&city].production;
+                left / speed(city) <= 2.0
+            }
+        };
+        if busy {
+            return;
+        }
+        let made = speed(city);
+        let cost = g.item_cost_for_city(pid, city, &item);
+        if g.apply(
+            pid,
+            &Action::Produce {
+                city,
+                item: item.clone(),
+            },
+        )
+        .is_ok()
+        {
+            eprintln!(
+                "COLO t={} city {city} makes {made:.0} starts {item:?} cost {cost:.0}",
+                g.turn
+            );
+        }
+    }
+
     /// Save the executed movement history before planning a disposable frame.
     pub(crate) fn observed_movement_memory(&self) -> ObservedMovementMemory {
         ObservedMovementMemory {

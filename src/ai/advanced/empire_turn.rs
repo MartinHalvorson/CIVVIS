@@ -1524,6 +1524,7 @@ impl AdvancedAi {
         // `outgunned-seat-opens-armed`: the opening's four Archers, after every
         // other writer of the queues. Exact no-op with the gene off.
         self.claim_opening_archer(g, pid);
+        self.scratch_colosseum(g, pid);
         if self.early_prod_ranker.is_some() || self.forced_early_prod.is_some() {
             self.reassert_early_prod_override(g, pid);
         }
