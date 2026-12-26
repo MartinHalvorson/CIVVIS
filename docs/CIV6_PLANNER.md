@@ -118,3 +118,29 @@ or `--lineup split` to check the other rulesets and alternating opponents.
 This check covers the opening while all computer players are alive.
 Use a short run. Winning or eliminating a rival early makes the test
 inconclusive.
+
+## Timing the packaged planner
+
+Compare locally built stages on the same machine. Use a quiet host and the
+same Lua 5.1 build for both scripts. Run from the root of a source checkout.
+
+```sh
+python3 tools/workshop_benchmark.py /tmp/old/content /tmp/new/content --pairs 3
+python3 tools/workshop_benchmark.py /tmp/old/content /tmp/new/content --pairs 3 \
+    --agent siege --events tests/fixtures/differential/live_mirror_midgame_events.jsonl
+```
+
+Each pair starts two fresh Lua processes. The first process alternates
+between the old and new stage across pairs. A single changed order or frame
+header invalidates the comparison. The report gives script size, CPU seconds
+for loading and decisions, total elapsed seconds and median paired savings.
+Positive percentages mean less time spent. Loading starts at the first
+include. The first decision includes creating the seat. All observed frames
+for one turn count together, including replans. A short fixture can start
+or finish partway through a turn.
+
+This isolates planner cost. The game also spends time drawing, collecting
+the board, yielding between updates and executing moves. Verify the full
+game separately with the [Single Player trial](#isolated-game-check-on-macos).
+A replay measures one strategy on recorded boards. It cannot measure a
+change in win rate.
