@@ -164,6 +164,20 @@ fn civ6_production_names_become_civvis_queue_items() {
         }),
         "the host's active World Games queue must remain visibly committed"
     );
+    for (host, ours) in [
+        ("PROJECT_BREAD_AND_CIRCUSES", "bread_and_circuses"),
+        ("PROJECT_WATER_BREAD_AND_CIRCUSES", "bread_and_circuses"),
+        ("PROJECT_CARNIVAL", "carnival"),
+        ("PROJECT_WATER_CARNIVAL", "carnival"),
+    ] {
+        assert_eq!(
+            civvis_production_item(&rules, Some(host), &[], None),
+            Some(crate::game::Item::Project {
+                project: crate::name::Name::new(ours),
+            }),
+            "{host}"
+        );
+    }
 
     // ⚠ Refusing to guess is the point. A wrong item tells CIVVIS a city is busy
     // with something it is not, which SUPPRESSES a real production decision —

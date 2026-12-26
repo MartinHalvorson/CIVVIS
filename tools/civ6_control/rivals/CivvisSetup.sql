@@ -24,6 +24,8 @@ INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex) VALUES
   ('CivvisLineups', 'split',    'CIVVIS + Firaxis', 'Alternate CIVVIS and original Firaxis opponents in computer slot order, starting with CIVVIS. Use at least two opponents to face both.', 12),
   ('CivvisLineups', 'strong',   'Strongest', 'Most opponents aim for Science and one in five for Culture. With the CIVVIS app, five opponents and all victories enabled, one can also race for Religion.', 15),
   ('CivvisLineups', 'jack',     'JackOfAllTrades', 'Every rival weighs its position and chooses its own path.', 20),
+  ('CivvisLineups', 'forward',  'ForwardSettle', 'Play the adaptive strategy with expansion wherever a new city can repay its cost.', 21),
+  ('CivvisLineups', 'foundry',  'ProdMaxxer', 'Build industry first, then choose a victory that is still open.', 22),
   ('CivvisLineups', 'holy',     'HolyRoller', 'Race for a Great Prophet, then spread a religion.', 30),
   ('CivvisLineups', 'tourist',  'TouristTrap', 'Build a cultural core and turn Great Works into tourism.', 40),
   ('CivvisLineups', 'moonshot', 'MoonshotMaven', 'Develop Campuses and industry to win the space race.', 50),
