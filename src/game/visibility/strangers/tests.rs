@@ -23,7 +23,7 @@ fn check_every_tile(game: &Game) {
         one.insert(tile);
         for pid in 0..game.players.len() {
             assert_eq!(
-                game.is_somewhere_in(pid, &one),
+                game.is_somewhere_in(pid, &one, (0, one.words().len())),
                 looked_up(game, pid, &one),
                 "player {pid} at tile {tile}, turn {}",
                 game.turn
@@ -75,4 +75,20 @@ fn land_and_units_leave_with_their_owner() {
     let gone = game.units.values().find(|unit| unit.owner == 1).unwrap().id;
     game.remove_unit(gone);
     check_every_tile(&game);
+}
+
+/// Only the asked words count, and a set that is shorter than the other is not read past
+/// its end.
+#[test]
+fn two_sets_meet_only_in_the_asked_words() {
+    let mut few = TileBits::with_capacity(64);
+    let mut many = TileBits::with_capacity(256);
+    few.insert(5);
+    many.insert(5);
+    many.insert(200);
+    assert!(few.meets_in_span(&many, (0, 4)) && many.meets_in_span(&few, (0, 4)));
+    assert!(!many.meets_in_span(&few, (1, 4)));
+    let mut far = TileBits::with_capacity(256);
+    far.insert(200);
+    assert!(many.meets_in_span(&far, (3, 4)) && !many.meets_in_span(&far, (0, 3)));
 }

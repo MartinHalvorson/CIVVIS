@@ -922,7 +922,7 @@ impl Game {
         // unit's unchanged sight at every step merely duplicates the refresh
         // below. Recording contacts locally preserves the same mid-turn
         // diplomacy unlocks while an AI turn is being coalesced.
-        self.meet_everyone_in(pid, visible);
+        self.meet_everyone_in(pid, visible, span);
         let mut memory_world = None;
         self.refresh_visibility_snapshot_span(pid, visible, span, &mut memory_world);
     }
@@ -3438,7 +3438,7 @@ impl Game {
         // Ahead of the snapshot's early-out rather than inside it: that guard
         // is keyed on the seat's own memory and the world's cities, so a rival
         // unit walking into a standing scout's sight would not disturb it.
-        self.meet_everyone_in(pid, &visible);
+        self.meet_everyone_in(pid, &visible, span);
         self.refresh_visibility_snapshot_span(pid, &visible, span, memory_world);
     }
 
@@ -5395,7 +5395,7 @@ impl Game {
             };
             self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
             let span = (0, visible.words().len());
-            self.meet_everyone_in(pid, &visible);
+            self.meet_everyone_in(pid, &visible, span);
             self.refresh_visibility_snapshot_span(pid, &visible, span, &mut memory_world_opt);
         }
     }
@@ -5470,7 +5470,8 @@ impl Game {
         for &(index, _) in &fresh {
             bits.insert(index as usize);
         }
-        self.meet_everyone_in(pid, &bits);
+        let span = (0, bits.words().len());
+        self.meet_everyone_in(pid, &bits, span);
         let _ = self.refresh_visibility_snapshot_inner(pid, &bits, &fresh, false, None);
         self.forget_last_snapshots();
     }

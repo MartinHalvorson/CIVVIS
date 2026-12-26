@@ -14,9 +14,8 @@ mod tests;
 /// changed, so every viewer asks the same drawing.
 #[derive(Default)]
 pub(in crate::game) struct Whereabouts {
-    /// The tiles its cities own: the words of a [`TileBits`] that have any, by
-    /// their place. A city's land lies in a few of them.
-    land: Vec<(u32, u64)>,
+    /// The tiles its cities own.
+    land: TileBits,
     /// The tile grid and the borders that `land` was drawn from.
     land_of: Option<(TileNumbers, u64)>,
     /// The tiles its units stand on.
@@ -30,8 +29,13 @@ type TileNumbers = (usize, usize);
 
 impl Game {
     /// Meet everyone who stands or owns land in `visible`, which is all or part of what
-    /// `pid` sees.
-    pub(super) fn meet_everyone_in(&mut self, pid: usize, visible: &TileBits) {
+    /// `pid` sees. Nothing outside the words `span` of it is set.
+    pub(super) fn meet_everyone_in(
+        &mut self,
+        pid: usize,
+        visible: &TileBits,
+        span: (usize, usize),
+    ) {
         if self.visibility_suppressed {
             return;
         }
@@ -46,7 +50,7 @@ impl Game {
             .filter(|other| other.id != pid && meets_people(other) && (other.alive || arena))
             .map(|other| other.id)
             .filter(|other| !viewer.met.contains(other))
-            .filter(|&other| self.is_somewhere_in(other, visible))
+            .filter(|&other| self.is_somewhere_in(other, visible, span))
             .collect();
         for other in in_sight {
             self.record_contact_in_sight(pid, other);
@@ -54,7 +58,7 @@ impl Game {
     }
 
     /// Whether a unit of `pid` stands in `visible`, or any of its land lies there.
-    fn is_somewhere_in(&self, pid: usize, visible: &TileBits) -> bool {
+    fn is_somewhere_in(&self, pid: usize, visible: &TileBits, span: (usize, usize)) -> bool {
         let tiles = &self.map.tiles;
         let numbers = (Arc::as_ptr(tiles.slot_arc()) as usize, tiles.len());
         let mut kept = self.vision_frames.whereabouts.borrow_mut();
@@ -75,20 +79,10 @@ impl Game {
                 cids.iter()
                     .flat_map(|cid| &self.cities[cid].owned_tiles)
                     .filter_map(|pos| tiles.index_of(*pos))
-                    .for_each(|tile| {
-                        let (word, bit) = ((tile / 64) as u32, 1 << (tile % 64));
-                        match land.last_mut().filter(|(last, _)| *last == word) {
-                            Some((_, tiles)) => *tiles |= bit,
-                            None => land.push((word, bit)),
-                        }
-                    });
+                    .for_each(|tile| land.insert(tile));
             });
         }
-        let seen = visible.words();
-        if land.iter().any(|&(word, tiles)| {
-            seen.get(word as usize)
-                .is_some_and(|seen| seen & tiles != 0)
-        }) {
+        if land.meets_in_span(visible, span) {
             return true;
         }
         let places = self.units.owner_sight_epoch(pid);
