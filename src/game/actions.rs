@@ -4449,13 +4449,7 @@ impl Game {
             .ok_or_else(|| "no enemy military target".to_string())?;
         let defender = self.units[&defender_id].clone();
         self.record_war_unit_participation(&defender, pid);
-        let defense = self.struck_afloat(&defender).unwrap_or_else(|| {
-            effective_strength(
-                self.unit_strength(&defender, true) + self.ranged_defense_bonus(&defender, false)
-                    - self.enemy_beside_penalty(&defender),
-                defender.hp,
-            ) + self.tile_defense_bonus(target)
-        });
+        let defense = self.strength_under_city_fire(&defender, pid, false);
         let emergency_bonus = self.players[pid]
             .counters
             .get(&format!("emergency_city_strike_vs:{}", defender.owner))
