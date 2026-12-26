@@ -137,8 +137,19 @@ fn the_river_goes_under_with_the_land_it_ran_past() {
     assert_eq!(housing(&mut game, city), before + 3.0);
     let mut two = game.clone();
     assert!(two.map.set_river_edge(center, further, true));
+    // A Commercial Hub on the other bank had 2 Gold of the river.
+    let bank = (game.nbrs(plot).into_iter())
+        .find(|at| *at != center && game.wdist(*at, center) == 1)
+        .unwrap();
+    assert!(game.map.set_river_edge(bank, plot, true));
+    let hub = |game: &Game| {
+        game.district_base_adjacency(crate::name!("commercial_hub"), bank)
+            .gold
+    };
+    let with_river = hub(&game);
 
     the_sea_comes(&mut game, plot);
+    assert_eq!(hub(&game), with_river - 2.0);
     assert!(!game.map.tiles[&plot].has_river() && !game.map.tiles[&center].has_river());
     assert_eq!(housing(&mut game, city), before + 1.0);
     // Another stretch of river by the city is still there.

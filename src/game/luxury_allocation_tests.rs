@@ -20,7 +20,7 @@ fn ranked_allocations(game: &Game, pid: usize) -> BTreeMap<u32, i64> {
     // How many Amenities each has to give, and whether it goes round again.
     let mut helpings: Vec<(usize, bool)> = Vec::new();
     let aztec = game.has_ability(pid, "gifts_for_the_tlatoani");
-    for luxury in game.amenity_kinds(pid) {
+    for &luxury in game.amenity_kinds(pid).iter() {
         if game.congress_effect_active("luxury_policy", "B", &luxury) {
             continue;
         }

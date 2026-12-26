@@ -6686,9 +6686,14 @@ built later. The engine had cleared every resource, and the continent.
 **The river goes under too, for the land beside it as well.** Each stretch along a
 drowned tile is gone from the tile across it: 5,732 readings against 26, all 26 of one
 plot that was sea already. That land keeps its other stretches. A City Center that
-loses its last one has no fresh water: @N@ cities of ours went from 5 Housing for their
-water to 3 for the new coast, and two with an Aqueduct from 7 to 6. The engine left the
-river running along the sea.
+loses its last one has no fresh water. In 1,200 games 107 cities of ours did, and 104
+then had the Housing of a coast: 3 where it was 5, or 6 with an Aqueduct where it was 7
+(the Maya, who have 2 either way, among them). A Commercial Hub lost the 2 Gold of its
+river the same turn, 10 of 10. The engine left the river running along the sea.
+🟡 Three cities do not fit and nothing in the logs says why: (69, 25) in
+`civvis-t12-20261214T170142Z` had 2 from then on, (26, 38) in
+`civvis-t11-20261212T093252Z` kept 7, and (63, 7) in `civvis-t12-20261213T164909Z` had 5
+again after four turns.
 
 ### Sunk land is still walked (2026-12-25)
 

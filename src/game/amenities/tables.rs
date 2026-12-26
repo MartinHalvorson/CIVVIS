@@ -118,8 +118,6 @@ pub(in crate::game) struct DistrictEntry {
     pub(in crate::game) family: Name,
     pub(in crate::game) specialty: bool,
     pub(in crate::game) has_appeal_housing: bool,
-    pub(super) base_amenity: f64,
-    pub(super) geo_amenity: f64,
     pub(in crate::game) base_housing: f64,
 }
 
@@ -437,8 +435,6 @@ fn districts(rules: &Rules) -> SpecMap<DistrictEntry> {
             family: rules.district_family_of(district),
             specialty: spec.specialty,
             has_appeal_housing: spec.effects.contains_key("appeal_housing_max"),
-            base_amenity: spec.amenity,
-            geo_amenity: worth_of(&spec.effects, "geothermal_amenity"),
             base_housing: spec.housing,
         };
         (district, row)

@@ -33,6 +33,11 @@ pub(in crate::game) struct PlacedDistrict {
 pub(in crate::game) struct PlacedDistricts(SmallList<PlacedDistrict, 16>);
 
 impl PlacedDistricts {
+    #[inline]
+    pub(in crate::game) fn working(&self) -> impl Iterator<Item = &PlacedDistrict> {
+        self.0.iter().filter(|placed| placed.works)
+    }
+
     /// Whether what stands in `seat` works, as far as its district goes.
     #[inline]
     pub(in crate::game) fn seat_works(&self, seat: Seat) -> bool {
