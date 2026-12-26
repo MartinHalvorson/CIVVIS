@@ -7,7 +7,7 @@ local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"),
     "expected the Workshop game fixture before its first match")
 file:close()
 local script, report = assert(loadstring(setup .. "\nreturn script, report"))()
-local picks = assert(report:match("(local improvements\nlocal function improvable.-local function crewOrders%(id, ready%).-\nend\n)"))
+local picks = assert(report:match("(local improvements\nlocal function improvable.-function crewOrders%(id, ready%).-\nend\nend\n)"))
 local reads = assert(report:match("(local function read%(.-\nend\n)")) .. (report:match("(local function behind%(player%).-\nend\n)") or "")
 local does = assert(script:match('(local function stepCost%(from, to%).-\nlocal workKey = "[%w]+"\nlocal function putToWork%(player%).-\nend\n)'))
 assert(report:find("ExposedMembers.CivvisRivalsCrew = crewOrders", 1, true))
