@@ -610,6 +610,19 @@ impl Game {
                 return self.place_city_unit(city, Name::new(kind));
             }
         }
-        self.start_near(Name::new(kind), owner, &[pos])
+        let given = self.start_near(Name::new(kind), owner, &[pos])?;
+        self.count_a_unit_given_to_a_city(kind, owner, pos);
+        Some(given)
+    }
+
+    /// A unit that appears in its owner's city makes the next of its kind
+    /// dearer, though nobody trained it. One captured in the field does not.
+    fn count_a_unit_given_to_a_city(&mut self, kind: &str, owner: usize, pos: Pos) {
+        let in_a_city = self
+            .city_at(pos)
+            .is_some_and(|city| self.cities[&city].owner == owner);
+        if in_a_city && self.rules.units[kind].cost_per_copy > 0.0 {
+            bump(&mut self.players[owner], &format!("given:{kind}"));
+        }
     }
 }

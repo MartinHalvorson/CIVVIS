@@ -2654,7 +2654,7 @@ class GameTimes(InChrome):
             self.assertIn("Batches, 7 at once", seen["words"])
             self.assertIn(("" if width < 400 else "Benchmark hours, ") + "14\u201316 at once", seen["words"])
             self.assertEqual([row[0] for row in seen["rows"]],
-                             ["2026-12-22 16:00", "2026-12-09 22:07", "2026-11-21 18:41", "2026-11-20 18:41", "2026-11-15 18:41"])
+                             ["Dec 22, 16:00", "Dec 9, 22:07", "Nov 21, 18:41", "Nov 20, 18:41", "Nov 15, 18:41"])
             self.assertEqual(seen["rows"][0][1:], ["60eb43fec", "9,000", "\u2014", "4.0 s", "5.0 s", "7.0 s", "\u2014", "\u2014", "200 turns", "0.025 s"])
             self.assertLessEqual(seen["wide"][0], seen["wide"][1])
 
