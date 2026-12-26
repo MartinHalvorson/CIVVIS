@@ -639,7 +639,7 @@ class BankCopiesTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.bank = self.root / "assets" / "openings"
         self.bank.mkdir(parents=True)
-        self.text = json.dumps({"state": {"seed": 7}, "rules": {}, "gene_program": {}}).encode()
+        self.text = json.dumps({"state": {"seed": 7}, "rules": {}}).encode()
         (self.bank / "7.json.gz").write_bytes(gzip.compress(self.text))
 
     def ask(self, port: int, path: str, accepts: str):

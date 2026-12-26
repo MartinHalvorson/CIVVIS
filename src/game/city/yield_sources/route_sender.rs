@@ -236,6 +236,7 @@ impl<'a> RouteSender<'a> {
             let government = self.government();
             route.food += government.allied_suzerain_trade_food;
             route.production += government.allied_suzerain_trade_production;
+            route.gold += government.allied_suzerain_trade_gold;
             // Wisselbanken is Democracy's policy twin at half rate: it
             // ships the same eight rows, ORIGIN and DESTINATION halves
             // of _FOR_ALLY_ROUTE and _FOR_SUZERAIN_ROUTE. This is the
