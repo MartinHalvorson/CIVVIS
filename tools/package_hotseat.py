@@ -846,6 +846,11 @@ def build(orders: Path, work: Path, archive: bool, *, identity: str | None = Non
         # holds the same files again.
         shutil.rmtree(dist / NAME, ignore_errors=True)
         shutil.copy2(GUIDE, player / "Contents" / "Resources" / "README.md")
+        if archive:
+            # Match the Mac simulator release. Keep local symbols for debugging
+            # in the input and in local builds. Both signers below re-seal this
+            # copy and record the digest of the executable the player receives.
+            subprocess.run(["strip", "-x", str(player / "Contents/Frameworks" / ORDERS_NAME)], check=True)
         if identity:
             plist = stage / "entitlements.plist"
             plist.write_text(entitlements_plist(entitlements), encoding="utf-8")
