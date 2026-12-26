@@ -12,8 +12,9 @@ from contextlib import closing
 from pathlib import Path
 
 import civ6_env as env
+from civ6_control import install
 
-from . import BONUS_LEVELS, EXACT_LEVELS, LEGACY_RAISES, MANIFEST, MOD_ID, SPECIALISTS, files
+from . import BONUS_LEVELS, EXACT_LEVELS, LEGACY_RAISES, MANIFEST, MOD_ID, files
 from .priorities import PRIORITIES
 
 START_ERAS = {
@@ -131,7 +132,7 @@ def _check_cache(cache: Path, payload: dict, *, bench_setup: dict | None = None)
         modes = dict(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain='CivvisLineups'"))
         expected = {"mixed": "CIVVIS - Mixed AI Strategies", "firaxis": "Firaxis (original AI)",
                     "split": "CIVVIS + Firaxis"}
-        if set(modes) != expected.keys() | {"strong", "jack", "tourist", "holy", "moonshot", "swing", "siege"}:
+        if set(modes) != expected.keys() | set(install.AI_FIX_LINEUPS):
             raise ValueError("CIVVIS lineups missing from the configuration database")
         if any(modes[key] != value for key, value in expected.items()) or not db.execute("""
             SELECT 1 FROM Parameters WHERE ParameterId='CivvisLineup' AND Name='Choose AI'
@@ -372,7 +373,7 @@ def _check_logs(logs: Path, *, modding: str | None = None, expect_ai: str = "civ
     _, setup, after_setup = rebuild.rpartition("ModdingUpdateConfigurationDatabase - Loading CivvisSetup.sql")
     if (rebuilt and setup and "ModdingUpdateConfigurationDatabase - Loading CivvisBenchBonuses.sql" in after_setup
             and "Applying Component - CivvisControlAgentUI (AddUserInterfaces)" in applied):
-        if (lineup not in ("mixed", "strong", "jack", "split", *SPECIALISTS)
+        if (lineup not in (*install.AI_FIX_LINEUPS, "split")
                 or choice not in (*BONUS_LEVELS, *LEGACY_RAISES)
                 or (lineup == "split") != (expect_ai == "split") or expect_ai == "firaxis"):
             raise ValueError("Missing or inconsistent CIVVIS test settings in GameCoreAppConfig.log")

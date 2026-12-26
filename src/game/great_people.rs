@@ -20,6 +20,8 @@ mod great_library;
 #[cfg(test)]
 mod market_price_tests;
 #[cfg(test)]
+mod point_percent_tests;
+#[cfg(test)]
 mod space_race;
 
 pub(super) const GP_KIND_NAMES: [&str; 9] = [
@@ -147,7 +149,6 @@ struct GpBuildingInfo {
 struct GpDistrictInfo {
     gpp_start: u16,
     gpp_len: u8,
-    stockholm_mask: u16,
     family: Name,
 }
 
@@ -297,16 +298,6 @@ impl GpKindIndex {
         let mut districts = Vec::with_capacity(rules.districts.len());
         for (&d, spec) in &rules.districts {
             let fam = district_family_of(d);
-            let stockholm_mask = match fam.as_str() {
-                "encampment" => 1u16 << 3,
-                "harbor" => 1u16 << 0,
-                "campus" => 1u16 << 7,
-                "holy_site" => 1u16 << 6,
-                "theater_square" => (1u16 << 8) | (1u16 << 1) | (1u16 << 5),
-                "industrial_zone" => 1u16 << 2,
-                "commercial_hub" => 1u16 << 4,
-                _ => 0,
-            };
             let (gpp_start, gpp_len) = if !spec.great_person_points.is_empty() {
                 push_gpp(&spec.great_person_points)
             } else {
@@ -315,7 +306,6 @@ impl GpKindIndex {
             districts.push(GpDistrictInfo {
                 gpp_start,
                 gpp_len: gpp_len as u8,
-                stockholm_mask,
                 family: fam,
             });
             district_slot[d.id() as usize] = districts.len() as u16;
@@ -1204,6 +1194,17 @@ impl Game {
                 pid,
                 super::city::CS_BONUS_STOCKHOLM | super::city::CS_BONUS_BOLOGNA,
             ) != 0;
+        // `MINOR_CIV_{STOCKHOLM,BOLOGNA}_GREAT_*_POINTS_BONUS`: each row asks for
+        // the district's first building, at work.
+        let first_buildings: [(&[Name], &[usize]); 7] = [
+            (&[crate::name!("lighthouse")], &[0]),
+            (&[crate::name!("workshop")], &[2]),
+            (&[crate::name!("barracks"), crate::name!("stable")], &[3]),
+            (&[crate::name!("market")], &[4]),
+            (&[crate::name!("shrine")], &[6]),
+            (&[crate::name!("library")], &[7]),
+            (&[crate::name!("amphitheater")], &[1, 5, 8]),
+        ];
         let has_cultural_alliance = !self.routes.is_empty()
             && !player.alliances.is_empty()
             && player.alliances.values().any(|alliance| {
@@ -1264,6 +1265,24 @@ impl Game {
                 }
             }
         }
+        // Collectivism's -50% is a row of each city's, as the Governor's +100%
+        // is (`EFFECT_ADJUST_CITY_GREAT_PERSON_POINTS_MODIFIER`): both scale
+        // what the city itself earns and nothing the empire adds.
+        let policy_pct = if let Some(pct) = fast_policy_pct {
+            pct
+        } else if has_policies {
+            self.policy_effect(pid, great_people_pct_name)
+        } else {
+            0.0
+        };
+        let city_percent = |cid: u32| {
+            let governor = if has_governors {
+                self.governor_effect(pid, cid, great_people_pct_name)
+            } else {
+                0.0
+            };
+            1.0 + (governor + policy_pct) / 100.0
+        };
         self.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
                 let c = &self.cities[&cid];
@@ -1320,6 +1339,18 @@ impl Game {
                             .unwrap_or_else(|| &self.map.tiles[&position]);
                         if !tile.pillaged && tile.improvement == Some(industry_name) {
                             add_city(Some(4), "", industry_gpp);
+                        }
+                    }
+                }
+                if has_stockholm_or_bologna && !c.buildings.is_empty() {
+                    for (buildings, slots) in &first_buildings {
+                        if buildings
+                            .iter()
+                            .any(|building| self.city_has_active_building_family(c, *building))
+                        {
+                            for &slot in *slots {
+                                add_empire(slot, 1.0);
+                            }
                         }
                     }
                 }
@@ -1418,52 +1449,6 @@ impl Game {
                                 add_city(Some(2), "", scottish_happiness * scottish_eng)
                             }
                             _ => {}
-                        }
-                    }
-                    if has_stockholm_or_bologna && !c.buildings.is_empty() {
-                        let has_pillaged = !c.pillaged_buildings.is_empty();
-                        let has_active_building = if let Some(idx) = gp_idx {
-                            let dfam =
-                                dinfo_opt.map_or_else(|| self.district_family(*d), |di| di.family);
-                            c.buildings.iter().any(|&building| {
-                                !(has_pillaged && c.pillaged_buildings.contains(&building))
-                                    && idx.building(building).and_then(|bi| bi.district_family)
-                                        == Some(dfam)
-                            })
-                        } else {
-                            c.buildings.iter().any(|building| {
-                                !(has_pillaged && c.pillaged_buildings.contains(building))
-                                    && self.rules.buildings.get(building).is_some_and(|spec| {
-                                        spec.district.is_some_and(|family| {
-                                            self.district_is_family(d, family)
-                                        })
-                                    })
-                            })
-                        };
-                        if has_active_building {
-                            if let Some(dinfo) = dinfo_opt {
-                                let mut mask = dinfo.stockholm_mask;
-                                while mask != 0 {
-                                    let slot = mask.trailing_zeros() as usize;
-                                    mask &= mask - 1;
-                                    add_empire(slot, 1.0);
-                                }
-                            } else {
-                                let dfam = self.district_family(*d);
-                                let kinds: &[usize] = match dfam.as_str() {
-                                    "encampment" => &[3],
-                                    "harbor" => &[0],
-                                    "campus" => &[7],
-                                    "holy_site" => &[6],
-                                    "theater_square" => &[8, 1, 5],
-                                    "industrial_zone" => &[2],
-                                    "commercial_hub" => &[4],
-                                    _ => &[],
-                                };
-                                for &slot in kinds {
-                                    add_empire(slot, 1.0);
-                                }
-                            }
                         }
                     }
                     if *d == lavra_name {
@@ -1597,11 +1582,7 @@ impl Game {
                 if !any_city_gpp {
                     continue;
                 }
-                let city_multiplier = if has_governors {
-                    1.0 + self.governor_effect(pid, c.id, great_people_pct_name) / 100.0
-                } else {
-                    1.0
-                };
+                let city_multiplier = city_percent(c.id);
                 for slot in 0..9 {
                     if city_present[slot] {
                         earn_present[slot] = true;
@@ -1696,8 +1677,8 @@ impl Game {
                             // The Prophet's row is the Holy Site's, so the
                             // Governor multiplies it; the other two are the
                             // empire's.
-                            let city_multiplier = if has_governors && building.is_none() {
-                                1.0 + self.governor_effect(pid, c.id, great_people_pct_name) / 100.0
+                            let city_multiplier = if building.is_none() {
+                                city_percent(c.id)
                             } else {
                                 1.0
                             };
@@ -1707,42 +1688,30 @@ impl Game {
                 }
             });
         }
-        let policy_pct = if let Some(pct) = fast_policy_pct {
-            pct
-        } else if has_policies {
-            self.policy_effect(pid, great_people_pct_name)
-        } else {
-            0.0
-        };
-        let mult = 1.0 + (self.gov_effects(pid).great_people_pct + policy_pct) / 100.0;
+        // The empire's percentages are one kind of row and add up: Classical
+        // Republic's 15, a leader's 50 and the 100 of the Patronage resolution
+        // (`docs/FIDELITY.md`, "Great Person bonuses add up").
+        let empire_pct = self.gov_effects(pid).great_people_pct;
         let has_congress = !self.active_congress_effects.is_empty();
+        let empire_multiplier = |kind: &str| {
+            let congress_pct = if !has_congress {
+                0.0
+            } else if self.congress_effect_active("patronage", "A", kind) {
+                100.0
+            } else if self.congress_effect_active("patronage", "B", kind) {
+                return 0.0;
+            } else {
+                0.0
+            };
+            1.0 + (empire_pct + self.leader_great_person_pct(pid, kind) + congress_pct) / 100.0
+        };
         for slot in 0..9 {
             if earn_present[slot] {
-                let kind = GP_KIND_NAMES[slot];
-                let congress_mult = if !has_congress {
-                    1.0
-                } else if self.congress_effect_active("patronage", "A", kind) {
-                    2.0
-                } else if self.congress_effect_active("patronage", "B", kind) {
-                    0.0
-                } else {
-                    1.0
-                };
-                let leader_mult = mult + self.leader_great_person_pct(pid, kind) / 100.0;
-                earn_slots[slot] *= leader_mult * congress_mult;
+                earn_slots[slot] *= empire_multiplier(GP_KIND_NAMES[slot]);
             }
         }
-        for (t, amt) in earn_extra.iter_mut() {
-            let congress_mult = if !has_congress {
-                1.0
-            } else if self.congress_effect_active("patronage", "A", t) {
-                2.0
-            } else if self.congress_effect_active("patronage", "B", t) {
-                0.0
-            } else {
-                1.0
-            };
-            *amt *= mult * congress_mult;
+        for (kind, amount) in earn_extra.iter_mut() {
+            *amount *= empire_multiplier(kind);
         }
         (earn_slots, earn_present, earn_extra)
     }
@@ -2204,7 +2173,6 @@ impl Game {
             .cities
             .values()
             .filter(|city| self.wdist(source_pos, city.pos) <= 10)
-            .filter(|city| !self.city_ignores_foreign_religion(city, &religion))
             .map(|city| city.id)
             .collect();
         for cid in targets {
@@ -2564,7 +2532,8 @@ impl Game {
         })
     }
 
-    fn player_building_of_family(&self, pid: usize, family: Name) -> Name {
+    /// The building `pid`'s civilization puts up for `family`: its own where it has one.
+    pub(super) fn player_building_of_family(&self, pid: usize, family: Name) -> Name {
         self.rules
             .buildings
             .iter()
@@ -2575,7 +2544,7 @@ impl Game {
                         .as_deref()
                         .is_some_and(|owner| self.owns_civ_unique(pid, owner))
             })
-            .map_or(family, |(name, _)| Name::new(name))
+            .map_or(family, |(name, _)| *name)
     }
 
     pub(super) fn grant_free_building_family(&mut self, pid: usize, city_id: u32, family: &str) {

@@ -366,6 +366,10 @@
     "strength": 40
   },
   "tagma": {
+    "effects": {
+      "adjacent_combat_strength": 2,
+      "adjacent_religious_strength": 2
+    },
     "obsolete_tech": "combustion"
   },
   "toa": {

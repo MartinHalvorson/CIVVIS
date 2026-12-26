@@ -26,10 +26,12 @@ from functools import lru_cache
 from itertools import zip_longest
 from pathlib import Path
 
+from civ6_control import install
+
 RULESETS = {"RULESET_STANDARD": "Base", "RULESET_EXPANSION_1": "Expansion1", "RULESET_EXPANSION_2": "Expansion2"}
 PLAYERS = {"RULESET_STANDARD": "Players:StandardPlayers", "RULESET_EXPANSION_1": "Players:Expansion1_Players",
            "RULESET_EXPANSION_2": "Players:Expansion2_Players"}
-LINEUPS = ("mixed", "strong", "jack", "holy", "tourist", "moonshot", "swing", "siege", "split")
+LINEUPS = (*install.AI_FIX_LINEUPS, "split")
 SPEEDS = ("GAMESPEED_ONLINE", "GAMESPEED_QUICK", "GAMESPEED_STANDARD", "GAMESPEED_EPIC", "GAMESPEED_MARATHON")
 VICTORIES = ("VICTORY_TECHNOLOGY", "VICTORY_CULTURE", "VICTORY_CONQUEST", "VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC")
 # The game modes a player can add, and the first ruleset that offers each.

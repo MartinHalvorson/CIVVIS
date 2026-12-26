@@ -3770,8 +3770,7 @@ fn defensive_recovery_force_gap_outranks_rear_city_great_person_project() {
     let project = Item::Project {
         project: crate::name!("theater_square_festival"),
     };
-    let award =
-        game.project_completion_gpp_awards(0, rear_city, "theater_square_festival")["writer"];
+    let award = game.project_completion_gpp_awards(0, "theater_square_festival")["writer"];
     let cost = game.gp_cost(0, "writer");
     game.players[0]
         .gpp
@@ -8014,7 +8013,7 @@ fn battle_recovery_follows_surviving_units_across_a_live_id_rebuild() {
 /// scores like an empty one. See `expansion_hall_district`.
 #[test]
 fn an_expansion_district_is_worth_the_hall_it_hosts() {
-    let (game, capital, _home) = empire_with_a_capital(71_117);
+    let (game, capital, _home) = empire_with_a_capital(71_118);
     let hall = &game.rules.buildings["ancestral_hall"];
     let expected = (hall.effects["free_builder_new_city"] * EXPANSION_HALL_BUILDER_VALUE
         + (hall.effects["settler_production_pct"] / 50.0) * EXPANSION_HALL_SETTLER_VALUE)

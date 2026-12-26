@@ -164,6 +164,20 @@ fn civ6_production_names_become_civvis_queue_items() {
         }),
         "the host's active World Games queue must remain visibly committed"
     );
+    for (host, ours) in [
+        ("PROJECT_BREAD_AND_CIRCUSES", "bread_and_circuses"),
+        ("PROJECT_WATER_BREAD_AND_CIRCUSES", "bread_and_circuses"),
+        ("PROJECT_CARNIVAL", "carnival"),
+        ("PROJECT_WATER_CARNIVAL", "carnival"),
+    ] {
+        assert_eq!(
+            civvis_production_item(&rules, Some(host), &[], None),
+            Some(crate::game::Item::Project {
+                project: crate::name::Name::new(ours),
+            }),
+            "{host}"
+        );
+    }
 
     // ⚠ Refusing to guess is the point. A wrong item tells CIVVIS a city is busy
     // with something it is not, which SUPPRESSES a real production decision —
@@ -333,11 +347,11 @@ fn the_eureka_reaches_the_planner_from_the_host() {
     let local = &mirror.game.players[0];
     assert_eq!(
         local.boosted_techs,
-        BTreeSet::from([crate::name!("writing"), crate::name!("masonry")])
+        NameSet::from([crate::name!("writing"), crate::name!("masonry")])
     );
     assert_eq!(
         local.boosted_civics,
-        BTreeSet::from([crate::name!("craftsmanship")])
+        NameSet::from([crate::name!("craftsmanship")])
     );
     assert!(mirror.game.players[1].boosted_techs.is_empty());
     assert!(mirror.game.players[1].boosted_civics.is_empty());
@@ -366,10 +380,10 @@ fn the_eureka_reaches_the_planner_from_the_host() {
     let fresh = rebuild_from_state(&snapshot, &next, 2, 1, 250, 0);
     for game in [&fresh.game, &mirror.game] {
         let local = &game.players[0];
-        assert_eq!(local.boosted_techs, BTreeSet::from([crate::name!("wheel")]));
+        assert_eq!(local.boosted_techs, NameSet::from([crate::name!("wheel")]));
         assert_eq!(
             local.boosted_civics,
-            BTreeSet::from([
+            NameSet::from([
                 crate::name!("craftsmanship"),
                 crate::name!("feudalism"),
                 crate::name!("foreign_trade"),

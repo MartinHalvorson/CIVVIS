@@ -347,6 +347,24 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(rival_mods.installed_names(self.dlc), ["fake-ai"])
         self.assertGreaterEqual(self.drops.call_count, 1, "the DLC tree's index must go")
 
+    def test_a_cached_download_does_not_supply_an_opponent(self) -> None:
+        steam = self.root / "steam"
+        item = steam / str(rival_mods.OWN_WORKSHOP_ITEM)
+        local = self.dlc / rival_mods.installed_folder(rival_mods.OWN_NAME)
+        asked = {**self.UNATTENDED, "RivalMods": [rival_mods.OWN_NAME], "AiFixSeats": "1,3,5"}
+        with patch("civ6_control.player_mods.workshop_content_dirs", return_value=[steam]), \
+                patch("civ6_control.steam_workshop.subscribed") as subscribed:
+            self.assertIsNone(rival_mods.own_subscribed())
+            subscribed.assert_not_called()
+            item.mkdir(parents=True)
+            manifest = item / "CivvisRivals.modinfo"
+            manifest.write_text("Steam's copy")
+            for state in (False, True, False, None):
+                subscribed.return_value = state
+                install.install(asked)
+                self.assertEqual(local.is_dir(), state is False)
+                self.assertEqual(manifest.read_text(), "Steam's copy")
+
     def test_our_own_mod_is_built_unless_steam_keeps_it(self) -> None:
         folder = self.dlc / rival_mods.installed_folder(rival_mods.OWN_NAME)
         asked = {**self.UNATTENDED, "RivalMods": [rival_mods.OWN_NAME], "AiFixSeats": "1,2,3,4,5"}

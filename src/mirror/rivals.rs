@@ -126,8 +126,11 @@ pub(crate) fn apply_cheat_levels(
     if state.cheat_level == Some(0) {
         game.human_seats.remove(&0);
     }
-    if (state.seat.computer || state.cheat_level == Some(0)) && game.difficulty == "prince" {
-        game.ai_yield_rung = Some("prince".to_string());
+    // Contact changes which humans we see, never the computer players'
+    // Prince bonus. A yield calibration alone would still miss the XP.
+    let prince = game.difficulty == "prince";
+    if game.host_prince_bonuses != prince {
+        game.host_prince_bonuses = prince;
     }
 }
 
@@ -213,7 +216,7 @@ pub(super) fn apply_rival_tree(
     unmapped: &mut Vec<String>,
 ) {
     if let Some(names) = &rival.tech_names {
-        let mut techs = std::collections::BTreeSet::new();
+        let mut techs = NameSet::new();
         for civ6 in names {
             match civvis_node_name(&game.rules.techs, civ6, "TECH_") {
                 Some(name) => {
@@ -226,7 +229,7 @@ pub(super) fn apply_rival_tree(
         game.players[owner].techs = techs;
     }
     if let Some(names) = &rival.civic_names {
-        let mut civics = std::collections::BTreeSet::new();
+        let mut civics = NameSet::new();
         for civ6 in names {
             match civvis_node_name(&game.rules.civics, civ6, "CIVIC_") {
                 Some(name) => {

@@ -107,7 +107,7 @@ class ScreensTest(unittest.TestCase):
 
         for level, name in enumerate(window.ai_bonuses.PICKER_NAMES, 1):
             self.assertIn("Checking " + name, show({"1": level}, level).body)
-            self.assertIn("confirmed at " + name,
+            self.assertIn("bonus level confirmed at " + name,
                           show({"1": level, "3": level, "5": 2}, level).body)
         self.assertNotIn("Checking", show({}, None).body)
         both = {"1": 4, "3": 4}
@@ -1372,6 +1372,7 @@ class SessionTest(unittest.TestCase):
             self.assertEqual("Checking Lv 8 (Deity)" in self.session.view().body, not shown)
         self.session.take(self.reading(**up, single=dict(current, pending_units=["1/1"])))
         self.assertIn("retry", self.session.view().body)
+        self.assertNotIn("confirmed", self.session.view().body)
         self.session.take(self.reading(**up, single=dict(current, bonus_error=True)))
         self.assertEqual(self.session.view().tone, "warn")
         self.assertNotIn("confirmed", self.session.view().body)
@@ -1385,6 +1386,22 @@ class SessionTest(unittest.TestCase):
         said = self.session.view()
         self.assertEqual(said.phase, "stopped")
         self.assertIn("was closed", said.body)
+
+    def test_a_single_player_game_given_up_says_why_and_how_to_go_on(self):
+        self.session.options = window.Options(setup=window.SINGLE_SETUP)
+        self.session.play()
+        up = dict(civ_running=True, harness_installed=True, menu_ready=True)
+        self.take(**up, single={"phase": "playing", "seats": [1, 2, 3], "turn": 31})
+        self.child.exit = 1
+        why = "CIVVIS could not prepare the rivals' turns. [WinError 5] Access is denied"
+        self.session.take(self.reading(**up, ended_reason=why, log_tail=[why, "stopped: Civ VI plays"]))
+        said = self.session.view()
+        self.assertEqual((said.phase, said.title, said.tone), ("gave_up", "CIVVIS stopped playing", "warn"))
+        self.assertIn(why + ". Civilization VI's own AI plays your rivals from here", said.body)
+        self.assertIn("load your game again", said.body)
+        self.assertEqual(said.primary, ("Play again", "play"))
+        self.session.play()
+        self.assertNotEqual(self.session.view().phase, "gave_up")
 
     def test_a_game_that_was_open_before_play_stays_closed_once_it_is_quit(self):
         self.session.options = window.Options(setup=window.SINGLE_SETUP)

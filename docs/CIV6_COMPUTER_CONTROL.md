@@ -32,6 +32,20 @@ python3 tools/civ6_play.py --civvis-decides --difficulty DIFFICULTY_DEITY \
 See [Single Player AI bonuses](CIV6_HOTSEAT_HANDICAP.md#in-a-single-player-game)
 for the effects at each level and how saves retain them.
 
+### Continue a saved game
+
+Pass `--load-save` with the same map settings, opponents and bonus flags
+used to start that game. The controller checks the human seat before
+issuing orders. If you omit its bonus flag on a save that needs one,
+the controller stops and prints the flag to use. If the save used
+ordinary human rules, leave both `--civvis-difficulty` and `--cheat-level`
+off. Reload the original save after correcting the command.
+
+The save keeps its level if you request another one. The run reports
+the difference and remains outside the ranked ladder. For a diagnostic
+replay with `civ6_civvis_climb.py`, repeat the original `--cheat-level`.
+The current bonus policy applies only to new games.
+
 ## What this build gives you, measured
 
 Everything below was established on this install (1.0.12.54, macOS, Gathering

@@ -46,7 +46,8 @@ impl Game {
                 self.lose_tile(loser, position);
                 losers.insert(loser);
             }
-            self.map.tiles.get_mut(&position).unwrap().owner_city = Some(cid);
+            let claimed = self.map.tiles.get_mut(&position).unwrap();
+            claimed.change_hands(Some(cid));
             if !self.cities[&cid].owned_tiles.contains(&position) {
                 self.cities
                     .get_mut(&cid)
@@ -60,7 +61,7 @@ impl Game {
     }
 
     /// `cid` gives up `position`, with what it was building there.
-    fn lose_tile(&mut self, cid: u32, position: Pos) {
+    pub(super) fn lose_tile(&mut self, cid: u32, position: Pos) {
         let foundation = self
             .map
             .tiles
@@ -121,7 +122,8 @@ impl Game {
         scored.sort_by_key_shared(|(position, _)| *position);
         let n = scored[self.rng.below(scored.len())].0;
         {
-            self.map.tiles.get_mut(&n).unwrap().owner_city = Some(cid);
+            let claimed = self.map.tiles.get_mut(&n).unwrap();
+            claimed.change_hands(Some(cid));
             let city = self.cities.get_mut(&cid).unwrap();
             city.owned_tiles.push(n);
             city.border_tiles_grown += 1;

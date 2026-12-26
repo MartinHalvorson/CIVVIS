@@ -144,24 +144,24 @@
       if (!x) return who + ": " + (r.kind === "agent" || r.kind === "level" ? "not rated there yet" : "plays no CIVVIS self-play");
       if (x.baseline) return who + ": the simulator’s stand-in for it, our agent with Prince’s handicap, held at 1000: the baseline every other figure is measured from" + at;
       if (x.stand) return who + ": " + figure(x) + interval(x) + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at
-        + bounded(x, "never beaten there", "no win there yet");
+        + bounded(x, "never beaten there", "it has not won there yet");
       return who + ": " + figure(x) + (floored(x) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
-        + bounded(x, floored(x) ? "Lv 4 (Prince) won none there" : "never beaten there", "no win there yet");
+        + bounded(x, floored(x) ? "Lv 4 (Prince) won none there" : "never beaten there", "it has not won there yet");
     };
     const said = (r, key) => {
       if (state.play === "self") return selfSaid(r, key);
       const x = rated(r, key);
       const where = SAYS[key] || key;
       if (!x) return fullName(r) + " · " + where + ": no official game leads to Lv 4 (Prince) yet";
-      if (x.baseline) return fullName(r) + " · " + where + ": the baseline, held at 1000. Our seats won "
+      if (x.baseline) return fullName(r) + " · " + where + ": the baseline, held at 1000. CIVVIS won "
         + count(x.wins) + " of " + count(x.games) + " official games against it in the last " + days + " days";
       const games = r.kind === "level" || r.kind === "mod"
-        ? "our seats won " + count(x.wins) + " of " + count(x.games) + " official games against it"
+        ? "CIVVIS won " + count(x.wins) + " of " + count(x.games) + " official games against it"
         : x.cross
           ? "placed from " + count(x.wins) + " of " + count(x.games) + " official games in other setups against these rivals"
           : "won " + count(x.wins) + " of " + count(x.games) + " official games";
       return fullName(r) + " · " + where + ": " + figure(x)
-        + interval(x) + "; " + games + " in the last " + days + " days" + bounded(x, "never beaten there", "no win there yet");
+        + interval(x) + "; " + games + " in the last " + days + " days" + bounded(x, "never beaten there", "it has not won there yet");
     };
     // A column's name, as its button says it: the games it counts.
     const headSaid = (key) => {
@@ -186,12 +186,12 @@
     // some 800 against the mods.
     const modded = board.rows.some((r) => r.kind === "mod" && columns.some((key) => ratedIn("firaxis", r, key)));
     const sub = () => (state.play === "self" ? "The stand-in for the Firaxis AI" : "The Firaxis AI") + " at Lv 4 (Prince) is set at 1000. " + (state.play === "self"
-      ? "Rated from " + count(tables) + " CIVVIS self-play tables in the simulator, where our agent with a level’s handicap stands in for the Firaxis AI. "
+      ? "Across " + count(tables) + " simulated games, CIVVIS uses each difficulty’s bonuses to model the Firaxis AI. "
         + "Only the strategies Civilization VI can test are listed."
         + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
-          .map((c) => " " + nameOf(c.key) + " is read from the nearest kind played: " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
-      : "Rated from " + count(total) + " games in Civilization VI over the last " + days + " days, against the Firaxis AI" + (modded ? " and AI mods." : ".")
-        + " A level’s games also help place the others.");
+          .map((c) => " " + nameOf(c.key) + " uses ratings from the closest setup tested, " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
+      : "Ratings use " + count(total) + " games in Civilization VI against the built-in AI" + (modded ? " and AI mods" : "")
+        + " across difficulty levels in the last " + days + " days.");
     // Which strategy leads the column it is ranked by, and which others the
     // games cannot tell from it. Every ± on the table is measured from
     // Prince; how far two strategies stand apart is known better than that,
@@ -227,7 +227,7 @@
         ["±", "95% margin of error, white if over " + UNSURE, shown.some((x) => x && !x.baseline && x.margin)],
         ["≥", (shown.some((x) => x && floored(x)) ? "Lv 4 (Prince) won no table there" : "unbeaten there") + HIGHER,
           shown.some((x) => x && x.bound === "lower")],
-        ["≤", "no win there yet" + LOWER, shown.some((x) => x && x.bound === "upper")],
+        ["≤", "has not won there yet" + LOWER, shown.some((x) => x && x.bound === "upper")],
         ["↗", "no games of this kind yet: placed from others", state.play !== "self" && shown.some((x) => x && x.cross)],
         ["–", "not rated there", shown.some((x) => !x)],
         ["★", "one step of AI bonuses; the Firaxis AI has " + stars(4) + " at Deity", listed.some((r) => r.cheat > 0)],

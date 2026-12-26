@@ -23,6 +23,7 @@
 -- the spaceport takes about 14 turns, and the later launches' technologies are
 -- finished meanwhile.
 local techGoals = {
+    foundry = {"TECH_CONSTRUCTION", "TECH_APPRENTICESHIP", "TECH_EDUCATION", "TECH_INDUSTRIALIZATION"},
     moonshot = {
         "TECH_SHIPBUILDING",
         "TECH_EDUCATION",
@@ -122,26 +123,35 @@ local function pastMars(id, techs)
     for _, index in ipairs(path or {}) do found[index] = GameInfo.Technologies[index] end
     if not techs or not visible then return found end
 
-    -- Only the space race uses this fallback. In recorded Gathering Storm
-    -- trees the paths into the Future Era began at Nanotechnology, Robotics
-    -- or Nuclear Fusion. Try their branches first while the target is hidden.
-    local preferred, ready = {}, false
+    -- Offworld Mission can be visible while one of its prerequisites is
+    -- hidden. The report adds Information Era branches to the search in
+    -- that case. A Future technology on the path is a known step toward
+    -- lasers. Take it first if the chooser offers it.
+    local smart = GameInfo.Technologies.TECH_SMART_MATERIALS
+    local lasers = smart and techs:HasTech(smart.Index)
+    local preferred, ready, steps = {}, false, {}
     for index, info in pairs(found) do
-        if info.EraType == "ERA_FUTURE" then return found end
         local name = info.TechnologyType
-        if name ~= "TECH_STEALTH_TECHNOLOGY" and name ~= "TECH_TELECOMMUNICATIONS" then
+        if info.EraType == "ERA_FUTURE" then
+            if not lasers then return found end
+            if techs:CanResearch(index) then steps[index] = info end
+        elseif name ~= "TECH_STEALTH_TECHNOLOGY" and name ~= "TECH_TELECOMMUNICATIONS" then
             preferred[index] = info
             ready = ready or techs:CanResearch(index)
         end
     end
-    if ready then return preferred end
+    if next(steps) then return steps end
+    -- Look for Smart Materials through Nanotechnology, Robotics and
+    -- Nuclear Fusion. Once we have it, the next discovery needed for
+    -- lasers often lies beyond a Future technology already in view.
+    if ready and not lasers then return preferred end
 
-    -- A visible Future Era technology can itself uncover the next step.
     local open = {}
     for _, index in ipairs(visible) do
         if techs:CanResearch(index) then open[index] = GameInfo.Technologies[index] end
     end
-    return next(open) and open or found
+    if next(open) then return open end
+    return ready and preferred or found
 end
 
 -- Gathering Storm's Seasteads grants +1 Diplomatic Victory Point
@@ -245,7 +255,7 @@ local function techLane(choice, enabled, mode, techs)
     if lane and enabled and enabled.moonshot and not techGoals[mode]
         and rocketry and not techs:HasTech(rocketry.Index) then return "moonshot" end
     if not lane then return enabled and enabled.moonshot and "moonshot" or "score" end
-    if lane ~= "score" and enabled and not enabled[lane] then return "score" end
+    if lane ~= "score" and lane ~= "foundry" and enabled and not enabled[lane] then return "score" end
     return techGoals[lane] and lane or "score"
 end
 

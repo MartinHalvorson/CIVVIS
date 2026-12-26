@@ -1005,7 +1005,8 @@
    "amenity": 2,
    "adjacent_appeal": 1,
    "adjacent_city_center_culture": 1,
-   "adjacent_entertainment_complex_culture": 1
+   "adjacent_entertainment_complex_culture": 1,
+   "housing_after_globalization": 1
   }
  },
  "hacienda": {
@@ -1066,7 +1067,7 @@
   "effects": {
    "adjacent_fishing_boats_food": 1,
    "production_after_civil_engineering": 1,
-   "housing_after_civil_engineering": 1,
+   "housing_after_mass_production": 1,
    "food_tourism_after_flight": 1
   }
  },
@@ -1234,7 +1235,8 @@
    "adjacent_farm_food": 1,
    "faith_after_feudalism": 1,
    "food_after_professional_sports": 1,
-   "drought_food_protection": 1
+   "drought_food_protection": 1,
+   "housing_after_sanitation": 1
   }
  },
  "terrace_farm": {

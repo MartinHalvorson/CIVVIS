@@ -27,8 +27,10 @@
 
 use super::{Deal, Item};
 use crate::ai::VictoryTarget;
+use crate::hex::{distance, offset_to_axial};
 use crate::mirror::{StateCity, StateRival, StateSnapshot};
 use crate::shared_sort::SharedSort;
+use crate::Pos;
 use std::collections::BTreeMap;
 
 // ---- the clock -------------------------------------------------------------
@@ -326,6 +328,75 @@ pub fn era_strategics(era: i64) -> &'static [&'static str] {
     }
 }
 
+/// The fuel of each power plant, the plant, and the Power a unit of it makes.
+/// The first in reach of a city is the one that feeds it.
+const FUELLED_PLANTS: [(&str, &str, f64); 3] = [
+    ("RESOURCE_URANIUM", "BUILDING_POWER_PLANT", 16.0),
+    ("RESOURCE_COAL", "BUILDING_COAL_POWER_PLANT", 4.0),
+    ("RESOURCE_OIL", "BUILDING_FOSSIL_FUEL_POWER_PLANT", 4.0),
+];
+/// Tiles from a plant's Industrial Zone to the cities it feeds.
+const PLANT_REACH: i32 = 6;
+
+/// The fuel our standing plants burn a turn to light every city they reach,
+/// after the Power a city makes itself. Whole units, as the host burns them:
+/// a Research Lab (3 Power) takes one Coal, a Lab and a Factory (5) two.
+///
+/// ★ THE PLANTS WERE NOT ON THE LIST OF NEEDS, so three Coal a turn read as
+/// plenty and a seat never asked for more. In the filmed Hot Seat games the
+/// science seats of games 3, 5 and 7 held 301, 181 and 166 turns of a Research
+/// Lab without Power after turn 120, worth 5 Science each, on no Coal in the
+/// bank and 3 to 6 a turn, with 300 to 950 Gold. At the same time every other
+/// CIVVIS seat of those games stood at the 25 its stockpile holds, where more
+/// Coal is thrown away.
+///
+/// Distances do not wrap around the map: a city across the seam is left out.
+pub fn plant_fuel_burn(cities: &[StateCity]) -> BTreeMap<String, f64> {
+    let plants: Vec<(usize, Pos)> = cities
+        .iter()
+        .flat_map(|city| {
+            let site = city.districts.iter().find(|district| {
+                matches!(
+                    district.kind.as_str(),
+                    "DISTRICT_INDUSTRIAL_ZONE" | "DISTRICT_HANSA" | "DISTRICT_OPPIDUM"
+                ) && district.complete
+                    && !district.pillaged
+            });
+            let stands = |plant: &str| {
+                city.buildings.iter().any(|name| name == plant)
+                    && !city
+                        .pillaged_buildings
+                        .iter()
+                        .flatten()
+                        .any(|name| name == plant)
+            };
+            site.into_iter().flat_map(move |site| {
+                let at = offset_to_axial(site.x, site.y);
+                (0..FUELLED_PLANTS.len())
+                    .filter(|&index| stands(FUELLED_PLANTS[index].1))
+                    .map(|index| (index, at))
+                    .collect::<Vec<_>>()
+            })
+        })
+        .collect();
+    let mut burn = BTreeMap::new();
+    for city in cities {
+        let Some(power) = &city.power else { continue };
+        let short = power.required.unwrap_or(0.0) - power.free.unwrap_or(0.0);
+        let at = offset_to_axial(city.x, city.y);
+        let feeder = plants
+            .iter()
+            .filter(|(_, site)| distance(*site, at) <= PLANT_REACH)
+            .map(|(index, _)| *index)
+            .min();
+        if let Some(index) = feeder.filter(|_| short.is_finite() && short > 0.0) {
+            let (fuel, _, per_unit) = FUELLED_PLANTS[index];
+            *burn.entry(fuel.to_string()).or_insert(0.0) += (short / per_unit).ceil();
+        }
+    }
+    burn
+}
+
 // ---- Favor, Great Works, agreements ----------------------------------------
 
 /// Gold a point of Diplomatic Favor is worth: what rivals paid us for it, the
@@ -437,6 +508,9 @@ pub struct Position {
     pub strategic_cap: f64,
     /// Strategic units the seat expects to spend over a deal's horizon.
     pub strategic_needs: BTreeMap<String, f64>,
+    /// Fuel its power plants burn a turn ([`plant_fuel_burn`]), which
+    /// [`Self::strategic_needs`] counts too.
+    pub fuel_burn: BTreeMap<String, f64>,
     /// Great Works held, by host object class.
     pub great_works: BTreeMap<String, i64>,
     /// Free Great Work slots, by the object class they take. Empty unless a
@@ -487,10 +561,15 @@ impl Position {
         } else {
             DEFENCE_STRATEGIC_NEED
         };
-        let strategic_needs = era_strategics(state.world_era.unwrap_or(0))
-            .iter()
-            .map(|name| (name.to_string(), need))
-            .collect();
+        let mut strategic_needs: BTreeMap<String, f64> =
+            era_strategics(state.world_era.unwrap_or(0))
+                .iter()
+                .map(|name| (name.to_string(), need))
+                .collect();
+        let fuel_burn = plant_fuel_burn(&state.cities);
+        for (fuel, a_turn) in &fuel_burn {
+            *strategic_needs.entry(fuel.clone()).or_insert(0.0) += a_turn * f64::from(DEAL_TURNS);
+        }
         let max_turns = u32::try_from(state.seat.max_turns).unwrap_or(0);
         Position {
             turn: state.turn,
@@ -513,6 +592,7 @@ impl Position {
             strategic_income: state.strategic_resource_income.clone().unwrap_or_default(),
             strategic_cap: STRATEGIC_CAP_DEFAULT,
             strategic_needs,
+            fuel_burn,
             great_works,
             great_work_room: BTreeMap::new(),
             idle_favor_gold: None,

@@ -387,10 +387,11 @@ jobs:
 
       - name: Name the compiler
         id: compiler
-        run: echo "key=$(rustc -vV | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "key=$({ rustc -vV; cat Cargo.lock tools/engine_profile.py; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       # What the compiler is told about a game: which code runs, and how often
-      # (tools/engine_profile.py). The newest one this compiler made, by
-      # engine-profile-auto-daily.
+      # (tools/engine_profile.py). The newest one this compiler made of these
+      # crates, by engine-profile-auto-daily. A crate more or less gives every
+      # function of the engine another name, and a record goes by names.
       - name: The newest record of a game this compiler can read
         uses: actions/cache/restore@v4
         with:
@@ -404,7 +405,9 @@ jobs:
       # download) with nothing said but a line in the log. So the first
       # publish with a new compiler makes the record it lacks: six minutes,
       # once in six weeks. When that fails the engines are built without one,
-      # and the next publish tries again.
+      # and the next publish tries again. The same goes for a new Cargo.lock:
+      # when two crates were split off on 2026-12-25, an engine built with the
+      # record of before took 18% longer over the same games.
       - name: A new compiler's first record of a game
         id: first-record
         if: hashFiles('engine-profile/engine.profdata') == ''

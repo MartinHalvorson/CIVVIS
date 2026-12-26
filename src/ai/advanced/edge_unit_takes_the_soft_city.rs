@@ -524,7 +524,7 @@ impl EdgeWindow {
 /// The technologies `pid` still needs before `tech`, prerequisites first and
 /// `tech` last; empty when it is known.
 pub(crate) fn missing_techs(g: &Game, pid: usize, tech: Name) -> Vec<Name> {
-    fn visit(g: &Game, known: &BTreeSet<Name>, tech: Name, out: &mut Vec<Name>) {
+    fn visit(g: &Game, known: &NameSet, tech: Name, out: &mut Vec<Name>) {
         if known.contains(&tech) || out.contains(&tech) {
             return;
         }

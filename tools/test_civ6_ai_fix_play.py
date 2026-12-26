@@ -437,7 +437,7 @@ class WholeGames(unittest.TestCase):
             for right, wrong, shown in (
                     # As many orders as before, one with another card or on another tile.
                     ("return a.worth > b.worth end", "return a.worth < b.worth end", " card "),
-                    ("(worth > most or", "(worth < most or", "DISTRICT_.* at ")):
+                    ("worth > most", "worth < most", "DISTRICT_.* at ")):
                 self.assertEqual(text.count(right), 1, right)
                 script.write_text(text.replace(right, wrong), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, f"are not the same.*{shown}"):

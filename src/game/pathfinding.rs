@@ -201,7 +201,7 @@ impl TravRuleFlags {
             if common == TRAV_T_PASSABLE && tile.district.is_none() {
                 return 0x4F;
             }
-            if common == (TRAV_T_WATER | TRAV_T_PASSABLE) {
+            if common == (TRAV_T_WATER | TRAV_T_PASSABLE) && !tile.still_walked {
                 return if (tf & TRAV_T_OCEAN) != 0 { 0x28 } else { 0x3C };
             }
             if common == 0 {
@@ -248,7 +248,7 @@ impl TravRuleFlags {
         } else {
             let by_ocean = if (tf & TRAV_T_OCEAN) != 0 { 0b10 } else { 0b11 };
             let mut mask = (by_ocean << 4) | (by_ocean << 2);
-            if tile.wonder == Some(self.golden_gate_bridge) {
+            if tile.still_walked || tile.wonder == Some(self.golden_gate_bridge) {
                 mask |= by_ocean;
             }
             mask
@@ -1118,6 +1118,7 @@ impl MovementFloodOutput<f64> for IndexedReach {
 }
 
 mod hidden_routes;
+pub(crate) mod route_lengths;
 
 /// Each tile a movement flood improved, with the tile it was improved from.
 pub(super) type FloodParents = crate::fast_map::FastMap<Pos, Pos>;
@@ -7836,6 +7837,9 @@ mod kept_zones_tests;
 
 #[cfg(test)]
 mod reverse_field_tests;
+
+#[cfg(test)]
+mod tile_mask_tests;
 
 #[cfg(test)]
 mod threat_reach_tests;

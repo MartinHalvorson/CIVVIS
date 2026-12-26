@@ -739,18 +739,36 @@ ContextPtr:SetUpdate(function(dt)
 		X.CivvisSoloClose(open.seat, "timeout");
 	end
 end);
--- The person has ended their turn and the next player's has not begun: the last
--- moment the next seat can be marked (measured, solo-20261224T062024Z t37).
-Events.LocalPlayerTurnEnd.Add(function()
-	local me = home();
-	if me == nil then return; end
+local function afterPerson(me)
 	-- This one's turn is the very next, with nobody's in between.
 	local nextSeat = X.CivvisSoloAfter(me);
 	if nextSeat ~= nil then mark(nextSeat, true); end
+end
+-- The person has ended their turn and the next player's has not begun: the last
+-- moment the next seat can be marked (measured, solo-20261224T062024Z t37).
+Events.LocalPlayerTurnEnd.Add(function()
+	if X.CivvisSoloMark ~= thisMark then return; end
+	local me = home();
+	if me == nil then return; end
+	local loading = X.CivvisSoloLoading;
+	if cfg.RequireHarness == true and loading then
+		-- On a fast reload the human turn can end before either load event
+		-- identifies the rivals. Wait for the current lineup and a visible
+		-- controller. PlayerTurnStarted cancels this if the core moves on.
+		if (loading.active == nil or loading.active == me) and not GameConfiguration.IsAnyMultiplayer()
+			and Players[me] and Players[me]:IsHuman() then
+			loading.ended = me;
+		end
+		return;
+	end
+	afterPerson(me);
 end);
 -- Civ VI can refuse, when a trade has just opened for one, and hands the person their
 -- turn back. Still marked, that seat would answer none of their deals.
 Events.LocalPlayerTurnBegin.Add(function()
+	if X.CivvisSoloMark ~= thisMark then return; end
+	local loading = X.CivvisSoloLoading;
+	if cfg.RequireHarness == true and loading then loading.ended = nil; return; end
 	local me = home();
 	if me == nil then return; end
 	local nextSeat = X.CivvisSoloAfter(me);
@@ -901,6 +919,7 @@ end
 -- still hidden, and the first rival's turn never ended (single-20261225T164154Z t64).
 local playing = nil;
 local function show()
+	if X.CivvisSoloMark ~= thisMark then return; end
 	if playing == nil and cfg.RequireHarness ~= true then playing = true; end
 	if playing == nil then
 		local ok, found = pcall(start);
@@ -912,6 +931,11 @@ local function show()
 		end
 	end
 	if playing then ContextPtr:SetHide(false); end
+	if playing == nil then return; end
+	local loading = X.CivvisSoloLoading;
+	X.CivvisSoloLoading = nil;
+	local ended = loading and loading.ended;
+	if playing and ended ~= nil and home() == ended then afterPerson(ended); end
 end
 Events.LoadGameViewStateDone.Add(show);
 Events.LoadScreenClose.Add(show);

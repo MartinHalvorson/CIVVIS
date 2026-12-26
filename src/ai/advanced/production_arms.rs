@@ -15,6 +15,7 @@
 //! Many of the helpers these arms call are in `advanced/production_values.rs`.
 
 use super::*;
+use crate::game::adjacency::PlanAssumption;
 
 mod reactor_fuel;
 
@@ -38,6 +39,135 @@ pub(super) struct ProductionFrame<'a> {
 }
 
 impl AdvancedAi {
+    /// Bounded retroactive adjacency tiebreak for placing an Aqueduct, Dam, or
+    /// Canal adjacent to an already-standing or committed-foundation friendly
+    /// district (chiefly Industrial Zones, whose `+2` major adjacency doubles
+    /// with a Coal Power Plant).
+    ///
+    /// Rules-exact via `Game::district_adjacency_with_neighbors`, capped at
+    /// `24.0` so site selection prefers IZ-adjacent plots without inflating
+    /// Aqueduct/Dam/Canal queue priority over Campuses, Industrial Zones, or
+    /// key buildings. Returns `0.0` for `AdvancedAi::legacy()`.
+    pub(super) fn iz_support_neighbor_adjacency_nudge(
+        &self,
+        g: &Game,
+        pid: usize,
+        district: Name,
+        pos: Pos,
+        lane: GrandStrategy,
+    ) -> f64 {
+        if !self.victory_planning {
+            return 0.0;
+        }
+        let family = g.district_family(district);
+        if !matches!(family.as_str(), "aqueduct" | "dam" | "canal") {
+            return 0.0;
+        }
+        let Some(tile) = g.map.get(pos) else {
+            return 0.0;
+        };
+        if tile.district.is_some() || tile.district_foundation.is_some() {
+            return 0.0;
+        }
+        let seowon = crate::name!("seowon");
+        let nbrs = g.nbrs(pos);
+        let has_eligible_neighbor = nbrs.iter().any(|&at| {
+            g.map.get(at).is_some_and(|nb| {
+                !nb.pillaged
+                    && nb
+                        .district
+                        .or_else(|| nb.district_foundation.as_ref().map(|f| f.district))
+                        .is_some_and(|d| d != seowon && !g.rules.districts[d].adjacency.is_empty())
+                    && nb
+                        .owner_city
+                        .and_then(|cid| g.cities.get(&cid))
+                        .is_some_and(|c| c.owner == pid)
+            })
+        });
+        if !has_eligible_neighbor {
+            return 0.0;
+        }
+        let mut placed = *tile;
+        placed.district = Some(district);
+        placed.improvement = None;
+        placed.pillaged = false;
+        if g.players[pid].civ != "Vietnam" || !g.rules.districts[district].specialty {
+            placed.feature = None;
+        }
+        let plan = PlanAssumption {
+            city_center: None,
+            foundations: true,
+        };
+        let iz_name = crate::name!("industrial_zone");
+        let coal_plant = crate::name!("coal_power_plant");
+        let mut gain = 0.0_f64;
+        for at in nbrs {
+            let Some(nb) = g.map.get(at) else {
+                continue;
+            };
+            if nb.pillaged {
+                continue;
+            }
+            let Some(adj_dist) = nb
+                .district
+                .or_else(|| nb.district_foundation.as_ref().map(|f| f.district))
+            else {
+                continue;
+            };
+            if adj_dist == seowon || g.rules.districts[adj_dist].adjacency.is_empty() {
+                continue;
+            }
+            let Some(adj_city) = nb
+                .owner_city
+                .and_then(|cid| g.cities.get(&cid))
+                .filter(|c| c.owner == pid)
+            else {
+                continue;
+            };
+            let adj_family = g.district_family(adj_dist);
+            let mut ring = [None; 6];
+            let mut slot = None;
+            for (index, near) in g.nbrs(at).into_iter().enumerate() {
+                ring[index] = g.map.get(near);
+                if near == pos {
+                    slot = Some(index);
+                }
+            }
+            let Some(slot) = slot else {
+                continue;
+            };
+            let before = g.district_adjacency_with_neighbors(
+                adj_dist,
+                at,
+                Some(&plan),
+                None,
+                adj_family,
+                &ring,
+                None,
+            );
+            ring[slot] = Some(&placed);
+            let after = g.district_adjacency_with_neighbors(
+                adj_dist,
+                at,
+                Some(&plan),
+                None,
+                adj_family,
+                &ring,
+                None,
+            );
+            let mut delta = after;
+            delta.add_scaled(before, -1.0);
+            if adj_family == iz_name
+                && delta.production > 0.0
+                && adj_city.buildings.contains(&coal_plant)
+            {
+                delta.production *= 2.0;
+            }
+            gain += self.yield_value(delta, lane).max(0.0);
+        }
+        (gain * 10.0).min(24.0)
+    }
+
     /// Native Scythia vs Aztec (2026-12-03T192113Z): at t65 a fresh Theater
     /// displaced other work in three cities, while a short first Campus still
     /// fit. Culture victory was off. Removing `culture-defense-theater-2` was
@@ -627,7 +757,7 @@ impl AdvancedAi {
         // On an assigned Science seat, placing a non-Campus district next to a
         // standing Campus whose raw adjacency is just below Rationalism's +4
         // threshold unlocks +50% on every Campus building in that city.
-        let rationalism_triangle_bonus = if self.victory_target == Some(VictoryTarget::Science)
+        let rationalism_triangle_bonus: f64 = if self.victory_target == Some(VictoryTarget::Science)
             && family != "campus"
             && g.nbrs(*pos).into_iter().any(|adj_pos| {
                 let Some(tile) = g.map.get(adj_pos) else {
@@ -655,8 +785,8 @@ impl AdvancedAi {
                 } else {
                     0.5
                 };
-                raw < super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD
-                    && raw + lift >= super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD
+                raw < g.rules.abilities.requires_campus_has_high_adjacency
+                    && raw + lift >= g.rules.abilities.requires_campus_has_high_adjacency
             }) {
             85.0
         } else {
@@ -675,7 +805,10 @@ impl AdvancedAi {
                     .min(g.district_yields(district, alternative).science - 0.25);
             }
         }
+        let bounded_neighbor_nudge =
+            self.iz_support_neighbor_adjacency_nudge(g, pid, *district, *pos, pricing_lane);
         self.yield_value(site, pricing_lane) * 60.0
+            + bounded_neighbor_nudge
             - self.seowon_site_loss_value(g, pid, *district, *pos, pricing_lane) * 60.0
             + adjacency_threshold
             + rationalism_triangle_bonus
@@ -1047,6 +1180,8 @@ impl AdvancedAi {
                         + f64::from(g.broken_wall(city)) * 12.0
                         + if threatened { 1_500.0 } else { 0.0 }
                 }
+                // Nobody has priced a new seat for the Capital.
+                "cothon_capital_move" => -10_000.0,
                 "recommission_reactor" => {
                     if city.reactor_age <= 12 {
                         -10_000.0
@@ -1325,6 +1460,78 @@ mod first_campus_theater_credit_tests {
         assert!(
             !discount(&g, cid, false, &item),
             "honor the second Campus already in progress"
+        );
+    }
+
+    #[test]
+    fn iz_support_nudge_rewards_aqueduct_beside_industrial_zone_and_caps_cleanly() {
+        let mut g = Game::new_full(2, 24, 16, 44_341, 250, 0, false);
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.improvement = None;
+            tile.district = None;
+            tile.district_foundation = None;
+        }
+        let cid = g.found_city_for(0, (8, 8), None);
+        let iz_pos = (9, 8);
+        let near_aq = (9, 7);
+        let far_aq = (7, 8);
+        for pos in [iz_pos, near_aq, far_aq] {
+            let tiles = &mut g.cities.get_mut(&cid).unwrap().owned_tiles;
+            if !tiles.contains(&pos) {
+                tiles.push(pos);
+            }
+            g.map.tiles.get_mut(&pos).unwrap().owner_city = Some(cid);
+        }
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .districts
+            .insert(crate::name!("industrial_zone"), iz_pos);
+        g.map.tiles.get_mut(&iz_pos).unwrap().district = Some(crate::name!("industrial_zone"));
+
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let near = ai.iz_support_neighbor_adjacency_nudge(
+            &g,
+            0,
+            crate::name!("aqueduct"),
+            near_aq,
+            GrandStrategy::Science,
+        );
+        let far = ai.iz_support_neighbor_adjacency_nudge(
+            &g,
+            0,
+            crate::name!("aqueduct"),
+            far_aq,
+            GrandStrategy::Science,
+        );
+        let campus = ai.iz_support_neighbor_adjacency_nudge(
+            &g,
+            0,
+            crate::name!("campus"),
+            near_aq,
+            GrandStrategy::Science,
+        );
+        assert!(
+            near > 0.0 && near <= 24.0,
+            "Aqueduct beside IZ gets a positive bounded nudge (got {near})"
+        );
+        assert_eq!(far, 0.0, "Aqueduct away from IZ gets no nudge");
+        assert_eq!(campus, 0.0, "non-support districts get no nudge");
+
+        let legacy = AdvancedAi::legacy();
+        assert_eq!(
+            legacy.iz_support_neighbor_adjacency_nudge(
+                &g,
+                0,
+                crate::name!("aqueduct"),
+                near_aq,
+                GrandStrategy::Science,
+            ),
+            0.0,
+            "AdvancedAi::legacy() stays bit-identical"
         );
     }
 }

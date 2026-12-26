@@ -402,7 +402,11 @@ const HOST_PEACE_RETRY_TURNS: u32 = 5;
 /// were accepted, 76 of 392 without: fewer, and still one in eight. An ask the
 /// game cannot sign yet never goes out (`forget_unasked`), so a young war needs
 /// no rule of its own.
-const MAJOR_PEACE_RETRY_TURNS: u32 = 2;
+///
+/// One turn since 2026-12-25. On 600 simulated Deity maps the seat won 51.5%
+/// when a war ended on 14 of 100 turns from its tenth, and 45.7% at 8 of 100,
+/// which is what live games had with fewer asks.
+const MAJOR_PEACE_RETRY_TURNS: u32 = 1;
 
 #[derive(Default)]
 struct HostPeaceRetries {
@@ -4457,7 +4461,7 @@ fn append_next_production_hints(
             None => ai.preview_live_production_after_end_turn(planned_game, 0, cid),
         };
         let Some(item) = item else { continue };
-        let Some(name) = civ6_live_build_name(&item, planned_game) else {
+        let Some(name) = civ6_live_build_name(&item, planned_game, cid) else {
             continue;
         };
         // The hint is a CIVVIS choice that the host has not consumed yet.  Keep

@@ -392,6 +392,7 @@ impl TerrainFlagsTable {
             crate::name!("smart_materials"),
             crate::name!("predictive_systems"),
             crate::name!("mass_production"),
+            crate::name!("sanitation"),
             crate::name!("steam_power"),
             crate::name!("currency"),
             crate::name!("electricity"),
@@ -2137,6 +2138,8 @@ impl Game {
         // India's cities follow every religion with a follower, not only the
         // majority: an Amenity from each, and each one's follower belief.
         let reads_every_faith = self.gains_every_follower_belief(other);
+        // Any empire's Temple of Artemis pays the Camps of this one.
+        let temple = self.cities.temple_of_artemis();
         let cache = self.query_memo.public_city_rates.borrow();
         out_city_sigs.clear();
         self.cities.with_ids_for_owner(other, |cids| {
@@ -2150,6 +2153,7 @@ impl Game {
                 shared_h.u64(u64::from(c.id));
                 shared_h.pos(c.pos);
                 shared_h.bool(c.is_capital);
+                shared_h.u64(c.palace_key());
                 shared_h.usize(c.original_owner);
                 let mut any_reg = false;
                 let mut any_reg_power = false;
@@ -2196,12 +2200,15 @@ impl Game {
                 // Complete per-city signature: everything local to `cid` plus
                 // its per-city tile epoch, garrison flag, and touching routes.
                 let mut ch = StampMix::new(0x636c_6f63_3031);
+                ch.bool(temple.is_some());
+                ch.pos(temple.unwrap_or_default());
                 ch.u64(u64::from(c.id));
                 ch.pos(c.pos);
                 ch.u64(c.pop as i64 as u64);
                 ch.u64(c.occupied_from.map_or(u64::MAX, |o| o as u64));
                 ch.u64(c.captured_from.map_or(u64::MAX, |o| o as u64));
                 ch.bool(c.is_capital);
+                ch.u64(c.palace_key());
                 ch.usize(c.original_owner);
                 ch.usize(c.owned_tiles.len());
                 ch.bool(c.encampment_pillaged);
@@ -2509,6 +2516,9 @@ impl Game {
         cgk.u64(owner_tile_epoch);
         cgk.u64(per_city_player_stamp);
         cgk.u64(ctx.routes_stamp[other].finish());
+        let temple = self.cities.temple_of_artemis();
+        cgk.bool(temple.is_some());
+        cgk.pos(temple.unwrap_or_default());
         if need_garrison {
             cgk.u64(self.units.sight_epoch());
         }
@@ -3235,6 +3245,7 @@ impl Game {
             h.pos(city.pos);
             h.u64(city.pop as i64 as u64);
             h.bool(city.is_capital);
+            h.u64(city.palace_key());
             h.usize(city.original_owner);
             let proj_id = match city.queue.first() {
                 Some(Item::Project { project }) => project.id(),
@@ -3284,6 +3295,7 @@ impl Game {
             h.pos(source.pos);
             h.u64(source.pop as i64 as u64);
             h.bool(source.is_capital);
+            h.u64(source.palace_key());
             h.usize(source.original_owner);
             let proj_id = match source.queue.first() {
                 Some(Item::Project { project }) => project.id(),
@@ -3376,11 +3388,11 @@ impl Game {
                 }
                 if preslav {
                     ch.bool(
-                        self.city_has_building_family(city, barracks)
-                            || self.city_has_building_family(city, stable),
+                        self.city_has_active_building_family(city, barracks)
+                            || self.city_has_active_building_family(city, stable),
                     );
-                    ch.bool(self.city_has_building_family(city, armory));
-                    ch.bool(self.city_has_building_family(city, military_academy));
+                    ch.bool(self.city_has_active_building_family(city, armory));
+                    ch.bool(self.city_has_active_building_family(city, military_academy));
                 }
             }
             ch.usize(city.owned_tiles.len());
@@ -4840,6 +4852,7 @@ impl Game {
         h.pos(c.pos);
         h.u64(c.pop as i64 as u64);
         h.bool(c.is_capital);
+        h.u64(c.palace_key());
         h.usize(c.original_owner);
         h.u64(c.occupied_from.map_or(u64::MAX, |o| o as u64));
         h.bool(c.encampment_pillaged);
@@ -5052,6 +5065,10 @@ impl Game {
         if any_hidden_unit_on_own_tile || self.game_mode("monopolies") {
             return false;
         }
+        // It pays the Camps of every empire, and the view may not know of it.
+        if self.cities.temple_of_artemis() != view.cities.temple_of_artemis() {
+            return false;
+        }
         let player = &self.players[pid];
         if player.alliances.values().any(|a| a.ends > self.turn) {
             return false;
@@ -5086,12 +5103,8 @@ impl Game {
         pid: usize,
         cid: u32,
         need_route_walk: bool,
-        temple_artemis: Name,
     ) -> bool {
         let city = &self.cities[&cid];
-        if city.wonders.contains_key(&temple_artemis) {
-            return false;
-        }
         for r in &self.routes {
             if r.dest == cid && r.owner != pid {
                 return false;
@@ -5416,7 +5429,6 @@ impl Game {
                             view.query_memo.own_yields_stamp.set(kept_stamp);
                         }
                     }
-                    let temple_artemis = crate::name!("temple_artemis");
                     let can_bridge_emp = !changed_cids.is_empty()
                         && self.can_bridge_own_yields_to_view(
                             view,
@@ -5447,13 +5459,7 @@ impl Game {
                                         .is_some_and(|(k, _)| k.plans.contains_key(&cid));
                                 if same_lux
                                     && kept_ready
-                                    && self.own_city_view_equiv(
-                                        view,
-                                        pid,
-                                        cid,
-                                        need_route_walk,
-                                        temple_artemis,
-                                    )
+                                    && self.own_city_view_equiv(view, pid, cid, need_route_walk)
                                 {
                                     bridged_any_partial = true;
                                     if carry_yields {
@@ -5535,7 +5541,6 @@ impl Game {
                 }
             } else {
                 let _memo = view.query_memo();
-                let temple_artemis = crate::name!("temple_artemis");
                 let can_bridge_emp =
                     self.can_bridge_own_yields_to_view(view, pid, any_hidden_unit_on_own_tile);
                 let (view_lux_opt_pre, self_lux_pre) = if can_bridge_emp {
@@ -5567,13 +5572,7 @@ impl Game {
                                     .is_some_and(|(k, _)| k.plans.contains_key(&cid));
                             if same_lux
                                 && kept_ready
-                                && self.own_city_view_equiv(
-                                    view,
-                                    pid,
-                                    cid,
-                                    need_route_walk,
-                                    temple_artemis,
-                                )
+                                && self.own_city_view_equiv(view, pid, cid, need_route_walk)
                             {
                                 any_bridged = true;
                                 if carry_yields {
@@ -6566,58 +6565,23 @@ impl Game {
 
 fn public_city(c: &RememberedCity) -> City {
     City {
-        id: c.id,
         name: c.name.clone(),
-        owner: c.owner,
-        pos: c.pos,
         pop: c.pop,
-        food: 0.0,
-        production: 0.0,
-        production_progress: Default::default(),
-        leftover_production: 0.0,
-        strategic_resource_commitments: Default::default(),
-        border_culture: 0.0,
-        border_tiles_grown: 0,
         hp: c.hp,
-        buildings: Vec::new(),
-        products: Vec::new(),
-        building_eras: Default::default(),
-        pillaged_buildings: Default::default(),
-        ruined: Default::default(),
-        districts: Default::default(),
-        wonders: Default::default(),
         owned_tiles: vec![c.pos],
-        queue: Vec::new(),
         original_owner: c.original_owner,
         is_capital: c.is_capital,
-        struck: false,
-        extra_strikes_used: 0,
+        palace: c.palace,
         wall_hp: c.wall_hp,
         encampment_hp: c.encampment_hp,
         encampment_wall_hp: c.encampment_wall_hp,
-        encampment_struck: false,
-        encampment_extra_strikes_used: 0,
-        encampment_last_attacked: 0,
         encampment_pillaged: c.encampment_pillaged,
-        center_pillaged: false,
         defending_districts: c.defending_districts.clone(),
-        last_attacked: 0,
         pressure: c.religion.iter().map(|r| (r.clone(), 100.0)).collect(),
         atheist_pressure: 0.0,
-        loyalty: 100.0,
-        free_city_pressure: Default::default(),
         captured_from: c.captured_from,
-        religion_next_seen: None,
         occupied_from: c.occupied_from,
-        occupation_grievance: None,
-        won_in_war: false,
-        held_before: None,
-        freed_by: None,
-        asks_to_join: false,
-        refused_by: Default::default(),
-        reactor_age: 0,
-        great_person_foreign_route_gold: 0.0,
-        keepsakes: Default::default(),
+        ..City::new(c.id, c.owner, c.pos)
     }
 }
 

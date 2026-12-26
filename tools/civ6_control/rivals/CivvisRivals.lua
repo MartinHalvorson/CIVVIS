@@ -35,7 +35,10 @@ local function getSettings()
     if settings then return settings end
     local enabled = enabledVictories()
     local mode = lineup
-    if not victories[mode] and mode ~= "jack" and mode ~= "strong" and mode ~= "split" then mode = "mixed" end
+    -- ForwardSettle and JackOfAllTrades have the same deployment plan.
+    if mode == "forward" then mode = "jack" end
+    if not victories[mode] and mode ~= "jack" and mode ~= "strong" and mode ~= "split"
+        and mode ~= "foundry" then mode = "mixed" end
     local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
     local size = GameInfo.Maps[Map.GetMapSize()]
     local limit
@@ -261,11 +264,11 @@ if civvisGame then
         local ui = ExposedMembers or {}
         local govPending = order(player, turn, "choose government", ui.CivvisRivalsGovernments or function() end, id, choice.lane)
         if not govPending then
-            order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job)
+            order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job, turn)
         end
         order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support)
         order(player, turn, "favor yields", favorYields, player,
-            100 * (turn - GameConfiguration.GetStartTurn()) / getSettings().speed)
+            100 * (turn - GameConfiguration.GetStartTurn()) / getSettings().speed, choice)
     end)
     -- The completion of a world wonder is public. Its location and builder
     -- are irrelevant to this decision.

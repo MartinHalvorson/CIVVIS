@@ -16,10 +16,10 @@ impl Game {
     /// Put the finished `item` on the board. `false` when it cannot stand there now.
     pub(in crate::game) fn complete_item(&mut self, pid: usize, cid: u32, item: &Item) -> bool {
         match item {
+            Item::Unit { unit } => self.complete_unit(pid, cid, item, *unit, 0),
             Item::Formation { unit, formation } => {
-                self.complete_formation(pid, cid, item, *unit, *formation)
+                self.complete_unit(pid, cid, item, *unit, *formation)
             }
-            Item::Unit { unit } => self.complete_unit(pid, cid, item, *unit),
             Item::Building { building } => {
                 self.complete_building(pid, cid, *building);
                 true
@@ -34,7 +34,9 @@ impl Game {
 
     // ---- units
 
-    fn complete_formation(
+    /// `formation` is 0 for a single unit, 1 for a Corps or Fleet and 2 for an Army or
+    /// Armada.
+    fn complete_unit(
         &mut self,
         pid: usize,
         cid: u32,
@@ -45,61 +47,55 @@ impl Game {
         if !self.commit_unit_resource(pid, cid, item) {
             return false;
         }
-        let Some(placed) = self.place_trained_unit(cid, unit, Some(formation)) else {
-            return false;
-        };
-        self.settle_resource_commitment(cid, item);
-        self.janissary_takes_a_citizen(pid, cid, &unit);
-        self.pay_for_a_trained_unit(pid, cid, item);
-        if self.arsenal_copies(pid, unit) {
-            self.place_trained_unit(cid, unit, Some(formation));
-        }
-        if formation == 1 {
-            bump(&mut self.players[pid], "corps");
-        }
-        self.note_formation_moment(pid, placed);
-        true
-    }
-
-    fn complete_unit(&mut self, pid: usize, cid: u32, item: &Item, unit: Name) -> bool {
-        if !self.commit_unit_resource(pid, cid, item) {
-            return false;
-        }
         if unit == "spy" {
             self.grant_spy(pid, cid);
             return true;
         }
-        let Some(placed) = self.place_trained_unit(cid, unit, None) else {
+        let Some(placed) = self.place_city_unit(cid, unit) else {
             return false;
         };
         self.settle_resource_commitment(cid, item);
+        self.finish_new_unit(pid, cid, placed, formation);
+        let class = self.rules.units[unit].class.as_str();
+        if matches!(class, "military" | "support") {
+            self.pay_for_a_trained_unit(pid, cid, item);
+        }
+        let single = formation == 0;
+        if (single && self.has_scythian_training_copy(pid, unit)) || self.arsenal_copies(pid, unit)
+        {
+            if let Some(copy) = self.place_city_unit(cid, unit) {
+                self.set_unit_formation(copy, formation);
+                self.apply_training_district_effects(cid, copy);
+            }
+        }
+        true
+    }
+
+    /// What a unit that `cid` has just trained or sold gets from the city, what it takes
+    /// along, and where it is counted.
+    pub(in crate::game) fn finish_new_unit(
+        &mut self,
+        pid: usize,
+        cid: u32,
+        uid: u32,
+        formation: u8,
+    ) {
+        self.set_unit_formation(uid, formation);
+        self.apply_training_district_effects(cid, uid);
+        let unit = self.units[&uid].kind;
         if unit == "builder" {
             let charges = self.governor_effect(pid, cid, crate::name!("builder_charges")) as i32;
-            self.units.get_mut(&placed).unwrap().charges += charges;
+            self.units.get_mut(&uid).unwrap().charges += charges;
         }
         if unit == "settler" && self.settler_consumes_population(pid, cid) {
             self.cities.get_mut(&cid).unwrap().pop -= 1;
         }
         self.janissary_takes_a_citizen(pid, cid, &unit);
         bump(&mut self.players[pid], &format!("trained:{unit}"));
-        let class = self.rules.units[unit].class.as_str();
-        if matches!(class, "military" | "support") {
-            self.pay_for_a_trained_unit(pid, cid, item);
+        if formation == 1 {
+            bump(&mut self.players[pid], "corps");
         }
-        if self.has_scythian_training_copy(pid, unit) || self.arsenal_copies(pid, unit) {
-            self.place_trained_unit(cid, unit, None);
-        }
-        true
-    }
-
-    /// Place a unit at the city that trained it, with what the city's buildings teach.
-    fn place_trained_unit(&mut self, cid: u32, unit: Name, formation: Option<u8>) -> Option<u32> {
-        let placed = self.place_city_unit(cid, unit)?;
-        if let Some(formation) = formation {
-            self.set_unit_formation(placed, formation);
-        }
-        self.apply_training_district_effects(cid, placed);
-        Some(placed)
+        self.note_formation_moment(pid, uid);
     }
 
     /// The strategic resource held back for `item` is spent.
@@ -391,7 +387,7 @@ impl Game {
             }
             self.note_project_founded_moment(pid, &project);
         }
-        for (kind, points) in self.project_completion_gpp_awards(pid, cid, &project) {
+        for (kind, points) in self.project_completion_gpp_awards(pid, &project) {
             *self.players[pid].gpp.entry(kind).or_insert(0.0) += points;
         }
         for (name, amount) in &spec.effects {
@@ -417,6 +413,7 @@ impl Game {
                 player.co2_emissions -= 1_000.0 * effect("co2_recaptured");
                 player.diplomatic_favor += effect("diplomatic_favor");
             }
+            "cothon_capital_move" => self.move_the_palace_to(cid),
             "launch_earth_satellite" => self.show_the_world(pid),
             "launch_moon_landing" => self.moon_landing_inspires(pid),
             "exoplanet_expedition" => {

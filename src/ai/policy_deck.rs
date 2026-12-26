@@ -1161,6 +1161,46 @@ impl ReadingParts {
     }
 }
 
+/// What each of `cards` is worth to `pid`'s empire beside the deck it holds now,
+/// as [`revise_policy_deck`] measures it.
+pub(super) fn measured_worth(
+    g: &mut Game,
+    pid: usize,
+    w: &Weights,
+    net_maintenance: bool,
+    player_income: bool,
+    cards: &[Name],
+) -> Vec<(Name, f64)> {
+    let candidates: Vec<(usize, String, Name)> =
+        cards.iter().map(|&card| (0, String::new(), card)).collect();
+    g.keeping_yields_across(|g| {
+        let parts = ReadingParts::build(g, pid, w, net_maintenance, player_income);
+        let current = parts.reading(w);
+        let (index, compiled) = CandidateEffectIndex::build(&g.rules, &candidates);
+        let compiled_parts = CompiledReadingParts::build(&parts, &index);
+        let mut stages = Vec::with_capacity(parts.cities.len());
+        candidates
+            .iter()
+            .zip(&compiled)
+            .map(|(candidate, compiled)| {
+                let (worth, ..) = policy_card_score_by_parts_compiled(
+                    g,
+                    pid,
+                    w,
+                    candidate,
+                    compiled,
+                    &parts,
+                    &compiled_parts,
+                    current,
+                    net_maintenance,
+                    &mut stages,
+                );
+                (candidate.2, worth)
+            })
+            .collect()
+    })
+}
+
 /// [`policy_card_score`] for a review that took [`ReadingParts`].
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
