@@ -12,7 +12,7 @@
 //!   an operation that succeeds brings what the city makes that turn in Science,
 //!   Culture and Faith, and Defensive Tactics brings a Spy and room for it.
 //!
-//! `docs/FIDELITY.md`, "Four leaders only a live game meets", has the logs.
+//! `docs/FIDELITY.md`, "Five leaders only a live game meets", has the logs.
 
 use super::*;
 
