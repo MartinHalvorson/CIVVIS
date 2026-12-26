@@ -2147,9 +2147,9 @@ impl Game {
             .rules
             .resources
             .iter()
-            .filter(|(_, spec)| {
+            .filter(|(name, spec)| {
                 matches!(spec.class.as_str(), "luxury" | "strategic")
-                    && self.unlocked(viewer, &spec.tech, &spec.civic)
+                    && self.resource_visible_to(viewer, **name)
             })
             .map(|(name, spec)| (*name, spec))
             .collect();
@@ -2188,7 +2188,7 @@ impl Game {
         for partner in partners {
             let partner_holdings = self.holdings(partner);
             for (&(resource, spec), &held) in resources.iter().zip(&viewer_holds) {
-                if !self.unlocked(partner, &spec.tech, &spec.civic) {
+                if !self.resource_visible_to(partner, resource) {
                     continue;
                 }
                 let class = spec.class.as_str();
