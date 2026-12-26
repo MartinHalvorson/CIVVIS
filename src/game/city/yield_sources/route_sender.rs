@@ -198,7 +198,7 @@ impl<'a> RouteSender<'a> {
             .get_or_init(|| game.trading_post_route_ctx(owner));
         route.gold += game.trading_post_route_gold_with_ctx(owner, self.city, dest, *posts);
         if self.suzerain_of & CS_BONUS_HUNZA != 0 {
-            route.gold += (game.wdist(self.city.pos, dest.pos) / 5) as f64;
+            route.gold += (game.route_length(owner, self.city, dest) / 5) as f64;
         }
         route.add(*self.everywhere.get_or_init(|| self.adds_everywhere()));
         if domestic {

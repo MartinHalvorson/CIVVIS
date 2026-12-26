@@ -4511,8 +4511,32 @@ Read against the shipped rows on 2026-11-09.
 | Foreign Ministry | "City State units gain +4 Combat Strength if you are the City State's Suzerain (including Leveraged Units)", two rows | levied units only |
 
 Still to verify from this audit: the levy price, Jerusalem's Holy Sites, Tamar's
-and Hammurabi's Envoys, Cardiff's Power, and the Wolin, Vatican, Bandar Brunei,
-Auckland, Hunza and Mogadishu rows.
+and Hammurabi's Envoys, and Cardiff's Power.
+
+## What a Suzerain is paid, measured (2026-12-26)
+
+Every shipped row of every city-state was set beside CIVVIS, 197 in all. Those that
+pay a number were then looked for in the logs: the same Trade Route or city the turn
+before and the turn after our seat gained or lost the city-state.
+
+| City-state | The game | Logged | CIVVIS had |
+|---|---|---|---|
+| Vilnius | World Congress Sovereignty B does not touch it: its three rows ask for a Suzerain and an Alliance, never for `PLAYER_IS_SUZERAIN_BONUS_ENABLED` | - | switched off |
+| Wolin | 25% of the dead unit's Strength as it stands (`0xba8078`): a Corps' 10 counts, and a unit at sea has its embarked strength. Cut to a whole number before the game's speed and after | 42 of 42 kills, 8 of them of a Corps; nothing for 106 Barbarians | the unit's row, uncut |
+| Hunza | 1 Gold for every 5 tiles of the way, the first tile counted | the line plus one in 240 of 326, more in 85 where the road bends, less in 1 | every 5 of the line between the cities |
+| Ayutthaya | a tenth of the price as asked: a Granary 3.2 on Online | 8 of 9 Granaries on quiet turns | 3.25 |
+| Vatican City | the faith you founded, or that of more than half your cities; a city that Citadel of God shields takes none | library, `0x9fb1c0` | the faith of the largest city, shielded or not |
+| Bandar Brunei | 1 Gold for each foreign Trading Post on the way | 666 of 727 | the same |
+| Kumasi | 2 Culture and 1 Gold for each specialty district, city-states only | 109 of 115 to a city-state, nothing at home or to a major in 127 of 143 | the same |
+| Singapore | 2 Production for each civilization a city trades with, not each route | two civilizations by three routes 4, one by four routes 2 | the same |
+| Venice | Gold abroad only | nothing at home in 153 | the same |
+| Chinguetti | Faith at home and abroad | Faith alone in 166 of the 176 that changed | the same |
+
+- The rest of the Bandar Brunei and Kumasi rows fall on turns when something else
+  about the route changed too.
+- 🟡 A Great Person has no place on the map in a simulated game, so the largest city
+  stands in for where Vatican City's pressure starts.
+- 🟡 Fez is read from its row and text alone.
 
 ## Resolved: a city-state weighed nothing for itself
 
@@ -4677,7 +4701,8 @@ Read in the game's own library, and compared with the host's pressure rows.
 | Moksha's Bishop, +100% | the pressure of the city | that of its Trade Routes too |
 | Citadel of God, its owner founded no religion | stops nothing | stopped every faith |
 | Citadel of God and a theological kill | the owner's faith never loses there and no other gains | the kill changed nothing there |
-| Citadel of God and a Missionary, a Great Person's burst or an Emergency's | not stopped | stopped |
+| Citadel of God and a Missionary or an Emergency's burst | not stopped | stopped |
+| Citadel of God and a Great Person under Vatican City | stopped, by the function of a theological kill | stopped, then from 2026-12-25 to 12-26 not stopped |
 
 - **Itinerant Preachers.** Cities of ours whose only seen source stood 11 to 13 plots
   away. A source of the founder's added pressure in 80 of 80 turns (5 games). One of

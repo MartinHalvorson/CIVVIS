@@ -21,6 +21,11 @@ use super::*;
 /// `LEVY_MILITARY_TURN_DURATION`, at Standard speed.
 const LEVY_TURNS: u32 = 30;
 
+/// The city-state whose bonus Sovereignty B leaves alone. Every other one asks
+/// for `PLAYER_IS_SUZERAIN_BONUS_ENABLED`, which is what the resolution turns
+/// off; the three rows of Vilnius ask for a Suzerain and an Alliance only.
+const KEEPS_ITS_BONUS: &str = "Vilnius";
+
 struct CsKindMasksEntry {
     rules_weak: Weak<crate::rules::Rules>,
     minor_alive_mask: u64,
@@ -771,6 +776,7 @@ impl Game {
             return false;
         };
         self.active_congress_effects.is_empty()
+            || city_state == KEEPS_ITS_BONUS
             || !self.congress_effect_active("sovereignty", "B", kind)
     }
 

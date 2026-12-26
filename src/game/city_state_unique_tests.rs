@@ -2483,10 +2483,10 @@ fn wolin_pays_the_great_person_of_the_killers_own_class() {
 
     // A land unit that sinks a ship earns General points.
     game.record_kill(0, Some("warrior"), &galley);
+    let paid = |game: &Game, strength: f64| game.one_time_yield((strength * 0.25).floor());
     assert_close(
         points(&game, "general"),
-        game.game_speed
-            .scale(game.rules.units["galley"].strength * 0.25),
+        paid(&game, game.rules.units["galley"].strength),
     );
     assert_close(points(&game, "admiral"), 0.0);
 
@@ -2495,10 +2495,26 @@ fn wolin_pays_the_great_person_of_the_killers_own_class() {
     game.record_kill(0, Some("galley"), &warrior);
     assert_close(
         points(&game, "admiral"),
-        game.game_speed
-            .scale(game.rules.units["warrior"].strength * 0.25),
+        paid(&game, game.rules.units["warrior"].strength),
     );
     assert_close(points(&game, "general"), 0.0);
+
+    // Logged on Online: a Cuirassier paid 8 and a Corps of them 9, a Corps of
+    // Ironclads 10 and one of Crossbowmen 5.
+    game.game_speed = GameSpeed::Online;
+    for (kind, formation, points_paid) in [
+        ("cuirassier", 0, 8.0),
+        ("cuirassier", 1, 9.0),
+        ("ironclad", 1, 10.0),
+        ("crossbowman", 1, 5.0),
+    ] {
+        game.players[0].gpp.clear();
+        let mut killed = warrior.clone();
+        killed.kind = Name::new(kind);
+        killed.formation = formation;
+        game.record_kill(0, Some("warrior"), &killed);
+        assert_close(points(&game, "general"), points_paid);
+    }
 
     // Aircraft, carriers and the Giant Death Robot are on neither list.
     game.players[0].gpp.clear();
@@ -2674,4 +2690,124 @@ fn johannesburg_counts_improved_resources_and_not_the_one_under_the_city() {
     tile.resource = Some(crate::name!("wheat"));
     tile.improvement = Some(crate::name!("farm"));
     assert_eq!(paid(&game), none + 1.0);
+}
+
+#[test]
+fn sovereignty_silences_every_cultural_city_state_but_vilnius() {
+    let (mut game, _) = game_with_capitals(2, 89_122);
+    let minor = add_city_state(&mut game, "Kumasi");
+    make_suzerain(&mut game, 0, minor);
+    game.active_congress_effects.push(CongressEffect {
+        resolution: "sovereignty".to_string(),
+        outcome: "B".to_string(),
+        target: "cultural".to_string(),
+        expires: game.turn + 1,
+    });
+    assert_eq!(game.cs_type("Kumasi"), game.cs_type("Vilnius"));
+    assert!(!game.grants_city_state_unique_bonus(0, "Kumasi"));
+    game.players[minor].civ = "Vilnius".to_string();
+    assert!(
+        game.grants_city_state_unique_bonus(0, "Vilnius"),
+        "its rows never ask whether the bonus is switched on"
+    );
+}
+
+#[test]
+fn hunza_counts_the_tiles_of_the_way_and_not_the_line() {
+    let (mut game, cities) = game_with_capitals(2, 89_123);
+    let minor = add_city_state(&mut game, "Hattusa");
+    make_suzerain(&mut game, 0, minor);
+    let (origin, dest) = (cities[0], cities[1]);
+    let route = TradeRoute {
+        owner: 0,
+        origin,
+        dest,
+        ends: game.turn + 20,
+    };
+    game.routes.push(route.clone());
+    let there = game.cities[&dest].pos;
+    let mut added = |steps: usize| {
+        game.route_ways = vec![RouteWay {
+            origin,
+            dest,
+            share: 0,
+            tiles: vec![there; steps],
+        }];
+        game.players[minor].civ = "Hattusa".to_string();
+        let without = game.whole_route_yields(&route).gold;
+        game.players[minor].civ = "Hunza".to_string();
+        game.whole_route_yields(&route).gold - without
+    };
+    // The tile the route starts on is one of the five.
+    assert_close(added(3), 0.0);
+    assert_close(added(4), 1.0);
+    assert_close(added(8), 1.0);
+    assert_close(added(9), 2.0);
+}
+
+#[test]
+fn ayutthaya_pays_a_tenth_of_the_price_as_it_is_asked() {
+    let (mut game, _) = game_with_capitals(1, 89_124);
+    let minor = add_city_state(&mut game, "Ayutthaya");
+    make_suzerain(&mut game, 0, minor);
+    game.game_speed = GameSpeed::Online;
+    let before = game.players[0].civic_overflow;
+    // 65 at Standard speed, 32 on Online.
+    game.note_building_completed_moments(0, "granary");
+    assert_close(game.players[0].civic_overflow - before, 3.2);
+}
+
+#[test]
+fn vatican_city_spreads_the_faith_of_most_of_the_empire() {
+    let (mut game, cities) = game_with_capitals(2, 89_125);
+    let home = game.cities[&cities[0]].pos;
+    let minor = add_city_state(&mut game, "Vatican City");
+    make_suzerain(&mut game, 0, minor);
+    let mut near = Vec::new();
+    for _ in 0..2 {
+        let site = game
+            .wdisk(home, 9)
+            .into_iter()
+            .find(|&position| {
+                game.map.get(position).is_some_and(|tile| {
+                    tile.owner_city.is_none()
+                        && game.rules.is_passable(tile)
+                        && !game.rules.is_water(tile)
+                }) && game
+                    .cities
+                    .values()
+                    .all(|city| game.wdist(city.pos, position) >= 4)
+            })
+            .expect("room for two more cities near the capital");
+        near.push(game.found_city_for(0, site, None));
+    }
+    let faith = |game: &mut Game, city: u32, religion: &str| {
+        game.cities.get_mut(&city).unwrap().pressure =
+            BTreeMap::from([(religion.to_string(), 1_000.0)]);
+        game.cities.get_mut(&city).unwrap().pop = 5;
+    };
+    game.cities.get_mut(&cities[0]).unwrap().pop = 9;
+    faith(&mut game, cities[0], "Theirs");
+    game.cities.get_mut(&cities[0]).unwrap().pop = 9;
+    for &city in &near {
+        faith(&mut game, city, "Ours");
+    }
+    let held = |game: &Game, city: u32, religion: &str| {
+        let pressure = &game.cities[&city].pressure;
+        pressure.get(religion).copied().unwrap_or(0.0)
+    };
+
+    // The largest city follows another faith than the other two.
+    let mut spread = game.clone();
+    spread.vatican_great_person_pressure(0);
+    assert_close(held(&spread, near[0], "Ours"), 1_400.0);
+    assert_close(held(&spread, cities[0], "Ours"), 400.0);
+    assert_close(held(&spread, cities[0], "Theirs"), 1_000.0);
+
+    // Without a faith in more than half the cities there is none to spread.
+    let mut split = game.clone();
+    split.cities.get_mut(&near[1]).unwrap().pressure.clear();
+    split.vatican_great_person_pressure(0);
+    assert_close(held(&split, near[0], "Ours"), 1_000.0);
+    assert_close(held(&split, cities[0], "Theirs"), 1_000.0);
 }
