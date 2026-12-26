@@ -24,6 +24,11 @@
 //! variant: 302 of 320 ended, half of them within 151 turns. Before, with
 //! Emergencies still putting their members at peace, 28 of 160 did.
 //!
+//! Since the survivor has to own every city (2026-12-26): 279 of 280 worlds
+//! ended within 500 turns, on continents, islands, in duels and with 12
+//! city-states, and an even duel without uranium after 1,793. From the fall of
+//! the last rival it took 10 turns in the middle and 74 at most.
+//!
 //! Tried and dropped, each worse than without it: turning Production into Gold
 //! before the treasury empties, city queues cleared of all peacetime
 //! buildings, and holding a device until four soldiers stand by. A survivor
