@@ -1,0 +1,32 @@
+-- Loaded in the Solo UI context. Keep one code image and one set of
+-- read-only data pages, even when several CIVVIS players take turns.
+do
+    function M.step(m,n)
+        local left = m.fuel-n
+        if left <= 0 then
+            left = 1024
+            if m.tick then m.tick() end
+        end
+        m.fuel = left
+    end
+    function M.indirect(idx,signature)
+        if signatures[idx] ~= signature then error("planner indirect call mismatch") end
+        return F[targets[idx]]
+    end
+    local function decide(self,request,tick)
+        local m = self.memory
+        m.tick = tick
+        local len = #request
+        local ptr = F[exports.input](m,len)
+        M.write(m,ptr,request)
+        local output = F[exports.decide](m,len)
+        local result = M.read(m,output,F[exports.output_len](m))
+        m.tick = nil
+        return result
+    end
+    function image.new(seat)
+        local m = M.new()
+        globals(m)
+        return {seat=seat, memory=m, decide=decide}
+    end
+end
