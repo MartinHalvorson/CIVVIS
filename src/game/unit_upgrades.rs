@@ -437,7 +437,7 @@ impl Game {
         let class = self.rules.units[&target].promotion_class.clone();
         let charges = self.rules.units[&target].charges;
         let resource = self.rules.units[&target].requires_resource;
-        let promoted = self.kind_starts_promoted(target);
+        let promoted = self.kind_starts_promoted(&target);
         self.players[pid].gold -= gold;
         if let Some(resource) = resource {
             if resources > 0.0 {
