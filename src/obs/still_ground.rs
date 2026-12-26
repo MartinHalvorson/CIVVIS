@@ -59,6 +59,8 @@ impl StillGround {
                 && last.world_era == g.world_era
                 && last.revealed == *revealed
                 && last.marks.len() == tiles.len()
+                // A board that mirrors a real game is told things from outside.
+                && g.observed_leader_types.is_empty()
                 && g.observed_tile_yield_adjustments.is_empty()
                 && g.observed_appeal.is_empty();
             same_world.then(|| g.map.tiles.single_writes_since_state(last.map))?
