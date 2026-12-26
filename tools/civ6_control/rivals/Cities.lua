@@ -176,6 +176,24 @@ local function canWait(hash, atWar)
     return row ~= nil and not atWar and (row.Combat or 0) > 0
 end
 
+-- In a major war an unfinished first wall can be the difference between
+-- holding the city and losing both the wall and the school. Leave it on
+-- the queue if it has started and the banner says three turns or less.
+-- The banner includes bonuses to wall production that GetYield misses.
+local function finishWalls(city, queue, current, atWar)
+    if not atWar or not current or current == 0 then return false end
+    local walls = GameInfo.Buildings.BUILDING_WALLS
+    if not walls or current ~= walls.Hash then return false end
+    local made = read(queue, "GetBuildingProgress", 0, walls.Index)
+    local cost = read(queue, "GetBuildingCost", 0, walls.Index)
+    if made <= 0 or cost <= made then return false end
+    local left = read(queue, "GetTurnsLeft", nil, walls.BuildingType)
+    if left ~= nil then return left > 0 and left <= 3 end
+    local production = GameInfo.Yields and GameInfo.Yields.YIELD_PRODUCTION
+    local pace = production and read(city, "GetYield", 0, production.Index)
+    return pace and cost - made <= 3 * pace
+end
+
 -- A completed but pillaged Spaceport needs work before it can launch.
 -- For a district the city already has, the production panel checks whether
 -- work can start now and whether the location is flooded. It keeps the plot
@@ -751,6 +769,9 @@ local function directCities(id, lane, job, support)
             end
         end
         local here = city:GetID() == site
+        if not here and not ports[city:GetID()] and finishWalls(city, queue, current, atWar) then
+            taken[city:GetID()] = true
+        end
         local unit = here and current and GameInfo.Units[current]
         local others = unit and (unit.UnitType == "UNIT_BUILDER" or unit.UnitType == "UNIT_MILITARY_ENGINEER")
         if not order and not guard and not taken[city:GetID()] and (idle or others or canWait(current, atWar)) then
