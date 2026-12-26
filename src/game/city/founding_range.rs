@@ -15,9 +15,10 @@ use std::sync::Arc;
 #[cfg(test)]
 mod tests;
 
-const WATER: u8 = 0;
-const LAND: u8 = 1;
-const UNSEEN: u8 = 2;
+/// The lower bit says ground, or what may be ground. The upper says unseen.
+const WATER: u8 = 0b00;
+const LAND: u8 = 0b01;
+const UNSEEN: u8 = 0b11;
 
 /// Reachability by a Settler would give both false positives (mountains)
 /// and false negatives (embarkation). Only water divides the land. Treat
@@ -32,13 +33,38 @@ fn land(terrain: &MovementTables, tile: &Tile) -> u8 {
     }
 }
 
+/// What each tile of a map is ([`land`]), 64 tiles to an entry: their lower
+/// bits, then their upper ones. A map is compared with every one kept.
+#[derive(Clone, PartialEq)]
+struct Shores(Vec<[u64; 2]>);
+
+impl Shores {
+    fn of<T>(tiles: &[T], land: impl Fn(&T) -> u8) -> Self {
+        let run = |tiles: &[T]| {
+            tiles
+                .iter()
+                .enumerate()
+                .fold([0, 0], |[ground, unseen], (at, tile)| {
+                    let land = u64::from(land(tile));
+                    [ground | (land & 1) << at, unseen | (land >> 1) << at]
+                })
+        };
+        Self(tiles.chunks(64).map(run).collect())
+    }
+
+    fn at(&self, index: usize) -> u8 {
+        let [ground, unseen] = self.0[index / 64].map(|bits| (bits >> (index % 64) & 1) as u8);
+        ground | unseen << 1
+    }
+}
+
 /// One division of a map into land areas. Every view of a game asks for its
 /// own, so the last few are kept: a view mostly shows the same land as before,
 /// or the same land with more of it revealed.
 struct Flood {
     layout: Arc<Vec<u32>>,
     topology: Topology,
-    land: Vec<u8>,
+    land: Shores,
     /// Zero for water only: unseen ground belongs to the area it may join.
     areas: Vec<u32>,
     /// `areas`, with zero for unseen ground too.
@@ -50,10 +76,6 @@ struct Flood {
 
 /// Room for every major's view and the board itself, on each thread.
 const FLOODS_KEPT: usize = 16;
-
-/// Tiles compared at a time: few enough to count in one byte, which lets the
-/// compiler compare many at once.
-const RUN: usize = 128;
 
 thread_local! {
     /// The most recently used last.
@@ -81,14 +103,14 @@ impl FoundingSpacing {
 }
 
 impl Flood {
-    fn new(map: &WorldMap, land: Vec<u8>, areas: Vec<u32>) -> Self {
+    fn new(map: &WorldMap, land: Shores, areas: Vec<u32>) -> Self {
         static NEXT_STAMP: AtomicU64 = AtomicU64::new(1);
         // Unknowns joined any land on either side in the flood, but cannot
         // themselves be the endpoint of a confirmed crossing.
-        let labels = land
+        let labels = areas
             .iter()
-            .zip(&areas)
-            .map(|(&kind, &area)| if kind == LAND { area } else { 0 })
+            .enumerate()
+            .map(|(at, &area)| if land.at(at) == LAND { area } else { 0 })
             .collect();
         Self {
             layout: Arc::clone(map.tiles.slot_arc()),
@@ -100,15 +122,23 @@ impl Flood {
         }
     }
 
-    fn of(g: &Game, land: Vec<u8>) -> Arc<Self> {
+    fn of(g: &Game, land: Shores) -> Arc<Self> {
         let map = &g.map;
         FLOODS.with_borrow_mut(|kept| {
-            let nearest = kept
-                .iter()
-                .enumerate()
-                .filter(|(_, flood)| flood.lies_on(map))
-                .filter_map(|(at, flood)| Some((flood.changes_to(&land)?, at)))
-                .min();
+            // The oldest of those that differ least. No two are the same.
+            let mut nearest: Option<(usize, usize)> = None;
+            for (at, flood) in kept.iter().enumerate().rev() {
+                let changes = flood.lies_on(map).then(|| flood.changes_to(&land));
+                let Some(changes) = changes.flatten() else {
+                    continue;
+                };
+                if nearest.is_none_or(|(fewest, _)| changes <= fewest) {
+                    nearest = Some((changes, at));
+                }
+                if changes == 0 {
+                    break;
+                }
+            }
             let flood = if let Some((0, at)) = nearest {
                 kept.remove(at)
             } else {
@@ -120,7 +150,10 @@ impl Flood {
                         kept.remove(at);
                         areas
                     }
-                    None => g.label_routing_zones(&land),
+                    None => {
+                        let ground: Vec<u8> = (0..map.tiles.len()).map(|at| land.at(at)).collect();
+                        g.label_routing_zones(&ground)
+                    }
                 };
                 Arc::new(Self::new(map, land, areas))
             };
@@ -140,18 +173,13 @@ impl Flood {
 
     /// How many tiles differ from `land`. `None` when water has become
     /// ground, which can join areas this flood keeps apart.
-    fn changes_to(&self, land: &[u8]) -> Option<usize> {
+    fn changes_to(&self, land: &Shores) -> Option<usize> {
         let mut changed = 0;
-        for (old, new) in self.land.chunks(RUN).zip(land.chunks(RUN)) {
-            let (mut differ, mut raised) = (0u8, false);
-            for (&old, &new) in old.iter().zip(new) {
-                differ += u8::from(old != new);
-                raised |= old == WATER && new != WATER;
-            }
-            if raised {
+        for (old, new) in self.land.0.iter().zip(&land.0) {
+            if new[0] & !old[0] != 0 {
                 return None;
             }
-            changed += usize::from(differ);
+            changed += ((old[0] ^ new[0]) | (old[1] ^ new[1])).count_ones() as usize;
         }
         Some(changed)
     }
@@ -160,20 +188,17 @@ impl Flood {
     /// its area. Ground that turns out to be water leaves the rest of its area
     /// in one piece when the ground around it still touches; otherwise only a
     /// new flood can tell, and this is `None`.
-    fn revealed(&self, map: &WorldMap, land: &[u8]) -> Option<Vec<u32>> {
+    fn revealed(&self, map: &WorldMap, land: &Shores) -> Option<Vec<u32>> {
         let mut areas = self.areas.clone();
-        for (run, (old, new)) in self.land.chunks(RUN).zip(land.chunks(RUN)).enumerate() {
-            if old == new {
-                continue;
-            }
-            for (at, (&old, &new)) in old.iter().zip(new).enumerate() {
-                let index = run * RUN + at;
-                if old != new && new == WATER {
-                    if !still_touches_around(map, &areas, index) {
-                        return None;
-                    }
-                    areas[index] = 0;
+        for (run, (old, new)) in self.land.0.iter().zip(&land.0).enumerate() {
+            let mut flooded = old[0] & !new[0];
+            while flooded != 0 {
+                let index = run * 64 + flooded.trailing_zeros() as usize;
+                flooded &= flooded - 1;
+                if !still_touches_around(map, &areas, index) {
+                    return None;
                 }
+                areas[index] = 0;
             }
         }
         Some(areas)
@@ -208,10 +233,10 @@ fn still_touches_around(map: &WorldMap, areas: &[u32], index: usize) -> bool {
 impl LandAreas {
     fn new(g: &Game) -> Self {
         let terrain = g.movement_tables();
-        let tiles = g.map.tiles.values();
+        let tiles = g.map.tiles.values().as_slice();
         Self {
             rules: Arc::clone(&g.rules),
-            flood: Flood::of(g, tiles.map(|tile| land(terrain, tile)).collect()),
+            flood: Flood::of(g, Shores::of(tiles, |tile| land(terrain, tile))),
         }
     }
 
@@ -229,7 +254,7 @@ impl LandAreas {
         let tiles = grid.values().as_slice();
         writes.iter().all(|&(_, _, pos)| {
             pos.and_then(|pos| grid.index_of(pos))
-                .is_some_and(|i| self.flood.land[i] == land(terrain, &tiles[i]))
+                .is_some_and(|i| self.flood.land.at(i) == land(terrain, &tiles[i]))
         })
     }
 }

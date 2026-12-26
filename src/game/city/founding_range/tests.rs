@@ -102,6 +102,10 @@ fn land_going_around_the_bay_counts_even_across_the_wrap() {
     assert!(!game.founding_conflict(a, b));
 }
 
+fn shores(land: &[u8]) -> Shores {
+    Shores::of(land, |land| *land)
+}
+
 /// Whether two divisions of one map put the same tiles together.
 fn same_areas(a: &[u32], b: &[u32]) -> bool {
     let mut pairs = std::collections::BTreeSet::new();
@@ -126,18 +130,22 @@ fn areas_kept_while_ground_is_revealed_match_a_new_flood() {
         let truth: Vec<u8> = (0..game.map.tiles.len())
             .map(|_| if next(5) < 3 { LAND } else { WATER })
             .collect();
-        let mut flood = Flood::of(&game, vec![UNSEEN; truth.len()]);
+        let mut seen = vec![UNSEEN; truth.len()];
+        let mut flood = Flood::of(&game, shores(&seen));
         let (mut kept, mut flooded) = (0, 0);
-        while flood.land != truth {
-            let mut land = flood.land.clone();
+        while seen != truth {
+            let before = seen.clone();
             for _ in 0..3 {
                 let at = next(truth.len());
-                land[at] = truth[at];
+                seen[at] = truth[at];
             }
-            if flood.changes_to(&land).unwrap() == 0 {
+            let land = shores(&seen);
+            let changes = before.iter().zip(&seen).filter(|(a, b)| a != b).count();
+            assert_eq!(flood.changes_to(&land), Some(changes));
+            if changes == 0 {
                 continue;
             }
-            let fresh = game.label_routing_zones(&land);
+            let fresh = game.label_routing_zones(&seen);
             match flood.revealed(&game.map, &land) {
                 Some(areas) => {
                     kept += 1;
@@ -148,8 +156,9 @@ fn areas_kept_while_ground_is_revealed_match_a_new_flood() {
             flood = Flood::of(&game, land);
             assert!(same_areas(&flood.areas, &fresh));
             for (index, &label) in flood.labels.iter().enumerate() {
-                let seen = flood.land[index] == LAND;
-                assert_eq!(label, if seen { flood.areas[index] } else { 0 });
+                assert_eq!(flood.land.at(index), seen[index]);
+                let land = seen[index] == LAND;
+                assert_eq!(label, if land { flood.areas[index] } else { 0 });
             }
         }
         assert!(kept > 50 && flooded > 5, "{kept} kept, {flooded} flooded");
@@ -176,9 +185,9 @@ fn a_view_of_the_same_land_shares_its_areas_on_a_globe_too() {
 fn ground_rising_from_the_water_is_flooded_again() {
     let mut game = channel();
     game.map = WorldMap::globe(6);
-    let dry = Flood::of(&game, vec![WATER; game.map.tiles.len()]);
-    let mut land = dry.land.clone();
+    let mut land = vec![WATER; game.map.tiles.len()];
+    let dry = Flood::of(&game, shores(&land));
     land[7] = LAND;
-    assert!(dry.changes_to(&land).is_none());
-    assert_ne!(Flood::of(&game, land).areas[7], 0);
+    assert!(dry.changes_to(&shores(&land)).is_none());
+    assert_ne!(Flood::of(&game, shores(&land)).areas[7], 0);
 }
