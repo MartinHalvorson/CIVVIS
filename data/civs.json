@@ -212,7 +212,7 @@
   "Maya": {
     "leader": "Lady Six Sky",
     "ability": "mayab",
-    "note": "Mayab: Fresh water and the coast give no Housing. Each Farm gives twice the usual Housing, +1 Gold, and +1 Production for each Observatory beside it. A city has +1 Amenity for each Luxury beside its City Center.\nIx Mutal Ajaw: Cities within 6 tiles of the Capital start with a Builder and make 10% more of every yield; cities farther away make 15% less. Units within 6 tiles of the Capital have +5 Combat Strength.",
+    "note": "Mayab: Fresh water and the coast give no Housing. Each Farm gives +1 more Housing, +1 Gold, and +1 Production for each Observatory beside it. A city has +1 Amenity for each Luxury beside its City Center.\nIx Mutal Ajaw: Cities within 6 tiles of the Capital start with a Builder and make 10% more of every yield; cities farther away make 15% less. Units within 6 tiles of the Capital have +5 Combat Strength.",
     "agenda": "solitary_observer",
     "traits": [
       "science_major_civ"

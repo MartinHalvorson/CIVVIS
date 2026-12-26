@@ -295,11 +295,6 @@ impl Game {
                 }
             }
         }
-        if let Item::Building { building } = item {
-            if self.congress_effect_active("global_energy_treaty", "B", building) {
-                cost *= 0.5;
-            }
-        }
         cost
     }
 

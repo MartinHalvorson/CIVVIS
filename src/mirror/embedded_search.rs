@@ -47,10 +47,8 @@ impl Recent {
         needle: &str,
         out: &mut Vec<Range>,
     ) -> usize {
-        // Seven bytes always include a whole aligned four-byte word. We also
-        // index the two shorter literals repeatedly requested on every board.
-        let short = matches!(needle, "\"seat\"" | "\"gp\"");
-        if (needle.len() < 7 && !short) || needle.as_bytes().contains(&b'\n') {
+        // Seven bytes always include a whole aligned four-byte word.
+        if needle.len() < WHOLE || needle.as_bytes().contains(&b'\n') {
             return line_hits(raw, from, needle, out);
         }
         for frame in &self.frames {
@@ -69,21 +67,46 @@ impl Recent {
     }
 }
 
+/// A run of this many bytes holds a whole word of the text wherever it lies.
+const WHOLE: usize = 7;
+
+/// Words are told apart by their remainder. Lua has no cheaper mixing step.
+const BUCKETS: usize = 16381;
+
 #[derive(Default)]
 struct Frame {
     start: usize,
     end: usize,
+    /// Where the first indexed word begins, at most three bytes after `start`.
+    words: usize,
     // One link per aligned word. A zero link ends a chain, the others are
-    // one-based word indices relative to this frame.
+    // one-based word indices relative to `words`.
     heads: Vec<u32>,
     previous: Vec<u32>,
     newlines: Vec<usize>,
-    short: Vec<usize>,
 }
 
-fn bucket(word: &[u8]) -> usize {
-    let word = u32::from_le_bytes(word[..4].try_into().unwrap());
-    (word.wrapping_mul(2654435761) >> 18) as usize
+#[inline]
+fn bucket(word: [u8; 4]) -> usize {
+    u32::from_le_bytes(word) as usize % BUCKETS
+}
+
+/// Put every word of `text` in front of the chain of its bucket. The Workshop
+/// package has this one written by hand, in `Natives.lua`, under this name.
+#[inline(never)]
+fn link_words(text: &[u8], heads: &mut [u32; BUCKETS], previous: &mut [u32]) {
+    let words = text.as_chunks::<4>().0;
+    for (i, (word, previous)) in words.iter().zip(previous).enumerate() {
+        *previous = std::mem::replace(&mut heads[bucket(*word)], i as u32 + 1);
+    }
+}
+
+/// Find the end of one JSONL record. LLVM can specialize memchr for a
+/// constant byte. Give the Lua translator a stable name for this exact
+/// search so it never has to guess which byte was baked into a call.
+#[inline(never)]
+fn line_break(text: &[u8]) -> Option<usize> {
+    memchr::memchr(b'\n', text)
 }
 
 impl Frame {
@@ -91,34 +114,22 @@ impl Frame {
         let bytes = &raw.as_bytes()[start..];
         self.start = start;
         self.end = raw.len();
+        // Begin on a word of the memory, which Lua reads in one step.
+        let skip = (bytes.as_ptr() as usize).wrapping_neg() % 4;
+        self.words = start + skip;
+        let words = bytes.get(skip..).unwrap_or_default();
         self.heads.clear();
-        self.heads.resize(1 << 14, 0);
-        self.previous.clear();
-        self.previous.reserve(bytes.len() / 4);
-        self.short.clear();
-        for (i, word) in bytes.as_chunks::<4>().0.iter().enumerate() {
-            // The journal ends in a newline. Even a final four-byte literal
-            // therefore has one of its first two pairs in a complete word.
-            let value = u32::from_le_bytes(*word);
-            self.short_pair(value as u16, 4 * i);
-            self.short_pair((value >> 16) as u16, 4 * i + 2);
-            let head = &mut self.heads[bucket(word)];
-            self.previous.push(*head);
-            *head = i as u32 + 1;
+        self.heads.resize(BUCKETS, 0);
+        if self.previous.len() < words.len() / 4 {
+            self.previous.resize(words.len() / 4, 0);
         }
+        let heads = self.heads.as_mut_slice().try_into().unwrap();
+        link_words(words, heads, &mut self.previous);
         self.newlines.clear();
-        self.newlines
-            .extend(memchr::memchr_iter(b'\n', bytes).map(|i| i + start));
-    }
-
-    #[inline]
-    fn short_pair(&mut self, pair: u16, at: usize) {
-        if pair == u16::from_le_bytes(*b"\"g") || pair == u16::from_le_bytes(*b"\"s") {
-            self.short.push(at);
-        } else if at != 0
-            && (pair == u16::from_le_bytes(*b"gp") || pair == u16::from_le_bytes(*b"se"))
-        {
-            self.short.push(at - 1);
+        let mut from = 0;
+        while let Some(at) = line_break(&bytes[from..]) {
+            self.newlines.push(start + from + at);
+            from += at + 1;
         }
     }
 
@@ -143,21 +154,16 @@ impl Frame {
                 out.push((start, end));
             }
         };
-        if needle.len() < 7 {
-            for &at in &self.short {
-                record(self.start + at);
-            }
-            return;
-        }
-        for skip in 0..4 {
-            let mut word = self.heads[bucket(&needle[skip..])] as usize;
+        // Names begin alike and end apart, so look for the last seven bytes.
+        let tail = needle.len() - WHOLE;
+        for (skip, word) in needle.windows(4).enumerate().skip(tail) {
+            let mut word = self.heads[bucket(word.try_into().unwrap())] as usize;
             while word != 0 {
-                let at = (word - 1) * 4;
+                let at = self.words + (word - 1) * 4;
                 word = self.previous[word - 1] as usize;
-                if at < skip {
-                    continue;
+                if at >= self.start + skip {
+                    record(at - skip);
                 }
-                record(self.start + at - skip);
             }
         }
         // Different byte alignments can name the same line. Earlier calls

@@ -91,6 +91,16 @@ class CongressRacerWiringTest(unittest.TestCase):
                                       civvis_with=[])["LaneCongressRacer"])
         self.assertFalse(self._config(civvis_victory="culture", civvis_with=[tag])["LaneCongressRacer"])
 
+    def test_a_domination_or_own_choice_seat_has_a_tag_of_its_own(self):
+        tag = "domination-and-adaptive-race-the-congress"
+        for lane in ("domination", "civvis"):
+            on = self._config(civvis_decides=True, civvis_victory=lane, civvis_with=[tag])
+            self.assertEqual((on["VictoryLane"], on["OtherCongressRacer"]), (lane, True))
+            self.assertFalse(on["LaneCongressRacer"] or on["ScienceCongressRacer"])
+            self.assertFalse(self._config(civvis_decides=True, civvis_victory=lane,
+                                          civvis_with=[])["OtherCongressRacer"])
+        self.assertIn(tag, civ6_play.MOD_KEY_GENES)
+
     def test_a_tag_the_deployment_genome_ships_sets_the_flag_too(self):
         tag = "culture-and-religion-race-the-congress"
         shipped = self._config(civvis_decides=True, civvis_victory="religious",

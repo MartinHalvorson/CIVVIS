@@ -374,14 +374,14 @@ const ARTIFACT_RESOURCES = new Set(["antiquity_site", "shipwreck"]);
 // army from what it is protecting. Religious civilians still use theological
 // health; the two capture-only civilian types are named separately below.
 const CIVILIAN_UNITS = new Set(["settler", "builder", "trader", "naturalist",
-  "archaeologist", "rock_band", "great_general", "great_admiral", "spy",
+  "archaeologist", "rock_band", "great_general", "great_admiral", "comandante_general", "spy",
   "missionary", "apostle", "guru", "inquisitor"]);
 // A hostile melee unit captures these by entering their tile. They never take
 // combat damage, so presenting an HP total would imply a fight that cannot
 // occur.
 const CAPTURE_ONLY_CIVILIAN_UNITS = new Set(["settler", "builder"]);
 function unitHasHealth(unit) {
-  return !!unit && !CAPTURE_ONLY_CIVILIAN_UNITS.has(unit.type) && Number.isFinite(unit.hp);
+  return !!unit && !unit.person && !CAPTURE_ONLY_CIVILIAN_UNITS.has(unit.type) && Number.isFinite(unit.hp);
 }
 // The command map uses Civilization VI's own unit glyphs, cut off the install
 // by tools/civ6_unit_glyphs.py. A cell is a unit's place in the **sorted**
@@ -400,7 +400,7 @@ const CIV6_UNIT_ICON_TYPES = [
   "artillery", "at_crew", "barbarian_horse_archer", "barbarian_horseman",
   "barbary_corsair", "battering_ram", "battleship", "berserker", "biplane",
   "bireme", "black_army", "bombard", "bomber", "builder", "caravel", "carolean",
-  "catapult", "cavalry", "conquistador", "cossack", "courser", "crossbowman",
+  "catapult", "cavalry", "comandante_general", "conquistador", "cossack", "courser", "crossbowman",
   "crouching_tiger", "cuirassier", "de_zeven_provincien", "destroyer", "digger",
   "domrey", "dromon", "drone", "eagle_warrior", "field_cannon", "fighter",
   "frigate", "gaesatae", "galley", "garde_imperiale", "giant_death_robot",
@@ -577,7 +577,7 @@ const UNIT_PICTOGRAM = {
   // civilians & specialists
   settler:"camp", builder:"hammer", trader:"caravan", naturalist:"leaf",
   archaeologist:"trowel", rock_band:"guitar", spy:"keyhole",
-  great_general:"medal", great_admiral:"medal",
+  great_general:"medal", great_admiral:"medal", comandante_general:"medal",
   // religious
   missionary:"pilgrim_staff", apostle:"sun_staff", guru:"lotus",
   inquisitor:"flame", warrior_monk:"fist",
@@ -646,8 +646,8 @@ const DISTRICT_COLOR = Object.freeze({
   preserve:"#90ba37",
 });
 // Every unique district is its parent in a local hat — a Seowon is a Campus
-// and an Ikanda an Encampment. Families drive building placement and the two
-// small infrastructure glyphs; color comes only from the exhaustive table.
+// and an Ikanda an Encampment. Families drive building placement and
+// the map symbols; color comes only from the exhaustive table.
 const DISTRICT_FAMILY = {
   campus:"campus", seowon:"campus", observatory:"campus",
   holy_site:"faith", lavra:"faith",
@@ -860,6 +860,7 @@ const INTERFACE_MODE_NOTE = {
   attack: "ATTACK — click the unit or city to strike (Esc to cancel)",
   ranged: "RANGED ATTACK — click a target in range (Esc to cancel)",
   paradrop: "PARADROP — click a lit tile to come down on (Esc to cancel)",
+  jump: "JUMP — click a lit tile to land on, over mountains too (Esc to cancel)",
   airlift: "AIRLIFT — click a lit tile by another Airport or Airstrip (Esc to cancel)",
 };
 // The tiles across a tile's edges, by key: on a globe the next tile can be a
@@ -868,14 +869,14 @@ function besideKeys(pos) {
   const cell = planetMap() && PLANET?.cells?.get(key(pos));
   return cell ? cell.nbrs : DIRS.map(d => key(canonPos([pos[0] + d[0], pos[1] + d[1]])));
 }
-// The selected unit's orders to fly somewhere, for `mode` "paradrop" or
+// The selected unit's orders to fly somewhere, for `mode` "paradrop", "jump" or
 // "airlift"; null for every other mode. An airlift is a move past the next tile.
 function flightOrders(mode) {
-  if (!sel || !state || (mode !== "paradrop" && mode !== "airlift")) return null;
+  if (!sel || !state || !["paradrop", "jump", "airlift"].includes(mode)) return null;
   const beside = new Set(besideKeys(sel.pos));
   return (state.legal_actions || []).filter(action => action.unit === sel.id &&
-    (mode === "paradrop" ? action.type === "paradrop"
-      : action.type === "move" && !beside.has(key(action.to))));
+    (mode === "airlift" ? action.type === "move" && !beside.has(key(action.to))
+      : action.type === mode));
 }
 // The tiles the map lights for the selected unit: where it can walk this turn,
 // or where the flight that is armed can take it.
@@ -9474,8 +9475,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     if (w.dataset.signature !== signature) {
       w.dataset.signature = signature;
       const kicker = SPEC || winnerIds.includes(0) ? "Victory" : "Defeat";
-      // Last civ standing plays to the last civilization, so a result that
-      // already left only one has no further turn to offer.
+      // Last civ standing plays until one civilization owns every city, so a
+      // result that already left it so has no further turn to offer.
       const oneMoreTurn = st.last_civ_standing === null || st.last_civ_standing === undefined
         ? oneMoreTurnMarkup(st) : ``;
       // A watched result's answers are one row under its table: watchedResultMenu(), app_standings.js.
@@ -10707,8 +10708,8 @@ function drawFeatureEffects(t, x, y) {
       tri(x + dx - size * .22, y + dy + size * .35, x + dx, y + dy - size * .48, x + dx + size * .22, y + dy + size * .35);
     }
   } else if (burnt) {
-    cx.fillStyle = "#17161188";
-    cx.beginPath(); cx.ellipse(x, y + 4, 22, 11, 0, 0, 7); cx.fill();
+    cx.fillStyle = "#382a2638";
+    cx.beginPath(); cx.ellipse(x, y + 3, 19, 4, 0, 0, 7); cx.fill();
   }
   if (t.feature === "volcano" && t.volcano_state > 0) {
     // One quiet ring communicates activity without competing with the clean
@@ -10790,101 +10791,37 @@ function drawFeatureEffects(t, x, y) {
   }
 }
 
-// Strategic terrain marks are map symbols rather than reduced illustrations.
-// They are large enough to remain visible around a unit token, but the tile
-// pass clips them to their owning hex before they touch the neighbouring map.
-// Marsh is a half-height inverse-hill band — flat enough to read as standing
-// water rather than ground — with a black-outlined clump of reeds rising from
-// each end, so it cannot be mistaken for a fourth kind of tree.
-function drawStrategicMarsh(x, y) {
-  const h = .3;
-  cx.save();
-  cx.lineCap = "round"; cx.lineJoin = "round";
-  cx.fillStyle = "#86cddd";
-  cx.strokeStyle = "#285f79";
-  cx.lineWidth = 1.5;
-  cx.beginPath();
-  cx.moveTo(x - 15, y - 7 * h);
-  cx.bezierCurveTo(x - 13, y - h, x - 12, y + 5 * h, x - 7, y + 5 * h);
-  cx.bezierCurveTo(x - 3.5, y + 5 * h, x - 3, y - h, x, y - h);
-  cx.bezierCurveTo(x + 3, y - h, x + 3.5, y + 5 * h, x + 7, y + 5 * h);
-  cx.bezierCurveTo(x + 12, y + 5 * h, x + 13, y - h, x + 15, y - 7 * h);
-  cx.lineTo(x + 15, y - 2 * h);
-  cx.bezierCurveTo(x + 12.5, y + 5 * h, x + 11, y + 8 * h, x + 7, y + 8 * h);
-  cx.bezierCurveTo(x + 3.5, y + 8 * h, x + 3, y + 2 * h, x, y + 2 * h);
-  cx.bezierCurveTo(x - 3, y + 2 * h, x - 3.5, y + 8 * h, x - 7, y + 8 * h);
-  cx.bezierCurveTo(x - 11, y + 8 * h, x - 12.5, y + 5 * h, x - 15, y - 2 * h);
-  cx.closePath();
-  cx.fill(); cx.stroke();
-  // The reed clumps: four blades rooted in each end of the band, fanning
-  // outward. Deliberately plain black rather than the band's teal, so they
-  // stay legible over any ground colour at survey zoom.
-  cx.strokeStyle = "#000000";
-  cx.lineWidth = 1.0;
-  for (const s of [-1, 1]) {
-    const bx = x + s * 11;
-    cx.beginPath();
-    cx.moveTo(bx - s * 2, y + 1.5);
-    cx.quadraticCurveTo(bx - s * 2.2, y - 2.5, bx - s * 3.6, y - 5.5);
-    cx.moveTo(bx - s * .5, y + 1.2);
-    cx.quadraticCurveTo(bx - s * .2, y - 3.5, bx + s * .9, y - 7.5);
-    cx.moveTo(bx + s * .5, y + 1.6);
-    cx.quadraticCurveTo(bx + s * 1.2, y - 1.5, bx + s * 2.2, y - 3.2);
-    cx.moveTo(bx + s * 1.5, y + 1.5);
-    cx.quadraticCurveTo(bx + s * 2.4, y - 2, bx + s * 4.2, y - 4.5);
-    cx.stroke();
+// Only fixed artwork calls this. The flat board, globe and sprite sheets
+// reuse the same paths at their own scale without parsing them per tile.
+const MAP_SYMBOL_PATHS = new Map();
+function mapSymbolPath(data) {
+  let path = MAP_SYMBOL_PATHS.get(data);
+  if (!path) {
+    path = new Path2D(data);
+    MAP_SYMBOL_PATHS.set(data, path);
   }
+  return path;
+}
+
+function drawStrategicMarsh(x, y) {
+  cx.save();
+  cx.translate(x, y);
+  cx.fillStyle = "#368491";
+  cx.fill(mapSymbolPath("M-15 2Q-8 -2 0 1T15 2Q9 7 1 5T-15 2Z"));
+  cx.fillStyle = "#183f32";
+  cx.fill(mapSymbolPath("M-10 3Q-11 -2 -15 -5Q-10 -5 -9 0L-9 -10H-7V0Q-6 -4 -2 -5Q-5 -2 -6 3ZM6 4Q6 -1 2 -4Q6 -4 8 0V-8H10V0Q12 -4 15 -4Q12 -1 11 4Z"));
+  cx.fillStyle = "#b6e4d9";
+  cx.fillRect(-4, 2, 8, 1.4);
   cx.restore();
 }
 
-// Civ VI's floodplain mark is a small scatter of shallow pools, each carrying
-// a little fallen debris, rather than an extra stripe that competes with the
-// river itself. The wide layout leaves enough of the cluster visible beside a
-// unit token while its dark rims keep it readable over all three floodplain
-// biomes.
-const FLOODPLAIN_WATER = "#5bafd0";
-const FLOODPLAIN_WATER_HIGHLIGHT = "#c5eef0";
-const FLOODPLAIN_RIM = "#173e57";
-const FLOODPLAIN_DEBRIS_RIM = "#2e2820";
-const FLOODPLAIN_DEBRIS = "#765231";
-const FLOODPLAIN_POOLS = [
-  [-9.4, -7.4, 6.1, 2.7, -.18,  .22],
-  [ 4.2, -7.8, 5.5, 2.5,  .14, -.28],
-  [10.5,  1.5, 4.7, 2.2, -.20,  .18],
-  [-9.8,  2.9, 5.5, 2.6,  .13, -.20],
-  [ 0.1,  8.0, 6.2, 2.8, -.18,  .24],
-];
-
+// Shallow pools leave the tile centre available for farms.
 function drawFloodplainPoolCluster(x, y, scale = 1) {
   cx.save();
-  cx.lineCap = "round"; cx.lineJoin = "round";
-  for (const [ox, oy, baseRx, baseRy, angle, debrisAngle] of FLOODPLAIN_POOLS) {
-    const px = x + ox * scale, py = y + oy * scale;
-    const rx = baseRx * scale, ry = baseRy * scale;
-    cx.fillStyle = FLOODPLAIN_WATER;
-    cx.strokeStyle = FLOODPLAIN_RIM;
-    cx.lineWidth = 1.3 * scale;
-    cx.beginPath(); cx.ellipse(px, py, rx, ry, angle, 0, Math.PI * 2);
-    cx.fill(); cx.stroke();
-
-    // A short pale crescent gives every tiny pool a water surface at survey
-    // zoom without filling it with texture.
-    cx.strokeStyle = FLOODPLAIN_WATER_HIGHLIGHT;
-    cx.lineWidth = .68 * scale;
-    cx.beginPath();
-    cx.ellipse(px - rx * .12, py - ry * .08, rx * .6, ry * .55, angle,
-               Math.PI * .86, Math.PI * 1.72);
-    cx.stroke();
-
-    const half = rx * .42;
-    const dx = Math.cos(debrisAngle) * half, dy = Math.sin(debrisAngle) * half;
-    cx.strokeStyle = FLOODPLAIN_DEBRIS_RIM;
-    cx.lineWidth = 1.45 * scale;
-    cx.beginPath(); cx.moveTo(px - dx, py - dy); cx.lineTo(px + dx, py + dy); cx.stroke();
-    cx.strokeStyle = FLOODPLAIN_DEBRIS;
-    cx.lineWidth = .7 * scale;
-    cx.beginPath(); cx.moveTo(px - dx, py - dy); cx.lineTo(px + dx, py + dy); cx.stroke();
-  }
+  cx.translate(x, y); cx.scale(scale, scale);
+  const pools = mapSymbolPath("M-18 -8Q-12 -14 -3 -10Q-6 -5 -18 -8ZM4 -7Q10 -12 18 -8Q15 -2 4 -7ZM-14 10Q-9 5 3 9Q-2 15 -14 10Z");
+  cx.fillStyle = "#70c3cc"; cx.fill(pools);
+  cx.strokeStyle = "#275665"; cx.lineWidth = 1.2; cx.stroke(pools);
   cx.restore();
 }
 
@@ -10906,12 +10843,6 @@ const STRATEGIC_FEATURE_MARKS = new Set([
 // Hills stay seated at the lower edge and improvements retain the unshifted
 // tile centre, so a tile's three information layers never trade places.
 const STRATEGIC_WOODLAND_UPPER_HALF_LIFT = -7;
-// Trees used the shared feature enlargement, which pushed the tallest firs
-// through the far edge of their hex.  Give just woodland a slightly tighter
-// scale and a small inset toward the tile centre; it remains in the upper slot
-// but no longer reads as a canopy stamped across neighbouring terrain.
-const STRATEGIC_WOODLAND_ICON_SCALE = 1.23;
-const STRATEGIC_WOODLAND_CONTENT_INSET = 1.5;
 
 // When a district, wonder or city is built on hills, the two want the same
 // middle of the tile and the building wins it: a district token is 34.6 px
@@ -10946,100 +10877,81 @@ function hillSeatsLow(t, tileKey, cityTiles) {
 }
 
 function drawStrategicHillIcon(x, y, seated = false) {
-  const hillWidth = 1.2, hillHeight = 2.6 * 1.4 * 2;
-  // The lower outside corners of a Strategic hex define the hill's fixed slot.
   const hillBaseY = y + S * YS / 2;
   cx.save();
   if (seated) {
-    // Scaled about the hill's own base and then dropped, so the mound keeps
-    // sitting on a line instead of floating in the lower quarter.
     cx.translate(x, hillBaseY + HILL_SEATED_BASE_DROP);
     cx.scale(HILL_SEATED_SCALE, HILL_SEATED_SCALE);
-    cx.translate(-x, -hillBaseY);
-  }
-  cx.strokeStyle = "#00000080"; cx.lineWidth = 2.4;
-  cx.beginPath();
-  cx.ellipse(x - 7 * hillWidth, hillBaseY,
-             6.5 * hillWidth, hillHeight, 0, Math.PI, 0);
-  cx.ellipse(x + 6 * hillWidth, hillBaseY,
-             6.5 * hillWidth, hillHeight, 0, Math.PI, 0);
-  cx.stroke();
+  } else cx.translate(x, hillBaseY);
+  // Two overlapping slopes. A low shadow lets the biome show through.
+  const slopes = mapSymbolPath("M-16 0Q-9 -13 -1 -3M-3 0Q6 -14 15 0");
+  cx.fillStyle = "rgba(28,39,30,.24)";
+  cx.fill(slopes);
+  cx.strokeStyle = "rgba(25,35,29,.78)";
+  cx.lineWidth = 2.4; cx.lineCap = "round";
+  cx.stroke(slopes);
   cx.restore();
 }
 
 function drawStrategicWoodlandIcon(t, x, y) {
-  const jungle = t.feature.includes("jungle");
-  // Never move woods or rainforest to make room for a hill: their shared
-  // upper-half anchor leaves the lower slot available when a hill is present.
   const lift = STRATEGIC_WOODLAND_UPPER_HALF_LIFT;
   cx.save();
-  cx.translate(x, y);
-  cx.scale(STRATEGIC_WOODLAND_ICON_SCALE, STRATEGIC_WOODLAND_ICON_SCALE);
-  cx.translate(-x, -y);
-  if (jungle) {
-    // Rainforest sweeps up and right, using broad canopies rather than firs.
-    for (const [dx, dy, height, spread] of [[-10, 7, 11, 6.8],
-                                              [-1, 3, 15, 8.5],
-                                              [10, -3, 12, 7.5]]) {
-      const tx = x + dx, base = y + dy + 4 + lift + STRATEGIC_WOODLAND_CONTENT_INSET;
-      cx.strokeStyle = "#4a3a24"; cx.lineWidth = 1.9;
-      cx.beginPath(); cx.moveTo(tx, base); cx.lineTo(tx, base - height); cx.stroke();
-      cx.fillStyle = "#174c2c";
-      cx.beginPath(); cx.ellipse(tx, base - height - 1, spread, 3.8, 0, 0, 7); cx.fill();
-      cx.fillStyle = "#2a7040";
-      cx.beginPath(); cx.ellipse(tx - 1.2, base - height - 2.5,
-                                 spread * .72, 2.35, -.12, 0, 7); cx.fill();
-    }
+  cx.translate(x, y + lift);
+  // Keep both canopies in the same slot, including on hills. Space below
+  // the branches keeps the trunks visible around a mill or a camp.
+  if (t.feature.startsWith("burnt_")) {
+    cx.strokeStyle = "#473831"; cx.lineWidth = 2.5; cx.lineCap = "round";
+    cx.stroke(mapSymbolPath("M-11 9V-7M-11 3L-16 -2M-11 -1L-7 -5M1 8V-14M1 0L-5 -7M1 -3L6 -10M12 10V-5M12 5L17 -1"));
+  } else if (t.feature.includes("jungle")) {
+    cx.fillStyle = "#463721";
+    cx.fill(mapSymbolPath("M-14 -3L-11 10H-8L-9 -3ZM-2 -8L-1 8H2L3 -8ZM10 -3L9 10H12L15 -3Z"));
+    cx.fillStyle = "#114d40";
+    cx.fill(mapSymbolPath("M-21 0Q-20 -10 -10 -9Q-5 -21 6 -16Q11 -14 12 -9Q20 -9 21 -1Q19 5 9 3Q6 3 4 0Q-1 3 -7 0Q-13 6 -21 0Z"));
+    cx.fillStyle = "#35855a";
+    cx.fill(mapSymbolPath("M-19 -3Q-16 -10 -8 -7L-10 -4ZM-8 -9Q-2 -21 8 -12L3 -12Q-2 -8 -8 -9ZM9 -4Q12 -11 18 -5Z"));
   } else {
-    // Woods climb from lower right to upper left. That reversed diagonal keeps
-    // their pointed fir stand distinct from rainforest beneath an army token.
-    for (const [dx, dy, height, spread] of [[-10, -7, 18, 8.5],
-                                              [0, 1, 16, 7.5],
-                                              [10, 9, 13, 6.5]]) {
-      const tx = x + dx, base = y + dy + 4 + lift + STRATEGIC_WOODLAND_CONTENT_INSET;
-      cx.strokeStyle = "#142d1b"; cx.lineWidth = 1.15;
-      cx.beginPath(); cx.moveTo(tx, base + 1); cx.lineTo(tx, base - height * .28); cx.stroke();
-      cx.fillStyle = "#183f23";
-      tri(tx - spread, base, tx, base - height, tx + spread, base);
-      cx.fillStyle = "#2a6634";
-      tri(tx - spread * .68, base - height * .24,
-          tx, base - height * .84, tx + spread * .68, base - height * .24);
-    }
+    cx.fillStyle = "#173c30";
+    cx.fill(mapSymbolPath("M-20 7L-11 -11L-7 -3L0 -19L8 -2L12 -9L21 7H14V11H11V7H2V10H-2V7H-9V11H-13V7Z"));
+    cx.fillStyle = "#397553";
+    cx.fill(mapSymbolPath("M-17 5L-11 -7V5ZM-9 4L0 -15V4ZM7 5L12 -5V5Z"));
   }
   cx.restore();
 }
 
 function drawStrategicReefIcon(x, y) {
-  paintReefShelf(x, y, 1, "#2b8391");
+  cx.save();
+  cx.translate(x, y); cx.lineCap = "round"; cx.lineJoin = "round";
+  cx.fillStyle = "#3c9fa6";
+  cx.beginPath(); cx.ellipse(0, 5, 14, 4, 0, 0, 7); cx.fill();
+  const coral = mapSymbolPath("M0 6V-8M0 2Q-9 2 -9 -5M-5 1V-7M0 -1Q8 -1 8 -9M6 -3Q12 -2 12 -5");
+  cx.strokeStyle = "#173e48"; cx.lineWidth = 4.6; cx.stroke(coral);
+  cx.strokeStyle = "#f0a27f"; cx.lineWidth = 2.5; cx.stroke(coral);
+  cx.restore();
 }
 
 function drawStrategicOasisIcon(x, y) {
   cx.save();
-  cx.translate(x, y); cx.scale(2, 2); cx.translate(-2.5, 1.5);
-  cx.fillStyle = "#3d7aa6"; cx.beginPath();
-  cx.ellipse(0, 3, 8.5, 5.5, 0, 0, 7); cx.fill();
-  cx.font = "13px sans-serif"; cx.fillText("🌴", 7, -5);
+  cx.translate(x, y);
+  cx.fillStyle = "#2d8893";
+  cx.beginPath(); cx.ellipse(-1, 6, 13, 5, 0, 0, 7); cx.fill();
+  cx.fillStyle = "#91d5cc"; cx.fillRect(-9, 5, 8, 1.5);
+  cx.fillStyle = "#634728";
+  cx.fill(mapSymbolPath("M3 5Q8 0 6 -9H8Q10 -2 7 5Z"));
+  cx.fillStyle = "#265b3e";
+  cx.fill(mapSymbolPath("M7 -9Q0 -15 -6 -7Q0 -9 4 -7Q-2 -7 -2 0L7 -6L14 -1Q15 -7 10 -8L16 -9Q12 -14 8 -11Q6 -16 0 -16Z"));
   cx.restore();
 }
 
 function drawStrategicGeothermalFissureIcon(x, y) {
-  const gy = y - 4;
-  cx.fillStyle = "#66b6b3"; cx.strokeStyle = "#286f72"; cx.lineWidth = 1.1;
-  for (const [dx, dy, rx, ry] of [[-7, 5, 7.8, 2.8], [7, 7, 6.5, 2.3]]) {
-    cx.beginPath(); cx.ellipse(x + dx, gy + dy, rx, ry, 0, 0, 7); cx.fill(); cx.stroke();
-  }
-  cx.fillStyle = "#dcece8";
-  cx.strokeStyle = "#8fbfc4"; cx.lineWidth = .9;
-  cx.beginPath(); cx.moveTo(x - 2.2, gy + 3);
-  cx.bezierCurveTo(x - 1.4, gy - 3, x - 1.1, gy - 10, x, gy - 16);
-  cx.bezierCurveTo(x + 1.2, gy - 10, x + 1.6, gy - 3, x + 2.2, gy + 3);
-  cx.closePath(); cx.fill(); cx.stroke();
-  cx.strokeStyle = "#dcece8"; cx.lineWidth = 1.5;
-  cx.beginPath();
-  cx.arc(x, gy - 14, 4.5, 3.55, 5.9);
-  cx.moveTo(x - 1, gy - 12); cx.lineTo(x - 4, gy - 8);
-  cx.moveTo(x + 1, gy - 12); cx.lineTo(x + 4, gy - 8);
-  cx.stroke();
+  cx.save();
+  cx.translate(x, y);
+  cx.fillStyle = "#25677a";
+  cx.beginPath(); cx.ellipse(0, 5, 12, 4, 0, 0, 7); cx.fill();
+  cx.fillStyle = "#6ac9c6";
+  cx.beginPath(); cx.ellipse(0, 5, 9, 2.3, 0, 0, 7); cx.fill();
+  cx.strokeStyle = "#f3f9ed"; cx.lineWidth = 2.4; cx.lineCap = "round";
+  cx.stroke(mapSymbolPath("M-5 1C-9 -3 -2 -4 -5 -9M0 0C-4 -5 4 -7 0 -13M5 1C1 -3 8 -4 5 -9"));
+  cx.restore();
 }
 
 // Sea ice: the sheet's geometry, its painter and the flat board's pass are in
@@ -11687,20 +11599,9 @@ function tri(ax, ay, bx, by, ccx, ccy) {
   cx.closePath(); cx.fill();
 }
 
-// Districts are colored squares — board-game tokens rather than tiny
-// architecture. The exact Civ VI color IS the identity (blue = science,
-// purple = culture, orange = industry), readable from survey zoom without a
-// key, and the token is deliberately flat: solid color, thin outline, no
-// lighting.
-// Completed buildings stand on the token as dark bars; see `drawDistrictBars`.
-//
-// Square, not round, because the other painted piece on a tile is a unit, and
-// a unit's command token is a circle. Two colored discs a tile apart are told
-// apart only by reading their contents; a square beside a circle is told apart
-// by silhouette, at any zoom, before either resolves. It is a true square rather than a projected one, for the same
-// reason the unit token is a true circle: these are pieces set on the board,
-// not paint applied to it. Sized to cover the ground the disc covered —
-// 4·h² ≈ π·(0.56·S)²·YS — so the swap changes shape, not weight.
+// Districts keep their square outline and familiar colours at survey zoom.
+// At play zoom, the silhouette says what the district does and the row
+// underneath counts the completed buildings the viewer knows about.
 const DISTRICT_TOKEN_HALF = S * 0.48;  // 34.6px side ≈ 38% of a hex's area
 
 // The token's outline. Its corners are barely rounded — enough that it reads
@@ -11759,155 +11660,81 @@ function districtBuildingsByTile() {
   return byTile;
 }
 
-// A district's completed buildings are up to three bars standing on the token
-// — a tiny bar chart of how far the district has grown. Slots fill left to
-// right in build order (cheapest first, matching the sort in
-// `districtBuildingsByTile`). A pillaged building's bar falls to a third of
-// its height, and the full bar's ghost outline stays standing over the stub so
-// the fall reads as damage rather than youth.
-//
-// A finished, undamaged building stands the **middle 70% of the token**,
-// leaving 15% clear above and below. They used to be stubs on
-// the lower half — under a third of the token's height — which read as a
-// progress meter printed on a counter rather than as anything standing on the
-// ground. At 70% they are buildings: tall enough that the shape
-// carries at survey zoom, and tall enough that a pillaged bar's fall to a
-// third is a visible collapse rather than a two-pixel difference.
-//
-// The span is stated as a fraction of the token so the two ends cannot drift
-// apart: the baseline is half the bar's own height, which is what centres it.
-// The extra 1.2px between the bars keeps three completed buildings from
-// merging into one dark fence at survey zoom.
-const DISTRICT_BAR_SEAT_SPACING = 8.4;
-const DISTRICT_BAR_SEATS = [-DISTRICT_BAR_SEAT_SPACING, 0, DISTRICT_BAR_SEAT_SPACING];
-// A district that also draws a glyph fills the outer seats first, so the glyph
-// keeps the middle lane to itself. At a third of the token the bars passed
-// under a glyph; at 70% a centre bar would stand straight through
-// the Preserve's fir and split it in two. Nothing is given up by moving over:
-// the only glyph families that can hold a building at all are the Dam (one)
-// and the Preserve (two), so the centre seat is never reached — and if a
-// ruleset ever adds a third, it lands there rather than nowhere.
-const DISTRICT_BAR_SEATS_BESIDE_GLYPH = [
-  -DISTRICT_BAR_SEAT_SPACING, DISTRICT_BAR_SEAT_SPACING, 0
-];
-const DISTRICT_BAR_SPAN = 0.70;
-const DISTRICT_BAR_WIDTH = 4.6;
-const DISTRICT_BAR_HEIGHT = DISTRICT_TOKEN_HALF * 2 * DISTRICT_BAR_SPAN;
-const DISTRICT_BAR_BASELINE = DISTRICT_BAR_HEIGHT / 2;
+// A district's completed buildings sit below its emblem. Keep the emblem
+// inside a 24 by 20 box. Negative space is cut out with the
+// even-odd fill rule, so a window shows the district's own colour. Unique
+// districts share a family emblem unless their function differs.
+const DISTRICT_SYMBOL = {
+  campus: "M-5 -10H5V-7H3V-3L10 7Q11 10 8 10H-8Q-11 10 -10 7L-3 -3V-7H-5ZM-1 -7V-2L-3 1H3L1 -2V-7Z", // flask
+  faith: "M0 -10L3 -3L10 0L3 3L0 10L-3 3L-10 0L-3 -3ZM0 -3L-2 0L0 3L2 0Z",
+  war: "M-10 -9H-6V-5H-2V-9H2V-5H6V-9H10V-2L8 0V9H3V5A3 3 0 0 0 -3 5V9H-8V0L-10 -2Z",
+  trade: "M-8 -9H8L12 -1Q9 4 6 0Q3 4 0 0Q-3 4 -6 0Q-9 4 -12 -1ZM-9 3H-6V6H6V3H9V9H-9Z", // market
+  harbor: "M-2 -1V-2A4.5 4.5 0 1 1 2 -2V-1H6V2H2V6Q6 5 7 2L11 0Q11 7 0 10Q-11 7 -11 0L-7 2Q-6 5 -2 6V2H-6V-1ZM-2 -6A2 2 0 1 0 2 -6A2 2 0 1 0 -2 -6Z",
+  culture: "M-10 -9Q0 -6 10 -9V-2Q10 7 0 10Q-10 7 -10 -2ZM-7 -4L-2 -3V0L-7 -1ZM7 -4L2 -3V0L7 -1ZM-5 2Q0 4 5 2Q0 10 -5 2Z", // mask
+  industry: "M-11 9V-1L-4 -6V-1L3 -6V-1H5L6 -10H10L11 9ZM-7 2V5H-3V2ZM1 2V5H5V2Z",
+  fun: "M-12 1Q-5 -2 -2 -9H2Q5 -2 12 1ZM-10 3H10V9H3L0 4L-3 9H-10Z", // big top
+  water_park: "M-11 1Q-9 -10 4 -9Q0 -6 1 -4Q8 -6 11 1Q4 -2 0 3Q-6 -1 -11 1ZM-11 5Q-6 2 0 5Q6 8 11 5V9Q6 11 0 9Q-6 6 -11 9Z",
+  homes: "M-12 0L0 -10L12 0H9V9H3V2H-3V9H-9V0Z",
+  water: "M-11 -8H11V-5H-11ZM-11 -3H11V9H8V3A3 3 0 0 0 2 3V9H-2V3A3 3 0 0 0 -8 3V9H-11Z",
+  canal: "M-11 -8H11V-4H-11ZM-11 4H11V8H-11ZM-8 -1Q-4 -4 0 -1T8 -1V1Q4 4 0 1T-8 1Z",
+  dam: "M-11 -9Q0 -5 11 -9V-4Q0 0 -11 -4ZM-10 -1L-3 0L-5 8H-11ZM10 -1L3 0L5 8H11ZM-1 1H1L2 9H-2Z",
+  preserve: "M0 -10L8 0H5L10 6H2V10H-2V6H-10L-5 0H-8Z",
+  air: "M-2 -6Q0 -14 2 -6L2 -3L11 2V5L2 2V6L5 8V10L0 9L-5 10V8L-2 6V2L-11 5V2L-2 -3Z",
+  spaceport: "M0 -10Q6 -6 5 1L9 5V10L4 7H-4L-9 10V5L-5 1Q-6 -6 0 -10ZM-2 -2A2 2 0 1 0 2 -2A2 2 0 1 0 -2 -2ZM-2 8H2L0 10Z",
+  civic: "M-12 -3L0 -10L12 -3ZM-9 -1H-5V5H-9ZM-2 -1H2V5H-2ZM5 -1H9V5H5ZM-11 7H11V10H-11Z",
+  diplomatic_quarter: "M-8 10V-10H-5V10ZM-3 -8Q0 -11 4 -8Q7 -6 10 -9V2Q7 5 4 3Q0 0 -3 3Z",
+};
 
-function drawDistrictBars(x, y, buildings, ink, besideGlyph = false) {
-  const seats = besideGlyph ? DISTRICT_BAR_SEATS_BESIDE_GLYPH : DISTRICT_BAR_SEATS;
-  for (const [index, building] of buildings.slice(0, seats.length).entries()) {
-    const entry = typeof building === "string" ? {id:building} : building;
-    const left = x + seats[index] - DISTRICT_BAR_WIDTH / 2;
-    const base = y + DISTRICT_BAR_BASELINE;
-    const height = entry.pillaged ? DISTRICT_BAR_HEIGHT / 3 : DISTRICT_BAR_HEIGHT;
-    if (entry.pillaged) {
-      cx.save(); cx.globalAlpha *= .38;
-      cx.strokeStyle = ink; cx.lineWidth = 1;
-      cx.strokeRect(left, base - DISTRICT_BAR_HEIGHT,
-                    DISTRICT_BAR_WIDTH, DISTRICT_BAR_HEIGHT);
-      cx.restore();
-    }
-    cx.fillStyle = ink;
-    cx.fillRect(left, base - height, DISTRICT_BAR_WIDTH, height);
-    cx.strokeStyle = "rgba(12,16,22,.5)"; cx.lineWidth = .9;
-    cx.strokeRect(left, base - height, DISTRICT_BAR_WIDTH, height);
-  }
+function districtSymbol(district) {
+  const special = district === "copacabana" ? "water_park" : district;
+  return DISTRICT_SYMBOL[special] || DISTRICT_SYMBOL[districtIconFamily(district)];
 }
 
-// Nature and water infrastructure keep a small drawn symbol: a green or
-// water-blue token alone doesn't say aqueduct, canal, dam, or kept woodland
-// the way plain color says science or industry. The glyph sits on the upper
-// half of the token, in the same dark ink as the building bars.
-//
-// Which families draw one is asked in one place, because the bars have to know
-// the same answer: a glyph keeps the token's middle lane and the bars stand
-// beside it. See DISTRICT_BAR_SEATS_BESIDE_GLYPH.
-function districtDrawsGlyph(district) {
-  const fam = districtIconFamily(district);
-  return fam === "water" || fam === "preserve";
-}
-function drawDistrictGlyph(t, x, y, ink) {
-  if (!districtDrawsGlyph(t.district)) return;
-  const fam = districtIconFamily(t.district);
-  const gy = y - 7;
-  cx.save();
-  cx.strokeStyle = ink; cx.fillStyle = ink;
-  cx.lineWidth = 1.9; cx.lineCap = "round"; cx.lineJoin = "round";
-  if (fam === "preserve") {                        // one deliberate fir
-    // Crown at gy-9.6: the tallest thing any glyph draws, and the square token
-    // has a flat top edge where the disc's rim curved away from it.
-    tri(x - 6.2, gy + 5.5, x, gy - 6.5, x + 6.2, gy + 5.5);
-    tri(x - 4.6, gy - 1.5, x, gy - 9.6, x + 4.6, gy - 1.5);
-    cx.fillRect(x - 1.3, gy + 5.5, 2.6, 3.4);
-  } else if (t.district === "canal") {             // straight banks, water between
-    cx.beginPath();
-    cx.moveTo(x - 10, gy - 4.5); cx.lineTo(x + 10, gy - 4.5);
-    cx.moveTo(x - 10, gy + 4.5); cx.lineTo(x + 10, gy + 4.5);
-    cx.stroke();
-    cx.lineWidth = 1.5;
-    cx.beginPath(); cx.moveTo(x - 7, gy);
-    cx.quadraticCurveTo(x - 3.5, gy - 3, x, gy);
-    cx.quadraticCurveTo(x + 3.5, gy + 3, x + 7, gy);
-    cx.stroke();
-  } else if (t.district === "dam") {               // bowed wall, spill below
-    cx.beginPath();
-    cx.moveTo(x - 9.5, gy - 5); cx.quadraticCurveTo(x, gy - .5, x + 9.5, gy - 5);
-    cx.moveTo(x - 9.5, gy); cx.quadraticCurveTo(x, gy + 4.5, x + 9.5, gy);
-    cx.stroke();
-    cx.lineWidth = 1.5;
-    cx.beginPath(); cx.moveTo(x - 5.5, gy + 8);
-    cx.quadraticCurveTo(x - 2.75, gy + 5.5, x, gy + 8);
-    cx.quadraticCurveTo(x + 2.75, gy + 10.5, x + 5.5, gy + 8);
-    cx.stroke();
-  } else {                                         // aqueduct family: an arcade
-    cx.beginPath();
-    cx.moveTo(x - 10.5, gy - 5.5); cx.lineTo(x + 10.5, gy - 5.5); cx.stroke();
-    for (const px of [-5.2, 5.2]) {
-      cx.beginPath();
-      cx.moveTo(x + px - 3.6, gy + 7); cx.lineTo(x + px - 3.6, gy - 1);
-      cx.arc(x + px, gy - 1, 3.6, Math.PI, 0);
-      cx.lineTo(x + px + 3.6, gy + 7);
-      cx.stroke();
+// A compact row leaves the landmark readable with all three buildings.
+// Only draw known buildings. Damage leaves an empty outline and a red foot.
+function drawDistrictBuildings(buildings, ink) {
+  const count = Math.min(buildings.length, 3);
+  for (let i = 0; i < count; i++) {
+    const left = (i - (count - 1) / 2) * 9 - 3;
+    if (buildings[i].pillaged) {
+      cx.strokeStyle = ink; cx.lineWidth = 1.2;
+      cx.strokeRect(left, 8, 6, 5);
+      cx.fillStyle = "#c43225";
+      cx.fillRect(left, 11, 6, 2);
+    } else {
+      cx.fillStyle = ink;
+      cx.fillRect(left, 8, 6, 5);
     }
   }
-  cx.restore();
 }
 
-// A district was a painted terrace with a landmark and miniature buildings,
-// which read beautifully up close and muddily from the survey zoom where a
-// spectator actually lives. It is now a solid color token: the square names
-// the family, the bars count its completed buildings, and a hilltop district
-// lets the hill's crest show above its rim instead of flattening the terrain
-// away.
 function drawDistrict(t, x, y, buildings = []) {
   const col = districtColor(t.district);
-  const hx = DISTRICT_TOKEN_HALF, hy = hx;
-  const ink = districtShade(col, -.55);
+  const light = districtIconFamily(t.district) === "war" || t.district === "aerodrome";
+  const ink = districtShade(col, light ? .92 : -.80);
   cx.save();
+  cx.translate(x, y);
   if (t.pillaged) cx.globalAlpha *= .6;
-  cx.lineJoin = "round";
-  // The hill this district stands on is no longer drawn cresting above the
-  // token's rim. It is the terrain layer's mark, seated in the quarter of the
-  // tile below this token — ground under the building rather than over it.
-  // See HILL_SEATED_SYMBOL_LIFT.
-  //
-  // The token itself: one solid color and a thin ink outline, nothing else —
-  // a printed counter on the board rather than a lit game piece.
   cx.fillStyle = col;
-  districtTokenPath(x, y, hx); cx.fill();
+  districtTokenPath(0, 0, DISTRICT_TOKEN_HALF); cx.fill();
   cx.strokeStyle = districtOutlineColor(t.district, "rgba(13,18,24,.78)");
   cx.lineWidth = 1.6; cx.stroke();
-  drawDistrictGlyph(t, x, y, ink);
-  drawDistrictBars(x, y, buildings, ink, districtDrawsGlyph(t.district));
+  const symbol = districtSymbol(t.district);
+  if (symbol) {
+    cx.save();
+    if (buildings.length) cx.translate(0, -4);
+    else cx.scale(1.15, 1.15);
+    cx.fillStyle = ink;
+    cx.fill(mapSymbolPath(symbol), "evenodd");
+    cx.restore();
+  }
+  if (buildings.length) drawDistrictBuildings(buildings, ink);
   cx.restore();
   if (t.pillaged) {
-    cx.strokeStyle = "#d8443a"; cx.lineWidth = 2.4; cx.lineCap = "round";
-    cx.beginPath();
-    cx.moveTo(x - hx * .7, y + hy * .7); cx.lineTo(x + hx * .7, y - hy * .7);
-    cx.stroke();
-    cx.lineCap = "butt";
+    cx.save();
+    cx.strokeStyle = "#e03f32"; cx.lineWidth = 3; cx.lineCap = "round";
+    cx.beginPath(); cx.moveTo(x - 12, y + 12); cx.lineTo(x + 12, y - 12); cx.stroke();
+    cx.restore();
   }
 }
 
@@ -12792,14 +12619,9 @@ function drawWorldWonderMarker(wonder, x, y, scale = 1) {
   drawWorldWonderWordLabel(wonder, x, y, scale);
 }
 
-// Below this zoom the fine pass inside a motif — furrows, patchwork, doorways —
-// lands at or under a pixel, so it costs a clip and a dozen strokes per tile to
-// draw nothing anyone can see. A developed empire is mostly improvements, so
-// this is the difference between a survey view that flows and one that stutters.
+// Skip fine detail once an individual stroke falls below a pixel.
 const FINE = () => cam.scale >= 0.8;
-// The mill is a compact, busy silhouette at the scale used by the rest of the
-// improvement vocabulary. Give its logs and saw enough visual mass to read as
-// a worked woodland tile rather than another small ground prop.
+// Keep the pale ends of the logs visible against woodland.
 const LUMBER_MILL_ICON_SCALE = 1.3;
 // Keep the solar-farm silhouette comfortably inside the tile while retaining
 // enough area for its two panel banks to read as panels at normal zoom.
@@ -13687,12 +13509,9 @@ function drawImprovement(t, x, y) {
   // `x, y` is always the visual centre of this tile; terrain does not offset
   // improvements, even when woodland or a hill is also painted here.
   cx.save();
-  if (t.pillaged) cx.globalAlpha = 0.62;   // wrecked work, still on the ground
+  if (t.pillaged) cx.globalAlpha *= .62;   // wrecked work, still on the ground
   cx.lineJoin = "round";
-  // Anything standing up gets a contact shadow, for the same reason units do:
-  // a small motif over photographic terrain reads as a decal until something
-  // roots it. Worked ground — fields, groves, panel arrays — is already flat
-  // against the tile and needs none.
+  // Fields, groves and panels sit flush with the tile and need no shadow.
   const dir = -LITF;                      // improvements are drawn in screen space
   const improvementScale = imp === "lumber_mill" ? LUMBER_MILL_ICON_SCALE : 1;
   const solarFarmScale = imp === "solar_farm" ? SOLAR_FARM_ICON_SCALE : 1;
@@ -13706,175 +13525,84 @@ function drawImprovement(t, x, y) {
               4 * improvementScale, .28);
   }
   if (imp === "farm") {
-    // Cultivation should read from across the map, so the field takes most of
-    // the tile and carries its own contrast: on plains and desert a single
-    // gold patch is nearly the color of the ground it sits on.
-    // Size, tilt and crop tone come off the tile hash: identical diamonds in
-    // every hex is the same stamped-motif problem the hills and dunes had.
-    const lot = farmLot(t), h1 = ((lot >> 2) + .5) / 4, h2 = ((lot & 3) + .5) / 4;
-    const fw = 13.6 + h1 * 2.6, fh = 8.2 + h2 * 2.2, tilt = (h2 - 0.5) * 2.4;
-    const field = () => {
-      cx.beginPath();
-      cx.moveTo(x - fw, y + 2 + tilt); cx.lineTo(x, y + 2 - fh);
-      cx.lineTo(x + fw, y + 2 - tilt); cx.lineTo(x, y + 2 + fh); cx.closePath();
-    };
-    field();
-    // Cropland is not one flat gold: the light runs across a field, and the
-    // hedge on the shaded side throws a line of shadow into it. Same ramp the
-    // figures use, sized to the field.
-    cx.fillStyle = matteMat(h1 > 0.5 ? "#d8b854" : "#c8b95a", dir, fw);
-    cx.fill();
-    if (!FINE()) { field(); cx.strokeStyle = "rgba(58,46,16,.8)"; cx.lineWidth = 1.4;
-                   cx.stroke(); cx.restore(); return; }
-    cx.save(); field(); cx.clip();
-    cx.fillStyle = h2 > 0.5 ? "#b99a3c" : "#a89a45";  // second crop, patchwork
-    cx.beginPath();
-    cx.moveTo(x, y - 9); cx.lineTo(x + 17, y + 2); cx.lineTo(x, y + 2);
-    cx.closePath(); cx.fill();
-    cx.beginPath();
-    cx.moveTo(x - 17, y + 2); cx.lineTo(x, y + 2); cx.lineTo(x, y + 13);
-    cx.closePath(); cx.fill();
-    cx.strokeStyle = "#7d6626"; cx.lineWidth = 1;
-    for (let i = -4; i <= 4; i++) {          // furrows follow the long axis
-      cx.beginPath();
-      cx.moveTo(x - 16, y + 3 + i * 2.4); cx.lineTo(x + 16, y - 0.8 + i * 2.4);
-      cx.stroke();
-    }
-    cx.restore();
-    field(); cx.strokeStyle = "rgba(58,46,16,.8)"; cx.lineWidth = 1.4; cx.stroke();
-    cx.save(); field(); cx.clip();              // hedge shadow on the shaded edge
-    cx.strokeStyle = "rgba(38,30,10,.34)"; cx.lineWidth = 3.4;
-    cx.beginPath();
-    cx.moveTo(x - dir * fw, y + 2 - dir * tilt);
-    cx.lineTo(x, y + 2 + fh); cx.stroke();
-    cx.restore();
+    // A few wide furrows survive the survey view. Keep the small variations
+    // in field shape tied to the same lot the sprite atlas keys on.
+    const lot = farmLot(t);
+    cx.translate(x, y);
+    cx.scale(.93 + (lot >> 2) * .05, .9 + (lot & 3) * .06);
+    const field = mapSymbolPath("M-16 0L0 -10L16 0L0 10Z");
+    cx.fillStyle = lot & 8 ? "#edc563" : "#e1b851"; cx.fill(field);
+    cx.strokeStyle = "#94692c"; cx.lineWidth = 1.8;
+    cx.stroke(mapSymbolPath("M-12 2L3 -7M-8 5L7 -4M-4 8L11 -1"));
+    cx.strokeStyle = "#614d28"; cx.lineWidth = 1.6; cx.stroke(field);
   } else if (imp === "pasture") {
-    cx.strokeStyle = "#8a6a3e"; cx.lineWidth = 1.4;
-    cx.strokeRect(x - 11, y - 4, 22, 12);
-    cx.beginPath(); cx.moveTo(x - 11, y + 1.5); cx.lineTo(x + 11, y + 1.5); cx.stroke();
-    if (FINE()) {                              // posts, so the rail reads as a fence
-      cx.strokeStyle = "#6f5330"; cx.lineWidth = 1.2;
-      for (let i = -11; i <= 11; i += 5.5) {
-        cx.beginPath(); cx.moveTo(x + i, y - 4.6); cx.lineTo(x + i, y + 8.6); cx.stroke();
-      }
-    }
-    for (const bx of [-4.5, 4.5]) {            // stock, with a back and a belly
-      const beast = new Path2D();
-      beast.ellipse(x + bx, y + 5, 3.1, 2.1, 0, 0, 7);
-      volume(beast, matteMat("#e6dccb", dir, 3.1), dir, "#fffaf0", "rgba(30,22,12,.6)", .8);
-    }
+    cx.translate(x, y);
+    const fence = mapSymbolPath("M-12 -5H12V-1H-12ZM-12 2H12V6H-12Z");
+    cx.fillStyle = "#ebcf91"; cx.fill(fence);
+    cx.strokeStyle = "#5c4024"; cx.lineWidth = 1.6; cx.stroke(fence);
+    cx.fillStyle = "#61452b"; cx.fillRect(-10, -8, 3, 17); cx.fillRect(7, -8, 3, 17);
   } else if (imp === "plantation") {
-    for (let r = 0; r < 2; r++) for (let c2 = 0; c2 < 3; c2++) {
-      const px = x - 9 + c2 * 9 + r * 4.5, py = y - 2.5 + r * 7;
-      cx.fillStyle = "rgba(18,32,18,.4)";      // the shade each crown throws
-      cx.beginPath(); cx.ellipse(px + SHX * 2, py + 2.6 + SHY * 2, 3.2, 1.3, 0, 0, 7); cx.fill();
-      ball(px, py, 3.2, r ? "#2f6b34" : "#3f8c44", dir, "rgba(14,30,16,.7)", .8);
-    }
-  } else if (imp === "camp") {
-    const sunFace = new Path2D();
-    sunFace.moveTo(x, y - 6); sunFace.lineTo(x + dir * 8, y + 7);
-    sunFace.lineTo(x, y + 7); sunFace.closePath();
-    const shadeFace = new Path2D();
-    shadeFace.moveTo(x, y - 6); shadeFace.lineTo(x - dir * 8, y + 7);
-    shadeFace.lineTo(x, y + 7); shadeFace.closePath();
-    cx.fillStyle = tone("#a97f4e", 1.18); cx.fill(sunFace);
-    cx.fillStyle = tone("#a97f4e", .62); cx.fill(shadeFace);
-    cx.strokeStyle = "rgba(38,28,16,.7)"; cx.lineWidth = 1.1;
+    cx.translate(x, y);
+    cx.fillStyle = "#245336"; cx.strokeStyle = "#193b29"; cx.lineWidth = 1.3;
     cx.beginPath();
-    cx.moveTo(x - 8, y + 7); cx.lineTo(x, y - 6); cx.lineTo(x + 8, y + 7); cx.stroke();
-    cx.fillStyle = "#2e2114";                  // the dark of the doorway
-    cx.beginPath();
-    cx.moveTo(x - 2.2, y + 7); cx.lineTo(x, y - 0.5); cx.lineTo(x + 2.2, y + 7);
-    cx.closePath(); cx.fill();
-    if (FINE()) {                              // poles crossing at the apex
-      cx.strokeStyle = "#5e452a"; cx.lineWidth = 1;
-      cx.beginPath();
-      cx.moveTo(x - 1.6, y - 8.4); cx.lineTo(x + 1.6, y - 4.4);
-      cx.moveTo(x + 1.6, y - 8.4); cx.lineTo(x - 1.6, y - 4.4); cx.stroke();
+    for (const [dx, dy] of [[-10, 4], [0, 4], [10, 4], [-5, -5], [5, -5]]) {
+      cx.moveTo(dx + 4, dy); cx.arc(dx, dy, 4, 0, Math.PI * 2);
     }
-  } else if (imp === "quarry") {
-    for (const [bx, by] of [[-10, 1], [-1.5, -4], [3, 3.5], [-6, 6]]) {
-      const block = new Path2D();
-      block.roundRect(x + bx, y + by, 8, 5.2, 1.2);
-      volume(block, matteMat("#9aa0a8", dir, 4), dir, "#e3e9ee", "rgba(30,34,40,.66)", .9);
-      cx.fillStyle = "rgba(255,255,255,.24)";  // the cut top face catching the sky
-      cx.beginPath(); cx.ellipse(x + bx + 4, y + by + 1.2, 3.4, 1.1, 0, 0, 7); cx.fill();
-    }
-  } else if (imp === "mine") {
-    // The cart now travels across the tile: side-on horizontal rails make its
-    // left-to-right direction explicit instead of pulling the eye forward into
-    // a tiny vanishing point. Lift the whole motif over tall hill arcs, not
-    // behind them.
-    const mineY = y - (t.hills ? 6 : 0);
-    const railStart = -19, railEnd = 19;
-    const railFarY = mineY + 8.8, railNearY = mineY + 14.4;
-    cx.lineCap = "round";
-
-    // Wooden sleepers under two steel rails establish the cart's direction first.
-    cx.strokeStyle = "#4b3424"; cx.lineWidth = 1.8;
-    for (const sleeperX of [-16, -10, -4, 2, 8, 14]) {
-      cx.beginPath();
-      cx.moveTo(x + sleeperX - 1.2, railFarY - .9);
-      cx.lineTo(x + sleeperX + 1.2, railNearY + .9); cx.stroke();
-    }
-    for (const [width, color] of [[3.15, "#252a2c"], [1.1, "#c5c7bd"]]) {
-      cx.strokeStyle = color; cx.lineWidth = width;
-      cx.beginPath();
-      cx.moveTo(x + railStart, railFarY); cx.lineTo(x + railEnd, railFarY);
-      cx.moveTo(x + railStart, railNearY); cx.lineTo(x + railEnd, railNearY);
-      cx.stroke();
-    }
-
-    // A flared ore bin, black load and paired wheels keep the cart legible at
-    // ordinary zoom without relying on a tooltip or a tiny pickaxe badge.
-    const cart = new Path2D();
-    cart.moveTo(x - 9.5, mineY - 5.5); cart.lineTo(x + 9.5, mineY - 5.5);
-    cart.lineTo(x + 6.5, mineY + 4.2); cart.lineTo(x - 6.5, mineY + 4.2);
-    cart.closePath();
-    cx.fillStyle = matteMat("#b55f31", dir, 9.5); cx.fill(cart);
-    cx.strokeStyle = "#43271d"; cx.lineWidth = 1.35; cx.stroke(cart);
-    cx.fillStyle = "#202729"; cx.strokeStyle = "#111719"; cx.lineWidth = 1;
-    cx.beginPath();
-    cx.moveTo(x - 7.6, mineY - 5.1); cx.lineTo(x + 7.6, mineY - 5.1);
-    cx.lineTo(x + 5.7, mineY - 1.6); cx.lineTo(x - 5.7, mineY - 1.6);
-    cx.closePath(); cx.fill(); cx.stroke();
-    cx.beginPath(); cx.moveTo(x - 8.4, mineY - 4.35); cx.lineTo(x + 8.4, mineY - 4.35);
-    cx.strokeStyle = "rgba(255,202,122,.55)"; cx.lineWidth = .85; cx.stroke();
-    cx.fillStyle = "#596164";
-    for (const [ox, oy, r] of [[-4.1, -4.7, 2.0], [0, -5.1, 2.35], [4.1, -4.55, 1.85]]) {
-      cx.beginPath(); cx.arc(x + ox, mineY + oy, r, 0, 7); cx.fill();
-    }
-    cx.strokeStyle = "#4d3021"; cx.lineWidth = 1;
-    cx.beginPath(); cx.moveTo(x - 5.5, mineY + .2); cx.lineTo(x + 5.5, mineY + .2); cx.stroke();
-    for (const wheelX of [-5, 5]) {
-      cx.fillStyle = "#303638"; cx.strokeStyle = "#13191b"; cx.lineWidth = 1.15;
-      cx.beginPath(); cx.arc(x + wheelX, mineY + 6.3, 3.25, 0, 7); cx.fill(); cx.stroke();
-      cx.fillStyle = "#c2aa77"; cx.beginPath(); cx.arc(x + wheelX, mineY + 6.3, .9, 0, 7); cx.fill();
-    }
-  } else if (imp === "lumber_mill") {
-    cx.save();
-    cx.translate(x, y); cx.scale(LUMBER_MILL_ICON_SCALE, LUMBER_MILL_ICON_SCALE);
-    cx.translate(-x, -y);
-    for (const [lx, ly] of [[-8, 4], [-1, 4], [-4.5, -1.5]]) {
-      ball(x + lx, y + ly, 3.4, "#8a6033", dir, "rgba(40,28,14,.7)", .9);
-      cx.strokeStyle = "rgba(60,42,20,.55)"; cx.lineWidth = .7;
-      cx.beginPath(); cx.arc(x + lx, y + ly, 1.7, 0, 7); cx.stroke();
-    }
-    const bladeDisc = new Path2D();                 // saw blade
-    bladeDisc.arc(x + 7.5, y + 1.5, 4.2, 0, 7);
-    volume(bladeDisc, metalMat("#b9c0c8", dir, 4.2), dir, "#f2f8fc", "rgba(28,32,38,.7)", .9);
-    cx.restore();
-  } else if (imp === "fishing_boats" || imp === "fishery" || imp === "seastead") {
-    cx.fillStyle = "#c9b083"; cx.strokeStyle = "#4a3a20"; cx.lineWidth = 1;
-    cx.beginPath();
-    cx.moveTo(x - 9, y + 2); cx.lineTo(x + 9, y + 2);
-    cx.lineTo(x + 5, y + 7); cx.lineTo(x - 5, y + 7); cx.closePath();
     cx.fill(); cx.stroke();
-    cx.beginPath(); cx.moveTo(x, y + 2); cx.lineTo(x, y - 8); cx.stroke();
-    cx.fillStyle = "#eee7d6";
-    cx.beginPath();
-    cx.moveTo(x + 1, y - 8); cx.lineTo(x + 7, y - 1); cx.lineTo(x + 1, y - 1);
-    cx.closePath(); cx.fill(); cx.stroke();
+    cx.fillStyle = "#eac260";
+    cx.fill(mapSymbolPath("M-12 2h3v3h-3ZM-2 2h3v3h-3ZM8 2h3v3h-3ZM-7 -7h3v3h-3ZM3 -7h3v3h-3Z"));
+  } else if (imp === "camp") {
+    cx.translate(x, y);
+    const tent = mapSymbolPath("M-12 7L-1 -9H4L14 7Z");
+    cx.fillStyle = "#edd09a"; cx.fill(tent);
+    cx.fillStyle = "#ac7141"; cx.fill(mapSymbolPath("M-1 -9H4L14 7H8Z"));
+    cx.strokeStyle = "#493322"; cx.lineWidth = 1.6; cx.stroke(tent);
+    cx.fillStyle = "#493322"; tri(-6, 7, -2, -3, 2, 7);
+  } else if (imp === "quarry") {
+    cx.translate(x, y);
+    const blocks = mapSymbolPath("M-6 -9H6V-2H-6ZM-13 0H-1V7H-13ZM1 0H13V7H1Z");
+    cx.fillStyle = "#d7d9cc"; cx.fill(blocks);
+    cx.fillStyle = "#919b9e"; cx.fillRect(-6, -5, 12, 3); cx.fillRect(-13, 4, 26, 3);
+    cx.strokeStyle = "#3e494f"; cx.lineWidth = 1.6; cx.stroke(blocks);
+  } else if (imp === "mine") {
+    // Leave the crest of a hill clear below the cart.
+    cx.translate(x, y - (t.hills ? 5 : 0));
+    cx.fillStyle = "#293233";
+    cx.fill(mapSymbolPath("M-10 -4L-5 -10L0 -8L5 -11L10 -4ZM-9 6A3 3 0 1 0 -3 6A3 3 0 1 0 -9 6ZM3 6A3 3 0 1 0 9 6A3 3 0 1 0 3 6Z"));
+    const cart = mapSymbolPath("M-12 -5H12L9 4H-9Z");
+    cx.fillStyle = "#ce8040"; cx.fill(cart);
+    cx.strokeStyle = "#3e3022"; cx.lineWidth = 1.8; cx.stroke(cart);
+    cx.fillStyle = "#f6be71"; cx.fillRect(-9, -4, 18, 2);
+    cx.fillStyle = "#303535"; cx.fillRect(-15, 9, 30, 2);
+  } else if (imp === "lumber_mill") {
+    cx.translate(x, y + 1); cx.scale(LUMBER_MILL_ICON_SCALE, LUMBER_MILL_ICON_SCALE);
+    cx.strokeStyle = "#462f20"; cx.lineWidth = 1.2;
+    const stack = mapSymbolPath("M-9 1L-5 -5L2 -9L10 -3V3L3 7H-8Z");
+    cx.fillStyle = "#955631"; cx.fill(stack); cx.stroke(stack);
+    cx.fillStyle = "#e8b572";
+    for (const dx of [-8, 0, -4]) {
+      cx.beginPath(); cx.arc(dx, dx === -4 ? -3 : 4, 3.8, 0, 7); cx.fill(); cx.stroke();
+    }
+    cx.beginPath(); cx.moveTo(3, 2); cx.lineTo(10, -2); cx.stroke();
+  } else if (imp === "fishery") {
+    // A floating pen with a net slung between the two posts.
+    cx.translate(x, y);
+    cx.strokeStyle = "#173844"; cx.lineWidth = 4;
+    const net = mapSymbolPath("M-11 -7V7M11 -7V7M-11 -3Q0 17 11 -3M-11 -3Q0 3 11 -3");
+    cx.stroke(net);
+    cx.strokeStyle = "#f5da99"; cx.lineWidth = 2; cx.stroke(net);
+  } else if (imp === "seastead") {
+    cx.translate(x, y);
+    const domes = mapSymbolPath("M-12 3A7 7 0 0 1 2 3ZM3 3A5 5 0 0 1 13 3ZM-14 5H15L12 9H-11Z");
+    cx.fillStyle = "#b5e4e4"; cx.fill(domes);
+    cx.strokeStyle = "#12374c"; cx.lineWidth = 1.6; cx.stroke(domes);
+  } else if (imp === "fishing_boats") {
+    cx.translate(x, y);
+    const sail = mapSymbolPath("M-1 -12V0H-9ZM1 -9L10 0H1Z");
+    cx.fillStyle = "#fff1cc"; cx.fill(sail);
+    cx.strokeStyle = "#173844"; cx.lineWidth = 1.4; cx.stroke(sail);
+    const hull = mapSymbolPath("M-12 2H12L7 8H-7Z");
+    cx.fillStyle = "#cb8049"; cx.fill(hull); cx.stroke(hull);
   } else if (imp === "oil_well" || imp === "offshore_oil_rig") {
     cx.strokeStyle = "#33363d"; cx.lineWidth = 1.5;
     cx.beginPath();
@@ -28234,7 +27962,7 @@ function hudTurnPlate() {
   const playOnLabel = decided
     ? `Playing on past ${decided.civ || "the winner"}'s ${victoryVerdict(decided.victory_type, decided.victory_label)} on turn ${decided.turn}` +
       (decided.mode === "indefinite" ? " indefinitely"
-        : decided.mode === "last_civ_standing" ? " until one civ remains"
+        : decided.mode === "last_civ_standing" ? " until one civ owns every city"
         : " until the next victory")
     : "";
   const context = identityContext + (playOnLabel ? ` · ${playOnLabel}` : "");
@@ -32439,16 +32167,15 @@ let cityPlotsOpen = false;
 // Settler has no strength to print and a Builder has charges instead.
 function unitPlaque(u, {linked, escortName}) {
   const spec = (RULES && RULES.units && RULES.units[u.type]) || {};
-  const strength = Number(spec.strength) || 0;
-  const ranged = Number(spec.ranged_strength) || 0;
-  const moves = Number(spec.moves) || 0;
+  const strength = Number(spec.strength) || 0, ranged = Number(spec.ranged_strength) || 0;
+  const moves = Math.max(u.max_moves || Number(spec.moves) || 0, u.moves_left);
   const chip = (icon, value, title) =>
     `<span class="ubar-stat" title="${escapeAttr(title)}">${icon}<b>${value}</b></span>`;
   const health = unitHasHealth(u)
     ? `<span class="ubar-health" title="${escapeAttr(`${u.hp} of 100 health`)}">` +
       `<i style="width:${Math.max(0, Math.min(100, u.hp))}%"></i></span>` +
       `<span class="ubar-stat ubar-hp" title="${escapeAttr(`${u.hp} of 100 health`)}">♥<b>${u.hp}</b></span>`
-    : `<span class="ubar-stat ubar-warn" title="A civilian this side of a defender is taken, not killed">⚑<b>capturable</b></span>`;
+    : u.person ? "" : `<span class="ubar-stat ubar-warn" title="A civilian this side of a defender is taken, not killed">⚑<b>capturable</b></span>`;
   const notes = [
     u.person ? titleCase(u.type) : "",
     u.fortified ? "⛨ Fortified" : "",
@@ -32473,7 +32200,8 @@ function unitPlaque(u, {linked, escortName}) {
     `<button class="ubar-next" type="button" title="Next unit needing orders — Tab" ` +
       `aria-label="Next unit needing orders" onclick="advanceToNextActionUnit(true)">⇥</button>` +
     `</div>` +
-    (notes.length ? `<div class="ubar-notes">${notes.join(" · ")}</div>` : "");
+    (notes.length ? `<div class="ubar-notes">${notes.join(" · ")}</div>` : "") +
+    (u.person ? `<div class="ubar-deed">${greatPersonWords(u.person).join("<br>")}</div>` : "");
 }
 function drawUbar() {
   syncSettlerLens();
@@ -32497,10 +32225,8 @@ function drawUbar() {
   const escortName = escortPeer ? titleCase(escortPeer.type) : null;
   let h = unitPlaque(u, {linked, escortName});
   // One button each, and the map asks where to: a drop has hundreds of tiles.
-  if (flightOrders("paradrop").length)
-    h += `<button onclick='setInterfaceMode("paradrop")'>✈ Paradrop</button>`;
-  if (flightOrders("airlift").length)
-    h += `<button onclick='setInterfaceMode("airlift")'>✈ Airlift</button>`;
+  for (const [mode, name] of [["paradrop", "✈ Paradrop"], ["jump", "⤴ Jump"], ["airlift", "✈ Airlift"]])
+    if (flightOrders(mode).length) h += `<button onclick='setInterfaceMode("${mode}")'>${name}</button>`;
   for (const a of state.legal_actions) {
     if (a.unit !== u.id && a.with !== u.id) continue;
     if (a.type === "found_city")
@@ -35414,16 +35140,16 @@ const GOVERNMENT_LENS_COLORS = {
   digital_democracy:"#5a9faf", synthetic_technocracy:"#6676b9",
 };
 const MAP_LENS_INFO = {
-  religion:"RELIGION LENS — territory follows its majority faith · city rings show pressure distribution",
-  continent:"CONTINENT LENS — each geographic continent has one color · water remains blue",
+  religion:"RELIGION LENS — land has the color of its city's main religion · the ring on a city shows each religion's share of the pressure there",
+  continent:"CONTINENT LENS — each continent has its own color",
   appeal:"APPEAL LENS — dark green Breathtaking · green Charming · gray Average · orange Uninviting · red Disgusting",
-  settler:"SETTLER — dark green fresh +3 Housing · light green coast +1 · gray dry +0 · red unavailable",
-  government:"GOVERNMENT LENS — territory is grouped by its civilization's current government",
-  political:"POLITICAL LENS — territory uses civilization colors · city-states are dark",
-  tourism:"TOURISM LENS — highlighted tiles show exact current Tourism per turn",
-  empire:"EMPIRE LENS — city borders · districts and adjacency · wonders",
-  loyalty:"LOYALTY LENS — population-pressure arrows · city Loyalty and change per turn",
-  power:"POWER LENS — city generation, demand, and powered status",
+  settler:"SETTLER LENS — tile edges show the water: dark green fresh, +3 Housing · light green coast, +1 · gray none · dashed red: you cannot settle · a dot: a recommended site",
+  government:"GOVERNMENT LENS — land has the color of its owner's government · point at a tile to read which",
+  political:"POLITICAL LENS — land has its civilization's color · city-states are dark",
+  tourism:"TOURISM LENS — the number is the Tourism a tile makes each turn · purple is little, gold the most",
+  empire:"EMPIRE LENS — each civilization's land, with dashed lines between its cities · squares are districts, with their adjacency bonus · wonders",
+  loyalty:"LOYALTY LENS — under a city: its Loyalty and the change each turn · green holds, orange falls, red is in danger · arrows: rival cities pulling on it",
+  power:"POWER LENS — under a city: the Power it gets / the Power it needs · red is short of Power, blue and green have enough",
 };
 
 // District planning is deliberately a client-side reading of the current
@@ -35520,20 +35246,21 @@ function districtLensLabel(yields, includeZero = false) {
 // Civilization VI — so their lenses show legal sites and say so, rather than
 // looking broken.
 function districtLensFamilyHasAdjacency(district) {
-  const family = districtLensFamily(district);
+  // One civilization's list holds the district it builds. Vietnam's Thành has
+  // adjacency, which says nothing of anybody else's Encampment.
+  const family = districtLensFamily(district), all = districtLensOmniscient();
   return Object.keys(RULES?.districts || {}).some(name =>
-    districtLensFamily(name) === family &&
+    (all ? districtLensFamily(name) === family : name === district) &&
     Object.keys(RULES.districts[name]?.adjacency || {}).length > 0);
 }
 function districtLensInfo(district) {
-  const none = districtLensFamilyHasAdjacency(district)
-    ? "" : " · no adjacency bonuses in Civ VI — showing legal sites";
-  if (districtLensOmniscient())
-    return `${titleCase(district)} ADJACENCY — every empire, omniscient view${none}`;
+  const said = `${titleCase(district).toUpperCase()} LENS — ` + (districtLensFamilyHasAdjacency(district)
+    ? "the number is what one would earn from the tiles beside it"
+    : "the lit tiles can take one · it earns nothing from the tiles beside it");
+  if (districtLensOmniscient()) return `${said} · for every civilization`;
   const viewer = districtLensViewer();
   const civ = state?.players?.[viewer]?.civ;
-  return `${titleCase(district)} ADJACENCY — visible map information only` +
-    (civ ? ` · ${civ} perspective` : "") + none;
+  return said + (civ ? ` · counts only the tiles ${civ} knows` : "");
 }
 const SETTLE_DISK = [];
 for (let q = -2; q <= 2; q++) for (let r = -2; r <= 2; r++)
@@ -36200,7 +35927,7 @@ function syncDistrictLensList() {
     button.type = "button";
     button.dataset.districtLens = district;
     button.setAttribute("aria-pressed", "false");
-    button.title = `${titleCase(district)} adjacency lens — visible map information only`;
+    button.title = `${titleCase(district)} lens — what one would earn on each tile, from the tiles beside it`;
     button.style.setProperty("--district-lens-color", districtColor(district));
     const icon = document.createElement("span");
     icon.className = "map-lens-icon";
@@ -36319,7 +36046,7 @@ function modeline() {
   if (district) m.push(districtLensInfo(district));
   else if (mapLens && MAP_LENS_INFO[mapLens]) m.push(MAP_LENS_INFO[mapLens]);
   if (unitIntel) m.push(unitIntelNote());
-  if (tackMode) m.push("TACK MODE — click to place/remove a 📍 (3 to exit)");
+  if (tackMode) m.push("MAP TACK — click a tile to put a 📍 there or take it away (Shift+A or Esc to stop)");
   if (interfaceMode && INTERFACE_MODE_NOTE[interfaceMode]) m.push(INTERFACE_MODE_NOTE[interfaceMode]);
   const el = document.getElementById("modeline");
   setTextIfChanged(el, m.join("   "));
@@ -37825,7 +37552,7 @@ function tileTipLines(t, pos, tileKey) {
   for (const unit of state.units) {
     if (key(unit.pos) !== tileKey) continue;
     const civ = state.players[unit.owner]?.civ || `Player ${unit.owner}`;
-    const unitStatus = unitHasHealth(unit) ? `${fmtYield(unit.hp)} HP` : "capturable";
+    const unitStatus = unitHasHealth(unit) ? `${fmtYield(unit.hp)} HP` : unit.person ? greatPersonName(unit.person) : "capturable";
     lines.push(`<span class="tip-unit">${civPossessive(civ)} ${titleCase(unit.type)} - ` +
       unitStatus + "</span>");
   }
@@ -37884,15 +37611,14 @@ function tileTipLines(t, pos, tileKey) {
       lines.push(`${water.label} · +${water.housing} Housing from water` +
         (settleSiteIsRecommended(site, lens) ? " · recommended site" : ""));
     }
-    else lines.push("Settlement unavailable");
+    else lines.push("No city can be founded here");
   }
   const selectedDistrict = districtLensDistrict();
   if (selectedDistrict) {
     const reading = districtLensData().values.get(tileKey);
     if (reading) {
-      const kind = reading.kind === "candidate" ? "candidate" : "existing district";
-      lines.push(`${titleCase(selectedDistrict)} ${kind}: ` +
-        `${tileDetailYieldWords(reading.yields, true) || "+0"} visible adjacency`);
+      lines.push(`${titleCase(selectedDistrict)}${reading.kind === "candidate" ? " here" : ""}: ` +
+        `${tileDetailYieldWords(reading.yields, true) || "+0"} from the tiles beside it`);
     }
   }
 

@@ -1,20 +1,21 @@
 """Emit Lua 5.1 functions for the planner's control-flow graphs.
 
 No dynamic loading or interpreter in the game. Lua 5.1 lacks goto and limits
-locals, jumps and nesting. Use ordinary if/else for single-entry paths, a while
-loop for a loop that is entered at one place and left for good, and a small
-numeric dispatch for the other join points. Only oversized functions need
-several chunks, with a shared frame to carry their registers across them.
+locals, jumps and nesting. `Flow` finds the if, else and while a graph came
+from. Where a path has to pass over code that others stop at, a small number
+says so. Only oversized functions need several chunks, with a shared frame to
+carry their registers across them and a numeric dispatch in between.
 """
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 import re
 
-from .lower import I64, Block, Function
+from .lower import I64, Block, Function, negate
+from .reuse import Graph, share
 
 ASSIGN = re.compile(r"((?:[vwst]\d+)(?:,[vwst]\d+)*)=(?!=)")
-REGISTER = re.compile(r"\b[vwst]\d+\b")
+REGISTER = re.compile(r"\b[qstuvw]\d+\b")
 
 
 def compact(blocks: list[Block]) -> list[Block]:
@@ -49,6 +50,26 @@ def compact(blocks: list[Block]) -> list[Block]:
 def short_exit(b: Block) -> bool:
     """A return or a trap costs less where it happens than as a destination."""
     return not b.targets and len(b.lines) <= 2 and not b.loop
+
+
+def reached(blocks: list[Block]) -> list[Block]:
+    """The blocks some path leads to, with an exit of its own for each block
+    that takes a short one."""
+    seen, work = {blocks[0]}, [blocks[0]]
+    while work:
+        for t in work.pop().targets:
+            if t not in seen:
+                seen.add(t)
+                work.append(t)
+    own = defaultdict(list)
+    for b in blocks:
+        if b in seen:
+            for t in dict.fromkeys(b.targets):
+                if short_exit(t):
+                    copy = Block(t.lines, count=t.count, depth=t.depth)
+                    b.targets = [copy if u is t else u for u in b.targets]
+                    own[t].append(copy)
+    return [c for b in blocks if b in seen for c in own.get(b) or [b]]
 
 
 def diamonds(blocks: list[Block]) -> list[Block]:
@@ -120,11 +141,18 @@ def groups(blocks: list[Block]) -> list[Block]:
     return roots
 
 
-def dispatch(parts: list[tuple[int, str]]) -> str:
-    """Balanced by target count so a large match stays cheap to enter."""
+def dispatch(parts: list[tuple[int, str, int]]) -> str:
+    """Balanced by how often a part is likely to be entered: eight times as
+    often for every loop it stands in. A large match stays cheap that way, and
+    what goes round in an inner loop is found first."""
     if len(parts) == 1:
         return parts[0][1]
-    k = len(parts) // 2
+    weight = [8 ** min(depth, 6) for _, _, depth in parts]
+    total, below, k, best = sum(weight), 0, 1, None
+    for i in range(1, len(parts)):
+        below += weight[i-1]
+        if best is None or abs(total - 2 * below) < best:
+            k, best = i, abs(total - 2 * below)
     return (f"if p<{parts[k][0]} then\n" + dispatch(parts[:k]) +
             "else\n" + dispatch(parts[k:]) + "end\n")
 
@@ -158,18 +186,206 @@ def zeroed(blocks: list[Block], params: set[str]) -> list[str]:
     return sorted(need, key=lambda n: (int(n[1:]), n[0]))
 
 
+def nesting(text: str) -> int:
+    """How many blocks stand around the innermost line."""
+    depth = most = 0
+    for line in text.split("\n"):
+        if line == "end":
+            depth -= 1
+        elif line.endswith((" then", " do")):
+            depth += 1
+            most = max(most, depth)
+    if depth:
+        raise AssertionError("blocks do not pair up")
+    return most
+
+
+class TooDeep(Exception):
+    """More nested blocks than are safe in one Lua function."""
+
+
+class Flow:
+    """Nested Lua for a control-flow graph, without a dispatch.
+
+    With one head to every loop, dominators are enough (Ramsey, Beyond
+    Relooper, 2022). A block with one way in stands where that way leads. Any
+    other stands behind the code of its dominator, and a path that ends just
+    before it falls into it. A path to something further on writes its number
+    to p first, and what it must not enter on the way tests p. Numbers grow
+    with the place in the text, so a p left over from earlier lets everything
+    pass.
+    """
+    NESTED = 12          # ifs around a block before it moves behind them
+    DEEPEST = 60         # blocks around a line; Lua's parser stops at 200
+
+    def __init__(self, index: int, blocks: list[Block]):
+        self.index = index
+        self.aux: list[str] = []
+        graph = Graph(blocks)
+        loops, ways, above, self.around = graph.loops, graph.ways, graph.above, graph.around
+        self.loops = loops
+        self.inside = defaultdict(list)     # behind a block's own branches
+        self.behind = defaultdict(list)     # behind the end of a loop
+        self.level = {blocks[0]: None}      # the loop whose text a block stands in
+        self.inline = set()
+        nested = {blocks[0]: 0}
+        for b in blocks[1:]:
+            d, own = above[b], self.around[b][1:] if b in loops else self.around[b]
+            self.level[b] = d if d in loops else self.level[d]
+            if len(ways[b]) == 1 and nested[d] < self.NESTED and (b not in loops or own == self.around[d]):
+                self.inline.add(b)
+                nested[b] = nested[d] + 1
+                continue
+            nested[b] = 0
+            left = [head for head in self.around[d] if head not in own]
+            if left:
+                self.behind[left[-1]].append(b)
+                self.level[b] = self.level[left[-1]]
+            else:
+                self.inside[d].append(b)
+        self.number, self.again = {}, {}
+        work, n = [(blocks[0], False)], 0
+        while work:
+            b, placed = work.pop()
+            if placed is None:
+                n += 1
+                self.again[b] = n
+                continue
+            if placed:
+                n += 1
+                self.number[b] = n
+            then = [(t, False) for t in dict.fromkeys(b.targets) if t in self.inline and above[t] is b]
+            then += [(t, True) for t in self.inside[b]]
+            if b in loops:
+                then += [(b, None)] + [(t, True) for t in self.behind[b]]
+            work += reversed(then)
+        self.left = defaultdict(set)        # where the breaks of a loop go
+        self.text, rest = self.region(blocks[0], None, None, None, 0)
+        if rest:
+            raise AssertionError("a path runs out of the function")
+        if nesting(self.text) > self.DEEPEST:
+            raise TooDeep
+
+    def jump(self, t: Block, after, broken, loop) -> tuple[str, set]:
+        again = loop is not None and t in self.around[loop]
+        number = self.again[t] if again else self.number[t]
+        if t is loop if again else self.level[t] is loop:
+            return ("" if t is after else f"p={number}\n"), {t}
+        self.left[loop].add(t)
+        return ("break\n" if t is broken else f"p={number}\nbreak\n"), set()
+
+    def leaf(self, t: Block, after, broken, loop, deep) -> tuple[str, set]:
+        if t in self.inline and not (loop is not None and t in self.around[loop]):
+            return self.region(t, after, broken, loop, deep)
+        return self.jump(t, after, broken, loop)
+
+    def tree(self, b: Block, after, broken, loop, deep) -> tuple[str, set]:
+        """A block and its branches, up to where they meet again."""
+        if deep > 200:
+            raise TooDeep
+        text = ""
+        if b in self.loops:
+            # Every eighth round tells the turn controller, for all eight.
+            text = f"n=n-1 if n<0 then n=7 M.step(m,{8 * max(8, min(512, b.count))}) end\n"
+        if b.lines:
+            text += "\n".join(b.lines) + "\n"
+        if b.switch:
+            cases = list(dict.fromkeys(b.targets))
+            key = f"J[{self.index}][{len(self.aux)+1}]"
+            self.aux.append(f"{key}={{{','.join(str(cases.index(t)) for t in b.targets[:-1])}}}\n")
+            text += f"x={key}[({b.condition})+1] or {cases.index(b.targets[-1])}\n"
+            more, rest = self.match(list(enumerate(cases)), after, broken, loop, deep + 1)
+            return text + more, rest
+        if len(b.targets) == 2:
+            (yes, a), (no, c) = (self.leaf(t, after, broken, loop, deep + 1) for t in b.targets)
+            if yes and not a:
+                # Nothing comes back from the first branch.
+                text += f"if {b.condition} then\n{yes}end\n{no}"
+            elif no and not c:
+                text += f"if {negate(b.condition)} then\n{no}end\n{yes}"
+            elif yes and no:
+                text += f"if {b.condition} then\n{yes}else\n{no}end\n"
+            elif yes:
+                text += f"if {b.condition} then\n{yes}end\n"
+            elif no:
+                text += f"if {negate(b.condition)} then\n{no}end\n"
+            return text, a | c
+        if b.targets:
+            more, rest = self.leaf(b.targets[0], after, broken, loop, deep)
+            return text + more, rest
+        return text, set()
+
+    def match(self, cases, after, broken, loop, deep) -> tuple[str, set]:
+        if len(cases) == 1:
+            return self.leaf(cases[0][1], after, broken, loop, deep)
+        k = len(cases) // 2
+        low, a = self.match(cases[:k], after, broken, loop, deep + 1)
+        high, c = self.match(cases[k:], after, broken, loop, deep + 1)
+        return f"if x<{cases[k][0]} then\n{low}else\n{high}end\n", a | c
+
+    def region(self, b: Block, after, broken, loop, deep) -> tuple[str, set]:
+        """Everything a block dominates. Returns its text and where the paths
+        that reach the end of it are going."""
+        out = []
+        while b is not None:
+            if b in self.loops:
+                queue = self.behind[b]
+                exit_ = queue[0] if queue else after
+                body, rest = self.tree(b, self.inside[b][0] if self.inside[b] else b, exit_, b, deep + 1)
+                body, rest, last = self.queue([body], rest, self.inside[b], b, exit_, b, deep + 1)
+                if last is not None:
+                    more, rest = self.region(last, b, exit_, b, deep + 1)
+                    body += more
+                if not rest <= {b}:
+                    raise AssertionError("a path misses the end of its loop")
+                out.append("while true do\n" + ("p=0\n" if "if p" in body else "") + body + "end\n")
+                rest = set(self.left[b])
+                # Some go on to leave the loop around this one as well.
+                far = {t for t in rest if (t is not loop if loop and t in self.around[loop]
+                                           else self.level[t] is not loop)}
+                if far:
+                    out.append("break\n" if far == rest else f"if p>{self.again[loop]} then break end\n")
+                    self.left[loop] |= far
+                    rest -= far
+            else:
+                queue = self.inside[b]
+                text, rest = self.tree(b, queue[0] if queue else after, broken, loop, deep)
+                out.append(text)
+            text, rest, b = self.queue(out, rest, queue, after, broken, loop, deep)
+            out = [text]
+        return "".join(out), rest
+
+    def queue(self, out, rest, blocks, after, broken, loop, deep):
+        """Places blocks one behind the other. The last one is handed back
+        when nothing has to pass it, for the caller to go on with."""
+        for i, b in enumerate(blocks):
+            then = blocks[i+1] if i + 1 < len(blocks) else after
+            if b not in rest:
+                raise AssertionError("no path leads to a block")
+            if rest == {b} and i + 1 == len(blocks):
+                return "".join(out), rest, b
+            text, more = self.region(b, then, broken, loop, deep + 1)
+            out.append(f"if p<={self.number[b]} then\n{text}end\n")
+            rest = rest - {b} | more
+        return "".join(out), rest, None
+
+
 class Output:
     def __init__(self, fn: Function):
         self.fn = fn
         self.aux: list[str] = []
-        blocks = compact(fn.blocks)
+        blocks = reached(compact(fn.blocks))
         self.given = []
         for i in range(fn.params):
             self.given.append(f"v{i}")
             if fn.types[i] == I64:
                 self.given.append(f"w{i}")
         self.zeros = zeroed(blocks, set(self.given))
-        self.roots = groups(diamonds(blocks))
+        room = 150 - len(fn.names | set(self.given))
+        if room > 0 and sum(len(line) for b in blocks for line in b.lines) < 100_000:
+            blocks, shared = share(blocks, room)
+            fn.names |= set(shared)
+        self.blocks = blocks
         self.head = None
         self.closed = False
 
@@ -200,8 +416,8 @@ class Output:
     def body(self, b: Block) -> str:
         text = ""
         if b.loop:
-            n = max(8, min(512, b.count))
-            text = f"m.fuel=m.fuel-{n} if m.fuel<=0 then M.tick(m) end\n"
+            # Every eighth round tells the turn controller, for all eight.
+            text = f"n=n-1 if n<0 then n=7 M.step(m,{8 * max(8, min(512, b.count))}) end\n"
         if b.lines:
             text += "\n".join(b.lines) + "\n"
         if b.switch:
@@ -223,20 +439,32 @@ class Output:
 
     def chunks(self):
         f = self.fn
-        parts = [(b.index, self.root(b)) for b in self.roots]
-        if self.aux:
+        parts, aux = [], self.aux
+        try:
+            flow = Flow(f.index, self.blocks)
+            code, aux = flow.text, flow.aux
+        except TooDeep:
+            code = None
+        if code is None or len(code) > 120_000:
+            self.roots = groups(diamonds(self.blocks))
+            parts, aux = [(b.index, self.root(b), b.depth) for b in self.roots], self.aux
+            code = dispatch(parts)
+        if aux:
             yield f"J[{f.index}]={{}}\n"
-            yield from self.aux
+            yield from aux
         head = f"F[{f.index}]=function({','.join(['m'] + self.given)})\n"
-        code = dispatch(parts)
         names = [n for n in sorted(f.names, key=lambda n: (n[0], int(n[1:]))) if n not in self.given]
-        temps = "local x,y\n" if f.temps else ""
+        temps = "local x,y,z\n" if f.temps or any(b.switch for b in self.blocks) else ""
+        loops = any(b.loop for b in f.blocks)
         if len(code) > 120_000:
+            # A round may leave its chunk and come back with a fresh counter.
+            temps += "local n=0\n" if loops else ""
             where = {n: i + 1 for i, n in enumerate(self.given + names)}
             head += "local r={" + ",".join(self.given) + "}\n"
             head += "".join(f"r[{where[n]}]=0\n" for n in self.zeros)
             yield from self.chunked(head, parts, where, temps)
             return
+        temps += "local n=7\n" if loops else ""
         if len(self.given) + len(names) > 150:
             # The registers used most stay registers.
             used = Counter(REGISTER.findall(code))
@@ -252,16 +480,18 @@ class Output:
         if rest:
             head += "local " + ",".join(rest) + "\n"
         head += temps
-        if len(parts) > 1 or "p=" in code:
+        if parts:
             code = "local p=0\nwhile true do\n" + code + "end\n"
+        elif re.search(r"\bp[<>=]", code):
+            code = "local p=0\n" + code
         yield head + code + "end\n"
 
-    def chunked(self, head: str, parts: list[tuple[int, str]], where: dict, temps: str):
+    def chunked(self, head: str, parts: list[tuple[int, str, int]], where: dict, temps: str):
         """Split at join points. A nil counter means the whole function returned."""
         f = self.fn
         width = 128
         while width > 1 and any(
-            sum(len(body) for _, body in parts[i:i+width]) > 100_000
+            sum(len(body) for _, body, _ in parts[i:i+width]) > 100_000
             for i in range(0, len(parts), width)
         ):
             width //= 2

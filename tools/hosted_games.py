@@ -97,6 +97,8 @@ SECONDS_A_GAME = 3.5
 #: turn 150 took 3.9 to 4.9 seconds, and to turn 250 6.4 to 7.5 (2,200 games).
 TURNS_OF_A_GAME = 120
 CLOCK_SECONDS_A_GAME = 6.0
+#: The tables of an Elo run: six seats to turn 250, or two that take less.
+ELO_SECONDS_A_TABLE = 4.0
 #: What a runner is asked to play for, and the most when the gate needs the
 #: others. Some runners are half again as slow as others: of five with 600 games
 #: to turn 150 each, three were done after 40 to 50 minutes and two were stopped
@@ -130,6 +132,9 @@ PROGRAMS = {
     # What a clock costs is a question for one machine.
     "clock_export": Program(("src/bin/clock_export.rs",), ("--time-clocks",), CLOCK_SECONDS_A_GAME,
                             by_seed=True),
+    # The stretches that `--list` prints (`elo_run.py play --hosted`).
+    "strategy_elo": Program(("src/bin/strategy_elo.rs",), ("--list", "--one-seat"),
+                            ELO_SECONDS_A_TABLE, by_seed=True),
 }
 
 

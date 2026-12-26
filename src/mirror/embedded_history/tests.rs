@@ -228,3 +228,129 @@ fn same_turn_boards_are_skipped_only_for_the_previous_climate() {
     assert!(could_precede(&raw, ranges[1], 7));
     assert!(could_precede(&log(), ranges[1], 7));
 }
+
+/// Blows and climates are read once in the life of a log. Every board is still
+/// told what a reader of the whole log finds: after older boards were cut
+/// down, and when an older board is asked for in between.
+#[test]
+fn deaths_and_the_highest_sea_level_are_those_of_a_full_read() {
+    use crate::mirror::{climate_history, host_deaths, StateClimate, StateSnapshot};
+    let path = Path::new("/seat/events.jsonl");
+    let told = |raw: &str, start: usize, turn: u32| {
+        let mut state = StateSnapshot {
+            turn,
+            climate: Some(StateClimate {
+                co2_total: Some(9.0),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        climate_history::note_rivals(raw, start, &mut state);
+        let deaths = host_deaths::through(raw, start, turn);
+        (deaths, state.climate.unwrap().peak_level)
+    };
+    append_embedded_events(path, "", true);
+    let (mut most, mut highest) = (0, 0);
+    for turn in 1..=16u32 {
+        for frame in 0..3 {
+            // The sea level goes up and down, and a unit can die twice.
+            let level = [0, 1, 1, 3, 2, 5, 4, 2, 0, 6, 1, 7, 3, 2, 1, 0][turn as usize - 1];
+            let state = serde_json::json!({
+                "kind": "state", "turn": turn, "frame": frame, "padding": "x".repeat(90),
+                "climate": {"co2_total": 9, "co2_ours": 1, "level": level}, "note": {"combat": 20},
+            });
+            let blow = serde_json::json!({
+                "kind": "combat", "turn": turn, "defender_killed": frame != 1,
+                "defender": {"type": "unit", "player": 2, "id": turn / 2 * 10 + frame},
+            });
+            append_embedded_events(path, &format!("{state}\n{blow}\n"), false);
+            let raw = log();
+            let boards = line_ranges_containing(&raw, "\"state\"");
+            let &(start, end) = boards.last().unwrap();
+            let event = serde_json::from_str(&raw[start..end]).unwrap();
+            embedded_ledger_state(&raw, start, end, event).unwrap();
+            // Nobody keeps this copy, so it is read from the start every time.
+            let copy = raw.to_string();
+            let older = boards[boards.len() / 2].0;
+            for (at, turn) in [(start, turn), (older, turn / 2), (start, turn)] {
+                let known = told(&raw, at, turn);
+                assert_eq!(known, told(&copy, at, turn), "turn {turn}, byte {at}");
+                most = most.max(known.0.len());
+                highest = highest.max(known.1.unwrap());
+            }
+        }
+        compact_embedded_history(turn, &mut []);
+        assert!(turn < 3 || log().matches("xxxx").count() < 6 * 90 / 4);
+    }
+    assert!(most > 12 && highest == 7, "{most} deaths, level {highest}");
+    append_embedded_events(path, "", true);
+    assert_eq!(told(&log(), 0, 5), (Vec::new(), Some(0)));
+}
+
+/// An order to use a Great Person can fail, and then they still stand on the
+/// next board. The built-in planner has to remember that after it has cut the
+/// board down to what other readers need.
+#[test]
+fn a_great_person_who_was_not_used_stays_unused_once_their_boards_are_cut_down() {
+    use crate::mirror::great_people_used::through;
+    let path = Path::new("/seat/events.jsonl");
+    let who = |name: &str| format!("GREAT_PERSON_INDIVIDUAL_{name}");
+    let order = |turn: u32, name: &str| {
+        let row = serde_json::json!({"kind":"gp", "turn":turn, "action":"activated",
+            "individual":who(name), "x":4, "y":6});
+        format!("{row}\n")
+    };
+    let board = |turn: u32, people: &[(&str, i64)]| {
+        let units: Vec<_> = people
+            .iter()
+            .map(|&(name, charges)| {
+                serde_json::json!({"id":7, "kind":"UNIT_GREAT_ENGINEER", "x":4, "y":6,
+                    "great_person":{"individual":who(name), "charges":charges}})
+            })
+            .collect();
+        let row = serde_json::json!({"kind":"state", "turn":turn, "run":"seat", "gold":88,
+            "unit_maintenance_discount":0, "units":units,
+            "cities":[{"id":65536 + turn, "name":"Kerma", "original_owner":0, "x":1, "y":1}]});
+        format!("{row}\n")
+    };
+    let (jane, isaac) = ("JANE_DREW", "ISAAC_NEWTON");
+    let turns = [
+        (String::new(), board(5, &[(jane, 1), (isaac, 1)])),
+        (
+            order(5, jane) + &order(5, isaac),
+            board(5, &[(jane, 1), (isaac, 1)]),
+        ),
+        (String::new(), board(6, &[(jane, 1)])),
+        (String::new(), board(7, &[(jane, 1)])),
+        (String::new(), board(8, &[(jane, 1)])),
+        (order(8, jane), board(8, &[(jane, 1)])),
+        (String::new(), board(9, &[])),
+        (String::new(), board(10, &[])),
+    ];
+    append_embedded_events(path, "", true);
+    let mut whole = String::new();
+    let mut used = Vec::new();
+    for (orders, state) in turns {
+        append_embedded_events(path, &(orders.clone() + &state), false);
+        whole = whole + &orders + &state;
+        let kept = log();
+        let start = kept.len() - state.len();
+        let event = serde_json::from_str(state.trim_end()).unwrap();
+        let mut short = embedded_ledger_state(&kept, start, kept.len() - 1, event).unwrap();
+        let mut long = short.clone();
+        through(path, &kept, start).record_on(&mut short);
+        // The app reads the same log, but whole and from its first row.
+        through(path, &whole, whole.len() - state.len()).record_on(&mut long);
+        assert_eq!(short.great_people_used, long.great_people_used);
+        assert_eq!(short.great_people_used_at, long.great_people_used_at);
+        assert_eq!(short.great_people_missed, long.great_people_missed);
+        used.push(short.great_people_used.len());
+        let turn = short.turn;
+        drop(kept);
+        compact_embedded_history(turn, &mut []);
+    }
+    // Isaac Newton is gone on turn 6. Jane Drew is used at the second try.
+    assert_eq!(used, [0, 0, 1, 1, 1, 1, 2, 2]);
+    // And none of the cut boards says who stood there.
+    assert!(!log().contains("charges"));
+}

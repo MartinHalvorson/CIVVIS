@@ -488,6 +488,10 @@ pub(super) const UNVERIFIABLE_ORDER_KINDS: &[(&str, &str)] = &[
     // The frame exports no diplomatic-mission table (delegations, embassies),
     // and the 25-gold fee is indistinguishable from ordinary spending.
     ("delegation", "no mission table in the frame"),
+    (
+        "joint_war",
+        "the next board cannot attribute a war to this invitation or distinguish refusal from a pending offer",
+    ),
     // Aid is a contribution to an emergency score the host reveals late and
     // rounds; the frame has no per-turn contribution field to compare.
     ("aid_gift", "no contribution field in the frame"),
@@ -532,6 +536,10 @@ pub(super) const UNVERIFIABLE_ORDER_KINDS: &[(&str, &str)] = &[
 /// covers every espionage mission: they run for many turns and the frame
 /// carries no mission state.
 pub(super) const UNVERIFIABLE_UNIT_VERBS: &[(&str, &str)] = &[
+    (
+        "PLUNDER_TRADE_ROUTE",
+        "a Trader can leave the tile naturally and the board does not attribute a lost route to this unit",
+    ),
     (
         "CONTRIBUTE_PROJECT",
         "no per-command project-production attribution; builder disappearance alone is not proof of contribution",

@@ -3,6 +3,12 @@
 
     python3 tools/workshop_trial.py STAGE/content --turns 6 --ruleset RULESET_STANDARD
     python3 tools/workshop_trial.py STAGE/content --turns 5 --opening PRIVATE_DIRECTORY
+    python3 tools/workshop_trial.py STAGE/content --turns 5 --compare-native target/release/civvis_orders
+
+Cover all seven ranked plans with --map-size MAPSIZE_STANDARD in Gathering
+Storm. Run the same comparison with --map-size MAPSIZE_DUEL --lineup forward
+to exercise the other named plan. The verifier checks the requested strategy
+on every decision, even when another name would give identical orders.
 
 For repeated measurements use the same private opening directory from
 each release checkout. Its first use plays a short setup game and keeps
@@ -12,9 +18,14 @@ The reported wall times are sampled at the lab's half-second interval.
 Game CPU time includes rendering, the host and all players. An identical
 opening does not guarantee identical later boards.
 
-Only seat zero is simulated by a separate test controller. Computer seats
-must run the unmodified staged scripts under their actual mod ID. Steam may
-give an older subscription with that ID precedence, even in a scratch home.
+Only seat zero is simulated by a separate test controller. By default all
+computer seats run the unmodified stage under its actual mod ID. For a
+separate diagnostic, --compare-native logs requests and replies in a
+disposable copy of the UI adapter. After Civ VI exits, the unmodified Lua
+pages and supplied worker must reproduce those decisions. Use normal
+trials for performance measurements and unmodified package checks.
+
+Steam may give an older subscription precedence even in a scratch home.
 Hide that one folder from the child only, leaving the subscription untouched.
 The lab supplies its usual game lock, CPU guard, process and home isolation.
 """
@@ -35,7 +46,7 @@ import time
 
 import civ6_lab as lab
 import workshop_game
-from civ6_control import gamelock, install, operator_presence, rivals
+from civ6_control import gamelock, install, operator_presence, rivals, solo
 from civ6_control.rivals.verify import _resolved_setup, verify
 
 RULESETS = ("RULESET_EXPANSION_2", "RULESET_EXPANSION_1", "RULESET_STANDARD")
@@ -116,9 +127,10 @@ def process_cpu(pid: int) -> float | None:
 
 class Trial(lab.Game):
     def __init__(self, content: Path, size: str, lineup: str, ruleset: str, turns: int, *,
-                 first: int = 1, opening: bytes | None = None):
+                 first: int = 1, opening: bytes | None = None, native: Path | None = None):
         super().__init__(1 if first == 1 else 2, lab.LAB / f"logs-{first}", None, turns)
-        self.first, self.opening = first, opening
+        self.first, self.opening, self.native = first, opening, native
+        self.draw = None
         self.launched = None
         self.marks = {}
         self.content, self.size, self.lineup, self.ruleset = content, size, lineup, ruleset
@@ -162,6 +174,9 @@ class Trial(lab.Game):
         gate_human(mods / "CivvisControl", self.until)
         staged = shutil.copytree(self.content, mods / "CivvisRivals", symlinks=True)
         verify(staged)
+        if self.native:
+            import workshop_live_replay
+            workshop_live_replay.instrument(lab.LAB, staged, self.content)
 
     def launch_command(self) -> list[str]:
         available()
@@ -228,9 +243,14 @@ class Trial(lab.Game):
             end = self.play()
             if end != f"turn {self.until + 1}":
                 raise RuntimeError(f"incomplete trial ({end})")
-            return self.report()
+            result = self.report()
         finally:
             self.stop()
+        if self.native:
+            import workshop_live_replay
+            result["replay"] = workshop_live_replay.verify(self.out / "Automation.log", self.content,
+                                                            self.native, self.draw, result)
+        return result
 
 
 @contextlib.contextmanager
@@ -287,12 +307,19 @@ def main() -> None:
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--reload", action="store_true", help="also reload the penultimate round in another home")
     mode.add_argument("--opening", type=Path, help="create or reuse a private trial directory with a turn-two save")
+    p.add_argument("--compare-native", type=Path, metavar="CIVVIS_ORDERS",
+                   help="compare the actual game, packaged Lua and native worker for the site draw or a named plan")
     p.add_argument("--ruleset", choices=RULESETS, default=RULESETS[0])
     p.add_argument("--map-size", choices=SIZES, default="MAPSIZE_TINY")
     p.add_argument("--lineup", choices=(*install.AI_FIX_LINEUPS, "split"), default=install.AI_FIX_DEFAULT)
     args = p.parse_args()
     if sys.platform != "darwin" or not 1 <= args.turns < 500:
         p.error("requires macOS and a trial of 1 to 499 rounds")
+    if args.compare_native:
+        if args.lineup not in {"site", *solo.planner_lanes()} or args.turns < 2 or args.opening:
+            p.error("a recorded comparison requires a fresh site or named lineup and at least two rounds")
+        if not args.compare_native.is_file() or not shutil.which("lua5.1"):
+            p.error("a recorded comparison requires a native worker and lua5.1")
     if args.opening and args.turns >= 499:
         p.error("a saved opening allows at most 498 rounds")
     if args.reload and args.turns < 3:
@@ -308,10 +335,11 @@ def main() -> None:
         print(json.dumps(result, indent=2))
         return
     with profile():
-        trial = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns)
+        trial = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns, native=args.compare_native)
         report = trial.exercise()
         if args.reload:
-            resumed = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns, first=args.turns - 1)
+            resumed = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns,
+                            first=args.turns - 1, native=args.compare_native)
             report["resume"] = resumed.exercise()
             if args.lineup == "site" and trial.draw != resumed.draw:
                 raise ValueError("the assignment changed across a reload")

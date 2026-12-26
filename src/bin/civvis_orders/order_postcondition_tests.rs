@@ -2040,13 +2040,47 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
         } else {
             &[]
         };
-        let verdict = check(&probe, &before, &after, evidence);
+        let verdict = if verb == "BUILD_RAILROAD" {
+            // An unobserved tile cannot prove what an Engineer built.
+            let tiles = route_observation(2, "ROUTE_MODERN_ROAD", false);
+            verify_order(&probe, 1, &before, &after, &tiles, evidence)
+        } else {
+            check(&probe, &before, &after, evidence)
+        };
         assert!(
             (verdict != Verdict::Unverifiable) != unverifiable_unit_verb(verb),
             "unit verb {verb:?} is neither checked by `verify_order_later` nor listed in \
                  UNVERIFIABLE_UNIT_VERBS with a reason (got {verdict:?})"
         );
     }
+}
+
+fn route_observation(turn: u32, route: &str, pillaged: bool) -> Snapshot {
+    let chunk = serde_json::from_value(serde_json::json!({
+        "turn": turn, "width": 12, "height": 12,
+        "plots": [{"x": 9, "y": 9, "rt": route, "rp": pillaged}]
+    }))
+    .unwrap();
+    Snapshot::from_chunks(&[chunk])
+}
+
+#[test]
+fn a_railroad_needs_a_fresh_intact_rail_on_the_planned_tile() {
+    let mut before = frame(1);
+    before.units = vec![unit(1, "UNIT_MILITARY_ENGINEER", 9, 9)];
+    let after = frame(2);
+    let rail = order("unit", Some(1), Some("BUILD_RAILROAD"), Some((9, 9)));
+    let verdict = |turn, route, pillaged| {
+        let tiles = route_observation(turn, route, pillaged);
+        verify_order(&rail, 1, &before, &after, &tiles, &[])
+    };
+    assert_eq!(verdict(1, "ROUTE_RAILROAD", false), Verdict::Unverifiable);
+    assert_eq!(
+        verdict(2, "ROUTE_MODERN_ROAD", false),
+        failed("no_railroad")
+    );
+    assert_eq!(verdict(2, "ROUTE_RAILROAD", true), failed("no_railroad"));
+    assert_eq!(verdict(2, "ROUTE_RAILROAD", false), Verdict::Verified);
 }
 
 #[test]

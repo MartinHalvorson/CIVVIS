@@ -116,12 +116,18 @@ fn engine_words(id: &str) -> &'static [&'static str] {
         "naturalist" => &["Creates one National Park, and is used up"],
         "great_general" => &[
             "Your land units of this person's era and the next have +5 Combat Strength within 2 tiles, and +1 Movement if they start their turn there",
-            "Retiring them gives you what that person is known for, where they stand",
+            "Retiring them uses a charge, and gives what their own page under Great People says",
+            "Goes back to your nearest city if an enemy walks onto their tile",
+        ],
+        "comandante_general" => &[
+            "Only Simón Bolívar has them: one joins on the first turn of every era from the Classical on, ten in all",
+            "Your land units have +5 Combat Strength within 2 tiles, which adds to a Great General's",
+            "Retiring them uses their charge, and gives what the unit's panel says",
             "Goes back to your nearest city if an enemy walks onto their tile",
         ],
         "great_admiral" => &[
             "Your ships of this person's era and the next have +5 Combat Strength within 2 tiles, and +1 Movement if they start their turn there",
-            "Retiring them gives you what that person is known for, where they stand",
+            "Retiring them uses a charge, and gives what their own page under Great People says",
             "Goes back to your nearest city if an enemy sails onto their tile",
         ],
         "archaeologist" => &[
@@ -171,7 +177,7 @@ fn engine_words(id: &str) -> &'static [&'static str] {
             "+10 Combat Strength against a unit whose own Combat Strength is higher",
             "+5 Combat Strength when it attacks a city or an Encampment",
         ],
-        "hetairoi" => &["+5 Combat Strength when it attacks or defends within 1 tile of a Great General on the map. A simulated game has none there: a General is used the turn it is recruited"],
+        "hetairoi" => &["+5 Combat Strength when it attacks or defends within 1 tile of a Great General"],
         "highlander" => &["+5 Combat Strength when the fight is on Hills or in Woods"],
         "hulche" => &["+5 Combat Strength when it attacks a wounded unit"],
         "huszar" => &["+3 Combat Strength for each alliance you have"],
@@ -417,6 +423,9 @@ pub(super) fn is_barbarian(id: &str) -> bool {
 fn cost(id: &str, spec: &UnitSpec) -> String {
     if is_barbarian(id) {
         return "None: only Barbarians have it".to_string();
+    }
+    if id == "comandante_general" {
+        return "None: one joins with every era".to_string();
     }
     if matches!(id, "great_general" | "great_admiral") {
         return "Great Person points".to_string();

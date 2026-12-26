@@ -173,6 +173,8 @@ mod hotseat_deals;
 mod hotseat_favor;
 #[path = "civvis_orders/hotseat_spares.rs"]
 mod hotseat_spares;
+#[path = "civvis_orders/joint_war.rs"]
+mod joint_war;
 #[path = "civvis_orders/kristina_fills_to_theme.rs"]
 mod kristina_fills_to_theme;
 #[path = "civvis_orders/native_aluminum_barter.rs"]
@@ -3257,8 +3259,7 @@ fn diplomatic_victory_off(state: &civvis::mirror::StateSnapshot) -> bool {
 }
 
 /// Whether the bank is held for the World Congress: a met rival, or the seat
-/// itself, has reached [`FAVOR_HOLD_DVP`] (ten points at a Hot Seat table,
-/// [`hotseat_favor`]), on a table where those points can win
+/// itself, has reached [`FAVOR_HOLD_DVP`] on a table where those points can win
 /// ([`diplomatic_victory_off`]). `CIVVIS_SELL_IDLE_FAVOR=1` restores the
 /// old sale.
 ///
@@ -3605,7 +3606,7 @@ fn append_favor_sale_order(
         return Some("favor_hold:unknown");
     };
     let surplus = favor
-        - if drained || victory_off || state.deals.is_some() {
+        - if drained || victory_off {
             FAVOR_DRAIN_RESERVE
         } else {
             FAVOR_RESERVE
@@ -4732,23 +4733,21 @@ fn filter_live_fortify_orders(
         let (Some(unit), Some(verb)) = (order.subject, order.verb.as_deref()) else {
             return true;
         };
-        if matches!(
-            verb,
-            "MOVE_TO"
-                | "SWAP"
-                | "CAPTURE"
-                | "UPGRADE"
-                | "DELETE"
-                | "FORM_CORPS"
-                | "FORM_ARMY"
-                | "CONDEMN_HERETIC"
-                | "REBASE"
-                | "PATROL"
-                | "ATTACK"
-                | "RANGE_ATTACK"
-                | "AIR_ATTACK"
-                | "PILLAGE"
-        ) {
+        if spends_unit_action(verb)
+            || matches!(
+                verb,
+                "MOVE_TO"
+                    | "SWAP"
+                    | "CAPTURE"
+                    | "UPGRADE"
+                    | "DELETE"
+                    | "FORM_CORPS"
+                    | "FORM_ARMY"
+                    | "CONDEMN_HERETIC"
+                    | "REBASE"
+                    | "PATROL"
+            )
+        {
             prior_moved_or_acted.insert(unit);
             return true;
         }
@@ -4783,6 +4782,22 @@ fn filter_live_fortify_orders(
         true
     });
     before - orders.len()
+}
+
+/// Combat, raids and a drop spend the unit's opportunity to fortify.
+/// Remember them both in the current batch and on later boards this turn.
+fn spends_unit_action(verb: &str) -> bool {
+    matches!(
+        verb,
+        "ATTACK"
+            | "RANGE_ATTACK"
+            | "AIR_ATTACK"
+            | "PILLAGE"
+            | "PRIORITY_TARGET"
+            | "PARADROP"
+            | "PLUNDER_TRADE_ROUTE"
+            | "BUILD_RAILROAD"
+    )
 }
 
 /// Defer stationary `RANGE_ATTACK` orders for a unit that is currently stacked
