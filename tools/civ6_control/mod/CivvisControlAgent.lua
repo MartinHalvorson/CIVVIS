@@ -12595,6 +12595,27 @@ local function exportState(player, pid, turn, frame, eventKind)
 		spy_capacity = try(function()
 			return player:GetDiplomacy():GetSpyCapacity();
 		end, nil),
+		-- The Spies `units` leaves out, counted as EspionageOverview.lua counts them:
+		-- on their way to another city, and caught by a rival. Both keep their slots.
+		spies_travelling = try(function()
+			local diplomacy, count = player:GetDiplomacy(), 0;
+			for i = 0, diplomacy:GetNumSpiesOffMap() - 1 do
+				local spy = diplomacy:GetNthOffMapSpy(pid, i);
+				if spy and spy.ReturnTurn ~= -1 then count = count + 1; end
+			end
+			return count;
+		end, nil),
+		spies_captured = try(function()
+			local count = 0;
+			for _, other in ipairs(Game.GetPlayers()) do
+				local diplomacy = other:GetDiplomacy();
+				for i = 0, diplomacy:GetNumSpiesCaptured() - 1 do
+					local spy = diplomacy:GetNthCapturedSpy(other:GetID(), i);
+					if spy and spy.OwningPlayer == pid then count = count + 1; end
+				end
+			end
+			return count;
+		end, nil),
 		-- Our own two culture-victory counters, same accessors as each
 		-- rival's (WorldRankings.lua:1674-1675): OUR staycationers are the
 		-- bar every rival's visiting tourists must clear, so the victory
