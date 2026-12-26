@@ -112,14 +112,14 @@ local function unitObject(u)
 		GetID = function() return u.id end,
 		GetX = function() return u.x end,
 		GetY = function() return u.y end,
-		GetMovesRemaining = function() return 2 end,
+		GetMovesRemaining = function() return u.moves or 2 end,
 		GetMaxMoves = function() return 2 end,
 		GetUnitType = function() return u.kind end,
 		GetType = function() return u.kind end,
 		GetDamage = function() return 0 end,
 		GetGreatPerson = function() return u.gp end,
 		GetFortifyTurns = function() return 0 end,
-		GetFormationUnitCount = function() return 1 end,
+		GetFormationUnitCount = function() return u.formationCount or 1 end,
 		GetBuildCharges = function() return 0 end,
 		GetSpreadCharges = function() return 0 end,
 		GetReligionType = function() return -1 end,
@@ -264,6 +264,87 @@ UnitManager.GetMoveToPathEx = nil
 applyOrders(player, PID, 7, {})
 check("missing path API keeps compatibility", host.ops[1] ~= nil and host.ops[1].x, 2)
 UnitManager.GetMoveToPathEx = pathFinder
+
+-- The Admiral in single-20261225T012721Z-p2 on t73 had an activation
+-- highlight in another city and no sailing route. The transfer menu and
+-- the final operation check are independent of that highlight.
+do
+	local oldTargets, oldCan, oldMap = UnitManager.GetOperationTargets, UnitManager.CanStartOperation, Map.GetPlot
+	local oldResults = rawget(_G, "UnitOperationResults")
+	UnitOperationResults = { PLOTS = "plots" }
+	local op = "UNITOPERATION_TELEPORT_TO_CITY"
+	local to = plotIndex(2, 1)
+	local oldClass, oldPerson = GameInfo.GreatPersonClasses[GP_CLASS], GameInfo.GreatPersonIndividuals[GP_INDIVIDUAL]
+	GameInfo.GreatPersonClasses[GP_CLASS] = { GreatPersonClassType = "GREAT_PERSON_CLASS_ADMIRAL" }
+	GameInfo.GreatPersonIndividuals[GP_INDIVIDUAL] = { GreatPersonIndividualType = "GREAT_PERSON_INDIVIDUAL_HIMERIOS" }
+	GameInfo.Units.UNIT_GREAT_ADMIRAL = { UnitType = "UNIT_GREAT_ADMIRAL", Combat = 0, RangedCombat = 0 }
+	local owner, menu, permit, checked
+	Map.GetPlot = function(x, y)
+		return { GetOwner = function() return owner end }
+	end
+	UnitManager.GetOperationTargets = function(unit, operation)
+		if operation == op then
+			if menu == false then error("menu unavailable") end
+			return menu
+		end
+	end
+	UnitManager.CanStartOperation = function(...)
+		local unit, operation, target, params = ...
+		if operation ~= op then return true end
+		checked = select("#", ...) == 4 and target == nil and unit:GetID() == 81
+			and params and params.x == 2 and params.y == 1
+		return permit and checked
+	end
+	local function test(case)
+		reset(81)
+		LOG = {}
+		local u = host.units[81]
+		u.kind = "UNIT_GREAT_ADMIRAL"
+		host.highlights = { to }
+		host.paths["81:" .. to] = { plots = {origin}, turns = {0} }
+		owner, menu, permit, checked = PID, {plots = {to}}, true, false
+		if case == "no menu" then menu = nil
+		elseif case == "broken menu" then menu = false
+		elseif case == "other city" then menu = {plots = {reachable}}
+		elseif case == "refused" then permit = false
+		elseif case == "rival city" then owner = 1
+		elseif case == "not highlighted" then host.highlights = {}
+		elseif case == "linked" then u.formationCount = 2
+		elseif case == "spent" then u.moves = 0
+		elseif case == "no charges" then host.charges = 0
+		elseif case == "not a Great Person" then u.gp = nil
+		elseif case == "sailing" then host.paths["81:" .. to] = {plots = {origin,to}, turns = {0,1}}
+		elseif case == "other reachable highlight" then
+			host.highlights[2] = reachable
+			host.paths["81:" .. reachable] = {plots = {origin,reachable}, turns = {0,1}}
+		end
+		applyOrders(player, PID, 7, {{kind = "unit", subject = 81, verb = "MOVE_TO", x = 2, y = 1}})
+	end
+	test("allowed")
+	check("the exact native transfer was checked", checked, true)
+	check("one transfer goes out", #host.ops, 1)
+	check("the Admiral takes a transfer", host.ops[1] and host.ops[1].operation, op)
+	check("the request has its own receipt", lastEvent("gp_transfer_requested") ~= nil, true)
+	check("the walk is not also refused", lastEvent("order_refused"), nil)
+	test("other reachable highlight")
+	check("the automatic driver leaves the transfer alone", #host.ops, 1)
+	check("the requested city beats a new walk", host.ops[1] and host.ops[1].x, 2)
+	for _, case in ipairs({"no menu", "other city", "refused", "rival city", "not highlighted",
+			"linked", "not a Great Person", "broken menu", "spent", "no charges"}) do
+		test(case)
+		check("no transfer with " .. case, #host.ops, 0)
+		check("original refusal with " .. case,
+			(lastEvent("order_refused") or ""):find('"move_no_path"', 1, true) ~= nil, true)
+	end
+	test("sailing")
+	check("the host's normal route still wins", host.ops[1] and host.ops[1].operation, "UNITOPERATION_MOVE_TO")
+	check("no transfer with a sailing route", checked, false)
+	host.highlights = nil
+	GameInfo.GreatPersonClasses[GP_CLASS], GameInfo.GreatPersonIndividuals[GP_INDIVIDUAL] = oldClass, oldPerson
+	GameInfo.Units.UNIT_GREAT_ADMIRAL = nil
+	UnitManager.GetOperationTargets, UnitManager.CanStartOperation, Map.GetPlot = oldTargets, oldCan, oldMap
+	rawset(_G, "UnitOperationResults", oldResults)
+end
 
 -- A Great General may be used on nearly every plot of the map, and each path asked of
 -- the host takes milliseconds: the nearest is asked for first, and no more after the

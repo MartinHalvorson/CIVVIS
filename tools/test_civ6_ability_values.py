@@ -96,6 +96,42 @@ class WhatAnAbilityIsWorth(unittest.TestCase):
         )
         self.assertEqual(worth(database, "GIVEN"), 3)
 
+    def test_one_part_of_the_scale_for_each_modifier(self):
+        database = tables(
+            {"ONE": CARD, "TWO": CARD}, {"ONE": {"Amount": "2"}, "TWO": {"Amount": "4"}},
+        )
+        self.assertEqual(worth(database, "ONE", "TWO", scale=(1, 1 / 2)), 2)
+
+    def test_a_number_for_one_condition_is_nothing_without_it(self):
+        unasked = tables({"A": CARD}, {"A": {"Amount": "7"}})
+        asked = tables(
+            {"A": CARD}, {"A": {"Amount": "7"}}, {"A": ("OPPONENT_TAG", {"Tag": "UNIQUE"})}
+        )
+        for whom in ("OPPONENT_TAG", "UNIQUE"):
+            self.assertEqual(worth(unasked, "A", whom=whom), 0)
+            self.assertEqual(worth(asked, "A", whom=whom), 7)
+
+    def test_an_ability_nobody_hands_out_is_worth_nothing(self):
+        ability = ("UnitAbilityModifiers", "ABILITY_HILLS")
+        trait = ("TraitModifiers", "TRAIT_MENELIK")
+        amounts = {"HILLS": {"Amount": "4"}, "GIVES": {"AbilityType": "ABILITY_HILLS"}}
+        had = tables({"HILLS": ability, "GIVES": trait}, amounts)
+        gone = tables({"HILLS": ability}, amounts)
+        self.assertEqual(worth(had, "HILLS", given_by="GIVES"), 4)
+        self.assertEqual(worth(gone, "HILLS", given_by="GIVES"), 0)
+        self.assertEqual(worth(had, "HILLS", owner="ABILITY_HILLS"), 4)
+        self.assertEqual(worth(had, "HILLS", owner="ABILITY_OTHER"), 0)
+
+    def test_which_units_an_ability_reaches(self):
+        database = tables({}, {})
+        for ability in ("A", "B"):
+            database["TypeTags"][ability, "CLASS_MELEE"] = {}
+        database["TypeTags"]["A", "CLASS_RECON"] = {}
+        self.assertEqual(worth(database, "A", "B", tagged="CLASS_MELEE"), 1)
+        self.assertEqual(worth(database, "A", "B", tagged="CLASS_RANGED"), 0)
+        with self.assertRaisesRegex(ValueError, "A, B differ about CLASS_RECON"):
+            worth(database, "A", "B", tagged="CLASS_RECON")
+
     def test_a_renamed_argument_is_an_error_and_not_a_zero(self):
         database = tables({"A": CARD}, {"A": {"Percent": "50"}})
         with self.assertRaisesRegex(KeyError, "A has no Amount"):
