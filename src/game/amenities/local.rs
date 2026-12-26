@@ -13,6 +13,10 @@ pub(super) struct EmpireAmenities<'g> {
     tables: &'g AmenityRuleTables,
     cards: CardEffects<'g, 8>,
     government: crate::rules::GovEffects,
+    /// Whether it has a building that pays the cities around its own.
+    pays_its_region: bool,
+    /// Whether any religion has a belief that pays for specialty districts.
+    specialties_are_blessed: bool,
     /// Its Wonders that pay every city in reach: where each stands, how far it
     /// reaches and what it pays.
     far_wonders: OnceCell<Vec<(Pos, i32, f64)>>,
@@ -71,6 +75,8 @@ impl Game {
 impl<'g> EmpireAmenities<'g> {
     pub(super) fn of(game: &'g Game, pid: usize) -> Self {
         let tables = amenity_rule_tables(&game.rules);
+        let blesses = |belief| tables.specialty_beliefs.contains(belief);
+        let mut faithful = (game.players.iter()).filter(|player| player.religion.is_some());
         Self {
             game,
             pid,
@@ -78,6 +84,9 @@ impl<'g> EmpireAmenities<'g> {
             tables,
             cards: game.card_effects(pid, &tables.card_amenities),
             government: game.gov_effects(pid),
+            pays_its_region: !game.regional_slots(pid).is_empty(),
+            specialties_are_blessed: !tables.specialty_beliefs.is_empty()
+                && faithful.any(|player| player.religion_beliefs.iter().any(blesses)),
             far_wonders: OnceCell::new(),
             muscat: OnceCell::new(),
         }
@@ -100,7 +109,7 @@ impl<'g> EmpireAmenities<'g> {
             game.city_active_project_effect(city, "amenity_while_active"),
             self.from_districts(city, &districts),
             self.from_buildings(city, &districts),
-            game.regional_building_effects(city).1,
+            self.from_regional_buildings(city),
             self.from_wonders(city),
             self.from_far_wonders(city.pos),
             self.from_grounds(city, grounds),
@@ -189,6 +198,14 @@ impl<'g> EmpireAmenities<'g> {
             paid += per_luxury * game.kinds_improved_in(city, "luxury") as f64;
         }
         paid
+    }
+
+    fn from_regional_buildings(&self, city: &City) -> f64 {
+        if self.pays_its_region {
+            self.game.regional_building_effects(city).1
+        } else {
+            0.0
+        }
     }
 
     /// Its own Wonders, for itself alone.
@@ -350,7 +367,7 @@ impl<'g> EmpireAmenities<'g> {
 
     fn from_beliefs(&self, city: &City, specialties: usize) -> f64 {
         let (game, names) = (self.game, self.names);
-        if self.tables.specialty_beliefs.is_empty() {
+        if !self.specialties_are_blessed {
             return 0.0;
         }
         let mut paid = 0.0;
