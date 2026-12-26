@@ -229,7 +229,7 @@ const PLACES: &[(&str, &str)] = &[
     ("city_mine_quarry", "from each Mine and Quarry in this city"),
     (
         "incoming_route_city",
-        "for each Trade Route that ends in this city",
+        "for each foreign Trade Route that ends in this city",
     ),
     (
         "domestic_route_city",

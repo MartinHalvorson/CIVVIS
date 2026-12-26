@@ -18333,6 +18333,9 @@ function planetInkTiles() {
 let planetFrameCellStamp = 0;
 function planetFrameCellIndex(cells, project = null, projectCenter = null, projectInradius = null) {
   const stamp = ++planetFrameCellStamp;
+  // Each entry already has its own cell and projected center. Share the
+  // frame's camera calculation instead of closing over every occupied tile.
+  function inradius() { return projectInradius(this.cell, this.center); }
   for (const entry of cells) { entry.cell.frameStamp = stamp; entry.cell.frameEntry = entry; }
   return {
     get(tileKey) {
@@ -18362,7 +18365,7 @@ function planetFrameCellIndex(cells, project = null, projectCenter = null, proje
       const entry = cell.centerEntry || (cell.centerEntry = {cell, tile:null, center:null, inradius:undefined, _stamp:0, _calc:null});
       if (entry._stamp !== stamp) {
         entry._stamp = stamp; entry.tile = tile; entry.center = center; entry.inradius = undefined;
-        entry._calc = projectInradius ? () => projectInradius(cell, center) : null;
+        entry._calc = projectInradius ? inradius : null;
       }
       return entry;
     },
