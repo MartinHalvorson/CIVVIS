@@ -378,6 +378,7 @@ impl Game {
         };
         ability
             + self.attack_card_strength(u)
+            + self.cyrus_attack_strength(u.owner)
             + self.serasker_strength(u)
             + Self::montilla_strength(u)
     }

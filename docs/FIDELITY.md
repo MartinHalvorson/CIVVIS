@@ -550,8 +550,9 @@ Two gave us a Eureka on it, Rocketry and Nanotechnology; on the other 81 turns a
 three came. The other four gave nothing, and the logs do not say what those allies knew.
 No alliance in them reached the third level, so its percentage rests on the library alone.
 
-The Tourism share of a Cultural Alliance (`925a28`, 20% of the ally's cities' Tourism) is
-as we had it.
+The Tourism share of a Cultural Alliance (`925a28`) is 20% of the ally's cities' Tourism.
+CIVVIS multiplied it by the percentages toward each rival; it is added whole after them
+("Tourism, city by city").
 
 ## Online Space Race production
 
@@ -3891,6 +3892,53 @@ from a unit ten or more points stronger and lost 0.08 units a blow; it now
 takes 51% and loses 0.18. Live, on those games, it is 63% and 0.18 to 0.23. A
 seat's units lost to Barbarians by Online turn 150 went from 2.9 to 6.7; the
 live seat loses 6.7.
+
+## Tourism, city by city (2026-12-25)
+
+Read from the shipped library, `GameCore_XP2.dll`: a city's Tourism at `2dc458`, a
+civilization's at `a2dfc0`, what reaches one rival at `8e8694`. `src/game/tourism.rs`
+follows them.
+
+**A city pays whole numbers.** Its sources are added, the empire's percentages
+(Computers, Environmentalism, Synthetic Technocracy) taken of the sum and the fraction
+dropped, for the religious part and for the rest. In live games Computers' 25% brought 145
+to 176 and not 181, 190 to 232 and not 237, 60 to 73.
+
+| Source | The game | CIVVIS had |
+|---|---|---|
+| a Great Work, `2a2448` | every percentage is of the printed Tourism and they add up: Curator with Heritage Tourism 300%, Reliquaries with St. Basil's Cathedral 400%, a theme or the Congress 100% more | 400%, 600%, twice all the rest |
+| the Holy City, `2dc488` | 8, for the Holy City of the owner's own religion; the Cathedral doubles it | 8 for any founder's Holy City; the Cathedral left it alone |
+| an improvement, `2dc7b8` | within three tiles of the City Center | any tile of the city |
+| a Seaside Resort | its tile's Appeal, pillaged too | nothing while pillaged |
+| a National Park, `63cbb8` | nothing if its four tiles come to 0 or less; Wish You Were Here's 100% and then the Golden Gate Bridge's of the result, four times in all | below 0 as well; three times |
+| Kenzo Tange's city | each yield of a district's adjacency in whole numbers, with the card that doubles it | fractions, no card |
+| a Marae, `2dc9f0` | each tile with a feature within three tiles | no impassable feature, any distance |
+
+**A Wonder in ruins pays no Tourism** (`2a28cc`). In one logged game nuclear strikes
+ruined the nine Wonders a civilization of ours held, over turns 185 to 222, and its
+Tourism fell with each: 71, 56, 49, 36, 28, 14, 8. CIVVIS went on counting them.
+The Aquatics Center's 2 for a coastal Wonder stay: they sit on the Wonder's district, and the
+city adds its districts' Tourism without asking whether they are pillaged (`2dc598`).
+
+**Against one rival**, for each city: The Enlightenment there halves the religious part, a
+religion other than ours halves what is left, and the Film Studio doubles the city's sum
+from the Modern era on, each time without the fraction. "A religion other than ours" is
+the one that more than half of its cities follow, against the one we founded. Trade
+Routes, Open Borders and governments are added up and taken of the total. Governments
+differ only where both sides have one. The share of a Cultural Alliance comes after the
+percentages, whole, against every rival.
+
+CIVVIS added the two halves to the other percentages, which left religious Tourism
+nothing, and compared the religions the two had founded.
+
+**A pillaged tile has 1 less Appeal itself**, as each tile beside it has. In the last 90
+long logged games 767 improvements were pillaged with none newly pillaged beside them
+and nothing else changed there: 646 lost 1, 37 nothing. Of 257 districts 202 lost 1. CIVVIS took it from the
+neighbours alone. A resort's Tourism went down by 1 in 6 of 14 such turns and by 2 or 3
+in 3.
+
+- 🟡 The percentages of the Monopolies and Corporations mode are kept with the empire's.
+- 🟡 The library keeps the total against a rival in 1/256ths. CIVVIS keeps the fraction.
 
 ## Tourism of a civilization's own (2026-12-23)
 
@@ -7774,9 +7822,9 @@ scales with the speed:
   and both got a second robot.
 
 The Tourism rows and the air experience are read from the tables only; the one
-logged game with Wish You Were Here had no Tourism. How the 150 meets France's 200
-on one Wonder, and the 100 meets the Golden Gate Bridge's 100 on one park, is not
-measured: we add the percentages.
+logged game with Wish You Were Here had no Tourism. On one Wonder the library adds the
+150 to France's 200 and pays 250%. On one park it takes the Golden Gate Bridge's 100 of
+what the Dedication has doubled ("Tourism, city by city").
 
 ## What a project does while it runs, and what starting it takes (2026-12-24)
 
@@ -8081,9 +8129,10 @@ Eight tiles, with the nearer side taken as the guest, names the logged offer in
 does better.
 
 Two things are taken, not measured: the ring around a shown city is seen with
-it, and every seat accepts the offer. Our live seat declines to show a guest its
-own city, so a rival that meets it there may know less than the engine says. A
-contact the World Congress makes shows nothing.
+it, and every seat accepts the offer. Our live seat shows no rival where it
+lives (operator, 2026-12-25): it declines to show a guest its own city and to
+exchange capitals, so a rival may know less than the engine says, and so may we.
+A contact the World Congress makes shows nothing.
 
 ## Combat experience by difficulty (2026-12-25)
 
@@ -9280,11 +9329,10 @@ against other civilizations. It fits all 239 turns with more than 150 held again
 sample of 134 logged games; the total CIVVIS used fits 124. At 561 against us and 343 of our
 own the game charged nothing, and CIVVIS 7 Favor a turn.
 
-- Open: whether the Enlightenment's and another religion's halves of religious Tourism
-  multiply, as the issue says, or add up to nothing, as here; and whether "another
-  religion" means the one most of the other's cities follow, as it says, or the one the
-  other founded. No logged game tells. From #10017 on, a live game records the host's own
-  account of each rival's tourists (`tourists_sources`), which will.
+- The Enlightenment's and another religion's halves of religious Tourism multiply, and
+  another religion is the one most of the other's cities follow: see "Tourism, city by
+  city". From #10017 on, a live game records the host's own account of each rival's
+  tourists (`tourists_sources`), against which both can be checked.
 
 ## What Pingala's Grants doubles (2026-12-25)
 
@@ -10964,6 +11012,22 @@ Another city's Archaeologist is no hindrance (699 listed). What one digs up goes
 the museum of the city that trained it: 99 of 99 Artifacts, and three more came with
 a captured museum. The engine still houses works anywhere in the empire. The rule is
 `Game::museum_wants_an_archaeologist`, for training and buying alike.
+
+## Pillage leaves Great Works alone (2026-12-25)
+
+A pillaged building stops paying its own yields. CIVVIS closed its Great Work slots too,
+so the works in it paid no Culture, Faith or Tourism until it was repaired, and a full
+museum lost its theme. The game does neither.
+
+| What was read | What it says |
+|---|---|
+| The host's own ledger of each city's yields, on the 260 city-turns in the logged games when a building holding works was pillaged or repaired and the works did not change | the line "from GreatWorks", Culture and Faith, was the same on 254; it rose on the other six, two of them for works in the Palace. A museum with all three slots full was in 99 of them, and the line was the same on 98 |
+| The library's sum of a city's Great Work Tourism (`2a23dc`, `2a2448`) and its search for a free slot (`2a1bc0`, `2a1c64`) | neither asks whether the building is pillaged |
+
+So a work in a pillaged building goes on paying, a full hall stays themed, and a new work
+can go in. The building's own Culture goes, as before. An Archaeological Museum still
+trains nobody while it is pillaged (above). For Sundiata's Market the live board goes on
+reading a pillaged one as closed, which only makes its orders more careful.
 
 **A tied score.** The expansion's three lines of the score have places in the order
 that breaks a tie: `TieBreakerPriority` is 1030 for buildings, 1020 for foreign

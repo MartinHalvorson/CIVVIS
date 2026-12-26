@@ -43,8 +43,8 @@ impl Game {
 
     /// `TOKUGAWA_TOURISM_DISTRICTS`: with Flight, every district within six
     /// tiles of the Capital pays 1, a City Center and a Wonder as much as any
-    /// other, pillaged or not. Lists the tiles that pay.
-    pub(super) fn bakuhan_tourism_sites(&self, pid: usize) -> Vec<Pos> {
+    /// other, pillaged or not. Lists the tiles that pay, each with its city.
+    pub(super) fn bakuhan_tourism_sites(&self, pid: usize) -> Vec<(u32, Pos)> {
         if !self.is_tokugawa(pid) || !self.players[pid].techs.contains(&crate::name!("flight")) {
             return Vec::new();
         }
@@ -60,8 +60,9 @@ impl Game {
                     .chain(city.wonders.values().copied())
                     .filter(|&at| at != city.pos)
                     .chain(std::iter::once(city.pos))
+                    .map(|at| (city.id, at))
             })
-            .filter(|&at| self.wdist_capped(capital.pos, at, BAKUHAN_REACH) <= BAKUHAN_REACH)
+            .filter(|&(_, at)| self.wdist_capped(capital.pos, at, BAKUHAN_REACH) <= BAKUHAN_REACH)
             .collect()
     }
 
