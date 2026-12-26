@@ -79,7 +79,6 @@
       "camps-close-the-age-3",
       "campus-above-the-sea",
       "campus-adjacency-threshold-2",
-      "campus-buildings-first",
       "campus-unlock-every-lane",
       "capital-breach-reads-wing-and-robot",
       "capital-prey-opens-a-front",
@@ -294,13 +293,13 @@
       "nuclear-goal-needs-a-launcher",
       "one-upgrade-lifts-every-city",
       "opening-defense-spares-the-holy-site",
-      "opening-ranged-support",
       "outclassed-siege-stands-down",
       "overdue-clock-counts-the-held-turns",
       "overdue-settler-founds-what-it-reaches",
       "own-price-proposes-the-deal",
       "palace-makes-room-for-the-music",
       "pantheon-board",
+      "parity-upgrades-before-it-buys-2",
       "pass-picket-2",
       "paused-district-finishes",
       "peace-asks-a-city",
@@ -333,6 +332,7 @@
       "raids-cut-tourism",
       "ranged-before-melee",
       "rapid-city-expansion-2",
+      "recon-replacement",
       "recovery-holds-the-muster",
       "recovery-peace-waits",
       "recovery-reads-the-war",
@@ -378,7 +378,6 @@
       "science-gold-buys-the-library",
       "science-lane-outlasts-the-futile-counter",
       "science-road-builds-its-eurekas",
-      "science-seat-allies",
       "science-seat-builds-the-statue",
       "science-seat-monuments",
       "science-specializes-earlier",
@@ -790,7 +789,7 @@
       "wounded-taker-finishes-the-breach",
       "wounded-walks-home-to-heal"
     ],
-    "retained_selection_note": "Evidence-floor reselection (operator 2026-11-13: include beneficial genes, exclude harmful ones, no drastic changes): the recorded +3 latest-three reselection proposed +55/-72; over the newest 20 reports (200,000 games) this publication turns on only flips with window win z >= 2 (2 on; z read from win and score share together), and turns off only flips with z <= -2 or a family swap to a sibling at z >= 2 (3 off). On: parity-upgrades-before-it-buys-2 (z +2.10), recon-replacement (z +2.38). Off: campus-buildings-first (z -2.05), opening-ranged-support (z -2.37), science-seat-allies (z -2.01). Compute charge (operator 2026-11-22): a gene whose window compute cost is resolved at z >= 2 is charged 0.25 pp of win per 1% of compute per seat before those tests (84 genes charged), and an incumbent costing at least 1% per seat whose charged z is <= -2 is ripped out, at most 2 a publication (0 this time). North-star guard (operator 2026-12-11, the live Lv 8 kind: diplomatic+religious closed): 0 ON held for reading harmful there (z <= -2), 0 incumbent kept for reading helpful there (z >= 2), 0 incumbent turned off for reading harmful there beyond doubt (z <= -3) while not helpful over every mask (at most 2 a publication). No drastic change: over 90% of the genome that shipped before stays on, and a gene that only the live game acts on (tools/live_only_genes.json) stays as it ships.",
+    "retained_selection_note": "Evidence-floor reselection (operator 2026-11-13: include beneficial genes, exclude harmful ones, no drastic changes): the recorded +3 latest-three reselection proposed +54/-69; over the newest 20 reports (200,000 games) this publication turns on only flips with window win z >= 2 (1 on; z read from win and score share together), and turns off only flips with z <= -2 or a family swap to a sibling at z >= 2 (0 off). On: settle-sooner (z +6.23). Off: none. Compute charge (operator 2026-11-22): a gene whose window compute cost is resolved at z >= 2 is charged 0.25 pp of win per 1% of compute per seat before those tests (84 genes charged), and an incumbent costing at least 1% per seat whose charged z is <= -2 is ripped out, at most 2 a publication (0 this time). North-star guard (operator 2026-12-11, the live Lv 8 kind: diplomatic+religious closed): 0 ON held for reading harmful there (z <= -2), 0 incumbent kept for reading helpful there (z >= 2), 0 incumbent turned off for reading harmful there beyond doubt (z <= -3) while not helpful over every mask (at most 2 a publication). No drastic change: over 90% of the genome that shipped before stays on, and a gene that only the live game acts on (tools/live_only_genes.json) stays as it ships.",
     "batch_columns": {
       "acropolis-before-the-deterrent": [
         -6,
@@ -5858,7 +5857,6 @@
       "recovery-keeps-a-winning-war",
       "recovery-needs-the-deficit",
       "research-alliance-first",
-      "settle-sooner",
       "settler-before-the-navy",
       "settler-walk-deadline",
       "siege-is-progress-3",
@@ -6236,6 +6234,7 @@
       "scout-first-opening",
       "sea-scout-claims-the-queue-2",
       "second-city-closes-the-book",
+      "settle-sooner",
       "settlement-gap-target",
       "settler-backlog-brake",
       "settler-brake-counts-the-wanderer-2",
@@ -7076,7 +7075,7 @@
     "helps": 14,
     "hurts": 0,
     "unresolved": 36,
-    "default_on": 462
+    "default_on": 463
   },
   "genes": [
     {
@@ -8792,7 +8791,7 @@
     {
       "tag": "settle-sooner",
       "verdict": "unresolved",
-      "default_on": false,
+      "default_on": true,
       "wins_last_10k": 19,
       "wins_prior_10k": 28,
       "wins_third_10k": 41,
