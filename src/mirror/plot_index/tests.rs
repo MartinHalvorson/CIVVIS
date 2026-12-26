@@ -1,0 +1,83 @@
+use super::*;
+use crate::mirror::{Snapshot, TilesChunk};
+
+fn plot((x, y): Pos, owner: i32) -> Plot {
+    serde_json::from_value(serde_json::json!({
+        "x": x, "y": y, "o": owner, "t": "TERRAIN_GRASS",
+    }))
+    .unwrap()
+}
+
+#[test]
+fn lookup_and_order_match_the_map_for_sparse_and_outlying_coordinates() {
+    let mut sorted = BTreeMap::new();
+    let mut indexed = PlotIndex::default();
+    let mut positions = vec![
+        (0, 0),
+        (0, 128),
+        (1, 0),
+        (255, 127),
+        (256, 0),
+        (0, -1),
+        (-1, 2),
+        (i32::MAX, i32::MIN),
+        (i32::MIN, i32::MAX),
+        (0, 0),
+    ];
+    for i in 0..512 {
+        positions.push(((i * 131) % 159, (i * 19) % 87));
+    }
+    for (i, &pos) in positions.iter().chain(positions.iter().rev()).enumerate() {
+        let owner = i as i32;
+        sorted.insert(pos, owner);
+        indexed.insert(pos, plot(pos, owner));
+        assert_eq!(indexed.get(&pos).unwrap().o, owner);
+        assert_eq!(indexed.len(), sorted.len());
+    }
+    assert!(indexed.layout.slots.len() <= 256 * 128);
+    assert!(indexed.keys().eq(sorted.keys()));
+    assert!(indexed
+        .values()
+        .map(|p| (p.x, p.y, p.o))
+        .eq(sorted.iter().map(|(&(x, y), &o)| (x, y, o))));
+    for x in -1..=256 {
+        for y in -1..=128 {
+            let pos = (x, y);
+            assert_eq!(indexed.contains_key(&pos), sorted.contains_key(&pos));
+            assert_eq!(indexed.get(&pos).map(|p| p.o), sorted.get(&pos).copied());
+        }
+    }
+}
+
+#[test]
+fn changes_to_a_snapshot_never_change_a_saved_prefix_or_another_board() {
+    let chunk = |plots| TilesChunk {
+        turn: 12,
+        width: 100,
+        height: 60,
+        chunk: 0,
+        plots,
+    };
+    let prefix = Snapshot::from_chunks(&[chunk(vec![plot((5, 2), 1), plot((0, 0), 4)])]);
+    let mut board = prefix.clone();
+    assert!(std::ptr::eq(
+        prefix.plot((5, 2)).unwrap(),
+        board.plot((5, 2)).unwrap()
+    ));
+    assert!(board.set_improvement((5, 2), "IMPROVEMENT_FARM"));
+    assert!(!board.set_improvement((5, 3), "IMPROVEMENT_FARM"));
+    assert!(prefix.plot((5, 2)).unwrap().im.is_none());
+    board.merge_plots(&chunk(vec![plot((5, 2), 2), plot((5, 3), 3)]), 1);
+    assert_eq!(board.plot_later_in_turn((5, 2), 12, 0).unwrap().o, 2);
+    assert!(prefix.plot_later_in_turn((5, 2), 12, 0).is_none());
+    assert_eq!(prefix.plot((5, 2)).unwrap().o, 1);
+    assert!(!prefix.is_revealed((5, 3)));
+    assert!(std::ptr::eq(
+        prefix.plot((0, 0)).unwrap(),
+        board.plot((0, 0)).unwrap()
+    ));
+    assert_eq!(
+        board.revealed_positions().collect::<Vec<_>>(),
+        [(0, 0), (5, 2), (5, 3)]
+    );
+}
